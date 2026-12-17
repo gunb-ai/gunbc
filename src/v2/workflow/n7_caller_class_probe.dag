@@ -1,0 +1,201 @@
+module v2.workflow.n7_caller_class_probe
+
+import std.types { Bool, Int, List }
+import std.algebra { Cons, fold_list, length, list_append, list_map }
+import std.optional { Optional, Present, Absent }
+import v2.std.text { String }
+import v2.std.qualified_name { qualified_name_from_dotted_string, qualified_name_last_segment, qualified_name_to_dotted_string }
+import v2.std.node { symbol_lexeme }
+import v2.compiler.occurrence_resolution_census {
+  BindingSourceClass, OccurrenceResolutionCensusRow, OccurrenceResolutionContribution,
+  SourceLexicalBinder, SourceParameter, SourceTypeParameter, SourceDeclared, SourceAdmittedKernelName,
+  SourceGrammarTokenClass, SourceLanguageModelMint, SourceCollectionRosterRung, SourceExpectedType, SourceGeneratedReference,
+  occurrence_resolution_locus_text
+}
+
+type N7RecordedClassKind
+  = RecordedSingleDeclaration
+  | RecordedAmbiguous
+  | RecordedNoSameSpelledDeclaration
+  | RecordedKernelConstant
+
+type N7RecordedRow {
+  name: String
+  kind: N7RecordedClassKind
+}
+
+type N7SiteForm
+  = CallHead
+  | MethodDot
+  | PipelineStage
+  | ConstructorApply
+  | FormUndecided
+
+type N7ShadowClass
+  = ShadowClean
+  | ShadowedByBinder
+  | ShadowedByParameter
+  | ShadowedByTypeParameter
+  | ShadowByExpectedType
+  | ShadowOtherSource
+
+type N7Verdict {
+  name: String
+  recorded: String
+  observed: String
+  agreement: Bool
+  sites: Int
+  distinct_targets: Int
+  shadowed_sites: Int
+  unclassified_sites: Int
+  unclassified_reasons: List<String>
+}
+
+fn n7_recorded_kind_text(kind: N7RecordedClassKind) -> String {
+  match kind {
+    RecordedSingleDeclaration => "single"
+    RecordedAmbiguous => "ambiguous"
+    RecordedNoSameSpelledDeclaration => "no_declaration"
+    RecordedKernelConstant => "kernel_constant"
+  }
+}
+
+fn n7_shadow_of_source(source: BindingSourceClass) -> N7ShadowClass {
+  match source {
+    SourceLexicalBinder => ShadowedByBinder
+    SourceParameter => ShadowedByParameter
+    SourceTypeParameter => ShadowedByTypeParameter
+    SourceDeclared => ShadowClean
+    SourceAdmittedKernelName => ShadowClean
+    SourceExpectedType => ShadowByExpectedType
+    SourceGrammarTokenClass => ShadowOtherSource
+    SourceLanguageModelMint => ShadowOtherSource
+    SourceCollectionRosterRung => ShadowOtherSource
+    SourceGeneratedReference => ShadowOtherSource
+  }
+}
+
+fn n7_shadow_is_clean(shadow: N7ShadowClass) -> Bool {
+  match shadow {
+    ShadowClean => true
+    ShadowedByBinder => false
+    ShadowedByParameter => false
+    ShadowedByTypeParameter => false
+    ShadowByExpectedType => false
+    ShadowOtherSource => false
+  }
+}
+
+fn n7_site_is_declared_binding(row: OccurrenceResolutionCensusRow) -> Bool {
+  row.source == SourceDeclared || row.source == SourceAdmittedKernelName
+}
+
+fn n7_authored_is_same_spelled(authored: String, name: String) -> Bool {
+  match qualified_name_last_segment(qn: qualified_name_from_dotted_string(dotted: authored)) {
+    Present { value: seg } => symbol_lexeme(sym: seg) == name
+    Absent => false
+  }
+}
+
+fn n7_distinct(targets: List<String>, candidate: String) -> Bool {
+  match targets {
+    [] => true
+    Cons { head: h, tail: t } => h != candidate && n7_distinct(targets: t, candidate: candidate)
+  }
+}
+
+fn n7_fold_targets(targets: List<String>, row: OccurrenceResolutionCensusRow, name: String) -> List<String> {
+  if n7_authored_is_same_spelled(authored: row.authored, name: name) && n7_site_is_declared_binding(row: row) {
+    if n7_distinct(targets: targets, candidate: row.target) { list_append(left: targets, right: [row.target]) } else { targets }
+  } else { targets }
+}
+
+fn n7_fold_site_count(count: Int, row: OccurrenceResolutionCensusRow, name: String) -> Int {
+  if n7_authored_is_same_spelled(authored: row.authored, name: name) { count + 1 } else { count }
+}
+
+fn n7_fold_shadow_count(count: Int, row: OccurrenceResolutionCensusRow, name: String) -> Int {
+  if n7_authored_is_same_spelled(authored: row.authored, name: name) && !n7_shadow_is_clean(shadow: n7_shadow_of_source(source: row.source)) { count + 1 } else { count }
+}
+
+fn n7_site_unclassified_reason(row: OccurrenceResolutionCensusRow, name: String) -> Optional<String> {
+  if !n7_authored_is_same_spelled(authored: row.authored, name: name) { optional_absent() } else { match row.source {
+    SourceDeclared => optional_absent()
+    SourceAdmittedKernelName => optional_absent()
+    SourceLexicalBinder => optional_absent()
+    SourceParameter => optional_absent()
+    SourceTypeParameter => optional_absent()
+    SourceExpectedType => optional_absent()
+    SourceGrammarTokenClass => optional_present(value: "grammar_token_class")
+    SourceLanguageModelMint => optional_present(value: "lm_minted_atom")
+    SourceCollectionRosterRung => optional_present(value: "collection_roster_rung")
+    SourceGeneratedReference => optional_present(value: "generated")
+  } }
+}
+
+fn n7_fold_unclassified(reasons: List<String>, row: OccurrenceResolutionCensusRow, name: String) -> List<String> {
+  match n7_site_unclassified_reason(row: row, name: name) {
+    Present { value: reason } => list_append(left: reasons, right: [name + ":" + reason + "@" + occurrence_resolution_locus_text(locus: row.locus)])
+    Absent => reasons
+  }
+}
+
+fn n7_observed_kind(targets: List<String>) -> String {
+  match targets {
+    [] => "no_declaration"
+    Cons { head: _, tail: [] } => "single"
+    _ => "ambiguous"
+  }
+}
+
+fn n7_verdict_for_row(recorded: N7RecordedRow, contributions: List<OccurrenceResolutionContribution>) -> N7Verdict {
+  let rows_all = list_map(xs: contributions, f: fn(c) { c.rows })
+  let targets = n7_fold_targets_all(rows_all: rows_all, name: recorded.name)
+  let sites = n7_fold_sites_all(rows_all: rows_all, name: recorded.name)
+  let shadowed = n7_fold_shadowed_all(rows_all: rows_all, name: recorded.name)
+  let unclassified = n7_fold_unclassified_all(rows_all: rows_all, name: recorded.name)
+  let observed = n7_observed_kind(targets: targets)
+  N7Verdict {
+    name: recorded.name,
+    recorded: n7_recorded_kind_text(kind: recorded.kind),
+    observed: observed,
+    agreement: observed == n7_recorded_kind_text(kind: recorded.kind),
+    sites: sites,
+    distinct_targets: length(xs: targets),
+    shadowed_sites: shadowed,
+    unclassified_sites: length(xs: unclassified),
+    unclassified_reasons: unclassified
+  }
+}
+
+fn n7_flat_rows(rows_all: List<List<OccurrenceResolutionCensusRow>>) -> List<OccurrenceResolutionCensusRow> {
+  fold_list(xs: rows_all, empty: [], cons: fn(acc, rows) { list_append(left: acc, right: rows) })
+}
+
+fn n7_fold_targets_all(rows_all: List<List<OccurrenceResolutionCensusRow>>, name: String) -> List<String> {
+  fold_list(xs: n7_flat_rows(rows_all: rows_all), empty: [], cons: fn(acc, row) { n7_fold_targets(targets: acc, row: row, name: name) })
+}
+
+fn n7_fold_sites_all(rows_all: List<List<OccurrenceResolutionCensusRow>>, name: String) -> Int {
+  fold_list(xs: n7_flat_rows(rows_all: rows_all), empty: 0, cons: fn(acc, row) { n7_fold_site_count(count: acc, row: row, name: name) })
+}
+
+fn n7_fold_shadowed_all(rows_all: List<List<OccurrenceResolutionCensusRow>>, name: String) -> Int {
+  fold_list(xs: n7_flat_rows(rows_all: rows_all), empty: 0, cons: fn(acc, row) { n7_fold_shadow_count(count: acc, row: row, name: name) })
+}
+
+fn n7_fold_unclassified_all(rows_all: List<List<OccurrenceResolutionCensusRow>>, name: String) -> List<String> {
+  fold_list(xs: n7_flat_rows(rows_all: rows_all), empty: [], cons: fn(acc, row) { n7_fold_unclassified(reasons: acc, row: row, name: name) })
+}
+
+fn n7_probe_fold(recorded: List<N7RecordedRow>, contributions: List<OccurrenceResolutionContribution>) -> List<N7Verdict> {
+  list_map(xs: recorded, f: fn(row) { n7_verdict_for_row(recorded: row, contributions: contributions) })
+}
+
+fn n7_all_agree(verdicts: List<N7Verdict>) -> Bool {
+  fold_list(xs: verdicts, empty: true, cons: fn(acc, v) { acc && v.agreement })
+}
+
+fn n7_no_unclassified(verdicts: List<N7Verdict>) -> Bool {
+  fold_list(xs: verdicts, empty: true, cons: fn(acc, v) { acc && v.unclassified_sites == 0 })
+}

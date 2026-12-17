@@ -1,0 +1,129 @@
+module v2.test.claim.n7_caller_class_probe
+
+import std.types { Bool, List }
+import std.algebra { Cons, Empty, empty_map, fold_list }
+import extdeps.communication.medium { Lossless, Medium }
+import v2.compiler.name_resolve { Admission, ResolutionSubject }
+import v2.compiler.program_assembly { assemble_program_from_ingest }
+import v2.compiler.resolve { ResolvedTree }
+import v2.compiler.occurrence_resolution_census { OccurrenceResolutionContribution, occurrence_resolution_contribution }
+import v2.compiler.source_authority { DagSourceReadWitness }
+import v2.extdeps.languages.dag { dag_language_model }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.cross_tree.import_model { V2Tree }
+import v2.std.artifact { Artifact, SourceFile }
+import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.std.node { Symbol }
+import v2.std.text { String }
+import v2.workflow.n7_caller_class_probe {
+  N7RecordedClassKind, N7RecordedRow, N7Verdict,
+  RecordedSingleDeclaration, RecordedAmbiguous, RecordedNoSameSpelledDeclaration, RecordedKernelConstant,
+  n7_probe_fold, n7_all_agree, n7_no_unclassified
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn n7_fixture_witness(src: String, path: String, cu: Symbol) -> DagSourceReadWitness {
+  DagSourceReadWitness {
+    source: Medium { carried: src, fidelity: Lossless },
+    artifact: Artifact { kind: SourceFile, id: cu, file_path: path },
+    compilation_unit: cu,
+    source_root: V2Tree
+  }
+}
+
+fn n7_supplier_one_src() -> String {
+  "module n7s1\n\nfn length(xs: Int) -> Int { xs }\n\nfn concat(a: Int, b: Int) -> Int { a }\n\nfn is_even(xs: Int) -> Bool { xs }\n\nfn contains(xs: Int) -> Bool { xs }\n"
+}
+
+fn n7_supplier_two_src() -> String {
+  "module n7s2\n\nfn contains(xs: Int) -> Bool { xs }\n"
+}
+
+fn n7_caller_src() -> String {
+  "module n7c\n\nfn use_call_head() -> Int { n7s1.length(1) }\n\nfn use_method_dot(x: Int) -> Int { x.length() }\n\nfn use_pipeline(y: Int) -> Bool { y |> n7s1.contains() }\n\nfn shadowed_by_parameter(length: Int) -> Int { length(2) }\n\nfn call_other_home(z: Int) -> Bool { n7s2.contains(z) }\n\nfn call_sibling() -> Bool { is_even(3) }\n"
+}
+
+fn n7_assemble_caller() -> Outcome<ResolvedTree> {
+  assemble_program_from_ingest(
+    ingest: Cons {
+      head: n7_fixture_witness(src: n7_supplier_one_src(), path: "src/v2/n7s1.dag", cu: ^n7_probe_s1_cu),
+      tail: Cons {
+        head: n7_fixture_witness(src: n7_supplier_two_src(), path: "src/v2/n7s2.dag", cu: ^n7_probe_s2_cu),
+        tail: Cons {
+          head: n7_fixture_witness(src: n7_caller_src(), path: "src/v2/n7c.dag", cu: ^n7_probe_caller_cu),
+          tail: Empty
+        }
+      }
+    },
+    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^n7c, tail: Empty } }, imports: Empty },
+    lm: dag_language_model()
+  )
+}
+
+fn n7_caller_contribution() -> List<OccurrenceResolutionContribution> {
+  match n7_assemble_caller() {
+    Accepted { value: tree } => [occurrence_resolution_contribution(module: "n7c", tree: tree, loci: empty_map())]
+    Rejected { diagnostics: _ } => []
+  }
+}
+
+fn n7_recorded_fixtures() -> List<N7RecordedRow> {
+  [
+    N7RecordedRow { name: "length", kind: RecordedSingleDeclaration },
+    N7RecordedRow { name: "concat", kind: RecordedSingleDeclaration },
+    N7RecordedRow { name: "is_even", kind: RecordedSingleDeclaration },
+    N7RecordedRow { name: "contains", kind: RecordedAmbiguous },
+    N7RecordedRow { name: "zz_absent", kind: RecordedNoSameSpelledDeclaration }
+  ]
+}
+
+fn n7_find_verdict(name: String) -> N7Verdict {
+  fold_list(
+    xs: n7_probe_fold(recorded: n7_recorded_fixtures(), contributions: n7_caller_contribution()),
+    empty: N7Verdict {
+      name: name, recorded: "missing", observed: "missing", agreement: false,
+      sites: 0, distinct_targets: 0, shadowed_sites: 0, unclassified_sites: 0, unclassified_reasons: []
+    },
+    cons: fn(acc, v) { if v.name == name { v } else { acc } }
+  )
+}
+
+test fn n7_probe_records_single_and_ambiguous_agreement() -> Bool {
+  let verdicts = n7_probe_fold(recorded: n7_recorded_fixtures(), contributions: n7_caller_contribution())
+  let length_v = n7_find_verdict(name: "length")
+  let contains_v = n7_find_verdict(name: "contains")
+  let absent_v = n7_find_verdict(name: "zz_absent")
+  n7_all_agree(verdicts: verdicts) &&
+    length_v.observed == "single" &&
+    length_v.distinct_targets == 1 &&
+    contains_v.observed == "ambiguous" &&
+    contains_v.distinct_targets == 2 &&
+    absent_v.observed == "no_declaration"
+}
+
+test fn n7_probe_counts_sites_across_forms() -> Bool {
+  let length_v = n7_find_verdict(name: "length")
+  let contains_v = n7_find_verdict(name: "contains")
+  let even_v = n7_find_verdict(name: "is_even")
+  length_v.sites >= 2 &&
+    contains_v.sites == 2 &&
+    even_v.sites == 1
+}
+
+test fn n7_probe_reports_shadowed_sites_for_lexical_parameter_capture() -> Bool {
+  let length_v = n7_find_verdict(name: "length")
+  let even_v = n7_find_verdict(name: "is_even")
+  length_v.shadowed_sites >= 1 && even_v.shadowed_sites == 0
+}
+
+test fn n7_probe_clean_rows_have_no_unclassified_contract_cases() -> Bool {
+  let verdicts = n7_probe_fold(recorded: n7_recorded_fixtures(), contributions: n7_caller_contribution())
+  fold_list(
+    xs: verdicts,
+    empty: true,
+    cons: fn(acc, v) {
+      if v.name == "contains" || v.name == "zz_absent" || v.name == "is_even" { acc && v.unclassified_sites == 0 } else { acc }
+    }
+  )
+}
