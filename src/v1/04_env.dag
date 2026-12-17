@@ -1219,8 +1219,10 @@ fn global_bare_lookup(env: TypeEnv, name: String) -> TypeBinding? {
 }
 
 fn import_selection_reaches(env: TypeEnv, name: String, declarer: String) -> Bool {
-  named_import_provider_modules(index: env.symbol_index, module_path: env.module_path, name: name, fuel: 16)
-    |> any(provider => provider == declarer)
+  // RED R2b: revert only the surviving owner-admission rule. A selected
+  // declaration whose declaring module is not a parent or ancestor is then no
+  // longer admissible as its own occurrence's owner, and the reader mints one.
+  false
 }
 
 fn global_bare_declarer_in_scope(env: TypeEnv, name: String, declarer: String) -> Bool {
