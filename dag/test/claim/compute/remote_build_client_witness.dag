@@ -53,7 +53,7 @@ import gunbc.compute.remote_build_wire { remote_build_serve_answer, remote_build
 import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.remote_build { RemoteBuildHostAnswer, HostCannotServe, remote_build_answer_from_exit }
 import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, remote_build_raw_payload_words, remote_build_raw_payload_capability, remote_build_probe_accepts_raw_payload, RestrictedCompileShape, RestrictedShapeRefused }
-import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work, restricted_compile_host_admitted_measuring, RestrictedCompileHostMeasuring }
 import extdeps.toolchain.types { X86_64 }
@@ -949,7 +949,7 @@ test fn a_measured_host_pins_on_the_roster_and_the_walk_reaches_it() -> Bool {
     Present { value: PinRostered { host } } => host == operator_host_srv14
     _ => false
   }
-  let unintended = match remote_build_host_pin(text: "srv1") {
+  let unintended = match remote_build_host_pin(text: operator_host_srv2 as String) {
     Present { value: PinOffRoster { pin: p, roster: r } } => string_contains(s: remote_build_pin_refusal(pin: p, roster: r), pattern: "measuring standing")
     _ => false
   }
@@ -959,7 +959,7 @@ test fn a_measured_host_pins_on_the_roster_and_the_walk_reaches_it() -> Bool {
     && !restricted_compile_host_admitted_measuring(host: operator_host_srv14)
     && count(remote_build_measuring_candidates(host: operator_host_e2d4b7)) == 0
     && count(remote_build_measuring_candidates(host: operator_host_srv14)) == 0
-    && count(remote_build_measuring_candidates(host: "srv1" as HostIdentity)) == 0
+    && count(remote_build_measuring_candidates(host: operator_host_srv2)) == 0
 }
 
 test fn a_measuring_pin_places_only_the_restricted_request_on_its_host() -> Bool {
@@ -995,11 +995,13 @@ test fn a_measuring_pin_waits_the_measuring_ceiling_and_the_roster_keeps_its_own
 test fn the_walk_starts_at_each_roster_host_in_turn() -> Bool {
   let roster = remote_build_pinned_candidates(pin: none)
   let n = count(roster)
-  let firsts = [0, 1, 2, 3, 4, 5] |> map(o => match remote_build_candidates_starting_at(candidates: roster, offset: o) |> first { Present { value: c } => c.host as String  Absent => "" })
+  let offsets = fold(roster, init: [], f: (acc, _) => concat(acc, [count(acc)]))
+  let firsts = offsets |> map(o => match remote_build_candidates_starting_at(candidates: roster, offset: o) |> first { Present { value: c } => c.host as String  Absent => "" })
   n > 1
+    && count(offsets) == n
     && roster |> all(c => firsts |> any(h => h == c.host as String))
-    && [0, 1, 2, 3, 4, 5] |> all(o => count(remote_build_candidates_starting_at(candidates: roster, offset: o)) == n)
-    && [0, 1, 2, 3, 4, 5] |> all(o => roster |> all(c => remote_build_candidates_starting_at(candidates: roster, offset: o) |> any(d => d.host == c.host)))
+    && offsets |> all(o => count(remote_build_candidates_starting_at(candidates: roster, offset: o)) == n)
+    && offsets |> all(o => roster |> all(c => remote_build_candidates_starting_at(candidates: roster, offset: o) |> any(d => d.host == c.host)))
 }
 
 test fn the_walk_keeps_roster_order_after_its_start() -> Bool {
