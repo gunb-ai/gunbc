@@ -1,7 +1,7 @@
 module v2.workflow.n7_caller_class_probe
 
 import std.types { Bool, Int, List, Map }
-import std.algebra { Cons, fold_list, length, list_append, list_map, list_sort_by_key, map_lookup, map_support_keys, int_total_order }
+import std.algebra { Cons, Empty, fold_list, length, list_append, list_map, list_sort_by_key, map_lookup, map_support_keys, int_total_order }
 import std.optional { Optional, Present, Absent }
 import std.occurrence_identity { OccurrenceId }
 import v2.std.text { String }
@@ -163,7 +163,7 @@ fn n7_site_rows(tree: ResolvedTree, module: String, loci: Map<OccurrenceId, Sour
 
 fn n7_distinct(targets: List<String>, candidate: String) -> Bool {
   match targets {
-    [] => true
+    Empty => true
     Cons { head: h, tail: t } => h != candidate && n7_distinct(targets: t, candidate: candidate)
   }
 }
@@ -190,9 +190,9 @@ fn n7_fold_unclassified(reasons: List<String>, row: N7SiteRow, name: String) -> 
 
 fn n7_observed_kind(targets: List<String>) -> String {
   match targets {
-    [] => "no_declaration"
-    Cons { head: _, tail: [] } => "single"
-    _ => "ambiguous"
+    Empty => "no_declaration"
+    Cons { head: _, tail: Empty } => "single"
+    Cons { head: _, tail: Cons { head: _, tail: _ } } => "ambiguous"
   }
 }
 
