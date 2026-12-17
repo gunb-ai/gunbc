@@ -362,12 +362,11 @@ fn named_import_provider_modules(index: SymbolIndex, module_path: String, name: 
       Present { value: NamedImportSelects { module_path: from_module } } => [from_module]
       Present { value: NamedImportContested { module_paths: providers } } => providers
     }
-    let from_import_rows = match map_get(index.module_imports, module_path) {
-      Absent => []
-      Present { value: rows } =>
-        rows |> filter(row => match map_get(row.names, name) { Present { value: _ } => true Absent => false })
-          |> map(row => row.src_module)
-    }
+    // RED R1: revert only the whole-module provider arm. Providers come from
+    // explicit named-import selections (and their nested chain) alone, so a
+    // whole-module import admits no provider and the star spellings stop being
+    // decided by the provider set.
+    let from_import_rows = []
     fold(concat(from_selection, from_import_rows), init: [], f: (acc, provider) =>
       if module_declares_name_in_index(index: index, module_path: provider, name: name) {
         string_list_push_new(items: acc, item: provider)
