@@ -47,7 +47,17 @@ import v2.extdeps.runtimes.v2_evaluator {
   v2_evaluator_interpretation
 }
 import v2.std.cardinality { RankingComponent }
-import v2.std.diagnostic { Accepted, DeclarerRefused, Diagnostic, Outcome, Rejected, Unavailable, node_locus }
+import v2.compiler.checked_program { CheckedProgram, infer_and_discharge }
+import v2.std.diagnostic {
+  Accepted,
+  DeclarerRefused,
+  Diagnostic,
+  Outcome,
+  Rejected,
+  Unavailable,
+  bind_outcome,
+  node_locus
+}
 import v2.std.integer { integer_u8_to_byte }
 import v2.std.arrow_signature { declared_signature_arrow }
 import v2.std.node {
@@ -455,19 +465,21 @@ fn seam_facts_with(node: Node, denotation: Optional<Node>) -> InferredFacts {
   }
 }
 
-fn seam_tree(callee: Node, arrow: Node, call: Node) -> InferredTree {
-  InferredTree {
-    root: call,
-    facts: PartialFunction {
-      lookup: fn(n) {
-        if node_equal_ignoring_provenance(a: n, b: callee) {
-          seam_facts_with(node: n, denotation: Present { value: arrow })
-        } else {
-          seam_facts_with(node: n, denotation: none)
+fn seam_program(callee: Node, arrow: Node, call: Node) -> Outcome<CheckedProgram> {
+  infer_and_discharge(
+    tree: InferredTree {
+      root: call,
+      facts: PartialFunction {
+        lookup: fn(n) {
+          if node_equal_ignoring_provenance(a: n, b: callee) {
+            seam_facts_with(node: n, denotation: Present { value: arrow })
+          } else {
+            seam_facts_with(node: n, denotation: Present { value: n })
+          }
         }
       }
     }
-  }
+  )
 }
 
 fn dynamic_call(callee: Node, arrow: Node, args: List<RuntimeValue>) -> Outcome<RuntimeValue> {
@@ -500,41 +512,53 @@ fn dynamic_call_site(
   args: List<RuntimeValue>
 ) -> Outcome<RuntimeValue> {
   let interpretation = v2_evaluator_interpretation()
-  eval_transform_node(
-    node: call,
-    args: args,
-    facts: seam_facts_with(node: seam_result_type(), denotation: none),
-    tree: seam_tree(callee: callee, arrow: arrow, call: call),
-    interpretation: interpretation,
-    interpreter: interpretation_behavior_dispatch(interpretation: interpretation, behavior: Transform),
-    environment: empty_evaluation_environment(),
-    runtime: eval_runtime(),
-    effect_io: EffectIoEvalAbsent
+  bind_outcome(
+    o: seam_program(callee: callee, arrow: arrow, call: call),
+    f: fn(program) {
+      eval_transform_node(
+        node: call,
+        args: args,
+        facts: seam_facts_with(node: seam_result_type(), denotation: none),
+        program: program,
+        interpretation: interpretation,
+        interpreter: interpretation_behavior_dispatch(interpretation: interpretation, behavior: Transform),
+        environment: empty_evaluation_environment(),
+        runtime: eval_runtime(),
+        effect_io: EffectIoEvalAbsent
+      )
+    }
   )
 }
 
-fn minted_seam_tree(callee: Node, call: Node) -> InferredTree {
-  InferredTree {
-    root: call,
-    facts: PartialFunction {
-      lookup: fn(n) { seam_facts_with(node: n, denotation: none) }
+fn minted_seam_program(callee: Node, call: Node) -> Outcome<CheckedProgram> {
+  infer_and_discharge(
+    tree: InferredTree {
+      root: call,
+      facts: PartialFunction {
+        lookup: fn(n) { seam_facts_with(node: n, denotation: Present { value: n }) }
+      }
     }
-  }
+  )
 }
 
 fn dynamic_call_unbound_callee(callee: Node, args: List<RuntimeValue>) -> Outcome<RuntimeValue> {
   let interpretation = v2_evaluator_interpretation()
   let call = seam_call_node_with_actuals(callee: callee, args: args)
-  eval_transform_node(
-    node: call,
-    args: args,
-    facts: seam_facts_with(node: seam_result_type(), denotation: none),
-    tree: minted_seam_tree(callee: callee, call: call),
-    interpretation: interpretation,
-    interpreter: interpretation_behavior_dispatch(interpretation: interpretation, behavior: Transform),
-    environment: empty_evaluation_environment(),
-    runtime: eval_runtime(),
-    effect_io: EffectIoEvalAbsent
+  bind_outcome(
+    o: minted_seam_program(callee: callee, call: call),
+    f: fn(program) {
+      eval_transform_node(
+        node: call,
+        args: args,
+        facts: seam_facts_with(node: seam_result_type(), denotation: none),
+        program: program,
+        interpretation: interpretation,
+        interpreter: interpretation_behavior_dispatch(interpretation: interpretation, behavior: Transform),
+        environment: empty_evaluation_environment(),
+        runtime: eval_runtime(),
+        effect_io: EffectIoEvalAbsent
+      )
+    }
   )
 }
 

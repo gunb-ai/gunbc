@@ -1,6 +1,15 @@
 module v2.test.claim.emit.emitted_tree_spelling
 
+import gunbc.compile_diagnostic_census {
+  CensusNotRunnable,
+  CensusObserved,
+  census_rows_of_class,
+  census_total_count,
+  compile_dag_diagnostic_census
+}
+import std.types { Int }
 import v2.compiler.emit { emit_emitted_tree }
+import v2.workflow.orchestration_bash { orch_emit_bash }
 import v2.extdeps.languages.bash_orch_if {
   bash_test_str_eq_emitted,
   bash_test_str_eq_target_model
@@ -36,7 +45,7 @@ fn emitted_tree_spelling_spelling() -> Optional<String> {
       match bind_outcome(
         o: orch_fixture_emitted_root(node: bash_test_str_eq_emitted),
         f: fn(registry_root) {
-          emit_emitted_tree(node: registry_root, target: target)
+          emit_emitted_tree(root: registry_root, target: target)
         }
       ) {
         Accepted { value: source, diagnostics: d } =>
@@ -55,5 +64,39 @@ test fn the_emitted_tree_spelling_renders_the_pinned_condition_bytes() -> Bool {
   match emitted_tree_spelling_spelling() {
     Present { value: carried } => carried == emitted_tree_spelling_pinned_condition()
     Absent => false
+  }
+}
+
+data et_forged_target_bundle_record_source: String = "module et_forged_target_bundle_record\nimport v2.compiler.target_bundle_emission { TargetBundleEmissionRoot }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn et_forge() -> TargetBundleEmissionRoot = TargetBundleEmissionRoot { node: node_synthetic(kind: TypeNode { connective: Atom { identity: ^et_forge_leaf } }, children: []) }\n"
+
+data et_forged_target_bundle_admit_source: String = "module et_forged_target_bundle_admit\nimport v2.compiler.target_bundle_emission { TargetBundleEmissionRoot, admit_target_bundle_emission_root }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn et_forge(node: Node) -> Outcome<TargetBundleEmissionRoot> = admit_target_bundle_emission_root(node: node)\n"
+
+fn et_refusals(source: String, wanted: String) -> Int {
+  match compile_dag_diagnostic_census(source: source) {
+    CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: rows, wanted: wanted))
+    CensusNotRunnable { cause: _ } => 0 - 1
+  }
+}
+
+test fn forged_target_bundle_emission_record_refuses() -> Bool {
+  et_refusals(source: et_forged_target_bundle_record_source, wanted: "SoleConstructorViolation") >= 1
+}
+
+test fn forged_target_bundle_emission_admit_call_refuses() -> Bool {
+  et_refusals(source: et_forged_target_bundle_admit_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+}
+
+test fn registry_carrier_emits_through_the_production_workflow() -> Bool {
+  match emitted_tree_spelling_target() {
+    Absent => false
+    Present { value: target } =>
+      match bind_outcome(
+        o: orch_fixture_emitted_root(node: bash_test_str_eq_emitted),
+        f: fn(root) { orch_emit_bash(root: root, target: target) }
+      ) {
+        Accepted { value: source, diagnostics: d } =>
+          (d == None) && (source.carried == emitted_tree_spelling_pinned_condition())
+        Rejected { diagnostics: _ } => false
+      }
   }
 }

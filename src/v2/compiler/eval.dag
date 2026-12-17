@@ -2079,7 +2079,7 @@ fn eval_transform_node(
   node: Node,
   args: List<RuntimeValue>,
   facts: InferredFacts,
-  tree: InferredTree,
+  program: CheckedProgram,
   interpretation: InterpretationAlgebra,
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
@@ -2107,7 +2107,7 @@ fn eval_transform_node(
               bind_outcome(
                 o: eval_transform_callee_edge(node: node),
                 f: fn(callee_edge) {
-                  let callee_target = eval_callee_dispatch_node(tree: tree, callee: callee_edge.target)
+                  let callee_target = eval_callee_dispatch_node(tree: checked_program_carrier(program: program), callee: callee_edge.target)
                   match find_arrow_body_child(root: callee_target) {
                     Accepted { value: body, diagnostics: _ } =>
                       let body_form = classify_arrow_body_form(target: body)
@@ -2131,7 +2131,7 @@ fn eval_transform_node(
                         && arrow_body_admits_eval_entry(form: body_form)
                         && !callee_is_self_relation
                         && !eval_callee_body_is_foreign_without_its_facts(
-                          tree: tree,
+                          tree: checked_program_carrier(program: program),
                           callee_reference: callee_edge.target
                         ) {
                         bind_outcome(
@@ -2154,7 +2154,7 @@ fn eval_transform_node(
                               RecordConstructBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: tree,
+                                  tree: checked_program_carrier(program: program),
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
@@ -2163,7 +2163,7 @@ fn eval_transform_node(
                               DeclarationReferenceBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: tree,
+                                  tree: checked_program_carrier(program: program),
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
@@ -2172,7 +2172,7 @@ fn eval_transform_node(
                               ParameterReferenceBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: tree,
+                                  tree: checked_program_carrier(program: program),
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
@@ -2181,7 +2181,7 @@ fn eval_transform_node(
                               LexicalReferenceBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: tree,
+                                  tree: checked_program_carrier(program: program),
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
@@ -2190,7 +2190,7 @@ fn eval_transform_node(
                               ComputationBody { behavior: _ } =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: tree,
+                                  tree: checked_program_carrier(program: program),
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
@@ -2199,7 +2199,7 @@ fn eval_transform_node(
                               FunctionValueBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: tree,
+                                  tree: checked_program_carrier(program: program),
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
@@ -2208,7 +2208,7 @@ fn eval_transform_node(
                               UnsupportedArrowBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: tree,
+                                  tree: checked_program_carrier(program: program),
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
@@ -2219,7 +2219,7 @@ fn eval_transform_node(
                         )
                       } else {
                         match eval_foreign_callee_body_diagnostic(
-                          tree: tree,
+                          tree: checked_program_carrier(program: program),
                           callee_reference: callee_edge.target
                         ) {
                           Present { value: refusal } => outcome_rejected(d: refusal)

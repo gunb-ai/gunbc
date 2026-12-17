@@ -4,6 +4,7 @@ import std.types { List }
 import std.occurrence_identity {
   OccurrenceSynthetic
 }
+import v2.compiler.target_bundle_emission { TargetBundleEmissionRoot, target_bundle_emission_root_node }
 import v2.extdeps.languages.dag {
   namespace_graft_node_is_module_body,
   emit_import_decl_emitted_node,
@@ -2402,9 +2403,13 @@ fn translate_carrier(
     translate_node(node: tree.root, node_facts: tree.facts, target: target)
 }
 
-fn translate_emitted_tree(node: Node, target: TargetModel) -> Outcome<TargetNodeTree> {
+fn translate_emitted_tree(root: TargetBundleEmissionRoot, target: TargetModel) -> Outcome<TargetNodeTree> {
   let node_facts = no_inferred_facts()
-    translate_node(node: node, node_facts: node_facts, target: target)
+    translate_node(
+      node: target_bundle_emission_root_node(carrier: root),
+      node_facts: node_facts,
+      target: target
+    )
 }
 
 fn translate_diagnostic_reason_variants() -> List<TranslateDiagnosticReason> {
