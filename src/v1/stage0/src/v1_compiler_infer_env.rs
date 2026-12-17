@@ -2954,6 +2954,20 @@ pub fn census_declaration_type_env(
 ) -> Rc<TypeEnv> {
     {
         let owner_imports = owner_import_visibility_map(census.clone(), module_path.clone());
+        let visible =
+            if (v1_rt::map_is_empty(&owner_imports) && ((tp_names.clone().len() as i64) == 0)) {
+                owner_imports.clone()
+            } else {
+                match v1_rt::map_get(&census.module_imports.clone(), module_path.clone()) {
+                    Some(rows) => rows.iter().cloned().fold(
+                        owner_imports.clone(),
+                        |acc: Rc<HashMap<String, bool>>, row: Rc<CensusImportRow>| {
+                            v1_rt::rc_map_merge(acc, row.names.clone())
+                        },
+                    ),
+                    std::option::Option::None => owner_imports.clone(),
+                }
+            };
         let base = Rc::new(TypeEnv {
             module_path: module_path.clone(),
             bindings: v1_rt::rc_empty_map::<i64, Rc<TypeBinding>>(),
@@ -2965,7 +2979,7 @@ pub fn census_declaration_type_env(
             inductive_fields: v1_rt::rc_empty_map::<String, Rc<Vec<Rc<InductiveField>>>>(),
             source_indices: source_indices.clone(),
             intern_table: crate::v1_std_core::empty_intern_table(),
-            source_visible_names: owner_imports.clone(),
+            source_visible_names: visible.clone(),
             authored_import_names: owner_imports.clone(),
             symbol_index: census.clone(),
             unit_variant_index: v1_rt::rc_empty_map::<
@@ -2975,7 +2989,7 @@ pub fn census_declaration_type_env(
             unit_variant_index_observed: false,
             equality_by_target: v1_rt::rc_empty_map::<String, bool>(),
         });
-        env_with_type_variable_bindings(base, tp_names)
+        env_with_type_variable_bindings(base, tp_names.clone())
     }
 }
 

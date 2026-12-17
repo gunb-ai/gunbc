@@ -10,6 +10,7 @@ import gunbc.roadmap.roadmap_decomposition {
   piece_leaf_count, piece_leaf_days, piece_findings_families, decompositions_findings_probes_exist, decomposition_findings_probes_exist,
   decompositions_owners_declared, decompositions_dependencies_well_formed, dependency_is_well_formed,
   decompositions_wait_on_every_decomposed_parent, decomposition_waits_on_every_decomposed_parent,
+  node_id_counts, count_for_node, stages_per_node, dependency_fits, waits_cover_parents,
   LeafCount, LeafPricing, UnprobedFamily, Counted, Uncounted, Priced, DayEstimateAbsent, Unpriced,
 }
 
@@ -39,6 +40,30 @@ test fn every_decomposition_names_a_declared_node() -> Bool {
 
 test fn a_decomposition_for_an_undeclared_node_is_refused() -> Bool {
   !decomposition_has_node(d: decomposition(node: "no-such-node-2026-11-17", waits_on: [], stages: [[leaf(label: "planted", days: 1)]]))
+}
+
+test fn index_distinguishes_missing_unique_and_repeated_nodes() -> Bool {
+  let one = nid(s: "one")
+  let two = nid(s: "two")
+  let counts = node_id_counts(ids: [one, two, two])
+  count_for_node(counts: counts, node: nid(s: "missing")) == 0
+    && count_for_node(counts: counts, node: one) == 1
+    && count_for_node(counts: counts, node: two) == 2
+}
+
+test fn coverage_distinguishes_an_empty_decomposition_from_no_row() -> Bool {
+  let child = decomposition(node: "child", waits_on: [], stages: [[leaf(label: "x", days: 1)]])
+  let parent = decomposition(node: "parent", waits_on: [], stages: [])
+  let stages = stages_per_node(pieces: [parent])
+  waits_cover_parents(d: child, parents: [nid(s: "missing")], stages: stages)
+    && !waits_cover_parents(d: child, parents: [parent.node], stages: stages)
+}
+
+test fn duplicate_parent_edges_still_refuse_a_wait() -> Bool {
+  let d = decomposition(node: "child", waits_on: [], stages: [[leaf(label: "x", days: 1)]])
+  let w = waits(item: "parent", from_stage: 0, into_stage: 0)
+  dependency_fits(d: d, w: w, parents: node_id_counts(ids: [w.item]), parent_stages: 1)
+    && !dependency_fits(d: d, w: w, parents: node_id_counts(ids: [w.item, w.item]), parent_stages: 1)
 }
 
 test fn no_node_is_decomposed_twice() -> Bool {
