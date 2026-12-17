@@ -1,5 +1,9 @@
 module test.claim.fabric.fabric_demand_effect_witness
 
+import std.durable_exclusive_hold { hold_fence_of }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
+import std.durable_compare_and_set { cas_generation_first }
+
 import std.types { NonEmptyStr, Bool, List }
 import test.claim.fabric.provider_use_fixture { fixture_route, fixture_permit_for }
 import extdeps.currency.currency { Usd }
@@ -34,14 +38,6 @@ import product.fabric.arbitration {
 import std.algebra { Cons, Empty }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-// The claim this file exists to hold is the two-provider argument demand.dag
-// makes in prose: a withdrawal arriving from one provider must not destroy Work
-// that a demand from another provider still requires. A witness that only
-// exercised the single-demand path would pass against an implementation that
-// cancels on every withdrawal, which is the exact defect the core surface
-// exists to prevent - so every population assertion below is paired with its
-// mirror.
 
 fn work_of(principal: NonEmptyStr, key: WorkKey) -> FabricIdentity<NonEmptyStr, WorkKey> {
   FabricIdentity { principal: principal, key: key }
@@ -87,13 +83,6 @@ fn demand_of(
     satisfaction: satisfaction,
   }
 }
-
-// The two-provider setup. Both demands name the SAME work identity, which is
-// what makes them demands on one computation rather than two: the work
-// identity is constructed with a single principal, because a shared Work is
-// shared under one accounting scope, while each demand keeps its own requester
-// identity. Reproducing that here rather than fabricating two work identities
-// is what makes the withdrawal test discriminate at all.
 
 fn github_demand() -> Demand<NonEmptyStr> {
   Demand {
@@ -143,6 +132,7 @@ fn running_grant() -> ExecutionGrant<NonEmptyStr>? {
             resource: "lease-1",
             resource_fingerprint: content_hash_of_value(value: "slice-a"),
             generation: 1),
+          acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
           issued_at: "2026-08-24T00:00:02Z",
           maximum_liability: money_amount_micro(count: 200000),
         },
@@ -160,11 +150,6 @@ fn running_grant() -> ExecutionGrant<NonEmptyStr>? {
     }
   }
 }
-
-// Every assertion names the arm it expects rather than testing that something
-// happened. An effect label collapses to a single string exactly once per arm,
-// so a test asserting "released" cannot be satisfied by a refusal and a test
-// asserting a refusal cannot be satisfied by the wrong cause.
 
 fn effect_label(e: DemandCommandEffect<NonEmptyStr>) -> NonEmptyStr {
   match e {
@@ -205,9 +190,6 @@ fn directive_label(d: SatisfactionDirective) -> NonEmptyStr {
   }
 }
 
-// A refusal carries no population at all, so the helper cannot return one; the
-// empty registry is the honest stand-in and every test that reads it is
-// asserting an arm it already named, never inferring the refusal from emptiness.
 fn effect_population(e: DemandCommandEffect<NonEmptyStr>) -> DemandPopulation<NonEmptyStr> {
   match e {
     CommandRefused { refusal: _ } => empty_demand_population()
@@ -235,10 +217,6 @@ fn withdraw(principal: NonEmptyStr, key: DemandKey) -> DemandCommand<NonEmptyStr
   WithdrawDemand { demand: demand_id(principal: principal, key: key), evidence: "withdrawal-1" }
 }
 
-// The two-provider registry can only be built by submitting both demands
-// through the core, because a DemandPopulation has no literal. That is the
-// point of the seal: the fixture cannot author a population omitting one
-// provider any more than a provider binding can.
 fn both_demands() -> DemandPopulation<NonEmptyStr> {
   let first = decide_as(
     attested: "github",
@@ -256,14 +234,6 @@ fn both_demands() -> DemandPopulation<NonEmptyStr> {
   )
 }
 
-// The ordinary helper attests the principal the command acts as, so every
-// existing test below still exercises the population and execution logic rather
-// than the attestation gate. The gate has its own tests, where the attestation
-// and the command deliberately disagree.
-// The witness reaches an attestation through the mint, not a record literal,
-// because a record literal is exactly what the carrier no longer admits. That
-// is not a concession to the wall - it is the whole population of routes to a
-// CommandAttestation, which is what makes the wall worth having.
 fn single_github_registry() -> DemandPopulation<NonEmptyStr> {
   effect_population(
     e: decide_as(
@@ -297,10 +267,6 @@ fn attesting(principal: NonEmptyStr) -> CommandAttestation<NonEmptyStr> {
   )
 }
 
-// Every route to a decision below goes through admit_command, because that is
-// the only route there is: decide_demand_command takes a CoreCommand, and a
-// CoreCommand has no cross-module literal. A test that could hand the fold a
-// command with no attestation would be testing a shape the model does not have.
 fn admitted_core(
   attested: NonEmptyStr,
   command: DemandCommand<NonEmptyStr>,
@@ -318,9 +284,6 @@ fn admission_label(a: CommandAdmission<NonEmptyStr>) -> NonEmptyStr {
   }
 }
 
-// An admission refusal and an effect refusal are the same refusal vocabulary
-// reached at two different boundaries, so the helper reports the admission
-// cause rather than inventing a third state for "never reached the fold".
 fn decide_as(
   attested: NonEmptyStr,
   population: DemandPopulation<NonEmptyStr>,
@@ -396,11 +359,6 @@ fn shown(e: DemandCommandEffect<NonEmptyStr>?) -> NonEmptyStr {
   }
 }
 
-// THE TWO-PROVIDER CLAIM, FIRST DIRECTION. One of two demands withdraws and the
-// Work survives with the other still attached, so the running attempt
-// continues. This is the case the prose says a provider binding cannot decide
-// on its own, because only the core holds the second demand.
-
 test fn withdrawing_one_of_two_demands_leaves_the_work_required() -> Bool {
   match decide_live(population: both_demands(), grants: one_running(), command: withdraw(principal: "github", key: "demand-gh")) {
     Absent => false
@@ -410,11 +368,6 @@ test fn withdrawing_one_of_two_demands_leaves_the_work_required() -> Bool {
         && released_reservations(e: e).length() == 0
   }
 }
-
-// THE MIRROR. Withdraw the second demand as well and the Work is released, the
-// attempt stops, and both reservation sets are named for release. Without this
-// direction the test above is satisfied by an implementation that never
-// releases anything at all.
 
 test fn withdrawing_the_last_demand_releases_the_work_and_stops_the_attempt() -> Bool {
   match decide_live(population: both_demands(), grants: one_running(), command: withdraw(principal: "github", key: "demand-gh")) {
@@ -434,45 +387,21 @@ test fn withdrawing_the_last_demand_releases_the_work_and_stops_the_attempt() ->
   }
 }
 
-// Losing the last demand before any grant issued is a real state with its own
-// arm, not a release directive naming an attempt that does not exist.
-
 test fn releasing_a_work_with_nothing_running_names_no_attempt() -> Bool {
   let e = decide(population: single_github_registry(), grants: [], command: withdraw(principal: "github", key: "demand-gh"))
   effect_label(e: e) == "released-nothing-running"
     && released_reservations(e: e).length() == 0
 }
 
-// The cross-principal wall. The key is registered; the principal is not the one
-// presenting it, and the refusal names the principal half rather than reporting
-// the demand as unknown.
-//
-// That an unauthorized withdrawal cannot also have cancelled something is NOT
-// asserted here, because it is not a runtime property to assert: CommandRefused
-// carries no population and no release directive, so a refusal that took effect
-// has no spelling. Asserting an empty population through the helper below would
-// only measure that the helper returns the empty list on the refusal arm - a
-// permanently green check standing where the carrier already made the state
-// unwritable.
-
 test fn a_withdrawal_from_the_wrong_principal_refuses_by_principal_not_as_unknown() -> Bool {
   shown(e: decide_live(population: both_demands(), grants: one_running(), command: withdraw(principal: "gitlab", key: "demand-gh")))
     == "principal-mismatch"
 }
 
-// The discriminating pair for the refusal vocabulary itself: an entirely
-// unregistered key must refuse for a DIFFERENT reason than a key registered to
-// someone else. One cause covering both would report a cross-tenant attempt as
-// a stale binding.
-
 test fn an_unregistered_key_refuses_as_unknown_not_as_a_principal_mismatch() -> Bool {
   effect_label(e: decide(population: both_demands(), grants: [], command: withdraw(principal: "github", key: "demand-none")))
     == "unknown-demand"
 }
-
-// terminal_receipt_may_satisfy, consumed independently. Same population, same
-// execution state, same other two fields - only this one moves, and it moves
-// the output between satisfaction and execution.
 
 fn decide_with_receipt(command: DemandCommand<NonEmptyStr>) -> DemandCommandEffect<NonEmptyStr> {
   match admitted_core(attested: "github", command: command) {
@@ -496,10 +425,6 @@ test fn the_terminal_receipt_answer_alone_decides_whether_a_receipt_satisfies() 
       == "await-admission"
 }
 
-// new_attempt_required, consumed independently. With an execution in flight,
-// this field alone decides between attaching to it and demanding a fresh
-// attempt - the answer a system offering only "rerun" cannot give separately.
-
 test fn the_new_attempt_answer_alone_decides_attach_versus_fresh_attempt() -> Bool {
   let attaches = github_demand()
   let reruns = Demand {
@@ -516,11 +441,6 @@ test fn the_new_attempt_answer_alone_decides_attach_versus_fresh_attempt() -> Bo
       == "new-attempt-reusing-steps"
 }
 
-// step_reuse_permitted, consumed independently. It changes what the fresh
-// attempt may reuse WITHOUT changing whether that attempt exists, which is the
-// separation the three-field decomposition is for: wanting a re-execution must
-// not force a clean recompute.
-
 test fn the_step_reuse_answer_alone_decides_what_the_new_attempt_may_reuse() -> Bool {
   let reusing = demand_of(principal: "github", key: "d-2", work_key: "w-2", satisfaction: SatisfactionRequirement { terminal_receipt_may_satisfy: false, new_attempt_required: true, step_reuse_permitted: true })
   let clean = demand_of(principal: "github", key: "d-2", work_key: "w-2", satisfaction: SatisfactionRequirement { terminal_receipt_may_satisfy: false, new_attempt_required: true, step_reuse_permitted: false })
@@ -529,12 +449,6 @@ test fn the_step_reuse_answer_alone_decides_what_the_new_attempt_may_reuse() -> 
     && effect_label(e: decide(population: empty_demand_population(), grants: [], command: SubmitDemand { demand: clean }))
       == "new-attempt-refusing-step-reuse"
 }
-
-// A supersede whose replacement names a different Work is a withdrawal plus a
-// submission, and admitting it would move a demand across Works under a command
-// that promises not to. The mirror is the same supersede with the Works
-// matching, which must be admitted - otherwise the refusal above is satisfied
-// by an implementation that refuses every supersede.
 
 test fn a_supersede_onto_a_different_work_refuses_while_the_matching_one_is_admitted() -> Bool {
   let elsewhere = demand_of(principal: "github", key: "demand-gh2", work_key: "work-2", satisfaction: attaching_satisfaction())
@@ -565,11 +479,6 @@ test fn a_supersede_onto_a_different_work_refuses_while_the_matching_one_is_admi
     }
 }
 
-// A supersede never releases a Work, because it removes one demand and adds
-// one. Stating it as a test rather than as prose is what keeps a later
-// refactor of the population transition from making a supersede look like a
-// withdrawal to the execution half.
-
 test fn a_supersede_of_the_only_demand_never_releases_the_work() -> Bool {
   let replacement = Demand {
     id: demand_id(principal: "github", key: "demand-gh2"),
@@ -592,11 +501,6 @@ test fn a_supersede_of_the_only_demand_never_releases_the_work() -> Bool {
   }
 }
 
-// A supersede may only replace the presenting requester's own demand. Without
-// this wall a binding could retire another provider's demand by presenting a
-// replacement under its own principal, which is the two-provider failure
-// arriving through the supersede door instead of the withdrawal one.
-
 test fn a_supersede_may_not_replace_another_principals_demand() -> Bool {
   let intruder = demand_of(principal: "gitlab", key: "demand-gh2", work_key: "work-1", satisfaction: attaching_satisfaction())
   shown(
@@ -608,30 +512,10 @@ test fn a_supersede_may_not_replace_another_principals_demand() -> Bool {
   ) == "supersede-crosses-principal"
 }
 
-// Re-submitting under a live identity refuses rather than overwriting. An
-// overwrite would let a binding change a live demand's buy terms and
-// satisfaction requirement without presenting the evidence a supersede needs.
-
 test fn resubmitting_a_registered_identity_refuses_rather_than_overwriting() -> Bool {
   effect_label(e: decide(population: both_demands(), grants: [], command: SubmitDemand { demand: github_demand() }))
     == "duplicate-demand"
 }
-
-// THE IMPERSONATION WALL (review 55256, first finding). The refusal is asserted
-// at admit_command rather than at the fold, because that is where it now lives:
-// an inconsistent CoreCommand is unconstructable, so the fold has no such arm to
-// exercise. The mirror still runs the full decision, which is what proves the
-// mint admits as well as refuses.
-//
-// The identity presented
-// is entirely correct - right principal, right key, registered exactly as
-// spelled - and that is the point: the principal-mismatch arm cannot see this
-// case at all, because there is no mismatch to see. What refuses it is that the
-// caller attested to being github and acted as gitlab.
-//
-// The mirror is the same command with a truthful attestation, which must be
-// admitted. Without it, this test is satisfied by a gate that refuses every
-// withdrawal.
 
 test fn a_binding_may_not_withdraw_a_demand_it_did_not_attest_to() -> Bool {
   let impersonating = admit_command(
@@ -653,9 +537,6 @@ test fn a_binding_may_not_withdraw_a_demand_it_did_not_attest_to() -> Bool {
     && shown(e: truthful) == "still-required-attempt-continues"
 }
 
-// The gate covers submission too, so a binding cannot register a demand under a
-// principal it did not authenticate and then withdraw it truthfully afterwards.
-
 test fn a_binding_may_not_submit_a_demand_under_a_principal_it_did_not_attest_to() -> Bool {
   admission_label(
     a: admit_command(
@@ -664,17 +545,6 @@ test fn a_binding_may_not_submit_a_demand_under_a_principal_it_did_not_attest_to
     ),
   ) == "attestation-does-not-cover-principal"
 }
-
-// THE RESERVATION LEAK (review 55256, second finding). new_attempt_required
-// admits a fresh attempt while one is running, so two grants against one Work
-// is an ordinary state rather than a corner. When the last demand goes, EVERY
-// grant's capacity and budget must be named for release: an effect that
-// released the first and dropped the tail would strand a machine still billing
-// under a Work nothing requires.
-//
-// The count is the discriminator. Each grant carries one money reservation and
-// one resource reservation, so two grants must yield four named reservations -
-// a head-only implementation yields two and this goes red.
 
 fn second_running_grant() -> ExecutionGrant<NonEmptyStr>? {
   match fixture_permit_for(
@@ -702,6 +572,7 @@ fn second_running_grant() -> ExecutionGrant<NonEmptyStr>? {
             resource: "lease-2",
             resource_fingerprint: content_hash_of_value(value: "slice-b"),
             generation: 1),
+          acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
           issued_at: "2026-08-24T00:00:03Z",
           maximum_liability: money_amount_micro(count: 200000),
         },
@@ -741,10 +612,6 @@ test fn releasing_a_work_names_every_grants_reservations_not_just_the_first() ->
   }
 }
 
-// The same blindness on the surviving-work arm: while a Work is still required,
-// every running attempt continues, and an arm naming one of them would tell the
-// caller to keep one alive while saying nothing about the others.
-
 test fn a_surviving_work_names_every_running_attempt() -> Bool {
   match decide_live(
     population: both_demands(),
@@ -771,19 +638,6 @@ fn continuing_attempts(
   }
 }
 
-// THE POPULATION SEAL (review 55310, first finding). The two-provider claim was
-// only as strong as the population argument carrying it: a caller handing in an
-// ordinary List could omit the other provider's demand, and the fold would
-// correctly conclude nothing required the Work and release it. The list was the
-// forgery surface the attestation work had already closed one layer in.
-//
-// This test is the positive half - the registry threaded through the core's own
-// transitions holds both demands, so the withdrawal finds the survivor. The
-// negative half is not a test and cannot be: a DemandPopulation omitting a
-// demand has no literal, so the fixture cannot author one to feed in. That
-// refusal is measured as a compile-time RED probe rather than asserted here,
-// because a runtime test of an unconstructable value would be permanently green.
-
 test fn the_registry_can_only_be_built_by_the_cores_own_transitions() -> Bool {
   population_demands(p: both_demands()).length() == 2
     && shown(
@@ -794,12 +648,6 @@ test fn the_registry_can_only_be_built_by_the_cores_own_transitions() -> Bool {
       ),
     ) == "still-required-attempt-continues"
 }
-
-// THE VERIFIER PROVENANCE REACHES THE RELEASE (review 55310, second finding).
-// verification_authority named who vouched on the attestation and was then
-// dropped when the effect was produced, so the artifact a later reader actually
-// finds - the release - could not answer it. Asserting the receipt alone would
-// have passed against that defect, which is why this reads the authority.
 
 test fn a_release_names_the_authority_that_vouched_for_the_command() -> Bool {
   match decide_live(

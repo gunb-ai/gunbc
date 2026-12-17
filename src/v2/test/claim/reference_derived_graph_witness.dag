@@ -32,23 +32,6 @@ import v2.std.text { String }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// ROUTE 2 WITNESS (still-cat-267, node://adhoc-6cb229d2-2e6, namespace-reference-derived-closure,
-// series gunbc.plans.names_without_imports). The edge fixtures are NO LONGER hand-built Nodes: the
-// fold is a second resolver, so synthetic resolver-shaped nodes would assert a route nothing answers
-// (manager msg_6a81a77d). The four edge-test modules are the REAL fixture files under
-// dag/test/fixture/reference_derived_graph/, located through the ORDINARY COMPILE ROUTE
-// (source_refs_from_declared -> source_root_ingest_from_source_refs -> located_roots_from_source_root_ingest),
-// the same production composition the instrument runs. Authorities absent from the import list above
-// are reached by FULL PATH, never a new import line (operator rule: a name binds by its full path).
-//
-// POOL vs IMPORTERS: production separates the located POPULATION from the folded IMPORTERS
-// (load_reference_derived_pool over pool_roots, emit_reference_edges_for_importer over importer_roots).
-// This witness mirrors that exactly: the pool is built over provider + the three consumers + dag/std/types.dag
-// (so a consumer's `Int` and `provider.provided_value` RESOLVE), but only the four fixture modules are
-// folded as importers -- std/types is population only, never folded, so its own unresolved std.optional
-// body never enters the fold's totality. A truncated population that refuses is fail-closed (counted
-// unreadable), never a silent zero (gunbc.design_argument::fail_closed).
-
 data rd_provider_path: String = "dag/test/fixture/reference_derived_graph/provider.dag"
 
 data rd_reference_only_path: String = "dag/test/fixture/reference_derived_graph/consumer_reference_only.dag"
@@ -92,7 +75,6 @@ fn rd_facts(paths: List<String>) -> List<v2.lens.module_graph.ModuleDeclarationF
   )
 }
 
-// The ordinary compile route, no hand-rolled normalize (gunbc.design_argument::single_authority).
 fn rd_located_roots() -> v2.std.diagnostic.Outcome<List<LocatedModuleRoot>> {
   v2.std.diagnostic.bind_outcome(
     o: v2.lens.module_graph.source_refs_from_declared(declared: rd_facts(paths: rd_population_paths), pool_roots: ["dag"]),
@@ -108,10 +90,9 @@ fn rd_located_roots() -> v2.std.diagnostic.Outcome<List<LocatedModuleRoot>> {
 }
 
 fn rd_pool(pop: List<LocatedModuleRoot>) -> v2.lens.module_graph.ReferenceDerivedPool {
-  reference_derived_pool_from_located_roots(items: pop)
+  reference_derived_pool_from_located_roots(items: pop, pool_roots: ["dag"])
 }
 
-// PRODUCTION edge fold: pool over the population, importers = the four fixtures only.
 fn rd_fold() -> v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedEdgeFold> {
   v2.std.diagnostic.bind_outcome(
     o: rd_located_roots(),
@@ -123,7 +104,7 @@ fn rd_fold() -> v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedE
         cons: fn(acc, fact) {
           v2.lens.module_graph.append_outcome_edge_folds(
             acc: acc,
-            more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, pool: pool)
+            more: v2.lens.module_graph.emit_reference_edges_for_importer(path: fact.path, pool: pool)
           )
         }
       )
@@ -138,10 +119,6 @@ fn rd_production_edges() -> List<ModuleDependencyEdge> {
   }
 }
 
-// THE DISCRIMINATING MUTANT, composed HERE at the test boundary (review 65639): the fold's owners are
-// taken from each importer's IMPORT LIST (normalized_tree_imported_modules -- route 1's answer), split to
-// its owning module through the SAME roster split the resolved fold uses, instead of the RESOLVED spines.
-// The production producer carries no switch for this; the mutant is only reachable from the test side.
 fn rd_import_owners(pool: v2.lens.module_graph.ReferenceDerivedPool, item: LocatedModuleRoot) -> List<String> {
   match item.tree {
     std.optional.Present { value: tree } =>
@@ -219,9 +196,6 @@ test fn both_gives_exactly_one_reference_derived_edge() -> Bool {
   ) == 1
 }
 
-// The accepted twin of the real fold: the import-list mutant mint PROVIDER for consumer_import_only
-// (its import list names provider), so the property "an unused import mints no edge" goes RED on the
-// mutant and GREEN on the real resolved fold. Authorable, discriminating (manager msg_6a81a77d).
 test fn mutant_import_list_makes_import_only_property_red() -> Bool {
   rd_edge_count(
     edges: rd_mutant_import_list_edges(),
@@ -230,13 +204,6 @@ test fn mutant_import_list_makes_import_only_property_red() -> Bool {
   ) != 0
 }
 
-// FUNCTIONAL CONTROL for context reuse (not a counter): two importers that share one provider each get
-// the correct edge projection when folded against the ONE pool context (reference_derived_pool_from_located_roots
-// builds the pool -- and its shared ResolutionContext -- once over the whole support population). This fn
-// asserts only that BOTH projections are correct; it does not count closure constructions. The "closure
-// produced once per pool, not once per importer" property rests on the inspected call path, not on this
-// check: reference_derived_resolution_context runs once at pool construction and calls the resolver's own
-// closure_declarations_demand, which short-circuits on a Present closure, so resolve_in_context reuses it.
 test fn two_importers_share_one_provider_over_the_shared_closure() -> Bool {
   let edges = rd_production_edges()
   rd_edge_count(edges: edges, path: rd_reference_only_path, target_module: rd_provider_module) == 1
@@ -258,11 +225,6 @@ fn rd_unreadable_root() -> Node {
   }
 }
 
-// A well-formed module tree whose header does not yield a qualified name walks fine (the collector
-// counts nothing unreadable) but the pool cannot name it. A headerless root is a Conj carrying a body
-// and no header edges; it must be COUNTED in unreadable_roots so the fold is non-total, exactly like
-// the bare-Atom root below (review 66859 on gunbc#11461). The tree field is irrelevant to the absent
-// arm (it never resolves) but LocatedModuleRoot requires it; an empty-channel synthetic tree supplies it.
 fn rd_headerless_root() -> Node {
   Node {
     kind: TypeNode { connective: Conj },
@@ -287,7 +249,8 @@ test fn a_headerless_module_root_is_counted_unreadable_not_zero_edges() -> Bool 
   let fold = reference_derived_edges_from_located_roots(
     items: [
       LocatedModuleRoot { path: "headerless.dag", root: rd_headerless_root(), tree: std.optional.Absent, record_declarations: no_record_declarations(), resource_declarations: no_resource_declarations() }
-    ]
+    ],
+    pool_roots: []
   )
   !reference_derived_edge_fold_is_total(fold: fold)
     && length(xs: fold.unreadable_roots) == 1
@@ -295,7 +258,8 @@ test fn a_headerless_module_root_is_counted_unreadable_not_zero_edges() -> Bool 
 
 test fn unreadable_root_is_counted_not_a_silent_leaf() -> Bool {
   let fold = reference_derived_edges_from_located_roots(
-    items: [LocatedModuleRoot { path: "unreadable.dag", root: rd_unreadable_root(), tree: std.optional.Absent, record_declarations: no_record_declarations(), resource_declarations: no_resource_declarations() }]
+    items: [LocatedModuleRoot { path: "unreadable.dag", root: rd_unreadable_root(), tree: std.optional.Absent, record_declarations: no_record_declarations(), resource_declarations: no_resource_declarations() }],
+    pool_roots: []
   )
   !reference_derived_edge_fold_is_total(fold: fold)
     && length(xs: fold.unreadable_roots) == 1

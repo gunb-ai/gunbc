@@ -23,11 +23,6 @@ import gunbc.runner.runner_microvm_network { SlotNetworkSanitationSubject, SlotN
 import gunbc.runner.runner_microvm_network_sanitation_observe { observe_slot_network_readings }
 import product.fabric.sanitation { SanitationObservation, MountsRemoved, WritableLayersDeleted, SecretsRemoved }
 
-// Observation identity is content-addressed; observed_at separately carries freshness. A clean
-// restart can reread the same subject without changing the prepared journal identity.
-// Initial commissioning has a slot but no attempt. The existing lifecycle still owns the
-// interpretation of each readback. This producer neither invents an attempt nor cleans residue.
-// Its controller caller must exclude competing starts throughout observation and publication.
 type WorkspaceInitialSanitationObserved sole_constructor {
   slot: RunnerSlotIdentity
   observed_at: Timestamp
@@ -47,8 +42,6 @@ type WorkspaceInitialSanitationReadings {
   network: SlotNetworkReadback
 }
 
-// Both ends must be empty. A transient live or unreadable subtree cannot be erased by the last
-// reading. The exclusive controller boundary, not these two samples, excludes a new start.
 fn workspace_initial_cgroup_readback(readings: WorkspaceInitialSanitationReadings) -> CgroupSubtreeReadback {
   match readings.cgroup_before {
     CgroupSubtreeEmpty => readings.cgroup_after
@@ -68,9 +61,6 @@ fn workspace_initial_sanitation_observations(readings: WorkspaceInitialSanitatio
   ]
 }
 
-// The cell root must contain only its empty attempts directory. Inspect the whole root so a
-// legacy credential file beside attempts is residue too. Missing/unreadable directories refuse:
-// installation owns these directories, and an absent substrate is not a sanitation reading.
 fn workspace_initial_storage_reading(root_success: Bool, root_entries: String,
   attempts_success: Bool, attempts_entries: String) -> ResourceReadback {
   if !root_success || !attempts_success {
@@ -94,9 +84,6 @@ fn workspace_initial_mount_reading(root: String, success: Bool, content: String)
   } }
 }
 
-// Host identity is checked before any local store or kernel reading. All reads are fresh and
-// use the network subject derived from its existing converged receipt. No supplied fixture
-// observation can construct the sealed result consumed by commissioning.
 fn workspace_observe_initial_sanitation(subject: SlotNetworkSanitationSubject) -> WorkspaceInitialSanitationRead {
   match run_shell_command_capture(command: hostname_short_read_command(), transport: LocalExec) {
     ProcessOutputPresent { text: host } => if trim(s: host) != (subject.subject.slot.host as String) {

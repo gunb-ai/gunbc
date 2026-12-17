@@ -1,0 +1,110 @@
+module gunbc.integration_concern.bare_free_call_builtin_name_refuses_at_native_resolve
+
+
+
+import std.algebra { FreeSemigroup }
+import std.content_hash { Sha256Digest, Sha256DigestHex }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesArtifact, CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
+
+data count_site_refusal_artifact: Sha256Digest = Sha256Digest {
+  hex: "ec8cd86adb2a9967c17ac814d2ee1df2af05eb74df59cdf6aebb4456f706252b" as Sha256DigestHex,
+}
+
+data concat_read_site_refusal_artifact: Sha256Digest = Sha256Digest {
+  hex: "1e76988531a8d9c455c469703ae220c9e4dda14e85ac471fed5f062b8204d7f4" as Sha256DigestHex,
+}
+
+data concat_fold_handler_refusal_artifact: Sha256Digest = Sha256Digest {
+  hex: "d4658f345b68e614c45d0436dcfa1e528560d324521f55d96c267720748de315" as Sha256DigestHex,
+}
+
+data bare_free_call_builtin_name_refuses_at_native_resolve: IntegrationConcern = IntegrationConcern {
+  identity: "bare_free_call_builtin_name_refuses_at_native_resolve",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v2.compiler.name_resolve", decl_name: "resolution_context"),
+    requirement: "a name the interpreter route resolves is bound by the native resolver too, at every body the resolver may walk. `count(xs)` and `concat(a, b, c)` have no `.dag` declaration anywhere and a host free-call arm in the generated dispatch, so the interpreter binds them ambiently and the native resolver leaves them unbound once it walks a body that is not the claim's own -- an imported module's function body, or a fold handler passed by an imported module. Either the native resolver binds the interpreter's builtin names in those bodies, or it refuses with a reason that names the builtin AND the declared spelling to use instead (`std.algebra.length` for a list tally), so the authoring rule is stated where the refusal happens",
+    standing: RequirementUnestablished {
+      decided_by: "the owner of native name resolution (`v2.compiler.name_resolve`'s resolution context, and the resolve/prepare route that consumes it); routed for this item by keen-otter-775 (Interpreter Cleanup)",
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v2.lens.no_dual_representation_test", decl_name: "argument_value_read"),
+    tail: [
+      decl_ref(module_path: "v2.compiler.module_file_read", decl_name: "home_module_read"),
+      decl_ref(module_path: "v2.lens.determinism", decl_name: "determinism_findings"),
+      decl_ref(module_path: "std.algebra", decl_name: "length"),
+    ],
+  },
+  question: "Which authority owns the interpreter's ambient builtin names on the native route? The native resolver binds them for the claim's own body (unobserved -- stated as unknown, not asserted) and demonstrably does not bind them while walking an imported module's body or a fold handler, where the interpreter's route answers the same expression. What is the declared spelling an authoring module must use for a tally or a string join when its body may be walked natively, and does the refusal say so -- today it names the spelling and the file, and leaves the replacement to be found by hand.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "a4b33b084ce4a138bdeeb7589b341e7963f73a09",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v2.lens.no_dual_representation_test", decl_name: "argument_value_read") },
+        tail: [CitesDeclaration { declaration: decl_ref(module_path: "std.algebra", decl_name: "length") }],
+      },
+      account: "the class predates layer 0: measured at this revision (the deletion parent of #17517), `src/v2/lens/no_dual_representation_test/scan.dag:250` carries `if count(n.children) == 1 {` inside `fn argument_value_read`, with that file's `std.algebra` import list carrying `length` and not `count`. #17517 neither introduced nor removed the site -- what it did to this file was drop `fn_arrow_decl_facts_live` from the `v2.std.fn_index` import -- so the class is not layer-0 collateral. RECORDED at this revision, not re-run: what this sighting establishes is that the spelling lived in a tree that compiled and whose consuming witness ran on the seed (interpreter) route",
+    },
+    tail: [
+      ConcernSighting {
+        revision: "6444f2fc57dccb97b55834ba72946f6bd10c99a1",
+        evidence: FreeSemigroup {
+          head: CitesArtifact {
+            label: "site 1: the native lane's own refusal for the class -- one `native-demand-transition` resolve_refused line plus the `native-verdict ... refused at prepare` lines for the restored skeleton claims; retained at /tmp/lzb2/count_class_refusal_6444f2fc57d.log, taken from the run of `gunbc test //v2/test/claim/enforcement/skeleton_call_route_witness:all` at 6444f2fc57dccb97b55834ba72946f6bd10c99a1",
+            sha256: count_site_refusal_artifact,
+          },
+          tail: [CitesDeclaration { declaration: decl_ref(module_path: "v2.lens.no_dual_representation_test", decl_name: "argument_value_read") }],
+        },
+        account: "site 1, measured: `resolve_refused first=resolve_reason_unbound_symbol @ v2:lens/no_dual_representation_test/scan.dag bytes 7351..7356 \"count\"`, cascading to `resolve_reason_declarer_refused @ <node occurrence #1701 \"argument_value_read\">` and reddening the whole witness module at prepare. The site is an imported module's function body, called from the claim. It was bound to the declared `std.algebra.length` (`xs |> count`, so the same function on that list); no local shim was authored and `count` was not declared anywhere",
+      },
+      ConcernSighting {
+        revision: "c5b6a92e75722247f48c995b8651e60406068f32",
+        evidence: FreeSemigroup {
+          head: CitesArtifact {
+            label: "site 2: the native lane's refusal for the keyed read's own cause string -- one `native-demand-transition` resolve_refused line, the `native-verdict ... refused at prepare` line and the `admission refused` line; retained at /tmp/lzb2/concat_class_refusal_c5b6a92e757.log, taken from the run of `gunbc test //v2/test/claim/enforcement/skeleton_call_route_witness:the_real_skeleton_call_reads_through_application_read_with_the_declared_callee` at c5b6a92e75722247f48c995b8651e60406068f32",
+            sha256: concat_read_site_refusal_artifact,
+          },
+          tail: [CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.module_file_read", decl_name: "home_module_read") }],
+        },
+        account: "site 2, measured: the bare `concat` at `src/v2/compiler/module_file_read.dag:87` (`concat(\"no-derived-file for \", name, \": \", cause)`, inside `fn home_module_read`, reached only on the read's own refusal path) is reported unbound, and the refusal cascades through the declarer chain to `resolve_reason_declarer_refused @ <node occurrence #6142 \"home_module_read\">`. This is the class in PRODUCTION, in the keyed read's own body: the name has no declared home to import, so this lane did not touch it -- rewriting a production module's cause strings is not this item's leaf and would need its own red control",
+      },
+      ConcernSighting {
+        revision: "d032fb551ddfd94d070203a9f2b282f5bb58cefa",
+        evidence: FreeSemigroup {
+          head: CitesArtifact {
+            label: "site 3: the native lane's refusal of the pre-existing determinism claim -- one `native-demand-transition` resolve_refused line, the `native-verdict ... refused at prepare` line and the `admission refused` line; retained at /tmp/lzb2/det_class_refusal_d032fb551dd.log, taken from the run of `gunbc test //v2/test/claim/enforcement/determinism_transitive_witness:determinism_live_intra_holds` at d032fb551ddfd94d070203a9f2b282f5bb58cefa",
+            sha256: concat_fold_handler_refusal_artifact,
+          },
+          tail: [
+            CitesDeclaration { declaration: decl_ref(module_path: "v2.lens.determinism", decl_name: "determinism_findings") },
+            CitesDeclaration { declaration: decl_ref(module_path: "gunbc.integration_concern.native_eval_consults_caller_facts_for_a_foreign_callee_body", decl_name: "native_eval_consults_caller_facts_for_a_foreign_callee_body") },
+            CitesDeclaration { declaration: decl_ref(module_path: "gunbc.recurring_failure_mode.fold_cons_handler_binder_unbound_on_the_native_resolver", decl_name: "fold_cons_handler_binder_unbound_on_the_native_resolver") },
+          ],
+        },
+        account: "site 3, measured, and the one that shows the class is not the keyed read's: the second known native consumer of the keyed read is a PRE-EXISTING claim this item did not write, and it refuses the same way at prepare, first on `resolve_reason_unbound_symbol @ v2:lens/determinism.dag bytes 13868..13874 \"concat\"` -- the bare `concat` inside the `step: fn(acc, _edge, child) { concat(acc, child) }` handler that `fn determinism_findings` passes to `fold_node`. So the class reaches a fold handler's body as well as an imported function's body, and `v2.compiler.module_file_read` has no consumer that obtains a native verdict today. `src/v2/lens/determinism.dag` is untouched by the change filing this row (`git diff --stat origin/main -- src/v2/lens/determinism.dag` empty), so this refusal is main's condition. The two cited rows are cited as SUSPECTED relations only: one is the eval-side foreign-callee crossing (this row bites at resolve, not eval), the other the fold-handler BINDER that the native resolver does not bind (adjacent evidence on the same walked-closure route, a different missing binding). Whether the class is one defect with either is NOT established here",
+      },
+      ConcernSighting {
+        revision: "388567a50f86f797d4200ac5d64bc07293d30631",
+        evidence: FreeSemigroup {
+          head: CitesDeclaration { declaration: decl_ref(module_path: "v2.test.claim.infer_self_grounding_wall", decl_name: "measured_infer_eval_harness_source") },
+          tail: [
+            CitesDeclaration { declaration: decl_ref(module_path: "gunbc.guarantee_probe_corpus", decl_name: "v2_infer_eval_harness_revision") },
+          ],
+        },
+        account: "site 4, measured at the TYPED stage (prepare/resolve) only, and the FIRST for the CLAIM'S OWN BODY -- the case the `question` records as unobserved and unknown: `src/v2/test/claim/infer_self_grounding_wall.dag` was driven through the native prepare/resolve stage (`gunbc test //v2/test/claim/infer_self_grounding_wall:all`, GITHUB_SHA=388567a50f86f797d4200ac5d64bc07293d30631). This is the typed stage ONLY: every test refuses at prepare and none reaches the evaluator, so NO native verdict is produced here and none is pursued (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12) -- the observable is the prepare/resolve refusal, nothing more. All fourteen tests -- the module's twelve pre-existing tests plus the two frontier-fold legs the v2-self-grounding-frontier node added -- refuse at prepare with a single cause, first `resolve_reason_unbound_symbol @ v2:test/claim/infer_self_grounding_wall.dag bytes 2305..2311 \"concat\" -> resolve_reason_unbound_symbol @ <node occurrence #885 \"concat\">`; admission exit 2 (positive_population_empty -- every test refused at prepare). The bare `concat` sits in `fn measured_infer_eval_harness_source`, a function of the CLAIM module itself (reached from each receipt anchor's harness_revision through `v2_infer_eval_harness_revision`), NOT an imported module's body and not a fold handler passed by one: so the native resolver does not bind this builtin even in the claim's own body, which is exactly the arm the `question` leaves unknown. The four `concat` sites are main's original spelling, untouched by this node's change (the only net edits here are the two fold legs and one Symbol-to-String cast to `v2.std.node.symbol_lexeme`), so the refusal is main's condition, not a site this node authored. The node did NOT repair it: rewriting the four sites to `v2.std.text.string_join` is the per-site fork this class's root generalization forbids, and warm-stag-880's native-seven-names-homed stage 1 is homing each unbound name's declared contract (concat in its population). THIRD CLASS MEMBER AT THIS MODULE, RECORDED not separately observed: a substrate step that had qualified `filesystem_read` to its seam (`v2.std.live_read.filesystem_read`) and declared a module `FilesystemReadResult` was reverted at head 6c9478b4fa4 (the result type's one home is the builtin kernel record in `v1.compiler.infer_method` -- `single_authority`; a second `.dag` type emitted a duplicate host struct and broke the emitted crate with E0308). So at this head `filesystem_read` is authored BARE in the same `fn measured_infer_eval_harness_source` (line 66, `let read = filesystem_read(path: path)`), joining `count` and `concat` as a third bare builtin free-call with no ambient native binding at this module -- a member of this class by the identical mechanism (its seam declaration exists, but it is the bare name the native resolver must bind, which is exactly what the class leaves unbound). It is not separately observed at prepare because the run stops at its first unbound symbol (`concat`, bytes 2305..2311); its membership is by the shared mechanism, not a distinct refusal receipt. Recorded, left as authored",
+      },
+      ConcernSighting {
+        revision: "88ec8c223260e1e1379159c6123790aa1c143c35",
+        evidence: FreeSemigroup {
+          head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.parse_verdict_schema", decl_name: "parse_verdict_stored_accepted_line") },
+          tail: [
+            CitesDeclaration { declaration: decl_ref(module_path: "v2.cli.population_verbs", decl_name: "population_parse_accepted") },
+          ],
+        },
+        account: "site 5, measured at the TYPED stage (prepare/resolve) on the parse-population verb's own typed carrier. `dag/gunbc/parse_verdict_schema.dag:29` authors the receipt line's string join as a BARE free call, `join([...], \"\")`, inside `fn parse_verdict_stored_accepted_line`; the module imports `std.types`, `std.optional`, `v2.std.read_set`, `std.decl_ref` and `std.dissolution` and never imports a `join`. No `.dag` declares a free `join` (`grep -rn 'fn join(' dag/` answers only `dag/gunbc/roadmap/roadmap_decomposition.dag:148`, an unrelated `WorkPiece` constructor helper), and the generated dispatch carries NO free-call arm for it: `join` appears in `src/v1/stage0/src/v1_interpreter_dispatch_generated.rs` only as the METHOD arm `EvalAlgebraMethodArm::MethodCallJoin` (line 313, keyed `(\"method_call.join\")` at 359), read by the interpreter's `arm \"method_call.join\" { \"join\" }` at `src/v1/stage0/src/v1_interpreter.rs:18049` and registered as an algebra name at `src/v1/stage0/src/std_algebra.rs:671`. So the interpreter route answers the bare free call -- the seed claim route runs the very same function green -- while the native resolver leaves it unbound once it walks this imported module's body. Measured: `gunbc test //v2/test/claim/cli/population_verbs:all` with GITHUB_SHA set refuses EVERY row of that module at prepare, verbatim: `[native-verdict] v2.test.claim.cli.population_verbs.a_walk_in_which_a_declared_module_now_parses_does_not_hold refused at prepare cause=resolve_reason_declarer_refused chain: resolve_reason_unbound_symbol @ dag:gunbc/parse_verdict_schema.dag bytes 1669..1673 \"join\" -> resolve_reason_unbound_symbol @ <node occurrence #351391 \"join\"> -> resolve_reason_declarer_refused @ <node occurrence #1053 \"parse_verdict_stored_accepted_line\">`, closing `v2-native-route: admission refused: positive_population_empty, required_native_pass_regressed`. THE CONSEQUENCE, CITED FROM THIS ROW: `v2.test.claim.cli.population_verbs` -- the typed carrier of the parse-population verb, paired with lane `v2-native-cli` -- has NO consumer that obtains a native verdict today, the same consequence this row already cites for the keyed read `v2.compiler.module_file_read`. Observed on `origin/main` at this revision and again on the `ci-parse-reuse-output` head ca82673a52c, so it is not an artifact of one branch. This site differs from `count`, `concat` and `filesystem_read` in the one way the repair must survive: it has no free-call arm whatsoever, so binding the existing free-call arms natively would still leave `join` unbound; the declared spelling is `v2.std.text.string_join`. The node that recorded it did NOT repair it -- rewriting one site is the per-site fork this class's root generalization forbids, and the receipt wire is that node's out-of-scope half. Recorded, left as authored",
+      },
+    ],
+  },
+  disposition: Open,
+}

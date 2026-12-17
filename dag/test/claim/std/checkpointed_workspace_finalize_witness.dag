@@ -1,0 +1,595 @@
+module test.claim.std.checkpointed_workspace_finalize_witness
+
+import std.types { Bool, NonEmptyStr, String, List }
+import std.optional { Present, Absent }
+import std.measure { byte_size, ByteSize }
+import std.content_hash { Sha256Digest, sha256_hex_digest }
+import std.fabric_blob { FabricBlobAddress }
+import std.fabric_storage {
+  FabricObject, FabricObjectRef, fabric_object_ref_of, fabric_object_ref_wire, fabric_object_ref_eq,
+  FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt,
+  FabricStorageFault, FabricStoreUnreachable,
+}
+import std.attempt_workspace_identity {
+  WorkspaceAttempt, workspace_attempt_of, WorkspaceAttemptAdmitted, WorkspaceAttemptRefused,
+  WorkspaceKey, workspace_key_of, WorkspaceKeyAdmitted, WorkspaceKeyRefused, workspace_key_spelling,
+  WorkspaceWriter, workspace_writer_of, WorkspaceWriterAdmitted, WorkspaceWriterGenerationRefused,
+  WorkspaceWriterSubjectRefused, WorkspaceWriterSlotRefused,
+  WorkspaceInvocation, workspace_invocation_of, WorkspaceInvocationAdmitted, WorkspaceInvocationRefused,
+  workspace_invocation_nonce,
+  WorkspaceCandidate, workspace_candidate_of, WorkspaceCandidateAdmitted, WorkspaceCandidateRefused,
+  workspace_candidate_revision, workspace_candidate_key,
+}
+import std.checkpointed_workspace {
+  WorkspaceEntry, WorkspaceHeadEntry, WorkspaceRevision, WorkspaceFence,
+  workspace_head_entry_object,
+  WorkspaceStoredEntry, workspace_stored_entry_of, WorkspaceStoredEntryAdmitted,
+  WorkspaceStoredBytesCorrupt, WorkspaceStoredEntryMismatch,
+  workspace_stored_entry_entry, workspace_stored_entry_ref,
+  WorkspaceRecovery, WorkspaceRecovered,
+  WorkspaceFinalizeReceipt, FinalizeReceiptPresent, FinalizeReceiptAbsent, FinalizeReceiptFault,
+  workspace_finalize_receipt_name,
+  WorkspaceStandingVerdict, StandingObserved, StandingUnobserved,
+  WorkspaceInvocationStanding, StandingRunning, StandingEnded, StandingInterrupted,
+  StandingEndedWithoutCommitment, WorkspaceInvocationEnding, InvocationEndingEstablished,
+  InterruptionPoint, AfterCommittedRevision, AfterFenceOnly,
+  workspace_invocation_standing,
+  WorkspaceFinalizeDecision, WorkspaceFinalizePlanned, WorkspaceFinalizeUncommitted,
+  WorkspaceFinalizeReceiptAlreadyWritten, WorkspaceFinalizeReceiptUnreadable,
+  WorkspaceFinalizeForeignWorkspace, WorkspaceFinalizeCandidateNotCommitted,
+  WorkspaceFinalizeFenceOnly, WorkspaceFinalizeWriterSuperseded, WorkspaceFinalizeEndingUnestablished,
+  WorkspaceFinalizePlan, workspace_finalize_plan,
+  workspace_finalize_plan_invocation, workspace_finalize_plan_candidate,
+  workspace_finalize_plan_receipt_head, workspace_finalize_plan_expected,
+  workspace_finalize_receipt_wire, workspace_finalize_receipt_decode,
+  StandingUnobservedCause, StandingReceiptMisassociated,
+  InvocationEndingRunning, InvocationEndingUnestablished,
+}
+
+fn ws_attempt(subject: String) -> WorkspaceAttempt {
+  match workspace_attempt_of(subject: subject) {
+    WorkspaceAttemptAdmitted { attempt: a } => a
+    WorkspaceAttemptRefused { subject: _, cause: _ } => ws_attempt(subject: "never")
+  }
+}
+
+fn ws_key(subject: String, slot: String) -> WorkspaceKey {
+  match workspace_key_of(attempt: ws_attempt(subject: subject), slot: slot) {
+    WorkspaceKeyAdmitted { key: k } => k
+    WorkspaceKeyRefused { slot: _, cause: _ } => ws_key(subject: "never", slot: "never")
+  }
+}
+
+fn ws_writer(subject: String, slot: String, generation: Int) -> WorkspaceWriter {
+  match workspace_writer_of(key: ws_key(subject: subject, slot: slot), generation: generation) {
+    WorkspaceWriterAdmitted { writer: w } => w
+    WorkspaceWriterGenerationRefused { generation: _ } => ws_writer(subject: "never", slot: "never", generation: 1)
+    WorkspaceWriterSubjectRefused { subject: _, cause: _ } => ws_writer(subject: "never", slot: "never", generation: 1)
+    WorkspaceWriterSlotRefused { slot: _, cause: _ } => ws_writer(subject: "never", slot: "never", generation: 1)
+  }
+}
+
+fn ws_invocation(subject: String, slot: String, nonce: String) -> WorkspaceInvocation {
+  match workspace_invocation_of(key: ws_key(subject: subject, slot: slot), nonce: nonce) {
+    WorkspaceInvocationAdmitted { invocation: i } => i
+    WorkspaceInvocationRefused { nonce: _, cause: _ } => ws_invocation(subject: "never", slot: "never", nonce: "never")
+  }
+}
+
+fn ws_candidate(subject: String, slot: String, revision: String) -> WorkspaceCandidate {
+  match workspace_candidate_of(key: ws_key(subject: subject, slot: slot), revision: revision) {
+    WorkspaceCandidateAdmitted { candidate: c } => c
+    WorkspaceCandidateRefused { revision: _, cause: _ } => ws_candidate(subject: "never", slot: "never", revision: "never")
+  }
+}
+
+fn ws_digest(seed: String) -> Sha256Digest {
+  match sha256_hex_digest(hex: seed) {
+    Present { value: d } => d
+    Absent => ws_digest("0000000000000000000000000000000000000000000000000000000000000000")
+  }
+}
+
+fn ws_committed_with(subject: String, slot: String, hex: String) -> WorkspaceStoredEntry {
+  let entry = WorkspaceRevision {
+    writer: ws_writer(subject: subject, slot: slot, generation: 1),
+    parent: none,
+    entries: [WorkspaceEntry { path: "src/main.rs", chunk: FabricBlobAddress { key: ws_digest(hex) }, size: byte_size(count: 14) }],
+  }
+  let object = workspace_head_entry_object(entry: entry)
+  match workspace_stored_entry_of(asked: fabric_object_ref_of(object: object), content: object, decoded: entry) {
+    WorkspaceStoredEntryAdmitted { stored: s } => s
+    WorkspaceStoredBytesCorrupt { fault: _ } => ws_committed(subject: "never", slot: "never")
+    WorkspaceStoredEntryMismatch { ref: _ } => ws_committed(subject: "never", slot: "never")
+  }
+}
+
+fn ws_committed(subject: String, slot: String) -> WorkspaceStoredEntry {
+  ws_committed_with(subject: subject, slot: slot, hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0")
+}
+
+fn ws_committed_wire(subject: String, slot: String) -> String {
+  fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: ws_committed(subject: subject, slot: slot))) as String
+}
+
+fn ws_committed_wire_with(subject: String, slot: String, hex: String) -> String {
+  fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: ws_committed_with(subject: subject, slot: slot, hex: hex))) as String
+}
+
+fn i_nonce_matches(i: WorkspaceInvocation, nonce: String) -> Bool {
+  (workspace_invocation_nonce(invocation: i) as String) == nonce
+}
+
+test fn a_candidate_naming_the_committed_ref_finalizes_and_the_plan_is_derived_from_the_admitted_facts() -> Bool {
+  let stored = ws_committed(subject: "stage-0-run-1", slot: "checkpoint-worker")
+  let candidate = ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker"))
+  match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+    head: Present { value: stored },
+    ending: InvocationEndingEstablished,
+    existing_receipt: FinalizeReceiptAbsent,
+    candidate: candidate
+  ) {
+    WorkspaceFinalizePlanned { plan: p } =>
+      let head_ok = workspace_finalize_plan_receipt_head(plan: p) == workspace_finalize_receipt_name(invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"))
+      let expected_ok = match workspace_finalize_plan_expected(plan: p) {
+        ExpectHeadAbsent => true
+        ExpectHeadAt { object: _ } => false
+      }
+      let ref_ok = workspace_candidate_revision(candidate: workspace_finalize_plan_candidate(plan: p)) == fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: stored))
+      let bound_ok = workspace_key_spelling(key: workspace_candidate_key(candidate: workspace_finalize_plan_candidate(plan: p))) == workspace_key_spelling(key: ws_key(subject: "stage-0-run-1", slot: "checkpoint-worker"))
+      let named_ok = i_nonce_matches(i: workspace_finalize_plan_invocation(plan: p), nonce: "run-a")
+      head_ok && expected_ok && ref_ok && bound_ok && named_ok
+    WorkspaceFinalizeUncommitted { invocation: _ } => false
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+    WorkspaceFinalizeForeignWorkspace { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeFenceOnly { invocation: _ } => false
+    WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
+    WorkspaceFinalizeEndingUnestablished { invocation: _ } => false
+  }
+}
+
+test fn a_candidate_naming_an_object_the_head_does_not_hold_is_refused_and_mints_no_plan() -> Bool {
+  let stored = ws_committed(subject: "stage-0-run-1", slot: "checkpoint-worker")
+  let fence_wire = fabric_object_ref_wire(object: fabric_object_ref_of(object: workspace_head_entry_object(entry: WorkspaceFence {
+    writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+    parent: none,
+  }))) as String
+  let wrong = ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: fence_wire)
+  match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+    head: Present { value: stored },
+    ending: InvocationEndingEstablished,
+    existing_receipt: FinalizeReceiptAbsent,
+    candidate: wrong
+  ) {
+    WorkspaceFinalizeCandidateNotCommitted { invocation: i, candidate: c } =>
+      i_nonce_matches(i: i, nonce: "run-a") &&
+      workspace_candidate_revision(candidate: c) == fence_wire
+    WorkspaceFinalizePlanned { plan: _ } => false
+    WorkspaceFinalizeUncommitted { invocation: _ } => false
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+    WorkspaceFinalizeForeignWorkspace { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeFenceOnly { invocation: _ } => false
+    WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
+    WorkspaceFinalizeEndingUnestablished { invocation: _ } => false
+  }
+}
+
+test fn a_candidate_from_another_workspace_is_refused_even_naming_the_right_ref() -> Bool {
+  let stored = ws_committed(subject: "stage-0-run-1", slot: "checkpoint-worker")
+  let foreign = ws_candidate(subject: "stage-9-run-9", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker"))
+  match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+    head: Present { value: stored },
+    ending: InvocationEndingEstablished,
+    existing_receipt: FinalizeReceiptAbsent,
+    candidate: foreign
+  ) {
+    WorkspaceFinalizeForeignWorkspace { invocation: i, candidate: c } =>
+      i_nonce_matches(i: i, nonce: "run-a") &&
+      workspace_key_spelling(key: workspace_candidate_key(candidate: c)) == workspace_key_spelling(key: ws_key(subject: "stage-9-run-9", slot: "checkpoint-worker"))
+    WorkspaceFinalizePlanned { plan: _ } => false
+    WorkspaceFinalizeUncommitted { invocation: _ } => false
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+    WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeFenceOnly { invocation: _ } => false
+    WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
+    WorkspaceFinalizeEndingUnestablished { invocation: _ } => false
+  }
+}
+
+test fn finalizing_an_uncommitted_workspace_is_refused_and_mints_no_plan() -> Bool {
+  match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+    head: none,
+    ending: InvocationEndingEstablished,
+    existing_receipt: FinalizeReceiptAbsent,
+    candidate: ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: "rev-1")
+  ) {
+    WorkspaceFinalizeUncommitted { invocation: i } => i_nonce_matches(i: i, nonce: "run-a")
+    WorkspaceFinalizePlanned { plan: _ } => false
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+    WorkspaceFinalizeForeignWorkspace { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeFenceOnly { invocation: _ } => false
+    WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
+    WorkspaceFinalizeEndingUnestablished { invocation: _ } => false
+  }
+}
+
+test fn a_second_finalization_never_rewrites_the_ending_the_first_receipt_stands() -> Bool {
+  let stored = ws_committed(subject: "stage-0-run-1", slot: "checkpoint-worker")
+  let prior = ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: "rev-1")
+  let fresh = ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker"))
+  match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+    head: Present { value: stored },
+    ending: InvocationEndingEstablished,
+    existing_receipt: FinalizeReceiptPresent { candidate: prior },
+    candidate: fresh
+  ) {
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: i, candidate: c } =>
+      i_nonce_matches(i: i, nonce: "run-a") &&
+      workspace_candidate_revision(candidate: c) == "rev-1" &&
+      !(workspace_candidate_revision(candidate: c) == fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: stored)))
+    WorkspaceFinalizePlanned { plan: _ } => false
+    WorkspaceFinalizeUncommitted { invocation: _ } => false
+    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+    WorkspaceFinalizeForeignWorkspace { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeFenceOnly { invocation: _ } => false
+    WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
+    WorkspaceFinalizeEndingUnestablished { invocation: _ } => false
+  }
+}
+
+test fn a_finalization_over_a_receipt_that_did_not_answer_refuses_rather_than_guesses() -> Bool {
+  let stored = ws_committed(subject: "stage-0-run-1", slot: "checkpoint-worker")
+  match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+    head: Present { value: stored },
+    ending: InvocationEndingEstablished,
+    existing_receipt: FinalizeReceiptFault { fault: FabricStoreUnreachable { detail: "the receipt store did not answer" as NonEmptyStr } },
+    candidate: ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker"))
+  ) {
+    WorkspaceFinalizeReceiptUnreadable { invocation: i, fault: _ } => i_nonce_matches(i: i, nonce: "run-a")
+    WorkspaceFinalizePlanned { plan: _ } => false
+    WorkspaceFinalizeUncommitted { invocation: _ } => false
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeForeignWorkspace { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeFenceOnly { invocation: _ } => false
+    WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
+    WorkspaceFinalizeEndingUnestablished { invocation: _ } => false
+  }
+}
+
+test fn the_finalized_candidate_ends_its_own_invocation_and_never_another() -> Bool {
+  let stored = ws_committed(subject: "stage-0-run-1", slot: "checkpoint-worker")
+  let candidate = ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker"))
+  let recovered = WorkspaceRecovered { stored: stored }
+  match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+    head: Present { value: stored },
+    ending: InvocationEndingEstablished,
+    existing_receipt: FinalizeReceiptAbsent,
+    candidate: candidate
+  ) {
+    WorkspaceFinalizePlanned { plan: p } =>
+      match workspace_invocation_standing(
+        invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+        recovery: recovered,
+        receipt: FinalizeReceiptPresent { candidate: workspace_finalize_plan_candidate(plan: p) },
+        ending: InvocationEndingEstablished
+      ) {
+        StandingObserved { standing: StandingEnded { invocation: i, candidate: c, recovered: _ } } =>
+          let ended_ok = i_nonce_matches(i: i, nonce: "run-a") &&
+            workspace_candidate_revision(candidate: c) == fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: stored))
+          let other_standing = workspace_invocation_standing(
+            invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-b"),
+            recovery: recovered,
+            receipt: FinalizeReceiptAbsent,
+            ending: InvocationEndingEstablished
+          )
+          let other_ok = match other_standing {
+            StandingObserved { standing: StandingInterrupted { invocation: j, recovered: _, at: AfterCommittedRevision { revision: r } } } =>
+              i_nonce_matches(i: j, nonce: "run-b") && fabric_object_ref_eq(a: r, b: workspace_stored_entry_ref(stored: stored))
+            StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: AfterFenceOnly } } => false
+            StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: BeforeAnyCommit } } => false
+            StandingObserved { standing: StandingRunning { invocation: _ } } => false
+            StandingObserved { standing: StandingEndedWithoutCommitment { invocation: _ } } => false
+            StandingObserved { standing: StandingEnded { invocation: _, candidate: _, recovered: _ } } => false
+            StandingUnobserved { invocation: _, cause: _ } => false
+          }
+          ended_ok && other_ok
+        StandingObserved { standing: StandingRunning { invocation: _ } } => false
+        StandingObserved { standing: StandingEndedWithoutCommitment { invocation: _ } } => false
+        StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: AfterCommittedRevision { revision: _ } } } => false
+        StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: AfterFenceOnly } } => false
+        StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: BeforeAnyCommit } } => false
+        StandingUnobserved { invocation: _, cause: _ } => false
+      }
+    WorkspaceFinalizeUncommitted { invocation: _ } => false
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+    WorkspaceFinalizeForeignWorkspace { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeFenceOnly { invocation: _ } => false
+    WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
+    WorkspaceFinalizeEndingUnestablished { invocation: _ } => false
+  }
+}
+
+fn ws_fence_stored(subject: String, slot: String) -> WorkspaceStoredEntry {
+  let entry = WorkspaceFence {
+    writer: ws_writer(subject: subject, slot: slot, generation: 1),
+    parent: none,
+  }
+  let object = workspace_head_entry_object(entry: entry)
+  match workspace_stored_entry_of(asked: fabric_object_ref_of(object: object), content: object, decoded: entry) {
+    WorkspaceStoredEntryAdmitted { stored: s } => s
+    WorkspaceStoredBytesCorrupt { fault: _ } => ws_fence_stored(subject: "never", slot: "never")
+    WorkspaceStoredEntryMismatch { ref: _ } => ws_fence_stored(subject: "never", slot: "never")
+  }
+}
+
+test fn a_candidate_naming_a_fence_only_heads_own_ref_is_refused_under_its_own_type() -> Bool {
+  let fence_stored = ws_fence_stored(subject: "stage-0-run-1", slot: "checkpoint-worker")
+  let fence_wire = fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: fence_stored)) as String
+  let candidate = ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: fence_wire)
+  match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+    head: Present { value: fence_stored },
+    ending: InvocationEndingEstablished,
+    existing_receipt: FinalizeReceiptAbsent,
+    candidate: candidate
+  ) {
+    WorkspaceFinalizeFenceOnly { invocation: i } => i_nonce_matches(i: i, nonce: "run-a")
+    WorkspaceFinalizePlanned { plan: _ } => false
+    WorkspaceFinalizeUncommitted { invocation: _ } => false
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+    WorkspaceFinalizeForeignWorkspace { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
+    WorkspaceFinalizeEndingUnestablished { invocation: _ } => false
+  }
+}
+
+test fn a_superseded_writer_mints_no_finalization_plan() -> Bool {
+  let stored = ws_committed(subject: "stage-0-run-1", slot: "checkpoint-worker")
+  let candidate = ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker"))
+  match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 2),
+    head: Present { value: stored },
+    ending: InvocationEndingEstablished,
+    existing_receipt: FinalizeReceiptAbsent,
+    candidate: candidate
+  ) {
+    WorkspaceFinalizeWriterSuperseded { invocation: i } => i_nonce_matches(i: i, nonce: "run-a")
+    WorkspaceFinalizePlanned { plan: _ } => false
+    WorkspaceFinalizeUncommitted { invocation: _ } => false
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+    WorkspaceFinalizeForeignWorkspace { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeFenceOnly { invocation: _ } => false
+    WorkspaceFinalizeEndingUnestablished { invocation: _ } => false
+  }
+}
+
+test fn an_unobserved_or_running_invocation_mints_no_finalization_plan() -> Bool {
+  let stored = ws_committed(subject: "stage-0-run-1", slot: "checkpoint-worker")
+  let candidate = ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker"))
+  let unestablished = match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+    head: Present { value: stored },
+    ending: InvocationEndingUnestablished,
+    existing_receipt: FinalizeReceiptAbsent,
+    candidate: candidate
+  ) {
+    WorkspaceFinalizeEndingUnestablished { invocation: i } => i_nonce_matches(i: i, nonce: "run-a")
+    WorkspaceFinalizePlanned { plan: _ } => false
+    WorkspaceFinalizeUncommitted { invocation: _ } => false
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+    WorkspaceFinalizeForeignWorkspace { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeFenceOnly { invocation: _ } => false
+    WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
+  }
+  let running = match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+    head: Present { value: stored },
+    ending: InvocationEndingRunning,
+    existing_receipt: FinalizeReceiptAbsent,
+    candidate: candidate
+  ) {
+    WorkspaceFinalizeEndingUnestablished { invocation: i } => i_nonce_matches(i: i, nonce: "run-a")
+    WorkspaceFinalizePlanned { plan: _ } => false
+    WorkspaceFinalizeUncommitted { invocation: _ } => false
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+    WorkspaceFinalizeForeignWorkspace { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeFenceOnly { invocation: _ } => false
+    WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
+  }
+  unestablished && running
+}
+
+test fn a_foreign_entry_and_candidate_agreeing_with_each_other_are_still_refused() -> Bool {
+  let foreign_stored = ws_committed(subject: "stage-9-run-9", slot: "checkpoint-worker")
+  let foreign_candidate = ws_candidate(subject: "stage-9-run-9", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-9-run-9", slot: "checkpoint-worker"))
+  match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-9-run-9", slot: "checkpoint-worker", generation: 1),
+    head: Present { value: foreign_stored },
+    ending: InvocationEndingEstablished,
+    existing_receipt: FinalizeReceiptAbsent,
+    candidate: foreign_candidate
+  ) {
+    WorkspaceFinalizeForeignWorkspace { invocation: i, candidate: c } =>
+      i_nonce_matches(i: i, nonce: "run-a") &&
+      workspace_key_spelling(key: workspace_candidate_key(candidate: c)) == workspace_key_spelling(key: ws_key(subject: "stage-9-run-9", slot: "checkpoint-worker"))
+    WorkspaceFinalizePlanned { plan: _ } => false
+    WorkspaceFinalizeUncommitted { invocation: _ } => false
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+    WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeFenceOnly { invocation: _ } => false
+    WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
+    WorkspaceFinalizeEndingUnestablished { invocation: _ } => false
+  }
+}
+
+test fn receipt_bytes_naming_a_non_ref_revision_are_not_a_receipt() -> Bool {
+  let key = workspace_key_spelling(key: ws_key(subject: "stage-0-run-1", slot: "checkpoint-worker")) as String
+  let bad_body = join(["finalize;K", to_string(length(key)), ":", key, "R5:rev-1"], "") as NonEmptyStr
+  let bad_is_silence = match workspace_finalize_receipt_decode(object: FabricObject { links: [], body: bad_body }) {
+    Absent => true
+    Present { value: _ } => false
+  }
+  let good = ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker"))
+  let good_round_trips = match workspace_finalize_receipt_decode(object: workspace_finalize_receipt_wire(candidate: good)) {
+    Present { value: c } => workspace_candidate_revision(candidate: c) == ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker")
+    Absent => false
+  }
+  bad_is_silence && good_round_trips
+}
+
+test fn a_well_formed_receipt_from_another_workspace_never_ends_this_invocation() -> Bool {
+  let stored = ws_committed(subject: "stage-0-run-1", slot: "checkpoint-worker")
+  let recovered = WorkspaceRecovered { stored: stored }
+  let foreign_receipt = FinalizeReceiptPresent {
+    candidate: ws_candidate(subject: "stage-9-run-9", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker")),
+  }
+  let mis = match workspace_invocation_standing(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    recovery: recovered,
+    receipt: foreign_receipt,
+    ending: InvocationEndingEstablished
+  ) {
+    StandingUnobserved { invocation: i, cause: StandingReceiptMisassociated } => i_nonce_matches(i: i, nonce: "run-a")
+    StandingObserved { standing: StandingRunning { invocation: _ } } => false
+    StandingObserved { standing: StandingEnded { invocation: _, candidate: _, recovered: _ } } => false
+    StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: AfterCommittedRevision { revision: _ } } } => false
+    StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: AfterFenceOnly } } => false
+    StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: BeforeAnyCommit } } => false
+    StandingObserved { standing: StandingEndedWithoutCommitment { invocation: _ } } => false
+    StandingUnobserved { invocation: _, cause: _ } => false
+  }
+  let own_receipt = FinalizeReceiptPresent {
+    candidate: ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker")),
+  }
+  let pos = match workspace_invocation_standing(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    recovery: recovered,
+    receipt: own_receipt,
+    ending: InvocationEndingEstablished
+  ) {
+    StandingObserved { standing: StandingEnded { invocation: i, candidate: c, recovered: _ } } =>
+      i_nonce_matches(i: i, nonce: "run-a") &&
+      workspace_candidate_revision(candidate: c) == ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker")
+    StandingObserved { standing: StandingRunning { invocation: _ } } => false
+    StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: AfterCommittedRevision { revision: _ } } } => false
+    StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: AfterFenceOnly } } => false
+    StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: BeforeAnyCommit } } => false
+    StandingObserved { standing: StandingEndedWithoutCommitment { invocation: _ } } => false
+    StandingUnobserved { invocation: _, cause: _ } => false
+  }
+  mis && pos
+}
+
+test fn a_writer_admitted_only_for_another_workspace_mints_no_plan() -> Bool {
+  let stored = ws_committed(subject: "stage-0-run-1", slot: "checkpoint-worker")
+  let candidate = ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker"))
+  match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-9-run-9", slot: "checkpoint-worker", generation: 1),
+    head: Present { value: stored },
+    ending: InvocationEndingEstablished,
+    existing_receipt: FinalizeReceiptAbsent,
+    candidate: candidate
+  ) {
+    WorkspaceFinalizeWriterSuperseded { invocation: i } => i_nonce_matches(i: i, nonce: "run-a")
+    WorkspaceFinalizePlanned { plan: _ } => false
+    WorkspaceFinalizeUncommitted { invocation: _ } => false
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+    WorkspaceFinalizeForeignWorkspace { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeFenceOnly { invocation: _ } => false
+    WorkspaceFinalizeEndingUnestablished { invocation: _ } => false
+  }
+}
+
+test fn a_candidate_naming_a_superseded_revision_of_the_same_workspace_is_refused() -> Bool {
+  let older_hex = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+  let newer_hex = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809"
+  let head2 = ws_committed_with(subject: "stage-0-run-1", slot: "checkpoint-worker", hex: newer_hex)
+  let candidate = ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: ws_committed_wire_with(subject: "stage-0-run-1", slot: "checkpoint-worker", hex: older_hex))
+  match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+    head: Present { value: head2 },
+    ending: InvocationEndingEstablished,
+    existing_receipt: FinalizeReceiptAbsent,
+    candidate: candidate
+  ) {
+    WorkspaceFinalizeCandidateNotCommitted { invocation: i, candidate: c } =>
+      i_nonce_matches(i: i, nonce: "run-a") &&
+      workspace_candidate_revision(candidate: c) == ws_committed_wire_with(subject: "stage-0-run-1", slot: "checkpoint-worker", hex: older_hex)
+    WorkspaceFinalizePlanned { plan: _ } => false
+    WorkspaceFinalizeUncommitted { invocation: _ } => false
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+    WorkspaceFinalizeForeignWorkspace { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeFenceOnly { invocation: _ } => false
+    WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
+    WorkspaceFinalizeEndingUnestablished { invocation: _ } => false
+  }
+}
+
+test fn a_recovered_entry_from_another_workspace_is_refused_even_when_the_candidate_matches_the_invocation() -> Bool {
+  let foreign_stored = ws_committed(subject: "stage-9-run-9", slot: "checkpoint-worker")
+  let foreign_wire = fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: foreign_stored)) as String
+  let candidate = ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: foreign_wire)
+  match workspace_finalize_plan(
+    invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+    writer: ws_writer(subject: "stage-9-run-9", slot: "checkpoint-worker", generation: 1),
+    head: Present { value: foreign_stored },
+    ending: InvocationEndingEstablished,
+    existing_receipt: FinalizeReceiptAbsent,
+    candidate: candidate
+  ) {
+    WorkspaceFinalizeForeignWorkspace { invocation: i, candidate: c } =>
+      i_nonce_matches(i: i, nonce: "run-a") &&
+      (workspace_candidate_revision(candidate: c) as String) == foreign_wire
+    WorkspaceFinalizePlanned { plan: _ } => false
+    WorkspaceFinalizeUncommitted { invocation: _ } => false
+    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+    WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
+    WorkspaceFinalizeFenceOnly { invocation: _ } => false
+    WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
+    WorkspaceFinalizeEndingUnestablished { invocation: _ } => false
+  }
+}

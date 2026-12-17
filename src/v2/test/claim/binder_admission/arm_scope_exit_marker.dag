@@ -36,15 +36,6 @@ import v2.std.logic { Bool }
 import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
 import v2.std.integer { Int }
 
-// THE MARKER'S ONE LEGAL POSITION IS CLOSED BY CONSTRUCTION. v2.std.node MatchArmScopeExitEdge
-// declares that a Bind is a match arm's body whose binder and body leave the arm's scope; resolve
-// honours it only where it reaches it as an arm's body (v2.compiler.resolve resolve_match_arm_admitted)
-// and refuses it anywhere else as a malformed tree (resolve_bind_node), because a scope claim with no
-// arm to exit has no meaning. Supplied nodes, one interface: the same Bind -- `let x = y in x`, with
-// `y` bound above -- resolves unmarked and refuses marked, so the marker is the only variable.
-
-// Each atom carries its own minted occurrence: a lexical reference is keyed by its occurrence, so a
-// synthetic one refuses as unkeyed before the marker is ever read.
 fn asem_atom(id: Symbol, at: Int) -> Node {
   Node { kind: TypeNode { connective: Atom { identity: id } }, children: [], occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } } }
 }
@@ -87,14 +78,14 @@ fn asem_marked(bind: Node) -> Node {
 
 test fn an_unmarked_bind_resolves() -> Bool {
   match resolve_node_walk(ctx: asem_ctx(), n: asem_bind()) {
-    ResolveWalkAccepted { value: _, diagnostics: _, bindings: _ } => true
-    ResolveWalkRefused { first: _, rest: _, observation: _, partial: _ } => false
+    ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => true
+    ResolveWalkRefused { first: _, rest: _, observation: _, partial: _, partial_dependencies: _ } => false
   }
 }
 
 test fn a_marked_bind_outside_a_match_arm_refuses_as_a_malformed_tree() -> Bool {
   match resolve_node_walk(ctx: asem_ctx(), n: asem_marked(bind: asem_bind())) {
-    ResolveWalkAccepted { value: _, diagnostics: _, bindings: _ } => false
-    ResolveWalkRefused { first: f, rest: _, observation: _, partial: _ } => f.head.reason == ^resolve_reason_malformed_tree
+    ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => false
+    ResolveWalkRefused { first: f, rest: _, observation: _, partial: _, partial_dependencies: _ } => f.head.reason == ^resolve_reason_malformed_tree
   }
 }

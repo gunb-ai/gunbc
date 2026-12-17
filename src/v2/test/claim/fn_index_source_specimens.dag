@@ -1,0 +1,94 @@
+module v2.test.claim.fn_index_source_specimens
+
+import std.algebra { Cons, Empty }
+import std.types { List }
+
+fn fn_index_source_specimen_declared_and_dead(used: Bool, unused: Bool) -> Bool {
+  used
+}
+
+fn fn_index_source_specimen_underscore(kept: Bool, _dropped: Bool) -> Bool {
+  kept
+}
+
+fn fn_index_source_specimen_type_param<Element>(items: List<Element>) -> Bool {
+  match items {
+    Empty => true
+    Cons { head: _, tail: _ } => true
+  }
+}
+
+fn fn_index_source_specimen_call(target: Bool) -> Bool {
+  fn_index_source_specimen_declared_and_dead(used: target, unused: false)
+}
+
+fn fn_index_source_specimen_dead_let(seed: Bool) -> Bool {
+  let dead = fn_index_source_specimen_underscore(kept: seed, _dropped: false)
+  true
+}
+
+fn fn_index_source_specimen_literal_alpha() -> Bool {
+  "alpha"
+}
+
+fn fn_index_source_specimen_literal_beta() -> Bool {
+  "beta"
+}
+
+fn fn_index_source_specimen_lambda_capture(captured: Bool) -> Bool {
+  let pick = fn(other) { captured }
+  pick(other: true)
+}
+
+fn fn_index_source_specimen_lambda_shadow(shadowed: Bool) -> Bool {
+  let pick = fn(shadowed) { shadowed }
+  pick(shadowed: true)
+}
+
+fn fn_index_source_specimen_helper(flag: Bool) -> Bool {
+  flag
+}
+
+fn fn_index_source_specimen_lambda_call(seed: Bool) -> Bool {
+  let run = fn(flag) { fn_index_source_specimen_helper(flag: flag) }
+  run(seed)
+}
+
+fn fn_index_source_specimen_lambda_local_head(seed: Bool, helper: Bool) -> Bool {
+  let run = fn(helper) { helper(seed) }
+  run(fn(flag) { flag })
+}
+
+fn fn_index_source_specimen_lambda_local_head_outer(seed: Bool, helper: Bool) -> Bool {
+  let run = fn(helper) { helper(seed) }
+  if run(fn(flag) { flag }) { helper } else { seed }
+}
+
+data fn_index_source_specimen_plain_data: Bool = true
+
+test data fn_index_source_specimen_marked_data: Bool = true
+
+test fn fn_index_source_specimen_marked_fn() -> Bool {
+  true
+}
+
+fn fn_index_source_specimen_keep_seed(seed: Bool) -> Bool {
+  let run = fn(x) { let x = seed  x }
+  run(false)
+}
+
+fn fn_index_source_specimen_shadow_param(x: Bool) -> Bool {
+  let x = true
+  x
+}
+
+fn fn_index_source_specimen_shadow_param_init(p: Bool) -> Bool {
+  let p = not(p)
+  p
+}
+
+fn fn_index_source_specimen_keep_p(p: Bool) -> Bool {
+  let p = not(p)
+  let p = not(p)
+  p
+}

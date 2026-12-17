@@ -1,0 +1,118 @@
+module test.claim.wire_shape_declaration_pairing_witness
+
+import std.algebra { Empty, fold_list }
+import std.types { String, List, Bool }
+import v2.std.node { Node, symbol_lexeme }
+import v2.std.node_query { declared_field_list }
+import v2.compiler.lexical_scope { module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import gunbc.auth.wire_strict_reader { WireShape, WireRecord, WireSum, WireField, WireFreeString }
+import test.claim.wire_admission_differential_witness { enrolment_shape, signing_input_shape, key_shape, challenge_shape }
+
+type ShapePair {
+  qualified: String
+  shape: WireShape
+}
+
+type FieldObservation {
+  qualified: String
+  fields: List<String>
+}
+
+fn pairs() -> List<ShapePair> {
+  [
+    ShapePair { qualified: "extdeps.crypto.signature.VerifyingKey", shape: key_shape() },
+    ShapePair { qualified: "gunbc.auth.approval_device_wire.RedemptionChallenge", shape: challenge_shape() },
+    ShapePair { qualified: "gunbc.auth.approval_device_wire.DeviceRedemptionSigningInput", shape: signing_input_shape() },
+    ShapePair { qualified: "gunbc.auth.approval_device_wire.GoogleEnrolmentRequest", shape: enrolment_shape() },
+  ]
+}
+
+fn paired_homes() -> List<String> {
+  ["extdeps.crypto.signature", "gunbc.auth.approval_device_wire"]
+}
+
+fn shape_member_names(shape: WireShape) -> List<String> {
+  match shape {
+    WireRecord { fields: fs } => map(fs, f => f.name)
+    WireSum { arms: _, admitted: _, cause: _ } => Empty
+  }
+}
+
+fn node_field_names(n: Node) -> List<String> {
+  fold(declared_field_list(payload: n), init: Empty, f: fn(acc, fld) { concat(acc, [symbol_lexeme(sym: fld.name)]) })
+}
+
+fn pairing_holds(declared: List<String>, shape: WireShape) -> Bool {
+  declared == shape_member_names(shape: shape)
+}
+
+fn paired_obs(p: ShapePair, observations: List<FieldObservation>) -> Bool {
+  let hits = filter(observations, o => o.qualified == p.qualified)
+  count(hits) == 1 && all(hits, o => pairing_holds(declared: o.fields, shape: p.shape))
+}
+
+fn home_observations(home: String) -> List<FieldObservation> {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => Empty
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: _, file: _, cause: _ } => Empty
+        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
+          let named = module_root_declaration_bindings(root: root)
+          fold_list(
+            xs: named,
+            empty: Empty,
+            cons: fn(acc, b) {
+              concat(acc, [FieldObservation {
+                qualified: concat(h, ".", symbol_lexeme(sym: b.name)),
+                fields: node_field_names(n: b.declaration),
+              }])
+            }
+          )
+      }
+  }
+}
+
+test fn every_supplied_record_shape_is_paired_to_its_declaration() -> Bool {
+  let observations = fold_list(
+    xs: paired_homes(),
+    empty: Empty,
+    cons: fn(acc, h) { concat(acc, home_observations(home: h)) }
+  )
+  all(pairs(), p => paired_obs(p: p, observations: observations))
+    && wrong_declaration_not_paired(observations: observations)
+    && reordered_shape_not_paired(observations: observations)
+}
+
+fn supplied_observations() -> List<FieldObservation> {
+  [FieldObservation { qualified: "gunbc.auth.approval_device_wire.RedemptionChallenge", fields: ["expires_at", "nonce_hex"] }]
+}
+
+fn wrong_declaration_not_paired(observations: List<FieldObservation>) -> Bool {
+  !paired_obs(
+    p: ShapePair { qualified: "gunbc.auth.approval_device_wire.RedemptionChallenge", shape: key_shape() },
+    observations: observations
+  )
+}
+
+fn reordered_challenge_shape() -> WireShape {
+  WireRecord { fields: [WireField { name: "nonce_hex", rule: WireFreeString }, WireField { name: "expires_at", rule: WireFreeString }] }
+}
+
+fn reordered_shape_not_paired(observations: List<FieldObservation>) -> Bool {
+  !paired_obs(
+    p: ShapePair { qualified: "gunbc.auth.approval_device_wire.RedemptionChallenge", shape: reordered_challenge_shape() },
+    observations: observations
+  )
+}
+
+test fn a_shape_against_another_declaration_is_not_paired() -> Bool {
+  wrong_declaration_not_paired(observations: supplied_observations())
+}
+
+test fn a_reordered_shape_is_not_paired() -> Bool {
+  reordered_shape_not_paired(observations: supplied_observations())
+}

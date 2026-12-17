@@ -47,76 +47,12 @@ import gunbc.systemctl_show_read {
   systemctl_show_property_read,
 }
 
-// RETIRING A SLOT IS A DRAIN, NOT A STOP, AND THE DIFFERENCE IS A JOB.
-//
-// A surplus runner slot may be mid-job. `systemctl stop` or `mask --now` ends that job, so a shrink
-// implemented with either converts a capacity change into cancelled CI work -- the cost the whole
-// transaction exists to avoid. Retirement is therefore three separate obligations, and the order
-// between them is the safety property:
-//
-//   1. INHIBIT REPLACEMENT so the slot cannot come back while draining. An ephemeral JIT runner
-//      exits after one job and is restarted by its manager; without inhibition a drained slot is
-//      simply replaced and the census sees it again next pass, forever.
-//   2. LET ADMITTED WORK FINISH. Nothing is killed. The unit leaves on its own when its current job
-//      ends, which is what makes this a drain.
-//   3. OBSERVE IT GONE, and observe the CGROUP EMPTY -- two facts, not one.
-//
-// WHY THE CGROUP IS A SEPARATE OBSERVATION FROM THE UNIT. `gunbc.runner.runner_unit`'s teardown intent
-// (ExitType=main, KillMode=control-group) exists precisely because a runner unit could report
-// stopped while its Runner.Worker, claim_executor and gunbc children kept running -- the orphan
-// class that motivated that drop-in. A unit reported gone whose cgroup still holds processes is
-// exactly that state, and it still holds memory. Charging capacity against the unit's disposition
-// alone would release a ceiling while the work under it is live.
-// THE WORKLOAD IS OBSERVED AS A CGROUP, WITH ABSENCE AND EMPTINESS AS DIFFERENT ANSWERS.
-//
-// An earlier revision carried `cgroup_process_count: Int` beside `cgroup_readable: Bool` and mapped an
-// unparseable reading to the sentinel `1`. That failed closed and it also made the successful state
-// UNREACHABLE: systemd answers `TasksCurrent=[not set]` for a unit that is not running, so the very
-// units this module retires could never report an empty cgroup. A count is the wrong carrier for a
-// question whose answers include "there is no such cgroup" -- there is no integer that means absent,
-// so the sentinel had to borrow one that also means occupied.
-//
-// FOUR STATES, AND ONLY TWO OF THEM DISCHARGE. `CgroupAbsent` is a real postcondition: a unit that has
-// stopped has had its cgroup removed by systemd, and a positively-read absence is stronger evidence of
-// quiescence than a zero count. `CgroupUnobserved` keeps blocking, which is the fail-closed direction
-// the sentinel was reaching for without the ambiguity.
-//
-// THE OCCUPANCY IS THE SUBTREE'S, NOT THE DIRECTORY'S, AND THAT IS WHY `CgroupObservedPopulated`
-// CARRIES NO COUNT. The revision before this one read `<ControlGroup>/cgroup.procs` and counted its
-// lines. `cgroup.procs` lists the processes attached to THAT cgroup and nothing below it, and
-// systemd places a service's children in scoped child cgroups -- so a runner whose Runner.Worker and
-// claim_executor were still alive one level down read as an EMPTY parent, the fold accepted it, and
-// the directory teardown and capacity release it gates were permitted over live work. The kernel's
-// own answer to "is anything alive under here" is the `populated` key of `cgroup.events`
-// (extdeps.linux.cgroup_v2 decode_cgroup_events_populated: "1 if the cgroup or its descendants
-// contains any live processes; otherwise, 0"). That key is a bit, not a count; a count would have to
-// be summed over a subtree walk that the kernel already did, and carrying one would invite the next
-// consumer to decide something from a number that was never the subtree's.
 type CgroupOccupancy
   = CgroupObservedEmpty
   | CgroupObservedPopulated
   | CgroupAbsent
   | CgroupUnobserved { cause: String }
 
-// MASKED IS NOT NOT-FOUND, AND REQUIRING BOTH MADE COMPLETION UNREACHABLE.
-//
-// The previous shape carried `unit_present`, derived from `LoadState != "not-found"`, and completion
-// required it to be false WHILE `replacement_inhibited` required `UnitFileState == "masked"`. Those
-// two conditions cannot hold together: systemd reports a masked unit as `LoadState=masked`, which is a
-// distinct load state from `not-found`, and `mask --now` stops the unit without making it unknown to
-// the manager. So the state the chosen inhibitor produces could never satisfy the observer's own
-// absence test, and the actuator was structurally incapable of completing a retirement.
-//
-// THE 22/22 SUITE DID NOT CATCH THIS BECAUSE ITS POSITIVE CONTROL HAND-BUILT THE RECORD. It asserted
-// `runner_retirement_standing` over a literal `{ replacement_inhibited: true, unit_present: false,
-// cgroup_process_count: 0 }` and never established that the live observer could produce that triple.
-// A positive control that constructs its own subject proves the FOLD and says nothing about whether
-// any host can reach it -- the same unreachable-green failure this branch already recorded against an
-// inert predicate, committed again one file away.
-//
-// WHAT REPLACES IT: the mask is expected to REMAIN, because a mask that disappeared would stop
-// inhibiting replacement. Retirement is therefore "replacement inhibited AND the service is not
-// running AND its workload cgroup is empty or positively absent".
 type RunnerRetirementObservation {
   unit: String
   replacement_inhibited: Bool
@@ -124,17 +60,11 @@ type RunnerRetirementObservation {
   occupancy: CgroupOccupancy
 }
 
-// `busy=false` IS NOT RETIREMENT AND NEITHER IS `inactive`. The arms below are named for what is
-// still true rather than for how far along the drain is, so a consumer cannot mistake progress for
-// completion.
 type RunnerRetirementStanding
   = RetirementComplete { unit: String }
   | RetirementPendingDrain { unit: String, cause: String }
   | RetirementUnobserved { unit: String, cause: String }
 
-// AN UNREADABLE CGROUP IS UNOBSERVED, NOT EMPTY. A count that could not be taken and a count of
-// zero are different states with opposite consequences, and rendering the first as the second
-// releases a ceiling on evidence nobody has.
 fn runner_retirement_standing(o: RunnerRetirementObservation) -> RunnerRetirementStanding {
   match o.occupancy {
     CgroupUnobserved { cause: c } =>
@@ -152,10 +82,6 @@ fn runner_retirement_standing(o: RunnerRetirementObservation) -> RunnerRetiremen
   }
 }
 
-// REACHED ONLY WHERE THE WORKLOAD IS ESTABLISHED QUIESCENT. Both remaining obligations are about the
-// UNIT rather than the work: it must not be running, and it must be unable to come back. Neither is
-// implied by an empty cgroup -- a stopped unit with no mask is restarted by its manager, and a masked
-// unit that is still active has not stopped yet.
 fn runner_retirement_standing_over_quiesced_workload(
   o: RunnerRetirementObservation,
 ) -> RunnerRetirementStanding {
@@ -198,9 +124,6 @@ fn retirement_unit(s: RunnerRetirementStanding) -> String {
   }
 }
 
-// THE JOIN INTO THE CAP GATE. A slot is removed from `still_present` ONLY on RetirementComplete, so
-// every other standing -- pending, unobserved, unreadable -- keeps the raise blocked and keeps the
-// slot's capacity charged. There is deliberately no arm that treats "probably done" as done.
 fn surplus_observation_after_retirement(
   standings: List<RunnerRetirementStanding>,
 ) -> SurplusSlotObservation {
@@ -210,36 +133,6 @@ fn surplus_observation_after_retirement(
   }
 }
 
-// TWO OBSERVATIONS, NEITHER SUFFICIENT ALONE, AND THE JOIN IS A UNION ON THE BLOCKING SIDE.
-//
-// The census reads `systemctl list-units` and is authoritative about PRESENCE: it sees every owned
-// surplus unit on the host, including ones nobody attempted to retire. It cannot supply retirement
-// EVIDENCE -- `surplus_observation` returns `retired: []` by construction -- because a unit's absence
-// from a listing is not proof that the work underneath it finished.
-//
-// The retirement standings supply exactly that evidence and are authoritative about COMPLETION: they
-// carry the cgroup reading the listing has no access to. They are, in exchange, blind to any surplus
-// unit nobody tried to retire.
-//
-// SO `retired` COMES FROM THE STANDINGS AND `still_present` FROM BOTH, AS AN IDENTITY JOIN. Each
-// single-source alternative fails in its own direction: `still_present` from the census alone releases
-// a ceiling on a unit that is gone from the listing while its cgroup still holds processes -- the
-// orphan state the teardown drop-in exists for, and the one a listing cannot see. `still_present` from
-// the standings alone ignores a surplus slot outside the required set entirely.
-//
-// A COMPLETED IDENTITY IS SUBTRACTED FROM CENSUS PRESENCE, AND WITHOUT THAT STEP THE JOIN COULD NEVER
-// DISCHARGE. An earlier revision carried the WHOLE census population into `still_present` and only
-// added pending standings to it. But the inhibitor this module uses is `mask --now`, and a masked unit
-// REMAINS VISIBLE to `systemctl list-units --all` -- deliberately, since a mask that vanished would
-// stop inhibiting replacement. So a truthful `RetirementComplete` could never remove its own unit from
-// the blocking set, and every retirement stayed pending forever no matter how thoroughly it succeeded.
-// The subtraction is by exact identity, so an unexpected or never-attempted census member still blocks.
-//
-// AN UNOBSERVED CENSUS POISONS THE WHOLE JOIN rather than being substituted for by the standings. A
-// host that could not be listed is a host whose surplus population is unknown, and a set of standings
-// about the units someone chose to name is not a statement about the units they did not. Letting the
-// standings answer here would be the empty-observation narrow: "I could not read the host" rendered
-// as "only the slots I happened to ask about are present".
 fn surplus_observation_from_census_and_retirement(
   census: SurplusSlotObservation,
   standings: List<RunnerRetirementStanding>,
@@ -267,67 +160,20 @@ fn surplus_observation_from_census_and_retirement(
 }
 
 
-// ── ONE RETIREMENT CONTRACT, TWO AUTHORIZED METHODS ───────────────────────────────────────────
-//
-// THREE PROPOSITIONS THAT WERE COLLAPSED INTO ONE, separated here because only the middle one is a
-// measurement:
-//
-//   1. "these workloads may be interrupted"  -- PERMISSION, an operator decision scoped to named
-//      workloads. It is not a measurement and cannot manufacture one.
-//   2. "these workloads are no longer running and will not return" -- MEASUREMENT, established by
-//      the retirement process and its independent readback. No permission produces it.
-//   3. "the new population and limits may be applied" -- the cap decision, which consumes BOTH.
-//
-// An earlier revision of this module required that admitted work always finish, which conflated (1)
-// with (2): it treated a service commitment as a universal law and made graceful drain a
-// prerequisite for a transition where the retiring workloads are disposable internal CI jobs.
-// Relaxing (1) for this environment does not relax (2).
 type InterruptionAuthorization sole_constructor {
   scope: List<NonEmptyStr>
   operator_reason: NonEmptyStr
 }
 
-// THE SCOPE IS A LIST OF UNITS, NOT A HOST OR AN ENVIRONMENT LABEL. Permission to interrupt srv4's
-// surplus CI slots is not permission to interrupt its sessions, its deployment service, or anything
-// else it runs -- and it is emphatically not inferable from the word "development". A method that
-// read an environment tag would grant itself scope the operator never named.
 fn interruption_authorization_covers(auth: InterruptionAuthorization, unit: String) -> Bool {
   any(auth.scope, u => (u as String) == unit)
 }
 
-// PERMISSION IS MINTED HERE AND NOWHERE ELSE, WHICH IS WHY THE TYPE IS `sole_constructor`.
-//
-// A witness attempting to construct an `InterruptionAuthorization` is refused by the compiler --
-// measured, not intended: `sole_constructor type 'InterruptionAuthorization' cannot be constructed
-// outside its defining module`. That is the property worth having. Permission to destroy running
-// work must not be forgeable by whatever code happens to want it, including a test that would
-// rather not be blocked.
-//
-// THE SCOPE IS AUTHORED, AND IT MUST BE NARROWER THAN A DATE. This row was written on 2026-09-12, when
-// srv4's committed width was 12, with its scope typed out as 13..21 on that footing. The width the model
-// commits to now is 15 (gunbc.runner.runner_slot_allocation::gunbc_runner_committed_width), so 13, 14 and
-// 15 are CI members today -- and the list could not notice: it kept minting 'mask and stop' authority over
-// slots the model intends to keep, which is the run-time dangling grant of
-// gunbc.roadmap.fleet-mask-grants-cover-slots-the-model-keeps. So the list is narrowed to 16..21, the set
-// gunbc.runner.runner_width_transition::required_retirees_for_host declares for srv4 -- that is the set the
-// operator's decision was ever about, the surplus internal CI slots.
-//
-// IT IS NARROWED, NOT DERIVED, and the rule is the one on the fabric row below (review 68854): permission is
-// authored and checked OVER the derived obligation, never substituted for it, because a scope read from the
-// population authority acquires members the operator never named. What replaces the stale list is a control,
-// not a derivation: no_mask_grant_names_a_slot_the_width_commits in the runner_slot_retirement witness is red
-// whenever a mask grant names a slot inside the committed population, and its companion is red when the grant
-// no longer covers the declared obligation. A width move therefore surfaces as a failing witness -- the
-// refusal doing its job -- instead of either going stale behind a live bracket or minting permission on its
-// own.
-//
-// WHAT THE OPERATOR DECIDED, and the boundary of it: the surplus INTERNAL CI slots on srv4 carry
-// disposable dev/test jobs and may be interrupted for this transition. That is not permission to
-// interrupt srv4's sessions, its deployment service, or anything else it runs, and it is not
-// inferable from srv4 being a development machine -- which is precisely why the decision is a
-// declared row with a scope rather than an environment test in the writer.
 data srv4_transition_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: [
+    "actions-runner@srv4-13.service" as NonEmptyStr,
+    "actions-runner@srv4-14.service" as NonEmptyStr,
+    "actions-runner@srv4-15.service" as NonEmptyStr,
     "actions-runner@srv4-16.service" as NonEmptyStr,
     "actions-runner@srv4-17.service" as NonEmptyStr,
     "actions-runner@srv4-18.service" as NonEmptyStr,
@@ -335,16 +181,9 @@ data srv4_transition_interruption_authorization: InterruptionAuthorization = Int
     "actions-runner@srv4-20.service" as NonEmptyStr,
     "actions-runner@srv4-21.service" as NonEmptyStr,
   ],
-  operator_reason: "operator decision 2026-09-12, scoped to srv4's surplus internal CI slots 13-21: these carry disposable dev/test jobs and may be interrupted for the 26/25 GiB transition; the decision does not extend to sessions, the deployment service, or any other workload on the host. Narrowed to 16-21 on 2026-11-19: srv4's committed width is 15, so 13-15 are kept CI members and this row must not name them" as NonEmptyStr,
+  operator_reason: "operator decision 2026-09-12, scoped to srv4's surplus internal CI slots 13-21: these carry disposable dev/test jobs and may be interrupted for the 26/25 GiB transition; the decision does not extend to sessions, the deployment service, or any other workload on the host. Narrowed to 16-21 on 2026-11-19: srv4's committed width is 15, so 13-15 are kept CI members and this row must not name them. Widened back to 13-21 on 2026-12-16 (gunbc.design_ruling remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16): srv4's derived width is 12 once its pool holds three restricted seats, so 13-15 are retirees again, and the operator's go names their retirement; the drain still never stops a slot with a job in flight" as NonEmptyStr,
 }
 
-// srv1'S SURPLUS IS THE 50-SLOT REMAINDER, NOT THE NINE-SLOT 21-TO-12 DELTA ALONE.
-//
-// The operator work item names srv1-22..50 as the unregistered/inactive/disabled trees to retire.
-// The declared prior width for that host is 50, so the obligation is 13..50: 22..50 plus the
-// 21-to-12 retirees. Permission is authored here, independently of that obligation, as coverage
-// over exactly those identities. It does not name srv1-01..12 -- the committed remaining
-// population -- and membership already refuses to act on an active or enabled tree.
 fn srv1_transition_interruption_scope() -> List<NonEmptyStr> {
   desired_unit_names_range(host: operator_host_srv1, slot: 13, limit: 50) |> map(u => u as NonEmptyStr)
 }
@@ -354,12 +193,6 @@ data srv1_transition_interruption_authorization: InterruptionAuthorization = Int
   operator_reason: "operator decision 2026-09-17, scoped to srv1 surplus internal CI slots 13-50 (historical 50-slot remainder 22-50 and the 21-to-12 width-transition retirees 13-21): these may be interrupted for the 26/25 GiB transition; the decision does not name srv1-01..12, sessions, the deployment service, or any other workload on the host" as NonEmptyStr,
 }
 
-// THE WIDTH CUTS OF 2026-10-16 ARE THEIR OWN DECISION, CARRIED BESIDE THE 09-17 ONE. Two cuts landed
-// that day: 7 to 5 (#14162, the user-work slice to 88 GiB) and 5 to 3 (#13942, the attempt-worker
-// slice stacked on it). Together they made srv1-03..06 required retirees, which the 09-17 scope
-// (13-50) does not name, so the retirement admission refused them until the operator decided. The
-// scope is enumerated for the same reason as srv4's: a range would acquire members if the width
-// moved again.
 data srv1_width_cut_2026_10_16_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: [
     "actions-runner@srv1-03.service" as NonEmptyStr,
@@ -370,15 +203,6 @@ data srv1_width_cut_2026_10_16_interruption_authorization: InterruptionAuthoriza
   operator_reason: "operator decision 2026-10-16 (escalation msg_62d72f56-a906-4379-9223-7e366c11aa45), scoped to srv1 internal CI slots 03-06: the retirees of the 7-to-5 and 5-to-3 width cuts may be interrupted; the decision does not extend to srv1-01, srv1-02, the shakedown slot 13, or anything else srv1 runs" as NonEmptyStr,
 }
 
-// srv3'S WIDTH CUT TO 13 IS ITS OWN DECISION. Admitting srv3 to the remote-build serving roster
-// (gunb-ai/gunbc#16658) carved one CI slot into its build pool, taking its committed width to 13 while 21
-// slots stood on the host, so srv3-14..21 became required retirees with no permission covering them and
-// the runner converge withheld the host (run 44227331401). The operator chose to apply the converge on
-// srv3 and srv4 (escalation msg_69d4410c-b034-4683-a9b7-1581a2767212, decided as msg_c20ceb2b), with the
-// retirement of the surplus CI runners stated in the question. Enumerated, like srv4's, so a later width
-// change cannot widen it (the rule and its history are on the fabric row below, review 68854); what the list
-// must name is the set gunbc.runner.runner_width_transition::required_retirees_for_host declares for srv3, and
-// the witness claim no_mask_grant_names_a_slot_the_width_commits is red if that ever stops being true.
 data srv3_width_cut_2026_11_18_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: [
     "actions-runner@srv3-14.service" as NonEmptyStr,
@@ -393,26 +217,6 @@ data srv3_width_cut_2026_11_18_interruption_authorization: InterruptionAuthoriza
   operator_reason: "operator decision 2026-11-18 (escalation msg_69d4410c-b034-4683-a9b7-1581a2767212, decided msg_c20ceb2b-75c7-4ab0-a8a7-ec30cd24703c), scoped to srv3 surplus internal CI slots 14-21: the retirees of the cut to 13 (remote-build build-pool carve and the earlier engine charge) may be interrupted; the decision does not extend to srv3's committed slots, its sessions or its serving engine" as NonEmptyStr,
 }
 
-// THE HOST DRAIN IS ITS OWN PERMISSION, AND IT IS NOT THE WIDTH DECISION. The cap bracket takes a whole
-// host out of admission: it stops every slot it owns, INCLUDING the ones the width decision keeps and
-// re-admits minutes later. The width rows deliberately do not reach those units -- srv4's names 16-21,
-// srv3's names 14-21 -- and the drain must not inherit a permission it was not given. Without a row here
-// the drain cannot take an uncorroborated listener out of service at all, which is what run 44232633417
-// timed out on: srv4's slots are JIT, their current registrations are absent from the org roster, so no
-// roster reading corroborates idleness, and 13 kept slots sat active for 5415s.
-//
-// WHAT THE OPERATOR DECIDED, in their words relayed the same day as the width cut: "yeah you can drain
-// the hosts, np". That is permission to interrupt, not a measurement that nothing was running -- the
-// distinction this module already draws (proposition 1 vs proposition 2).
-// THE SCOPE IS DERIVED, NOT TYPED OUT. The operator authorized at HOST grain -- "drain the hosts" -- and
-// the population that permission covers is the one the width authority already owns: this host's committed
-// members, less the fabric population no runner route may touch. Writing the units out by hand would mint a
-// second authority over that population (gunbc.design_argument::single_authority: "a second place that
-// independently decides it is a fork"), and it would rot exactly the way roadmap_authority node
-// fleet-mask-grants-cover-slots-the-model-keeps records srv4's mask grants rotting -- a list written once at
-// one width, a width that moved, and a list now naming slots the model does not intend. So a width change
-// moves the drained set with no edit here, and where the width cannot be derived the scope is EMPTY: fail
-// closed, the drain stops nothing and the refusal names why (gunbc.design_argument::fail_closed).
 fn host_drain_unit_scope(host: HostIdentity) -> List<NonEmptyStr> {
   match gunbc_runner_committed_width(host: host) {
     RunnerWidthDerived { slots: w } =>
@@ -428,19 +232,11 @@ data srv4_host_drain_interruption_authorization: InterruptionAuthorization = Int
   operator_reason: "operator decision 2026-11-18 (relayed by session clever-raven-401, msg_dd355648-562b-4f67-9aa9-fee2e5255448, quoting the operator verbatim: 'yeah you can drain the hosts, np'), given at host grain: the cap bracket's host drain on srv4 may stop that host's committed CI slots, which may be holding a job, in order to apply its committed width. The scope is the committed population the width authority derives for srv4, not a hand-written list, so it follows a width move. The decision does not extend to srv4's sessions, the deployment service, or anything else the host runs" as NonEmptyStr,
 }
 
-// srv3's is the same decision on the same day. It is minted here rather than derived from
-// srv3_width_cut_2026_11_18_interruption_authorization: that row is the permission to interrupt the RETIREES
-// (14-21), and reaching the kept population through it would be a prefix-style widening of a permission whose
-// whole point is that it names a bounded set.
 data srv3_host_drain_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: host_drain_unit_scope(host: operator_host_srv3),
   operator_reason: "operator decision 2026-11-18 (relayed by session clever-raven-401, msg_dd355648-562b-4f67-9aa9-fee2e5255448, quoting the operator verbatim: 'yeah you can drain the hosts, np'), given at host grain on the same day as the srv3 width cut of gunb-ai/gunbc#16665: the cap bracket's host drain on srv3 may stop that host's committed CI slots, which may be holding a job, in order to apply its committed width. The scope is the committed population the width authority derives for srv3, not a hand-written list. It does not reach srv3-14..21, which the width-cut row names, nor srv3's sessions or its serving engine" as NonEmptyStr,
 }
 
-// WHICH HOSTS HAVE A DRAIN ROW IS DATA: one entry per authorized host, filtered by the host it belongs to.
-// A new host is another entry here, never an arm in a function (gunbc.design_argument::root_generalization:
-// "a new ordinary case is data rather than control flow"). Unnamed is not a hole: a host with no row here
-// simply never gets an authorized stop of an uncorroborated listener, and the drain waits and refuses instead.
 type HostDrainRow sole_constructor { host: HostIdentity, authorization: InterruptionAuthorization }
 
 data runner_host_drain_authorization_rows: List<HostDrainRow> = [
@@ -459,9 +255,6 @@ fn host_drain_interruption_authorization(host: HostIdentity) -> HostDrainAuthori
   }
 }
 
-// srv1 HOLDS TWO WIDTH DECISIONS, so its width permission is their union and its reason names both,
-// joined rather than rewritten, the same composition host_interruption_reason applies to the fabric
-// reassignment.
 data srv1_width_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: concat(srv1_transition_interruption_authorization.scope, srv1_width_cut_2026_10_16_interruption_authorization.scope),
   operator_reason: join([
@@ -475,89 +268,16 @@ type HostInterruptionAuthorizationStanding
   = HostInterruptionAuthorizationPresent { authorization: InterruptionAuthorization }
   | HostInterruptionAuthorizationAbsent { host: HostIdentity, cause: String }
 
-// THE FABRIC REASSIGNMENT IS ITS OWN OPERATOR DECISION AND ITS OWN SCOPE, carried beside the width
-// decisions rather than folded into them. Neither width decision reaches these units: srv4's names
-// 16-21 and srv1's says outright that it "does not name srv1-01..12". The reassigned identities are
-// all inside the committed width, so without this row every one of them is a required retiree that
-// no authorization permits -- which is a refusal, correctly, and not a state this change may leave
-// standing while declaring the cells.
-//
-// THE SCOPE IS AUTHORED AND THE OBLIGATION IS DERIVED, AND AN EARLIER REVISION COLLAPSED THEM
-// (review 68854). It read the scope from fabric_execution_slot_identities -- the same authority
-// fabric_purpose_retirees_for_host derives the obligation from -- so for every fabric slot the
-// permission set was DEFINITIONALLY EQUAL to the obligation set and interruption_authorization_covers
-// could never refuse. That is the substitution the standing rule below forbids in terms: permission
-// is checked OVER the obligation, never substituted for it.
-//
-// THE CONSEQUENCE WAS AN ESCAPE HATCH, NOT AN INCONVENIENCE. A later edit adding a fifth cell to
-// runner_slot_allocation would have MINTED, with no operator row anywhere, permission to mask and
-// stop a live runner on a committed slot -- approval travelling automatically with an unrelated
-// membership edit, which is precisely what gunbc.design_argument::fail_closed means by approval being external to the diff.
-// The earlier annotation stated that auto-widening as a FEATURE ("a cell added later carries the
-// same permission"), which is the tell: a sentence praising a mechanism for granting itself scope.
-//
-// SO THE CELLS ARE ENUMERATED, for the same reason srv4's surplus row enumerates rather than
-// ranges: an authored list cannot silently acquire a member. A fifth cell added tomorrow is a
-// required retiree that this authorization does not name, so the transition REFUSES until an
-// operator adds it -- which is the refusal doing its job rather than a gap.
-//
-// THE LIST IS EMPTY NOW, AND THAT IS A STATED STANDING RATHER THAN AN OVERSIGHT. The four slots this
-// row named (srv3-06, srv3-07, srv4-06, srv4-07) stopped being fabric execution members on 2026-11-09
-// under gunbc.design_ruling::srv3_srv4_fabric_slots_serve_ci, which handed every committed slot on
-// those two hosts to GitHub Actions. Leaving their unit names here would have kept minting, for slots
-// that now run CI, the one thing this module exists to gate: permission to mask and stop a live
-// runner, justified by a takeover the operator has just cancelled -- an authorization standing over
-// population it no longer covers, which is what the escape-hatch history above is about.
-//
-// THE PERMISSION IS GONE; THE OBLIGATION SIDE IS NOT. fabric_purpose_retirees_for_host still derives
-// its roster from the fabric population, so a slot that reassigns purpose inside a committed width
-// still owes a retirement -- and with this list empty nothing is permitted to satisfy it, so such a
-// transition REFUSES until an operator writes the row. That is the standing today: fabric execution
-// has members (srv1-13, srv1-14), none of them inside their host's committed width, so no host owes a
-// fabric-purpose retirement and no host holds permission for one. Re-adding a cell here is an operator
-// act, never a side effect of an edit to gunbc.runner.runner_slot_allocation.
-//
-// WHAT IS AUTHORED IS THE MEMBERSHIP, NOT THE SPELLING (review 69262). An earlier revision wrote the
-// unit names out as string literals, which forked runner_unit's name template:
-// interruption_authorization_covers compares permission against obligation as raw strings, and the
-// obligation side maps identities through runner_slot_unit_name, so editing the unit template would
-// have silently stopped the two matching -- a refusal, but one whose cause points nowhere near the
-// cause. Naming identities and mapping them through the same fold, as the scope below does, keeps the
-// property this row exists for (nothing is added without an operator edit here) and removes the second
-// name for one concept that gunbc.design_argument::single_authority calls a correctness concern rather than a style one.
 data fabric_purpose_interruption_cells: List<RunnerSlotIdentity> = []
 
 data fabric_purpose_interruption_scope: List<NonEmptyStr> = map(fabric_purpose_interruption_cells, id => runner_slot_unit_name(slot: id))
 
-// THE REASON IS AN OPTIONAL, NOT A SENTENCE WAITING TO BE WRONG. It used to be an always-present
-// string asserting "operator decision 2026-09-19 ... their runners may be taken over for the fabric
-// widening", which the 2026-11-09 ruling above makes a false statement about four slots that now run
-// CI -- and the module's own history (review 69334) shows what an unguarded reason is worth: a host
-// reaching it would have been handed permission text for a decision it never had. A permission whose
-// authorizing decision has been superseded is not a permission with a stale caption, it is no
-// permission, so the row is Absent and the composition below contributes nothing.
-//
-// AN OPERATOR RE-AUTHORIZING A FABRIC TAKEOVER WRITES BOTH HALVES: the cell into
-// fabric_purpose_interruption_cells and its decision here as Present { value: ... }. A cell without a
-// reason stays an obligation nobody is permitted to satisfy -- the transition refuses rather than
-// describing an authorization nobody granted, which is gunbc.design_argument::fail_closed's rule for a
-// failure arm.
 data fabric_purpose_interruption_reason: Optional<NonEmptyStr> = Absent {}
 
 fn host_fabric_interruption_scope(host: HostIdentity) -> List<NonEmptyStr> {
   fabric_purpose_interruption_scope |> filter(u => unit_is_owned_by_host(host: host, unit: u as String))
 }
 
-// THE SCOPE AND THE REASON COME OUT OF ONE DISPATCH, SO AN UNNAMED HOST HAS NEITHER (review 69334).
-// They used to be two functions keyed on the same host, and the reason's fallback was an unguarded
-// else returning srv4's operator_reason. Nothing was misattributed, because only srv1 and srv4 reach
-// it -- but a third host given a width authorization tomorrow would have been minted an
-// InterruptionAuthorization carrying srv4's stated reason, which is permission text travelling with
-// an unrelated edit. That is the same defect this module closes one function above for the fabric
-// scope, and gunbc.design_argument::fail_closed's rule for the arm: a failure arm must refuse, never widen.
-//
-// Returning the row itself makes the bad state unwritable rather than merely unreached: there is no
-// spelling of "this host's reason" that does not go through a row naming that host.
 type WidthDecisionAuthorization
   = WidthDecisionNamed { authorization: InterruptionAuthorization }
   | WidthDecisionUnnamed
@@ -581,19 +301,6 @@ fn host_width_interruption_scope(host: HostIdentity) -> List<NonEmptyStr> {
   }
 }
 
-// THE TWO PERMISSIONS COMPOSE AND THEIR REASONS TRAVEL WITH THEM. A host may be mid-width-transition
-// AND reassigning a purpose -- srv4 was both, until the 2026-11-09 ruling emptied the fabric part --
-// so the scope is the union and the reason names the decision that covers each part. Collapsing them
-// into one sentence would make a single row answer for two decisions taken on different days for
-// different populations, which is the fork this module's sole_constructor exists to prevent from being
-// minted casually.
-//
-// THE ANSWER IS AN OPTIONAL, BECAUSE A SCOPE WITH NO REASON ON RECORD IS NOT AN AUTHORIZATION. The
-// earlier revision returned the fabric reason from an unguarded else, so any host without a width row
-// was handed a reason it had not been granted (review 69334 records the same shape one function up).
-// With the fabric row Absent the composition can legitimately have nothing to say, and the honest
-// answer then is Absent -- interruption_authorization_for_host below turns that into a refusal rather
-// than letting a scope stand on invented permission text.
 fn host_fabric_interruption_reason(host: HostIdentity) -> Optional<NonEmptyStr> {
   if length(xs: host_fabric_interruption_scope(host: host)) == 0 {
     Absent {}
@@ -638,13 +345,6 @@ fn interruption_authorization_for_host(host: HostIdentity) -> HostInterruptionAu
   }
 }
 
-// THE STATIC "MAY BE MASKED" SET: ONE FUNCTION, CALLED BY BOTH THE GRANTS AND THE APPLY. A host's sudoers is
-// rendered before any observation, while the apply's mask set depends on observed membership and standings,
-// so the two cannot be equal at runtime. What is one fact is the superset every runtime set is drawn from:
-// the units the operator's authorization names for the host. The grants render exactly one line per unit
-// here (gunbc.runner.runner_host_grants runner_slot_retirement_mask_operations), and the apply emits a mask
-// only for a candidate inside this set (gunbc.runner.runner_slot_provision retirement_actuation_units),
-// withholding every other candidate in a typed line. An absent authorization is the empty set.
 fn host_maskable_units(host: HostIdentity) -> List<NonEmptyStr> {
   match interruption_authorization_for_host(host: host) {
     HostInterruptionAuthorizationPresent { authorization: a } => a.scope
@@ -656,75 +356,6 @@ fn unit_in_maskable_scope(scope: List<NonEmptyStr>, unit: String) -> Bool {
   any(scope, u => (u as String) == unit)
 }
 
-// THE OBLIGATION LIVES IN ITS OWN AUTHORITY, AND THIS MODULE ONLY CHECKS PERMISSION OVER IT.
-//
-// Two earlier revisions derived the required set here: first by filtering the srv4 interruption
-// scope, then by unioning that scope with the current census surplus. Both made PERMISSION an input
-// to OBLIGATION. The union closed the orphan escape for srv4's exact enumeration and still forked the
-// moment the two disagreed -- an authorization broader than the transition manufactures required
-// retirees, and one narrower leaves an identity required only while the census can still see it.
-//
-// `gunbc.runner.runner_width_transition` now owns the obligation, derived from a DECLARED prior population
-// minus the model's target. It is durable across passes by construction, because nothing in it reads
-// an observation. What remains here is the relation the review asked for:
-//
-//     transition authority -> which retirees are required
-//     authorization        -> which of those required retirees may be interrupted
-//     census               -> what is presently visible, and where the two disagree
-//     retirement readback  -> completion, per required identity
-// RETIREMENT IS NOT RELINQUISHMENT, AND THE HALF THIS MODULE CANNOT SEE IS ROSTERED RATHER THAN
-// ASSERTED (review 68807; side-analyst ruling 2026-09-19). RunnerRetirementObservation carries a
-// unit, a mask flag, a running flag and a cgroup occupancy, so RetirementComplete proves the mask
-// held, the unit stopped and the cgroup emptied -- all local. It observes no GitHub registration, so
-// it cannot prove that the former authority may no longer assign work to the identity, and the
-// dangerous state has no detector here: substrate pristine, registration live, GitHub free to
-// dispatch onto a slot a fabric cell now owns.
-//
-// AN EARLIER REVISION OF THIS BRANCH MODELLED THE SEALED JOIN AND IT WAS DELETED, which is worth
-// recording because the deletion is the honest move rather than a retreat. Nothing consumed the join
-// -- gunbc.design_argument::consumption makes a declaration with no consumer red however well modelled it is -- and the only
-// consumer available would have refused fabric-cell convergence for slots whose takeover the
-// operator has explicitly authorized (2026-09-19, all four runners live). A guard that contradicts a
-// standing decision is not a guard. The class is carried where it is countable instead:
-// gunbc.guarantee_stall.fabric_purpose_handover_registration_unobserved_stall, with the bounded
-// population and the capability that retires it.
-//
-// SO READ transition_required_retiring FOR WHAT IT IS. It names the units this transition owes a
-// retirement, and retirement is the local half. Do not read it, or RetirementComplete, as a
-// statement that GitHub has let the identity go.
-// A SLOT CAN LEAVE THE GITHUB POPULATION WITHOUT THE WIDTH MOVING, AND UNTIL NOW NOTHING SAID SO.
-//
-// required_retirees_for_host derives its set from a WIDTH TRANSITION: prior committed identities
-// minus target committed identities, so srv1's 07..12 and 14..50 at width 7 (priors 50 and 12) and srv4 empty at
-// width 21 (prior 21). That covers a slot the host stops having. It does not
-// cover a slot the host still has whose PURPOSE changed -- and gunbc.runner.runner_slot_allocation
-// reassigns exactly that: a committed index stops serving GitHub Actions and becomes a fabric
-// execution cell. The index is inside the width, so the width transition produces no retiree for it,
-// no authorization is consulted, and nothing refuses. The fabric cell's directory and cgroup slice
-// can then be established on a slot whose Actions runner is still running there.
-//
-// THIS IS NOT HYPOTHETICAL AND IT PREDATES THE WIDENING THAT EXPOSED IT. The gap opened on the srv3-06
-// canary, which was a declared fabric member while its runner stayed live (operator, 2026-09-19), and
-// gunbc#11625 widened it to the four srv3/srv4 slots. Those four are no longer the population: the
-// operator ruling of 2026-11-09 (gunbc.design_ruling::srv3_srv4_fabric_slots_serve_ci) returned them to
-// GitHub Actions, and the roster's members are srv1's. THE GAP DID NOT CLOSE WITH THEM -- it moved to
-// whatever the roster holds, which is why the obligation below is derived and this paragraph names no
-// slot as its subject.
-//
-// THE OBLIGATION IS DERIVED FROM THE FABRIC POPULATION RATHER THAN AUTHORED BESIDE IT, which is the
-// whole reason it can be trusted to keep covering. Another cell added to
-// fabric_execution_slot_identities acquires its retirement obligation with no edit here, exactly as
-// gunbc.fabric.fabric_cell_converge acquires its desired members. An authored list would have to be
-// remembered, and the evidence that it would not be is that this hole opened the first time.
-//
-// THE WIDTH IS NOW A RESOLUTION RATHER THAN AN Int (#11762), AND THIS FOLD REFUSES THROUGH IT
-// INSTEAD OF SUBSTITUTING A NUMBER. A host whose committed width does not resolve cannot say which
-// of its fabric identities it ever provisioned as a runner, so it states no obligation and carries
-// the width authority's own cause outward -- the same arm required_retirees_for_host takes.
-//
-// MEMBERSHIP IS INTERSECTED WITH THE COMMITTED WIDTH ON PURPOSE. A fabric identity outside the width
-// is not a slot the host ever provisioned as a runner, so there is no runner to retire and asserting
-// one would invent an obligation nobody owes.
 fn fabric_purpose_retirees_for_host(host: HostIdentity) -> RequiredRetirees {
   match gunbc_runner_committed_width(host: host) {
     RunnerWidthUnresolved { cause: c } =>
@@ -738,10 +369,6 @@ fn fabric_purpose_retirees_for_host(host: HostIdentity) -> RequiredRetirees {
   }
 }
 
-// THE TWO SOURCES ARE UNIONED, NOT SUBSTITUTED. A host mid-width-transition that also reassigns a
-// purpose owes both sets, and dropping either would retire fewer units than the transition requires.
-// EITHER SIDE BEING UNRESOLVED REFUSES THE WHOLE ANSWER: a partial roster read as complete would
-// retire fewer units than the transition owes, which is the silent widen gunbc.design_argument::fail_closed forbids.
 fn transition_required_retiring(host: HostIdentity) -> RequiredRetirees {
   match required_retirees_for_host(host: host) {
     RetireesUnresolved { host: h, cause: c } => RetireesUnresolved { host: h, cause: c }
@@ -754,9 +381,6 @@ fn transition_required_retiring(host: HostIdentity) -> RequiredRetirees {
   }
 }
 
-// PERMISSION IS CHECKED OVER THE OBLIGATION, NEVER SUBSTITUTED FOR IT. A required retiree the
-// authorization does not name is not dropped from the requirement -- it is reported as a retiree this
-// transition may not interrupt, which is a refusal a host can act on rather than a silence it cannot.
 type TransitionInterruptionCoverage
   = TransitionFullyPermitted { units: List<NonEmptyStr> }
   | TransitionRetireesNotPermitted { permitted: List<NonEmptyStr>, unpermitted: List<NonEmptyStr> }
@@ -778,10 +402,6 @@ type RetirementMethod
   = GracefulRetirement
   | AuthorizedDisruptiveRetirement { authorization: InterruptionAuthorization }
 
-// THE GRACEFUL METHOD IS MODELLED AND ITS EXECUTION IS EXPLICITLY UNAVAILABLE. It is the right
-// method where a workload's service commitment requires completion, and it is not implemented here.
-// Selecting it must therefore RETURN UNAVAILABLE -- never a successful no-op, and never a fabricated
-// `RetirementComplete`, which is the shape that would let an unimplemented path report success.
 type RetirementMethodAvailability
   = MethodAvailable { method: RetirementMethod }
   | MethodUnavailable { method_label: String, cause: String }
@@ -808,10 +428,6 @@ fn retirement_method_availability(
   }
 }
 
-// THE OUTCOME CARRIES THE METHOD AND THE INTERRUPTION, so a receipt can never present an
-// interrupted job as a finished one. `work_interrupted` is a fact about what happened to the
-// workload; `standing` is a fact about whether the slot is retired. They are independent: a slot can
-// be fully retired WITH work interrupted, and that is the expected outcome of this transition.
 type RetirementOutcome {
   unit: String
   method_label: String
@@ -819,8 +435,6 @@ type RetirementOutcome {
   standing: RunnerRetirementStanding
 }
 
-// AN UNAVAILABLE METHOD PRODUCES NO STANDING AT ALL. It cannot borrow the observation's answer,
-// because the observation describes a host state the unavailable method never brought about.
 type RetirementAttempt
   = RetirementAttempted { outcome: RetirementOutcome }
   | RetirementMethodRefused { unit: String, method_label: String, cause: String }
@@ -856,10 +470,6 @@ fn retirement_method_label(method: RetirementMethod) -> String {
   }
 }
 
-// THE CAP DECISION CONSUMES COMPLETION AND IS BLIND TO THE METHOD, which is the whole point of one
-// contract. There is deliberately no environment test here: a writer that asked "is this dev?" would
-// be deciding permission at the moment of enforcement, where the operator's scoped authorization
-// already decided it. A refused attempt contributes NO completion, so it keeps the raise blocked.
 fn attempt_completes_retirement(a: RetirementAttempt) -> Bool {
   match a {
     RetirementMethodRefused { unit: _, method_label: _, cause: _ } => false
@@ -882,37 +492,6 @@ fn surplus_observation_after_attempts(attempts: List<RetirementAttempt>) -> Surp
 }
 
 
-// ── THE LIVE POSTCONDITION OBSERVER ───────────────────────────────────────────────────────────
-//
-// `runner_retirement_standing` has always been able to say whether a slot is retired. Nothing could
-// tell it what the host actually looks like, so every consumer supplied a hand-authored observation
-// and the gate was blocked by construction. This is the producer, and it reads THREE INDEPENDENT
-// PROPERTIES because the standing distinguishes three states that one read cannot separate.
-//
-// WHY NOT `is-active`, WHICH IS THE OBVIOUS SINGLE READ: `inactive` is not retirement. A stopped but
-// still-present unit is restartable by the manager, and a unit whose cgroup still holds a
-// Runner.Worker is holding memory whatever its ActiveState says. So:
-//
-//   UnitFileState  -> replacement_inhibited. `masked` is the inhibit: the manager cannot start it.
-//                     Any other state means the slot can come back mid-drain, which is the condition
-//                     under which a drain never completes.
-//   LoadState      -> unit_present. `not-found` is the only reading that means the unit is gone; a
-//                     loaded-but-inactive unit is still present.
-//   ControlGroup   -> occupancy, via `cgroup.events` `populated` on the unit's cgroup. This is the
-//                     orphan check, and it is the one fact `systemctl list-units` cannot supply at
-//                     any grain.
-//
-// EVERY REFUSED READ LANDS ON `cgroup_readable: false`, WHICH IS THE UNOBSERVED ARM. That is
-// deliberate and it is the fail-closed direction: `runner_retirement_standing` tests
-// `!cgroup_readable` FIRST, so a host that would not answer any one of the three produces
-// `RetirementUnobserved` and keeps the slot's capacity charged. The alternative -- defaulting a
-// missing TasksCurrent to zero, or a missing LoadState to absent -- manufactures exactly the
-// completion this observer exists to measure.
-//
-// A REFUSED READ IS NOT AN ABSENT UNIT, and conflating them is why the property reads are not folded
-// into one "is it gone" predicate: `systemctl show` failing and `systemctl show` reporting
-// `not-found` are different facts with opposite consequences. The first blocks the raise; the second
-// advances it.
 fn observe_runner_retirement(
   transport: HostEffectTransport,
   unit: NonEmptyStr,
@@ -937,9 +516,6 @@ fn observe_runner_retirement(
   }
 }
 
-// `systemctl show` OF A NOT-FOUND OR STOPPED UNIT RETURNS EMPTY STDOUT FOR THE PROPERTY. That is
-// `SystemdPropertyBlank` at the reader, not a refused capture: UnitFileState is not `masked`,
-// ActiveState is not running, ControlGroup has no path. A refused show stays unreadable.
 type RetirementPropertyReading
   = RetirementPropertyRead { value: String }
   | RetirementPropertyUnreadable { cause: String }
@@ -952,19 +528,6 @@ fn retirement_property_text(capture: SystemdPropertyCapture) -> RetirementProper
   }
 }
 
-// THE DECISION IS SPLIT FROM THE I/O SO A WITNESS CAN REACH IT.
-//
-// This exists because the previous positive control could not have caught the defect it was supposed
-// to guard. It hand-built a `RunnerRetirementObservation` and asserted the FOLD over it, which proves
-// the fold and says nothing about whether any host can produce that record. The fold was correct and
-// the record was unreachable: the observer required `LoadState=not-found` while the actuator produced
-// `LoadState=masked`, so a suite reporting 22/22 sat on top of an actuator that could never complete a
-// single retirement.
-//
-// A witness that constructs its own subject is testing the half of the path that was never in doubt.
-// So the property READINGS -- the exact strings `systemctl show` returns -- are the boundary: a control
-// feeds `masked` and `inactive` and an absent cgroup, which is precisely what `mask --now` leaves
-// behind, and the completion it asserts is therefore a claim about a state the host actually reaches.
 fn retirement_observation_from_readings(
   unit: NonEmptyStr,
   unit_file_state: String,
@@ -979,20 +542,10 @@ fn retirement_observation_from_readings(
   }
 }
 
-// `activating` AND `deactivating` ARE RUNNING, AND THAT IS NOT PEDANTRY. A unit mid-stop still owns
-// its cgroup and its worker; reading only `active` would let the window between `systemctl stop` and
-// the last child exiting register as a stopped service, which is precisely when the orphan the
-// occupancy read exists to catch is most likely present.
 fn retirement_active_state_is_running(state: String) -> Bool {
   state == "active" || state == "activating" || state == "deactivating" || state == "reloading"
 }
 
-// THE DECISION, OVER THE TWO READINGS. The directory test answers ABSENT or not; only under an
-// existing directory does `cgroup.events` get consulted, and its `populated` key decides EMPTY or
-// POPULATED for the whole subtree. Every other reading -- a refused test, a refused or failed read,
-// a body the kernel's documented form does not admit -- is UNOBSERVED, which blocks. There is no
-// arm that reads `cgroup.procs`: a procs-only decision is the defect this fold replaced, and a
-// second path beside the events read would be a second authority for one question (gunbc.design_argument::single_authority).
 fn cgroup_occupancy_from_reads(
   directory_test: HostOperationOutcome,
   events_read: HostOperationOutcome,
@@ -1023,20 +576,10 @@ fn cgroup_occupancy_from_reads(
   }
 }
 
-// AN EMPTY ControlGroup IS ABSENCE, NOT DOUBT. systemd reports a blank path for a unit that has no
-// workload cgroup -- stopped, not-found, or never started. Plan 35233964848 read srv1-22..50 as
-// RetirementUnobserved on that blank, so mask --now was withheld for the exact trees the membership
-// reconcile had already named REMOVE. A refused property read stays unobserved; a successfully read
-// empty path is CgroupAbsent.
 fn control_group_property_means_cgroup_absent(value: String) -> Bool {
   trim(s: value) == ""
 }
 
-// THE I/O HALF. It performs at most two reads and decides nothing: the second read is skipped when the
-// directory test says the cgroup is gone, because there is no file to read and a refusal there would
-// be reported as doubt about a question already answered. The second read is `cgroup.events` of the
-// unit's own cgroup, whose `populated` key the kernel computes over the descendants too -- so one
-// read covers the subtree without this module walking it.
 fn observe_slot_cgroup_occupancy(
   transport: HostEffectTransport,
   unit: NonEmptyStr,
@@ -1083,10 +626,6 @@ fn retirement_observation_unreadable(unit: NonEmptyStr, cause: String) -> Runner
   }
 }
 
-// EVERY REQUIRED RETIREE GETS ITS OWN OBSERVATION. The standings list is per-unit because the cap
-// gate's `retirement_evidence_covers` is an identity join: a count of completed retirements cannot
-// say WHICH ones completed, and a required retiree omitted from the list must surface as missing
-// evidence rather than be covered by somebody else's success.
 fn observe_retirement_standings(
   transport: HostEffectTransport,
   units: List<NonEmptyStr>,
@@ -1095,45 +634,6 @@ fn observe_retirement_standings(
 }
 
 
-// ── THE REMOVAL REALIZATION: FOUR ANSWERS, ONE OF WHICH DELETES ───────────────────────────────
-//
-// `MemberRemoved` is the MEMBERSHIP answer -- this tree is outside the desired population -- and it is
-// correct as it stands. What was missing is that its REALIZATION was total in the wrong way: every
-// admitted removal became `RemoveDirectoryTree` immediately, consulting ownership and provenance but
-// never cgroup occupancy, replacement inhibition, or retirement completion.
-//
-// THE EXACT UNSAFE STATE THAT ADMITS, and it is reachable rather than theoretical: a slot outside the
-// desired width, in the host's grammar, whose `.runner` is absent or ephemeral, which is neither
-// active nor enabled, but under whose cgroup a Runner.Worker, claim_executor or gunbc process still
-// survives. Ownership answers `Owned`, membership answers `MemberRemoved`, and the plan deletes the
-// working tree out from under live processes. `mask --now` makes that state MORE reachable, not less:
-// it produces exactly "inactive and disabled" and says nothing about whether the children exited.
-//
-// FOUR DISPOSITIONS, SEPARATING PERMISSION FROM MEASUREMENT FROM EFFECT:
-//
-//   RemovalRetirementRefused    -- no permission to interrupt this unit. No mask, no rm. A required
-//                                 retiree nobody may touch is a refusal to act, never an omission.
-//   RemovalActuationRequired    -- permitted and not yet retired. Emits the mask on THIS pass and no
-//                                 deletion, because the postcondition cannot be established in the
-//                                 same breath as the action that is supposed to bring it about.
-//                                 THE PRODUCTION OBSERVER ALWAYS SUPPLIES STANDINGS, so "no standing"
-//                                 is a fixture shape, not a live one: a live first pass reads
-//                                 RetirementPendingDrain (replacement not inhibited) and must still
-//                                 actuate, or mask --now is unreachable on the fleet route.
-//   RemovalRetirementPending    -- permitted, and the readback is UNOBSERVED (ambiguous). No mask,
-//                                 no deletion. A slot whose cgroup or properties could not be read
-//                                 stays withheld.
-//   RemovalTeardownAuthorized   -- an exact `RetirementComplete` for THIS unit. Only here does a tree
-//                                 get deleted.
-//
-// THE TWO-PASS BEHAVIOUR IS A CONSEQUENCE RATHER THAN A SCHEDULE. Pass one finds no standing and emits
-// masks; pass two independently reobserves and only then can any identity reach teardown. Nothing
-// needs to remember that it is "the second pass" -- the disposition is a function of what the host
-// currently reports, so a host that regresses simply stops authorizing deletion again.
-//
-// TREE CLEANUP AND CAP RAISING ARE SIBLINGS, NOT A CHAIN. Both consume the same completed standings;
-// neither is evidence for the other. A deleted tree does not authorize a raise, and a raise does not
-// authorize a deletion.
 type SlotRetirementEvidence
   = SlotRetirementEvidenceAbsent { cause: String }
   | SlotRetirementEvidencePresent {
@@ -1187,33 +687,10 @@ fn slot_removal_realization(
       }
   }
 }
-//
-// `mask --now` IS THE WHOLE ACTUATION, AND IT IS ONE OPERATION RATHER THAN TWO ON PURPOSE.
-//
-// The retirement contract's first obligation is to INHIBIT REPLACEMENT, because an ephemeral JIT
-// runner exits after one job and is restarted by its manager -- so a slot that is merely stopped
-// comes back and the drain never completes. `mask` links the unit name to /dev/null, which refuses
-// activation whatever requests it: the manager, a dependency, or a hand at a terminal. A `disable`
-// would not do this at all for a template instance with no [Install] symlinks to remove, and it
-// would additionally DESTROY enablement state that `unmask` leaves intact -- which is why the
-// rollback for this transition is `unmask` and not `enable`.
-//
-// `--now` ADDS THE STOP, AND THAT IS THE INTERRUPTION THE AUTHORIZATION PAYS FOR. Masking without
-// it is the graceful inhibit, whose drain this module declares unavailable; masking WITH it ends
-// whatever job the slot is currently running. So this function is reachable only through the
-// authorization check below, and it is deliberately not exported as a bare argv anyone can call.
-//
-// ORDERING WITHIN THE PAIR IS WHY THE SINGLE VERB MATTERS: masking and stopping as two operations
-// leaves a window between them in which the manager restarts the slot the stop just ended, and the
-// retirement silently regresses. `mask --now` closes the window in one systemd transaction.
 type RetirementActuation
   = RetirementActuationAuthorized { unit: NonEmptyStr, operation: HostOperation }
   | RetirementActuationRefused { unit: String, cause: String }
 
-// PERMISSION IS CHECKED HERE, ONCE, AGAINST THE SAME AVAILABILITY FOLD THE PURE MODEL USES. The
-// actuator does not get its own coverage test: a second predicate over the same authorization is a
-// second place for the two to disagree about which units may be interrupted, and the one that
-// disagrees loudly is the one that never runs.
 fn authorized_retirement_actuation(
   auth: InterruptionAuthorization,
   unit: NonEmptyStr,
@@ -1229,27 +706,6 @@ fn authorized_retirement_actuation(
   }
 }
 
-// ── THE OBSERVATION THE FLEET ROUTE CONSUMES; THE MUTATION BELONGS TO THE REVIEWED ARTIFACT ───
-//
-// AN EFFECTFUL `perform_transition_retirement` WAS WRITTEN HERE AND IS DELETED RATHER THAN WIRED.
-//
-// It masked covered identities, consumed each actuation outcome, reobserved, and returned evidence --
-// and every one of those is right except that it MUTATES. There is no position in the fleet-converge
-// transaction where an actuator like that may be called: during planning it would mutate the host the
-// plan is describing; before the locked apply script it would mutate outside the reviewed artifact;
-// after it, it would be a second, unreviewed actuator; and from live_deploy it would be a parallel
-// retirement authority beside the `MemberRemoved` route. Adding a caller to cure its zero-caller count
-// would have produced exactly one of those four.
-//
-// THE `mask --now` IS ALREADY A RENDERED OPERATION AND ALWAYS WAS. `slot_removal_realization` answers
-// `RemovalActuationRequired`, `runner_slot_provision_plan` renders that into `retirement_scripts`, and
-// `slot_apply_lines` emits those before any teardown. So the mutation is inside the hashed, reviewed
-// plan and is executed only by fleet apply after it reobserves the same subject. A second executable
-// path to the same effect is the thing this branch has been repeatedly warned about.
-//
-// WHAT SURVIVES IS THE OBSERVATION HALF, which mutates nothing and is what the request was missing.
-// The completion bar was never "this function has a caller" -- it is "the sole production route
-// consumes this evidence".
 fn observe_transition_retirement_evidence(
   transport: HostEffectTransport,
   host: HostIdentity,
@@ -1274,16 +730,6 @@ fn observe_transition_retirement_evidence(
   }
 }
 
-// COVERAGE IS OVER UNITS THIS OBSERVATION HAS NOT COMPLETED. A required retiree whose standing
-// this run reads as RetirementComplete (masked and stopped) is met for this plan; it is not
-// subtracted from the durable obligation and it is not named against a stored run id. An unmask
-// later is a different observation and returns the unit to the coverage demand. Units this run
-// has not completed still refuse the whole transition if any of them is outside the grant —
-// retiring only the covered remainder would release ceilings against a population still running.
-// AN UNRESOLVED OBLIGATION IS NOT A FULLY PERMITTED ONE. Coverage is a decision over a set, and a
-// host with no derivable set has nothing to cover -- which under the previous List shape arrived
-// here as the empty set and therefore as TransitionFullyPermitted: the strongest possible answer,
-// reached because nothing could be asked.
 fn outstanding_required_retirees(
   required: List<NonEmptyStr>,
   standings: List<RunnerRetirementStanding>,
@@ -1322,23 +768,6 @@ fn transition_retirement_admission_over(
 }
 
 
-// ── THE BASELINE ROWS THAT BIND RETIREMENT INTO THE PLAN/APPLY SUBJECT ────────────────────────
-//
-// THREADING EVIDENCE TO THE RENDERER IS ONLY HALF OF CONSUMPTION. `observed_baseline_text` feeds the
-// member-set fingerprint that apply compares against the reviewed artifact, and it destructured the
-// retirement evidence WITHOUT USING IT. So the fingerprint was blind to retirement: a plan built while
-// a unit read `RetirementComplete` carried a teardown for it, and an apply that reobserved the same
-// unit as POPULATED produced an identical fingerprint, admitted, and executed `rm -rf` against a live
-// tree. The drift that matters most to this transaction was the one drift the binding could not see.
-//
-// THE ROWS CARRY STABLE TYPED FACTS AND NOTHING ELSE: the unit identity and its disposition. Causes
-// are deliberately excluded -- they are rendered explanation, they move when prose is edited, and a
-// fingerprint that changed because a sentence changed would train reviewers to re-approve noise.
-// Equally, a fingerprint that ignores a disposition change is a stale-plan admission.
-//
-// AN ABSENT EVIDENCE IS ITS OWN ROW rather than no row: "no retirement was observed" and "retirement
-// was observed and everything is pending" are different subjects, and a plan built under one must not
-// admit against the other.
 fn retirement_standing_wire(s: RunnerRetirementStanding) -> String {
   match s {
     RetirementComplete { unit: _ } => "complete"
@@ -1347,9 +776,6 @@ fn retirement_standing_wire(s: RunnerRetirementStanding) -> String {
   }
 }
 
-// THE ONE INVERSE OF retirement_standing_wire. A wire text is decoded by asking which standing renders
-// to it, so no second copy of the encoding exists; text no standing renders to is undecodable, never a
-// default. The cause carried is the decode's own: the plan text holds the wire, not the original cause.
 type RetirementWireDecode
   = RetirementWireDecoded { standing: RunnerRetirementStanding }
   | RetirementWireUndecodable { unit: String, wire: String }
@@ -1366,9 +792,6 @@ fn retirement_standing_from_wire(unit: String, wire: String) -> RetirementWireDe
   }
 }
 
-// THE MONOTONE ORDER. Teardown is rendered from a plan-time RetirementComplete and apply re-checks
-// nothing, so only planned pending / observed complete may drift: it under-actuates (the plan withheld
-// that teardown and still does). Every other pair is explicit so a new standing cannot inherit an answer.
 fn retirement_standing_admits_drift(planned: RunnerRetirementStanding, observed: RunnerRetirementStanding) -> Bool {
   match planned {
     RetirementComplete { unit: _ } => match observed {
@@ -1389,11 +812,6 @@ fn retirement_standing_admits_drift(planned: RunnerRetirementStanding, observed:
   }
 }
 
-// THE EVIDENCE'S PRESENCE IS A PREMISE OF ACTUATION; ITS PER-UNIT STANDINGS ARE A SEPARATE FAMILY.
-// Teardown is rendered from a plan-time RetirementComplete and the apply script re-checks nothing, so
-// a standing that moved is judged unit by unit (fleet_converge_plan, retirement drift admission)
-// rather than hashed with the rest of the identity: planned pending / observed complete only
-// under-actuates, and every other change must refuse naming the unit.
 fn retirement_baseline_header_rows(evidence: SlotRetirementEvidence) -> List<String> {
   match evidence {
     SlotRetirementEvidenceAbsent { cause: _ } => ["retirement:absent"]
@@ -1409,13 +827,6 @@ fn retirement_unit_standing_rows(evidence: SlotRetirementEvidence) -> List<Strin
   }
 }
 
-// THE TRANSITION'S OWN IDENTITY IS BOUND TOO, so a plan for one transition cannot admit against a
-// reobservation of a different one whose standings happen to look similar. The required set is the
-// transition's observable content: a changed prior width or target changes these rows even when every
-// disposition is unchanged.
-// THE UNRESOLVED OBLIGATION IS ITS OWN ROW rather than no row, for the reason the note above gives
-// about absent evidence: a plan built while a host's obligation was underivable must not fingerprint
-// identically to one built while the host had converged to nothing required.
 fn transition_baseline_rows(host: HostIdentity) -> List<String> {
   match transition_required_retiring(host: host) {
     RetireesUnresolved { host: uh, cause: _ } =>
@@ -1424,12 +835,6 @@ fn transition_baseline_rows(host: HostIdentity) -> List<String> {
   }
 }
 
-// ── Batched readings: one show and one events read for every retiree ──────────────────────────────
-
-// ONE READ OF EVERY RETIREE'S `cgroup.events`, AS ITS HOST ANSWERED IT. `CgroupEventsBatchRead`
-// carries the whole `FILE:LINE` stdout of extdeps.tools.grep grep_fixed_string_in_tree_argv over
-// the `populated` key; `CgroupEventsBatchUnread` is a batch that never ran or was refused, which
-// leaves every retiree with a live cgroup unobserved.
 type CgroupEventsBatch
   = CgroupEventsBatchRead { stdout: String, stderr: String }
   | CgroupEventsBatchUnread { cause: String }
@@ -1438,14 +843,6 @@ fn retirement_cgroup_events_path(control_group: String) -> NonEmptyStr {
   cgroup_v2_events_path(cgroup_path: join([cgroup_v2_mount_point as String, trim(s: control_group)], "") as NonEmptyStr)
 }
 
-// THE DECISION OVER A BATCHED READ, and the same four answers as cgroup_occupancy_from_reads. A blank
-// ControlGroup is absence (control_group_property_means_cgroup_absent), so no file is consulted.
-// Otherwise the unit's answer is ONLY the lines prefixed by its own events path, decoded by the kernel
-// file's own decoder -- so a duplicated or malformed key still refuses. A path with NO line is
-// UNOBSERVED, never empty and never absent: grep is silent both for a file that vanished and for one it
-// could not open, and the directory test that discriminated those in the per-unit read is exactly the
-// round trip this batch removes. A cgroup that vanished between the show and the read is therefore a
-// one-observation delay, in the fail-closed direction.
 fn cgroup_occupancy_from_batched_events(control_group: String, batch: CgroupEventsBatch) -> CgroupOccupancy {
   if control_group_property_means_cgroup_absent(value: control_group) {
     CgroupAbsent
@@ -1468,16 +865,6 @@ fn cgroup_occupancy_from_batched_events(control_group: String, batch: CgroupEven
   }
 }
 
-// THE ROOT ONE READ CAN COVER, AND WHY IT IS NOT THE UNIT'S OWN CGROUP PATH. systemd escapes the
-// runner slice's name, so every retiree's `ControlGroup` carries a `\x2d` component
-// (extdeps.systemd systemd_name_component_is_escaped) -- and the fleet's typed argv edge REFUSES a
-// backslash rather than quoting it (gunbc.fleet.fleet_known_hosts_anchor portable_remote_word_char_allowed),
-// which is the wall working. Naming those paths in an argv therefore cannot execute at all, so the
-// read is rooted at the deepest ancestor with NO escaped component: for
-// `/system.slice/system-actions\x2drunner.slice/<unit>` that is `/sys/fs/cgroup/system.slice`. The
-// tree read finds each unit's file under it and PRINTS the real escaped path, which is output rather
-// than argv, so the keying by retirement_cgroup_events_path is unaffected. A wider root means a wider
-// walk, never a different answer for a retiree.
 type CgroupRootScan {
   components: List<String>
   stopped: Bool
@@ -1495,10 +882,6 @@ fn retirement_cgroup_unescaped_root(control_group: String) -> String {
   join(concat([cgroup_v2_mount_point as String], scan.components), "/")
 }
 
-// ONE ROOT, OR A TYPED REASON THERE IS NOT ONE. Every retiree of a host sits under the same runner
-// slice, so the roots agree and one read serves them all. Roots that DISAGREE are not folded into
-// their common ancestor: that would silently widen the walk to `/sys/fs/cgroup` on a population this
-// module does not understand, so it is reported and the caller leaves those retirees unobserved.
 type CgroupEventsReadRoot
   = CgroupEventsReadRootNone
   | CgroupEventsReadRootOne { root: NonEmptyStr }

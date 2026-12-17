@@ -1,5 +1,9 @@
 module test.claim.training_reconciliation_witness
 
+import std.durable_exclusive_hold { hold_fence_of }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
+import std.durable_compare_and_set { cas_generation_first }
+
 import product.training.attempt_graph {
   TrainingRunAttemptGraph, AttemptGraphAdmission,
   AttemptGraphAdmitted, AttemptGraphRefused,
@@ -259,9 +263,6 @@ fn desired_fixture() -> TrainingRunDesired<NonEmptyStr>? {
   }
 }
 
-// TWO ATTEMPTS: an initial one and an infrastructure retry of it. This is the ordinary shape the
-// grain witnesses below depend on -- across these two attempts, a failure then a success is
-// history, not a contradiction.
 fn graph_fixture(s: TrainingRunSubject<NonEmptyStr>) -> TrainingRunAttemptGraph<NonEmptyStr>? {
   match admit_attempt_graph(
     subject: s,
@@ -453,6 +454,7 @@ fn grant_for(
             resource: "lease-1",
             resource_fingerprint: h(s: "slice-1"),
             generation: 9),
+          acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
           issued_at: "2026-08-28T01:00:00Z",
           maximum_liability: money_amount_micro(count: 1000000),
         },
@@ -502,9 +504,6 @@ fn claim_for(
   }
 }
 
-// THE CLAIMS THE ORDINARY FIXTURE CARRIES: one per attempt the graph holds, each on its own
-// transition. Without them every witness below would additionally report attempt-without-claim,
-// which is a real blocker and would make the grain assertions unreadable.
 fn both_claims(
   s: TrainingRunSubject<NonEmptyStr>,
 ) -> List<TrainingExecutionClaim<NonEmptyStr>> {
@@ -545,8 +544,6 @@ fn join_control(
   }
 }
 
-// A FIXTURE THAT CANNOT ADMIT ITS CONTROL JOIN REPORTS A BLOCKER NO WITNESS BELOW ASSERTS, so a
-// broken fixture reddens rather than quietly satisfying an assertion about something else.
 fn reconcile_with(
   c: TrainingRunEvidenceComposition<NonEmptyStr>,
   claims: List<TrainingExecutionClaim<NonEmptyStr>>,
@@ -568,10 +565,6 @@ fn reconcile(c: TrainingRunEvidenceComposition<NonEmptyStr>) -> TrainingRunDispo
   reconcile_with(c: c, claims: both_claims(s: c.readback.subject))
 }
 
-// THE GRAIN WITNESS, AND THE ONE AN EARLIER REVISION OF THIS MODULE GOT BACKWARDS. Attempt e1
-// failed and attempt e2 succeeded. That is the ordinary local-model-to-Opus escalation history this
-// programme exists to record. Reading it as a contradiction -- which a run-grain fold does -- would
-// refuse exactly the evidence the escalation model is built to keep.
 test fn a_failure_then_a_success_across_two_attempts_is_history_not_a_conflict() -> Bool {
   match desired_fixture() {
     none => false
@@ -592,8 +585,6 @@ test fn a_failure_then_a_success_across_two_attempts_is_history_not_a_conflict()
   }
 }
 
-// THE SAME EVIDENCE AT ONE ATTEMPT IS A CONTRADICTION. e1 reports both success and failure: one
-// producer emitted two incompatible receipts about one try, and no lineage explains it.
 test fn one_attempt_reporting_success_and_failure_is_a_terminal_conflict() -> Bool {
   match desired_fixture() {
     none => false
@@ -611,9 +602,6 @@ test fn one_attempt_reporting_success_and_failure_is_a_terminal_conflict() -> Bo
   }
 }
 
-// TWO ATTEMPTS PRODUCING DIFFERENT ARTIFACTS IS NOT A CONFLICT -- it is two attempts. It becomes
-// completion ambiguity only when BOTH qualify as completions, which is a different fact with a
-// different name, and the fold must not report it as an output conflict.
 test fn different_attempts_with_different_digests_is_not_an_output_conflict() -> Bool {
   match desired_fixture() {
     none => false
@@ -640,8 +628,6 @@ test fn different_attempts_with_different_digests_is_not_an_output_conflict() ->
   }
 }
 
-// ONE ATTEMPT WITH TWO DIFFERENT DIGESTS IS A CONFLICT, because one try produced one artifact and
-// two receipts disagree about which. Same shape as the pair above, one attempt identity apart.
 test fn one_attempt_with_two_digests_is_an_output_conflict() -> Bool {
   match desired_fixture() {
     none => false
@@ -662,16 +648,6 @@ test fn one_attempt_with_two_digests_is_an_output_conflict() -> Bool {
   }
 }
 
-// FIVE SUCCESSFULLY ENUMERATED EMPTY POPULATIONS ARE NOT A CONVERGED RUN. There is no contradiction
-// anywhere in this input, which is exactly why an empty blocker population cannot be the test for
-// convergence: this is a run nobody has started.
-//
-// THE ASSERTION NARROWED WHEN THE CONTROL COMPOSITION LANDED, and the earlier form of this witness
-// is why it is written this way now. It asserted "execution-required" over the ordinary two-attempt
-// fixture, which was true only while the fold could not see whether anything had been claimed.
-// ExecutionRequired now means NOTHING IS COMMITTED AND NOTHING IS RUNNING, so the fixture has to be
-// a run with no attempts and no claims -- otherwise the witness would be asserting that a run with
-// two live claims should have a third trainer started.
 fn empty_graph_composition(
   d: TrainingRunDesired<NonEmptyStr>,
 ) -> TrainingRunEvidenceComposition<NonEmptyStr>? {
@@ -724,10 +700,6 @@ test fn no_attempts_and_no_claims_over_empty_populations_requires_execution() ->
   }
 }
 
-// A CUT FROM ANOTHER SWEEP CANNOT ORDER THESE POPULATIONS. The subject matches, the cut is
-// well-formed and its sweep really happened -- and its receipts name enumerations that produced
-// different populations. Without this join, three receipts agreeing about an attempt identity could
-// be collectively about nothing.
 test fn a_cut_naming_another_sweeps_receipts_is_refused_per_axis() -> Bool {
   match desired_fixture() {
     none => false
@@ -765,9 +737,6 @@ test fn a_cut_naming_another_sweeps_receipts_is_refused_per_axis() -> Bool {
   }
 }
 
-// A CUT CANNOT CLAIM A STAGE THAT NEVER RAN. An axis nobody enumerated cannot have been part of the
-// sweep, so this is a producer reporting work it did not do -- a stronger defect than a receipt
-// mismatch, and it gets its own refusal rather than being folded into one.
 test fn a_cut_over_a_never_attempted_axis_is_refused() -> Bool {
   match desired_fixture() {
     none => false
@@ -804,7 +773,6 @@ test fn a_cut_over_a_never_attempted_axis_is_refused() -> Bool {
   }
 }
 
-// A RUNNING PROCESS WITH NO TERMINAL IS IN PROGRESS, not a contradiction and not a failure.
 test fn a_running_process_with_no_terminal_is_in_progress() -> Bool {
   match desired_fixture() {
     none => false
@@ -822,9 +790,6 @@ test fn a_running_process_with_no_terminal_is_in_progress() -> Bool {
   }
 }
 
-// A SUCCEEDED ATTEMPT WITH NO OUTPUT IS A BLOCKER, and it is reportable ONLY because the cut
-// establishes that outputs were enumerated after terminals. Without that ordering this is an
-// earlier read, not a missing artifact -- which is why the composition is the door.
 test fn a_success_with_no_output_under_an_ordered_sweep_is_blocked() -> Bool {
   match desired_fixture() {
     none => false
@@ -842,9 +807,6 @@ test fn a_success_with_no_output_under_an_ordered_sweep_is_blocked() -> Bool {
   }
 }
 
-// THE POSITIVE CONTROL: one completion candidate, no blockers, converged, and the completion names
-// the attempt that produced it. Without this every refusal above would be satisfied by a fold that
-// blocked unconditionally.
 test fn a_single_clean_completion_converges_and_names_its_attempt() -> Bool {
   match desired_fixture() {
     none => false
@@ -872,10 +834,6 @@ test fn a_single_clean_completion_converges_and_names_its_attempt() -> Bool {
   }
 }
 
-// AN ATTEMPT THE GRAPH HOLDS WITH NO EXECUTION CLAIM IS A CONTROL-STATE DEFECT, NOT A REASON TO
-// LAUNCH. This is exactly the state a retrospective writer produces -- an attempt recorded after the
-// process started, with nothing durable inhibiting a second launch -- and the previous fold answered
-// it with "execution required", which is an instruction to start another trainer.
 test fn an_attempt_with_no_execution_claim_blocks_rather_than_requiring_execution() -> Bool {
   match desired_fixture() {
     none => false
@@ -897,9 +855,6 @@ test fn an_attempt_with_no_execution_claim_blocks_rather_than_requiring_executio
   }
 }
 
-// A COMMITTED CLAIM WITH NO DISPATCH RECEIPT IS NOT A REASON TO START A NEW EXECUTION -- it is a
-// reason to dispatch THE SAME ONE. Folding it into ExecutionRequired is how a controller that died
-// between commitment and launch produces a second attempt on the next pass.
 test fn a_committed_undispatched_claim_asks_for_dispatch_not_a_new_execution() -> Bool {
   match desired_fixture() {
     none => false
@@ -918,9 +873,6 @@ test fn a_committed_undispatched_claim_asks_for_dispatch_not_a_new_execution() -
   }
 }
 
-// A DISPATCHED CLAIM WITH NO OBSERVED PROCESS IS A DIFFERENT STATE WITH A DIFFERENT REMEDY: wait for
-// the observer, do not re-dispatch. One axis apart from the witness above, and the two were one
-// absorbing arm before the control record carried a dispatch receipt.
 test fn a_dispatched_claim_awaiting_a_process_observation_is_launch_pending() -> Bool {
   match desired_fixture() {
     none => false
@@ -943,9 +895,6 @@ test fn a_dispatched_claim_awaiting_a_process_observation_is_launch_pending() ->
   }
 }
 
-// A RUNNING PROCESS STILL OUTRANKS A CLAIM. The claim says a launch was authorized; the process
-// observation says one is running, and confusing the two would let control state inhabit the
-// observed-world arm -- the one thing the readback discipline forbids.
 test fn a_running_process_outranks_a_dispatched_claim() -> Bool {
   match desired_fixture() {
     none => false
@@ -975,11 +924,6 @@ fn launch_claim_count(v: TrainingRunDisposition<NonEmptyStr>) -> Nat {
   }
 }
 
-// EVERY UNDISPATCHED CLAIM IS REPORTED, NOT ONLY THE FIRST. Two lawful transitions -- an initial and
-// a retry -- are both awaiting a launch. Reporting one would have a caller dispatch it and read the
-// run as handled, which is the first-wins defect this lane already repaired once in the readback
-// binder. Without this control the disposition witnesses above are satisfied by a fold that drops
-// the tail.
 test fn every_undispatched_claim_is_reported_not_only_the_first() -> Bool {
   match desired_fixture() {
     none => false
@@ -997,8 +941,6 @@ test fn every_undispatched_claim_is_reported_not_only_the_first() -> Bool {
   }
 }
 
-// AN UNDISPATCHED CLAIM BESIDE A DISPATCHED ONE ASKS FOR DISPATCH, and reports only the claim that
-// still needs one. Answering "pending" here would wait forever on a launch nobody made.
 test fn an_undispatched_claim_outranks_a_dispatched_one_and_reports_only_itself() -> Bool {
   match desired_fixture() {
     none => false

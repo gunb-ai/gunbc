@@ -1,16 +1,5 @@
 module gunbc.integration_concern.host_seam_evaluator_answer_body_has_no_shared_binding
 
-// A HOST SEAM'S REALIZATION HAS ONE SELECTED IDENTITY AND TWO ANSWER BODIES. The plan
-// gunbc.plans.host_seams_realize_by_identity (section 1) asks for the realization to be "generated once into a table
-// that both realizers consume"; what exists is one generated table for the SELECTION (std.host_seam_realization,
-// derived from std.primitive_projection's HostRealizedSeam rows) and two independently authored implementations for
-// the same row: the Rust target renders the `bytes_octets` literal in src/v1/runtime_rust.dag, and the evaluator's
-// dynamic arm (v2.compiler.eval::v2_eval_realize_bytes_octets) folds the octets itself. There is no route from .dag
-// to the host runtime -- src/v1/stage0's interpreter arms are host Rust, not .dag callables -- so the evaluator
-// cannot consume the emitted binding, and the two bodies can drift without either side noticing. Recorded at the
-// v2-lane ruling of 2026-12-08 on PR #17613: done-when (c) stays UNMET while a hand-written evaluator answer sits
-// beside the emitted binding, and the shared binding's HOME is an open question this lane does not decide.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }

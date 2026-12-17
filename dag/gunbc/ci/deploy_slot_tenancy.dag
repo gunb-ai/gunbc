@@ -12,32 +12,8 @@ import gunbc.runner.runner_group_restriction_observation {
 }
 import gunbc.ci.deploy_route_requirement { DeployRouteJobTenancy, SharesJobUidWithPullRequestJobs, SoleTenantOfJobUid }
 
-// ── THE SLOT THAT TAKES ONLY MAIN-PINNED DEPLOY DISPATCHES ──────────────────────────────────────
-// gunbc.ci.deploy_route_requirement requires the host-root effects of a deploy to run where no pull
-// request job shares the job uid. Three walls make a slot such a tenant, and no two of them do:
-//   * ADMISSION: a runner group restricted to exactly one workflow at the default branch
-//     (gunbc.runner.runner_group_restriction_observation RestrictedRunnerGroup, minted only by
-//     reading the org's groups back). A label alone does not admit or refuse: selection is set
-//     membership (runner_labels_satisfy_selector), so any workflow may name any label; the group is
-//     what refuses a pull request workflow.
-//   * ISOLATION: a job uid no pull request slot runs as. The group controls what is scheduled onto
-//     the slot, not whether a same-uid job in ANOTHER slot reaches this slot's in-run ssh-agent or
-//     the _work/_temp/fleet-ssh-mux socket, so admission without a distinct uid leaves the arm open.
-//   * CONFIDENTIALITY: no other slot's job user can reach the slot's tree or the listener's state in it.
-//     The listener writes its registration and its RSA key under the tree (extdeps.github.actions_runner
-//     actions_runner_state_paths), and a process holding them IS that runner to GitHub: it can open a
-//     session and take the restricted group's next job, admission and uid notwithstanding. srv1 read
-//     2026-10-30 after L2 run 41055515944: srv1-02's tree 0755 under UMask=0022, its .credentials_rsaparams
-//     0644 and readable as ghrunner (gunbc.recurring_failure_mode
-//     a_slot_isolated_by_uid_leaves_its_runner_credentials_readable_by_other_uids).
-// gunbc.plans.srv1_deploy_principal_split (deleted 2026-11-08), D3 precondition.
-
-// The runner group and the runner label are one string: the label the deploy job selects is the group that
-// restricts who may use it.
 data deploy_slot_runner_group_name: NonEmptyStr = "gunbc-deploy"
 
-// The job uid of the deploy slot, distinct from srv1's pull request job uid. Its grants are the
-// narrow per-unit set only; the administrator edge, not this account, holds host-root reach.
 data deploy_slot_job_user: NonEmptyStr = "ghdeploy"
 
 fn deploy_slot_selected_workflow() -> NonEmptyStr {
@@ -48,21 +24,6 @@ fn deploy_slot_selected_workflow() -> NonEmptyStr {
   ], "") as NonEmptyStr
 }
 
-// THE GROUP'S ID, AS THE ENSURE RUN THAT CREATED IT READ IT BACK. GitHub assigns the id at creation,
-// so the repository cannot author it; it reaches the slot's registration only through this receipt of
-// gunbc.runner.runner_group_restriction_ensure_run (its `microvm-runner-group=created` line, uploaded
-// as the run's microvm-runner-group-ensure-receipts artifact), committed as a row because the slot's
-// drop-in is rendered before any job runs. The row records an observation; it admits nothing. The
-// deploy route's admission stays deploy_slot_observed_tenancy over a live read.
-//
-// THE ID IS TRANSCRIBED, AND THIS IS THE BOUNDARY THAT ADMITS IT. The guard below catches a receipt for
-// another group name or another workflow, but not the group being deleted and recreated under the same
-// name with a new id. A slot rendered from this row would then register with the old id. The expected
-// answer is that the JIT registration is refused for a group that no longer exists, so the slot fails to
-// register visibly; that is inferred from the API taking a group id, not yet observed. What retires this
-// row is a read of the slot's group from the org's runner groups at render time; the in-job read
-// (gunbc.live_deploy.apply microvm_controller_install_admission_wet) happens after the drop-in is rendered, so it
-// cannot.
 type RunnerGroupEnsureReceipt {
   run_id: NonEmptyStr
   observed_at: NonEmptyStr
@@ -79,9 +40,6 @@ data deploy_slot_runner_group_ensure_receipt: RunnerGroupEnsureReceipt = RunnerG
   selected_workflow: "gunb-ai/gunbc/.github/workflows/fleet-converge.yml@refs/heads/main",
 }
 
-// The id only when the receipt is for THIS group restricted to THIS workflow: a rename of the group
-// or of the workflow makes the row a receipt for something else, and it refuses rather than
-// registering the slot into a group nobody re-read.
 fn deploy_slot_runner_group_id(receipt: RunnerGroupEnsureReceipt) -> JitRunnerGroupId? {
   if (receipt.name as String) == (deploy_slot_runner_group_name as String)
     && (receipt.selected_workflow as String) == (deploy_slot_selected_workflow() as String) {
@@ -91,20 +49,11 @@ fn deploy_slot_runner_group_id(receipt: RunnerGroupEnsureReceipt) -> JitRunnerGr
   }
 }
 
-// ── THE THIRD WALL, JUDGED PER PATH ─────────────────────────────────────────────────────────────
-// Each private path is judged on what the host holds at it and at every ancestor, never inferred from
-// the tree's mode: a file written under the old umask keeps its 0644 inside a directory chmodded later,
-// and a later widening of the directory must fail on the file, not pass on the directory.
-// An absent path is private: nothing there can be read. It is a reading only when the directory that
-// would hold it was listed, so absence is observed, never assumed from a failed read.
 type DeploySlotPathReading
   = DeploySlotPathRead { path: NonEmptyStr, directory: Bool, ownership: FileOwnership, mode: FileMode }
   | DeploySlotPathAbsent { path: NonEmptyStr }
   | DeploySlotPathUnread { path: NonEmptyStr, reason: String }
 
-// Another slot's job user as id(1) reports it: the uid and EVERY group the account database gives it,
-// observed rather than declared, since a group the host grants and the model omits is a group that can
-// read.
 type DeploySlotJobUserIdentity
   = DeploySlotJobUserRead { user: NonEmptyStr, uid: Int, gids: List<Int> }
   | DeploySlotJobUserUnread { user: NonEmptyStr, reason: String }
@@ -142,9 +91,6 @@ fn deploy_slot_path_reading_at(readings: List<DeploySlotPathReading>, path: Stri
     })
 }
 
-// A PATH IS REACHABLE BY A USER when the class it falls in (extdeps.access.posix file_mode_class_bits,
-// owner by uid, group by ANY observed gid) may search every ancestor and may read the path itself -- or,
-// for a directory, read or search it. uid 0 reaches everything, as the kernel lets it.
 fn deploy_slot_user_reaches(chain: List<DeploySlotPathReading>, uid: Int, gids: List<Int>) -> Bool? {
   let leaf_index = count(chain) - 1
   fold(enumerate(chain), init: Present { value: true }, f: (acc, pair) =>
@@ -179,8 +125,6 @@ fn deploy_slot_first_unread(chain: List<DeploySlotPathReading>) -> DeploySlotPri
     })
 }
 
-// PURE OVER THE READINGS: every private path, for every other slot's job user. The first reachable
-// (path, user) pair answers; an unread path or user refuses by name rather than reading private.
 fn deploy_slot_privacy(private_paths: List<NonEmptyStr>, readings: List<DeploySlotPathReading>, others: List<DeploySlotJobUserIdentity>) -> DeploySlotPrivacy {
   fold(private_paths, init: DeploySlotPathsPrivate, f: (acc, p) =>
     match acc {
@@ -208,11 +152,6 @@ fn deploy_slot_privacy(private_paths: List<NonEmptyStr>, readings: List<DeploySl
     })
 }
 
-// THE HOST HALF OF A READING, what one host read can establish without the org's groups: the deploy
-// slot's effective job user, the effective job user of every other slot that can run, and the privacy
-// of the deploy slot's paths against those users. gunbc.runner.runner_host_file_converge reads it as the
-// administrator after converging the slot; the group half is the org read's (deploy_slot_observed_tenancy
-// takes both).
 type DeploySlotHostReading
   = DeploySlotHostRead {
       unit: NonEmptyStr,
@@ -222,8 +161,6 @@ type DeploySlotHostReading
     }
   | DeploySlotHostUnread { unit: NonEmptyStr, cause: String }
 
-// THE HOST'S TWO WALLS: the deploy slot runs as its account, no other slot runs as that account, and no
-// other slot's account reaches its paths.
 fn deploy_slot_host_walls_hold(r: DeploySlotHostReading) -> Bool {
   match r {
     DeploySlotHostUnread { unit: _, cause: _ } => false
@@ -248,20 +185,11 @@ fn deploy_slot_host_reading_line(r: DeploySlotHostReading) -> String {
   }
 }
 
-// What a read of the deploy slot holds: the group's standing as the sealed observer reports it, and
-// the host half (who the deploy slot and every other runnable slot run as, and whether those users
-// reach the deploy slot's paths). The host half is the one DeploySlotHostReading the converge also
-// prints, so the route's admission and the converge's receipt read one shape.
 type DeploySlotReading {
   group: MicrovmRunnerGroupStanding
   host: DeploySlotHostReading
 }
 
-// SOLE TENANT ONLY WHEN ALL THREE WALLS HOLD: the group is restricted to this workflow (ADMISSION),
-// and the host walls hold (ISOLATION and CONFIDENTIALITY, deploy_slot_host_walls_hold). Anything the
-// observer refused, an unread host, a uid shared with another slot, or a private path another uid can
-// reach or that was not read, reads as shared: absence of the group is not irrelevance, and an unread
-// path is not a private one.
 fn deploy_slot_observed_tenancy(reading: DeploySlotReading) -> DeployRouteJobTenancy {
   match reading.group {
     RunnerGroupRestrictionRefused { name: _, cause: _ } => SharesJobUidWithPullRequestJobs

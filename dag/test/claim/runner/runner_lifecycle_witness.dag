@@ -1,6 +1,5 @@
 module test.claim.runner.runner_lifecycle_witness
 
-import std.logic { Bool }
 import std.types { NonEmptyStr }
 import std.algebra { length }
 import std.measure { byte_size, byte_size_count }
@@ -92,15 +91,6 @@ test fn witness_disk_preflight_unobservable_refuses_not_width_five() -> Bool {
     }
 }
 
-// THE LITERAL IS GONE AND THE ROW ASSERTS THE AGREEMENT IT IS NAMED FOR. It pinned 21 on all four
-// conjuncts; the 26/25 GiB row took the managed hosts to 17, so every conjunct was false and the
-// row had stopped being a check of anything -- its own comment says the width was renamed off six
-// for exactly this reason one width earlier, which is the tell that the LITERAL was the defect and
-// not its value (gunbc.design_argument::how_to_work: name the instrument, never transcribe its output).
-//
-// What this row actually checks is that the materialized per-host allocation rows and the function
-// that derives width have not drifted apart. That is a relation and it is asserted as one, so it
-// holds at any width and reds if the row and the derivation ever disagree.
 fn standing_width_agrees(standing: HostRunnerSlotAllocationStanding, host: HostIdentity) -> Bool {
   match standing {
     HostSlotAllocationWidthUnresolved { host: _, cause: _ } => false
@@ -167,33 +157,6 @@ fn sequence_registers_with_github(seq: RunnerSlotAddSequence) -> Bool {
   }
 }
 
-// A COMPUTE-FABRIC SLOT HAS NO ARM THAT REACHES GitHub REGISTRATION -- not an arm that skips it,
-// no arm at all. This is the half that makes the purpose field real: a purpose that does not gate
-// the add sequence would record which slots we INTENDED not to register while leaving every one of
-// them registrable.
-//
-// BOTH DIRECTIONS ARE ASSERTED BECAUSE ONLY ONE OF THEM IS THE SAFETY CLAIM AND ONLY THE OTHER
-// PROVES THE GATE IS NOT VACUOUS. A gate that refused everything would satisfy the fabric rows
-// alone, so each fabric member is paired with a control on ITS OWN HOST: the slot one below it.
-//
-// BOTH SIDES ARE READ FROM THE MEMBERSHIP AUTHORITY, NOT TYPED AS SLOT LITERALS. The previous
-// control was srv4-06, chosen as "the same index on a host of the same width" when srv4 carried
-// no fabric member; gunbc.runner.runner_slot_allocation srv4_fabric_first_slot made srv4-06 a fabric
-// slot on 2026-09-18, the control became a second fabric row, and the claim went red for a reason
-// it had nothing to say about. Deriving the subjects from the membership authority means a moved
-// fabric member moves the claim with it.
-//
-// THE CONTROL MOVED TO THE SLOTS THE RULING RETURNED TO CI, AND THAT MADE THIS ROW SHARPER RATHER
-// THAN WEAKER. Its control used to be the slot one below each fabric member; the surviving members
-// are srv1-13 and srv1-14, and srv1's committed population does not extend to 12 (the fleet range
-// beneath an authored member is 1..(width - 1)), so "the neighbour" is no longer a committed slot at
-// all -- it would have asserted a registration over a slot that refuses to be classified. The
-// non-vacuity control is now srv3-06 and srv4-06: the slots gunbc.design_ruling::
-// srv3_srv4_fabric_slots_serve_ci took out of the fabric population on 2026-11-09. Before that
-// decision this row was red through them, because a fabric slot has no GitHub add sequence; if the
-// gate is ever dropped the fabric side goes red, and if a member is ever re-placed on those slots
-// without an operator decision the CI side does. One pair of subjects, both directions, both
-// sensitive.
 fn fabric_member_has_no_github_add_sequence(slot: RunnerSlotIdentity) -> Bool {
   !sequence_registers_with_github(seq: runner_slot_add_sequence_for(host: slot.host, slot_index: slot.slot_index))
 }
@@ -205,12 +168,6 @@ test fn the_fabric_slot_cannot_be_registered_and_the_gate_is_not_vacuous() -> Bo
     && sequence_registers_with_github(seq: runner_slot_add_sequence_for(host: operator_host_srv4, slot_index: 6))
 }
 
-// THE COLLISION ROW. Before the suffix fork was dissolved, runner_incarnation enumerated indices 1
-// through 8 and returned the literal "00" for everything above, while the other four sites derived
-// the pad. So at index 9 the fleet had two answers -- srv3-09 and srv3-00 -- and worse, EVERY index
-// above 8 produced that same "00", meaning two distinct slots would contend for one registration in
-// the GitHub runner namespace. This row goes red against the enumerator and green against the
-// derived rule, and it is written at 9 because that is the first index where they differed.
 test fn the_incarnation_name_agrees_with_the_slot_name_above_the_old_enumerated_range() -> Bool {
   let slot = RunnerSlotIdentity { host: operator_host_srv3, slot_index: 9 }
   (runner_slot_incarnation(host: operator_host_srv3, slot_index: 9, unit_active: true).registration_name as String)
@@ -218,10 +175,6 @@ test fn the_incarnation_name_agrees_with_the_slot_name_above_the_old_enumerated_
     && runner_slot_instance_name(slot: slot) == "srv3-09"
 }
 
-// NON-COLLISION, STATED AS THE PROPERTY RATHER THAN AS TWO SAMPLES. Two different indices above the
-// old enumerated range must not share a name. Under the enumerator both were "00"; under the derived
-// rule they differ. Without this row the one above is satisfied by any function that happens to
-// return "srv3-09" at 9, including another bucket with one more arm.
 test fn two_indices_above_the_old_range_do_not_share_a_registration_name() -> Bool {
   runner_slot_index_suffix(index: 9) != runner_slot_index_suffix(index: 10)
     && runner_slot_index_suffix(index: 10) != runner_slot_index_suffix(index: 11)
@@ -229,11 +182,8 @@ test fn two_indices_above_the_old_range_do_not_share_a_registration_name() -> Bo
     && runner_slot_index_suffix(index: 10) == "10"
 }
 
-// THE UNCHANGED-BELOW-THE-RANGE CONTROL. The consolidation must not move any name the fleet actually
-// uses today, so the committed range keeps its existing spelling.
 test fn the_suffix_is_unchanged_across_the_committed_range() -> Bool {
   runner_slot_index_suffix(index: 1) == "01"
     && runner_slot_index_suffix(index: 5) == "05"
     && runner_slot_index_suffix(index: 6) == "06"
 }
-

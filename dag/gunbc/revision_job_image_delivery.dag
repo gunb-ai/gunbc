@@ -12,11 +12,6 @@ import gunbc.runner.runner_revision_job_unit { revision_job_image_staging_root }
 import gunbc.runner.runner_revision_job_image { revision_job_image_path, revision_job_toolchain_receipt_path, revision_job_image_build_core }
 import gunbc.runner.runner_revision_job_toolchain { prove_toolchain_rows, ToolchainRowsProven, ToolchainRowsRefused }
 
-// THE REVISION-JOB IMAGE'S CI DELIVERY, the workspace image's pattern (gunbc.workspace_image_delivery)
-// applied to its sibling: built inside an existing job from digest-pinned inputs (kernel, base rootfs,
-// Rust dist, and the closure debs the signed-index receipt admits), uploaded with its digest receipt,
-// and downloaded by the controller install, which verifies the installed copies against the reviewed
-// pin (gunbc.runner.runner_revision_job_unit revision_job_image_pinned_sha256).
 data revision_job_image_artifact_name: String = "revision-job-image"
 data revision_job_image_build_receipt: String = "target/revision-job-image-artifact/build-receipt.txt"
 
@@ -27,7 +22,6 @@ fn revision_job_image_artifact_paths() -> String {
     revision_job_image_build_receipt], "\n")
 }
 
-// Run the whole entry under fakeroot, so ownership survives extraction and mke2fs -d.
 fn revision_job_image_build_wet() -> ProcessExit {
   let root = revision_job_image_staging_root
   let store = concat(root, "/closure-store")

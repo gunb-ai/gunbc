@@ -6,34 +6,10 @@ import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, RunnerFixtureManifest,
   inline_fixture_module_at, manifest_fixture,
   row_count, rows_all,
-  selector_all_blocking, selector_all_rows, cmp_eq, cmp_at_least,
+  selector_all_blocking, selector_all_rows, cmp_eq, cmp_at_least, measure_occurrences,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-// WHAT THIS WITNESS DOES NOT PROVE, STATED FIRST BECAUSE IT IS THE THING A READER WILL ASSUME.
-//
-// THESE CASES DO NOT DISCRIMINATE THE CALL-TARGET PARTITION. Measured, not inferred: every case
-// below was executed against an UNREPAIRED main and returned exactly what it returns against the
-// repaired branch. The partition changes what is WRITABLE, not what this corpus computes, so a
-// green here is not evidence that the repair works and must never be cited as such. The
-// discriminating RED is not authorable at this seam (the sig-absent fallthrough legitimately routes
-// to the method bridge; see direct_call_shape_wall_note), so these are REGRESSION CONTROLS over
-// properties the partition must not break, enrolled not receipts.
-//
-// ON THE RUNNER ROUTE (layer 2, family B). The seed instrument path (compile_fixture over
-// compile_dag_multi_module_fixture) and the hand fold (fixture_blocking_rows) are replaced by runner
-// rows on the SAME hermetic host fold (manifest_fixture, every module rendered, the caller's OWNED entry
-// path) -- not single_module_fixture. The oracle read only the BLOCKING diagnostic rows and whether the
-// compile RAN, so the port keeps exactly those facts:
-//   * completed_clean(o) == Completed && blocking==0  ->  row_count(AllBlocking, Eq, 0) (a refusal
-//     carries a blocking row, so a zero-blocking census is exactly completed-and-clean).
-//   * the arity refusal == CompilerRefused && blocking>0  ->  row_count(AllBlocking, AtLeast, 1) (a
-//     completed compile carries zero blocking rows, so a positive blocking count is the refused state).
-//   * instrument_formed_a_subject(o) == ran (Completed OR CompilerRefused), false only on
-//     InstrumentRefused  ->  row_count(AllRows, AtLeast, 0): an Observed census satisfies it, and a
-//     never-ran InstrumentRefused is the typed CensusNotRunnable (never a held absence), which is the
-//     exact discrimination the "formed a real subject" case exists to provide.
 
 data declared_peer: String = "module ctp.peer\nfn peer_two(a: Int, b: Int) -> Int { a }\n"
 
@@ -58,32 +34,21 @@ fn entry_only(entry: String) -> RunnerFixtureManifest {
     entry: "ctp/entry.dag")
 }
 
-// CASE 1, POSITIVE. An ordinary declared call with formals matching the declaration is ACCEPTED.
 test data declared_call_with_matching_formals_is_accepted: CompileFixtureRow =
-  row_count(fixture: peer_and_entry(entry_declared_ok), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: peer_and_entry(entry_declared_ok), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
-// CASE 2, POSITIVE, AND IT IS THE ONE THAT CATCHES AN OVER-REFUSING REPAIR. A builtin call carries
-// no declaration and no declaration-bound formals; it must still be accepted.
 test data builtin_call_still_routes_to_the_builtin_path: CompileFixtureRow =
-  row_count(fixture: entry_only(entry_builtin_call), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: entry_only(entry_builtin_call), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
-// CASE 3, ROUTE-PRESERVATION. A body-local function-valued binding shadows a same-named declared
-// callable and must be CALLED through the locally-bound arm, not refused.
 test data local_binding_shadowing_a_declared_callable_is_accepted: CompileFixtureRow =
-  row_count(fixture: peer_and_entry(entry_local_shadow), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: peer_and_entry(entry_local_shadow), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
-// THE REFUSAL CASE. A declared callable applied at the wrong arity must REFUSE, through the one arm
-// that carries a declaration-bound formal count. Positive blocking census: a completed compile
-// carries zero blocking rows, so a positive blocking count is the compiler's refusal.
 test data declared_call_with_mismatched_formals_refuses: CompileFixtureRow =
-  row_count(fixture: peer_and_entry(entry_wrong_arity), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  row_count(fixture: peer_and_entry(entry_wrong_arity), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 
-// CASE 4. The instrument must FORM A SUBJECT for every acceptance case, so a green there cannot be a
-// compile that never ran. Each check asserts its fixture's census is OBSERVABLE (ran); a never-ran
-// InstrumentRefused is the typed CensusNotRunnable, not a held absence. ONE identity over the three.
 test data every_case_formed_a_real_subject: CompileFixtureRow =
   rows_all(rows: [
-    row_count(fixture: peer_and_entry(entry_declared_ok), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
-    row_count(fixture: entry_only(entry_builtin_call), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
-    row_count(fixture: peer_and_entry(entry_local_shadow), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0),
+    row_count(fixture: peer_and_entry(entry_declared_ok), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: entry_only(entry_builtin_call), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
+    row_count(fixture: peer_and_entry(entry_local_shadow), selector: selector_all_rows(), cmp: cmp_at_least(), k: 0, measure: measure_occurrences()),
   ])

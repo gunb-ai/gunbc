@@ -1,20 +1,6 @@
 module test.claim.fabric.fabric_floor_dispatch_witness
 
-// THE SUBJECT IS THE JOIN, NOT EITHER HALF OF IT.
-//
-// product.fabric.selection's select_supply was already complete and already witnessed; the floor's
-// demand-side authority in gunbc.fabric.fabric_witness_run was already modelled. Neither named the other,
-// so eleven of that module's thirteen functions had no production consumer and the fold that would
-// have read them had none either.
-//
-// What is in doubt here is therefore NOT whether ranking works -- fabric_selection_witness_test
-// establishes that against varying observations -- but whether the floor's OWN requirements reach
-// it. A suite that selected some offer for some requirements would restate the neighbour's claim.
-// So every row below turns on a fact that belongs to the floor specifically: its eight threads, its
-// capability ref, its satisfaction requirement.
-
 import test.claim.fabric.provider_use_fixture { fixture_admitted_for_offer, fixture_route, fixture_demand_for, fixture_work_for }
-import std.logic { Bool }
 import std.types { Int, List, NonEmptyStr }
 import std.algebra { length }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -78,9 +64,6 @@ fn d_offer(key: OfferKey, threads: HardwareThreadCount) -> SupplierOffer<NonEmpt
   }
 }
 
-// The seal refuses a mismatched pair, so the helper returns a LIST and is empty on refusal --
-// a witness naming one candidate then ranks an empty roster and goes red, rather than quietly
-// proceeding against a candidate it never bound.
 fn d_bound(offer: SupplierOffer<NonEmptyStr>, key: OfferKey) -> List<CandidateOffer<NonEmptyStr>> {
   match bind_candidate(
     offer: offer,
@@ -137,19 +120,12 @@ fn d_considered_count(selection: SupplySelection<NonEmptyStr>) -> Int {
   }
 }
 
-// A sixty-four thread host covers the floor's eight. This is the positive control: without it
-// every refusal row below is satisfied by a fold that selects nothing at all.
 test fn a_host_larger_than_the_floor_is_selected_for_it() -> Bool {
   floor_selection_selected_offer_count(
     selection: d_select(candidates: d_bound(offer: d_offer(key: "offer-srv1", threads: hardware_thread_count(count: 64)), key: "offer-srv1")),
   ) == 1
 }
 
-// THE DISCRIMINATING ROW. Four threads does not cover eight, so the offer is CONSIDERED and not
-// selected. If the floor's own requirements were not reaching select_supply -- if the join passed
-// something weaker, or the caller's rather than the authority's -- this row would select an offer
-// that cannot run the floor, and nothing downstream would refuse it because fungibility already
-// said yes.
 test fn a_host_smaller_than_the_floor_is_considered_and_refused() -> Bool {
   let selection = d_select(
     candidates: d_bound(offer: d_offer(key: "offer-small", threads: hardware_thread_count(count: 4)), key: "offer-small"),
@@ -158,18 +134,12 @@ test fn a_host_smaller_than_the_floor_is_considered_and_refused() -> Bool {
     && d_considered_count(selection: selection) == 1
 }
 
-// NOTHING OFFERED IS NOT THE SAME STATE AS EVERYTHING REFUSED, and the two are told apart by the
-// considered roster rather than by the verdict. Both answer NoAdmissibleOffer; only one of them
-// means a screen rejected something.
 test fn an_empty_roster_selects_nothing_and_considers_nothing() -> Bool {
   let selection = d_select(candidates: [])
   floor_selection_selected_offer_count(selection: selection) == 0
     && d_considered_count(selection: selection) == 0
 }
 
-// The floor's satisfaction requirement is the AUTHORITY's, not the caller's: a terminal receipt
-// may not satisfy it and a new attempt is required. A caller cannot weaken that by construction
-// because floor_demand does not accept it as a parameter.
 test fn the_floor_demand_carries_the_authority_satisfaction_requirement() -> Bool {
   let d = floor_demand(
     id: FabricIdentity { principal: "gunbc", key: "demand-floor-1" },
@@ -183,4 +153,3 @@ test fn the_floor_demand_carries_the_authority_satisfaction_requirement() -> Boo
   )
   !d.satisfaction.terminal_receipt_may_satisfy && d.satisfaction.new_attempt_required
 }
-

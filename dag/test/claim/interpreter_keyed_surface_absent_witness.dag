@@ -1,0 +1,93 @@
+module test.claim.interpreter_keyed_surface_absent_witness
+
+import std.primitives { builtin_registry_surface_names }
+import std.types { Bool, Int, List, String }
+import std.algebra { fold_list }
+import v2.std.text { string_eq }
+import gunbc.v1.v1_interpreter_primitive_surface {
+  InterpreterPrimitiveDispatchArm,
+  v1_interpreter_primitive_arms
+}
+
+data deleted_census_builtins: List<String> = [
+  "module_declaration_facts",
+  "import_resolution_facts",
+  "reference_resolution_facts",
+  "dependency_resolution_facts",
+]
+
+data deleted_keyed_forms: List<String> = [
+  "module_declaration_facts_at",
+  "dependency_resolution_facts_at",
+]
+
+data all_six_deleted_names: List<String> = [
+  "module_declaration_facts",
+  "import_resolution_facts",
+  "reference_resolution_facts",
+  "dependency_resolution_facts",
+  "module_declaration_facts_at",
+  "dependency_resolution_facts_at",
+]
+
+fn registry_hits(names: List<String>, name: String) -> Int {
+  fold_list(
+    xs: names,
+    empty: 0,
+    cons: fn(acc, x) { if string_eq(a: x, b: name) { acc + 1 } else { acc } }
+  )
+}
+
+fn roster_hits(arms: List<InterpreterPrimitiveDispatchArm>, name: String) -> Int {
+  fold_list(
+    xs: arms,
+    empty: 0,
+    cons: fn(acc, arm) {
+      if string_eq(a: arm.authored_spelling, b: name) { acc + 1 } else { acc }
+    }
+  )
+}
+
+test fn no_deleted_builtin_in_the_registry_surface() -> Bool {
+  let names = builtin_registry_surface_names()
+  fold_list(
+    xs: all_six_deleted_names,
+    empty: true,
+    cons: fn(acc, name) { acc && registry_hits(names: names, name: name) == 0 }
+  )
+}
+
+test fn no_deleted_builtin_in_the_dispatch_roster() -> Bool {
+  let arms = v1_interpreter_primitive_arms()
+  fold_list(
+    xs: all_six_deleted_names,
+    empty: true,
+    cons: fn(acc, name) { acc && roster_hits(arms: arms, name: name) == 0 }
+  )
+}
+
+test fn the_census_four_are_absent_from_both_authorities() -> Bool {
+  let names = builtin_registry_surface_names()
+  let arms = v1_interpreter_primitive_arms()
+  fold_list(
+    xs: deleted_census_builtins,
+    empty: true,
+    cons: fn(acc, name) {
+      acc && registry_hits(names: names, name: name) == 0
+        && roster_hits(arms: arms, name: name) == 0
+    }
+  )
+}
+
+test fn the_keyed_two_are_absent_from_both_authorities() -> Bool {
+  let names = builtin_registry_surface_names()
+  let arms = v1_interpreter_primitive_arms()
+  fold_list(
+    xs: deleted_keyed_forms,
+    empty: true,
+    cons: fn(acc, name) {
+      acc && registry_hits(names: names, name: name) == 0
+        && roster_hits(arms: arms, name: name) == 0
+    }
+  )
+}

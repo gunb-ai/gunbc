@@ -1,17 +1,7 @@
 module test.claim.tailscale_tailnet_converge_witness
 
-// THE TAILNET CONVERGE'S DECISIONS, each over SUPPLIED values (gunbc.design_argument::single_authority, a witness
-// discriminates at one interface): the policy plan and its printed lines, the write admission and the readback,
-// the device lookup, the desired-against-current tag decision and its readback, the absent-client refusal, the
-// OAuth form and token reading, and the authorization selection the registry rows carry. Each green claim has a
-// red control beside it that differs in the one fact the claim is about.
-//
-// THE REAL PATHS these supplied values stand for are executed elsewhere or here: the emitted policy through
-// test.claim.tailscale_acl_reported_reconcile_witness (the real expected_tailscale_acl_json planned against the
-// reported fixture), and the host population through the_real_population_plans_every_enrolled_host below. The
-// live device list and policy are the wet modes' own reads; nothing here calls Tailscale.
-
 import std.types { Bool, Int, List, NonEmptyStr, Secret, String }
+import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery }
 import std.optional { Absent, Present }
 import std.algebra { length, string_contains }
 import std.unicode.scalar { ascii_uppercase }
@@ -49,8 +39,8 @@ import gunbc.tailscale_tailnet_converge {
   TailnetPolicyMemberDiff, TailnetPolicyMemberAdded, TailnetPolicyMemberRemoved, TailnetPolicyMemberChanged,
   tailnet_policy_plan, tailnet_policy_plan_lines,
   TailnetPolicyWriteApproval, tailnet_policy_write_admission, TailnetPolicyWriteAdmitted, TailnetPolicyWriteRefused,
-  tailnet_policy_write_verdict, TailnetPolicyWriteVerdict, TailnetPolicyWriteAccepted, TailnetPolicyWriteSubjectChanged,
-  TailnetPolicyWriteRejected, TailnetPolicyWriteOutcomeUnknown,
+  tailnet_policy_write_verdict, TailnetPolicyWriteAnswer, TailnetPolicyWriteAccepted, TailnetPolicyWriteSubjectChanged,
+  TailnetPolicyWriteRejected,
   tailnet_policy_readback, TailnetPolicyReadBackMatches, TailnetPolicyReadBackMismatch, TailnetPolicyReadBackUnreadable,
   tailnet_device_lookup, TailnetDeviceFound, TailnetDeviceAbsent, TailnetDeviceAmbiguous,
   TailnetTagSubject, tailnet_tag_subjects, tailnet_host_tags_plan, tailnet_device_tags_plan,
@@ -70,12 +60,8 @@ import gunbc.auth.privileged_effect_registry {
   tailnet_admin_approval_enforced_in_reviewed_code,
 }
 
-// ── The policy plan ─────────────────────────────────────────────────────────────────────────
-
-// One emitted policy, and the same document as the tailnet renders it: other whitespace, other member order.
 data emitted_policy: String = "{\"grants\":[{\"src\":[\"tag:ci\"],\"dst\":[\"tag:ci\"],\"ip\":[\"*\"]}],\"tagOwners\":{\"tag:ci\":[\"autogroup:admin\"]}}\n"
 data live_policy_same_content: String = "{\n  \"tagOwners\": {\"tag:ci\": [\"autogroup:admin\"]},\n  \"grants\": [ {\"ip\": [\"*\"], \"dst\": [\"tag:ci\"], \"src\": [\"tag:ci\"]} ]\n}"
-// The same document with one grant more on the tailnet and no tagOwners: one member changed, one removed.
 data live_policy_drifted: String = "{\"grants\":[{\"src\":[\"tag:ci\"],\"dst\":[\"tag:ci\"],\"ip\":[\"*\"]},{\"src\":[\"autogroup:member\"],\"dst\":[\"tag:ci\"],\"ip\":[\"*\"]}],\"ssh\":[]}"
 
 fn first_or_empty(xs: List<String>) -> String {
@@ -127,23 +113,17 @@ fn diff_key(d: TailnetPolicyMemberDiff) -> String {
   }
 }
 
-// A DOCUMENT IS COMPARED AS A DOCUMENT: the tailnet's rendering of the emitted policy (other whitespace, other
-// member order) plans in sync. RED CONTROL: the byte comparison it replaced -- the two texts are not equal.
 test fn the_same_policy_in_another_rendering_plans_in_sync() -> Bool {
   is_in_sync(plan: tailnet_policy_plan(emitted: emitted_policy, live: live_policy_same_content))
     && (emitted_policy != live_policy_same_content)
 }
 
-// A DRIFTED TAILNET DIFFERS IN EXACTLY THE MEMBERS THAT DRIFTED: grants changed (the extra grant is a removal),
-// tagOwners is added back, ssh is removed. RED CONTROL: the in-sync rendering above yields no change at all.
 test fn a_drifted_policy_differs_member_by_member() -> Bool {
   let keys = map(changes_of(plan: tailnet_policy_plan(emitted: emitted_policy, live: live_policy_drifted)), d => diff_key(d: d))
   (keys == ["changed:grants", "added:tagOwners", "removed:ssh"])
     && (length(changes_of(plan: tailnet_policy_plan(emitted: emitted_policy, live: live_policy_same_content))) == 0)
 }
 
-// THE PRINTED PLAN names the verdict and shows what the apply would take away: the extra member grant as a
-// `-` unit under `~ grants`. RED CONTROL: the in-sync plan prints the in-sync header and no change line.
 test fn the_printed_plan_shows_the_grant_the_apply_would_remove() -> Bool {
   let lines = tailnet_policy_plan_lines(plan: tailnet_policy_plan(emitted: emitted_policy, live: live_policy_drifted))
   let sync_lines = tailnet_policy_plan_lines(plan: tailnet_policy_plan(emitted: emitted_policy, live: live_policy_same_content))
@@ -156,16 +136,12 @@ test fn the_printed_plan_shows_the_grant_the_apply_would_remove() -> Bool {
     && string_contains(s: first_or_empty(xs: sync_lines), pattern: "tailnet-policy=in-sync")
 }
 
-// AN UNREADABLE LIVE POLICY IS A REFUSAL, NEVER AN EMPTY POLICY: a non-JSON body and a JSON array both refuse.
-// RED CONTROL: an empty object is a readable (if empty) policy and plans as a difference.
 test fn an_unreadable_live_policy_refuses_and_an_empty_object_does_not() -> Bool {
   is_live_unreadable(p: tailnet_policy_plan(emitted: emitted_policy, live: "<html>"))
     && is_live_unreadable(p: tailnet_policy_plan(emitted: emitted_policy, live: "[]"))
     && !is_live_unreadable(p: tailnet_policy_plan(emitted: emitted_policy, live: "{}"))
     && (length(changes_of(plan: tailnet_policy_plan(emitted: emitted_policy, live: "{}"))) == 2)
 }
-
-// ── The policy write: admission and readback ────────────────────────────────────────────────
 
 fn digests_of(plan: TailnetPolicyPlan) -> TailnetPolicyWriteApproval? {
   match plan {
@@ -191,11 +167,6 @@ fn admitted_if_match(a: TailnetPolicyWriteApproval, emitted: String, live_now: S
   }
 }
 
-// THE WRITE IS ADMITTED ONLY OVER THE LIVE POLICY THE APPROVAL REPLACES. Approved over the drifted policy, it is
-// admitted while the tailnet still holds that policy, and refused once the tailnet moved -- here to one in sync
-// (nothing to write) and to a third rendering of the drift with yet another grant. The admission carries the final
-// read's ETag verbatim as the If-Match to send; a final read with no ETag, or an empty one, cannot make the write
-// conditional and refuses even over the approved policy.
 test fn the_write_is_admitted_only_over_the_approved_live_policy() -> Bool {
   let e1: String? = Present { value: "\"e1\"" }
   let no_etag: String? = Absent
@@ -212,11 +183,6 @@ test fn the_write_is_admitted_only_over_the_approved_live_policy() -> Bool {
   }
 }
 
-// ── The conditional write against a concurrent editor ─────────────────────────────────────────
-
-// A MODEL OF UPSTREAM'S CONDITIONAL WRITE, the test double for the tailnet: setPolicyFile with an If-Match that is
-// not the current ETag answers 412 and stores nothing; one that matches stores the body under a new ETag
-// (extdeps.tailscale.acl_api, the OpenAPI document's 412). It answers as the curl header dump the run reads.
 type WitnessTailnet {
   policy: String
   etag: String
@@ -235,26 +201,22 @@ fn witness_conditional_post(tailnet: WitnessTailnet, if_match: String, body: Str
   }
 }
 
-fn witness_verdict_of(dump: String) -> TailnetPolicyWriteVerdict {
+fn witness_verdict_of(dump: String) -> Delivery<TailnetPolicyWriteAnswer, NonEmptyStr> {
   tailnet_policy_write_verdict(answer: tailscale_policy_file_answer(status: http_header_dump_status(dump: HeaderDumpRead { text: dump })), body: "")
 }
 
-fn verdict_kind(v: TailnetPolicyWriteVerdict) -> String {
+fn verdict_kind(v: Delivery<TailnetPolicyWriteAnswer, NonEmptyStr>) -> String {
   match v {
-    TailnetPolicyWriteAccepted => "accepted"
-    TailnetPolicyWriteSubjectChanged => "subject-changed"
-    TailnetPolicyWriteRejected { cause: _ } => "rejected"
-    TailnetPolicyWriteOutcomeUnknown { cause: _ } => "outcome-unknown"
+    Answered { answer: TailnetPolicyWriteAccepted, running: _ } => "accepted"
+    Answered { answer: TailnetPolicyWriteSubjectChanged, running: _ } => "subject-changed(answered)"
+    Answered { answer: TailnetPolicyWriteRejected { cause: _ }, running: _ } => "rejected(answered)"
+    Uncertain { cause: _ } => "outcome-unknown"
+    ProvenNotSent { cause: _ } => "never-sent"
   }
 }
 
 data concurrent_editor_policy: String = "{\"grants\":[],\"ssh\":[],\"tagOwners\":{\"tag:other\":[\"autogroup:admin\"]}}"
 
-// AN EDIT BETWEEN THE FINAL READ AND THE POST REFUSES AND LEAVES THE OTHER WRITER'S POLICY UNTOUCHED. The final
-// read returns the drifted policy with ETag "e1" (read from the dump, verbatim, quotes kept); the write is admitted
-// with If-Match "e1" and the request headers carry exactly that; another writer then stores its policy as "e2";
-// the POST answers 412, which is the typed subject-changed refusal, and the tailnet still holds the other
-// writer's policy. RED CONTROL: with no edit in the window the same POST is accepted and stores the emitted policy.
 test fn a_concurrent_edit_refuses_the_write_and_keeps_the_other_writers_policy() -> Bool {
   let read_dump = "HTTP/2 200\r\ncontent-type: application/json\r\nETag: \"e1\"\r\n"
   let etag = http_header_dump_field(dump: HeaderDumpRead { text: read_dump }, name: "etag")
@@ -269,7 +231,7 @@ test fn a_concurrent_edit_refuses_the_write_and_keeps_the_other_writers_policy()
       let clear = witness_conditional_post(tailnet: before, if_match: if_match, body: emitted_policy, next_etag: "\"e3\"")
       (if_match == "\"e1\"")
         && string_contains(s: headers, pattern: "If-Match: \"e1\"\n")
-        && (verdict_kind(v: witness_verdict_of(dump: raced.dump)) == "subject-changed")
+        && (verdict_kind(v: witness_verdict_of(dump: raced.dump)) == "subject-changed(answered)")
         && (raced.after.policy == concurrent_editor_policy)
         && (verdict_kind(v: witness_verdict_of(dump: clear.dump)) == "accepted")
         && (clear.after.policy == emitted_policy)
@@ -277,17 +239,13 @@ test fn a_concurrent_edit_refuses_the_write_and_keeps_the_other_writers_policy()
   }
 }
 
-// THE POST'S ANSWER IS CLASSIFIED BY ITS STATUS, AND NO STATUS IS NOT "NOTHING WRITTEN": a 400 is a rejection, and
-// a dump with no status line (a timeout, a dropped connection) is an unknown outcome the run must observe.
 test fn the_write_verdict_separates_rejection_from_an_unknown_outcome() -> Bool {
-  (verdict_kind(v: witness_verdict_of(dump: "HTTP/2 400\r\n")) == "rejected")
+  (verdict_kind(v: witness_verdict_of(dump: "HTTP/2 400\r\n")) == "rejected(answered)")
     && (verdict_kind(v: witness_verdict_of(dump: "")) == "outcome-unknown")
-    && (verdict_kind(v: witness_verdict_of(dump: "HTTP/2 412\r\n")) == "subject-changed")
+    && (verdict_kind(v: witness_verdict_of(dump: "HTTP/2 412\r\n")) == "subject-changed(answered)")
+    && (verdict_kind(v: witness_verdict_of(dump: "HTTP/2 500\r\n")) == "outcome-unknown")
 }
 
-// THE APPLY'S READBACK REFUSES A MISMATCH: an independent read that is still the drifted policy is a mismatch
-// naming the members, and a read that is the emitted policy in another rendering matches. A body that is not
-// JSON is unreadable, never a match.
 test fn the_readback_refuses_a_mismatch_and_admits_the_emitted_policy() -> Bool {
   let mismatch = match tailnet_policy_readback(emitted: emitted_policy, read_back: live_policy_drifted) {
     TailnetPolicyReadBackMismatch { changes: cs } => length(cs) == 3
@@ -307,8 +265,6 @@ test fn the_readback_refuses_a_mismatch_and_admits_the_emitted_policy() -> Bool 
   mismatch && matches && unreadable
 }
 
-// ── Devices: lookup by MagicDNS name ────────────────────────────────────────────────────────
-
 fn device(node_id: String, name: String, tags: List<String>?) -> TailscaleApiDevice {
   TailscaleApiDevice { id: concat("legacy-", node_id), node_id: node_id, hostname: "witness", name: name, tags: tags }
 }
@@ -320,8 +276,6 @@ fn tailnet_name(host: HostIdentity) -> String {
   }
 }
 
-// FOUND, ABSENT, AMBIGUOUS. srv4's device is found by its MagicDNS name compared without case and without the
-// root dot; a list that names srv4 twice is ambiguous and carries both node ids; a list without srv4 is absent.
 test fn the_device_lookup_finds_one_refuses_none_and_refuses_two() -> Bool {
   let name = tailnet_name(host: operator_host_srv4)
   let srv4 = device(node_id: "nSRV4", name: concat(ascii_uppercase(s: name), "."), tags: Present { value: ["tag:ci"] })
@@ -346,8 +300,6 @@ test fn the_device_lookup_finds_one_refuses_none_and_refuses_two() -> Bool {
 }
 
 
-// ── Tags: desired against current ───────────────────────────────────────────────────────────
-
 fn plan_kind(p: TailnetHostTagsPlan) -> String {
   match p {
     TailnetHostTagsInSync { host: _, name: _, node_id: _, tags: _ } => "in-sync"
@@ -358,9 +310,6 @@ fn plan_kind(p: TailnetHostTagsPlan) -> String {
   }
 }
 
-// THE DESIRED SET IS THE ROLE'S, COMPARED AS A SET. A serving host whose device carries tag:serving and tag:ci
-// (in either order) is in sync; the same device carrying only tag:ci is a change to [tag:ci, tag:serving]; a
-// ci-only host carrying tag:ci and tag:serving is a change down to [tag:ci] -- serving is role-gated, not kept.
 test fn the_tag_decision_is_the_role_derived_set_against_the_current_set() -> Bool {
   let name = tailnet_name(host: operator_host_srv4)
   let serving = TailnetTagSubject { host: operator_host_srv4, participation: [CiRunnerParticipation, InferenceServingParticipation], dashboard_instances: [] }
@@ -379,11 +328,6 @@ test fn the_tag_decision_is_the_role_derived_set_against_the_current_set() -> Bo
   (plan_kind(p: tailnet_host_tags_plan(subject: serving, devices: both_tags)) == "in-sync") && added && removed
 }
 
-// THE DESIRED SET IS COMPLETE OVER EVERY ROLE, ON THE REAL SUBJECTS. srv1 and srv2 run dashboard instances
-// (gunbc.roadmap.roadmap_dashboard_instance) and carry [tag:ci, tag:dashboard] today: they plan IN SYNC, never a
-// removal of tag:dashboard. srv3 and srv4 are enrolled to serve and carry only tag:ci: they gain tag:serving. RED
-// CONTROL: the same subjects derived with the dashboard role dropped plan srv1 as a change that strips
-// tag:dashboard -- the write the role-incomplete derivation would have made, and the readback would have agreed with.
 fn real_dashboard_subjects(dashboards_known: Bool) -> List<TailnetTagSubject> {
   tailnet_tag_subjects(
     hosts: [operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4],
@@ -435,9 +379,6 @@ test fn the_dashboard_hosts_keep_their_tag_and_the_serving_hosts_gain_theirs() -
     && first_plan_strips_dashboard(plans: dropped)
 }
 
-// A HOST WITH NO DEVICE IS A REFUSAL FOR THAT HOST, NEVER A SKIP: it appears in the plan, counts as refused, and
-// contributes no change. So does a host no registry names and a host with two devices. RED CONTROL: the found
-// host in the same plan is neither refused nor dropped.
 test fn a_host_without_exactly_one_device_is_a_counted_refusal() -> Bool {
   let name4 = tailnet_name(host: operator_host_srv4)
   let subjects = [
@@ -455,9 +396,6 @@ test fn a_host_without_exactly_one_device_is_a_counted_refusal() -> Bool {
     && (length(tailnet_tag_changes(plans: twice)) == 0)
 }
 
-// A CHANGE IS WRITTEN ONLY OVER THE TAGS IT WAS APPROVED AGAINST, and the readback refuses a list that is not the
-// desired set (order is not a difference). An untagged device makes the approval destructive: tagging it takes
-// its user ownership away.
 test fn the_tag_write_is_admitted_over_the_approved_tags_and_read_back_as_a_set() -> Bool {
   let change = TailnetTagChange { name: "srv4.tailecbe08.ts.net" as NonEmptyStr, node_id: "n4" as NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }
   let untagged = TailnetTagChange { name: "srv4.tailecbe08.ts.net" as NonEmptyStr, node_id: "n4" as NonEmptyStr, current: [], desired: ["tag:ci"] }
@@ -476,7 +414,6 @@ test fn the_tag_write_is_admitted_over_the_approved_tags_and_read_back_as_a_set(
     && !tailnet_device_tags_write_untags_a_user(a: TailnetDeviceTagsWriteApproval { changes: [change], execution_revision: "r" as NonEmptyStr })
 }
 
-// A HOST'S ROLE IS EVERY PARTICIPATION IT IS ENROLLED FOR: two enrolments of one host contribute both roles.
 test fn the_subjects_union_a_hosts_participations() -> Bool {
   let intents = filter(fleet_enrollments, e => e.host == operator_host_srv4)
   match intents.first() {
@@ -494,9 +431,6 @@ test fn the_subjects_union_a_hosts_participations() -> Bool {
   }
 }
 
-// THE REAL POPULATION REACHES THE REAL DECISION: every host the join converge owes tailnet membership to is a
-// subject, each with a non-empty role, and planned against an empty device list each is a counted no-device or
-// no-name refusal -- none is dropped.
 test fn the_real_population_plans_every_enrolled_host() -> Bool {
   let hosts = tailscale_join_population()
   let subjects = tailnet_tag_subjects(hosts: hosts, intents: fleet_enrollments, dashboards: public_builtin_dashboard_instances())
@@ -508,8 +442,6 @@ test fn the_real_population_plans_every_enrolled_host() -> Bool {
     && (length(plans) == length(hosts))
     && all(plans, p => tailnet_host_tags_plan_refused(p: p))
 }
-
-// ── The approval slot is per run attempt ────────────────────────────────────────────────────
 
 fn witness_attempt(run_id: String, run_attempt: String) -> AttemptIdentity? {
   attempt_identity_of(run_id: run_id, run_attempt: run_attempt)
@@ -526,13 +458,6 @@ fn witness_tags_approval() -> TailnetDeviceTagsWriteApproval {
   }
 }
 
-// A RERUN OF A FAILED JOB FILES INTO A NEW SLOT AND ASKS THE SAME QUESTION. Attempts 1 and 2 of run 4242 get different
-// escalation ids (the approval store's slot key) and different request attempts, for both apply modes, while the
-// subject the operator approves -- the approved policy digests or the approved tag changes, and the revision -- and
-// its intent hash stay equal. RED CONTROLS: the same attempt twice yields the SAME slot (a refile of one attempt
-// re-notifies rather than opening a second request), another run at the same attempt number is a different slot,
-// and a run id that is not decimal (the old smoke fixture's "smoke-17592") or an absent attempt mints no identity at
-// all, so no slot is filed under a malformed one.
 test fn a_rerun_attempt_files_a_new_slot_for_the_same_subject() -> Bool {
   mints_no_attempt(o: witness_attempt(run_id: "smoke-17592", run_attempt: "1"))
     && mints_no_attempt(o: witness_attempt(run_id: "4242", run_attempt: ""))
@@ -589,11 +514,6 @@ fn a_rerun_attempt_slots(run_id: String) -> Bool {
   }
 }
 
-// ── The credential ──────────────────────────────────────────────────────────────────────────
-
-// AN ABSENT CLIENT ID IS A TYPED REFUSAL THAT SAYS WHAT ENDS IT: the scopes and tags to create the client with
-// and the secret to store. A recorded id is identified. The committed row is Absent today, so every mode refuses
-// before reading any secret.
 test fn an_absent_client_id_refuses_and_names_its_remedy() -> Bool {
   let refused = match tailnet_admin_client_standing(client_id: Absent) {
     TailnetAdminClientIdAbsent { obligation: o } =>
@@ -611,10 +531,6 @@ test fn an_absent_client_id_refuses_and_names_its_remedy() -> Bool {
   refused && identified
 }
 
-// THE CLIENT'S CREATION FACTS ARE DERIVED: its scopes are the two writes and what upstream says they require,
-// its tags every tag the role projections can produce (tag:dashboard included, so the client may set it), and its
-// secret is a new id pinned at version 1 -- never the CI tailnet client's tailscale-oauth-client-secret. The
-// read-only policy scope's requirements are derived the same way (the narrower plan-mode token's scope set).
 test fn the_client_is_created_with_the_derived_scopes_and_tags() -> Bool {
   (tailscale_tailnet_admin_oauth_client_scope_wires() == ["policy_file", "devices:core", "devices:core:read", "devices:posture_attributes"])
     && (map(tailscale_oauth_scopes_to_create(wanted: [PolicyFileRead]), sc => tailscale_oauth_scope_wire(scope: sc) as String)
@@ -625,9 +541,6 @@ test fn the_client_is_created_with_the_derived_scopes_and_tags() -> Bool {
     && ((tailscale_tailnet_admin_oauth_client_secret_id as String) != "tailscale-oauth-client-secret")
 }
 
-// THE TOKEN REQUEST IS A FORM, EACH VALUE PERCENT-ENCODED; THE ANSWER IS READ OR REFUSED. A secret with `&` and
-// `=` cannot split the form. A body without an access token, with an empty one, or not JSON is unreadable --
-// never a token of the empty string.
 test fn the_token_form_encodes_and_the_token_answer_is_read_or_refused() -> Bool {
   let form_ok = match tailscale_oauth_client_credentials_form(client_id: "kId" as NonEmptyStr, client_secret: "a&b=c" as Secret) {
     Present { value: f } => f == "grant_type=client_credentials&client_id=kId&client_secret=a%26b%3Dc"
@@ -642,8 +555,6 @@ test fn the_token_form_encodes_and_the_token_answer_is_read_or_refused() -> Bool
     && token_unreadable(body: "{\"access_token\":\"\",\"expires_in\":3600}")
     && token_unreadable(body: "not json")
 }
-
-// ── The authorization pattern ───────────────────────────────────────────────────────────────
 
 fn tailnet_site(decl: String) -> PrivilegedEffectSite? {
   filter(privileged_effect_registry, r => ((r.site.module_path as String) == "gunbc.tailscale_tailnet_converge_run") && ((r.site.decl_name as String) == decl)).first()
@@ -667,9 +578,6 @@ fn selects_approval_and_diverges_with_the_stated_reason(decl: String) -> Bool {
   }
 }
 
-// THE SELECTION FOR EVERY TAILNET SITE IS OPERATOR APPROVAL, and each states why its realization diverges
-// (approval-necessity is reviewed code; the client secret is readable by the run). RED CONTROL: the same
-// characteristics with the wide mint taken away select the federated grant -- the reach is what owes a witness.
 test fn the_tailnet_sites_select_operator_approval_and_state_their_divergence() -> Bool {
   let narrowed = match tailnet_site(decl: "tailnet_policy_write_under") {
     Absent => false

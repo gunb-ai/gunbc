@@ -25,21 +25,8 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE RELEASE STRING IS THE KERNEL'S OWN IDENTITY, so it is branded here rather than wherever a
-// consumer first happened to need it. It was previously declared inside
-// gunbc.served_surface_browser_observation, a downstream receipt module: an extdeps module cannot
-// import a gunbc one, so keying an upstream fact to a kernel release would have had to re-coin the
-// brand — the gunbc.design_argument::single_authority fork. The spelling is `uname -r`'s: upstream mainline versions ("6.8.0") and
-// distribution-patched releases ("6.8.0-71-generic") are both this brand, because both are what the
-// kernel answers with and neither is a different kind of thing.
 type LinuxKernelRelease = NonEmptyStr where brand("LinuxKernelRelease")
 
-// A LOADABLE MODULE'S NAME IS ALSO THE KERNEL'S, and it is the identifier `lsmod`, modprobe and
-// /sys/module all key on. Branded rather than left a bare String so a module name cannot be
-// interchanged with the arbitrary text beside it in a driver-binding row.
 type LinuxKernelModuleName = NonEmptyStr where brand("LinuxKernelModuleName")
 
-// Documentation/admin-guide/kernel-parameters.txt, printk.devkmsg=: "ratelimit" (the default) limits
-// records userspace writes to /dev/kmsg; "on" admits them unlimited. A userspace logger that writes a
-// burst of records at boot loses all but the first few under the default.
 data linux_printk_devkmsg_on_cmdline_arg: KernelCmdlineArg = KernelKeyValue { key: "printk.devkmsg", value: "on" }

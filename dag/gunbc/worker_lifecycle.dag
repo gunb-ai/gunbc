@@ -70,12 +70,6 @@ type WorkerProcessEvidence
   | WorkerProcessExited { exit_code: Int, last_command: String }
   | WorkerProcessSignaled { signal: Int, last_command: String }
 
-// The observed command, or a refusal: std's Optional carrier applied to this
-// coproduct's inhabitance (A3/A6 house shape). Only WorkerProcessRunning
-// inhabits a command; Unobserved, Absent, and Exited all refuse one (Exited
-// keeps a LAST command as exit evidence, not the fingerprint of a live pane).
-// The consumer folds over the carrier (Present/none) instead of carrying a
-// wildcard over the variant list.
 fn worker_process_observed_command(process: WorkerProcessEvidence) -> NonEmptyStr? {
   match process {
     WorkerProcessRunning { command } => Present { value: command }
@@ -125,6 +119,56 @@ fn worker_process_evidence_detail(evidence: WorkerProcessEvidence) -> String {
   }
 }
 
+type AttemptOutcomeStanding
+  = OutcomeRecorded { standing: NonEmptyStr, detail: String }
+  | OutcomeUnrecorded { reason: NonEmptyStr }
+  | OutcomeUnreadable { cause: NonEmptyStr }
+  | OutcomeRefused { reason: NonEmptyStr }
+
+fn attempt_outcome_standing_label(standing: AttemptOutcomeStanding) -> String {
+  match standing {
+    OutcomeRecorded { standing: _, detail: _ } => "recorded"
+    OutcomeUnreadable { cause: _ } => "unreadable"
+    OutcomeUnrecorded { reason: _ } => "unrecorded"
+    OutcomeRefused { reason: _ } => "refused"
+  }
+}
+
+fn attempt_outcome_standing_detail(standing: AttemptOutcomeStanding) -> String {
+  match standing {
+    OutcomeRecorded { standing: word, detail: d } =>
+      if d == "" { word as String } else { join([word as String, ": ", d], "") }
+    OutcomeUnrecorded { reason: r } => r as String
+    OutcomeUnreadable { cause: c } => c as String
+    OutcomeRefused { reason: r } => r as String
+  }
+}
+
+type AttemptRecordedOutcome {
+  change: AttemptOutcomeStanding
+  audit: AttemptOutcomeStanding
+  review: AttemptOutcomeStanding
+  publication: AttemptOutcomeStanding
+}
+
+fn attempt_outcome_unrecorded_outcome(reason: NonEmptyStr) -> AttemptRecordedOutcome {
+  AttemptRecordedOutcome {
+    change: OutcomeUnrecorded { reason: reason },
+    audit: OutcomeUnrecorded { reason: reason },
+    review: OutcomeUnrecorded { reason: reason },
+    publication: OutcomeUnrecorded { reason: reason },
+  }
+}
+
+fn attempt_outcome_unreadable_outcome(cause: NonEmptyStr) -> AttemptRecordedOutcome {
+  AttemptRecordedOutcome {
+    change: OutcomeUnreadable { cause: cause },
+    audit: OutcomeUnreadable { cause: cause },
+    review: OutcomeUnreadable { cause: cause },
+    publication: OutcomeUnreadable { cause: cause },
+  }
+}
+
 type AttemptEvidence {
   node_id: NonEmptyStr
   attempt_key: String
@@ -134,6 +178,7 @@ type AttemptEvidence {
   process_identity: ProcessIdentityEvidence
   transcript: TranscriptEvidence
   terminal_outcome: TerminalOutcomeEvidence
+  recorded: AttemptRecordedOutcome
 }
 
 type WorktreeEvidence
@@ -209,14 +254,6 @@ fn worker_observation_without_provider_probe_for_process(
     },
   }
 }
-
-// spawned != session present != process running != provider ready != agent executing != work
-// completed. WorkerObservation keeps pane/process evidence separate from the configured provider,
-// observed ProviderEvidence, provider readiness, sandbox readiness, and worker phase. A retained
-// tmux session can therefore carry WorkerProcessExited while provider phase or terminal outcome
-// remains refused; a tmux name can report configured_provider=Codex while provider_instance remains
-// Unobserved. AttemptEvidence binds only evidence actually observed at attempt grain; an unobserved
-// process, transcript, or terminal outcome remains a named refusal-to-infer.
 
 fn worker_observation_without_provider_probe(instance: ProviderInstance) -> WorkerObservation {
   worker_observation_without_provider_probe_for_process(

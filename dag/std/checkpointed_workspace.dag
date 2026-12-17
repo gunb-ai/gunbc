@@ -1,12 +1,26 @@
 module std.checkpointed_workspace
 
-import std.types { String, NonEmptyStr, Int, Bool, List }
+import std.types { String, NonEmptyStr, Int, Bool, List, path_segment_is_safe }
 import std.optional { Present, Absent }
-import std.algebra { Cons, Empty }
+import std.algebra { Cons, Empty, list_reverse, fold_list }
+import std.host_text { string_split_on }
 import std.measure { ByteSize, byte_size, measure_count, Nanosecond, nanosecond, nanosecond_count, ObservationInstant, InstantOrder, InstantBefore, InstantSame, InstantAfter, InstantIncomparable, compare_instants }
 import std.durable_compare_and_set { CasGeneration }
+import std.durable_fence {
+  Fence, FenceScope, FenceResource, FenceVerdict, FenceCurrent, FenceForeignScope,
+  FenceForeignResource, FenceGenerationStale, fence_identity_verdict, fence_admits_current, fence_verdict,
+}
+import std.attempt_workspace_identity {
+  WorkspaceKey, WorkspaceWriter, workspace_attempt_of, WorkspaceAttemptAdmitted, WorkspaceAttemptRefused,
+  workspace_key_of, WorkspaceKeyAdmitted, WorkspaceKeyRefused, workspace_key_split, WorkspaceKeyParts,
+  workspace_key_spelling, workspace_writer_of, WorkspaceWriterAdmitted, WorkspaceWriterGenerationRefused,
+  workspace_writer_of_generation, workspace_writer_key, workspace_writer_fence, workspace_writer_generation,
+  workspace_fence_admits_successor,
+  WorkspaceInvocation, workspace_invocation_name, workspace_invocation_key, WorkspaceCandidate, workspace_candidate_key,
+  workspace_candidate_revision, workspace_candidate_of, WorkspaceCandidateAdmitted, WorkspaceCandidateRefused,
+}
 import std.nat { nat_sub, NatDifference, NatSubtrahendExceedsMinuend }
-import std.fabric_blob { FabricBlobAddress, fabric_blob_object_name }
+import std.fabric_blob { FabricBlobAddress, fabric_blob_object_name, fabric_blob_address_eq }
 import std.content_hash { sha256_hex_digest }
 import std.coercion { unicode_scalar_unfold, unicode_scalar_fold }
 import std.fabric_storage {
@@ -14,81 +28,40 @@ import std.fabric_storage {
   FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt,
   FabricHeadReading, FabricHeadAbsent, FabricHeadAt, fabric_object_ref_eq,
   FabricHeadAdvance, FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
-  FabricStorageFault, fabric_object_ref_of,
-  fabric_object_verified, FabricObjectVerified, FabricObjectVerificationFailed,
+  FabricStorageFault, fabric_object_ref_of, fabric_object_ref_wire, fabric_object_ref_of_wire,
+  fabric_object_verified, FabricObjectVerified, FabricObjectVerificationFailed, FabricObjectCorrupt,
 }
 
-// THE CHECKPOINTED WORKSPACE: ONE PERSISTENT SURFACE, COMMITTED BY REVISION, FENCED BY EPOCH.
-//
-// The contract is the private plan row volume-durability-contract (recoverable_workspace_ruling,
-// operator 2026-10-02): writes are acknowledged by a volatile local working copy; a checkpoint
-// uploads changed content-addressed chunks and then an immutable manifest naming the complete
-// revision; the revision is COMMITTED only when the head accepts it for the current writer epoch;
-// restore always selects the last committed revision. This module is the shape of that contract and
-// nothing else. It mints no store (gunbc.design_argument::conformance): chunks are std.fabric_blob objects addressed by their
-// own SHA-256, the manifest is a std.fabric_storage object, and the committed-revision head is one
-// std.fabric_storage head, whose compare-and-set is the only linearization the contract needs.
-//
-// THE EPOCH IS FENCED BY THE SAME COMPARE-AND-SET THAT COMMITS, NOT BY A SECOND READ. A writer that
-// checked "is my epoch current" against a separate epoch record and then advanced the head would
-// race the revocation between the two steps -- a stale writer could commit after being fenced. So
-// revocation is itself an advance of the workspace head: the control plane publishes a fence entry
-// carrying the new epoch, linked to the last committed revision. Every writer advances with the
-// expectation "the head is at the entry I built on", so a fenced writer's advance observes the moved
-// head and is refused; the observed entry's epoch says whether the loss was a race inside one epoch
-// or a stale epoch. One head, one CAS, no window between the check and the commit.
-//
-// STORE-VISIBLE LINKS. A revision links its parent head entry (a revision or a fence) through
-// FabricObject.links, so a closure read from the head reaches every committed revision in one
-// store-side walk. Chunk addresses live in the body: they name blob-plane objects, which are not
-// metadata-plane objects and so are not links the metadata store may walk (std.fabric_blob).
-//
-// CONSUMERS, A DECLARED FRONTIER (gunbc.design_argument::consumption). Executed today only by test.claim.std_checkpointed_workspace
-// over supplied values. The real-path consumers are, by name:
-//   * the demo stage-1 restore entry (create, edit, barrier, destroy, recreate):
-//     gunbc.fabric.workspace_checkpoint_instrument workspace_checkpoint_restore_wet, which commits
-//     through workspace_advance_plan, workspace_commit_classify and workspace_state_after_commit and
-//     restores through workspace_head_entry_decode, workspace_stored_entry_of and
-//     workspace_restore_point over the R2 head's closure. It is the pairing claim the witness rule
-//     demands, and it REFUSES before any advance until the R2 head's CAS ground is cited
-//     (gunbc.fabric.fabric_storage_r2_head r2_head_cas_admission) and the workspace credentials are pinned
-//     (gunbc.cloudflare.r2_origin fabric_workspace_standing); until both hold the supplied-value
-//     witnesses remain the only execution of the commit and restore arms;
-//   * the control-plane reconciler that publishes WorkspaceFence entries (docs/plans/
-//     workspace-control-plane.md, gunbc#13084). TRIGGER: the same head realization on main.
 
-type WorkspaceWriterEpoch {
-  workspace: NonEmptyStr
-  epoch: Int
-}
 
-// One file of the revision: its path inside the workspace, the blob holding its bytes (the chunk's
-// own SHA-256, so the fetch verifies the reading's digest equals the address), and its size. Whole
-// files are one chunk until docs/plans/fabric-storage.md (deleted 2026-11-08) step 5 (chunked objects); a file larger than
-// the placement's whole-object bound is refused by fabric_blob_put_plan, never split here.
+
 type WorkspaceEntry {
   path: NonEmptyStr
   chunk: FabricBlobAddress
   size: ByteSize
 }
 
-// What the head points at. A revision is a complete manifest committed under an epoch; a fence
-// carries a new epoch and the revision it inherits, and commits no content.
 type WorkspaceHeadEntry
-  = WorkspaceRevision { writer: WorkspaceWriterEpoch, parent: FabricObjectRef?, entries: List<WorkspaceEntry> }
-  | WorkspaceFence { writer: WorkspaceWriterEpoch, parent: FabricObjectRef? }
+  = WorkspaceRevision { writer: WorkspaceWriter, parent: FabricObjectRef?, entries: List<WorkspaceEntry> }
+  | WorkspaceFence { writer: WorkspaceWriter, parent: FabricObjectRef? }
 
-fn workspace_head_entry_epoch(entry: WorkspaceHeadEntry) -> Int {
+fn workspace_head_entry_writer(entry: WorkspaceHeadEntry) -> WorkspaceWriter {
   match entry {
-    WorkspaceRevision { writer: w, parent: _, entries: _ } => w.epoch
-    WorkspaceFence { writer: w, parent: _ } => w.epoch
+    WorkspaceRevision { writer: w, parent: _, entries: _ } => w
+    WorkspaceFence { writer: w, parent: _ } => w
   }
 }
 
-// The head the workspace commits on. The name carries the workspace identity, so heads shard by
-// workspace as fabric-storage.md step 5 anticipates.
-fn workspace_head_name(workspace: NonEmptyStr) -> NonEmptyStr {
-  join(["workspace.", workspace as String, ".committed"], "") as NonEmptyStr
+fn workspace_head_entry_key(entry: WorkspaceHeadEntry) -> WorkspaceKey {
+  workspace_writer_key(writer: workspace_head_entry_writer(entry: entry))
+}
+
+fn workspace_head_entry_fence(entry: WorkspaceHeadEntry) -> Fence {
+  workspace_writer_fence(writer: workspace_head_entry_writer(entry: entry))
+}
+
+fn workspace_head_name(writer: WorkspaceWriter) -> NonEmptyStr {
+  join(["workspace.", workspace_key_spelling(key: workspace_writer_key(writer: writer)) as String, ".committed"], "") as NonEmptyStr
 }
 
 fn workspace_parent_links(parent: FabricObjectRef?) -> List<FabricObjectRef> {
@@ -103,45 +76,29 @@ fn workspace_entry_line(entry: WorkspaceEntry) -> String {
         fabric_blob_object_name(address: entry.chunk) as String, " ", to_string(measure_count(m: entry.size)), ";"], "")
 }
 
-// The canonical body: kind, length-prefixed workspace, epoch, then every entry length-prefixed in order, so no two
-// distinct entries share a body.
 fn workspace_head_entry_object(entry: WorkspaceHeadEntry) -> FabricObject {
   match entry {
     WorkspaceRevision { writer: w, parent: p, entries: es } => FabricObject {
       links: workspace_parent_links(parent: p),
-      body: join(["workspace.revision;W", to_string(length(w.workspace as String)), ":", w.workspace as String, ";epoch=", to_string(w.epoch), ";",
+      body: join(["workspace.revision;K", to_string(length(workspace_key_spelling(key: w.key) as String)), ":", workspace_key_spelling(key: w.key) as String, ";g", to_string(workspace_writer_generation(writer: w)), ";",
                   join(map(es, e => workspace_entry_line(entry: e)), "")], "") as NonEmptyStr,
     }
     WorkspaceFence { writer: w, parent: p } => FabricObject {
       links: workspace_parent_links(parent: p),
-      body: join(["workspace.fence;W", to_string(length(w.workspace as String)), ":", w.workspace as String, ";epoch=", to_string(w.epoch), ";"], "") as NonEmptyStr,
+      body: join(["workspace.fence;K", to_string(length(workspace_key_spelling(key: w.key) as String)), ":", workspace_key_spelling(key: w.key) as String, ";g", to_string(workspace_writer_generation(writer: w)), ";"], "") as NonEmptyStr,
     }
   }
 }
 
-// THE INVERSE OF workspace_head_entry_object, FOR A READ. It decodes a stored object's body back into
-// the entry it claims to be; workspace_stored_entry_of then re-encodes that entry and compares, so a
-// decode that misreads is refused there rather than trusted here. Every malformed body is absent.
-// The parent is the object's single link, or none; more than one link is not an entry this module
-// wrote.
-// THE DECODE IS ONE SEQUENTIAL FOLD OVER THE BODY'S CODE POINTS. The body is unfolded once
-// (std.coercion unicode_scalar_unfold) and folded by a state machine: each code point is read exactly
-// once, in order, and nothing is indexed or re-sliced from the start of the body, so the decode is
-// linear in the body on any text and in either realization (a fold visits each member once). A
-// field's code points are prepended as they arrive and reversed once when the field closes, so no
-// accumulator is copied; entries are prepended and reversed once at the end (gunbc.design_argument::how_to_work, bare minimum
-// cost). Length prefixes count CODE POINTS, matching length() in workspace_head_entry_object, and
-// every number (a length, the epoch, a size) is read by parse_int over its own collected digits.
-// The cost control re-runs by name: gunbc.instruments.workspace_entry_decode_scaling decode_scaling.
 type WorkspaceBodyKind = WorkspaceBodyRevision | WorkspaceBodyFence
 
 type WorkspaceBodyPhase
   = BodyKindLiteral { rest: List<Int> }
-  | BodyWorkspaceTag
-  | BodyWorkspaceLength
-  | BodyWorkspaceText { remaining: Int }
-  | BodyEpochLiteral { rest: List<Int> }
-  | BodyEpochDigits
+  | BodyKeyTag
+  | BodyKeyLength
+  | BodyKeyText { remaining: Int }
+  | BodyGenerationLiteral { rest: List<Int> }
+  | BodyGenerationDigits
   | BodyEntryStart
   | BodyPathLength
   | BodyPathText { remaining: Int }
@@ -155,8 +112,8 @@ type WorkspaceBodyScan {
   kind: WorkspaceBodyKind
   phase: WorkspaceBodyPhase
   field: List<Int>
-  workspace: String
-  epoch: Int
+  key: String
+  generation: Int
   path: String
   chunk: FabricBlobAddress?
   entries: List<WorkspaceEntry>
@@ -169,20 +126,18 @@ fn workspace_body_kind_literal(kind: WorkspaceBodyKind) -> String {
   }
 }
 
-// The field's code points, which arrived prepended, as text.
 fn workspace_body_field_text(field: List<Int>) -> String {
   unicode_scalar_fold(xs: reverse(field))
 }
 
 fn workspace_body_malformed(scan: WorkspaceBodyScan) -> WorkspaceBodyScan {
-  WorkspaceBodyScan { kind: scan.kind, phase: BodyMalformed, field: [], workspace: scan.workspace, epoch: scan.epoch, path: scan.path, chunk: scan.chunk, entries: scan.entries }
+  WorkspaceBodyScan { kind: scan.kind, phase: BodyMalformed, field: [], key: scan.key, generation: scan.generation, path: scan.path, chunk: scan.chunk, entries: scan.entries }
 }
 
 fn workspace_body_to(scan: WorkspaceBodyScan, phase: WorkspaceBodyPhase, field: List<Int>) -> WorkspaceBodyScan {
-  WorkspaceBodyScan { kind: scan.kind, phase: phase, field: field, workspace: scan.workspace, epoch: scan.epoch, path: scan.path, chunk: scan.chunk, entries: scan.entries }
+  WorkspaceBodyScan { kind: scan.kind, phase: phase, field: field, key: scan.key, generation: scan.generation, path: scan.path, chunk: scan.chunk, entries: scan.entries }
 }
 
-// One literal code point consumed; the phase after the literal is `then`.
 fn workspace_body_literal_step(scan: WorkspaceBodyScan, rest: List<Int>, c: Int, more: fn(List<Int>) -> WorkspaceBodyPhase, next_phase: WorkspaceBodyPhase) -> WorkspaceBodyScan {
   match rest {
     Empty => workspace_body_malformed(scan: scan)
@@ -198,7 +153,6 @@ fn workspace_body_literal_step(scan: WorkspaceBodyScan, rest: List<Int>, c: Int,
   }
 }
 
-// A length prefix's digits up to ':', then a text field of exactly that many code points.
 fn workspace_body_length_closed(scan: WorkspaceBodyScan, text: fn(Int) -> WorkspaceBodyPhase) -> WorkspaceBodyScan {
   match parse_int(s: workspace_body_field_text(field: scan.field)) {
     Absent => workspace_body_malformed(scan: scan)
@@ -210,27 +164,27 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
   match scan.phase {
     BodyMalformed => scan
     BodyComplete => workspace_body_malformed(scan: scan)
-    BodyKindLiteral { rest: rest } => workspace_body_literal_step(scan: scan, rest: rest, c: c, more: r => BodyKindLiteral { rest: r }, next_phase: BodyWorkspaceTag)
-    BodyWorkspaceTag => if c == code_point(c: "W") { workspace_body_to(scan: scan, phase: BodyWorkspaceLength, field: []) } else { workspace_body_malformed(scan: scan) }
-    BodyWorkspaceLength =>
-      if c == code_point(c: ":") { workspace_body_length_closed(scan: scan, text: n => BodyWorkspaceText { remaining: n }) } else { workspace_body_to(scan: scan, phase: BodyWorkspaceLength, field: Cons { head: c, tail: scan.field }) }
-    BodyWorkspaceText { remaining: r } => {
+    BodyKindLiteral { rest: rest } => workspace_body_literal_step(scan: scan, rest: rest, c: c, more: r => BodyKindLiteral { rest: r }, next_phase: BodyKeyTag)
+    BodyKeyTag => if c == code_point(c: "K") { workspace_body_to(scan: scan, phase: BodyKeyLength, field: []) } else { workspace_body_malformed(scan: scan) }
+    BodyKeyLength =>
+      if c == code_point(c: ":") { workspace_body_length_closed(scan: scan, text: n => BodyKeyText { remaining: n }) } else { workspace_body_to(scan: scan, phase: BodyKeyLength, field: Cons { head: c, tail: scan.field }) }
+    BodyKeyText { remaining: r } => {
       let field = Cons { head: c, tail: scan.field }
       if r > 1 {
-        workspace_body_to(scan: scan, phase: BodyWorkspaceText { remaining: r - 1 }, field: field)
+        workspace_body_to(scan: scan, phase: BodyKeyText { remaining: r - 1 }, field: field)
       } else {
-        WorkspaceBodyScan { kind: scan.kind, phase: BodyEpochLiteral { rest: unicode_scalar_unfold(s: ";epoch=") }, field: [], workspace: workspace_body_field_text(field: field), epoch: scan.epoch, path: scan.path, chunk: scan.chunk, entries: scan.entries }
+        WorkspaceBodyScan { kind: scan.kind, phase: BodyGenerationLiteral { rest: unicode_scalar_unfold(s: ";g") }, field: [], key: workspace_body_field_text(field: field), generation: scan.generation, path: scan.path, chunk: scan.chunk, entries: scan.entries }
       }
     }
-    BodyEpochLiteral { rest: rest } => workspace_body_literal_step(scan: scan, rest: rest, c: c, more: r => BodyEpochLiteral { rest: r }, next_phase: BodyEpochDigits)
-    BodyEpochDigits =>
+    BodyGenerationLiteral { rest: rest } => workspace_body_literal_step(scan: scan, rest: rest, c: c, more: r => BodyGenerationLiteral { rest: r }, next_phase: BodyGenerationDigits)
+    BodyGenerationDigits =>
       if c != code_point(c: ";") {
-        workspace_body_to(scan: scan, phase: BodyEpochDigits, field: Cons { head: c, tail: scan.field })
+        workspace_body_to(scan: scan, phase: BodyGenerationDigits, field: Cons { head: c, tail: scan.field })
       } else {
         match parse_int(s: workspace_body_field_text(field: scan.field)) {
           Absent => workspace_body_malformed(scan: scan)
           Present { value: e } =>
-            WorkspaceBodyScan { kind: scan.kind, phase: match scan.kind { WorkspaceBodyRevision => BodyEntryStart  WorkspaceBodyFence => BodyComplete }, field: [], workspace: scan.workspace, epoch: e, path: scan.path, chunk: scan.chunk, entries: scan.entries }
+            WorkspaceBodyScan { kind: scan.kind, phase: match scan.kind { WorkspaceBodyRevision => BodyEntryStart  WorkspaceBodyFence => BodyComplete }, field: [], key: scan.key, generation: e, path: scan.path, chunk: scan.chunk, entries: scan.entries }
         }
       }
     BodyEntryStart => if c == code_point(c: "F") { workspace_body_to(scan: scan, phase: BodyPathLength, field: []) } else { workspace_body_malformed(scan: scan) }
@@ -241,7 +195,7 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
       if r > 1 {
         workspace_body_to(scan: scan, phase: BodyPathText { remaining: r - 1 }, field: field)
       } else {
-        WorkspaceBodyScan { kind: scan.kind, phase: BodyPathSpace, field: [], workspace: scan.workspace, epoch: scan.epoch, path: workspace_body_field_text(field: field), chunk: scan.chunk, entries: scan.entries }
+        WorkspaceBodyScan { kind: scan.kind, phase: BodyPathSpace, field: [], key: scan.key, generation: scan.generation, path: workspace_body_field_text(field: field), chunk: scan.chunk, entries: scan.entries }
       }
     }
     BodyPathSpace => if c == code_point(c: " ") { workspace_body_to(scan: scan, phase: BodyChunkHex, field: []) } else { workspace_body_malformed(scan: scan) }
@@ -251,7 +205,7 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
       } else {
         match sha256_hex_digest(hex: workspace_body_field_text(field: scan.field)) {
           Absent => workspace_body_malformed(scan: scan)
-          Present { value: d } => WorkspaceBodyScan { kind: scan.kind, phase: BodyEntrySize, field: [], workspace: scan.workspace, epoch: scan.epoch, path: scan.path, chunk: Present { value: FabricBlobAddress { key: d } }, entries: scan.entries }
+          Present { value: d } => WorkspaceBodyScan { kind: scan.kind, phase: BodyEntrySize, field: [], key: scan.key, generation: scan.generation, path: scan.path, chunk: Present { value: FabricBlobAddress { key: d } }, entries: scan.entries }
         }
       }
     BodyEntrySize =>
@@ -267,7 +221,7 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
                 if n < 0 || scan.path == "" {
                   workspace_body_malformed(scan: scan)
                 } else {
-                  WorkspaceBodyScan { kind: scan.kind, phase: BodyEntryStart, field: [], workspace: scan.workspace, epoch: scan.epoch, path: "", chunk: none, entries: Cons { head: WorkspaceEntry { path: scan.path as NonEmptyStr, chunk: chunk, size: byte_size(count: n) }, tail: scan.entries } }
+                  WorkspaceBodyScan { kind: scan.kind, phase: BodyEntryStart, field: [], key: scan.key, generation: scan.generation, path: "", chunk: none, entries: Cons { head: WorkspaceEntry { path: scan.path as NonEmptyStr, chunk: chunk, size: byte_size(count: n) }, tail: scan.entries } }
                 }
             }
         }
@@ -275,20 +229,18 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
   }
 }
 
-// The fold for one kind, accepted only at a phase where the body may end: after the last entry of a
-// revision, after the epoch of a fence.
 fn workspace_body_scan(cps: List<Int>, kind: WorkspaceBodyKind) -> WorkspaceBodyScan? {
-  let start = WorkspaceBodyScan { kind: kind, phase: BodyKindLiteral { rest: unicode_scalar_unfold(s: workspace_body_kind_literal(kind: kind)) }, field: [], workspace: "", epoch: 0, path: "", chunk: none, entries: [] }
+  let start = WorkspaceBodyScan { kind: kind, phase: BodyKindLiteral { rest: unicode_scalar_unfold(s: workspace_body_kind_literal(kind: kind)) }, field: [], key: "", generation: 0, path: "", chunk: none, entries: [] }
   let done = fold(cps, init: start, f: (scan, c) => workspace_body_step(scan: scan, c: c))
   match done.phase {
     BodyEntryStart => match kind { WorkspaceBodyRevision => Present { value: done }  WorkspaceBodyFence => none }
     BodyComplete => match kind { WorkspaceBodyFence => Present { value: done }  WorkspaceBodyRevision => none }
     BodyKindLiteral { rest: _ } => none
-    BodyWorkspaceTag => none
-    BodyWorkspaceLength => none
-    BodyWorkspaceText { remaining: _ } => none
-    BodyEpochLiteral { rest: _ } => none
-    BodyEpochDigits => none
+    BodyKeyTag => none
+    BodyKeyLength => none
+    BodyKeyText { remaining: _ } => none
+    BodyGenerationLiteral { rest: _ } => none
+    BodyGenerationDigits => none
     BodyPathLength => none
     BodyPathText { remaining: _ } => none
     BodyPathSpace => none
@@ -310,23 +262,45 @@ fn workspace_head_entry_decode(object: FabricObject) -> WorkspaceHeadEntry? {
       let cps = unicode_scalar_unfold(s: object.body as String)
       match workspace_body_scan(cps: cps, kind: WorkspaceBodyRevision) {
         Present { value: r } =>
-          if r.workspace == "" { none } else { Present { value: WorkspaceRevision { writer: WorkspaceWriterEpoch { workspace: r.workspace as NonEmptyStr, epoch: r.epoch }, parent: link, entries: reverse(r.entries) } } }
+          match workspace_body_writer(scan: r) {
+            Absent => none
+            Present { value: w } => Present { value: WorkspaceRevision { writer: w, parent: link, entries: reverse(r.entries) } }
+          }
         Absent =>
           match workspace_body_scan(cps: cps, kind: WorkspaceBodyFence) {
             Absent => none
-            Present { value: f } => if f.workspace == "" { none } else { Present { value: WorkspaceFence { writer: WorkspaceWriterEpoch { workspace: f.workspace as NonEmptyStr, epoch: f.epoch }, parent: link } } }
+            Present { value: f } =>
+              match workspace_body_writer(scan: f) {
+                Absent => none
+                Present { value: w } => Present { value: WorkspaceFence { writer: w, parent: link } }
+              }
           }
       }
     }
   }
 }
 
-// AN ENTRY TOGETHER WITH THE REF IT WAS READ UNDER, AND THE ONLY WAY TO BUILD ONE IS FROM STORED BYTES
-// THAT ENCODE IT. sole_constructor confines construction to workspace_stored_entry_of, which takes
-// what the store returned (std.fabric_storage fabric_object_verified, the same pairing wall
-// FabricAddressedObject closes) and admits a decoded entry only if THAT entry's canonical object is
-// those stored bytes. So a stored entry pairing R1's ref with any other entry has no constructor:
-// the entry is re-encoded and compared, never trusted (gunbc.design_argument::fail_closed: construction over validation).
+fn workspace_body_writer(scan: WorkspaceBodyScan) -> WorkspaceWriter? {
+  match workspace_key_split(spelling: scan.key) {
+    Absent => none
+    Present { value: parts } =>
+      match workspace_attempt_of(subject: parts.subject) {
+        WorkspaceAttemptRefused { subject: _, cause: _ } => none
+        WorkspaceAttemptAdmitted { attempt: a } =>
+          match workspace_key_of(attempt: a, slot: parts.slot) {
+            WorkspaceKeyRefused { slot: _, cause: _ } => none
+            WorkspaceKeyAdmitted { key: k } =>
+              match workspace_writer_of(key: k, generation: scan.generation) {
+                WorkspaceWriterSubjectRefused { subject: _, cause: _ } => none
+                WorkspaceWriterSlotRefused { slot: _, cause: _ } => none
+                WorkspaceWriterGenerationRefused { generation: _ } => none
+                WorkspaceWriterAdmitted { writer: w } => Present { value: w }
+              }
+          }
+      }
+  }
+}
+
 type WorkspaceStoredEntry sole_constructor {
   ref: FabricObjectRef
   entry: WorkspaceHeadEntry
@@ -352,19 +326,173 @@ fn workspace_stored_entry_of(asked: FabricObjectRef, content: FabricObject, deco
 fn workspace_stored_entry_ref(stored: WorkspaceStoredEntry) -> FabricObjectRef { stored.ref }
 fn workspace_stored_entry_entry(stored: WorkspaceStoredEntry) -> WorkspaceHeadEntry { stored.entry }
 
-// WHAT A WRITER ASKS THE HEAD FOR, DERIVED FROM ONE FACT. The entry's parent link and the head
-// expectation are the same fact -- the stored entry the change builds on -- so both are derived from
-// it in workspace_advance_plan and nowhere else: parent := built_on.ref, expected := ExpectHeadAt
-// (built_on.ref), and for the first entry of a workspace both derive from absence. The plan carries
-// the writer (so the head name and the workspace are derived from it) and is sole_constructor, built
-// in exactly one expression; a fence with an absent or foreign parent over an expectation of R1 has
-// no constructor.
+
+type WorkspaceStoreReading
+  = ReadingHeadAbsent
+  | ReadingHeadFault { fault: FabricStorageFault }
+  | ReadingBodyAbsent { target: FabricObjectRef, fault: FabricStorageFault }
+  | ReadingBodyFault { target: FabricObjectRef, fault: FabricStorageFault }
+  | ReadingBodyHere { target: FabricObjectRef, content: FabricObject }
+
+
+type WorkspaceRecovery
+  = WorkspaceRecovered { stored: WorkspaceStoredEntry }
+  | WorkspaceNothingCommitted
+  | WorkspaceUnreadable { cause: WorkspaceRecoveryCause }
+
+type WorkspaceRecoveryCause
+  = RecoveryHeadFault { fault: FabricStorageFault }
+  | RecoveryObjectAbsent { target: FabricObjectRef, fault: FabricStorageFault }
+  | RecoveryObjectFault { target: FabricObjectRef, fault: FabricStorageFault }
+  | RecoveryBytesCorrupt { fault: FabricStorageFault }
+  | RecoveryEntryNotWhatItsBytesEncode { ref: FabricObjectRef }
+
+fn workspace_recovery_of(reading: WorkspaceStoreReading) -> WorkspaceRecovery {
+  match reading {
+    ReadingHeadAbsent => WorkspaceNothingCommitted
+    ReadingHeadFault { fault: f } => WorkspaceUnreadable { cause: RecoveryHeadFault { fault: f } }
+    ReadingBodyAbsent { target: t, fault: f } => WorkspaceUnreadable { cause: RecoveryObjectAbsent { target: t, fault: f } }
+    ReadingBodyFault { target: t, fault: f } => WorkspaceUnreadable { cause: RecoveryObjectFault { target: t, fault: f } }
+    ReadingBodyHere { target: t, content: c } =>
+      match workspace_head_entry_decode(object: c) {
+        Absent =>
+          WorkspaceUnreadable {
+            cause: RecoveryBytesCorrupt {
+              fault: FabricObjectCorrupt { object: t, detail: "the head names an object whose bytes are no workspace entry" as NonEmptyStr },
+            }
+          }
+        Present { value: decoded } =>
+          match workspace_stored_entry_of(asked: t, content: c, decoded: decoded) {
+            WorkspaceStoredEntryAdmitted { stored: s } => WorkspaceRecovered { stored: s }
+            WorkspaceStoredBytesCorrupt { fault: f } => WorkspaceUnreadable { cause: RecoveryBytesCorrupt { fault: f } }
+            WorkspaceStoredEntryMismatch { ref: r } => WorkspaceUnreadable { cause: RecoveryEntryNotWhatItsBytesEncode { ref: r } }
+          }
+      }
+  }
+}
+
+
+fn workspace_finalize_receipt_name(invocation: WorkspaceInvocation) -> NonEmptyStr {
+  join([workspace_invocation_name(invocation: invocation) as String, ".finalized"], "") as NonEmptyStr
+}
+
+type WorkspaceFinalizeReceipt
+  = FinalizeReceiptPresent { candidate: WorkspaceCandidate }
+  | FinalizeReceiptAbsent
+  | FinalizeReceiptFault { fault: FabricStorageFault }
+
+type InterruptionPoint
+  = AfterCommittedRevision { revision: FabricObjectRef }
+  | AfterFenceOnly
+  | BeforeAnyCommit
+
+fn interruption_point_of(stored: WorkspaceStoredEntry) -> InterruptionPoint {
+  match workspace_stored_entry_entry(stored: stored) {
+    WorkspaceRevision { writer: _, parent: _, entries: _ } => AfterCommittedRevision { revision: workspace_stored_entry_ref(stored: stored) }
+    WorkspaceFence { writer: _, parent: _ } => AfterFenceOnly
+  }
+}
+
+type WorkspaceInvocationStanding
+  = StandingRunning { invocation: WorkspaceInvocation }
+  | StandingEnded { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate, recovered: WorkspaceStoredEntry }
+  | StandingInterrupted { invocation: WorkspaceInvocation, recovered: WorkspaceStoredEntry, at: InterruptionPoint }
+  | StandingEndedWithoutCommitment { invocation: WorkspaceInvocation }
+
+type StandingUnobservedCause
+  = StandingRecoveryUnreadable { cause: WorkspaceRecoveryCause }
+  | StandingReceiptUnreadable { fault: FabricStorageFault }
+  | StandingReceiptWithoutCommit { candidate: WorkspaceCandidate }
+  | StandingReceiptMisassociated
+  | StandingLifecycleUnestablished
+  | StandingRecoveryOfForeignWorkspace { foreign_key: NonEmptyStr }
+
+type WorkspaceInvocationEnding
+  = InvocationEndingEstablished
+  | InvocationEndingRunning
+  | InvocationEndingUnestablished
+
+type WorkspaceStandingVerdict
+  = StandingObserved { standing: WorkspaceInvocationStanding }
+  | StandingUnobserved { invocation: WorkspaceInvocation, cause: StandingUnobservedCause }
+
+fn workspace_invocation_standing(
+  invocation: WorkspaceInvocation,
+  recovery: WorkspaceRecovery,
+  receipt: WorkspaceFinalizeReceipt,
+  ending: WorkspaceInvocationEnding
+) -> WorkspaceStandingVerdict {
+  match recovery {
+    WorkspaceUnreadable { cause: c } => StandingUnobserved { invocation: invocation, cause: StandingRecoveryUnreadable { cause: c } }
+    WorkspaceNothingCommitted =>
+      match receipt {
+        FinalizeReceiptAbsent =>
+          match ending {
+            InvocationEndingRunning => StandingObserved { standing: StandingRunning { invocation: invocation } }
+            InvocationEndingEstablished =>
+              StandingObserved { standing: StandingEndedWithoutCommitment { invocation: invocation } }
+            InvocationEndingUnestablished =>
+              StandingUnobserved { invocation: invocation, cause: StandingLifecycleUnestablished }
+          }
+        FinalizeReceiptPresent { candidate: c } => StandingUnobserved { invocation: invocation, cause: StandingReceiptWithoutCommit { candidate: c } }
+        FinalizeReceiptFault { fault: f } => StandingUnobserved { invocation: invocation, cause: StandingReceiptUnreadable { fault: f } }
+      }
+    WorkspaceRecovered { stored: s } =>
+      if workspace_key_spelling(key: workspace_invocation_key(invocation: invocation)) != workspace_key_spelling(key: workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: s))) {
+        StandingUnobserved { invocation: invocation, cause: StandingRecoveryOfForeignWorkspace { foreign_key: workspace_key_spelling(key: workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: s))) } }
+      } else {
+        match receipt {
+          FinalizeReceiptPresent { candidate: c } =>
+            if workspace_candidate_key(candidate: c) != workspace_invocation_key(invocation: invocation) {
+              StandingUnobserved { invocation: invocation, cause: StandingReceiptMisassociated }
+            } else {
+              StandingObserved { standing: StandingEnded { invocation: invocation, candidate: c, recovered: s } }
+            }
+          FinalizeReceiptAbsent =>
+            match ending {
+              InvocationEndingEstablished =>
+                StandingObserved { standing: StandingInterrupted { invocation: invocation, recovered: s, at: interruption_point_of(stored: s) } }
+              InvocationEndingRunning => StandingObserved { standing: StandingRunning { invocation: invocation } }
+              InvocationEndingUnestablished =>
+                StandingUnobserved { invocation: invocation, cause: StandingLifecycleUnestablished }
+            }
+          FinalizeReceiptFault { fault: f } => StandingUnobserved { invocation: invocation, cause: StandingReceiptUnreadable { fault: f } }
+        }
+      }
+  }
+}
+
+type WorkspaceChunkReading {
+  address: FabricBlobAddress
+  content: NonEmptyStr
+}
+
+type WorkspaceFileUnavailableCause
+  = ChunkNotSupplied
+  | ChunkAddressMismatch { named: FabricBlobAddress, asked: FabricBlobAddress }
+
+type WorkspaceFileRecovery
+  = WorkspaceFileBytes { path: NonEmptyStr, content: NonEmptyStr }
+  | WorkspaceFileUnavailable { path: NonEmptyStr, cause: WorkspaceFileUnavailableCause }
+
+fn workspace_file_recovery_of(entry: WorkspaceEntry, chunk: WorkspaceChunkReading?) -> WorkspaceFileRecovery {
+  match chunk {
+    Absent => WorkspaceFileUnavailable { path: entry.path, cause: ChunkNotSupplied }
+    Present { value: c } =>
+      if fabric_blob_address_eq(a: c.address, b: entry.chunk) {
+        WorkspaceFileBytes { path: entry.path, content: c.content }
+      } else {
+        WorkspaceFileUnavailable { path: entry.path, cause: ChunkAddressMismatch { named: c.address, asked: entry.chunk } }
+      }
+  }
+}
+
 type WorkspaceChange
   = WorkspaceCommitRevision { entries: List<WorkspaceEntry> }
   | WorkspacePublishFence
 
 type WorkspaceAdvancePlan sole_constructor {
-  writer: WorkspaceWriterEpoch
+  writer: WorkspaceWriter
   head: NonEmptyStr
   object: FabricObject
   expected: FabricHeadExpectation
@@ -374,50 +502,43 @@ fn workspace_plan_head(plan: WorkspaceAdvancePlan) -> NonEmptyStr { plan.head }
 fn workspace_plan_object(plan: WorkspaceAdvancePlan) -> FabricObject { plan.object }
 fn workspace_plan_expected(plan: WorkspaceAdvancePlan) -> FabricHeadExpectation { plan.expected }
 
-// THE EPOCH RULES. A revision over an existing entry is admitted only in that entry's own epoch: a
-// writer behind it is stale, and a writer AHEAD of it has promoted itself -- only the control plane's
-// fence moves the epoch. A fence is admitted only with an epoch later than the entry it fences, or it
-// revokes nothing. No change is admitted on another workspace's entry.
 type WorkspaceAdvanceDecision
   = WorkspaceAdvancePlanned { plan: WorkspaceAdvancePlan }
-  | WorkspaceAdvanceStaleEpoch { writer_epoch: Int, current_epoch: Int }
-  | WorkspaceRevisionEpochNotCurrent { writer_epoch: Int, current_epoch: Int }
-  | WorkspaceAdvanceForeignWorkspace { writer: NonEmptyStr, built_on: NonEmptyStr }
-  | WorkspaceFenceNotLater { fence_epoch: Int, current_epoch: Int }
+  | WorkspaceAdvanceForeignWorkspace { verdict: FenceVerdict }
+  | WorkspaceRevisionFenceNotCurrent { verdict: FenceVerdict }
+  | WorkspaceFenceNotSuccessor { verdict: FenceVerdict }
 
-fn workspace_head_entry_workspace(entry: WorkspaceHeadEntry) -> NonEmptyStr {
-  match entry {
-    WorkspaceRevision { writer: w, parent: _, entries: _ } => w.workspace
-    WorkspaceFence { writer: w, parent: _ } => w.workspace
-  }
-}
-
-fn workspace_entry_of_change(writer: WorkspaceWriterEpoch, change: WorkspaceChange, parent: FabricObjectRef?) -> WorkspaceHeadEntry {
+fn workspace_entry_of_change(writer: WorkspaceWriter, change: WorkspaceChange, parent: FabricObjectRef?) -> WorkspaceHeadEntry {
   match change {
     WorkspaceCommitRevision { entries: es } => WorkspaceRevision { writer: writer, parent: parent, entries: es }
     WorkspacePublishFence => WorkspaceFence { writer: writer, parent: parent }
   }
 }
 
-// The refusal, if any, of building this change on this entry. Absent means admitted.
-fn workspace_advance_refusal(writer: WorkspaceWriterEpoch, change: WorkspaceChange, on: WorkspaceHeadEntry) -> WorkspaceAdvanceDecision? {
-  let current = workspace_head_entry_epoch(entry: on)
-  let owner = workspace_head_entry_workspace(entry: on)
-  if (owner as String) != (writer.workspace as String) {
-    Present { value: WorkspaceAdvanceForeignWorkspace { writer: writer.workspace, built_on: owner } }
-  } else if current > writer.epoch {
-    Present { value: WorkspaceAdvanceStaleEpoch { writer_epoch: writer.epoch, current_epoch: current } }
-  } else {
-    match change {
-      WorkspacePublishFence =>
-        if writer.epoch > current { none } else { Present { value: WorkspaceFenceNotLater { fence_epoch: writer.epoch, current_epoch: current } } }
-      WorkspaceCommitRevision { entries: _ } =>
-        if writer.epoch == current { none } else { Present { value: WorkspaceRevisionEpochNotCurrent { writer_epoch: writer.epoch, current_epoch: current } } }
-    }
+fn workspace_advance_refusal(writer: WorkspaceWriter, change: WorkspaceChange, on: WorkspaceHeadEntry) -> WorkspaceAdvanceDecision? {
+  let on_fence = workspace_head_entry_fence(entry: on)
+  let presented = workspace_writer_fence(writer: writer)
+  match fence_identity_verdict(current: on_fence, presented: presented) {
+    Present { value: foreign } => Present { value: WorkspaceAdvanceForeignWorkspace { verdict: foreign } }
+    Absent =>
+      match change {
+        WorkspacePublishFence =>
+          if workspace_fence_admits_successor(current: on_fence, presented: presented) {
+            none
+          } else {
+            Present { value: WorkspaceFenceNotSuccessor { verdict: fence_verdict(current: on_fence, presented: presented) } }
+          }
+        WorkspaceCommitRevision { entries: _ } =>
+          if fence_admits_current(current: on_fence, presented: presented) {
+            none
+          } else {
+            Present { value: WorkspaceRevisionFenceNotCurrent { verdict: fence_verdict(current: on_fence, presented: presented) } }
+          }
+      }
   }
 }
 
-fn workspace_advance_plan(writer: WorkspaceWriterEpoch, change: WorkspaceChange, built_on: WorkspaceStoredEntry?) -> WorkspaceAdvanceDecision {
+fn workspace_advance_plan(writer: WorkspaceWriter, change: WorkspaceChange, built_on: WorkspaceStoredEntry?) -> WorkspaceAdvanceDecision {
   let refusal = match built_on {
     Absent => none
     Present { value: b } => workspace_advance_refusal(writer: writer, change: change, on: b.entry)
@@ -429,7 +550,7 @@ fn workspace_advance_plan(writer: WorkspaceWriterEpoch, change: WorkspaceChange,
       WorkspaceAdvancePlanned {
         plan: WorkspaceAdvancePlan {
           writer: writer,
-          head: workspace_head_name(workspace: writer.workspace),
+          head: workspace_head_name(writer: writer),
           object: workspace_head_entry_object(entry: workspace_entry_of_change(writer: writer, change: change, parent: parent)),
           expected: match parent { Present { value: p } => ExpectHeadAt { object: p }  Absent => ExpectHeadAbsent },
         }
@@ -438,13 +559,6 @@ fn workspace_advance_plan(writer: WorkspaceWriterEpoch, change: WorkspaceChange,
   }
 }
 
-// ── THE COMMIT: THE ONLY RECOVERABILITY BOUNDARY ───────────────────────────────────────────────
-//
-// A revision is committed only when the head advance THIS PLAN asked for returned advanced at THIS
-// PLAN's object. The receipt is sole_constructor and minted only by workspace_commit_classify, which
-// consumes the plan: an advanced result naming another object, or a moved result answering another
-// expectation, is a mismatch and commits nothing. So WorkspaceCommitted cannot be authored outside
-// the classifier -- its payload has no other producer.
 type WorkspaceCommitReceipt sole_constructor {
   plan: WorkspaceAdvancePlan
   revision: FabricObjectRef
@@ -453,16 +567,9 @@ type WorkspaceCommitReceipt sole_constructor {
 
 fn workspace_receipt_revision(receipt: WorkspaceCommitReceipt) -> FabricObjectRef { receipt.revision }
 
-// THE COMMIT OUTCOME. A moved head whose entry carries a later epoch is a stale writer: it must stop
-// writing and never retry. A moved head inside the writer's own epoch is a lost race against itself
-// (a duplicate checkpointer), retried by planning again on the observed entry. A moved head whose
-// entry the caller could not decode, whose decoded ref is not the head the store reported, or which
-// belongs to another workspace, is NOT a race: the epoch is unknown, so it is its own arm, which a
-// writer may not retry (gunbc.design_argument::fail_closed: a failure arm refuses, never widens). A store answer that is not
-// about this plan is WorkspaceCommitResultMismatch.
 type WorkspaceCommit
   = WorkspaceCommitted { receipt: WorkspaceCommitReceipt }
-  | WorkspaceCommitStaleEpoch { writer_epoch: Int, current_epoch: Int }
+  | WorkspaceCommitFenceSuperseded { verdict: FenceVerdict }
   | WorkspaceCommitRaced { observed: WorkspaceStoredEntry }
   | WorkspaceCommitObservedUndecoded { observed: FabricHeadReading }
   | WorkspaceCommitResultMismatch { detail: NonEmptyStr }
@@ -496,12 +603,18 @@ fn workspace_commit_classify(plan: WorkspaceAdvancePlan, advance: FabricHeadAdva
               Present { value: s } =>
                 if !fabric_object_ref_eq(a: s.ref, b: head) {
                   WorkspaceCommitObservedUndecoded { observed: seen }
-                } else if (workspace_head_entry_workspace(entry: s.entry) as String) != (plan.writer.workspace as String) {
-                  WorkspaceCommitObservedUndecoded { observed: seen }
-                } else if workspace_head_entry_epoch(entry: s.entry) > plan.writer.epoch {
-                  WorkspaceCommitStaleEpoch { writer_epoch: plan.writer.epoch, current_epoch: workspace_head_entry_epoch(entry: s.entry) }
                 } else {
-                  WorkspaceCommitRaced { observed: s }
+                  let observed_fence = workspace_head_entry_fence(entry: s.entry)
+                  let held = workspace_writer_fence(writer: plan.writer)
+                  match fence_identity_verdict(current: observed_fence, presented: held) {
+                    Present { value: _ } => WorkspaceCommitObservedUndecoded { observed: seen }
+                    Absent =>
+                      if fence_admits_current(current: observed_fence, presented: held) {
+                        WorkspaceCommitRaced { observed: s }
+                      } else {
+                        WorkspaceCommitFenceSuperseded { verdict: fence_verdict(current: observed_fence, presented: held) }
+                      }
+                  }
                 }
             }
         }
@@ -509,10 +622,6 @@ fn workspace_commit_classify(plan: WorkspaceAdvancePlan, advance: FabricHeadAdva
   }
 }
 
-// RESTORE SELECTS THE LAST COMMITTED REVISION: walking newest first from the head, skip fences
-// (they commit no content) and take the first revision. A workspace with no revision restores empty;
-// it is never restored from anything but a committed entry, so uncommitted uploads -- chunks put
-// without a head advance -- are never read.
 
 type WorkspaceRestorePoint
   = WorkspaceRestoreRevision { revision: FabricObjectRef, entries: List<WorkspaceEntry> }
@@ -528,15 +637,6 @@ fn workspace_restore_point(newest_first: List<WorkspaceStoredEntry>) -> Workspac
   }
 }
 
-// ── COVERAGE: THE RECOVERY-POINT INVARIANT IS COVERAGE, NOT FRESHNESS ──────────────────────────
-//
-// Instants are std.measure ObservationInstant (a clock domain and basis plus nanoseconds since its
-// origin) and spans are std.measure Nanosecond, the canonical exact elapsed-time carrier. An age is
-// defined only between two instants of ONE clock; across domains, or backwards in time, there is no
-// age, and that is a typed refusal the caller must treat as unable to decide coverage -- never as zero
-// and never as clean. Clean means every acknowledged write is in a committed revision. Dirty carries
-// the instant of the oldest acknowledged write no committed revision contains, so its age is zero
-// while clean and an idle workspace owes no commit.
 type WorkspaceCoverage
   = WorkspaceClean
   | WorkspaceDirty { oldest_uncommitted_write_at: ObservationInstant }
@@ -565,7 +665,6 @@ fn oldest_uncommitted_write_age(coverage: WorkspaceCoverage, now: ObservationIns
   }
 }
 
-// An acknowledged write starts the age only if none is pending; it never resets an older one.
 fn workspace_coverage_after_write(coverage: WorkspaceCoverage, at: ObservationInstant) -> WorkspaceCoverage {
   match coverage {
     WorkspaceClean => WorkspaceDirty { oldest_uncommitted_write_at: at }
@@ -573,14 +672,6 @@ fn workspace_coverage_after_write(coverage: WorkspaceCoverage, at: ObservationIn
   }
 }
 
-// The three published numbers' timing spans, kept apart: the internal checkpoint target while dirty,
-// the deadline by which a still-failing commit becomes a declared outage, and the published window.
-// The values are the operator's to ratify from the stage-0 measurement; none is authored here.
-//
-// THE ORDER target < deadline < window IS CONSTRUCTED, NOT CHECKED. sole_constructor means the one
-// producer is workspace_durability_policy, which refuses any other order, so a policy whose outage
-// precedes its commit attempt, or whose window does not exceed its outage deadline, has no value
-// every consumer below could receive (gunbc.design_argument::fail_closed: construction over validation).
 type WorkspaceDurabilityPolicy sole_constructor {
   checkpoint_target: Nanosecond
   outage_deadline: Nanosecond
@@ -611,23 +702,12 @@ fn at_least(span: Nanosecond, bound: Nanosecond) -> Bool {
   nanosecond_count(n: span) >= nanosecond_count(n: bound)
 }
 
-// THE DECLARED STORAGE OUTAGE: entered when the oldest pending write reaches the outage deadline
-// with no commit having covered it. The commit is attempted first (WorkspaceCommitDue from the
-// target on); the outage refuses FURTHER writes and makes nothing already pending recoverable, which
-// is why it is declared and receipted rather than silent.
 type DeclaredStorageOutage {
-  workspace: NonEmptyStr
+  key: WorkspaceKey
   declared_at: ObservationInstant
   oldest_uncommitted_write_at: ObservationInstant
 }
 
-// ── THE CHECKPOINT PATH, OBSERVED ──────────────────────────────────────────────────────────────
-//
-// Whether the checkpoint path can keep coverage is an OBSERVATION of commit attempts, not something
-// an age implies. It is maintaining coverage until an attempt fails; from the first failed attempt it
-// is unavailable, with that failure and when it was observed, until a commit succeeds; an outage is
-// declared only by the explicit transition workspace_declare_outage, never inferred. A lost race or a
-// stale epoch says nothing about the path (the store answered), so neither moves it.
 type WorkspaceCheckpointFailure
   = CheckpointCommitRefused { fault: FabricStorageFault }
   | CheckpointHeadUndecoded { observed: FabricHeadReading }
@@ -646,11 +726,6 @@ fn workspace_checkpoint_path_failed(path: WorkspaceCheckpointPath, failure: Work
   }
 }
 
-// THE WORKSPACE'S DURABILITY STATE, AND THE ONE TRANSITION A COMMIT RESULT DRIVES. Only the committed
-// arm -- whose receipt only the classifier mints -- clears or advances coverage and returns the path
-// to maintaining; every other result leaves coverage exactly as it was, so a failed, raced, stale or
-// mismatched commit can never make a pending write look covered. Writes acknowledged after the
-// committed snapshot remain pending, so the age advances to the first of them, or clears.
 type WorkspaceDurabilityState {
   coverage: WorkspaceCoverage
   path: WorkspaceCheckpointPath
@@ -669,14 +744,10 @@ fn workspace_state_after_commit(prior: WorkspaceDurabilityState, result: Workspa
     WorkspaceCommitObservedUndecoded { observed: o } => WorkspaceDurabilityState { coverage: prior.coverage, path: workspace_checkpoint_path_failed(path: prior.path, failure: CheckpointHeadUndecoded { observed: o }, at: at) }
     WorkspaceCommitResultMismatch { detail: d } => WorkspaceDurabilityState { coverage: prior.coverage, path: workspace_checkpoint_path_failed(path: prior.path, failure: CheckpointResultMismatch { detail: d }, at: at) }
     WorkspaceCommitRaced { observed: _ } => prior
-    WorkspaceCommitStaleEpoch { writer_epoch: _, current_epoch: _ } => prior
+    WorkspaceCommitFenceSuperseded { verdict: _ } => prior
   }
 }
 
-// THE WRITE STANDING RECOMMENDS; IT DOES NOT DECLARE. From the target on a commit is due; at the
-// deadline the standing recommends the outage, and the instance records it through
-// workspace_declare_outage, the only producer of a declared path. A declared outage refuses writes
-// until a commit clears it. An age that cannot be computed admits no write.
 type WorkspaceWriteStanding
   = WorkspaceWritable
   | WorkspaceCommitDue { age: Nanosecond }
@@ -684,15 +755,15 @@ type WorkspaceWriteStanding
   | WorkspaceStorageOutage { outage: DeclaredStorageOutage }
   | WorkspaceCoverageUndecidable { order: InstantOrder }
 
-fn workspace_write_standing(policy: WorkspaceDurabilityPolicy, workspace: NonEmptyStr, state: WorkspaceDurabilityState, now: ObservationInstant) -> WorkspaceWriteStanding {
+fn workspace_write_standing(policy: WorkspaceDurabilityPolicy, key: WorkspaceKey, state: WorkspaceDurabilityState, now: ObservationInstant) -> WorkspaceWriteStanding {
   match state.path {
     CheckpointPathOutageDeclared { outage: o } => WorkspaceStorageOutage { outage: o }
-    CheckpointPathMaintainingCoverage => workspace_standing_by_age(policy: policy, workspace: workspace, coverage: state.coverage, now: now)
-    CheckpointPathUnavailable { failure: _, observed_at: _ } => workspace_standing_by_age(policy: policy, workspace: workspace, coverage: state.coverage, now: now)
+    CheckpointPathMaintainingCoverage => workspace_standing_by_age(policy: policy, key: key, coverage: state.coverage, now: now)
+    CheckpointPathUnavailable { failure: _, observed_at: _ } => workspace_standing_by_age(policy: policy, key: key, coverage: state.coverage, now: now)
   }
 }
 
-fn workspace_standing_by_age(policy: WorkspaceDurabilityPolicy, workspace: NonEmptyStr, coverage: WorkspaceCoverage, now: ObservationInstant) -> WorkspaceWriteStanding {
+fn workspace_standing_by_age(policy: WorkspaceDurabilityPolicy, key: WorkspaceKey, coverage: WorkspaceCoverage, now: ObservationInstant) -> WorkspaceWriteStanding {
   match coverage {
     WorkspaceClean => WorkspaceWritable
     WorkspaceDirty { oldest_uncommitted_write_at: t } =>
@@ -700,7 +771,7 @@ fn workspace_standing_by_age(policy: WorkspaceDurabilityPolicy, workspace: NonEm
         WorkspaceAgeUndefined { order: o } => WorkspaceCoverageUndecidable { order: o }
         WorkspaceAgeOf { age: a } =>
           if at_least(span: a, bound: policy.outage_deadline) {
-            WorkspaceOutageRecommended { outage: DeclaredStorageOutage { workspace: workspace, declared_at: now, oldest_uncommitted_write_at: t } }
+            WorkspaceOutageRecommended { outage: DeclaredStorageOutage { key: key, declared_at: now, oldest_uncommitted_write_at: t } }
           } else {
             if at_least(span: a, bound: policy.checkpoint_target) { WorkspaceCommitDue { age: a } } else { WorkspaceWritable }
           }
@@ -712,17 +783,6 @@ fn workspace_declare_outage(prior: WorkspaceDurabilityState, outage: DeclaredSto
   WorkspaceDurabilityState { coverage: prior.coverage, path: CheckpointPathOutageDeclared { outage: outage } }
 }
 
-// ── LOSS OF THE VOLATILE COPY: ORDINARY RECOVERY OR THE NAMED COMPOUND FAILURE ─────────────────
-//
-// Losing the host, drive or rack loses the working copy. The classifier reads the OBSERVED path
-// first and never infers a declaration: a declared outage is the declared compound failure; an
-// unavailable path is the compound failure after a checkpoint failure and before declaration,
-// whatever the age; only a path that was maintaining coverage is classified by age. There a loss
-// younger than the window is the ordinary recovery, and one at or past it is a BREACH of the ordinary
-// guarantee with no observed path failure -- the instance failed to declare -- its own arm, neither
-// ordinary nor the compound failure. A clean workspace loses nothing pending, whatever the path. A loss
-// whose age cannot be computed is unclassifiable, because "within window" without an age is the
-// fabricated plausible answer gunbc.design_argument::fail_closed forbids.
 type WorkspaceCompoundCause
   = LostDuringDeclaredOutage { outage: DeclaredStorageOutage }
   | LostAfterCheckpointPathFailureBeforeOutage { failure: WorkspaceCheckpointFailure, failed_at: ObservationInstant, oldest_uncommitted_write_age: Nanosecond }
@@ -747,6 +807,600 @@ fn workspace_loss_classify(policy: WorkspaceDurabilityPolicy, state: WorkspaceDu
             CheckpointPathMaintainingCoverage =>
               if at_least(span: a, bound: policy.window) { WorkspaceLossBeyondWindowUndeclared { uncovered_age: a, window: policy.window } }
               else { WorkspaceLossWithinWindow { uncovered_age: a } }
+          }
+      }
+  }
+}
+
+
+type WorkspaceFinalizePlan sole_constructor {
+  invocation: WorkspaceInvocation
+  candidate: WorkspaceCandidate
+  receipt_head: NonEmptyStr
+  expected: FabricHeadExpectation
+}
+
+fn workspace_finalize_plan_invocation(plan: WorkspaceFinalizePlan) -> WorkspaceInvocation { plan.invocation }
+fn workspace_finalize_plan_candidate(plan: WorkspaceFinalizePlan) -> WorkspaceCandidate { plan.candidate }
+fn workspace_finalize_plan_receipt_head(plan: WorkspaceFinalizePlan) -> NonEmptyStr { plan.receipt_head }
+fn workspace_finalize_plan_expected(plan: WorkspaceFinalizePlan) -> FabricHeadExpectation { plan.expected }
+
+type WorkspaceFinalizeDecision
+  = WorkspaceFinalizePlanned { plan: WorkspaceFinalizePlan }
+  | WorkspaceFinalizeUncommitted { invocation: WorkspaceInvocation }
+  | WorkspaceFinalizeFenceOnly { invocation: WorkspaceInvocation }
+  | WorkspaceFinalizeWriterSuperseded { invocation: WorkspaceInvocation }
+  | WorkspaceFinalizeEndingUnestablished { invocation: WorkspaceInvocation }
+  | WorkspaceFinalizeReceiptAlreadyWritten { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate }
+  | WorkspaceFinalizeReceiptUnreadable { invocation: WorkspaceInvocation, fault: FabricStorageFault }
+  | WorkspaceFinalizeForeignWorkspace { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate }
+  | WorkspaceFinalizeCandidateNotCommitted { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate }
+
+fn workspace_finalize_plan(
+  invocation: WorkspaceInvocation,
+  writer: WorkspaceWriter,
+  head: WorkspaceStoredEntry?,
+  ending: WorkspaceInvocationEnding,
+  existing_receipt: WorkspaceFinalizeReceipt,
+  candidate: WorkspaceCandidate
+) -> WorkspaceFinalizeDecision {
+  match existing_receipt {
+    FinalizeReceiptPresent { candidate: prior } =>
+      WorkspaceFinalizeReceiptAlreadyWritten { invocation: invocation, candidate: prior }
+    FinalizeReceiptFault { fault: f } =>
+      WorkspaceFinalizeReceiptUnreadable { invocation: invocation, fault: f }
+    FinalizeReceiptAbsent =>
+      match ending {
+        InvocationEndingRunning => WorkspaceFinalizeEndingUnestablished { invocation: invocation }
+        InvocationEndingUnestablished => WorkspaceFinalizeEndingUnestablished { invocation: invocation }
+        InvocationEndingEstablished =>
+          match head {
+            Absent => WorkspaceFinalizeUncommitted { invocation: invocation }
+            Present { value: head_stored } =>
+              if !fence_admits_current(current: workspace_head_entry_fence(entry: workspace_stored_entry_entry(stored: head_stored)), presented: workspace_writer_fence(writer: writer)) {
+                WorkspaceFinalizeWriterSuperseded { invocation: invocation }
+              } else {
+                match workspace_stored_entry_entry(stored: head_stored) {
+                  WorkspaceFence { writer: _, parent: _ } =>
+                    WorkspaceFinalizeFenceOnly { invocation: invocation }
+                  WorkspaceRevision { writer: _, parent: _, entries: _ } =>
+                    if workspace_candidate_key(candidate: candidate) != workspace_invocation_key(invocation: invocation)
+                      || workspace_candidate_key(candidate: candidate) != workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: head_stored)) {
+                      WorkspaceFinalizeForeignWorkspace { invocation: invocation, candidate: candidate }
+                    } else if workspace_candidate_revision(candidate: candidate) != fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: head_stored)) {
+                      WorkspaceFinalizeCandidateNotCommitted { invocation: invocation, candidate: candidate }
+                    } else {
+                      WorkspaceFinalizePlanned {
+                        plan: WorkspaceFinalizePlan {
+                          invocation: invocation,
+                          candidate: candidate,
+                          receipt_head: workspace_finalize_receipt_name(invocation: invocation),
+                          expected: ExpectHeadAbsent,
+                        }
+                      }
+                    }
+                }
+              }
+          }
+      }
+  }
+}
+
+
+fn workspace_finalize_receipt_wire(candidate: WorkspaceCandidate) -> FabricObject {
+  let key = workspace_key_spelling(key: workspace_candidate_key(candidate: candidate)) as String
+  let revision = workspace_candidate_revision(candidate: candidate) as String
+  FabricObject {
+    links: [],
+    body: join([
+      "finalize;K", to_string(length(key)), ":", key,
+      "R", to_string(length(revision)), ":", revision,
+    ], "") as NonEmptyStr,
+  }
+}
+
+type WorkspaceReceiptPhase
+  = ReceiptLiteral { rest: List<Int> }
+  | ReceiptExpect { want: Int }
+  | ReceiptFieldOpen { tag: Int }
+  | ReceiptFieldText { tag: Int, remaining: Int }
+  | ReceiptComplete
+  | ReceiptMalformed
+
+type WorkspaceReceiptScan {
+  phase: WorkspaceReceiptPhase
+  field: List<Int>
+  key: String
+  revision: String
+}
+
+fn workspace_receipt_field_text(field: List<Int>) -> String {
+  unicode_scalar_fold(xs: reverse(field))
+}
+
+fn workspace_receipt_malformed(scan: WorkspaceReceiptScan) -> WorkspaceReceiptScan {
+  WorkspaceReceiptScan { phase: ReceiptMalformed, field: [], key: scan.key, revision: scan.revision }
+}
+
+fn workspace_receipt_to(scan: WorkspaceReceiptScan, phase: WorkspaceReceiptPhase, field: List<Int>) -> WorkspaceReceiptScan {
+  WorkspaceReceiptScan { phase: phase, field: field, key: scan.key, revision: scan.revision }
+}
+
+fn workspace_receipt_literal_step(scan: WorkspaceReceiptScan, rest: List<Int>, c: Int, following: WorkspaceReceiptPhase) -> WorkspaceReceiptScan {
+  match rest {
+    Empty => workspace_receipt_malformed(scan: scan)
+    Cons { head: want, tail: tail } =>
+      if want != c {
+        workspace_receipt_malformed(scan: scan)
+      } else {
+        match tail {
+          Empty => workspace_receipt_to(scan: scan, phase: following, field: [])
+          Cons { head: _, tail: _ } => workspace_receipt_to(scan: scan, phase: ReceiptLiteral { rest: tail }, field: [])
+        }
+      }
+  }
+}
+
+fn workspace_receipt_close(scan: WorkspaceReceiptScan, tag: Int, text: String) -> WorkspaceReceiptScan {
+  if tag == code_point(c: "K") {
+    WorkspaceReceiptScan { phase: scan.phase, field: [], key: text, revision: scan.revision }
+  } else {
+    WorkspaceReceiptScan { phase: scan.phase, field: [], key: scan.key, revision: text }
+  }
+}
+
+fn workspace_receipt_step(scan: WorkspaceReceiptScan, c: Int) -> WorkspaceReceiptScan {
+  match scan.phase {
+    ReceiptMalformed => scan
+    ReceiptComplete => workspace_receipt_malformed(scan: scan)
+    ReceiptLiteral { rest: rest } => workspace_receipt_literal_step(scan: scan, rest: rest, c: c, following: ReceiptExpect { want: code_point(c: "K") })
+    ReceiptExpect { want: want } =>
+      if c == want { workspace_receipt_to(scan: scan, phase: ReceiptFieldOpen { tag: want }, field: []) } else { workspace_receipt_malformed(scan: scan) }
+    ReceiptFieldOpen { tag: tag } =>
+      if c == code_point(c: ":") {
+        match parse_int(s: workspace_receipt_field_text(field: scan.field)) {
+          Absent => workspace_receipt_malformed(scan: scan)
+          Present { value: n } => if n < 1 { workspace_receipt_malformed(scan: scan) } else { workspace_receipt_to(scan: scan, phase: ReceiptFieldText { tag: tag, remaining: n }, field: []) }
+        }
+      } else {
+        workspace_receipt_to(scan: scan, phase: ReceiptFieldOpen { tag: tag }, field: Cons { head: c, tail: scan.field })
+      }
+    ReceiptFieldText { tag: tag, remaining: r } => {
+      let field = Cons { head: c, tail: scan.field }
+      if r > 1 {
+        workspace_receipt_to(scan: scan, phase: ReceiptFieldText { tag: tag, remaining: r - 1 }, field: field)
+      } else {
+        let closed = workspace_receipt_close(scan: scan, tag: tag, text: workspace_receipt_field_text(field: field))
+        if tag == code_point(c: "K") {
+          workspace_receipt_to(scan: closed, phase: ReceiptExpect { want: code_point(c: "R") }, field: [])
+        } else {
+          workspace_receipt_to(scan: closed, phase: ReceiptComplete, field: [])
+        }
+      }
+    }
+  }
+}
+
+fn workspace_receipt_scan(cps: List<Int>) -> WorkspaceReceiptScan? {
+  let start = WorkspaceReceiptScan { phase: ReceiptLiteral { rest: unicode_scalar_unfold(s: "finalize;") }, field: [], key: "", revision: "" }
+  let done = fold(cps, init: start, f: (scan, c) => workspace_receipt_step(scan: scan, c: c))
+  match done.phase {
+    ReceiptComplete => Present { value: done }
+    _ => none
+  }
+}
+
+fn workspace_finalize_receipt_decode(object: FabricObject) -> WorkspaceCandidate? {
+  match object.links {
+    Empty =>
+      match workspace_receipt_scan(cps: unicode_scalar_unfold(s: object.body as String)) {
+        Absent => none
+        Present { value: r } =>
+          if r.key == "" || r.revision == "" {
+            none
+          } else {
+            match workspace_key_split(spelling: r.key) {
+              Absent => none
+              Present { value: parts } =>
+                match workspace_attempt_of(subject: parts.subject) {
+                  WorkspaceAttemptRefused { subject: _, cause: _ } => none
+                  WorkspaceAttemptAdmitted { attempt: a } =>
+                    match workspace_key_of(attempt: a, slot: parts.slot) {
+                      WorkspaceKeyRefused { slot: _, cause: _ } => none
+                      WorkspaceKeyAdmitted { key: k } =>
+                        match fabric_object_ref_of_wire(wire: r.revision) {
+                          Absent => none
+                          Present { value: rev } =>
+                            if fabric_object_ref_wire(object: rev) != r.revision {
+                              none
+                            } else {
+                              match workspace_candidate_of(key: k, revision: r.revision) {
+                                WorkspaceCandidateRefused { revision: _, cause: _ } => none
+                                WorkspaceCandidateAdmitted { candidate: c } => Present { value: c }
+                              }
+                            }
+                        }
+                    }
+                }
+            }
+          }
+      }
+    Cons { head: _, tail: _ } => none
+  }
+}
+
+
+type WorkspaceDeclaredRoot sole_constructor { path: NonEmptyStr }
+type WorkspaceDeclaredMount sole_constructor { text: NonEmptyStr }
+type WorkspaceDeclaredCredential sole_constructor { name: NonEmptyStr }
+
+type MountTextCause
+  = MountTextEmpty
+  | MountTextNotAbsolute
+  | MountTextEmptySegment
+  | MountTextUnsafeSegment
+
+type WorkspaceDeclaredMountDerivation
+  = WorkspaceMountAdmitted { mount: WorkspaceDeclaredMount }
+  | WorkspaceMountRefused { text: String, cause: MountTextCause }
+
+type WorkspaceDeclaredRootDerivation
+  = WorkspaceRootAdmitted { root: WorkspaceDeclaredRoot }
+  | WorkspaceRootRefused { text: String, cause: MountTextCause }
+
+type WorkspaceDeclaredCredentialDerivation
+  = WorkspaceCredentialAdmitted { credential: WorkspaceDeclaredCredential }
+  | WorkspaceCredentialRefused { text: String, cause: MountTextCause }
+
+fn first_scalar_is_slash(text: String) -> Bool {
+  match unicode_scalar_unfold(s: text) {
+    Empty => false
+    Cons { head: c, tail: _ } => c == code_point(c: "/")
+  }
+}
+
+fn mount_text_cause(text: String) -> MountTextCause? {
+  if text == "" {
+    Present { value: MountTextEmpty }
+  } else if !first_scalar_is_slash(text: text) {
+    Present { value: MountTextNotAbsolute }
+  } else {
+    match unicode_scalar_unfold(s: text) {
+      Empty => none
+      Cons { head: _, tail: rest } =>
+        match mount_segment_scan(cps: rest, segment: [], after_slash: false) {
+          Present { value: c } => Present { value: c }
+          Absent => none
+        }
+    }
+  }
+}
+
+fn mount_segment_scan(cps: List<Int>, segment: List<Int>, after_slash: Bool) -> MountTextCause? {
+  match cps {
+    Empty =>
+      if after_slash {
+        Present { value: MountTextEmptySegment }
+      } else {
+        mount_segment_close(segment: segment)
+      }
+    Cons { head: c, tail: t } =>
+      if c == code_point(c: "/") {
+        if after_slash {
+          Present { value: MountTextEmptySegment }
+        } else {
+          match mount_segment_close(segment: segment) {
+            Present { value: bad } => Present { value: bad }
+            Absent => mount_segment_scan(cps: t, segment: [], after_slash: true)
+          }
+        }
+      } else {
+        mount_segment_scan(cps: t, segment: Cons { head: c, tail: segment }, after_slash: false)
+      }
+  }
+}
+
+fn mount_segment_close(segment: List<Int>) -> MountTextCause? {
+  let text = unicode_scalar_fold(xs: list_reverse(xs: segment))
+  if path_segment_is_safe(raw: text) {
+    none
+  } else {
+    Present { value: MountTextUnsafeSegment }
+  }
+}
+
+fn workspace_declared_root_of(path: String) -> WorkspaceDeclaredRootDerivation {
+  match mount_text_cause(text: path) {
+    Present { value: c } => WorkspaceRootRefused { text: path, cause: c }
+    Absent => WorkspaceRootAdmitted { root: WorkspaceDeclaredRoot { path: path as NonEmptyStr } }
+  }
+}
+
+fn workspace_declared_mount_of(text: String) -> WorkspaceDeclaredMountDerivation {
+  match mount_text_cause(text: text) {
+    Present { value: c } => WorkspaceMountRefused { text: text, cause: c }
+    Absent => WorkspaceMountAdmitted { mount: WorkspaceDeclaredMount { text: text as NonEmptyStr } }
+  }
+}
+
+fn workspace_declared_credential_of(name: String) -> WorkspaceDeclaredCredentialDerivation {
+  if path_segment_is_safe(raw: name) {
+    WorkspaceCredentialAdmitted { credential: WorkspaceDeclaredCredential { name: name as NonEmptyStr } }
+  } else {
+    WorkspaceCredentialRefused { text: name, cause: MountTextUnsafeSegment }
+  }
+}
+
+fn path_component_texts(text: NonEmptyStr) -> List<NonEmptyStr> {
+  drop_leading_empty(pieces: string_split_on(s: text as String, delimiter: "/"))
+}
+
+fn drop_leading_empty(pieces: List<String>) -> List<NonEmptyStr> {
+  match pieces {
+    Empty => map([], p => p as NonEmptyStr)
+    Cons { head: _, tail: rest } => map(rest, p => p as NonEmptyStr)
+  }
+}
+
+fn component_lists_are_prefix(a: List<NonEmptyStr>, b: List<NonEmptyStr>) -> Bool {
+  match a {
+    Empty => true
+    Cons { head: x, tail: xs } =>
+      match b {
+        Empty => false
+        Cons { head: y, tail: ys } => x == y && component_lists_are_prefix(a: xs, b: ys)
+      }
+  }
+}
+
+fn components_overlap(a: List<NonEmptyStr>, b: List<NonEmptyStr>) -> Bool {
+  component_lists_are_prefix(a: a, b: b) || component_lists_are_prefix(a: b, b: a)
+}
+
+fn reaches_protected_home(text: NonEmptyStr, homes: List<NonEmptyStr>) -> Bool? {
+  let parts = path_component_texts(text: text)
+  match homes {
+    Empty => none
+    Cons { head: h, tail: t } =>
+      if components_overlap(a: parts, b: path_component_texts(text: h)) {
+        Present { value: true }
+      } else {
+        reaches_protected_home(text: text, homes: t)
+      }
+  }
+}
+
+fn text_in_list(name: NonEmptyStr, items: List<NonEmptyStr>) -> Bool {
+  match items {
+    Empty => false
+    Cons { head: i, tail: t } => i == name || text_in_list(name: name, items: t)
+  }
+}
+
+fn mount_names_resource(text: NonEmptyStr, resources: List<NonEmptyStr>) -> NonEmptyStr? {
+  let parts = path_component_texts(text: text)
+  match resources {
+    Empty => none
+    Cons { head: r, tail: t } =>
+      if text_in_list(name: r, items: parts) { Present { value: r } } else { mount_names_resource(text: text, resources: t) }
+  }
+}
+
+fn mount_under_root(mount: NonEmptyStr, root: NonEmptyStr) -> Bool {
+  component_lists_are_prefix(a: path_component_texts(text: root), b: path_component_texts(text: mount))
+}
+
+type WorkspaceHomeAuthority
+  = WorkspaceHomesEstablished { first: WorkspaceDeclaredRoot, rest: List<WorkspaceDeclaredRoot> }
+  | WorkspaceHomesUnavailable
+
+type WorkspaceHomeAuthorityEstablishment
+  = WorkspaceHomeAuthorityEstablished { authority: WorkspaceHomeAuthority }
+  | WorkspaceHomeAuthorityHomeMalformed { text: String }
+
+type WorkspaceHomeRestResult
+  = HomeRestEstablished { roots: List<WorkspaceDeclaredRoot> }
+  | HomeRestMalformed { text: String }
+
+fn establish_home_rest(rest: List<NonEmptyStr>) -> WorkspaceHomeRestResult {
+  match rest {
+    Empty => HomeRestEstablished { roots: [] }
+    Cons { head: h, tail: rs } =>
+      match workspace_declared_root_of(path: h as String) {
+        WorkspaceRootAdmitted { root: r } =>
+          match establish_home_rest(rest: rs) {
+            HomeRestEstablished { roots: rr } => HomeRestEstablished { roots: Cons { head: r, tail: rr } }
+            HomeRestMalformed { text: t } => HomeRestMalformed { text: t }
+          }
+        WorkspaceRootRefused { text: t, cause: _ } => HomeRestMalformed { text: t }
+      }
+  }
+}
+
+fn workspace_home_authority_establish(first: NonEmptyStr, rest: List<NonEmptyStr>) -> WorkspaceHomeAuthorityEstablishment {
+  match workspace_declared_root_of(path: first as String) {
+    WorkspaceRootAdmitted { root: r0 } =>
+      match establish_home_rest(rest: rest) {
+        HomeRestEstablished { roots: rr } =>
+          WorkspaceHomeAuthorityEstablished { authority: WorkspaceHomesEstablished { first: r0, rest: rr } }
+        HomeRestMalformed { text: t } => WorkspaceHomeAuthorityHomeMalformed { text: t }
+      }
+    WorkspaceRootRefused { text: t, cause: _ } => WorkspaceHomeAuthorityHomeMalformed { text: t }
+  }
+}
+
+type CredentialAccess = CredentialRead | CredentialWrite
+
+type WorkspaceCredentialBinding sole_constructor {
+  credential: NonEmptyStr
+  resource: NonEmptyStr
+  access: CredentialAccess
+}
+
+fn workspace_credential_binding_of(credential: NonEmptyStr, resource: NonEmptyStr, access: CredentialAccess) -> WorkspaceCredentialBinding {
+  WorkspaceCredentialBinding { credential: credential, resource: resource, access: access }
+}
+
+fn workspace_credential_binding_credential(binding: WorkspaceCredentialBinding) -> NonEmptyStr { binding.credential }
+fn workspace_credential_binding_resource(binding: WorkspaceCredentialBinding) -> NonEmptyStr { binding.resource }
+fn workspace_credential_binding_access(binding: WorkspaceCredentialBinding) -> CredentialAccess { binding.access }
+
+type WorkspaceControlPlaneRoster
+  = WorkspaceRosterEstablished {
+      protected_resources: List<NonEmptyStr>
+      bindings: List<WorkspaceCredentialBinding>
+    }
+  | WorkspaceRosterUnavailable
+
+fn roster_protected_resources(roster: WorkspaceControlPlaneRoster) -> List<NonEmptyStr> {
+  match roster {
+    WorkspaceRosterEstablished { protected_resources: r, bindings: _ } => r
+    WorkspaceRosterUnavailable => []
+  }
+}
+
+type WorkspaceStartDecision
+  = WorkspaceStartAdmitted { containment: WorkspaceContainment }
+  | WorkspaceStartRefusedHome { reaching: NonEmptyStr }
+  | WorkspaceStartRefusedHomeAuthorityUnavailable
+  | WorkspaceStartRefusedControlPlane { reaching: NonEmptyStr, named: NonEmptyStr }
+  | WorkspaceStartRefusedOutsideRoot { mount: NonEmptyStr, root: NonEmptyStr }
+  | WorkspaceStartRefusedCredentialUnbound { credential: NonEmptyStr }
+  | WorkspaceStartRefusedCredentialAuthorityUnavailable
+
+fn workspace_start_admitted_containment(decision: WorkspaceStartDecision) -> WorkspaceContainment? {
+  match decision {
+    WorkspaceStartAdmitted { containment: c } => Present { value: c }
+    WorkspaceStartRefusedHome { reaching: _ } => none
+    WorkspaceStartRefusedHomeAuthorityUnavailable => none
+    WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => none
+    WorkspaceStartRefusedOutsideRoot { mount: _, root: _ } => none
+    WorkspaceStartRefusedCredentialUnbound { credential: _ } => none
+    WorkspaceStartRefusedCredentialAuthorityUnavailable => none
+  }
+}
+
+type WorkspaceContainment sole_constructor {
+  root: WorkspaceDeclaredRoot
+  mounts: List<WorkspaceDeclaredMount>
+  credentials: List<WorkspaceDeclaredCredential>
+}
+
+fn workspace_containment_root(containment: WorkspaceContainment) -> WorkspaceDeclaredRoot { containment.root }
+fn workspace_containment_mounts(containment: WorkspaceContainment) -> List<WorkspaceDeclaredMount> { containment.mounts }
+fn workspace_containment_credentials(containment: WorkspaceContainment) -> List<WorkspaceDeclaredCredential> { containment.credentials }
+fn workspace_declared_root_path(root: WorkspaceDeclaredRoot) -> NonEmptyStr { root.path }
+
+fn home_root_texts(roots: List<WorkspaceDeclaredRoot>) -> List<NonEmptyStr> {
+  match roots {
+    Empty => []
+    Cons { head: r, tail: t } => Cons { head: workspace_declared_root_path(root: r), tail: home_root_texts(roots: t) }
+  }
+}
+fn workspace_declared_mount_text(mount: WorkspaceDeclaredMount) -> NonEmptyStr { mount.text }
+fn workspace_declared_credential_name(credential: WorkspaceDeclaredCredential) -> NonEmptyStr { credential.name }
+
+fn credential_has_binding(credential: NonEmptyStr, bindings: List<WorkspaceCredentialBinding>) -> Bool {
+  match bindings {
+    Empty => false
+    Cons { head: b, tail: t } =>
+      if workspace_credential_binding_credential(binding: b) == credential {
+        true
+      } else {
+        credential_has_binding(credential: credential, bindings: t)
+      }
+  }
+}
+
+fn first_unsafe_binding_resource(
+  credential: NonEmptyStr,
+  bindings: List<WorkspaceCredentialBinding>,
+  resources: List<NonEmptyStr>
+) -> NonEmptyStr? {
+  match bindings {
+    Empty => none
+    Cons { head: b, tail: t } =>
+      if workspace_credential_binding_credential(binding: b) == credential && text_in_list(name: workspace_credential_binding_resource(binding: b), items: resources) {
+        Present { value: workspace_credential_binding_resource(binding: b) }
+      } else {
+        first_unsafe_binding_resource(credential: credential, bindings: t, resources: resources)
+      }
+  }
+}
+
+fn first_mount_reach(
+  mounts: List<WorkspaceDeclaredMount>,
+  root: NonEmptyStr,
+  homes: List<NonEmptyStr>,
+  resources: List<NonEmptyStr>
+) -> WorkspaceStartDecision? {
+  match mounts {
+    Empty => none
+    Cons { head: m, tail: t } =>
+      let text = workspace_declared_mount_text(mount: m)
+      match reaches_protected_home(text: text, homes: homes) {
+        Present { value: _ } => Present { value: WorkspaceStartRefusedHome { reaching: text } }
+        Absent =>
+          match mount_names_resource(text: text, resources: resources) {
+            Present { value: r } => Present { value: WorkspaceStartRefusedControlPlane { reaching: text, named: r } }
+            Absent =>
+              if mount_under_root(mount: text, root: root) {
+                first_mount_reach(mounts: t, root: root, homes: homes, resources: resources)
+              } else {
+                Present { value: WorkspaceStartRefusedOutsideRoot { mount: text, root: root } }
+              }
+          }
+      }
+  }
+}
+
+fn first_credential_reach(
+  credentials: List<WorkspaceDeclaredCredential>,
+  roster: WorkspaceControlPlaneRoster
+) -> WorkspaceStartDecision? {
+  match roster {
+    WorkspaceRosterUnavailable => Present { value: WorkspaceStartRefusedCredentialAuthorityUnavailable }
+    WorkspaceRosterEstablished { protected_resources: resources, bindings: bindings } =>
+      match credentials {
+        Empty => none
+        Cons { head: cr, tail: t } =>
+          let name = workspace_declared_credential_name(credential: cr)
+          if ! credential_has_binding(credential: name, bindings: bindings) {
+            Present { value: WorkspaceStartRefusedCredentialUnbound { credential: name } }
+          } else {
+            match first_unsafe_binding_resource(credential: name, bindings: bindings, resources: resources) {
+              Present { value: r } => Present { value: WorkspaceStartRefusedControlPlane { reaching: name, named: r } }
+              Absent => first_credential_reach(credentials: t, roster: roster)
+            }
+          }
+      }
+  }
+}
+
+fn workspace_start_contains(
+  root: WorkspaceDeclaredRoot,
+  mounts: List<WorkspaceDeclaredMount>,
+  credentials: List<WorkspaceDeclaredCredential>,
+  homes: WorkspaceHomeAuthority,
+  roster: WorkspaceControlPlaneRoster
+) -> WorkspaceStartDecision {
+  let root_text = workspace_declared_root_path(root: root)
+  match homes {
+    WorkspaceHomesUnavailable => WorkspaceStartRefusedHomeAuthorityUnavailable
+    WorkspaceHomesEstablished { first: h1, rest: hr } =>
+      let home_list = Cons { head: workspace_declared_root_path(root: h1), tail: home_root_texts(roots: hr) }
+      match reaches_protected_home(text: root_text, homes: home_list) {
+        Present { value: _ } => WorkspaceStartRefusedHome { reaching: root_text }
+        Absent =>
+          match first_mount_reach(mounts: mounts, root: root_text, homes: home_list, resources: roster_protected_resources(roster: roster)) {
+            Present { value: reached } => reached
+            Absent =>
+              match first_credential_reach(credentials: credentials, roster: roster) {
+                Present { value: refused } => refused
+                Absent => WorkspaceStartAdmitted {
+                  containment: WorkspaceContainment { root: root, mounts: mounts, credentials: credentials },
+                }
+              }
           }
       }
   }

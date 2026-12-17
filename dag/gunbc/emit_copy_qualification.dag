@@ -4,27 +4,6 @@ import std.types { Bool, Int, List, String }
 import std.measure { ByteSize, byte_size, byte_size_count, measure_add, measure_le }
 import std.nat { Nat }
 
-// EMIT-COST-QUAL-0 grid authority (side-chat ruling 2026-08-31, dispatched under XL-N).
-// Qualifies the production Rust emitter's copy/share behavior over ONE named, finite permutation
-// population: fixture programs generated from this grid, traveling the production
-// source -> resolve/infer -> Rust emission path, judged on two INDEPENDENT axes —
-// CloneMinimality and CopyRealizationCost — with behavior agreement and typed refusals.
-// The claim is bounded: it establishes nothing about "all possible Dag programs" and nothing
-// about clone prevalence in the real emitted compiler closure (that audit is a separate,
-// unauthorized lane). Case identity is the structural tuple below, never an ordinal, and the
-// denominator is EXACTLY what this grid derives — no padding or trimming toward any target count.
-//
-// Expectations are DERIVED from axis relations plus existing cost facts (v2.lens.cost is the
-// symbolic-cost authority; v2.lens.complexity_accumulator_copy owns the copied-accumulator
-// shape); where a fact is missing the derivation REFUSES (ExpectationUnderivable), never
-// assumes zero. Constant-time is not zero-cost (gunbc.design_argument::how_to_work bare-minimum-cost): a redundant
-// Rc::clone fails clone minimality even though its realized cost is a refcount bump.
-// ── Axis-mapping documentation (operator-approved dedup, 2026-08-31) ─────────────────────────
-// The ruling's §4 names ten "control shapes" that overlap its ownership-pattern list almost 1:1.
-// A Cartesian product of both lists would double-count one distinction and flood
-// CaseNotApplicable, making the denominator lie. Approved resolution: control_shape is the
-// four-member axis below, and each ruling-named shape is assigned to EXACTLY ONE axis, as data
-// rows a witness counts — the ruling's roster is covered by construction, not by prose.
 type GridAxis
   = OwnershipPatternAxis
   | CarrierRealizationAxis
@@ -51,7 +30,6 @@ data ruling_shape_assignments: List<RulingShapeAssignment> = [
   RulingShapeAssignment { ruling_shape: "nested records", axis: CarrierRealizationAxis, member: "nested_cheap_deep_record" }
 ]
 
-// ── The five axes ────────────────────────────────────────────────────────────────────────────
 type OwnershipPattern
   = ConsumedOnce
   | BorrowedReadOnly
@@ -87,9 +65,6 @@ type InputSizeBasis
   = ScalarUnitBasis
   | SizedCardinalityBasis
 
-// Cardinalities every size-parametric case executes at: the declared boundary (0) plus
-// increasing sizes. Symbolic expectations are evaluated at these exact cardinalities against
-// deterministic allocation counters; no complexity class is ever fitted from noisy wall time.
 data declared_cardinalities: List<Int> = [0, 4, 16, 64]
 
 data scalar_cardinality: Int = 1
@@ -102,7 +77,6 @@ type EmitCopyQualificationCaseId {
   input_size_basis: InputSizeBasis
 }
 
-// ── Slugs (receipt/fixture identity rendering; one authority for the spelling) ───────────────
 fn ownership_pattern_slug(p: OwnershipPattern) -> String {
   match p {
     ConsumedOnce => "consumed_once"
@@ -161,7 +135,6 @@ fn case_slug(id: EmitCopyQualificationCaseId) -> String {
   concat("__", input_size_basis_slug(b: id.input_size_basis)))))))))
 }
 
-// ── Closed axis rosters (witness-counted; the Cartesian denominator derives from these) ──────
 data all_ownership_patterns: List<OwnershipPattern> = [
   ConsumedOnce, BorrowedReadOnly, ByValueThenReused, BranchExclusive, ReuseAcrossJoin,
   AliasThenMutate, MoveIntoClosure, BorrowIntoClosure, LoopCarriedAccumulator,
@@ -179,15 +152,6 @@ data all_consumer_contracts: List<ConsumerContract> = [ConsumesByValue, BorrowsB
 
 data all_input_size_bases: List<InputSizeBasis> = [ScalarUnitBasis, SizedCardinalityBasis]
 
-// ── Applicability: every Cartesian member is CaseApplicable or CaseNotApplicable with a
-//    STRUCTURAL, typed reason. No silent filter, no hand-maintained exclusion list. ────────────
-// DeepCloningSequenceCarrier is declared on the axis because the ruling names it, and derived
-// inapplicable because the production realization has no .dag surface type that realizes to a
-// deep-cloning Rust sequence: List realizes to the structurally-sharing im vector (the emitted
-// crate root aliases `im::Vector as Vec`; grounded per-run by the wet transport's
-// emitted-prelude assertion, not by this comment). If a deep-cloning sequence realization ever
-// lands, that assertion flips, this derivation arm is the one edit, and the column enters the
-// applicable population — the reason is a dissolution trigger, not an exclusion list.
 type StructuralInapplicability
   = CarrierUnrealizedInProductionEmission
   | ScalarBasisRequiresCopyScalarCarrier
@@ -217,9 +181,6 @@ fn structural_inapplicability_slug(r: StructuralInapplicability) -> String {
   }
 }
 
-// Each ownership pattern carries its own control flow, so the pattern DERIVES its admitted
-// shape and any other shape member is structurally inapplicable (the approved dedup: shape is
-// still an axis, and the derivation is the documented relation between the two).
 fn pattern_admits_shape(p: OwnershipPattern, s: ControlShape) -> CaseApplicability {
   match p {
     BranchExclusive =>
@@ -294,8 +255,6 @@ fn pattern_admits_carrier(p: OwnershipPattern, c: CarrierRealization) -> CaseApp
   }
 }
 
-// Patterns whose definition names consumption fix the consuming contract; patterns named on
-// reading fix the borrowing contract; the rest are judged under both contracts.
 fn pattern_admits_contract(p: OwnershipPattern, k: ConsumerContract) -> CaseApplicability {
   match p {
     ConsumedOnce =>
@@ -381,7 +340,6 @@ fn case_applicability(id: EmitCopyQualificationCaseId) -> CaseApplicability {
   b: pattern_admits_contract(p: id.ownership_pattern, k: id.consumer_contract)))))
 }
 
-// ── The roster: the full Cartesian product, each member with its derived applicability ───────
 type EmitCopyQualificationCaseRow {
   id: EmitCopyQualificationCaseId
   applicability: CaseApplicability
@@ -427,9 +385,6 @@ fn applicable_case_count() -> Int {
   applicable_case_rows() |> count
 }
 
-// ── Expectation derivation (from axis relations + carrier realization facts) ─────────────────
-// The two independent judgment axes the ruling fixes. CopyCostClass is the expected/observed
-// realization-cost class; CloneMinimality judges whether every clone present is necessary.
 type CopyCostClass
   = NoCopyWork
   | ShareCloneWork
@@ -442,17 +397,10 @@ type CloneMinimality
   | CloneRedundant
   | CloneNecessityUnjudgeable { ground: CloneUnjudgeableGround }
 
-// Unjudgeability has TWO grounds and they are not the same fact. Either the static observation
-// did not run at all, or it ran and could not discriminate: on a Copy-eligible receiver rustc
-// performs the same bitwise copy whether or not the clone is written, so redundant_clone's
-// delete-and-rebuild arm returns the SAME answer for a necessary clone and a redundant one.
-// Collapsing the second into CloneNecessary would read a silent lint on the Copy-scalar control
-// as an ESTABLISHED necessary clone -- the one cell where nothing was established.
 type CloneUnjudgeableGround
   = StaticObservationDidNotRun { cause: String }
   | StaticObservationNonDiscriminating { reason: String }
 
-// Whether a clean redundant_clone report carries information about THIS carrier.
 type CloneLintDiscrimination
   = LintDiscriminates
   | LintNonDiscriminating { reason: String }
@@ -478,11 +426,6 @@ fn copy_cost_class_slug(c: CopyCostClass) -> String {
   }
 }
 
-// How a whole-value materialization of each carrier is realized under the production emission
-// (blanket Rc + structural sharing + host String). BitCopyRealization and ShareBumpRealization
-// cost constant allocation work; DeepBytesRealization is linear in the carried size;
-// StructuralShareRealization is constant for whole-value sharing with bounded per-update node
-// work at the divergence point.
 type CloneRealizationFact
   = BitCopyRealization
   | DeepBytesRealization
@@ -502,9 +445,6 @@ fn carrier_clone_realization(c: CarrierRealization) -> CloneRealizationFact {
   }
 }
 
-// Allocation-growth class over the declared cardinalities, evaluated against deterministic
-// allocation counters inside the case window (input is built before the window opens, so
-// construction never charges the subject).
 type AllocGrowthClass
   = ConstantAllocGrowth
   | LinearAllocGrowth
@@ -526,9 +466,6 @@ type ExpectationDerivation
   = DerivedExpectation { expected: ExpectedCopyCost }
   | ExpectationUnderivable { unresolved_fact: String }
 
-// The number of whole-value materializations the case's SEMANTICS requires under its contract —
-// the modeled minimum, independent of how the emitter realizes it. Zero for every pattern whose
-// reuse can be served by sharing; one where an independently-owned second version is required.
 fn required_whole_value_materializations(p: OwnershipPattern, k: ConsumerContract) -> Int {
   match p {
     ConsumedOnce => 0
@@ -572,17 +509,6 @@ fn materialization_alloc_growth(f: CloneRealizationFact) -> AllocGrowthClass {
   }
 }
 
-// derive_expectation: the LoopCarriedAccumulator arm expects LINEAR growth whatever the
-// carrier's clone realization — the accumulator BUILDS a size-n result inside the window, and
-// the violation class is the copied accumulator's quadratic shape
-// (v2.lens.complexity_accumulator_copy Poly2Suspect), which the linear bound refuses. For
-// PersistentMapCarrier operations allocate tree-node path work per touch (measured: reads and
-// updates at the declared cardinalities carry a small per-element residue above an otherwise
-// flat plateau), so every map expectation is bounded LINEAR, never the constant plateau.
-// AliasThenMutate on a structurally-sharing carrier diverges by copying the update path, whose
-// node/chunk work is bounded by the structure itself — the derivable upper bound is LINEAR in n
-// (measured: im updates allocate chunk-sized nodes at the declared cardinalities), never the
-// realization's constant clone class.
 fn derive_expectation(id: EmitCopyQualificationCaseId) -> ExpectationDerivation {
   match carrier_clone_realization(c: id.carrier_realization) {
     CloneRealizationUnknown { unresolved_fact: uf } =>
@@ -617,8 +543,6 @@ fn derive_expectation(id: EmitCopyQualificationCaseId) -> ExpectationDerivation 
   }
 }
 
-// The remaining ownership patterns: the expectation follows the whole-value materializations the
-// pattern and consumer contract require, bounded LINEAR on a persistent-map carrier.
 fn derive_materialized_expectation(id: EmitCopyQualificationCaseId, realization: CloneRealizationFact) -> ExpectationDerivation {
   let m = required_whole_value_materializations(p: id.ownership_pattern, k: id.consumer_contract)
   let base_growth = if m == 0 { ConstantAllocGrowth } else { materialization_alloc_growth(f: realization) }
@@ -641,21 +565,8 @@ fn derive_materialized_expectation(id: EmitCopyQualificationCaseId, realization:
   }
 }
 
-// Per-element allocation bound for the linear class, in bytes, applied as
-// bytes(n2) - bytes(n1) <= bound * (n2 - n1) over consecutive declared cardinalities.
-// Justification: fixture elements are at most 16 bytes of payload ("ab" text units, i64
-// elements, small map entries); capacity-doubling, structural-node and boxing slack is priced
-// at 8x (measured: im record-accumulator pushes cost ~73 bytes/element at the declared
-// cardinalities — chunk nodes amortize above the payload; the earlier 4x pricing refused them).
-// The bound exists to separate growth CLASSES at the declared cardinalities — a copied
-// accumulator's quadratic shape crosses it at n=64 by an order of magnitude — not to price
-// exact constants. It is a RATE (bytes per element of cardinality delta), not a byte quantity,
-// so it stays Int and is lifted into the ByteSize carrier only when multiplied by a delta at the
-// one consuming site in judge_alloc_growth — typing the rate itself as ByteSize would be the
-// opposite unit fork.
 data linear_alloc_growth_bound_bytes_per_element: Int = 128
 
-// ── Observations (two independent arms; typed unavailability, never fabricated zeros) ────────
 type StaticCloneObservation
   = NoRedundantCloneReported
   | RedundantCloneReported { lint: String, emitted_item: String, line: Int, message: String }
@@ -665,11 +576,6 @@ type CopyWorkDimension
   = DimensionObserved { n: Int }
   | DimensionUnavailable { cause: String }
 
-// The observation transport is test-workspace-only (a counting allocator in the generated
-// runner binary); the production runtime, emitter, interpreter, and stage0 hand Rust carry no
-// counters. Dimensions with no transport are typed unavailable — the repository already
-// deleted counters that always rendered zero because nothing incremented them, and a rendered
-// zero here would repeat that class.
 type ObservedCopyWork {
   share_clone_operations: CopyWorkDimension
   deep_clone_operations: CopyWorkDimension
@@ -698,10 +604,6 @@ type AllocObservationRow {
   allocated_bytes: ByteSize
 }
 
-// The one sanctioned Int -> ByteSize crossing for allocator readings (review 57849: byte
-// quantities ride the std.measure carrier, never bare Int). The Int -> Nat identity is admitted
-// at a function RETURN position (std.checked_arithmetic documents the crossing), so the Nat hop
-// is its own declaration; allocator readings are nonnegative by construction of the counter.
 fn alloc_reading_nat(bytes: Int) -> Nat {
   bytes
 }
@@ -718,14 +620,10 @@ fn byte_size_ne(a: ByteSize, b: ByteSize) -> Bool {
   !(measure_le(a: a, b: b) && measure_le(a: b, b: a))
 }
 
-// Runtime observation for one case: either the per-cardinality allocator rows (already proven
-// repeatable by the transport: identical across the declared repeat count) or a typed
-// unavailability (counter disconnected, nondeterministic repeats, runner refused).
 type RuntimeObservation
   = RuntimeRowsObserved { rows: List<AllocObservationRow> }
   | RuntimeObservationUnavailable { cause: String }
 
-// ── The verdict family (ruling §6) ───────────────────────────────────────────────────────────
 type EmitCopyQualification
   = Qualified {
       case: EmitCopyQualificationCaseId
@@ -778,8 +676,6 @@ fn qualification_slug(q: EmitCopyQualification) -> String {
   }
 }
 
-// ── Growth judgment: observed allocator rows against the derived class, at the declared
-//    cardinalities, with the declared linear bound. Refusal carries the violating row. ────────
 type GrowthJudgment
   = GrowthWithinExpectation
   | GrowthExceeds { cardinality: Int, observed_bytes: ByteSize, allowed_bytes: ByteSize }
@@ -791,12 +687,6 @@ type ConsecutivePairScan {
   verdict: GrowthJudgment
 }
 
-// Constant class: every POSITIVE cardinality must sit on one plateau (exact counters, no
-// noise), and the size-0 boundary row may sit at or below it — the empty input legitimately
-// short-circuits per-call work (measured: emitted subjects allocate a small fixed box per call
-// that the empty case skips), and "constant" is a claim about n-independence, not about
-// equality with the degenerate point.
-// Linear class: consecutive-pair deltas within the declared per-element bound.
 fn judge_alloc_growth(expected: AllocGrowthClass, rows: List<AllocObservationRow>) -> GrowthJudgment {
   match expected {
     ConstantAllocGrowth =>
@@ -838,11 +728,6 @@ fn judge_alloc_growth(expected: AllocGrowthClass, rows: List<AllocObservationRow
   }
 }
 
-// ── The qualification join: one total decision per applicable case ───────────────────────────
-// Prerequisite order is the ruling's: executability, then behavior, then cost. The static arm
-// is an observation, not the cost oracle — a redundant-clone report refuses on the MINIMALITY
-// axis; a clean report proves nothing about copy-on-write or accumulator cost, which the
-// runtime arm judges independently.
 type BehaviorAgreement
   = BehaviorAgreed
   | BehaviorDisagreed { expected_line: String, observed_line: String }

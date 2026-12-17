@@ -1,0 +1,21 @@
+module gunbc.planning.piece.mtcollins1_boot_duty_retirement
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, seed_tests }
+import gunbc.planning.piece.operator_srv4_site_pxe_edge_apply_go { operator_srv4_site_pxe_edge_apply_go }
+import gunbc.planning.piece.srv4_staging_artifact_ownership { srv4_staging_artifact_ownership }
+import gunbc.planning.piece.srv4_pxe_edge_binds_from_its_interface { srv4_pxe_edge_binds_from_its_interface }
+import gunbc.planning.piece.srv4_pxe_edge_serves_an_observed_boot { srv4_pxe_edge_serves_an_observed_boot }
+
+data mtcollins1_boot_duty_retirement: Piece = Piece {
+  id: pid(s: "mtcollins1-boot-duty-retirement"),
+  identity: minted(s: "rn_6ZQK2XWD9VT5N7RYH6MCB3FP8"),
+  owner: FleetOwner,
+  name: "Every boot duty mtcollins1 carried has moved to srv4; its rows are deleted",
+  produces: [],
+  delivers: [],
+  needs: [operator_srv4_site_pxe_edge_apply_go.id, srv4_staging_artifact_ownership.id, srv4_pxe_edge_binds_from_its_interface.id, srv4_pxe_edge_serves_an_observed_boot.id],
+  checks: [
+    seed_tests(module_path: "test.claim.machine_intake.mtcollins1_boot_run_witness", anchor: "boot_is_srv1_only_where_the_unit_hold_store_is"),
+    seed_tests(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", anchor: "the_production_live_requests_route_no_client_yet"),
+  ],
+}

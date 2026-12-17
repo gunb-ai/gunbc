@@ -1,0 +1,19 @@
+module gunbc.planning.piece.install_eligible_preflight
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, seed_tests }
+import gunbc.planning.piece.install_refusal_through_generated_workflow { install_refusal_through_generated_workflow }
+import gunbc.planning.piece.install_subject_owns_secured_controller { install_subject_owns_secured_controller }
+import gunbc.planning.piece.bobo_openbmc_boot_power_route_admitted { bobo_openbmc_boot_power_route_admitted }
+
+data install_eligible_preflight: Piece = Piece {
+  id: pid(s: "install-eligible-preflight"),
+  identity: minted(s: "rn_KHT3X66AMAFD1Q4FKTSYC125CW"),
+  owner: FleetOwner,
+  name: "An eligible install dispatch resolves credential plus approval, writing nothing",
+  produces: [],
+  delivers: [],
+  needs: [install_refusal_through_generated_workflow.id, install_subject_owns_secured_controller.id, bobo_openbmc_boot_power_route_admitted.id],
+  checks: [
+    seed_tests(module_path: "test.claim.host.network_install_ci_witness", anchor: "w_the_entry_refuses_to_write_the_fact_that_authorizes_its_own_erase"),
+  ],
+}

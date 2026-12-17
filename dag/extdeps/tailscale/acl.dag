@@ -36,19 +36,13 @@ data dashboard_cutover_mac_dissolution_trigger: Disposition = Scaffold {
 
 data tag_ci: NonEmptyStr = "tag:ci"
 data tag_dashboard: NonEmptyStr = "tag:dashboard"
-// THE SERVING TAG, the identity the serving plane is keyed on. See tag_serving_label for the operator's
-// ruling that the fleet's both_participation hosts carry this alongside tag:ci (2026-11-18, chat).
 data tag_serving: NonEmptyStr = "tag:serving"
+data tag_site_router: NonEmptyStr = "tag:site-router"
 data dashboard_tcp_port: NonEmptyStr = "tcp:3737"
 data ssh_tcp_port: NonEmptyStr = "tcp:22"
 
-// dusk-1 is the operator's desktop (WSL) serving an OpenAI-compatible inference API while the
-// Sparks are sold. It is an untagged member device, so no tag grant reaches it; this admits only
-// the dashboard plane to its API port. tag:ci stays quarantined to the dashboard port.
 data dusk_serving_ip: NonEmptyStr = "100.127.39.77"
 data dusk_serving_api_tcp_port: NonEmptyStr = "tcp:8080"
-// A TCP PORT SELECTOR in the policy language's own spelling, `tcp:<port>` (tailscale.com/kb/1337/acl-syntax,
-// grants `ip`). The spelling is the upstream's; WHICH ports a grant names is a policy fact its caller supplies.
 fn tcp_port_spec(port: Port) -> NonEmptyStr {
   concat("tcp:", int_to_decimal_string(value: port as Int)) as NonEmptyStr
 }
@@ -98,10 +92,6 @@ fn sel_wildcard() -> TailscaleAclSelector {
 
 data tag_ci_label: NonEmptyStr = "ci"
 data tag_dashboard_label: NonEmptyStr = "dashboard"
-// THE SERVING IDENTITY. Nodes carrying tag:serving expose the inference-serving ports. Per the operator's
-// ruling of 2026-11-18 ("C both tags is fine"; operator, in chat to smart-crane-730), the fleet's
-// both_participation hosts (ken, dan/h11-a16) carry it ALONGSIDE tag:ci, so the fleet converge reaches
-// them over the tailnet AND the serving grants still apply. Owner: autogroup:admin (see the tag-owner row).
 data tag_serving_label: NonEmptyStr = "serving"
 
 fn sel_tag_ci() -> TailscaleAclSelector {
@@ -143,11 +133,17 @@ type TailscaleTagOwnerRow {
   owners: List<NonEmptyStr>
 }
 
+type TailscaleRouteApprover {
+  route: NonEmptyStr
+  approvers: List<NonEmptyStr>
+}
+
 type TailscaleAclPolicy {
   grants: List<TailscaleGrant>
   ssh: List<TailscaleSshRule>
   node_attrs: List<TailscaleNodeAttr>
   tag_owners: List<TailscaleTagOwnerRow>
+  route_approvers: List<TailscaleRouteApprover>
 }
 
 fn member_baseline_grant() -> TailscaleGrant {
@@ -190,10 +186,6 @@ fn tag_dashboard_to_dusk_serving_api_grant() -> TailscaleGrant {
   }
 }
 
-// THE DASHBOARD -> SERVING PLANE, as a shape: src [tag:dashboard] -> dst [tag:serving] on the ports the
-// caller names. dst is the TAG, not a pinned IP, so it reaches whichever host carries tag:serving. The
-// ports are NOT an upstream fact and are not declared here: they are the ports the router's upstreams
-// listen on, derived in the gunbc layer (gunbc.tailscale_operator_acl::operator_tailscale_acl_grants).
 fn tag_dashboard_to_serving_grant(ports: List<Port>) -> TailscaleGrant {
   TailscaleGrant {
     src: [sel_tag_dashboard()],
@@ -202,12 +194,6 @@ fn tag_dashboard_to_serving_grant(ports: List<Port>) -> TailscaleGrant {
   }
 }
 
-// RESIDUE: this ssh section's rules have no consumer route; classified, with its typed dissolution
-// condition (drop when the tailnet read-back first reports it absent), at
-// #gunbc.design_ruling::tailscale_acl_ssh_section_residue_2026_11_20. Emitted unchanged because the
-// emitted document equals the live tailnet policy -- the reconcile fixture
-// test/fixture/tailscale_acl_reference.json carries them -- so dropping them here before the
-// tailnet drops them would invert the drift.
 fn operator_tailscale_acl_ssh() -> List<TailscaleSshRule> {
   [
     TailscaleSshRule {
@@ -240,14 +226,12 @@ fn operator_tailscale_acl_node_attrs() -> List<TailscaleNodeAttr> {
   ]
 }
 
-// #gunbc.design_ruling::tailnet_serving_acl_admin_console_additions_2026_11_18
 fn operator_tailscale_acl_tag_owners() -> List<TailscaleTagOwnerRow> {
   [
     TailscaleTagOwnerRow { tag: tag_ci, owners: ["autogroup:admin" as NonEmptyStr] },
     TailscaleTagOwnerRow { tag: tag_dashboard, owners: ["autogroup:admin" as NonEmptyStr] },
-    // tag:serving is owned by autogroup:admin, matching the live tailnet (added in the admin console
-    // 2026-11-18). It governs who may apply the tag to a node; it is NOT a reach grant.
     TailscaleTagOwnerRow { tag: tag_serving, owners: ["autogroup:admin" as NonEmptyStr] },
+    TailscaleTagOwnerRow { tag: tag_site_router, owners: ["autogroup:admin" as NonEmptyStr] },
   ]
 }
 

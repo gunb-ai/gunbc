@@ -17,45 +17,9 @@ import v2.compiler.self_host.generation {
   SourceClosureMember, SourceClosureRoster, source_closure_axis_digest,
   SourceClosureAxisDigest, SourceClosureAxisRefused,
   RosterCanonicallyOrdered, RosterNotAscending, RosterDuplicateMember, RosterMemberIdentityEmpty,
+  sha256_digest_text,
 }
-import v2.std.node { symbol_identity_digest }
 
-// THE MATERIALIZATION STORE CLOSURE, EMITTED, BUILT AND RUN. `gunbc test
-// //gunbc/instruments:native-materialization-store-closure` emits the closure this entry reaches --
-// which contains extdeps.realization.materialization_store_local and everything it imports -- builds
-// the emitted crate under cargo, and runs it. The build is the first half of the evidence and the
-// reason this is a program rather than a string witness. Its DISCRIMINATING claim is narrow: it
-// discriminates the two EMITTER defect classes this change repaired -- impl and fn headers that
-// omitted their item's bounds (class A) and an optional-returning lambda unwrapped inside a closure
-// body (class C) -- each ACCEPTED source that emitted Rust rustc refused, and both had sat under a
-// emit-check row that was green the whole time, one asserting the ill-formed text
-// verbatim. A substring oracle cannot refuse Rust that does not compile; cargo can. The five text
-// sites (class B) are NOT discriminated by the build: after gunbc#12512 an identified crossing of
-// that shape unfolds or refuses at source acceptance, so their cases below are BEHAVIORAL controls of
-// the simplified functions, not reds the build would catch.
-//
-// The cases are the second half: one natively executed case per changed site, each on the exact
-// function changed, each with a RED beside it.
-//   audience_*          std.authorization_profile audience_subset / audience_join -- generic fns
-//                       over a Set element, which emitted `P: Clone` and no `P: Ord`, beside
-//                       hand-written Debug/PartialEq impls whose headers omitted the item header's
-//                       own Clone bound.
-//   tree_label_*        std.effect_grant namespace_tree_of_label -- the four kernel-String values
-//                       that were passed to std.algebra length (gunbc.rung_drop
-//                       text_boundary_identity_wall, specimens of 2026-10-03). The prefix-only
-//                       label is the RED for that exact comparison.
-//   roster_*            v2.compiler.self_host.generation roster_scan_step -- the fifth specimen,
-//                       where emptiness is now tested on the kernel value the member holds.
-//   malformed_text_*    std.materialization_object store_object_line_malformed_text -- an
-//                       optional-returning lambda passed to a `fn(..) -> T` parameter, which the
-//                       emitter unwrapped inside the closure body.
-//   store_path_*        extdeps.realization.materialization_store_local itself, so the store module
-//                       is in the closure by a reference this program executes rather than by an
-//                       import nothing calls.
-//
-// WHAT THIS DOES NOT ESTABLISH. It runs no filesystem operation: a NativeClaimDriver main reads no
-// file (std.compiler_entry), so the store's effectful half -- open, lookup, commit -- is built here
-// and executed elsewhere. And it is run by name; it is not a merge gate.
 data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
 
 type StoreClosureCase {
@@ -63,7 +27,6 @@ type StoreClosureCase {
   held: Bool
   observed: String
 }
-
 
 fn held_as(identity: String, observed: String, expected: String) -> StoreClosureCase {
   StoreClosureCase { identity: identity, held: observed == expected, observed: observed }
@@ -105,7 +68,7 @@ fn tree_label_cases() -> List<StoreClosureCase> {
 }
 
 fn roster_member(identity: String) -> SourceClosureMember {
-  SourceClosureMember { identity: identity, content: symbol_identity_digest(sym: "content") }
+  SourceClosureMember { identity: identity, content: sha256_digest_text(text: "content") }
 }
 
 fn roster_verdict_text(roster: SourceClosureRoster) -> String {
@@ -149,21 +112,6 @@ fn store_path_cases() -> List<StoreClosureCase> {
   ]
 }
 
-// THE IDENTITY CONTROLS, EXECUTED AS EMITTED CODE. The store address of one fixed verdict-bundle
-// request is compared with a digest established OUTSIDE this corpus: the canonical preimage was
-// written out by hand from the encoding's definition (length-prefixed fields, "digest", the family
-// tag, the algorithm-qualified wire) and hashed with an independent SHA-256, giving the literal
-// below. So the case holds only if the encoder, the component order and the digest all agree with
-// that outside derivation; a field dropped, reordered or re-tagged gives a different digest. The
-// reds: one component changed moves the digest off the literal; the same request carrying
-// structural fingerprints has no address, and the refusal names every refused component.
-//
-// NOT YET EXECUTED AS EMITTED CODE. This instrument's closure does not build: on main the emitted
-// std.list fails to typecheck (the std.bit / std.machine_word Word64 leaf collision it also met is
-// gone with std.bit's unused Word8..Word128; gunbc.recurring_failure_mode
-// emitter_index_keyed_on_a_type_leaf_takes_the_last_declarer). The
-// first identity case is executed today on the interpreter route by
-// test.claim.materialization_provider_witness; these cases become evidence when the closure builds.
 fn identity_fixture_sha256(hex: String) -> ContentHash {
   match sha256_hex_digest(hex: hex) {
     Present { value: digest } => as_content_hash_cryptographic(digest: digest)
@@ -230,10 +178,6 @@ fn case_row(c: StoreClosureCase) -> String {
   concat("case ", concat(c.identity, concat(if c.held { " held" } else { " not_held" }, concat(" observed=", concat(c.observed, "\n")))))
 }
 
-// THE EXPECTED IDENTITIES, DECLARED RATHER THAN DERIVED FROM THE CASES, on the rule
-// gunbc.instruments.native_crypto_vectors states: the reader joins the printed rows against this
-// roster, so a case function deleted or filtered away leaves its identity here with no row and the
-// run is NO OBSERVATION rather than a smaller green.
 data store_closure_expected_identities: List<String> = [
   "audience_subset_admits_a_contained_set",
   "audience_subset_red_a_wider_set_is_not_contained",

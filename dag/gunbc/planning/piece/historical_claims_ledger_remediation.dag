@@ -1,0 +1,16 @@
+module gunbc.planning.piece.historical_claims_ledger_remediation
+
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, seed_tests }
+import gunbc.planning.piece.dispatched_claims_close_with_one_terminal_entry { dispatched_claims_close_with_one_terminal_entry }
+import gunbc.planning.piece.escalations_route_to_the_replan { escalations_route_to_the_replan }
+
+data historical_claims_ledger_remediation: Piece = Piece {
+  id: pid(s: "historical-claims-ledger-remediation"),
+  identity: minted(s: "rn_SEAQGFV41FTAPQF4NSFBTR2V9H"),
+  owner: PlanningOwner,
+  name: "Every claim left open on the pinned ledger is closed by an entry addressed to it",
+  produces: [],
+  delivers: [],
+  needs: [dispatched_claims_close_with_one_terminal_entry.id, escalations_route_to_the_replan.id],
+  checks: [seed_tests(module_path: "test.claim.roadmap.roadmap_claim_balance_witness", anchor: "every_claim_with_one_terminal_entry_balances_to_zero_open"), seed_tests(module_path: "test.claim.roadmap.roadmap_claim_balance_wet_witness", anchor: "the_pinned_log_projects_the_recorded_37_and_9")],
+}

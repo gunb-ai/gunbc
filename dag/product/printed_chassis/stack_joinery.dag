@@ -5,15 +5,10 @@ import std.euclidean_geometry {Axis3X}
 import product.printed_chassis.assembly_geometry {AssemblyPart,Primitive,ProfileVertex,MechanicalInterface,Printed,Cassette,LayOnXZ,LayOnYZ,block,round,prism,part,mechanical_interface,PrintedRetainingPin,Proposed}
 import product.printed_chassis.cassette {tray_w,tray_d}
 
-// Cassette-owned corner shoes and segmented hollow posts. Shoes grip the existing
-// tray rails; rear shoes bear under the existing rear socket floor rather than
-// intersecting its side walls. No enclosing rack is added. Snap/friction retention,
-// creep, layer strength and populated lifting remain unqualified.
 data post_outer_um:Micrometer=micrometer(count: 20000)
 data post_inner_um:Micrometer=micrometer(count: 12000)
 data post_x_um:Micrometer=micrometer(count: micrometer_count(m: tray_w)/2+17000)
 data post_z_um:Micrometer=micrometer(count: micrometer_count(m: tray_d)/2-14000)
-// feature:signed-length-carrier — dissolve-on: std.measure gains a signed length (affine) carrier
 data shoe_bottom_um:Int= -19000
 data post_split_um:Micrometer=micrometer(count: 115000)
 data middle_key_um:Micrometer=micrometer(count: 16000)
@@ -30,10 +25,6 @@ fn stack_service(node_count:Int,index_from_bottom:Int) -> StackServiceReading {
  }
 }
 fn join_pin_hole(y:Int) -> Primitive {round(diameter:4400,length:30000,axis:Axis3X,x:0,y:y,z:0)}
-// A KEY SOCKET OPENS DOWNWARD IN THE PRINT POSE (LayOnXZ sends part +Y up), so a flat ceiling is a 16.5 mm
-// bridge the slicer supports, and that support would sit inside a 0.25 mm-clearance fit. The socket keeps its
-// square section and its seating depth; above the ceiling it rises as a 45-degree gable along X, which prints
-// without support. The key seats on the shoulder, never on the ceiling, so the gable takes no load.
 fn peaked_key_socket(side:Int,bottom:Int,ceiling:Int) -> Primitive {
  let h=side/2
  prism(outline:[ProfileVertex {u:bottom-ceiling,v:0-h},ProfileVertex {u:0,v:0-h},ProfileVertex {u:h,v:0},ProfileVertex {u:0,v:h},ProfileVertex {u:bottom-ceiling,v:h}],axis:Axis3X,length:side,x:0,y:ceiling,z:0)
@@ -79,8 +70,6 @@ fn upper_post(sx:Int,sz:Int,pitch_um:Micrometer) -> AssemblyPart {
  part(id:concat("CU",concat(to_string(sx),to_string(sz))),name:"Upper hollow post and stack locator",kind:Printed,scope:Cassette,
  adds:[block(w:post_outer,h:top-post_split,d:post_outer,x:0,y:(top+post_split)/2,z:0),block(w:stack_key,h:stack_key_depth,d:stack_key,x:0,y:top+stack_key_depth/2,z:0)],
  cuts:[peaked_key_socket(side:middle_key+2*key_clearance,bottom:post_split-1000,ceiling:post_split+middle_engagement+key_clearance),
- // The bore starts above the socket's gable apex (post_split + 28.5 mm), so it stays closed below: the slicer
- // supports from the build plate only, and an opening from the socket would let support climb to the bore's ceiling.
  block(w:post_inner,h:top-post_split-35000,d:post_inner,x:0,y:(top+post_split+25000)/2,z:0),join_pin_hole(y:post_split+middle_engagement/2)],
  x:sx*post_x,y:0,z:sz*post_z,ex:sx*45000,ey:45000,ez:sz*25000,plane:LayOnXZ,
  notes:"Shoulder carries vertical load; the cross-pin retains the two post segments. Top key locates the next cassette shoe. Bearing area at the shoe socket and printed joint strength require qualification. Middle extraction needs independent support for every unit above.")
@@ -102,7 +91,6 @@ fn stack_joinery(pitch_um:Micrometer) -> StackJoineryReading {
  StackJoineryGeometry {parts:flat_map([-1,1],sx=>flat_map([-1,1],sz=>[lower_post(sx:sx,sz:sz),upper_post(sx:sx,sz:sz,pitch_um:pitch_um),post_pin(sx:sx,sz:sz)]))}
  }
 }
-// Section values are geometric screens only; the keyed joints are not a continuous tube.
 fn post_wall_area_mm2() -> Int {
  let post_outer=micrometer_count(m: post_outer_um) as Int
  let post_inner=micrometer_count(m: post_inner_um) as Int

@@ -1,0 +1,37 @@
+module gunbc.fleet.printer_plate_cycler
+
+import std.types { List, NonEmptyStr, Bool }
+import product.placement_supply { PhysicalAssetIdentity, PhysicalAsset }
+import gunbc.fleet.fleet_asset_identity { printer_01 }
+import product.printing.print_recipe { PrintRecipe, recipe_needs_plate_cycler }
+import extdeps.printing.chitu_platecycler_c1m { platecycler_c1m_fits }
+
+type PlateCyclerReading {
+  printer: PhysicalAssetIdentity
+  read_on: NonEmptyStr
+}
+
+data plate_cycler_readings: List<PlateCyclerReading> = [
+  PlateCyclerReading { printer: printer_01, read_on: "2026-12-13" },
+]
+
+fn printer_carries_plate_cycler(readings: List<PlateCyclerReading>, printer: PhysicalAssetIdentity) -> Bool {
+  any(readings, r => r.printer == printer)
+}
+
+fn printer_fits_plate_cycler(inventory: List<PhysicalAsset>, printer: PhysicalAssetIdentity) -> Bool {
+  any(inventory, a => a.identity == printer && a.catalog.module_path == platecycler_c1m_fits.module_path && a.catalog.decl_name == platecycler_c1m_fits.decl_name)
+}
+
+type PlateCyclerPairing = PlateCyclerPaired | PlateCyclerMismatch { cause: NonEmptyStr }
+
+fn pair_recipe_with_printer(readings: List<PlateCyclerReading>, inventory: List<PhysicalAsset>, recipe: PrintRecipe, printer: PhysicalAssetIdentity) -> PlateCyclerPairing {
+  if printer_carries_plate_cycler(readings: readings, printer: printer) && !printer_fits_plate_cycler(inventory: inventory, printer: printer) {
+    return PlateCyclerMismatch { cause: "A PlateCycler C1M is declared on a printer that is not an A1 mini in the printer roster" }
+  }
+  let carries = printer_carries_plate_cycler(readings: readings, printer: printer)
+  let needs = recipe_needs_plate_cycler(r: recipe)
+  if needs && !carries { return PlateCyclerMismatch { cause: "The recipe ends each plate with the PlateCycler swap, and no PlateCycler is declared on this printer" } }
+  if carries && !needs { return PlateCyclerMismatch { cause: "This printer carries a PlateCycler, and the recipe's stock start G-code is not the cycler's; use the recipe's platecycler variant" } }
+  PlateCyclerPaired
+}

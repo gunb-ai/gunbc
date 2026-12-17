@@ -1,6 +1,5 @@
 module v2.test.claim.execution.floor_diff_observe_witness
 
-import std.logic { Bool }
 import std.types { List, String }
 import std.materialization_ladder { string_list_contains }
 import std.algebra { string_contains }
@@ -42,10 +41,6 @@ test fn witness_ci_policy_observation_succeeds() -> Bool {
   }
 }
 
-// THE REFUSAL STAYS REFUSAL: with the base pre-flight in front of the diff, an unresolvable base
-// must still end in a refusal arm and never in `UnifiedDiffOk`. Which refusal arm it is, and
-// whether it names the base, is pinned by the pure witnesses below (the diff runners reach git,
-// and a witness does not hold git).
 test fn witness_invalid_base_fails_closed() -> Bool {
   match floor_run_git_diff_unified(base: "__gunbc_invalid_diff_base__", head: "HEAD", mode: DiffMergeBase) {
     UnifiedDiffFail { reason: _ } => true
@@ -62,15 +57,6 @@ test fn witness_invalid_base_name_status_fails_closed() -> Bool {
   }
 }
 
-// THE RED (the defect this row exists for). The base is ASKED OF GIT and answered by a typed arm
-// that carries the ref it could not resolve. At the pin this row was filed against there was no
-// such arm: an unresolvable base fell through to the generic nonzero-exit arm — the same words
-// the round gets when the directory is not a repository at all — and in the round the scope was
-// simply computed from whatever came back, so a clone without the base produced a SCOPE instead
-// of a REFUSAL and correct mirror content was deleted with it. Both failure states are named
-// separately because their remedies are opposite: an absent ref is fetched or replaced by the
-// base the caller means; an unreachable store means stop and repair the checkout. Neither may be
-// read as "no changes".
 test fn witness_missing_base_verdict_names_the_ref() -> Bool {
   match floor_base_ref_verdict(
     base: "__gunbc_invalid_diff_base__",
@@ -85,8 +71,6 @@ test fn witness_missing_base_verdict_names_the_ref() -> Bool {
   }
 }
 
-// THE UNREACHABLE STORE IS NOT THE ABSENT REF: same failed observation, different state, because
-// the remedies are opposite.
 test fn witness_unreachable_store_is_not_an_absent_base() -> Bool {
   match floor_base_ref_verdict(
     base: "origin/main",
@@ -99,8 +83,6 @@ test fn witness_unreachable_store_is_not_an_absent_base() -> Bool {
   }
 }
 
-// THE GREEN: a base that names a commit is ADMITTED and the scope is computed normally — the
-// pre-flight must not become a refusal to do any work.
 test fn witness_resolvable_base_is_admitted() -> Bool {
   match floor_base_ref_verdict(base: "origin/main", resolve_success: true, resolve_stderr: "") {
     BaseRefVerified { name: name } => name == "origin/main"
@@ -133,14 +115,6 @@ data base_census_unknown_test_fn: String = "witness_this_name_is_not_declared_in
 fn base_census_fact(path: String, marked: List<String>) -> FloorMarkedSource {
   FloorMarkedSource { repo_path: path, marked: marked }
 }
-
-// The census controls exercise `floor_base_test_decl_census_from_listing`, the same fold
-// production uses after the base tree listing returns. They do not call
-// `ListTreePathsAtRevision` -- that operation declares no hermetic `mock_response`, and a
-// changed witness that stops there never reaches a verdict. Production
-// (`floor_run_base_test_decl_census`) remains the listing caller. The marked names are SUPPLIED
-// values here exactly as they are in production: no content is shown and no text is scanned, so
-// a perturbation changes what is supplied and never bytes a scan would have to find.
 
 test fn witness_invalid_base_declaration_census_fails_closed() -> Bool {
   match floor_base_test_decl_census_from_listing(
@@ -175,8 +149,6 @@ test fn witness_absent_path_at_valid_base_is_empty_not_refused() -> Bool {
   }
 }
 
-// The listing decides presence: a fact supplied for a path the base tree does not list is not
-// evidence the path was declared there, so the answer stays empty names.
 test fn witness_listing_not_a_supplied_fact_decides_presence() -> Bool {
   let census = floor_base_test_decl_census_from_listing(
     base: "HEAD",
@@ -224,8 +196,6 @@ test fn witness_present_path_yields_supplied_marked_names() -> Bool {
   }
 }
 
-// RED: a path the base tree lists with NO supplied fact refuses. The old shape read the file and
-// scanned it; an unobserved base is not an empty list of tests, so there is no arm that absorbs it.
 test fn witness_listed_path_without_a_marker_fact_refuses() -> Bool {
   match floor_base_test_decl_census_from_listing(
     base: "HEAD",
@@ -242,7 +212,6 @@ test fn witness_listed_path_without_a_marker_fact_refuses() -> Bool {
   }
 }
 
-// RED: a supplier that names one path twice has no answer for it.
 test fn witness_listed_path_with_two_marker_facts_refuses() -> Bool {
   match floor_base_test_decl_census_from_listing(
     base: "HEAD",

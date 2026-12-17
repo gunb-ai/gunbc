@@ -1,33 +1,5 @@
 module test.claim.roadmap.roadmap_operator_close_retire_witness
 
-// EXECUTING WITNESS for the operator CLOSE / RETIRE routes (operator ruling 2026-11-04).
-//
-// What these claims prove by RUNNING, not reading:
-//   CLOSE   — a merged-PR close succeeds and the acceptance is DURABLE (a fresh read of the same
-//             bytes sees the live receipt) and immediately visible; the same inputs give the same
-//             durable record; an UNMERGED PR refuses carrying its state; a PR absent from the roster
-//             is not merged; a GitHub roster that cannot be READ refuses FAIL-CLOSED with nothing
-//             written (manager condition three); missing receipt evidence names its field; the
-//             receipt's own facts are the idempotency identity — a replay answers the FIRST
-//             recording, and other content for a closed node refuses; a log that cannot be READ
-//             refuses the close rather than being written onto blind.
-//   ONE HOME — acceptances live ONLY in the roadmap event log: the load replays ONE chain, and two
-//             acceptances of one node are REFUSED at load, located — no silent double-count, no
-//             silent drop (manager condition one). The fabric acceptance partition and the committed
-//             seed jsonl are gone, and these claims assert the close never touches the former.
-//   DEPENDENTS — a child blocked on an unaccepted node becomes ready once the parent's acceptance
-//             is live.
-//   RETIRE  — the standing fold reads retired from ANY prior standing (the unsettled-review world),
-//             later events never move it; a terminal lineage owes NOTHING at the belt's one
-//             obligation question; a closed node's lineage reads terminal to the belt read (the one
-//             rule), and an unreadable history fails closed rather than guessing open.
-//   ROUTES  — the serve routes refuse anonymously, refuse without the CSRF token, name an unknown
-//             node, refuse a malformed retire form, and the close route fails closed when GitHub
-//             cannot be read.
-//
-// Everything wet lives under the run's temp dirs; the only durable effect is an event append
-// through the modeled route (gunbc.roadmap.roadmap_issue_command issue_command_apply).
-
 import std.types {
   String,
   Bool,
@@ -95,7 +67,8 @@ import gunbc.roadmap.roadmap_issue_command {
 import gunbc.roadmap.roadmap_event_cli {
   BuildAcceptCommand,
   BuildRevokeCommand,
-  roadmap_acceptance_operation_identity
+  roadmap_acceptance_operation_identity,
+  roadmap_acceptance_operation_identity_in
 }
 import gunbc.roadmap.roadmap_model {
   RoadmapAcceptanceRevocationFacts,
@@ -211,6 +184,9 @@ import gunbc.roadmap.roadmap_event_log {
   NodeReadyForReview,
   NodeOpen,
   roadmap_event_envelope,
+  RoadmapEventEnvelope,
+  AcceptanceRecordedEvent,
+  AcceptanceRevokedEvent,
   roadmap_issue_state,
   EventPrincipalAuthenticated,
   NodeStandingRow,
@@ -283,36 +259,10 @@ import gunbc.roadmap.roadmap_serve {
   serve_issue_retire_response_over
 }
 
-// ── FIXTURES ─────────────────────────────────────────────────────────────────────────────────────
-
-// The witness voice: a named assertion, checked by its own line. The label documents the row;
-// the boolean is what the runner reports.
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
-// The wet harness hands the test the INSTANCE the event carrier lives under: the close route's
-// only durable effect is an event append through the modeled route, and the carrier's home is the
-// instance, not a fabric partition.
-//
-// THE SCENARIO COMPOSITION, AND THE ONLY ONE IN THIS FILE. `wet_owned` mints the scenario, hands the body both
-// the instance and THE ROOT THAT WAS JUST MINTED for it, and sweeps that root on every arm — judged true, judged
-// false, or never standing at all — because a witness that leaves its scratch behind is a witness the next run
-// reads. The leak was real: `/tmp/gunbc_operator_close_witness.XXXXXX` accumulated one directory per claim per
-// run until this line existed. `wet` is the same composition for a body with no use for the root; it delegates,
-// so this file has one mint, one sweep, and one set of rules (gunbc.design_argument::root_generalization). The
-// sweep deletes only a root the fixture's own ownership predicate proves was minted under /tmp, never a path it
-// was handed unproven.
 type RoadmapWitnessWetRun { result: Bool, swept: Bool, root: String }
 
-// THE SCENARIO COMPOSITION, AND THE ONLY ONE IN THIS FILE. `wet_owned` mints the scratch THROUGH THE FIXTURE'S
-// MINT (`roadmap_event_carrier_mint_scratch`, which is the only thing in this route that produces a
-// `RoadmapEventCarrierScratch`), builds the instance `fabric_fixture_instance` builds from it, opens the fabric
-// store over that instance, hands the body the instance AND THE SCRATCH, and sweeps the scratch on every arm —
-// judged true, judged false, or never standing at all. The scratch travels as a value rather than as text because
-// the sweep is a recursive delete, and a recursive delete that takes a String deletes whatever a caller can name:
-// `/tmp/another-job` is a String too. `wet` is the same composition for a body with no use for the scratch, and
-// it delegates, so this file has one mint, one sweep and one set of rules
-// (gunbc.design_argument::root_generalization). A failed sweep fails the verdict — a leak the witness did not
-// notice is the same leak as a leak it never tried to clean.
 fn wet_owned(fn_with: fn(HostDashboardInstance, RoadmapEventCarrierScratch) -> Bool) -> RoadmapWitnessWetRun {
   match roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_operator_close_witness.XXXXXX" as NonEmptyStr, body: fn(scratch) { wet_owned_judgement(fn_with: fn_with, scratch: scratch) }) {
     RoadmapCarrierScopedMintRefused { detail: d } => {
@@ -323,10 +273,6 @@ fn wet_owned(fn_with: fn(HostDashboardInstance, RoadmapEventCarrierScratch) -> B
   }
 }
 
-// WHAT HAPPENS INSIDE THE FIXTURE'S SCOPE: the instance `fabric_fixture_instance` builds from the scratch, the
-// fabric store opened over that instance, and the caller's judgement on top of both. It returns the caller's Bool
-// and nothing else, because the sweep is no longer this file's step to take — the fixture takes it after this
-// returns, whatever came back.
 fn wet_owned_judgement(fn_with: fn(HostDashboardInstance, RoadmapEventCarrierScratch) -> Bool, scratch: RoadmapEventCarrierScratch) -> Bool {
   let instance: HostDashboardInstance = fabric_fixture_instance(root: scratch.path)
   match fabric_wet_store(members: fabric_storage_slots, instance: instance) {
@@ -352,9 +298,6 @@ fn merged_readback(number: Int) -> OperatorPrReadback {
   } ] }
 }
 
-// The fixture node's review standing: the fabric's own record that the merged PR under test
-// belongs to the node under test (the readback-vs-record binding, review 90905). Rows that
-// exercise the refusal pass a different standing explicitly.
 fn ready_standing() -> RoadmapNodeStanding {
   NodeReadyForReview {
     by: opr_principal(),
@@ -363,7 +306,6 @@ fn ready_standing() -> RoadmapNodeStanding {
   }
 }
 
-// A ready standing naming a DIFFERENT pull — the fabric's record for a different node's work.
 fn ready_standing_other_pr() -> RoadmapNodeStanding {
   NodeReadyForReview {
     by: opr_principal(),
@@ -397,9 +339,6 @@ fn fact_set() -> OperatorClosePrFacts {
     head: "0123456789abcdef0123456789abcdef01234567" as NonEmptyStr,
   }
 }
-// THE PULL REQUEST THE CLOSE EARNED, spelled ONCE as the typed fact the command carries — the url, the
-// merge time and the head arrive together because the type says they do
-// (gunbc.roadmap.roadmap_event_log AcceptancePrEvidence).
 fn earned(facts: OperatorClosePrFacts) -> AcceptancePrEvidence {
   EarnedByPullRequest {
     pr_url: facts.url as NonEmptyStr, merged_at: facts.merged_at as NonEmptyStr, head_sha: facts.head as NonEmptyStr,
@@ -411,8 +350,6 @@ fn close_layout(instance: HostDashboardInstance) -> RoadmapEventCarrierLayout {
   roadmap_event_carrier_layout_for_instance(instance: instance)
 }
 
-// How many acceptances the ONE home holds, counted through the same reader production uses. A
-// refused read is -1, never zero: a read that did not happen is not an empty history.
 fn close_row_count(instance: HostDashboardInstance) -> Int {
   match roadmap_operator_close_history(layout: close_layout(instance)) {
     RoadmapAcceptanceEventHistoryLoaded { events: events } => count(filter(events, e => match e {
@@ -423,28 +360,14 @@ fn close_row_count(instance: HostDashboardInstance) -> Int {
   }
 }
 
-// A carrier that cannot be read at all: the instance exists, its carrier does not. The load must
-// refuse over it, never answer an empty history (gunbc.design_argument::fail_closed).
 fn refused_carrier_instance() -> HostDashboardInstance {
   fabric_fixture_instance(root: "/nonexistent-roadmap-close-carrier" as String)
 }
 
-// The canonical line of the first acceptance in the log, through the same reader production uses.
 fn close_first_line(instance: HostDashboardInstance) -> String? {
   match roadmap_operator_close_history(layout: close_layout(instance)) {
     RoadmapAcceptanceEventHistoryLoaded { events: events } => match events.first() {
       Present { value: e } => match e {
-        // NOT `roadmap_acceptance_line_of_receipt(receipt: r) as String`, which is what this line said. That
-        // accessor is a CONSTRUCTOR — gunbc.roadmap.roadmap_model:392 builds the AcceptanceRecorded event value
-        // that the fold's row stores under `line:` — and a nominal value has no declared conversion to text
-        // (gunbc.design_ruling::coercion_is_the_implicit_safe_subset), so the compiler refused the cast. The text
-        // of an acceptance line is produced by exactly one function (gunbc.roadmap.roadmap_operator_acceptance:100),
-        // and it is what the close route itself judges with: :534 refuses to write a close whose rendered line is
-        // "", and :584 recognises an already-recorded close by re-rendering the stored receipt and comparing text.
-        // So asking the witness's first line through this function asks it the way the chain does. It serialises:
-        // {variant: "acceptance_recorded", receipt: {…}}, and answers "" for a receipt that is not closable —
-        // an acceptance whose red control never ran or whose handback was never delivered has no closable line,
-        // and "" says so instead of closing on an evidence-free acceptance.
         AcceptanceRecorded { receipt: r } => Present { value: roadmap_operator_acceptance_receipt_line(receipt: r) }
         AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => none
       }
@@ -538,14 +461,9 @@ fn node_param(node_id: String) -> List<PathParamBinding> {
 }
 
 data close_body_ready: String = "key=op-serve-close-1&csrf=csrf-opr&repo=briansrls/gunbc&pr=999999999&witness_module=test%2Fclaim%2Fx&witness_fn=w&first_artifact=a&red_kind=on_main&red_at=aaaabbbbccccddddeeeeffff0000111122223333&green_at=1111222233334444555566667777888899990000"
-// A close form that fills a PROBE field but names NO arm: red_kind is blank, red_base is present. The arm is
-// SAID, never guessed — this is refused with the word naming it, never read as a probe (the very inference
-// the recorder was stripped of). gunbc.design_ruling::executed_red_control_names_its_failing_commit
 data close_body_probe_without_kind: String = "key=op-serve-close-1&csrf=csrf-opr&repo=briansrls/gunbc&pr=999999999&witness_module=test%2Fclaim%2Fx&witness_fn=w&first_artifact=a&red_at=aaaabbbbccccddddeeeeffff0000111122223333&green_at=1111222233334444555566667777888899990000&red_base=aaaabbbbccccddddeeeeffff0000111122223333&probe_ref=red-control%2Frow-7"
 
 data close_body_no_csrf: String = "key=op-serve-close-1&repo=briansrls/gunbc&pr=999999999&witness_module=test%2Fclaim%2Fx&witness_fn=w&first_artifact=a"
-
-// ── THE CLOCK DERIVES THE DAY ────────────────────────────────────────────────────────────────────
 
 data clock_zero: EpochSecs = 0
 
@@ -563,8 +481,6 @@ test fn the_close_derives_the_civil_utc_day_from_the_clock() -> Bool {
   let e2 = claim("a mid-year day lands right", (roadmap_operator_render_civil_date(date: d2) as String) == "2025-10-12")
   e0 && e1 && e2
 }
-
-// ── THE WIRE LINE IS CANONICAL AND PARSLES UNDER THE SEED'S OWN LAW ──────────────────────────────
 
 fn sample_receipt(node: String) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
@@ -594,20 +510,7 @@ test fn a_receipt_writes_one_canonical_line_the_one_reader_accepts_once() -> Boo
   e1 && e2 && e3
 }
 
-// THE ONE READER READS THE REAL (PRE-RULING) SHAPE. Every acceptance_recorded line the log actually holds
-// carries a three-field red_control (witness_module, witness_fn, executed_on) and NO red_at/green_at -- the
-// pre-ruling wire form the one-time migration wrote. The single reader (roadmap_operator_acceptance_line_parse,
-// reached through parse_tail) must read it, or migration_verify would refuse the real recorded manifest. This
-// drives exactly that shape: a receipt whose red_control is RedControlTreeUnrecorded serializes to the three-
-// field line and reads back through the one reader.
 test fn the_pre_ruling_three_field_red_control_round_trips_through_the_one_reader() -> Bool {
-  // THE ONE-TIME MIGRATION WROTE THIS SHAPE: red_control_executed with only
-  // witness_module / witness_fn / executed_on — no red_at / green_at, no observation. Today's record route
-  // REFUSES to WRITE that shape (review 97749(a): the tree-unrecorded shape is refused at the record path, not
-  // only the half-spelled one), so it cannot be spelled with roadmap_operator_acceptance_receipt_line — that is
-  // why this row hands the recorded line to the reader DIRECTLY, exactly as roadmap_acceptance_migration_verify
-  // does when it replays the real recorded manifest. The asymmetry is the point: the write path refuses the old
-  // shape, the read path must still accept it, or the migration cannot replay.
   let line = "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"pr1-cell\",\"criteria_digest\":\"3502539e920d9e40\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.roadmap.roadmap_red_control_tree_witness\",\"witness_fn\":\"fixture\",\"executed_on\":\"2026-11-23\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"fixture-artifact\",\"further_artifacts\":[]},\"accepted_by\":\"briansrls\",\"accepted_on\":\"2026-11-23\"}}"
   match roadmap_operator_acceptance_parse_tail(lines: [line]) {
     RoadmapAcceptanceTailOk { events: evs } =>
@@ -624,8 +527,6 @@ test fn a_corrupt_tail_line_refuses_located_and_never_silently() -> Bool {
     RoadmapAcceptanceTailBad { line_index: i, detail: _ } => claim("the corrupt line is refused, located at index 1", nat_to_int(i) == 1)
   }
 }
-
-// ── THE CLOSE GATE: EVERY REFUSAL TYPED, NOTHING WRITTEN ─────────────────────────────────────────
 
 test fn an_unreadable_github_refuses_the_close_fail_closed() -> Bool {
   wet(fn_with: fn(instance) {
@@ -672,8 +573,6 @@ test fn an_unmerged_pr_and_an_absent_pr_refuse_carrying_their_facts() -> Bool {
   })
 }
 
-// ── THE CLOSE SUCCEEDS: DURABLE, VISIBLE, DETERMINISTIC, DEPENDING ───────────────────────────────
-
 test fn a_merged_pr_close_lands_durably_reads_closed_on_reload_and_frees_its_child() -> Bool {
   wet(fn_with: fn(instance) {
     match roadmap_operator_close(
@@ -681,13 +580,10 @@ test fn a_merged_pr_close_lands_durably_reads_closed_on_reload_and_frees_its_chi
       inputs: close_inputs("node-merged-ok"), readback: merged_readback(14189), standing: ready_standing()) {
       CloseWritten { event_id: _ } => {
         let e1 = claim("the tail holds exactly the one acceptance", close_row_count(instance) == 1)
-        // Durable across restart: a fresh binding over the same store — what the process holds
-        // after a restart — still carries the live receipt, and the node reads closed off it.
         let reloaded = roadmap_operator_close_history(layout: close_layout(instance))
         let e2 = claim("a reload of the store sees the acceptance", count(filter(live_node_names(reloaded), n => n == "node-merged-ok")) == 1)
         let e3 = claim("the node reads closed off the reloaded history",
           roadmap_operator_node_closed(node: "node-merged-ok" as NonEmptyStr as RoadmapNodeId, history: reloaded) == AcceptanceFound)
-        // Determinism: the same inputs against a fresh store give the SAME durable record.
         let first_line = close_first_line(instance)
         let twin = wet(fn_with: twin_instance => match roadmap_operator_close(
             instance: twin_instance,
@@ -701,7 +597,6 @@ test fn a_merged_pr_close_lands_durably_reads_closed_on_reload_and_frees_its_chi
           }
           _ => claim("the twin close refused", false)
         })
-        // The dependent consequence: with this acceptance live, a child with this parent is ready.
         let accepted = roadmap_node_id_set(["node-merged-ok" as NonEmptyStr as RoadmapNodeId])
         let parents = map_insert(empty_map(), "node-child", ["node-merged-ok" as NonEmptyStr as RoadmapNodeId])
         let e6 = claim("a dependent becomes ready once the parent is accepted",
@@ -716,11 +611,6 @@ test fn a_merged_pr_close_lands_durably_reads_closed_on_reload_and_frees_its_chi
   })
 }
 
-// ── THE KEY IS AN IDEMPOTENCY KEY AND NOTHING ELSE ───────────────────────────────────────────────
-
-// THE RECEIPT IS THE IDEMPOTENCY IDENTITY — no operator-supplied key exists any more. The same
-// close answers the FIRST recording's own identity; a close carrying other content for a node that
-// already holds a live receipt refuses rather than writing a second one.
 test fn the_same_close_replays_the_first_recording_and_other_content_refuses() -> Bool {
   wet(fn_with: fn(instance) {
     let first = roadmap_operator_close(
@@ -757,10 +647,6 @@ test fn the_same_close_replays_the_first_recording_and_other_content_refuses() -
   })
 }
 
-// ── THE STALE HEAD REFUSES WITHOUT A SILENT GAP ──────────────────────────────────────────────────
-
-// THE ONE HOME IS READ BEFORE IT IS WRITTEN. A log the route cannot read is a log it must not
-// write onto blind: the refusal names the unreadable read, and nothing lands.
 test fn an_unreadable_event_log_refuses_the_close_rather_than_appending_blind() -> Bool {
   wet(fn_with: fn(instance) {
     let written = roadmap_operator_close(
@@ -774,10 +660,6 @@ test fn an_unreadable_event_log_refuses_the_close_rather_than_appending_blind() 
       CloseRefused { reason: r } => match r {
         CloseHistoryUnreadable { reason: _ } => claim("the unreadable log refuses the close by name", true)
         CloseInvalidHistory { detail: _ } => claim("the unreadable log refuses the close as an invalid history", true)
-        // No value is interpolated: the refusal is a sum (OperatorCloseRefusal) and a nominal value has no
-        // String conversion, so 'r as String' is a compile refuse, not a rendering. Every wrong-kind arm in
-        // this file names what it expected and returns false -- the runner prints the claim, and a refusal
-        // that reached this arm is already the finding.
         _ => claim("the unreadable-log close refused with the wrong kind", false)
       }
       _ => claim("a close was written onto a log nobody could read", false)
@@ -787,20 +669,6 @@ test fn an_unreadable_event_log_refuses_the_close_rather_than_appending_blind() 
   })
 }
 
-// ── ONE REPLAY LAW FOR BOTH CARRIERS (manager condition one) ─────────────────────────────────────
-
-// ONE replay law for the ONE home (manager condition one). Two acceptances of the same node are
-// refused WHOLE and LOCATED — never a silent double-count, never a silent drop. They are put there
-// through the route's own writer (issue_command_apply, the only writer) so the load's law does not
-// depend on the close gate that would ordinarily stop the second one.
-// THE DUPLICATE REFUSAL, WITNESSED OVER A COMMITTED LOG — the third claim the #16625 cause reaches. It stood a
-// `wet` instance whose repo_root had no repository (wet_owned mints the scratch and opens the fabric store, but
-// NEVER provisions the event carrier), so the FIRST acceptance died in issue_command_apply's snapshot at the same
-// `ls-remote: exit 125` that took the launch-gate claim at 5039f5b07d47 — e1 went false and the whole claim went
-// false for a reason outside the law (red at main: eval_steps=23509). It now composes wet_owned + provision, so the
-// first acceptance reaches a committed event tail and the LOAD — the same replay production uses — is what must
-// refuse the duplicate. The history is read off the SAME provisioned layout the Ready arm hands back: history and
-// judgement from one carrier, and the fixture's sweep (run.swept) is part of the verdict.
 test fn a_duplicate_acceptance_of_one_node_refuses_the_whole_load_located() -> Bool {
   let run = wet_owned(fn_with: fn(instance, scratch) { duplicate_acceptance_witness(instance: instance, scratch: scratch) })
   run.result && run.swept
@@ -816,13 +684,6 @@ fn duplicate_acceptance_witness(instance: HostDashboardInstance, scratch: Roadma
       let node = "node-duplicate" as NonEmptyStr as RoadmapNodeId
       let receipt = sample_receipt("node-duplicate")
       let facts = fact_set()
-      // BOTH acceptances must LAND in the log. The raw writer (issue_command_apply) admits a second same-node
-      // acceptance — roadmap_event_admitted_after answers AcceptanceRecordedEvent => true — so the ONLY thing
-      // that may refuse the duplicate is the LOAD's replay law. Chaining the second onto the committed head
-      // (expected = the first event's own id) makes parent admission pass, so the second is refused by REPLAY
-      // and not by the writer's optimistic-concurrency revision check. With expected: none the second hits
-      // ExpectSlotAbsent on a now-present slot, the writer refuses it as a revision conflict, the log holds ONE
-      // acceptance, and the claim goes green on the wrong refusal without ever exercising replay (review F1).
       match issue_command_apply(layout: layout,
         command: AcceptNode {
           subject: IssueCommandSubject { node: node, author: opr_principal(),
@@ -837,9 +698,6 @@ fn duplicate_acceptance_witness(instance: HostDashboardInstance, scratch: Roadma
               receipt: receipt, evidence: earned(facts) },
             recorded_at: "2026-11-04T08:00:01Z") {
             CarrierClosed { result: EventAppended { id: _, published_as: _ }, close: _ } =>
-              // TWO acceptances of one node are committed. The LOAD — the same reader production uses — must
-              // REFUSE and LOCATE the refusal on the node: a duplicate-specific cause, not a bare non-empty
-              // detail (any read or parse failure has one), and never a Loaded history the fold lets through.
               match roadmap_operator_close_history(layout: layout) {
                 RoadmapAcceptanceEventHistoryLoadRefused { detail: d } =>
                   claim("the replay law refuses the second acceptance, located on the node: " + d,
@@ -862,8 +720,6 @@ fn duplicate_acceptance_witness(instance: HostDashboardInstance, scratch: Roadma
   }
 }
 
-// THE READ IS THE SAME ONE PRODUCTION USES, AND IT NEVER ANSWERS A SILENT EMPTY: an untouched
-// carrier loads with nothing in it, and a carrier that cannot be read REFUSES.
 test fn the_history_read_never_answers_a_silent_empty() -> Bool {
   wet(fn_with: fn(instance) {
     let clean = roadmap_operator_close_history(layout: close_layout(instance))
@@ -881,8 +737,6 @@ test fn the_history_read_never_answers_a_silent_empty() -> Bool {
     e1 && e2 && e3
   })
 }
-
-// ── THE ONE TERMINALITY RULE, AT THE BELT READ AND AT THE OBLIGATION QUESTION ────────────────────
 
 test fn a_closed_nodes_lineage_is_terminal_to_the_belt_and_unreadable_fails_closed() -> Bool {
   wet(fn_with: fn(instance) {
@@ -912,37 +766,10 @@ test fn a_terminal_lineage_owes_nothing_and_an_open_one_owes_the_unsettled_revie
     WorkflowSegment { kind: VerificationWorkflowSegment, state: WorkflowSegmentComplete, detail: "verified" },
     WorkflowSegment { kind: ReviewWorkflowSegment, state: WorkflowSegmentPending, detail: "no review yet" },
   ]
-  // Pure lane: outstanding is a function of provider state and segments ONLY. The terminality rule
-  // has no door here (review 90921): the one read is belt_node_lineage_terminal_read, consulted by
-  // the actuate seam before these functions run, and it fails closed on unreadable.
   let open = belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments)
   claim("an unsettled review segment owes review while the lineage is open", count(open) > 0)
 }
 
-// The retired half of the one rule, exercised through the real write law (issue_command_apply, the
-// route's own writer) so the read and the write share no fixture: a retired node's lineage reads
-// terminal to the belt, and the read is the ONLY place terminality is decided for the obligation lane.
-// THE BELT READ, WITNESSED OVER A COMMITTED LOG — the read-side twin of the launch-gate claim below it, built
-// the same way. The instance and its event carrier come from test.claim.roadmap.roadmap_event_carrier_fixture
-// (mint + provision through `wet_owned`), so the retire reaches the belt through a COMMITTED event tail — a git
-// object in a repository the fixture provisioned — and the terminal read is decided ONLY by reading it back, not
-// by a value handed to the fold. Before #16625 this claim stood a bare Mktemp.Dir + fabric_fixture_instance with
-// no repository at the layout's repo_root, so issue_command_apply's snapshot step died at
-// `ls-remote: exit 125: cannot change directory to '<root>/source'` and the append was refused for a reason that
-// has nothing to do with the law — a gate that passed it had passed nothing.
-//
-// THE HISTORY THE BELT IS JUDGED OVER IS THE HISTORY THE BELT READS. belt_node_lineage_terminal_read consults the
-// ACCEPTANCE history FIRST (roadmap_operator_node_closed), and a ClosedStatusUnreadable there makes the read come
-// out LineageTerminalUnreadable BEFORE the event log is ever consulted — so judging over a refused carrier's
-// history (close_layout(refused_carrier_instance())) makes the retired half unreadable rather than LineageRetired.
-// The history therefore comes from the SAME provisioned layout the fixture hands back, exactly as the launch-gate
-// claim does: history and judgement from one carrier, never one from the fixture and one from nowhere.
-//
-// THE SWEEP IS PART OF THE VERDICT, the way the launch-gate claim does it. The retired half alone would also be
-// satisfied by a belt that read EVERY node retired; the open, never-retired node in the SAME provisioned instance
-// must read LineageOpen, which proves the terminal read is a retirement rule and not a blanket terminal veto. That
-// control (`open_lineage`) is &&-ed into the body, and `wet_owned`'s sweep (`run.swept`) is &&-ed into the verdict
-// so a scenario left behind in /tmp fails the claim — the leak this replaces was measured, not imagined.
 test fn a_retired_nodes_lineage_is_terminal_to_the_belt() -> Bool {
   let run = wet_owned(fn_with: fn(instance, scratch) { retired_belt_lineage_witness(instance: instance, scratch: scratch) })
   run.result && run.swept
@@ -955,8 +782,6 @@ fn retired_belt_lineage_witness(instance: HostDashboardInstance, scratch: Roadma
       false,
     )
     RoadmapEventCarrierReady { instance: _, layout: layout } => {
-      // The acceptance history the belt read judges over is read off the SAME provisioned layout, so an open node
-      // is AcceptanceAbsent (not ClosedStatusUnreadable) and the read descends to the event log it must decide on.
       let belt_history = roadmap_operator_close_history(layout: layout)
       match issue_command_apply(layout: layout,
         command: RetireNode { subject: IssueCommandSubject {
@@ -968,9 +793,6 @@ fn retired_belt_lineage_witness(instance: HostDashboardInstance, scratch: Roadma
         recorded_at: "2026-11-04T08:00:00Z") {
         CarrierClosed { result: EventAppended { id: _, published_as: _ }, close: _ } => {
           let retired = match belt_node_lineage_terminal_read(instance: instance, node_id: "node-retired-belt", history: belt_history) {
-            // The retired half reads the TYPED LineageRetired{by,reason}, not a flattened LineageTerminal prose
-            // tag. Reaching this variant (rather than LineageTerminal/LineageOpen) is itself the discriminating
-            // control; the reason carries the operator's own retirement text.
             LineageRetired { by: _, reason } => claim("the retired node reads LineageRetired and names the retirement", string_contains(s: reason, pattern: "ended"))
             LineageTerminal { why: _ } => claim("the retired node read closed-terminal LineageTerminal instead of the typed LineageRetired — wrong terminality kind", false)
             LineageOpen => claim("a retired node read open to the belt", false)
@@ -990,28 +812,6 @@ fn retired_belt_lineage_witness(instance: HostDashboardInstance, scratch: Roadma
   }
 }
 
-// GAP B — THE LAUNCH GATE, WITNESSED. Both operator verbs (CONTINUE, START FRESH) reach a launch only
-// through belt_node_launch_refusal (belt_dispatch_node_for_instance_over), so the retired-node refusal
-// must be witnessed AT THAT SEAM, not only at the read. A RETIRED lineage is refused with the TYPED
-// LaunchNodeRetired{by,reason} carrying the operator's own reason — never a flattened prose tag
-// (DESIGN §4c/§5, review 91811). The DISCRIMINATING control is an OPEN node in the SAME instance whose
-// lineage the gate leaves alone (Absent), so the refusal is proven a retirement rule and not a blanket
-// launch veto that would pass even when nothing is retired.
-//
-// THE WORLD IT IS WITNESSED OVER IS A REAL EVENT LOG. The retire reaches the gate through
-// gunbc.roadmap.roadmap_issue_command.issue_command_apply over the carrier that
-// test.claim.roadmap.roadmap_event_carrier_fixture stood up, so the refusal is read off a COMMITTED event
-// tail — a git object in a repository the fixture provisioned — and not off a value handed to the fold.
-//
-// THE HISTORY THE GATE IS JUDGED OVER IS THE HISTORY THE GATE READS. belt_dispatch_node_for_instance_over is
-// the only production route to this seam, and it reads the acceptance history as
-// roadmap_operator_close_history over the SAME instance whose lineage it is judging; the claim judges over
-// that history too. A history read from some other carrier is a different gate: an unreadable acceptance
-// status makes EVERY node's terminality unreadable (roadmap_operator_node_closed answers ClosedStatusUnreadable),
-// so it refuses the open control as well and witnesses a blanket veto rather than a retirement rule. Where a
-// REFUSED carrier is the point, this file already says it — a_retired_node_is_not_open_to_the_belt_even_over_a_refused_carrier
-// judges over one and expects the refusal. a_retired_nodes_lineage_is_terminal_to_the_belt no longer does: it now
-// reads over a PROVISIONED carrier, so its terminality is decided by a committed event tail, not by a refused read.
 fn launch_gate_refusal_witness(instance: HostDashboardInstance, scratch: RoadmapEventCarrierScratch) -> Bool {
     match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
       RoadmapEventCarrierRefused { step: step, detail: detail } => claim(
@@ -1047,18 +847,11 @@ fn launch_gate_refusal_witness(instance: HostDashboardInstance, scratch: Roadmap
     }
 }
 
-// THE REGISTERED CLAIM. Its body is `launch_gate_refusal_witness`, and it runs inside the one scenario
-// composition this file has — which also sweeps the scratch the run minted, and a sweep that fails fails it.
 test fn the_launch_gate_refuses_a_retired_node_and_leaves_an_open_node_alone() -> Bool {
   let run = wet_owned(fn_with: fn(instance, scratch) { launch_gate_refusal_witness(instance: instance, scratch: scratch) })
   run.result && run.swept
 }
 
-// THE CONTROL THE SWEEP NEEDS, through the same composition: the claim judged true AND the scratch it minted gone
-// afterwards, AND the sweep itself reporting success. A cleanup that is not asserted is a cleanup that is not
-// witnessed, and the leak this replaces was measured rather than imagined — three
-// `/tmp/gunbc_operator_close_witness.*` directories sat in /tmp from three runs of this claim before the sweep
-// existed, and the review found them by reading the receipt.
 test fn the_wet_carrier_scenario_is_swept_after_the_launch_gate_claim() -> Bool {
   let run = wet_owned(fn_with: fn(instance, scratch) { launch_gate_refusal_witness(instance: instance, scratch: scratch) })
   claim("the launch-gate claim judged true over the committed log", run.result)
@@ -1067,13 +860,6 @@ test fn the_wet_carrier_scenario_is_swept_after_the_launch_gate_claim() -> Bool 
     && claim("the scenario root it minted is gone once the run swept it", roadmap_carrier_path_is_absent(run.root))
 }
 
-// THE POSITIVE ARM OF THE OWNERSHIP CONTRACT. The refusal control below is only worth anything if the gate admits
-// the instance it is actually handed: an admission test that refuses everything is indistinguishable from a
-// correct one. So this claims the other direction — the instance `fabric_fixture_instance` minted under the
-// scratch, provisioned against that same scratch, comes back READY, carrying the layout of THAT instance and the
-// scratch it was minted into. It also names the failure out loud: if the gate were ever tightened so that the
-// scenario's own instance no longer passes, this is the claim that goes red first, rather than the launch-gate
-// claim quietly never reaching the append.
 test fn the_wet_carrier_admits_the_scenario_instance_it_was_handed() -> Bool {
   let run = wet_owned(fn_with: fn(instance, scratch) {
     match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
@@ -1088,12 +874,6 @@ test fn the_wet_carrier_admits_the_scenario_instance_it_was_handed() -> Bool {
     && claim("the scenario root it minted is gone once the run swept it", roadmap_carrier_path_is_absent(run.root))
 }
 
-// THE OWNERSHIP CONTRACT, WITNESSED ON THE REFUSAL ARM. An instance minted under a FOREIGN scratch — real paths,
-// real directories, just not this run's — must be refused at `ownership`, and refused BEFORE the mutation, which
-// is the half a claim that only inspects the refusal would never see: the foreign tree has to stay EMPTY. The
-// foreign scratch is minted through the same fixture mint (so it is a scratch, not text someone typed) and swept
-// by this claim, and its sweep result is part of the verdict. Without the contract this claim cannot pass:
-// provisioning would `git init` into the foreign tree and report Ready.
 fn carrier_ownership_refusal_witness(instance: HostDashboardInstance, scratch: RoadmapEventCarrierScratch) -> Bool {
   match roadmap_event_carrier_mint_scratch(template: "/tmp/gunbc_carrier_foreign.XXXXXX" as NonEmptyStr) {
     RoadmapEventCarrierMintRefused { detail: detail, arm: _arm } => claim("the foreign scratch could not be minted: " + detail, false)
@@ -1120,24 +900,6 @@ test fn the_wet_carrier_refuses_an_instance_it_does_not_own_and_sweeps_its_scena
     && claim("the scenario root it minted is gone once the run swept it", roadmap_carrier_path_is_absent(run.root))
 }
 
-// THE FORGED TOKEN, WITNESSED INERT. The control above hands the fixture a scratch that is REAL but belongs to
-// another run; this one hands it a scratch that is nothing but text assembled into the token's shape, naming a
-// directory minted OUTSIDE the fixture by `shell.Mktemp.Dir` — a real `/tmp` directory, with the shape the older
-// ownership predicate accepted (under `/tmp/`, no dot segments, in fact a directory), which is precisely why
-// "exists and looks like a scratch" was never provenance. A record literal is not a credential: the language has
-// no non-exported declarations, so `RoadmapEventCarrierScratch` can be written by anyone, and this claim is the
-// proof that writing it buys nothing. Both mutation doors have to refuse it, by name, and the unowned tree has to
-// be sitting there untouched afterwards — no carrier inside it, and still present — with the control doing its own
-// cleanup so it does not leave the leak it is testing for.
-// THE LEAK THE AUTHORITY CHECK COULD HAVE BOUGHT. The seal exists to stop the fixture deleting what it does not
-// own; the failure it nearly created is the mirror image — the fixture declining to delete what it DOES own. A body
-// that removes only the seal directory and returns true leaves the sweep with no seal to find, so the sweep refuses
-// at provenance, and any predicate that reads 'refused' as 'clean' passes a claim whose scenario is still sitting
-// in /tmp. That leak is paid for by the very check added to prevent leaks, which is the kind of progress worth
-// testing for rather than admiring: this claim mints a scratch legitimately through the scoped run, sabotages only
-// the seal, and demands that the run report the teardown INCOMPLETE, that the root is really still there, that the
-// sweep refused at provenance rather than claiming a delete it could not make, and that the control then cleans up
-// the leak it just proved — because a control that leaks while demonstrating a leak has proved nothing.
 test fn the_wet_carrier_does_not_call_a_leaked_scratch_clean() -> Bool {
   match roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_carrier_leaktest.XXXXXX" as NonEmptyStr, body: fn(scratch) { claim("the control removed the seal from the scratch the fixture minted", shell.Remove.RecursiveForce(path: roadmap_carrier_seal_path(root: scratch.path) as FilePath).success) }) {
     RoadmapCarrierScopedMintRefused { detail: d } => claim("the fixture could not mint the leak-test scratch: " + d, false)
@@ -1187,8 +949,6 @@ test fn the_wet_carrier_refuses_to_provision_or_sweep_a_tree_it_never_minted() -
 }
 
 
-// ── THE RETIREMENT FOLD: ANY STANDING, HONEST, FINAL ─────────────────────────────────────────────
-
 fn opr_principal() -> EventPrincipalAuthenticated {
   EventPrincipalAuthenticated { ref: PrincipalRef {
     authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: "sub-opr" as NonEmptyStr,
@@ -1198,7 +958,6 @@ fn opr_principal() -> EventPrincipalAuthenticated {
 test fn a_retirement_ends_any_standing_and_nothing_moves_it_afterwards() -> Bool {
   let n = "node-retired" as NonEmptyStr as RoadmapNodeId
   let p = opr_principal()
-  // The unsettled-review world: claimed, then handed back with review demanded.
   let e_claimed = roadmap_event_envelope(e: RoadmapEvent { node: n, author: p, parent: none, kind: Claimed { assignee: p, return_to: p , grain: Pathless }, recorded_at: "2026-11-04T08:00:00Z" })
   let e_back = roadmap_event_envelope(e: RoadmapEvent {
     node: n, author: p, parent: Present { value: e_claimed.id }, kind: HandedBack { reason: "review requested" as NonEmptyStr }, recorded_at: "2026-11-04T08:30:00Z" })
@@ -1211,7 +970,6 @@ test fn a_retirement_ends_any_standing_and_nothing_moves_it_afterwards() -> Bool
     NodeRetired { by: _, reason: _ } => claim("the retirement ends the unsettled lineage honestly, by the principal", true)
     _ => claim("the retirement did not end the standing", false)
   }
-  // Terminal: events recorded afterwards — in causal order or out of it — never move it.
   let e_late = roadmap_event_envelope(e: RoadmapEvent {
     node: n, author: p, parent: Present { value: e_retire.id }, kind: Claimed { assignee: p, return_to: p , grain: Pathless }, recorded_at: "2026-11-04T09:30:00Z" })
   let later = roadmap_issue_state(envs: [e_claimed, e_back, e_retire, e_late]).standing
@@ -1219,14 +977,11 @@ test fn a_retirement_ends_any_standing_and_nothing_moves_it_afterwards() -> Bool
     NodeRetired { by: _, reason: _ } => claim("a retired node stays retired — no event moves it back", true)
     _ => claim("a later event moved a retired standing", false)
   }
-  // Retired is not accepted: the retirement alone leaves the node NOT closed.
   let e4 = wet(fn_with: fn(instance) { claim("a retired node never counts as accepted",
     roadmap_operator_node_closed(node: n,
       history: roadmap_operator_close_history(layout: close_layout(instance))) == AcceptanceAbsent) })
   e1 && e2 && e3 && e4
 }
-
-// ── THE ROUTES: WHO MAY ASK, AND WHAT THEY HEAR BACK ─────────────────────────────────────────────
 
 test fn the_close_route_refuses_anonymously_and_without_the_token() -> Bool {
   let anon = serve_issue_close_response_over(
@@ -1247,10 +1002,6 @@ test fn the_close_route_names_an_unknown_node_and_refuses_an_unreadable_lane() -
     instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes(["operator-node"]) },
     request: close_request_as_operator(body: close_body_ready, node_id: "not-a-node"), params: node_param("not-a-node"), read: fn(_repo, n) { merged_readback(n) })
   let e1 = claim("the unknown node is named: " + unknown.body, unknown.status == 404)
-  // The lane question fails CLOSED at the serve edge too: a node lane that cannot be read (here,
-  // an instance whose carrier root does not exist — the snapshot list itself fails) is refused
-  // 503 with the located reason, never treated as empty-and-open and never appended blind (the
-  // manager's condition three, one layer up from an_unreadable_github_refuses_the_close_fail_closed).
   let lane_unreadable = serve_issue_close_response_over(
     instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes(["operator-node"]) },
     request: close_request_as_operator(body: close_body_ready, node_id: "operator-node"), params: node_param("operator-node"), read: fn(_repo, _n) { PrReadbackUnavailable { cause: "witness: github unavailable" as NonEmptyStr } })
@@ -1259,10 +1010,6 @@ test fn the_close_route_names_an_unknown_node_and_refuses_an_unreadable_lane() -
   e1 && e2
 }
 
-// THE OPERATOR CLOSE NAMES ITS RED ARM TOO. A close whose form fills red_base but leaves red_kind blank is
-// refused with the word naming it, and is NEVER read as a probe (nor as on main) — the exact emptiness-
-// inference the recorder was stripped of. The serve close routes through red_kind_parse + red_observation_validate, the same
-// single authority the CLI uses (gunbc.design_ruling::executed_red_control_names_its_failing_commit).
 test fn a_close_with_a_probe_base_but_no_named_kind_is_refused_not_read_as_a_probe() -> Bool {
   let refused = serve_issue_close_response_over(
     instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes(["operator-node"]) },
@@ -1296,16 +1043,11 @@ test fn the_retire_route_refuses_anonymously_by_token_by_name_and_by_form() -> B
   e1 && e2 && e3 && e4
 }
 
-// T19 (operator ruling via manager msg_e839d789): a child held by a RETIRED parent must SEE the
-// retired blocker — the visible reason says "blocked by retired <id>", derived from the blocker's
-// own standing, never a name, claim, or position. An open parent keeps the ordinary voice.
 fn w_blocked_by_retired() -> Bool {
   let parent_n = operator_node("node-retired-parent")
   let child_n = operator_node("node-blocked-child")
   let nodes = [parent_n, child_n]
   let edges = [RoadmapEdge { child: "node-blocked-child" as NonEmptyStr as RoadmapNodeId, parent: "node-retired-parent" as NonEmptyStr as RoadmapNodeId }]
-  // The claim's subject is the RETIRED standing of the parent, not the log's sets, so the log states
-  // nothing closed here; the sets it does carry -- the withheld parent -- is asserted on the row below.
   let launch_ctx = LaunchRowContext {
     standing: launch_fixture_standing_clear(mode: ManualReady),
     graph: launch_graph_of_document(
@@ -1332,8 +1074,6 @@ fn w_blocked_by_retired() -> Bool {
     SchedulingNotReady { missing } => readiness_reason_text_with_retired(r: NotReady { missing: missing }, retired: row.retired_blockers)
     _ => "ready"
   }
-  // The SAME child with standings unobserved (a projection that cannot see the parent's standing)
-  // keeps the ordinary voice — it never invents retired-ness.
   let plain_row = work_row_view(
     rn: child_n, nodes: nodes, edges: edges, merged: [] as List<Int>, activity: NoActiveWork,
     rounds: RoundsUnobserved { reason: "witness: no active attempt" as NonEmptyStr },
@@ -1347,8 +1087,6 @@ fn w_blocked_by_retired() -> Bool {
     && plain_row.retired_blockers == ([] as List<String>)
     && !string_contains(s: readiness_text(r: NotReady { missing: [GapDependencies { blockers: ["node-retired-parent"] }] } as NodeReadiness), pattern: "retired"))
 }
-
-// ── THE BINDING (review 90905): A MERGED PR CLOSES ONLY THE NODE IT BELONGS TO ──────────────────
 
 test fn a_merged_pr_that_is_not_the_nodes_review_pr_is_refused() -> Bool {
   wet(fn_with: fn(instance) {
@@ -1404,16 +1142,6 @@ test fn an_unknown_node_is_refused_before_anything_is_written() -> Bool {
   })
 }
 
-// ──────────────────────────────────────────────────────────────────────────────────────────────
-// THE OPERATION IDENTITY IS THE FACT, NOT THE NODE (review of gunb-ai/gunbc#16189, finding 2).
-// The carrier keeps an operation create-once, so an identity naming only the node would let a node be
-// accepted ONCE IN ITS LIFE: the acceptance and the revocation that later takes it back would collide
-// at operations/<node>/<operation>.json, and the migration could never replay the history of
-// entry-graph-union-construction — its acceptance, its revocation, its retirement. Three controls:
-// the SAME command retries as the SAME operation (a retry replays rather than writing twice); an
-// acceptance and the revocation of that same receipt are TWO operations; and the same receipt under a
-// different node is a different operation, so an identity is never accidentally shared.
-// ──────────────────────────────────────────────────────────────────────────────────────────────
 test fn an_acceptance_and_its_revocation_are_two_operations_and_a_retry_is_one() -> Bool {
   let receipt = sample_receipt("node-operation")
   let accept = BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
@@ -1433,4 +1161,53 @@ test fn an_acceptance_and_its_revocation_are_two_operations_and_a_retry_is_one()
     && claim("an acceptance and the revocation of that receipt are distinct operations", accept_id != revoke_id)
     && claim("a receipt is never shared across nodes by an identity", accept_id != other_node_id)
     && claim("the identity names the node it acts on", string_contains(s: accept_id, pattern: "node-operation"))
+}
+
+test fn a_revoked_acceptance_earned_again_on_the_same_criteria_is_a_new_operation() -> Bool {
+  let node = "node-operation"
+  let n = node as NonEmptyStr as RoadmapNodeId
+  let p = opr_principal()
+  let receipt = sample_receipt(node)
+  let accept = BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
+  let revoke = BuildRevokeCommand {
+    facts: RoadmapAcceptanceRevocationFacts {
+      receipt: receipt, disposition: AcceptanceNodeReopensActiveFrontier,
+      reason: "recorded before the pull request merged" as NonEmptyStr,
+      revoked_by: "briansrls" as NonEmptyStr, revoked_on: "2026-11-04" as NonEmptyStr,
+    },
+  }
+  let e_accept = roadmap_event_envelope(e: RoadmapEvent {
+    node: n, author: p, parent: none,
+    kind: AcceptanceRecordedEvent { receipt: receipt, evidence: earned(fact_set()) },
+    recorded_at: "2026-11-04T08:00:00Z" })
+  let e_revoke = roadmap_event_envelope(e: RoadmapEvent {
+    node: n, author: p, parent: Present { value: e_accept.id },
+    kind: AcceptanceRevokedEvent {
+      receipt: receipt, disposition: AcceptanceNodeReopensActiveFrontier,
+      revoked_by: "briansrls" as NonEmptyStr, revoked_on: "2026-11-04" as NonEmptyStr,
+      reason: "recorded before the pull request merged" as NonEmptyStr },
+    recorded_at: "2026-11-04T09:00:00Z" })
+  let e_again = roadmap_event_envelope(e: RoadmapEvent {
+    node: n, author: p, parent: Present { value: e_revoke.id },
+    kind: AcceptanceRecordedEvent { receipt: receipt, evidence: earned(fact_set()) },
+    recorded_at: "2026-11-05T08:00:00Z" })
+  let fresh = [] as List<RoadmapEventEnvelope>
+  let first = roadmap_acceptance_operation_identity_in(history: fresh, node: node, choice: accept)
+  let first_retried = roadmap_acceptance_operation_identity_in(history: [e_accept], node: node, choice: accept)
+  let first_revoke = roadmap_acceptance_operation_identity_in(history: [e_accept], node: node, choice: revoke)
+  let first_revoke_retried = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], node: node, choice: revoke)
+  let second = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], node: node, choice: accept)
+  let second_retried = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], node: node, choice: accept)
+  let second_revoke = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], node: node, choice: revoke)
+  claim("a node with no history keeps the key every operation on the branch was written under",
+      first == roadmap_acceptance_operation_identity(node: node, choice: accept))
+    && claim("the first acceptance retried after it committed is the same operation", first == first_retried)
+    && claim("the first revocation keeps its key, and retried after it committed is the same operation",
+         first_revoke == roadmap_acceptance_operation_identity(node: node, choice: revoke) && first_revoke == first_revoke_retried)
+    && claim("the acceptance earned again after the revocation is a NEW operation on the same criteria", second != first)
+    && claim("the identity without the history is the collision: it cannot tell the second acceptance from the first",
+         roadmap_acceptance_operation_identity(node: node, choice: accept) == first)
+    && claim("the second acceptance retried after it committed is the same operation", second == second_retried)
+    && claim("revoking the second acceptance is not the first revocation again", second_revoke != first_revoke)
+    && claim("no acceptance key is a revocation key", second != second_revoke && second != first_revoke)
 }

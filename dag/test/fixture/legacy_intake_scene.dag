@@ -1,25 +1,5 @@
 module test.fixture.legacy_intake_scene
 
-// SRV2'S shell-typed-invocation, BUILT BY THE PRODUCTION VERBS AND AGED THROUGH THE FORMAT IT WAS
-// WRITTEN IN, then converted in place -- with the NO-LAND ruling's upstream-added, worker-deleted path
-// planted in it (gunbc#13402, blocker 1).
-//
-//   R0: src/a.dag, src/other.dag, src/up.dag           R1 = R0 + src/new.dag (added upstream), with
-//                                                      src/up.dag changed upstream
-//   c0  root, message 'project base: R0'              (v8 seed)
-//   c1  candidate 'n a1'; its attempt branched from R1, DELETED src/new.dag and modified
-//       src/other.dag -- applied onto R0 the deletion is a no-op, so the recorded tree is R0 + other':
-//       it lacks R1's src/up.dag change, which is what makes it wrong
-//   c2  squash of c1 into c0                           (the false integration)
-//   c3  candidate 'n a3'; its attempt also branched from R1 (stale, never integrated)
-//   --- aged through a real v8 document: every commit reads unrecorded ---
-//   --- converted (belt_legacy_intake_plan + record_legacy_intakes): c1, c3 IntakeStaleCapture ---
-//   c4  IntakeAdvance R0..R1, child of c0: src/new.dag appears
-//   c5  the RECAPTURE of 'n a1' on c4: other' and src/new.dag deleted, as the worker left it
-//   c6  an UNRELATED fresh capture 'n a6' on c4: src/c.dag, src/new.dag left present
-//
-// Every row is produced by the production verbs; a setup step that fails yields no scene.
-
 import std.types { String, List, NonEmptyStr, Int }
 import std.minted_identity { MintedId }
 import extdeps.git.object_store { git_object_id_from_untagged_hex }
@@ -70,7 +50,6 @@ fn aged_through_v8(repository: RepositoryEnvelope) -> RepositoryEnvelope? {
   }
 }
 
-// c0..c3, as the v8 belt left them.
 fn legacy_unconverted() -> RepositoryEnvelope? {
   let base = mb_commit(
     build: mb_stage(build: mb_stage(build: mb_stage(build: mb_start(), path: "src/a.dag", text: "A at R0"), path: "src/other.dag", text: "O at R0"), path: "src/up.dag", text: "U at R0"),
@@ -108,7 +87,6 @@ fn legacy_observed(c1: String, c3: String) -> List<BeltLegacyCaptureBase> {
   ]
 }
 
-// c0..c3 converted in place from the observed capture bases.
 fn legacy_converted(observed: List<BeltLegacyCaptureBase>) -> RepositoryEnvelope? {
   match legacy_unconverted() {
     Absent => none
@@ -125,7 +103,6 @@ fn legacy_converted(observed: List<BeltLegacyCaptureBase>) -> RepositoryEnvelope
   }
 }
 
-// c0..c6: the converted line, the advance R0..R1, the recapture of 'n a1', an unrelated capture.
 fn legacy_corrective_scene() -> RepositoryEnvelope? {
   match legacy_converted(observed: legacy_observed(c1: legacy_r1_hex, c3: legacy_r1_hex)) {
     Absent => none

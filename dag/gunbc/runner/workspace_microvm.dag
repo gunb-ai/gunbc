@@ -42,8 +42,6 @@ import extdeps.tools.e2fsprogs { dumpe2fs_superblock_command }
 import extdeps.systemd { MemoryMax, MemorySwapMax, CPUQuota }
 import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting }
 
-// A public-key reference is resolved by administrator-owned configuration. The browser cannot
-// supply a host path or smuggle authorized_keys options into the bootstrap record.
 type WorkspacePublicKeyText sole_constructor { reference: NonEmptyStr, line: NonEmptyStr }
 type WorkspacePublicKeyTextAdmission = WorkspacePublicKeyTextAdmitted { key: WorkspacePublicKeyText } | WorkspacePublicKeyRefused
 
@@ -51,11 +49,6 @@ type WorkspacePublicKey sole_constructor { reference: NonEmptyStr, line: NonEmpt
 
 type WorkspacePublicKeyAdmission = WorkspacePublicKeyAdmitted { key: WorkspacePublicKey } | WorkspacePublicKeyNotAdmitted { reason: String }
 
-// Guest access is the request owner's enrolled key and nothing else: the request's server-supplied
-// reference must be the one the policy enrolls for that owner, and it must name exactly one catalog
-// key of the admitted policy, whose algorithm, material and comment admission already checked. A
-// reference enrolled for another owner -- including the one the previous
-// incarnation of a reused slot carried -- is refused before any bootstrap record is written.
 fn workspace_owner_public_key(policy: WorkspaceAuthorizationPolicy,
   owner: PrincipalRef, reference: NonEmptyStr) -> WorkspacePublicKeyAdmission {
   match workspace_owner_enrollment(policy: policy, owner: owner) {
@@ -80,8 +73,6 @@ fn workspace_public_key(reference: NonEmptyStr, text: String) -> WorkspacePublic
   } else { WorkspacePublicKeyTextAdmitted { key: WorkspacePublicKeyText { reference: reference, line: line as NonEmptyStr } } }
 }
 
-// Key files are resolved by the administrator catalog, never from a submitted filesystem path.
-// OpenSSH validates the actual key encoding; text-prefix admission alone cannot promise login.
 fn workspace_public_key_from_file(reference: NonEmptyStr, path: String) -> WorkspacePublicKeyAdmission {
   let uid = stat_field_reading(outcome: run_shell_command_capture(command: stat_owner_uid_command(path: path), transport: LocalExec))
   let mode = stat_field_reading(outcome: run_shell_command_capture(command: stat_mode_command(path: path), transport: LocalExec))
@@ -104,8 +95,6 @@ fn workspace_public_key_from_file(reference: NonEmptyStr, path: String) -> Works
   }
 }
 
-// The launch carrier joins the reread cell reservation to the stored request, grant, image,
-// bootstrap key and lease. Launch arguments cannot substitute another request's resource grant.
 type WorkspaceLaunchBinding sole_constructor {
   reservation: WorkspaceReservation
   attempt: MicroVmAttempt
@@ -204,8 +193,6 @@ fn workspace_vm_config(binding: WorkspaceLaunchBinding) -> FirecrackerVmConfig {
   }
 }
 
-// Shared launch/staging/controller path, with one writable 8 GiB guest disk. The rootfs is
-// populated before launch; its staging readback is not a formatting operation that erases it.
 fn workspace_launch_plan(binding: WorkspaceLaunchBinding, ground: AttemptGround, jailer_binary: String, firecracker_binary: String) -> AttemptLaunchPlan {
   match ground {
     GroundOccupied => LaunchRefusedPriorResources
@@ -251,7 +238,6 @@ fn workspace_launch_plan(binding: WorkspaceLaunchBinding, ground: AttemptGround,
   }
 }
 
-// A withdrawn reservation still names real cleanup subjects. This value does not authorize launch.
 fn workspace_retirement_identity(reservation: WorkspaceReservation, invocation_id: NonEmptyStr, firecracker_binary: String) -> AttemptIdentity? {
   if !utc_instant_is_canonical(t: reservation.request.expires_at) { none }
   else { match microvm_attempt(slot: reservation.slot, attempt_id: reservation.grant.attempt.key as String) {

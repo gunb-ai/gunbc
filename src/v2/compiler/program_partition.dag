@@ -30,9 +30,11 @@ import std.optional {
   Absent,
   Optional,
   Present,
+  optional_absent,
   optional_present
 }
 import v2.std.compilers.target_model {
+  ResolvedDeclarationChannel,
   TargetModel,
   TargetOwnershipUseSite,
   TargetUseSiteOwnershipRealization,
@@ -600,7 +602,8 @@ fn partition_segment_is_ambient_arrow_body_behavior(
 
 fn emit_partition_arrow_body_behavior_source(
   partition: ProgramPartition,
-  target: TargetModel
+  target: TargetModel,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<Medium<String>> {
   bind_outcome(
     o: target_project_arrow_body_to_value_expression(
@@ -608,7 +611,12 @@ fn emit_partition_arrow_body_behavior_source(
       target: target,
       source_bool_form: dag_value_expression_projection().bool_literal_form,
       handle_transform: fn(a, b, t) {
-        translate_project_transform_in_arrow_scope(arrow: a, body: b, target: t)
+        translate_project_transform_in_arrow_scope(
+          arrow: a,
+          body: b,
+          target: t,
+          resolved_declarations: resolved_declarations
+        )
       }
     ),
     f: fn(expr) {
@@ -639,7 +647,8 @@ fn emit_partition_with_target(
   target: TargetModel,
   realization_host: TargetModel,
   kinds: FreeMonoid<DeclaredTypeKind>,
-  declarations: SymbolIndex
+  declarations: SymbolIndex,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<Medium<String>> {
   if partition_segment_is_ambient_arrow_body_behavior(partition: partition) {
     bind_outcome(
@@ -647,7 +656,8 @@ fn emit_partition_with_target(
       f: fn(_tree) {
         emit_partition_arrow_body_behavior_source(
           partition: partition,
-          target: target
+          target: target,
+          resolved_declarations: resolved_declarations
         )
       }
     )
@@ -661,7 +671,8 @@ fn emit_partition_with_target(
             target: target,
             realization_host: realization_host,
             kinds: kinds,
-            declarations: declarations
+            declarations: declarations,
+            resolved_declarations: resolved_declarations
           )
         } else {
           emit(tree: tree, target: target)
@@ -671,22 +682,17 @@ fn emit_partition_with_target(
   }
 }
 
-// THE AUGMENTED TARGET IS NOT THE ATOM REALIZATIONS' HOST. partition_derive_target_for_emit adds this
-// program's ownership rows and value-semantics carriers to the target's bundle, and every atom
-// realization row is bound to the base bundle it was authored against
-// (v2.std.compilers.target_model target_atom_realization_bundle_matches_host), so a realization looked up
-// against the augmented target matches no row. Emission runs against the augmented target; a signature
-// type's realization is resolved against the base one, passed through as realization_host.
 fn emit_partition(
   partition: ProgramPartition,
   target: TargetModel,
   kinds: FreeMonoid<DeclaredTypeKind>,
-  declarations: SymbolIndex
+  declarations: SymbolIndex,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<Medium<String>> {
   bind_outcome(
     o: partition_derive_target_for_emit(partition: partition, target: target),
     f: fn(derived_target) {
-      emit_partition_with_target(partition: partition, target: derived_target, realization_host: target, kinds: kinds, declarations: declarations)
+      emit_partition_with_target(partition: partition, target: derived_target, realization_host: target, kinds: kinds, declarations: declarations, resolved_declarations: resolved_declarations)
     }
   )
 }
@@ -703,25 +709,19 @@ fn emit_for_target(
     target: target,
     boundary: boundary,
     kinds: no_type_declaration_kinds(),
-    declarations: empty_symbol_index()
+    declarations: empty_symbol_index(),
+    resolved_declarations: optional_absent()
   )
 }
 
-// THE DECLARATION FACTS A MODULE'S EMISSION NEEDS AND ITS INFERRED TREE DOES NOT CARRY. Which members are
-// records is declaration provenance, not inferred type evidence, so it rides beside the tree rather than
-// in it: the caller that still holds the module's NormalizedTree passes its type_declaration_kinds (the
-// closure door does), and emit_for_target, whose callers hold only the inferred tree, passes none -- so a
-// plain Conj member there refuses as undecided rather than being guessed a record.
-// DECLARED GAP: emit_for_target also passes empty_symbol_index. Callers with a ResolvedTree use
-// emit_for_target_with_declarations (closure_emission). Frozen compiler_closure_emit stays on
-// emit_for_target until that route is deleted.
 fn emit_for_target_with_declarations(
   program: InferredTree,
   segment: ProgramSegment,
   target: TargetModel,
   boundary: PartitionBoundaryPolicy,
   kinds: FreeMonoid<DeclaredTypeKind>,
-  declarations: SymbolIndex
+  declarations: SymbolIndex,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<Medium<String>> {
   bind_outcome(
     o: resolve_program_partition(
@@ -730,7 +730,7 @@ fn emit_for_target_with_declarations(
       boundary: boundary
     ),
     f: fn(partition) {
-      emit_partition(partition: partition, target: target, kinds: kinds, declarations: declarations)
+      emit_partition(partition: partition, target: target, kinds: kinds, declarations: declarations, resolved_declarations: resolved_declarations)
     }
   )
 }

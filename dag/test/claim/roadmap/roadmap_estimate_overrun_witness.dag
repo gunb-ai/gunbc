@@ -1,0 +1,1176 @@
+module test.claim.roadmap.roadmap_estimate_overrun_witness
+
+import std.types { Bool, Int, String }
+import std.algebra { string_contains }
+import std.optional { Present, Absent, optional_present, optional_absent }
+import extdeps.units.iso8601_calendar { Iso8601CivilDate }
+import gunbc.roadmap.roadmap_schedule_calendar { date_text }
+import gunbc.roadmap.roadmap_authority { nid, declared_roadmap_nodes }
+import gunbc.design_ruling { DesignRuling, design_rulings, estimate_overrun_factor_is_twice_the_plan_2026_12_11 }
+import std.decl_ref { declaration_ref_display_key }
+import gunbc.roadmap.roadmap_effort_estimate {
+  OverrunFactor, OverrunDimension, UnestimatedCause, UnmeasuredCause, DimensionAnswer, NodeOverrunReading,
+  MergedPullRequestNamingNode, AnswerMeasured, AnswerUnmeasured, AnswerAbsent,
+  ClaimHistory, ClaimBlindness, EvidenceStanding, PopulationShortfall, ReadingRefusal, DimensionReading,
+  ClaimsObserved, NoClaimsEstablished, ClaimHistoryUnavailable, ClaimedRecordsNotOnThisBranch,
+  PopulationEstablished, PopulationIncomplete,
+  CoverageEstablished, CensusBoundaryUnknown, CensusBoundaryUnestablished,
+  WindowEndsBeforeTheMeasurementDate, WindowStartsAfterTheNodeBegan,
+  claim_blindness_word, population_shortfall_word, standing_is_established,
+  DuplicateMergedPullRequest, MergedPullRequestMergedBeforeTheWindow, MergedPullRequestLinkDoesNotMatchNumber,
+  MergedPullRequestRowNamesAnotherNode, ClaimDatedAfterTheRead,
+  ElapsedWorkingDays, MergedPullRequestsNamingNode, AttemptCount,
+  NoClockStartRecorded, ClockStartsAfterTheRead, ClaimHistoryUnreadable, AttemptsCarryNoTypedCountYet,
+  NoDecompositionDeclared, PolicyFactorMalformed,
+  d, date_le, estimate_overrun_policy_read, overrun_factor_holds, overrun_factor_text, overrun_dimension_word,
+  unmeasured_cause_word, unestimated_cause_word, dimension_crossed,
+  estimate_overrun_policy_is_well_formed, node_overrun_reading, merged_pr_naming, node_overrun_reading_holds,
+  CitedFromRuling, estimate_overrun_policy_standing,
+  estimate_overrun_policy_ruling_reference, estimate_overrun_policy_standing_text,
+  estimate_overrun, estimate_overrun_at, overrun_owes_replan, overrun_is_within, overrun_is_unestimated,
+  overrun_is_overrun, overrun_crossed_dimensions, overrun_unmeasured_dimensions, overrun_factor_read_at,
+  overrun_unestimated_cause, overrun_plan, dimension_answer,
+  overrun_is_refused, overrun_is_evidence_insufficient, overrun_refusal, overrun_withheld_dimensions,
+  overrun_population_shortfalls, claim_history_word, reading_refusal_word, merged_prs_within_horizon,
+  overrun_verdict_readings,
+}
+
+fn read_date() -> Iso8601CivilDate { d(y: 2026, m: 12, day: 10) }
+
+fn enormous_factor() -> OverrunFactor { OverrunFactor { numerator: 100000, denominator: 1 } }
+
+fn pinhole_factor() -> OverrunFactor { OverrunFactor { numerator: 1, denominator: 1000 } }
+
+fn malformed_factor() -> OverrunFactor { OverrunFactor { numerator: 0, denominator: 1 } }
+
+fn factor_words(factor: OverrunFactor) -> String { overrun_factor_text(factor: factor) }
+
+fn words(dimensions: List<OverrunDimension>) -> String {
+  join(map(dimensions, x => overrun_dimension_word(dimension: x)), "|")
+}
+
+fn verdict_shape(verdict: EstimateOverrun) -> String {
+  let arm = if overrun_is_refused(verdict: verdict) {
+    "refused"
+  } else if overrun_is_evidence_insufficient(verdict: verdict) {
+    "insufficient"
+  } else if overrun_is_unestimated(verdict: verdict) {
+    join(["unestimated:", unestimated_cause_text(verdict: verdict)], "")
+  } else if overrun_is_within(verdict: verdict) {
+    "within"
+  } else {
+    "overruns"
+  }
+  join([arm, "@", factor_at_text(verdict: verdict), "#", words(dimensions: overrun_crossed_dimensions(verdict: verdict)), "~", words(dimensions: overrun_unmeasured_dimensions(verdict: verdict))], "")
+}
+
+fn factor_at_text(verdict: EstimateOverrun) -> String {
+  match overrun_factor_read_at(verdict: verdict) {
+    Absent => "no-factor"
+    Present { value: factor } => factor_words(factor: factor)
+  }
+}
+
+fn unestimated_cause_text(verdict: EstimateOverrun) -> String {
+  match overrun_unestimated_cause(verdict: verdict) {
+    Absent => "unestimated-without-a-cause"
+    Present { value: cause } => unestimated_cause_word(cause: cause)
+  }
+}
+
+data native_seven_overrun_reading: NodeOverrunReading = node_overrun_reading(
+  node: "native-seven",
+  window_from: d(y: 2026, m: 11, day: 20),
+  window_through: d(y: 2026, m: 12, day: 10),
+  read_on: d(y: 2026, m: 12, day: 11),
+  basis: "merged PRs whose title or body names 'native-seven', 2026-11-20..2026-12-10, read 2026-12-11 by gh api search/issues over gunb-ai/gunbc filtered for the literal id; no Claimed record was available to this read, so the clock starts at the first merged pull request",
+  coverage: CoverageEstablished,
+  claims: ClaimHistoryUnavailable { cause: ClaimedRecordsNotOnThisBranch },
+  merged_prs: [
+  merged_pr_naming(node: "native-seven", pr_number: 16821, merged_on: d(y: 2026, m: 11, day: 21)),
+  merged_pr_naming(node: "native-seven", pr_number: 17279, merged_on: d(y: 2026, m: 11, day: 29)),
+  merged_pr_naming(node: "native-seven", pr_number: 17268, merged_on: d(y: 2026, m: 12, day: 1)),
+  merged_pr_naming(node: "native-seven", pr_number: 17401, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17384, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17379, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17406, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17410, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17411, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17415, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17418, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17422, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17409, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17429, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17430, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17444, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17451, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17460, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17459, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17427, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17462, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17463, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17465, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17467, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17466, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17469, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17471, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17474, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17476, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17475, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17477, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17456, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17493, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17504, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17509, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17423, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17521, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17522, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17525, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17512, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17523, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17529, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17458, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17531, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17530, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17549, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17564, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17581, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17582, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17600, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17607, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17612, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17616, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17639, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17632, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17601, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17645, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17649, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17654, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17668, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17667, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17680, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17686, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17693, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17681, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17696, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17712, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17718, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17719, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17743, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17747, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17748, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17756, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 10)),
+  ],
+)
+
+data replan_criterion_overrun_reading: NodeOverrunReading = node_overrun_reading(
+  node: "replan-criterion-and-decision-modeled",
+  window_from: d(y: 2026, m: 11, day: 20),
+  window_through: d(y: 2026, m: 12, day: 10),
+  read_on: d(y: 2026, m: 12, day: 11),
+  basis: "merged PRs whose title or body names 'replan-criterion-and-decision-modeled', 2026-11-20..2026-12-10, read 2026-12-11 by gh api search/issues over gunb-ai/gunbc filtered for the literal id",
+  coverage: CoverageEstablished,
+  claims: ClaimHistoryUnavailable { cause: ClaimedRecordsNotOnThisBranch },
+  merged_prs: [
+  merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17267, merged_on: d(y: 2026, m: 11, day: 29)),
+  merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17747, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 10)),
+  ],
+)
+
+data diagnostic_census_fixtures_overrun_reading: NodeOverrunReading = node_overrun_reading(
+  node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner",
+  window_from: d(y: 2026, m: 12, day: 1),
+  window_through: d(y: 2026, m: 12, day: 10),
+  read_on: d(y: 2026, m: 12, day: 11),
+  basis: "merged PRs whose title or body names 'diagnostic-census-fixtures-are-compiled-by-the-test-runner', 2026-12-01..2026-12-10, read 2026-12-11 by gh api search/issues over gunb-ai/gunbc filtered for the literal id",
+  coverage: CoverageEstablished,
+  claims: ClaimHistoryUnavailable { cause: ClaimedRecordsNotOnThisBranch },
+  merged_prs: [
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17434, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17638, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17579, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17651, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17658, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17655, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17677, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17691, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17694, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17695, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17698, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17697, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17703, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17705, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17707, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17706, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17713, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17715, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17722, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17724, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17720, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17732, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17728, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17730, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17752, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17740, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17735, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17741, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17758, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17759, merged_on: d(y: 2026, m: 12, day: 10)),
+  ],
+)
+
+data estimate_overrun_readings: List<NodeOverrunReading> = [
+  native_seven_overrun_reading,
+  replan_criterion_overrun_reading,
+  diagnostic_census_fixtures_overrun_reading,
+]
+
+fn estimate_overrun_readings_hold() -> Bool {
+  all(estimate_overrun_readings, r => node_overrun_reading_holds(reading: r))
+}
+
+fn estimate_overrun_readings_name_declared_nodes() -> Bool {
+  all(estimate_overrun_readings, r => count(filter(declared_roadmap_nodes(), n => n.node == r.node)) == 1)
+}
+
+test fn native_sevens_2026_12_10_state_owes_a_replan() -> Bool {
+  let verdict = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  overrun_is_overrun(verdict: verdict) && overrun_owes_replan(verdict: verdict)
+}
+
+test fn native_sevens_overrun_is_carried_by_its_merged_pull_request_count_alone() -> Bool {
+  let verdict = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  let plan_ok = match overrun_plan(verdict: verdict) {
+    Absent => false
+    Present { value: plan } => plan.working_days == 2 && plan.leaf_pieces == 2
+  }
+  plan_ok
+    && words(dimensions: overrun_crossed_dimensions(verdict: verdict)) == "merged-pull-requests-naming-it"
+    && words(dimensions: overrun_unmeasured_dimensions(verdict: verdict)) == "elapsed-working-days|attempts"
+    && match dimension_answer(verdict: verdict, dimension: ElapsedWorkingDays) {
+      AnswerUnmeasured { cause: cause } =>
+        unmeasured_cause_word(cause: cause)
+          == unmeasured_cause_word(cause: ClaimHistoryUnreadable { cause: ClaimedRecordsNotOnThisBranch })
+      _ => false
+    }
+    && match dimension_answer(verdict: verdict, dimension: MergedPullRequestsNamingNode) {
+      AnswerMeasured { planned: planned, measured: measured, standing: standing } =>
+        planned == 2 && measured == 74 && standing_is_established(standing: standing)
+      _ => false
+    }
+}
+
+test fn native_sevens_measured_counts_are_the_ones_the_reading_folds_out() -> Bool {
+  let verdict = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  let elapsed_ok = match dimension_answer(verdict: verdict, dimension: ElapsedWorkingDays) {
+    AnswerUnmeasured { cause: cause } =>
+      unmeasured_cause_word(cause: cause)
+        == unmeasured_cause_word(cause: ClaimHistoryUnreadable { cause: ClaimedRecordsNotOnThisBranch })
+    _ => false
+  }
+  let pulls_ok = match dimension_answer(verdict: verdict, dimension: MergedPullRequestsNamingNode) {
+    AnswerMeasured { planned: planned, measured: measured, standing: _ } => planned == 2 && measured == count(native_seven_overrun_reading.merged_prs) && measured == 74
+    _ => false
+  }
+  let attempts_ok = match dimension_answer(verdict: verdict, dimension: AttemptCount) {
+    AnswerUnmeasured { cause: cause } => unmeasured_cause_word(cause: cause) == unmeasured_cause_word(cause: AttemptsCarryNoTypedCountYet)
+    _ => false
+  }
+  elapsed_ok && pulls_ok && attempts_ok
+}
+
+test fn a_node_within_its_estimate_owes_no_replan() -> Bool {
+  let complete = estimate_overrun(reading: claims_established_absent_fixture(), as_of: read_date())
+  let blind_roster = estimate_overrun(reading: replan_criterion_overrun_reading, as_of: read_date())
+  overrun_is_within(verdict: complete)
+    && !overrun_owes_replan(verdict: complete)
+    && count(overrun_crossed_dimensions(verdict: complete)) == 0
+    && !overrun_is_within(verdict: blind_roster)
+    && overrun_is_evidence_insufficient(verdict: blind_roster)
+    && !overrun_owes_replan(verdict: blind_roster)
+}
+
+test fn the_within_answer_moves_when_the_policy_says_so_not_when_the_check_does() -> Bool {
+  let at_declared = estimate_overrun(reading: claims_established_absent_fixture(), as_of: read_date())
+  let at_pinhole = estimate_overrun_at(factor: pinhole_factor(), reading: claims_established_absent_fixture(), as_of: read_date())
+  overrun_is_within(verdict: at_declared) && overrun_is_overrun(verdict: at_pinhole)
+}
+
+test fn a_node_with_no_estimate_is_unestimated_never_within() -> Bool {
+  let verdict = estimate_overrun(reading: diagnostic_census_fixtures_overrun_reading, as_of: read_date())
+  overrun_is_unestimated(verdict: verdict)
+    && !overrun_is_within(verdict: verdict)
+    && !overrun_is_overrun(verdict: verdict)
+    && !overrun_owes_replan(verdict: verdict)
+    && match overrun_unestimated_cause(verdict: verdict) {
+      Present { value: cause } => unestimated_cause_word(cause: cause) == unestimated_cause_word(cause: NoDecompositionDeclared)
+      Absent => false
+    }
+}
+
+test fn an_unestimated_verdict_reports_no_dimension_measurements() -> Bool {
+  let verdict = estimate_overrun(reading: diagnostic_census_fixtures_overrun_reading, as_of: read_date())
+  match dimension_answer(verdict: verdict, dimension: ElapsedWorkingDays) {
+    AnswerAbsent => match dimension_answer(verdict: verdict, dimension: MergedPullRequestsNamingNode) {
+      AnswerAbsent => match dimension_answer(verdict: verdict, dimension: AttemptCount) {
+        AnswerAbsent => true
+        _ => false
+      }
+      _ => false
+    }
+    _ => false
+  }
+}
+
+test fn changing_the_policy_factor_changes_the_verdict_without_editing_the_check() -> Bool {
+  let at_declared = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  let at_enormous = estimate_overrun_at(factor: enormous_factor(), reading: native_seven_overrun_reading, as_of: read_date())
+  overrun_is_overrun(verdict: at_declared)
+    && !overrun_is_overrun(verdict: at_enormous)
+    && !overrun_is_within(verdict: at_enormous)
+    && overrun_is_evidence_insufficient(verdict: at_enormous)
+}
+
+test fn the_entry_point_answers_at_the_policy_it_reads() -> Bool {
+  all(estimate_overrun_readings, r =>
+    verdict_shape(verdict: estimate_overrun(reading: r, as_of: read_date()))
+      == verdict_shape(verdict: estimate_overrun_at(factor: estimate_overrun_policy_read(), reading: r, as_of: read_date())))
+}
+
+test fn a_verdict_names_the_factor_it_was_decided_at() -> Bool {
+  let verdict = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  let policy = estimate_overrun_policy_read()
+  match overrun_factor_read_at(verdict: verdict) {
+    Absent => false
+    Present { value: factor } =>
+      factor.numerator == policy.numerator
+        && factor.denominator == policy.denominator
+        && overrun_factor_holds(factor: factor)
+  }
+}
+
+test fn the_crossing_boundary_is_the_policies_ratio() -> Bool {
+  !dimension_crossed(factor: OverrunFactor { numerator: 2, denominator: 1 }, planned: 2, measured: 4)
+    && dimension_crossed(factor: OverrunFactor { numerator: 2, denominator: 1 }, planned: 2, measured: 5)
+    && !dimension_crossed(factor: OverrunFactor { numerator: 3, denominator: 1 }, planned: 2, measured: 6)
+    && dimension_crossed(factor: OverrunFactor { numerator: 3, denominator: 1 }, planned: 2, measured: 7)
+    && !dimension_crossed(factor: OverrunFactor { numerator: 3, denominator: 2 }, planned: 2, measured: 3)
+    && dimension_crossed(factor: OverrunFactor { numerator: 3, denominator: 2 }, planned: 2, measured: 4)
+    && dimension_crossed(factor: OverrunFactor { numerator: 1, denominator: 1 }, planned: 0, measured: 1)
+    && !dimension_crossed(factor: OverrunFactor { numerator: 1, denominator: 1 }, planned: 0, measured: 0)
+}
+
+test fn a_malformed_policy_factor_measures_nothing() -> Bool {
+  let verdict = estimate_overrun_at(factor: malformed_factor(), reading: native_seven_overrun_reading, as_of: read_date())
+  overrun_is_unestimated(verdict: verdict)
+    && !overrun_owes_replan(verdict: verdict)
+    && match overrun_unestimated_cause(verdict: verdict) {
+      Present { value: cause } => unestimated_cause_word(cause: cause) == unestimated_cause_word(cause: PolicyFactorMalformed { factor: malformed_factor() })
+      Absent => false
+    }
+}
+
+test fn the_declared_ratio_is_cited_from_a_ruling_that_names_its_own_options() -> Bool {
+  let ruling = estimate_overrun_factor_is_twice_the_plan_2026_12_11
+  let cited = declaration_ref_display_key(ref: estimate_overrun_policy_ruling_reference())
+  string_contains(s: cited, pattern: ruling.reference.decl_name)
+    && string_contains(s: estimate_overrun_policy_standing_text(), pattern: "cited-from-ruling")
+    && string_contains(s: ruling.provenance, pattern: "2x the plan")
+    && string_contains(s: ruling.provenance, pattern: "3x the plan")
+    && string_contains(s: ruling.provenance, pattern: "2/1")
+    && ruling.decided == "2026-12-11"
+}
+
+fn design_rulings_hold(ruling: DesignRuling) -> Bool {
+  let key = declaration_ref_display_key(ref: ruling.reference)
+  any(design_rulings(), r => declaration_ref_display_key(ref: r.reference) == key)
+}
+
+test fn the_policy_cites_the_ruling_row_and_not_a_string_that_remembers_it() -> Bool {
+  let ruling = estimate_overrun_factor_is_twice_the_plan_2026_12_11
+  match estimate_overrun_policy_standing {
+    CitedFromRuling { ruling: cited } =>
+      declaration_ref_display_key(ref: cited) == declaration_ref_display_key(ref: ruling.reference)
+        && declaration_ref_display_key(ref: estimate_overrun_policy_ruling_reference())
+          == declaration_ref_display_key(ref: cited)
+        && estimate_overrun_policy_standing_text()
+          == concat("cited-from-ruling: ", declaration_ref_display_key(ref: cited))
+        && design_rulings_hold(ruling: ruling)
+  }
+}
+
+test fn the_cited_ruling_records_that_it_was_approved_by_default() -> Bool {
+  let ruling = estimate_overrun_factor_is_twice_the_plan_2026_12_11
+  string_contains(s: ruling.provenance, pattern: "APPROVED BY DEFAULT, NOT BY THE OPERATOR'S OWN WORDS")
+    && string_contains(s: ruling.provenance, pattern: "the operator has not spoken on the ratio")
+    && string_contains(s: ruling.provenance, pattern: "15-minute window")
+    && string_contains(s: ruling.provenance, pattern: "overturned")
+}
+
+test fn the_measurement_still_answers_at_the_cited_ratio() -> Bool {
+  let verdict = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  overrun_is_overrun(verdict: verdict)
+    && overrun_owes_replan(verdict: verdict)
+    && overrun_owes_replan(verdict: estimate_overrun_at(factor: estimate_overrun_policy_read(), reading: native_seven_overrun_reading, as_of: read_date()))
+}
+
+fn claimed_replan_criterion_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: the declared reading's roster with a planted first claim day, to exercise the clock's first arm",
+    coverage: CoverageEstablished,
+    claims: ClaimsObserved { first_claim_on: d(y: 2026, m: 12, day: 8) },
+    merged_prs: replan_criterion_overrun_reading.merged_prs,
+  )
+}
+
+test fn a_claim_starts_the_clock_and_the_first_merged_pull_request_does_not() -> Bool {
+  let claimed_days = match dimension_answer(verdict: estimate_overrun(reading: claimed_replan_criterion_fixture(), as_of: read_date()), dimension: ElapsedWorkingDays) {
+    AnswerMeasured { planned: _, measured: measured, standing: _ } => measured
+    _ => -1
+  }
+  let unclaimed_days = match dimension_answer(verdict: estimate_overrun(reading: established_absence_replan_roster(), as_of: read_date()), dimension: ElapsedWorkingDays) {
+    AnswerMeasured { planned: _, measured: measured, standing: standing } =>
+      if standing_is_established(standing: standing) { measured } else { -3 }
+    _ => -2
+  }
+  let blind_days_unmeasured = match dimension_answer(verdict: estimate_overrun(reading: replan_criterion_overrun_reading, as_of: read_date()), dimension: ElapsedWorkingDays) {
+    AnswerUnmeasured { cause: cause } =>
+      unmeasured_cause_word(cause: cause)
+        == unmeasured_cause_word(cause: ClaimHistoryUnreadable { cause: ClaimedRecordsNotOnThisBranch })
+    _ => false
+  }
+  claimed_days == 2 && unclaimed_days == 7 && blind_days_unmeasured
+}
+
+fn established_absence_replan_roster() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: replan_criterion_overrun_reading.window_from,
+    window_through: replan_criterion_overrun_reading.window_through,
+    read_on: replan_criterion_overrun_reading.read_on,
+    basis: "WITNESS FIXTURE, not a measurement: the declared roster with the absence of claims established, to exercise the clock's second arm",
+    coverage: CoverageEstablished,
+    claims: NoClaimsEstablished { established_by: "the fixture establishes it: no claim is carried and the basis says so" },
+    merged_prs: replan_criterion_overrun_reading.merged_prs,
+  )
+}
+
+fn backwards_clock_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 12),
+    read_on: d(y: 2026, m: 12, day: 12),
+    basis: "WITNESS FIXTURE, not a measurement: a first claim planted after the read date, to show the clock refuses to run backwards",
+    coverage: CoverageEstablished,
+    claims: ClaimsObserved { first_claim_on: d(y: 2026, m: 12, day: 12) },
+    merged_prs: replan_criterion_overrun_reading.merged_prs,
+  )
+}
+
+test fn a_clock_after_the_read_is_reported_and_not_counted_as_zero() -> Bool {
+  let verdict = estimate_overrun(reading: backwards_clock_fixture(), as_of: read_date())
+  match dimension_answer(verdict: verdict, dimension: ElapsedWorkingDays) {
+    AnswerUnmeasured { cause: cause } =>
+      unmeasured_cause_word(cause: cause) == unmeasured_cause_word(cause: ClockStartsAfterTheRead { on: d(y: 2026, m: 12, day: 12), read_on: read_date() })
+        && overrun_is_evidence_insufficient(verdict: verdict)
+    _ => false
+  }
+}
+
+fn never_started_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: an empty roster and no claim, to show an unstarted node is not measured at zero days",
+    coverage: CoverageEstablished,
+    claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
+    merged_prs: [],
+  )
+}
+
+test fn an_unstarted_node_is_unmeasured_not_zero_days() -> Bool {
+  let verdict = estimate_overrun(reading: never_started_fixture(), as_of: read_date())
+  match dimension_answer(verdict: verdict, dimension: ElapsedWorkingDays) {
+    AnswerUnmeasured { cause: cause } => unmeasured_cause_word(cause: cause) == unmeasured_cause_word(cause: NoClockStartRecorded)
+    _ => false
+  }
+}
+
+test fn the_merged_pr_count_is_folded_out_of_the_rows() -> Bool {
+  let full = estimate_overrun(reading: replan_criterion_overrun_reading, as_of: read_date())
+  let shorter = node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: the declared roster minus pull request 17761",
+    coverage: CoverageEstablished,
+    claims: ClaimHistoryUnavailable { cause: ClaimedRecordsNotOnThisBranch },
+    merged_prs: filter(replan_criterion_overrun_reading.merged_prs, r => r.pr_number != 17761),
+  )
+  let full_count = match dimension_answer(verdict: full, dimension: MergedPullRequestsNamingNode) {
+    AnswerMeasured { planned: _, measured: measured, standing: _ } => measured
+    _ => -1
+  }
+  let short_count = match dimension_answer(verdict: estimate_overrun(reading: shorter, as_of: read_date()), dimension: MergedPullRequestsNamingNode) {
+    AnswerMeasured { planned: _, measured: measured, standing: _ } => measured
+    _ => -2
+  }
+  full_count == count(replan_criterion_overrun_reading.merged_prs) && short_count == full_count - 1
+}
+
+test fn every_declared_reading_holds_and_names_a_declared_node() -> Bool {
+  estimate_overrun_readings_hold()
+    && estimate_overrun_readings_name_declared_nodes()
+    && estimate_overrun_policy_is_well_formed()
+}
+
+fn duplicate_row_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: the declared roster with pull request 17761 counted twice",
+    coverage: CoverageEstablished,
+    claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
+    merged_prs: concat(replan_criterion_overrun_reading.merged_prs, [merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 10))]),
+  )
+}
+
+fn outside_window_row_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: a row merged before the reading's window opened",
+    coverage: CoverageEstablished,
+    claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
+    merged_prs: [merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 16000, merged_on: d(y: 2026, m: 11, day: 2))],
+  )
+}
+
+fn wrong_link_row_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: a row whose link is not the pull request it numbers",
+    coverage: CoverageEstablished,
+    claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
+    merged_prs: [MergedPullRequestNamingNode {
+      node: nid(s: "replan-criterion-and-decision-modeled"),
+      pr_number: 17761,
+      url: "https://github.com/gunb-ai/gunbc/pull/99999",
+      merged_on: d(y: 2026, m: 12, day: 10),
+    }],
+  )
+}
+
+fn wrong_node_row_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: a row that names another node than the reading does",
+    coverage: CoverageEstablished,
+    claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
+    merged_prs: [merged_pr_naming(node: "native-seven", pr_number: 16821, merged_on: d(y: 2026, m: 11, day: 21))],
+  )
+}
+
+test fn a_malformed_roster_is_refused_by_the_readings_own_checks() -> Bool {
+  !node_overrun_reading_holds(reading: duplicate_row_fixture())
+    && !node_overrun_reading_holds(reading: outside_window_row_fixture())
+    && !node_overrun_reading_holds(reading: wrong_link_row_fixture())
+    && !node_overrun_reading_holds(reading: wrong_node_row_fixture())
+    && !node_overrun_reading_holds(reading: claim_after_the_read_fixture())
+    && node_overrun_reading_holds(reading: claimed_replan_criterion_fixture())
+    && node_overrun_reading_holds(reading: never_started_fixture())
+    && node_overrun_reading_holds(reading: late_merging_fixture())
+    && node_overrun_reading_holds(reading: blind_claims_fixture())
+    && node_overrun_reading_holds(reading: claims_established_absent_fixture())
+}
+
+fn six_rows_within_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: six distinct merged pull requests, the most the declared factor allows this node",
+    coverage: CoverageEstablished,
+    claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
+    merged_prs: [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 8)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 9)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17764, merged_on: d(y: 2026, m: 12, day: 9)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17765, merged_on: d(y: 2026, m: 12, day: 10)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17766, merged_on: d(y: 2026, m: 12, day: 10)),
+    ],
+  )
+}
+
+fn seven_distinct_rows_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: the six rows above plus a seventh distinct pull request, the crossing the duplicate would have faked",
+    coverage: CoverageEstablished,
+    claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
+    merged_prs: concat(six_rows_within_fixture().merged_prs, [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17767, merged_on: d(y: 2026, m: 12, day: 10)),
+    ]),
+  )
+}
+
+fn duplicate_of_within_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: the six within-estimate rows with pull request 17761 counted twice",
+    coverage: CoverageEstablished,
+    claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
+    merged_prs: concat(six_rows_within_fixture().merged_prs, [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 10)),
+    ]),
+  )
+}
+
+test fn the_projection_refuses_a_duplicated_row_that_would_otherwise_overrun() -> Bool {
+  let six = estimate_overrun(reading: six_rows_within_fixture(), as_of: read_date())
+  let seven = estimate_overrun(reading: seven_distinct_rows_fixture(), as_of: read_date())
+  let doubled = estimate_overrun(reading: duplicate_of_within_fixture(), as_of: read_date())
+  overrun_is_within(verdict: six)
+    && overrun_is_overrun(verdict: seven)
+    && overrun_is_refused(verdict: doubled)
+    && !overrun_is_within(verdict: doubled)
+    && !overrun_is_overrun(verdict: doubled)
+    && !overrun_is_unestimated(verdict: doubled)
+    && !overrun_is_evidence_insufficient(verdict: doubled)
+    && match overrun_refusal(verdict: doubled) {
+      Present { value: DuplicateMergedPullRequest { pr_number: pr_number } } => pr_number == 17761
+      _ => false
+    }
+    && count(overrun_verdict_readings_local(verdict: doubled)) == 0
+    && node_overrun_reading_holds(reading: six_rows_within_fixture())
+    && !node_overrun_reading_holds(reading: duplicate_of_within_fixture())
+}
+
+fn overrun_verdict_readings_local(verdict: EstimateOverrun) -> List<DimensionReading> {
+  overrun_verdict_readings(verdict: verdict)
+}
+
+test fn every_malformed_roster_is_refused_by_the_projection_with_its_own_cause() -> Bool {
+  let duplicate = estimate_overrun(reading: duplicate_row_fixture(), as_of: read_date())
+  let outside = estimate_overrun(reading: outside_window_row_fixture(), as_of: read_date())
+  let bad_link = estimate_overrun(reading: wrong_link_row_fixture(), as_of: read_date())
+  let other_node = estimate_overrun(reading: wrong_node_row_fixture(), as_of: read_date())
+  let claimed_late = estimate_overrun(reading: claim_after_the_read_fixture(), as_of: read_date())
+  match overrun_refusal(verdict: duplicate) {
+    Present { value: DuplicateMergedPullRequest { pr_number: pr_number } } => pr_number == 17761
+    _ => false
+  }
+    && match overrun_refusal(verdict: outside) {
+      Present { value: MergedPullRequestMergedBeforeTheWindow { pr_number: pr_number } } => pr_number == 16000
+      _ => false
+    }
+    && match overrun_refusal(verdict: bad_link) {
+      Present { value: MergedPullRequestLinkDoesNotMatchNumber { pr_number: pr_number } } => pr_number == 17761
+      _ => false
+    }
+    && match overrun_refusal(verdict: other_node) {
+      Present { value: MergedPullRequestRowNamesAnotherNode { pr_number: pr_number } } => pr_number == 16821
+      _ => false
+    }
+    && match overrun_refusal(verdict: claimed_late) {
+      Present { value: ClaimDatedAfterTheRead { on: on, read_on: read_on } } =>
+        date_text(on) == date_text(d(y: 2026, m: 12, day: 12)) && date_text(read_on) == date_text(d(y: 2026, m: 12, day: 11))
+      _ => false
+    }
+    && all([duplicate, outside, bad_link, other_node, claimed_late], v =>
+      overrun_is_refused(verdict: v) && !overrun_is_within(verdict: v) && !overrun_is_overrun(verdict: v))
+    && reading_refusal_word(refusal: duplicate_refusal()) != ""
+    && reading_refusal_word(refusal: MergedPullRequestMergedBeforeTheWindow {
+      pr_number: 16000, merged_on: d(y: 2026, m: 11, day: 2), window_from: d(y: 2026, m: 11, day: 20)
+    }) != ""
+    && all(
+      [duplicate_row_fixture(), outside_window_row_fixture(), wrong_link_row_fixture(), wrong_node_row_fixture(), claim_after_the_read_fixture()],
+      r => !node_overrun_reading_holds(reading: r),
+    )
+}
+
+fn claim_after_the_read_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: a claim dated after the day the roster was read",
+    coverage: CoverageEstablished,
+    claims: ClaimsObserved { first_claim_on: d(y: 2026, m: 12, day: 12) },
+    merged_prs: replan_criterion_overrun_reading.merged_prs,
+  )
+}
+
+fn late_merging_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 20),
+    read_on: d(y: 2026, m: 12, day: 20),
+    basis: "WITNESS FIXTURE, not a measurement: five rows, two of them merged after the earlier measurement date, to pin the horizon",
+    coverage: CoverageEstablished,
+    claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
+    merged_prs: [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 9)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17764, merged_on: d(y: 2026, m: 12, day: 15)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17765, merged_on: d(y: 2026, m: 12, day: 19)),
+    ],
+  )
+}
+
+fn blind_claims_arm() -> ClaimHistory { ClaimHistoryUnavailable { cause: ClaimedRecordsNotOnThisBranch } }
+
+fn blind_claim_cause() -> ClaimBlindness { ClaimedRecordsNotOnThisBranch }
+
+fn established_standing() -> EvidenceStanding { PopulationEstablished }
+
+fn late_window_shortfall() -> PopulationShortfall {
+  WindowEndsBeforeTheMeasurementDate { through: d(y: 2026, m: 12, day: 20), as_of: d(y: 2026, m: 12, day: 25) }
+}
+
+fn late_start_shortfall() -> PopulationShortfall {
+  WindowStartsAfterTheNodeBegan { window_from: d(y: 2026, m: 12, day: 10), on: d(y: 2026, m: 12, day: 8) }
+}
+
+fn duplicate_refusal() -> ReadingRefusal { DuplicateMergedPullRequest { pr_number: 17761 } }
+
+fn measured_standing_of(verdict: EstimateOverrun, dimension: OverrunDimension) -> Optional<EvidenceStanding> {
+  match dimension_answer(verdict: verdict, dimension: dimension) {
+    AnswerMeasured { planned: _, measured: _, standing: standing } => Present { value: standing }
+    AnswerUnmeasured { cause: _ } => Absent
+    AnswerAbsent => Absent
+  }
+}
+
+fn standing_is_established_in(verdict: EstimateOverrun, dimension: OverrunDimension) -> Bool {
+  match measured_standing_of(verdict: verdict, dimension: dimension) {
+    Present { value: standing } => standing_is_established(standing: standing)
+    Absent => false
+  }
+}
+
+fn measured_count_of(verdict: EstimateOverrun, dimension: OverrunDimension) -> Int {
+  match dimension_answer(verdict: verdict, dimension: dimension) {
+    AnswerMeasured { planned: _, measured: measured, standing: _ } => measured
+    _ => -1
+  }
+}
+
+test fn a_pull_request_merged_after_the_measurement_date_is_not_counted() -> Bool {
+  let at_tenth = estimate_overrun(reading: late_merging_fixture(), as_of: read_date())
+  let at_twentieth = estimate_overrun(reading: late_merging_fixture(), as_of: d(y: 2026, m: 12, day: 20))
+  measured_count_of(verdict: at_tenth, dimension: MergedPullRequestsNamingNode) == 3
+    && measured_count_of(verdict: at_twentieth, dimension: MergedPullRequestsNamingNode) == 5
+    && count(late_merging_fixture().merged_prs) == 5
+    && count(merged_prs_within_horizon(prs: late_merging_fixture().merged_prs, as_of: read_date())) == 3
+    && count(merged_prs_within_horizon(prs: late_merging_fixture().merged_prs, as_of: d(y: 2026, m: 12, day: 20))) == 5
+    && overrun_is_within(verdict: at_twentieth)
+    && standing_is_established_in(verdict: at_tenth, dimension: MergedPullRequestsNamingNode)
+    && measured_count_of(verdict: at_tenth, dimension: MergedPullRequestsNamingNode) == 3
+    && count(overrun_population_shortfalls(verdict: at_tenth)) == 0
+}
+
+test fn an_incomplete_observation_window_never_founds_within_estimate() -> Bool {
+  let verdict = estimate_overrun(reading: late_merging_fixture(), as_of: d(y: 2026, m: 12, day: 25))
+  let shorts = overrun_population_shortfalls(verdict: verdict)
+  count(shorts) == 1
+    && overrun_is_evidence_insufficient(verdict: verdict)
+    && !overrun_is_within(verdict: verdict)
+    && !overrun_is_overrun(verdict: verdict)
+    && !overrun_is_unestimated(verdict: verdict)
+    && !overrun_is_refused(verdict: verdict)
+    && overrun_withheld_dimensions(verdict: verdict) == [MergedPullRequestsNamingNode]
+    && match shorts.first() {
+      Present { value: WindowEndsBeforeTheMeasurementDate { through: through, as_of: as_of } } =>
+        date_text(through) == date_text(d(y: 2026, m: 12, day: 20))
+          && date_text(as_of) == date_text(d(y: 2026, m: 12, day: 25))
+      _ => false
+    }
+    && all(
+      overrun_population_shortfalls(verdict: verdict),
+      s => population_shortfall_word(shortfall: s) == population_shortfall_word(shortfall: late_window_shortfall()),
+    )
+}
+
+fn blind_claims_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: a complete roster whose claim history could not be read",
+    coverage: CoverageEstablished,
+    claims: ClaimHistoryUnavailable { cause: ClaimedRecordsNotOnThisBranch },
+    merged_prs: [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 9)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+    ],
+  )
+}
+
+fn claims_established_absent_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: the roster above, with the absence of claims established",
+    coverage: CoverageEstablished,
+    claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
+    merged_prs: [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 9)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+    ],
+  )
+}
+
+test fn unavailable_claim_history_is_never_treated_as_established_absence() -> Bool {
+  let blind = estimate_overrun(reading: blind_claims_fixture(), as_of: read_date())
+  let seen = estimate_overrun(reading: claims_established_absent_fixture(), as_of: read_date())
+  count(overrun_population_shortfalls(verdict: blind)) == 0
+    && count(overrun_population_shortfalls(verdict: seen)) == 0
+    && !overrun_is_within(verdict: blind)
+    && overrun_is_evidence_insufficient(verdict: blind)
+    && overrun_is_within(verdict: seen)
+    && overrun_withheld_dimensions(verdict: blind) == [ElapsedWorkingDays]
+    && count(overrun_withheld_dimensions(verdict: seen)) == 0
+    && match dimension_answer(verdict: blind, dimension: ElapsedWorkingDays) {
+      AnswerUnmeasured { cause: cause } =>
+        unmeasured_cause_word(cause: cause)
+          == unmeasured_cause_word(cause: ClaimHistoryUnreadable { cause: ClaimedRecordsNotOnThisBranch })
+      _ => false
+    }
+    && blind_claims_fixture().merged_prs == claims_established_absent_fixture().merged_prs
+    && blind_claims_fixture().window_through == claims_established_absent_fixture().window_through
+    && claim_history_word(history: blind_claims_fixture().claims)
+      != claim_history_word(history: claims_established_absent_fixture().claims)
+    && claim_history_word(history: blind_claims_fixture().claims) == claim_history_word(history: blind_claims_arm())
+    && claim_blindness_word(cause: ClaimedRecordsNotOnThisBranch)
+      == claim_blindness_word(cause: blind_claim_cause())
+    && !standing_is_established_in(verdict: blind, dimension: ElapsedWorkingDays)
+    && standing_is_established_in(verdict: blind, dimension: MergedPullRequestsNamingNode)
+    && standing_is_established_in(verdict: seen, dimension: ElapsedWorkingDays)
+    && standing_is_established_in(verdict: seen, dimension: MergedPullRequestsNamingNode)
+    && standing_is_established(standing: established_standing())
+    && count(overrun_verdict_readings(verdict: blind)) == 3
+}
+
+test fn a_valid_complete_reading_within_its_estimate_reads_within() -> Bool {
+  let verdict = estimate_overrun(reading: six_rows_within_fixture(), as_of: read_date())
+  overrun_is_within(verdict: verdict)
+    && !overrun_is_overrun(verdict: verdict)
+    && !overrun_is_evidence_insufficient(verdict: verdict)
+    && !overrun_is_unestimated(verdict: verdict)
+    && !overrun_is_refused(verdict: verdict)
+    && !overrun_owes_replan(verdict: verdict)
+    && count(overrun_withheld_dimensions(verdict: verdict)) == 0
+    && count(overrun_population_shortfalls(verdict: verdict)) == 0
+}
+
+test fn a_floor_that_already_crosses_is_reported_as_an_overrun() -> Bool {
+  let verdict = estimate_overrun(reading: native_seven_window_ends_dec_07_fixture(), as_of: d(y: 2026, m: 12, day: 20))
+  overrun_is_overrun(verdict: verdict)
+    && overrun_owes_replan(verdict: verdict)
+    && words(dimensions: overrun_crossed_dimensions(verdict: verdict)) == "merged-pull-requests-naming-it"
+    && measured_count_of(verdict: verdict, dimension: MergedPullRequestsNamingNode) == 50
+    && count(native_seven_window_ends_dec_07_fixture().merged_prs) == 50
+    && count(native_seven_overrun_reading.merged_prs) == 74
+    && count(overrun_population_shortfalls(verdict: verdict)) == 1
+    && match overrun_population_shortfalls(verdict: verdict).first() {
+      Present { value: WindowEndsBeforeTheMeasurementDate { through: through, as_of: as_of } } =>
+        date_text(through) == date_text(d(y: 2026, m: 12, day: 7)) && date_text(as_of) == date_text(d(y: 2026, m: 12, day: 20))
+      _ => false
+    }
+    && match dimension_answer(verdict: verdict, dimension: ElapsedWorkingDays) {
+      AnswerUnmeasured { cause: cause } =>
+        unmeasured_cause_word(cause: cause)
+          == unmeasured_cause_word(cause: ClaimHistoryUnreadable { cause: ClaimedRecordsNotOnThisBranch })
+      _ => false
+    }
+    && !overrun_is_within(verdict: verdict)
+    && !overrun_is_evidence_insufficient(verdict: verdict)
+    && !overrun_is_refused(verdict: verdict)
+}
+
+fn horizon_fixture(through: Iso8601CivilDate, read_on: Iso8601CivilDate) -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: through,
+    read_on: read_on,
+    basis: "WITNESS FIXTURE, not a measurement: one roster measured as its window closes after, at, and before the measurement date",
+    coverage: CoverageEstablished,
+    claims: NoClaimsEstablished { established_by: "the fixture establishes it: no claim is carried and the basis says so" },
+    merged_prs: [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 9)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+    ],
+  )
+}
+
+test fn the_window_end_is_measured_against_the_measurement_date() -> Bool {
+  let closes_dec_20 = d(y: 2026, m: 12, day: 20)
+  let ends_after = estimate_overrun(reading: horizon_fixture(through: closes_dec_20, read_on: closes_dec_20), as_of: read_date())
+  let ends_exactly = estimate_overrun(reading: horizon_fixture(through: read_date(), read_on: d(y: 2026, m: 12, day: 10)), as_of: read_date())
+  let ends_before = estimate_overrun(reading: horizon_fixture(through: closes_dec_20, read_on: d(y: 2026, m: 12, day: 25)), as_of: d(y: 2026, m: 12, day: 25))
+  let ends_after_ok = overrun_is_within(verdict: ends_after)
+    && !overrun_is_evidence_insufficient(verdict: ends_after)
+    && count(overrun_population_shortfalls(verdict: ends_after)) == 0
+    && standing_is_established_in(verdict: ends_after, dimension: MergedPullRequestsNamingNode)
+    && overrun_is_within(verdict: ends_exactly)
+    && count(overrun_population_shortfalls(verdict: ends_exactly)) == 0
+    && standing_is_established_in(verdict: ends_exactly, dimension: MergedPullRequestsNamingNode)
+    && overrun_is_evidence_insufficient(verdict: ends_before)
+    && !overrun_is_within(verdict: ends_before)
+    && !overrun_is_overrun(verdict: ends_before)
+    && overrun_withheld_dimensions(verdict: ends_before) == [MergedPullRequestsNamingNode]
+    && count(overrun_population_shortfalls(verdict: ends_before)) == 1
+    && match overrun_population_shortfalls(verdict: ends_before).first() {
+      Present { value: WindowEndsBeforeTheMeasurementDate { through: through, as_of: as_of } } =>
+        date_text(through) == date_text(closes_dec_20) && date_text(as_of) == date_text(d(y: 2026, m: 12, day: 25))
+      _ => false
+    }
+    && all(
+      overrun_population_shortfalls(verdict: ends_before),
+      shortfall => population_shortfall_word(shortfall: shortfall) == population_shortfall_word(shortfall: late_window_shortfall()),
+    )
+  ends_after_ok
+}
+
+fn truncated_census_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 25),
+    basis: "WITNESS FIXTURE, not a measurement: horizon_fixture's roster with the census boundary withdrawn -- the export began 2026-12-01 and nothing earlier was searched",
+    coverage: CensusBoundaryUnknown { cause: "the export began 2026-12-01; nothing earlier was searched" },
+    claims: NoClaimsEstablished { established_by: "the fixture establishes it: no claim is carried and the basis says so" },
+    merged_prs: [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 9)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+    ],
+  )
+}
+
+fn vouched_census_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 25),
+    basis: "WITNESS FIXTURE, not a measurement: truncated_census_fixture's roster with its boundary established from outside the census -- a whole-repository search for the literal node id",
+    coverage: CoverageEstablished,
+    claims: NoClaimsEstablished { established_by: "the fixture establishes it: no claim is carried and the basis says so" },
+    merged_prs: [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 9)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+    ],
+  )
+}
+
+fn unestablished_census_shortfall() -> PopulationShortfall {
+  CensusBoundaryUnestablished { cause: "the export began 2026-12-01; nothing earlier was searched" }
+}
+
+test fn a_census_with_no_established_boundary_is_a_lower_bound_never_a_total() -> Bool {
+  let truncated = estimate_overrun(reading: truncated_census_fixture(), as_of: read_date())
+  let bounded = estimate_overrun(reading: vouched_census_fixture(), as_of: read_date())
+  overrun_is_evidence_insufficient(verdict: truncated)
+    && !overrun_is_within(verdict: truncated)
+    && !overrun_is_overrun(verdict: truncated)
+    && overrun_withheld_dimensions(verdict: truncated) == [ElapsedWorkingDays, MergedPullRequestsNamingNode]
+    && count(overrun_population_shortfalls(verdict: truncated)) == 2
+    && match overrun_population_shortfalls(verdict: truncated).first() {
+      Present { value: CensusBoundaryUnestablished { cause: cause } } =>
+        cause == "the export began 2026-12-01; nothing earlier was searched"
+      _ => false
+    }
+    && measured_count_of(verdict: truncated, dimension: ElapsedWorkingDays) == 2
+    && measured_count_of(verdict: truncated, dimension: ElapsedWorkingDays)
+         == measured_count_of(verdict: bounded, dimension: ElapsedWorkingDays)
+    && !standing_is_established_in(verdict: truncated, dimension: ElapsedWorkingDays)
+    && match measured_standing_of(verdict: truncated, dimension: ElapsedWorkingDays) {
+      Present { value: PopulationIncomplete { shortfall: CensusBoundaryUnestablished { cause: cause } } } =>
+        cause == "the export began 2026-12-01; nothing earlier was searched"
+      _ => false
+    }
+    && string_contains(
+      s: population_shortfall_word(shortfall: unestablished_census_shortfall()),
+      pattern: "lower bound",
+    )
+    && all(
+      overrun_population_shortfalls(verdict: truncated),
+      shortfall => population_shortfall_word(shortfall: shortfall) == population_shortfall_word(shortfall: unestablished_census_shortfall()),
+    )
+    && measured_count_of(verdict: truncated, dimension: MergedPullRequestsNamingNode) == 3
+    && !standing_is_established_in(verdict: truncated, dimension: MergedPullRequestsNamingNode)
+    && overrun_is_within(verdict: bounded)
+    && count(overrun_withheld_dimensions(verdict: bounded)) == 0
+    && count(overrun_population_shortfalls(verdict: bounded)) == 0
+    && standing_is_established_in(verdict: bounded, dimension: MergedPullRequestsNamingNode)
+    && measured_count_of(verdict: bounded, dimension: MergedPullRequestsNamingNode) == 3
+    && standing_is_established_in(verdict: bounded, dimension: ElapsedWorkingDays)
+    && standing_is_established_in(verdict: claim_clock_with_unvouched_census(), dimension: ElapsedWorkingDays)
+    && !standing_is_established_in(verdict: claim_clock_with_unvouched_census(), dimension: MergedPullRequestsNamingNode)
+}
+
+fn claim_clock_with_unvouched_census() -> EstimateOverrun {
+  estimate_overrun(
+    reading: node_overrun_reading(
+      node: "replan-criterion-and-decision-modeled",
+      window_from: d(y: 2026, m: 11, day: 20),
+      window_through: d(y: 2026, m: 12, day: 10),
+      read_on: d(y: 2026, m: 12, day: 25),
+      basis: "WITNESS FIXTURE, not a measurement: the same roster with a planted first claim on 2026-12-08 and no census boundary",
+      coverage: CensusBoundaryUnknown { cause: "the export began 2026-12-01; nothing earlier was searched" },
+      claims: ClaimsObserved { first_claim_on: d(y: 2026, m: 12, day: 8) },
+      merged_prs: [
+        merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
+        merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 9)),
+        merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+      ],
+    ),
+    as_of: read_date(),
+  )
+}
+
+fn native_seven_uncovered_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "native-seven",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: native-seven's committed roster with its census boundary withdrawn, to show a lower bound still proves a crossing",
+    coverage: CensusBoundaryUnknown { cause: "the export began 2026-12-01; nothing earlier was searched" },
+    claims: native_seven_overrun_reading.claims,
+    merged_prs: native_seven_overrun_reading.merged_prs,
+  )
+}
+
+test fn an_unestablished_census_still_proves_a_crossing() -> Bool {
+  let uncovered = estimate_overrun(reading: native_seven_uncovered_fixture(), as_of: read_date())
+  let covered = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  overrun_is_overrun(verdict: uncovered)
+    && !overrun_is_within(verdict: uncovered)
+    && overrun_crossed_dimensions(verdict: uncovered) == [MergedPullRequestsNamingNode]
+    && measured_count_of(verdict: uncovered, dimension: MergedPullRequestsNamingNode) == 74
+    && !standing_is_established_in(verdict: uncovered, dimension: MergedPullRequestsNamingNode)
+    && count(overrun_population_shortfalls(verdict: uncovered)) == 1
+    && overrun_is_overrun(verdict: covered)
+    && standing_is_established_in(verdict: covered, dimension: MergedPullRequestsNamingNode)
+    && count(overrun_population_shortfalls(verdict: covered)) == 0
+    && measured_count_of(verdict: covered, dimension: MergedPullRequestsNamingNode) == 74
+}
+
+
+fn late_start_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 12, day: 10),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: a window that opens two days after the node was claimed, so everything merged before it went unobserved",
+    coverage: CoverageEstablished,
+    claims: ClaimsObserved { first_claim_on: d(y: 2026, m: 12, day: 8) },
+    merged_prs: [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+    ],
+  )
+}
+
+fn early_start_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: the reading above with a window that opens before the node was claimed",
+    coverage: CoverageEstablished,
+    claims: ClaimsObserved { first_claim_on: d(y: 2026, m: 12, day: 8) },
+    merged_prs: [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+    ],
+  )
+}
+
+fn native_seven_window_ends_dec_07_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "native-seven",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 7),
+    read_on: d(y: 2026, m: 12, day: 20),
+    basis: "WITNESS FIXTURE, not a measurement: the committed native-seven roster truncated at 2026-12-07 -- what that window observed, and nothing from the gap behind it",
+    coverage: CoverageEstablished,
+    claims: ClaimHistoryUnavailable { cause: ClaimedRecordsNotOnThisBranch },
+    merged_prs: filter(
+      native_seven_overrun_reading.merged_prs,
+      row => date_le(a: row.merged_on, b: d(y: 2026, m: 12, day: 7)),
+    ),
+  )
+}
+
+test fn a_window_that_opens_after_the_node_began_never_founds_within() -> Bool {
+  let late = estimate_overrun(reading: late_start_fixture(), as_of: read_date())
+  let early = estimate_overrun(reading: early_start_fixture(), as_of: read_date())
+  overrun_is_evidence_insufficient(verdict: late)
+    && !overrun_is_within(verdict: late)
+    && !overrun_is_overrun(verdict: late)
+    && !overrun_is_unestimated(verdict: late)
+    && !overrun_is_refused(verdict: late)
+    && overrun_withheld_dimensions(verdict: late) == [MergedPullRequestsNamingNode]
+    && count(overrun_population_shortfalls(verdict: late)) == 1
+    && string_contains(
+      s: population_shortfall_word(shortfall: late_start_shortfall()),
+      pattern: date_text(d(y: 2026, m: 12, day: 10)),
+    )
+    && string_contains(
+      s: population_shortfall_word(shortfall: late_start_shortfall()),
+      pattern: date_text(d(y: 2026, m: 12, day: 8)),
+    )
+    && all(
+      overrun_population_shortfalls(verdict: late),
+      shortfall => population_shortfall_word(shortfall: shortfall) == population_shortfall_word(shortfall: late_start_shortfall()),
+    )
+    && standing_is_established_in(verdict: late, dimension: ElapsedWorkingDays)
+    && count(overrun_crossed_dimensions(verdict: late)) == 0
+    && overrun_is_within(verdict: early)
+    && count(overrun_withheld_dimensions(verdict: early)) == 0
+    && count(overrun_population_shortfalls(verdict: early)) == 0
+}

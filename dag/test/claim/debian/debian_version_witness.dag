@@ -7,9 +7,6 @@ import extdeps.debian.version {
   DebianVersionConstraint, RelLaterEqual, RelEarlier, RelExact,
 }
 
-// DEBIAN VERSION ORDER, AGAINST dpkg's OWN ANSWERS. Every pair below was checked with
-// `dpkg --compare-versions A lt B` (dpkg 1.22.22); the order is the referent, not this module.
-
 fn lt(a: String, b: String) -> Bool {
   match parse_debian_version(text: a) {
     Absent => false
@@ -29,8 +26,6 @@ test fn digit_runs_compare_numerically_and_epoch_dominates() -> Bool {
     && lt(a: "1.0-1", b: "1.0-1ubuntu1") && lt(a: "1.0", b: "1.0-0.1")
 }
 
-// Past any machine width: dpkg's verrevcmp skips leading zeros and compares the remaining digits by
-// length then digit by digit, so these runs order exactly; a width-limited parse read them as zero.
 test fn digit_runs_past_a_machine_width_still_order() -> Bool {
   lt(a: "2.40", b: "2.99999999999999999999") && lt(a: "99999999999999999999", b: "100000000000000000000")
     && lt(a: "9", b: "0010") && !lt(a: "1.007", b: "1.7") && !lt(a: "1.7", b: "1.007")

@@ -1,0 +1,177 @@
+module test.claim.planning.piece_witness
+
+import gunbc.planning.ledger { goal_ledger }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.types { String, Int, Bool, List, NonEmptyStr }
+import gunbc.planning.piece { plan_index, reached_from,
+  Plan, Piece, Check, Tests, SeedClaims, approval, plan_roots, TestsOwed, Creates, pid, minted, PlanningOwner, plan_refusals, plan_is_admitted, pieces_needed_by, pieces_left, pieces_ready,
+  NameTooLong, NoChecks, NeedsUnknownPiece, DuplicatePiece, OwedTestsHaveNoProducer, NeedsCycle, IdentityUsedTwice, rid,
+}
+import gunbc.planning.result { Result, plan_with_results, result_refusals, results_are_admitted, DeliversUnknownResult, ResultHasNoDeliverer, ResultHasNoChecks }
+import gunbc.planning.plan { plan, results }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn owed(module_path: String) -> Check { Tests { route: SeedClaims, subject: TestsOwed { module_path: module_path as NonEmptyStr } } }
+
+fn small(id: String, name: String, needs: List<String>) -> Piece {
+  Piece { id: pid(s: id), identity: minted(s: concat("rnfx_", id)), owner: PlanningOwner, name: name, produces: [Creates { module_path: "t.made" as NonEmptyStr }], delivers: [], needs: needs |> map(n => pid(s: n)), checks: [owed(module_path: "t.made")] }
+}
+
+fn refusal_count(plan: Plan) -> Int { count(plan_refusals(plan: plan)) }
+
+test fn native_seven_needs_all_seven_pieces() -> Bool { count(pieces_needed_by(plan: plan, piece: pid(s: "native-seven"))) == 7 }
+
+test fn a_done_piece_is_not_left_and_frees_what_waited_on_it() -> Bool {
+  let plan = Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: [])] }
+  count(pieces_left(plan: plan, piece: pid(s: "a"), done: [])) == 2
+    && count(pieces_ready(plan: plan, piece: pid(s: "a"), done: [])) == 1
+    && count(pieces_left(plan: plan, piece: pid(s: "a"), done: [pid(s: "b")])) == 1
+    && count(filter(pieces_ready(plan: plan, piece: pid(s: "a"), done: [pid(s: "b")]), id => (id as String) == "a")) == 1
+}
+
+test fn a_two_piece_plan_is_admitted() -> Bool {
+  plan_is_admitted(plan: Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: [])] })
+}
+
+test fn a_name_over_the_limit_refuses() -> Bool {
+  let long = "0123456789012345678901234567890123456789012345678901234567890123456789012345678901"
+  let refusals = plan_refusals(plan: Plan { pieces: [small(id: "a", name: long, needs: [])] })
+  count(refusals) == 1 && count(filter(refusals, r => match r {
+    NameTooLong { piece: _, length } => length == 82
+    _ => false
+  })) == 1
+}
+
+test fn a_piece_with_no_checks_refuses() -> Bool {
+  let refusals = plan_refusals(plan: Plan { pieces: [Piece { id: pid(s: "a"), identity: minted(s: "rnfx_a"), owner: PlanningOwner, name: "A", produces: [], delivers: [], needs: [], checks: [] }] })
+  count(refusals) == 1 && count(filter(refusals, r => match r {
+    NoChecks { piece: _ } => true
+    _ => false
+  })) == 1
+}
+
+test fn owed_tests_nobody_produces_refuse() -> Bool {
+  let refusals = plan_refusals(plan: Plan { pieces: [Piece { id: pid(s: "a"), identity: minted(s: "rnfx_a"), owner: PlanningOwner, name: "A", produces: [], delivers: [], needs: [], checks: [owed(module_path: "t.nobody")] }] })
+  count(refusals) == 1 && count(filter(refusals, r => match r {
+    OwedTestsHaveNoProducer { piece: _, module_path } => (module_path as String) == "t.nobody"
+    _ => false
+  })) == 1
+}
+
+test fn a_need_on_an_unknown_piece_refuses() -> Bool {
+  let refusals = plan_refusals(plan: Plan { pieces: [small(id: "a", name: "A", needs: ["ghost"])] })
+  count(refusals) == 1 && count(filter(refusals, r => match r {
+    NeedsUnknownPiece { piece: _, needed } => (needed as String) == "ghost"
+    _ => false
+  })) == 1
+}
+
+test fn two_pieces_that_need_each_other_refuse() -> Bool {
+  refusal_count(plan: Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: ["a"])] }) == 2
+}
+
+test fn a_repeated_id_refuses() -> Bool {
+  let twice = Plan { pieces: [small(id: "a", name: "A", needs: []), small(id: "a", name: "A again", needs: [])] }
+  count(filter(plan_refusals(plan: twice), r => match r { DuplicatePiece { piece: _ } => true  _ => false })) == 2
+}
+
+test fn one_identity_on_two_pieces_refuses() -> Bool {
+  let b = small(id: "b", name: "B", needs: [])
+  let shared = Piece { id: b.id, identity: minted(s: "rnfx_a"), owner: b.owner, name: b.name, produces: b.produces, delivers: b.delivers, needs: b.needs, checks: b.checks }
+  let refusals = plan_refusals(plan: Plan { pieces: [small(id: "a", name: "A", needs: []), shared] })
+  count(refusals) == 2 && all(refusals, r => match r { IdentityUsedTwice { piece: _, identity } => (identity as String) == "rnfx_a"  _ => false })
+    && plan_is_admitted(plan: Plan { pieces: [small(id: "a", name: "A", needs: []), b] })
+}
+
+fn outcome(id: String) -> Result {
+  Result { id: rid(s: id), identity: minted(s: concat("rnfx_result_", id)), name: "Outcome", checks: [owed(module_path: "t.made")] }
+}
+
+fn delivering(id: String, results: List<String>, needs: List<String>) -> Piece {
+  Piece { id: pid(s: id), identity: minted(s: concat("rnfx_", id)), owner: PlanningOwner, name: id, produces: [], delivers: map(results, r => rid(s: r)), needs: map(needs, n => pid(s: n)), checks: [] }
+}
+
+test fn a_piece_takes_the_checks_of_the_result_it_delivers() -> Bool {
+  let pieces = [delivering(id: "top", results: ["held"], needs: ["base"]), small(id: "base", name: "Base", needs: [])]
+  let bare = Plan { pieces: pieces }
+  let joined = plan_with_results(pieces: pieces, results: [outcome(id: "held")])
+  !plan_is_admitted(plan: bare) && plan_is_admitted(plan: joined)
+    && results_are_admitted(plan: joined, results: [outcome(id: "held")])
+    && all(filter(joined.pieces, p => (p.id as String) == "top"), p => count(p.checks) == 1)
+}
+
+test fn a_result_nobody_delivers_and_a_delivery_of_no_result_both_refuse() -> Bool {
+  let given = Plan { pieces: [delivering(id: "top", results: ["ghost"], needs: [])] }
+  let refusals = result_refusals(plan: given, results: [outcome(id: "held")])
+  count(refusals) == 2
+    && any(refusals, r => match r { DeliversUnknownResult { piece: _, result } => (result as String) == "ghost"  _ => false })
+    && any(refusals, r => match r { ResultHasNoDeliverer { result } => (result as String) == "held"  _ => false })
+}
+
+test fn a_result_without_checks_refuses() -> Bool {
+  let empty = Result { id: rid(s: "held"), identity: minted(s: "rnfx_result_held"), name: "Outcome", checks: [] }
+  any(result_refusals(plan: Plan { pieces: [delivering(id: "top", results: ["held"], needs: [])] }, results: [empty]), r => match r { ResultHasNoChecks { result: _ } => true  _ => false })
+}
+
+test fn the_declared_results_are_admitted() -> Bool { count(results) > 0 && results_are_admitted(plan: plan, results: results) }
+
+test fn a_result_is_a_goal_over_everything_its_deliverer_needs() -> Bool {
+  let pieces = [delivering(id: "top", results: ["held"], needs: ["base"]), small(id: "base", name: "Base", needs: []), small(id: "apart", name: "Apart", needs: [])]
+  let held = [outcome(id: "held")]
+  let rows = goal_ledger(given: plan_with_results(pieces: pieces, results: held), results: held, done: empty_set(), withheld: empty_set(), mismatched: empty_set())
+  count(rows) == 2
+    && any(rows, row => row.name == "Outcome" && row.total == 2 && map(row.ready, p => p.id as String) == ["base"])
+    && any(rows, row => row.name == "Apart" && row.total == 1)
+}
+
+test fn a_piece_with_needs_still_requires_a_check() -> Bool {
+  !plan_is_admitted(plan: Plan { pieces: [Piece { id: pid(s: "g"), identity: minted(s: "rnfx_g"), owner: PlanningOwner, name: "G", produces: [], delivers: [], needs: [pid(s: "a")], checks: [] }, small(id: "a", name: "A", needs: [])] })
+}
+
+test fn the_whole_plan_is_admitted() -> Bool { plan_is_admitted(plan: plan) }
+
+test fn the_roots_are_the_pieces_nothing_needs() -> Bool {
+  let roots = plan_roots(plan: Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: []), small(id: "c", name: "C", needs: [])] })
+  count(roots) == 2 && count(filter(roots, r => (r as String) == "b")) == 0
+}
+
+test fn an_approval_is_a_check() -> Bool {
+  plan_is_admitted(plan: Plan { pieces: [Piece { id: pid(s: "a"), identity: minted(s: "rnfx_a"), owner: PlanningOwner, name: "A", produces: [], delivers: [], needs: [], checks: [approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal")] }] })
+}
+
+test fn a_name_is_one_line() -> Bool {
+  refusal_count(plan: Plan { pieces: [small(id: "a", name: "a\nb", needs: [])] }) == 1 &&
+    refusal_count(plan: Plan { pieces: [small(id: "b", name: "a\rb", needs: [])] }) == 1
+}
+
+test fn a_shared_dependency_is_counted_once_and_a_hold_prevents_dispatch() -> Bool {
+  let given = Plan { pieces: [
+    small(id: "top", name: "Top", needs: ["one", "two"]),
+    small(id: "one", name: "One", needs: ["base"]),
+    small(id: "two", name: "Two", needs: ["base"]),
+    small(id: "base", name: "Base", needs: []),
+  ] }
+  let rows = goal_ledger(given: given, results: [], done: set_insert(empty_set(), "base"), withheld: set_insert(empty_set(), "one"), mismatched: empty_set())
+  count(rows) == 1 && all(rows, row =>
+    row.total == 4 && row.accepted == 1 && row.owed == 3 && count(row.ready) == 1 &&
+      all(row.ready, p => (p.id as String) == "two"))
+}
+
+test fn the_native_seven_plan_is_admitted() -> Bool {
+  let reached = reached_from(index: plan_index(given: plan), piece: pid(s: "native-seven"))
+  let subset = filter(plan.pieces, p => set_contains(reached, p.id))
+  count(subset) == 7 && plan_is_admitted(plan: Plan { pieces: subset })
+}
+
+test fn retirement_closes_a_dependency_but_a_receipt_mismatch_blocks_it() -> Bool {
+  let given = Plan { pieces: [
+    small(id: "top", name: "Top", needs: ["base"]),
+    small(id: "base", name: "Base", needs: []),
+  ] }
+  let base = set_insert(empty_set(), "base")
+  let retired = goal_ledger(given: given, results: [], done: empty_set(), withheld: base, mismatched: empty_set())
+  let mismatch = goal_ledger(given: given, results: [], done: empty_set(), withheld: empty_set(), mismatched: base)
+  count(retired) == 1 && all(retired, row => map(row.ready, p => p.id as String) == ["top"])
+    && count(mismatch) == 1 && all(mismatch, row => count(row.ready) == 0 && row.accepted == 0)
+}

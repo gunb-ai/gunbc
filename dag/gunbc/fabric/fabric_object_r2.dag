@@ -26,38 +26,17 @@ import gunbc.fabric.fabric_blob_r2 {
   FabricBlobReadDirection, FabricBlobWriteDirection, FabricBlobTargetReady, FabricBlobTargetRefused, resolve_fabric_blob_target,
 }
 
-// std.fabric_storage OBJECTS OVER R2: THE OBJECT HALF THE R2 HEAD (gunbc.fabric.fabric_storage_r2_head) SAYS
-// THE COMPOSED REALIZATION OWES. An object is stored as its canonical preimage
-// (std.fabric_storage fabric_object_preimage) under a key derived from its ref, create-only by the
-// bucket purpose's admission. A get decodes the preimage and routes it through
-// fabric_object_verified, so a store answering other bytes is corrupt, never trusted.
-//
-// THE KEY IS A LOCATOR, NOT AN IDENTITY. The ref is std.fabric_storage's sixty-four-bit structural
-// family (gunbc.recurring_failure_mode fabric_object_identity_is_a_structural_locator), so an
-// occupant under the key is NOT thereby these bytes. A create-only put answered "already present",
-// or a put whose outcome is unknown, is classified only by READING THE KEY BACK and requiring the
-// occupant's preimage to equal this object's: matching bytes are stored, other bytes are a corrupt
-// occupant, and an absent or unresolved readback leaves the outcome unknown -- never stored, and
-// never "store unreachable", because the store may hold the object.
-//
-// CUSTODY RIDES BESIDE THE VERDICT AND NEVER CHANGES IT (gunbc.cloudflare.r2_staged_transfer
-// WriteCredentialCustody): the write credential's custody, and every staging directory left behind
-// -- the staged preimage and the readback's -- as the head's own concatenated list of residue paths.
-
 data fabric_object_r2_prefix: NonEmptyStr = "objects/"
 
 fn fabric_object_r2_key(object: FabricObjectRef) -> NonEmptyStr {
   concat(fabric_object_r2_prefix as String, fabric_object_ref_wire(object: object) as String) as NonEmptyStr
 }
 
-// ── THE GET ────────────────────────────────────────────────────────────────────────────────────
-
 type FabricObjectR2Get {
   get: FabricObjectGet
   staging: R2HeadStagingCustody
 }
 
-// THE STAGED BYTES, CLASSIFIED. Pure, so every arm is reachable from a supplied preimage.
 fn fabric_object_r2_read_of(object: FabricObjectRef, preimage: String?) -> FabricObjectGet {
   match preimage {
     Absent => FabricObjectGetRefused { fault: FabricStoreUnreachable { detail: concat("the staged object could not be read: ", fabric_object_ref_wire(object: object) as String) as NonEmptyStr } }
@@ -95,16 +74,6 @@ fn get_fabric_object_r2(object: FabricObjectRef, purpose: BucketPurpose, token_s
   }
 }
 
-// ── THE PUT ────────────────────────────────────────────────────────────────────────────────────
-
-// THE PUT'S VERDICT IS A PROCESS, NOT ONE DELIVERY (node execution-uncertainty-one-carrier; manager
-// ruling on fabric_object_r2_unput). A LOCAL precondition can refuse before anything is sent -- the
-// standing is unminted, no private directory could be minted, the staging write failed -- and that is a
-// PRECONDITION step BESIDE the carrier, never a delivery state (the same class as mint/snapshot/pin in
-// KeyProvisionStanding). Only once a put is actually ATTEMPTED does its outcome ride the carrier:
-// Answered{the store's answer}, ProvenNotSent (the transport refused before the request left), or
-// Uncertain (settled only by a resolving readback). The old FabricObjectR2Refused conflated a never-sent
-// with a target refusal, and FabricObjectR2OutcomeUnknown re-spelled the carrier's Uncertain; both are gone.
 type FabricObjectR2Answer
   = FabricObjectR2Stored { object: FabricObjectRef }
   | FabricObjectR2PresentVerified { object: FabricObjectRef }
@@ -112,24 +81,16 @@ type FabricObjectR2Answer
   | FabricObjectR2OccupiedByOther { object: FabricObjectRef, fault: FabricStorageFault }
   | FabricObjectR2TargetRefused { fault: FabricStorageFault }
 
-// THE CONTENT VERIFICATION OF AN ANSWERED "already present": the create-only put was ANSWERED (the store
-// said the key is occupied), so the DELIVERY is settled; what can still be open is whether the occupant is
-// OUR bytes. That is a domain verification, carried beside the answered delivery -- never a reason to make
-// the delivery Uncertain (a settled delivery does not become open because a later verification is unreadable).
 type FabricObjectR2Verification
   = FabricObjectR2Verified { object: FabricObjectRef }
   | FabricObjectR2Foreign { object: FabricObjectRef, detail: NonEmptyStr }
   | FabricObjectR2VerificationUnresolved { object: FabricObjectRef, cause: NonEmptyStr }
 
-// THE NOT-ANSWERED DETAIL OF THE PUT EFFECT (never a precondition: those carry their own cause outside
-// the carrier). The ref is known before the send, so it rides where it is meaningful.
 type FabricObjectR2Unanswered {
   object: FabricObjectRef
   cause: NonEmptyStr
 }
 
-// THE PROCESS: a local precondition refusal, OR the put's delivery. A precondition is neither open nor a
-// delivery state -- it is not settled, not a re-send licence, and not something a readback can settle.
 type FabricObjectR2PutVerdict
   = FabricObjectR2PreconditionRefused { object: FabricObjectRef, cause: NonEmptyStr }
   | FabricObjectR2PutStep { delivery: Delivery<FabricObjectR2Answer, FabricObjectR2Unanswered> }
@@ -140,9 +101,6 @@ type FabricObjectR2Put {
   staging: R2HeadStagingCustody
 }
 
-// THE CONTENT VERIFICATION OF AN ANSWERED "already present". The create-only put was answered -- the store
-// said the key is occupied -- so this never touches the delivery; it only says whether the occupant is our
-// bytes. Unreadable or an unresolved read is VerificationUnresolved, not a reopening of the delivery.
 fn fabric_object_r2_content_verification(object: FabricObject, readback: FabricObjectGet?, cause: NonEmptyStr) -> FabricObjectR2Verification {
   let addressed = fabric_object_addressed(object: object)
   match readback {
@@ -160,10 +118,6 @@ fn fabric_object_r2_content_verification(object: FabricObject, readback: FabricO
   }
 }
 
-// THE READBACK OF A GENUINELY-UNCERTAIN PUT, CLASSIFIED LOCALLY AS A Readback; only std.delivery settles it.
-// Matching bytes (against the ref AND this object's own preimage) are ObservedFinished{present-verified}; a
-// foreign or corrupt occupant is ObservedFinished{occupied-by-other}; an unreadable or absent read is
-// ReadbackUnavailable and keeps the effect Uncertain (never a licence to re-send the create-only put).
 fn fabric_object_r2_readback_of(object: FabricObject, readback: FabricObjectGet?, cause: NonEmptyStr) -> Readback<FabricObjectR2Answer, FabricObjectR2Unanswered> {
   let addressed = fabric_object_addressed(object: object)
   match readback {
@@ -181,9 +135,6 @@ fn fabric_object_r2_readback_of(object: FabricObject, readback: FabricObjectGet?
   }
 }
 
-// THE PUT VERDICT, PURE OVER THE STORE'S ANSWER AND THE READBACK THAT ANSWER REQUIRED. Every branch is a
-// put STEP (the effect was attempted); a target's refusal is Answered{TargetRefused}; a request the
-// transport refused before dispatch is ProvenNotSent; an unresolved reply is Uncertain.
 fn fabric_object_r2_put_verdict(object: FabricObject, verdict: R2PutVerdict, readback: FabricObjectGet?) -> FabricObjectR2PutVerdict {
   let addressed = fabric_object_addressed(object: object)
   FabricObjectR2PutStep { delivery: match verdict {
@@ -197,16 +148,9 @@ fn fabric_object_r2_put_verdict(object: FabricObject, verdict: R2PutVerdict, rea
 }
 
 fn fabric_object_r2_needs_readback(verdict: R2PutVerdict) -> Bool {
-  // Single carrier rule: the delivery is open (must fetch back) or the answered-occupied object owes a
-  // content readback. The duplicated per-arm "=> true/false" match is deleted (S4a, explicit_composition).
   r2_put_verdict_needs_readback(verdict: verdict)
 }
 
-// NOTHING WAS SENT, AND NOTHING WAS EVER SENTABLE: the standing was unminted, the blob target could not
-// be resolved, no private directory could be minted, or the staging write failed -- all LOCAL checks
-// decided before any request left (fabric_blob_r2.dag:66-76 is a standing read, no remote call). This is
-// a PRECONDITION step beside the carrier: not a delivery, not open, not a re-send licence, not a state a
-// readback settles. ProvenNotSent is reserved for a transport that refused AFTER an attempt to dispatch.
 fn fabric_object_r2_unput(object: FabricObject, cause: NonEmptyStr, staging: R2HeadStagingCustody) -> FabricObjectR2Put {
   let addressed = fabric_object_addressed(object: object)
   FabricObjectR2Put { verdict: FabricObjectR2PreconditionRefused { object: addressed.ref, cause: cause }, credential: WriteCredentialShredded, staging: staging }

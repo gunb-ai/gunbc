@@ -21,39 +21,6 @@ import gunbc.auth.approval_decision_store {
   read_mac_keyring,
 }
 
-// THE FILING HALF OF THE APPROVAL LOOP: how a request reaches the store and the operator's phone.
-// gunbc.auth.approval_device_redemption owns what happens once the phone decides; this module owns
-// the step before it -- a workflow run asks, the broker files and wakes the phone -- and it is a
-// separate module because the two run on different clocks and hold different keys.
-//
-// WHY THE FILER IS THE ROADMAP SERVER AND NOT THE RUNNER. The store's generations are 0600 and one
-// process owns them; the runner on srv1 is a different POSIX user (ghrunner) from the roadmap unit
-// (briansrls), and srv1 is a TAGGED tailnet node, so a workflow run has no user login to present to
-// the identity gate. So the run files over HTTP -- POST /approvals -- and the server writes.
-//
-// WHY THE FILING IS AUTHENTICATED BY A MAC AND NOT A LOGIN. gunbc.auth.approval_broker
-// admit_submission asks whether the REQUESTER IS ENROLLED before the operator is ever notified
-// (submission_is_not_approval_note: a requester able to reach the operator with anything it names
-// is the failure). Enrolment here is possession of the submission key: the run signs the canonical
-// request bytes with approval-submission-mac-key, materialized in-run over WIF exactly as the fleet
-// key is, and the server verifies with the same key. It is the symmetric-issuance law of
-// extdeps.crypto.mac applied to enrolment -- whoever holds the key may file -- and it is a SECOND
-// key, never the capability key: the capability key mints consent, and a runner must not be able
-// to mint what it asks for.
-//
-// THE SIGNED BYTES ARE THE CANONICAL RECORD. The envelope is {"tag": <hex>, "request": <record>}
-// and the tag is over stored_request_json(request) -- the ONE emitter the store already uses for
-// its generation-1 payload -- re-derived by the server from the parsed record. There is no second
-// serializer, so a request cannot be authenticated under one rendering and filed under another.
-
-// ── the submission key ─────────────────────────────────────────────────────────────────────────
-
-// MINTED 2026-09-17 THROUGH gunbc.auth.approval_mac_key_provision under the operator's token: the
-// container was created for attempt approval-mac-keys-2026-09-16, version 1 added from a
-// digested snapshot and read back (payload sha256 prefix owned by
-// gunbc.auth.approval_keyring_pins approval_submission_mac_key_payload_sha256_prefix). Pinned to that version
-// for the same reason the capability key is: a keyring following `latest` would let a rotation
-// invalidate filings in flight, and the provisioning run refuses to add a version beside a pin.
 data approval_submission_mac_key_secret_ref: SecretRef = secret_ref_pin_version(
   ref: fleet_secret_ref(secret_id: "approval-submission-mac-key"),
   version: "1",
@@ -67,14 +34,10 @@ fn read_submission_keyring() -> ApprovalKeyringRead {
   read_mac_keyring(path: approval_submission_mac_key_path, key_id: approval_submission_mac_key_id)
 }
 
-// ── the envelope ───────────────────────────────────────────────────────────────────────────────
-
 fn submission_message(request: StoredApprovalRequest) -> NonEmptyStr {
   stored_request_json(r: request) as NonEmptyStr
 }
 
-// THE CLIENT SIDE: sign the canonical bytes and wrap them. A workflow run calls this with the key
-// it materialized; the server never does.
 fn sign_submission(key: MacKey, request: StoredApprovalRequest) -> MacSigning {
   mac_sign(key: key, message: submission_message(request: request))
 }
@@ -100,9 +63,6 @@ fn json_member_string(v: JsonValue, key: String) -> String? {
   }
 }
 
-// THE RECORD TRAVELS AS THE EXACT STRING THAT WAS SIGNED, nested as a JSON string rather than an
-// object, so the server verifies the bytes it received and only then parses them -- the same
-// authenticate-before-interpret order the capability verifier keeps.
 fn parse_submission_envelope(text: String) -> SubmissionEnvelopeParse {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap: _ } => SubmissionEnvelopeUnreadable { detail: "submission is not a JSON document" }
@@ -125,18 +85,10 @@ fn parse_submission_envelope(text: String) -> SubmissionEnvelopeParse {
   }
 }
 
-// ── admission ──────────────────────────────────────────────────────────────────────────────────
-
-// ONE RULE, INVOKED HERE BEFORE NOTIFICATION (approval_broker admit_twice_one_rule_note): the
-// requester is enrolled iff the tag verifies under the submission key, and the authority is the one
-// this store brokers for. The operator is shown nothing that fails either.
 type SubmissionVerdict
   = SubmissionVerified { request: StoredApprovalRequest }
   | SubmissionNotAdmitted { refusal: SubmissionRefusal }
 
-// THE REFUSALS ARE THEIR OWN COPRODUCT so that an outcome carrying a refusal cannot carry the
-// success arm: the filing outcome below embeds SubmissionRefusal, never SubmissionVerdict, and so
-// owes no rendering and no status for "refused because verified".
 type SubmissionRefusal
   = SubmissionUnreadable { detail: NonEmptyStr }
   | SubmissionKeyUnavailable { cause: ApprovalKeyringRefusal }
@@ -158,18 +110,6 @@ fn admit_parsed_submission(tag_hex: NonEmptyStr, request: StoredApprovalRequest,
   }
 }
 
-// ── filing and notifying ───────────────────────────────────────────────────────────────────────
-
-// WHAT THE FILER LEARNS: whether a device was woken, and never a capability. The phone is the one
-// notification route (ruling gunbc.design_ruling one_approval_route_for_every_privileged_action):
-// gunbc.auth.approval_apns_publish wakes every enrolled approver's device, the app reads the request
-// and its capabilities over the assertion-authenticated read route, and the decision is redeemed
-// only through gunbc.auth.approval_device_redemption redeem_device_over_store. Nothing this module
-// sends carries a capability, so there is no link to mint and no bearer to deliver.
-//
-// NOTIFIED MEANS AT LEAST ONE DEVICE ACCEPTED. Apple accepting a push is the most a provider can
-// establish (gunbc.auth.approval_device_redemption PushProviderOutcome), and the per-device outcomes
-// ride in the answer either way, so a partial delivery is read as partial.
 type SubmissionOutcome
   = SubmissionFiledAndNotified { escalation_id: NonEmptyStr, devices: DeviceNotification }
   | SubmissionFiledNotNotified { escalation_id: NonEmptyStr, devices: DeviceNotification }
@@ -209,17 +149,6 @@ fn submission_outcome_reason(o: SubmissionOutcome) -> String {
   }
 }
 
-// THE FILING IS DURABLE BEFORE ANY DEVICE IS WOKEN, and a failed push is reported beside the filed
-// escalation rather than rolling it back. The retry path is the SAME submission again: the slot is
-// occupied, so the fold reads it back, and a pending record whose canonical bytes equal the
-// resubmission is notified again. A decided slot, or a pending one holding a different request, is
-// 409: the operator is never re-notified for a request that already has an answer or that this filer
-// did not sign.
-//
-// THE CAPABILITY KEY IS CHECKED BEFORE A DEVICE IS WOKEN, because it is what the phone's read route
-// mints the request's capabilities under. A push for a request the phone can read and cannot decide
-// would put a dead request in front of the operator; the filer is told instead, and the slot stays
-// filed for a resubmission once the key is there.
 fn notify_filed(
   capability_keyring: ApprovalKeyringRead,
   devices: DevicePushTargets,
@@ -236,11 +165,6 @@ fn notify_filed(
   }
 }
 
-// AN OCCUPIED SLOT IS ONE OF FOUR ANSWERS, NONE COLLAPSED (review 67404): pending with the same
-// bytes re-notifies; pending with other bytes or already decided is a conflict; a slot the store
-// could not read is the store's refusal, on the 503 channel, never a 409 that would tell the filer
-// its request is safely on file; and not-filed after StoreSlotOccupied is a store that changed
-// under the write, also a refusal.
 type OccupiedSlotStanding
   = OccupiedRenotifiable
   | OccupiedConflict
@@ -275,13 +199,6 @@ fn file_and_notify(
   }
 }
 
-// THE ORDER BEHIND POST /approvals, held by the handler (gunbc.roadmap.roadmap_serve
-// approval_submit_response): parse the envelope, then read the submission key and admit, and only
-// past admission read the capability key, the device targets and the APNs sender, write, and push -- so an
-// unreadable body costs no host read, a refused filer costs one key read and no write, and the
-// hermetic witness can reach the route. This fold is the same order for callers that already hold
-// the three reads (the live probe supplies fixtures for all three); it is not what the handler
-// runs, because a caller with the reads in hand has already spent them.
 fn submit_parsed_submission(
   root: NonEmptyStr,
   submission_keyring: ApprovalKeyringRead,
@@ -297,16 +214,6 @@ fn submit_parsed_submission(
   }
 }
 
-// ── reading a filed escalation back ────────────────────────────────────────────────────────────
-
-// WHAT A POLLING RUN MAY LEARN OVER HTTP: the slot's standing and, once decided, who decided and
-// when. Not the purpose, not the requester -- the run filed those and does not need them back --
-// and never a link. The grant join is grant_from_approved_decision over these fields: the runner
-// never opens the 0600 store.
-// THE STATUS A POLLING RUN READS, with its wire status beside it: an answer about the slot --
-// not filed, pending, decided -- is 200, and a store that could not be read is 503, because the
-// HTTP status is the channel the filer reads first and a failed read on the success channel is
-// a warning where a refusal was owed. The BODY is the kv grammar of approval_status_wire.
 type EscalationStatus {
   status: HttpStatus
   body: String
@@ -339,24 +246,12 @@ fn escalation_status(root: NonEmptyStr, escalation_id: NonEmptyStr) -> Escalatio
   escalation_status_of(slot: observe_escalation(root: root, escalation_id: escalation_id))
 }
 
-// ── the frontier ───────────────────────────────────────────────────────────────────────────────
-
-// THE AUTHORITY-PERMISSION HALF OF ADMISSION IS A CONSTANT TODAY, AND THIS ROW SAYS SO. The
-// store brokers exactly one authority (approval_capability_authority) and a stored request cannot
-// name another, so requester->authority policy has one cell and admit_submission's
-// authority_permitted parameter is wired to it as a row rather than a literal at the call site.
-// SubmissionAuthorityNotPermittedForRequester therefore has no authorable RED on the live route
-// yet (gunbc.design_argument::guarantee_ladder: a check whose RED cannot be written is a decoration) -- it is kept because the
-// broker's rule (approval_broker submission_is_not_approval_note) is the reason the arm exists,
-// and it becomes a wall when this frontier dissolves.
 data approval_submission_authority_permitted: Bool = true
 
 data approval_submission_authority_policy_frontier: DissolutionCondition = unbound_dissolution(
   description: "a requester -> authority policy roster (which enrolled filers may put which brokered authority in front of the operator) consumed by admit_parsed_submission in place of approval_submission_authority_permitted, with a witness whose unrostered requester answers SubmissionAuthorityRefused -- SUFFICIENT FOR the authority half of admission to refuse on the live route; triggered by the first second brokered authority or the first filer class other than the fleet-converge runner",
 )
 
-// THE FILING ROUTES ARE NOW ON THE SERVE TABLE (POST /approvals, GET /approvals/\{escalation_id\}).
-// Remaining dissolution is the same path used by every approval-gated fleet action, not one host's boot.
 data approval_submission_client_frontier: DissolutionCondition = unbound_dissolution(
   description: "every approval-gated fleet action files through POST /approvals and GET /approvals/ plus the escalation id, then joins the grant with grant_from_approved_decision over those standing fields; SUFFICIENT FOR that HTTP client path (runners never open the 0600 store), not one host's boot and not grant_from_store; the srv3 source-declared grant dissolves into the same run.",
 )

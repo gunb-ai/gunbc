@@ -77,13 +77,15 @@ pub struct ResolvedImport {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct DepEdge {
-    pub from_module: String,
-    pub to_module: String,
+pub struct NamedModuleInput {
+    pub name: String,
+    pub input: Rc<ModuleOccurrenceInput>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ResolveAccum {
+    pub adjacency: Rc<HashMap<String, Rc<Vec<String>>>>,
+    pub in_degree_map: Rc<HashMap<String, i64>>,
     pub imports_by_name: Rc<HashMap<String, Rc<Vec<Rc<ResolvedImport>>>>>,
     pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
 }
@@ -104,44 +106,44 @@ pub fn resolve_modules_with_occurrence_transport(
         let modules = Rc::new({
             let mut __result = Vec::new();
             for input in module_inputs.iter().cloned() {
-                __result.push(module_occurrence_input_node(input.clone()));
+                __result.push(Rc::new(NamedModuleInput {
+                    name: crate::v1_std_core::authored_name_at(
+                        source_indices.clone(),
+                        module_occurrence_input_node(input.clone()),
+                    ),
+                    input: input.clone(),
+                }));
             }
             __result
         });
-        let dup_diags = check_duplicate_modules(modules.clone(), source_indices.clone());
+        let dup_diags = check_duplicate_modules(modules.clone());
         let module_index = modules.iter().cloned().fold(
             v1_rt::rc_empty_map::<String, Rc<Node>>(),
-            |acc: Rc<HashMap<String, Rc<Node>>>, m: Rc<Node>| {
-                v1_rt::rc_map_insert(
-                    acc,
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), m.clone()),
-                    m.clone(),
-                )
+            |acc: Rc<HashMap<String, Rc<Node>>>, m: Rc<NamedModuleInput>| {
+                v1_rt::rc_map_insert(acc, m.name.clone(), m.input.module.clone())
             },
         );
         let export_sets = modules.iter().cloned().fold(
             v1_rt::rc_empty_map::<String, Rc<HashMap<String, bool>>>(),
-            |acc: Rc<HashMap<String, Rc<HashMap<String, bool>>>>, m: Rc<Node>| {
-                let exported = get_exported_names(m.clone(), source_indices.clone());
+            |acc: Rc<HashMap<String, Rc<HashMap<String, bool>>>>, m: Rc<NamedModuleInput>| {
+                let exported = get_exported_names(m.input.module.clone(), source_indices.clone());
                 let exported_set = exported.iter().cloned().fold(
                     v1_rt::rc_empty_map::<String, bool>(),
                     |inner_acc: Rc<HashMap<String, bool>>, name: String| {
                         v1_rt::rc_map_insert(inner_acc, name.clone(), true)
                     },
                 );
-                v1_rt::rc_map_insert(
-                    acc,
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), m.clone()),
-                    exported_set.clone(),
-                )
+                v1_rt::rc_map_insert(acc, m.name.clone(), exported_set.clone())
             },
         );
         let resolve_accum = modules.iter().cloned().fold(
             Rc::new(ResolveAccum {
+                adjacency: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
+                in_degree_map: v1_rt::rc_empty_map::<String, i64>(),
                 imports_by_name: v1_rt::rc_empty_map::<String, Rc<Vec<Rc<ResolvedImport>>>>(),
                 diagnostics: Rc::new(vec![]),
             }),
-            |acc: Rc<ResolveAccum>, m: Rc<Node>| {
+            |acc: Rc<ResolveAccum>, m: Rc<NamedModuleInput>| {
                 let acc = v1_rt::take_owned(acc);
                 {
                     let result = resolve_module_imports(
@@ -150,10 +152,22 @@ pub fn resolve_modules_with_occurrence_transport(
                         export_sets.clone(),
                         source_indices.clone(),
                     );
+                    let adjacency = result.dependencies.clone().iter().cloned().fold(
+                        acc.adjacency,
+                        |edges: Rc<HashMap<String, Rc<Vec<String>>>>, dependency: String| {
+                            adjacency_add_edge(edges, dependency.clone(), m.name.clone())
+                        },
+                    );
                     Rc::new(ResolveAccum {
+                        adjacency: adjacency.clone(),
+                        in_degree_map: v1_rt::rc_map_insert(
+                            acc.in_degree_map,
+                            m.name.clone(),
+                            (result.dependencies.clone().len() as i64),
+                        ),
                         imports_by_name: v1_rt::rc_map_insert(
                             acc.imports_by_name,
-                            crate::v1_std_core::authored_name_at(source_indices.clone(), m.clone()),
+                            m.name.clone(),
                             result.resolved_imports.clone(),
                         ),
                         diagnostics: v1_rt::concat(acc.diagnostics, result.diagnostics.clone()),
@@ -163,7 +177,17 @@ pub fn resolve_modules_with_occurrence_transport(
         );
         let imports_by_name = resolve_accum.imports_by_name.clone();
         let import_diags = resolve_accum.diagnostics.clone();
-        let topo_result = topological_sort(modules.clone(), source_indices.clone());
+        let topo_result = topological_sort(
+            Rc::new({
+                let mut __result = Vec::new();
+                for m in modules.iter().cloned() {
+                    __result.push(m.name.clone());
+                }
+                __result
+            }),
+            resolve_accum.adjacency.clone(),
+            resolve_accum.in_degree_map.clone(),
+        );
         let topo_diags = match topo_result.cycle_error.clone() {
             Some(diag) => Rc::new(vec![diag.clone()]),
             std::option::Option::None => Rc::new(vec![]),
@@ -188,33 +212,21 @@ pub fn resolve_modules_with_occurrence_transport(
         );
         let acyclic_resolved = Rc::new({
             let mut __result = Vec::new();
-            for input in module_inputs.iter().cloned() {
+            for m in modules.iter().cloned() {
                 __result.extend(
-                    (*{
-                        let m = module_occurrence_input_node(input.clone());
-                        match v1_rt::map_get(
-                            &sorted_order_map,
-                            crate::v1_std_core::authored_name_at(source_indices.clone(), m.clone()),
-                        ) {
-                            Some(order) => match v1_rt::map_get(
-                                &imports_by_name,
-                                crate::v1_std_core::authored_name_at(
-                                    source_indices.clone(),
-                                    m.clone(),
+                    (*match v1_rt::map_get(&sorted_order_map, m.name.clone()) {
+                        Some(order) => match v1_rt::map_get(&imports_by_name, m.name.clone()) {
+                            Some(imps) => Rc::new(vec![Rc::new(ResolvedModule {
+                                module: m.input.module.clone(),
+                                resolved_imports: imps.clone(),
+                                dep_order: order.clone(),
+                                occurrence_transport: module_occurrence_input_transport(
+                                    m.input.clone(),
                                 ),
-                            ) {
-                                Some(imps) => Rc::new(vec![Rc::new(ResolvedModule {
-                                    module: m.clone(),
-                                    resolved_imports: imps.clone(),
-                                    dep_order: order.clone(),
-                                    occurrence_transport: module_occurrence_input_transport(
-                                        input.clone(),
-                                    ),
-                                })]),
-                                std::option::Option::None => Rc::new(vec![]),
-                            },
+                            })]),
                             std::option::Option::None => Rc::new(vec![]),
-                        }
+                        },
+                        std::option::Option::None => Rc::new(vec![]),
                     })
                     .iter()
                     .cloned(),
@@ -283,12 +295,13 @@ pub fn find_module(module_index: Rc<HashMap<String, Rc<Node>>>, path: String) ->
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ModuleResolveResult {
+    pub dependencies: Rc<Vec<String>>,
     pub resolved_imports: Rc<Vec<Rc<ResolvedImport>>>,
     pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
 }
 
 pub fn resolve_module_imports(
-    module: Rc<Node>,
+    module: Rc<NamedModuleInput>,
     module_index: Rc<HashMap<String, Rc<Node>>>,
     export_sets: Rc<HashMap<String, Rc<HashMap<String, bool>>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -296,7 +309,7 @@ pub fn resolve_module_imports(
     {
         let local_definition_names = Rc::new({
             let mut __result = Vec::new();
-            for item in crate::v1_std_core::module_items(module.clone())
+            for item in crate::v1_std_core::module_items(module.input.module.clone())
                 .iter()
                 .cloned()
             {
@@ -312,14 +325,14 @@ pub fn resolve_module_imports(
         );
         let results = Rc::new({
             let mut __result = Vec::new();
-            for imp in crate::v1_std_core::module_imports(module.clone())
+            for imp in crate::v1_std_core::module_imports(module.input.module.clone())
                 .iter()
                 .cloned()
             {
                 __result.push(resolve_import(
                     imp.clone(),
                     module_index.clone(),
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), module.clone()),
+                    module.name.clone(),
                     export_sets.clone(),
                     source_indices.clone(),
                     local_definition_names.clone(),
@@ -327,14 +340,21 @@ pub fn resolve_module_imports(
             }
             __result
         });
+        let found = Rc::new({
+            let mut __result = Vec::new();
+            for r in results.iter().cloned() {
+                if (r.resolved.target_module.clone() != std::option::Option::None) {
+                    __result.push(r);
+                }
+            }
+            __result
+        });
         let resolved = Rc::new({
             let mut __result = Vec::new();
             for r in Rc::new({
                 let mut __result = Vec::new();
-                for r in results.iter().cloned() {
-                    if ((r.resolved.target_module.clone() != std::option::Option::None)
-                        && ((r.diagnostics.clone().len() as i64) == 0))
-                    {
+                for r in found.iter().cloned() {
+                    if ((r.diagnostics.clone().len() as i64) == 0) {
                         __result.push(r);
                     }
                 }
@@ -355,6 +375,13 @@ pub fn resolve_module_imports(
             __result
         });
         Rc::new(ModuleResolveResult {
+            dependencies: Rc::new({
+                let mut __result = Vec::new();
+                for r in found.iter().cloned() {
+                    __result.push(r.resolved.module_path.clone());
+                }
+                __result
+            }),
             resolved_imports: resolved.clone(),
             diagnostics: diags.clone(),
         })
@@ -474,27 +501,10 @@ pub fn kernel_named_import_diags(
     span: Rc<SourceSpan>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     match (*standing.clone()).clone() {
-        KernelNamedImportStanding::KernelNamedImportAdmitted => Rc::new(vec![]),
-        KernelNamedImportStanding::KernelNamedImportCollides {
-            kernel_declaration_module: kernel_mod,
-            ..
-        } => Rc::new(vec![kernel_name_collision_diag(
-            name.clone(),
-            import_path.clone(),
-            importing_module.clone(),
-            kernel_mod.clone(),
-            span.clone(),
-        )]),
-        KernelNamedImportStanding::KernelNamedImportMintAmbiguous { row_count: n, .. } => {
-            Rc::new(vec![kernel_mint_ambiguous_import_diag(
-                name.clone(),
-                import_path.clone(),
-                importing_module.clone(),
-                n.clone(),
-                span.clone(),
-            )])
-        }
-    }
+    crate::std_literal_elaboration::KernelNamedImportStanding::KernelNamedImportAdmitted => Rc::new(vec![]),
+    crate::std_literal_elaboration::KernelNamedImportStanding::KernelNamedImportCollides { kernel_declaration_module: kernel_mod, .. } => Rc::new(vec![kernel_name_collision_diag(name.clone(), import_path.clone(), importing_module.clone(), kernel_mod.clone(), span.clone())]),
+    crate::std_literal_elaboration::KernelNamedImportStanding::KernelNamedImportMintAmbiguous { row_count: n, .. } => Rc::new(vec![kernel_mint_ambiguous_import_diag(name.clone(), import_path.clone(), importing_module.clone(), n.clone(), span.clone())]),
+}
 }
 
 pub fn resolve_import(
@@ -680,6 +690,10 @@ pub fn resolve_import(
     }
 }
 
+pub fn module_exports_kernel_spellings(module_name: String) -> bool {
+    (module_name.clone() == "std.types".to_string())
+}
+
 pub fn get_exported_names(
     module: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -720,9 +734,17 @@ pub fn get_exported_names(
             }
             __result
         });
+        let kernel_names = if module_exports_kernel_spellings(crate::v1_std_core::authored_name_at(
+            source_indices.clone(),
+            module.clone(),
+        )) {
+            Rc::new(v1_rt::map_keys(&kernel_type_set()))
+        } else {
+            Rc::new(vec![])
+        };
         v1_rt::concat(
             v1_rt::concat(declared_names.clone(), imported_names.clone()),
-            Rc::new(v1_rt::map_keys(&kernel_type_set())),
+            kernel_names.clone(),
         )
     }
 }
@@ -773,19 +795,15 @@ pub struct DuplicateCheckState {
     pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
 }
 
-pub fn check_duplicate_modules(
-    modules: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<ErrorNode>>> {
+pub fn check_duplicate_modules(modules: Rc<Vec<Rc<NamedModuleInput>>>) -> Rc<Vec<Rc<ErrorNode>>> {
     {
         let result = modules.iter().cloned().fold(
             Rc::new(DuplicateCheckState {
                 seen_names: v1_rt::rc_empty_map::<String, bool>(),
                 diagnostics: Rc::new(vec![]),
             }),
-            |state: Rc<DuplicateCheckState>, m: Rc<Node>| {
-                let m_name =
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), m.clone());
+            |state: Rc<DuplicateCheckState>, m: Rc<NamedModuleInput>| {
+                let m_name = m.name.clone();
                 let is_dup = map_has(state.seen_names.clone(), m_name.clone());
                 if is_dup.clone() {
                     Rc::new(DuplicateCheckState {
@@ -795,7 +813,7 @@ pub fn check_duplicate_modules(
                             Rc::new(vec![crate::v1_std_core::make_error_node(
                                 Rc::new(CompilerDiagnostic::DuplicateModule {
                                     name: m_name.clone(),
-                                    span: m.span.clone(),
+                                    span: m.input.module.span.clone(),
                                 }),
                                 m_name.clone(),
                             )]),
@@ -850,108 +868,11 @@ pub fn topo_sort_key(name: String) -> String {
 }
 
 pub fn topological_sort(
-    modules: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    module_names: Rc<Vec<String>>,
+    adjacency: Rc<HashMap<String, Rc<Vec<String>>>>,
+    in_degree_map: Rc<HashMap<String, i64>>,
 ) -> Rc<TopoResult> {
     {
-        let module_names = Rc::new({
-            let mut __result = Vec::new();
-            for m in modules.iter().cloned() {
-                __result.push(crate::v1_std_core::authored_name_at(
-                    source_indices.clone(),
-                    m.clone(),
-                ));
-            }
-            __result
-        });
-        let module_name_set = module_names.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, bool>(),
-            |acc: Rc<HashMap<String, bool>>, name: String| {
-                v1_rt::rc_map_insert(acc, name.clone(), true)
-            },
-        );
-        let explicit_edges = Rc::new({
-            let mut __result = Vec::new();
-            for m in modules.iter().cloned() {
-                __result.extend(
-                    (*Rc::new({
-                        let mut __result = Vec::new();
-                        for imp in Rc::new({
-                            let mut __result = Vec::new();
-                            for imp in crate::v1_std_core::module_imports(m.clone())
-                                .iter()
-                                .cloned()
-                            {
-                                if map_has(
-                                    module_name_set.clone(),
-                                    crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        imp.clone(),
-                                    ),
-                                ) {
-                                    __result.push(imp);
-                                }
-                            }
-                            __result
-                        })
-                        .iter()
-                        .cloned()
-                        {
-                            __result.push(Rc::new(DepEdge {
-                                from_module: crate::v1_std_core::authored_name_at(
-                                    source_indices.clone(),
-                                    imp.clone(),
-                                ),
-                                to_module: crate::v1_std_core::authored_name_at(
-                                    source_indices.clone(),
-                                    m.clone(),
-                                ),
-                            }));
-                        }
-                        __result
-                    }))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
-        let adjacency = explicit_edges.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
-            |acc: Rc<HashMap<String, Rc<Vec<String>>>>, edge: Rc<DepEdge>| {
-                adjacency_add_edge(acc, edge.from_module.clone(), edge.to_module.clone())
-            },
-        );
-        let in_degree_map = modules.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, i64>(),
-            |acc: Rc<HashMap<String, i64>>, m: Rc<Node>| {
-                let m_name =
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), m.clone());
-                v1_rt::rc_map_insert(
-                    acc,
-                    m_name.clone(),
-                    (Rc::new({
-                        let mut __result = Vec::new();
-                        for imp in crate::v1_std_core::module_imports(m.clone())
-                            .iter()
-                            .cloned()
-                        {
-                            if map_has(
-                                module_name_set.clone(),
-                                crate::v1_std_core::authored_name_at(
-                                    source_indices.clone(),
-                                    imp.clone(),
-                                ),
-                            ) {
-                                __result.push(imp);
-                            }
-                        }
-                        __result
-                    })
-                    .len() as i64),
-                )
-            },
-        );
         let initial_queue = Rc::new({
             let mut __keyed: Vec<_> = Rc::new({
                 let mut __result = Vec::new();
@@ -975,7 +896,7 @@ pub fn topological_sort(
             __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0));
             __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
         });
-        let module_count = (modules.clone().len() as i64);
+        let module_count = (module_names.clone().len() as i64);
         let result = kahn_drain(
             initial_queue,
             Rc::new(vec![]),
@@ -1005,7 +926,6 @@ pub fn topological_sort(
                     }
                     __result
                 });
-                let cycle_desc = cycle_members.clone().join(&" -> ".to_string());
                 Rc::new(TopoResult {
                     sorted: result.sorted.clone(),
                     cycle_error: Some(crate::v1_std_core::make_error_node(

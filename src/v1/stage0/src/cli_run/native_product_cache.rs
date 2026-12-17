@@ -8,10 +8,11 @@
 //!
 //! THE KEY IS A SEED-LOCAL PRODUCT KEY OVER THE SAME SIX CAUSAL AXES as `v2.compiler.self_host.generation`
 //! `PreMaterializationIdentity` (producer compiler, source closure, target model, toolchain, build
-//! configuration, required lens contract), in that declared order. It is NOT `pre_materialization_digest`
-//! and NOT `std.materialization_provider` `request_key`: those are structural Fnv folds (the digest
-//! combines the last two axes as a pair, and `request_key` wraps it in an evaluation bucket with demand
-//! kind and declared inputs, a 16-hex `ContentHash`). This one left-folds six SHA-256 digests under a
+//! configuration, required lens contract), in that declared order. It is NOT `std.materialization_provider`
+//! `request_key`: that is a structural Fnv fold which wraps the identity in an evaluation bucket
+//! with demand kind and declared inputs (a 16-hex `ContentHash`), while the persistent store's own
+//! address folds the demand subject through `canonical_preimage_sha256` (the shape the generation
+//! axes themselves adopted in native-artifact-reuse-through-request-key slice 1). This one left-folds six SHA-256 digests under a
 //! fixed tag into a 64-hex key. STATED REASON FOR THE DIVERGENCE (gunbc.design_argument::conformance, diverges with a reason):
 //! a collision here serves a wrong compiler rather than missing, so the store address must be
 //! cryptographic, and the provider does not yet serve the native artifact so there is no `request_key`
@@ -79,16 +80,42 @@ fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
-/// Producer axis: the seed's own source. Its binary is not stable across runner slots (build paths
-/// differ), but what it is built FROM is, and the seed's behaviour is a function of that source.
-fn producer_axis(workspace: &Path) -> Result<String, String> {
+/// THE ONE whole-source-subject observation (remote-compile-reuses-the-compiler-build L2, ruling A').
+/// A sorted SHA-256 over the whole `src/v1` tree plus `Cargo.toml`/`Cargo.lock` under `subject_root`.
+/// Both lanes observe the SAME KIND of cause with THIS one function: the fast lane applies it to the
+/// workspace, the restricted remote-compile route applies it to the submitted tree. It is NOT folded
+/// with a toolchain here -- that happens once, in `compiler_identity_from_causes`, on both lanes.
+/// Its binary is not stable across runner slots (build paths differ), but what it is built FROM is.
+pub(super) fn observe_whole_source_subject(subject_root: &Path) -> Result<String, String> {
+    let workspace = subject_root;
     let mut files = Vec::new();
     walk_files(&workspace.join("src").join("v1"), &mut files)?;
+    // PROVEN ABSENCE vs UNREADABLE vs INADMISSIBLE (side-chat P2-2): `is_file()` conflated a genuinely
+    // absent optional manifest with a metadata-access error or a non-regular file (a directory, socket,
+    // ...), silently dropping all three from the subject and still minting a "successful" identity.
+    // Classify each optional manifest explicitly: proven absence (NotFound) is optional and skipped --
+    // as the pinned fixture relies -- a regular file is observed, and anything else REFUSES rather than
+    // being silently omitted. `metadata()` follows symlinks, matching the `std::fs::read` below.
     for name in ["Cargo.toml", "Cargo.lock"] {
         let path = workspace.join(name);
-        if path.is_file() {
-            files.push(path);
+        let md = match std::fs::metadata(&path) {
+            Ok(md) => md,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, // proven absence: optional
+            Err(e) => {
+                return Err(format!(
+                    "NativeProductKeyUnreadable — metadata {}: {e}",
+                    path.display()
+                ));
+            }
+        };
+        if !md.is_file() {
+            return Err(format!(
+                "NativeProductKeyInadmissible — {}: expected a regular file or proven absence, found {:?}",
+                path.display(),
+                md.file_type()
+            ));
         }
+        files.push(path);
     }
     files.sort();
     let mut h = sha2::Sha256::new();
@@ -160,13 +187,39 @@ pub(super) fn derive_key(
     let toolchain = super::emitted_closure_compile_host::probe_toolchain_identity_for_key()?;
     let build_configuration =
         hex(super::emitted_closure_compile_host::probe_build_configuration_for_key().as_bytes());
+    // THE ONE FOLD (remote-compile-reuses-the-compiler-build L2, ruling A'; side-chat P1-1): the fast
+    // lane CONSUMES the shared derivation directly -- it does not recompose the observation and the
+    // compiler-identity fold itself. One composition, one home (`derive_producer_identity_for_subject`),
+    // which is what makes the cross-lane control a real control: a mutation to only the fast lane's
+    // producer derivation now moves `derive_key`'s producer axis and flips that control. The fast-lane
+    // key moves (a one-time cold miss per committed artifact, authorized); it stays the same KEY LAW.
+    let producer_compiler = derive_producer_identity_for_subject(workspace, &toolchain)?;
     Ok(assemble_key(AxisInputs {
-        producer_compiler: producer_axis(workspace)?,
+        producer_compiler,
         source_closure,
         toolchain,
         build_configuration,
         entry: entry.to_string(),
     }))
+}
+
+/// Derive the producer-compiler identity for a SUBMITTED tree on the restricted remote-compile route
+/// (remote-compile-reuses-the-compiler-build L2). It uses the SAME whole-source-subject observation
+/// and the SAME `compiler_identity_from_causes` fold as the fast lane's `derive_key`, so both lanes
+/// agree on the producer identity for the same tree and toolchain (the cross-lane control). The
+/// identity is DERIVED from the observed tree and the observed toolchain and never passed in: this
+/// function takes no producer identity -- only the tree to observe and the toolchain that built it.
+pub(super) fn derive_producer_identity_for_subject(
+    subject_root: &Path,
+    toolchain: &str,
+) -> Result<String, String> {
+    let source_subject = observe_whole_source_subject(subject_root)?;
+    Ok(crate::closure_identity::compiler_identity_from_causes(
+        &crate::closure_identity::CompilerIdentityCause::WholeSourceSubject {
+            source_subject_identity: source_subject,
+        },
+        toolchain,
+    ))
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -186,9 +239,15 @@ pub(super) struct Manifest {
     pub discriminating_red_held: bool,
 }
 
+#[derive(Debug)]
 pub(super) enum Lookup {
     Hit {
+        /// Where the verified executable lives in the store (kept for provenance / to read its mode).
         executable: PathBuf,
+        /// The executable's bytes as verified against `manifest.binary_sha256`, read and hashed ONCE in
+        /// `lookup`. The restore writes these bytes and never re-reads the store, so the executed bytes
+        /// are the verified bytes with a single hash over the whole path.
+        verified_bytes: Vec<u8>,
         manifest: Box<Manifest>,
     },
     Miss,
@@ -210,18 +269,12 @@ fn entry_dir(root: &Path, key: &ProductKey) -> PathBuf {
     root.join(&key.digest)
 }
 
-fn sha256_path(path: &Path) -> Result<String, String> {
-    std::fs::read(path)
-        .map(|b| hex(&b))
-        .map_err(|e| format!("reading {}: {e}", path.display()))
-}
-
 pub(super) fn lookup(root: &Path, key: &ProductKey) -> Lookup {
     let dir = entry_dir(root, key);
     if !dir.is_dir() {
         return Lookup::Miss;
     }
-    let verdict = (|| -> Result<(PathBuf, Manifest), String> {
+    let verdict = (|| -> Result<(PathBuf, Vec<u8>, Manifest), String> {
         let text = std::fs::read_to_string(dir.join(MANIFEST))
             .map_err(|e| format!("manifest unreadable: {e}"))?;
         let manifest: Manifest =
@@ -236,18 +289,26 @@ pub(super) fn lookup(root: &Path, key: &ProductKey) -> Lookup {
             return Err("entry was committed without the discriminating red".to_string());
         }
         let executable = dir.join(EXECUTABLE);
-        let actual = sha256_path(&executable)?;
-        if actual != manifest.binary_sha256 {
+        // THE SINGLE HASH. The store's executable is read and hashed ONCE, here, and the verified BYTES
+        // travel with the hit: the restore writes THOSE bytes into its private probe root and never
+        // re-reads or re-hashes the store file. So the bytes a restored run goes on to execute are exactly
+        // the bytes verified against `manifest.binary_sha256` (no second hash, and no re-open of the store
+        // after verification — no TOCTOU window between hashing and writing).
+        let bytes = std::fs::read(&executable)
+            .map_err(|e| format!("reading {}: {e}", executable.display()))?;
+        let digest = hex(&bytes);
+        if digest != manifest.binary_sha256 {
             return Err(format!(
-                "executable hashes to {actual}, manifest records {}",
+                "executable hashes to {digest}, manifest records {}",
                 manifest.binary_sha256
             ));
         }
-        Ok((executable, manifest))
+        Ok((executable, bytes, manifest))
     })();
     match verdict {
-        Ok((executable, manifest)) => Lookup::Hit {
+        Ok((executable, bytes, manifest)) => Lookup::Hit {
             executable,
+            verified_bytes: bytes,
             manifest: Box::new(manifest),
         },
         // A read never mutates the store: a refused entry is reported and rebuilt around, and
@@ -483,7 +544,13 @@ mod tests {
             workspace.join("src/v2").to_string_lossy().into_owned(),
         ];
         let entry = "dag/test/claim/host_text_crossing_entry_witness.dag";
-        let request = CompileRequest::entry(&roots, entry, true, RenderTarget::Rust);
+        let request = CompileRequest::entry(
+            &roots,
+            entry,
+            true,
+            RenderTarget::Rust,
+            crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
+        );
         let prepare = || {
             emission::prepare(&request, IndexResidency::SharedProcessPool)
                 .unwrap_or_else(|failure| panic!("{}: {}", failure.phase, failure.cause))
@@ -572,6 +639,30 @@ mod tests {
         assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
     }
 
+    // THE FIRST LINK OF THE INDEPENDENT-ROOT CHAIN. An entry whose manifest names a DIFFERENT key than the
+    // directory it is stored under is refused, before its executable is ever copied out — so a manifest (for
+    // another product key) swapped under another key is refused, not trusted, and only THIS run's requested
+    // key can admit an entry.
+    #[test]
+    fn a_manifest_naming_another_key_is_refused_and_is_left() {
+        let root = scratch("keymismatch");
+        let store = root.join("store");
+        let bin = root.join("bin");
+        std::fs::write(&bin, b"emitted-compiler").unwrap();
+        let k = key("cccc");
+        commit(&store, &k, &bin, &manifest_for(&k, b"emitted-compiler")).unwrap();
+        // Swap in a manifest naming another key over the same bytes.
+        let foreign = manifest_for(&key("dddd"), b"emitted-compiler");
+        std::fs::write(
+            store.join("cccc").join(MANIFEST),
+            serde_json::to_string(&foreign).unwrap(),
+        )
+        .unwrap();
+        assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
+        // A read never deletes: still there, still refused.
+        assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
+    }
+
     // Deleting the publish rule makes this red: a skipped red or a pull-request run never publishes.
     #[test]
     fn only_a_completed_red_on_the_merge_queue_publishes() {
@@ -634,6 +725,194 @@ mod tests {
             assert_ne!(k0, assemble_key(v).digest);
         }
         assert_eq!(assemble_key(base()).axes.len(), 6);
+    }
+
+    // A subject tree on disk, for the whole-source-subject observation controls.
+    fn write_subject_tree(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let root = scratch(name);
+        for (rel, body) in files {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, body).unwrap();
+        }
+        root
+    }
+
+    // CROSS-LANE CONTROL (ruling A'): both lanes observe the same KIND of whole-source-subject cause
+    // with the ONE observation function and the ONE fold, so given the same tree and toolchain they
+    // derive the SAME producer_compiler. A changed tree rekeys it (the whole subject is observed, never
+    // stale). This is the identity the restricted route keys NativeCompilerArtifactRequest on.
+    #[test]
+    fn both_lanes_derive_the_same_producer_identity_for_one_tree_and_toolchain() {
+        let tree = write_subject_tree("lanes", &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
+        // Fast lane: drive the REAL production `derive_key` over the workspace (= tree). Its producer
+        // axis is produced only by the shared `derive_producer_identity_for_subject` (side-chat P1-1),
+        // so this control fails if the fast lane ever diverges from the one composition.
+        let toolchain =
+            crate::cli_run::emitted_closure_compile_host::probe_toolchain_identity_for_key()
+                .expect("probe the observed toolchain the fast lane folds on");
+        let fast_key = derive_key(&[], "dag/e", &tree).expect("derive the fast-lane key");
+        let fast_producer = &fast_key.axes[0];
+        assert_eq!(
+            fast_producer.0, "producer_compiler",
+            "axis 0 is the producer compiler"
+        );
+        // Restricted route: the SAME shared derivation, given the tree and the toolchain derive_key
+        // observed. The fast lane's axis must BE this value (hex-folded), not an independent recompose.
+        let restricted = derive_producer_identity_for_subject(&tree, &toolchain).unwrap();
+        assert_eq!(
+            fast_producer.1,
+            hex(restricted.as_bytes()),
+            "the fast lane's producer axis must be the one shared derivation (one composition, not two)"
+        );
+        // A changed whole source subject must rekey the FAST lane too, through the real derive_key.
+        std::fs::write(tree.join("src/v1/a.rs"), "fn a(){/*changed*/}").unwrap();
+        let changed_key = derive_key(&[], "dag/e", &tree).expect("rederive after change");
+        assert_ne!(
+            fast_key.axes[0].1, changed_key.axes[0].1,
+            "a changed whole source subject must rekey the fast lane"
+        );
+    }
+
+    // PINNED-OUTPUT CONTROL (L2a): the `gunbc compiler-identity` subcommand's body is
+    // `cli_run::compiler_identity_for_subject` = `derive_producer_identity_for_subject`. On a FIXED tree
+    // (src/v1/a.rs = "fn a(){}", Cargo.toml = "x") and a FIXED observed toolchain it must print exactly the
+    // fold's pinned output -- so the subcommand the route reaches via compute_exec is pinned to the one
+    // derivation, not to an independently recomputed value. PROVENANCE: sha256:9e22b7d0b51439f39ac6ff8197d850b928ac27dd9416eaf1944b2ae9fab71441
+    // is observe_whole_source_subject over those two fixed files (sorted rel/len/bytes SHA-256), folded by
+    // compiler_identity_from_causes(WholeSourceSubject{that digest}, "rustc 1.93.0; host: x86_64-unknown-linux-gnu").
+    #[test]
+    fn the_subcommand_body_prints_the_pinned_fold_output_for_a_fixed_tree() {
+        let tree = write_subject_tree("pin", &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
+        let identity = derive_producer_identity_for_subject(
+            &tree,
+            "rustc 1.93.0; host: x86_64-unknown-linux-gnu",
+        )
+        .unwrap();
+        assert_eq!(
+            identity, "sha256:9e22b7d0b51439f39ac6ff8197d850b928ac27dd9416eaf1944b2ae9fab71441",
+            "the subcommand body must print the pinned fold output for the fixed tree and toolchain"
+        );
+    }
+
+    // NEGATIVE CONTROL (side-chat P2-2): a manifest that exists but is NOT a regular file must REFUSE,
+    // never be silently omitted into a "successful" identity. Here Cargo.lock is a DIRECTORY. This is the
+    // red's target: restoring `path.is_file()` makes the directory fall through as absent and mint an
+    // identity, so this control goes green-when-it-must-not.
+    #[test]
+    fn a_manifest_that_is_not_a_regular_file_is_refused_not_silently_omitted() {
+        let tree = write_subject_tree(
+            "badmanifest",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        std::fs::create_dir(tree.join("Cargo.lock")).unwrap();
+        match derive_producer_identity_for_subject(
+            &tree,
+            "rustc 1.93.0; host: x86_64-unknown-linux-gnu",
+        ) {
+            Err(msg) => assert!(
+                msg.starts_with("NativeProductKeyInadmissible"),
+                "a directory where a manifest must be must refuse as Inadmissible, got {msg}"
+            ),
+            Ok(identity) => panic!(
+                "a directory manifest must not yield an identity; silently omitting it produced {identity}"
+            ),
+        }
+    }
+
+    // POSITIVE complement: PROVEN absence of the optional Cargo.lock stays optional (the pinned fixture
+    // relies on it), so a tree with no Cargo.lock still folds -- the refusal is only for inadmissible or
+    // unreadable inputs, never for a genuinely absent optional manifest.
+    #[test]
+    fn a_genuinely_absent_optional_manifest_still_folds() {
+        let tree = write_subject_tree(
+            "absentlock",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        assert!(
+            derive_producer_identity_for_subject(&tree, "tc").is_ok(),
+            "a genuinely absent optional manifest must not refuse"
+        );
+    }
+
+    // C4 DERIVE, NEVER PASS IN: the entry point takes only the tree to observe and the observed
+    // toolchain and returns their derived identity -- there is no parameter through which a caller
+    // could hand a chosen producer identity to the key. The result is a deterministic function of the
+    // observed inputs alone.
+    #[test]
+    fn the_producer_identity_is_derived_from_observation_not_passed_in() {
+        let tree = write_subject_tree("derive", &[("src/v1/a.rs", "1")]);
+        assert_eq!(
+            derive_producer_identity_for_subject(&tree, "tc").unwrap(),
+            derive_producer_identity_for_subject(&tree, "tc").unwrap(),
+            "the same observed inputs must give the same identity"
+        );
+        assert_ne!(
+            derive_producer_identity_for_subject(&tree, "tc").unwrap(),
+            derive_producer_identity_for_subject(&tree, "other").unwrap(),
+            "a different observed toolchain rekeys -- it is never a caller-spelled producer axis"
+        );
+    }
+
+    // C5 SIX AXES AND THE OBSERVED CAUSE: the folded key keeps all six PreMaterializationIdentity
+    // axes, and its producer_compiler axis is the whole-source-subject fold of the OBSERVED tree, not
+    // a value the caller supplied.
+    #[test]
+    fn the_producer_axis_is_the_whole_subject_fold_and_the_key_carries_six_axes() {
+        let tree = write_subject_tree("axes", &[("src/v1/a.rs", "x"), ("Cargo.toml", "y")]);
+        let toolchain = "tc";
+        let derived = derive_producer_identity_for_subject(&tree, toolchain).unwrap();
+        let k = assemble_key(AxisInputs {
+            producer_compiler: derived.clone(),
+            source_closure: "sc".into(),
+            toolchain: toolchain.into(),
+            build_configuration: "bc".into(),
+            entry: "dag/e".into(),
+        });
+        assert_eq!(
+            k.axes.len(),
+            6,
+            "all six PreMaterializationIdentity axes are preserved"
+        );
+        assert_eq!(k.axes[0].0, "producer_compiler");
+        assert_eq!(
+            k.axes[0].1,
+            hex(derived.as_bytes()),
+            "the axis is the whole-subject fold"
+        );
+    }
+
+    // C6 PERSISTED ARTIFACT: a committed compiler artifact carries the executable AND its build
+    // diagnostics together; a verified Hit returns both, so a stored compiler is never reduced to a
+    // bare binary that has lost the build that made it.
+    #[test]
+    fn a_committed_artifact_persists_the_executable_and_its_build_diagnostics() {
+        let root = scratch("persist");
+        let store = root.join("store");
+        let bin = root.join("bin");
+        std::fs::write(&bin, b"the-compiler-binary").unwrap();
+        let k = key("abcd");
+        let mut m = manifest_for(&k, b"the-compiler-binary");
+        m.warning_count = 2;
+        m.warning_headers = vec!["warning: unused".into(), "warning: dead".into()];
+        m.exit_status = 0;
+        commit(&store, &k, &bin, &m).unwrap();
+        match lookup(&store, &k) {
+            Lookup::Hit {
+                executable,
+                verified_bytes,
+                manifest,
+            } => {
+                assert_eq!(std::fs::read(&executable).unwrap(), b"the-compiler-binary");
+                // The verified bytes travel with the hit, so the restore writes them without re-reading
+                // or re-hashing the store — the same bytes, hashed once in `lookup`.
+                assert_eq!(verified_bytes, b"the-compiler-binary");
+                assert_eq!(manifest.warning_count, 2);
+                assert_eq!(manifest.warning_headers.len(), 2);
+                assert_eq!(manifest.binary_sha256, hex(b"the-compiler-binary"));
+            }
+            other => panic!("expected a Hit, got {other:?}"),
+        }
     }
 
     // Defect: a restored entry that fails verification stayed in place and the cold commit treated the

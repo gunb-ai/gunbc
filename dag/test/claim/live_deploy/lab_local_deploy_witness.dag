@@ -19,23 +19,11 @@ import gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }
 import gunbc.live_deploy.plan_serve_entry_verdict { record_plan_serve_entry_verdict_into, PlanCoveredRosterRows }
 import gunbc.live_deploy.local_deploy {
   live_deploy_local_route_gate, LocalRouteAdmitted, LocalRouteRefused,
-  live_deploy_local_apply_admitted, live_deploy_local_access, live_deploy_local_apply_name,
+  live_deploy_local_apply,
 }
 import gunbc.live_deploy.apply_receipt { live_deploy_transaction_refusal_path_for }
 import test.claim.live_deploy.deploy_release_fixture { deploy_witness_full_install_plan }
 import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
-
-// THE LOCAL LAB DEPLOY ROUTE (gunbc.live_deploy.local_deploy) AT ITS INTERFACES.
-// gunbc.design_ruling labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03.
-//
-// Each claim has one subject and one discriminating red, so a DID-NOT-HOLD names its defect:
-//   C1  the early route gate    RED: a ProdRisk apply at confined reach derives no witness.
-//   C5  read-back legs          RED: the substitution leaves a host-wide leg in place.
-//   X1  host-wide reach         RED: a host-wide leg is classed confined.
-//   C6  the verdict directory   RED: the producer probes a fixed directory, not the supplied one.
-//   C4  the refusal receipt     RED: a pre-swap refusal exits without writing its receipt.
-// The full lab plan is the real producer's (deploy_apply_plan_legs over the lab roster row), so C5 and
-// X1 read the legs a real lab apply would select from, not a designed list.
 
 fn lab_row() -> DesiredDeployment {
   srv1_lab_desired_deployment()
@@ -61,7 +49,6 @@ fn exit_reason(e: ProcessExit) -> String {
   }
 }
 
-// C1. The route refuses the prod-role row by the one witness decision and admits the lab row.
 test fn the_local_route_refuses_the_prod_role_row_and_admits_the_lab_row() -> Bool {
   let prod = match live_deploy_local_route_gate(route: "claim", deployment: srv1_production_desired_deployment()) {
     LocalRouteRefused { reason: r } => string_contains(s: r, pattern: "LocalRouteOwesAWitness")
@@ -74,8 +61,6 @@ test fn the_local_route_refuses_the_prod_role_row_and_admits_the_lab_row() -> Bo
   prod && lab
 }
 
-// C5. The lab's full plan carries host-wide legs; read back, none remain, and the apply effect over the
-// read-back legs owes no witness, so the selection runs them -- one per leg, in place.
 test fn a_lab_apply_that_reads_provisioning_back_owes_no_witness() -> Bool {
   let legs = lab_full_legs()
   let read_back = deploy_apply_legs_read_back_provisioning(legs: legs)
@@ -92,8 +77,6 @@ test fn a_lab_apply_that_reads_provisioning_back_owes_no_witness() -> Bool {
     }
 }
 
-// X1. A host-wide leg still derives a witness under TestRisk: performing provisioning is not a lab
-// deploy, whatever the deployment's class. And a ProdRisk deployment owes one even read back.
 test fn performing_host_provisioning_owes_a_witness_even_for_a_lab() -> Bool {
   let legs = lab_full_legs()
   let id = selected_deployment_spec(row: lab_row()).instance_id
@@ -102,9 +85,6 @@ test fn performing_host_provisioning_owes_a_witness_even_for_a_lab() -> Bool {
     && witness_required(e: deploy_apply_privileged_effect(instance_id: id, legs: deploy_apply_legs_read_back_provisioning(legs: legs), risk: ProdRisk))
 }
 
-// C6. The verdict producer probes and writes the directory it is handed. A missing directory refuses
-// naming that directory; a writable one admits the probe and the producer reaches its next refusal (an
-// empty row set) without compiling anything.
 data missing_verdict_dir: String = "/nonexistent/gunbc-lab-local-deploy-witness"
 
 test fn the_verdict_producer_uses_the_directory_it_is_handed() -> Bool {
@@ -123,21 +103,14 @@ test fn the_verdict_producer_uses_the_directory_it_is_handed() -> Bool {
   }
 }
 
-// C4. A local apply refused before the fold writes the typed refusal receipt naming this route. The
-// verdict directory has no document, so the pre-swap refuses (or the candidate is unobservable first);
-// neither arm reaches the fold, so nothing on the host is touched. The receipt is read back from the
-// path the route writes.
-test fn a_refused_local_apply_writes_its_refusal_receipt() -> Bool {
+test fn the_local_apply_route_is_retired_with_the_typed_dissolution() -> Bool {
   let row = lab_row()
-  let path = live_deploy_transaction_refusal_path_for(instance_id: instance_id_text(id: row.instance.instance_id))
-  let _ = Filesystem.Delete(path: path)
-  let exit = live_deploy_local_apply_admitted(deployment: row, access: live_deploy_local_access(), verdict_dir: missing_verdict_dir)
-  let read = Filesystem.Read(path: path)
-  let refused = match exit {
+  let exit = live_deploy_local_apply(instance_id: instance_id_text(id: row.instance.instance_id))
+  match exit {
     ExitSuccess => false
-    ExitFailure { code: _, reason: _ } => true
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "OperatorLocalDeployDissolved")
+        && string_contains(s: r, pattern: "nothing was observed or mutated")
+        && string_contains(s: r, pattern: "the CI dashboard_deploy transaction is the one deploy path")
   }
-  refused && read.success
-    && string_contains(s: read.content, pattern: live_deploy_local_apply_name)
-    && (string_contains(s: read.content, pattern: "PreSwapRefused") || string_contains(s: read.content, pattern: "CandidateUnobservable"))
 }

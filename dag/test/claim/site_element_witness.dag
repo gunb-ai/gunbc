@@ -81,12 +81,6 @@ import extdeps.languages.css.media_queries { coarse_pointer, media_condition_wir
 import gunbc.design.scale { scale_value_wire, font_sans }
 import gunbc.site.web_fonts { web_font_faces }
 
-// GUARDS FOR THE FRONTEND ELEMENTS. Each claim below reads one interface with a supplied fixture:
-// an element's markup function, an element's rules, the token block, the palette, a text role.
-// None renders a page. The ownership claims are guards over the registered element rules and the
-// specimen's layout rules; they do not make a second declaration of an element class unwritable,
-// they report one that reaches the registry.
-
 fn html(node: Fragment) -> String {
   render_html(serialize_html_source(node: node))
 }
@@ -95,7 +89,6 @@ fn has(s: String, pattern: String) -> Bool {
   string_contains(s: s, pattern: pattern)
 }
 
-// Card.
 test fn card_renders_its_edge_label_row_and_trailing_controls() -> Bool {
   let full = html(node: card(input: Card {
     edge: CardEdgeBar,
@@ -122,7 +115,6 @@ test fn card_rules_draw_the_measured_card() -> Bool {
     && has(s: css, pattern: ".el-card-label { margin: var(--space-0); font-family: var(--font-sans); font-size: var(--text-11); line-height: var(--leading-15); font-weight: 500; color: var(--issue-text); text-transform: uppercase; letter-spacing: var(--tracking-80) }")
 }
 
-// SectionHeading.
 test fn section_heading_formats_the_counts_it_is_given() -> Bool {
   html(node: section_heading(input: SectionHeading { text: "Acceptance criteria", count: SectionUncounted })) == "<h3 class=\"el-section-heading\">Acceptance criteria</h3>"
     && html(node: section_heading(input: SectionHeading { text: "Parent", count: SectionCounted { n: 1 } })) == "<h3 class=\"el-section-heading\">Parent (1)</h3>"
@@ -133,7 +125,6 @@ test fn section_heading_rule_is_the_section_heading_role() -> Bool {
   serialize_rules(rules: section_heading_rules()) == ".el-section-heading { margin: var(--space-8) var(--space-0); font-family: var(--font-sans); font-size: var(--text-13); line-height: var(--leading-18); font-weight: 700; color: var(--issue-text-dim); text-transform: none; letter-spacing: normal }"
 }
 
-// StatusChip.
 fn chip_is(status_html: String, form: String, label: String) -> Bool {
   status_html == join(["<span class=\"el-status-chip\" data-status-form=\"", form, "\">", label, "</span>"], "")
 }
@@ -159,7 +150,6 @@ test fn status_chip_rules_draw_the_measured_chip_and_its_three_forms() -> Bool {
     && has(s: css, pattern: ".el-status-chip[data-status-form=\"blocked\"] { --el-status-chip-ring: var(--status-blocked-ink);")
 }
 
-// Button.
 test fn button_renders_its_idiom_size_and_availability() -> Bool {
   html(node: button(input: Button { label: "Add", idiom: IssueButtonContainedPrimary, size: ButtonSmall, availability: IssueActionEnabled }))
       == "<button class=\"el-button\" type=\"button\" data-button-idiom=\"contained-primary\" data-button-size=\"small\">Add</button>"
@@ -180,8 +170,6 @@ test fn button_rules_draw_the_two_sizes_and_three_idioms() -> Bool {
     && has(s: css, pattern: ".el-button:focus-visible { outline: var(--border-2) solid var(--issue-action); outline-offset: var(--space-2) }")
 }
 
-// THE HIERARCHY ELEMENTS. The fixture nodes are planted here; no claim below reads a declared
-// roadmap row or renders a page.
 fn fx_node(slug: String, status: NodeStatus, priority: RoadmapPriority) -> NodePresentation {
   NodePresentation {
     slug: slug,
@@ -196,7 +184,6 @@ fn fx_derived(slug: String, status: IssueDisplayStatus) -> NodePresentation {
   fx_node(slug: slug, status: node_status_derived(status: status), priority: PriorityP2)
 }
 
-// Chip and PriorityMark.
 test fn chip_and_priority_mark_render_their_typed_inputs() -> Bool {
   html(node: chip(input: Chip { text: "shell-typed-invocation" })) == "<span class=\"el-chip\">shell-typed-invocation</span>"
     && html(node: priority_mark(input: PriorityMark { priority: PriorityP0, explanation: none })) == "<span class=\"el-priority-mark\" data-priority-form=\"solid\">P0</span>"
@@ -214,7 +201,6 @@ test fn chip_and_priority_mark_rules_draw_the_measured_marks() -> Bool {
     && has(s: mark_css, pattern: ".el-priority-mark[data-priority-form=\"solid\"] { border-color: var(--issue-action); background: var(--issue-action); color: var(--issue-on-action) }")
 }
 
-// NodeRow.
 test fn node_row_renders_title_priority_slug_and_status_from_the_presentation() -> Bool {
   let row = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-parent", status: node_status_derived(status: DisplayActive), priority: PriorityP1), place: NodeRowFlat, density: NodeRowDensityTable }))
   row == join([
@@ -249,11 +235,6 @@ test fn node_row_says_an_underived_status_is_unavailable() -> Bool {
     && has(s: row, pattern: "data-node-state=\"open\"")
 }
 
-// A row is drawn closed exactly when its presentation says the node is closed. For a planted
-// status that is the vocabulary's own predicate, and the claim walks the whole vocabulary, so a
-// status added to it is covered without an edit here. The two rows after it separate the closure
-// fact from the status word: a node the producer states is closed is drawn closed while shown as
-// Unknown, and a node shown as Done that the producer states is not closed is drawn open.
 fn row_state(status: NodeStatus) -> String {
   let row = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-any", status: status, priority: PriorityP2), place: NodeRowFlat, density: NodeRowDensityTable }))
   if has(s: row, pattern: "data-node-state=\"closed\"") && !has(s: row, pattern: "data-node-state=\"open\"") { "closed" }
@@ -291,7 +272,6 @@ test fn node_row_header_and_rules_draw_the_table_density() -> Bool {
     && has(s: css, pattern: ".el-node-row-children { font-family: var(--font-sans); font-size: var(--text-12); line-height: var(--leading-16); font-weight: 500; color: var(--issue-text-dim); text-transform: none; letter-spacing: normal; flex: none; color: var(--issue-action-ink); text-decoration: none; white-space: nowrap }")
 }
 
-// RelationTable.
 fn fx_relation(kind: RelationKind, nodes: List<NodePresentation>, undeclared: List<String>) -> NodeRelation {
   NodeRelation {
     kind: kind,
@@ -352,7 +332,6 @@ test fn relation_table_rules_style_the_table_and_no_row_internals() -> Bool {
     && !has(s: css, pattern: ".el-section-heading")
 }
 
-// NodeChain.
 fn fx_chain(levels: Int) -> NodeChain {
   let slugs: List<String> = ["l1", "l2", "l3", "l4", "l5", "l6", "l7"]
   let ancestors = map(slugs.take(n: levels - 1), slug => fx_derived(slug: slug, status: DisplayActive))
@@ -374,9 +353,6 @@ test fn node_chain_lists_every_level_as_a_titled_link_ending_in_the_current_node
     && chain_html(levels: 1) == "<nav class=\"el-node-chain\" aria-label=\"Issue hierarchy\" data-chain-state=\"rooted\"><ol class=\"el-node-chain-levels\"><li class=\"el-node-chain-level\"><span class=\"el-node-chain-current\" aria-current=\"page\" title=\"Title of self\" aria-label=\"self: Title of self\">self</span></li></ol></nav>"
 }
 
-// Every level of a chain is in the rendered chain as a link (or as the current node), at every
-// length. A chain folds only past the unfolded limit, and a folded chain states how many levels
-// the fold holds: all of them but the first and the last two.
 fn chain_keeps_every_level(levels: Int) -> Bool {
   let h = chain_html(levels: levels)
   let links = count(split(s: h, delimiter: "<a class=\"el-node-chain-link\"")) - 1
@@ -418,7 +394,6 @@ test fn node_chain_rules_draw_one_chip() -> Bool {
     && has(s: css, pattern: ".el-node-chain-fold-count:focus-visible { outline: var(--border-2) solid var(--issue-action); outline-offset: var(--space-2) }")
 }
 
-// Tokens. The adopted values are the rulings of the element spec (R3 and section 1).
 test fn element_tokens_carry_the_adopted_radius_and_heights() -> Bool {
   let css = serialize_decls(decls: element_token_decls())
   has(s: css, pattern: "--radius-4: 4px")
@@ -448,7 +423,6 @@ test fn element_tokens_add_only_what_the_shared_scale_lacks() -> Bool {
     && count(split(s: css, delimiter: "--leading-18:")) == 2
 }
 
-// Text roles.
 fn role_css(decls: List<CssDecl>) -> String {
   serialize_decls(decls: decls)
 }
@@ -469,7 +443,6 @@ test fn text_roles_control_title_identifier_and_code() -> Bool {
     && role_css(decls: element_text_decls(role: ElementCode)) == "font-family: var(--font-code); font-size: var(--text-13); line-height: var(--leading-18); font-weight: 400; color: var(--issue-code-ink); text-transform: none; letter-spacing: normal"
 }
 
-// Palette.
 test fn palette_day_is_the_measured_light_palette_with_the_link_adoption() -> Bool {
   let css = serialize_decls(decls: palette_decls(night: false))
   has(s: css, pattern: "--issue-text: #202124")
@@ -494,8 +467,6 @@ test fn palette_night_is_the_measured_dark_palette() -> Bool {
     && has(s: css, pattern: "--issue-leading-bar: #1a73e8")
 }
 
-// Colours are approved as pairings: the action colour clears AA for body-size text on a card and
-// not on the ground, which is why link-coloured text on the ground takes the link slot.
 fn pairing_clears_text_aa(figure: Srgb8, ground: Srgb8) -> Bool {
   match grade_pairing(figure: Swatch { name: "figure", color: figure }, ground: Swatch { name: "ground", color: ground }) {
     Present { value: p } => grade_rank(g: p.grade) >= grade_rank(g: TextAa)
@@ -509,7 +480,6 @@ test fn link_pairing_on_the_ground_clears_aa_where_the_action_colour_does_not() 
     && !pairing_clears_text_aa(figure: palette_day(slot: SlotAction), ground: palette_day(slot: SlotGround))
 }
 
-// The specimen route.
 fn live_table_or_empty() -> ServedRouteTable<RoadmapServeHandler> {
   match roadmap_serve_route_table_build() {
     ServedRouteTableBuilt { table: t } => t
@@ -526,14 +496,6 @@ test fn specimen_route_selects_the_specimen_handler() -> Bool {
   }
 }
 
-// EVERY REGISTERED ELEMENT HAS ITS SPECIMEN. Which sections an element has is a total match over
-// the element identity (gunbc.site.element.styles SiteElement) that the registry rows are also a
-// match over, so a registry row that names no sections does not compile (the language's red for
-// that state is test.claim.match_exhaustiveness_coproduct_witness
-// w_cross_module_provider_growth_reports_one_non_exhaustive). What is still writable is an element
-// mapped to no section, and a section that draws something other than its element: the first is a
-// join over the registry, the second is one rendered section per claim, each carrying its
-// element's class. Both have a red below.
 fn every_element_has_a_section(sections_of: fn(SiteElement) -> List<SpecimenSection>) -> Bool {
   all(site_elements, e => count(sections_of(e)) > 0)
 }
@@ -562,9 +524,6 @@ test fn specimen_draws_the_node_row() -> Bool { section_draws(section: SpecimenN
 test fn specimen_draws_the_relation_table() -> Bool { section_draws(section: SpecimenRelationSection, element: SiteRelationTable) }
 test fn specimen_draws_the_node_chain() -> Bool { section_draws(section: SpecimenChainSection, element: SiteNodeChain) }
 
-// The build meter's two sections are strips of named fixtures, each fixture drawn by the meter
-// element (specimen_meter_node). A whole section costs as much as its meters together, so the
-// sections are checked as the element's and non-empty, and each fixture is drawn on its own claim.
 test fn specimen_meter_sections_are_the_build_meters() -> Bool {
   any(specimen_element_sections(element: SiteBuildMeter), s => s == SpecimenPoseSection)
     && any(specimen_element_sections(element: SiteBuildMeter), s => s == SpecimenMeterSection)
@@ -572,10 +531,6 @@ test fn specimen_meter_sections_are_the_build_meters() -> Bool {
     && count(specimen_more_fixtures) > 0
 }
 
-// A fixture is drawn by the meter's own drawing (build_meter_art) over the fixture's view. The
-// summary's revision is a content hash over every recorded round, the most expensive part of a
-// forty-round fixture and no part of what it draws, so it is not paid here; specimen_meter_node
-// with its summary is exercised by the field list claim and the meter's own witnesses.
 fn fixture_draws_the_meter(fixture: SpecimenMeterFixture) -> Bool {
   has(s: html(node: build_meter_art(view: specimen_meter(fixture: fixture).view)), pattern: "class=\"el-build-meter-art\"")
 }
@@ -592,14 +547,11 @@ test fn specimen_meter_refused_draws_the_build_meter() -> Bool { fixture_draws_t
 
 test fn specimen_draws_the_field_list() -> Bool { section_draws(section: SpecimenFieldListSection, element: SiteFieldList) }
 
-// The reds for the per-section claims: a section that is not one of the element's is reported,
-// and so is a section whose markup is hand-built rather than drawn by the element.
 test fn a_section_that_does_not_draw_its_element_is_reported() -> Bool {
   !section_draws(section: SpecimenChipSection, element: SiteStatusChip)
     && !node_draws(node: el_attrs("div", [], [txt("a hand-built chip")]), element: SiteChip)
 }
 
-// Ownership guards.
 fn style_selectors(style: ElementStyle) -> List<String> {
   map(style.rules, r => rule_selector(rule: r))
 }
@@ -631,8 +583,6 @@ test fn a_rule_reaching_into_another_element_is_reported() -> Bool {
     && !styles_have_one_owner_each(styles: [ElementStyle { class_name: "el-card", rules: [stolen] }, ElementStyle { class_name: "el-button", rules: [] }])
 }
 
-// The hierarchy elements are rows of the same registry, so the claims above already read them;
-// these name them, and plant the reaches a composing element or a page could be tempted into.
 test fn the_hierarchy_elements_are_registered_and_guarded() -> Bool {
   let names = map(element_styles(), s => s.class_name)
   let table_styling_a_row = StaticRule { selector: RawSelector { text: ".el-relation-table .el-node-row-cell" }, decls: [decl(prop: Padding, value: "0")] }
@@ -655,9 +605,6 @@ test fn element_rules_carry_no_literal_colour_or_raw_length() -> Bool {
     && count(untokened_length_decls(rules: element_rules())) == 0
 }
 
-// FieldList. Each value arm is supplied directly (no producer runs): every arm that shows text
-// draws it as ONE single-line text element carrying the full value in `title`, and a value the
-// caller abbreviated keeps its full text in the DOM for assistive technology.
 fn field_html(value: FieldValue) -> String {
   html(node: field_list(input: FieldList { rows: [FieldRow { label: "Field", value: value }] }))
 }
@@ -686,15 +633,11 @@ test fn field_list_value_arms_render_one_single_line_value_with_the_full_text_in
     && has(s: field_html(value: FieldAction { text: "3 issues", attributes: [] }), pattern: "<button class=\"el-field-list-action\" type=\"button\" title=\"3 issues\">3 issues</button>")
 }
 
-// An absent value draws "--" and nothing else visible, with its reason in `title` and as the text
-// assistive technology reads; the mark itself is hidden from it.
 test fn field_list_absent_value_renders_the_mark_with_its_reason() -> Bool {
   field_html(value: FieldAbsent { reason: "Not recorded" })
     == "<dl class=\"el-field-list\"><div class=\"el-field-list-row\" data-field-value=\"absent\"><dt class=\"el-field-list-label\">Field</dt><dd class=\"el-field-list-value\"><span class=\"el-field-list-text el-field-list-absent\" title=\"Not recorded\"><span aria-hidden=\"true\">--</span><span class=\"el-field-list-assistive\">Not recorded</span></span></dd></div></dl>"
 }
 
-// The rules draw the measured sidebar: a fixed label column clamped as measured, one row pitch,
-// the Label and Body roles, and single-line values cut with an ellipsis.
 test fn field_list_rules_draw_one_pitch_a_fixed_label_column_and_single_line_values() -> Bool {
   let css = serialize_rules(rules: field_list_rules())
   has(s: css, pattern: ".el-field-list { display: grid; grid-template-columns: var(--w-field-label-max) minmax(0, 1fr); column-gap: var(--space-10);")
@@ -705,9 +648,6 @@ test fn field_list_rules_draw_one_pitch_a_fixed_label_column_and_single_line_val
     && has(s: css, pattern: ".el-field-list-face { display: inline-flex; flex: none; width: var(--h-field-avatar); height: var(--h-field-avatar); border-radius: var(--radius-999)")
 }
 
-// The ownership guard reads the field list as a registered element: its rules name only its own
-// classes, a page rule reaching into a row is reported, and the field list may compose the status
-// chip and the build meter without styling either.
 test fn field_list_is_registered_and_guarded() -> Bool {
   let reach = StaticRule { selector: RawSelector { text: ".issue-rail .el-field-list-value" }, decls: [decl(prop: Padding, value: "0")] }
   let into_chip = StaticRule { selector: RawSelector { text: ".el-field-list-summary .el-status-chip" }, decls: [decl(prop: Padding, value: "0")] }
@@ -717,9 +657,6 @@ test fn field_list_is_registered_and_guarded() -> Bool {
     && !styles_have_one_owner_each(styles: [ElementStyle { class_name: "el-field-list", rules: [into_chip] }, ElementStyle { class_name: "el-status-chip", rules: [] }])
 }
 
-// The specimen's fixture holds every arm the rail uses and the long values that used to wrap. The
-// arms are read from the fixture's rows by the element's own key, so no second rendering of the
-// fixture is paid for here: specimen_draws_the_field_list renders it.
 test fn specimen_field_list_fixture_covers_the_rail_cases() -> Bool {
   let rows = specimen_field_list_fixture().rows
   let keys = map(rows, r => field_value_key(value: r.value))
@@ -736,10 +673,6 @@ test fn specimen_field_list_fixture_covers_the_rail_cases() -> Bool {
     })
 }
 
-// EVERY PRIORITY IS THE SAME BOX. The one rule that sets geometry (size, padding, border width,
-// alignment) names the element's class alone, and each form's rule may set only colours: the
-// border's colour, the fill and the ink. So no priority can move its label's left edge, and the
-// column is aligned by construction. A form rule that changed a length is reported.
 fn colour_only(decls: List<CssDecl>) -> Bool {
   all(decls, d => any(["border-color", "background", "color"], n => css_property_wire(p: d.prop) == n))
 }
@@ -752,10 +685,6 @@ test fn every_priority_mark_has_the_same_geometry() -> Bool {
     && count(priority_mark_rules()) == 4
 }
 
-// ACCEPTED AND WITHHELD ARE STATUSES, NOT ABSENCES. A node the acceptance authority lists draws the
-// Accepted chip in the filled form Done uses and reads closed; one the plan withholds draws the
-// Withheld chip in the quiet form and reads open; only a node no authority establishes says its
-// status is unavailable.
 test fn accepted_and_withheld_draw_their_own_chips() -> Bool {
   let accepted = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-acc", status: NodeStatusAccepted, priority: PriorityP2), place: NodeRowFlat, density: NodeRowDensityTable }))
   let withheld = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-wh", status: NodeStatusWithheld, priority: PriorityP2), place: NodeRowFlat, density: NodeRowDensityTable }))
@@ -766,10 +695,6 @@ test fn accepted_and_withheld_draw_their_own_chips() -> Bool {
     && has(s: unknown, pattern: "Status unavailable")
 }
 
-// RULING R2 THROUGH THE TOKENS. Title and Control set the Google Sans stack, Code the generic
-// monospace family, and every other role the Roboto stack. Each stack, quotes aside, is the
-// product's measured stack, and its first family is one the served stylesheet declares
-// (gunbc.site.web_fonts), so no role can name a face the page does not load.
 fn role_font(role: ElementText) -> String {
   serialize_decls(decls: element_text_decls(role: role).take(n: 1))
 }
@@ -797,12 +722,6 @@ test fn text_roles_set_the_served_faces_through_the_family_tokens() -> Bool {
     && replace(s: body, from: "'", to: "") == issue_tracker_visual_tokens.font_body
 }
 
-// R3 UNDER A COARSE POINTER. Every interactive control the elements draw (the buttons, the links of
-// NodeRow, NodeChain and FieldList, the disclosure summaries and the meter's link) takes the touch
-// target, the field list keeps one pitch, and nothing else is conditioned: a chip, a status or a
-// priority takes no rule. The rules are read from the registry every page serializes
-// (element_rules), each conditioned selector exactly once, and the fine-pointer rule a condition
-// overrides comes before it.
 fn coarse_rules(rules: List<BuildRule>) -> List<BuildRule> {
   filter(rules, r => match r {
     MediaRule { condition, selector: _, decls: _ } => media_condition_wire(c: condition) == media_condition_wire(c: coarse_pointer)

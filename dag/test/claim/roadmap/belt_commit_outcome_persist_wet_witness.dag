@@ -1,11 +1,6 @@
 module test.claim.roadmap.belt_commit_outcome_persist_wet_witness
 
-// THE COMMIT STEP'S OUTCOME WRITE IS CHECKED. The step's settlement is the durable fact the worktree release reads
-// (gunbc.roadmap.roadmap_attempt_worktree_claim), so a write that fails must not return the outcome as if it had
-// settled. Run for real over an instance whose attempt state directory does not exist, so the write cannot succeed.
-// On the local-repo wet lane with the exclusion row in gunbc.ci.ci_layer_roots naming the temp-directory write.
-
-import std.logic { Bool }
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { String, FilePath, NonEmptyStr }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.shell
@@ -24,6 +19,7 @@ fn instance_at(dir: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "persist-wet" as NonEmptyStr),
     instance_id: "persist-wet" as NonEmptyStr,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: dir as FilePath,
     serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,

@@ -88,40 +88,6 @@ type MergeAdmissionReceipt {
   conclusion: CheckConclusion
 }
 
-// THE FOURTH ARM IS THE LIVE ONE, AND IT IS WEAKER THAN THE ARM THIS REPOSITORY HAS BEEN CALLING
-// LIVE. `gunbc.merge_lifecycle` and `test.claim.merge_lifecycle_interleaving_witness` both name
-// `PerPrGateOnly` as "the live policy -- GitHub strict_required_status_checks false, no queue",
-// and that reading is refuted by measurement rather than by argument. `PerPrGateOnly` requires a
-// SUCCESS receipt minted for the exact head; a head with no receipt is refused under it, because
-// `merge_enabled` folds from `false`. GitHub's required-status-checks rule decides on the check
-// runs that HAVE REPORTED at the instant the merge call is made: a required context with no check
-// run yet is `expected`, not `failing`, and the merge is admitted. ABSENCE OF EVIDENCE IS READ AS
-// ABSENCE OF FAILURE -- the empty-observation narrow gunbc.design_argument::fail_closed names, sitting one level
-// above the ruleset read where `gunbc.repo.repo_ruleset` already refuses it.
-//
-// MEASURED, NOT INFERRED, AND THE RULESET IS NOT DRIFTED. Ruleset 16178731 reads back exactly as
-// `desired_ruleset_*` declares it -- `active`, `~DEFAULT_BRANCH`, one required context
-// (`witnesses`, integration 15368), `current_user_can_bypass: never` -- so this is the CONVERGED
-// state admitting the merge, not a configuration that slipped. gunbc#10236 pushed head
-// d8cd3034 at 19:49:33Z on 2026-09-03, GitHub created its `witnesses` run at 19:49:40Z, and the
-// pull request merged at 19:49:43Z: THREE SECONDS after the run was created and before any job of
-// it reported. That run then concluded, and both `required-witnesses-build` and
-// `required-witnesses-floor` reported FAILURE on the head that had already landed on main as
-// cfe19ea7. The window is not a corner: over the forty most recently merged pull requests, six
-// carried no `witnesses` run that had COMPLETED SUCCESSFULLY on their own head before their
-// `merged_at`. THE FIGURES ARE TRANSCRIBED under the same declared exception
-// `std.evaluation_budget` takes for a cross-run divergence: the subject is a relation between a
-// push timestamp, a run-creation timestamp and a merge timestamp across three GitHub endpoints,
-// and no producer in this repository joins them -- building that join is this row's next rung, not
-// its precondition.
-//
-// WHY IT IS A FOURTH ARM RATHER THAN A REWORDING OF THE FIRST. The two policies disagree on
-// exactly one input -- the ABSENT receipt -- and agree on every present one, so collapsing them
-// would erase the only distinction that matters here and leave the stale-base analysis (which is
-// about a receipt that EXISTS at an older base) reading as if it covered a merge with no receipt
-// at all. They are different facts with different remedies: the stale-base half is priced,
-// operator-ruled debt awaiting a merge queue, while this half is closed by the queue too but is
-// ALSO closed by anything that makes a required context's absence blocking.
 type AdmissionPolicy
   = PerPrGateOnly
   | RequireUpToDateBase
@@ -415,35 +381,6 @@ type CheckCoverage
       required_roster: ContentHash
     }
 
-// CHECK COVERAGE IS A TOTAL CLASSIFICATION OVER AN EXPLICIT SUBJECT UNIVERSE (operator mandate
-// 2026-08-01). The subject is (required PR head, required gate-roster identity, nonempty required
-// gate population). No check runs is CheckCoverageAbsent, never an empty list that all() can call
-// green. A run still executing is Running. A dependency stop is Stopped and carries both the
-// completed and UNEXECUTED populations plus a cause, so batch-1 drift stopping the witness batches
-// cannot masquerade as a witness verdict. Complete is the only arm admission examines for success.
-// Stale carries both observed and required identities; it is not repaired by relabeling the
-// observation. Adding a coverage state requires a new coproduct arm and turns every exhaustive
-// consumer red until classified — unclassified is structurally unavailable.
-
-// BOUNDARY, NOT AN END-TO-END CLOSURE CLAIM. This module is the repository's admission authority
-// and now makes the correct semantics representable and executable. The live fail-open observed
-// 2026-08-01 was in the external dashboard readout: it reported no failing or pending checks with
-// ok=true when the healed head had NO run. That consumer is ctrl session-dashboard:
-// scripts/session-dashboard/lib/summarize_checks.mjs supplies the check classification consumed by
-// pr_merge_ready_digest.mjs and server.mjs. It lives outside this repository and is not changed
-// here. Until it conforms to classify_check_coverage_admission, the operational rule is stricter
-// than its readout: never merge unless an executing run explicitly names the current PR head and
-// reaches every required witness; an auto-heal head with no subsequent run is untested.
-
-// ADOPTION IN FLIGHT, NOT COMPLETE (observed 2026-08-01). gunb-ai/ctrl PR #1922, Adopt gunbc
-// exact-head CI admission semantics in dashboard checks, is OPEN, non-draft, and mergeStateStatus
-// CLEAN. It maps CANCELLED runs to superseded rather than failed, an empty check rollup to none
-// rather than passing, and permits the merge gate only when checksState is passing. This receipt
-// closes only after #1922 is merged AND the live session-dashboard consumer is observed reading
-// those semantics. gunbc records that external obligation but does not own or claim completion of
-// the ctrl change. The repeated cancelled-run false negatives observed while validating gunbc PR
-// #7544 are the live symptom this adoption removes.
-
 type CheckCoverageAdmissionVerdict
   = CheckCoverageAdmitted
   | CheckCoverageDeniedAbsent { required_head: CommitSha, required_roster: ContentHash }
@@ -686,51 +623,6 @@ fn classify_merge_admission_verdict(
   }
 }
 
-// ATTEMPT SCOPE (ruling 2026-07-30): the receipt carries the walk-attempt identity in the PAYLOAD,
-// not just the path, and the gate requires receipt.attempt_id == current — path identity alone is
-// not enough, because a misrouted read must fail on the content too. A receipt from another attempt
-// is neither stale nor fresh: it is NOT THE SUBJECT, so MergeDeniedWrongAttempt is checked FIRST,
-// before conclusion, base, and roster — asking whether a foreign receipt's base is current would be
-// answering a question about the wrong run. The identity derives from GITHUB_RUN_ID +
-// GITHUB_RUN_ATTEMPT + GITHUB_JOB on GitHub; non-GitHub execution must supply GUNBC_WALK_ATTEMPT_ID
-// explicitly or the walk-side composition refuses — never a silent constant like a bare local,
-// which would make every local run one attempt and the wrong-attempt refusal unreachable off CI.
-// Deleting or recreating the attempt directory at walk start remains hygiene; correctness never
-// depends on cleaning a shared path.
-
-// The tested base tree is a GitObjectId, not a ContentHash. DESIGN's own gunbc.design_argument::single_authority residue records that
-// ContentHash is one brand over two unrelated hash families (structural fnv1a64 fingerprints and
-// cited cryptographic digests) with no modeled discriminant; a Git tree object id is a THIRD
-// domain, and admitting it into the same brand would let a gate-roster structural fingerprint
-// inhabit the tested-tree field and typecheck. extdeps.git.object_store.GitObjectId is the existing
-// single authority and already models the SHA-1/SHA-256 repository-format transition, so this
-// grounds on it rather than minting a GitTreeOid nickname beside it (gunbc.design_argument::single_authority). Equality and the
-// validating textual constructors live THERE, not here: both are generic Git behaviour, and holding
-// them in this consumer was a fork this module briefly carried (review 2026-07-30).
-
-// tested_base_commit_sha REPLACES a tested_base_tree_hash and CLOSES A FALSE-ADMIT ARM; see gunbc.merge_admission_subject TestedSubject
-// for the executed demonstration. In short: a three-way merge reads the MERGE BASE, which ancestry
-// fixes and a tree does not, so head + base TREE cannot determine the merge result. A base that
-// cherry-picks the PR and reverts it returns to the same tree at a different commit, moves the merge
-// base, and changes what the merge produces -- while every comparison here passed.
-//
-// THE TREE OPERAND IS REPLACED, NOT JOINED. A commit determines its tree, so carrying both would be
-// two representations of one fact -- the gunbc.design_argument::single_authority violation, committed by the change that exists to close
-// a gunbc.design_argument::single_authority-shaped hole. Measured before removing: no live consumer read the V2 tree for anything but its
-// own comparison (its one other use was a format oracle decoding the observed tree FOR that
-// comparison), so the field, a ShowTree observation, and a decode step left together.
-//
-// THE MERGE-TREE IDENTITY CORRECTLY STAYS OUT, with one condition that would reopen it: the merge
-// result is derivable from (head, base commit) only while the merge STRATEGY is fixed. If the
-// strategy ever becomes variable, or a merge is resolved by hand, that derivation breaks and the
-// tested RESULT identity becomes a real fact needing its own operand.
-//
-// THE TYPE KEEPS ITS V2 NAME WHILE THE WIRE TAG GOES TO v3, and the skew is deliberate rather than
-// an oversight. The name marks the receipt GENERATION -- the one that binds attempt and subject,
-// as against v1 which bound neither -- and gaining an operand refines that generation rather than
-// starting a new one. The wire tag marks the ENCODING, whose arity changed, and it must move so a
-// stale wire refuses on its tag instead of mis-binding by position. Two different questions, so the
-// two numbers are not required to agree.
 type MergeAdmissionReceiptV2 {
   attempt_id: WalkAttemptId
   pr_number: Int?
@@ -740,24 +632,6 @@ type MergeAdmissionReceiptV2 {
   conclusion: CheckConclusion
 }
 
-// THE GATE CONSUMES THE CAPTURED SUBJECT, not merely a self-describing receipt (review 2026-07-30).
-// The v2 receipt carried tested_head_sha from the start, and nothing read it: the classifier
-// checked attempt, conclusion, base, roster, so a receipt was free to RESTATE which subject it
-// allegedly certified and be believed. The subject is captured before the floor runs and is the
-// independent fact; the receipt is the floor's claim about it. Three bindings are therefore
-// required BEFORE any freshness question — same attempt, same head, same base tree — and a mismatch
-// is MergeDeniedSubjectMismatch, its own state: the receipt is well-formed and from this attempt,
-// but it describes work on something other than what was captured, which is neither staleness (a
-// fact about the world moving) nor a wrong attempt (a fact about which run). Asking whether such a
-// receipt's base is current would be answering a question about the wrong subject, which is exactly
-// why WrongAttempt is first and SubjectMismatch is second.
-
-// BOTH COMPARISONS GAIN THE COMMIT OPERAND, AND NEITHER COLLAPSES INTO THE OTHER. The subject
-// binding asks "does this receipt describe the subject we captured"; the staleness check asks "has
-// the base moved since". They differ in what they are evidence about -- a receipt from another
-// subject is not stale, it is not the subject -- so each needs the ancestry operand separately:
-// without it the first admits a receipt describing a different base commit, and the second admits a
-// base that moved to a same-tree commit.
 fn classify_merge_admission_verdict_v2(
   current_attempt_id: WalkAttemptId,
   tested_subject: TestedSubject,
@@ -794,16 +668,6 @@ fn merge_admission_verdict_label(v: MergeAdmissionVerdict) -> String {
     MergeDeniedSubjectMismatch => "receipt describes a different head or base tree than this attempt captured — not the subject; re-run CI"
   }
 }
-
-// STAGED INVOCABLE ENTRY, NOT A LIVE CONSUMER (review 46238, incident 2026-08-01).
-// gunbc.instruments.merge_admission_current_context can fetch the current merge target, read attempt-scoped
-// TestedSubject and MergeAdmissionReceiptV2 wires, and classify them against
-// current_gate_roster_hash, but no production path invokes the entry and no production path mints
-// either V2 wire. It therefore closes no runtime admission gap today. What IS delivered and
-// executing is the discovery-corpus control pair: classify_merge_admission_verdict_v2 refuses a
-// receipt carrying a synthetic changed-roster hash against the current roster, and admits a receipt
-// minted under the current roster. A correctly computed but uninvoked verdict is staging, not a
-// warning and not a wall.
 
 fn merge_admission_verdict_would_block(v: MergeAdmissionVerdict) -> Bool {
   match v {
@@ -849,29 +713,6 @@ fn receipt_is_admissible(
   }
 }
 
-// THE RECEIPT IS OPTIONAL BECAUSE THE INPUT IS, AND THAT IS THE WHOLE OF WHAT THE OUTER MATCH
-// ADDS. A head may have no receipt at all -- nothing has reported yet, or for this event the
-// reporting job never runs -- and that is not a degenerate case to seed past, it is the state the
-// live policy and `PerPrGateOnly` DISAGREE ON and agree on no other. Taking a total
-// `MergeAdmissionReceipt` here forced the empty answer somewhere else, and the only somewhere else
-// available was a fold seed in `gunbc.merge_lifecycle` `merge_enabled` -- `init: false`, one
-// caller-local constant answering for all four policies. That constant was the SAFE answer and the
-// WRONG MODEL, which is the one case where a conservative default costs something: it made the live
-// behavior unrepresentable, so no witness could go red on it, and this repository named a policy
-// stronger than the live one as live for two months.
-//
-// STATED AS ONE PREDICATE OVER THE COMPLETE DOMAIN RATHER THAN TWO, deliberately, and an earlier
-// revision of this change got it wrong the other way (codex review 59477 on gunbc#10280 caught it).
-// A separate `policy_admits_absent_receipt(policy) -> Bool` beside the coproduct is a second,
-// weaker spelling of the variant the policy already carries -- the same objection
-// `gunbc.rung_drop` `standing_rung_drops` records against a reusable `RungDropStanding -> Bool`
-// accessor, and every later caller reaches for the Bool instead of the arm it came from. There is
-// one admission decision; making it total over its real input is not a new authority.
-//
-// THE THREE FALSE ARMS ARE NOT A DEFAULT. Each is the same claim its `Present` arm makes: admission
-// is derived FROM a receipt, so with nothing to derive it from the merge is refused.
-// `ReportedContextsAtMergeInstant` derives admission from what has REPORTED instead, and nothing
-// having reported is not a report of failure.
 fn policy_admits(
   policy: AdmissionPolicy,
   receipt: MergeAdmissionReceipt?,
@@ -902,4 +743,3 @@ fn policy_admits(
       }
   }
 }
-

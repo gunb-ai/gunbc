@@ -1,13 +1,8 @@
 module test.claim.roadmap.roadmap_belt_recapture_wet_witness
 
-// THE RECAPTURE PRODUCER, EXECUTED AGAINST A REAL GIT WORKTREE AND A REAL PROJECT ENVELOPE.
-// Recapture's mint seeds an empty project envelope (first guarded save from absence) then persists
-// the candidate against that write's generation. A planted capture of the worker commit is
-// required for the mint to proceed; a clean checkout of a different commit refuses.
-
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptDirectoryRoot, attempt_state_directory_text }
 import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worktree_path_for_instance }
-import std.logic { Bool }
 import std.algebra { string_contains }
 import std.types { String, FilePath, NonEmptyStr, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -51,6 +46,7 @@ fn fresh_instance(tag: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: join(["recapture-wet-", tag], "") as NonEmptyStr),
     instance_id: join(["recapture-wet-", tag], "") as NonEmptyStr,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: dir as FilePath,
     serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
@@ -147,8 +143,6 @@ fn commit_step_settled(instance: HostDashboardInstance) -> Bool {
   }
 }
 
-// The witness asks the step's admission the way every direct route does (G4); the fixture instance is not paused,
-// so the admission is the gate's pass and the recapture below is the production one.
 fn recapture_admitted_run(instance: HostDashboardInstance, project_key: String, node_id: String, attempt_key: String) -> BeltRecapture {
   match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     AttemptStepWithheld { withheld } => RecaptureRefused { detail: work_withheld_text(w: withheld) }
@@ -264,9 +258,6 @@ test fn a_capture_claiming_this_head_stored_under_another_basename_refuses_by_re
   refused && cleaned.success
 }
 
-// THE TRUST WALL STAYS WITNESSED: a standalone `git init` checkout at the attempt's worktree path is
-// not the belt's linked worktree, so belt_commit_git_trust refuses it and the fold stops at its first
-// git step. The fixture the three claims above plant is a linked worktree precisely because of this.
 test fn a_standalone_repository_at_the_attempt_worktree_is_refused_by_the_git_trust_wall() -> Bool {
   let instance = fresh_instance(tag: "standalone")
   let worktree = dispatch_worktree_path_for_instance(
@@ -296,9 +287,6 @@ test fn a_standalone_repository_at_the_attempt_worktree_is_refused_by_the_git_tr
   refused && cleaned.success
 }
 
-// MUTATION CONTROL FOR THE TWO ABSENT-CAPTURE CLAIMS: the exact absent detail is earned by the commit
-// step's settlement OF THIS HEAD. A record settled at another head, or none, is a capture still owed,
-// a different refusal; so the claims above cannot pass by refusing for any reason at all.
 test fn a_commit_step_settled_at_another_head_leaves_the_capture_owed_not_absent() -> Bool {
   let instance = fresh_instance(tag: "other-head")
   let worktree = plant_worktree(instance: instance)

@@ -1,0 +1,39 @@
+module gunbc.recurring_failure_mode.a_compiled_shell_leg_runs_past_its_declared_wall_deadline
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { AtCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+
+data a_compiled_shell_leg_runs_past_its_declared_wall_deadline: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_compiled_shell_leg_runs_past_its_declared_wall_deadline" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: Mitigatable },
+    standing: AtCeiling {
+      rung: MechanicallyPreventable,
+      ceiling_reason: "mechanically preventable, and this is the honest ceiling, not an unbuilt one. The bound is a mechanical property of the lowering -- child in its own process group, one timer armed from the declared wall_deadline field, the whole group killed at it -- which is exactly what the interpreter already does; witnessed by EXECUTION on the compiled lowering (see receipts and evidence). It is NOT structurally guaranteed, unchanged from the stall's ceiling: a transport may still declare no wall_deadline at all (a leg with no ceiling runs unbounded on BOTH paths), and a killed process group can leave a detached grandchild (the residual on BOTH paths). Raising the ceiling would be the false claim the retired stall's own lines 35-40 refused." as NonEmptyStr,
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: a compiled program whose transport declares `wall_deadline` as Present ran over a command that outlived that ceiling; the compiled lowering armed no timer, so the leg ran to the command's own completion and the operation answered the overrun channel false and never reported the ceiling it had declared. The interpreter enforced the same declaration; the compiled target did not, and nothing said so. The class was carried as a STALL (gunbc.guarantee_stall.compiled_shell_leg_deadline_enforcement_stall) at Mitigatable: the compiled path refused the two channels rather than fabricate a bound it did not enforce -- mitigation, not prevention.",
+
+    "WHY IT HAD NOT CLIMBED: the emitter's own gate (shell_channel_realized_by_target) refused the overran/wall_deadline_seconds channels for rust because, at the time, the compiled backend had no group-kill primitives wired and no compiled caller existed to discriminate a second lowering of the interpreter's rule -- writing the kill with no consumer to witness it is code that nothing calls. This is the stall's ClimbableButUnbuilt.",
+
+    "THE CLIMB, AND THE EXECUTED WITNESS. The gate now realizes the two channels for the rust target and emit_shell_call's deadline_taken branch arms the kill. Because no live COMPILED caller of an ssh.Session transport exists (the ssh Exec* members carry the channels but do not COMPILE today -- their return renders `Second` as `Second<Time, One, Nat>`, E0107/E0425, owned by gunbc.plans.derived_types_keep_their_name's op-return leaf), the mechanism is proven by execution on a local fixture that goes through the SAME emitted lowering: test.fixture.compiled_shell_leg_deadline_fixture::ExecOverrunProbe, transport shell over `sleep`. Its emitted crate is built and the operation driven -- RED/positive control executed, not asserted:",
+    "  RED (discriminating) -- wall_deadline Present(second 1) over `sleep 5`: the compiled branch arms the group, fires the one timer at the ceiling, SIGKILLs the group and returns exit_code -1, success false, overran true, having waited ~1s and NOT the command's own 5s. Remove the compiled deadline branch (the gate) and it is red: `sleep 5` completes, overran false, the declared ceiling unkept.",
+    "  POSITIVE CONTROL -- wall_deadline Absent over `sleep 0`: no process group, no timer, no kill; exit_code 0, success true, overran false. Green before and after, so the red above is the ceiling path and not a hang, a crash, or the operation's shape.",
+
+    "THE POPULATION, AND WHAT EXECUTES. The class's population is the service operations that carry the two channels: ssh.Session.ExecPortableWords, ssh.Session.ExecPortableWordsWithStdin, ssh.PasswordFileSsh.ExecPortableWordsWithStdin. Each carries them and, on the compiled path, now refuses rather than runs unbounded: the gate realizes the channels, so a compiled leg of any of them arms the same group kill. None of the three currently COMPILES, and none therefore runs a compiled leg without the kill -- a path that cannot be built is not a path that silently ignores the ceiling. The rung is the minimum over in-scope compiled paths, and the one path that builds and runs (the fixture through the identical lowering) keeps its ceiling. Their non-compilation is the return-alias defect, not a deadline-enforcement gap, and is tracked by the named op-return leaf.",
+
+    "WHAT THIS ROW STILL DOES NOT CLOSE (stated so deleting the stall lost nothing). The exit-arm divergence between the two realizations -- the compiled path applies the transport's declared `exit` arms (0 => ..., nonzero => ...) while the interpreter's map_shell_outputs does not, for every nonzero non-overrun exit -- is a separate pre-existing suspected fork, recorded as gunbc.integration_concern::compiled_shell_exit_arms_applied_by_the_compiled_lowering_and_not_the_interpreter. And the two structural residuals above (a leg may declare no ceiling; a killed group may leave a detached grandchild) remain on both paths; they are why the ceiling stays MechanicallyPreventable.",
+  ],
+
+  evidence: [
+    DeclarationRef { module_path: "v1.compiler.emit", decl_name: "shell_channel_realized_by_target", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1.compiler.emit_rust", decl_name: "emit_shell_call", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.fixture.compiled_shell_leg_deadline_fixture", decl_name: "ceiling_overrun_kills_the_leg_and_reports_the_ceiling", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.fixture.compiled_shell_leg_deadline_fixture", decl_name: "no_ceiling_keeps_the_pre_field_behaviour", field: WholeDeclaration },
+  ],
+}

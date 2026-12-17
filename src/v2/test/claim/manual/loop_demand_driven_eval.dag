@@ -21,7 +21,6 @@ import v2.extdeps.languages.dag {
 }
 import v2.std.cardinality {
   RankingComponent,
-  TerminationProof,
   structural_node_size_termination_proof
 }
 
@@ -232,10 +231,10 @@ fn loop_eval_context() -> EvalContext {
   )
 }
 
-fn loop_eval_loop_termination_proof() -> v2.std.cardinality.TerminationProof {
-  v2.std.cardinality.TerminationProof {
+fn loop_eval_loop_termination_proof() -> v2.std.cardinality.LexicographicDescent {
+  v2.std.cardinality.LexicographicDescent {
     non_increasing: [],
-    strict: v2.std.cardinality.RankingComponent { measured: ^loop_eval_measure_sym }
+    strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^loop_eval_measure_sym }
   }
 }
 
@@ -246,7 +245,7 @@ fn loop_eval_node_is_loop(node: Node) -> Bool {
   }
 }
 
-fn loop_eval_bounded_descent() -> Witness<v2.std.cardinality.TerminationProof> {
+fn loop_eval_bounded_descent() -> Witness<v2.std.cardinality.LexicographicDescent> {
   Holds { value: structural_node_size_termination_proof() }
 }
 
@@ -364,12 +363,6 @@ fn loop_eval_divergent_body_step_loop_holds() -> Bool {
   )
 }
 
-// lit_one / pick_call_direct / arrow_lit_one manuals were never on the enrolled keystone (main =
-// divergent pole only). Umbrella-dissolution briefly folded them into the keystone and CI red them
-// (run 30223338595). Deleted rather than if-false/Symbol-pin (review 43557). Dissolve-on: re-land
-// as test fns only when claim_batch shows Bool(true) on CI hardware.
-
 test fn loop_demand_driven_eval_keystone_holds() -> Bool {
   loop_eval_divergent_body_step_loop_holds()
 }
-

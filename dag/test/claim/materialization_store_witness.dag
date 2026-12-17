@@ -15,6 +15,7 @@ import std.measure { byte_size }
 import std.materialization_provider {
   DeclaredInput, ArtifactRequest, ArtifactManifest,
   NativeCompilerArtifactRequest, UniverseArtifactRequest, NativeModuleVerdictBundleRequest,
+  ParseModuleRequest,
   NativeModuleVerdictBundleSubject,
   RealizationServed, RealizationCommitted, RealizationConvergedOnPriorCommit,
   provider_serve, persisted_probe, lookup_is_hit, lookup_fold, ProviderLookup,
@@ -24,6 +25,7 @@ import std.materialization_provider {
   evaluation_store_address_digest, evaluation_store_refused_components, PersistentStoreScope,
   addressed_request_with_supplied_digest,
   evaluation_store_address_preimage,
+  Admitted, IdentityComponentsRefused, ComponentStructuralFingerprintRefused,
   evaluation_identity_canonical, ResultContentIdentity, result_content_identity,
   output_module_test_verdicts, output_module_preparation_diagnostics,
   output_universe_test_identity_population, output_universe_module_import_closures,
@@ -43,7 +45,8 @@ import gunbc.compile_census_probe { census_verdict, census_verdict_all, total_bl
 import std.process { ProcessExit }
 import std.access { Permit, Deny }
 import std.effect_grant { Read, Write }
-import v2.compiler.self_host.generation { PreMaterializationIdentity }
+import v2.compiler.self_host.generation { PreMaterializationIdentity, sha256_digest_text }
+import v2.compiler.self_host.promotion_admission { contract_axis_of_roster_material }
 import std.materialization_object {
   ArtifactPayload, payload_part,
   OpenedMaterializationStore,
@@ -98,26 +101,10 @@ fn lookup_is_refused_evaluation_preimage_mismatch(l: ProviderLookup) -> Bool {
   )
 }
 
-// HERMETIC CONTROLS FOR THE PROVIDER SPINE: the native route's three request families, and the
-// store semantics of std.materialization_object driven through its OBSERVATION coproducts, so every
-// lookup and commit arm executes on the floor with no filesystem. The same decisions run against a
-// real filesystem in test.claim.materialization_store_local_wet_witness; the two files are the
-// decision's evidence and the transport's evidence, and neither stands in for the other.
-//
-// Each RED direction is paired with the positive control that makes it discriminating: a corrupted,
-// wrong-kind, wrong-artifact, incomplete, truncated or unavailable object refuses, and the SAME
-// request over the uncorrupted object hits -- so a decision that refused everything would fail the
-// hit control, and one that served everything would fail every refusal.
-
 fn h(v: String) -> Fnv1a64Structural {
   content_hash_atom(value: v as NonEmptyStr)
 }
 
-// A FIXTURE DIGEST OF THE ADMITTED FAMILY, SUPPLIED RATHER THAN COMPUTED. The store's decisions are
-// what these witnesses are about, and a real SHA-256 per fixture label would re-execute a hash none
-// of them claims anything about. The sixty-four digits are the label's structural fingerprint
-// written four times: distinct labels give distinct digests, which is all a fixture needs, and the
-// value is never offered as the SHA-256 of anything.
 fn fixture_sha256(seed: Fnv1a64Structural) -> Sha256Digest {
   let quad = join([seed.digest as String, seed.digest as String, seed.digest as String, seed.digest as String], "")
   match sha256_hex_digest(hex: quad) {
@@ -126,13 +113,14 @@ fn fixture_sha256(seed: Fnv1a64Structural) -> Sha256Digest {
   }
 }
 
+fn gh(v: String) -> Sha256Digest {
+  fixture_sha256(seed: h(v: v))
+}
+
 fn fixture_digest(v: String) -> ContentHash {
   as_content_hash_cryptographic(digest: fixture_sha256(seed: h(v: v)))
 }
 
-// THE ADDRESS DIGEST IS SUPPLIED; THE ADMISSION IS NOT. addressed_request_with_supplied_digest still
-// derives the identity and preimage from the request and still judges every component, so a request
-// the persistent scope refuses is refused here too.
 fn witness_supplied_addressed(req: ArtifactRequest) -> AddressedRequestAdmission {
   addressed_request_with_supplied_digest(
     req: req,
@@ -156,8 +144,6 @@ fn witness_commit_prepare(req: ArtifactRequest, payloads: List<ArtifactPayload>,
   }
 }
 
-// THE KEY A STORED OBJECT IS FILED UNDER is the admitted store address's digest, not the in-process
-// request key: the two are different families over one canonical preimage.
 fn witness_store_key(req: ArtifactRequest) -> ContentHash {
   match witness_supplied_addressed(req: req) {
     RequestAddressed { addressed: a } => evaluation_store_address_digest(address: a.address)
@@ -195,12 +181,12 @@ fn universe_req() -> ArtifactRequest {
 
 fn generation_axes() -> PreMaterializationIdentity {
   PreMaterializationIdentity {
-    producer_compiler: h(v: "tree-1"),
-    source_closure: h(v: "closure-1"),
-    target_model: h(v: "rust"),
-    toolchain: h(v: "rustc-1.93.0"),
-    build_configuration: h(v: "release"),
-    required_lens_contract: h(v: "lens-contract-1")
+    producer_compiler: gh(v: "tree-1"),
+    source_closure: gh(v: "closure-1"),
+    target_model: gh(v: "rust"),
+    toolchain: gh(v: "rustc-1.93.0"),
+    build_configuration: gh(v: "release"),
+    required_lens_contract: gh(v: "lens-contract-1")
   }
 }
 
@@ -247,8 +233,6 @@ fn lookup_present(req: ArtifactRequest, object: String) -> StoreLookup {
   witness_lookup_decide(store: witness_store(), req: req, read: StoreObjectPresent { content: object })
 }
 
-// ---- request families
-
 test fn every_verdict_bundle_identity_is_load_bearing_on_the_key() -> Bool {
   let base = subject(module: "v2.test.alpha")
   let k = request_key(req: NativeModuleVerdictBundleRequest(base))
@@ -266,15 +250,11 @@ test fn every_verdict_bundle_identity_is_load_bearing_on_the_key() -> Bool {
   same_again && all_apart && pairwise_apart && (variants |> count()) == 5
 }
 
-// universe_req and compiler_req carry the SAME digests in their subject and first input; the
-// kind inside the key is what keeps them apart.
 test fn native_families_key_apart_over_identical_digests() -> Bool {
   (request_key(req: universe_req()) == request_key(req: compiler_req())) == false
     && (request_kind(req: universe_req()) == request_kind(req: compiler_req())) == false
     && request_required_outputs(req: compiler_req()) |> any(o => o == output_native_compiler_executable)
 }
-
-// ---- lookup: the positive control and each refusal
 
 test fn a_committed_object_reads_back_as_a_hit_with_its_payloads() -> Bool {
   let l = lookup_present(req: bundle_req(), object: prepared_object(req: bundle_req(), payloads: bundle_payloads()))
@@ -318,12 +298,6 @@ test fn a_corrupted_payload_is_an_integrity_refusal() -> Bool {
     && store_lookup_is_hit(l: lookup_present(req: bundle_req(), object: good))
 }
 
-// The empty diagnostics part is recorded with size 0, and the object records that size in TWO
-// places: the `part` line and the length-prefixed result_preimage header (result_content_canonical).
-// A size edited in only one is a self-inconsistent object, which the store refuses earlier as
-// malformed (see the companion below). The contract this claim is about -- a part size edited in
-// the manifest against the bytes the payloads actually have -- is reached only when both copies
-// agree on the tampered size, so both are edited.
 fn tampered_diagnostics_part_digest() -> String {
   payload_part(payload: ArtifactPayload { id: output_module_preparation_diagnostics, content: "" }).digest.digest as String
 }
@@ -332,7 +306,6 @@ fn diagnostics_part_line_with_size_0() -> String {
   join(["part", output_module_preparation_diagnostics as String, tampered_diagnostics_part_digest()], " ")
 }
 
-// digest field, size field "0", then the empty payload field, each length-prefixed
 fn diagnostics_preimage_segment(size: String) -> String {
   concat(concat(length_prefixed_encode(s: tampered_diagnostics_part_digest()), length_prefixed_encode(s: size)), length_prefixed_encode(s: ""))
 }
@@ -364,8 +337,6 @@ test fn a_foreign_object_refuses_as_evaluation_preimage_mismatch() -> Bool {
   store_lookup_refusal_tag(l: lookup_present(req: bundle_req(), object: foreign)) == "evaluation_preimage_mismatch"
 }
 
-// Kind and request-key walls still discriminate after a matching preimage: the stored
-// evaluation_preimage is the lookup's, while kind or recorded request_key is forged.
 test fn an_object_of_another_kind_refuses_as_kind_mismatch() -> Bool {
   let lookup = bundle_req()
   let universe = prepared_object(req: universe_req(), payloads: universe_payloads())
@@ -402,8 +373,6 @@ test fn an_object_missing_a_required_part_refuses_as_incomplete() -> Bool {
   )
   store_lookup_refusal_tag(l: lookup_present(req: bundle_req(), object: incomplete)) == "contract_incomplete"
 }
-
-// ---- commit: the door, and each settle arm
 
 test fn the_write_door_refuses_before_publishing() -> Bool {
   let missing = witness_commit_prepare(req: bundle_req(), payloads: [ArtifactPayload { id: output_module_test_verdicts, content: "x" }], blobs: [])
@@ -486,8 +455,6 @@ test fn payload_encoding_round_trips_its_own_delimiters() -> Bool {
     && string_contains(s: percent_encode_payload(s: s), pattern: " ") == false
 }
 
-// ---- the transport folds and the open decision
-
 test fn the_error_kind_channel_separates_absent_from_unreadable() -> Bool {
   let absent = match filesystem_exact_read(path: "/p", content: "", success: false, error: "No such file", error_kind: "not_found") {
     FilesystemExactPathAbsent { path: _ } => true
@@ -512,10 +479,6 @@ test fn the_error_kind_channel_separates_absent_from_unreadable() -> Bool {
   absent && unreadable && unrecognized && occupied && refused
 }
 
-// a durable store's marker is not an ephemeral store's marker: a scratch root holding it refuses.
-// The marker decision yields a PRE-OPEN whose budgets are the catalog DECODED from the marker: offered
-// out of order, the bound catalog still comes back in the marker's canonical order, so the binding is
-// read from the marker and not copied from the caller's list.
 test fn a_store_opens_only_on_its_own_marker() -> Bool {
   let root = WitnessScratchRoot { root: "/tmp/gunbc_matstore_witness" }
   let two = [budget_row(family: "zeta", bytes: 7), budget_row(family: "alpha", bytes: 4096)]
@@ -579,10 +542,6 @@ test fn marker_retention_is_bound_and_legacy_lru_keeps_its_meaning() -> Bool {
     && is_malformed(root: root, content: concat(old_head, "1:x=10!\ninstance forged\n"))
 }
 
-// THE MARKER CODEC IS EXACT. Family names that carry every delimiter the old text form used
-// (",", "=", ";", ":", a line feed, a non-ASCII scalar) round-trip to exactly their catalog, and the
-// catalog [x=1, y=2] and the single family "x=1,y" at 2 -- one text under the old encoding -- encode
-// differently and each decodes to itself.
 test fn the_marker_catalog_round_trips_and_no_two_catalogs_share_an_encoding() -> Bool {
   let root = WitnessScratchRoot { root: "/tmp/gunbc_matstore_witness" }
   let awkward = [budget_row(family: "a=1,b;2:c", bytes: 10), budget_row(family: "line\nfeed", bytes: 0), budget_row(family: "é€", bytes: 99)]
@@ -595,9 +554,6 @@ test fn the_marker_catalog_round_trips_and_no_two_catalogs_share_an_encoding() -
     && store_marker_catalog_field(budgets: pair) != store_marker_catalog_field(budgets: fused)
 }
 
-// THE DECODER ACCEPTS ONLY THE ENCODER'S IMAGE. A duplicated family refuses in either order (so no
-// "first row wins" can pick a budget), two catalog fields refuse, and so do a leading zero, a length
-// that runs past its name, an unsorted pair, an empty catalog and a missing or doubled instance line.
 test fn a_marker_outside_the_canonical_encoding_is_malformed() -> Bool {
   let root = WitnessScratchRoot { root: "/tmp/gunbc_matstore_witness" }
   is_malformed(root: root, content: hand_marker(root: root, after_head: "1:F=10;1:F=20;\ninstance w\n"))
@@ -614,15 +570,11 @@ test fn a_marker_outside_the_canonical_encoding_is_malformed() -> Bool {
     && !store_marker_catalog_admissible(budgets: [budget_row(family: "F", bytes: 10), budget_row(family: "F", bytes: 20)])
 }
 
-// A part's size is its UTF-8 BYTE count, not its code-point count: "é€" is 2 code points and 5
-// bytes, so a ByteSize filled from string_length would answer 2 here (review 63888).
 test fn a_part_size_counts_utf8_bytes_not_code_points() -> Bool {
   payload_part(payload: ArtifactPayload { id: output_module_test_verdicts, content: "é€" }).bytes == byte_size(count: 5)
     && string_length("é€") == 2
 }
 
-// A payload line repeated for one declared output is corruption: it refuses, like a repeated manifest
-// part, instead of serving the first copy (review 63921). The same object without the duplicate hits.
 test fn a_repeated_payload_line_is_refused_not_resolved() -> Bool {
   let good = prepared_object(req: bundle_req(), payloads: bundle_payloads())
   let duplicated = replace(good, "\nend", join(["\npayload", output_module_test_verdicts as String, "forged\nend"], " "))
@@ -631,8 +583,6 @@ test fn a_repeated_payload_line_is_refused_not_resolved() -> Bool {
     && store_lookup_is_hit(l: lookup_present(req: bundle_req(), object: good))
 }
 
-// An unreadable object reaches the store as unavailable, and its fault carries the host's KIND by
-// name (filesystem_failure_kind_name), not only the host's free text (review 63940).
 test fn an_unreadable_object_fault_names_the_host_kind() -> Bool {
   match store_read_observation(read: FilesystemExactPathUnreadable { path: "/s/o", kind: FilesystemPermissionDenied, error: "denied" }) {
     StoreObjectUnavailable { fault: f } => starts_with(s: f.detail, prefix: "permission_denied: ")
@@ -641,31 +591,16 @@ test fn an_unreadable_object_fault_names_the_host_kind() -> Bool {
   }
 }
 
-// EVERY CAUSAL AXIS OF THE GENERATION IS LOAD-BEARING ON THE COMPILER REQUEST KEY, and the axes are
-// v2.compiler.self_host.generation's, not a second list: perturbing any one of the six moves the
-// key, and the six perturbations are pairwise distinct, so no two axes are being folded into one
-// position. The earlier shape keyed only the closure, the toolchain and the target, so a changed
-// producer compiler or build configuration left the key fixed.
-//
-// THE SIXTH IS THE REQUIRED-LENS CONTRACT, AND ITS PERTURBATION IS THE WHOLE REASON THAT AXIS IS IN
-// THE PRE-MATERIALIZATION PROJECTION. Without this variant the claim that one contract's artifact
-// cannot serve a request made under another would have no executing evidence -- the axis would be in
-// the digest and nothing would establish that the digest moves with it.
-//
-// THE COUNT LITERAL IS THE COMPLETENESS PROXY and it moves with the roster: the pairwise-distinctness
-// check above passes perfectly well over a SHORT variant list, so an axis added to the type and not
-// to this list would be invisible here. That is exactly how this witness read 5 while the type had
-// six axes, which review 64579 caught on this PR.
 test fn every_generation_causal_axis_is_load_bearing_on_the_compiler_key() -> Bool {
   let base = generation_axes()
   let k = request_key(req: compiler_req())
   let variants = [
-    PreMaterializationIdentity { producer_compiler: h(v: "tree-2"), source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
-    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: h(v: "closure-2"), target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
-    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: h(v: "wasm"), toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
-    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: h(v: "rustc-1.94.0"), build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
-    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: h(v: "debug"), required_lens_contract: base.required_lens_contract },
-    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: h(v: "lens-contract-2") },
+    PreMaterializationIdentity { producer_compiler: gh(v: "tree-2"), source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
+    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: gh(v: "closure-2"), target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
+    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: gh(v: "wasm"), toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
+    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: gh(v: "rustc-1.94.0"), build_configuration: base.build_configuration, required_lens_contract: base.required_lens_contract },
+    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: gh(v: "debug"), required_lens_contract: base.required_lens_contract },
+    PreMaterializationIdentity { producer_compiler: base.producer_compiler, source_closure: base.source_closure, target_model: base.target_model, toolchain: base.toolchain, build_configuration: base.build_configuration, required_lens_contract: gh(v: "lens-contract-2") },
   ]
   let keys = variants |> map(g => request_key(req: NativeCompilerArtifactRequest { generation: g }))
   let same_again = request_key(req: NativeCompilerArtifactRequest { generation: generation_axes() }) == k
@@ -674,14 +609,6 @@ test fn every_generation_causal_axis_is_load_bearing_on_the_compiler_key() -> Bo
   same_again && all_apart && pairwise_apart && (variants |> count()) == 6
 }
 
-// THE DECLARED-INPUT PROJECTION IS A SECOND CONSUMER OF THE SAME IDENTITY, AND THE AGGREGATE KEY
-// CANNOT SPEAK FOR IT. `request_declared_inputs` projects the generation's axes one named row at a
-// time, and `local_request_key` folds those rows -- so a row omitted from the projection is invisible
-// to the key-perturbation witness above, which moves anyway because `pre_materialization_digest`
-// carries the whole identity. That is exactly how the required-lens contract was left out of the
-// native_compiler arm while every key control passed. This control reads the projection DIRECTLY:
-// the named row is present carrying the identity's own digest, and moving only the contract moves
-// only that row.
 test fn the_declared_input_projection_carries_the_required_lens_contract() -> Bool {
   let base = generation_axes()
   let moved = PreMaterializationIdentity {
@@ -690,17 +617,17 @@ test fn the_declared_input_projection_carries_the_required_lens_contract() -> Bo
     target_model: base.target_model,
     toolchain: base.toolchain,
     build_configuration: base.build_configuration,
-    required_lens_contract: h(v: "lens-contract-2")
+    required_lens_contract: gh(v: "lens-contract-2")
   }
   let inputs = request_declared_inputs(req: NativeCompilerArtifactRequest { generation: base })
   let inputs_moved = request_declared_inputs(
     req: NativeCompilerArtifactRequest { generation: moved }
   )
   let named_present = (inputs |> filter(i =>
-    i.ref == "generation.required_lens_contract" && identity_component_canonical(component: i.component) == identity_component_canonical(component: identity_structural_component(digest: base.required_lens_contract))
+    i.ref == "generation.required_lens_contract" && identity_component_canonical(component: i.component) == identity_component_canonical(component: identity_digest_component(hash: as_content_hash_cryptographic(digest: base.required_lens_contract)))
   ) |> count()) == 1
   let named_moved = (inputs_moved |> filter(i =>
-    i.ref == "generation.required_lens_contract" && identity_component_canonical(component: i.component) == identity_component_canonical(component: identity_structural_component(digest: moved.required_lens_contract))
+    i.ref == "generation.required_lens_contract" && identity_component_canonical(component: i.component) == identity_component_canonical(component: identity_digest_component(hash: as_content_hash_cryptographic(digest: moved.required_lens_contract)))
   ) |> count()) == 1
   let others_unmoved = (inputs |> filter(i =>
     i.ref != "generation.required_lens_contract"
@@ -710,26 +637,59 @@ test fn the_declared_input_projection_carries_the_required_lens_contract() -> Bo
   named_present && named_moved && others_unmoved && same_row_count
 }
 
-// THE NATIVE COMPILER ARTIFACT IS NOT PERSISTABLE YET, AND SAYS WHY. Its generation identity
-// (v2.compiler.self_host.generation PreMaterializationIdentity) is six structural fingerprints and a
-// fingerprint fold of them, so the persistent scope refuses the request an address and names all
-// seven components; lookup and commit both answer the typed family refusal, never a miss -- a miss
-// would invite recomputing past a store that was never asked. The last conjunct is the positive
-// control: an admissible request over the same store is an ordinary miss. This replaces a claim
-// that the compiler's key ignored which store served it, which held only while a fingerprint
-// could key a store; it returns with the generation identity's migration (demand-m1c).
-test fn a_compiler_request_has_no_persistent_address_while_its_generation_axes_are_fingerprints() -> Bool {
+test fn a_native_compiler_request_is_admitted_and_consulted_as_ordinary() -> Bool {
   let refused = evaluation_store_refused_components(req: compiler_req(), scope: PersistentStoreScope)
   let payloads = [
     ArtifactPayload { id: output_native_compiler_executable, content: "ELF-bytes-fixture" },
     ArtifactPayload { id: output_native_compiler_build_diagnostics, content: "" },
   ]
-  (refused |> count()) == 7
-    && (refused |> any(r => (r.ref as String) == "generation.source_closure"))
-    && (refused |> any(r => (r.ref as String) == "generation.producer_compiler"))
-    && store_lookup_refusal_tag(l: witness_lookup_decide(store: witness_store(), req: compiler_req(), read: StoreObjectAbsent)) == "store_address_refused"
-    && preparation_tag(p: witness_commit_prepare(req: compiler_req(), payloads: payloads, blobs: [])) == "store_address_refused"
-    && store_lookup_is_miss(l: witness_lookup_decide(store: witness_store(), req: bundle_req(), read: StoreObjectAbsent))
+  (refused |> count()) == 0
+    && store_lookup_is_miss(l: witness_lookup_decide(store: witness_store(), req: compiler_req(), read: StoreObjectAbsent))
+    && preparation_tag(p: witness_commit_prepare(req: compiler_req(), payloads: payloads, blobs: [])) == "prepared"
+}
+
+test fn a_structural_component_still_refuses_the_persistent_store() -> Bool {
+  let req = ParseModuleRequest {
+    source_digest: h(v: "parse-source-1"),
+    compiler: DeclaredInput {
+      ref: "compiler",
+      component: identity_digest_component(hash: as_content_hash_cryptographic(digest: gh(v: "compiler-1")))
+    }
+  }
+  let refused = evaluation_store_refused_components(req: req, scope: PersistentStoreScope)
+  (refused |> count()) == 1
+    && (refused |> any(r => (r.ref as String) == "subject"))
+    && store_lookup_refusal_tag(l: witness_lookup_decide(store: witness_store(), req: req, read: StoreObjectAbsent)) == "store_address_refused"
+}
+
+test fn the_promotion_contract_axis_mints_at_the_sha256_source() -> Bool {
+  let text = "roster-digest-8f31919534d1585a005d999df89eea61"
+  let axis = contract_axis_of_roster_material(material: text)
+  axis == sha256_digest_text(text: text)
+    && content_hash_family(hash: as_content_hash_cryptographic(digest: axis)) == Sha256Family
+}
+
+test fn a_compiler_request_has_no_persistent_address_while_its_generation_axes_are_fingerprints() -> Bool {
+  let fingerprint_req = UniverseArtifactRequest {
+    tested_tree_identity: fixture_digest(v: "attribution-tree-1"),
+    route_binary: DeclaredInput {
+      ref: "route_binary_identity",
+      component: identity_structural_component(digest: h(v: "route-binary-fingerprint-1"))
+    }
+  }
+  let fingerprint_has_no_address = match evaluation_store_address(req: fingerprint_req) {
+    Admitted { address: _ } => false
+    IdentityComponentsRefused { components: refused, scope: sc } =>
+      sc == PersistentStoreScope
+        && (refused |> count()) == 1
+        && (refused |> any(r => r.ref == "route_binary_identity" && r.cause == ComponentStructuralFingerprintRefused))
+        && (refused |> any(r => (r.ref as String) == "subject")) == false
+  }
+  let compiler_has_address = match evaluation_store_address(req: compiler_req()) {
+    Admitted { address: _ } => true
+    IdentityComponentsRefused { components: _, scope: _ } => false
+  }
+  fingerprint_has_no_address && compiler_has_address
 }
 
 test fn store_hit_requires_evaluation_preimage() -> Bool {
@@ -873,8 +833,6 @@ test fn durable_volume_and_job_workspace_paths_are_constructed() -> Bool {
     }
 }
 
-// Every constructible store root is admitted at the path it derives, for read and write: the two
-// declared persistent scopes at their own roots, and a frame under the scratch grant.
 test fn every_constructible_store_root_is_admitted_at_its_own_path() -> Bool {
   match materialization_store_admissible(root: PersistentInstanceWorkspace { scope: MacbookLocal }, verb: Read) {
     Permit => true
@@ -890,9 +848,6 @@ test fn every_constructible_store_root_is_admitted_at_its_own_path() -> Bool {
     }
 }
 
-// NEGATIVE CONTROL (review 80836, then 80861): a frame or persistent store cannot be handed a path.
-// Each forged source names a durable location through the arm's operand and must fail to compile;
-// the paired accepted source proves the census ran and that the refusal is the operand, not the module.
 data forged_frame_store_path_source: String = "module probe_forged_frame_store_path\nimport std.materialization_store_grant { MaterializationStoreRoot, FrameJobWorkspace }\nfn forged() -> MaterializationStoreRoot {\n  FrameJobWorkspace { root: \"/var/lib/gunbc\" }\n}\n"
 
 data forged_persistent_store_path_source: String = "module probe_forged_persistent_store_path\nimport std.materialization_store_grant { MaterializationStoreRoot, PersistentInstanceWorkspace }\nfn forged() -> MaterializationStoreRoot {\n  PersistentInstanceWorkspace { scope: \"/var/lib/gunbc\" }\n}\n"

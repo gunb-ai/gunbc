@@ -228,6 +228,15 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "constructor-tag-demand".to_string(),
+            },
+            TargetProducer::NativeClaimProgram {
+                entry: "dag/gunbc/instruments/constructor_tag_demand_native.dag",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "roster-kind-index-key-realization".to_string(),
             },
             TargetProducer::NativeClaimProgram {
@@ -367,6 +376,224 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             },
             TargetProducer::NativeServeProgram {
                 entry: "dag/gunbc/roadmap/roadmap_native_ingress.dag",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-roadmap".to_string(),
+            },
+            TargetProducer::InterpretedServeProgram {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-serve-seam".to_string(),
+            },
+            TargetProducer::InterpretedServeProgram {
+                entry: "dag/test/fixture/serve_seam_ingress.dag",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-held".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "held",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-status".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-status",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-body".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-body",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-no-reuse-line".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-no-reuse-line",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-no-commit-line".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-no-commit-line",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-boot-exit".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-boot-exit",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-freshness-409-fresh".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "freshness-409-fresh",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-freshness-409-stored".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "freshness-409-stored",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-freshness-503".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-freshness-503",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-freshness-410".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-freshness-410",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-clock-only-differs".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "clock-only-differs",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-instance-other-member".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-instance-other-member",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-clock-prefixed-member".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-clock-prefixed-member",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-clock-wrong-parent".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-clock-wrong-parent",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-clock-nested-member".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-clock-nested-member",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-body-utf8-octet-offset".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-body-utf8-octet-offset",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-clock-other-route".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-clock-other-route",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-freshness-other-route".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-freshness-other-route",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-reuse-receipt-reports-resolving".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-reuse-receipt-reports-resolving",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-transport-truncated".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-transport-truncated",
             },
         ),
         (

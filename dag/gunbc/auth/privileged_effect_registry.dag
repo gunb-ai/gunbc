@@ -61,56 +61,6 @@ import gunbc.auth.authorization_pattern_selection {
   select_authorization_pattern,
 }
 
-// ── PRIVILEGED-EFFECT SITES, CLASSIFIED BY EXECUTING THE SELECTION ───────────────────────────
-//
-// A PER-SITE REGISTRY, NOT A CENSUS (renamed from gunbc.auth.privileged_effect_census, 2026-11-10).
-// gunbc.design_ruling plans_reset_and_audit_recommendations_2026_11_08 (D8) kept it as a registry of
-// the sites it names and dropped its every-site completeness claim; a site joins by adding its row.
-//
-// THE VERDICT IS DERIVED, NOT AUTHORED. Each row supplies the site (module and symbol), the
-// effect's characteristics, and what the site REALIZES today; the fold runs
-// gunbc.auth.authorization_pattern_selection over the characteristics and compares. A row's author
-// may state a reason for a divergence; the author may not state the verdict. That is gunbc.design_argument::conformance's
-// three-valued answer made mechanical: conforms when the realized pattern is the selected one;
-// diverges-with-reason when they differ and the row says why; diverges when they differ and the
-// row is silent. Only the third is red, and the witness makes it red.
-//
-// THE POPULATION IS THE SITES THAT CHOOSE A CREDENTIAL. Kernels parameterized by a token source
-// (gunbc.auth.gcp_secret_access secret_access_ensure_for, gunbc.auth.secret_ref_credential
-// fetch_secret_ref_credential, gunbc.auth.secret_rotation, gunbc.secret_provision_actuator,
-// gunbc.fleet.fleet_printer_access) choose nothing and are not rows; the entries that bind their
-// token_source are. Module names below were read from each file's `module` line, not from its path
-// (gunbc.fleet.fleet_printer_access lives under dag/gunbc/fleet/ and is not gunbc.fleet.*).
-//
-// COMPLETENESS IS NOT CLAIMED BY THIS ROSTER. The population was enumerated by grepping every
-// gcp.SecretManager.*, gcp.STS.*, gcp.IAM.*, shell.GCloud.*, cloudflare.AccountTokens.* and
-// access_token_source consumer in dag/ on 2026-09-19. No discovery join refusing an unrostered
-// site is owed (D8 dropped the every-site claim); a changed site executes the selection itself.
-
-// WHAT A SITE REALIZES TODAY, read off its token-source binding.
-//   RealizedRunSelected -- gunbc.auth.access_token_source select_access_token_source /
-//     resolve_access_token: the federated arm in a dispatched run, the operator's file in a session.
-//     Classified as the federated pattern, because that is the arm that executes unattended and the
-//     file arm is the operator's own workstation realization of the same entry.
-//   RealizedUnauthorized -- the site performs the effect under no credential that names it: the
-//     write reaches its store on the executor's host access alone. It matches no pattern, so a row
-//     realizing it is red unless it states why and what retires the reason.
-//   RealizedUnderApprovedConvergence -- the site performs the effect inside the attempt that claimed
-//     the operator's approval of its lineage root, and only after std.scoped_authorization authorize
-//     admits the effect's own scopes against that grant. The first site is the microVM controller
-//     install (gunbc.live_deploy.apply microvm_controller_install_wet): it re-reads the decision of
-//     the job's gate (gunbc.fleet.srv1_root_mutation_approval_run srv1_root_mutation_inherited_grant),
-//     refuses unless the grant covers microvm_controller_install_root_scopes, and performs every
-//     elevated leg as the fleet administrator over its SSH edge, never under a job-user grant. The
-//     second is the ntfy retirement (gunbc.fleet.approval_ntfy_retirement approval_ntfy_retire_wet),
-//     which inherits the same job gate against approval_ntfy_retire_root_scopes -- a set of REMOVAL
-//     and service-stop scopes, because an approval to put something on the host is not an approval
-//     to take it off.
-//   RealizedUnderApprovedRule -- the site performs the effect only through what an operator-approved
-//     design ruling fixed word for word (gunbc.auth.approved_rule), and is off until that ruling's
-//     separately approved inputs are present. The first site is the restricted compile route's
-//     per-build start: the fixed unit its ruling approved, rendered by gunbc.compute.restricted_compile_units
-//     restricted_compile_unit_texts and refused by restricted_compile_standing until its approved values land.
 type OperatorSessionArm
   = GcloudInteractive
   | OperatorTokenFile
@@ -126,15 +76,6 @@ type RealizedAuthorization
   | RealizedUnderApprovedConvergence
   | RealizedUnderApprovedRule
 
-// A REASON IS A STATEMENT PLUS THE CONDITION UNDER WHICH IT STOPS BEING ONE. A bare string moved a
-// site out of the debt roster for as long as anyone left it there (review 68720): no bound, no
-// trigger, nothing joined to anything. The trigger is the whole content of a reason (gunbc.design_argument::guarantee_ladder (no silent regression): a drop
-// is retired by its trigger and by nothing else), so it is carried in std.dissolution's vocabulary.
-// A bound trigger names a declaration whose retirement fires it; the required floor refuses a
-// decl_ref to a declaration that does not exist (CITED-DECLARATION-ABSENT), so deleting the
-// trigger's subject fails this module at the gate rather than leaving a fired reason standing. An unbound trigger names the CAPABILITY that would retire it, because a
-// forward citation to a declaration nobody has written is the fabricated-citation class the floor
-// refuses, and that is the honest shape for an adapter that does not exist yet.
 type DivergenceReason {
   statement: NonEmptyStr
   dissolution: DissolutionCondition
@@ -273,18 +214,14 @@ fn site_verdict(row: PrivilegedEffectSite) -> SiteVerdict {
   SiteVerdict { site: row.site, selection: selection, conformance: site_conformance(row: row, selection: selection) }
 }
 
-// ── Shared characteristics ───────────────────────────────────────────────────────────────────
 fn site(module_path: String, decl_name: String) -> DeclarationRef {
   decl_ref(module_path: module_path, decl_name: decl_name)
 }
 
-// THE GRANT ADMINISTRATOR IS UNBINDABLE BY CONSTRUCTION, not by omission: a principal that can both
-// grant and read escalates itself to every secret in the project.
 data grant_administrator_unbindable: WorkloadIdentityStanding = WorkloadIdentityUnbindable {
   cause: "setIamPolicy is FleetCloudGrantAdministrator's operation and the workload may not hold it (gunbc.spark.bootstrap_provision no_principal_can_both_grant_and_read)" as NonEmptyStr,
 }
 
-// A credential READ that a converge performs every time it runs.
 fn recurring_credential_read(subject: NonEmptyStr) -> PrivilegedEffect {
   PrivilegedEffect {
     subject: subject,
@@ -298,23 +235,11 @@ fn recurring_credential_read(subject: NonEmptyStr) -> PrivilegedEffect {
   }
 }
 
-// THE BMC EXPORT HOST'S READER ROWS (gunbc.host.export_host_reader_converge): root writes under /etc/ssh, a
-// system account and an sshd reload on srv2. FleetOnce (set up once, re-applied on a key rotation),
-// reversible (the rollback removes the drop-in; the account and key file are removable rows), and host-root
-// reach a human can attend, so the selection is the operator-approved capability (gunbc.design_ruling
-// one_approval_route_for_every_privileged_action). It is realized as every fleet host file converge is: a
-// fleet-converge dispatch at main over the administrator edge, which diverges with the reason below.
 data export_host_rows_beside_unlanded_host_file_adapter: DivergenceReason = DivergenceReason {
   statement: "the approval broker has no authority adapter that applies a fleet host's declared file rows under a redeemed capability, so the export host's reader rows are applied by a fleet-converge dispatch at main over the administrator edge, the route every fleet host file converge already takes; the dispatch is the operator's, and the rows are the reviewed main tree's" as NonEmptyStr,
   dissolution: unbound_dissolution(description: "an authority adapter, registered against gunbc.auth.approval_device_redemption redeem_device_over_store, that applies a FleetHostFileDesired row set and its sshd validate/reload/readback/rollback fold under a redeemed ApprovalCapability bound to the rows' digest, so the converge requests the capability (gunbc.auth.access_request) instead of running on the dispatch alone. NOT satisfied by an environment reviewer gate" as NonEmptyStr),
 }
 
-// THE LIVE READER PROBE (gunbc.host.boot_medium_reader_probe): the reader account authenticates with its own
-// forced-command key and runs ONLY sha256sum of the pinned file -- anything else reaches nothing, which is the
-// RED the receipt must show -- and the probe then asks, in that same session, what the account can reach
-// (sudo -n true, a read of /srv/bmc) and expects those refusals. It writes nothing on the host; its one cloud
-// read is the reader key's pinned version, held by the fleet identity through the accessor row. EveryOperator
-// Request: each dispatch is a request, and the reading is a fresh one.
 fn boot_medium_reader_probe_effect() -> PrivilegedEffect {
   PrivilegedEffect {
     subject: "on the BMC export host, as the unprivileged boot-medium-reader account through its forced-command key: authenticate, run the forced sha256sum, and test in that session what the account can reach -- sudo -n true and a read of /srv/bmc -- expecting both to refuse" as NonEmptyStr,
@@ -341,12 +266,6 @@ fn export_host_reader_rows_effect() -> PrivilegedEffect {
   }
 }
 
-// THE BOOT MEDIUM READER KEY'S MINT (gunbc.host.boot_medium_reader_key_mint). FleetOnce: one key for the
-// export host, minted again only to rotate it, which also makes it reversible. Its reach is one resource:
-// the key is authorized on the export host forced to a single sha256sum of the served link
-// (gunbc.host.boot_medium_reader_key), so MintsResourceScopedCredential. A human can attend it and owes no
-// witness, and the fleet identity at main is bindable, so the selection is the federated grant: the run
-// adds the version under its versionAdder cell, whose binding is the converge's approved apply.
 fn boot_medium_reader_key_mint_effect() -> PrivilegedEffect {
   PrivilegedEffect {
     subject: "as the fleet identity at main, generate an ed25519 keypair in the run and add its private half as a version of boot-medium-reader-ssh-key; the receipt names only the public key, its fingerprint and the version" as NonEmptyStr,
@@ -360,30 +279,6 @@ fn boot_medium_reader_key_mint_effect() -> PrivilegedEffect {
   }
 }
 
-// MTCOLLINS1'S SSH HOST KEY MINT (gunbc.host.mtcollins1_ssh_host_key_mint), WHICH REPLACED A HUMAN SHELL
-// STEP (gunbc.design_ruling the_mint_of_a_fleet_ssh_keypair_is_account_creation). THIS ROW IS THE RECORD OF
-// THAT CHANGE, which is why it is written against the new site rather than edited in place: the census is
-// what an auditor reads to ask "who can mint a fleet credential, and how", and a row that had quietly been a
-// human step last quarter and now reads as a federated grant would be a census that cannot be audited.
-//
-// WHAT THE RETIRED ROW SAID, AND WHY THE SELECTION FLIPPED. The scaffold (anchored_host_key_mint_effect,
-// retired with the runbook's Step 1) was IRREVERSIBLE with a loss named, and irreversibility is what made
-// select_authorization_pattern pick OperatorApprovedCapability: an irreversible effect with no witness
-// discharge demands a human who consented to THIS effect. The irreversibility was a property of the HUMAN
-// PROCESS, not of the key. A person holding the only copy in RAM, with no model, no receipt and no way to
-// know whether the upload landed, really can lose a key nobody else can reproduce -- so a human had to be the
-// one who agreed to the risk. Under the mint, that ignorance is gone: the run either NAMED A VERSION (then the
-// version exists in Secret Manager and is recoverable by reading it) or NAMED NONE (then nothing was ever
-// created, and a re-dispatch mints a fresh pair into a fresh create-only tmpfs directory). Either way the
-// anchor row is simply re-pinned from the receipt, so the effect is FleetOnce and ReversibleByReapply, the
-// same shape the reader key's mint has -- and with the workload identity bindable and no witness owed, the
-// selection computes to the federated grant rather than being asserted as one.
-//
-// THE REACH IS ONE RESOURCE, and it is worth being precise because this is a HOST key: the private half
-// impersonates mtcollins1's sshd to anything that has pinned its anchor, which is a fleet of clients this
-// repository owns and no one else's. It reaches no user account, no other host and no other secret --
-// AddVersion on exactly this row, granted by a row of gunbc.auth.fleet_secret_accessor_roster and converged by
-// gunbc.auth.gcp_iam_converge, never by a console edit.
 fn mtcollins1_host_key_mint_effect() -> PrivilegedEffect {
   PrivilegedEffect {
     subject: "as the fleet identity at main, generate the stable ed25519 host keypair for mtcollins1 in a create-only tmpfs directory and add its private half as a version of mtcollins1-ssh-host-key; the receipt names only the public key, its fingerprint and the version" as NonEmptyStr,
@@ -397,7 +292,6 @@ fn mtcollins1_host_key_mint_effect() -> PrivilegedEffect {
   }
 }
 
-// A one-off accessor-cell grant (getIamPolicy + setIamPolicy on one secret).
 fn accessor_grant(subject: NonEmptyStr) -> PrivilegedEffect {
   PrivilegedEffect {
     subject: subject,
@@ -411,24 +305,6 @@ fn accessor_grant(subject: NonEmptyStr) -> PrivilegedEffect {
   }
 }
 
-// THE MT. COLLINS BOOT (operator ruling 2026-09-23), with its parameters stated as they are.
-// RECURRING: dispatched every time the unit is re-censused, with nobody at the end of it --
-// EveryProvision, which the selection reads as "must run unattended".
-// IRREVERSIBLE, AND SAID SO: a power cycle destroys the unit's RAM and whatever session it held, and
-// no reapply restores that. An earlier revision of this row declared ReversibleByReapply, and its own
-// mutation claim showed that label was what selected federation -- a relabel standing where a
-// decision belonged (side-chat review 5286225278).
-// THE DECISION IS THE OPERATOR'S, AND IT IS STATED HERE WITH NO RUN-TIME APPROVAL (operator rulings
-// 2026-09-23 and 2026-09-25). #12101 had every run read a stored approval of the ruling's words before
-// the unit hold; the operator declined to file one and asked for the check to be removed, so the
-// ruling is this one value: its words, the effect, the roots it covers and the interlock it is
-// conditional on. It discharges the per-instance witness for irreversibility and nothing else; the
-// interlock is rostered in privileged_effect_interlocks below, and a ruling whose interlock is not
-// rostered against its site is red (rulings_without_a_rostered_interlock).
-// MINTS NO CREDENTIAL: it reads the pinned BMC credential and the pinned fleet key.
-// WORKLOAD IDENTITY: the admitted boot federation's dedicated account
-// (gunbc.auth.managed_host_boot_federation) for the boot, unbindable when the pair is unprovisioned;
-// the fleet-converge run's principal for host reset-return.
 data mtcollins1_operator_ruling: StandingDestructiveAuthorization = StandingDestructiveAuthorization {
   ruling_text: "the fleet-converge mtcollins1_boot and host_reset_return modes, dispatched from gunb-ai/gunbc main under their workload identity, may attach media to, set the boot device of, power-cycle and capture the console of Mt. Collins unit 1 on every dispatch with no per-run or standing approval, provided each run first takes the unit's maintenance hold. Operator chat rulings 2026-09-23 ('we technically don't even need my approval - would you mind getting rid of that step or making WIF just trust this workflow') and 2026-09-25 ('no I don't want that - can you just remove that check asap')" as NonEmptyStr,
   effect_subject: "mtcollins1 destructive controller effect: BMC virtual-media attach, one-shot boot-device set, power cycle and SOL capture" as NonEmptyStr,
@@ -440,31 +316,6 @@ data mtcollins1_operator_ruling_roots: List<DeclarationRef> = [
   decl_ref(module_path: "gunbc.host.host_reset_return_run", decl_name: "host_reset_return_wet"),
 ]
 
-// THE TWO IN-BAND RECOVERY WRITES, CLASSIFIED. Both are DeviceOnce: each actuation is one physical
-// occasion at one chassis, not a recurring control-plane operation, and neither is a read.
-//
-// THE PASSWORD WRITE, CLASSIFIED BY WHAT IT ACTUALLY DOES. Its subject says the write happens "so an
-// authenticated in-band session can be opened", and that sentence is the classification: the write puts a
-// password into one controller's ADMINISTRATOR account and thereby brings a device-scoped credential into
-// existence. So minted_reach is MintsResourceScopedCredential, not MintsNoCredential -- it was the row
-// that was wrong, not its `realized` field, and making the profile honest is what makes the
-// operator-approved capability the pattern selection derives rather than a grant the row then has to
-// explain away (gunbc.design_argument::conformance: a divergence with no reason is the only red, because it forks the authority).
-//
-// ReversibleByReapply would have been the comfortable choice and is false here, for the same reason
-// route_qualification_effect above is classified irreversible: writing a password that the run then hands
-// to nobody, over a channel with no credential on either side, leaves an enabled account holding a secret
-// the run never stored. Setting the password again does not close the window in which anything on that
-// host's IPMI queue could have read it; the account's later removal by the reset is a different actuation,
-// not a reapply. So: irreversible, undischarged, which forces a witness -- and OperatorApprovedCapability
-// is what the selection admits for a witnessed, attended, device-scoped write.
-//
-// WHY "no -I option" IS GONE FROM THIS SENTENCE. ipmitool does not run with no interface: it defaults to
-// `open` (upstream configure.ac DEFAULT_INTF_NO_ENV), which is the OpenIPMI driver over /dev/ipmi0. The
-// passwordlessness that matters is that no credential appears on the command line and no network
-// authentication happens -- not the absence of an option, which was never true. Likewise the in-band
-// transport is named by its arm in extdeps.bmc.ipmi (InBandHostTransport), and SSIF is recorded where it
-// is a fact: the kernel module under /dev/ipmi0 in the capture, not the interface ipmitool was told to use.
 fn recovery_in_band_set_user_password_effect() -> PrivilegedEffect {
   PrivilegedEffect {
     subject: "from the rescue host OS, over the in-band host interface (/dev/ipmi0, ipmi_ssif behind it, with no credential on the command line and no network authentication), write one temporary password to the BMC's ADMINISTRATOR account, so an authenticated in-band session can be opened against a controller whose existing password is unknown" as NonEmptyStr,
@@ -480,13 +331,6 @@ fn recovery_in_band_set_user_password_effect() -> PrivilegedEffect {
   }
 }
 
-// The reset is the destructive half, and its classification is what decides the authorization pattern.
-// ResetType=ResetAll -- the DMTF-published parameter name for this action, declared in
-// extdeps/bmc/redfish -- restores every user account, every password and the network
-// configuration to factory state on a board being brought into the fleet rather than serviced: nothing
-// re-applies the prior user table, so the loss is not undone by a reapply. Irreversible, therefore
-// OperatorApprovedCapability -- the operator approval on this write is not a courtesy, it is what the
-// characteristics force.
 fn recovery_manager_reset_to_defaults_effect() -> PrivilegedEffect {
   PrivilegedEffect {
     subject: "against the BMC controller over Redfish, POST Manager.ResetToDefaults with ResetType=ResetAll, returning every account, password and the user table to factory state, on a board being brought into the fleet rather than serviced" as NonEmptyStr,
@@ -502,8 +346,6 @@ fn recovery_manager_reset_to_defaults_effect() -> PrivilegedEffect {
   }
 }
 
-// ONE EFFECT SHAPE PER ROOT OF THE RULING, differing only in the root's own identity: both are the
-// recurring, irreversible, standing-ruled Mt. Collins destructive controller effect.
 fn mtcollins1_destructive_controller_effect(root_subject: NonEmptyStr, identity: WorkloadIdentityStanding) -> PrivilegedEffect {
   PrivilegedEffect {
     subject: join([mtcollins1_operator_ruling.effect_subject as String, " -- by ", root_subject as String], "") as NonEmptyStr,
@@ -517,7 +359,6 @@ fn mtcollins1_destructive_controller_effect(root_subject: NonEmptyStr, identity:
   }
 }
 
-// THE BOOT JOB'S FEDERATED IDENTITY, one reading for every effect the mtcollins1-boot job performs (the boot and the MAC-discovery cycle).
 fn mtcollins1_boot_job_workload_identity() -> WorkloadIdentityStanding {
   match boot_federation_for(host: operator_host_mtcollins1) {
     BootFederationProvisioned { federation: f } => WorkloadIdentityBindable { member: boot_federation_service_account_member(f: f) as NonEmptyStr }
@@ -535,7 +376,6 @@ fn mtcollins1_boot_effect() -> PrivilegedEffect {
   )
 }
 
-// THE MAC-DISCOVERY CYCLE'S RULING IS A RELAYED OPERATOR WORD, kept apart from mtcollins1_operator_ruling (unchanged). The operator told merry-fox-82 on 2026-11-13, in answer to the question about setting mtcollins1's next boot to PXE and power-cycling it so srv4 records its MAC: "you can reboot/go through the cycles". It is RELAYED, not a direct grant to this session, and covers only that cycle: next-boot PXE override, power cycle, power readback, no media, no boot verdict.
 data mtcollins1_pxe_mac_discovery_relayed_ruling: StandingDestructiveAuthorization = StandingDestructiveAuthorization {
   ruling_text: "RELAYED (operator to merry-fox-82, 2026-11-13, verbatim): \"you can reboot/go through the cycles\", given in answer to the question about setting mtcollins1's next boot to PXE and power-cycling it so srv4 records its MAC. Covers the one-shot PXE boot-device set and power cycle of mtcollins1 for MAC discovery only" as NonEmptyStr,
   effect_subject: "mtcollins1 PXE MAC-discovery cycle: one-shot PXE boot-device set and power cycle, no media, no boot verdict" as NonEmptyStr,
@@ -555,12 +395,6 @@ fn mtcollins1_pxe_mac_discovery_effect() -> PrivilegedEffect {
   }
 }
 
-// THE CONTROLLER COLD RESET (IPMI v2.0 §20.2, extdeps.bmc.ipmi McResetCold), run in the boot job by the
-// mtcollins1_bmc_cold_reset mode. It is BREAK-GLASS: the operator approved ONE reset (msg_05ddb108, route set by
-// smart-crane-730 in msg_47e5a32f) after capture boot 43669572288 found the MegaRAC web login and the SDR read
-// timing out, and that approval is not a standing ruling for later runs of the mode. So the selection asks for
-// a per-effect approval, and the realization (a dispatch of the boot job under its federated identity) diverges
-// from it with the reason below.
 fn mtcollins1_bmc_cold_reset_effect() -> PrivilegedEffect {
   PrivilegedEffect {
     subject: "mtcollins1 controller cold reset (IPMI Cold Reset over lanplus; no chassis-power command; host power read at both endpoints and required equal) -- by the mtcollins1_bmc_cold_reset_wet root" as NonEmptyStr,
@@ -579,8 +413,6 @@ data mtcollins1_bmc_cold_reset_one_approved_use: DivergenceReason = DivergenceRe
   dissolution: unbound_dissolution(description: "an approval-capability redemption (gunbc.auth.approval_device_redemption redeem_device_over_store) bound to the mtcollins1_bmc_cold_reset dispatch, so each reset requests and redeems its own ApprovalCapability instead of resting on a relayed one-time go. NOT satisfied by the mtcollins1-boot environment's reviewer gate" as NonEmptyStr),
 }
 
-// HOST RESET-RETURN reads the BMC credential through the repository federation (the convergence
-// principal), not the boot's dedicated identity; that residue is stated in the PR and unchanged here.
 fn mtcollins1_host_reset_effect() -> PrivilegedEffect {
   mtcollins1_destructive_controller_effect(
     root_subject: "the host_reset_return mode (boot device, power)" as NonEmptyStr,
@@ -588,16 +420,6 @@ fn mtcollins1_host_reset_effect() -> PrivilegedEffect {
   )
 }
 
-// ROTATION ROUTE QUALIFICATION (cut O1a). Grounding a controller's account-write route is its own
-// effect, separate from the rotation Apply that consumes the route: one executed account-write
-// request per controller and build. IRREVERSIBLE, AND SAID SO: an account write over an unqualified
-// route can leave an account enabled holding a password nobody stored, and the exposure window it
-// opens is not undone by a reapply (artifacts/bmc/mtcollins1-bmc-user3-route-2026-09-13.txt, steps
-// b1 and b1r). It applies a credential to one controller account, so its reach is one resource. No
-// dispatched run carries it: in this cut it is modeled, with a dry realization only. The realization
-// takes the operator's go through gunbc.auth.approval_gate, a std.scoped_authorization grant whose
-// subject (gunbc.machine_intake.bmc_rotation_route BmcAccountWriteApproval) is the exact controller,
-// build, request and purpose, which is what the selection is expected to return.
 fn route_qualification_effect() -> PrivilegedEffect {
   PrivilegedEffect {
     subject: "qualify a BMC account-write route: execute one account-write request on one controller at one firmware build and read it back" as NonEmptyStr,
@@ -611,12 +433,6 @@ fn route_qualification_effect() -> PrivilegedEffect {
   }
 }
 
-// OPENING AN OPERATOR-KEY SSH LEG TO A RENTED NODE (gunbc.serving.rented_host_grant). The effect runs on a
-// host the fleet has never seen, once per qualification or placement attempt, and is undone by closing
-// the leg: reversible, no credential minted (the private key stays in the operator's ssh-agent), and no
-// bill of its own (the rental is billed by the provider whether or not a leg opens). No dispatched run
-// carries it and the rental host is no cloud principal, so the identity is unbindable and the selection
-// falls to the per-attempt operator approval, realized as a std.scoped_authorization grant.
 fn rented_host_ssh_effect() -> PrivilegedEffect {
   PrivilegedEffect {
     subject: "open an operator-key SSH leg to a rented node and run the observation and launch commands of one qualification or placement attempt on it" as NonEmptyStr,
@@ -630,13 +446,6 @@ fn rented_host_ssh_effect() -> PrivilegedEffect {
   }
 }
 
-// ROTATION ROUTE QUALIFICATION, CHANNEL-ACCESS SHAPE (cut O1a-2). The same qualification effect
-// executed for an IPMI Set User Access request: one per controller and build. Its characteristics
-// are stated as they are rather than copied from the password row. IRREVERSIBLE, AND SAID SO: a
-// privilege write to the wrong user or channel can remove the last administrator's access over the
-// LAN, and getting it back needs hands on the unit (a host-side interface or a reflash), which no
-// reapply over the network can do. It applies NO credential: it changes a privilege limit, not a
-// password. No dispatched run carries it; in this cut it is modeled with a dry realization only.
 fn route_qualification_channel_access_effect() -> PrivilegedEffect {
   PrivilegedEffect {
     subject: "qualify a BMC channel-access route: execute one IPMI Set User Access request in its privilege-limit-only form on one controller at one firmware build and read it back with Get User Access" as NonEmptyStr,
@@ -650,21 +459,6 @@ fn route_qualification_channel_access_effect() -> PrivilegedEffect {
   }
 }
 
-// BMCSECURE ACCOUNT ROTATION (cut O1b, discharge O1c-3). The Apply arm of the state-shaped BmcSecure:
-// set the managed account to a stored and exact-fetched generation and retire the published account
-// to a break-glass generation, each write over a route admitted by admit_rotation_apply.
-// IRREVERSIBLE, AND SAID SO: the value each write replaces is gone, and the published factory value is
-// not restorable by a reapply (artifacts/bmc/mtcollins1-user2-retire-2026-09-13.txt). One controller's
-// accounts, so its reach is one resource. arrival_converge_wet federates the archive door; it does
-// not invoke BmcSecure Apply, so this effect stays WorkloadIdentityUnbindable. The PXE 1d-b wet
-// composition states why in its own receipt: the fold STOPS at PriorLifeBoundary (the live
-// prior-life archive read is PXE 1d-c), so BmcSecure is never reached this run; the door still
-// mints and records the live BmcAccountStateObservation beside the typed stop, and Apply stays
-// Noop-or-refuse with no account write anywhere in the door. Irreversibility is
-// discharged by the mtjade1 live-ops standing ruling's StandingBmcSecureAccountWrite arm (InterlockedBy
-// admit_rotation_apply via standing_ruling_with_arm_interlock), not grant-grain InterlockPending.
-// A write still needs a grounded route. Operator-approved capability remains the selected pattern
-// while the workload identity is unbindable, and is the fallback when the grant does not cover the host.
 fn bmc_secure_account_rotation_effect() -> PrivilegedEffect {
   PrivilegedEffect {
     subject: "rotate a BMC's managed account to a stored generation and retire its published account, over admitted routes on one controller at one firmware build" as NonEmptyStr,
@@ -680,13 +474,6 @@ fn bmc_secure_account_rotation_effect() -> PrivilegedEffect {
   }
 }
 
-// ── INTERLOCKS: the state an effect's parameters are honest only under ─────────────────────────
-// A row's reversibility can depend on a fact about the world rather than about the call: the boot
-// above is reversible by reapply only while nobody is working on the unit. That condition is not a
-// selection input (the selection is about who may authorize), so it is carried here, joined to the
-// census by site identity, naming the hold the site must acquire and the fold that refuses under it.
-// The witness asserts every interlocked site is a census row and that the refusal fires under an
-// active hold.
 type PrivilegedEffectInterlock {
   site: DeclarationRef
   hold: DeclarationRef?
@@ -702,13 +489,6 @@ fn privileged_effect_interlock_hold(interlock: StandingRulingInterlock) -> Decla
   }
 }
 
-// EVERY PRODUCTION ROOT THAT REACHES A GATED WRITE ON THE UNIT, and the live acquire it owns. The set
-// is closed by the compiler rather than by this list: the BMC write wrappers take a sole_constructor
-// UnitHoldProof, and the generic operations beneath them are admit_callers-sealed to the callers named
-// in sealed_by (oob_boot_handoff -> boot_drive_handoff and host_reset_return_issue_and_watch;
-// megarac_attach_remote_image -> megarac_attach_boot_image; the SOL release and activate to
-// the boot's SOL acquire). A new caller refuses at compile time (ConstructorCallAdmissionRefused), so
-// adding a root means editing a seal, which is where this row is read.
 type InterlockRoot {
   root: DeclarationRef
   acquires_at: DeclarationRef
@@ -741,38 +521,9 @@ data mtcollins1_hold_owning_roots: List<InterlockRoot> = [
   },
 ]
 
-// THE RULING THE RECOVERY RESET IS ACTUATED UNDER. The destructive half of bringing a locked BMC back
-// is not a standing the route carries of its own: it runs under a named operator ruling covering
-// exactly the reset site, and a RecoveryInBandRoute carries that ruling's declaration reference
-// (RecoveryInBandRoute::operator_approval) instead of a boolean saying "approved". The effect is
-// irreversible, which is what makes selection demand an approval rather than a federation grant; the
-// ruling's words state the terms the approval is filed against. No per-instance hold is claimed, so
-// this is an operator ruling and not a discharge: the route's own readback law stays in the recovery
-// module, where the standing that needs it is minted.
 data recovery_reset_operator_ruling: StandingDestructiveAuthorization = StandingDestructiveAuthorization {
-  // THE CHANNEL EACH WRITE TRAVELS IS STATED, BECAUSE THE TWO WRITES DO NOT TRAVEL THE SAME ONE. The
-  // captured bytes are the authority here, not convenience: 01_summary.txt records the reset as
-  // `POST .../Actions/Manager.ResetToDefaults` against the BMC, whose firmware required the body
-  // parameter spelled `ResetToDefaultsType` where DMTF publishes `ResetType` (01_summary.txt records both the
-  // 400 for the published spelling and the 200 for its own). That mismatch is a REPORTED OBSERVATION about
-  // this specimen and is quoted here as one; the spelling the interface publishes is unchanged by it (gunbc.design_argument::single_authority: an
-  // observation this repository makes is a receipt downstream, never a property of the upstream). The
-  // reset went to the controller's own LAN address (192.168.1.250 per the capture), so the reset went out-of-band over the management
-  // interface, and only the temporary password write used the in-band SSIF channel (01_summary.txt's
-  // "PRIVILEGED WRITE 1 -- set temp admin password over the in-band SSIF channel"). gunbc.design_argument::epistemic_humility: "Do not assert as
-  // deduced what is only inferred" -- and this text is what a per-effect operator approval is FILED
-  // AGAINST, so scoping the wipe to a channel it never used would have the operator approve a different
-  // actuation from the one being admitted. gunbc.design_argument::single_authority: the ruling and the effect row it governs may not name
-  // different channels for the same write.
   ruling_text: "an arrival unit whose BMC ADMINISTRATOR password is unknown and whose rescue host OS is reachable may be returned to factory state by Redfish Manager.ResetToDefaults (ResetType=ResetAll, the arm DMTF publishes as returning every account and password to factory state) issued over the BMC's out-of-band management interface, one unit at a time, under a per-effect operator approval filed against this ruling; the in-band system interface is used only to write the temporary Administrator password, never for the reset; the route may not use the reset to install a credential of its own and terminates by handing the factory credential to the existing factory-login-then-rotate path" as NonEmptyStr,
   effect_subject: "recovery reset: Redfish Manager.ResetToDefaults ResetType=ResetAll over the BMC's out-of-band management interface, on one arrival unit's BMC controller" as NonEmptyStr,
-  // THE HOLD IS THE SEALED PROOF, NOT THE ACQUIRE FUNCTION. Both other interlocked rulings in this file
-  // name gunbc.host.managed_host_unit_hold::UnitHoldProof, and the premise below says so: the two
-  // admission gates refuse unless the UnitHoldProof they are handed names the same unit. Naming
-  // unit_hold_acquire here would have the ruling interlock a call site, which is what the refusal
-  // position is for (the mtcollins rows put unit_hold_acquire in `refusal:`); the witness claim
-  // the_reset_interlock_rosters_no_root_the_fold_cannot_show reads this field as the proof type and was
-  // red, correctly.
   interlock: InterlockedBy { hold: decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "UnitHoldProof") },
 }
 
@@ -864,8 +615,6 @@ data privileged_effect_interlocks: List<PrivilegedEffectInterlock> = [
   },
 ]
 
-// A STANDING RULING IS HONORED ONLY BESIDE ITS INTERLOCK. InterlockPending never discharges and is
-// always a defect. InterlockedBy discharges only when that hold is rostered against the same site.
 fn ruling_interlock_is_rostered(site_ref: DeclarationRef, interlock: DeclarationRef) -> Bool {
   any(privileged_effect_interlocks, i =>
     declaration_ref_eq(a: i.site, b: site_ref)
@@ -897,8 +646,6 @@ fn rulings_without_a_rostered_interlock() -> List<DeclarationRef> {
     })
 }
 
-// THE RULING AND THE CENSUS CANNOT DISAGREE ON THE ROOT POPULATION: the census sites that carry this ruling's
-// discharge, and the ruling's own roots, are the same set (identity join, both directions).
 fn discharged_by_ruling(v: PrivilegedEffectSite) -> Bool {
   match v.effect.witness_discharge {
     NoWitnessDischarge => false
@@ -922,13 +669,6 @@ fn interlocked_sites_missing_from_registry() -> List<DeclarationRef> {
   filter(map(privileged_effect_interlocks, i => i.site), s => !declaration_ref_in_list(target: s, refs: rostered))
 }
 
-// AN APPROVAL IS INHERITED ONLY FROM A ROSTERED ROW (operator ruling 2026-10-25,
-// gunbc.design_ruling the_initial_convergence_is_the_only_approval). That the root is something the
-// operator approves -- its own selection is OperatorApprovedCapability and it inherits nothing itself --
-// is decided by the selection (authorization_pattern_selection inheritance_admission) and refused there.
-// What only the census can see is that the root's site is one of its rows, so a root that names no
-// rostered site is a defect at the inheriting row. The census is a parameter so a fixture roster can
-// author the red.
 fn convergence_lineage_defects(census: List<PrivilegedEffectSite>) -> List<DeclarationRef> {
   flat_map(census, row =>
     match convergence_lineage_root(e: row.effect) {
@@ -938,7 +678,6 @@ fn convergence_lineage_defects(census: List<PrivilegedEffectSite>) -> List<Decla
     })
 }
 
-// THE DIVERGENCE REASONS THAT RECUR, each stated once with its dissolution.
 data interim_gcp_iam_adapter_unlanded: DivergenceReason = DivergenceReason {
   statement: "the approval loop's authority adapter for GCP IAM and Secret Manager effects is not landed on main (gunbc#11484 carried the approval loop's first executing consumer); until it lands the grant administrator's own session on the grant administrator's own workstation is the interim realization, and relaying that token through chat or a message is the refused pattern" as NonEmptyStr,
   dissolution: unbound_dissolution(description: "an approval-loop authority adapter that performs getIamPolicy/setIamPolicy and Secret Manager create/addVersion under a redeemed capability, executing as the grant administrator identity on the roadmap server; owner: this lane (nimble-otter-774), sequenced after gunbc#11734 and gunbc#11484" as NonEmptyStr),
@@ -949,34 +688,11 @@ data interim_cloudflare_adapter_unlanded: DivergenceReason = DivergenceReason {
   dissolution: unbound_dissolution(description: "an approval-loop authority adapter that performs cloudflare.AccountTokens.Create for a one-off mint under a redeemed capability, so gunbc.cloudflare.r2_token_mint_run resolves no operator credential in any run; owner: this lane (nimble-otter-774), PR 2b after gunbc#11721 merges" as NonEmptyStr),
 }
 
-// THE GCP IAM CONVERGE'S RUNG, STATED WHERE THE CENSUS CAN SEE IT (operator decision B, 2026-09-25).
-// The selection asks for an operator-approved capability; what is realized is a federated grant to
-// iam-converge for one pinned job, with the approval enforced by that job's reviewed code refusing
-// before it impersonates. That is a divergence, and this is its reason: approval-necessity lives in
-// reviewed main code, not in the credential layer. The declared upgrade is the capability named in
-// the dissolution; a keyed minter on srv1 was the other route and was withdrawn because the
-// credential may not hard-depend on srv1.
 data gcp_iam_approval_enforced_in_reviewed_code: DivergenceReason = DivergenceReason {
   statement: "the GCP IAM converge federates to iam-converge through a pool pinned to fleet-converge.yml at refs/heads/main, a workflow_dispatch on main and the gcp-iam-converge environment, and refuses before impersonating unless a recorded approval matches the re-derived diff. select_authorization_pattern still sees FederatedScopedGrant: frequency EveryProvision, reversible, ApiSurface, bindable workload identity, minted_reach MintsNoCredential (this site mints no new credential; it impersonates iam-converge). The git-ref pin is STS equality at reviewed main (operator 2026-10-10: not branch-dispatchable). Approval-necessity is enforced by the job's YAML on that reviewed file, not by STS -- a skipped gate on a branch YAML cannot federate because workflow_ref is not main. One pool serves both iam-observe and iam-converge: a second pool pinned to the same claims would add no separation" as NonEmptyStr,
   dissolution: unbound_dissolution(description: "a keyless GCP-hosted minter that verifies a device-signed approval against the enrolled key before issuing an iam-converge token, so that no federated workload identity holds a path to iam-converge without the operator's signature" as NonEmptyStr),
 }
 
-// THE TAILNET CONVERGE (gunbc.tailscale_tailnet_converge_run): three sites, one credential. The policy write
-// replaces the whole tailnet policy file and the tag write replaces a device's tag list; both are performed with
-// a Tailscale API token minted from the tailnet administration OAuth client
-// (gunbc.tailscale_tailnet_admin_credential), whose scopes policy_file and devices:core reach every node and
-// every device of the tailnet -- MintsAccountWideCredential. Each is dispatched by the operator
-// (EveryOperatorRequest). The policy write is reversible by writing the prior policy back; the tag write is NOT
-// when it tags a user-owned device, because tagging removes the user identity and only a re-authentication on
-// the device restores it (extdeps.tailscale.device_api, citing https://tailscale.com/kb/1068/tags). The plan
-// modes write nothing but mint the same token, so their reach is the same.
-//
-// THE SELECTION is OperatorApprovedCapability for all three (the wide mint owes a witness, which excludes the
-// federated grant and the operator's own session). THE REALIZATION diverges, with the reason below, for the
-// gcp_iam_approval_enforced_in_reviewed_code reason: the writes run only after one operator approval for the
-// exact change is admitted and re-authorized, but that gate is reviewed code -- the client secret is read by the
-// convergence principal over WIF, and a token minted from it does not require the capability. Recording these
-// rows as RealizedApprovalCapability would conform and inflate the rung.
 fn tailnet_admin_effect(subject: NonEmptyStr, reversibility: EffectReversibility) -> PrivilegedEffect {
   PrivilegedEffect {
     subject: subject,
@@ -995,20 +711,11 @@ data tailnet_admin_approval_enforced_in_reviewed_code: DivergenceReason = Diverg
   dissolution: unbound_dissolution(description: "NAMED CAPABILITY: the Tailscale API token is minted only on redemption of an approval capability bound to the write's intent hash -- the approval broker holds the OAuth client secret and mints per redeemed capability, or Tailscale workload identity federation (https://tailscale.com/kb/1581/workload-identity-federation) admits a token only to a claim the approval loop issues -- so no federated workload identity holds an accessor cell on tailscale-tailnet-admin-oauth-client-secret. SUFFICIENT FOR deleting this reason. NOT satisfied by narrowing the plan token's scopes while the client secret stays readable by the convergence principal." as NonEmptyStr),
 }
 
-// STRUCTURAL, AND BOUND TO THE THING THAT MAKES IT STRUCTURAL: the reason retires only if the
-// approval loop stops having a provisioned submission MAC key to bootstrap.
-// THE GUNBAI-CI APP KEY IS A CEREMONY TRUST ROOT (gunbc.auth.gcp_iam_trust_roots gate_app_root_reason,
-// ceremony OrgAdminAppKeyAccessConverge), so its binder is the ceremony's and no approval adapter may
-// replace it: the dissolution is the gate App decision, not an adapter landing.
 data gate_app_key_ceremony_trust_root: DivergenceReason = DivergenceReason {
   statement: "the gunbai-ci App private key may answer the gcp-iam-bootstrap deployment protection rule, so it is a ceremony trust root and only the first-time root ceremony binds its accessor cell; an approval-gated route binding it could open the gate it answers" as NonEmptyStr,
   dissolution: unbound_dissolution(description: "gunbc.auth.deployment_gate_authorization names the gate App on main; if that App is not gunbai-ci, this key leaves gunbc.auth.gcp_iam_trust_roots and its cell joins the converge's grant sets, and this row's site is deleted" as NonEmptyStr),
 }
 
-// THE ROOT CEREMONY IS STRUCTURALLY THE OPERATOR'S: it binds the identities and cells every approval
-// is checked against or answered by (gunbc.auth.gcp_iam_trust_roots IamBootstrapApply), so no
-// approval-gated route may perform it; it binds only root cells (gunbc.auth.gcp_iam_bootstrap_model
-// iam_bootstrap_root_ceremony_bindings), and every other cell is the delta's.
 data iam_bootstrap_root_ceremony_residual: DivergenceReason = DivergenceReason {
   statement: "the first-time root ceremony binds the cells that verify and answer approvals, so it cannot itself run under an approval; it binds only root cells, never a delta cell" as NonEmptyStr,
   dissolution: unbound_dissolution(description: "residual by construction (gunbc.auth.gcp_iam_bootstrap header); it narrows, cell by cell, as a root cell gains a tag-conditioned deny the delta identity cannot cross (gunbc.rung_drop gcp_iam_bootstrap_trust_root_wall_in_code)" as NonEmptyStr),
@@ -1019,8 +726,6 @@ data approval_bootstrap_circularity: DivergenceReason = DivergenceReason {
   dissolution: retires_dissolution(ref: decl_ref(module_path: "gunbc.auth.approval_request_submission", decl_name: "approval_submission_mac_key_secret_ref")),
 }
 
-// BOUND TO THE DECLARED FORK ROW: when that dissolution row retires, the fork it names is gone and
-// this reason with it.
 data arrival_archive_prefix_unobserved_world: DivergenceReason = DivergenceReason {
   statement: "the arrival wet door acquires the archive slot then refuses unobserved PriorLifeBoundary (arrival_wet_prefix_from_unobserved_world); it does not fold the PriorLifeBoundary prefix or write the archive, so RealizedFederatedGrant would claim a write this job does not perform" as NonEmptyStr,
   dissolution: unbound_dissolution(description: "NAMED CONSUMER: arrival_converge_under_archive_interlock. TRIGGER: that door binds an observed BMC/archive world and folds converge_mtjade1_arrival_prefix while holding ArrivalArchiveSlotHeld from arrival_archive_slot_acquire, then arrival_archive_slot_release. SUFFICIENT FOR retiring this reason and overlaying the archive census as RealizedFederatedGrant" as NonEmptyStr),
@@ -1036,36 +741,16 @@ data eager_bootstrap_fork_declared: DivergenceReason = DivergenceReason {
   dissolution: retires_dissolution(ref: decl_ref(module_path: "gunbc.auth.access_token_source", decl_name: "ensure_access_token_eager_bootstrap_fork_dissolve_on")),
 }
 
-// THE RENTED-HOST SSH PERMIT CHECKS A CALLER-SUPPLIED ScopedAuthorization, NOT A REDEEMED APPROVAL (review 79089). rented_host_permit runs
-// std.scoped_authorization authorize over the authorizations it is handed, and its production list is empty, so nothing files an
-// AccessRequest or redeems an ApprovalCapability for this effect yet; claiming the selected pattern as realized would be the inflation gunbc.design_argument::guarantee_ladder (rung honesty) forbids.
 data rented_host_permit_unredeemed: DivergenceReason = DivergenceReason {
   statement: "gunbc.serving.rented_host_grant rented_host_permit authorizes the rented-host SSH effect against caller-supplied ScopedAuthorizations (rented_host_authorizations is empty in production); no AccessRequest is filed and no ApprovalCapability is redeemed through gunbc.auth.approval_device_redemption redeem_device_over_store, so the selected OperatorApprovedCapability pattern is not the one the site enforces; production stays fail-closed only because the authorization population is empty and the clock is unread, so a change that supplies a usable authorization or a clock reading before approval filing and redemption land makes this site enforce the wrong pattern" as NonEmptyStr,
   dissolution: unbound_dissolution(description: "the rental-record handover (C4b) files an AccessRequest for the rented-host SSH effect and the permit is minted only from a capability redeemed through gunbc.auth.approval_device_redemption redeem_device_over_store, so rented_host_authorizations is derived from a redemption rather than supplied" as NonEmptyStr),
 }
 
-// THE FABRIC STORE'S PROTECTED HEADS ARE WRITTEN UNDER HOST ACCESS ALONE (operator ruling A,
-// 2026-09-27, relayed by proud-deer-538). The pair-serving authority partitions, the host-placement
-// partition and the D0 consent slots are advanced by whoever reaches the fabric DB -- the placed
-// host in process, every other host through the served door -- and the store verifies no grant for
-// the operation. The rows below carry what each writer's selection asks for, so the door that
-// verifies it has a derived answer per writer rather than one grant vocabulary for all of them.
-// D0's door does gate on an approval before it writes, but the effect a row counts is the STORE
-// write, and the store does not see that approval: any writer reaching the DB performs the same
-// advance without it, so D0's row realizes RealizedUnauthorized like the rest (review 71933).
-// THE DISSOLUTION IS UNBOUND ON PURPOSE. The store-operation wall (now named at its home,
-// gunbc.fabric.fabric_store_operation_admission, since D0 was deleted) is not retired when the capability
-// lands -- it is flipped to StoreOperationWallRestored -- so retires_dissolution over it would fire
-// on the row's deletion, an artifact, while the capability stayed dead (gunbc.design_argument::guarantee_ladder (no silent regression)).
 data fabric_store_write_unverified: DivergenceReason = DivergenceReason {
   statement: "the fabric DB admits an advance of a pair-serving authority partition, the host-placement partition or a consent slot on the writer's host access alone: the placed host writes in process (FabricStorageLocalFiles) and the served door carries no grant, so the pattern selected for this writer is not the one the store enforces" as NonEmptyStr,
   dissolution: unbound_dissolution(description: "one fabric store door every writer passes, the placed host included, that admits an advance of a protected head only under the credential this writer's selected pattern names, verified by the store for that operation -- that is, gunbc.fabric.fabric_store_operation_admission admit_store_operation enforcing on every write path, the placed host's in-process writes included (D0, which first named this wall, was deleted with Group A on 2026-10-07; the per-operation door it named is that module)" as NonEmptyStr),
 }
 
-// THE DECLARATIONS THE BOUND TRIGGERS NAME, PRESENT BY CITATION. Each decl_ref here is checked by
-// the required floor against the corpus, so a trigger whose subject was deleted cannot stay in this
-// list. dissolution_status over it therefore answers Pending for every bound reason while its
-// subject exists, and the witness asserts none is Fired -- the fold that replaces the sentence.
 fn present_trigger_declarations() -> List<DeclarationRef> {
   [
     decl_ref(module_path: "gunbc.auth.approval_request_submission", decl_name: "approval_submission_mac_key_secret_ref"),
@@ -1073,38 +758,6 @@ fn present_trigger_declarations() -> List<DeclarationRef> {
   ]
 }
 
-// ── The roster ───────────────────────────────────────────────────────────────────────────────
-// Read in groups, in order: the (a) exemplars (dispatched runs under the federated identity); the
-// run-selected reads (federated in a dispatched run, the operator's own file in a session); the
-// trigger itself, gunbc.cloudflare.r2_token_mint_run -- irreversible and value-returned-once, so a
-// human witnesses it, and the run resolved the federated arm when dispatched and a relayed token in
-// a session; the one-off accessor-cell grants, which are the grant administrator's session and never
-// the workload; the entries with interactive gcloud bound at the call site -- the binding
-// gunbc.auth.access_token_source names as "not a selection", each a follow-up now that the federated
-// arm exists (two of them, managed_access_apply and fleet_multi_principal_probe, once carried
-// gunbc.spark.credential_workflow spark_credential_access_token_frontier_note as a reason; its
-// trigger has fired, and a reason whose trigger has fired is not a reason -- review 68577); and the
-// (c) exemplar, the Cloudflare bootstrap token, which has no API. The first row is the approval broker's per-release helper grant
-// (#12124): a recurring automated effect, realized by the dispatched run under the runner's own host
-// principal and its roster-scoped sudo drop-in, with no human token relayed, so it is classified as
-// the scoped-grant pattern. What it mints is resource-scoped: one exact argv, as one account, for
-// one release. Annotations sit here rather than
-// beside the rows because gunbc.design_argument::source_annotations admits them only at module-item grain.
-// THE RUNNER-GROUP CREATE (gunbc.runner.runner_group_restriction_ensure_run microvm_runner_group_after_gate)
-// IS THE FIRST SITE REALIZED THROUGH THE APPROVAL CAPABILITY. The reach is the performing credential's:
-// a gunbai-ci installation token holding organization self-hosted-runners write, which administers
-// every runner group in the organization. That the dispatch_jit_mint row classifies the same token
-// mint as resource-scoped is filed as gunbc.recurring_failure_mode
-// one_credential_mint_classified_at_two_reaches and not changed here.
-// THE D0 RELEASE UNDER THE GROUP A STANDING GRANT (review 74624) is its own row, site
-// gunbc.spark.pair_serving_d0_door d0_standing_grant_for: the same door as pair_serving_d0_ci_wet, a
-// different effect and a different authorization route. A release-to-fleet whose group and every host the
-// committed standing grant covers is admitted by that grant, never filed to the broker. The selection
-// decides the pattern from the effect's parameters with the ruling as the witness discharge, conditional on
-// its interlock (D0's durable claim, rostered in privileged_effect_interlocks); the census does not assert it.
-// Printing spends material and moves hardware. A federated secret read alone is not
-// the selected authority for that irreversible effect; the common start gate also
-// verifies approval, observes IDLE and atomically claims the approved escalation.
 fn printer_start_effect() -> PrivilegedEffect {
  PrivilegedEffect {subject:"start one digest-bound physical printer job",frequency:EveryOperatorRequest,
   reversibility:IrreversibleEffect {what_is_lost:"filament and the prior physical bed state"},surface:ApiSurface,
@@ -1124,22 +777,6 @@ data printer_operator_token_transition: DivergenceReason = DivergenceReason {
  statement:"The explicit operator compatibility entries bind an operator token file while the printer federation and guarded dispatch are unlanded. A local file is not evidence that the credential was never relayed. The physical start still requires the shared approval/IDLE/durable-claim gate; observation grants no start. This route is classified as operator session, not disguised as federation.",
  dissolution:unbound_dissolution(description:"Retire the operator-token printer entries after the main-pinned printer workflow and LAN host state are deployed and an approved print is observed under its dedicated WIF identity; owner: printer workflow lane.")
 }
-// THE OPERATOR'S 2026-10-03 RUNNER-LIFECYCLE RULING, VERBATIM, AND THE OPERATOR'S 2026-10-05 SCOPE
-// RULING BESIDE IT. The 10-03 text names registration and deregistration and is never rewritten to
-// say more. Its scope beyond those words is the operator's own second ruling, decided through
-// escalation msg_5756a200-fcb5-470a-87eb-40867bfe9cdb: no agent's reading discharges a site (review
-// 76234, gunbc.design_argument::fail_closed: approval is external to the diff, so the row cites where the operator decided).
-// covers is the single source of the operator's scope: no census row may take the 10-03 discharge
-// unless covers names its site. The converse does not hold, on purpose: a covered site whose effect
-// the selection already federates on its own parameters -- registration, deregistration and the
-// reversible branch create and delete -- does not consume the discharge, and only a consumer owes a
-// rostered interlock. The dispatch, being irreversible, is the one consumer.
-// THE DEDICATED GROUP'S SELECTED-WORKFLOW PIN IS NOT UNDER EITHER RULING. ensure_qualification_ref_pin
-// is listed for its branch create; the group pin it performs in the same function is authorized by
-// its own federated standing -- the census row's own parameters, selected without any discharge --
-// and the 10-03 and 10-05 rulings say nothing about it (eager-gull-22, 2026-10-05). The interlock is the
-// host-generic unit hold (gunbc.host.managed_host_unit_hold UnitHoldProof): the dispatch takes the proof
-// and refuses unless it is the slot's own host's.
 data runner_lifecycle_operator_ruling: StandingDestructiveAuthorization = StandingDestructiveAuthorization {
   ruling_text: "Runner registration and deregistration are PRE-APPROVED. Approval moves up to the workflow dispatcher (the fleet-converge run's own authorization). There is no per-registration approval step. Classify this through gunbc.auth.authorization_pattern_selection, recording that ruling rather than a per-effect ntfy approval. (operator decision, 2026-10-03)" as NonEmptyStr,
   effect_subject: "ephemeral JIT runner lifecycle: registration and deregistration" as NonEmptyStr,
@@ -1168,8 +805,6 @@ data runner_lifecycle_scope_ruling: OperatorScopeRuling = OperatorScopeRuling {
   ],
 }
 
-// A SITE IS DISCHARGED BY THE RULING ONLY WHILE THE OPERATOR'S SCOPE RULING NAMES IT. Removing a site
-// from covers turns its discharge into NoWitnessDischarge, and the selection then decides it afresh.
 fn ruling_discharge_for(scope: OperatorScopeRuling, site_ref: DeclarationRef) -> WitnessDischarge {
   if declaration_ref_in_list(target: site_ref, refs: scope.covers) {
     StandingRulingUnderInterlock { ruling: scope.ruling }
@@ -1178,36 +813,11 @@ fn ruling_discharge_for(scope: OperatorScopeRuling, site_ref: DeclarationRef) ->
   }
 }
 
-// ── THE srv1 JOB USER'S WHOLE-BINARY SUDO GRANTS (gunbc.plans.srv1_deploy_principal_split (deleted 2026-11-08)) ─────────
-// Each row below is an effect the deploy performs through ghrunner's whole-binary NOPASSWD sudo
-// (gunbc.ci.ci_deploy_sudoers rendering gunbc.fleet.fleet_posix_accounts fleet_posix_ci_runner_sudo_grants).
-// The effect is characterized by the reach IT needs, not by the reach of the grant that happens to
-// carry it; the grant is what makes the realization RealizedUnauthorized (no credential names the
-// effect) and is the divergence this reason states. One reason covers the rows because one
-// transition retires them all.
 data interim_job_user_whole_binary_grants: DivergenceReason = DivergenceReason {
   statement: "the effect runs under the CI job user's path-only whole-binary sudo grant, which is root-equivalent and held by the account every srv1 job runs as, so the effect is authorized by no credential that names it (rung drop the_job_user_holds_a_path_unrestricted_root_grant)" as NonEmptyStr,
   dissolution: unbound_dissolution(description: "NAMED CAPABILITY: the srv1 deploy's host-root effects run inside the attempt that claimed the operator's approval of the srv1 root-mutation job, under the grant gunbc.fleet.srv1_root_mutation_approval_run admits for that job, each effect's scopes admitted with std.scoped_authorization authorize before writing and reads it back (operator ruling 2026-10-25, gunbc.design_ruling the_initial_convergence_is_the_only_approval), and the whole-binary rows are deleted from ci_runner_sudo_binaries. SUFFICIENT FOR overlaying the host-root rows as RealizedUnderApprovedConvergence and the argv-pinned per-unit rows as RealizedFederatedGrant. Their lineage root, srv1_root_mutation_approval_row, realizes RealizedApprovalCapability (operator ruling 2026-10-26, gunbc.design_ruling srv1_root_mutation_approval_is_filed_by_the_job), so what remains is the per-effect authorize inside the job and the deletion of the whole-binary rows" as NonEmptyStr),
 }
 
-// THE CONTROLLER INSTALL HAS NO GRANT AT ALL, which is not the whole-binary case: dd and install into
-// /etc/systemd/system are named by no rendered or live sudoers line, so the effect is refused at its
-// first write (recurring failure mode a_plan_emits_a_privileged_argv_its_hosts_grants_do_not_authorize,
-// run 39284886844). Granting it to the job user would make that account root-equivalent.
-// THE srv1 ROOT WRITES ARE ENTAILED BY THE ROOT-MUTATION JOB THE OPERATOR APPROVES. They recur on every
-// provision, so they cannot each ask for a tap, and before the 2026-10-25 ruling that left only the
-// administrator edge. Under the ruling the operator approves the job's convergence once and each of these
-// writes inherits that approval when it is sufficient, so the lineage root is the per-dispatch approval
-// row, which selects OperatorApprovedCapability.
-//
-// The per-dispatch gate (operator ruling 2026-10-26, gunbc.design_ruling
-// srv1_root_mutation_approval_is_filed_by_the_job): the first step of each srv1 root-mutation job files
-// one access request with the broker and the job proceeds only on the operator's device-redeemed
-// approval of it (gunbc.fleet.srv1_root_mutation_approval_run). The scopes it requests are the root's
-// approved_scopes below, one value. The srv1-production environment carries only its main-only branch
-// rule (the operator removed its required reviewer on 2026-10-28, gunbc.auth.github_deployment_environment);
-// applying that rule is its own row below. The row is ONE value, rostered in the census and
-// carried as the root, so the root's characteristics are the row's by construction.
 data srv1_root_mutation_approval_row: PrivilegedEffectSite = PrivilegedEffectSite {
   site: decl_ref(module_path: "gunbc.fleet.srv1_root_mutation_approval_run", decl_name: "srv1_root_mutation_after_gate"),
   effect: PrivilegedEffect {
@@ -1243,11 +853,6 @@ fn srv1_host_root_effect(subject: NonEmptyStr, required: List<AuthorizationScope
   }
 }
 
-// ── THE MANUAL-STEP CENSUS (gunbc node adhoc-28759c44-922) ───────────────────────────────────
-// Sites where the effect has an API or a modeled member and is nevertheless performed by an
-// operator's hand today. The selection asks for the approval route (or the administrator edge);
-// what is realized is a person following an instruction. Each reason names the capability whose
-// arrival moves the site onto the route, so the divergence is counted and retired by its trigger.
 data manual_api_effect_beside_unlanded_approval_adapter: DivergenceReason = DivergenceReason {
   statement: "the effect has an API surface, but the approval loop has no authority adapter that performs it under a redeemed capability, so an operator performs it by hand in their own session and the instruction text is the only record that it happened (completion_evidence is NoDischargeSiteModeled or a dashboard act no fold observes)" as NonEmptyStr,
   dissolution: unbound_dissolution(description: "an authority adapter, registered against gunbc.auth.approval_device_redemption redeem_device_over_store, that performs this one effect under a redeemed ApprovalCapability and reads the result back, so the step's entry point requests the capability (gunbc.auth.access_request) instead of emitting an instruction. NOT satisfied by modeling the instruction, nor by a converge member that applies without post-apply readback" as NonEmptyStr),
@@ -1271,39 +876,16 @@ fn manual_srv1_root_effect(subject: NonEmptyStr, step: HumanIntervention) -> Pri
   }
 }
 
-// THE FLEET HOST FILE CONVERGE (gunbc.runner.runner_host_file_converge). Its root writes -- the teardown and
-// depriv drop-ins, the needrestart deferral, the unit fragment, the slot caps and the job user's sudoers, each
-// with mode and owner readback -- and the cap bracket's mask, restart and release run as the declared
-// administrator (gunbc.fleet.fleet_bootstrap_principal executor_bootstrap_principal) over the fleet SSH edge.
-// The fleet key reaches the job only through the fleet identity, whose pins are reviewed main and
-// workflow_dispatch (gunbc.auth.oidc_claim_pins fleet_converge_workflow_claim_pins), and the mode is not a
-// run-scoped branch mode (gunbc.auth.branch_dispatch_federation run_scoped_modes), so what is realized is the
-// administrator edge as pattern_label states it. The mode is reached only by a workflow_dispatch in which the
-// operator names the host (gunbc.fleet.fleet_converge_workflow fleet_converge_runner_host_file_step), so the
-// effect is EveryOperatorRequest: a human attends every instance. Under the 2026-10-22 ruling the selection
-// therefore names the approval capability and not the edge, and the row diverges. The edge predates the
-// ruling; this states the gap and does not change the realization.
 data fleet_host_file_converge_edge_beside_the_broker_route: DivergenceReason = DivergenceReason {
   statement: "the fleet host file converge writes root-evaluated files and masks, restarts and re-admits runner slots as the administrator over the fleet SSH edge, under a key released only to a main-pinned dispatch; every instance is a dispatch in which the operator names the host, so a human attends it, and the operator ruling of 2026-10-22 names the approval broker route as the only approval for attendable host-root reach. No authority adapter requests a capability for this mode, so the dispatch click and the merge to main are its only consent" as NonEmptyStr,
   dissolution: unbound_dissolution(description: "NAMED CAPABILITY: the runner_host_file_converge mode files an access_request (gunbc.auth.access_request) for its re-derived per-host write and actuation set and executes them only on a redeemed ApprovalCapability (gunbc.auth.approval_device_redemption redeem_device_over_store), with the existing post-apply readback. NOT satisfied by a GitHub environment reviewer gate or by the administrator edge alone. A converge that stops being operator-dispatched and runs unattended on every provision is a different effect: its frequency changes, the selection re-derives the edge, and this reason no longer applies" as NonEmptyStr),
 }
 
-// THE SITE PXE EDGE CONVERGE (gunbc.fleet.site_pxe_edge_converge), absent from this census until the x86 install
-// surface made it larger: it already installed dnsmasq-base, wrote the edge config and unit and activated them,
-// and now also writes the rendered loader configuration, per-host install files under the TFTP and HTTP roots,
-// and an HTTP unit bound to srv4's onboarding address. Same shape as the fleet host file converge: a
-// workflow_dispatch naming srv4, the administrator over the fleet SSH edge, a human attending each instance, and
-// therefore the same divergence from the approval-capability selection under the 2026-10-22 ruling.
 data site_pxe_edge_converge_edge_beside_the_broker_route: DivergenceReason = DivergenceReason {
   statement: "the site PXE edge converge installs dnsmasq-base and writes and activates the edge's dnsmasq and HTTP units, its rendered loader configuration and each admitted host's install files on srv4 as the administrator over the fleet SSH edge, under a key released only to a main-pinned dispatch naming srv4; a human attends every instance, and the operator ruling of 2026-10-22 names the approval broker route as the only approval for such an effect, which no adapter requests here" as NonEmptyStr,
   dissolution: unbound_dissolution(description: "NAMED CAPABILITY: the site_pxe_edge_converge apply mode files an access_request (gunbc.auth.access_request) for its re-derived srv4 write and activation set and executes it only on a redeemed ApprovalCapability (gunbc.auth.approval_broker redeem_capability), with the existing post-apply readback of files, units, served digests and the HTTP listening socket. NOT satisfied by a GitHub environment reviewer gate or by a merry-fox-82 relay alone." as NonEmptyStr),
 }
 
-// THE SERVICE-SLOT START (gunbc.runner.runner_service_slot_start; gunbc.plans.mtcollins1_ci_service_legs (deleted 2026-11-08) F1). It starts one
-// transient controller unit per member of the subject host's current service population, over the one live anchored
-// transport, on a dispatch naming the host. Same shape as the fleet host file converge: host-root reach over the fleet
-// SSH edge, a human attending each dispatch, and therefore the same divergence from the approval-capability selection
-// under the 2026-10-22 ruling.
 data service_slot_start_edge_beside_the_broker_route: DivergenceReason = DivergenceReason {
   statement: "the service-slot start starts transient system units on the subject host -- one controller per member of its current boot's service population -- over the anchored fleet SSH edge, under a key released only to a main-pinned dispatch; every instance is a dispatch in which the operator names the host, so a human attends it, and the operator ruling of 2026-10-22 names the approval broker route as the only approval for attendable host-root reach. No authority adapter requests a capability for this mode, so the dispatch click and the merge to main are its only consent" as NonEmptyStr,
   dissolution: unbound_dissolution(description: "NAMED CAPABILITY: the service_slot_start mode files an access_request (gunbc.auth.access_request) for the units it will start on the named host and starts them only on a redeemed ApprovalCapability (gunbc.auth.approval_broker redeem_capability), with the existing ActiveState readback. NOT satisfied by a GitHub environment reviewer gate or by the administrator edge alone."),
@@ -1345,9 +927,6 @@ fn manual_operator_api_effect(subject: NonEmptyStr, step: HumanIntervention, cau
   }
 }
 
-// A step with no API. Frequency is read from the intervention the corpus already models, and the
-// cause and billing are the caller's facts: a console act and a billed dashboard signup are different
-// effects, so neither is fixed here.
 fn manual_no_api_effect(subject: NonEmptyStr, step: HumanIntervention, cause: NonEmptyStr, billing: BillingConsequence) -> PrivilegedEffect {
   PrivilegedEffect {
     subject: subject,
@@ -1371,13 +950,6 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
   PrivilegedEffectSite {site:site(module_path:"gunbc.fleet.printer_operator_run",decl_name:"observe"),effect:recurring_credential_read(subject:"Read an existing printer credential version; no print effect"),realized:RealizedOperatorSession {arm:OperatorTokenFile},divergence_reason:Present {value:printer_operator_token_transition}},
   PrivilegedEffectSite {site:site(module_path:"gunbc.fleet.printer_report",decl_name:"run"),effect:recurring_credential_read(subject:"Read pinned printer credential and request printer telemetry; no print start"),realized:RealizedOperatorSession {arm:OperatorTokenFile},divergence_reason:Present {value:printer_operator_token_transition}},
 
-  // THE LAB APPLY'S LEGACY-WRITER RETIREMENT GRANT (operator decision A, 2026-11-05). The apply, as the
-  // bootstrap principal on srv1, stops one declared legacy unit, renames its /etc fragment into the rollback
-  // store and reloads the manager: reversible (reverse rename + reload), once per instance apply, three exact
-  // sudoers lines plus the reverse rename, no wildcard. select_authorization_pattern selects
-  // FederatedScopedGrant as for the runner mask: the grant is derived from the same operations the leg runs
-  // (gunbc.roadmap.roadmap_attempt_state_layout_move legacy_writer_grant_operations, rendered by
-  // gunbc.runner.runner_host_grants runner_host_lab_apply_operator_block), so grant and leg are one fact.
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.roadmap.roadmap_attempt_state_layout_move", decl_name: "legacy_writer_grant_operations"),
     effect: PrivilegedEffect {
@@ -1393,12 +965,6 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     realized: RealizedFederatedGrant,
     divergence_reason: none,
   },
-  // THE RUNNER-RETIREMENT MASK. `systemctl mask --now` of one runner unit inside the operator's authorized
-  // interruption scope is reversible (unmask), recurs on every provision whose transition requires the retiree,
-  // and mints one exact-unit sudoers line. select_authorization_pattern selects FederatedScopedGrant: the
-  // ghrunner grant is derived from the same conjunction the apply masks from
-  // (gunbc.runner.runner_host_grants runner_slot_retirement_mask_operations), so the grant set and the mask set
-  // are one fact. The operator's 2026-10-16 interruption authorization is the scope, not a per-effect witness.
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.runner.runner_slot_provision", decl_name: "retirement_mask_line"),
     effect: PrivilegedEffect {
@@ -1777,17 +1343,6 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     realized: RealizedApprovalCapability,
     divergence_reason: none,
   },
-  // THE TWO IN-BAND RECOVERY WRITES (gunbc.machine_intake.bmc_recovery_route). A locked BMC is
-  // brought back by two writes made from the machine's own rescue OS, and both are classified here
-  // rather than described in prose: the temporary Administrator password that makes an authenticated
-  // in-band session possible, and the ResetToDefaults that wipes the unknown password. The reset is
-  // the destructive half -- ResetAll returns every account, every password and the user table to
-  // factory state on a board being inducted. Both rows realize the operator-approved capability, but for
-  // DIFFERENT forces that each row states in its own profile: the reset by its irreversibility, the
-  // password write by the credential it brings into existence and cannot withdraw by reapplying. Neither
-  // row is claiming a pattern the other's effect forced. recovery_reset_operator_ruling states the ruling
-  // the run acts under; the recovery route refuses its handoff without the post-reset readback (its own
-  // domain law), so neither row can realize a pattern its effect rules out.
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "admit_recovery_in_band_password_write"),
     effect: recovery_in_band_set_user_password_effect(),
@@ -1944,9 +1499,6 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     realized: RealizedOperatorSession { arm: GcloudInteractive },
     divergence_reason: none,
   },
-  // PXE 2b: the srv3 BMC login-password read retired with gunbc.srv3.srv3_bmc_credential_resolve; the
-  // managed-host boot-once resolves its controller from the row's bound BMC standing, materializing no
-  // password. Its census row is removed with its subject (gunbc.design_argument::replacement_migration).
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.spark.managed_access_apply", decl_name: "spark_managed_access_apply_wet"),
     effect: PrivilegedEffect {
@@ -2070,12 +1622,6 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     realized: RealizedFederatedGrant,
     divergence_reason: Present { value: gcp_iam_approval_enforced_in_reviewed_code },
   },
-  // MIRRORS gcp_iam_converge_apply_wet AND DIVERGES IN THE SAME SHAPE, not a realization of (b): the
-  // selection's OperatorApprovedCapability is "one capability bound to that request's revision
-  // (approval_capability), redeemed once (approval_broker), the effect executed by the authority
-  // adapter under ITS identity". This site files and is tapped like (b), but no capability is
-  // redeemed through the broker; the job's own federated token, minted after its reviewed code admits
-  // the recorded approval, performs the effect. That is the converge's realization and its reason.
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.auth.gcp_iam_bootstrap_delta_run", decl_name: "gcp_iam_bootstrap_delta_apply_wet"),
     effect: bootstrap_delta_privileged_effect,
@@ -2184,7 +1730,6 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     realized: RealizedFederatedGrant,
     divergence_reason: none,
   },
-  // ── MANUAL-STEP ROWS (node adhoc-28759c44-922) ───────────────────────────────────────
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.secret_provision", decl_name: "gcp_fleet_secrets_wif_binding_intervention"),
     effect: manual_operator_api_effect(step: gcp_fleet_secrets_wif_binding_intervention(), subject: "establish the GitHub Actions workload-identity binding to the fleet automation service account on the fleet secrets project" as NonEmptyStr, cause: "setIamPolicy on the fleet secrets project is held by the grant administrator alone (gunbc.spark.bootstrap_provision no_principal_can_both_grant_and_read)" as NonEmptyStr, reach: MintsProjectWideCredential),
@@ -2232,8 +1777,6 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
   },
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.auth.github_deployment_environment", decl_name: "srv1_production_protection_standing"),
-    // No HumanIntervention models this setting (the standing is Unobserved), so the frequency has no
-    // authority to be read from; it is stated here as the one fact this row owns.
     effect: PrivilegedEffect {
       subject: "apply the srv1-production environment protection (deployment branch rule main only) in GitHub repository settings" as NonEmptyStr,
       frequency: FleetOnce,
@@ -2271,43 +1814,18 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     realized: RealizedHumanStep,
     divergence_reason: none,
   },
-  // The gated mtcollins1 host-key readback scan (the read that discharges the trust anchor's read
-  // obligation on a live boot). Its ONLY surface is the named human step -- merry-fox-82's go, relayed
-  // by snappy-koi-83 -- and no workflow dispatches it, so the fold selects HumanOnlyStep and the row
-  // realizes it with no divergence. The scan itself offers no credential to the host: ssh-keyscan is an
-  // anonymous read; the token-source resolution it executes is cited, not minted, and mints no reach.
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_key_scan_wet"),
     effect: anchored_host_key_scan_effect(host: operator_host_mtcollins1),
     realized: RealizedHumanStep,
     divergence_reason: none,
   },
-  // MTCOLLINS1'S SSH HOST KEY MINT, WHICH WAS A HUMAN STEP UNTIL 2026-10-28. The row beside it read
-  // (gunbc.host.anchored_host_transport, anchored_host_key_mint_intervention) with RealizedHumanStep and the
-  // divergence reason manual_api_effect_beside_unlanded_approval_adapter, and that reason named the capability
-  // whose arrival would retire it: orchestration-to-shell emission, so the mint could become a dispatch
-  // instead of a paste. It landed -- as something better than the reason anticipated, a mint (
-  // gunbc.host.fleet_keypair_mint, this key and the boot medium reader key as its two rows) rather than a
-  // rendered script -- so the effect is no longer realized by a person following an instruction but by the
-  // run's own federated identity under a converged versionAdder cell.
-  //
-  // THE ROW IS WRITTEN AGAINST THE NEW SITE AND NOT EDITED IN PLACE, because the census is the audit record of
-  // who can mint a fleet credential and how; a row that was a human step last quarter and now reads as a
-  // federated grant, with nothing saying so, is a census that cannot be audited. Why the SELECTION flipped
-  // (OperatorApprovedCapability -> the federated grant) is argued once, at mtcollins1_host_key_mint_effect: the
-  // irreversibility that forced a human's consent was a property of the human process, not of the key. See
-  // also gunbc.design_ruling the_mint_of_a_fleet_ssh_keypair_is_account_creation.
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.host.mtcollins1_ssh_host_key_mint", decl_name: "mtcollins1_host_key_mint_wet"),
     effect: mtcollins1_host_key_mint_effect(),
     realized: RealizedFederatedGrant,
     divergence_reason: none,
   },
-  // THE RESTRICTED COMPILE ROUTE'S PER-BUILD START (gunbc.compute.restricted_compile_setup
-  // restricted_compile_start_privileged_effect): the compile service account opens the root-owned socket,
-  // which starts one fixed unit under a temporary account. It names the operator's approval of the start
-  // rule (gunbc.auth.approved_rule restricted_compile_start_approved_rule), and the site performs only the
-  // fixed unit that rule approved; the route is off on main until its separately approved values land.
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_transfer"),
     effect: restricted_compile_start_privileged_effect(),
@@ -2316,14 +1834,6 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
   },
 ]
 
-// ── THE FOLLOW-UPS, RANKED, AS A MONOTONE DEBT CONTRACT AT IDENTITY GRAIN ────────────────────
-// The unreasoned divergences the census finds today are rostered here BY SITE IDENTITY and in the
-// order they should be worked (widest credential first, then the recurring reads bound to an
-// interactive session). The witness joins this roster against the census in both directions: a new
-// site that diverges with no reason and is not rostered is red, and a rostered site that no longer
-// diverges is red until its row is removed with the migration that fixed it. That is gunbc.design_argument::fail_closed's
-// admitted debt shape -- an independently enumerated, closed subject universe, membership at
-// identity grain, every removal carried by the change that earns it -- and not a count.
 data follow_up_sites: List<DeclarationRef> = [
   site(module_path: "gunbc.gcp.gcp_estate_read_instrument", decl_name: "gcloud_read_argv"),
   site(module_path: "gunbc.auth.credentials", decl_name: "gcp_secret_credential"),
@@ -2334,7 +1844,6 @@ data follow_up_sites: List<DeclarationRef> = [
   site(module_path: "gunbc.instruments.fabric_m0_origin_object_probe", decl_name: "probe_token_source"),
 ]
 
-// ── Consumers ────────────────────────────────────────────────────────────────────────────────
 fn registry_verdicts() -> List<SiteVerdict> {
   map(privileged_effect_registry, row => site_verdict(row: row))
 }
@@ -2365,10 +1874,6 @@ fn undecidable_sites() -> List<SiteVerdict> {
   filter(registry_verdicts(), v => verdict_is_undecidable(v: v))
 }
 
-// THE IDENTITY JOIN between what the census finds unreasoned and what the follow-up roster admits.
-// Both directions: a found site the roster does not name is undeclared debt; a rostered site the
-// census no longer finds is a paid debt whose row was not retired. Both are executed by
-// test.claim.authorization_pattern_selection_witness, which is the census's consumer.
 fn unrostered_unreasoned_divergences() -> List<DeclarationRef> {
   filter(map(unreasoned_divergences(), v => v.site), s => !declaration_ref_in_list(target: s, refs: follow_up_sites))
 }
@@ -2378,7 +1883,6 @@ fn rostered_but_not_diverging() -> List<DeclarationRef> {
   filter(follow_up_sites, s => !declaration_ref_in_list(target: s, refs: found))
 }
 
-// ── The reasoned side of the debt: every stated reason's trigger, checked ────────────────────
 type ReasonedDivergence {
   site: DeclarationRef
   reason: DivergenceReason
@@ -2402,20 +1906,10 @@ fn reason_trigger_fired(r: ReasonedDivergence) -> Bool {
   }
 }
 
-// A REASON WHOSE TRIGGER HAS FIRED IS NOT A REASON (review 68577), now as a fold rather than a
-// sentence: such a site belongs in follow_up_sites, not behind a statement.
 fn reasoned_divergences_with_fired_triggers() -> List<ReasonedDivergence> {
   filter(reasoned_divergences(), r => reason_trigger_fired(r: r))
 }
 
-// ── THE SECRET-IAM WRITER CENSUS (gunbc#14360, side chat, 2026-10-19) ──────────────────────────
-// Every executing route that reaches gcp.SecretManager.SetSecretIamPolicy, directly or through the
-// gunbc.auth.gcp_secret_access secret_access_reconcile_* / secret_access_ensure_* family, classified
-// as the converge, the delta apply or a trust-root ceremony. CUT routes are absent: their legs were
-// deleted (gunbc.assimilate.bmc_bootstrap_provision's secret-policy leg, gunbc.auth.dedicated_federation_provision
-// grant_secret_reads, gunbc.auth.secret_access_admission secret_access_ensure_admitted). This list is
-// hand-enumerated by writer; its next rung is gunbc.recurring_failure_mode
-// a_secret_iam_cell_declarer_outside_a_hand_listed_universe (declarers AND writers).
 type SecretIamWriterArm
   = SecretIamWriterConverge
   | SecretIamWriterDeltaApply

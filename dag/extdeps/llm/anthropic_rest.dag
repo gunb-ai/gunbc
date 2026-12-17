@@ -99,14 +99,9 @@ service llm.Anthropic {
   }
 }
 
-// The Messages API request limit for this account tier as published: 1,000 requests per minute.
 data anthropic_messages_rate_limit: UpstreamRateLimit = UpstreamRateLimit { upstream: "anthropic" as NonEmptyStr, scope: "messages" as NonEmptyStr, requests: 1000, period: PerMinute }
 
 
-// THE KEY IS SELECTED BY ITS CALLER. The service once also declared `auth_source: EnvVar { name:
-// "ANTHROPIC_API_KEY" }` beside `auth_input: api_key`, and the interpreter read that variable whenever
-// the input was empty, so `api_key: ""` silently meant the process environment. A caller that means the
-// environment's key reads it here; an unset variable is refused before any request is built.
 data anthropic_api_key_env: NonEmptyStr = "ANTHROPIC_API_KEY" as NonEmptyStr
 
 type AnthropicApiKeyRead
@@ -122,8 +117,6 @@ fn anthropic_api_key_from_environment() -> AnthropicApiKeyRead {
   }
 }
 
-// The one place a caller presents the environment's key, as extdeps.github.auth github_rest does for
-// GitHub: the operation is a function of the key, and an unset variable is refused before it runs.
 fn anthropic_rest_with_environment_key<T>(call: fn(Secret) -> RestResult<T>) -> RestResult<T> {
   match anthropic_api_key_from_environment() {
     AnthropicApiKeyObserved { key } => call(key)

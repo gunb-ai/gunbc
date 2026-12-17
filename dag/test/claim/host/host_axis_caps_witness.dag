@@ -1,6 +1,5 @@
 module test.claim.host.host_axis_caps_witness
 
-import std.logic { Bool }
 import std.types { NonEmptyStr, String, List, Int }
 import std.algebra { length }
 import gunbc.host.host_axis_caps {
@@ -47,8 +46,6 @@ data bytes16g: NonEmptyStr = "17179869184"
 data bytes32g: NonEmptyStr = "34359738368"
 data bytes8g: NonEmptyStr = "8589934592"
 
-// The reconcile's effects and counts, read here through the membership spine the fleet plan reads
-// caps_reconcile with (gunbc.fleet.fleet_converge_plan).
 fn caps_effects(desired: List<CapMember>, observed: List<CapMember>) -> EffectsOrRefusal<CapMember> {
   membership_effects(plan: caps_reconcile(desired: desired, observed: observed))
 }
@@ -138,12 +135,6 @@ test fn witness_derived_swap_cap_is_the_declared_zero() -> Bool {
     && byte_size_count(b: gunbc_runner_slot_desired().memory_swap_max) == 0
 }
 
-// The quoting these three witnesses pin is the SERIALIZER'S, not this module's: the cap
-// content is a word handed to a bash grammar tree, so an apostrophe inside it is encoded by
-// extdeps.posix.shell_command_language posix_single_quote. Under the former hand-joined
-// spelling ("printf '%s' '" ++ content ++ "' > path") the same content closed the quoting
-// early and the rest of the drop-in became shell words — so each RED below is a real
-// discriminator against that spelling returning, not a restatement of the emitter.
 data apostrophe_cap_content: String = "[Service]\nEnvironment=CAP='quoted'\n"
 
 data apostrophe_cap_member: CapMember = CapMember {
@@ -169,12 +160,6 @@ test fn witness_cap_upsert_script_carries_no_hand_spelled_printf_quoting() -> Bo
   !string_contains(s: cap_upsert_script(m: apostrophe_cap_member), pattern: "printf '%s' '")
 }
 
-// ── SET-PROPERTY RESIDUE IS REMOVED BY NAME, NEVER BY REVERTING THE UNIT ─────────────────────────────
-//
-// `systemctl revert UNIT` removed every drop-in of the unit, and on 2026-10-30 that took srv1-02's role
-// drop-in (gunbc.recurring_failure_mode a_residue_teardown_removes_every_dropin_of_the_unit_it_names). The
-// removal that replaced it names one file per property per control directory.
-
 data role_dropin_unit: NonEmptyStr = "actions-runner@srv1-02.service"
 data memory_properties: List<NonEmptyStr> = ["MemoryMax" as NonEmptyStr, "MemoryHigh" as NonEmptyStr]
 
@@ -182,7 +167,6 @@ fn last_word(argv: List<String>) -> String {
   fold(argv, init: "", f: (acc, w) => w)
 }
 
-// POSITIVE CONTROL: exactly the four set-property files, each an unlink-if-present, nothing recursive.
 test fn the_residue_removal_names_one_set_property_file_per_property_and_directory() -> Bool {
   let argvs = control_shadow_removal_argvs(unit: role_dropin_unit, properties: memory_properties)
   map(argvs, a => last_word(argv: a)) == [
@@ -194,8 +178,6 @@ test fn the_residue_removal_names_one_set_property_file_per_property_and_directo
     && all(argvs, a => count(a) == 3 && any(a, w => w == "-f") && !any(a, w => w == "-rf" || w == "-r" || w == "revert"))
 }
 
-// RED: nothing under the unit's own drop-in directory, where the role drop-in lives, and no directory.
-// A teardown that reached /etc/systemd/system/<unit>.d -- what revert did -- names a path this refuses.
 test fn the_residue_removal_never_reaches_the_units_own_dropins_or_a_directory() -> Bool {
   let paths = map(control_shadow_residue_paths(unit: role_dropin_unit, properties: memory_properties), p => p as String)
   !any(paths, p => starts_with(s: p, prefix: "/etc/systemd/system/"))
@@ -203,10 +185,6 @@ test fn the_residue_removal_never_reaches_the_units_own_dropins_or_a_directory()
     && control_shadow_residue_paths(unit: role_dropin_unit, properties: []) == []
 }
 
-// The residue properties are the settings' own property field, one per setting, and each member the
-// converge writes is rendered from the same setting, so the residue list and the written drop-ins
-// cannot disagree on which properties exist (review 89000: the earlier reading parsed the rendered
-// content back and dropped a member it could not parse).
 test fn the_runner_cap_properties_are_the_settings_properties() -> Bool {
   let settings = derived_runner_slot_cap_settings()
   let members = derived_runner_slot_cap_members()
@@ -220,8 +198,6 @@ fn slice_caps() -> SliceControlCaps {
   SliceControlCaps { unit: "gunbc-approval-broker.slice" as NonEmptyStr, memory_max: byte_size(count: 2048), memory_high: byte_size(count: 1024) }
 }
 
-// THE SLICE SEQUENCE: its own properties' residue removed, one reload, then each property set. The
-// sessions slice also clears and sets its CPU cap; no step is a revert.
 test fn the_slice_sequence_removes_its_residue_reloads_then_sets() -> Bool {
   let uncapped = slice_control_converge_argvs_for_unit(u: UncappedSliceControl { caps: slice_caps() })
   let sessions = slice_control_converge_argvs_for_unit(u: SessionsSliceControl { caps: slice_caps(), cpu_quota: hardware_thread_count(count: 4) })

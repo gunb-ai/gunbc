@@ -1,0 +1,45 @@
+module gunbc.recurring_failure_mode.client_attempt_state_kept_in_the_shared_build_output_directory
+
+import std.types { NonEmptyStr }
+import std.decl_ref { decl_ref }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, StructurallyImpossible }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data client_attempt_state_kept_in_the_shared_build_output_directory: RecurringFailureMode = RecurringFailureMode {
+  identity: "client_attempt_state_kept_in_the_shared_build_output_directory" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: Mitigatable },
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: StructurallyImpossible,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "every writer of per-attempt SSH client state -- the known_hosts anchor, the agent public selector and the multiplex control directory -- takes its root from one per-job state-root parameter that has no default, so no attempt-state path can be spelled without naming the job that owns it, and the fleet arm's root moves off the cargo build directory to the job-owned directory it already requires for the control socket",
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: per-attempt client state -- files that only one invocation of one principal may write and read, such as an attempt's known_hosts anchor and its SSH control sockets -- stored inside a build-output directory. A build-output directory is a shared, re-creatable cache: a session may point it elsewhere with CARGO_TARGET_DIR, the worktree may hold `target` as a symbolic link into that shared directory, and another principal may own the directory it resolves to. None of those facts is a fact about the client, so a client that keeps its state there inherits all of them.",
+
+    "OCCURRENCE, 2026-12-16 about 01:30Z, relayed from a lane: `gunbc remote test` refused in a session container while preparing its SSH context. Sessions run with CARGO_TARGET_DIR=/cargo-target and some worktrees hold `target` as a link to it; in that container /cargo-target was owned by root rather than by the session user, so creating the client's control directory under `target` failed and the remote test never sent. Before the repair, #gunbc.compute.remote_build_client::remote_build_client_context materialized `target` as its job root and passed it to #gunbc.fleet.fleet_ssh_locus::ssh_context_from_verified_binding_under, and #gunbc.fleet.fleet_known_hosts_anchor::known_hosts_anchor_path spelled `target/` into every anchor path whatever job root it was handed. The belief that a remote test never touches /cargo-target was false.",
+
+    "THE EARLIEST UNJUSTIFIED BOUNDARY WAS IN THE FLEET LAYER, NOT IN THE CLIENT. The client's job-root constant existed because the anchor writer wrote under `target/` with no root parameter: the client created `target` so that write would land. Moving only the client's constant would have left the anchor in the cargo target. The repair threads the job root into the anchor (#gunbc.fleet.fleet_known_hosts_anchor::known_hosts_anchor_path_under) and derives the client's root from the remote verb's receipt channel (#gunbc.cli_dispatch_surface::gunbc_remote_build_operation_binding), the one authority that already names the client's per-invocation state under the worktree.",
+
+    "A SECOND DEFECT THE SAME READ FOUND: THE OWNER CHECK READ THE LINK, NOT THE DIRECTORY. The job-root decision tested `test -d` (which follows a symbolic link) and `stat -c %U` (which does not). For a `target` that links to a directory another principal owns, the type reading saw a directory and the owner reading saw the session user who made the link, so the decision would ADOPT the foreign directory. The decision now reads the path's own file type without following links (#extdeps.tools.coreutils_stat::coreutils_stat_path_file_type), refuses a symbolic link, and refuses a directory that is not mode 700.",
+
+    "DISTINGUISHING FACTS. Adjacent to #gunbc.recurring_failure_mode.a_shared_cargo_target_lets_one_session_measure_anothers_compiler::a_shared_cargo_target_lets_one_session_measure_anothers_compiler and not an occurrence of it: that row is about a build ARTIFACT read by the wrong measurer; this row is about CLIENT STATE that has nothing to do with the build and was put in the build's directory. The recognition rule: a path rooted at the cargo target (a `target/` prefix, cargo_default_target_relative_segment, or CARGO_TARGET_DIR) used for anything cargo did not write.",
+
+    "RUNG FOUND AT AND STANDING: Mitigatable. The client refused with a typed, located cause rather than proceeding, so the harm was a refused remote test, not a silent wrong answer. After the repair the client's root is derived from the receipt channel and its decision refuses a link, a foreign owner and a non-owner-only mode; the hermetic controls in #test.claim.compute.remote_build_client_witness and the wet controls in #test.claim.compute.remote_build_client_job_root_wet_witness go red if the root re-enters the cargo target or the anchor leaves the job root. They are not enrolled in a required lane while claims stay out of CI, so they do not raise the rung.",
+
+    "REMAINING POPULATION, NAMED SO THE ROW DOES NOT OVERCLAIM. The fleet arm still keeps attempt state in the cargo target: #gunbc.fleet.fleet_known_hosts_anchor::fleet_ssh_attempt_state_default_root roots the known_hosts anchor when no job root is named and roots #gunbc.fleet.fleet_ssh_credential_verify::agent_public_selector_path, while the control directory of that same arm already sits under RUNNER_TEMP. #gunbc.serving.rented_release::rented_anchor_path_is_an_attempt_anchor spells the same `target/fleet-ssh-attempt-` prefix a second time. Every fleet entry that calls #gunbc.fleet.fleet_ssh_locus::prepare_fleet_ssh_agent_context or #gunbc.fleet.fleet_ssh_locus::ssh_context_from_verified_binding is in that population. The trigger above discharges it.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_client_job_root"),
+    decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_client_job_root_decision"),
+    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "known_hosts_anchor_path_under"),
+    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_ssh_attempt_state_default_root"),
+    decl_ref(module_path: "extdeps.tools.coreutils_stat", decl_name: "coreutils_stat_path_file_type"),
+  ],
+}

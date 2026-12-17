@@ -10,7 +10,7 @@ use crate::v1_std_core::ContainerSpellingVerdict::{
     ContainerSpellingDeclared, ContainerSpellingUnknown, NotAContainerSpelling,
 };
 use crate::v1_std_core::ExprData::NoExprData;
-use crate::v1_std_core::InferredNode::{CompilerError, Resolved};
+use crate::v1_std_core::InferredNode::Resolved;
 pub use crate::v1_std_core::{
     authored_container_spelling_verdict, authored_name_at, make_error_node, module_items,
     CompilerDiagnostic, Connective, ContainerSpellingVerdict, ErrorNode, ExprData, InferredNode,
@@ -27,85 +27,80 @@ pub struct NormalizeResult {
     pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
 }
 
-pub fn check_bare_containers(
+pub fn container_diagnostics_at(
     n: Rc<Node>,
     module_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let has_structure = ((match n.body.clone() {
-            Some(_) => true,
-            std::option::Option::None => false,
-        } || ((n.uses.clone().len() as i64) > 0))
-            || ((n.properties.clone().len() as i64) > 0));
-        let is_expr = match (*n.expr_data.clone()).clone() {
-            ExprData::NoExprData => false,
-            _ => true,
-        };
-        let nname = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
-        let self_diags = if is_expr.clone() {
-            Rc::new(vec![])
-        } else {
+    match (*n.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::NoExprData => {
             match (*crate::v1_std_core::authored_container_spelling_verdict(
                 n.clone(),
                 source_indices.clone(),
             ))
             .clone()
             {
-                ContainerSpellingVerdict::ContainerSpellingDeclared {
-                    arity: expected, ..
-                } => {
-                    if v1_rt::contains(nname.clone(), ".".to_string()) {
-                        {
-                            let got = (n.children.clone().len() as i64);
-                            if (got.clone() != expected.clone()) {
-                                Rc::new(vec![crate::v1_std_core::make_error_node(
-                                    Rc::new(CompilerDiagnostic::ArityMismatch {
-                                        name: nname.clone(),
-                                        expected: expected.clone(),
-                                        got: got.clone(),
-                                        span: n.span.clone(),
-                                    }),
-                                    module_name.clone(),
-                                )])
-                            } else {
-                                Rc::new(vec![])
-                            }
-                        }
-                    } else {
-                        if (((((n.children.clone().len() as i64) == 0)
-                            && ((n.params.clone().len() as i64) == 0))
-                            && (n.connective.clone() == Connective::NoConnective))
-                            && !has_structure.clone())
-                        {
-                            Rc::new(vec![crate::v1_std_core::make_error_node(
-                                Rc::new(CompilerDiagnostic::ArityMismatch {
-                                    name: nname.clone(),
-                                    expected: expected.clone(),
-                                    got: 0,
-                                    span: n.span.clone(),
-                                }),
-                                module_name.clone(),
-                            )])
-                        } else {
-                            Rc::new(vec![])
-                        }
-                    }
+                crate::v1_std_core::ContainerSpellingVerdict::NotAContainerSpelling => {
+                    Rc::new(vec![])
                 }
-                ContainerSpellingVerdict::ContainerSpellingUnknown {
+                crate::v1_std_core::ContainerSpellingVerdict::ContainerSpellingUnknown {
                     container_leaf: leaf,
                     ..
                 } => Rc::new(vec![crate::v1_std_core::make_error_node(
                     Rc::new(CompilerDiagnostic::ContainerSpellingUnrecognized {
-                        name: nname.clone(),
+                        name: crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            n.clone(),
+                        ),
                         container_leaf: leaf.clone(),
                         span: n.span.clone(),
                     }),
                     module_name.clone(),
                 )]),
-                ContainerSpellingVerdict::NotAContainerSpelling => Rc::new(vec![]),
+                crate::v1_std_core::ContainerSpellingVerdict::ContainerSpellingDeclared {
+                    arity: expected,
+                    ..
+                } => {
+                    let name =
+                        crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
+                    let got = (n.children.clone().len() as i64);
+                    let mismatch = if v1_rt::contains(name.clone(), ".".to_string()) {
+                        (got.clone() != expected.clone())
+                    } else {
+                        ((((((got.clone() == 0) && ((n.params.clone().len() as i64) == 0))
+                            && (n.connective.clone() == Connective::NoConnective))
+                            && (n.body.clone() == std::option::Option::None))
+                            && ((n.uses.clone().len() as i64) == 0))
+                            && ((n.properties.clone().len() as i64) == 0))
+                    };
+                    if mismatch.clone() {
+                        Rc::new(vec![crate::v1_std_core::make_error_node(
+                            Rc::new(CompilerDiagnostic::ArityMismatch {
+                                name: name.clone(),
+                                expected: expected.clone(),
+                                got: got.clone(),
+                                span: n.span.clone(),
+                            }),
+                            module_name.clone(),
+                        )])
+                    } else {
+                        Rc::new(vec![])
+                    }
+                }
             }
-        };
+        }
+        _ => Rc::new(vec![]),
+    }
+}
+
+pub fn check_bare_containers(
+    n: Rc<Node>,
+    module_name: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let self_diags =
+            container_diagnostics_at(n.clone(), module_name.clone(), source_indices.clone());
         let child_diags = Rc::new({
             let mut __result = Vec::new();
             for c in n.children.clone().iter().cloned() {
@@ -153,11 +148,13 @@ pub fn check_bare_containers(
         } else {
             match n.inferred.clone() {
                 Some(inf) => match (*inf.clone()).clone() {
-                    InferredNode::Resolved { node: rn, .. } => check_bare_containers(
-                        rn.clone(),
-                        module_name.clone(),
-                        source_indices.clone(),
-                    ),
+                    crate::v1_std_core::InferredNode::Resolved { node: rn, .. } => {
+                        check_bare_containers(
+                            rn.clone(),
+                            module_name.clone(),
+                            source_indices.clone(),
+                        )
+                    }
                     _ => Rc::new(vec![]),
                 },
                 std::option::Option::None => Rc::new(vec![]),
@@ -220,17 +217,18 @@ pub fn normalize_module_diagnostics(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     {
-        let items = crate::v1_std_core::module_items(m.module.clone());
+        let module_name =
+            crate::v1_std_core::authored_name_at(source_indices.clone(), m.module.clone());
         Rc::new({
             let mut __result = Vec::new();
-            for item in items.iter().cloned() {
+            for item in crate::v1_std_core::module_items(m.module.clone())
+                .iter()
+                .cloned()
+            {
                 __result.extend(
                     (*check_bare_containers(
                         item.clone(),
-                        crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            m.module.clone(),
-                        ),
+                        module_name.clone(),
                         source_indices.clone(),
                     ))
                     .iter()

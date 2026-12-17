@@ -63,7 +63,6 @@ import v2.std.node {
 }
 import v2.std.witness { Holds, Violates, Witness }
 
-type Unit
 type NonZeroNat {
   prev: Nat
 }
@@ -134,14 +133,14 @@ fn positive_upper_bounded_nat_well_formed(b: PositiveUpperBoundedNat) -> Bool {
 type RankingComponent {
   measured: Symbol
 }
-type TerminationProof {
+type LexicographicDescent {
   non_increasing: List<RankingComponent>
-  strict: RankingComponent
+  strictly_decreasing: RankingComponent
 }
 
 type LoopBound {
   measure: Node
-  termination: Witness<TerminationProof>
+  termination: Witness<LexicographicDescent>
 }
 
 fn loop_bound_measure(bound: LoopBound) -> Node {
@@ -210,20 +209,20 @@ fn loop_measure_node(n: Node) -> Witness<Node> {
 type Multiplicity
   = Bounded
   | RequiresTerminationProof
-  | ProvenTermination { proof: TerminationProof }
+  | ProvenTermination { proof: LexicographicDescent }
 
 fn structural_node_size_dimension() -> RankingComponent {
   RankingComponent { measured: ^cardinality_structural_node_size }
 }
 
-fn structural_node_size_termination_proof() -> TerminationProof {
-  TerminationProof {
+fn structural_node_size_termination_proof() -> LexicographicDescent {
+  LexicographicDescent {
     non_increasing: [],
-    strict: structural_node_size_dimension()
+    strictly_decreasing: structural_node_size_dimension()
   }
 }
 
-fn multiplicity_termination_witness(n: Node, m: Multiplicity) -> Witness<TerminationProof> {
+fn multiplicity_termination_witness(n: Node, m: Multiplicity) -> Witness<LexicographicDescent> {
   match m {
     Bounded => Holds { value: structural_node_size_termination_proof() }
     RequiresTerminationProof =>
@@ -232,12 +231,6 @@ fn multiplicity_termination_witness(n: Node, m: Multiplicity) -> Witness<Termina
   }
 }
 
-// Every connective is Bounded. A type node is never evaluated, so the only descent it owes is the
-// structural fold over its own finite subtree (structural_node_size_termination_proof). A
-// position's multiplicity (T?, collections) is carried by its Instantiation of the declaration; that is a fact
-// about data, not a repetition of evaluation, so it carries no termination obligation. Repetition
-// enters a program only through the Loop behavior (recursion is sugar over Loop, gunbc.design_argument::closed_grounded_substrate), and
-// loop_multiplicity remains the one subject that can answer RequiresTerminationProof.
 fn connective_multiplicity(c: Connective) -> Multiplicity {
   match c {
     Atom { identity: _ } => Bounded
@@ -258,13 +251,6 @@ fn behavior_multiplicity(b: Behavior) -> Multiplicity {
     Match => Bounded
   }
 }
-
-// Measure descent facts ground the loop termination derivation on the single DescentEvidence
-// authority (std.termination — operator standing rule 2026-07-08: dag/std wins v2↔dag forks;
-// body-lowering design Stage 2/T1). A measure Atom carries descent evidence only via a cited
-// registry row; an unregistered symbol is DescentUnknown — the lattice bottom — so an unproven
-// measure refuses, never fabricates. Copied-port facts use the same derive-not-hand-stamp
-// discipline via v2.lens.cost.copied_port_derivation (Wave 1 Gate 1 C1).
 
 type MeasureDescentFact {
   measure: Symbol
@@ -412,9 +398,9 @@ fn lexicographic_multiplicity(rows: List<MeasureDimensionEvidence>) -> Multiplic
     Absent => RequiresTerminationProof
     Present { value: strict_dim } =>
       ProvenTermination {
-        proof: TerminationProof {
+        proof: LexicographicDescent {
           non_increasing: non_strict_dimensions_after_first(rows: rows),
-          strict: strict_dim
+          strictly_decreasing: strict_dim
         }
       }
   }
@@ -444,7 +430,6 @@ fn loop_multiplicity(n: Node) -> Multiplicity {
   loop_multiplicity_with(registry: measure_descent_fact_registry, n: n)
 }
 
-// FLAG B (body-lowering design, operator-signed): Loop multiplicity is decided node-aware here while the other behaviors stay tag-only in behavior_multiplicity — a real distinction, not inconsistency: only Loop's termination depends on a node-level edge (the ^loop_bound_edge measure), which the Behavior tag structurally cannot carry. behavior_multiplicity(Loop) stays RequiresTerminationProof as the honest measure-less projection.
 fn node_multiplicity(n: Node) -> Multiplicity {
   match n.kind {
     TypeNode { connective: c } => connective_multiplicity(c: c)
@@ -468,15 +453,15 @@ fn cardinality_descent_not_proven_diagnostic(n: Node) -> Diagnostic {
   }
 }
 
-fn local_termination_proof_witness(n: Node) -> Witness<TerminationProof> {
+fn local_termination_proof_witness(n: Node) -> Witness<LexicographicDescent> {
   multiplicity_termination_witness(n: n, m: node_multiplicity(n: n))
 }
 
 fn termination_proof_fold_step(
-  acc: Witness<TerminationProof>,
+  acc: Witness<LexicographicDescent>,
   _e: Edge,
-  child: Witness<TerminationProof>
-) -> Witness<TerminationProof> {
+  child: Witness<LexicographicDescent>
+) -> Witness<LexicographicDescent> {
   match acc {
     Violates { diagnostic: _ } => acc
     Holds { value: proof } =>
@@ -487,7 +472,7 @@ fn termination_proof_fold_step(
   }
 }
 
-fn termination_proof_witness_for_node(n: Node) -> Witness<TerminationProof> {
+fn termination_proof_witness_for_node(n: Node) -> Witness<LexicographicDescent> {
   fold_node(
     n: n,
     algebra: NodeFold {
@@ -514,12 +499,6 @@ fn loop_bound_witness_for_node(n: Node) -> Witness<LoopBound> {
   }
 }
 
-// THE NATURAL-COUNT CONSTRAINT DOMAIN (notes/cardinality-absence-analysis.md section 1). A finite count range
-// IS std.interval OrderedClosedInterval<Nat>: its sole mint already refuses reversed endpoints, so no second
-// pair carrier exists here. The two things that carrier cannot say are the empty set (Impossible: no count
-// satisfies the constraint, the bottom of the join) and an unbounded upper end (AtLeast). AtLeast is NOT an
-// interval with a sentinel upper endpoint: a sentinel Nat would be a fabricated count (gunbc.design_argument::fail_closed)
-// that width arithmetic would treat as real.
 type CardinalityConstraint
   = CardinalityImpossible
   | CardinalityBounded { interval: OrderedClosedInterval<Nat> }
@@ -533,7 +512,6 @@ fn cardinality_exact(count: Nat) -> CardinalityConstraint {
   CardinalityBounded { interval: degenerate_interval(point: count) }
 }
 
-// A reversed pair denotes no count at all, which is Impossible and not a swapped range.
 fn cardinality_between(low: Nat, high: Nat) -> CardinalityConstraint {
   match closed_interval(low: low, high: high, le: nat_le) {
     IntervalReady { interval: i } => CardinalityBounded { interval: i }
@@ -549,12 +527,10 @@ fn cardinality_lower(c: CardinalityConstraint) -> Optional<Nat> {
   }
 }
 
-// map preserves the count.
 fn cardinality_map(c: CardinalityConstraint) -> CardinalityConstraint {
   c
 }
 
-// filter keeps a subset: the lower bound floors to zero, the upper bound cannot increase.
 fn cardinality_filter(c: CardinalityConstraint) -> CardinalityConstraint {
   match c {
     CardinalityImpossible => CardinalityImpossible
@@ -563,7 +539,6 @@ fn cardinality_filter(c: CardinalityConstraint) -> CardinalityConstraint {
   }
 }
 
-// concat adds corresponding bounds; an unbounded side keeps only the summed lower bound.
 fn cardinality_concat(a: CardinalityConstraint, b: CardinalityConstraint) -> CardinalityConstraint {
   match a {
     CardinalityImpossible => CardinalityImpossible
@@ -588,7 +563,6 @@ fn cardinality_concat(a: CardinalityConstraint, b: CardinalityConstraint) -> Car
   }
 }
 
-// Branch join: the least upper bound; Impossible is the bottom.
 fn cardinality_join(a: CardinalityConstraint, b: CardinalityConstraint) -> CardinalityConstraint {
   match a {
     CardinalityImpossible => b
@@ -613,8 +587,6 @@ fn cardinality_join(a: CardinalityConstraint, b: CardinalityConstraint) -> Cardi
   }
 }
 
-// The seam question for a FreeSemigroup consumer (1..inf): does EVERY admitted count satisfy lower >= 1?
-// Impossible is vacuously nonempty (no value reaches the consumer).
 fn cardinality_proves_nonempty(c: CardinalityConstraint) -> Bool {
   match cardinality_lower(c: c) {
     Absent => true
@@ -622,15 +594,6 @@ fn cardinality_proves_nonempty(c: CardinalityConstraint) -> Bool {
   }
 }
 
-// PER-OPERATION COUNT LAWS, keyed by the std.algebra declaration's name (notes/cardinality-absence-analysis.md
-// section 6: propagation follows declared operations). Every key names a declaration in std.algebra:
-// the list functions by their own name, and filter/concat (builtin collection operations) by their
-// AlgebraFieldTemplate declarations collection_filter_shape / collection_concat_shape. The key is a leaf
-// symbol, so a consumer must match it against the RESOLVED std.algebra declaration, never a user function
-// of the same leaf name. The rows live here
-// because this module imports std.algebra (the carrier cannot sit below its own operands), so the dependency
-// runs one way. An operation with no row has NO law: the answer is Absent (typed undecidable), never a guessed
-// bound.
 type CardinalityCountLaw
   = CountLiteralEmpty
   | CountPreserved
@@ -673,7 +636,6 @@ fn cardinality_law_for(operation: Symbol) -> Optional<CardinalityCountLaw> {
   })
 }
 
-// Applies a law to the operand constraints (receiver first). A wrong operand arity is Absent, not a guess.
 fn cardinality_apply_law(law: CardinalityCountLaw, operands: List<CardinalityConstraint>) -> Optional<CardinalityConstraint> {
   match law {
     CountLiteralEmpty =>

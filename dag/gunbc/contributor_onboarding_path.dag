@@ -28,71 +28,6 @@ import gunbc.instruments.docs_projection_agreement { docs_projection_regen_comma
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
 import gunbc.generated_artifact { DocsArtifact, ContributorOnboardingProjection }
 
-// THE PATH A NEW ENGINEER WALKS, MODELED SO THE COMMANDS CANNOT ROT AWAY FROM THEIR AUTHORITIES.
-//
-// The exit criterion this module serves is an OUTCOME, not a document: a new engineer clones,
-// builds, runs the witnesses and lands one reviewed change with no operator in the loop. So the
-// projection below is NOT the deliverable and must not be read as one -- it is the derived index
-// of a path that was walked, and the walk is what establishes the claim. What this module adds
-// over prose is the one property prose cannot have: EVERY COMMAND IS CONSUMED FROM THE AUTHORITY
-// THAT OWNS IT, so the build line changes when gunbc.repo.repo_self_build changes and the witness line
-// uses the claim labels and invocation words of the test route. A hand-typed first-day document is stale on the day
-// the package name moves, and staleness in exactly this document is the bus-factor risk the item
-// exists to remove.
-//
-// WHAT THE WALK ESTABLISHED AND WHAT IT DID NOT, BOTH HALVES, BECAUSE A CLAIM THAT REPORTS ONLY
-// ITS REACHED HALF IS THE INFLATION THIS PAGE IS ABOUT.
-//
-// ESTABLISHED, by a walker working from a fresh clone with no contact with this page's author:
-// the clone, toolchain, build, hook seed, witness lane and change steps all complete, INCLUDING
-// the half of the change step that nobody had previously observed -- the emission lane refusing
-// on generated-artifact drift BEFORE the regeneration, and passing after it, with the working
-// tree showing only the files the reader meant to touch. A refusal that is asserted and never
-// seen is a promise; that one is now a receipt. Re-derive it by walking, not by reading this.
-//
-// NOT ESTABLISHED, and these are REFUSALS WITH STATED REASONS rather than gaps in the path: the
-// local-checks step was not run because a whole-tree clippy is a CI job rather than a session
-// job; the propose step was not run because pushing requires a credential this page's own census
-// already classifies as not self-serve; and the landing step got only its local merge check. So
-// the honest statement of this page's standing is that a stranger reaches the change step alone,
-// and that everything past it is gated on policy and credentials that the obstacle roster names
-// rather than on anything the path gets wrong.
-//
-// WHAT THIS MODULE DELIBERATELY DOES NOT ASSERT. It names no live CI job roster and transcribes
-// no measurement. gunbc.commit_workflow records, with a named victim, that what a carrier may
-// safely assert about CI is WHICH AUTHORITY OWNS A FACT and never which steps are running today;
-// a first-day document is the worst possible place to break that rule, because its reader has no
-// way to tell a stale sentence from a live one. Costs belong to the run that measured them.
-// THE AUTHORITY THIS MODULE IS, RECORDED AS AN ANNOTATION RATHER THAN AS DATA (review 65295).
-//
-// It was a String declaration whose sole purpose was commentary and which nothing read -- a
-// whole-tree grep found only its own declaration. gunbc.design_argument::source_annotations calls that misplaced or dead
-// data, and names the comment channel as the quarantine boundary for exactly this: irreducible
-// rationale about why a construction has its shape, unreadable by any Accepted program, which is
-// the honest standing for prose that no fold consumes.
-//
-// Single authority for the ordered path from a bare clone to one landed reviewed change, and for
-// the obstacles that path hits. It is the projection source for `expected_contributor_onboarding_md`. The steps
-// carry DERIVED commands rather than typed ones: the build argv is gunbc.repo.repo_self_build, the
-// witness argv is gunbc.fabric.fabric_witness_run, the source roots are gunbc.ci.ci_layer_roots, the regen
-// recipe is gunbc.instruments.docs_projection_agreement. The only literal argv words here are git and rustup
-// words, which this repository does not model and whose upstreams own them. THE OBSTACLE ROSTER IS
-// THE ITEM'S REAL DELIVERABLE and is typed rather than narrated, because each row answers a
-// question a hiring or bus-factor decision needs: can a newcomer clear this alone, does the error
-// text tell them how, and if not, who must be in the loop. A row whose disposition is
-// OperatorGated is a standing bus-factor risk and is not a defect in this document.
-//
-// THE RULES THAT APPLY TO EVERY STEP, MODELED SO THEIR COUNT AND ORDER ARE NOT RESTATED (review 65389).
-//
-// These were one paragraph of prose whose header carried a count and whose body carried FIRST,
-// SECOND and THIRD by hand -- and a step row a few hundred lines away cited one of them BY ORDINAL.
-// That is one fact in two places, and it drifted inside this very change: a rule was inserted, the
-// header was corrected, and the step row went on naming the old position. A stranger following the
-// page was then told to apply "the second of the two rules" on a page that listed three.
-//
-// So the roster is data. The header counts it, the markdown ordered list numbers it, and anything
-// that needs to point at a rule points at its NAME -- a spelling that survives insertion. Nothing
-// downstream can be stale about a position again, because no position is authored anywhere.
 type OnboardingRule {
   name: NonEmptyStr
   rule: NonEmptyStr
@@ -113,46 +48,12 @@ data onboarding_rules: List<OnboardingRule> = [
   },
 ]
 
-// WHO MUST BE IN THE LOOP FOR A STEP TO COMPLETE. This is the bus-factor census, and the reason
-// it is a coproduct rather than a Bool is that the three blocking kinds have different remedies:
-// a credential is provisioned, a decision is made, a machine is acquired. Collapsing them to
-// "blocked" would report one number to a question that needs three.
 type OnboardingBlocker
   = SelfServe
   | NeedsCredential { credential: NonEmptyStr }
   | NeedsOperatorDecision { decision: NonEmptyStr }
   | NeedsMachine { resource: NonEmptyStr }
 
-// THE ORDINAL IS AN Int, AND THAT IS A CORRECTION RATHER THAN A PREFERENCE (review 64609).
-// It was first declared `std.nat` `Nat` -- `CommutativeSemiring<Magnitude>` -- and rendered with
-// `integer_nat_to_decimal_string` (then in `v2.std.integer`, since moved to `std.nat` as
-// `nat_to_decimal_string` by gunbc#13436), whose parameter was `v2.std.nat.Nat`, the Peano `Zero | Succ`
-// coproduct. Two materially different types sharing one spelling is the gunbc.design_argument::single_authority meaning
-// fork, and this instance is invisible exactly where it is authored: under the interpreter's
-// numeric grounding the projection rendered 1 through 10 correctly, while the emitted closure
-// refuses it. `std.integer` `int_to_decimal_string` records that same class as already
-// repaired for two Int-valued callers, so re-introducing it would have been a silent regression of
-// that fix. Every other `dag/gunbc` caller consumes the Int renderer; this one now does too.
-//
-// WHY THERE IS NO CHECK THAT A STEP CARRIES A VERIFICATION (review 64666).
-//
-// There was one, and it was a DECORATION. `self_serve_steps_missing_verification` filtered the
-// steps on an empty verification string -- but `verification` is a `NonEmptyStr`, which
-// `std.types` defines as `String where string_non_empty`, and that refinement is an enforced wall rather
-// than documentation: the receipt beside `FilePath` in the same module records that `where
-// non_empty` made empty-string absent-file sentinels UNWRITABLE, which is why the corpus carries
-// `"<none>"` re-spellings instead of empty ones. So the filtered population was empty by
-// construction and the witness arm consuming it was permanently green while presenting as
-// coverage of a state nobody can write -- which gunbc.design_argument::guarantee_ladder names as worse than absent,
-// because it will be cited as coverage.
-//
-// AND IT IS NOT A MISSING FIXTURE. A sibling arm in this change was repaired exactly that way
-// after review 64627: a reading order with no first-day row is perfectly authorable, so it got an
-// authored fixture and a real RED. This one is different in
-// kind -- the forbidden state has no constructor, at the top rung of the ladder, so the field type
-// IS the guarantee and a validator restating it would be the second representation gunbc.design_argument::fail_closed
-// forbids. The right answer is that the check is gone and this paragraph says why, so the next
-// author does not read its absence as an oversight and add it back.
 type OnboardingStep {
   id: NonEmptyStr
   goal: NonEmptyStr
@@ -161,10 +62,6 @@ type OnboardingStep {
   blocker: OnboardingBlocker
 }
 
-// WHAT WAS DONE ABOUT AN OBSTACLE, WHICH IS NOT THE SAME QUESTION AS WHETHER IT IS FIXED.
-// RemediedByDerivation is the only arm that removes the obstacle for the next reader without
-// asking them to know anything; DocumentedRemedy still requires the reader to have read this;
-// OperatorGated cannot be discharged by any document and is the honest red.
 type ObstacleDisposition
   = RemediedByDerivation { how: NonEmptyStr }
   | DocumentedRemedy { remedy: NonEmptyStr }
@@ -178,22 +75,11 @@ type OnboardingObstacle {
   discoverable_from_symptom: Bool
 }
 
-// WHEN A READER NEEDS A PIECE OF DESIGN.md. The item names the problem precisely: DESIGN.md is
-// loaded in full every session and is not a first-day document. It is also not optional reading
-// -- it is the authority every change is judged against -- so the answer is an ORDER, not a
-// subset. FirstDay is what a reader needs before their first build makes sense; BeforeFirstCommit
-// is what they need before a diff can be admitted; WhenItBites is genuinely deferrable and is
-// listed so a reader knows it exists rather than discovering it in review.
 type DesignReadingPriority
   = FirstDay
   | BeforeFirstCommit
   | WhenItBites
 
-// WHAT A READING NAMES, AS A REFERENCE RATHER THAN A SPELLING. A DESIGN section is a
-// gunbc.design_argument claim row, rendered from its own title and citation; the four parts that are
-// not claims (purpose, worked examples, CI contract, ledgers) carry their heading from
-// gunbc.design_document and a resolvable citation. A section number spelled as text here was how
-// this roster went stale when the document stopped numbering its sections.
 type DesignPart
   = ClaimPart { row: DesignRow }
   | ReferencePart { title: String, cite: DeclarationRef }
@@ -225,31 +111,6 @@ fn onboarding_build_command() -> String {
   repo_self_build_command(bins: [gunbc_bin_name])
 }
 
-// THE SAME COMMAND, FORCED ONTO THIS MACHINE, WITH THE CARGO PATH OBSERVED RATHER THAN WRITTEN.
-//
-// Three strangers stopped at the build step and the third said exactly why: the page claimed its
-// obstacle rows named the environment variables and they did not, so a reader had to already know
-// them. Prose describing a remedy is not a remedy. This renders the authority's own argv UNCHANGED
-// -- not one cargo word is re-spelled here -- behind an environment prefix, so it stays derived
-// while being a thing a reader can paste.
-//
-// THE CARGO PATH IS OBSERVED, AND AN EARLIER REVISION HARDCODED IT (review 64850).
-// `gunbc.cargo_execution_placement` exists precisely because that literal was written before: its
-// own note records the dissolved occurrence as "a placement decision written as a literal,
-// invisible to every consumer and wrong on any host that stores cargo elsewhere", and rules that a
-// cargo path enters the model by OBSERVATION or not at all. Re-minting it here would have been
-// worse than the original, because this page is the one a newcomer on an ARBITRARY CLONE is sent
-// to, and the exit criterion is a new engineer rather than a machine in this fleet.
-//
-// So the prefix asks rustup where the cargo for THIS DIRECTORY lives and puts that ahead of the
-// path, which lifts the unchanged `cargo` word onto the toolchain's own binary instead of whatever
-// wrapper the environment offers. It must be run from inside the clone: rustup selects by
-// directory, so the same query outside the repository answers with a different toolchain than the
-// one `rust-toolchain.toml` pins -- measured, stable rather than the pinned channel.
-//
-// NO JOB CAP IS BAKED IN, AND ONE WAS, WHICH WAS A TRANSCRIBED MEASUREMENT: a count that suited
-// one walk's host is not a fact about this repository, and gunbc.design_argument::how_to_work forbids carrying it.
-// Capping jobs belongs in the obstacle row as a conditional, where the condition can be stated.
 fn onboarding_local_build_command() -> String {
   join(
     [
@@ -260,28 +121,11 @@ fn onboarding_local_build_command() -> String {
   )
 }
 
-// The one-witness recipe, path-addressed: the built binary, the witness roots, the entry, and
-// THE ONE-WITNESS RECIPE: `gunbc test` over every claim a single witness module declares, each
-// named by one exact label -- never a package/`:all` word. A caller must not widen a witness to a
-// set form (claim_execution_consolidation plan section 2), and the label rule (extdeps.bazel.label,
-// the single home for what a label is) refuses a set form outright via parse_target_name's
-// TargetPattern guard, so the only honest spelling names the module's own `test fn`s. The names
-// below are the real test fns of the example module; THE ENTRY IS AN EXAMPLE -- substitute the
-// witness you are working on, one label per claim you declare. Each operand text is run through
-// extdeps.bazel.label parse_label and re-rendered by render_label, so the recipe spells exactly what
-// the label authority -- not a string guess -- says the claim is; a name the authority refuses takes
-// the whole recipe absent rather than silently dropping one claim (a command that runs fewer claims
-// than it names would lie). The word order is gunbc.cli_invoke gunbc_test_labels_invocation_words' --
-// test, then the corpus roots, then the positional claim operands (Hermetic is the route default, so
-// no mode word) -- never re-spelled here.
 fn onboarding_one_witness_command() -> Optional<NonEmptyStr> {
   match parse_label(text: "//test/claim/list_last_optional_witness:empty_list_last_is_absent") {
     LabelParsed { label: head_label } =>
       match parse_label(text: "//test/claim/list_last_optional_witness:nonempty_list_last_is_present_last_element") {
         LabelParsed { label: tail_label } => Present {
-          // The program word is cargo's default release layout (extdeps.rust.cargo, via gunbc.cli_invoke),
-          // not a re-spelled "target/release": the recipe a reader copies has to point where the build
-          // actually puts the binary.
           value: join(
             concat(
               [concat("./", release_bin_rel_path(bin_name: gunbc_bin_name))],
@@ -295,9 +139,6 @@ fn onboarding_one_witness_command() -> Optional<NonEmptyStr> {
             " "
           ) as NonEmptyStr
         }
-        // An operand the label authority refuses is a defect in THIS recipe's literal names, not a
-        // fact a reader can act on; a command missing a claim it meant to name would lie about what it
-        // runs, so the command is absent and the step's verification text is what the reader sees.
         LabelRefused { cause: _ } => Absent
       }
     LabelRefused { cause: _ } => Absent
@@ -385,14 +226,6 @@ data onboarding_steps: List<OnboardingStep> = [
   },
 ]
 
-// THE OBSTACLES, EACH ATTACHED TO THE STEP WHERE IT BITES.
-//
-// Every row here was hit rather than imagined, and the ones carried from sibling lanes are marked
-// as such in their cause rather than presented as this walk's own reading. The
-// discoverable_from_symptom field is the field that matters for a bus-factor judgement: an
-// obstacle whose error text explains itself costs a newcomer minutes, and one whose text points
-// somewhere else costs them a day and usually a message to the operator -- which is precisely the
-// dependency this item exists to remove.
 data onboarding_obstacles: List<OnboardingObstacle> = [
   OnboardingObstacle {
     step_id: "clone" as NonEmptyStr,
@@ -487,10 +320,6 @@ data onboarding_obstacles: List<OnboardingObstacle> = [
   },
 ]
 
-// WHAT A FIRST-DAY READER ACTUALLY NEEDS FROM DESIGN.md, which the item asks for by name.
-// The ordering is not a summary of DESIGN.md and must not become one -- a second, shorter account
-// of the axioms would be exactly the nicknaming fork the document forbids. Each row names a
-// section and says WHY a reader needs it at that point, so the reader reads the authority itself.
 data onboarding_design_reading: List<DesignReading> = [
   DesignReading {
     parts: FreeSemigroup { head: ReferencePart { title: ci_contract_heading, cite: decl_ref(module_path: "gunbc.design_document", decl_name: "ci_contract_blocks") }, tail: [] },
@@ -509,6 +338,11 @@ data onboarding_design_reading: List<DesignReading> = [
     parts: FreeSemigroup { head: ReferencePart { title: worked_examples_heading, cite: decl_ref(module_path: "gunbc.design_document", decl_name: "worked_examples_blocks") }, tail: [] },
     priority: FirstDay,
     why: "The method worked through two real problems, with the defects the tree carries today. Read it to see what sorting a problem into concerns looks like before being asked to do it in a diff." as NonEmptyStr,
+  },
+  DesignReading {
+    parts: FreeSemigroup { head: claim(row: how_to_work), tail: [] },
+    priority: FirstDay,
+    why: "The tells a reviewer asks of every change -- scaffold, workaround, for-now, a new artifact with no consumer, a brief forced through against the evidence the change itself contains -- and the ownership duty owed the moment a premise is disproved. It is where the reviewer's questions come from, so a reader needs it before the first diff, not at the first refusal." as NonEmptyStr,
   },
   DesignReading {
     parts: FreeSemigroup { head: claim(row: fail_closed), tail: [] },
@@ -534,11 +368,6 @@ data onboarding_design_reading: List<DesignReading> = [
     parts: FreeSemigroup { head: claim(row: closed_grounded_substrate), tail: [claim(row: source_annotations)] },
     priority: WhenItBites,
     why: "Needed at the first .dag edit rather than at the first read: the closed vocabulary the language is built from, and the rule that a comment is best-effort prose no machine claim may rest on, deletable at any time." as NonEmptyStr,
-  },
-  DesignReading {
-    parts: FreeSemigroup { head: claim(row: how_to_work), tail: [] },
-    priority: WhenItBites,
-    why: "The authorship tells -- scaffold, workaround, for-now, a new artifact with no consumer. Read it when a change starts wanting one of those, which is the moment it is about to be refused." as NonEmptyStr,
   },
   DesignReading {
     parts: FreeSemigroup {
@@ -592,11 +421,6 @@ fn reading_priority_is_first_day(pr: DesignReadingPriority) -> Bool {
   }
 }
 
-// A READING ORDER WITH NOTHING MARKED FIRST-DAY RESTATES THE PROBLEM INSTEAD OF ANSWERING IT
-// (review 64627). The item's obstacle is that DESIGN.md is not a first-day document, so a roster
-// of only BeforeFirstCommit and WhenItBites rows leaves a reader with nothing to read before
-// their first build -- and a count-greater-than-zero check stays green over exactly that roster.
-// The predicate takes the list so the discriminating input can be authored.
 fn readings_have_a_first_day(readings: List<DesignReading>) -> Bool {
   fold(readings, init: false, f: fn(acc, r) { acc || reading_priority_is_first_day(pr: r.priority) })
 }
@@ -629,16 +453,6 @@ fn step_ids() -> List<String> {
   map(onboarding_steps, s => (s.id as String))
 }
 
-// THE MEMBERSHIP TEST TAKES THE POPULATION RATHER THAN REBUILDING IT (review 65441).
-//
-// step_id_is_declared used to call step_ids() itself, so a fold over obstacles rebuilt the whole
-// id list and walked it once per obstacle -- O(obstacles x steps) with a fresh allocation each
-// time. gunbc.design_argument::demand_before_materialization's repair for demands sharing an ancestor is to carry the first value, and
-// gunbc.design_argument::how_to_work says a proven cost shape is fixed regardless of the realised n. So the list is resolved
-// ONCE at the fold below and handed in.
-//
-// step_id_is_declared survives as the single-id query, because a caller asking about one id has no
-// population to share and the enrolled discriminating arm asks exactly that.
 fn id_is_declared_in(ids: List<String>, id: String) -> Bool {
   fold(ids, init: false, f: fn(acc, declared) { acc || declared == id })
 }
@@ -647,26 +461,10 @@ fn step_id_is_declared(id: String) -> Bool {
   id_is_declared_in(ids: step_ids(), id: id)
 }
 
-// EVERY OBSTACLE NAMES A DECLARED STEP. An identity join, not a count: an obstacle attached to a
-// step that does not exist is unreachable from the path a reader walks, so it is invisible
-// exactly when it fires.
 fn obstacles_with_undeclared_step() -> List<OnboardingObstacle> {
   let declared = step_ids()
   filter(onboarding_obstacles, o => !id_is_declared_in(ids: declared, id: (o.step_id as String)))
 }
-
-// WHY THERE IS NO GAPLESS-ORDINAL CHECK, AND NO ORDINAL (review 65422).
-//
-// Each step used to carry an authored `ordinal`, and a fold asserted the set was a gapless total
-// order -- by filtering the whole list once per step, which is the quadratic shape gunbc.design_argument::how_to_work
-// says is always fixed regardless of the realised n. But the quadratic scan was the SYMPTOM. The
-// defect was that the order of a list was authored a second time inside its own elements, so the
-// two could disagree and a validator was needed to notice.
-//
-// The position now comes from the list. A duplicate or a gap has no constructor, so the check is
-// not made linear -- it is DELETED along with the field and the two fixtures that fed it, which is
-// gunbc.design_argument::fail_closed's preference for making the state unwritable over catching it. This is the same
-// repair the rule roster above received, and the step ordinal was the last authored position left.
 
 fn step_blocks(s: OnboardingStep, position: Int) -> List<MarkdownBlock> {
   let head = h3(text: join([int_to_decimal_string(value: position), ". ", (s.id as String)], ""))
@@ -712,10 +510,6 @@ fn onboarding_preamble_blocks() -> List<MarkdownBlock> {
   ]
 }
 
-// THE ONE WALK THAT KNOWS A STEP'S POSITION, because the list is now the only place the order
-// lives. The accumulator carries the next position alongside the blocks emitted so far, so a step
-// is numbered by WHERE IT IS rather than by what it claims about itself, and inserting a step
-// renumbers everything after it with no edit anywhere.
 type StepRenderWalk {
   position: Int
   blocks: List<MarkdownBlock>
@@ -765,9 +559,6 @@ fn onboarding_bus_factor_blocks() -> List<MarkdownBlock> {
   ]
 }
 
-// OPERATOR FACTS DESIGN.md USED TO CARRY. They change with tooling rather than with the design, so
-// they live with the walked path that exercises them; gunbc.design_document::ci_contract_blocks keeps only the
-// CI contract and links here.
 type OnboardingReference {
   topic: NonEmptyStr
   fact: NonEmptyStr

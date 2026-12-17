@@ -27,6 +27,11 @@ import gunbc.live_deploy.intent {
   live_deploy_health_url_over_socket,
 }
 import gunbc.roadmap.roadmap_static_site { roadmap_site_health_path }
+import gunbc.roadmap.roadmap_serve_readiness {
+  RoadmapServeReadinessReply, ServeReadinessReplyReady, ServeReadinessReplyPending,
+  ServeReadinessReplyRefused, ServeReadinessReplyUnreadable, ServeReadinessReplyTransportRefused,
+  roadmap_serve_readiness_of_body, roadmap_serve_readiness_reply_document, roadmap_serve_readiness_path,
+}
 import extdeps.tailscale.serve { ServeRootMount, ServeSetPath }
 import gunbc.roadmap.roadmap_site_surface_observe { roadmap_site_tree_surface_bundle }
 import gunbc.roadmap.roadmap_site_surface_expect {
@@ -103,17 +108,15 @@ type HealthzRefusalCause
 
 type ServiceReadinessPending
   = ServiceProbeUnanswered { detail: String }
-  // The reply the probe got said NOT SERVING. It is Pending, never Ready -- readiness is a claim
-  // about the release being served, and this is the opposite claim -- but it is not Unanswered: the
-  // process answered, and saying so is what lets the plan carry a replacement instead of refusing
-  // (gunbc.recurring_failure_mode a_deploy_that_observes_its_own_service_cannot_repair_it).
   | ServiceObservedUnhealthy { status: HttpStatus, detail: String }
   | ServiceReadinessIdentityPending { cause: HealthzRefusalCause }
   | ServiceTailnetDoorPending { socket: NonEmptyStr, detail: String }
+  | ServiceServedRoadmapPending { detail: String }
 
 type ServiceReadinessRefusal
   = ServiceReadinessAccessDenied { reason: String }
   | ServiceReadinessPollBound { refusal: ServiceNotReady }
+  | ServiceServedRoadmapRefused { detail: String }
 
 type ServiceReadiness
   = Readiness<ServiceReadyEvidence, ServiceReadinessPending, ServiceReadinessRefusal>
@@ -128,17 +131,16 @@ fn service_readiness_reason(r: ServiceReadiness) -> String {
       healthz_refusal_reason(cause: cause)
     Pending { cause: ServiceTailnetDoorPending { socket, detail } } =>
       join(["the tailnet door at ", socket as String, " is not serving this release: ", detail], "")
+    Pending { cause: ServiceServedRoadmapPending { detail } } =>
+      join(["the served roadmap surfaces are not ready: ", detail], "")
     Refused { cause: ServiceReadinessAccessDenied { reason } } => reason
     Refused { cause: ServiceReadinessPollBound { refusal } } =>
       service_not_ready_reason(refusal: refusal)
+    Refused { cause: ServiceServedRoadmapRefused { detail } } =>
+      join(["the served roadmap surfaces refuse: ", detail], "")
   }
 }
 
-// THE SHARED READINESS COMPARISON GATE. It takes the tree's surface BUNDLE (gunbc.roadmap.
-// roadmap_site_surface_observe roadmap_site_tree_surface_bundle), which reads no carrier: the surface is a fact of
-// (interpreter, tree) since the operator ruling of 2026-11-26, so there is no roster read that could refuse and the
-// ServiceSurfaceUnobserved arm that named that refusal was deleted with the read. Every readiness site flows
-// through this one gate.
 fn observe_service_readiness_from_healthz(
   read: HealthzEffectiveRead,
   bundle: RoadmapSiteSurfaceBundle,
@@ -172,15 +174,6 @@ fn healthz_effective_read_from_get(success: Bool, body: String, error: String) -
   }
 }
 
-// THE PROBE DEADLINE IS DERIVED FROM THE UNIT'S OWN WALL LIMIT, NOT FROM THE CURL TOOL DEFAULT.
-// The roadmap server is one interpreter serving one request at a time, and its unit declares that
-// a request may take up to serve_wall_limit (dashboard_serve_wall_limit, 120 s). A /healthz that
-// arrives behind such a request is answered only after it, so a probe bounded at the tool's 5 s
-// (extdeps.tools.curl curl_localhost_max_time) refused three deploys on 2026-09-17/18 whose server
-// answered /healthz in 0.1 s the moment it was idle -- two authorities on how long a request may
-// take, disagreeing by 24x (gunbc.design_argument::single_authority). The bound is twice the wall limit: the request in service
-// plus the probe's own, each within what the unit promises. A unit with no wall limit cannot
-// ground a deadline, and the probe refuses rather than guessing one.
 fn live_deploy_healthz_probe_deadline(spec: DeploymentSpec) -> Second? {
   match spec.service.serve_wall_limit {
     LimitUnset => none
@@ -190,16 +183,6 @@ fn live_deploy_healthz_probe_deadline(spec: DeploymentSpec) -> Second? {
 
 data healthz_probe_deadline_ungrounded: String = "the serve unit declares no wall limit, so no probe deadline can be derived from it"
 
-// THE PROBE ANSWERS THE QUESTION "DID THE SERVER ANSWER, AND HOW". The plain http.Client.GetWithin
-// spells curl with -fsS, which DISCARDS THE BODY AND EXITS 22 on any 4xx/5xx: it cannot tell a serve
-// crash-looping with 503 from a host that answers nothing, and those two have opposite repairs (the
-// first is replaced by this deploy, the second refuses it). This arm spells curl WITHOUT -f and with
-// -w '\n%{http_code}', so a server-error reply arrives as an ANSWER carrying its status and body,
-// while a transport failure still exits nonzero -- the distinction is curl's exit, not a comparison
-// of reply codes, so a 403, an unreadable body, or a principal failure keep their own refusals
-// downstream instead of collapsing into 'unhealthy' (the guard the RFM row states). The body/status
-// split is the one authority that owns this wire form: extdeps.tools.curl
-// curl_body_before_http_code / classify_curl_http_code_after_newline.
 fn healthz_probe_status_detail(status: HttpStatus) -> String {
   match extdeps.ietf.http_semantics.http_status_class_of(status: status) {
     Successful => "the healthz endpoint answered successfully"
@@ -210,35 +193,29 @@ fn healthz_probe_status_detail(status: HttpStatus) -> String {
   }
 }
 
-// THE REPLY IS ROUTED BY WHETHER IT NAMES A RELEASE, by the one authority that knows that
-// (gunbc.running_release_identity), and not by a Boolean a caller passes in. A reply that identifies
-// a release is read AS that release whatever status carried it -- the serve may answer 503 while
-// still reporting which revision it is (claim 3: it is not unhealthy, it is a release to compare).
-// Only a reply that names no release AND arrives in the server-error class says what the RFM row
-// needs said: the process answered, and it is not serving. Anything else (a 403 with no identity, an
-// unparseable 200) keeps its existing body verdict, so an arbitrary 403 still cannot become absent.
 fn healthz_effective_read_from_status_body(status: HttpStatus, body: String) -> HealthzEffectiveRead {
   match observe_running_release_identity(healthz_body: body) {
     RunningReleaseIdentified { observation: _ } => HealthzBodyRead { body: body }
     RunningReleaseUnidentified { cause: _ } =>
       match http_status_class_of(status: status) {
         ServerError =>
-          HealthzAnsweredUnhealthy {
-            status: status,
-            detail: join([
-              healthz_probe_status_detail(status: status),
-              "; body: ",
-              if string_length(s: body) > 160 { substring(s: body, start: 0, end: 160) } else { body },
-            ], ""),
+          if roadmap_serve_readiness_reply_document(body: body) {
+            HealthzBodyRead { body: body }
+          } else {
+            HealthzAnsweredUnhealthy {
+              status: status,
+              detail: join([
+                healthz_probe_status_detail(status: status),
+                "; body: ",
+                if string_length(s: body) > 160 { substring(s: body, start: 0, end: 160) } else { body },
+              ], ""),
+            }
           }
         _ => HealthzBodyRead { body: body }
       }
   }
 }
 
-// ONE FOLD ROUTES EVERY REPLY, so no leg can re-decide what an answer means (gunbc.design_argument::selection_precedes_convergence: one name
-// per meaning). success=false is curl saying it obtained NO response -- the transport and principal
-// refusals stay refusals (the RFM row's guard, and claim 2); success=true carries a status it wrote.
 fn healthz_effective_read_from_status_get(success: Bool, stdout: String, error: String) -> HealthzEffectiveRead {
   if !success {
     HealthzProbeRefused { probe_error: error }
@@ -250,8 +227,8 @@ fn healthz_effective_read_from_status_get(success: Bool, stdout: String, error: 
   }
 }
 
-fn live_deploy_healthz_get_local(port: Int, spec: DeploymentSpec) -> HealthzEffectiveRead {
-  let url = live_deploy_health_url_for_port(port: port)
+fn live_deploy_healthz_get_local(port: Int, spec: DeploymentSpec, path: NonEmptyStr = roadmap_site_health_path) -> HealthzEffectiveRead {
+  let url = live_deploy_health_url_for_port(port: port, path: path)
   match live_deploy_healthz_probe_deadline(spec: spec) {
     Absent => HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
     Present { value: deadline } => {
@@ -278,9 +255,6 @@ fn healthz_effective_read_from_outcome(outcome: TypedArgvExecOutcome) -> Healthz
   }
 }
 
-// THE SAME FOLD OVER THE SSH LEG, so a remote probe is not a weaker observation than a local one:
-// it must be able to say 'answered 503', not only 'answered' or 'refused' (gunbc.design_argument::selection_precedes_convergence). The argv is
-// the status-bearing spelling, so the reply ends with the line curl wrote its code on.
 fn healthz_effective_read_from_status_outcome(outcome: TypedArgvExecOutcome) -> HealthzEffectiveRead {
   match outcome {
     TypedArgvExecConverged { result: r } =>
@@ -299,6 +273,7 @@ fn live_deploy_healthz_get_fleet_ssh(
   spec: DeploymentSpec,
   target: SshTarget,
   context: FleetSshExecutionContext,
+  path: NonEmptyStr = roadmap_site_health_path,
 ) -> HealthzEffectiveRead {
   match live_deploy_healthz_probe_deadline(spec: spec) {
     Absent => HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
@@ -307,14 +282,14 @@ fn live_deploy_healthz_get_fleet_ssh(
         outcome: typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,
           target: target,
           context: context,
-          argv: http_client_get_with_status_argv(url: live_deploy_health_url_for_port(port: port), max_time: deadline),
+          argv: http_client_get_with_status_argv(url: live_deploy_health_url_for_port(port: port, path: path), max_time: deadline),
         ),
       )
   }
 }
 
-fn live_deploy_healthz_get_ssh(port: Int, spec: DeploymentSpec, host: NonEmptyStr) -> HealthzEffectiveRead {
-  let url = live_deploy_health_url_for_port(port: port)
+fn live_deploy_healthz_get_ssh(port: Int, spec: DeploymentSpec, host: NonEmptyStr, path: NonEmptyStr = roadmap_site_health_path) -> HealthzEffectiveRead {
+  let url = live_deploy_health_url_for_port(port: port, path: path)
   match live_deploy_healthz_probe_deadline(spec: spec) {
     Absent => HealthzProbeRefused { probe_error: healthz_probe_deadline_ungrounded }
     Present { value: deadline } => live_deploy_healthz_get_ssh_within(url: url, host: host, deadline: deadline)
@@ -341,11 +316,16 @@ fn live_deploy_healthz_get_ssh_within(url: NonEmptyStr, host: NonEmptyStr, deadl
   }
 }
 
-fn live_deploy_healthz_get_for_port(port: Int, spec: DeploymentSpec, transport: HostEffectTransport) -> HealthzEffectiveRead {
+fn live_deploy_healthz_get_for_port(
+  port: Int,
+  spec: DeploymentSpec,
+  transport: HostEffectTransport,
+  path: NonEmptyStr = roadmap_site_health_path,
+) -> HealthzEffectiveRead {
   match transport {
-    LocalShell => live_deploy_healthz_get_local(port: port, spec: spec)
-    SshShell { ssh_host: h } => live_deploy_healthz_get_ssh(port: port, spec: spec, host: h)
-    FleetSsh { target: t, context: c, kind: _ } => live_deploy_healthz_get_fleet_ssh(port: port, spec: spec, target: t, context: c)
+    LocalShell => live_deploy_healthz_get_local(port: port, spec: spec, path: path)
+    SshShell { ssh_host: h } => live_deploy_healthz_get_ssh(port: port, spec: spec, host: h, path: path)
+    FleetSsh { target: t, context: c, kind: _ } => live_deploy_healthz_get_fleet_ssh(port: port, spec: spec, target: t, context: c, path: path)
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
       HealthzProbeRefused {
         probe_error: "health probe refused EmitArtifactThenThinRun transport",
@@ -353,13 +333,6 @@ fn live_deploy_healthz_get_for_port(port: Int, spec: DeploymentSpec, transport: 
   }
 }
 
-// ── THE TAILNET DOOR IS PART OF READINESS ───────────────────────────────────────────────────
-// A deployment whose serve route targets a unix socket has two serving processes, and every
-// tailnet request goes to the door. The loopback probe above says nothing about it, so a dead door
-// would be a deploy that reports ready while the dashboard is unreachable. The same /healthz is
-// therefore read over the door's socket and held to the same release and surface identity: an
-// answer proves the socket exists and is connectable by the probing principal, and that the
-// process bound to it is this release. The deployment is ready only when both listeners are.
 fn live_deploy_healthz_get_for_socket(socket: NonEmptyStr, spec: DeploymentSpec, transport: HostEffectTransport) -> HealthzEffectiveRead {
   let url = live_deploy_health_url_over_socket()
   match live_deploy_healthz_probe_deadline(spec: spec) {
@@ -391,11 +364,6 @@ fn live_deploy_healthz_get_for_socket(socket: NonEmptyStr, spec: DeploymentSpec,
   }
 }
 
-// THE JOIN. A loopback listener that is not ready is the answer as it stands. A ready one with no
-// door is ready. A ready one with a door is ready only if the door's own observation is; a door
-// that is unanswered or serving another release is pending under its own arm naming the socket,
-// so the poll bound refuses the deploy with the door as its last probe. A door observation never
-// upgrades a loopback one.
 fn service_readiness_with_tailnet_door(loopback: ServiceReadiness, door_socket: NonEmptyStr?, door: fn() -> ServiceReadiness) -> ServiceReadiness {
   match loopback {
     Pending { cause: _ } => loopback
@@ -413,10 +381,6 @@ fn service_readiness_with_tailnet_door(loopback: ServiceReadiness, door_socket: 
   }
 }
 
-// ── THE TWO READS THE DOOR CUTOVER TAKES AFTER READINESS ────────────────────────────────────
-// The proxied path: the same /healthz, asked for at the deployment's own tailnet name so the
-// request crosses tailscale serve and arrives through the route under test. A target with no
-// tailnet domain has no such name, and the probe refuses rather than probing something else.
 fn live_deploy_proxied_health_url(spec: DeploymentSpec) -> NonEmptyStr? {
   match spec.target.tailnet_domain {
     Absent => none
@@ -463,28 +427,6 @@ fn live_deploy_proxied_readiness(spec: DeploymentSpec, candidate: CandidateRelea
   }
 }
 
-// ── THE LIVENESS PROBE THE CUTOVER'S STAGE 2 RUNS ───────────────────────────────────────────
-// IT IS NOT A SECOND READINESS GATE, and the difference is the whole reason the endpoint exists.
-// The /healthz poll above asks "is the process serving THIS TREE", which it answers by comparing a
-// surface digest -- a question only a process that can render has an answer to. This asks the
-// weaker and differently-timed question "is a process listening here, and which release is it",
-// which is answered out of the evaluator (gunbc.serve_liveness) and therefore still answerable when
-// the render path is not.
-//
-// THE URL IS THE ENDPOINT MODULE'S, NOT REBUILT HERE (review 68306). This function used to join the
-// loopback host, the port and the liveness path itself while gunbc.auth.approval_broker_endpoint
-// declared the same composition -- so changing the base or the path would have moved the
-// declaration and left this probe reaching wherever its literal pointed, with the claim over the
-// declaration still green.
-//
-// It reuses this module's probe deadline rather than declaring one: the bound on how long to wait
-// for a local HTTP answer is one fact about this deployment, and the liveness answer is cheaper
-// than the healthz answer it was derived from, so the derived bound is an over-allowance rather
-// than a guess.
-//
-// THE UNREACHABLE ARM IS THE TRANSPORT'S AND EVERY OTHER ARM IS THE DOCUMENT'S. That split lives in
-// gunbc.serve_liveness serve_liveness_read_from_probe, so this function contributes the one fact
-// only the caller has -- whether anything answered -- and decides nothing about the bytes.
 fn live_deploy_liveness_get_local(port: Int, spec: DeploymentSpec) -> ServeLivenessRead {
   let url = approval_broker_liveness_url(port: port)
   match live_deploy_healthz_probe_deadline(spec: spec) {
@@ -507,68 +449,6 @@ fn live_deploy_liveness_get_local(port: Int, spec: DeploymentSpec) -> ServeLiven
 fn healthz_body_groundable(body: String) -> Bool {
   roadmap_site_healthz_json_string_parses(body: body)
 }
-
-// READY was under-specified and the gap was live: it meant 'something answered /healthz', which the
-// PRE-RESTART process satisfies. `gunbc serve` binds its compiled graph ONCE at process start, so
-// between `systemctl restart` and the new process finishing its ~35 s load the OLD process is still
-// answering — a poll that grounds on any answer can therefore green against the very process the
-// deploy is replacing, and the deploy reports success while the dashboard still serves the previous
-// tree. That is not a hypothetical: on 2026-07-24 the live srv1 page was serving the escaped
-// `.node-superseded &gt; .title` selector, the pre-fix `width` chip, no disclosure and no
-// centering, and every check in the system was green. So readiness now means the STRONGER and
-// actually intended thing — the unit is answering AND the surface it answers with is this tree's —
-// which the healthz digest map makes a plain equality (roadmap_site_healthz_surface_is_current).
-// The three refusal causes stay type-distinct because their remedies differ: the probe never landed
-// (network/unit down), the body is not JSON (wrong process on the port), the body is a well-formed
-// fingerprint of ANOTHER tree (graph not rebound / sync incomplete). Each is a typed, located,
-// countable refusal that the poll retries within its bound and that REFUSES at the bound — never a
-// widen, and never a mode that proceeds as if it had not fired. Known and accepted race, named
-// rather than hidden: two main pushes deploying concurrently can have deploy N observe deploy N+1's
-// surface, which refuses honestly ('the surface is not the one I deployed' is true) and self-heals
-// on the next deploy.
-
-// READINESS NOW ASKS BOTH QUESTIONS THE PROCESS ANSWERS, AND KEEPS THEM APART. The surface half
-// ('is this tree's surface what the unit serves') was already here and is unchanged in meaning. The
-// revision half is new and is the one the receipt could not supply: the running process reports
-// which release it was LAUNCHED as, so 'the unit answering on this port is the candidate I just
-// installed' becomes a comparison against an immutable fact of that process rather than an
-// inference from a file, a directory, or the fact that something answered.\n\nWHY THE SURFACE CHECK
-// DOES NOT ALREADY COVER IT. Two deploys of the SAME tree at different commits render
-// byte-identical surfaces — a commit touching only Rust, only tests, or only documents changes the
-// revision and not one served artifact — so a surface-only readiness greens against the previous
-// process on every such deploy. That is not an exotic case; it is most of them. Conversely a
-// process can serve a fresh surface at an unexpected revision when another candidate won the route.
-// Neither half implies the other, which is exactly why the wire carries two members.\n\nTHE
-// EXPECTED REVISION IS NOT RE-OBSERVED HERE. It is candidate.revision — the same single value the
-// launcher observed once and the emitter wrote into ExecStart — so 'the checkout's sha, the emitted
-// launch sha, and the process-reported sha are equal' is a claim about ONE subject read back, not
-// three readings that happen to agree. A readiness that observed its own expectation could only
-// ever prove the host agrees with whatever the host currently says.\n\nProcessIdentityAbsent and
-// ProcessIdentityMalformed stay distinct from ProcessRevisionMismatch because a process that cannot
-// state its release has not disagreed with anything — it is the pre-identity process, or a wrong
-// process on the port, and the remedy is to look at what is listening rather than at which commit
-// won.
-
-// THESE ARMS ARE PEERS, NOT KINDS OF ONE ANOTHER, WHICH IS WHY THE GROUPING WAS REMOVED HERE AND
-// KEPT ONE LAYER DOWN. Identity refusals used to collapse into a single ReleaseIdentityUnreadable
-// carrying a rendered sentence, so 'the process states no release' and 'the process states a
-// malformed one' arrived as the same verdict distinguished only by prose — and a mismatch, which is
-// not an identity failure at all, sat beside them as if it were a sibling of the same kind.\n\nThe
-// distinctions are operational. ProcessIdentityAbsent is the MIGRATION arm: a process launched
-// before this channel existed. It is a refusal, never a synthetic predecessor, but its remedy is
-// 'restart it under a unit that passes --release-revision'. ProcessIdentityMalformed means the
-// channel exists and the process is answering wrongly, which is a defect rather than an old
-// process. ProcessRevisionMismatch means identity was read cleanly and disagrees.
-// ProcessSurfaceMismatch means the reported surface digest is not the one the candidate expected.
-// ServedSurfaceStale means the projected artifact map differs. Four different remedies, four
-// arms. ServiceReadinessIdentityPending carries HealthzRefusalCause, not a rendered sentence.
-//
-// THE OBSERVATION CARRIER STAYS GROUPED, DELIBERATELY. gunbc.running_release_identity
-// keeps RunningReleaseIdentified | RunningReleaseUnidentified{cause} because a real consumer
-// branches on identified-versus-not WITHOUT enumerating causes — this fold's own match. A grouping
-// that some consumer reads is a level; a grouping nobody reads is a nickname. These two carriers
-// are two layers of one model, not two names for one thing, and collapsing either into the other
-// would lose a distinction something depends on.
 
 fn running_release_unidentified_detail(cause: RunningReleaseUnidentifiedCause) -> String {
   match cause {
@@ -632,28 +512,6 @@ fn healthz_refusal_reason(cause: HealthzRefusalCause) -> String {
   }
 }
 
-// THE EXPECTATION IS THE ADMITTED CANDIDATE, NOT A FRESH OBSERVATION, AND THAT IS THE ENTIRE VALUE
-// OF PASSING IT DOWN. Both halves compare against values the launcher captured ONCE before any
-// mutation: candidate.revision and candidate.expected_surface_identity. Readiness therefore reads
-// back the subject the deploy admitted, rather than re-deriving an expectation at comparison time.
-//
-// Re-materializing the bundle here would reopen exactly the time-of-check/time-of-use hole the
-// candidate exists to close: if the deploying checkout changed after admission, a recomputed
-// expectation would describe the CHANGED tree, and readiness could then agree with a process other
-// than the one admitted — a self-consistent false green that no downstream check can see, because
-// the expectation and the verdict would have drifted together.
-//
-// THE TWO SURFACE CHECKS ARE NOT REDUNDANT. ProcessSurfaceMismatch compares the process's REPORTED
-// bundle identity against the candidate's captured one — a claim about which tree the process
-// bound. ServedSurfaceStale compares the projected artifact map — a claim about what it is actually
-// serving. A process could report the expected identity while serving stale artifacts (a rendering
-// defect), or serve correct artifacts under an unexpected identity (a different tree that happens
-// to render the same). Each has its own discriminating control, because a single check covering
-// both would green whenever either happened to agree.
-
-// healthz_body_verdict only ever sees a body, because only HealthzBodyRead can reach it -- which
-// is the climb: the probe stage cannot be forgotten, mis-ordered, or reached past, because a
-// refusal has no body to hand it.
 type HealthzBodyVerdict
   = HealthzBodyGrounds { evidence: ServiceReadyEvidence }
   | HealthzBodyDoesNotGround { cause: HealthzRefusalCause }
@@ -701,25 +559,6 @@ fn healthz_body_verdict(
   }
 }
 
-// THE ORDER IS PARSE, IDENTITY, REVISION, SURFACE, AND IT IS CHOSEN SO THE FIRST REFUSAL IS THE
-// MOST LOCATING ONE. A process at the wrong revision usually also serves the wrong surface, so
-// checking the surface first would report 'stale surface' for what is really 'the pre-restart
-// process is still answering' — true but one inference away from the remedy. Checking the revision
-// first names the process; checking the surface after names the rebind. Identity precedes both
-// because a body with no readable identity cannot be compared on either axis, and reporting a
-// surface verdict about a process we cannot identify would attribute the surface to the wrong
-// party.
-//
-// THIS ROW USED TO NAME FIVE STAGES AND NOW NAMES FOUR, and the missing one is the point: PROBE is
-// no longer ordered by this note because it is no longer ordered by anything. HealthzEffectiveRead
-// became a coproduct (gunbc.roadmap.roadmap_site_surface_types), so a refused probe carries no body at all
-// and the parse stage is unreachable from it — not checked-first, but unreachable. The four above
-// remain ordering-by-discipline inside healthz_body_verdict: they are stages over
-// ONE String, and nothing structural stops a future edit from reordering them, so this note is
-// still doing real work for them. It is stated this way rather than deleted wholesale because a
-// note that shrank silently would read as though the whole ordering had been made structural, which
-// is the rung inflation gunbc.design_argument::guarantee_ladder calls worse than sitting low.
-
 fn show_healthz_read_fixture_healthy(
   bundle: RoadmapSiteSurfaceBundle,
   release_revision: CommitSha,
@@ -737,19 +576,6 @@ fn show_healthz_read_fixture_healthy(
   }
 }
 
-// THE HEALTHY FIXTURE MOVED FROM bundle.healthz_body TO THE FULL SERVED DOCUMENT, AND IT HAD TO.
-// bundle.healthz_body is the SURFACE projection — what the deploying tree expects the surface to be
-// — and a running process never serves it, because a running process also states its release
-// identity. Once readiness checks that identity, a fixture spelling the surface alone is no longer
-// a healthy read: it is the pre-identity process, and the converges-on-healthy witnesses would have
-// been asserting the refusal they exist to exclude.
-//
-// The fixture is rendered by
-// healthz_body_with_release_identity — the SAME producer the live route uses — so the healthy case
-// is a document the process could actually emit rather than a hand-assembled approximation of one.
-// That is the same discipline the original fixture note recorded when it refused a hand-spelled
-// {\"status\":\"ok\"}, applied one layer up.
-
 fn live_deploy_service_ready_once_for_deploy(
   spec: DeploymentSpec,
   candidate: CandidateRelease,
@@ -765,32 +591,39 @@ fn live_deploy_service_ready_once_for_deploy(
         },
       }
     Permit => {
-      // ONE render of the tree's surface per attempt, shared by the loopback and door legs: both compare
-      // against the same carrier-free bundle.
       let bundle = roadmap_site_tree_surface_bundle()
-      service_readiness_with_tailnet_door(
-        loopback: observe_service_readiness_from_healthz(
-          read: live_deploy_healthz_get_for_port(
+      service_readiness_with_served_roadmap_readiness(
+        fingerprint: service_readiness_with_tailnet_door(
+          loopback: observe_service_readiness_from_healthz(
+            read: live_deploy_healthz_get_for_port(
+              port: deployment_plan_listen_port(spec: spec),
+              spec: spec,
+              transport: transport,
+            ),
+            bundle: bundle,
+            expected_revision: candidate.revision,
+            expected_surface_identity: candidate.expected_surface_identity,
+          ),
+          door_socket: deployment_tailnet_door_socket(names: spec.names),
+          door: fn() {
+            match deployment_tailnet_door_socket(names: spec.names) {
+              Absent => Pending { cause: ServiceProbeUnanswered { detail: "this deployment has no tailnet door" } }
+              Present { value: socket } =>
+                observe_service_readiness_from_healthz(
+                  read: live_deploy_healthz_get_for_socket(socket: socket, spec: spec, transport: transport),
+                  bundle: bundle,
+                  expected_revision: candidate.revision,
+                  expected_surface_identity: candidate.expected_surface_identity,
+                )
+            }
+          },
+        ),
+        reply: fn() {
+          live_deploy_roadmap_serve_readiness_get(
             port: deployment_plan_listen_port(spec: spec),
             spec: spec,
             transport: transport,
-          ),
-          bundle: bundle,
-          expected_revision: candidate.revision,
-          expected_surface_identity: candidate.expected_surface_identity,
-        ),
-        door_socket: deployment_tailnet_door_socket(names: spec.names),
-        door: fn() {
-          match deployment_tailnet_door_socket(names: spec.names) {
-            Absent => Pending { cause: ServiceProbeUnanswered { detail: "this deployment has no tailnet door" } }
-            Present { value: socket } =>
-              observe_service_readiness_from_healthz(
-                read: live_deploy_healthz_get_for_socket(socket: socket, spec: spec, transport: transport),
-                bundle: bundle,
-                expected_revision: candidate.revision,
-                expected_surface_identity: candidate.expected_surface_identity,
-              )
-          }
+          )
         },
       )
     }
@@ -814,6 +647,71 @@ fn live_deploy_service_ready_once_for_bundle(
   }
 }
 
+fn roadmap_serve_readiness_reply_of_healthz_read(read: HealthzEffectiveRead) -> RoadmapServeReadinessReply {
+  match read {
+    HealthzBodyRead { body } => roadmap_serve_readiness_of_body(body: body)
+    HealthzAnsweredUnhealthy { status: _, detail } =>
+      ServeReadinessReplyUnreadable {
+        reason: join(
+          [
+            "the readiness route answered a server error with a body that is neither a release identity nor a readiness reply: ",
+            detail,
+          ],
+          "",
+        ),
+      }
+    HealthzProbeRefused { probe_error } => ServeReadinessReplyTransportRefused { detail: probe_error }
+  }
+}
+
+fn live_deploy_roadmap_serve_readiness_get(
+  port: Int,
+  spec: DeploymentSpec,
+  transport: HostEffectTransport,
+) -> RoadmapServeReadinessReply {
+  roadmap_serve_readiness_reply_of_healthz_read(
+    read: live_deploy_healthz_get_for_port(
+      port: port,
+      spec: spec,
+      transport: transport,
+      path: roadmap_serve_readiness_path,
+    ),
+  )
+}
+
+fn service_readiness_with_served_roadmap_readiness(
+  fingerprint: ServiceReadiness,
+  reply: fn() -> RoadmapServeReadinessReply,
+) -> ServiceReadiness {
+  match fingerprint {
+    Refused { cause: c } => Refused { cause: c }
+    Pending { cause: c } => Pending { cause: c }
+    Ready { evidence: e } =>
+      match reply() {
+        ServeReadinessReplyTransportRefused { detail } =>
+          Refused {
+            cause: ServiceServedRoadmapRefused {
+              detail: join(
+                [
+                  "the readiness route did not answer while /healthz did: ",
+                  detail,
+                  " -- the route belongs to the release being deployed, so this is not a slow process",
+                ],
+                "",
+              ),
+            },
+          }
+        ServeReadinessReplyUnreadable { reason } =>
+          Refused { cause: ServiceServedRoadmapRefused { detail: reason } }
+        ServeReadinessReplyReady { evidence: _ } => Ready { evidence: e }
+        ServeReadinessReplyPending { arm: arm, detail: d } =>
+          Pending { cause: ServiceServedRoadmapPending { detail: join([arm, ": ", d], "") } }
+        ServeReadinessReplyRefused { arm: arm, detail: d } =>
+          Refused { cause: ServiceServedRoadmapRefused { detail: join([arm, ": ", d], "") } }
+      }
+  }
+}
+
 fn capture_unit_diagnosis(
   spec: DeploymentSpec,
   transport: HostEffectTransport,
@@ -832,21 +730,6 @@ fn capture_unit_diagnosis(
       )
   }
 }
-
-// Retry cadence and the terminal bound are transaction policy. They live next to
-// the one-attempt observer until the apply path owns the loop; the observer
-// itself (live_deploy_service_ready_once_*) never sleeps. Pending retries;
-// Refused does not.
-// UNPROVEN: the poll's Ready arm exits without a further attempt. The deleted
-// witness_bounded_poll_early_exit_on_grounded_read called
-// live_deploy_service_ready_once, not this loop, so it never discriminated that
-// arm. TRIGGER: a fixture that can supply a Ready ServiceReadiness into
-// live_deploy_poll_service_ready_outcome_after_attempts without materializing
-// the live site (injected one-attempt observation). Until then the once-Ready
-// property is held by
-// test.claim.roadmap.roadmap_site_surface_readiness_witness
-// witness_roadmap_site_surface_readiness_materialized_batch_holds via
-// service_ready_once_converges_on_healthy_fixture_for_bundle.
 
 type ServiceReadyPollOutcome =
     PollSettled { result: ServiceReadiness }
@@ -964,9 +847,6 @@ fn live_deploy_poll_until_service_ready_for_deploy(
   }
 }
 
-// The spec and the access are SUPPLIED, no longer a spelled srv1: the production entries select the
-// prod-role holder's row (gunbc.live_deploy.apply live_deploy_prod_role_apply_selection) and hand
-// both here, so the poll can never reach a host the selection did not.
 fn live_deploy_poll_until_service_ready(
   spec: DeploymentSpec,
   candidate: CandidateRelease,

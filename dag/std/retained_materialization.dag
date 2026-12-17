@@ -10,12 +10,6 @@ import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generati
 import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonString, JsonNumber, JsonArray, json_object, json_kv, json_int, json_string, json_array, serialize_json }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
 
-// Latest-only retention, distinct from checkpointed_workspace's permanent history.
-// A provider registers owners BEFORE publishing their heads; closes a head BEFORE
-// unregistering it. Under its exclusive hold, the registered open heads are the
-// complete roots. Missing heads are interrupted registration, not committed state.
-// Corrupt/unreadable metadata refuses reclamation. No clock or idle expiry.
-// Consumer: gunbc.serving.checkpoint_store; bytes remain FabricBlobRequest artifacts.
 type RetainedHead
   = RetainedOpen { blob: FabricBlobAddress? }
   | RetainedClosed
@@ -38,8 +32,6 @@ fn retained_expectation(reading: FabricHeadReading) -> FabricHeadExpectation {
   }
 }
 
-// This is a metadata locator, not blob identity or engine compatibility. The full
-// owner is checked on every read; a structural-locator collision refuses.
 fn retained_owner_name(registry: NonEmptyStr, owner: NonEmptyStr) -> NonEmptyStr {
   join([registry as String, ".", serialize_content_hash(hash: content_hash_of_value(value: owner)) as String], "") as NonEmptyStr
 }
@@ -100,8 +92,6 @@ fn retained_json_head(value: JsonValue) -> RetainedHead? {
   }
 }
 
-// Canonical round-trip also rejects missing/duplicate/extra fields, wrong versions
-// and alternate spellings. In particular, absent "head" cannot mean Open(empty).
 fn retained_owner_decode(object: FabricObject) -> RetainedOwner? {
   if count(object.links) != 0 { none } else {
     match parse_json_document(s: object.body as String) {

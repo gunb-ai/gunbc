@@ -40,20 +40,20 @@ pub fn subject_without_value_references() -> String {
 
 pub fn category_is_lexical_value(c: OccurrenceCategory) -> bool {
     match c.clone() {
-        OccurrenceCategory::LexicalValueOccurrence => true,
-        OccurrenceCategory::TypeOccurrence => false,
-        OccurrenceCategory::CallableOccurrence => false,
-        OccurrenceCategory::ConstructorOccurrence => false,
-        OccurrenceCategory::NamespaceSegmentOccurrence => false,
-        OccurrenceCategory::FieldOccurrence => false,
-        OccurrenceCategory::MethodOccurrence => false,
+        crate::std_occurrence_identity::OccurrenceCategory::LexicalValueOccurrence => true,
+        crate::std_occurrence_identity::OccurrenceCategory::TypeOccurrence => false,
+        crate::std_occurrence_identity::OccurrenceCategory::CallableOccurrence => false,
+        crate::std_occurrence_identity::OccurrenceCategory::ConstructorOccurrence => false,
+        crate::std_occurrence_identity::OccurrenceCategory::NamespaceSegmentOccurrence => false,
+        crate::std_occurrence_identity::OccurrenceCategory::FieldOccurrence => false,
+        crate::std_occurrence_identity::OccurrenceCategory::MethodOccurrence => false,
     }
 }
 
 pub fn lexical_value_reference_count(source: String) -> i64 {
     match (*crate::v1_gunbc_occurrence_binding_parser_walk::parse_authored_occurrence_binding_source("bare_variant_control.dag".to_string(), source)).clone() {
-    ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceRefused => v1_rt::int_sub(0, 1),
-    ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceReady { transport: t, .. } => (Rc::new({ let mut __result = Vec::new(); for r in t.references.clone().iter().cloned() { if category_is_lexical_value(r.category.clone()) { __result.push(r); } } __result }).len() as i64),
+    crate::v1_gunbc_occurrence_binding_parser_walk::ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceRefused => v1_rt::int_sub(0, 1),
+    crate::v1_gunbc_occurrence_binding_parser_walk::ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceReady { transport: t, .. } => (Rc::new({ let mut __result = Vec::new(); for r in t.references.clone().iter().cloned() { if category_is_lexical_value(r.category.clone()) { __result.push(r); } } __result }).len() as i64),
 }
 }
 

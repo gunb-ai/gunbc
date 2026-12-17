@@ -58,47 +58,11 @@ import gunbc.machine_intake.kernel_module_decompression_observation {
   KernelModuleDecompressionObservation, NoRefusalRecorded, RefusalRecorded, kernel_module_decompression_text, kernel_module_decompression_observation,
 }
 
-// THE MT. COLLINS POWER-ON ACCOUNT: our best understanding of what happened when one attempt turned
-// the machine on (docs/plans/power-on-sequence-model.md; operator requirement 2026-10-03). It is the
-// one fold over a boot's evidence, and it is never a pass/fail bit.
-//
-// THREE STANDINGS THAT NEVER STAND IN FOR ONE ANOTHER. What the HOST did (cycles, milestones, socket
-// progress, the ending, degradations, errors); what we OBSERVED (one coverage standing per carrier);
-// and whether our WORKFLOW worked (media, handoff, override, bundle write -- the bundle's typed
-// HarnessFinding, composed beside this account by the MegaRAC adapter
-// gunbc.machine_intake.megarac_boot_diagnostic_bundle, which owns those records). A coverage gap or a workflow defect never chooses the host ending: an
-// empty SOL beside a census END marker is ReachedCensus plus an SOL gap.
-//
-// STAGES COME FROM SMpro ONLY (rulings R2, Q1). An extdeps.ampere.scp_diagnostic AmpereBootStage is
-// established only by an SMpro register pair the Ampere ABI's own rule decodes (smpro_boot_progress_of);
-// the console establishes component MILESTONES and opaque checkpoint RELATIONS, never a stage. The
-// structure enforces it: only SocketProgressReading can carry an SmproBootProgress.
-//
-// CYCLES DO NOT DEPEND ON REACHING DRAM. Cycle 1 opens on the confirmed power-on; later cycles open on
-// SEL restart records; a DRAM firmware banner binds a console span to a cycle and proves a boot, but a
-// boot that stopped before printing one is still a cycle. The production console is not timestamped
-// and the SEL clock is not joined to the observer's, so console spans bind to cycles only when the
-// counts agree; otherwise the binding is an open question, never a guess. For the same reason SMpro
-// passes are reported per pass at session level, not placed into a cycle.
-//
-// WHY IS PRIVATE. The checkpoint word's fields, the restart mechanism and the reset cause's decode
-// come from sources this repository does not publish; their public standing is an open question here,
-// and the gunbc-private refinement slice consumes this account to close them.
-//
-// MONOLITHIC FOR MT. COLLINS: the plan's section 9 records the seams for Mt. Jade and x86.
-
-// ── THE ATTEMPT CONFIGURATION RECEIPT ───────────────────────────────────────────────────────────
-// FROZEN BEFORE POWER-ON AND BOUND TO ONE ATTEMPT; the account reads nothing else about the
-// configuration. Historical rows (the 2026-09-10/11 census slots, the 2026-09-23 orientation report)
-// map labels to topology and never supply current occupancy, so a field nobody recorded for THIS
-// attempt is NotRecorded and every question needing it is open.
 type StimulusRequest
   = StimulusRequested { description: NonEmptyStr }
   | NoStimulusRequested
   | StimulusRequestNotRecorded { reason: NonEmptyStr }
 
-// A request is not evidence that it happened: manual CPU or DIMM work is applied only by a human
-// completion or inspection receipt the workflow consumed.
 type StimulusApplication
   = StimulusAppliedByReceipt { receipt: NonEmptyStr, attested_by: NonEmptyStr }
   | StimulusApplicationNotRecorded { reason: NonEmptyStr }
@@ -129,9 +93,6 @@ type FirmwareReadbacks
   = FirmwareReadBeforeActuation { attempt: NonEmptyStr, source: NonEmptyStr, rows: List<FirmwareReadbackRow> }
   | FirmwareReadbacksNotRecorded { reason: NonEmptyStr }
 
-// THE EXPECTED TOPOLOGY THIS ATTEMPT IS JUDGED AGAINST, recorded for the attempt or not at all: a
-// historical census row is not an expectation of this attempt, so with nothing recorded no topology
-// degradation is minted and the question stays open (law 6).
 type ExpectedTopology
   = ExpectedSockets { sockets: List<Int>, source: NonEmptyStr }
   | ExpectedTopologyNotRecorded { reason: NonEmptyStr }
@@ -147,9 +108,6 @@ type AttemptConfigurationReceipt {
   firmware: FirmwareReadbacks
 }
 
-// ── THE EVIDENCE ────────────────────────────────────────────────────────────────────────────────
-// Every field is an existing typed reading or a standing the bundle derives from one; this module
-// re-reads nothing.
 type Carrier
   = SolConsole
   | KvmScreen
@@ -178,8 +136,6 @@ type PowerOnHandoff
   = HandoffPoweredOn
   | HandoffNotConfirmed { reason: NonEmptyStr }
 
-// One SMpro pass as read: the observation keeps the subject (host, controller, site) its outcomes
-// were read for (gunbc.machine_intake.ampere_smpro_observation SmproPassObservation).
 type SmproPassEvidence {
   label: NonEmptyStr
   observation: SmproPassObservation
@@ -206,17 +162,11 @@ type SelEvidence
   = SelEventsRead { events: List<SelWindowEvent> }
   | SelEventsNotRead
 
-// THE BMC'S IPMI WATCHDOG ACROSS THE ATTEMPT: a candidate reset initiator only while armed with an
-// action, so the reading carries its state, not an opinion (moved here from the deleted
-// gunbc.machine_intake_boot_outcome, which #13041 authored for the 2026-10-03 loop).
 type BmcWatchdogDisposition
   = WatchdogStoppedNoAction
   | WatchdogArmed { action: NonEmptyStr }
   | WatchdogUnobserved { reason: NonEmptyStr }
 
-// THE ANOMALIES THE BMC'S OWN VIEW REPORTS. Each is decided by the module that owns its reading
-// (the sensor rule in gunbc.machine_intake.megarac_sensor_observation megarac_sensor_anomalies;
-// the inventory and SEL rules in the bundle) and only placed here.
 type BmcAnomaly
   = ProcessorMissingOnExpectedSocket { socket: Int }
   | ProcessorSocketDuplicated { socket: Int, members: List<RedfishProcessorMember> }
@@ -242,7 +192,6 @@ type PowerOnEvidence {
   coverage: List<CarrierCoverage>
 }
 
-// ── THE ACCOUNT ─────────────────────────────────────────────────────────────────────────────────
 type PowerOnSubject
   = PlatformBmc
   | PlatformChassisPower
@@ -255,8 +204,6 @@ type PowerOnSubject
   | Kernel
   | Census
 
-// THE ONLY CARRIER OF A FIRMWARE STAGE. A refused pair is evidence and an open question, never a
-// stage; a pair that could not be read says which register, as the dossier does.
 type SocketProgressReading
   = ProgressRead { cur_bootstage_word: Int, bootstage_word: Int, progress: SmproBootProgress }
   | ProgressNotRead { reason: NonEmptyStr }
@@ -267,19 +214,11 @@ type SocketProgressAccount {
   reading: SocketProgressReading
 }
 
-// WHAT EACH SEL BOOT RECORD IS, AS A BOUNDARY. The BMC's clock is not joined to ours, so a record is
-// never coalesced by time: it is classified by its offset and its order. A first power-up record
-// CORROBORATES the power-on (one boundary, not two); a later boot record is a DISTINCT boundary. A
-// first boot record that is a restart after a confirmed power-on is AMBIGUOUS -- this MegaRAC can
-// log the power-on's own first boot that way (step 1, 2026-10-03) -- so it opens no cycle and is an
-// open question, never a second cycle and never evidence of a repeated restart.
 type SelBootBoundaryStanding
   = PowerOnCorroboration { record: SelWindowEvent }
   | DistinctRestart { record: SelWindowEvent }
   | BoundaryAmbiguous { record: SelWindowEvent, reason: NonEmptyStr }
 
-// ONLY TYPED POWER-ON OR RESET EVIDENCE OPENS A CYCLE. A console banner proves the DRAM firmware
-// printed, not that a cycle began; a banner with no boundary is an unbound span and an open question.
 type CycleBoundary
   = OpenedByPowerOn
   | OpenedBySelPowerUp { record: SelWindowEvent }
@@ -290,17 +229,12 @@ type ConsoleSpanBinding
   | NoConsoleSpan
   | SpanBindingAmbiguous
 
-// A MILESTONE WITH ITS PROVENANCE: the sighting, the digest of the capture it was read from, and the
-// reader that read it, so one line from two differently digested captures stays two facts.
 type MilestoneEvidence {
   sighting: ConsoleMilestoneSighting
   capture: Sha256FileDigest
   reader: DeclarationRef
 }
 
-// THE READER, NAMED BY DECLARATION: a citation the namespace tree can resolve, so a renamed reader is
-// a resolution defect rather than a stale string. The 4d-ii re-home moved the milestone fold to
-// gunbc.host.boot_console_observation (node://adhoc-18598508-4f4); the citation follows it.
 data mtcollins1_console_milestone_reader: DeclarationRef = decl_ref(module_path: "gunbc.host.boot_console_observation", decl_name: "mtcollins1_console_milestones")
 
 type BootCycleAccount {
@@ -321,9 +255,6 @@ type DecodedBootError
   | KernelPanic { reason: NonEmptyStr }
   | KernelModuleRefused { observation: KernelModuleDecompressionObservation }
 
-// A STATED FAILURE WITH ITS CYCLE, when the evidence binds it to one: a console failure line located
-// in a bound span. SMpro and SEL failures are read per pass and per window, never per cycle, so their
-// cycle is absent -- and an error without a cycle is history; it never chooses the ending.
 type LocatedError {
   cycle: Int?
   subject: PowerOnSubject
@@ -416,7 +347,6 @@ type PowerOnAccount {
   open: List<OpenQuestion>
 }
 
-// ── SOCKET PROGRESS (SMpro only) ────────────────────────────────────────────────────────────────
 fn register_word(outcomes: List<SmproProbeOutcome>, socket: Int, register: NonEmptyStr) -> Int? {
   match smpro_socket_word(outcomes: outcomes, socket: socket, register: register) { Absent => none Present { value: o } => smpro_outcome_word(o: o) }
 }
@@ -463,7 +393,6 @@ fn any_progress_read(progress: List<SocketProgressAccount>) -> Bool {
   any(progress, p => match p.reading { ProgressRead { cur_bootstage_word: _, bootstage_word: _, progress: _ } => true ProgressNotRead { reason: _ } => false })
 }
 
-// ── THE SECOND SOCKET'S JOIN (#13025's authority, consumed) ─────────────────────────────────────
 fn digest_label(d: Sha256FileDigest) -> NonEmptyStr {
   match d { Sha256FileDigest { digest: x } => x.hex Sha256FileDigestUnavailable { path: _, reason: r } => concat("digest unavailable: ", r) as NonEmptyStr }
 }
@@ -500,17 +429,11 @@ fn join_outcome(e: PowerOnEvidence, attempt: NonEmptyStr, progress: List<SocketP
   }
 }
 
-// ── SMpro/PMpro ERROR RECORDS (#13058's gate, consumed) ─────────────────────────────────────────
-// ONLY A GATED, PENDING RECORD IS A STATED ERROR (law 8). A record read while GPI_RAS_ERR was not
-// read in the same window is carried UNGATED -- an anomaly and an open question, never a second
-// error -- and a gate that contradicts TYPE is an anomaly; a nonzero VRD/DIMM event register is an
-// anomaly. Each is kept with its pass, because the passes are not joined to cycles.
 type SocketRecordsAccount {
   pass: NonEmptyStr
   records: SmproSocketRecords
 }
 
-// THE SOCKETS A PASS PROBED, from its own outcomes: the probe plan's targets, never an expectation.
 fn pass_sockets(p: SmproPassEvidence) -> List<Int> {
   let none_yet: List<Int> = []
   fold(map(p.observation.outcomes, o => outcome_socket(o: o)), init: none_yet, f: (acc, k) => if any(acc, j => j == k) { acc } else { concat(acc, [k]) })
@@ -542,7 +465,6 @@ fn record_set_anomalies(pass: NonEmptyStr, socket: Int, processor: SmproProcesso
   }
 }
 
-// A PENDING WARNING IS KEPT AS A TYPED WARNING, beside or without a pending error.
 fn record_set_warnings(pass: NonEmptyStr, socket: Int, processor: SmproProcessor, rs: SmproRecordSet) -> List<SmproWarningAccount> {
   match rs.gate {
     PendingAndDecoded { error: _, warning: w } => match w { Present { value: r } => [SmproWarningAccount { socket: socket, processor: processor, pass: pass, record: r }] Absent => [] }
@@ -574,8 +496,6 @@ fn ungated_questions(anomalies: List<PlacedAnomaly>) -> List<OpenQuestion> {
   flat_map(anomalies, a => match a { RecordUngated { socket: k, processor: _, pass: _, gate: _ } => [OpenQuestion { subject: SocketSubject { socket: k }, question: UngatedRecordUnexplained { socket: k } }] BmcReported { subject: _, anomaly: _ } => [] DramRowMalformed { subsection: _, line: _ } => [] CheckpointLinesMalformed { span: _, lines: _ } => [] RecordGateContradiction { socket: _, processor: _, pass: _, gate: _ } => [] SmproEventNonzero { socket: _, pass: _, event: _ } => [] })
 }
 
-// A pending error record degrades the attempt whatever the ending; the same record seen in several
-// passes is one degradation, keyed by socket, processor and record.
 fn record_degradations(errors: List<LocatedError>) -> List<Degradation> {
   let none_yet: List<Degradation> = []
   fold(errors, init: none_yet, f: (acc, x) => match x.error {
@@ -597,7 +517,6 @@ fn degradation_record_key(d: Degradation) -> String {
   match d { PendingErrorRecord { socket: k, processor: p, record: r } => concat(to_string(k), "|", processor_text(p: p), "|", smpro_internal_record_text(r: r)) SocketNotJoined { outcome: _ } => "" ActiveSocketsBelowExpected { active: _, expected: _ } => "" DramSocketUntrained { socket: _ } => "" }
 }
 
-// ── CYCLES ──────────────────────────────────────────────────────────────────────────────────────
 fn is_restart_boundary(o: SystemBootInitiatedOffset) -> Bool {
   match o {
     InitiatedByPowerUp => false
@@ -645,12 +564,6 @@ fn relation_for_span(e: PowerOnEvidence, span: Int) -> AmpereCheckpointRelation?
   filter(console_relations(e: e), r => r.span == span).first()
 }
 
-fn max_int(a: Int, b: Int) -> Int {
-  if a > b { a } else { b }
-}
-
-// The banner spans, in order: each proves one boot reached the DRAM firmware. A pre-banner span is
-// console before the first banner and is bound with the first banner's cycle when binding holds.
 fn banner_spans(e: PowerOnEvidence) -> List<AmpereCheckpointSpan> {
   filter(console_spans(e: e), s => s.opened_by_banner)
 }
@@ -668,11 +581,6 @@ fn is_power_up_record(ev: SelWindowEvent) -> Bool {
 
 data mt_collins_ambiguous_first_restart: NonEmptyStr = "the first boot record after the confirmed power-on is a restart, not a power-up; on this MegaRAC that can be the power-on's own first boot"
 
-// AN ORDERED FOLD, NO LOOK-AHEAD: each record is classified from the records before it alone, so the
-// classification of a prefix never changes when later records arrive. The FIRST boot record is the
-// only one that can belong to the power-on: a power-up corroborates it; a restart after a confirmed
-// power-on is ambiguous; with no confirmed power-on it opens the first boundary. Every LATER boot
-// record -- a second power-up included -- is a distinct boundary.
 fn sel_boundary_standings(e: PowerOnEvidence) -> List<SelBootBoundaryStanding> {
   let powered = match e.handoff { HandoffPoweredOn => true HandoffNotConfirmed { reason: _ } => false }
   let none_yet: List<SelBootBoundaryStanding> = []
@@ -683,8 +591,6 @@ fn sel_boundary_standings(e: PowerOnEvidence) -> List<SelBootBoundaryStanding> {
     else { concat(acc, [DistinctRestart { record: r }]) })
 }
 
-// The first cycle opens on the confirmed power-on, or failing that on a corroborating power-up record
-// (an unconfirmed handoff whose boot the SEL still saw); every DISTINCT restart opens the next.
 fn cycle_boundaries(e: PowerOnEvidence) -> List<CycleBoundary> {
   let standings = sel_boundary_standings(e: e)
   let first = match e.handoff {
@@ -698,13 +604,10 @@ fn cycle_count(e: PowerOnEvidence) -> Int {
   count(cycle_boundaries(e: e))
 }
 
-// Console spans bind to cycles in order only when there is one banner span per cycle; otherwise no
-// span is bound and the mismatch is an open question.
 fn spans_bind_in_order(e: PowerOnEvidence) -> Bool {
   count(banner_spans(e: e)) == cycle_count(e: e) && cycle_count(e: e) > 0
 }
 
-// The cycle a console span belongs to, when spans bind: the pre-banner span goes with cycle 1.
 fn cycle_of_span(e: PowerOnEvidence, span: Int) -> Int? {
   if !spans_bind_in_order(e: e) { none } else {
     let banners = banner_spans(e: e)
@@ -744,30 +647,11 @@ fn host_evidence_seen(e: PowerOnEvidence, progress: List<SocketProgressAccount>)
 
 
 
-// THE CYCLE INDICES 1..n, derived from the boundary evidence itself: every source that can open a
-// cycle contributes one seed, plus one for the progress-only floor, so the seeds are never fewer than
-// the cycles and no cycle is cut off by a fixed bound.
 
-
-// ── STATED FAILURES FROM THE CONSOLE ────────────────────────────────────────────────────────────
-// The whole-capture console readers do not locate a statement in a span, so these errors carry their
-// subject and no cycle.
-
-// The cycle a console error belongs to: the bound cycle of the span its first failure line was
-// printed in. Unbound when the spans do not bind or no matching line was located.
-
-// ONE LOCATED ERROR PER OCCURRENCE. A kernel panic and an initrd failure are read per printed line
-// (the line carries the reason or status); a firmware statement, GRUB's report and a module refusal are
-// read per console SPAN, by their owning readers run over that span's lines. Each error is bound to the
-// cycle its span binds to, so a GRUB failure in cycle 1 and another in cycle 2 are two errors.
 fn span_errors(r: SpanConsoleReading) -> List<LocatedError> {
   concat(match r.firmware {
     NoTerminalStated => []
     UndecodedErrorCodesOnly { err_lines: _ } => [LocatedError { cycle: none, subject: DramFirmware, error: FirmwareStatement { report: r.firmware } }]
-    // THE AUTHOR OF AN `ERROR:` STATEMENT IS READ FROM THE STATEMENT, NOT ASSUMED: a UEFI boot-manager statement
-    // (pre_os_bringup_verdict uefi_boot_manager_error_statements) is UEFI's; boot run 43040335415's account named
-    // "Boot option loading failed" as DRAM firmware's. Any other unrecognised statement keeps the console's
-    // subject (carrier_subject SolConsole), as before -- its author is not established by this change.
     FirmwareErrorStatementUnrecognized { statement: s } => [LocatedError { cycle: none, subject: if is_uefi_boot_manager_statement(line: s as String) { Uefi } else { DramFirmware }, error: FirmwareStatement { report: r.firmware } }]
     TrainingRefusedByFirmware { statement: _, locus: _ } => [LocatedError { cycle: none, subject: DramFirmware, error: FirmwareStatement { report: r.firmware } }]
   },
@@ -817,9 +701,6 @@ fn sel_faults(e: PowerOnEvidence) -> List<LocatedError> {
   }
 }
 
-// ── THE ENDING ──────────────────────────────────────────────────────────────────────────────────
-// THE SUBJECT ORDER ON SOCKET 0'S PATH, used only to ask whether a later cycle progressed PAST a
-// stated failure's subject; it is console-milestone order, not stage numbering.
 fn subject_rank(s: PowerOnSubject) -> Int {
   match s {
     PlatformBmc => 0 PlatformChassisPower => 1 SocketSubject { socket: _ } => 2 SecondaryJoin => 2
@@ -846,11 +727,6 @@ fn furthest_milestone(c: BootCycleAccount) -> MilestoneEvidence? {
   })
 }
 
-// WHICH STATED FAILURE ENDS THE ATTEMPT. Only a failure located in the LAST cycle may: an earlier
-// cycle's failure, and an unbound one (SMpro, SEL, or a console line whose span is not bound), is
-// history kept in `errors`. Within the last cycle a failure the cycle got past is overtaken, and of the
-// rest the FURTHEST along socket 0's path is where the attempt stopped (run 37069907299: the stub's
-// initrd EFI_LOAD_ERROR, then the kernel's panic -- the attempt stopped at the panic).
 fn ending_failure(errors: List<LocatedError>, cycles: List<BootCycleAccount>) -> LocatedError? {
   match last_cycle(cycles: cycles) {
     Absent => none
@@ -872,14 +748,10 @@ fn console_error_lines(e: PowerOnEvidence) -> Int {
   }
 }
 
-// HOW FAR A CYCLE GOT, by its furthest console milestone: -1 when it printed none.
 fn cycle_reach(c: BootCycleAccount) -> Int {
   match furthest_milestone(c: c) { Absent => 0 - 1 Present { value: m } => milestone_rank(m: m.sighting.milestone) }
 }
 
-// A LOOP, NOT A RETRY THAT WENT ON: the attempt restarted, and its last cycle got no further than an
-// earlier one did. The old firmware's run 37062170720 restarted once and its second cycle reached
-// UEFI -- that is progress after a restart, ended by the last cycle, not a repeated restart.
 fn last_cycle_repeats(cycles: List<BootCycleAccount>) -> Bool {
   match cycles.last() {
     Absent => false
@@ -913,7 +785,6 @@ fn host_ending(e: PowerOnEvidence, progress: List<SocketProgressAccount>, cycles
   }
 }
 
-// ── DEGRADATIONS AND ANOMALIES ──────────────────────────────────────────────────────────────────
 fn summary_active(e: PowerOnEvidence) -> Int? {
   match e.console {
     ConsoleNotRead => none
@@ -967,7 +838,6 @@ fn anomalies_of(e: PowerOnEvidence) -> List<PlacedAnomaly> {
     })
 }
 
-// ── OPEN QUESTIONS ──────────────────────────────────────────────────────────────────────────────
 fn expected_sockets(c: AttemptConfigurationReceipt) -> List<Int>? {
   match c.expected { ExpectedSockets { sockets: ks, source: _ } => Present { value: ks } ExpectedTopologyNotRecorded { reason: _ } => none }
 }
@@ -1030,7 +900,6 @@ fn binding_questions(e: PowerOnEvidence) -> List<OpenQuestion> {
   if b == 0 || spans_bind_in_order(e: e) { [] } else { [OpenQuestion { subject: DramFirmware, question: ConsoleSpansUnbound { spans: b, cycles: cycle_count(e: e) } }] }
 }
 
-// ── THE ONE FOLD ────────────────────────────────────────────────────────────────────────────────
 fn mtcollins1_power_on_account(e: PowerOnEvidence) -> PowerOnAccount {
   let progress = flat_map(e.smpro, p => map(pass_sockets(p: p), k => socket_progress(pass: p, socket: k)))
   let cycles = cycles_of(e: e)
@@ -1055,10 +924,6 @@ fn mtcollins1_power_on_account(e: PowerOnEvidence) -> PowerOnAccount {
   }
 }
 
-// ── THE FIRMWARE-SET READBACK (ruling R1) ───────────────────────────────────────────────────────
-// What firmware convergence consumes after a set is flashed: a projection of the WHOLE account, never
-// of the ending alone. A UEFI milestone in any cycle grounds the set, and the session ending and the
-// account travel with it, so reaching UEFI cannot hide a later repeated-reset ending.
 type FirmwareSetBootReadback
   = BootReachedUefiAfterSet { cycle: Int, milestone: MilestoneEvidence, ending: HostEnding, degradations: List<Degradation>, account: PowerOnAccount }
   | BootProgressLostAfterSet { ending: HostEnding, last_relation: AmpereCheckpointRelation?, account: PowerOnAccount }
@@ -1088,7 +953,6 @@ fn firmware_set_boot_readback(a: PowerOnAccount) -> FirmwareSetBootReadback {
   }
 }
 
-// ── RENDER ──────────────────────────────────────────────────────────────────────────────────────
 fn subject_text(s: PowerOnSubject) -> String {
   match s {
     PlatformBmc => "BMC" PlatformChassisPower => "chassis power" SocketSubject { socket: k } => concat("socket ", to_string(k))
@@ -1269,8 +1133,6 @@ fn mtcollins1_power_on_account_text(a: PowerOnAccount) -> String {
   ], "\n")
 }
 
-// What a one-line refusal reason carries: the ending, then every stated error, degradation, warning and
-// anomaly, then every open question -- what we could not establish is as much the account as what we did.
 fn mtcollins1_power_on_account_notes(a: PowerOnAccount) -> List<String> {
   concat([concat("ending: ", host_ending_text(e: a.ending))],
     concat(map(a.errors, x => concat(subject_text(s: x.subject), ": ", decoded_error_text(err: x.error))),
@@ -1278,8 +1140,6 @@ fn mtcollins1_power_on_account_notes(a: PowerOnAccount) -> List<String> {
       map(a.open, q => concat("open: ", open_question_text(q: q))))))))
 }
 
-// BOOT RUN 43040335415'S CONSOLE, AS THE LINES ITS FIXTURES READ: the DRAM banner, the UEFI setup prompt, the
-// media-presence checks and the boot manager's two failures (one per network boot option tried).
 data boot_run_43040335415_console_excerpt: ConsoleCaptureExcerpt = ConsoleCaptureExcerpt {
   run_id: "43040335415",
   original_artifact: "mtcollins1-boot-sol.capture",

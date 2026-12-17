@@ -1,0 +1,16 @@
+module gunbc.planning.piece.factory_attempt_execution_on_fabric_lease
+
+import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, creates, seed_tests, owed_tests }
+import gunbc.planning.piece.attempt_workspace_keyed_and_fenced { attempt_workspace_keyed_and_fenced }
+import gunbc.planning.piece.execution_attempt_one_record { execution_attempt_one_record }
+
+data factory_attempt_execution_on_fabric_lease: Piece = Piece {
+  id: pid(s: "factory-attempt-execution-on-fabric-lease"),
+  identity: minted(s: "rn_F1QXAKK2KYT3GCPMGDZ74V0Y21"),
+  owner: HarnessOwner,
+  name: "Attempts hold the fabric lease; the belt keeps no slot or lease store of its own",
+  produces: [creates(module_path: "test.claim.roadmap.attempt_start_lease_generation_witness")],
+  delivers: [],
+  needs: [attempt_workspace_keyed_and_fenced.id, execution_attempt_one_record.id],
+  checks: [seed_tests(module_path: "test.claim.factory_attempt_execution_on_fabric_audit_witness", anchor: "audited_continuation_plan_refuses_owed_capture_by_execution"), owed_tests(module_path: "test.claim.roadmap.attempt_start_lease_generation_witness")],
+}

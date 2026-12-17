@@ -9,8 +9,8 @@ import std.algebra { Cons, Empty, list_snoc_item, fold_list, length, empty_map, 
 import v2.std.coercion { coercion_cast_exact_witness }
 import v2.std.type_binder { edge_is_cast_target }
 import v2.std.arrow_signature { ApplicationBindingRefused, ApplicationBound, ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, application_actual_edges, application_binding_plan, arrow_declared_parameter_order }
-import v2.std.cardinality { RankingComponent, TerminationProof }
-import v2.std.qualified_name { qualified_name_from_dotted_string, qualified_name_init, qualified_name_last_segment, qualified_name_snoc, qualified_name_to_dotted_string, declaration_reference_path_optional, lexical_reference_label_optional, parameter_reference_path_optional }
+import v2.std.cardinality { LexicographicDescent, RankingComponent }
+import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string, qualified_name_init, qualified_name_last_segment, qualified_name_snoc, qualified_name_to_dotted_string, declaration_reference_path_optional, lexical_reference_label_optional, parameter_reference_path_optional }
 import v2.std.grammar { node_atom_identity_optional }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import v2.std.verdict { Verdict, verdict_fail, verdict_fold, verdict_run_failed }
@@ -20,7 +20,7 @@ import v2.std.node_query { arrow_constant_member_codomain, FieldProjection, fiel
 import v2.std.diagnostic { outcome_accepted, AmbiguousIntent, ByteRange, Correction, DeclarationLocus, Diagnostic, Extent, Locus, NodeLocus, NoCorrectionReason, NonEmptyDiagnostics, InvariantPortLocus, SourcePortLocus, Textual, WholeFile, node_locus, Outcome, Unavailable, Accepted, None, Rejected, ShortCircuit, Suggested, StageDiagnosticPolicy, UserInputBoundary, ExternalContractUnknown, DeclarerRefused, absorb_outcome_diagnostics, append_outcome_value, bind_outcome, diagnostics_eq, diagnostics_singleton, non_empty_diagnostics_eq, outcome_eq, outcome_node_eq, outcome_rejected, sequence_outcome }
 import v2.std.verification { CompilesClaim, DiagnosticClaim, EqualsClaim, RoundTripClaim, StructuralEqualsClaim, TestClaim, TestClaimCompilesClaimVariant, TestClaimDiagnosticClaimVariant, TestClaimEqualsClaimVariant, TestClaimStructuralEqualsClaimVariant, TestClaimRoundTripClaimVariant, test_claim_coproduct_variant, test_claim_evaluation_nodes, test_claim_input }
 import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness, witness_from_optional, list_nth }
-import v2.extdeps.languages.dag { dag_round_trip_authorities_ready }
+import v2.extdeps.languages.dag { dag_round_trip_authorities_ready, qualified_name_from_module_node }
 import v2.extdeps.runtimes.v2_effect_io_pure { EffectIoFixtureStore, EffectIoResourceBackend, effect_io_pure_append_receipt, effect_io_pure_apply_write, effect_io_pure_handler_binding, effect_io_pure_invoke_handler, effect_io_pure_locator_from_args, effect_io_pure_read_request, effect_io_pure_write_request }
 import v2.extdeps.runtimes.v2_evaluator { V4EvaluatorRuntime, v2_eval_int_runtime_value, v2_eval_is_literal_shaped_node, v2_evaluator_interpretation_structure_witness, v2_evaluator_interpretation, v2_evaluator_runtime }
 import std.roster_frontier { FrontierRow, PathSubject }
@@ -584,9 +584,9 @@ fn ranking_dimension_digest(d: v2.std.cardinality.RankingComponent) -> Hash {
   test_claim_symbol_digest(sym: d.measured)
 }
 
-fn termination_proof_digest(proof: v2.std.cardinality.TerminationProof) -> Hash {
+fn termination_proof_digest(proof: v2.std.cardinality.LexicographicDescent) -> Hash {
   combine_hash(
-    a: ranking_dimension_digest(d: proof.strict),
+    a: ranking_dimension_digest(d: proof.strictly_decreasing),
     b: fold_list(
       xs: proof.non_increasing,
       empty: test_claim_symbol_digest(sym: ^test_claim_cache_termination_non_increasing_empty_tag),
@@ -611,7 +611,7 @@ fn witness_cache_violates_digest(diag: Diagnostic) -> Hash {
   )
 }
 
-fn descent_witness_digest(d: Witness<v2.std.cardinality.TerminationProof>) -> Hash {
+fn descent_witness_digest(d: Witness<v2.std.cardinality.LexicographicDescent>) -> Hash {
   match d {
     Holds { value: proof } =>
       witness_cache_holds_digest(payload: termination_proof_digest(proof: proof))
@@ -627,8 +627,6 @@ fn eval_grounding_not_derived_digest_node() -> Node {
   }
 }
 
-// THE NO-VALUE ARM CONTRIBUTES ITS OWN TAG to the digest preimage: two facts that differ only in this
-// arm vs another must not share a key (a keys/hashing completeness defect, ruling keen-heron-809).
 fn eval_grounding_no_value_digest_node() -> Node {
   Node {
     kind: TypeNode { connective: Atom { identity: ^eval_grounding_no_value_digest_tag } },
@@ -712,14 +710,6 @@ type InterpretationCacheDigestAuthority
       structure_digest: Hash
     }
 
-// A VERDICT IS REUSED ON CONTENT IDENTITY ONLY WHERE CONTENT IDENTITY DETERMINES THE RUN. A named
-// actual's position is not part of an application's identity (v2.std.node
-// canonicalize_positional_then_named sorts the named suffix), but it is part of its
-// EVALUATION ORDER, which is authored order. For pure evaluation the two coincide; with an effect
-// bundle present, f(a: e1(), b: e2()) and f(b: e2(), a: e1()) hash equal and perform their effects
-// in opposite orders, so a verdict keyed on the hash could be reused across two different runs. An
-// effectful evaluation context is therefore cache-ineligible (gunbc.recurring_failure_mode
-// argument_order_silently_orders_two_effects, until v2 carries uses facts and the order wall lands).
 fn eval_context_performs_effects(context: EvalContext) -> Bool {
   match context.effect_io {
     EffectIoEvalAbsent => false
@@ -976,25 +966,6 @@ fn eval_runtime_value_acceptance_witness(
   }
 }
 
-// THE CARRIER ARM. A value of a numeric refinement is stamped with the refinement's CARRIER, not with
-// the refinement: v2.extdeps.runtimes.v2_evaluator v2_eval_int_runtime_value stamps every Int primitive
-// with v2.std.integer integer_int_type_node, which is what the declaration says an Int-valued refinement's
-// members ARE. Node-for-node equality against the refinement therefore refuses a value the checker had
-// admitted one node earlier, through v2.std.coercion coercion_cast_crossing's Widened arm, which crosses
-// exactly this step -- a refinement to ITS OWN declared carrier. That refusal is the v2 instance of
-// gunbc.recurring_failure_mode::the_checker_admits_a_cast_the_evaluator_refuses, measured at
-// src/v2/test/claim/coercion/checker_evaluator_cast_fork.dag (refusal at the operand root, derived facts,
-// eval_rejected_resolved_type_mismatch).
-// ONE TEST, NOT TWO. The crossing is accepted by THE SAME test the Widened arm uses,
-// v2.std.coercion::coercion_cast_exact_witness, so the checker and this gate agree by SHARING one
-// structural equality rather than each owning one (DESIGN gunbc.design_argument::single_authority). That
-// is also what keeps the arm keyed on declaration identity rather than on shape: the same test REFUSES a
-// refinement against a carrier that is not its own, so a value of a DIFFERENT refinement over the same
-// carrier is not admitted by this arm -- and it is the reason the checker needs a Widened arm at all.
-// THE CARRIER ARRIVES AS A RECORDED FACT (InferredFacts.refinement_carrier, written by v2.compiler.infer
-// infer_record_refinement_carriers), because the carrier is a fact about a declaration and only the
-// checker may read the declaration index. Absent refuses here -- it means "the checker never read a
-// carrier for this node", not "there is no carrier" -- per gunbc.design_argument::fail_closed.
 fn eval_declared_carrier_admission(facts: InferredFacts, value_type: Node, node: Node) -> Witness<Node> {
   match facts.refinement_carrier {
     Absent =>
@@ -1003,8 +974,6 @@ fn eval_declared_carrier_admission(facts: InferredFacts, value_type: Node, node:
       }
     Present { value: carrier } =>
       match coercion_cast_exact_witness(source_type: value_type, target: carrier) {
-        // The Holds payload is the value's own stamped type, exactly what the equality arm
-        // above returns; this arm only decides whether the carrier crossing is admissible.
         Accepted { value: _, diagnostics: _ } => Holds { value: value_type }
         Rejected { diagnostics: _ } =>
           Violates {
@@ -1069,10 +1038,6 @@ fn eval_nth_child(node: Node, wanted: Int, absent_reason: Symbol) -> Outcome<Edg
   )
 }
 
-// A node's role children are read through the v2.std.node slot tables, so an edge shared by two roles of one
-// node (a value equal to its body, a scrutinee equal to an arm) still names exactly one slot. A let's
-// <type-annotation> edge (v2.std.type_binder) is a static ascription evaluation does not read, and the
-// tables count positional children only.
 fn eval_slot_outcome(target: Optional<Node>, node: Node, absent_reason: Symbol) -> Outcome<Node> {
   match target {
     Present { value: t } => Accepted { value: t, diagnostics: None }
@@ -1165,11 +1130,6 @@ fn eval_runtime_binding_lookup(node: Node, environment: EvaluationEnvironment) -
   )
 }
 
-// A LEXICAL REFERENCE READS ITS LOCAL FROM THE ENVIRONMENT BY LABEL, AND A MISS REFUSES. resolve
-// minted it (v2.std.qualified_name lexical_reference_node) only where a Lexical frame -- a `let`, a
-// match arm, a lambda -- answered the name, and eval binds exactly those binders by label, so the label
-// is the environment key. It is a name, never a literal: unlike a bare atom, a miss is not handed to
-// allocate_literal, which would fabricate a value from the spelling of a binding that is absent.
 fn eval_lexical_reference(node: Node, label: Symbol, environment: EvaluationEnvironment) -> Outcome<RuntimeValue> {
   eval_witness_outcome(
     witness: witness_from_optional(
@@ -1179,32 +1139,6 @@ fn eval_lexical_reference(node: Node, label: Symbol, environment: EvaluationEnvi
   )
 }
 
-// A RESOLVED CORPUS-DECLARATION REFERENCE IS REFUSED HERE AS A BINDING MISS, NEVER ALLOCATED.
-// Resolution carries a reference to a declaration as its declaring path (v2.compiler.resolve
-// resolved_reference_node), a Conj-shaped spine; the default TypeNode arm below allocates a literal
-// from any non-Atom type node, which for the spine would fabricate a two-field record of the
-// reference's own segments. The evaluator binds frame-local names and parameters by symbol and
-// binds no module-level declaration at all (a callee that is not an Arrow already falls to the
-// primitive table and refuses there), so a declaration reference in value position is what a bare
-// Atom miss was before the carrier: unbound in this environment, refused with the miss reason at
-// the reference's own locus. Binding module-level declarations by their path is the evaluator's
-// own next step and is not taken here.
-//
-// A PARAMETER REFERENCE REFUSES THE SAME WAY, UNDER ITS OWN REASON, AND NEVER BY LABEL. A named fn's
-// parameter is resolved as a path-keyed reference (v2.std.qualified_name parameter_reference_node),
-// while eval_bind_arrow_params binds by bare label; reading the leaf here would re-derive the binding
-// from the spine's shape. No route evaluates a declared fn body over resolver output yet, so no
-// accepted program reaches this arm. DECLARED FRONTIER, TRIGGER NAMING THE CAPABILITY: gunbc#12506's
-// named-call route evaluates a declared fn body over resolver output, SUFFICIENT FOR eval to key
-// parameters by QualifiedName with this refusal arm deleted.
-//
-// THE REFERENCE CARRIES ITS OWN KEY, so the body looks the actual up under the path the call bound it
-// at -- the same key eval_parameter_binding_key produced, which is why that constructor is the only
-// place either side derives one. The refusal that stood here answered for EVERY parameter reference,
-// which was honest while no route evaluated a declared body over resolver output and became a wall
-// against the capability once one did. It does not disappear: a reference whose path the environment
-// does not hold still refuses with the same reason, so a wrong path or an unbound parameter is still
-// a located refusal and only a BOUND one now executes.
 fn eval_type_node_atom(
   node: Node,
   interpretation: InterpretationAlgebra,
@@ -1256,38 +1190,12 @@ fn eval_type_node_atom(
   }
 }
 
-// BINDING GOES THROUGH THE ONE PLAN. `args` are the application's actuals evaluated in authored
-// order (eval_edge_is_runtime_argument); v2.std.arrow_signature application_binding_plan says,
-// for each declared parameter, which of them fills it -- the same plan v2.compiler.infer checked, so
-// the two stages cannot bind one call differently. A domain with no named binder keeps its positional
-// edges, bound in their own order.
-// THE PARAMETER BINDING KEY, AND IT IS ONE CONSTRUCTOR BECAUSE BINDING AND LOOKUP MUST NOT DISAGREE.
-// gunbc#12766 made a named fn's parameter use a PATH-KEYED parameter reference and declared eval's keying a
-// frontier whose trigger is this lane's named-call route. Binding by the bare label while the body looks the
-// parameter up by its declaring path is exactly the two-authorities defect that frontier existed to prevent,
-// so the key is derived here and nowhere else: the callee's declaring path, then the formal's label.
-//
-// THE FULL PATH, NEVER THE LEAF. `p.f.x` and `p.g.x` are different parameters of different declarations, and
-// keying on `x` would alias them -- one function's actual answering another function's body. That is the same
-// reasoning v2.compiler.infer records for symbol_index_lookup, which asks for the whole declaring path
-// precisely because a leaf answer fabricated a type from an unrelated declaration.
-//
-// THE KEY IS INTERNED, because EnvironmentBindingKey carries a Symbol (v2.std.runtime) rather than a path,
-// and the dotted rendering is v2.std.qualified_name's own. A separator that could occur inside a segment
-// would make two distinct paths collide, and `.` cannot: it is the segment separator of the very grammar
-// these names come from.
 fn eval_parameter_binding_key(parameter_path: v2.std.qualified_name.QualifiedName) -> EnvironmentBindingKey {
   environment_binding_key_for_symbol(
     sym: symbol_intern_lexeme(lexeme: qualified_name_to_dotted_string(qn: parameter_path))
   )
 }
 
-// WHICH KEYING A FORMAL GETS, decided once. A call whose callee is a resolved declaration reference supplies
-// a declaring path, so its formals are keyed by path. A LAMBDA supplies none: gunbc#12766 deliberately left
-// lambda parameters on their lexical bare-label route, because an anonymous Arrow has no index path to key
-// by, so Absent keeps exactly the behaviour that route already had. This is not a fallback for the
-// path-keyed case -- a named declaration NEVER keys by bare label, because binding both spellings would make
-// the route look repaired while preserving the two authorities the frontier forbids.
 fn eval_formal_binding_key(callee_path: Optional<v2.std.qualified_name.QualifiedName>, label: Symbol) -> EnvironmentBindingKey {
   match callee_path {
     Present { value: path } =>
@@ -1369,8 +1277,6 @@ fn eval_domain_has_named_binder(domain: Node) -> Bool {
   })
 }
 
-// A DOMAIN WITH NO NAMED BINDER BINDS NO NAME: its positional edges carry types, not binders, so the
-// only question is arity -- an actual beyond the domain's zero named slots is excess.
 fn eval_bind_positional_domain(
   domain: Node,
   args: List<RuntimeValue>,
@@ -1420,26 +1326,10 @@ fn eval_node_is_arrow(node: Node) -> Bool {
   }
 }
 
-// A RESOLVED DECLARATION REFERENCE IS A CALLEE REFERENCE, RECOGNIZED THROUGH ITS MARKER READER AND
-// NOT BY ITS CONNECTIVE. The carrier is a marked Conj (v2.std.qualified_name
-// declaration_reference_node), and admitting Conj as such would admit every record shape with it --
-// so the third arm asks declaration_reference_path_optional, the same reader infer and translate ask.
-//
-// WHAT THIS FIXES IS THE WALK BEFORE IT IS THE DISPATCH. Until the classifier recognized the
-// reference, eval_fold_is_callee_reference_edge answered false, eval_fold_child_for_edge took its
-// ordinary recursive arm, and the walk DESCENDED INTO THE REFERENCE'S ENCODED DECLARING PATH --
-// demanding value-grounding for the internal representation of a declaration identity. That spine is
-// built at OccurrenceSynthetic because the authored occurrence belongs to the marker node, and infer
-// visits it too, so each component held an entry with grounding underived and the walk refused with
-// eval_rejected_grounding_not_derived anchored on path data. The regression control for exactly that
-// anchor is v2.test.claim.callexec.declaration_reference_eval.
-//
-// A lexical reference is the name a bare Atom callee was before resolve marked it, so it routes as one.
 fn eval_node_is_callee_reference(node: Node) -> Bool {
   match node.kind {
     TypeNode { connective: Arrow } => true
     TypeNode { connective: Atom { identity: _ } } => true
-    // total over Connective and Behavior: every variant is named here, so adding a variant must be handled at this site.
     TypeNode { connective: Conj } => eval_callee_reference_probe(node: node)
     TypeNode { connective: Disj } => eval_callee_reference_probe(node: node)
     TypeNode { connective: Instantiation } => eval_callee_reference_probe(node: node)
@@ -1463,13 +1353,6 @@ fn eval_callee_reference_probe(node: Node) -> Bool {
   }
 }
 
-// THE EXECUTABLE DECLARATION A CALLEE REFERENCE NAMES, taken from the denotation infer recorded with
-// the guarded index lookup (v2.compiler.inferred_tree InferredFacts denotation). eval does not
-// re-resolve: it holds no symbol index, and a second resolution path here would be a weaker authority
-// that could accept a reference the guard refuses.
-//
-// A REFERENCE WHOSE FACTS ARE ABSENT OR CARRY NO DENOTATION REFUSES, and refuses as a missing runtime
-// binding rather than being guessed at, inlined by name, or silently treated as a primitive.
 fn eval_callee_declaration_optional(tree: InferredTree, callee: Node) -> Optional<Node> {
   match declaration_reference_path_optional(node: callee) {
     Absent => optional_absent()
@@ -1481,13 +1364,61 @@ fn eval_callee_declaration_optional(tree: InferredTree, callee: Node) -> Optiona
   }
 }
 
-// THE NODE THE CALL DISPATCHES THROUGH. For an ordinary Arrow callee it is the callee itself, exactly
-// as before; for a declaration reference it is the DENOTED declaration. Returning the callee unchanged
-// when no denotation is reachable keeps the existing refusal arms in charge of saying so.
 fn eval_callee_dispatch_node(tree: InferredTree, callee: Node) -> Node {
   match eval_callee_declaration_optional(tree: tree, callee: callee) {
     Present { value: declaration } => declaration
     Absent => callee
+  }
+}
+
+fn eval_consulted_tree_module(tree: InferredTree) -> Optional<QualifiedName> {
+  match qualified_name_from_module_node(root: tree.root) {
+    Accepted { value: module_name, diagnostics: _ } => optional_present(value: module_name)
+    Rejected { diagnostics: _ } => optional_absent()
+  }
+}
+
+fn eval_callee_body_module(callee_reference: Node) -> Optional<QualifiedName> {
+  match declaration_reference_path_optional(node: callee_reference) {
+    Absent => optional_absent()
+    Present { value: path } =>
+      match path {
+        Empty => optional_absent()
+        Cons { head: _, tail: tail } =>
+          match tail {
+            Empty => optional_absent()
+            Cons { head: _, tail: _ } => optional_present(value: qualified_name_init(qn: path))
+          }
+      }
+  }
+}
+
+fn eval_foreign_callee_body_diagnostic(tree: InferredTree, callee_reference: Node) -> Optional<Diagnostic> {
+  match eval_consulted_tree_module(tree: tree) {
+    Absent => optional_absent()
+    Present { value: consulted_module } =>
+      match eval_callee_body_module(callee_reference: callee_reference) {
+        Absent => optional_absent()
+        Present { value: callee_module } =>
+          if callee_module == consulted_module {
+            optional_absent()
+          } else {
+            optional_present(
+              value: Diagnostic {
+                reason: ^eval_rejected_foreign_callee_body_without_its_facts,
+                at: node_locus(node: callee_reference),
+                correction: Unavailable { reason: DeclarerRefused { declarer: callee_module } }
+              }
+            )
+          }
+      }
+  }
+}
+
+fn eval_callee_body_is_foreign_without_its_facts(tree: InferredTree, callee_reference: Node) -> Bool {
+  match eval_foreign_callee_body_diagnostic(tree: tree, callee_reference: callee_reference) {
+    Absent => false
+    Present { value: _ } => true
   }
 }
 
@@ -1749,18 +1680,6 @@ fn eval_value_node(
   }
 }
 
-// A LIST LITERAL IS AN INTRODUCTION, NOT A CALL. Its head is the marked reference to the declaration
-// of the free monoid (v2.std.list_introduction list_introduction_head_path), which names a type and
-// has no executable body, so reading the head as a callee reached the lookup-miss refusal
-// (eval_rejected_runtime_binding_lookup_miss) although nothing was unbound. Recognition goes through
-// the one reader infer and body lowering share, so eval cannot disagree with them about which
-// Transform heads a list. The head edge is the callee edge of eval_edge_is_runtime_argument, so
-// `args` is already exactly the elements in order.
-//
-// The value is a RuntimeAggregate typed by the declared type infer resolved for the literal (the
-// acceptance witness compares them), one field per element in order. FreeMonoid has no names, so
-// every field carries ^list_element and ORDER is the identity: a consumer reads the fields as a
-// sequence, never by name.
 fn eval_list_introduction_value(
   node: Node,
   facts: InferredFacts,
@@ -1788,10 +1707,6 @@ fn eval_list_introduction_value(
   }
 }
 
-// A CALLEE WHOSE BODY IS ITSELF A FUNCTION VALUE REFUSES UNDER ITS OWN REASON. The body is
-// well-formed (v2.std.node FunctionValueBody), but eval carries no closure value to return, so the
-// call is refused -- never folded into the generic unsupported-callee reason, which would hide
-// which capability is missing.
 fn eval_callee_body_refusal_reason(form: ArrowBodyForm) -> Symbol {
   match form {
     FunctionValueBody => ^eval_rejected_function_value_body
@@ -1805,37 +1720,6 @@ fn eval_callee_body_refusal_reason(form: ArrowBodyForm) -> Symbol {
   }
 }
 
-// THE CALL DISPATCHES THROUGH THE DENOTED DECLARATION WHEN ITS CALLEE IS A REFERENCE, and through the
-// callee itself otherwise. `callee_target` below is that one node, read by both the body lookup and
-// the parameter binding, so a reference binds the CALLEE's own formals against the CALLEE's own body
-// -- never a body from one declaration paired with formals from another.
-//
-// A REFERENCE THAT REACHED NO EXECUTABLE DECLARATION REFUSES AS AN UNBOUND RUNTIME BINDING. Either no
-// facts entry carried a denotation -- so infer refused the reference's contract -- or the denoted
-// declaration is not an Arrow with an admissible body. Neither arm falls through to the primitive
-// table, where a reference would be looked up by a name it does not have and reported as a missing
-// primitive rather than as the declaration it actually names.
-// THE CALLEE'S OWN DECLARING PATH, read off the reference the call carries rather than
-// re-resolved: eval is a consumer of resolution's answer here, never a second naming
-// authority. A callee that is not a declaration reference (a lambda) yields Absent and
-// its formals stay on the lexical route.
-// A HOST-REALIZED-SEAM SELF-CALL, TOLD FROM AST SHAPE ALONE -- NO PROJECTION IMPORT, NO OP LIST.
-// A std.primitive_projection HostRealizedSeam body is one self-call and nothing else (std.host_text.chars,
-// std.bytes.bytes_octets/utf8_encode_bytes carry that body; their host bridge is emitted, keyed by the
-// declaration). A body whose whole content is a single call back to the SAME declaration it lives in is
-// therefore the seam marker; it is not a .dag computation to walk -- walking it recurses forever, and a
-// valueless answer at the bottom is the fabricated value both the evaluator and eval.dag's binding arm
-// forbid. This is a SELF relation (the declaration references itself), read off the paths resolution already
-// answered, so eval stays a consumer of resolution's answer (the comment above eval_transform_node), not a
-// second naming authority: it compares the callee's own declaring path to the body's call head's declaring
-// path. A genuine recursive .dag function is NOT caught: its top body node is a branch/match/fold, not a
-// bare call to itself. Detection deliberately does NOT import std.primitive_projection and keeps no list of
-// which spellings the host realizes. The authority that displaced the spelling-keyed list is BUILT on the
-// emitted route: std.host_seam_realization::host_seam_realization_rows, generated from std.primitive_projection's
-// `HostRealizedSeam` rows, joined to #extdeps.languages.rust.emit::rust_host_bridge_shapes by
-// #extdeps.languages.rust.emit::rust_host_seam_bridge_decision. THE DYNAMIC ARM THAT CONSUMES THAT DECISION IS
-// BELOW (`eval_callee_host_seam_decision`, asked before ordinary body admission); this guard is what remains of the
-// shape-only detection once the identity answers, and it keeps force ONLY where the authority has no row.
 fn eval_callee_body_is_host_seam_self_call(callee_reference: Node, body: Node) -> Bool {
   match declaration_reference_path_optional(node: callee_reference) {
     Absent => false
@@ -1857,8 +1741,6 @@ fn eval_callee_body_is_host_seam_self_call(callee_reference: Node, body: Node) -
   }
 }
 
-// THE ONE CONSTRUCTOR for the refusal: a typed, located reason naming the seam declaration, with no value.
-// eval must NOT recurse into the self-call and must NOT return a fabricated RuntimeValue here.
 fn eval_host_realized_seam_refusal(callee_reference: Node) -> Outcome<RuntimeValue> {
   outcome_rejected(
     d: eval_diagnostic(
@@ -1868,51 +1750,6 @@ fn eval_host_realized_seam_refusal(callee_reference: Node) -> Outcome<RuntimeVal
   )
 }
 
-// ═══ EVAL'S DYNAMIC HOST-SEAM REALIZATION (GROUNDWORK: DONE-WHEN (c) IS NOT ESTABLISHED HERE) ═══
-// gunbc.plans.host_seams_realize_by_identity::host_seams_realize_by_identity_plan. WHAT THIS ARM ESTABLISHES, and
-// what it does not, because the difference is the whole content of the plan's remaining work.
-//
-// ESTABLISHED, with executed controls (dag/test/claim/host_seam_eval_realization.dag): the DECISION -- whether a
-// callee is a HostRealizedSeam and which primitive it realizes -- is taken by the SAME identity-keyed authority the
-// emitter consults (std.host_seam_realization::host_seam_select_declaration over the population that module owns),
-// BEFORE ordinary body admission; the argument a selected realization consumes is admitted against the parameter that
-// declaration itself declares; and the realization is looked up in this target's inventory keyed only by
-// PrimitiveIdentity, under a count-the-population ambiguity discipline that refuses above one row.
-//
-// NOT ESTABLISHED: the plan's one IMPLEMENTATION BINDING (section 1) -- "the realization itself ... is generated once
-// into a table that both realizers consume". The selection is one table; the ANSWER BODY is not. For one and the same
-// roster row the Rust target renders its own body (the `bytes_octets` literal in src/v1/runtime_rust.dag) and this
-// module authors its own fold, and a hand-written evaluator answer beside the emitted binding is exactly what the
-// plan's rule excludes -- which is why done-when (c) stands unmet rather than being reworded into place. The missing
-// piece is a target-neutral implementation binding, generated from the same std.primitive_projection row, that the
-// emitter's rendering and the evaluator's inventory both consume; it has NO HOME, and choosing one is not this lane's
-// to make. Recorded as a capability gap:
-// gunbc.integration_concern::host_seam_evaluator_answer_body_has_no_shared_binding. The failure-mode row
-// gunbc.recurring_failure_mode::host_seam_realization_is_keyed_by_primitive_spelling stays at the rung its executed
-// reds and controls put it, which is NOT the rung (c) would license.
-//
-// THE DECISION IS ONE AUTHORITY, AND IT IS NOT THIS MODULE'S. Whether a callee is a host-realized seam is
-// answered by std.host_seam_realization::host_seam_realization_for_declaration -- the table GENERATED from
-// `std.primitive_projection`'s roster, the same query the Rust bridges answer on
-// (#extdeps.languages.rust.emit::rust_host_seam_bridge_decision). What this module adds is the half that is
-// target-side by nature: HOW the evaluator produces the value a already-decided seam owes. Under
-// gunbc.design_argument::interface_realization_policy that is a REALIZATION, not a competing authority -- the
-// Rust target authors its bridge bodies the same way, as rows of
-// #extdeps.languages.rust.emit::rust_host_bridge_shapes.
-//
-// KEYED ONLY BY PrimitiveIdentity (the plan's condition (a)). The row is found by
-// std.host_seam_realization::host_seam_primitive_eq applied to the identity the DECISION handed over; nothing
-// on the path reads a spelling -- not the callee's written name, not the leaf of a call site. And the KEY ITSELF
-// IS NOT TYPED HERE EITHER: it is read out of the authority's own row for the one declaration this target
-// implements (std.host_seam_realization::host_seam_realization_for_declaration), so the key and the queried
-// identity are two readings of the same roster row. Renaming the primitive in `std.primitive_projection` removes
-// the row, the key and the offer together -- nothing can be offered under an identity the roster no longer
-// carries, and this module never mints an identity of its own.
-//
-// A STATED DIVERGENCE WITH ITS TRIGGER (condition (c)), the same one rust_host_bridge_shapes carries: the
-// inventory is authored per target until gunbc.rust_item_scan captures the runtime's own declarations. It is
-// therefore INCOMPLETE by construction, which is exactly why completeness is a REFUSAL below and never a
-// silence (condition (b)).
 type V2EvalHostSeamImplementation {
   primitive: PrimitiveIdentity,
   realize: fn(Node, Node, List<RuntimeValue>, EvaluationEnvironment, InferredFacts) -> Outcome<RuntimeValue>
@@ -1923,49 +1760,10 @@ fn v2_eval_host_seam_implementations() -> List<V2EvalHostSeamImplementation> {
     declaration: decl_ref(module_path: "std.bytes", decl_name: "bytes_octets")
   ) {
     Present { value: row } => [V2EvalHostSeamImplementation { primitive: row.primitive, realize: v2_eval_realize_bytes_octets }]
-    // No row, no offer: the authority says this declaration is not a host-realized seam, so there is nothing for
-    // the evaluator to realize and every caller falls through to the ordinary arm. `test fn
-    // the_inventory_answers_bytes_octets_by_identity` is the guard that the roster still rosters it.
     Absent => []
   }
 }
 
-// THE ONE REALIZATION AUTHORED HERE, AND WHY ONLY THIS ONE. Of the seam set the N7 members walk into
-// (`bytes_octets`, `string_length`, `char_at`, `substring`, `utf8_encode_bytes`), `bytes_octets` is the only one
-// the evaluator can COMPUTE rather than BORROW: a Byte is `bits: List<Bool>`
-// (#v2.std.integer::integer_u8_to_byte mints it, #v2.std.integer::integer_u8_from_byte reads it), so an octet is
-// a fold over those bits with the arithmetic this evaluator already realizes (`int_add`, via the primitive arm
-// in v2.extdeps.runtimes.v2_evaluator). `string_length`, `char_at` and `substring` all bottom out in
-// text/bytes seams, so realizing them here would mean calling ANOTHER host seam statically -- a different
-// decision with its own receipt, not a widening slipped in beside the first. `utf8_encode_bytes` returns a
-// kernel Bytes, and kernel Bytes has no v2 value-type node
-// (#gunbc.recurring_failure_mode.kernel_type_bytes_has_no_v2_value_type_node::kernel_type_bytes_has_no_v2_value_type_node),
-// so there is no honest type for it to answer with. Each is its own decision, with the borrowing stated.
-//
-// THE ARGUMENT IS ADMITTED, NOT ASSUMED -- AND THE AUTHORITY IS THE SEAM'S OWN DECLARATION. This realization
-// reads a kernel Bytes carrier, and kernel Bytes has no v2 value-type node
-// (#gunbc.recurring_failure_mode.kernel_type_bytes_has_no_v2_value_type_node::kernel_type_bytes_has_no_v2_value_type_node),
-// which is precisely why the admission cannot be "it reached this arm, so it must be Bytes". A
-// `RuntimePrimitive` carrier carries ANY primitive type node beside its bytes, so an argument that was never a
-// Bytes -- `v2_eval_int_runtime_value(1)`, say -- would otherwise come back as the octets [1,0,0,0]: a reading
-// fabricated from another primitive's encoding. So the argument is admitted against the only Bytes fact this
-// corpus states about this call -- the parameter the SEAM'S OWN DECLARATION declares, read off the resolved
-// callee arrow through v2.std.node_query::binder_node_parts, the same binder read the ordinary binding route
-// uses. NO NODE IS MINTED HERE TO STAND IN FOR BYTES: if the arrow's parameter cannot be read, the Bytes
-// interpretation is UNESTABLISHED and the call refuses rather than reading the carrier; if the argument's
-// resolved type is not that declared node, it refuses. Both refusals are located at the call site and hand back
-// no value (gunbc.design_argument::fail_closed). The result's aggregate type remains the declared type infer
-// already gave the call node, never a node minted here.
-//
-// WHICH ACTUAL FILLS THAT PARAMETER IS NOT THIS REALIZATION'S TO GUESS. The actual is read through
-// v2.std.arrow_signature::application_binding_plan -- THE one binding authority for an application, the same plan
-// the ordinary route binds through (v2.compiler.eval::eval_bind_arrow_params) -- and not off the head of `args`.
-// That plan is what refuses a surplus positional actual, an unknown label, a slot bound twice, and a deficit, each
-// with its own typed reason located at the actual that caused it; reading `args[0]` here would silently answer with
-// the FIRST actual's octets for all four, which is a second binding authority beside the one (ruling neat-boar-16:
-// infer and eval consume ONE binding plan). So: the plan first; its refusal propagates with ITS reason; on
-// `ApplicationBound` the parameter's slot carries `actual_index`, and that index is where the argument is read from.
-// NO LOCAL ARITY OR LABEL CHECKER IS ADDED HERE -- none of these questions is this module's to answer.
 fn v2_eval_realize_bytes_octets(
   node: Node,
   callee_arrow: Node,
@@ -1974,13 +1772,9 @@ fn v2_eval_realize_bytes_octets(
   facts: InferredFacts
 ) -> Outcome<RuntimeValue> {
   match application_binding_plan(arrow: callee_arrow, actuals: application_actual_edges(site: node)) {
-    // The application itself is malformed -- surplus, unknown label, a slot bound twice, a deficit. The plan's own
-    // typed reason is what the call refuses with, located at the call site, and NO carrier is read.
     ApplicationBindingRefused { reason: reason, at: _ } =>
       outcome_rejected(d: eval_diagnostic(reason: reason, node: node))
     ApplicationBound { slots: slots } =>
-      // THE SLOT, NOT THE HEAD: the plan's slots are in declared order, so the parameter this seam declares is
-      // slot 0, and the actual that fills it is the one at the index the plan bound it to.
       match list_at_optional(xs: slots, index: 0) {
         Absent =>
           outcome_rejected(
@@ -2005,8 +1799,6 @@ fn v2_eval_realize_bytes_octets(
                         a: declared_parameter,
                         b: runtime_value_resolved_type(value: arg)
                       ) {
-                        // A carrier of some OTHER primitive: its `bytes` are that primitive's own encoding, and reading
-                        // them as octets would mint a Bytes value out of, say, an Int's signed-le bytes.
                         outcome_rejected(
                           d: eval_diagnostic(reason: ^eval_rejected_host_seam_argument_unrepresentable, node: node)
                         )
@@ -2050,22 +1842,9 @@ fn v2_eval_realize_bytes_octets(
   }
 }
 
-// THE PARAMETER THE SEAM DECLARES, READ THE WAY THE ORDINARY ROUTE READS IT. The domain is the callee arrow's
-// first child -- the edge v2.compiler.eval::eval_bind_arrow_params binds from -- and the parameter at `position`
-// is that domain's positional child, read as a binder. `none` means the arrow does not state this parameter's
-// type in a form the evaluator can read; the caller treats that as UNESTABLISHED and refuses, so no shape here
-// silently defaults to "it was probably Bytes after all".
 fn eval_seam_declared_parameter_type(arrow: Node, position: Int) -> Optional<Node> {
   match eval_nth_child(node: arrow, wanted: 0, absent_reason: ^eval_rejected_callee_absent) {
     Accepted { value: domain_edge, diagnostics: _ } =>
-      // THE PARAMETER AT A POSITION IS THE BINDER THE ARROW'S ORDER EDGE NAMES AT THAT POSITION -- never the
-      // domain's stored sequence: the domain is a Conj, a set of labelled binders whose stored sequence is not a
-      // fact about the signature (v2.std.arrow_signature::arrow_declared_parameter_order, the one reader of
-      // declared parameter order, and the only thing positional binding may read it from). This is the SAME
-      // authority the ordinary route binds through (v2.compiler.eval::eval_bind_arrow_params ->
-      // v2.std.arrow_signature::application_binding_plan), so a seam's argument is admitted against the parameter
-      // the declaration itself declares, in the order the declaration itself declares -- not against a node this
-      // module picked, and not against the domain's accidental order.
       match arrow_declared_parameter_order(arrow: arrow) {
         ArrowParameterOrderDeclared { labels: labels } =>
           match list_at_optional(xs: labels, index: position) {
@@ -2079,9 +1858,6 @@ fn eval_seam_declared_parameter_type(arrow: Node, position: Int) -> Optional<Nod
   }
 }
 
-// THE BINDER THE DOMAIN CARRIES UNDER A DECLARED LABEL: the `Authored` edge whose name is the ordered label, read
-// as a binder. No such label, no binder, or an unreadable binder is `none` -- the caller treats that as
-// UNESTABLISHED and refuses rather than assuming the argument it was handed is the type it wanted.
 fn eval_seam_domain_binder_type(domain: Node, label: Symbol) -> Optional<Node> {
   fold(domain.children, init: none, f: fn(acc, e) {
     match acc {
@@ -2104,18 +1880,6 @@ fn eval_seam_domain_binder_type(domain: Node, label: Symbol) -> Optional<Node> {
   })
 }
 
-// THE LOOKUP, keyed by the identity the decision handed over, under THE SAME AMBIGUITY DISCIPLINE the emitter's
-// selection was held to (std.host_seam_realization::host_seam_select_declaration counts the whole matching
-// population before it answers, and refuses above one -- "none selects a winner from an ambiguous population").
-// THE ONE QUESTION is asked of a SUPPLIED population, so a control can hand the decision a malformed inventory
-// without planting anything in the authored one: HOW MANY entries carry this identity? 0 is "this target has not
-// authored that realization"; 1 is the realization; anything above 1 is a malformed inventory that REFUSES with a
-// typed, located reason. A fold that kept its accumulator on the first hit would answer with a silently chosen
-// winner the moment a second row shared an identity -- harmless with today's one-entry inventory, which is exactly
-// why the shape is what is checked, not the count. std.host_seam_realization::host_seam_matching_row_count is not
-// reused here because it counts the ROSTER for a DeclarationRef; the population being validated here is this
-// target's own inventory, keyed by PrimitiveIdentity. The shape is the same on purpose, and it is the only place
-// this module counts.
 type V2EvalHostSeamSelection
   = SeamRealizationSelected { implementation: V2EvalHostSeamImplementation }
   | NoHostSeamRealization { primitive: PrimitiveIdentity }
@@ -2135,8 +1899,6 @@ fn v2_eval_host_seam_implementation_count(
     })
 }
 
-// Reads THE match, never A match: the caller has counted the population and refused above one, so at most one
-// entry can answer here. Same reason std.host_seam_realization reads its first row only behind its own count.
 fn v2_eval_host_seam_first_implementation(
   rows: List<V2EvalHostSeamImplementation>,
   primitive: PrimitiveIdentity
@@ -2170,17 +1932,6 @@ fn v2_eval_host_seam_selection(
   }
 }
 
-// THE DECIDING ROUTE, taking the AUTHORITY'S decision rather than a row someone picked. `NoHostSeamRealization`
-// is NOT "not a seam" -- the decision above already answered that -- it is "this target has not authored that
-// realization", and it REFUSES, located, NAMING THE IDENTITY (condition (b)). The naming is structural, not
-// prose: the diagnostic carries the seam declaration's qualified path as segments in DeclarerRefused, which is
-// exactly the carrier `v2.std.diagnostic` provides for "the fix lives in another declaration", so a census joins
-// on the identity instead of reading refusal text. `AmbiguousHostSeamImplementations` refuses for the same
-// reason the projection ambiguity above does: an inventory offering two realizations for one identity is
-// malformed, and choosing between them silently would put the choice back where this plan found it -- inside a
-// lookup nobody validates. `NotAHostRealizedSeam` cannot be reached from the dynamic arm, which asks this
-// function only after the decision said `SeamSelected`; it refuses rather than answering with nothing, because a
-// silent pass here would let a caller hand this route a decision it does not own.
 fn v2_eval_host_seam_realize(
   decision: HostSeamDeclarationSelection,
   rows: List<V2EvalHostSeamImplementation>,
@@ -2208,9 +1959,6 @@ fn v2_eval_host_seam_realize(
   }
 }
 
-// THE LOCATED REFUSALS this route owes. Both name an IDENTITY through DeclarerRefused -- the seam declaration for
-// a missing inventory entry, the contested declaration for a malformed projection population -- so the fix is
-// addressable without reading refusal text, and both are located at the node the evaluator was handed.
 fn eval_host_seam_identity_refusal(
   row: HostSeamRealization,
   node: Node,
@@ -2243,9 +1991,6 @@ fn eval_host_seam_declaration_refusal(declaration: DeclarationRef, node: Node) -
   }
 }
 
-// The read-only answer, delegating to the selection above with the AUTHORED inventory: the deciding route is
-// `v2_eval_host_seam_realize` above, which tells "not authored" and "ambiguous" apart and mints a different
-// located reason for each. Both answer `Absent` here because neither has a realization to hand over.
 fn v2_eval_host_seam_implementation_optional(
   primitive: PrimitiveIdentity
 ) -> Optional<V2EvalHostSeamImplementation> {
@@ -2255,17 +2000,6 @@ fn v2_eval_host_seam_implementation_optional(
   }
 }
 
-// THE DECISION, ASKED BEFORE ANYTHING ELSE ABOUT THE CALLEE, and asked of the ONE AUTHORITY --
-// std.host_seam_realization::host_seam_select_declaration over the projection population that module owns
-// (std.host_seam_realization::host_seam_projection_population), never over a row this module picked and never
-// from what the call site spelled. `field` is the whole declaration: a seam's realization is the whole callee.
-// THE SHAPE IS THE POINT. The authority's own sum is kept, not collapsed into an `Optional`, because the two
-// negative arms are different questions with different duties: `NotAHostRealizedSeam` means "no identity to key,
-// walk the declared body / keep the guard", while `AmbiguousProjectionRows` means "the roster is malformed --
-// REFUSE, located". Reading the path eval already renders for the callee is what makes this an identity
-// question: `std.prelude::bytes_octets` and `std.bytes::bytes_octets` share a leaf, and only the full
-// module-plus-name reference the reference node carries can tell them apart -- which is what
-// `test a_same_leaf_declaration_elsewhere_is_not_realized_under_the_bytes_octets_identity` pins.
 fn eval_callee_host_seam_decision(callee_reference: Node) -> HostSeamDeclarationSelection {
   eval_callee_host_seam_decision_with_rows(
     callee_reference: callee_reference,
@@ -2273,11 +2007,6 @@ fn eval_callee_host_seam_decision(callee_reference: Node) -> HostSeamDeclaration
   )
 }
 
-// THE SUPPLIED-ROSTER BOUNDARY. Production passes the authority's own population; a control passes its own, so
-// the mixed-fidelity pair and its single-row control can be exercised WITHOUT planting a defective row in the
-// authored roster (the rule this plan's controls are held to). Same function, same decision, different
-// population named -- which is what makes "the decision refuses above one matching row" an executed claim
-// rather than a reading of the production list.
 fn eval_callee_host_seam_decision_with_rows(
   callee_reference: Node,
   rows: List<PrimitiveProjection>
@@ -2299,17 +2028,10 @@ fn eval_callee_host_seam_decision_with_rows(
   }
 }
 
-// THE CALLEE THAT CARRIES NO DECLARATION PATH has no identity to key: it is answered `NotAHostRealizedSeam`, so
-// it reaches ordinary body admission and the shape-only self-relation guard -- the same treatment the emitter's
-// decision gives `NotAHostSeam`. The declaration it names is a sentinel, not an identity claim: it exists so the
-// sum stays total, and nothing downstream may read it as a rostered declaration (this module never re-queries it).
 fn eval_unresolved_callee_declaration() -> DeclarationRef {
   decl_ref(module_path: "", decl_name: "")
 }
 
-// THE PREDICATES the dynamic arm uses to keep the decision FLAT in front of ordinary admission: the ambiguous
-// population is refused first, a selected realization second, and only a callee the authority says is not a seam
-// reaches the walkable-body arm. Each predicate reads one arm of the authority's own sum.
 fn eval_host_seam_decision_is_ambiguous(decision: HostSeamDeclarationSelection) -> Bool {
   match decision {
     AmbiguousProjectionRows { declaration: _, row_count: _, host_row_count: _ } => true
@@ -2324,12 +2046,6 @@ fn eval_host_seam_decision_selects_realization(decision: HostSeamDeclarationSele
   }
 }
 
-// THE LOCATED REFUSAL for a malformed projection population, naming the contested declaration. This is a RUNTIME
-// refusal at the call -- the evaluator's own route, where eval is what runs -- and it must not be cited as the
-// plan's generation-time condition (d), which is owned elsewhere (`gunbc.roadmap.roadmap_authority`'s
-// host-seams-realized-or-refused-at-emission row) and is NOT established here. What it does establish: an
-// ambiguous population realizes nothing, walks no body, and fabricates no value; it refuses where the call is, with
-// the declaration a fix has to edit carried in DeclarerRefused.
 fn eval_host_seam_ambiguity_refusal(
   decision: HostSeamDeclarationSelection,
   node: Node
@@ -2337,8 +2053,6 @@ fn eval_host_seam_ambiguity_refusal(
   match decision {
     AmbiguousProjectionRows { declaration: refused, row_count: _, host_row_count: _ } =>
       outcome_rejected(d: eval_host_seam_declaration_refusal(declaration: refused, node: node))
-    // The predicate admitted only the ambiguous arm; any other decision reaching this function is a caller
-    // handing it a decision it does not own, and it refuses rather than admitting the call.
     _ =>
       outcome_rejected(
         d: eval_diagnostic(reason: ^eval_rejected_host_seam_selection_not_delegable, node: node)
@@ -2382,25 +2096,8 @@ fn eval_transform_node(
                   match find_arrow_body_child(root: callee_target) {
                     Accepted { value: body, diagnostics: _ } =>
                       let body_form = classify_arrow_body_form(target: body)
-                      // THE GUARD, IN ITS NARROWED FORCE (ruling of 2026-12-06): the shape-only self-relation
-                      // detection keeps force ONLY where the identity authority has no row. Where a row exists the
-                      // identity decides, so a rostered seam is realized rather than refused -- which is the point
-                      // of the plan. Its deletion trigger is "every HostRealizedSeam declaration is rostered";
-                      // deleting it earlier would let an unrostered self-call walk into divergence, a silent widen.
                       let callee_is_self_relation =
                         eval_callee_body_is_host_seam_self_call(callee_reference: callee_edge.target, body: body)
-                      // THE DECLARATION AUTHORITY DECIDES FIRST (ruling of 2026-12-08), BEFORE ORDINARY BODY
-                      // ADMISSION. Whether this callee is a rostered HostRealizedSeam is answered by
-                      // std.host_seam_realization::host_seam_select_declaration over the whole matching projection
-                      // population -- and it is answered HERE, not after the walk. Asking it below the walkable arm
-                      // made the decision unreachable for exactly the seams it matters for: `std.text::string_length`
-                      // and `std.text::starts_with` carry call bodies and `std.text::char_at` and
-                      // `std.text::concat_separated` carry Match bodies, so a rostered seam with a walkable body
-                      // walked its declared body and never met the realization. A rostered seam is realized by the
-                      // authority's selection; a contested population refuses located at the call; only
-                      // `NotAHostRealizedSeam` -- the arm that says there is no identity to key -- reaches ordinary
-                      // admission, where the shape-only self-relation guard keeps its surviving force. The three
-                      // questions are asked FLAT, in that order, so no arm can be bypassed by an earlier shape test.
                       let seam_decision = eval_callee_host_seam_decision(callee_reference: callee_edge.target)
                       if eval_host_seam_decision_is_ambiguous(decision: seam_decision) {
                         eval_host_seam_ambiguity_refusal(decision: seam_decision, node: node)
@@ -2417,7 +2114,11 @@ fn eval_transform_node(
                         )
                       } else if eval_arrow_admits_callee_dispatch(arrow: callee_target)
                         && arrow_body_admits_eval_entry(form: body_form)
-                        && !callee_is_self_relation {
+                        && !callee_is_self_relation
+                        && !eval_callee_body_is_foreign_without_its_facts(
+                          tree: tree,
+                          callee_reference: callee_edge.target
+                        ) {
                         bind_outcome(
                           o: eval_bind_arrow_params(
                             arrow: callee_target,
@@ -2502,20 +2203,22 @@ fn eval_transform_node(
                           }
                         )
                       } else {
-                        // NOT WALKABLE, and the authority above already said this callee is not a rostered seam --
-                        // a `SeamSelected` callee was realized and a contested population refused before reaching
-                        // here. What is left is exactly what the narrowed guard was reduced to keep: its surviving
-                        // force where the body is a shape-only self-relation, and the existing body-form refusal
-                        // everywhere else (ruling of 2026-12-06, condition (2), as narrowed on 2026-12-08).
-                        if callee_is_self_relation {
-                          eval_host_realized_seam_refusal(callee_reference: callee_edge.target)
-                        } else {
-                          outcome_rejected(
-                            d: eval_diagnostic(
-                              reason: eval_callee_body_refusal_reason(form: body_form),
-                              node: callee_target
-                            )
-                          )
+                        match eval_foreign_callee_body_diagnostic(
+                          tree: tree,
+                          callee_reference: callee_edge.target
+                        ) {
+                          Present { value: refusal } => outcome_rejected(d: refusal)
+                          Absent =>
+                            if callee_is_self_relation {
+                              eval_host_realized_seam_refusal(callee_reference: callee_edge.target)
+                            } else {
+                              outcome_rejected(
+                                d: eval_diagnostic(
+                                  reason: eval_callee_body_refusal_reason(form: body_form),
+                                  node: callee_target
+                                )
+                              )
+                            }
                         }
                       }
                     Rejected { diagnostics: _ } =>
@@ -2559,14 +2262,6 @@ fn eval_transform_node(
   }
 }
 
-// A CONTROL SITE'S JUDGMENT IS EVAL'S, WHOEVER DRIVES ITS STEPS. A Branch or a Match is evaluated as: admit the
-// site's inferred facts, dispatch its interpreter, evaluate the selector, let the interpretation choose, evaluate
-// the chosen root, accept that value against the SITE's facts. v2.workflow.runtime_run drives those steps one at a
-// time so it can record what ran and check the choice against the derived activation
-// (v2.compiler.activation_dependency); it must not re-implement any of them, or a site whose facts are missing, or
-// whose chosen value violates the site's declared result, would succeed under the run and refuse under eval. So the
-// admission (eval_control_enter), the choice (eval_control_choose, which this module's own Branch and Match paths
-// call too) and the acceptance (eval_control_complete) are this module's, and the run only sequences them.
 type EvalControlScope {
   tree: InferredTree
   interpretation: InterpretationAlgebra
@@ -2581,7 +2276,6 @@ type EvalControlFrame {
   interpreter: RuntimeBehaviorInterpreter
 }
 
-// The scope eval_with_context evaluates a root in.
 fn eval_control_scope(tree: InferredTree, context: EvalContext) -> EvalControlScope {
   EvalControlScope {
     tree: tree,
@@ -2603,10 +2297,6 @@ fn eval_control_node(scope: EvalControlScope, node: Node) -> Outcome<RuntimeValu
   )
 }
 
-// ENTER BEFORE THE SELECTOR RUNS: the site's facts are admitted and its interpreter dispatched first, exactly as
-// eval_runtime_control_node does, so a site eval would refuse performs no selector effect under the run either.
-// An interpreter that does not answer the site's behavior refuses here, where eval_branch_node_eval and
-// eval_match_node_eval refuse it (before their selector), with the same diagnostic.
 fn eval_control_enter(scope: EvalControlScope, site: Node) -> Outcome<EvalControlFrame> {
   bind_outcome(
     o: inferred_facts_for_eval(tree: scope.tree, node: site),
@@ -2646,13 +2336,6 @@ fn eval_control_frame_if_agreeing(
   }
 }
 
-// THE ONE CHOICE: the interpretation's chooser for the site's behavior, in the site's environment. A
-// Branch's chooser may answer PRESENT (the arm it selects) or ABSENT -- the latter is a Branch with no
-// else arm on the path where the condition does not select the then arm: there is no arm to continue
-// with, and that is a well-formed answer, not a refusal (v2.std.node answers the absent else slot). Who
-// may see Absent is decided by the consumers: the binder-absent Bind proceeds without a value; every
-// consumer that owes a value refuses (DESIGN 5 -- no value is minted for a node whose decided fact is
-// that it produces none).
 fn eval_control_choose(
   site: Node,
   interpreter: RuntimeBehaviorInterpreter,
@@ -2661,8 +2344,6 @@ fn eval_control_choose(
 ) -> Outcome<Optional<Node>> {
   match interpreter {
     BranchRuntimeInterpreter { interpreter: branch } => branch.choose_branch(site, selector_value, environment)
-    // A Match's chooser always selects an arm (its std.runtime slot answers Outcome<Node>), so its answer is
-    // PRESENT by construction; only a Branch's chooser may answer Absent.
     MatchRuntimeInterpreter { interpreter: match_interpreter } =>
       match match_interpreter.choose_arm(site, selector_value, environment) {
         Rejected { diagnostics: r } => Rejected { diagnostics: r }
@@ -2708,8 +2389,6 @@ fn eval_branch_node_eval(
                 runtime: runtime,
                 effect_io: effect_io
               )
-            // THIS ROW OWES A VALUE: the branch produced none, so it refuses with the fact's own reason
-            // rather than handing back a value nobody supplied.
             Absent =>
               outcome_rejected(
                 d: eval_diagnostic(reason: ^eval_reason_branch_else_less_as_value, node: node)
@@ -2809,10 +2488,6 @@ fn eval_bind_node_eval(
       outcome_rejected(d: eval_diagnostic(reason: ^eval_rejected_type_node, node: node))
     BindRuntimeInterpreter { interpreter: bind } =>
       match bind_slot_target(n: node, slot: std.occurrence_identity.BindBinderSlot) {
-        // THE BINDER-ABSENT Bind (the statement Bind the lowering produces for a non-binding statement
-        // followed by more statements): the value is evaluated for its effects and DISCARDED -- there is no
-        // binder to receive it, so the environment is unchanged -- and the body is evaluated in the
-        // environment the Bind arrived with.
         Absent =>
           bind_outcome(
             o: eval_bind_value(node: node),
@@ -2890,11 +2565,6 @@ fn eval_bind_node_eval(
 }
 
 
-// THE EFFECT MODE of a statement Bind's value: evaluate the value node for its effects and report the
-// value it produces, if any. The else-less Branch is the shape that produces none on the path where the
-// condition does not select the then arm; every other node produces a value, which this row discards.
-// The shape question is asked of v2.std.node's slot table, and the choice is asked of the SAME chooser the
-// value pipeline asks -- no arm-selection rule is spelled twice.
 fn eval_statement_effect(
   node: Node,
   tree: InferredTree,
@@ -2946,11 +2616,6 @@ fn eval_statement_effect(
   }
 }
 
-// THE ELSE-LESS BRANCH IN A DISCARDED POSITION: the SAME selection path as the value row
-// (eval_branch_selection -- one condition route, one chooser call, DESIGN 6b), and only the continuation
-// differs. PRESENT(arm) evaluates the arm and drops its value; ABSENT evaluates nothing, and the Bind's
-// body follows, which is what "the statement ran or did not run and the sequence continues" means. A
-// refusal from the arm, or from the chooser, propagates: nothing here swallows one.
 fn eval_branch_effect_eval(
   node: Node,
   interpreter: RuntimeBehaviorInterpreter,
@@ -2991,10 +2656,6 @@ fn eval_branch_effect_eval(
   )
 }
 
-// ONE PATH THROUGH A BRANCH'S SELECTION: evaluate the condition, then ask the interpretation's chooser.
-// Both the value row and the effect row call this; only what they do with the answer differs, so the
-// condition route and the chooser call cannot drift apart (DESIGN 6b: a generalization beside surviving
-// leaves is a second path).
 fn eval_branch_selection(
   node: Node,
   interpreter: RuntimeBehaviorInterpreter,
@@ -3087,9 +2748,6 @@ fn eval_match_node_eval(
                     runtime: runtime,
                     effect_io: effect_io
                   )
-                    // A Match's chooser always selects an arm; an absent answer here would be a chooser
-                    // that selected nothing from a scrutinee, and this row owes a value -- it fails closed
-                    // rather than evaluating a node that was never chosen.
                     Absent =>
                       outcome_rejected(
                         d: eval_diagnostic(reason: ^eval_rejected_type_node, node: node)
@@ -3279,11 +2937,6 @@ fn eval_interpret_node(
   )
 }
 
-// THE CONSTANT'S BODY RUNS THROUGH THE SAME BODY-FORM DISPATCH A NULLARY CALL USES (eval_transform_node's
-// callee arm): v2.std.node arrow_body_admits_eval_entry decides whether the form may enter, a direct atom
-// (a literal) is allocated by eval_type_node_atom without a facts lookup, and every other admitted form
-// is walked by eval_runtime_node. A form that may not enter refuses with eval_callee_body_refusal_reason,
-// the reason the call route gives for the same form, so the two routes cannot disagree about a body.
 fn eval_constant_member_value(
   body: Node,
   tree: InferredTree,
@@ -3309,14 +2962,6 @@ fn eval_constant_member_value(
   }
 }
 
-// A REFERENCE TO A `data` CONSTANT EVALUATES TO THE CONSTANT'S VALUE: the body of the nullary Arrow body
-// lowering realizes it as, evaluated as the nullary application the seed performs at every reference
-// (v1.compiler.emit_rust emits a data item as a nullary fn and calls it). The declaration is the
-// denotation infer recorded beside the reference, and it is a constant exactly when its Arrow carries
-// v2.std.node ConstantMemberEdge -- the same reader (v2.std.node_query arrow_constant_member_codomain)
-// infer typed the reference by, so a reference infer typed at T is the one eval applies, and every other
-// value-position declaration reference keeps the binding-miss refusal in eval_type_node_atom. The empty
-// domain binds nothing, so the body runs in the environment of the reference.
 fn eval_constant_member_body(node: Node, facts: InferredFacts) -> Optional<Node> {
   match declaration_reference_path_optional(node: node) {
     Absent => Absent
@@ -3336,24 +2981,6 @@ fn eval_constant_member_body(node: Node, facts: InferredFacts) -> Optional<Node>
   }
 }
 
-// A FIELD PROJECTION SELECTS A FIELD FROM THE RECEIVER'S VALUE, and refuses on anything else. Without
-// this arm a projection reached the default TypeNode route and was handed to allocate_literal, which
-// would fabricate a literal out of a two-edge Conj -- a value for an expression that selects, not one
-// that constructs.
-//
-// THE RECEIVER'S VALUE ARRIVES AS THE ONE RUNTIME ARGUMENT, through the same seam the evaluator already
-// uses to decide which children are values (eval_edge_is_runtime_argument). So the base is evaluated
-// ONCE, by the ordinary walk, rather than re-evaluated here: re-entering the base would compute it a
-// second time for every projection off it, which is the duplicated work gunbc.design_argument::minimize_redundancy forbids at any
-// n. The FIELD edge is deliberately not an argument -- it carries a name, not a value, and evaluating it
-// would ask for the grounding of a field-name atom.
-//
-// EVERY NON-SELECTING CASE REFUSES, TYPED AND LOCATED. A receiver that is not an aggregate has no
-// fields to select from; an aggregate that does not carry the field is a value disagreeing with the type
-// that admitted the projection, which is a fail-closed refusal here rather than a fabricated default,
-// because infer has already established that the receiver's type declares the field
-// (v2.compiler.infer infer_field_projection_facts) -- so reaching this arm means the VALUE and the TYPE
-// disagree, and that is worth its own reason rather than being folded into "no such field".
 fn eval_field_projection(
   node: Node,
   projection: FieldProjection,
@@ -3373,11 +3000,6 @@ fn eval_field_projection(
   }
 }
 
-// THE RECEIVER CROSSES INTO A TYPED PARAMETER BEFORE ANY FIELD IS READ. list_at_optional answers
-// Optional<T>, and a value destructured straight out of it does not carry RuntimeValue through a field
-// access -- measured: reading `aggregate.fields` inline produced a runtime type error while the
-// non-aggregate arm, which reads no field, passed. Naming the parameter is what restores the type, and it
-// is the same shape v2.std.runtime runtime_fields_list_node already uses for its own element.
 fn eval_field_projection_of_receiver(
   node: Node,
   projection: FieldProjection,
@@ -3407,13 +3029,6 @@ fn empty_runtime_values() -> List<RuntimeValue> {
   []
 }
 
-// An applied callee's actuals are every edge after the callee, positional AND named, evaluated in
-// authored order -- never a cast's <cast-target>, which is a type (v2.std.type_binder), whichever arm
-// the node takes; eval_bind_arrow_params binds them through the one binding plan. Every other
-// Transform -- including an application whose callee is a resolved declaration reference, which
-// eval_transform_has_callee_reference does not recognise -- evaluates EVERY child: its named edges are
-// named actuals (v2.std.node PositionalPrefixThenLabeled), and filtering to positional edges dropped
-// them silently.
 fn eval_edge_is_runtime_argument(parent: Node, progress: EvalProgress, edge: Edge) -> Bool {
   if eval_transform_has_callee_reference(node: parent) {
     match progress {
@@ -3447,7 +3062,6 @@ fn eval_edge_is_runtime_argument(parent: Node, progress: EvalProgress, edge: Edg
 fn eval_node_is_transform(node: Node) -> Bool {
   match node.kind {
     ComputationNode { behavior: Transform } => true
-    // total over Connective and Behavior: every variant is named here, so adding a variant must be handled at this site.
     TypeNode { connective: Atom { identity: _ } } => false
     TypeNode { connective: Conj } => false
     TypeNode { connective: Disj } => false
@@ -3543,17 +3157,6 @@ fn eval_fold_control_transfer_state(
   }
 }
 
-// THIS PREDICATE IDENTIFIES THE CALLEE EDGE BY A PROCESSED COUNT, WHICH IS A STANDING OBSERVATION AND
-// NOT A REPAIR THIS FUNCTION CONTAINS. `p == 0 && is_positional(edge)` names the callee only while the
-// callee is the first child the fold happens to process, so the discriminator is child ORDER rather
-// than the callee -- and eval_transform_callee_edge already answers the question directly.
-//
-// IT IS LEFT ALONE BECAUSE REWRITING IT CHANGED NO VERDICT. Keying on eval_transform_callee_edge was
-// written and measured: all seven controls in v2.test.claim.callexec.declaration_reference_eval pass
-// either way, in both directions. A second formulation nothing needs is redundant work (DESIGN section
-// 2), so the count-based test stays and the observation is recorded here rather than acted on. Whoever
-// finds a call shape where the two DISAGREE has the discriminating case this lacked, and that case is
-// what would justify the change.
 fn eval_fold_is_callee_reference_edge(
   parent: Node,
   progress: EvalProgress,
@@ -3584,16 +3187,6 @@ fn eval_fold_callee_reference_child_state(
     )
   }
 }
-
-// A closure passed as a runtime argument is an Arrow TypeNode in argument position (fold's
-// transform child 3). Its value is the closure itself — the captured arrow plus the environment it
-// closes over — NOT the value of its body, whose parameters (fold acc/h) are unbound until the
-// callee applies it. So the walk materializes RuntimeClosure here and does not descend into the
-// arrow's children; descending would evaluate the body against an environment that cannot bind its
-// parameters. This is the same structural-child seam as eval_fold_is_callee_reference_edge (a child
-// the walk must not value-evaluate), at edge grain so an Arrow in CALLEE or root position still
-// evaluates normally — only a runtime-argument edge is a closure. Carrier is the existing
-// v2.std.runtime authority (RuntimeClosureValue); no literal-atom roster is extended.
 
 fn eval_fold_is_closure_argument_edge(
   parent: Node,
@@ -3627,10 +3220,6 @@ fn eval_fold_closure_argument_child_state(
   }
 }
 
-// A LIST LITERAL'S HEAD NAMES A TYPE (std.algebra FreeMonoid), NOT A VALUE: infer derives no grounding for
-// that reference, so asking the facts of it (eval_fold_callee_reference_child_state) refuses
-// eval_rejected_grounding_not_derived anchored on the head. The literal's own facts carry the type, so the
-// head child contributes no structural demand; the elements are the runtime arguments.
 fn eval_fold_list_head_child_state(edge: Edge) -> EvalFoldState {
   EvalFoldState {
     node: edge.target,
@@ -3643,31 +3232,6 @@ fn eval_fold_list_head_child_state(edge: Edge) -> EvalFoldState {
   }
 }
 
-// THE CHILD-EDGE ROUTE TO A REFERENCE CARRIER IS A LEAF OF THE VALUE WALK. A reference's carrier is the
-// node resolve mints beside the reference holding its dot-path as ONE identity (v2.compiler.resolve
-// resolved_reference_node mints v2.std.qualified_name declaration_reference_node, recording the whole path
-// on an OccurrenceSynthetic spine), and infer types that carrier by walking the spine to the declaration it
-// reaches -- a fn, data, coproduct or variant arm (v2.compiler.infer infer_declaration_reference_facts,
-// infer_variant_arm_value_reference_facts, infer_coproduct_path_of_variant_arm). The spine is data about
-// WHICH declaration, never data the value walk runs, and infer publishes no fact beside it by design. The
-// carrier's child edge leads exactly there, so when the ordinary recursive arm takes it, eval asks facts of
-// nodes that carry none and refuses v2.compiler.infer.infer_facts_lookup_miss_diagnostic anchored on the
-// spine's head atom (inferred_facts_witness_for_eval) -- a refusal on a path resolve had already bound.
-//
-// So: when a recognized declaration-reference carrier is reached through a child edge, and the earlier
-// callee/closure handling (eval_fold_is_callee_reference_edge, eval_fold_is_closure_argument_edge) and the
-// existing data-constant route (eval_constant_reference_body) do not apply, this arm checks the carrier's
-// own inferred facts without descending its identity spine. It records a runtime-binding refusal at the
-// carrier. The enclosing fold propagates that refusal when the edge supplies a runtime argument:
-// eval_fold_step appends the child's value under eval_edge_is_runtime_argument, so a position that DEMANDS
-// a value receives this refusal -- never an absent argument. A qualified variant arm is the case at hand:
-// its value needs a constructor tag the runtime model does not yet carry
-// (gunbc.integration_concern.qualified_variant_reference_has_no_tagged_runtime_value), so the refusal
-// stands until that gap is closed. Scope of "a reference is a leaf": this child-edge route only -- a
-// nonconstant reference entered as the ROOT of eval_runtime_node still reaches eval_fold_tree_walk
-// unintercepted, and each such route remains its own boundary. A reference that IS a `data` constant keeps
-// its own route (eval_constant_reference_body, eval_constant_member_value mint the constant's value), so
-// this arm admits only the references that route declines.
 fn eval_fold_is_reference_leaf_edge(edge: Edge, tree: InferredTree) -> Bool {
   match declaration_reference_path_optional(node: edge.target) {
     Absent => false
@@ -3685,11 +3249,6 @@ fn eval_fold_reference_leaf_child_state(edge: Edge, tree: InferredTree) -> EvalF
     progress: Interpreted,
     structural: eval_structural_node_for_eval(tree: tree, node: edge.target),
     child_values: Accepted { value: empty_runtime_values(), diagnostics: None },
-    // The leaf awaits nothing; its value is the located miss for the runtime binding this reference names
-    // and the interpreter cannot represent -- the same name eval_runtime_binding_lookup mints when a
-    // demanded binding lookup misses. eval_fold_step propagates it whenever the edge supplies a runtime
-    // argument (eval_edge_is_runtime_argument), so a demanded position fails with this located diagnostic
-    // instead of running on an absent argument.
     value: outcome_rejected(
       d: eval_diagnostic(reason: ^eval_rejected_runtime_binding_lookup_miss, node: edge.target)
     )
@@ -3782,11 +3341,6 @@ fn eval_fold_tree(
   }
 }
 
-// A REFERENCE TO A `data` CONSTANT IS A LEAF OF THE WALK, AS A PARAMETER REFERENCE IS (eval_runtime_node's
-// first arm). Its only child is its declaring path spine, which is identity data built at
-// OccurrenceSynthetic with no facts entry of its own, so descending into it refused with
-// infer_facts_lookup_miss on the spine before the reference was ever valued. The leaf's value is the
-// constant's, through eval_constant_member_value; its structural check is the reference's own facts.
 fn eval_fold_constant_reference_state(
   node: Node,
   body: Node,
@@ -3805,8 +3359,6 @@ fn eval_fold_constant_reference_state(
   }
 }
 
-// The constant body a node names when it is a declaration reference whose facts record a marked
-// declaration, Absent for every other node (so every other node keeps the ordinary walk).
 fn eval_constant_reference_body(tree: InferredTree, node: Node) -> Optional<Node> {
   match tree.facts.lookup(node) {
     Absent => Absent
@@ -4066,16 +3618,6 @@ fn eval_runtime_node_via_data_flow_fold(
   eval_fold_state_value(state: folded)
 }
 
-// A PARAMETER REFERENCE IS A LEAF HERE, NOT A STRUCTURE TO WALK. Its carrier is a marked Conj whose child
-// is the encoded declaring path (v2.std.qualified_name parameter_reference_node), so letting the data-flow
-// fold see it descends into that path and demands value-grounding for the internal representation of a
-// parameter identity -- the same defect this module already fixed for DECLARATION references, recorded at
-// eval_fold_is_callee_reference_edge, and the reason its regression control exists.
-//
-// IT RESOLVES THROUGH THE SAME KEY THE CALL BOUND IT AT, so eval_parameter_binding_key stays the only
-// place either side derives a key. A reference whose path the environment does not hold still refuses with
-// ^eval_rejected_parameter_reference_unbound, which is now a statement about a MISSING BINDING rather than
-// about the body's form.
 fn eval_runtime_node(
   node: Node,
   tree: InferredTree,
@@ -4107,13 +3649,6 @@ fn eval_runtime_node(
   }
 }
 
-// THE EVAL GATE NAMES THE NODE THAT FAILED, NOT THE ROOT IT SAT UNDER. v2.std.node well_formed is a
-// conjunction of locally_well_formed over the subtree, so its refusal has a first witness, and
-// that witness is the only fact that tells a reader what to repair: anchoring the refusal at the
-// prepared module's root made one ill-formed declaration refuse every test in the module under an
-// occurrence that located nothing (the native lane canary, 2026-09-26). The walk is the same
-// preorder fold_node well_formed takes over the same local predicate, so the gate admits exactly
-// what well_formed admits.
 fn eval_first_ill_formed_node(n: Node) -> Optional<Node> {
   fold_node(
     n: n,
@@ -4321,11 +3856,6 @@ fn run_test_claim_assert_decided(
   }
 }
 
-// The universal Boolean comparator (runtime_value_eq: a == b) is DELETED, not relocated: the
-// equality admission wall refuses generic '==' on RuntimeValue because its closure arm has no
-// equality denotation. Comparison is the typed RuntimeValueEquality verdict from v2.std.runtime,
-// and the third state (EqualityUnavailable) routes to a RunFailed verdict carrying its reason --
-// it is never collapsed to 'false'.
 fn outcome_runtime_value_equality(a: Outcome<RuntimeValue>, b: Outcome<RuntimeValue>) -> RuntimeValueEquality {
   match a {
     Accepted { value: av, diagnostics: ad } => match b {

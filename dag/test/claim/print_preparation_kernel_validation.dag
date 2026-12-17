@@ -52,6 +52,29 @@ fn controls() -> String {join([
  "    fixture(p,g=leading+'G1 X10 Y10 Z181 E.5\\n');must_refuse(check)\n",
  "    fixture(p,g=leading+'; FEATURE: Support\\nG1 X10.4 Y10 E.5\\n');must_refuse(check)\n",
  "print('PASS: leading-dot extrusion, full-circle bounds, valid archive; archive and support-policy refusal controls; per-object Z and separate support geometry')\n",
+ "# A join consumes the bytes it verified: each part is rewritten on disk right after it is read, and the\n",
+ "# joined G-code is still the verified parts', in order; a part that no longer hashes to its readback refuses.\n",
+ "with tempfile.TemporaryDirectory() as d:\n",
+ "    d=pathlib.Path(d);a=d/'a.3mf';b=d/'b.3mf';second=leading+'G1 X11 Y10 E.1\\n'\n",
+ "    fixture(a);fixture(b,g=second);orig=dict((x,x.read_bytes()) for x in (a,b))\n",
+ "    parts=[dict(path=str(x),project_sha256=hashlib.sha256(orig[x]).hexdigest()) for x in (a,b)]\n",
+ "    def joined_gcode(name):\n",
+ "        with zipfile.ZipFile(d/name) as z:return z.read('Metadata/plate_1.gcode')\n",
+ "    r=join_plates(parts,str(d/'j.3mf'),str(d/'j.json'))\n",
+ "    assert joined_gcode('j.3mf')==(leading+second).encode() and r['seconds']==2 and r['grams']==2.0,r\n",
+ "    real=pathlib.Path.read_bytes\n",
+ "    def swapping(self):\n",
+ "        data=real(self)\n",
+ "        if self.name in ('a.3mf','b.3mf'):fixture(self,g=leading+'G1 X99 Y10 E.1\\n')\n",
+ "        return data\n",
+ "    pathlib.Path.read_bytes=swapping\n",
+ "    try:join_plates(parts,str(d/'k.3mf'),str(d/'k.json'))\n",
+ "    finally:pathlib.Path.read_bytes=real\n",
+ "    assert joined_gcode('k.3mf')==(leading+second).encode(),'A join consumed bytes other than the ones it verified'\n",
+ "    for x in (a,b):x.write_bytes(orig[x])\n",
+ "    must_refuse(lambda:join_plates([parts[0],dict(parts[1],project_sha256='0'*64)],str(d/'m.3mf'),str(d/'m.json')))\n",
+ "    must_refuse(lambda:join_plates(parts[:1],str(d/'n.3mf'),str(d/'n.json')))\n",
+ "print('PASS: a join consumes the verified bytes of each part, in order; a changed or single part refuses')\n",
  "# Relative/absolute E must yield identical retraction evidence, including G92 and layer boundaries.\n",
  "def observed(body):return toolpaths('G90\\nG1 X10 Y10 Z.2 F600\\n; CHANGE_LAYER\\n; FEATURE: Inner wall\\n; printing object X id:0\\n'+body)['process_observation']\n",
  "relative=observed('M83\\nG1 X11 E.125\\nG1 E-.75 F1800\\nG92 E0\\n; CHANGE_LAYER\\nG1 X15 F600\\nG1 E.75 F1800\\nG1 X16 E.125 F600\\n')\n",
@@ -130,8 +153,6 @@ fn controls() -> String {join([
  "    must_refuse(lambda:pose_rows(None))\n",
  "print('PASS: pose conformance in all three print planes and under a bed turn; dropped pose, tilt, mirror (mesh and transform), wrong plan turn and a missing pose refuse')\n",
 ],"")}
-// The readback compares a sliced archive's settings with whatever requirements it is handed; these
-// are fixture values for that comparison, not a print policy.
 fn fixture_settings() -> JsonValue {
  json_object(members:concat(support_settings(p:prototype_support_policy),[
   json_kv(key:"printer_model",value:json_string(s:"Bambu Lab A1 mini")),
@@ -144,8 +165,6 @@ fn fixture_settings() -> JsonValue {
   json_kv(key:"sparse_infill_density",value:json_string(s:"20%"))
  ]))
 }
-// The three declared planes' poses, read through the same emitter the CAD manifest uses, so a
-// control cannot pass against a hand-copied matrix the production route never applies.
 fn pose_fixture() -> JsonValue {
  json_object(members:map([LayOnXY,LayOnXZ,LayOnYZ],plane=>json_kv(key:match plane {LayOnXY=>"XY" LayOnXZ=>"XZ" LayOnYZ=>"YZ"},value:print_pose_json(plane:plane))))
 }

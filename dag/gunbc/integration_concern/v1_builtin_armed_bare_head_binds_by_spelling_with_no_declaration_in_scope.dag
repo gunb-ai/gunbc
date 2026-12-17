@@ -1,40 +1,5 @@
 module gunbc.integration_concern.v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope
 
-// THE CHECKER ACCEPTS A BUILTIN-ARMED BARE HEAD THAT DENOTES NOTHING. Found by royal-ant-594 in the
-// review of #17427 (2026-12-05) and pinned by #17468: a call head that is a bare name, is a member of
-// the checker's builtin spelling set, and has NO declaration in scope is resolved by the checker and
-// refused by nobody until the interpreter reaches the call. `test.claim.imported_seam_builtin_record_witness::the_bare_seam_head_is_resolved_by_the_builtin_arm_not_refused_by_the_frontend`
-// measures the frontend's answer over such a source as `blocking_total == 0`; the refusal
-// ("no host realization for {owner}.{func_name} ({primitive_name})", read by its formatter: the prefix
-// is the CALL SITE's owner and head, the parenthesized name the recorded primitive) is produced only in
-// `eval_call` (src/v1/stage0/src/v1_interpreter.rs), and only for a head whose primitive the host table
-// declines -- a host-realized one silently ANSWERS from the record instead. This is the v1 counterpart of
-// the v2 ambient tables #17423 deleted: a name bound by membership in a spelling list rather than to the
-// unique declaration that carries it.
-//
-// WHY IT IS A FORK AND NOT A MISSING NAME. Two authorities answer the same question -- "what does this
-// bare head denote". `v1.compiler.infer_method::builtin_function_registry`, read through
-// `builtin_signature` by `bare_call_non_declaration_binding`, answers it by MEMBERSHIP IN A SPELLING SET:
-// a leaf name present in that `Map<String, BuiltinSignature>` denotes that builtin.
-// `v1.compiler.infer_lookup::census_declaration_identity` answers it by the DECLARATION CENSUS: the
-// declaration in scope whose leaf name is this, one provider or none. The census's answer does not decide
-// the question -- the spelling set's does. Where the census answers `Absent`, the `BuiltinFunction` arm of
-// `call_target_for_direct_call` still resolves the head, to
-// `BuiltinCallableResolved { primitive_name: func_name, declared: none }`; the census is consulted only to
-// fill `projected_from` when it happens to have an answer. So the same bare head denotes a builtin to the
-// checker and nothing at all to the census, both verdicts stand, and nothing keeps them in agreement
-// except that one of them is asked first. The record's completeness -- whether `projected_from` is
-// present -- is the ONLY thing that separates this head from the same head with its declaration imported,
-// and both are clean compiles, so nothing at the frontend can tell the two apart.
-//
-// THE SEMANTIC HOME is the declaration census and one-provider identity: a bare head means the unique
-// declaration that carries the name, or it is a compile refusal. The nodes that own that switch-over are
-// `declaration-identity-switchover` and `v1-one-type-checker`, carried as rows of
-// #gunbc.roadmap.roadmap_authority::declared_roadmap_nodes. This row asserts the fork and the home, not
-// the route: whether the repair is the checker refusing an un-censused builtin head or the builtin arm
-// ceasing to be an independent answer is the switch-over's call, taken with the v1-one-type-checker
-// consolidation. Recorded, not fixed here: this PR changes no source, and the row's disposition is Open.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.types { CommitSha }
@@ -43,18 +8,13 @@ import gunbc.integration_concern {
   v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope_authorities,
 }
 
-// The main revision the finding was made against: the merge of #17427, whose review found it.
 data v1_builtin_armed_bare_head_finding_revision: CommitSha = "bbb4a1423014803424ca484b78b54402fdc217ca"
 
-// The main revision the finding was reproduced against and pinned at: the merge of #17468, which restated
-// the bare-seam control to the ruling and left the frontend half exactly as this row records it.
 data v1_builtin_armed_bare_head_pinning_revision: CommitSha = "5584548f87c29e9450f9eb1bf6393ad97399a889"
 
-// The revision the V2 counterpart of this class was measured and pinned at: the commit that landed PR #17613 on
-// main (e481e99ca79), which carries the plan gunbc.plans.host_seams_realize_by_identity's identity-keyed dynamic
-// seam-decision arm. Its owner ruled there that that arm does NOT decide this class, and a control was added for
-// what the v2 route actually does with a minted call-site identity.
 data v1_builtin_armed_bare_head_v2_counterpart_revision: CommitSha = "e481e99ca7971b16f2c21ed6943841d747862e0c"
+
+data v1_builtin_armed_bare_head_discriminant_sweep_revision: CommitSha = "f595aa9108ccad6d3b9d546ecdfb84e0c74e4ce0"
 
 data v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope: IntegrationConcern = IntegrationConcern {
   identity: "v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope",
@@ -109,6 +69,18 @@ data v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope: 
           ],
         },
         account: "THE V2 COUNTERPART, MEASURED, AND A RULING ON WHO DECIDES IT (stern-ant-257's names_without_imports series, relayed 2026-12-08; recorded by the owner of gunbc.plans.host_seams_realize_by_identity). The datum: a call to a primitive that is PRICED and in the builtin registry's surface names but has NO declaration anywhere is given an identity MINTED at the call site -- the caller's module path plus the spelling -- and the refusal is the interpreter's. Shape: module v2.test.claim.compiler.restored_bridge_run_probe, zero imports, scan_to_eol(s: \"ab\", start: 1), refused as TypeError \"no host realization for v2.test.claim.compiler.restored_bridge_run_probe.scan_to_eol (scan_to_eol)\" (binary 46ed25de62ea2086...), BYTE-IDENTICAL with and without extdeps.languages.rust.emit rust_host_bridge_shapes rows -- which is what an identity-keyed realization inventory predicts, since a minted identity is not the identity any row carries. The v2 route was then asked the same question, and the answer is the same shape rather than a third authority: the identity authority is consulted over the minted path and answers NotAHostRealizedSeam, nothing stands behind the name, and the call refuses with the existing binding-lookup miss located at the callee reference -- never an answer folded from the leaf's spelling, and not the shape-only self-relation refusal either. Pinned by dag/test/claim/host_seam_eval_realization.dag:case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization, which also conjoins the rostered-identity positive so a blanket-refusal arm cannot buy it. THE RULING: the dynamic arm does not decide this class and never routes a minted name through a spelling-keyed table (doing so would be a new by-spelling binder, which both this row's semantic home and the names series forbid); the located diagnostic naming the missing declaration belongs AT THE MINT, and building it is the names series' work, not a done-when of the host-seam plan. That is why this is a sighting on THIS row and not a new row: minting a second row for one class would install exactly the second authority this row exists to remove.",
+      },
+      ConcernSighting {
+        revision: v1_builtin_armed_bare_head_discriminant_sweep_revision,
+        evidence: FreeSemigroup {
+          head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "discriminant_bare_legacy_exception") },
+          tail: [
+            CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "discriminant_waiver_eligible") },
+            CitesDeclaration { declaration: decl_ref(module_path: "std.primitive_projection", decl_name: "primitive_projection_row_for_primitive") },
+            CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "payload_arm_tag_reference_waiver_results") },
+          ],
+        },
+        account: "THE BARE-HEAD SPELLING EXCEPTION, NARROWED (this PR, #17683; names-series ruling). This is the SAME class this row already records -- a bare ambient head that binds by primitive spelling with no declaration in scope, answered by the builtin arm rather than the census. The discriminant-waiver sweep retires the by-spelling infer gate for the empty-record-arm tag probe and folds it onto the ONE resolved DeclarationRef read from the primitive projection (std.primitive_projection::primitive_projection_row_for_primitive(primitive_discriminant)) by v1.compiler.infer::discriminant_waiver_eligible through v1.compiler.infer::payload_arm_tag_reference_waiver_results. Resolution stays honest (no fill of BuiltinCallableResolved.declared, bare projected_from stays Absent), but the legacy bare ambient discriminant head is kept working by an EXPLICIT, VISIBLE exception arm v1.compiler.infer::discriminant_bare_legacy_exception. THE ARM: RuntimePrimitiveCall { primitive_name, projected_from: Absent } admitted ONLY when primitive_name == the primitive projection row's decl_name (primitive_projection_row_for_primitive(primitive_discriminant).declaration) AND the structural scope conditions already hold (exactly one actual, an empty record literal, a waiver-listed bare arm). THE POPULATION, HONESTLY STRUCTURAL NOT A SITE LIST: it is exercised today by the bare discriminant sites in src/v2/std/compilers/target_model.dag, but the bound is the SHAPE, so any OTHER bare head meeting that shape is also admitted until removal. THE BOUND IT DOES NOT CROSS: it never feeds .declared or projected_from, callee_is_std_reflection_discriminant stays false on this shape, and a homonym or local binding never produces a RuntimePrimitiveCall so the arm cannot admit them -- the population-C admission is spelling, visibly, not a resolved declaration (the same seed-naming-its-own-primitive carve-out as the builtin registry key and the emit bridge row). It is NOT rung_drop: the pre-existing by-spelling waiver is being NARROWED, not a guarantee held and dropped. REMOVAL TRIGGER: the follow-on routing PR qualifies the target_model.dag bare discriminant sites to std.reflection.discriminant and DELETES discriminant_bare_legacy_exception in that same change (the deletion is the trigger's completion); at latest import-cut PR 7 under gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06. This PR adds no new spelling-keyed authority and routes no sites; the emit-route discriminant gate keyed on the primitive spelling (target_is_runtime && func == \"discriminant\" in v1.compiler.emit_rust, at 05_emit_rust.dag:14684) is a separate named remaining site that #17565 does NOT retire (it still keys on the primitive spelling at #17565 head 422cefe7c2). ITS REMOVAL TRIGGER (a PR number is not a trigger; the trigger is the fold): fold it onto the SAME predicate v1.compiler.infer::callee_is_std_reflection_discriminant in a follow-up PR once #17565 has landed the qualified-identity emit realization, at the latest import-cut PR 7 under gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06; not folded here.",
       },
     ],
   },

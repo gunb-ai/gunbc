@@ -1,0 +1,20 @@
+module gunbc.planning.piece.fleet_operating_envelope_selection
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, changes, creates, seed_tests, owed_tests }
+
+data fleet_operating_envelope_selection: Piece = Piece {
+  id: pid(s: "fleet-operating-envelope-selection"),
+  identity: minted(s: "rn_79HT41WVNA86SJWXN7C705698X"),
+  owner: FleetOwner,
+  name: "Each host's fan duties with its caps are one std.decision selection",
+  produces: [changes(module_path: "product.fleet_operating_point", decl_name: "fleet_operating_point_selection"), creates(module_path: "test.claim.fleet.operating_envelope_selection_witness")],
+  delivers: [],
+  needs: [],
+  checks: [
+    owed_tests(module_path: "test.claim.fleet.operating_envelope_selection_witness"),
+    seed_tests(module_path: "test.claim.realization_selection_witness", anchor: "fleet_operating_point_refuses_under_modeled_subject"),
+    seed_tests(module_path: "test.claim.fleet.fleet_fan_tier_policy_witness", anchor: "w_srv3_holds_tier_two_at_22_and_46_percent_and_selects_1500_megahertz"),
+    seed_tests(module_path: "test.claim.fleet.fleet_fan_tier_policy_witness", anchor: "w_srv1_derives_its_duties_and_refuses_a_cap_on_the_unrated_cooler"),
+    seed_tests(module_path: "test.claim.fleet.fleet_fan_tier_policy_witness", anchor: "w_an_observed_duty_is_held_to_its_own_group_ceiling"),
+  ],
+}

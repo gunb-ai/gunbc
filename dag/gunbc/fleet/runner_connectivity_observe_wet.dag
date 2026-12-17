@@ -19,11 +19,6 @@ import gunbc.fleet.fleet_runner_connectivity {
   github_organization_ref, runner_connectivity_observation_lines,
 }
 
-// OBSERVE ONLY. This entry reads the organization roster over the typed REST route under the run's federated
-// identity and records, per committed slot, how many live and dead JIT registrations the roster joins to it. It
-// mutates nothing, is bound to no timer and no CI job, and its consumer is PR 2's restart leg (the runner
-// connectivity reconcile), which reads this receipt's observation before deciding any restart. The per-slot
-// MainPID leg is read by the ObserveRunnerLocalState realization over FleetSsh, not here.
 data runner_connectivity_observe_receipt_path: String = "artifacts/runner-connectivity-observe-receipt.txt"
 
 fn runner_connectivity_observe_wet() -> ProcessExit
@@ -43,7 +38,6 @@ fn runner_connectivity_observe_wet() -> ProcessExit
   }
 }
 
-// THE KEY IS REMOVED ON EVERY ARM, as in the lost-boot sweep; the token reads the roster and nothing else.
 fn observe_under_staged_key(wif: Secret, key_path: NonEmptyStr) -> ProcessExit
   uses net: Network
   admit_callers: [decl_ref(module_path: "gunbc.fleet.runner_connectivity_observe_wet", decl_name: "runner_connectivity_observe_wet")]

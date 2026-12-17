@@ -7,18 +7,13 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_count,
   selector_classes,
   severity_blocking,
-  cmp_at_least
+  cmp_at_least,
+  measure_occurrences
 }
 import std.types { String, Bool, Int }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-// PORT NOTE (exactness): the original blocking_of_class applied census_blocking_rows FIRST, then
-// census_rows_of_class -- so the count is BLOCKING rows of the class. The faithful mirror is
-// selector_classes([class], severity_blocking()). The census-ran obligation is carried by the route's
-// fail-closed outcome (unrunnable -> typed refusal/UNOBSERVED, never HELD), which the original's
-// `CensusNotRunnable => -1` sentinel enforced.
 
 data forged_mint_instances_source: String = "module probe_flex_mint_instances\nimport product.fabric.flex_vast_shadow { flex_mint_complete_instances, FlexInstancesStanding }\nfn forged() -> FlexInstancesStanding {\n  flex_mint_complete_instances(rows: [], total: 0)\n}\n"
 
@@ -33,8 +28,8 @@ test fn w_RED_a_foreign_call_to_the_complete_instance_mint_refuses() -> CompileF
     single_module_fixture(inline_fixture_module(forged_mint_instances_source)),
     selector_classes(["ConstructorCallAdmissionRefused"], severity_blocking()),
     cmp_at_least(),
-    1
-  )
+    1,
+  measure: measure_occurrences())
 }
 
 test fn w_RED_a_foreign_call_to_the_complete_charge_mint_refuses() -> CompileFixtureRow {
@@ -42,8 +37,8 @@ test fn w_RED_a_foreign_call_to_the_complete_charge_mint_refuses() -> CompileFix
     single_module_fixture(inline_fixture_module(forged_mint_charges_source)),
     selector_classes(["ConstructorCallAdmissionRefused"], severity_blocking()),
     cmp_at_least(),
-    1
-  )
+    1,
+  measure: measure_occurrences())
 }
 
 test fn w_RED_a_foreign_call_to_flex_release_admit_refuses() -> CompileFixtureRow {
@@ -51,8 +46,8 @@ test fn w_RED_a_foreign_call_to_flex_release_admit_refuses() -> CompileFixtureRo
     single_module_fixture(inline_fixture_module(forged_release_admit_source)),
     selector_classes(["ConstructorCallAdmissionRefused"], severity_blocking()),
     cmp_at_least(),
-    1
-  )
+    1,
+  measure: measure_occurrences())
 }
 
 test fn w_RED_a_foreign_call_past_the_fungibility_screen_refuses() -> CompileFixtureRow {
@@ -60,6 +55,6 @@ test fn w_RED_a_foreign_call_past_the_fungibility_screen_refuses() -> CompileFix
     single_module_fixture(inline_fixture_module(forged_price_fungible_source)),
     selector_classes(["ConstructorCallAdmissionRefused"], severity_blocking()),
     cmp_at_least(),
-    1
-  )
+    1,
+  measure: measure_occurrences())
 }

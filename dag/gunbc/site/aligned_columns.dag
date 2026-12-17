@@ -3,11 +3,6 @@ module gunbc.site.aligned_columns
 import std.types { String, Int, List }
 import std.render_repeat_string_bootstrap { repeat_string }
 
-// Column alignment for gunb.ai's hand-formatted cards.js. This is the deck's formatting policy, not an
-// ECMA-262 form, so it lives with the site and not in extdeps.languages.ecmascript.emit.
-// Column alignment is a property of a table of rows, derived from the cells: a column is as wide as its
-// longest cell and each non-final cell is padded to that width plus the column's gap (the spaces between
-// it and the next cell). The final cell is never padded.
 fn text_width(s: String) -> Int {
   0 + s.length()
 }
@@ -33,11 +28,6 @@ fn aligned_cell(cell: String, column: List<String>, gap: Int) -> String {
 }
 
 fn aligned_row(row: List<String>, table: List<List<String>>, gaps: List<Int>) -> String {
-  // ONE length authority (gunbc.design_argument::single_authority: no nickname fork of an existing operation). The former
-  // site-local `list_length` was an exact re-mint of std.types.list_length<T> and is deleted;
-  // this call consumes the std authority directly, named by module path so the effect join
-  // settles on it without waiting on the flat namespace.
-  // Authority: std.algebra `length` (std.types list_length was its duplicate and is deleted).
   let last = std.algebra.length(xs: row) - 1
   join(map(enumerate(row), pair => if pair.first == last {
     pair.second

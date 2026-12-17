@@ -45,40 +45,6 @@ import gunbc.harness.harness_shell_job {
 }
 import gunbc.process_lifecycle { process_await_reap }
 
-// THE HARNESS TOOL SURFACE, and the rule every disposition below is one instance of:
-// A TOOL'S CONTRACT IS CARRIED IN ITS DECLARED SHAPE, AND ANY LIMIT IT ENFORCES IS REPORTED IN ITS
-// RESULT RATHER THAN INFERRED FROM A TRUNCATED OR MISSING ONE.
-//
-// That rule is not a preference. Every quirk in the relayed harness transcript DCH reviewed was a
-// real semantic of this surface that nothing announced -- a caller that complied with an
-// undocumented working-directory convention by luck, a build killed by a chat-shaped timeout that
-// arrived looking like the build's own failure, a prompt-shaped hang that presented as a timeout.
-// In each case the harness knew the limit and the caller could not see it.
-
-// THE SIX DISPOSITIONS DCH-2 OWES, as one closed coproduct so that a tool result is either an
-// outcome or a NAMED refusal -- never an empty string that the model must guess the meaning of.
-//
-// WorkingDirectoryAbsent: the working directory is part of the call's declared input, so a caller
-// never complies with a convention by accident. An absent one refuses rather than defaulting to
-// wherever the harness process happens to be standing.
-//
-// DurationExceeded: a limit that kills a build is a real refusal and arrives as one, distinguished
-// from the command's own failure by the timeout program's documented 124 exit. A default chosen for
-// a chat turn is the wrong default for a compile, so the limit is per-call and reported.
-//
-// StandardInputRequested: no stdin means anything that prompts hangs until the limit kills it, and
-// the operator sees a timeout rather than a prompt. The tool declares that it supplies no input, so
-// a command that would read stdin gets an immediate typed refusal instead of a slow false timeout.
-//
-// OutputTruncated: a cap that ANNOUNCES itself, so a large result is distinguishable from a
-// complete one. Adopted deliberately from the reviewed prior art, which had this right.
-//
-// EditMatchCount: zero or several matches refuse rather than patching the first. Construction over
-// validation, and also adopted rather than reinvented.
-//
-// ContextWindowExhausted: a full window is a typed refusal, not a turn that begins to fail.
-// Compaction is a later capability; without this disposition, exhaustion presents to the operator
-// as the model quietly getting worse, which is the failure that cannot be debugged from outside.
 type HarnessToolDisposition
   = WorkingDirectoryAbsent { path: String }
   | DurationExceeded { limit_seconds: Int }
@@ -116,8 +82,6 @@ fn harness_disposition_text(d: HarnessToolDisposition) -> String {
   }
 }
 
-// AN OUTCOME CARRIES ITS OWN TRUNCATION STANDING, so "complete" is a claim the result makes rather
-// than an assumption the reader brings.
 type HarnessOutputStanding
   = OutputComplete
   | OutputTruncated { retained_bytes: Int, total_bytes: Int }
@@ -172,8 +136,6 @@ type HarnessToolStep {
   outcome: HarnessToolOutcome
 }
 
-// THE EXECUTION ENVIRONMENT THE TOOLS RUN IN, declared per call rather than inherited.
-// jobs / wait_pace are the attempt's shell-job resource set (see gunbc.harness.harness_shell_job).
 type HarnessToolEnvironment {
   working_directory: FilePath
   timeout_program: FilePath
@@ -183,12 +145,6 @@ type HarnessToolEnvironment {
   validation: HarnessValidationRoute
 }
 
-// WHETHER THIS HARNESS OFFERS validate_worktree, AND THE REPOSITORY ROOT ITS COMPUTE ROUTE RESOLVES
-// THE DEPLOYMENT FROM. The tool compiles or tests the snapshot of THIS environment's working
-// directory through gunbc.compute.test_run, which submits it to the compute pool
-// (gunbc.compute.work_provider_local compute_provide, a ComputeBuildPool grant, its own unit and
-// memory cap). A role with no deployment to resolve (probe, review) is not offered the tool, and a
-// call that reaches it anyway is a typed refusal, never a run in this process's own cgroup.
 type HarnessValidationRoute
   = ValidationNotOffered
   | ValidationRoutedTo { repo_root: String }
@@ -210,23 +166,6 @@ fn harness_tool_environment(
   }
 }
 
-// THE TOOL RESULT CARRIES A DECLARED CAP, AND STDOUT IS THE CHANNEL THAT NEEDED ONE. extdeps.gunbc
-// WitnessBin.Run declares stderr_capture: BoundedTail{16384} and reports stderr_truncated with its
-// byte counts -- and declares NOTHING for stdout, which is the channel that actually returns bulk
-// output. So harness_run_command announced truncation for the small channel while pasting the large
-// one into the turn verbatim, and HarnessOutputStanding's own annotation ("a cap that ANNOUNCES
-// itself, so a large result is distinguishable from a complete one") was true of stderr only.
-//
-// MEASURED, NOT ANTICIPATED. A worker ran `cat` on the plan document its brief names. That single
-// tool_result was 162KB of a 170KB request -- five messages, roughly 42k tokens -- and the backend
-// closed the connection without a reply after four minutes (curl 52). Nothing refused: the turn
-// simply stopped, and the operator saw a hang.
-//
-// THE BUDGET IS THE HARNESS'S OWN, NOT THE TRANSPORT'S. Bounding here rather than waiting for a
-// stdout capture policy keeps the cap where the contract that announces it lives, and it is the
-// tool result -- what enters the context -- that must be bounded, which is a different question
-// from how much the transport chose to read. When a stdout policy does land, this stays the
-// narrower of the two rather than being replaced by it.
 data harness_tool_output_budget: CharacterCount = character_count(count: 16384)
 
 type HarnessBoundedToolText {
@@ -630,9 +569,6 @@ fn harness_kill_job(environment: HarnessToolEnvironment, id: String) -> HarnessT
   }
 }
 
-// THE TOOL DECLARATIONS SENT TO THE MODEL. The schema is authored as JSON because that is what the
-// wire member IS -- a JSON Schema document -- and inventing a modelled mirror of JSON Schema to
-// project back into JSON would be a second representation of a specification we do not own.
 fn harness_run_command_schema() -> JsonValue {
   json_object([
     json_kv(key: "type", value: json_string(s: "object")),
@@ -670,9 +606,6 @@ fn harness_tool_use_input_string(block: HarnessWireBlock, member: String) -> Str
   }
 }
 
-// DISPATCH IS TOTAL. An unrecognized name and a missing required member are each their own refusal
-// carrying the offending name, so a malformed call is reported back to the model as a fact it can
-// act on rather than as an empty result it must interpret.
 fn harness_wait_request_from_block(block: HarnessWireBlock) -> HarnessWaitRequest {
   match block {
     WireToolUseBlock { id: _, name: _, input: input } =>
@@ -819,12 +752,6 @@ fn harness_execute_tool_use(
   }
 }
 
-// THE THREE TOOLS THAT ARE DECLARED AND NOT YET REALIZED REFUSE BY NAME, and they are NOT offered
-// to the model until they are. This is the honest shape of a vertical slice: the type carries the
-// four-tool surface DCH-2 specifies so that adding one is a realization rather than a re-modelling,
-// while harness_offered_tools below advertises only what actually runs. A tool advertised but
-// unimplemented would be the worst of both -- the model would plan around a capability that refuses
-// at the moment of use, having already spent the turn.
 fn harness_unimplemented_tool_detail(tool: HarnessTool) -> String {
   join([
     "tool ", harness_tool_wire_name(tool: tool),
@@ -833,17 +760,6 @@ fn harness_unimplemented_tool_detail(tool: HarnessTool) -> String {
   ], "")
 }
 
-// VALIDATION IS A SUBMISSION, AND THE HARNESS IS THE SUBMITTER. gunbc.compute.test_run's two entries
-// snapshot the worktree and hand the work to the compute provider, which reserves a ComputeBuildPool
-// grant and runs the build or test in its own unit under that grant. Reached from a shell command,
-// those entries needed a second full compiler process (`gunbc run`) booted inside the caller's cgroup
-// just to submit; reached here, the submit is a call in the process that already holds the compiler.
-// Whether the pool grants is the provider's typed answer (a refused or held request is a nonzero
-// exit carrying its ending), and no arm of this function runs the work itself.
-//
-// THE DURATION LIMIT HERE IS THE PROVIDER'S, not the shell-job backstop: that limit kills
-// a shell child, and this call has no child to kill. The provider's own bounds (the unit's
-// RuntimeMaxSec and the lease term) end a validation that does not finish.
 fn harness_validate_worktree(environment: HarnessToolEnvironment, repo_root: String, kind: String, target: String) -> HarnessToolOutcome {
   let worktree = environment.working_directory as String
   if kind == "test" {
@@ -892,7 +808,7 @@ fn harness_validate_worktree_schema() -> JsonValue {
       ])),
       json_kv(key: "target", value: json_object([
         json_kv(key: "type", value: json_string(s: "string")),
-        json_kv(key: "description", value: json_string(s: "For test, a bazel target pattern such as //dag/test/claim/<package>/... . For compile, the entry .dag path relative to the worktree.")),
+        json_kv(key: "description", value: json_string(s: "For test, a claim pattern as `gunbc test` reads one -- the declared module path, not the file path -- such as //test/claim/<package>/... or //test/claim/<package>/<module>:all . For compile, the entry .dag path relative to the worktree.")),
       ])),
     ])),
     json_kv(key: "required", value: json_array(elements: [json_string(s: "kind"), json_string(s: "target")])),
@@ -934,8 +850,6 @@ data harness_wait_description: String = "Sleep until any background job finishes
 data harness_job_output_description: String = "Read one finished or running job's output by id from the command table."
 data harness_job_kill_description: String = "Stop a background job and everything it started (its process group)."
 
-// THE SPELLING OF A validate_worktree CALL IN GUIDANCE, derived from the same wire members the schema
-// declares ("kind", "target"), so the prompt cannot teach a call the tool refuses.
 fn harness_validate_worktree_call(kind: String, target: String) -> String {
   join(["validate_worktree {\"kind\": \"", kind, "\", \"target\": \"", target, "\"}"], "")
 }

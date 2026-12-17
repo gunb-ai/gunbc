@@ -1,6 +1,5 @@
 module test.claim.bmc.bmc_netboot_serve_witness
 
-import std.logic { Bool }
 import std.types { NonEmptyStr, Int, String, List }
 import std.algebra { list_append, length }
 import gunbc.provisioning.public_nocloud_seed {
@@ -47,16 +46,6 @@ import gunbc.bmc.bmc_netboot_serve {
   bmc_netboot_prepared_realization,
 }
 
-// THE FIXTURE + TOOL-REALIZATION SIDE of the witness split. The domain gates over the typed
-// staging and its refusals live in dag/test/claim/shell/bmc_netboot_typed_staging_witness.dag;
-// THIS module owns the fixture and the realization boundary: which arm each prepared op lowers
-// to, and what the lowered argv carries. Every assertion here reads ARGV FIELDS -- the program
-// against the builder's own minted identity, the argument count, word membership -- and NONE of
-// them call shell_command_render or search a rendered string: rendering is narration, and
-// searching it for meaning is the scraped-shell anti-pattern this migration deletes. The
-// grub.cfg / user-data assertions below render CONFIGURATION TEXT (a grub.cfg and a cloud-init
-// seed ARE text upstream); that is an emitted artifact, not a shell invocation, and stays.
-
 fn staging_ready_ops(staging: BmcNetbootStaging) -> List<BmcNetbootPreparedOp> {
   match staging {
     BmcNetbootStagingReady { operations: os } => os
@@ -64,8 +53,6 @@ fn staging_ready_ops(staging: BmcNetbootStaging) -> List<BmcNetbootPreparedOp> {
   }
 }
 
-// The realization boundary, applied per prepared op. Order is preserved: the realized list is
-// the staged list in the same order.
 fn realized_all(ops: List<BmcNetbootPreparedOp>) -> List<BmcNetbootOpCommand> {
   fold(ops, init: [], f: (acc, op) =>
     list_append(left: acc, right: [bmc_netboot_prepared_realization(op: op)]))
@@ -95,9 +82,6 @@ fn is_stage(cmd: BmcNetbootOpCommand) -> Bool {
   }
 }
 
-// THE UNION DOES NOT PROJECT: a realized command is one variant or another, and its fields are
-// read by matching, once, here -- so no assertion below pattern-matches and no assertion indexes
-// into an argv position.
 fn argv_program(cmd: BmcNetbootOpCommand) -> String {
   match cmd {
     BmcNetbootOpRunsOnBmc { command: c } => c.program.invocation as String
@@ -160,8 +144,6 @@ type OnBmcWalk {
   last_program: String
 }
 
-// The two on-BMC acts are found by a fold that walks the realized list once -- the first is the
-// provision's opening act, the last its closing one. No indexing.
 fn on_bmc_first_and_last(cmds: List<BmcNetbootOpCommand>) -> OnBmcWalk {
   fold(cmds, init: OnBmcWalk { pos: 0, first_program: "", last_program: "" }, f: (acc, cmd) => {
     let program = argv_program(cmd: cmd)
@@ -186,13 +168,6 @@ test fn srv4_http_boot_entry_targets_bmc() -> Bool {
     && entry.interface_name == "eth2"
 }
 
-// THE SERVED SEED IS THE ADMITTED PUBLIC SEED — asserted against the contract, not against a
-// rendering. srv4's payload is key-only (its committed password hash was deleted, dashboard node
-// adhoc-dfa3a487), so the SAME admit_public_nocloud_seed that governs a site PXE edge binding must
-// admit it here, keyed on the measured srv4 NIC MAC. What the BMC then serves is exactly these
-// bytes: the fleet's keys in canonical (uncommented) form, password authentication off, the
-// account's password locked, NO identity section and NO credential field anywhere, and an
-// instance-id derived from the client MAC — never from a hostname the module wrote itself.
 test fn srv4_bmc_served_seed_carries_fleet_keys() -> Bool {
   match bmc_netboot_user_seed_admission(plan: srv4_bmc_netboot_serve_plan) {
     PublicSeedRefused { findings: f } => false
@@ -210,14 +185,6 @@ test fn srv4_bmc_served_seed_carries_fleet_keys() -> Bool {
   }
 }
 
-// A PLAN MUST INSTALL ITS OWN SUBJECT — THE REFUSAL RED (merry-fox-82's side-chat ask). The client
-// MAC the seed's instance-id is keyed on is derived from the PLAN'S SUBJECT host through
-// gunbc.host.host_network_diagnosis.boot_nic_of — never hard-wired to srv4's interface row. This
-// fixture is the srv4 plan with ONE word changed: subject_host is srv1, a host with no boot-NIC
-// assignment in the inventory. The admission must REFUSE — it cannot name its client, and minting
-// an instance-id from another machine's MAC is exactly the wrong-machine seed the MAC-derived
-// instance-id exists to prevent. And it refuses BEFORE staging: the provisioning for this plan
-// carries no operations, so nothing reaches the wire.
 data foreign_subject_netboot_plan: BmcNetbootServePlan = BmcNetbootServePlan {
   bmc_host: "192.168.1.195",
   serve_port: 8080,
@@ -248,9 +215,6 @@ test fn a_plan_whose_subject_has_no_boot_nic_row_refuses() -> Bool {
     }
 }
 
-// THE PROVISION REALIZES AS TWO ON-BMC COMMANDS, FOUR TRANSFERS, AND THREE STAGED TEXT PUTS --
-// nine acts, the staged list in the same order, and the on-BMC pair at the two ends: the mkdir
-// opens the provision, the serve launch closes it.
 test fn staged_provision_realizes_two_on_bmc_four_transfers_three_staged_puts() -> Bool {
   let plan = srv4_bmc_netboot_serve_plan
   let realized = realized_all(ops: staging_ready_ops(staging: bmc_netboot_provision_staging(plan: plan)))
@@ -263,9 +227,6 @@ test fn staged_provision_realizes_two_on_bmc_four_transfers_three_staged_puts() 
     && walk.last_program == (bmc_netboot_staged_path(plan: plan, name: "busybox") as String)
 }
 
-// THE MKDIR ACTS ON THE BMC WITH THE DERIVED DIRECTORY, AT ARGV GRAIN: the path-resolved applet
-// spelling the module declares, the -p ensure form, and the directory staging derives from the
-// plan's own serve root.
 test fn the_bmc_mkdir_acts_with_the_derived_directory() -> Bool {
   let plan = srv4_bmc_netboot_serve_plan
   let realized = realized_all(ops: staging_ready_ops(staging: bmc_netboot_provision_staging(plan: plan)))
@@ -277,13 +238,6 @@ test fn the_bmc_mkdir_acts_with_the_derived_directory() -> Bool {
         && any(argv_arguments(cmd: cmd), w => w == (bmc_netboot_staged_path(plan: plan, name: "nocloud") as String)))
 }
 
-// THE BMC TRANSPORT COMPOSES ONE RFC 4254 STRING: the same builder the realization lowers to,
-// over the same derived path, through the plan's Dropbear-named SshExec transport, becomes
-// sshpass -e ssh <host-key override posture> <target> <ONE folded command string> -- eight
-// words total, the shared host-key posture carried exactly as the scp push carries it, and the
-// inner program folded INTO the final word, never as a separate `mkdir` word. (The fold is
-// extdeps.exec.command command_over_transport's SshExec arm, cited to IEEE 1003.1-2017 section
-// 2.2.2; the interpretation is the deployment's own determined fact, openbmc_dropbear_interpretation.)
 test fn the_bmc_transport_composes_one_rfc4254_string_for_the_mkdir() -> Bool {
   let plan = srv4_bmc_netboot_serve_plan
   let inner = mkdir_parents_command_at(
@@ -323,9 +277,6 @@ test fn the_scp_transfer_carries_the_shared_ssh_posture() -> Bool {
     && count(filter(cmd.arguments, w => w == "ssh")) == 0
 }
 
-// THE ARM FIELDS ARE THE EXECUTOR'S INPUTS, PAIRED BY DERIVATION: an artifact put transfers THE
-// artifact to THE staged path; a text put stages at the local name derived from its own remote
-// path, carrying the text it will write.
 test fn the_artifact_put_transfers_the_artifact_to_its_staged_path() -> Bool {
   let plan = srv4_bmc_netboot_serve_plan
   let staged = staging_ready_ops(staging: bmc_netboot_provision_staging(plan: plan))
@@ -367,9 +318,6 @@ test fn the_staged_text_put_pairs_its_local_file_with_its_remote_path() -> Bool 
         && string_contains(s: stage_content(cmd: cmd), pattern: "ds=nocloud-net"))
 }
 
-// THE STAGED PUTS CARRY THE RENDERED PAYLOADS, READ FROM THE PREPARED OPS (validated, still
-// semantic) -- so a value the staging would refuse never reaches these assertions. This is the
-// old manifest witness, re-pointed at the staged value it now drives.
 test fn staged_puts_carry_the_rendered_grub_and_seed() -> Bool {
   let plan = srv4_bmc_netboot_serve_plan
   let puts = filter(staging_ready_ops(staging: bmc_netboot_provision_staging(plan: plan)), op =>
@@ -389,9 +337,6 @@ test fn staged_puts_carry_the_rendered_grub_and_seed() -> Bool {
     })
   let seed_ok = fold(puts, init: false, f: (acc, op) =>
     acc || match op.disposition {
-      // THE STAGED SEED CARRIES THE FLEET KEY IN CANONICAL FORM. The comment is stripped on this
-      // route on purpose (the public-seed contract admits keytype+blob only); the blob is what
-      // proves the fleet key made it into the staged bytes.
       BmcNetbootPreparedPutText { remote_path: r, text: t } =>
         string_contains(s: r as String, pattern: "nocloud/user-data") && string_contains(s: t, pattern: "AAAAC3NzaC1lZDI1NTE5AAAAIB5ObOQw+v/Rd5xdurhZpwI9awQNqCWNgFWbZCQsXJfN")
       BmcNetbootPreparedPutArtifact { remote_path: _, local_path: _ } => false

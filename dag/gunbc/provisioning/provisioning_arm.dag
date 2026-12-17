@@ -38,9 +38,6 @@ import gunbc.fleet.site_pxe_edge_converge {
   site_pxe_edge_chain_secure_boot,
 }
 
-// ── Sibling imports (cut 6): ONE block. Each module is another cut-6 work item's file, now on main (S0 swift-wren-451,
-// S3 and S1 the base, S4 deep-ram-338, Secure Boot observation sleek-wolf-212); this PR owns only this module and its witness. ──
-// S0, gunbc.firmware_network_boot_standing (drafted on session/swift-wren-451): the preparation route and the standing a firmware probe answers.
 import gunbc.firmware_network_boot_standing {
   FirmwareNetworkBootPreparationRoute,
   PreparationBlockingOn,
@@ -51,28 +48,19 @@ import gunbc.firmware_network_boot_standing {
   Unobserved,
   Refused,
 }
-// S3, PR #14281: the pinned Ubuntu arm64 network origin an attempt fetches from.
 import gunbc.provisioning.ubuntu_network_origin_observation { UbuntuNetworkOrigin }
-// S4, owner deep-ram-338: the autoinstall seed binding an attempt boots with.
 import gunbc.provisioning.ubuntu_autoinstall_seed { UbuntuAutoinstallSeedBinding, BindingBlocker }
 
-// What the BMC says about presenting virtual media. Evidence the caller observes (the board's BMC
-// firmware capability catalog is its authority); it is never read off a host name.
 type VirtualMediaStanding
   = VirtualMediaAvailable { capability_observation: DeclarationRef }
   | VirtualMediaUnavailable { cause: NonEmptyStr }
   | VirtualMediaUnobserved
 
-// WHICH MACHINE THE ARM COVERS, AS DATA ONLY. The unit identity is carried so a receipt can say whom
-// the attempt was for; no fn in this module matches on it, and the derivation's evidence record has no
-// field a host name could hide in.
 type AttemptBinding {
   unit: UnitKey
   attempt: IntakeAttemptId
 }
 
-// Everything the derivation may consult. Each field is an observation or an admitted sibling record;
-// absence of an origin or a seed is an Optional Absent, which the derivation reports as Unobserved.
 type DeliveryEvidence {
   firmware: FirmwareNetworkBootStanding
   chain: SitePxeEdgeChainPin
@@ -81,12 +69,6 @@ type DeliveryEvidence {
   seed: UbuntuAutoinstallSeedBinding?
 }
 
-// Network boot needs the firmware either already ready or prepared through exactly one named route.
-// Virtual media bypasses the NIC boot path, so its arm carries no firmware field at all.
-// The blocker travels beside the route because they answer different questions (what is in the way vs how
-// to act on it): an arm that kept only the route would be indifferent to WHICH blocker the standing named,
-// so two standings blocked differently but sharing a route would arm identically and an operator could not
-// read from the arm what the preparation is for. Both are copied from the standing, never chosen here.
 type FirmwarePreparation
   = FirmwareAlreadyReady
   | FirmwarePreparedVia { route: FirmwareNetworkBootPreparationRoute, blocking: PreparationBlockingOn }
@@ -109,21 +91,12 @@ type ArmRefusalCause
   | BootDeliveryPlanNotCoherent { cause: BootDeliveryPlanIncoherence }
   | EvidenceNotForThisPlan { axis: PlanEvidenceAxis }
 
-// WHICH JOIN BETWEEN THE EVIDENCE AND THE PLAN FAILED. Evidence arrives independently of the solver's plan,
-// so each observation that names a unit, an attempt or an architecture is compared with the plan's own
-// target and artifact; a mismatch withholds the arm, it is never reconciled in the evidence's favour.
 type PlanEvidenceAxis
   = SeedBoundForOtherUnit
   | SeedBoundForOtherAttempt
   | ChainForOtherArchitecture { chain: Architecture, artifact: Architecture }
   | ShapeForOtherDelivery { delivery: BootArtifactDelivery }
 
-// THE SHAPE OF AN ARM: ONE strategy, fully bound, or a terminal Unobserved/Refused. It is derived from
-// (strategy, evidence) and from nothing else; no attempt or unit identity exists at this type, so the
-// derivation cannot see a host name to select on. There is NO field holding alternates, fallbacks or an
-// ordered list of strategies, and no constructor wraps another shape, so "try PXE, then virtual media"
-// is unwritable. An attempt that cannot proceed is Unobserved or Refused; the next arm is produced by
-// new evidence or a human choosing a strategy, never by this value retrying itself.
 type ArmShape
   = ArmedPxeOrUefiHttp {
       chain: SitePxeEdgePinnedChain
@@ -139,23 +112,11 @@ type ArmShape
   | ArmUnobserved { missing: ArmMissingEvidence }
   | ArmRefused { cause: ArmRefusalCause }
 
-// THE ARM = THE ADMITTED PLAN IT WAS DERIVED FROM + WHAT WAS DERIVED. `plan` carries the solver's delivery
-// parameters, target and artifact to the consumer (Absent exactly when no coherent plan existed). Whom the
-// arm covers is the plan's own subject (`plan_attempt`), never a second field that could disagree with it.
 type ProvisioningArm {
   plan: BootDeliveryPlan?
   shape: ArmShape
 }
 
-// THE DERIVATION. Total over (solution, evidence, attempt). The route is the solver's choice and nothing here
-// picks one: the plan is first ADMITTED (its fields must cohere, so a hand-built plan cannot pass as the
-// solver's), then the arm dispatches on the plan's DELIVERY constructor, which is the route authority, never
-// on one field of it. The evidence can only arm or withhold that route, never re-select it (a PXE plan cannot
-// come out as removable media however much virtual-media evidence exists), and each observation that names a
-// unit, attempt or architecture is joined to the plan's own subject and artifact: another unit's seed, another
-// attempt's claim or another architecture's chain withholds the arm. A solution that planned nothing is a
-// terminal refusal carrying the solver's own cause. The attempt is read only to be compared with the plan's
-// subject, never to select a strategy. No attempt-time fallback: a Refused or Unobserved shape ends the attempt.
 fn provisioning_arm_derive(solution: BootDeliverySolution, evidence: DeliveryEvidence) -> ProvisioningArm {
   match solution {
     BootDeliveryRefused { cause: c } => ProvisioningArm { plan: none, shape: ArmRefused { cause: BootDeliveryNotPlanned { cause: c } } }
@@ -167,8 +128,6 @@ fn provisioning_arm_derive(solution: BootDeliverySolution, evidence: DeliveryEvi
   }
 }
 
-// WHOM THE ATTEMPT COVERS IS THE PLAN'S OWN SUBJECT, read from its target and never supplied beside it, so an
-// attempt cannot disagree with the plan it is derived from.
 fn plan_attempt(plan: BootDeliveryPlan) -> AttemptBinding {
   let subject = boot_delivery_target_subject(target: plan.target)
   AttemptBinding { unit: subject.subject.unit_key, attempt: subject.attempt_id }
@@ -192,7 +151,6 @@ fn arm_shape_derive(plan: BootDeliveryPlan, evidence: DeliveryEvidence) -> ArmSh
   }
 }
 
-// The seed binding is minted for one unit and one intake attempt; it arms only the plan whose subject that is.
 fn seed_axis_mismatch(plan: BootDeliveryPlan, seed: UbuntuAutoinstallSeedBinding) -> PlanEvidenceAxis? {
   let subject = boot_delivery_target_subject(target: plan.target)
   if seed.unit_key != subject.subject.unit_key {
@@ -265,14 +223,6 @@ fn provisioning_arm_attempt(arm: ProvisioningArm) -> AttemptBinding? {
   }
 }
 
-// THE CONSUMER THAT MUST EXIST. An arm is only a statement of what one boot attempt WOULD do; nothing
-// in this module runs it. The executing route is work item S9 (node://adhoc-9cc8b205-64b), which owns
-// `network_boot_arm_actuator_steps` in gunbc.provisioning.network_boot_actuation. That name is coined
-// by operator-side decision, not read off an existing module; S9 must build its steps from
-// gunbc.nbd_proxy_virtual_media_install's OsInstallActuatorStep / os_install_actuator_steps rather
-// than a second step vocabulary. Discharge-by-name proves ONLY that the declaration exists, never that
-// the arm's shape is exercised end to end (S0 keeps BoundaryInhabitation as a separate carrier for
-// that reason), so this frontier stays DissolutionPending (witnessed) until that name appears, and Fired would still not mean the arm is exercised.
 data provisioning_arm_consumer_frontier: DissolutionCondition = BoundDissolution {
   trigger: DeclarationAppears { ref: provisioning_arm_consumer_ref() },
 }

@@ -1,17 +1,6 @@
 module test.claim.compute.vm_wet_witness
 
-// THE VM PRIMITIVE BY EXECUTION: firecracker booted as the command of a compute seat's unit, on a host that holds
-// the pinned release and guest image under gunbc.compute.vm_host_layout and whose serving account can open
-// /dev/kvm. Each claim boots one VM and asserts the ROUTE its readback came by -- the unit's result, the guest's
-// frame, the drive left zeroed -- so a readback reached by a different mechanism is false here.
-//
-// THE THREE GUEST ENDS: a command that succeeds; one that fails with its own exit; a guest that reboots before the
-// epilogue writes, leaving the drive zeroed. THE FOURTH END IS THE SEAT'S: a VM whose command outlives the seat's work
-// deadline is stopped by the manager at the RuntimeMaxSec= its lease rendered, and the provider's own unit-ending
-// fold (compute_failed_unit_outcome) reads that as WorkLeaseExpired while running -- the same classification a
-// shared-OS seat gets, because the VM is that seat's command. vm_wet_case takes the image as its one supplied
-// boundary so the same route can be driven against other files where the host layout is not installed.
-
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { Bool, Int, List, NonEmptyStr, String, FilePath, EpochSecs }
 import std.nat { Nat }
 import std.optional { Present, Absent }
@@ -43,14 +32,11 @@ import gunbc.compute.vm {
   VmCommandSucceeded, VmCommandFailed, VmGuestNoResult, VmVmmFailed,
 }
 
-// THE SEAT AROUND THE VM: an instance and a layout rooted in the witness's own directory, minted by the production
-// constructors (the same isolated instance gunbc.compute attempt_lifecycle_wet_witness drives), so the unit is
-// launched by compute_run_unit exactly as a provider's seat is. No stop observation: the seat's charge is not in
-// this witness's subject, and the readback is.
 fn vm_wet_instance(root: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "vm-wet" as NonEmptyStr),
     instance_id: "vm-wet" as NonEmptyStr,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: root as FilePath,
     serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
@@ -84,9 +70,6 @@ fn vm_wet_spec(image: VmGuestImage, attempt: String, command: String) -> VmSpec 
   }
 }
 
-// work_seconds is the seat's remaining work time: the lease is supplied as the ledger expiry a seat granted now with
-// that work deadline would carry (deadline + the lease margin), and compute_run_unit renders the unit's start guard
-// and RuntimeMaxSec= from it at its own clock read, exactly as for a provider's seat.
 fn vm_wet_case(image: VmGuestImage, attempt: String, command: String, work_seconds: Int) -> ComputeVmRun {
   vm_wet_case_until(image: image, attempt: attempt, command: command, work_deadline_from_now: work_seconds)
 }
@@ -125,10 +108,6 @@ fn guest_of(run: ComputeVmRun) -> VmReadback? {
   }
 }
 
-// THE OUTCOME THE PROVIDER HANDS ITS CALLER for a VM that ended other than by its command succeeding: the provider's
-// own join of the seat's reading and the guest's readback (compute_vm_verdict, which reads the seat first), so this
-// is the route a caller's outcome comes by and not a re-derivation beside it; a unit that never started carries the
-// outcome the shared split gave it. none: the stage or removal refused, or the command succeeded.
 fn seat_outcome_of(run: ComputeVmRun, identity: String) -> WorkOutcome? {
   match run {
     ComputeVmRan { unit, guest } => match compute_vm_verdict(
@@ -169,16 +148,6 @@ test fn a_vm_command_that_succeeds_reads_back_succeeded() -> Bool { on_host_imag
 test fn a_vm_command_that_fails_reads_back_its_own_exit() -> Bool { on_host_image(body: fails_with_its_exit) }
 test fn a_guest_that_reboots_before_its_epilogue_reads_back_no_result() -> Bool { on_host_image(body: reboots_without_a_result) }
 
-// THE VM THAT OUTLIVES ITS SEAT'S WORK DEADLINE. Five seconds of work time for a command that sleeps a minute: the
-// manager stops the unit at the RuntimeMaxSec= the lease rendered, the VMM goes with its cgroup, the guest never
-// reaches its epilogue (the drive is still zeroed), and the seat's fold reads the ending as WorkLeaseExpired while
-// running. The guest side carries NO VERDICT ON THE COMMAND: the stopped unit's exit is nonzero and the drive holds no
-// frame, which gunbc.compute.vm vm_readback reads as VmVmmFailed -- the readback does not see how the unit ended, by
-// its own contract, and the outcome the caller is handed -- the provider's join, compute_vm_verdict -- is the lease's
-// end and never a VMM failure: a deadline kill reported as "the VMM failed" would misattribute it. REDS (mutations,
-// run against this head): compute_run_vm handing compute_run_unit no lease -- the unit then carries no RuntimeMaxSec=,
-// the command finishes, the guest reads back succeeded; and compute_vm_verdict letting the readback's word win over
-// the seat's lease expiry. Either makes this false.
 fn outlives_its_term(image: VmGuestImage) -> Bool {
   let run = vm_wet_case(image: image, attempt: "vmwet3outlives", command: "sleep 60", work_seconds: 5)
   (match seat_outcome_of(run: run, identity: "vmwet3outlives") {
@@ -192,12 +161,6 @@ fn outlives_its_term(image: VmGuestImage) -> Bool {
 
 test fn a_vm_that_outlives_its_seats_work_deadline_ends_as_an_expired_lease() -> Bool { on_host_image(body: outlives_its_term) }
 
-// A VM SEAT WHOSE LEASE IS ALREADY SPENT AT THE RENDER INSTANT IS NOT STARTED, AND THE CALLER IS TOLD SO IN THE SHARED
-// VOCABULARY. The lease supplied expired its work deadline ten seconds ago (a launcher paused past its seat's term):
-// compute_run_unit submits nothing, and compute_run_vm hands back the outcome compute_unit_run_split gives every seat
-// -- WorkLeaseExpired before launch -- not a VM-specific arm; the staged attempt directory is removed and no guest ran.
-// RED (mutation, run against this head): compute_unit_run_split mapping ComputeUnitLeaseSpentAtLaunch to a launch
-// refusal makes this false.
 fn spent_before_launch(image: VmGuestImage) -> Bool {
   let run = vm_wet_case_until(image: image, attempt: "vmwet4spent", command: "true", work_deadline_from_now: -10)
   (match seat_outcome_of(run: run, identity: "vmwet4spent") {
@@ -208,18 +171,6 @@ fn spent_before_launch(image: VmGuestImage) -> Bool {
 
 test fn a_vm_seat_whose_lease_is_spent_at_launch_is_an_expired_lease_before_launch() -> Bool { on_host_image(body: spent_before_launch) }
 
-// ── a provider's work in the dedicated kernel ────────────────────────────────────────────────────────
-//
-// THE REALIZATION BY EXECUTION: compute_spawn_in_vm_on, the provider's VM seat, given a checkout and the seed binary
-// as a verified blob reading (minted by std.fabric_blob's sole mint), stages both as read-only ext4 drives, boots the
-// guest as the seat's unit and reads the compile's own verdict back from the result drive. The image, the checkout
-// and the binary are the three supplied boundaries; everything between them is the production route. Each claim
-// asserts the route as well as the answer: the log the provider wrote names the realization and the guest's readback.
-
-// THE REPOSITORY AND THE COMMIT THE GUEST'S DRIVE IS THE TREE OF: the checkout the witness is handed, named by its
-// absolute top level (the provider names a checkout by its absolute path), at its own HEAD. The provider stages the
-// source drive by archiving that commit out of that repository (compute_vm_stage_inputs), so the witness supplies the
-// repository and the commit and copies no tree of its own.
 type VmWetSource = VmWetSourceAt { checkout: String, commit: String } | VmWetSourceUnread
 
 fn vm_wet_git_line(instance: HostDashboardInstance, checkout: String, args: List<String>) -> String? {
@@ -246,8 +197,6 @@ fn vm_wet_source_layout(base: ComputeLayout, checkout: String) -> ComputeLayout 
   }
 }
 
-// ONE ATTEMPT THROUGH THE PROVIDER'S VM SEAT, and what it left: the outcome the provider hands its caller and the work
-// log it wrote, which carries the guest's console.
 type VmWetAttempt
   = VmWetAttemptRan { outcome: WorkOutcome, log: String }
   | VmWetAttemptNotRun { reason: String }
@@ -289,12 +238,6 @@ fn vm_wet_routed(log: String) -> Bool {
   log.contains("realization: dedicated-kernel (isolation:fresh-writable-root,dedicated-kernel)")
 }
 
-// A COMPILE IN THE GUEST READS A DRIVE WITH NO REPOSITORY ON IT, so its verdict here is evidence that the compile route
-// needs no workspace root discovered through git: the drive is the commit's archived tree (the claim below), and a
-// route that resolved a root through `.git` would refuse in the guest rather than compile.
-// The reference names the attempt in the seat's exit record, whose hook refuses a reference that is not a safe path
-// segment (gunbc.roadmap.roadmap_attempt_exit_spool compute_attempt_exit_hook), so it carries the entry's base name and
-// never its path.
 fn vm_compile_attempt(image: VmGuestImage, checkout: String, seed: String, entry: String) -> WorkOutcome? {
   match vm_wet_attempt(image: image, checkout_from: checkout, seed: seed, op: CompileEntry { entry: entry as FilePath }, reference: concat("vmwet-compile#", path_basename(path: entry)), grant_gib: 6) {
     VmWetAttemptRan { outcome, log } => if vm_wet_routed(log: log) { Present { value: outcome } } else { none }
@@ -309,8 +252,6 @@ fn compiles_in_the_dedicated_kernel(image: VmGuestImage, checkout: String, seed:
   }
 }
 
-// THE DISCRIMINATING RED BESIDE IT: an entry that does not exist fails the compile INSIDE the guest, so the verdict is
-// the compile's own non-zero exit read from the result drive -- WorkFailed -- and not a refusal of the realization.
 fn a_missing_entry_fails_its_compile_in_the_dedicated_kernel(image: VmGuestImage, checkout: String, seed: String) -> Bool {
   match vm_compile_attempt(image: image, checkout: checkout, seed: seed, entry: "dag/std/no_such_module.dag") {
     Present { value: o } => match o { WorkFailed { identity: _, exit_code: e, log_path: _ } => e != 0  _ => false }
@@ -318,12 +259,6 @@ fn a_missing_entry_fails_its_compile_in_the_dedicated_kernel(image: VmGuestImage
   }
 }
 
-// THE SOURCE DRIVE IS THE COMMIT'S TREE AND CARRIES NO `.git`. Staged from a checkout that has one -- a worktree's
-// `.git` file naming a gitdir on the host, or a clone's directory -- the tree the drive is imaged from holds the
-// tracked roots and no `.git` entry, so the guest cannot hold a pointer to a repository it cannot see
-// (gunbc.recurring_failure_mode dangling_git_pointer_taken_as_a_checkout). The checkout's own `.git` is asserted
-// present, so the claim is over a source that would carry one. RED: the drive staged from the checkout directory, or
-// from a copy of it, which carries the checkout's `.git`.
 fn vm_wet_entry_exists(path: String) -> Bool {
   Filesystem.Read(path: path as FilePath).success || Filesystem.List(path: path).success
 }
@@ -351,7 +286,6 @@ fn the_source_drive_carries_the_commits_tree_and_no_git_link(checkout_from: Stri
   shell.Remove.RecursiveForce(path: root).success && held
 }
 
-// On a serving host: the host layout's image, the provider's own checkout of this head, and the binary built in it.
 data vm_wet_host_checkout: String = "."
 data vm_wet_host_seed: String = "target/release/gunbc"
 

@@ -69,12 +69,14 @@ type ResolvedImport {
   target_module: Node?
 }
 
-type DepEdge {
-  from_module: String
-  to_module: String
+type NamedModuleInput {
+  name: String
+  input: ModuleOccurrenceInput
 }
 
 type ResolveAccum {
+  adjacency: Map<String, List<String>>
+  in_degree_map: Map<String, Int>
   imports_by_name: Map<String, List<ResolvedImport>>
   diagnostics: List<ErrorNode>
 }
@@ -92,35 +94,48 @@ fn resolve_modules_with_occurrence_transport(
   occurrence_transport: OccurrenceTransport
 ) -> ModuleGraph {
   let modules = module_inputs |> map(input =>
-    module_occurrence_input_node(input: input)
+    NamedModuleInput {
+      name: authored_name_at(source_indices: source_indices, node: module_occurrence_input_node(input: input)),
+      input: input
+    }
   )
-
-  let dup_diags = check_duplicate_modules(modules: modules, source_indices: source_indices)
+  let dup_diags = check_duplicate_modules(modules: modules)
 
   let module_index = modules |> fold(init: empty_map(), f: (acc, m) =>
-    map_insert(acc, authored_name_at(source_indices: source_indices, node: m), m)
+    map_insert(acc, m.name, m.input.module)
   )
 
   let export_sets = modules |> fold(init: empty_map(), f: (acc, m) =>
-    let exported = get_exported_names(module: m, source_indices: source_indices)
+    let exported = get_exported_names(module: m.input.module, source_indices: source_indices)
     let exported_set = fold(exported, init: empty_map(), f: (inner_acc, name) => map_insert(inner_acc, name, true))
-    map_insert(acc, authored_name_at(source_indices: source_indices, node: m), exported_set)
+    map_insert(acc, m.name, exported_set)
   )
 
   let resolve_accum = modules |> fold(init: ResolveAccum {
+    adjacency: empty_map(),
+    in_degree_map: empty_map(),
     imports_by_name: empty_map(),
     diagnostics: []
   }, f: (acc, m) =>
     let result = resolve_module_imports(module: m, module_index: module_index, export_sets: export_sets, source_indices: source_indices)
+    let adjacency = result.dependencies |> fold(init: acc.adjacency, f: (edges, dependency) =>
+      adjacency_add_edge(adjacency: edges, from_module: dependency, to_module: m.name)
+    )
     ResolveAccum {
-      imports_by_name: map_insert(acc.imports_by_name, authored_name_at(source_indices: source_indices, node: m), result.resolved_imports),
+      adjacency: adjacency,
+      in_degree_map: map_insert(acc.in_degree_map, m.name, result.dependencies |> count),
+      imports_by_name: map_insert(acc.imports_by_name, m.name, result.resolved_imports),
       diagnostics: concat(acc.diagnostics, result.diagnostics)
     }
   )
   let imports_by_name = resolve_accum.imports_by_name
   let import_diags = resolve_accum.diagnostics
 
-  let topo_result = topological_sort(modules: modules, source_indices: source_indices)
+  let topo_result = topological_sort(
+    module_names: modules |> map(m => m.name),
+    adjacency: resolve_accum.adjacency,
+    in_degree_map: resolve_accum.in_degree_map
+  )
   let topo_diags = match topo_result.cycle_error {
     Present { value: diag } => [diag]
     Absent => []
@@ -130,17 +145,16 @@ fn resolve_modules_with_occurrence_transport(
   let sorted_order_map = sorted_names |> enumerate |> fold(init: empty_map(), f: (acc, pair) =>
     map_insert(acc, pair.second, pair.first)
   )
-  let acyclic_resolved = module_inputs |> flat_map(input =>
-    let m = module_occurrence_input_node(input: input)
-    match map_get(sorted_order_map, authored_name_at(source_indices: source_indices, node: m)) {
+  let acyclic_resolved = modules |> flat_map(m =>
+    match map_get(sorted_order_map, m.name) {
       Present { value: order } =>
-        match map_get(imports_by_name, authored_name_at(source_indices: source_indices, node: m)) {
+        match map_get(imports_by_name, m.name) {
           Present { value: imps } =>
             [ResolvedModule {
-              module: m,
+              module: m.input.module,
               resolved_imports: imps,
               dep_order: order,
-              occurrence_transport: module_occurrence_input_transport(input: input),
+              occurrence_transport: module_occurrence_input_transport(input: m.input),
             }]
           Absent => []
         }
@@ -184,22 +198,25 @@ fn find_module(module_index: Map<String, Node>, path: String) -> Node? {
 }
 
 type ModuleResolveResult {
+  dependencies: List<String>
   resolved_imports: List<ResolvedImport>
   diagnostics: List<ErrorNode>
 }
 
-fn resolve_module_imports(module: Node, module_index: Map<String, Node>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, NewlineIndex>) -> ModuleResolveResult {
-  let local_definition_names = module_items(n: module)
+fn resolve_module_imports(module: NamedModuleInput, module_index: Map<String, Node>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, NewlineIndex>) -> ModuleResolveResult {
+  let local_definition_names = module_items(n: module.input.module)
     |> map(item => get_item_name(item: item, source_indices: source_indices))
     |> fold(init: empty_map(), f: (acc, n) => map_insert(acc, n, true))
-  let results = module_imports(n: module) |> map(imp =>
-    resolve_import(import: imp, module_index: module_index, importing_module: authored_name_at(source_indices: source_indices, node: module), export_sets: export_sets, source_indices: source_indices, local_definition_names: local_definition_names)
+  let results = module_imports(n: module.input.module) |> map(imp =>
+    resolve_import(import: imp, module_index: module_index, importing_module: module.name, export_sets: export_sets, source_indices: source_indices, local_definition_names: local_definition_names)
   )
-  let resolved = results
-    |> filter(r => r.resolved.target_module != none && (r.diagnostics |> count == 0))
+  let found = results |> filter(r => r.resolved.target_module != none)
+  let resolved = found
+    |> filter(r => r.diagnostics |> count == 0)
     |> map(r => r.resolved)
   let diags = results |> flat_map(r => r.diagnostics)
   ModuleResolveResult {
+    dependencies: found |> map(r => r.resolved.module_path),
     resolved_imports: resolved,
     diagnostics: diags
   }
@@ -210,16 +227,6 @@ type ImportResolveResult {
   diagnostics: List<ErrorNode>
 }
 
-// ONE RULE FOR A KERNEL-NAMED TYPE IMPORT. The type environment overlays kernel names above
-// imports (`v1.compiler.infer` `overlay_skips_kernel_name`) while `lookup_binding` can still
-// bind the imported declaration by interned identity. That is two answers for one spelling
-// (gunbc.design_argument::fail_closed silent wrongness; the Optional specimen emitted HeldChoice<present_value>).
-// Unifying the lookups would pick one lie consistently. Refusing the authored import that is
-// not the mint's own declaration is the construction: one spelling, one referent, or a typed
-// refusal at the import. The mint owner (`kernel_mint_declaration_rows`) may still be imported.
-// Names with no mint row are not this wall -- they are the dual-representation population
-// (`carrier_by_spelling` for String). Census before the cut: zero production modules import a
-// non-mint type named Optional; 359 import Optional from std.optional and stay accepted.
 fn module_type_declaration_names(module: Node, source_indices: Map<String, NewlineIndex>) -> Map<String, Bool> {
   let type_names = module_items(n: module)
     |> filter(item => item.module_item_kind == ModuleItemTypeDeclaration)
@@ -381,20 +388,22 @@ fn resolve_import(
   }
 }
 
+fn module_exports_kernel_spellings(module_name: String) -> Bool {
+  module_name == "std.types"
+}
+
 fn get_exported_names(module: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
   let declared_names = module_items(n: module) |> flat_map(item => get_declared_names(item: item, source_indices: source_indices))
   let imported_names = module_imports(n: module)
     |> flat_map(imp => if import_is_all(n: imp) { [] } else { import_specific_names_at(n: imp, source_indices: source_indices) })
-  concat(declared_names, imported_names, map_keys(kernel_type_set))
+  let kernel_names = if module_exports_kernel_spellings(module_name: authored_name_at(source_indices: source_indices, node: module)) {
+    map_keys(kernel_type_set)
+  } else {
+    []
+  }
+  concat(declared_names, imported_names, kernel_names)
 }
 
-// THE NAMES ONE DECLARATION ANSWERS TO: its own authored name and, for a coproduct, each variant's. One
-// derivation for every reader that asks which declaration a spelled name designates -- the export surface
-// above and the declaration-scope walk (v1.compiler.infer realization_names) -- so a scope that realizes
-// declarations by the names a program spells cannot miss a coproduct the program reaches only through its
-// variants (srv1 lab 2026-11-29: Kibibyte = Measure<Memory, Kibi, Nat> spells Memory and Kibi, never Quantity
-// or Scale; the walk keyed by item name alone left both unrealized, and '==' on the measure refused under
-// gunbc run while gunbc compile admitted it).
 fn get_declared_names(item: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
   concat([get_item_name(item: item, source_indices: source_indices)], get_variant_names(item: item, source_indices: source_indices))
 }
@@ -414,17 +423,17 @@ type DuplicateCheckState {
   diagnostics: List<ErrorNode>
 }
 
-fn check_duplicate_modules(modules: List<Node>, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+fn check_duplicate_modules(modules: List<NamedModuleInput>) -> List<ErrorNode> {
   let result = modules |> fold(init: DuplicateCheckState {
     seen_names: empty_map(),
     diagnostics: []
   }, f: fn(state, m) {
-    let m_name = authored_name_at(source_indices: source_indices, node: m)
+    let m_name = m.name
     let is_dup = map_has(m: state.seen_names, key: m_name)
     if is_dup {
       DuplicateCheckState {
         seen_names: state.seen_names,
-        diagnostics: concat(state.diagnostics, [make_error_node(diagnostic: DuplicateModule { name: m_name, span: m.span }, module_name: m_name)])
+        diagnostics: concat(state.diagnostics, [make_error_node(diagnostic: DuplicateModule { name: m_name, span: m.input.module.span }, module_name: m_name)])
       }
     } else {
       DuplicateCheckState {
@@ -435,18 +444,6 @@ fn check_duplicate_modules(modules: List<Node>, source_indices: Map<String, Newl
   })
   result.diagnostics
 }
-
-// A DUPLICATE DECLARATION IS REFUSED BY ONE AUTHORITY: the provider census
-// (v1.compiler.infer census_duplicate_provider_diagnostics), which folds every module node's
-// items keyed by the full authored path (module path + "." + item name) and refuses a path with
-// two DISTINCT providers, emitting one located DuplicateDeclaration per provider so both authoring
-// sites are named. This replaces the former per-module check_duplicate_declarations (03_resolve),
-// which read only one module node's own item list and so could not see the cross-file case (two
-// module nodes sharing a header path). The census subsumes it: intra-module (two items, one node,
-// distinct spans) and cross-file (two nodes, same path) both key to one path with two providers.
-// Cut over at the root with no fallback (no second authority for one fact,
-// gunbc.design_argument::single_authority). DuplicateCheckState above stays: check_duplicate_modules
-// (a distinct fact -- two modules with the same path) still uses it.
 
 type TopoResult {
   sorted: List<String>
@@ -466,37 +463,14 @@ fn topo_sort_key(name: String) -> String {
   if name == "std.types" { "" } else { name }
 }
 
-fn topological_sort(modules: List<Node>, source_indices: Map<String, NewlineIndex>) -> TopoResult {
-  let module_names = modules |> map(m => authored_name_at(source_indices: source_indices, node: m))
-
-  let module_name_set = module_names |> fold(init: empty_map(), f: (acc, name) =>
-    map_insert(acc, name, true)
-  )
-
-  let explicit_edges = modules |> flat_map(m =>
-    module_imports(n: m)
-      |> filter(imp => map_has(m: module_name_set, key: authored_name_at(source_indices: source_indices, node: imp)))
-      |> map(imp => DepEdge { from_module: authored_name_at(source_indices: source_indices, node: imp), to_module: authored_name_at(source_indices: source_indices, node: m) })
-  )
-
-  let adjacency = explicit_edges |> fold(init: empty_map(), f: (acc, edge) =>
-    adjacency_add_edge(adjacency: acc, from_module: edge.from_module, to_module: edge.to_module)
-  )
-
-  let in_degree_map = modules |> fold(init: empty_map(), f: (acc, m) =>
-    let m_name = authored_name_at(source_indices: source_indices, node: m)
-    map_insert(acc, m_name, module_imports(n: m)
-      |> filter(imp => map_has(m: module_name_set, key: authored_name_at(source_indices: source_indices, node: imp)))
-      |> count)
-  )
-
+fn topological_sort(module_names: List<String>, adjacency: Map<String, List<String>>, in_degree_map: Map<String, Int>) -> TopoResult {
   let initial_queue = module_names
     |> filter(name => match map_get(in_degree_map, name) {
       Present { value: 0 } => true
       _ => false
     })
     |> sort_by(name => topo_sort_key(name: name))
-  let module_count = modules |> count
+  let module_count = module_names |> count
 
   let result = kahn_drain(
     queue: initial_queue,
@@ -514,7 +488,6 @@ fn topological_sort(modules: List<Node>, source_indices: Map<String, NewlineInde
     )
     let cycle_members = module_names
       |> filter(name => map_has(m: sorted_set, key: name) == false)
-    let cycle_desc = cycle_members |> join(separator: " -> ")
     TopoResult {
       sorted: result.sorted,
       cycle_error: Present { value: make_error_node(diagnostic: CircularDependency { modules: cycle_members, span: no_span() }, module_name: "") }

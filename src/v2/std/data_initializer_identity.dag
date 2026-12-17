@@ -5,17 +5,8 @@ import std.algebra { list_snoc_item, collection_concat_shape }
 import v2.std.node { named_edge_sort_key, symbol_lexeme, Disj, Arrow, Instantiation, ComputationNode, Conj, Atom, Node }
 import v2.std.node_query { node_labeled_child_edges }
 import v2.std.grammar { node_atom_identity_optional }
-import v2.std.decl_index { DeclFact }
+import v2.std.decl_index { DataItem, DeclFact, FnItem, OtherItem, ServiceItem, TypeItem }
 import std.optional { optional_present, optional_absent, Optional, Present, Absent }
-
-// Resolved parent/arm projection for DataItem rows — qualified_name, module_path, rel_path, and
-// name locator grain (not occurrence identity). Host bridge marshals projection Node trees from
-// typechecked subjects; parse-pool decl_facts rows use PoolDeclarationIdentity only.
-// Authored LitStr values in the initializer (every shape: bare literal, record field, list
-// element, concat argument, string-interp fragment) are attached as named edges whose
-// intern spelling is `v2.std.decl_facts_skeleton` `authored_string_literal_edge_name`
-// so constructor-spelling atom walks stay structural while lexeme-keyed discovery still
-// reads the target atoms. Not `DataInitDecl.literal_fp`.
 
 fn projection_kind_lexeme_optional(node: Node) -> Optional<String> {
   match node.kind {
@@ -57,19 +48,30 @@ fn projection_named_child_atom_lexeme(node: Node, label: String) -> Optional<Str
   }
 }
 
-fn declaration_identity_qualified_name_optional(node: Node) -> Optional<String> {
-  projection_named_child_atom_lexeme(node: node, label: "qualified_name")
+fn projection_reference_path_optional(node: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
+  v2.std.qualified_name.declaration_reference_path_optional(node: node)
 }
 
-fn variant_declaration_parent_qualified_name_optional(node: Node) -> Optional<String> {
-  projection_named_child_atom_lexeme(node: node, label: "parent_qualified_name")
+fn projection_named_child_reference_path_optional(node: Node, label: String) -> Optional<v2.std.qualified_name.QualifiedName> {
+  match projection_named_child_optional(node: node, label: label) {
+    Present { value: child } => projection_reference_path_optional(node: child)
+    Absent => optional_absent()
+  }
+}
+
+fn declaration_identity_qualified_name_optional(node: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
+  projection_named_child_reference_path_optional(node: node, label: "qualified_name")
+}
+
+fn variant_declaration_parent_qualified_name_optional(node: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
+  projection_named_child_reference_path_optional(node: node, label: "parent_qualified_name")
 }
 
 fn variant_declaration_name_optional(node: Node) -> Optional<String> {
   projection_named_child_atom_lexeme(node: node, label: "variant_name")
 }
 
-fn record_constructor_parent_qualified_name_optional(record: Node) -> Optional<String> {
+fn record_constructor_parent_qualified_name_optional(record: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
   match projection_named_child_optional(node: record, label: "constructor_identity") {
     Present { value: ctor } =>
       match projection_named_child_optional(node: ctor, label: "parent_type") {
@@ -123,8 +125,8 @@ fn value_projection_is_not_variant_value(node: Node) -> Bool {
   }
 }
 
-fn resolved_variant_parent_qualified_name_optional(node: Node) -> Optional<String> {
-  projection_named_child_atom_lexeme(node: node, label: "parent_qualified_name")
+fn resolved_variant_parent_qualified_name_optional(node: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
+  projection_named_child_reference_path_optional(node: node, label: "parent_qualified_name")
 }
 
 fn resolved_variant_name_optional(node: Node) -> Optional<String> {
@@ -145,10 +147,7 @@ fn ambiguous_candidate_projection_count(node: Node) -> Int {
 }
 
 type PoolDeclarationIdentity {
-  qualified_name: String
-  name: String
-  module_path: String
-  rel_path: String
+  declaration_identity: v2.std.qualified_name.QualifiedName
 }
 
 type ResolvedDeclarationLocator {
@@ -158,39 +157,17 @@ type ResolvedDeclarationLocator {
   rel_path: String
 }
 
-fn resolved_declaration_locators_equal(
-  a: ResolvedDeclarationLocator,
-  b: ResolvedDeclarationLocator
-) -> Bool {
-  a.qualified_name == b.qualified_name
-    && a.name == b.name
-    && a.module_path == b.module_path
-    && a.rel_path == b.rel_path
-}
 
 type DeclFactLookup
   = DeclFactMissing
   | DeclFactUnique { fact: DeclFact }
   | DeclFactAmbiguous { candidates: List<DeclFact> }
 
-fn decl_fact_module_path_from_qualified_name(fact: DeclFact) -> String {
-  let suffix = concat(".", fact.name)
-  let qn_len = string_length(s: fact.qualified_name)
-  let suffix_len = string_length(s: suffix)
-  if qn_len >= suffix_len
-    && substring(s: fact.qualified_name, start: qn_len - suffix_len, end: qn_len) == suffix {
-    substring(s: fact.qualified_name, start: 0, end: qn_len - suffix_len)
-  } else {
-    ""
-  }
-}
 
-fn pool_declaration_identity_from_fact(fact: DeclFact) -> PoolDeclarationIdentity {
-  PoolDeclarationIdentity {
-    qualified_name: fact.qualified_name,
-    name: fact.name,
-    module_path: decl_fact_module_path_from_qualified_name(fact: fact),
-    rel_path: fact.rel_path,
+fn pool_declaration_identity_from_fact(fact: DeclFact) -> Optional<PoolDeclarationIdentity> {
+  match decl_fact_qualified_path_optional(fact: fact) {
+    Absent => optional_absent()
+    Present { value: carrier } => optional_present(value: PoolDeclarationIdentity { declaration_identity: carrier })
   }
 }
 
@@ -198,32 +175,40 @@ fn pool_declaration_identities_equal(
   a: PoolDeclarationIdentity,
   b: PoolDeclarationIdentity
 ) -> Bool {
-  a.qualified_name == b.qualified_name
-    && a.name == b.name
-    && a.module_path == b.module_path
-    && a.rel_path == b.rel_path
+  a.declaration_identity == b.declaration_identity
 }
 
 fn decl_fact_matches_pool_declaration_identity(
   fact: DeclFact,
   identity: PoolDeclarationIdentity
 ) -> Bool {
-  pool_declaration_identities_equal(
-    a: pool_declaration_identity_from_fact(fact: fact),
-    b: identity
-  )
+  match decl_fact_qualified_path_optional(fact: fact) {
+    Absent => false
+    Present { value: held } => held == identity.declaration_identity
+  }
 }
 
-fn decl_fact_lookup_by_qualified_name(qn: String, facts: List<DeclFact>) -> DeclFactLookup {
+fn decl_fact_qualified_path_optional(fact: DeclFact) -> Optional<v2.std.qualified_name.QualifiedName> {
+  match projection_named_child_optional(node: fact.node, label: "declaration_identity") {
+    Present { value: ident } => declaration_identity_qualified_name_optional(node: ident)
+    Absent => optional_absent()
+  }
+}
+
+fn decl_fact_lookup_by_qualified_path(path: v2.std.qualified_name.QualifiedName, facts: List<DeclFact>) -> DeclFactLookup {
   fold(facts, init: DeclFactMissing, f: fn(acc, fact) {
-    if fact.qualified_name != qn {
-      acc
-    } else {
-      match acc {
-        DeclFactMissing => DeclFactUnique { fact: fact }
-        DeclFactUnique { fact: first } => DeclFactAmbiguous { candidates: list_snoc_item(xs: list_snoc_item(xs: std.algebra.Empty, item: first), item: fact) }
-        DeclFactAmbiguous { candidates: xs } => DeclFactAmbiguous { candidates: list_snoc_item(xs: xs, item: fact) }
-      }
+    match decl_fact_qualified_path_optional(fact: fact) {
+      Absent => acc
+      Present { value: held } =>
+        if held != path {
+          acc
+        } else {
+          match acc {
+            DeclFactMissing => DeclFactUnique { fact: fact }
+            DeclFactUnique { fact: first } => DeclFactAmbiguous { candidates: list_snoc_item(xs: list_snoc_item(xs: std.algebra.Empty, item: first), item: fact) }
+            DeclFactAmbiguous { candidates: xs } => DeclFactAmbiguous { candidates: list_snoc_item(xs: xs, item: fact) }
+          }
+        }
     }
   })
 }
@@ -249,8 +234,8 @@ fn decl_fact_lookup_by_pool_declaration_identity(
   })
 }
 
-fn decl_fact_optional_by_qualified_name(qn: String, facts: List<DeclFact>) -> Optional<DeclFact> {
-  match decl_fact_lookup_by_qualified_name(qn: qn, facts: facts) {
+fn decl_fact_optional_by_qualified_path(path: v2.std.qualified_name.QualifiedName, facts: List<DeclFact>) -> Optional<DeclFact> {
+  match decl_fact_lookup_by_qualified_path(path: path, facts: facts) {
     DeclFactUnique { fact: fact } => optional_present(value: fact)
     DeclFactMissing => optional_absent()
     DeclFactAmbiguous { candidates: _ } => optional_absent()
@@ -289,6 +274,26 @@ fn decl_fact_lookup_candidate_count(lookup: DeclFactLookup) -> Int {
   }
 }
 
+fn decl_fact_lookup_unique_optional(lookup: DeclFactLookup) -> Optional<DeclFact> {
+  match lookup {
+    DeclFactUnique { fact: fact } => optional_present(value: fact)
+    DeclFactMissing => optional_absent()
+    DeclFactAmbiguous { candidates: _ } => optional_absent()
+  }
+}
+
+fn decl_fact_lookup_first_candidate(lookup: DeclFactLookup) -> Optional<DeclFact> {
+  match lookup {
+    DeclFactAmbiguous { candidates: cands } =>
+      match std.algebra.list_head(xs: cands) {
+        Present { value: first } => optional_present(value: first)
+        Absent => optional_absent()
+      }
+    DeclFactMissing => optional_absent()
+    DeclFactUnique { fact: _ } => optional_absent()
+  }
+}
+
 fn data_initializer_is_constructor_resolution_refused_projection(node: Node) -> Bool {
   match projection_kind_lexeme_optional(node: node) {
     Present { value: k } => k == "DataInitializerConstructorResolutionRefusedProjection"
@@ -310,7 +315,7 @@ fn data_initializer_is_plain_record_projection(node: Node) -> Bool {
   }
 }
 
-fn plain_record_parent_qualified_name_optional(record: Node) -> Optional<String> {
+fn plain_record_parent_qualified_name_optional(record: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
   match projection_named_child_optional(node: record, label: "parent_type") {
     Present { value: parent } => declaration_identity_qualified_name_optional(node: parent)
     Absent => optional_absent()
@@ -328,5 +333,185 @@ fn data_initializer_is_nullary_projection(node: Node) -> Bool {
   match projection_kind_lexeme_optional(node: node) {
     Present { value: k } => k == "DataInitializerNullaryProjection"
     Absent => false
+  }
+}
+
+type ProjectionNamedChild
+  = ProjectionChildUnique { node: Node }
+  | ProjectionChildMissing
+  | ProjectionChildDuplicated { count: Int }
+
+fn projection_named_child_count(node: Node, label: String) -> Int {
+  fold(node_labeled_child_edges(node: node), init: 0, f: fn(acc, e) {
+    if named_edge_sort_key(e: e) == label {
+      acc + 1
+    } else {
+      acc
+    }
+  })
+}
+
+fn projection_named_child_first(node: Node, label: String) -> Optional<Node> {
+  fold(node_labeled_child_edges(node: node), init: optional_absent(), f: fn(acc, e) {
+    match acc {
+      Present { value: _ } => acc
+      Absent =>
+        if named_edge_sort_key(e: e) == label {
+          optional_present(value: e.target)
+        } else {
+          optional_absent()
+        }
+    }
+  })
+}
+
+fn projection_named_child(node: Node, label: String) -> ProjectionNamedChild {
+  let count = projection_named_child_count(node: node, label: label)
+  if count == 0 {
+    ProjectionChildMissing
+  } else if count == 1 {
+    match projection_named_child_first(node: node, label: label) {
+      Present { value: target } => ProjectionChildUnique { node: target }
+      Absent => ProjectionChildMissing
+    }
+  } else {
+    ProjectionChildDuplicated { count: count }
+  }
+}
+
+fn projection_child_is_unique(child: ProjectionNamedChild) -> Bool {
+  match child {
+    ProjectionChildUnique { node: _ } => true
+    ProjectionChildMissing => false
+    ProjectionChildDuplicated { count: _ } => false
+  }
+}
+
+fn projection_unique_child_atom_lexeme(node: Node, label: String) -> Optional<String> {
+  match projection_named_child(node: node, label: label) {
+    ProjectionChildUnique { node: child } => projection_atom_lexeme_optional(node: child)
+    ProjectionChildMissing => optional_absent()
+    ProjectionChildDuplicated { count: _ } => optional_absent()
+  }
+}
+
+fn projection_unique_child_reference_path_optional(node: Node, label: String) -> Optional<v2.std.qualified_name.QualifiedName> {
+  match projection_named_child(node: node, label: label) {
+    ProjectionChildUnique { node: child } => projection_reference_path_optional(node: child)
+    ProjectionChildMissing => optional_absent()
+    ProjectionChildDuplicated { count: _ } => optional_absent()
+  }
+}
+
+fn projection_unique_child_chain_atom_lexeme(
+  node: Node,
+  outer_label: String,
+  inner_label: String
+) -> Optional<String> {
+  match projection_named_child(node: node, label: outer_label) {
+    ProjectionChildUnique { node: child } => projection_unique_child_atom_lexeme(node: child, label: inner_label)
+    ProjectionChildMissing => optional_absent()
+    ProjectionChildDuplicated { count: _ } => optional_absent()
+  }
+}
+
+fn unique_record_constructor_parent_qualified_name_optional(record: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
+  match projection_named_child(node: record, label: "constructor_identity") {
+    ProjectionChildUnique { node: ctor } =>
+      match projection_named_child(node: ctor, label: "parent_type") {
+        ProjectionChildUnique { node: parent } => projection_unique_child_reference_path_optional(node: parent, label: "qualified_name")
+        _ => optional_absent()
+      }
+    _ => optional_absent()
+  }
+}
+
+fn unique_record_constructor_variant_name_optional(record: Node) -> Optional<String> {
+  match projection_named_child(node: record, label: "constructor_identity") {
+    ProjectionChildUnique { node: ctor } =>
+      match projection_named_child(node: ctor, label: "constructor") {
+        ProjectionChildUnique { node: variant } => projection_unique_child_atom_lexeme(node: variant, label: "variant_name")
+        _ => optional_absent()
+      }
+    _ => optional_absent()
+  }
+}
+
+fn unique_resolved_variant_parent_qualified_name_optional(node: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
+  projection_unique_child_reference_path_optional(node: node, label: "parent_qualified_name")
+}
+
+fn unique_resolved_variant_name_optional(node: Node) -> Optional<String> {
+  projection_unique_child_atom_lexeme(node: node, label: "variant_name")
+}
+
+fn unique_plain_record_parent_qualified_name_optional(record: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
+  match projection_named_child(node: record, label: "parent_type") {
+    ProjectionChildUnique { node: parent } => projection_unique_child_reference_path_optional(node: parent, label: "qualified_name")
+    _ => optional_absent()
+  }
+}
+
+fn unique_record_field_projection_optional(record: Node, label: String) -> Optional<Node> {
+  match projection_named_child(node: record, label: label) {
+    ProjectionChildUnique { node: target } => optional_present(value: target)
+    ProjectionChildMissing => optional_absent()
+    ProjectionChildDuplicated { count: _ } => optional_absent()
+  }
+}
+
+fn projection_named_child_is_unique_at(node: Node, label: String) -> Bool {
+  projection_child_is_unique(child: projection_named_child(node: node, label: label))
+}
+
+type DataInitializerProjectionRow
+  = ProjectionRowAdmitted { fact: DeclFact }
+  | ProjectionRowKindNotDataItem { qualified_name: String, item: String }
+  | ProjectionRowKindUnrecognized { qualified_name: String, projection_kind: Optional<String> }
+
+fn projection_node_kind_is_recognised(node: Node) -> Bool {
+  data_initializer_is_record_projection(node: node)
+    || data_initializer_is_plain_record_projection(node: node)
+    || data_initializer_is_nullary_projection(node: node)
+    || data_initializer_is_constructor_resolution_refused_projection(node: node)
+    || data_initializer_is_typechecked_subject_absent_projection(node: node)
+}
+
+fn data_initializer_projection_structural_admit(fact: DeclFact) -> DataInitializerProjectionRow {
+  if !decl_fact_is_data_item(fact: fact) {
+    ProjectionRowKindNotDataItem { qualified_name: fact.qualified_name, item: "not-data-item" }
+  } else if !projection_node_kind_is_recognised(node: fact.node) {
+    ProjectionRowKindUnrecognized {
+      qualified_name: fact.qualified_name,
+      projection_kind: projection_kind_lexeme_optional(node: fact.node)
+    }
+  } else {
+    ProjectionRowAdmitted { fact: fact }
+  }
+}
+
+fn decl_fact_is_data_item(fact: DeclFact) -> Bool {
+  match fact.kind {
+    DataItem => true
+    FnItem => false
+    TypeItem => false
+    ServiceItem => false
+    OtherItem => false
+  }
+}
+
+fn data_initializer_projection_row_for_qualified_path(
+  facts: List<DeclFact>,
+  path: v2.std.qualified_name.QualifiedName
+) -> Optional<DeclFact> {
+  match decl_fact_lookup_by_qualified_path(path: path, facts: facts) {
+    DeclFactUnique { fact: fact } =>
+      match data_initializer_projection_structural_admit(fact: fact) {
+        ProjectionRowAdmitted { fact: admitted } => optional_present(value: admitted)
+        ProjectionRowKindNotDataItem { qualified_name: _, item: _ } => optional_absent()
+        ProjectionRowKindUnrecognized { qualified_name: _, projection_kind: _ } => optional_absent()
+      }
+    DeclFactMissing => optional_absent()
+    DeclFactAmbiguous { candidates: _ } => optional_absent()
   }
 }

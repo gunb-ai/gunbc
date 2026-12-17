@@ -45,7 +45,7 @@ pub fn rust_source_binding(
 pub fn rust_source_type_binding_rows() -> Rc<Vec<Rc<SourceTypeTargetBinding<RustRepresentation>>>> {
     thread_local! {
         static CACHED: Rc<Vec<Rc<SourceTypeTargetBinding<RustRepresentation>>>> = {
-            Rc::new(vec![rust_source_binding("v2.std.node".to_string(), "Symbol".to_string(), RustRepresentation::RustStdString), rust_source_binding("v2.std.node".to_string(), "String".to_string(), RustRepresentation::RustStdString), rust_source_binding("std.host_text".to_string(), "HostText".to_string(), RustRepresentation::RustStdString), rust_source_binding("std.types".to_string(), "Secret".to_string(), RustRepresentation::RustStdString), rust_source_binding("std.integer".to_string(), "Int".to_string(), RustRepresentation::RustI64), rust_source_binding("std.float".to_string(), "Float".to_string(), RustRepresentation::RustF64), rust_source_binding("std.types".to_string(), "Bool".to_string(), RustRepresentation::RustBool), rust_source_binding("std.types".to_string(), "Unit".to_string(), RustRepresentation::RustUnit), rust_source_binding("v2.std.cardinality".to_string(), "Unit".to_string(), RustRepresentation::RustUnit), rust_source_binding("std.types".to_string(), "Bytes".to_string(), RustRepresentation::RustVecU8), rust_source_binding("std.types".to_string(), "Json".to_string(), RustRepresentation::RustSerdeJsonValue)])
+            Rc::new(vec![rust_source_binding("v2.std.node".to_string(), "Symbol".to_string(), RustRepresentation::RustStdString), rust_source_binding("v2.std.node".to_string(), "String".to_string(), RustRepresentation::RustStdString), rust_source_binding("std.host_text".to_string(), "HostText".to_string(), RustRepresentation::RustStdString), rust_source_binding("std.types".to_string(), "Secret".to_string(), RustRepresentation::RustStdString), rust_source_binding("std.integer".to_string(), "Int".to_string(), RustRepresentation::RustI64), rust_source_binding("std.float".to_string(), "Float".to_string(), RustRepresentation::RustF64), rust_source_binding("std.types".to_string(), "Bool".to_string(), RustRepresentation::RustBool), rust_source_binding("std.types".to_string(), "Unit".to_string(), RustRepresentation::RustUnit), rust_source_binding("std.types".to_string(), "Bytes".to_string(), RustRepresentation::RustVecU8), rust_source_binding("std.types".to_string(), "Json".to_string(), RustRepresentation::RustSerdeJsonValue)])
         };
     }
     CACHED.with(|c: &Rc<Vec<Rc<SourceTypeTargetBinding<RustRepresentation>>>>| c.clone())
@@ -92,12 +92,16 @@ pub fn rust_bool_variant_rows(
 pub fn rust_bool_kernel_variant_rows() -> Rc<Vec<Rc<SourceVariantTargetValue<RustRepresentation>>>>
 {
     match (*crate::std_kernel_type_name::kernel_type_name("Bool".to_string())).clone() {
-        KernelTypeNameAdmission::KernelTypeNameAdmitted { kernel_name: k, .. } => {
-            rust_bool_variant_rows(Rc::new(VariantParentKey::VariantParentKernelType {
-                kernel_name: k.clone(),
-            }))
-        }
-        KernelTypeNameAdmission::NotAKernelTypeName { name: _, .. } => Rc::new(vec![]),
+        crate::std_kernel_type_name::KernelTypeNameAdmission::KernelTypeNameAdmitted {
+            kernel_name: k,
+            ..
+        } => rust_bool_variant_rows(Rc::new(VariantParentKey::VariantParentKernelType {
+            kernel_name: k.clone(),
+        })),
+        crate::std_kernel_type_name::KernelTypeNameAdmission::NotAKernelTypeName {
+            name: _,
+            ..
+        } => Rc::new(vec![]),
     }
 }
 
@@ -153,7 +157,7 @@ pub fn checkpoint_row_migration_rows() -> Rc<Vec<Rc<CheckpointRowMigration>>> {
 }), Rc::new(CheckpointRowMigration {
     dag_name: "Unit".to_string(),
     disposition: Rc::new(CheckpointRowDisposition::ProvenUniqueKernelBinding {
-    proof: "Both declarations of Unit (std.types, v2.std.cardinality) have exact rows (RustUnit); what remains is the kernel unit_type mint for empty-conj values, and `()` is a primitive token no use-line can shadow.".to_string(),
+    proof: "std.types Unit has an exact row (RustUnit) and is Unit's ONE home row in std.kernel_spelling, which is the authority this binding keys on: kernel_spelling_holds_home grants (std.types, Unit) and refuses every other declaration of the spelling, so uniqueness is the home roster's fact, not an absence count (the Unit de-fork under one-standard-library deleted v2.std.cardinality's second declaration of Unit, which had no reference anywhere and whose exact binding row went with it); what remains is the kernel unit_type mint for empty-conj values, and `()` is a primitive token no use-line can shadow.".to_string(),
 }),
 }), Rc::new(CheckpointRowMigration {
     dag_name: "Bytes".to_string(),
@@ -317,6 +321,15 @@ pub fn rust_host_option_carrier_declarations() -> Rc<Vec<Rc<DeclarationRef>>> {
     thread_local! {
         static CACHED: Rc<Vec<Rc<DeclarationRef>>> = {
             Rc::new(vec![crate::std_decl_ref::decl_ref("v2.std.diagnostic".to_string(), "Diagnostics".to_string())])
+        };
+    }
+    CACHED.with(|c: &Rc<Vec<Rc<DeclarationRef>>>| c.clone())
+}
+
+pub fn forced_algebra_carrier_declarations() -> Rc<Vec<Rc<DeclarationRef>>> {
+    thread_local! {
+        static CACHED: Rc<Vec<Rc<DeclarationRef>>> = {
+            Rc::new(vec![crate::std_decl_ref::decl_ref("std.algebra".to_string(), "FreeMonoid".to_string()), crate::std_decl_ref::decl_ref("std.algebra".to_string(), "FinitelySupportedFunction".to_string()), crate::std_decl_ref::decl_ref("std.algebra".to_string(), "FinitePowerSet".to_string()), crate::std_decl_ref::decl_ref("std.algebra".to_string(), "PointwisePower".to_string())])
         };
     }
     CACHED.with(|c: &Rc<Vec<Rc<DeclarationRef>>>| c.clone())

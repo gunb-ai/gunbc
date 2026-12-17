@@ -23,8 +23,9 @@ import gunbc.auth.access_token_source { read_supplied_access_token, SuppliedToke
 import gunbc.auth.github_gcp_federation { fleet_secrets_project_id, fleet_secrets_project_number }
 import gunbc.secret_provision_actuator {
   observe_secret_container, create_secret_container, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused, SecretObservationOutcome, SecretContainerCreation,
-  SecretContainerCreated, SecretContainerCreationRefused, SecretContainerCreationOutcomeUnknown,
+  SecretContainerCreated, SecretContainerCreateRejected,
 }
+import std.delivery { Answered, ProvenNotSent, Uncertain }
 import gunbc.auth.gcp_iam_converge { gcp_iam_observe_dedicated_federation, gcp_iam_converge_targets, gcp_iam_converge_grant_set_secrets, grant_set_payload_permissions, iam_converge_service_account, iam_observe_service_account, iam_converge_denied_permissions, same_key_set, cell_preimage, PolicyReading, PolicyObserved, PolicyResourceAbsent, PolicyUnreadable }
 import gunbc.auth.dedicated_federation_provision {
   standing_principal_set,
@@ -35,7 +36,7 @@ import gunbc.auth.gcp_iam_bootstrap_delta { BootstrapDelta, BootstrapObserved, B
 import gunbc.auth.gcp_iam_trust_roots { TrustRootCeremony, IamBootstrapApply, ceremony_trust_root_cells, trust_root_ceremony_entry }
 import extdeps.cloud.gcp.storage
 import extdeps.cloud.gcp.storage { GcsBucketWire }
-import gunbc.auth.gcp_iam_bootstrap_journal { JournalSubject, JournalPoolFirstPublication, JournalBareSecretCreate, JournalMark, JournalElection, JournalClosure, JournalRefusal, JournalDisposal, JournalListing, JournalListed, JournalListingUnreadable, journal_list, journal_mark, journal_mark_outcome, JournalMarkOutcome, JournalMarkRecorded, JournalMarkAlreadyPresent, JournalMarkRefused, journal_listed_consents, journal_has, journal_object_name, journal_mark_named }
+import gunbc.auth.gcp_iam_bootstrap_journal { JournalSubject, JournalPoolFirstPublication, JournalBareSecretCreate, JournalMark, JournalElection, JournalClosure, JournalRefusal, JournalDisposal, JournalNotSent, JournalListing, JournalListed, JournalListingUnreadable, journal_list, journal_mark, journal_mark_outcome, JournalMarkOutcome, JournalMarkRecorded, JournalMarkAlreadyPresent, JournalMarkRefused, journal_listed_consents, journal_has, journal_object_name, journal_mark_named }
 import gunbc.auth.gcp_iam_bootstrap_model {
   iam_bootstrap_journal_bucket, iam_bootstrap_journal_bucket_location, iam_bootstrap_journal_bucket_uniform_access, iam_bootstrap_journal_bucket_public_access_prevention,
   iam_bootstrap_trust_root_tag_key_namespaced, iam_bootstrap_trust_root_tag_value_namespaced, iam_bootstrap_trust_root_tag_key_parent, iam_bootstrap_trust_root_tag_key_short, iam_bootstrap_trust_root_tag_value_short,
@@ -72,30 +73,10 @@ import extdeps.cloud.gcp.error_info { decode_429_error_info, quota_retry_wait_fo
 import gunbc.auth.gcp_operation_wait { gcp_access_change_propagation_attempts, gcp_operation_poll_cadence, gcp_quota_wait_fits_actuation_allowance, OperationWaitDone, iam_deny_create_operation_outcome, operation_wait_refusal }
 import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
 
-// Operator-authorized initial setup. This entry does not forge an app approval or workflow
-// identity. Its credential is never a fallback in the ongoing approval-gated job.
-//
-// ITS RESIDUAL ROLE IS THE FIRST-TIME ROOT BOOTSTRAP ONLY. A subject declared after the root exists --
-// a new secret in any grant set or custody row, a new target's account or pool -- is bound by the
-// bootstrap delta (gunbc.auth.gcp_iam_bootstrap_delta classifies, gunbc.auth.gcp_iam_bootstrap_delta_run
-// files one approval and applies as iam-bootstrap), never by rerunning this ceremony. What only this
-// ceremony writes: the services, the custom roles, the deny policies, the project cells, and the
-// trust roots -- the converge job's and the bootstrap delta job's pools, providers and accounts and
-// who may become each -- none of which iam-bootstrap may touch (gunbc.auth.gcp_iam_bootstrap_model
-// iam_bootstrap_cell_owner: the ceremony folds iam_bootstrap_root_ceremony_bindings and nothing else).
-// Trust is last. Existing mismatched roles, providers and deny policies refuse instead of being
-// adopted or patched; existing foreign policy cells are preserved through the shared reconciler.
 type IamBootstrapStage = BootstrapServices | BootstrapIdentities | BootstrapTrustRootTags | BootstrapRoles | BootstrapDeny | BootstrapAuthorityCleanup | BootstrapCapabilities | BootstrapJournalBucket | BootstrapProbeAuthority | BootstrapPrivilegeReadback | BootstrapProbeCleanup | BootstrapWorkflowTrust
 
 data iam_bootstrap_stage_order: List<IamBootstrapStage> = [BootstrapServices, BootstrapIdentities, BootstrapTrustRootTags, BootstrapRoles, BootstrapJournalBucket, BootstrapDeny, BootstrapAuthorityCleanup, BootstrapCapabilities, BootstrapProbeAuthority, BootstrapPrivilegeReadback, BootstrapProbeCleanup, BootstrapWorkflowTrust]
 
-// A STAGE IS OWED IFF ITS DECLARED POPULATION IS NONEMPTY. THE POPULATIONS THIS PREDICATE READS ARE
-// THE SAME ONES THE STAGES EXECUTE (iam_bootstrap_execute_stage, iam_bootstrap_stage_bindings) AND THE
-// POST-RUN PROOF READS BACK (iam_bootstrap_ceremony_owned_cells) -- one derivation for what a stage
-// owes, what it does, and what must be true afterwards. The claims pin the predicate to the estate:
-// all twelve stages are owed today, so a population going empty (which drops its stage from the run)
-// goes red in test.claim.gcp_iam_bootstrap_population_split_witness rather than silently shrinking a
-// ceremony (the 2026-10-27 shape: 10 of 12 stages, no receipts for the other two, no refusal).
 fn iam_bootstrap_stage_owed(stage: IamBootstrapStage) -> Bool {
   match stage {
     BootstrapServices => count(iam_bootstrap_required_services) > 0
@@ -113,12 +94,6 @@ fn iam_bootstrap_stage_owed(stage: IamBootstrapStage) -> Bool {
   }
 }
 
-// THE FOLDED ROW, DERIVED: the order filtered to the stages with declared work. THE ONLY LITERAL IS
-// iam_bootstrap_stage_order ABOVE, so "the run folded 10 of 12 stages" is no longer expressible -- on
-// 2026-10-27 the run's row and the ceremony's obligations were two lists and only the delta noticed
-// they disagreed. A stage can now leave the run ONLY by its population being genuinely empty, which is
-// what iam_bootstrap_stage_owed computes from the same populations the stages execute and the
-// post-run proof reads back.
 data iam_bootstrap_stages: List<IamBootstrapStage> = filter(iam_bootstrap_stage_order, s => iam_bootstrap_stage_owed(stage: s))
 
 type IamBootstrapProgress { completed: List<IamBootstrapStage>, refusal: String }
@@ -197,27 +172,7 @@ fn iam_bootstrap_ensure_identity(f: DedicatedFederation, own_trust: Bool, token:
   }
 }
 
-// THE BARE-SECRET ROUTE (iam_bootstrap_ensure_bare_secret). The ceremony creates no trust-root secret: the
-// secrets it binds a cell on (iam_bootstrap_bound_secrets) are trust roots, whose containers are their
-// value ceremonies' (custody_container_ceremony), so an absent one refuses and names that ceremony. Every
-// delta-owned secret (a grant set's, a target's) is created bare by the delta apply through this same
-// route, so no recurring identity needs the project-level secretmanager.secrets.create. Bare means no
-// version: the container carries no payload until the mint flow adds one.
-//
-// A CREATE IS JOURNALED ACROSS RUNS AND WORKSPACES, in the durable bootstrap journal
-// (gunbc.auth.gcp_iam_bootstrap_journal, a GCS bucket of gunbai-secrets), never in the checkout: a rerun
-// in another workspace must see the same elections. A GET that answers 404 after an ambiguous create does not establish
-// absence (gunbc.secret_provision_actuator SecretContainerCreation), so the fact that a create may
-// have committed must outlive the run that issued it. Per secret and operation (the bootstrap
-// receipt, or the approved digest for the delta) the journal holds an election written BEFORE CreateSecret, then exactly one of:
-//   closed   -- the container was observed present (after a definite create, or later);
-//   refused  -- the service definitely refused; a new operation may elect again;
-//   disposed -- an explicit operator disposition (iam_bootstrap_custody_create_dispose).
-// An election with none of these is UNRESOLVED and blocks every later automatic create of that
-// secret, even when a later GET answers absent; observing the container present settles it.
 type CustodyContainerObservation = CustodyObservedPresent | CustodyObservedAbsent | CustodyObservationRefused { cause: String }
-
-type CustodyContainerCreateOutcome = CustodyCreated | CustodyCreateRefused { cause: String } | CustodyCreateOutcomeUnknown { cause: String }
 
 type CustodyCreateJournal = CustodyJournalRead { unresolved: List<String> } | CustodyJournalUnreadable { cause: String }
 
@@ -228,11 +183,6 @@ type CustodyContainerStep
   | CustodyContainerRunCeremonyFirst { ceremony: TrustRootCeremony }
   | CustodyContainerRefuse { reason: String }
 
-// WHO MAY CREATE A SECRET'S CONTAINER is a separate fact from who owns a cell on it (side chat on
-// gunbc#14360): IamBootstrapApply owns iam-observe's read cell on the approval-submission MAC key, never
-// the key's creation. A trust-root secret's container is its value ceremony's, the ceremony that binds
-// its other root cells (gunbc.auth.gcp_iam_trust_roots ceremony_trust_root_cells), which creates it with
-// its pinned first version.
 fn custody_container_ceremony(secret: NonEmptyStr) -> TrustRootCeremony? {
   match filter(ceremony_trust_root_cells(), t => (t.secret as String) == (secret as String) && match t.ceremony { IamBootstrapApply => false  _ => true }).first() {
     Present { value: t } => Present { value: t.ceremony }
@@ -240,16 +190,13 @@ fn custody_container_ceremony(secret: NonEmptyStr) -> TrustRootCeremony? {
   }
 }
 
-type CustodyAfterCreate = CustodyReadBack | CustodyCreateRefusedDefinitely { reason: String } | CustodyCreateStops { reason: String }
-
-// ONE OPERATION'S MARKS AS LISTED in the bootstrap journal (gunbc.auth.gcp_iam_bootstrap_journal): a
-// mark is a create-once object, so its presence is the record and its name is its identity.
 type CustodyOperationRecords {
   operation: String
   elected: Bool
   closed: Bool
   refused: Bool
   disposed: Bool
+  notSent: Bool
 }
 
 fn custody_records_of(secret: NonEmptyStr, names: List<String>) -> List<CustodyOperationRecords> {
@@ -260,17 +207,16 @@ fn custody_records_of(secret: NonEmptyStr, names: List<String>) -> List<CustodyO
     closed: journal_has(names: names, subject: JournalBareSecretCreate, resource_key: key, consent: op, mark: JournalClosure),
     refused: journal_has(names: names, subject: JournalBareSecretCreate, resource_key: key, consent: op, mark: JournalRefusal),
     disposed: journal_has(names: names, subject: JournalBareSecretCreate, resource_key: key, consent: op, mark: JournalDisposal),
+    notSent: journal_has(names: names, subject: JournalBareSecretCreate, resource_key: key, consent: op, mark: JournalNotSent),
   })
 }
 
-// A RESOLUTION WITHOUT ITS ELECTION, or an operation that is not a safe identity, makes the journal
-// unreadable, which refuses, rather than settling an election and admitting a re-create.
 fn custody_journal_of(secret: NonEmptyStr, records: List<CustodyOperationRecords>) -> CustodyCreateJournal {
-  let invalid = filter(records, r => !path_segment_is_safe(raw: r.operation) || (!r.elected && (r.closed || r.refused || r.disposed)))
+  let invalid = filter(records, r => !path_segment_is_safe(raw: r.operation) || (!r.elected && (r.closed || r.refused || r.disposed || r.notSent)))
   if count(invalid) > 0 {
     CustodyJournalUnreadable { cause: join(["create journal records close an election that is absent or name an unsafe operation: ", join(map(invalid, r => r.operation), ",")], "") }
   } else {
-    CustodyJournalRead { unresolved: map(filter(records, r => r.elected && !(r.closed || r.refused || r.disposed)), r => r.operation) }
+    CustodyJournalRead { unresolved: map(filter(records, r => r.elected && !(r.closed || r.refused || r.disposed || r.notSent)), r => r.operation) }
   }
 }
 
@@ -298,11 +244,24 @@ fn bootstrap_custody_container_step(secret: NonEmptyStr, o: CustodyContainerObse
   }
 }
 
-fn custody_after_create(secret: NonEmptyStr, c: CustodyContainerCreateOutcome) -> CustodyAfterCreate {
-  match c {
-    CustodyCreated => CustodyReadBack
-    CustodyCreateRefused { cause } => CustodyCreateRefusedDefinitely { reason: join([secret as String, ": bare container creation refused: ", cause], "") }
-    CustodyCreateOutcomeUnknown { cause } => CustodyCreateStops { reason: join([secret as String, ": bare container creation outcome unknown; its election stays unresolved and blocks every later automatic create: ", cause], "") }
+type CustodyCreateProjection
+  = MarkTheElection { mark: JournalMark, outcome_if_written: BareSecretOutcome }
+  | LeaveTheElectionUnresolved { reason: String }
+
+fn custody_create_projection(secret: NonEmptyStr, delivery: SecretContainerCreation, availability: CustodyContainerObservation) -> CustodyCreateProjection {
+  match delivery {
+    Answered { answer: SecretContainerCreated { container: _ }, running: _ } =>
+      match availability {
+        CustodyObservedPresent => MarkTheElection { mark: JournalClosure, outcome_if_written: BareSecretSettled }
+        CustodyObservedAbsent => LeaveTheElectionUnresolved { reason: join([secret as String, ": bare container creation was answered, but the container is not yet visible on readback; the election stays unresolved and no later provisioning rights are granted"], "") }
+        CustodyObservationRefused { cause } => LeaveTheElectionUnresolved { reason: join([secret as String, ": bare container creation was answered, but its readback was refused; the election stays unresolved and no later provisioning rights are granted: ", cause], "") }
+      }
+    Answered { answer: SecretContainerCreateRejected { cause: c }, running: _ } =>
+      MarkTheElection { mark: JournalRefusal, outcome_if_written: bare_secret_refused(reason: join([secret as String, ": bare container creation refused: ", c as String], "")) }
+    ProvenNotSent { cause: c } =>
+      MarkTheElection { mark: JournalNotSent, outcome_if_written: bare_secret_refused(reason: join([secret as String, ": the create request never reached the service and may be re-run: ", c as String], "")) }
+    Uncertain { cause: c } =>
+      LeaveTheElectionUnresolved { reason: join([secret as String, ": bare container creation outcome unknown; its election stays unresolved and blocks every later automatic create: ", c as String], "") }
   }
 }
 
@@ -311,14 +270,6 @@ fn custody_observation_of(o: SecretObservationOutcome) -> CustodyContainerObserv
     SecretContainerObserved { container: _ } => CustodyObservedPresent
     SecretContainerAbsent { project: _, secret_id: _ } => CustodyObservedAbsent
     SecretObservationRefused { cause } => CustodyObservationRefused { cause: cause as String }
-  }
-}
-
-fn custody_create_outcome_of(c: SecretContainerCreation) -> CustodyContainerCreateOutcome {
-  match c {
-    SecretContainerCreated { container: _ } => CustodyCreated
-    SecretContainerCreationRefused { cause } => CustodyCreateRefused { cause: cause as String }
-    SecretContainerCreationOutcomeUnknown { cause } => CustodyCreateOutcomeUnknown { cause: cause as String }
   }
 }
 
@@ -345,12 +296,6 @@ fn custody_journal_close(secret: NonEmptyStr, operations: List<String>, token: S
   })
 }
 
-// THE ONE BARE-CREATE ROUTE, called by the ceremony (its receipt as the operation) and by the bootstrap
-// delta (the approved digest as the operation): elect in the durable journal BEFORE CreateSecret; an
-// unresolved election under any operation blocks every later automatic create, whatever a later GET
-// answers; observing the container present settles it.
-// WHAT THE ONE BARE-CREATE ROUTE ANSWERS: settled is a constructor (review 82849); the ceremony's stage
-// text is rendered from it at the ceremony's call site only.
 type BareSecretOutcome = BareSecretSettled | BareSecretRefused { reason: NonEmptyStr }
 
 fn bare_secret_refused(reason: String) -> BareSecretOutcome {
@@ -369,17 +314,15 @@ fn iam_bootstrap_ensure_bare_secret(secret: NonEmptyStr, operation: String, toke
     CustodyContainerCreateBare => match custody_mark(secret: secret, operation: operation, mark: JournalElection, token: token) {
       JournalMarkRefused { cause } => bare_secret_refused(reason: join([secret as String, ": the create election could not be recorded; no create issued: ", cause as String], ""))
       JournalMarkAlreadyPresent => bare_secret_refused(reason: concat(secret as String, ": this operation already elected a create; it is not issued twice"))
-      JournalMarkRecorded => match custody_after_create(secret: secret, c: custody_create_outcome_of(c: create_secret_container(project: fleet_secrets_project_id, secret_id: secret, token: token))) {
-        CustodyCreateStops { reason } => bare_secret_refused(reason: reason)
-        CustodyCreateRefusedDefinitely { reason } =>
-          if custody_marked(o: custody_mark(secret: secret, operation: operation, mark: JournalRefusal, token: token)) { bare_secret_refused(reason: reason) }
-          else { bare_secret_refused(reason: concat(reason, "; the refusal could not be journaled, so the election stays unresolved")) }
-        CustodyReadBack =>
-          match custody_observation_of(o: observe_secret_container(project: fleet_secrets_project_id, secret_id: secret, token: token)) {
-            CustodyObservedPresent => custody_journal_close(secret: secret, operations: [operation], token: token)
-            CustodyObservedAbsent => bare_secret_refused(reason: concat(secret as String, ": created but not yet visible on readback; the election stays unresolved and no rights are granted"))
-            CustodyObservationRefused { cause } => bare_secret_refused(reason: join([secret as String, ": created but readback refused; the election stays unresolved: ", cause], ""))
-          }
+      JournalMarkRecorded => {
+        let delivery = create_secret_container(project: fleet_secrets_project_id, secret_id: secret, token: token)
+        let availability = custody_observation_of(o: observe_secret_container(project: fleet_secrets_project_id, secret_id: secret, token: token))
+        match custody_create_projection(secret: secret, delivery: delivery, availability: availability) {
+          MarkTheElection { mark: mark, outcome_if_written: outcome } =>
+            if custody_marked(o: custody_mark(secret: secret, operation: operation, mark: mark, token: token)) { outcome }
+            else { bare_secret_refused(reason: concat(secret as String, ": the create's journal mark could not be recorded, so its election stays unresolved")) }
+          LeaveTheElectionUnresolved { reason: reason } => bare_secret_refused(reason: reason)
+        }
       }
     }
   } }
@@ -392,10 +335,6 @@ fn iam_bootstrap_ensure_custody_container(secret: NonEmptyStr, token: Secret) ->
   }
 }
 
-// THE ONLY RETIREMENT OF AN UNRESOLVED CREATE THAT NO OBSERVATION SETTLES: an operator names the
-// secret and the operation, having established out of band that the create did not commit, and the
-// disposition is a create-once journal mark. It refuses for an unsafe operation, an election that does
-// not exist, or one already closed, refused or disposed. The operator's token reaches the journal.
 fn iam_bootstrap_custody_create_dispose() -> ProcessExit {
   let secret = actions_variable_trimmed(name: "GUNBC_IAM_BOOTSTRAP_CUSTODY_SECRET")
   let op = actions_variable_trimmed(name: "GUNBC_IAM_BOOTSTRAP_CUSTODY_OPERATION")
@@ -434,7 +373,6 @@ fn iam_bootstrap_ensure_role(role: IamBootstrapRole, token: Secret) -> String {
   }
 }
 
-// EVERY DECLARED DENY POLICY, in order; the first refusal stops the rest.
 fn iam_bootstrap_ensure_deny(token: Secret) -> String {
   fold(iam_bootstrap_deny_policies(), init: "", f: (prior, d) => if prior != "" { prior } else { iam_bootstrap_ensure_deny_bounded(policy: d, token: token, remaining: 0) })
 }
@@ -471,8 +409,6 @@ fn iam_bootstrap_ensure_deny_bounded(policy: IamBootstrapDenyPolicy, token: Secr
   }
 }
 
-// A POLICY READ HAS TWO ARMS, and each reading is a function of exactly one: the answered body, or
-// the refusal. A not-found refusal is the resource's absence; any other refusal is unreadable.
 fn iam_bootstrap_policy_reading(bindings: List<GcpBinding>?, etag: String, version: Int?) -> PolicyReading {
   PolicyObserved { policy: gcp_policy_from_wire(bindings: bindings, etag: etag, version: version) }
 }
@@ -482,8 +418,6 @@ fn iam_bootstrap_policy_refused(refusal: RestRefusal) -> PolicyReading {
   else { PolicyUnreadable { cause: rest_refusal_text(o: refusal) } }
 }
 
-// Preserve a successful but unfenced pool read as an explicit unmet dependency. A refused pool read
-// takes iam_bootstrap_policy_refused, so transport failure and resource absence keep their standing.
 fn iam_bootstrap_pool_policy_reading(bindings: List<GcpBinding>?, etag: String?, version: Int?) -> PolicyReading {
   match etag {
     Present { value: revision } => if revision != "" {
@@ -526,9 +460,6 @@ fn iam_bootstrap_read_policy(resource: IamBootstrapResource, token: Secret) -> P
   }
 }
 
-// A POLICY WRITE'S ANSWER IS NOT ITS EVIDENCE -- every write here is followed by an independent
-// readback -- so the answered arm carries nothing. The refusal stays the transport's own value,
-// unclassified, because the authority path decides on its status (bootstrap_authority_publication_refused).
 type IamBootstrapPolicyWrite = BootstrapPolicyWritten | BootstrapPolicyWriteRefused { refusal: RestRefusal }
 
 fn iam_bootstrap_write_policy(resource: IamBootstrapResource, policy: GcpPolicy, token: Secret) -> IamBootstrapPolicyWrite {
@@ -556,10 +487,6 @@ fn iam_bootstrap_write_policy(resource: IamBootstrapResource, policy: GcpPolicy,
   }
 }
 
-// THE JOURNAL BUCKET EXISTS BEFORE ITS CELLS ARE BOUND: created by the ceremony when absent (409 means
-// present), with uniform bucket-level access and public access prevented.
-// THE JOURNAL BUCKET'S IDENTITY AND ACCESS MODEL, joined to the declared rows on all five axes (name,
-// project number, location, uniform bucket-level access, public access prevention).
 type JournalBucketIdentity = JournalBucketAdmitted | JournalBucketMismatch { reason: NonEmptyStr }
 
 fn journal_bucket_identity(bucket: NonEmptyStr, name: String, project_number: String?, location: String?, uniform_access: Bool?, public_access_prevention: String?) -> JournalBucketIdentity {
@@ -571,9 +498,6 @@ fn journal_bucket_identity(bucket: NonEmptyStr, name: String, project_number: St
   else { JournalBucketAdmitted }
 }
 
-// A create (or a 409 meaning a retried or concurrent create got there first) is not its evidence: the
-// bucket is read back before its cells are bound, which is what makes InsertBucket's idempotent
-// annotation true for this caller.
 fn journal_bucket_answer_identity(bucket: NonEmptyStr, b: GcsBucketWire) -> JournalBucketIdentity {
   let ubla = match b.iam_configuration { Absent => none  Present { value: c } => match c.uniform_bucket_level_access { Absent => none  Present { value: u } => u.enabled } }
   let pap = match b.iam_configuration { Absent => none  Present { value: c } => c.public_access_prevention }
@@ -637,10 +561,6 @@ fn iam_bootstrap_ensure_fenced_binding(binding: IamBootstrapBinding, token: Secr
   }
 }
 
-// ── THE CEREMONY EXECUTES A PLAN: one pure selector per stage, read by the executor and the plan text ──
-// The stage dispatcher folds exactly the selector's value through a generic executor that names no
-// population, so which cells and identities the ceremony touches is decided here and nowhere else, and
-// test.claim.gcp_iam_bootstrap_population_split_witness reads the same selectors.
 fn iam_bootstrap_stage_bindings_over(stage: IamBootstrapStage, targets: List<DedicatedFederation>, grant_set_secrets: List<NonEmptyStr>) -> List<IamBootstrapBinding> {
   match stage {
     BootstrapCapabilities => iam_bootstrap_root_ceremony_bindings_over(targets: targets, grant_set_secrets: grant_set_secrets)
@@ -665,7 +585,6 @@ fn iam_bootstrap_stage_identities(stage: IamBootstrapStage) -> List<IamBootstrap
   iam_bootstrap_stage_identities_over(stage: stage, targets: gcp_iam_converge_targets)
 }
 
-// THE GENERIC EXECUTORS: each folds what it is handed and names no population.
 fn iam_bootstrap_execute_bindings(bindings: List<IamBootstrapBinding>, token: Secret) -> String {
   fold(bindings, init: "", f: (prior, binding) => if prior != "" { prior } else { iam_bootstrap_ensure_binding(binding: binding, token: token) })
 }
@@ -674,11 +593,6 @@ fn iam_bootstrap_execute_identities(identities: List<IamBootstrapIdentity>, toke
   fold(identities, init: "", f: (prior, i) => if prior != "" { prior } else { iam_bootstrap_ensure_identity(f: i.federation, own_trust: i.own_trust, token: token) })
 }
 
-// ── THE TRUST-ROOT TAG STAGE (gunbc.auth.gcp_iam_bootstrap_model iam_bootstrap_trust_root_wall_rule) ──
-// Ensures the project-parented key gunbai-secrets/gunbc-trust-root, its value root, and a binding of
-// that value on each own-trust account, each read back. A create whose Operation is not done refuses
-// (no poll is modeled for Resource Manager operations; the stage is idempotent, so a rerun observes).
-// It runs before the deny stage, so the wall's condition names a tag that exists.
 type TrustRootTagsOutcome = TrustRootTagsBound | TrustRootTagsRefused { reason: NonEmptyStr }
 
 fn trust_root_tags_refused(reason: String) -> TrustRootTagsOutcome {
@@ -727,12 +641,8 @@ fn ensure_trust_root_tag_value(key_name: NonEmptyStr, token: Secret) -> TagResou
   }
 }
 
-// The listing's refusal is carried, not dropped: on 2026-10-28 (receipt iam-ceremony-20261028T130224Z)
-// the stage refused "tag bindings unreadable" with the upstream's cause discarded.
 type TagBindingRead = TagBindingReadAnswered { reading: TagBindingReading } | TagBindingReadRefused { cause: String }
 
-// The account parent is requested as //iam.googleapis.com/projects/<project id>/serviceAccounts/<uniqueId>;
-// the same resource under the project number is the other spelling the listing may answer.
 fn tag_parent_spellings(parent: String) -> List<String> {
   let by_id = concat("//iam.googleapis.com/projects/", fleet_secrets_project_id as String)
   let by_number = concat("//iam.googleapis.com/projects/", fleet_secrets_project_number)
@@ -766,10 +676,6 @@ fn ensure_trust_root_tag_binding(parent: String, value_name: NonEmptyStr, token:
   }
 }
 
-// A service account's tag-binding parent names the account by its numeric uniqueId, not its email:
-// on 2026-10-28 (receipt iam-ceremony-20261028T131118Z) ListTagBindings on the email form answered 403
-// "iam.serviceAccounts.listTagBindings required (or the resource may not exist in this location)" to a
-// project owner. The id is read from the account, never transcribed.
 type TrustRootTagParent = TrustRootTagParentRead { parent: String } | TrustRootTagParentRefused { reason: String }
 
 fn trust_root_tag_parent(account: ServiceAccountEmail, token: Secret) -> TrustRootTagParent {
@@ -823,11 +729,6 @@ fn iam_bootstrap_execute_stage(stage: IamBootstrapStage, token: Secret) -> Strin
     BootstrapAuthorityCleanup => iam_bootstrap_authority_converge(token: token, withdrawing: true)
     BootstrapCapabilities => iam_bootstrap_execute_bindings(bindings: iam_bootstrap_stage_bindings(stage: stage), token: token)
     BootstrapJournalBucket => {
-      // THE BUCKET AND THE CELLS ON IT ARE ONE STAGE'S WORK: the cells it declares (model
-      // iam_bootstrap_journal_cells, the same population the post-run proof and the delta's root-cell
-      // check fold) are bound after the bucket exists, so a run that creates the bucket without making
-      // it readable by iam-observe and writable by iam-bootstrap is refused by its own stage rather
-      // than left to the next fleet-converge.
       let created = iam_bootstrap_ensure_journal_bucket(bucket: iam_bootstrap_journal_bucket, token: token)
       if created != "" { created } else { iam_bootstrap_execute_bindings(bindings: iam_bootstrap_stage_bindings(stage: BootstrapJournalBucket), token: token) }
     }
@@ -841,23 +742,6 @@ fn iam_bootstrap_execute_stage(stage: IamBootstrapStage, token: Secret) -> Strin
   }
 }
 
-// A create-only local receipt starts before cloud effects. Each stage has its own receipt; a
-// process loss leaves its started record visible. Named creates and etag-fenced additions can be
-// re-observed under a new receipt identity, never silently counted as completed from an exit code.
-// ── THE POST-RUN PROOF OF THE CELLS THIS CEREMONY OWNS ─────────────────────────
-// The delta refuses ROOT CEREMONY CELLS MISSING over exactly the cells the owner relation
-// (gunbc.auth.gcp_iam_bootstrap_model iam_bootstrap_cell_owner) hands to this ceremony, and its refusal
-// tells the operator this ceremony repairs them. That claim is only honest if the ceremony itself can
-// fail when it has not established them. It could not: every in-run check folded over whatever the
-// folded stage list happened to execute, and the observer readback deliberately withholds nothing from
-// ceremony-owned cells the observer cannot reach (their standing is this ceremony's own work). So a
-// ceremony that never ran the journal-bucket or trust-root-tags stage wrote nothing, produced no
-// refusal, and exited 0 while the next fleet-converge refused on its own behalf (the 2026-10-27
-// incident, receipt iam-ceremony-20261027T055742Z: 10 of 12 stage receipts, no setIamPolicy in the
-// REST log, ExitSuccess). THE CEREMONY NOW PROVES ITS OWN POPULATION WITH ITS OWN TOKEN AFTER THE
-// FOLD, AND REFUSES LOUDLY IF ANY CELL IT OWNS IS NOT ESTABLISHED. Fail-closed: an absent or unreadable
-// policy counts as not established. The wording of each cell is ceremony_cell_phrase, the same phrase
-// the delta's refusal uses, so the two sides cannot drift into two dialects (gunbc.design_argument::single_authority).
 type CeremonySubjectReading { subject: IamBootstrapResource, reading: PolicyReading }
 
 fn ceremony_unestablished_cell_phrases(readings: List<CeremonySubjectReading>) -> List<String> {
@@ -872,9 +756,6 @@ fn ceremony_unestablished_cell_phrases(readings: List<CeremonySubjectReading>) -
     })
 }
 
-// THE POPULATION THE POST-RUN PROOF COVERS: every cell the owner relation gives this ceremony. THE
-// SAME FILTER THE DELTA'S ROOT-CELL CHECK FOLDS (root_cell_repair_ceremony over the same roster), so
-// one population drives both sides of the ceremony/delta meaning (gunbc.design_argument::minimize_redundancy).
 fn iam_bootstrap_ceremony_owned_cells() -> List<IamBootstrapBinding> {
   distinct_by_key(xs: iam_bootstrap_root_ceremony_bindings(), key: b => concat(iam_bootstrap_resource_key(resource: b.resource), cell_preimage(c: b.cell)))
 }
@@ -909,9 +790,6 @@ fn iam_bootstrap_apply() -> ProcessExit {
             else if outcome != "" { IamBootstrapProgress { completed: prior.completed, refusal: outcome } }
             else { IamBootstrapProgress { completed: prior.completed + [stage], refusal: "" } }
           })
-        // THE POST-RUN PROOF RUNS AFTER THE FOLD AND BEFORE THE AUTHORITY WITHDRAWALS: it measures what
-        // this run established, read with the ceremony's own token, so a stage that vanished from the
-        // folded list -- or whose write silently no-oped -- cannot green the ceremony.
         let proof_readings = map(roster_subjects(roster: iam_bootstrap_ceremony_owned_cells()), s =>
           CeremonySubjectReading { subject: s, reading: iam_bootstrap_read_policy(resource: s, token: token) })
         let owned_proof = ceremony_owned_proof_refusal(readings: proof_readings)
@@ -925,9 +803,6 @@ fn iam_bootstrap_apply() -> ProcessExit {
   } }
 }
 
-// Permission-test answers are diagnostic, not an authorization oracle. Missing permissions do
-// not prove absence. These probes run only after the named resources and policies read back;
-// both positive and negative expectations must match, and real authenticated reads follow.
 type IamBootstrapProbe = IamBootstrapProbeRead { permissions: List<String> } | IamBootstrapProbeUnreadable { reason: String }
 
 fn iam_bootstrap_probe_result(permissions: List<String>?) -> IamBootstrapProbe {
@@ -988,9 +863,6 @@ fn iam_bootstrap_negative_probes(token: Secret) -> String {
     if prior != "" { prior } else { iam_bootstrap_check_probe(resource: BootstrapSecret { secret: secret }, requested: grant_set_payload_permissions, expected: [], token: token) }) }
 }
 
-// iam-bootstrap's EFFECTIVE tag-detach authority, read as itself, on both axes: the account axis on each
-// trust root and the tag-value axis on the trust-root value. The operator's answer on the same probe is
-// the control that it discriminates (tag_detach_probe_verdict).
 fn tag_detach_axis_text(what: String, v: TagDetachProbeVerdict) -> String {
   match v {
     TagDetachAbsent => ""
@@ -1003,8 +875,6 @@ fn tag_detach_probe_read(o: IamBootstrapProbe) -> List<String>? {
   match o { IamBootstrapProbeRead { permissions } => Present { value: permissions }  IamBootstrapProbeUnreadable { reason: _ } => none }
 }
 
-// The trust-root value the probe may count: the key, then the value, each read by its namespaced name and
-// admitted by the same folds the tag stage uses. Absence is a refusal here: the stage ran before.
 fn admitted_trust_root_tag_value(token: Secret) -> TrustRootTagAdmission {
   match gcp.ResourceManager.GetNamespacedTagKey(access_token: token, namespaced_name: iam_bootstrap_trust_root_tag_key_namespaced()) {
     RestRefused { refusal } => TrustRootTagRefused { reason: concat("the trust-root tag key is unreadable: ", rest_refusal_text(o: refusal)) }
@@ -1060,13 +930,6 @@ fn iam_bootstrap_is_forbidden(refusal: RestRefusal) -> Bool {
   match refusal { RestStatusRefused { status, body: _ } => (status as Int) == 403  RestTransportRefused { cause: _ } => false  RestCredentialRefused { refusal: _ } => false  RestBodyUndecodable { status: _, cause: _ } => false }
 }
 
-// Readback uses a temporary, exact-account token permission for the verified operator.
-// Its grant is retired before workflow trust; no signing permission or account key is added.
-// ── THE ROOT-BOUNDARY READBACK (side chat on gunbc#14360, first use) ─────────────────────────
-// Before workflow trust the ceremony proves ITS OWN population only: every root cell it binds, read in
-// place by the observer, plus the probes above (roles, the deny boundary, the absence of forbidden
-// reach). A target that is absent or unbound is the delta's work (SubjectNotBootstrapped there, by
-// design), so it must not block the trust that lets the delta run at all.
 type RootReadback = RootReadbackAdmitted | RootReadbackRefused { reason: NonEmptyStr }
 
 fn iam_bootstrap_root_readback_roster() -> List<IamBootstrapBinding> {
@@ -1107,7 +970,6 @@ fn iam_bootstrap_privilege_readback(token: Secret) -> String {
   }
 }
 
-// The observer reads its pinned approval-submission credential and the apply account is refused it.
 fn iam_bootstrap_observer_secret_readback(observer_token: Secret, apply_token: Secret) -> String {
   fold(gcp_iam_observe_dedicated_federation().secret_grants, init: "", f: (prior, grant) => if prior != "" { prior } else {
     match gcp.SecretManager.AccessVersion(access_token: observer_token, project_id: grant.target.project, secret: grant.target.secret, version: grant.target.version) {
@@ -1123,10 +985,6 @@ fn iam_bootstrap_observer_secret_readback(observer_token: Secret, apply_token: S
 
 type IamBootstrapProbeToken = BootstrapProbeTokenReady { access_token: Secret } | BootstrapProbeTokenRefused { reason: String }
 
-// Permission propagation may lag readback. Retry only explicit permission refusals, observing again at
-// the operation cadence until Google's documented propagation figure has elapsed (the attempts are
-// derived from it, extdeps.cloud.gcp.gcp gcp_access_change_propagation_documented_max), and within the
-// original absolute authority deadline.
 fn iam_bootstrap_probe_token(token: Secret, account: ServiceAccountEmail, remaining: Int) -> IamBootstrapProbeToken {
   match gcp.IAM.GenerateAccessToken(access_token: token, target_sa: account, lifetime: "600s") {
     RestAnswered { answer: generated } => BootstrapProbeTokenReady { access_token: generated.access_token }
@@ -1143,8 +1001,6 @@ fn iam_bootstrap_probe_token(token: Secret, account: ServiceAccountEmail, remain
   }
 }
 
-// These local bootstrap records are durable before effects and stay outside the cloud authority
-// they establish. They must travel with recovery. Read failure is never treated as absence.
 type IamAuthorityRecord = AuthorityRecordAbsent | AuthorityRecordPresent { bytes: String } | AuthorityRecordRefused
 
 fn iam_authority_record(name: String) -> IamAuthorityRecord {
@@ -1162,7 +1018,6 @@ fn iam_authority_record_matches(record: IamAuthorityRecord, wire: String) -> Boo
   match record { AuthorityRecordAbsent => true AuthorityRecordPresent { bytes } => bytes == wire AuthorityRecordRefused => false }
 }
 
-// A reading that is not an observed policy carries no revision; absent and unreadable are one case here.
 fn iam_bootstrap_observed_policy(reading: PolicyReading) -> GcpPolicy? {
   match reading { PolicyObserved { policy } => Present { value: policy }  PolicyResourceAbsent => none  PolicyUnreadable { cause: _ } => none }
 }
@@ -1180,13 +1035,6 @@ fn iam_authority_pin(name: String, wire: String) -> Bool {
   } }
 }
 
-// The fixed subject comes from the operator's explicit authorization; only operation identity
-// and absolute deadline are inputs. They are pinned before publication and cannot drift on retry.
-// THESE AUTHORITY RECORDS STAY IN target/ (ruling by warm-crane-219, 2026-10-19): the temporary-authority
-// intents precede the bootstrap journal's bucket, which this very ceremony creates, and the ceremony runs
-// on the operator workstation, whose checkout persists between its runs. Trigger: if the ceremony ever
-// runs in CI (an ephemeral workspace), these records move to the journal
-// (gunbc.auth.gcp_iam_bootstrap_journal) like the pool and bare-create records did.
 fn iam_bootstrap_authority_converge(token: Secret, withdrawing: Bool) -> String {
   let operation = actions_variable_trimmed(name: "GUNBC_IAM_BOOTSTRAP_AUTHORITY_ID")
   let expiry = actions_variable_trimmed(name: "GUNBC_IAM_BOOTSTRAP_AUTHORITY_EXPIRES_AT")
@@ -1230,7 +1078,6 @@ fn iam_bootstrap_authority_resource_write(resource: IamBootstrapAuthorityResourc
   }
 }
 
-// Deny administration and probe access share one election, deadline, CAS and cleanup protocol.
 fn iam_bootstrap_cell_authority_reconcile(intent: BootstrapAuthorityIntent, stem: String, wire: String,
   cell: GcpIamBindingCell, resource: IamBootstrapAuthorityResource, token: Secret, withdrawing: Bool) -> String {
   let intent_name = concat(stem, "-intent.txt")
@@ -1279,8 +1126,6 @@ fn iam_bootstrap_cell_authority_reconcile(intent: BootstrapAuthorityIntent, stem
   }
 }
 
-// Both publication and retirement use the existing cell reconciler and its etag. The owned
-// universe is exactly this conditioned cell; pre-existing unconditional or unrelated grants survive.
 fn iam_bootstrap_authority_policy_change(cell: GcpIamBindingCell, wire: String, resource: IamBootstrapAuthorityResource, before: GcpPolicy, removing: Bool, token: Secret, elected_name: String, closed_name: String, retired_name: String) -> String {
   match reconcile_gcp_policy(observed: before, desired_owned: if removing { [] } else { [cell] }, owned_universe: GcpIamOwnedCellUniverse { cells: [cell] }) {
     GcpPolicyRepresentationLossy { conditional_roles: _ } => "authority policy loses conditions; authority change refused"
@@ -1313,8 +1158,6 @@ fn iam_bootstrap_authority_policy_change(cell: GcpIamBindingCell, wire: String, 
   }
 }
 
-// Recovery can withdraw the exact owned grant without rerunning identities, deny installation,
-// or workload provisioning. Expired grants still require this physical policy cleanup.
 fn iam_bootstrap_authority_cleanup() -> ProcessExit {
   match read_supplied_access_token() {
     SuppliedTokenUnavailable { cause } => exit_failure(reason: cause as String)
@@ -1369,8 +1212,6 @@ fn iam_bootstrap_current_authority_live() -> Bool {
   match approval_instant_now() { Present { value: now } => bootstrap_authority_may_grant(intent: intent, now: now) Absent => false }
 }
 
-// An accepted asynchronous create is read back ONCE, after its operation reported done (AIP-151). A
-// policy still absent after done is a typed refusal naming that fact, not a reason to sleep and ask again.
 fn iam_bootstrap_deny_creation_readback(policy: IamBootstrapDenyPolicy, token: Secret) -> String {
   match gcp.IamDeny.GetPolicy(access_token: token, attachment_point: iam_bootstrap_attachment_point(), policy_id: policy.policy_id) {
     RestAnswered { answer: check } =>
@@ -1382,10 +1223,6 @@ fn iam_bootstrap_deny_creation_readback(policy: IamBootstrapDenyPolicy, token: S
   }
 }
 
-// A 429's wait is DERIVED from the google.rpc.ErrorInfo the body carries (google.aip.dev/193), never
-// chosen here. The decision is pure over SUPPLIED values (the refusal, the clock's reading and the
-// instant reduction), so a claim exercises every arm; the effectful wrapper below supplies the real
-// clock and sleeps exactly the planned wait.
 type IamBootstrapQuotaWaitPlan
   = QuotaPlanRetryNow
   | QuotaPlanSleep { wait: Second }
@@ -1413,7 +1250,6 @@ fn iam_bootstrap_quota_wait_plan(refusal: RestRefusal, clock: ClockUnixMillisRea
   }
 }
 
-// "" after sleeping exactly the planned wait, otherwise the typed refusal naming the missing fact.
 fn iam_bootstrap_quota_wait(refusal: RestRefusal) -> String {
   match iam_bootstrap_quota_wait_plan(refusal: refusal, clock: clock_unix_millis_read(), to_epoch_secs: t => match clock_timestamp_to_unix_secs(timestamp: t) { ClockTimestampObserved { epoch_secs } => Present { value: epoch_secs }  ClockTimestampRefused { detail: _ } => none }) {
     QuotaPlanRefused { text } => text
@@ -1442,9 +1278,6 @@ fn iam_bootstrap_operator_readback(token: Secret) -> String {
 }
 
 
-// The operator confirmed exclusive pool-policy writers on 2026-09-29. This one-off
-// initialization is not CAS. Its journal must stay in this same recovery workspace;
-// ambiguous outcomes never authorize another unconditional request.
 data iam_bootstrap_pool_window: String = "exclusive-pool-policy-initialization-20260929"
 
 fn iam_bootstrap_pool_initial_cells(pool: NonEmptyStr) -> List<GcpIamBindingCell> {
@@ -1463,17 +1296,6 @@ fn iam_bootstrap_pool_initialized(policy: GcpPolicy, cells: List<GcpIamBindingCe
     && all(cells, cell => gcp_cell_in(c: cell, xs: gcp_policy_cells(p: policy)))
 }
 
-// ── A POOL'S FIRST POLICY PUBLICATION: ONE IMPLEMENTATION, TWO ADMISSIONS ──────────────────────
-// A pool whose policy was never published reads with no etag, so its first write cannot be fenced. The
-// journaled initializer below is the only route that makes that write: declared-empty pool only -> one
-// journaled publication -> exact independent readback with etag -> normal fenced CAS for anything
-// after. The ROOT CEREMONY calls it for its own pools under the operator-confirmed exclusive window; the
-// BOOTSTRAP DELTA calls it for a target pool under the approved digest (ruling by warm-crane-219,
-// 2026-10-19), whose writers are serialized by the apply job's concurrency group
-// (gunbc.fleet.fleet_converge_workflow fleet_converge_gcp_iam_bootstrap_concurrency, "gcp-iam-converge",
-// shared with the converge and the request job). An out-of-band writer is caught by the exact
-// readback, which refuses and never replays. The uncertain-publication rule is the same for both:
-// an elected or closed journal with no revisioned policy is unresolved, and nothing retries it.
 type PoolInitAdmission
   = PoolInitOperatorWindow
   | PoolInitApprovedDelta { digest: String }
@@ -1482,7 +1304,6 @@ fn pool_init_admission_wire(a: PoolInitAdmission) -> String {
   match a { PoolInitOperatorWindow => iam_bootstrap_pool_window  PoolInitApprovedDelta { digest } => concat("approved-delta-", digest) }
 }
 
-// WHAT THE INITIALIZER MAY DO, given its journal and what it read: pure, so every arm is witnessed.
 type PoolInitDecision
   = PoolInitNothing
   | PoolInitCloseJournal
@@ -1501,7 +1322,6 @@ fn pool_initialization_decision(elected: Bool, closed: Bool, observed: GcpPolicy
   } }
 }
 
-// THE READBACK AFTER THE ONE PUBLICATION: exactly the approved cells, with a revision, or a refusal.
 type PoolInitReadback = PoolInitReadbackExact | PoolInitReadbackRefused { reason: String }
 
 fn pool_initialization_readback(reading: PolicyReading, cells: List<GcpIamBindingCell>) -> PoolInitReadback {
@@ -1527,10 +1347,6 @@ fn pool_init_admission(admission: PoolInitAdmission, token: Secret) -> PoolInitA
   }
 }
 
-// WHAT THE ONE PUBLICATION ROUTE ANSWERS, as a closed sum: settled (published and read back exactly, or
-// already published) is constructed explicitly, and every other path is a refusal with its reason, so
-// no empty message can read as success (review 82849). A refusal whose text came back empty is still
-// a refusal.
 type PoolPublication = PoolPublicationSettled | PoolPublicationRefused { reason: NonEmptyStr }
 
 fn pool_publication_refused(reason: String) -> PoolPublication {
@@ -1538,8 +1354,6 @@ fn pool_publication_refused(reason: String) -> PoolPublication {
   PoolPublicationRefused { reason: stated as NonEmptyStr }
 }
 
-// THE CEREMONY'S CALL: its own pools, its own cells, the operator window. The ceremony's stages speak
-// the stage-text convention ("" = stage done), so this is where the typed answer is rendered for them.
 fn iam_bootstrap_initialize_pool_policy(pool: NonEmptyStr, token: Secret) -> String {
   match iam_bootstrap_publish_initial_pool_policy(pool: pool, cells: iam_bootstrap_pool_initial_cells(pool: pool), admission: PoolInitOperatorWindow, token: token) {
     PoolPublicationSettled => ""
@@ -1547,14 +1361,8 @@ fn iam_bootstrap_initialize_pool_policy(pool: NonEmptyStr, token: Secret) -> Str
   }
 }
 
-// A POOL'S FIRST PUBLICATION IS ELECTED ONCE PER RESOURCE LIFETIME: its election and closure occupy one
-// slot whatever the consent, which rides in the record's body. Two concurrent applies under different
-// digests therefore contend for one create-once object; the second meets the store's 412 and refuses, so
-// the journal itself is the exclusion (the gcp-iam-converge concurrency group is a second, not the only,
-// guard). Bare creates keep a slot per operation: the upstream create is itself 409-exclusive.
 data pool_first_publication_slot: String = "once"
 
-// THE ONE DERIVATION OF A POOL'S JOURNAL OBJECTS: every pool write takes its name from here.
 fn pool_journal_object(pool: NonEmptyStr, mark: JournalMark) -> NonEmptyStr {
   journal_object_name(subject: JournalPoolFirstPublication, resource_key: iam_bootstrap_resource_key(resource: BootstrapPool { pool: pool }), consent: pool_first_publication_slot, mark: mark)
 }
@@ -1573,9 +1381,6 @@ fn pool_journal_mark(pool: NonEmptyStr, consent: String, mark: JournalMark, toke
   }
 }
 
-// THE POOL'S ELECTIONS AS JOURNALED, over every consent: `elected` means some election under any consent
-// has no closure, and is what pool_initialization_decision refuses to reissue over; `closed` means every
-// election has its closure. The journal is the durable bootstrap journal, never the checkout.
 type PoolJournalStanding = PoolJournalRead { elected: Bool, closed: Bool, unresolved: List<String> } | PoolJournalUnreadable { cause: NonEmptyStr }
 
 fn pool_journal_standing(pool_key: String, names: List<String>) -> PoolJournalStanding {
@@ -1686,9 +1491,6 @@ fn iam_bootstrap_probe_cleanup() -> ProcessExit {
 }
 
 
-// These API consumers are the existing bootstrap/approval operations, not every GCP API.
-// THE GCP SERVICES THE JOURNAL-BUCKET STAGE CALLS (gcp.Storage GetBucket / InsertBucket / bucket IAM /
-// objects), so the roster below can be checked to enable them before first use.
 data iam_bootstrap_journal_bucket_services: List<GcpService> = [GcpStorage]
 
 data iam_bootstrap_required_services: List<String> = [
@@ -1729,7 +1531,6 @@ fn iam_bootstrap_ensure_service(service: String, token: Secret) -> String {
   }
 }
 
-// An accepted long-running operation is not readiness. Poll only GetService.
 fn iam_bootstrap_service_readback(service: String, token: Secret, remaining: Int) -> String {
   match gcp.ServiceUsage.GetService(access_token: token, project_id: fleet_secrets_project_id, service_id: service) {
     RestRefused { refusal } => rest_refusal_text(o: refusal)
@@ -1742,10 +1543,6 @@ fn iam_bootstrap_service_readback(service: String, token: Secret, remaining: Int
   }
 }
 
-// Census member S88241eea (the temporary-authority intent/closure journal) is NOT a sealed store: by the 2026-10-19
-// ruling its records live in the operator checkout's target/ (iam_authority_record) until the ceremony runs in CI,
-// and only then move to gunbc.auth.gcp_iam_bootstrap_journal. Declared as frontier so the move is a tracked trigger,
-// not an omission; it dissolves when iam_authority_record retires, i.e. when the ceremony runs in CI and its records take gunbc.auth.gcp_iam_bootstrap_journal.
 data gcp_iam_bootstrap_journal_frontier_rows: List<FrontierRow> = [frontier_row_decl(
   ref: decl_ref(module_path: "gunbc.auth.gcp_iam_bootstrap", decl_name: "iam_authority_record"),
   reason: "census member S88241eea (temporary-authority intent/closure journal) is written under the operator checkout's target/ by the 2026-10-19 ruling until the ceremony runs in CI; no retention is added",

@@ -1,5 +1,9 @@
 module test.claim.runner.runner_revision_job_receipt_wet_witness
 
+import std.durable_exclusive_hold { hold_fence_of }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
+import std.durable_compare_and_set { cas_generation_first }
+
 import gunbc.target_invocation { ClaimRouteVerdict, ClaimHeld, ClaimUnobserved }
 import extdeps.shell
 import std.types { Bool, Int, List, NonEmptyStr, String }
@@ -22,9 +26,6 @@ import gunbc.runner.runner_revision_job_receipt {
 }
 import test.claim.runner.runner_revision_job_spec_witness { spec, commit, tree }
 
-// PUBLICATION BY REAL EXECUTION: the receipt is linked create-only at its own SHA-256, indexed once
-// under its commit, and a second publication of the same bytes reads as already published.
-
 fn document(verdict: ClaimRouteVerdict, payload: ReceiptPayload) -> List<RevisionJobReceiptDocument> {
   match decode_revision_job_spec(text: spec(claims: "[\"//gunbc/instruments:self-host\"]", extra: "")) {
     RevisionJobSpecRefused { refusal: _ } => []
@@ -35,6 +36,7 @@ fn document(verdict: ClaimRouteVerdict, payload: ReceiptPayload) -> List<Revisio
         id: FabricIdentity { principal: "gunbc", key: "receipt-1" as ReceiptKey },
         attempt: FabricIdentity { principal: "gunbc", key: "attempt-1" },
         lease: execution_lease_identity( resource: "srv1-14", resource_fingerprint: content_hash_of_value(value: "srv1-14"), generation: 1),
+        acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
         payload: payload,
       },
       results: [ClaimSetResult { label: "//gunbc/instruments:self-host", verdict: verdict, commit: commit as NonEmptyStr, tree: tree as NonEmptyStr }],
@@ -76,9 +78,6 @@ test fn the_document_states_a_non_qualifying_standing_for_an_unobserved_claim() 
   }
 }
 
-// A RECEIPT ADDRESS THAT ALREADY HOLDS OTHER BYTES REFUSES, AND NOTHING IS INDEXED. The address is
-// learned from a publication into a separate root; the second root's address is pre-filled with
-// different content, and publishing there must refuse at the link with no by-commit entry written.
 test fn a_disagreeing_receipt_address_refuses_and_writes_no_index_entry_by_real_execution() -> Bool {
   let probe = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_receipt.XXXXXX").path
   let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_receipt.XXXXXX").path
@@ -106,8 +105,6 @@ test fn a_disagreeing_receipt_address_refuses_and_writes_no_index_entry_by_real_
   verdict && r1.success && r2.success
 }
 
-// A FABRIC RECEIPT THAT IS NOT AN EXECUTION RECEIPT DESCRIBES NO JOB RUN: it renders no document and
-// publishing it refuses before anything is written.
 test fn a_non_execution_receipt_renders_nothing_and_publishes_nothing_by_real_execution() -> Bool {
   let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_receipt.XXXXXX").path
   let held = match document(verdict: ClaimHeld, payload: MaterializationReceipt { source: content_hash_of_value(value: "source"), verified_at: "2026-10-15T07:00:00Z" }).first() {

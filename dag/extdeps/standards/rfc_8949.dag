@@ -1,7 +1,6 @@
 module extdeps.standards.rfc_8949
 
 import std.types { Int, String, List }
-import std.logic { Bool }
 import std.measure { ByteSize, byte_size, byte_size_count }
 import std.encoding { utf8_decode_octets }
 import std.coercion { unicode_scalar_fold }
@@ -9,11 +8,6 @@ import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import std.algebra { collection_count_shape, list_push }
 
-// RFC 8949, Concise Binary Object Representation (CBOR), STD 94. Cited sections: §3 (the data item
-// and its initial byte: major type in the high three bits, additional information in the low
-// five), §3.1 (major types 0..7), §3.2 (indefinite-length items), §3.3 (floating-point and simple
-// values), §3.4 (tagged items), Appendix A (the examples the witnesses decode), Appendix C (the
-// well-formedness pseudocode this decoder is the fold of).
 data rfc_8949_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -22,21 +16,6 @@ data rfc_8949_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 }
 
 data extdeps_external_authority_anchor: ExternalAuthority = rfc_8949_external_authority_anchor
-
-// ── What this module decodes, and what it refuses by design ─────────────────────────────────
-// The consumer is a verifier over attacker-reachable bytes (extdeps.apple.app_attest: the
-// attestation object and the assertion are CBOR), so the decoder is STRICT and its refusals are
-// typed and located. Three things a general CBOR reader admits are refused here on purpose:
-//
-//   * indefinite-length strings, arrays and maps (§3.2): the consumers' upstreams emit
-//     definite-length items, and an unbounded item has no place in a bounded fold;
-//   * floating-point values (§3.3, major type 7 with additional information 25..27): nothing
-//     verified here is a float, and admitting one would mean modeling IEEE 754 decoding for a value
-//     no consumer reads. Major type 7 with 0..24 is a simple value and IS decoded;
-//   * the reserved additional-information values 28..30 (§3, Table 3).
-//
-// Integers above 2^53 are refused too: Int is the substrate's integer and a value it cannot carry
-// exactly is not decoded into a plausible neighbour. Every refusal names the offset it fired at.
 
 type CborValue
   = CborUnsigned { value: Int }
@@ -62,16 +41,14 @@ type CborRefusal
   | CborTextNotUtf8 { at: Int }
   | CborTrailingOctets { consumed: ByteSize, total: ByteSize }
   | CborDepthExceeded { at: Int, limit: Int }
+  | CborMapKeyOrderRefused { at: Int, entry: Int }
 
 type CborDecode
   = CborDecoded { value: CborValue, next: Int }
   | CborRefused { cause: CborRefusal }
 
-// Nesting is bounded so the fold is: an attestation object nests four deep (map > map > array >
-// bytes), an assertion two. A document deeper than this is refused, not descended.
 data cbor_nesting_limit: Int = 16
 
-// 2^53: the largest magnitude Int carries exactly.
 data cbor_exact_integer_bound: Int = 9007199254740992
 
 fn cbor_octet_at(octets: List<Int>, at: Int) -> Int? {
@@ -81,8 +58,6 @@ fn cbor_octet_at(octets: List<Int>, at: Int) -> Int? {
   }
 }
 
-// The argument (§3): the low five bits select the value directly (0..23) or say how many
-// following octets carry it big-endian (24 -> 1, 25 -> 2, 26 -> 4, 27 -> 8).
 type CborHead
   = CborHeadRead { major: Int, argument: Int, next: Int }
   | CborHeadIndefinite { major: Int, next: Int }
@@ -97,10 +72,6 @@ type CborArgument
   | CborArgumentBeyondExact
   | CborArgumentTruncated { at: Int }
 
-// Accumulates big-endian while the next octet keeps the value under the exact bound, decided
-// BEFORE the multiply so a 64-bit host Int is never asked to overflow. A missing octet is a
-// located refusal, never a shorter value read as the argument (review 69598 of gunbc#11970): the
-// caller's length guard makes it unreachable today, and a guard is not what keeps an arm honest.
 fn cbor_big_endian_value(octets: List<Int>, at: Int, n: Int, acc: Int) -> CborArgument {
   if n <= 0 { CborArgumentRead { value: acc } } else {
     match cbor_octet_at(octets: octets, at: at) {
@@ -171,16 +142,36 @@ type CborEntriesAcc
   = CborEntriesOk { entries: List<CborEntry>, next: Int }
   | CborEntriesRefused { cause: CborRefusal }
 
-fn cbor_decode_entries(octets: List<Int>, at: Int, remaining: Int, depth: Int, acc: List<CborEntry>) -> CborEntriesAcc {
+fn cbor_key_encodings_in_order(earlier: List<Int>, later: List<Int>, i: Int) -> Bool {
+  if i >= count(earlier) { true } else {
+    if i >= count(later) { false } else {
+      match earlier |> get(i) {
+        null => false
+        a => match later |> get(i) {
+          null => false
+          b => if a < b { true } else if a > b { false } else { cbor_key_encodings_in_order(earlier: earlier, later: later, i: i + 1) }
+        }
+      }
+    }
+  }
+}
+
+fn cbor_decode_entries(octets: List<Int>, at: Int, remaining: Int, depth: Int, acc: List<CborEntry>, previous: List<Int>) -> CborEntriesAcc {
   if remaining <= 0 { CborEntriesOk { entries: acc, next: at } } else {
     match cbor_decode_item(octets: octets, at: at, depth: depth) {
       CborRefused { cause: c } => CborEntriesRefused { cause: c }
-      CborDecoded { value: k, next: n1 } =>
-        match cbor_decode_item(octets: octets, at: n1, depth: depth) {
-          CborRefused { cause: c } => CborEntriesRefused { cause: c }
-          CborDecoded { value: v, next: n2 } =>
-            cbor_decode_entries(octets: octets, at: n2, remaining: remaining - 1, depth: depth, acc: acc |> list_push(CborEntry { key: k, value: v }))
+      CborDecoded { value: k, next: n1 } => {
+        let key_octets = cbor_slice(octets: octets, at: at, n: n1 - at)
+        if count(acc) > 0 && !cbor_key_encodings_in_order(earlier: previous, later: key_octets, i: 0) {
+          CborEntriesRefused { cause: CborMapKeyOrderRefused { at: at, entry: count(acc) } }
+        } else {
+          match cbor_decode_item(octets: octets, at: n1, depth: depth) {
+            CborRefused { cause: c } => CborEntriesRefused { cause: c }
+            CborDecoded { value: v, next: n2 } =>
+              cbor_decode_entries(octets: octets, at: n2, remaining: remaining - 1, depth: depth, acc: acc |> list_push(CborEntry { key: k, value: v }), previous: key_octets)
+          }
         }
+      }
     }
   }
 }
@@ -190,8 +181,6 @@ fn cbor_decode_string_payload(octets: List<Int>, at: Int, n: Int) -> CborRefusal
   if available < n { Present { value: CborTruncated { at: at, needed: byte_size(count: n), available: byte_size(count: available) } } } else { none }
 }
 
-// ONE ITEM AT ONE OFFSET (Appendix C well-formedness, as a fold). `depth` counts the arrays, maps
-// and tags this item sits inside; it is the structural descent the nesting limit bounds.
 fn cbor_decode_item(octets: List<Int>, at: Int, depth: Int) -> CborDecode {
   if depth > cbor_nesting_limit {
     CborRefused { cause: CborDepthExceeded { at: at, limit: cbor_nesting_limit } }
@@ -225,7 +214,7 @@ fn cbor_decode_item(octets: List<Int>, at: Int, depth: Int) -> CborDecode {
           }
         }
         else if major == 5 {
-          match cbor_decode_entries(octets: octets, at: next, remaining: arg, depth: depth + 1, acc: []) {
+          match cbor_decode_entries(octets: octets, at: next, remaining: arg, depth: depth + 1, acc: [], previous: []) {
             CborEntriesRefused { cause: c } => CborRefused { cause: c }
             CborEntriesOk { entries: entries, next: n } => CborDecoded { value: CborMap { entries: entries }, next: n }
           }
@@ -241,10 +230,6 @@ fn cbor_decode_item(octets: List<Int>, at: Int, depth: Int) -> CborDecode {
   }
 }
 
-// ── The document ─────────────────────────────────────────────────────────────────────────────
-// One data item that consumes every octet. Trailing octets are refused (§4.1: a CBOR data item is
-// exactly one encoded item; what follows it is another item or garbage, and this decoder is not
-// asked to decode a sequence).
 type CborDocument
   = CborDocumentDecoded { value: CborValue }
   | CborDocumentRefused { cause: CborRefusal }
@@ -258,11 +243,6 @@ fn cbor_decode_document(octets: List<Int>) -> CborDocument {
   }
 }
 
-// ── Reading a map by text key ────────────────────────────────────────────────────────────────
-// The consumers' maps are keyed by text ("fmt", "attStmt", "authData", "x5c", "receipt",
-// "signature", "authenticatorData"). A member is read by its unique text key: a key that occurs
-// twice is refused, as extdeps.languages.json.parse json_object_unique_member refuses it, because
-// two readers of a duplicate-keyed map can disagree about what was sent (§5.6).
 type CborMemberLookup
   = CborMemberFound { value: CborValue }
   | CborMemberAbsent { key: String }
@@ -344,9 +324,6 @@ fn cbor_array_items(v: CborValue) -> List<CborValue>? {
   }
 }
 
-// CONSUMED BY A NAMED LATER CHANGE (gunbc.design_argument::consumption): the App Attest verifier fold
-// (gunbc#11989, extdeps.apple.app_attest validation_category_refusal) reads the validation
-// category through this accessor; no reader exists at step 1.
 fn cbor_unsigned_value(v: CborValue) -> Int? {
   match v {
     CborUnsigned { value: n } => Present { value: n }
@@ -360,7 +337,6 @@ fn cbor_unsigned_value(v: CborValue) -> Int? {
   }
 }
 
-// Structural equality for witnesses and consumers that compare a decoded item to an expected one.
 fn cbor_values_equal(a: CborValue, b: CborValue) -> Bool {
   match a {
     CborUnsigned { value: x } => match b {

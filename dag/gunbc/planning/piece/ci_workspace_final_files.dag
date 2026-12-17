@@ -1,0 +1,19 @@
+module gunbc.planning.piece.ci_workspace_final_files
+
+import gunbc.planning.piece { Piece, pid, minted, CiPerformanceOwner, creates, changes, owed_tests }
+
+data ci_workspace_final_files: Piece = Piece {
+  id: pid(s: "ci-workspace-final-files"),
+  identity: minted(s: "rn_JN5QLM6LWECIWA3E3YUYCNK7TM"),
+  owner: CiPerformanceOwner,
+  name: "The workspace route renders only the final library plus manifest",
+  produces: [
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_rust_selected"),
+    changes(module_path: "v1.compiler.artifact", decl_name: "RustEmitOutputForm"),
+    changes(module_path: "v1.compiler.compile", decl_name: "emit_resolved_for_target_in_output_form"),
+    creates(module_path: "test.claim.emit.workspace_final_files_render_witness"),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [owed_tests(module_path: "test.claim.emit.workspace_final_files_render_witness")],
+}

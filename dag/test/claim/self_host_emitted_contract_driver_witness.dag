@@ -1,6 +1,5 @@
 module test.claim.self_host_emitted_contract_driver_witness
 
-import std.logic { Bool }
 import std.algebra { fold_list }
 import gunbc.instruments.self_host_curated_seed_linked_harness {
   CsslWitnessDriver,
@@ -15,9 +14,6 @@ import gunbc.instruments.self_host_module_behavioral_transport_roster {
   compiler_module_behavioral_transport_roster
 }
 
-// THE DRIVER IS RENDERED FROM THE ROW, AND THESE CLAIMS ARE ABOUT THAT RENDERING. Each supplies a
-// designed row rather than running a receipt; the rows that actually build through the rendered
-// driver are the roster's migrated rows, on the fleet.
 data designed_contract_driver: CsslWitnessDriver = CsslWitnessDriver {
   contract_entry_rel: "src/designed/contract_test.dag",
   contract_module: "designed.pkg.contract",
@@ -34,8 +30,6 @@ fn designed_main_source() -> String {
   )
 }
 
-// The one call the rendered driver makes is to the emitted contract, addressed by the emitted
-// file name of its module, and it passes the fault flag through.
 test fn the_rendered_driver_calls_the_emitted_contract_with_the_fault_flag() -> Bool {
   string_contains(
     s: designed_main_source(),
@@ -44,16 +38,11 @@ test fn the_rendered_driver_calls_the_emitted_contract_with_the_fault_flag() -> 
     && string_contains(s: designed_main_source(), pattern: "a == \"--inject-fault\"")
 }
 
-// Both markers the harness reads are the row's: the pass marker verbatim and its stem plus FAIL.
-// A rendered driver that printed only one of them would make every fault run undetectable.
 test fn the_rendered_driver_prints_the_rows_pass_marker_and_its_fail_marker() -> Bool {
   string_contains(s: designed_main_source(), pattern: "println!(\"DESIGNED_RECEIPT: PASS\");")
     && string_contains(s: designed_main_source(), pattern: "println!(\"DESIGNED_RECEIPT: FAIL\");")
 }
 
-// What a fault run of the rendered driver prints, when the emitted contract correctly does not
-// hold, is what the harness accepts as a detected fault -- and what it prints when the contract
-// wrongly holds is not.
 test fn the_fail_marker_the_driver_prints_is_the_one_the_harness_detects() -> Bool {
   cssl_fault_run_detected_the_planted_fault(
     fault_exit_ok: false,
@@ -78,8 +67,6 @@ fn names_the_interpreted_contract(runs: List<CuratedSeedLinkedClaimRun>) -> Bool
     |> count) == 1
 }
 
-// A row's receipt carries the INTERPRETED realization of its contract as a claim run, ahead of
-// whatever the row already declared, so a row cannot hold on the emitted run alone.
 test fn a_row_adds_its_interpreted_contract_to_the_claim_runs() -> Bool {
   let declared = [CuratedSeedLinkedClaimRun { entry_rel: "src/other_test.dag", function: "other_claim" }]
   names_the_interpreted_contract(runs: cssl_driver_claim_runs(driver: designed_contract_driver, claim_runs: declared))
@@ -94,12 +81,6 @@ fn row_contract_is_under_the_contract_directory(cfg: ModuleBehavioralTransportCo
     && cfg.driver.contract_function != ""
 }
 
-// The real roster inhabits the carrier: every row names a contract module and function, and no
-// two rows share one. A row with an empty contract, or two rows pointed at one contract, would
-// make a held verdict say nothing about its own subject. Each property is stated over ALL rows --
-// compared to the roster's own count, never to a headcount copied from the tree, so adding or
-// removing a row does not move the claim -- and the roster is required to be inhabited, because
-// over an empty roster both would hold vacuously.
 test fn every_roster_row_names_its_own_contract() -> Bool {
   let rows = compiler_module_behavioral_transport_roster
   (rows |> count) > 0

@@ -2,22 +2,39 @@ module test.claim.host.sessions_slice_cpu_witness
 
 import std.types { Bool, String, List, NonEmptyStr, Int }
 import std.algebra { non_empty_append, non_empty_singleton, non_empty_to_list }
-import std.measure { byte_size, hardware_thread_count, hardware_thread_count_value }
+import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3 }
 import gunbc.host.host_converge {
   SliceControlCaps,
   SliceControlNotOwed, SliceControlDerived, SliceControlRefused,
   SliceControlUnit, SessionsSliceControl, UncappedSliceControl,
   SliceControlPlan, SliceControlPlanNotOwed, SliceControlPlanDerived, SliceControlPlanRefused,
   SessionsSliceCpuQuotaDerived, SessionsSliceCpuQuotaRefused,
+  sessions_slice_cpu_quota_for,
   slice_control_plan_for,
   slice_control_plan_of,
 }
-import gunbc.host.host_axis_caps { slice_control_converge_stmts_for_unit }
+import gunbc.host.host_axis_caps { slice_control_converge_stmts_for_unit, slice_control_converge_argvs_for_unit }
 import gunbc.shell_command_text { shell_command_text_of_stmts }
+import gunbc.ci.ci_fleet { srv1_offer, srv2_offer }
+import gunbc.ci.ci_budget_tree { srv1_host_ram }
+import gunbc.runner.runner_slot_allocation {
+  HostWidthFacts, host_width_facts, committed_width_of, gunbc_runner_committed_width, RunnerWidthDerived, RunnerWidthUnresolved,
+  gunbc_runner_slot_desired_for, transitional_ci_slot_memory_max_of_envelope, runner_memory_envelope_bytes_of,
+  host_transitional_ci_slot_count,
+}
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
+import gunbc.session_reservation_policy { ReservationBytes, srv1_session_slice_memory_max }
+import gunbc.ci.ci_runner_placement {
+  HostRunnerDeploymentStanding, HostRunnerDeploymentDerived, HostRunnerDeploymentRefused,
+  HostAllocationOversubscribedOnHost, CommittedWidthUnresolved, HostCpuAllocationUnchargeable, host_deployment_standing_given,
+  host_sessions_cpu_standing_given, HostSessionsCpuDerived, HostSessionsCpuRefused,
+  CapacityQuota, NoCpuCeiling,
+}
+import gunbc.host.host_memory_carrier { HostFixedOverheadMeasured }
+import gunbc.fabric.fabric_control_plane_charge { fabric_control_plane_placement }
 
-// Every claim is a function of declared rows; nothing reads the live tree.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn is_capped_sessions(u: SliceControlUnit) -> Bool {
@@ -42,8 +59,6 @@ fn plan_is_refused(p: SliceControlPlan) -> Bool {
   }
 }
 
-// THE INHABITANCE CLAIM: srv1's real derivation reaches the sessions arm with a positive share and
-// the broker stays uncapped; srv3 (no sessions reservation, no broker) owes no slice control.
 test fn srv1_sessions_slice_is_owed_its_derived_cpu_cap() -> Bool {
   (match slice_control_plan_for(host: operator_host_srv1) {
     SliceControlPlanDerived { units: us } => any(non_empty_to_list(xs: us), u => is_capped_sessions(u: u)) && any(non_empty_to_list(xs: us), u => is_uncapped_broker(u: u))
@@ -65,8 +80,6 @@ fn fixture_broker_caps() -> SliceControlCaps {
   SliceControlCaps { unit: "gunbc-approval-broker.slice" as NonEmptyStr, memory_max: byte_size(17179869184), memory_high: byte_size(15032385536) }
 }
 
-// The CPU set-property follows MemoryHigh in the one sequence, after the residue removal and the
-// reload, at the supplied share (32 threads -> 3200%); an uncapped unit carries none.
 test fn the_sessions_cpu_cap_is_set_with_the_memory_caps() -> Bool {
   let text = shell_command_text_of_stmts(stmts: slice_control_converge_stmts_for_unit(u: SessionsSliceControl { caps: fixture_sessions_caps(), cpu_quota: hardware_thread_count(count: 32) }))
   string_contains(s: text, pattern: "CPUQuota=3200%")
@@ -74,12 +87,165 @@ test fn the_sessions_cpu_cap_is_set_with_the_memory_caps() -> Bool {
     && !string_contains(s: shell_command_text_of_stmts(stmts: slice_control_converge_stmts_for_unit(u: UncappedSliceControl { caps: fixture_broker_caps() })), pattern: "CPUQuota")
 }
 
-// RED: a sessions unit whose CPU share cannot be derived refuses the WHOLE member before any mutate,
-// even beside a derivable broker; the broker alone, which owes no CPU, still derives.
 test fn a_sessions_slice_without_a_derivable_cap_refuses_the_member() -> Bool {
   let refused = SessionsSliceCpuQuotaRefused { cause: "fixture: allocation refused" }
   plan_is_refused(p: slice_control_plan_of(control: SliceControlDerived { caps: non_empty_append(left: non_empty_singleton(item: fixture_broker_caps()), right: non_empty_singleton(item: fixture_sessions_caps())) }, cpu: refused))
     && !plan_is_refused(p: slice_control_plan_of(control: SliceControlDerived { caps: non_empty_singleton(item: fixture_broker_caps()) }, cpu: refused))
     && !plan_is_refused(p: slice_control_plan_of(control: SliceControlDerived { caps: non_empty_singleton(item: fixture_sessions_caps()) }, cpu: SessionsSliceCpuQuotaDerived { threads: hardware_thread_count(count: 32) }))
     && plan_is_refused(p: slice_control_plan_of(control: SliceControlRefused { cause: "memory half refused" }, cpu: SessionsSliceCpuQuotaDerived { threads: hardware_thread_count(count: 32) }))
+}
+
+fn sessions_unit_argvs(us: List<SliceControlUnit>) -> List<List<String>> {
+  flat_map(us, u => match u {
+    SessionsSliceControl { caps: _, cpu_quota: _ } => slice_control_converge_argvs_for_unit(u: u)
+    UncappedSliceControl { caps: _ } => []
+  })
+}
+
+fn argv_is(a: List<String>, words: List<String>) -> Bool {
+  a == words
+}
+
+test fn srv1_sessions_slice_converges_the_ruled_137_119_gib_caps() -> Bool {
+  match slice_control_plan_for(host: operator_host_srv1) {
+    SliceControlPlanNotOwed => false
+    SliceControlPlanRefused { cause: _ } => false
+    SliceControlPlanDerived { units: us } => {
+      let argvs = sessions_unit_argvs(us: non_empty_to_list(xs: us))
+      all(["MemoryMax", "MemoryHigh", "CPUQuota"], p =>
+          any(argvs, a => argv_is(a: a, words: ["rm", "-f", join(["/etc/systemd/system.control/sessions.slice.d/50-", p, ".conf"], "")]))
+            && any(argvs, a => argv_is(a: a, words: ["rm", "-f", join(["/run/systemd/system.control/sessions.slice.d/50-", p, ".conf"], "")])))
+        && any(argvs, a => argv_is(a: a, words: ["systemctl", "set-property", "sessions.slice", "MemoryMax=147102629888"]))
+        && any(argvs, a => argv_is(a: a, words: ["systemctl", "set-property", "sessions.slice", "MemoryHigh=127775277056"]))
+        && !any(argvs, a => any(a, w => w == "MemoryMax=137438953472" || w == "MemoryHigh=120259084288"))
+    }
+  }
+}
+
+fn facts_with_session_bytes(f: HostWidthFacts, bytes: Int) -> HostWidthFacts {
+  HostWidthFacts {
+    host: f.host,
+    cpu: f.cpu,
+    usable_ram: f.usable_ram,
+    fixed_overhead: f.fixed_overhead,
+    session: ReservationBytes { bytes: byte_size(bytes) },
+    control_plane: f.control_plane,
+    served_deployment: f.served_deployment,
+    disk: f.disk,
+    authored_slots: f.authored_slots,
+  }
+}
+
+fn refuses_for_the_memory_budget(s: HostRunnerDeploymentStanding) -> Bool {
+  match s {
+    HostRunnerDeploymentDerived { deployment: _ } => false
+    HostRunnerDeploymentRefused { refusal: r } => match r.cause {
+      HostAllocationOversubscribedOnHost { cause: _ } => true
+      CommittedWidthUnresolved { cause: _ } => true
+      _ => false
+    }
+  }
+}
+
+fn derives_runners(s: HostRunnerDeploymentStanding) -> Bool {
+  match s {
+    HostRunnerDeploymentDerived { deployment: d } => d.runner_count > 0 && hardware_thread_count_value(t: d.sessions_cpu_cap) > 0
+    HostRunnerDeploymentRefused { refusal: _ } => false
+  }
+}
+
+test fn srv1_sessions_slice_past_the_conserving_budget_refuses_the_host() -> Bool {
+  let real = host_width_facts(host: operator_host_srv1)
+  derives_runners(s: host_deployment_standing_given(offer: srv1_offer, facts: real, control_plane_placement: fabric_control_plane_placement))
+    && refuses_for_the_memory_budget(s: host_deployment_standing_given(
+      offer: srv1_offer,
+      facts: facts_with_session_bytes(f: real, bytes: byte_size_count(b: srv1_host_ram())),
+      control_plane_placement: fabric_control_plane_placement,
+    ))
+}
+
+fn srv1_transitional_ci_slot() -> RunnerSlotIdentity {
+  RunnerSlotIdentity { host: operator_host_srv1, slot_index: 1 }
+}
+
+fn srv1_transitional_ci_slot_working_floor_bytes() -> Int {
+  15032385536
+}
+
+fn srv1_committed_width() -> Int {
+  match gunbc_runner_committed_width(host: operator_host_srv1) {
+    RunnerWidthDerived { slots: n } => n
+    RunnerWidthUnresolved { cause: _ } => 0
+  }
+}
+
+fn srv1_transitional_grant_given(f: HostWidthFacts) -> Int {
+  byte_size_count(b: transitional_ci_slot_memory_max_of_envelope(
+    envelope: byte_size(runner_memory_envelope_bytes_of(f: f)),
+    authored_slots: f.authored_slots,
+    transitional_count: host_transitional_ci_slot_count(host: operator_host_srv1),
+  ))
+}
+
+test fn one_gib_above_the_ruled_sessions_cap_leaves_srv1_01_below_its_working_floor() -> Bool {
+  let real = host_width_facts(host: operator_host_srv1)
+  srv1_committed_width() == 6
+    && byte_size_count(b: gunbc_runner_slot_desired_for(slot: srv1_transitional_ci_slot()).memory_max) >= srv1_transitional_ci_slot_working_floor_bytes()
+    && srv1_transitional_grant_given(f: real) == byte_size_count(b: gunbc_runner_slot_desired_for(slot: srv1_transitional_ci_slot()).memory_max)
+    && srv1_transitional_grant_given(f: facts_with_session_bytes(f: real, bytes: byte_size_count(b: srv1_session_slice_memory_max) + 1073741824)) < srv1_transitional_ci_slot_working_floor_bytes()
+}
+
+fn srv2_facts_with_no_runner_room() -> HostWidthFacts {
+  let f = host_width_facts(host: operator_host_srv2)
+  HostWidthFacts {
+    host: f.host,
+    cpu: f.cpu,
+    usable_ram: f.usable_ram,
+    fixed_overhead: HostFixedOverheadMeasured { bytes: byte_size(53687091200), provenance: "fixture: 50 GiB of residents" as NonEmptyStr },
+    session: ReservationBytes { bytes: byte_size(55834574848) },
+    control_plane: f.control_plane,
+    served_deployment: f.served_deployment,
+    disk: f.disk,
+    authored_slots: f.authored_slots,
+  }
+}
+
+test fn a_host_with_no_runner_slot_derives_its_sessions_cpu_share() -> Bool {
+  let f = srv2_facts_with_no_runner_room()
+  (match committed_width_of(f: f) {
+    RunnerWidthDerived { slots: n } => n == 0
+    RunnerWidthUnresolved { cause: _ } => false
+  })
+    && (match host_deployment_standing_given(offer: srv2_offer, facts: f, control_plane_placement: fabric_control_plane_placement) {
+      HostRunnerDeploymentDerived { deployment: _ } => false
+      HostRunnerDeploymentRefused { refusal: r } => match r.cause {
+        HostCpuAllocationUnchargeable { cause: _ } => true
+        _ => false
+      }
+    })
+    && (match host_sessions_cpu_standing_given(offer: srv2_offer, facts: f, control_plane_placement: fabric_control_plane_placement) {
+      HostSessionsCpuDerived { threads: t } => hardware_thread_count_value(t: t) == 53
+      HostSessionsCpuRefused { refusal: _ } => false
+    })
+}
+
+test fn srv1_sessions_cpu_quota_stays_3400_percent_beside_six_runner_slots() -> Bool {
+  (match sessions_slice_cpu_quota_for(host: operator_host_srv1) {
+    SessionsSliceCpuQuotaDerived { threads: t } => hardware_thread_count_value(t: t) == 34
+    SessionsSliceCpuQuotaRefused { cause: _ } => false
+  })
+    && (match slice_control_plan_for(host: operator_host_srv1) {
+      SliceControlPlanDerived { units: us } => any(sessions_unit_argvs(us: non_empty_to_list(xs: us)), a => argv_is(a: a, words: ["systemctl", "set-property", "sessions.slice", "CPUQuota=3400%"]))
+      SliceControlPlanNotOwed => false
+      SliceControlPlanRefused { cause: _ } => false
+    })
+    && (match host_deployment_standing_given(offer: srv1_offer, facts: host_width_facts(host: operator_host_srv1), control_plane_placement: fabric_control_plane_placement) {
+      HostRunnerDeploymentDerived { deployment: d } =>
+        d.runner_count == 6 && hardware_thread_count_value(t: d.sessions_cpu_cap) == 34
+          && (match d.per_runner_cpu_boundary {
+            CapacityQuota { threads: t } => hardware_thread_count_value(t: t) == 14
+            NoCpuCeiling => false
+          })
+      HostRunnerDeploymentRefused { refusal: _ } => false
+    })
 }

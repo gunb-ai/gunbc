@@ -1,35 +1,5 @@
 module test.manual.deployed_tree_local_arm_live_pairing
 
-// THE REAL-ROUTE PAIRINGS FOR THE LOCAL ARM, executed WET against machinery this repo owns.
-//
-// WHAT THE CLAIM SUITE CANNOT DO, AND THIS DOES. dag/test/claim/live_deploy/deployed_tree_local_arm_witness.dag
-// proves everything decidable before a process is spawned -- which transport an arm selects, that the
-// admission refuses a host the kernel does not answer to, that a refusal never becomes an exit code,
-// and that two runs deliver two index paths. What it cannot prove is the thing the six-week outage was:
-// that on a real machine, with no credential agent, the REAL admission and the REAL production fold
-// actually deliver a real reading over the LOCAL route. That is a wet execution, and the house pattern
-// for wet executions is this directory (see test.manual.systemd_unit_run_live_observation, added under
-// the same rule: what production does when production runs is observed by RUNNING it, and a manual
-// entry that cannot reach its subject says so in typed prose rather than passing on a mock).
-//
-// HOW TO RUN IT (from the repo root; gunbc built from this tree). SSH_AUTH_SOCK is unset in this
-// invocation on purpose: a FleetSsh route CANNOT succeed here, so a converged observation is itself
-// evidence of the local route -- the arm selection is asserted, not assumed.
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/test/manual/deployed_tree_local_arm_live_pairing.dag \
-//     --function live_pairing_local_route_and_index_ownership
-//   gunbc run --source-root dag --source-root src/v2 \
-//     --entry dag/test/manual/deployed_tree_local_arm_live_pairing.dag \
-//     --function live_pairing_timer_standing --arg unit=gunbc-roadmap-belt-standings-refresh.timer
-//
-// THE FIXTURE, SPOKEN PLAINLY. The admission joins the kernel's hostname with a claimed host through
-// the SAME production join (observed_host_selector_join_in, the roster threaded, not bypassed). This
-// container is not a fleet machine, so the roster it joins against is a ONE-ROW FIXTURE built here:
-// this container's `hostname -s`, recorded by reading it on 2026-11-23 (it is a docker container id,
-// and if the container is rebuilt the read and the row stop agreeing -- the pairing then REFUSES,
-// which is the admission doing its job, not this test passing quietly). Nothing else is fixture: the
-// hostname read, the join, the mint, the four legs, the dispatcher and the fold are production.
-
 import std.types { String, NonEmptyStr, Bool, Int, List }
 import std.resources { Filesystem }
 import std.algebra { trim }
@@ -84,7 +54,6 @@ import gunbc.live_deploy.unit_standing {
 
 data pairing_label: String = "[deployed-tree-live-pairing]"
 data pairing_host_raw: String = "live-pairing"
-// This container's `hostname -s`, read 2026-11-23. See the module head: the ONE fixture datum.
 data pairing_hostname_raw: String = "108c563f9ca1"
 
 fn pairing_host() -> HostIdentity {
@@ -130,10 +99,6 @@ fn trim_stdout(outcome: RunArgvTransportOutcome) -> String {
   trim(s: outcome_stdout(outcome: outcome))
 }
 
-// TEARDOWN OF WHAT THE PAIRING OWNS. The control's index FILES go by FILE removal (rm -f on the
-// file itself, never a recursive pass); the allocated fixture repository goes last, recursively,
-// because it is a directory this run created via mktemp. Every failure path below calls these
-// before exiting, so a red run leaves no partial fixture behind.
 fn pairing_drop_indices(path_a: String, path_b: String, shared: String) -> Bool {
   let _a = deliver_local(command: rm_force_command(path: path_a))
   let _b = deliver_local(command: rm_force_command(path: path_b))
@@ -146,15 +111,12 @@ fn pairing_drop_repo(repo_dir: String) -> Bool {
   true
 }
 
-// THE PAIRING. Every failure exits nonzero with the stage named, so a green run is the whole chain:
-// admit -> route -> observe -> own-index reads, over a repository this run created and destroyed.
 fn live_pairing_local_route_and_index_ownership() -> ProcessExit {
   let dir_outcome = deliver_local(command: mktemp_directory_command(template: "/tmp/gunbc-deployed-tree-live-XXXXXX" as NonEmptyStr))
   if !outcome_succeeded(outcome: dir_outcome) {
     return exit_failure(reason: join([pairing_label, " mktemp refused: ", outcome_refusal(outcome: dir_outcome)], ""))
   }
   let repo_dir = trim_stdout(outcome: dir_outcome)
-  // STAGE TWO REVISIONS, each captured by the production revision command over the same transport.
   let wrote_one = Filesystem.Write(path: join([repo_dir, "/hello.txt"], ""), content: "one\n")
   if !wrote_one.success {
     let _cleanup = pairing_drop_repo(repo_dir: repo_dir)
@@ -212,8 +174,6 @@ fn live_pairing_local_route_and_index_ownership() -> ProcessExit {
     let _cleanup = pairing_drop_repo(repo_dir: repo_dir)
     return exit_failure(reason: join([pairing_label, " revision two is not a distinct revision: ", rev_b], ""))
   }
-  // THE REAL ADMISSION: the kernel's own hostname read, joined to the claimed host against the fixture
-  // roster through the production join, minting the locus only on agreement.
   match deployed_tree_local_locus_admit_in(
     allocations: pairing_fixture_roster(),
     host: pairing_host(),
@@ -224,8 +184,6 @@ fn live_pairing_local_route_and_index_ownership() -> ProcessExit {
       return exit_failure(reason: join([pairing_label, " the admission refused the container's own hostname: ", why], ""))
     }
     DeployedTreeLocalAdmitted { locus: locus } => {
-      // THE ROUTE IS ASSERTED, NOT ASSUMED: the dispatcher consumes LocalShell for this locus, and the
-      // invocation carries no SSH_AUTH_SOCK, so any remote route below would refuse rather than answer.
       match deployed_tree_locus_transport(locus: locus) {
         LocalShell => {
           let route_asserted = deployed_tree_locus_host(locus: locus) == pairing_host()
@@ -243,9 +201,6 @@ fn live_pairing_local_route_and_index_ownership() -> ProcessExit {
           return exit_failure(reason: join([pairing_label, " the local arm selected an unexpected transport", ""], ""))
         }
       }
-      // THE PRODUCTION FOLD, NONEMPTY, OVER THE LOCAL ROUTE. A converged reading with the revision this
-      // run committed is only reachable by local delivery here: with no agent, the remote route cannot
-      // produce a single successful leg.
       match observe_deployed_tree(locus: locus) {
         DeployedTreeUnobservable { cause: why } => {
           let _cleanup = deliver_local(command: rm_recursive_force_command(path: repo_dir))
@@ -270,27 +225,12 @@ fn live_pairing_local_route_and_index_ownership() -> ProcessExit {
               return exit_failure(reason: join([pairing_label, " a freshly committed pairing repo reads diverged: ", paths as String], ""))
             }
           }
-          // THE SHARED-INDEX INTERLEAVING, RUN FOR REAL (review 97601 B1). Reader A binds its own index
-          // to revision one; reader B -- the concurrent sibling the fold now must tolerate -- binds its
-          // OWN index to revision two; A then answers from ITS index. Because the worktree stands at
-          // revision two, the honest answer about revision one is "modified", and the control requires
-          // A to report exactly that. The shared-name tail of this same sequence is run second to keep
-          // the hazard visible: with one constant name, A's status comes back EMPTY -- the false clean
-          // the reviewers reproduced with real git. If git's status semantics ever change, the tail
-          // fails LOUDLY rather than silently, which is the point of keeping it in the same run.
-          // Production naming must still separate two runs of ONE locus (this is the naming the fold
-          // itself uses), asserted here; the pairing then pins ITS OWN control files under the
-          // allocated fixture directory, so a failed run leaves nothing loose in /tmp.
           let produced_a = deployed_tree_temp_index_path(locus: locus, run_nonce: "pairing-run-a")
           let produced_b = deployed_tree_temp_index_path(locus: locus, run_nonce: "pairing-run-b")
           if produced_a == produced_b {
             let _cleanup = pairing_drop_repo(repo_dir: repo_dir)
             return exit_failure(reason: join([pairing_label, " two runs of one locus named ONE index: ", produced_a], ""))
           }
-          // Inside the fixture, under .git/: a plain file there is invisible to `git status
-          // --porcelain` (which would otherwise report the control's own index as an untracked
-          // entry and pollute the very comparison this control makes), while still being an ordinary
-          // FILE this run removes by rm -f, not by recursion.
           let path_a = join([repo_dir, "/.git/index-pairing-run-a"], "")
           let path_b = join([repo_dir, "/.git/index-pairing-run-b"], "")
           let shared = join([repo_dir, "/.git/index-shared"], "")
@@ -302,8 +242,6 @@ fn live_pairing_local_route_and_index_ownership() -> ProcessExit {
           }
           let status_a_outcome = deliver_local(command: git_in_trusted_repository_status_command(repo: repo_dir as NonEmptyStr, index_path: path_a))
           let status_b_outcome = deliver_local(command: git_in_trusted_repository_status_command(repo: repo_dir as NonEmptyStr, index_path: path_b))
-          // AN OBSERVED EXIT ZERO COMES BEFORE ANY stdout COMPARISON: a refusal maps its stdout to
-          // "", and for `git status` "" is exactly CLEAN -- a refused read must never reach below.
           if !outcome_succeeded(outcome: status_a_outcome) || !outcome_succeeded(outcome: status_b_outcome) {
             let _ci = pairing_drop_indices(path_a: path_a, path_b: path_b, shared: shared)
             let _cr = pairing_drop_repo(repo_dir: repo_dir)
@@ -334,7 +272,6 @@ fn live_pairing_local_route_and_index_ownership() -> ProcessExit {
             return exit_failure(reason: join([pairing_label, " the shared-index hazard leg could not materialize -- git semantics changed under this pairing", ""], ""))
           }
           let status_shared_outcome = deliver_local(command: git_in_trusted_repository_status_command(repo: repo_dir as NonEmptyStr, index_path: shared))
-          // SAME RULE: exit zero first; only an ANSWERED empty status is the false clean.
           if !outcome_succeeded(outcome: status_shared_outcome) {
             let _ci = pairing_drop_indices(path_a: path_a, path_b: path_b, shared: shared)
             let _cr = pairing_drop_repo(repo_dir: repo_dir)
@@ -352,10 +289,6 @@ fn live_pairing_local_route_and_index_ownership() -> ProcessExit {
             let _cleanup = pairing_drop_repo(repo_dir: repo_dir)
             return exit_failure(reason: join([pairing_label, " the shared-index hazard leg did NOT reproduce the false clean -- the class this control pins may have moved; investigate before trusting the per-run names. shared=[", trim(s: status_shared), "]", ""], ""))
           }
-          // CLEANUP of what this pairing owns: the control's three index FILES by file removal,
-          // then the allocated fixture repository last (it is a directory). The fold already cleaned
-          // its own two indices on its own terminal paths; this run leaves no nonce-named residue,
-          // which is the cleanup claim witnessed at the fold.
           let _index_a_cleanup = deliver_local(command: rm_force_command(path: path_a))
           let _index_b_cleanup = deliver_local(command: rm_force_command(path: path_b))
           let _index_s_cleanup = deliver_local(command: rm_force_command(path: shared))
@@ -383,10 +316,6 @@ fn live_pairing_local_route_and_index_ownership() -> ProcessExit {
   }
 }
 
-// THE TIMER READ-BACK, EXECUTED AGAINST A REAL UNIT. On a host with no systemd the underlying
-// systemctl reads refuse, and this entry SAYS SO AND EXITS NONZERO -- it does not pretend to pair.
-// (2026-11-23: this development container has no systemd; the pairing was recorded there as
-// typechecked-not-executed, and the srv1 deploy of this PR is the first run that pairs it for real.)
 fn live_pairing_timer_standing(unit: String) -> ProcessExit {
   let standing = observe_belt_timer_standing(unit: unit as NonEmptyStr)
   match standing {

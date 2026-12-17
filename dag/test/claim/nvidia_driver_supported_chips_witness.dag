@@ -1,11 +1,5 @@
 module test.claim.nvidia_driver_supported_chips_witness
 
-// THE PINNED DRIVER APPENDIX IS THE WHOLE APPENDIX, AND WHAT IT DOES NOT LIST IS READ OFF IT. The page
-// module is checked closed (every table, every row, at the counts read off the README); supplied
-// appendices missing or repeating a row are refused; the Turing Tesla T10's device id is listed nowhere in
-// it while the T4's is, and the GT200 "Tesla T10 Processor" that shares the T10's name is listed under its
-// own device id; and every driver-listed name the GPU catalogue carries is a name the appendix lists.
-
 import std.types { Bool, List, NonEmptyStr, String }
 import std.optional { Present, Absent }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -55,8 +49,6 @@ test fn w_red_an_appendix_missing_or_repeating_a_row_is_not_complete() -> Bool {
     && !nvidia_supported_chips_complete(appendix: fixture_appendix(rows: [fixture_row(ordinal: 0), fixture_row(ordinal: 1), fixture_row(ordinal: 1)]))
 }
 
-// THE T10 FINDING, WITH BOTH CONTROLS. Absence alone would also be what a broken lookup returns, so the
-// same lookup must find the T4 (1eb8) and the GT200 Tesla T10 Processor (05e7, in a legacy table).
 test fn w_the_turing_t10_is_not_listed_and_the_lookup_can_find() -> Bool {
   let appendix = nvidia_linux_driver_580_95_05_supported_chips
   count(nvidia_t10_driver_appendix_rows) == 0
@@ -69,8 +61,6 @@ test fn w_the_turing_t10_is_not_listed_and_the_lookup_can_find() -> Bool {
     })
 }
 
-// EVERY DRIVER-LISTED NAME IN THE CATALOGUE IS ONE THE DRIVER LISTS. The name is the identity a run
-// receipt's GPU joins through, so a misspelt one would join nothing, silently.
 test fn w_every_catalog_driver_name_is_listed() -> Bool {
   let names = gpu_catalog_board_admissions |> flat_map(b => match gpu_board_admission_facts(admission: b).driver_listed_name {
     Present { value: n } => [n]

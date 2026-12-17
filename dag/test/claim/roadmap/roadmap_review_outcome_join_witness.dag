@@ -1,0 +1,329 @@
+module test.claim.roadmap.roadmap_review_outcome_join_witness
+
+import std.types { String, Bool, List }
+import gunbc.roadmap.roadmap_review_role {
+  ReviewReceiptSource, ReviewReceiptAbsent, ReviewReceiptPresent, ReviewReceiptUnreadable,
+  ReviewVerdictReading, ReviewVerdictRead, review_verdict_reading, review_verdict_decode,
+  ReviewVerdictDecode, ReviewVerdictDecoded, ReviewVerdictUndecodable,
+  ReviewJoinedOutcome, ReviewOutcomeJoined, ReviewOutcomeNoVerdict, ReviewOutcomeInvocationDiffers,
+  ReviewOutcomeEndUnobserved, ReviewOutcomeNothingToJoin,
+  review_outcome_join, review_admitted_verdict, review_joined_outcome_key, review_joined_outcome_text,
+  review_joined_outcome_json, review_joined_coordinate, review_joined_end_text,
+  ReviewLaunchCoordinate, review_verdict_key, review_verdict_detail,
+  review_verdict_shape_text, review_verdict_invocation_instruction, review_verdict_invocation_member,
+  VerdictInvocationUnstated,
+  CriterionStanding, criterion_standing, CriterionChangesRequested, CriterionReviewEvidence,
+}
+import gunbc.worker_lifecycle { WorkerProcessAbsent }
+import extdeps.systemd.invocation_id { SystemdInvocationId, systemd_invocation_id_of }
+import gunbc.roadmap.roadmap_attempt_exit_spool {
+  AttemptExitRecordObservation,
+  AttemptExitRecordFound, AttemptExitRecordNone, AttemptExitRecordUnreadable, AttemptExitRecordWriterUnsubstituted,
+  AttemptExitEntryDecoded, AttemptExitEntryMalformed, attempt_exit_entry_decode,
+  AttemptProcessEnd, AttemptProcessExitedWith, AttemptProcessSignaled,
+}
+import extdeps.languages.json.emit { serialize_json }
+
+data witness_node: String = "review-and-hand-in-outcomes-are-typed"
+data witness_attempt: String = "a1b2c3d4"
+data witness_criterion: String = "conformance-leasing"
+data witness_head: String = "2f3a9c1d"
+data witness_invocation: String = "0123456789abcdef0123456789abcdef"
+data witness_other_invocation: String = "0123456789abcdef0123456789abcdee"
+
+fn witness_coordinate() -> ReviewLaunchCoordinate {
+  ReviewLaunchCoordinate { node_id: witness_node, attempt_key: witness_attempt, criterion_key: witness_criterion, head_sha: witness_head }
+}
+
+fn witness_entry(result: String, code: String, status: String, invocation: String) -> String {
+  join([witness_node, "+", witness_attempt, "+review.", witness_criterion, ".", witness_head, "+", invocation, "+", result, "+", code, "+", status], "")
+}
+
+fn witness_exit(result: String, code: String, status: String, invocation: String) -> AttemptExitRecordObservation {
+  let entry = witness_entry(result: result, code: code, status: status, invocation: invocation)
+  match attempt_exit_entry_decode(entry_name: entry) {
+    AttemptExitEntryDecoded { record } => AttemptExitRecordFound { record: record }
+    AttemptExitEntryMalformed { entry_name: _, reason } => AttemptExitRecordUnreadable { reason: join(["WITNESS FIXTURE REFUSED BY THE SPOOL DECODER: ", reason], "") }
+  }
+}
+
+fn witness_exit_exited_1() -> AttemptExitRecordObservation {
+  witness_exit(result: "exit-code", code: "exited", status: "1", invocation: witness_invocation)
+}
+
+fn witness_exit_killed() -> AttemptExitRecordObservation {
+  witness_exit(result: "signal", code: "killed", status: "KILL", invocation: witness_invocation)
+}
+
+fn witness_receipt_of(text: String) -> ReviewReceiptSource {
+  ReviewReceiptPresent { text: text }
+}
+
+fn witness_changes_receipt(invocation: String) -> ReviewReceiptSource {
+  witness_receipt_of(join(["{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"request_changes\",\"reasons\":[{\"path\":\"dag/a.dag\",\"reason\":\"the arm is missing\"}],\"", review_verdict_invocation_member, "\":\"", invocation, "\"}"], ""))
+}
+
+fn witness_approve_receipt(invocation: String) -> ReviewReceiptSource {
+  witness_receipt_of(join(["{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"approve\",\"summary\":\"does what the goal says\",\"", review_verdict_invocation_member, "\":\"", invocation, "\"}"], ""))
+}
+
+fn witness_receipt_without_invocation() -> ReviewReceiptSource {
+  witness_receipt_of("{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"request_changes\",\"reasons\":[{\"path\":\"dag/a.dag\",\"reason\":\"the arm is missing\"}]}")
+}
+
+fn outcome_of(receipt: ReviewReceiptSource, exit: AttemptExitRecordObservation) -> ReviewJoinedOutcome {
+  review_outcome_join(coordinate: witness_coordinate(), reading: review_verdict_reading(receipt: receipt), exit_observation: exit)
+}
+
+test fn changes_requested_and_crashed_share_one_exit_and_the_join_tells_them_apart() -> Bool {
+  let judged = outcome_of(receipt: witness_changes_receipt(invocation: witness_invocation), exit: witness_exit_exited_1())
+  let crashed = outcome_of(receipt: ReviewReceiptAbsent, exit: witness_exit_exited_1())
+  review_joined_outcome_key(outcome: judged) == "joined"
+    && review_joined_outcome_key(outcome: crashed) == "no_verdict"
+    && admitted_verdict_key(outcome: judged) == "changes_requested"
+    && has_no_admitted_verdict(outcome: crashed)
+    && joined_end_text(outcome: judged) == no_verdict_end_text(outcome: crashed)
+    && joined_end_text(outcome: judged) == "exited 1"
+    && string_contains(s: review_joined_outcome_text(outcome: judged), pattern: witness_invocation)
+    && string_contains(s: review_joined_outcome_text(outcome: crashed), pattern: witness_invocation)
+}
+
+test fn a_verdict_written_before_a_kill_is_joined_and_a_kill_alone_is_no_verdict() -> Bool {
+  let judged = outcome_of(receipt: witness_approve_receipt(invocation: witness_invocation), exit: witness_exit_killed())
+  let crashed = outcome_of(receipt: ReviewReceiptAbsent, exit: witness_exit_killed())
+  admitted_verdict_key(outcome: judged) == "approved"
+    && review_joined_outcome_key(outcome: crashed) == "no_verdict"
+    && no_verdict_end_text(outcome: crashed) == joined_end_text(outcome: judged)
+    && string_contains(s: no_verdict_end_text(outcome: crashed), pattern: "killed by")
+    && !string_contains(s: review_joined_outcome_text(outcome: crashed), pattern: "exited 1")
+}
+
+test fn an_exit_with_no_admitted_verdict_is_no_verdict_with_its_cause_never_changes_requested() -> Bool {
+  let cases = [
+    ReviewReceiptAbsent,
+    ReviewReceiptUnreadable { detail: "EIO reading the review directory" },
+    witness_receipt_of("this is not json"),
+    witness_receipt_without_invocation(),
+  ]
+  all(cases, r => {
+    let o = outcome_of(receipt: r, exit: witness_exit_exited_1())
+    review_joined_outcome_key(outcome: o) == "no_verdict"
+      && has_no_admitted_verdict(outcome: o)
+      && !string_contains(s: review_joined_outcome_text(outcome: o), pattern: "changes requested")
+  })
+}
+
+test fn each_no_verdict_cause_names_its_own_receipt_and_the_record_it_reads() -> Bool {
+  let nothing = outcome_of(receipt: ReviewReceiptAbsent, exit: witness_exit_exited_1())
+  let unread = outcome_of(receipt: ReviewReceiptUnreadable { detail: "EIO reading the review directory" }, exit: witness_exit_exited_1())
+  let shape = outcome_of(receipt: witness_receipt_of("this is not json"), exit: witness_exit_exited_1())
+  let unclaimed = outcome_of(receipt: witness_receipt_without_invocation(), exit: witness_exit_exited_1())
+  string_contains(s: review_joined_outcome_text(outcome: nothing), pattern: "no verdict file was written")
+    && string_contains(s: review_joined_outcome_text(outcome: unread), pattern: "could not be read")
+    && string_contains(s: review_joined_outcome_text(outcome: shape), pattern: "not in shape")
+    && string_contains(s: review_joined_outcome_text(outcome: unclaimed), pattern: "names no invocation identity")
+    && string_contains(s: review_joined_outcome_text(outcome: nothing), pattern: witness_entry(result: "exit-code", code: "exited", status: "1", invocation: witness_invocation))
+    && string_contains(s: review_joined_outcome_text(outcome: unclaimed), pattern: "exited 1")
+}
+
+test fn a_verdict_and_an_exit_under_different_invocations_are_not_joined() -> Bool {
+  let o = outcome_of(receipt: witness_changes_receipt(invocation: witness_other_invocation), exit: witness_exit_exited_1())
+  match o {
+    ReviewOutcomeInvocationDiffers { verdict_invocation, exit_invocation } =>
+      review_joined_outcome_key(outcome: o) == "invocation_differs"
+        && verdict_invocation as String == witness_other_invocation
+        && exit_invocation as String == witness_invocation
+        && has_no_admitted_verdict(outcome: o)
+        && string_contains(s: serialize_json(v: review_joined_outcome_json(outcome: o)), pattern: null_field(key: "verdict"))
+    _ => false
+  }
+}
+
+test fn the_same_pair_under_one_invocation_joins_to_the_reviewers_own_verdict() -> Bool {
+  let o = outcome_of(receipt: witness_changes_receipt(invocation: witness_invocation), exit: witness_exit_exited_1())
+  match o {
+    ReviewOutcomeJoined { invocation_id, verdict, end, exit_entry } =>
+      invocation_id as String == witness_invocation
+        && review_verdict_key(v: verdict) == "changes_requested"
+        && review_verdict_detail(v: verdict) == "dag/a.dag: the arm is missing"
+        && exit_entry == witness_entry(result: "exit-code", code: "exited", status: "1", invocation: witness_invocation)
+        && match end { AttemptProcessExitedWith { status } => status == 1  _ => false }
+    _ => false
+  }
+}
+
+test fn an_unusable_identity_claim_does_not_edit_the_verdict_it_refuses_to_admit() -> Bool {
+  let receipt = witness_receipt_without_invocation()
+  let standing = criterion_standing(e: CriterionReviewEvidence { criterion_key: witness_criterion, source: receipt, process: WorkerProcessAbsent })
+  let o = outcome_of(receipt: receipt, exit: witness_exit_exited_1())
+  match standing {
+    CriterionChangesRequested { reasons } =>
+      count(reasons) == 1
+        && review_joined_outcome_key(outcome: o) == "no_verdict"
+        && has_no_admitted_verdict(outcome: o)
+        && match review_verdict_decode(text: receipt_text(receipt: receipt)) {
+             ReviewVerdictDecoded { verdict } => review_verdict_key(v: verdict) == "changes_requested"
+             ReviewVerdictUndecodable { reason: _ } => false
+           }
+    _ => false
+  }
+}
+
+test fn a_malformed_invocation_member_claims_nothing_without_destroying_the_verdict() -> Bool {
+  let upper_case = witness_receipt_of(join(["{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"approve\",\"summary\":\"fine\",\"", review_verdict_invocation_member, "\":\"0123456789ABCDEF0123456789abcdef\"}"], ""))
+  let not_a_string = witness_receipt_of(join(["{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"approve\",\"summary\":\"fine\",\"", review_verdict_invocation_member, "\":7}"], ""))
+  all([upper_case, not_a_string], r =>
+    match review_verdict_decode(text: receipt_text(receipt: r)) {
+      ReviewVerdictDecoded { verdict } =>
+        review_verdict_key(v: verdict) == "approved"
+          && match review_verdict_reading(receipt: r) {
+               ReviewVerdictRead { invocation: VerdictInvocationUnstated { detail: _ } } => true
+               _ => false
+             }
+          && review_joined_outcome_key(outcome: outcome_of(receipt: r, exit: witness_exit_exited_1())) == "no_verdict"
+      ReviewVerdictUndecodable { reason: _ } => false
+    })
+}
+
+test fn an_admitted_verdict_never_invents_the_end_that_did_not_arrive() -> Bool {
+  let o = outcome_of(receipt: witness_approve_receipt(invocation: witness_invocation), exit: AttemptExitRecordNone)
+  match o {
+    ReviewOutcomeEndUnobserved { verdict, claimed_invocation, reason } =>
+      review_joined_outcome_key(outcome: o) == "end_unobserved"
+        && review_verdict_key(v: verdict) == "approved"
+        && claimed_invocation as String == witness_invocation
+        && string_contains(s: reason, pattern: "no record")
+        && string_contains(s: review_joined_outcome_text(outcome: o), pattern: "no exit record corroborates")
+        && string_contains(s: serialize_json(v: review_joined_outcome_json(outcome: o)), pattern: field(key: "claimed_invocation", value: witness_invocation))
+        && !string_contains(s: serialize_json(v: review_joined_outcome_json(outcome: o)), pattern: "\"end\"")
+    _ => false
+  }
+}
+
+test fn a_launch_with_neither_record_is_nothing_to_join_rather_than_a_verdictless_end() -> Bool {
+  let o = outcome_of(receipt: ReviewReceiptAbsent, exit: AttemptExitRecordNone)
+  review_joined_outcome_key(outcome: o) == "nothing_to_join"
+    && string_contains(s: review_joined_outcome_text(outcome: o), pattern: "no verdict is recorded")
+}
+
+test fn an_unsubstituted_entry_observes_no_end_and_keeps_the_verdict_admitted() -> Bool {
+  let o = outcome_of(
+    receipt: witness_changes_receipt(invocation: witness_invocation),
+    exit: AttemptExitRecordWriterUnsubstituted { entries: [witness_unsubstituted_entry()], variables: ["INVOCATION_ID"] },
+  )
+  match o {
+    ReviewOutcomeEndUnobserved { verdict, claimed_invocation } =>
+      review_joined_outcome_key(outcome: o) == "end_unobserved"
+        && review_verdict_key(v: verdict) == "changes_requested"
+        && claimed_invocation as String == witness_invocation
+        && string_contains(s: review_joined_outcome_text(outcome: o), pattern: "never went through the manager's substitution")
+    _ => false
+  }
+}
+
+fn witness_unexpanded(variable: String) -> String {
+  join(["$", "{", variable, "}"], "")
+}
+
+fn witness_unsubstituted_entry() -> String {
+  witness_entry(result: witness_unexpanded(variable: "SERVICE_RESULT"), code: witness_unexpanded(variable: "EXIT_CODE"), status: witness_unexpanded(variable: "EXIT_STATUS"), invocation: witness_unexpanded(variable: "INVOCATION_ID"))
+}
+
+test fn a_record_naming_no_invocation_id_joins_nothing_and_says_which_record() -> Bool {
+  let entry = witness_entry(result: "exit-code", code: "exited", status: "1", invocation: "not-an-invocation-id")
+  let o = match attempt_exit_entry_decode(entry_name: entry) {
+    AttemptExitEntryDecoded { record } => review_outcome_join(coordinate: witness_coordinate(), reading: review_verdict_reading(receipt: witness_changes_receipt(invocation: witness_invocation)), exit_observation: AttemptExitRecordFound { record: record })
+    AttemptExitEntryMalformed { entry_name: _, reason: _ } => outcome_of(receipt: ReviewReceiptAbsent, exit: AttemptExitRecordUnreadable { reason: "WITNESS FIXTURE REFUSED BY THE SPOOL DECODER" })
+  }
+  review_joined_outcome_key(outcome: o) == "nothing_to_join"
+    && string_contains(s: review_joined_outcome_text(outcome: o), pattern: "not 32 lowercase hexadecimal digits")
+    && string_contains(s: review_joined_outcome_text(outcome: o), pattern: entry)
+}
+
+test fn the_shape_tells_the_writer_the_member_the_join_admits_and_never_invents_one() -> Bool {
+  let shape = review_verdict_shape_text()
+  let told = match systemd_invocation_id_of(text: witness_invocation) {
+    Present { value: id } => review_verdict_invocation_instruction(invocation: Present { value: id })
+    Absent => "THE FIXTURE COULD NOT NAME AN INVOCATION"
+  }
+  let untold = review_verdict_invocation_instruction(invocation: none)
+  string_contains(s: shape, pattern: join(["\"", review_verdict_invocation_member, "\""], ""))
+    && string_contains(s: told, pattern: witness_invocation)
+    && string_contains(s: untold, pattern: "omit")
+    && string_contains(s: untold, pattern: "Do not invent a value")
+}
+
+test fn the_joined_document_reads_as_fields_and_an_absent_verdict_is_null_beside_its_cause() -> Bool {
+  let joined_doc = serialize_json(v: review_joined_outcome_json(outcome: outcome_of(receipt: witness_changes_receipt(invocation: witness_invocation), exit: witness_exit_exited_1())))
+  let refused_doc = serialize_json(v: review_joined_outcome_json(outcome: outcome_of(receipt: ReviewReceiptAbsent, exit: witness_exit_killed())))
+  string_contains(s: joined_doc, pattern: field(key: "outcome", value: "joined"))
+    && string_contains(s: joined_doc, pattern: field(key: "verdict", value: "changes_requested"))
+    && string_contains(s: joined_doc, pattern: field(key: "invocation_id", value: witness_invocation))
+    && string_contains(s: joined_doc, pattern: field(key: "service_result", value: "exit-code"))
+    && string_contains(s: joined_doc, pattern: field(key: "end", value: "exited 1"))
+    && string_contains(s: refused_doc, pattern: field(key: "outcome", value: "no_verdict"))
+    && string_contains(s: refused_doc, pattern: null_field(key: "verdict"))
+    && string_contains(s: refused_doc, pattern: field(key: "cause", value: "no verdict file was written for this launch"))
+    && string_contains(s: refused_doc, pattern: field(key: "service_result", value: "signal"))
+    && string_contains(s: refused_doc, pattern: field(key: "criterion_key", value: witness_criterion))
+    && string_contains(s: refused_doc, pattern: field(key: "head_sha", value: witness_head))
+}
+
+test fn every_arm_names_the_launch_it_is_an_outcome_of() -> Bool {
+  let arms = [
+    outcome_of(receipt: witness_changes_receipt(invocation: witness_invocation), exit: witness_exit_exited_1()),
+    outcome_of(receipt: ReviewReceiptAbsent, exit: witness_exit_exited_1()),
+    outcome_of(receipt: witness_changes_receipt(invocation: witness_other_invocation), exit: witness_exit_exited_1()),
+    outcome_of(receipt: witness_approve_receipt(invocation: witness_invocation), exit: AttemptExitRecordNone),
+    outcome_of(receipt: ReviewReceiptAbsent, exit: AttemptExitRecordNone),
+  ]
+  all(arms, o => {
+    let c = review_joined_coordinate(outcome: o)
+    c.node_id == witness_node && c.attempt_key == witness_attempt && c.criterion_key == witness_criterion && c.head_sha == witness_head
+  })
+}
+
+fn field(key: String, value: String) -> String {
+  join(["\"", key, "\": \"", value, "\""], "")
+}
+
+fn null_field(key: String) -> String {
+  join(["\"", key, "\": null"], "")
+}
+
+
+fn admitted_verdict_key(outcome: ReviewJoinedOutcome) -> String {
+  match review_admitted_verdict(outcome: outcome) {
+    Present { value: v } => review_verdict_key(v: v)
+    Absent => ""
+  }
+}
+
+fn has_no_admitted_verdict(outcome: ReviewJoinedOutcome) -> Bool {
+  match review_admitted_verdict(outcome: outcome) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+fn joined_end_text(outcome: ReviewJoinedOutcome) -> String {
+  match outcome {
+    ReviewOutcomeJoined { end } => review_joined_end_text(end: end)
+    _ => ""
+  }
+}
+
+fn no_verdict_end_text(outcome: ReviewJoinedOutcome) -> String {
+  match outcome {
+    ReviewOutcomeNoVerdict { cause } => review_joined_end_text(end: cause.end)
+    _ => ""
+  }
+}
+
+fn receipt_text(receipt: ReviewReceiptSource) -> String {
+  match receipt {
+    ReviewReceiptPresent { text } => text
+    ReviewReceiptAbsent => ""
+    ReviewReceiptUnreadable { detail } => detail
+  }
+}

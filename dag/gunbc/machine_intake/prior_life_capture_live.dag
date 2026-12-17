@@ -1,44 +1,5 @@
 module gunbc.machine_intake.prior_life_capture_live
 
-// THE LIVE PRIOR-LIFE ARCHIVE (PXE 1d-c). Where gunbc.machine_intake.prior_life_boundary classifies a
-// supplied DRY world, this module READINGLY assembles the same CarrierCaptures from srv15's (ALTRAD8UD,
-// OpenBMC 3.22.00) controller over the declared read-only ops, so a live arrival fold carries real prior
-// life into PriorLifeBoundary instead of stopping there. Provenance: the design note approved by
-// smart-crane-730 on 2026-11-11 (rulings A, B, C) and the seam agreed with merry-seal-673: the door owns
-// composition and the credential brackets; THIS module owns the carrier reads, the decoders, and the
-// capture verdicts. The door hands this mint the PATHS its brackets minted (one 0600 password file used
-// via `-f`, never argv; one netrc) — never secret bytes — and runs it inside the held arrival slot.
-//
-// WHAT MAKES A CAPTURE HONEST HERE:
-//  * Every response is committed through gunbc.provider_wire_evidence.retain_private_evidence_bytes_detailed
-//    and READ BACK before it is decoded; the CarrierCapture is assembled from the READ-BACK bytes, so the
-//    archive claim is re-checkable from the store, not from a value that evaporated with the call.
-//    (No second BmcSuppliedResponse mint exists — commit_captured_response stays the sole mint in
-//    gunbc.machine_intake.bmc_account_state_live, per the seam; the raw bytes ride the same evidence
-//    discipline directly, and this module's OWN rows are the carrier verdicts keyed by content digest.)
-//  * A carrier whose read failed for a NON-authenticated transport reason REFUSES the whole mint
-//    (LiveCaptureRefused): a half-read prior life must not reach the classifier dressed up as gaps.
-//    Gaps are reserved for what the controller ANSWERED and could not serve (typed CarrierGapCause), and
-//    an empty list appears only when the controller SERVED an empty collection — never fabricated.
-//  * STOP ON FIRST AUTH REFUSAL (smart-crane-730, 2026-11-11): the first IpmiSessionAuthRefused or
-//    401-class Redfish refusal ends the mint immediately. A rejected managed credential means every later
-//    op would fail too; continuing only burns srv15's lockout budget. Rows already committed stay
-//    readable from the store — the refusal arm carries them — but no further authenticated op is issued.
-//  * Read-only ops only: every op here is declared `readonly` at its module; no account write, no BIOS
-//    write, no boot-parameter SET, no SEL/LogService clearing POST. The retry bound is pinned in the
-//    shared authenticated templates of extdeps.bmc/ipmi.dag (`-R 1 -N 1`), so the worst case per
-//    invocation is 2 failed authentications, and the door's gate compares THAT against the served
-//    Bad Password Threshold. Redfish rides one curl invocation per op with no auth retry (curl(1) does
-//    not retry a 401 unless asked; these argv never ask).
-//
-// THE FLEET-SPECIFIC BINDINGS (log-services path, audit service id, chassis id, VirtualMedia parent) are
-// PARAMETERS: the door passes the values its platform context knows (for srv15:
-// "/redfish/v1/Managers/bmc/LogServices", the audit log service's served Id, asrock_altrad8ud_redfish_chassis_id,
-// UnderSystem { system_id: "system" }). This module stays platform-neutral so the ALTRAD8UD row of
-// gunbc.machine_intake.prior_life_boundary — not a reader constant — remains the authority on what is
-// required; the row is swift-ram-509's single authority, carrying the operator's ruling msg_9ed289f6
-// ("Admit uncleared, archive only", escalation msg_9a98f6c6-1d7e-431a-b4c7-91d632558be1).
-
 import std.types { Bool, FilePath, Int, List, NonEmptyStr, String , string_non_empty }
 import std.optional { Optional, Present, Absent }
 import std.algebra { Cons, length, list_reverse, string_contains, take_prefix, trim }
@@ -149,11 +110,6 @@ import gunbc.machine_intake.prior_life_boundary {
 }
 import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 
-// THE OP ROSTER, SPELLED ONCE. These names are exactly what the door's lockout gate counts (seam with
-// merry-seal-673): two authenticated ipmitool ops riding the shared `-R 1 -N 1` templates, and the Redfish
-// GETs — one curl invocation per op, no auth retry. The Entries reads are one per log service the
-// controller SERVES (bounded below). The BmcClock carrier costs NO op because the door's GetManager
-// read-back bytes are handed in (ruling C: reuse the door's read, never a second session for the clock).
 data live_op_sel_list: NonEmptyStr = "ipmi.SelListAuthenticated"
 data live_op_chassis_status: NonEmptyStr = "ipmi.ChassisStatus"
 data live_op_get_system: NonEmptyStr = "http.GetSystem"
@@ -162,82 +118,39 @@ data live_op_log_entries: NonEmptyStr = "http.GetResourceByPath:LogEntry"
 data live_op_virtual_media: NonEmptyStr = "http.GetResourceByPath:VirtualMedia"
 data live_op_sensors: NonEmptyStr = "http.GetChassisSensors"
 
-// How many log services' Entries collections one mint will follow. A collection served LONGER than this is
-// not half-read and quietly archived: it is a typed gap (the reader's bound is its coverage fact), and the
-// policy row decides whether the gap refuses. srv15's OpenBMC 3.22.00 serves a small fixed member set; the
-// bound exists for the pathological answer, not the fleet.
 data live_log_services_read_bound: Int = 8
 
-// THE READ BUDGETS, TYPED, ONE ROW EACH (review 94106 + 94173; DESIGN's Google JWKS example: a duration
-// that reaches transport as a hand-spelled string lets any caller bypass a stronger type, and a zero at
-// curl means NO timeout). Every Redfish GET spends live_redfish_read_budget; the connect phase spends
-// live_curl_connect_timeout; both are std.measure::Second rows and the transport boundary renders them
-// through extdeps.bmc.http's checked render: a zero row mints NO carrier and the send is refused typed
-// (review 94204/94268 - nothing is substituted, nothing is sent on an empty budget).
-// The ipmitool rows bound the tool's own deadline; the kill-after is the transport's backstop past it.
 data live_redfish_read_budget: Second = second(count: 10)
 data live_curl_connect_timeout: Second = second(count: 5)
 data live_ipmi_read_deadline: Second = second(count: 5)
 data live_ipmi_kill_after: Second = second(count: 1)
 
-// THE PRIOR-LIFE LEGS IN ONE PLACE, so a CONSUMER can fold this archive's wall time instead of spelling
-// a number at the call site (gunbc.design_argument::single_authority; run 44249358201 is what asked for
-// it: a caller that had to guess this total put the whole wet run on a hand-picked figure and the run died
-// in load before the controller was ever contacted). Each leg is named by the op label the kernel issues
-// it with and bounded by the rows above:
-//   * TWO ipmi legs -- the SEL list behind SelAndEventLogs, the chassis status behind PowerState. One leg
-//     costs at most live_ipmi_read_deadline PLUS live_ipmi_kill_after: that pair is ipmitool's own
-//     deadline and the transport's kill past it, so the retry count inside the tool cannot extend the wall.
-//   * FOUR single-call Redfish GETs, each at most live_redfish_read_budget: curl's --max-time bounds the
-//     whole request including the connect phase, and extdeps.bmc/http declares no retry of its own.
-//   * The Entries collections are a FAN-OUT, not one call: at most live_log_services_read_bound of them,
-//     each GET under the same budget. Beyond that bound the collection is a typed gap, never a half-read.
-// The clock and the audit carriers add NO call: they are projected from the Manager body and the Entries
-// bytes the legs above already committed. A new carrier leg is added HERE, and the bound moves with it.
 data live_prior_life_ipmi_legs: List<NonEmptyStr> = [live_op_sel_list, live_op_chassis_status]
 
 data live_prior_life_redfish_single_call_legs: List<NonEmptyStr> = [live_op_get_system, live_op_log_services, live_op_virtual_media, live_op_sensors]
 
-// One bounded ipmi leg: the tool's deadline plus the transport's kill past it.
 fn live_ipmi_leg_bound() -> Second {
   second(count: (second_count(s: live_ipmi_read_deadline) as Int) + (second_count(s: live_ipmi_kill_after) as Int))
 }
 
-// The whole capture's BMC wall: every declared leg at its own bound, nothing estimated.
 fn live_prior_life_legs_bound() -> Second {
   let ipmi_secs = (length(xs: live_prior_life_ipmi_legs) as Int) * (second_count(s: live_ipmi_leg_bound()) as Int)
   let redfish_calls = (length(xs: live_prior_life_redfish_single_call_legs) as Int) + live_log_services_read_bound
   second(count: ipmi_secs + (redfish_calls * (second_count(s: live_redfish_read_budget) as Int)))
 }
 
-// THE ONCE-MINTED BUDGET PAIR (review 94204). Every Redfish carrier read rides these two durations;
-// the checked constructor at the transport boundary mints the carriers, and an empty budget mints
-// NOTHING -- the send is refused with this typed failure, nothing is substituted, nothing is sent on
-// a budget that ran out. The rows are module policy; the mint happens once, not per call site.
 data live_http_budget_pair: BmcPositivePair = http_bmc_checked_budget_pair(budget_connect: live_curl_connect_timeout, budget_max: live_redfish_read_budget)
 
 fn live_budget_empty_failure(state: LiveCaptureState, op_label: NonEmptyStr, which: NonEmptyStr) -> LiveCaptureState {
   live_fail(state: state, failure: LiveCaptureFailure { op_label: op_label, detail: concat("read budget empty; the GET is refused before send: ", which) as NonEmptyStr })
 }
 
-// THE ONCE-MINTED IPMITOOL DEADLINE PAIR (review 94268): the tool's own deadline and the transport's
-// kill-after are the SAME obligations as the Redfish budget - timeout(1) reads "0" as NO timeout, so a
-// zero row would let an authenticated read run unbounded against the lockout budget. Both render through
-// the one positive-duration-pair mint; an empty side mints NOTHING and the authenticated read is refused
-// before the tool is ever spawned. One render path for positive seconds at a BMC transport, checked.
 data live_ipmi_deadline_pair: BmcPositivePair = bmc_positive_pair(budget_left: live_ipmi_read_deadline, budget_right: live_ipmi_kill_after, left_name: "deadline" as NonEmptyStr, right_name: "kill-after" as NonEmptyStr)
 
 fn live_deadline_empty_failure(state: LiveCaptureState, op_label: NonEmptyStr, which: NonEmptyStr) -> LiveCaptureState {
   live_fail(state: state, failure: LiveCaptureFailure { op_label: op_label, detail: concat("ipmitool deadline empty; the authenticated read is refused before send: ", which) as NonEmptyStr })
 }
 
-// --------------------------------------------------------------------------- rows, mint, outcome
-
-// One carrier's verdict row. The raw response bytes live in the private evidence store (this module
-// retains them itself, per the seam — it does NOT mint BmcSuppliedResponse); the boundary claim must be
-// readable from THESE rows plus the store, so each row names the carrier, the op that produced it, the
-// CONTENT DIGEST of the committed read-back bytes it was decoded from (`Absent` when nothing was ever
-// committed: an op-level gap or the door-supplied clock), and the decode verdict.
 type LiveCarrierRow {
   carrier: PriorLifeCarrier,
   op_label: NonEmptyStr,
@@ -249,16 +162,11 @@ type LiveCarrierVerdict
   = LiveCarrierArchived { note: NonEmptyStr }
   | LiveCarrierGap { cause: CarrierGapCause, note: NonEmptyStr }
 
-// THE MINT. sole_constructor because the captures are honest only if they went through the
-// commit-then-read-back discipline below; nothing else may assemble them (seam (b) with merry-seal-673:
-// the established-boundary content is authored HERE and the door renders what it is handed; the dry arm's
-// "FOLDED: stopped at the boundary" text stays the door's on the dry side alone).
 type LivePriorLifeCaptures sole_constructor {
   rows: List<LiveCarrierRow>,
   captures: List<CarrierCapture>,
 }
 
-// Why the mint stopped before all eight carriers were decided.
 type LiveCaptureStop {
   carrier: PriorLifeCarrier,
   op_label: NonEmptyStr,
@@ -272,15 +180,9 @@ type LiveCaptureFailure {
 
 type LivePriorLifeCaptureOutcome
   = LiveCaptured { captures: LivePriorLifeCaptures }
-  // First authenticated refusal: run over, rows kept for the record, NO further authenticated op issued.
   | LiveStoppedAtAuthenticationRefusal { stop: LiveCaptureStop, rows: List<LiveCarrierRow> }
-  // A non-authenticated transport failure, a retention refusal, or a read-back other than what was
-  // written. Fail closed: no partial archive reaches the classifier.
   | LiveCaptureRefused { failure: LiveCaptureFailure, rows: List<LiveCarrierRow> }
 
-// THE ONE ENTRY POINT. The door calls this inside its held slot, inside its password_file/netrc brackets,
-// with the paths those brackets minted. `manager_body` is the door's GetManager read-back bytes (the clock
-// carrier decodes its DateTime without opening another session); every other carrier is read here.
 fn live_prior_life_captures(
   bmc_host: NonEmptyStr,
   managed_account: NonEmptyStr,
@@ -340,31 +242,15 @@ fn live_prior_life_captures(
   live_outcome_of(state: s8)
 }
 
-// --------------------------------------------------------------------------- state
-
-// WHETHER a log service was SERVED is a declared choice, not two sentinel strings (review 94134;
-// gunbc.design_argument::fail_closed §5 and continuous_generalization -- a sentinel value is a fork).
-// A served service carries the digest its entries were committed under AND the decoded entries; an
-// unserved service carries only the cause, and it alone makes the whole RedfishLogCollections carrier a
-// gap -- the collection is never archived as if an unserved service were empty. "A real digest together
-// with a refusal reason" is not a state this module can write.
 type LiveServiceEntry
   = LiveServiceServed { id: NonEmptyStr, digest_hex: NonEmptyStr, entries: List<RedfishLogEntry> }
   | LiveServiceUnserved { id: NonEmptyStr, cause: NonEmptyStr }
 
-// THE PHASE OF A RUN IS ONE DISCRIMINATOR, NOT TWO INDEPENDENT OPTIONALS (review 94119;
-// gunbc.design_argument::fail_closed §5 -- stronger than catching a wrong state is making it unwritable).
-// A capture run is RUNNING, was STOPPED on the first authenticated refusal, or FAILED on a transport,
-// retention or read-back error -- never two at once. The state stores the phase; the predicates that
-// rejoined two fields into one answer are gone with the state that needed them.
 type LiveCapturePhase
   = LiveRunning {}
   | LiveStoppedOnAuthRefusal { stop: LiveCaptureStop }
   | LiveFailedOnRead { failure: LiveCaptureFailure }
 
-// The entries read back for the NAMED audit service ride WITH the digest they were retained under, or
-// are absent together (audit carrier assembled from bytes ALREADY retained -- no second read, no second
-// digest -- and "entries without a digest" is not a state this module can write).
 type LiveAuditSource {
   digest_hex: NonEmptyStr,
   entries: List<RedfishLogEntry>,
@@ -397,12 +283,6 @@ fn live_halted(state: LiveCaptureState) -> Bool {
   }
 }
 
-// ACCUMULATES BY PREPENDING, REVERSED ONCE AT THE READ (live_outcome_of), per the repo rule that a
-// fold's accumulator is never re-copied per step: concat(state.rows, [row]) copied the whole
-// accumulator on every recorded carrier, making the eight-step mint quadratic in the rows it keeps.
-// Cons is O(1) and list_reverse runs once where the ORDER is actually consumed, so the rows and the
-// captures keep their one-to-one alignment and their chronological order at the boundary that reads
-// them (the same discipline std.decl_facts_skeleton and std.fn_index keep).
 fn live_record(state: LiveCaptureState, row: LiveCarrierRow, capture: CarrierCapture) -> LiveCaptureState {
   LiveCaptureState {
     rows: Cons { head: row, tail: state.rows },
@@ -436,9 +316,6 @@ fn live_fail(state: LiveCaptureState, failure: LiveCaptureFailure) -> LiveCaptur
   }
 }
 
-// THE READ that restores chronology: live_record accumulates by O(1) prepend, so this single point
-// reverses once for every consumer (rows and captures reverse together, keeping their one-to-one
-// row↔capture alignment). Nothing else reads the accumulator fields directly.
 fn live_outcome_of(state: LiveCaptureState) -> LivePriorLifeCaptureOutcome {
   match state.phase {
     LiveStoppedOnAuthRefusal { stop: stop } => LiveStoppedAtAuthenticationRefusal { stop: stop, rows: list_reverse(xs: state.rows) }
@@ -447,10 +324,6 @@ fn live_outcome_of(state: LiveCaptureState) -> LivePriorLifeCaptureOutcome {
   }
 }
 
-// --------------------------------------------------------------------------- evidence
-
-// Committed-and-read-back bytes. This is the whole evidence discipline of the mint: retain, read the store
-// back, and decode ONLY what the store returns. A refusal here is a run-level failure, never a gap.
 type LiveCommit
   = LiveCommitted { digest_hex: NonEmptyStr, bytes: String }
   | LiveRetentionRefused { detail: NonEmptyStr }
@@ -464,7 +337,6 @@ fn live_retain_and_read_back(root: FilePath, bytes: String) -> LiveCommit {
   }
 }
 
-// ONE store read, bound once — three projections of one Read result, not three reads.
 fn live_read_back(root: FilePath, hex: NonEmptyStr, written: String) -> LiveCommit {
   let back = Filesystem.Read(path: private_evidence_object_path(root: root, hex: hex))
   match filesystem_read_outcome(content: back.content, success: back.success, error: back.error) {
@@ -473,39 +345,17 @@ fn live_read_back(root: FilePath, hex: NonEmptyStr, written: String) -> LiveComm
       if text == written {
         LiveCommitted { digest_hex: hex, bytes: text }
       } else {
-        // The store answered with bytes that are not what was written. Decoding them would attribute
-        // to the controller a response it did not give; decoding the ORIGINAL bytes would skip the
-        // read-back. Neither is honest: refuse the mint.
         LiveReadBackRefused { detail: "the retained object read back with bytes other than those committed" }
       }
   }
 }
 
-// --------------------------------------------------------------------------- failure classification
-
-// Which way a FAILED read failed. Auth refusal is the only stop-the-run classification (stop-on-first);
-// not-found / not-implemented is the firmware's fact and becomes a typed gap; anything else is transport
-// and refuses the mint whole. The strings are the vendors' own sentences:
-//  - ipmitool lanplus: the RAKP / completion lines classified by extdeps.bmc.ipmi_session (single
-//    authority — this module never re-decides what an authentication refusal looks like).
-// BMC read outcomes are classified from declared sources: ipmitool by the session-failure classifier
-// below (extdeps.bmc.ipmi_session, the tool authority for ipmitool sentences), Redfish by the response
-// status in live_classify_http.
 type LiveReadClass
   = LiveReadOk { body: NonEmptyStr }
   | LiveReadAuthRefused
   | LiveReadNotServed { detail: NonEmptyStr }
   | LiveReadTransportFailed { detail: NonEmptyStr }
 
-// THE HTTP OUTCOME IS CLASSIFIED FROM THE RESPONSE'S OWN STATUS (review 94106; gunbc.design_argument::
-// fail_closed -- a classification rides a declared source, never message text). The read arrives from
-// redfish.Http.GetResourceByPathWithStatus carrying extdeps.tools.curl's split write-out: the last
-// newline-delimited line is the three-digit code, everything before it the body. 401/403 refused the
-// managed credential (the stop-on-first rule ends the run). 404/405 is a surface this firmware does not
-// serve (a typed CarrierGapCause, which the ALTRAD8UD policy row decides on). Anything else that reached
-// HTTP -- 5xx included -- or wrote no status at all (curl(1)'s `000` marker, man curl(1) --write-out) is
-// a transport refusal: the reading failed, which is NOT an absence of prior life, and never decodes to a
-// capture or a gap.
 fn live_classify_http(stdout_text: String, stderr: String) -> LiveReadClass {
   match classify_curl_http_code_after_newline(stdout: stdout_text) {
     CurlWroteNoHttpStatus { cause } => LiveReadTransportFailed { detail: concat("curl obtained no HTTP status (", cause, "): ", stderr) as NonEmptyStr }
@@ -515,9 +365,6 @@ fn live_classify_http(stdout_text: String, stderr: String) -> LiveReadClass {
       } else if (status as Int) == 404 || (status as Int) == 405 {
         LiveReadNotServed { detail: concat("HTTP ", to_string(status as Int)) as NonEmptyStr }
       } else if (status as Int) >= 200 && (status as Int) < 300 {
-        // A 2xx with NO BODY (a 204, or 200 with an empty payload) is not an Ok reading: casting "" to
-        // NonEmptyStr would archive "nothing" as a capture that claims the carrier is non-empty. It is a
-        // typed absence instead — the service answered but served no content (review 94245, 2026-11-12).
         if string_non_empty(value: curl_body_before_http_code(stdout: stdout_text)) {
           LiveReadOk { body: curl_body_before_http_code(stdout: stdout_text) as NonEmptyStr }
         } else {
@@ -536,8 +383,6 @@ fn live_classify_ipmi(success: Bool, stdout: String, stderr: String) -> LiveRead
     Present { value: IpmiCommandNotServed } => LiveReadNotServed { detail: "the session came up and the credential was accepted; the command itself is not implemented by this firmware — served-nothing, not a credential refusal" as NonEmptyStr }
     Absent =>
       if success {
-        // Exit 0 with empty stdout served nothing; an unrefused "" cast to NonEmptyStr would archive a
-        // capture claiming a non-empty reading (review 94245). Typed absence instead.
         if string_non_empty(value: stdout) {
           LiveReadOk { body: stdout as NonEmptyStr }
         } else {
@@ -549,10 +394,6 @@ fn live_classify_ipmi(success: Bool, stdout: String, stderr: String) -> LiveRead
   }
 }
 
-// THE ONE COMMIT-AND-READ-BACK STEP (review 94106): retain through gunbc.provider_wire_evidence, read
-// the object back, and EITHER hand the caller the read-back bytes with their digest or hand back the
-// state already failed with the one refusal message this module writes. Every op site used to spell the
-// pair of refusal arms itself -- eight copies of two lines; one rule, one home now.
 type LiveBytesOutcome
   = LiveBytesOk { digest_hex: NonEmptyStr, bytes: String }
   | LiveBytesRefused { state: LiveCaptureState }
@@ -567,12 +408,6 @@ fn live_committed_or_fail(state: LiveCaptureState, op_label: NonEmptyStr, root: 
   }
 }
 
-// --------------------------------------------------------------------------- steps
-
-// BMC CLOCK — ZERO OP. The door's GetManager read-back body carries the manager's DateTime; reusing it is
-// the pattern smart-crane-730 ruled in (ruling C): the clock carrier records the controller's clock as the
-// door's read SAW it, and costs no additional authenticated session. No DateTime member is the firmware
-// not serving the surface — a typed gap, never an invented clock.
 fn live_clock_step(start: LiveCaptureState, manager_body: NonEmptyStr) -> LiveCaptureState {
   let state = start
   if live_halted(state: state) {
@@ -593,10 +428,6 @@ fn live_clock_step(start: LiveCaptureState, manager_body: NonEmptyStr) -> LiveCa
   }
 }
 
-// SEL AND EVENT LOGS — `ipmitool sel elist` under the managed credential via the 0600 file. An elist the
-// decoder cannot read line-for-line is a gap (never a dropped line); a genuinely empty SEL is a SERVED
-// empty list, which is a capture, not a gap — srv15's known 2026-10-29 in-band activity should in fact
-// appear here, and whatever the controller serves is archived as found.
 fn live_sel_step(
   start: LiveCaptureState,
   bmc_host: NonEmptyStr,
@@ -672,8 +503,6 @@ fn live_sel_step_run(
   }
 
 }
-// POWER STATE — `ipmitool chassis status`, decoded by the single authority
-// extdeps.bmc.ipmi_chassis_control.chassis_observation (no second power parser here).
 fn live_power_step(
   start: LiveCaptureState,
   bmc_host: NonEmptyStr,
@@ -753,10 +582,6 @@ fn live_power_step_run(
   }
 
 }
-// BOOT OVERRIDE — the GET of the system resource's Boot object, mapped TOTAL per ruling B
-// (smart-crane-730, 2026-11-11): the model names only None, CdromEfiNextBoot and PxeNextBoot, so a target
-// or persistence the model cannot name becomes a typed gap — it never collapses into None, and no override
-// the firmware serves is quietly dropped. GET only: the boot-parameter SET is a write and is not here.
 fn live_boot_step(start: LiveCaptureState, bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, evidence_root: FilePath) -> LiveCaptureState {
   let state = start
   if live_halted(state: state) {
@@ -800,9 +625,6 @@ fn live_boot_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netrc_file
     }
 }
 
-// REDFISH LOG COLLECTIONS — the LogServices collection at the platform-supplied path, then the Entries
-// collection of EVERY member the controller served, up to live_log_services_read_bound. Members beyond the
-// bound are the reader's coverage limit, typed as CarrierSurfaceUnmodeled — the policy row decides.
 fn live_log_services_step(
   start: LiveCaptureState,
   bmc_host: NonEmptyStr,
@@ -859,7 +681,6 @@ fn live_log_services_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, ne
                 if live_halted(state: state_after) {
                   state_after
                 } else if over_bound {
-                  // The bound was hit: the archive would claim the whole collection from a prefix of it.
                   live_record(
                     state: state_after,
                     row: LiveCarrierRow { carrier: PriorLifeRedfishLogCollections, op_label: live_op_log_services, digest_hex: Present { value: digest_hex }, verdict: LiveCarrierGap { cause: CarrierSurfaceUnmodeled {}, note: "the collection served more log services than this reader follows" } },
@@ -885,9 +706,6 @@ fn live_log_services_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, ne
     }
 }
 
-// AUDIT / ACCOUNT EVENTS — assembled from the Entries bytes ALREADY retained for the named service in the
-// step above: no second read, no second digest. The named service absent among those SERVED is the
-// firmware not serving the audit surface, typed CarrierFirmwareCannotServe with the named id in the detail.
 fn live_audit_step(start: LiveCaptureState) -> LiveCaptureState {
   let state = start
   if live_halted(state: state) {
@@ -901,8 +719,6 @@ fn live_audit_step(start: LiveCaptureState) -> LiveCaptureState {
       )
       Absent =>
         if live_service_ids_were_read(state: state) {
-          // The collection WAS read and the named audit service is not among its served members: the
-          // firmware does not serve this surface under this id.
           let detail = concat("the LogServices collection served no log service with Id ", state.audit_id as String)
           live_record(
             state: state,
@@ -910,8 +726,6 @@ fn live_audit_step(start: LiveCaptureState) -> LiveCaptureState {
             capture: CarrierGap { carrier: PriorLifeAuditAccountEvents, cause: CarrierFirmwareCannotServe { detail: detail as NonEmptyStr } },
           )
         } else {
-          // The collection itself became a gap earlier; the audit carrier inherits a cannot-serve gap
-          // rather than being silently dropped — every required carrier gets a verdict row.
           let detail = concat("the audit surface could not be reached: the LogServices collection under ", state.audit_id as String, " was not readable as a member list")
           live_record(
             state: state,
@@ -923,10 +737,6 @@ fn live_audit_step(start: LiveCaptureState) -> LiveCaptureState {
   }
 }
 
-// VIRTUAL MEDIA — the collection GET under the platform-supplied parent. Every member field is decoded or
-// the WHOLE carrier becomes a typed gap: a half-decoded member list would archive a fleet whose mounted
-// images are partly invisible. An empty served collection archives as empty — detached media is a real
-// prior-life fact, not a missing capture.
 fn live_virtual_media_step(
   start: LiveCaptureState,
   bmc_host: NonEmptyStr,
@@ -984,10 +794,6 @@ fn live_virtual_media_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, n
     }
 }
 
-// Every Media link the VirtualMedia collection serves: each Members element is a link to a Media
-// resource — a bare string path, or an object carrying @odata.id (Redfish VirtualMedia v1.x; the BMC
-// renders the object form). One element without a link this reader can follow refuses the WHOLE link
-// set: half a media state is not the media state, so the carrier comes back as a typed gap instead.
 type LiveMemberMediaRefs
   = LiveMemberMediaRefsOk { refs: List<NonEmptyStr> }
   | LiveMemberMediaRefsRefused { detail: NonEmptyStr }
@@ -1006,8 +812,6 @@ fn live_member_media_refs(body: NonEmptyStr) -> LiveMemberMediaRefs {
 }
 
 fn live_media_ref_paths(elements: List<JsonValue>) -> Optional<List<NonEmptyStr>> {
-  // Prepend in the fold and reverse once where the order is consumed: concat(paths, [path]) re-copied the
-  // whole accumulator at every member (the same copied-accumulator shape live_record refuses).
   let initial: Optional<List<NonEmptyStr>> = Present { value: [] }
   let reversed = fold(elements, init: initial, f: (acc, e) => match acc {
     Absent => Absent
@@ -1037,10 +841,6 @@ type LiveMediaFold {
   members: List<RedfishVirtualMediaObservation>
 }
 
-// One Media resource read, retained and read back, decoded through the single member reader. The
-// FIRST authentication refusal stops the whole run; any member this reader cannot decode refuses the
-// WHOLE carrier as a typed gap — a partial media state archived as complete is exactly the
-// fabrication this lane forbids.
 fn live_media_read_refs(
   state: LiveCaptureState,
   bmc_host: NonEmptyStr,
@@ -1092,7 +892,6 @@ fn live_media_read_refs_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netr
           capture: CarrierCaptured { carrier: PriorLifeVirtualMediaState, payload: VirtualMediaPayload { members: list_reverse(xs: members) } },
         )
       } else {
-        // A member already recorded the carrier's typed gap above; nothing further to write.
         final_state
       }
   }
@@ -1103,9 +902,6 @@ type LiveMediaMember
   | LiveMediaMemberRefsRefused { detail: NonEmptyStr }
   | LiveMediaMemberRefused { detail: NonEmptyStr }
 
-// One Media resource, in full or not at all: Id, Inserted, ConnectedVia, MediaType[] and Image each
-// either decode or refuse the member (checked by the reader above). MediaId is our locator's member
-// key; the schema is Redfish VirtualMedia v1.x as the BMC renders it.
 fn live_vm_media(v: JsonValue, parent: RedfishVirtualMediaParent) -> LiveMediaMember {
   match read_string_member(v: v, key: "Id") {
     MemberString { value: id } =>
@@ -1141,9 +937,6 @@ fn live_vm_media(v: JsonValue, parent: RedfishVirtualMediaParent) -> LiveMediaMe
   }
 }
 
-// SENSOR SNAPSHOT — the chassis Sensors collection, decoded member-by-member through the single Redfish
-// point reader (extdeps.bmc.redfish_telemetry.redfish_point), the ReadingType of EACH member selecting its
-// kind. A member this reader refuses takes the whole carrier as a typed gap.
 fn live_sensors_step(
   start: LiveCaptureState,
   bmc_host: NonEmptyStr,
@@ -1193,8 +986,6 @@ fn live_sensors_step_get(state: LiveCaptureState, bmc_host: NonEmptyStr, netrc_f
     }
 }
 
-// --------------------------------------------------------------------------- the log-service loop
-
 type LiveLogServiceRef {
   id: NonEmptyStr,
   entries_path: NonEmptyStr,
@@ -1204,10 +995,6 @@ type LiveServicesCollected
   = LiveDecodeServicesOk { services: List<RedfishLogService> }
   | LiveDecodeRefsRefused { detail: NonEmptyStr }
 
-// Follow the Entries collection of each served log service (truncated to the bound BEFORE the loop;
-// `over_bound` is decided by the caller from the FULL member count — refs arrives already truncated and
-// carries the flag in its own type), threading the state. Stop-on-first-refusal holds inside the loop:
-// the first refused credential ends everything.
 fn live_entries_for_refs(
   state: LiveCaptureState,
   bmc_host: NonEmptyStr,
@@ -1252,13 +1039,7 @@ fn live_entries_for_refs_get(state: LiveCaptureState, bmc_host: NonEmptyStr, net
 }
 
 fn live_attach_service(state: LiveCaptureState, entry: LiveServiceEntry) -> LiveCaptureState {
-  // Prepend, not append: appending re-copied the whole service accumulator per service (the copied-
-  // accumulator shape this file refuses). Consumers read the list through live_ordered_services,
-  // which reverses once, so the observable order is unchanged.
   let next_services = Cons { head: entry, tail: state.services }
-  // The audit source attaches ONLY for a cleanly SERVED audit Entries collection: an audit service whose
-  // entries were unserved leaves the audit source Absent, so the audit step records the cannot-serve gap
-  // rather than failing the run over an entry list that was never read.
   match entry {
     LiveServiceServed { id: id, digest_hex: digest_hex, entries: entries } =>
       if id == state.audit_id {
@@ -1292,8 +1073,6 @@ fn live_attach_service(state: LiveCaptureState, entry: LiveServiceEntry) -> Live
   }
 }
 
-// True when the member list was decoded at all (services non-empty): the audit step distinguishes "the
-// collection was read and the audit id is not among the members" from "the collection never decoded".
 fn live_service_ids_were_read(state: LiveCaptureState) -> Bool {
   state.services.length() > 0
 }
@@ -1305,8 +1084,6 @@ fn live_service_is_unserved(entry: LiveServiceEntry) -> Bool {
   }
 }
 
-// The services accumulator is built by prepending; this is the one place its order is read, so the
-// reversal runs here and nowhere per step.
 fn live_ordered_services(state: LiveCaptureState) -> List<LiveServiceEntry> {
   list_reverse(xs: state.services)
 }
@@ -1333,10 +1110,6 @@ fn live_collected_services(state: LiveCaptureState) -> LiveServicesCollected {
   }
 }
 
-// --------------------------------------------------------------------------- decoders
-
-// Small decode sums shared by the decoders below. Refusal prose is the reader's claim about what it could
-// not read; the policy rows never see it directly — it rides the row note.
 type LiveDecodeOutcome
   = LiveDecodeTextOk { text: NonEmptyStr }
   | LiveDecodeRefused { detail: NonEmptyStr }
@@ -1364,8 +1137,6 @@ fn live_parse(body: String) -> Optional<JsonValue> {
   }
 }
 
-// The Manager's clock, from the door's read-back body: OpenBMC renders Managers.*.DateTime as a string
-// (Redfish Manager v1.x DateTime). Absent-or-nonstring is the firmware not serving the clock surface.
 fn live_manager_date_time(body: NonEmptyStr) -> LiveDecodeOutcome {
   match live_parse(body: body as String) {
     Absent => LiveDecodeRefused { detail: "the Manager body is not a JSON document" }
@@ -1382,9 +1153,6 @@ fn live_manager_date_time(body: NonEmptyStr) -> LiveDecodeOutcome {
   }
 }
 
-// `ipmitool sel elist` rows via the single authority (extdeps.bmc.ipmitool_print_read), which already
-// drops blank lines and refuses the WHOLE report on any line it cannot read — never dropping it silently.
-// A stdout with no readable lines but no refused line is a SERVED empty SEL: an empty capture, not a gap.
 fn live_sel_records(text: String) -> LiveRecordsOutcome {
   match ipmitool_sel_elist_rows(stdout: text) {
     Present { value: rows } => LiveDecodeRecordsOk { records: map(xs: rows, f: r => BmcSelRecord { id_hex: r.record_id_hex as String, date: r.date, time: r.time, sensor: r.sensor, event: r.event, state: r.state }) }
@@ -1392,18 +1160,6 @@ fn live_sel_records(text: String) -> LiveRecordsOutcome {
   }
 }
 
-// THE TOTAL BOOT-OVERRIDE MAP (ruling B). Redfish Boot renders BootSourceOverrideTarget together with
-// BootSourceOverrideEnabled (Disabled | Once | Continuous). The model names exactly None,
-// CdromEfiNextBoot and PxeNextBoot, so:
-//   Enabled "Disabled"                        => None (whatever the stale target says, nothing is armed)
-//   Enabled "Once"    target "Pxe"            => PxeNextBoot
-//   Enabled "Once"    target "Cd"/"Cdrom"     => CdromEfiNextBoot
-//   Enabled "Continuous" any target           => TYPED GAP: a standing every-boot override is not a name
-//                                                the model has, and folding it into a next-boot arm would
-//                                                state something the firmware did not say.
-//   any other target/enabled value            => TYPED GAP naming it — never None.
-//   no Boot object at all                     => CarrierFirmwareCannotServe (the system resource does not
-//                                                serve the surface).
 fn live_boot_override_of(body: NonEmptyStr) -> LiveOverrideOutcome {
   match live_parse(body: body as String) {
     Absent => LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: "the system body is not a JSON document" }
@@ -1444,18 +1200,12 @@ fn live_boot_override_of(body: NonEmptyStr) -> LiveOverrideOutcome {
   }
 }
 
-// The Members array of the LogServices collection: each member's Id plus its Entries link (following
-// links by GET is the only navigation this reader has — GetResourceByPath is the link follower of ruling
-// C). A member without an Id is unreadable; a member without an Entries link gets the canonical
-// <path>/<Id>/Entries the Redfish LogService schema mandates.
 fn live_log_service_refs(body: NonEmptyStr, log_services_path: NonEmptyStr) -> LiveRefsOutcome {
   match live_parse(body: body as String) {
     Absent => LiveEntryRefsRefused { detail: "the LogServices body is not a JSON document" }
     Present { value: doc } => match read_member(v: doc, key: "Members") {
       MemberArray { elements: members } =>
         if length(xs: members) > live_log_services_read_bound {
-          // Still decode refs up to the bound so the Entries loop has something honest to read; the flag
-          // makes the carrier a gap regardless.
           match live_refs_of_elements(elements: take_prefix(xs: members, n: live_log_services_read_bound), log_services_path: log_services_path) {
             Present { value: refs } => LiveDecodeRefsOk { refs: refs, over_bound: true }
             Absent => LiveEntryRefsRefused { detail: "a Members element carries no string Id" }
@@ -1505,10 +1255,6 @@ fn live_ref_of_element(element: JsonValue, log_services_path: NonEmptyStr) -> Op
   }
 }
 
-// VirtualMedia members, each mapped into the model row of extdeps.bmc.redfish_virtual_media. EVERY field
-// decodes or the whole carrier refuses — an observation list with a hole in it would archive a fleet whose
-// mounted images are partly invisible. Field names per the Redfish VirtualMedia v1.x schema; OpenBMC
-// 3.22.00 renders members inline in the collection.
 type LiveInsertedOutcome
   = LiveInsertedOk { inserted: Bool }
   | LiveInsertedRefused { detail: NonEmptyStr }
@@ -1567,8 +1313,6 @@ fn live_media_types(elements: List<JsonValue>) -> LiveMediaOutcome {
   })
 }
 
-// The wire spellings are the schema's enum values, and redfish_virtual_media_type_wire is their single
-// authority — the inverse map here is CHECKED against it, so a schema rename cannot drift silently.
 fn live_media_type(text: String) -> Optional<RedfishVirtualMediaType> {
   if text == redfish_virtual_media_type_wire(t: MediaCd) {
     Present { value: MediaCd }
@@ -1597,9 +1341,6 @@ fn live_connected_via(text: String) -> Optional<RedfishVirtualMediaConnectedVia>
   }
 }
 
-// The chassis Sensors collection: every member decoded through the single Redfish point reader, its
-// ReadingType (Sensor v1.x) selecting the kind. One unreadable member refuses the WHOLE snapshot — a
-// partial sensor picture archived as complete is exactly the fabrication this lane forbids.
 fn live_sensor_points(body: NonEmptyStr) -> LivePointsOutcome {
   match live_parse(body: body as String) {
     Absent => LivePointsRefused { detail: "the Sensors body is not a JSON document" }
@@ -1628,9 +1369,6 @@ fn live_points_of_elements(elements: List<JsonValue>) -> LivePointsOutcome {
   })
 }
 
-// ReadingType wires onto the model's kinds; anything the model does not classify reads as OtherReading,
-// WHICH IS STILL HONEST because the raw member is retained and the point's own fields come from the
-// controller — OtherReading says "the fleet does not sort this one", not "this sensor is empty".
 fn live_point_kind(text: String) -> RedfishPointKind {
   if text == "Temperature" {
     RedfishTemperatureCelsius

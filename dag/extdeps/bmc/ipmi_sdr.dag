@@ -26,24 +26,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// THE RENDERING ipmitool's `sdr type` PRODUCES, WHICH IS THE TOOL'S FACT AND NOT THE SPECIFICATION'S.
-//
-// This module is the same split extdeps.bmc.ipmi_sel already makes and for the same reason: the
-// argv lives with the transport (extdeps.bmc.ipmi), the record semantics live with the IPMI
-// specification, and the five-field pipe-separated TEXT below is neither - it is how one tool chose
-// to print a sensor record, it changes when the tool changes, and a Redfish reader of the same
-// sensors would never see it. What a controller was observed to publish is a receipt in the
-// observing layer, never a row here.
-//
-// THE SHAPE, as the tool prints it:
-//
-//   FAN1             | 41h | ok  |  7.1 | 8600 RPM
-//   FAN2             | 42h | ns  |  7.2 | No Reading
-//   CPU_Temp         | 01h | ok  |  3.1 | 45 degrees C
-//
-// name, sensor number, status, entity id, reading. The reading field is the one that carries a UNIT
-// IN ITS TEXT, which is why it is decoded rather than split: "8600 RPM", "45 degrees C" and "72
-// percent" are three different quantities and the field does not say which except by its own suffix.
 type SdrTypeLine {
   name: NonEmptyStr
   sensor_number: NonEmptyStr
@@ -52,35 +34,14 @@ type SdrTypeLine {
   reading_text: NonEmptyStr
 }
 
-// THE SAME SHAPE READ BACKWARD: the five fields in order, separated as the tool separates them. The
-// tool pads each column to a width; sdr_decode_line trims every field, so the padding is not part of
-// what any reader may depend on, and a line rendered here decodes to the record it was rendered from.
 fn sdr_type_line_text(line: SdrTypeLine) -> String {
   join([line.name as String, line.sensor_number as String, line.status as String, line.entity_id as String, line.reading_text as String], " | ")
 }
 
-// A LINE THAT DID NOT HAVE FIVE FIELDS IS NOT AN EMPTY LINE AND NOT A ZERO READING.
-//
-// ipmitool prints header noise, blank lines and, on some builds, continuation text. Dropping those
-// silently would make a truncated output indistinguishable from a machine with no fans - the
-// empty-observation narrow - so a line that does not decode is carried as a refusal with its own
-// text, and a consumer counting sensors counts refusals too.
 type SdrLineResult
   = SdrLineDecoded { line: SdrTypeLine }
   | SdrLineUnstructured { text: String }
 
-// A LINE DECODES ONLY IF ALL FIVE FIELDS ARE PRESENT AND NON-EMPTY. An earlier revision checked the
-// COUNT and then filled any empty field with a sentinel string - "SdrFieldEmpty" for a blank,
-// "SdrFieldMissing" for an absent one - which is the fabricated plausible output gunbc.design_argument::fail_closed forbids,
-// landed on a REACHABLE path: a build printing `FAN1 | | ok | 7.1 | 8600 RPM` produced a
-// well-formed record whose status was the literal text "SdrFieldEmpty", indistinguishable
-// downstream from a controller that actually reported that word.
-//
-// Worse, it misattributed the fault. A malformed line is the CONTROLLER'S output being wrong, which
-// SdrLineUnstructured already exists to carry; routing it onward made it surface later as
-// SdrFanReadingUnrecognised, which is THIS DECODER'S gap arm. That is precisely the
-// "one is the controller's report and the other is our gap" distinction this module's header
-// draws, inverted by the helper that was supposed to serve it.
 fn sdr_decode_line(text: String) -> SdrLineResult {
   match sdr_row_cells(text: text) {
     Absent => SdrLineUnstructured { text: text }
@@ -93,9 +54,6 @@ fn sdr_decode_line(text: String) -> SdrLineResult {
   }
 }
 
-// THE ONE FIVE-CELL WALK. Four leading cells present and non-empty; the reading cell is carried as read (Absent when blank).
-// sdr_decode_line projects the rows whose reading is present, sdr_empty_reading_row the rows whose reading is absent: one
-// parse of one row shape, two projections.
 type SdrRowCells {
   name: NonEmptyStr
   sensor_number: NonEmptyStr
@@ -125,9 +83,6 @@ fn sdr_row_cells(text: String) -> SdrRowCells? {
   }
 }
 
-// THE INDEX HELPER REFUSES RATHER THAN SUBSTITUTING. Absent covers both "there is no field at this
-// index" and "the field is blank", because to every caller here those have the same consequence -
-// the line cannot be decoded - and neither is a value any controller reported.
 fn sdr_field_at(fields: List<String>, index: Int) -> NonEmptyStr? {
   match fields.skip(n: index).first() {
     Absent => Absent
@@ -135,11 +90,6 @@ fn sdr_field_at(fields: List<String>, index: Int) -> NonEmptyStr? {
   }
 }
 
-// A FIVE-CELL ROW WHOSE ONLY EMPTY CELL IS THE READING. ipmitool prints a discrete sensor that carries no reading text
-// (observed on this controller family: every FANn_Failure row of artifacts/bmc/mtcollins1-32dimm/06-sdr.txt, `status ok`,
-// reading cell empty) as exactly this shape; sdr_decode_line leaves it unstructured because all five fields must be
-// present. This parse is the STRUCTURAL reading of that shape (name plus status); it says nothing about what an empty
-// reading MEANS, which is the consumer's judgment.
 type SdrEmptyReadingRow {
   name: NonEmptyStr
   status: NonEmptyStr
@@ -162,18 +112,6 @@ fn sdr_decode_lines(stdout: String) -> List<SdrLineResult> {
     |> map(l => sdr_decode_line(text: l))
 }
 
-// WHAT A FAN SENSOR'S READING FIELD MEANT.
-//
-// THE PERCENT ARM IS NOT DECORATION. Several builds publish a fan sensor in percent rather than RPM,
-// and a controller that publishes duty directly is the only case where a failsafe verdict can be
-// reached without the fan catalog. Collapsing it into the RPM arm would lose exactly the reading
-// that answers the question this decoder exists for.
-//
-// SdrFanNoReading IS SEPARATE FROM SdrFanReadingUnrecognised. "No Reading" and "ns" are the tool
-// saying the sensor answered nothing, which is a fact about the sensor; an unrecognised suffix is
-// this decoder admitting it does not know what the units are, which is a fact about this decoder.
-// One is the controller's report and the other is our gap, and a consumer chasing a missing fan must
-// not be sent to the wrong one.
 type SdrFanReading
   = SdrFanRpm { speed: RevolutionsPerMinute }
   | SdrFanDuty { duty: Percent }
@@ -184,21 +122,6 @@ fn sdr_reading_words(reading_text: NonEmptyStr) -> List<String> {
   split(s: trim(reading_text as String), delimiter: " ") |> filter(w => trim(w) != "")
 }
 
-// THE SENSOR SAYING NOTHING IS A LITERAL THIS TOOL PRINTS, NOT A PARSE FAILURE, and conflating the
-// two put a decoder gap on the controller's side of the ledger. An earlier revision sent every
-// unparseable magnitude to SdrFanNoReading / SdrTemperatureNoReading -- "the sensor answered
-// nothing" -- when the fact was "this decoder does not understand what the controller printed".
-//
-// MEASURED CONSEQUENCE, not a hypothetical: a build printing a fractional temperature
-// (`45.5 degrees C`) failed parse_int, decoded as NoReading, made sdr_any_temperature_reading
-// answer false on a SUCCESSFUL read, and so produced HostPoweredOnPrePost and then
-// FailsafeBeforeHostTelemetry -- the arm whose header says it is the contract working rather than a
-// finding. A decoder gap silently disabled FailsafeHeldAfterPost, which is the identical
-// widen-to-benign path gunbc.machine_intake.bmc_fan_observation condemns at length for the
-// unreadable thermal read. Third instance of that one path in this lane.
-//
-// So the sentinel is matched as the LITERAL TEXT the tool documents for an unavailable sensor, and
-// everything else that will not parse is this decoder's gap and says so.
 fn sdr_reading_is_absent_sentinel(reading_text: NonEmptyStr) -> Bool {
   let t = trim(reading_text as String)
   t == "No Reading" || t == "Disabled" || t == "ns"
@@ -232,13 +155,6 @@ fn sdr_fan_reading(reading_text: NonEmptyStr) -> SdrFanReading {
   }
 }
 
-// A TEMPERATURE READING, DECODED ONLY FAR ENOUGH TO ANSWER "IS THE HOST PUBLISHING THERMALS AT ALL".
-//
-// The fan-policy question does not need a calibrated temperature; it needs to know whether the
-// controller has any host thermal sensor producing a number, because that is the input whose absence
-// is what failsafe exists for. So this returns degrees where it can and says so where it cannot, and
-// it deliberately does not model thresholds, hysteresis or entity association - a consumer needing
-// those is asking a different question and should not reach it through this decoder.
 type SdrTemperatureReading
   = SdrTemperatureDegreesC { degrees: Celsius }
   | SdrTemperatureNoReading
@@ -282,9 +198,6 @@ fn sdr_unstructured_texts(results: List<SdrLineResult>) -> List<String> {
   })
 }
 
-// THE TEXTS OF TEMPERATURE READINGS THE DECODER DID NOT RECOGNISE, kept apart from sdr_temperature_publication, whose meaning is
-// "was ANY temperature published": a published magnitude absorbs an unrecognised sibling there, by design, so a consumer that must not
-// treat a semantic decode failure as healthy reads this list.
 fn sdr_unrecognised_temperature_texts(results: List<SdrLineResult>) -> List<String> {
   flat_map(results, r => match r {
     SdrLineUnstructured { text: _ } => []
@@ -296,46 +209,12 @@ fn sdr_unrecognised_temperature_texts(results: List<SdrLineResult>) -> List<Stri
   })
 }
 
-// WHAT A WHOLE TEMPERATURE READ ESTABLISHED, AS THREE STATES RATHER THAN A Bool.
-//
-// This is the value the fan-policy derivation actually consumes, and it was a Bool that answered
-// false for BOTH "every sensor said nothing" and "this decoder could not read what they said".
-// Adding SdrTemperatureUnrecognised to the reading type did not fix that: THE REPAIR STOPPED AT THE
-// TYPE and the predicate consuming it still folded the new arm onto the old false. So the exact
-// input the previous commit's prose claims to have fixed -- 45.5 degrees C -- still produced
-// host_thermal_published: false, HostPoweredOnPrePost and FailsafeBeforeHostTelemetry, silently
-// disabling the one finding this lane exists to report. A type gains an arm; every fold over it has
-// to gain one too, and nothing checks that but reading the consumers.
-//
-// PRECEDENCE, and it is deliberate: one decoded number means the host IS publishing, whatever else
-// failed to decode beside it. Undecodable only wins when nothing decoded, because that is when the
-// gap actually blocks the question.
 type SdrTemperaturePublication
   = TemperaturePublished
   | TemperatureSensorsSilent
   | TemperatureUndecodable
   | TemperatureNoSensorRows
 
-// THIS FOLD TAKES THE RAW RESULTS, NOT THE DECODED SUBSET, AND THAT IS THE WHOLE CORRECTION.
-//
-// It used to take List<SdrTypeLine> - the lines that survived STRUCTURAL decode - and start the
-// fold at TemperatureSensorsSilent. So a read whose every line failed structural decode handed this
-// function an EMPTY list, the fold never ran, and the initial value was returned: "this host
-// publishes no thermals", about a read where nothing was understood at all. Downstream that reads
-// as pre-POST and silently disables FailsafeHeldAfterPost, which is the one finding the observation
-// exists to be able to make.
-//
-// The caller could not have fixed it either. It held the undecoded count in its other hand and
-// would have had to JOIN two folds correctly to recover the truth; taking the results here means
-// there is no join to get wrong, and no way to pair this answer with someone else's count.
-//
-// FOUR STATES, EACH REACHABLE AND EACH MEANING SOMETHING DIFFERENT ABOUT THE EVIDENCE:
-//   TemperaturePublished    at least one row carried a magnitude
-//   TemperatureSensorsSilent  rows decoded, every one said No Reading - sensors present, quiet
-//   TemperatureUndecodable  something failed to decode, structurally or semantically, and nothing
-//                           published: the decoder's gap, not the sensor's silence
-//   TemperatureNoSensorRows the read succeeded and returned nothing at all - no temperature sensors
-//                           listed, which is not the same fact as sensors that are present and quiet
 fn sdr_temperature_publication(results: List<SdrLineResult>) -> SdrTemperaturePublication {
   if results.length() == 0 {
     TemperatureNoSensorRows
@@ -361,55 +240,12 @@ fn sdr_temperature_publication(results: List<SdrLineResult>) -> SdrTemperaturePu
   }
 }
 
-// VERBOSE SDR ELIST: ONE PARSER, KEYED ON THE RECORD ITSELF.
-//
-// ipmitool's `sdr elist -v` prints NO pipe rows. Over the whole committed capture of srv1 (run
-// 41406891344, 144775 bytes) there is not one '|' line: each sensor is one block opening with
-//
-//   Sensor ID              : FAN1 (0x41)
-//
-// followed by indented ' Label  : value' continuation lines. The row-keyed grouping this file did
-// before (#15562, rendered by #15649) started a record only on a five-field '|' line, so against
-// real output it produced ZERO records while still reporting the read captured - dead code against
-// the only bytes that matter, and the gate downstream therefore refused on an empty repository.
-// The record boundary is the Sensor ID header, and the header's NAME is what joins a block to the
-// elist row the gate is deciding about. The number in the header is DISPLAY TEXT: the row spells it
-// EBh while the header spells it (0xeb), and no rule here compares the two - doing so would need a
-// hex parse invented to make a rule pass, and a wrong one would admit a sensor nobody typed.
-//
-// THIS STAGE MAKES NO ADMISSION DECISION, AND NOTHING BELOW IT DOES. The label test below is
-// ipmitool's own threshold decision, cited to the tool (ipmi_sdr.h:427 at be11d948); what a blank
-// 'ok' reading means FOR THIS PRODUCT, and which rows it may therefore admit, is consumer policy and
-// lives in gunbc.machine_intake.chassis_fan_establishment next to its only consumer -- gunbc.design_argument::conformance:
-// observations this repository makes and the policy over them belong to the consuming layer, never to
-// extdeps (review 90055). Nothing here is grounded on a capture: the capture is this repository's
-// observation, so its bytes are witness data in test.fixture.machine_intake, never an extdeps fact.
 type SdrVerboseRecord {
   name: String
   number_hex: String
   detail_lines: List<String>
 }
 
-// THE TOOL'S OWN THRESHOLD TEST, NOT A SPECIFICATION TABLE.
-//
-// ipmi_sdr.h:427 at be11d948 reads `#define IS_THRESHOLD_SENSOR(s) ((s)->event_type == 1)`, where
-// event_type is the SDR event/reading type code (ipmi_sdr.h:380). The VERBOSE OUTPUT block PRINTS
-// that single test as a label: ' Sensor Type (Discrete): %s (0x%02x)' when the test fails
-// (lib/ipmi_sdr.c:1888) and ' Sensor Type (Threshold)  : %s (0x%02x)' when it holds
-// (lib/ipmi_sdr.c:1952) - note the TWO SPACES before the colon in the second, which is why this
-// matches the parenthesised WORD and never an aligned label. The raw code itself reaches only
-// lprintf(LOG_DEBUG, " Event Type Code : 0x%02x", ...) (lib/ipmi_sdr.c:1891) and so NEVER appears
-// in stdout: a rule keyed on an 'Event/Reading Type Code' line would key on a line that cannot
-// exist in a capture, and would classify every row absent while looking green.
-//
-// ipmitool prints EXACTLY ONE typing line per record, and that fact is the model: the detail lines
-// that BEGIN with the 'Sensor Type' label are collected, and the typing is read only when there is
-// exactly one of them and it matches one of the two exact label shapes. Zero, a malformed line, or
-// more than one means the typing is not readable, and the blank reading stays undecoded. A substring
-// search over the detail lines was the defect this replaces: a record carrying a valid
-// ' Sensor Type (Discrete): Power Supply (0x08)' plus a malformed competitor such as
-// ' Sensor Type (Threshold ) : ' typed as NOT threshold and admitted a row the repository never
-// typed. Under this model the two lines make the record's typing ambiguous, and ambiguity refuses.
 type SdrVerboseReadout
   = SdrVerboseRead { records: List<SdrVerboseRecord> }
   | SdrVerboseEmptyRepository
@@ -428,10 +264,6 @@ data ipmitool_sdr_threshold_test_authority: ExternalAuthority = ExternalAuthorit
   }
 }
 
-// THE LABEL PREFIX, read off the text BEFORE the first '(' and compared exactly: a detail line begins
-// with the 'Sensor Type' label only when that label is what precedes the parenthesised kind. This is
-// what keeps a malformed competitor (' Sensor Type (Threshold ) : ') counted as a typing line at all,
-// so it can never be out-voted by a valid one -- it makes the record's typing ambiguous instead.
 fn sdr_detail_line_begins_with_typing_label(line: String) -> Bool {
   match sdr_field_at(fields: split(s: line, delimiter: "("), index: 0) {
     Absent => false
@@ -439,10 +271,6 @@ fn sdr_detail_line_begins_with_typing_label(line: String) -> Bool {
   }
 }
 
-// THE TWO EXACT SHAPES, from the same print path cited above: ' Sensor Type (Discrete): %s (0x%02x)'
-// (lib/ipmi_sdr.c:1888) and ' Sensor Type (Threshold)  : ' (:1952, two spaces before the colon). The
-// comparison is on the part before the first ": ", trimmed -- never on a substring of the whole line,
-// which is what let a malformed line pass for a label.
 fn sdr_typing_line_is_threshold(line: String) -> Bool {
   match sdr_field_at(fields: split(s: line, delimiter: ": "), index: 0) {
     Absent => false
@@ -462,23 +290,16 @@ fn sdr_verbose_block_typing(record: SdrVerboseRecord) -> SdrBlockTyping {
   let threshold = flat_map(typing_lines, d => if sdr_typing_line_is_threshold(line: d) { [d] } else { [] })
   let discrete = flat_map(typing_lines, d => if sdr_typing_line_is_discrete(line: d) { [d] } else { [] })
   if typing_lines.length() > 1 {
-    // More than one typing line in one record: ipmitool prints one, so the record is not something
-    // this tool wrote, and which label governs would be a guess. Refuse.
     SdrBlockTypingAmbiguous
   } else if threshold.length() == 1 {
     SdrBlockThreshold
   } else if discrete.length() == 1 {
     SdrBlockNotThreshold
   } else {
-    // No typing line at all, or one that matches neither exact shape. The repository said nothing
-    // readable about this record, which is NOT the same as saying it is not a threshold sensor.
     SdrBlockUntyped
   }
 }
 
-// THE BLOCK ID, read off the header's own text: 'PSU2_Status (0xeb)' after a ' : ' split of a
-// 'Sensor ID' label. Both halves must be there. Nothing parses the hex: it is carried as the text
-// the tool printed, for a human reading the receipt, and no admission decision reads it.
 type SdrBlockId {
   name: String
   number_hex: String
@@ -513,8 +334,6 @@ fn sdr_block_id(value: String) -> SdrBlockId? {
   }
 }
 
-// THE HEADER TEST IS AN EXACT LABEL, not a substring: a continuation line that merely mentions
-// Sensor ID must not open a block and steal the details of the record before it.
 fn sdr_block_open(text: String) -> SdrVerboseRecord? {
   let parts = split(s: trim(text), delimiter: " : ") |> map(p => trim(p))
   if parts.length() != 2 {
@@ -560,8 +379,6 @@ fn sdr_verbose_group(lines: List<String>, current: SdrVerboseRecord?, acc: List<
   }
 }
 
-// A successful read that yielded NO records is its own state, never 'captured': a caller that
-// treats an empty repository as a typed one would admit rows nothing typed.
 fn sdr_verbose_readout(success: Bool, stdout: String) -> SdrVerboseReadout {
   if !success {
     SdrVerboseUnreadable

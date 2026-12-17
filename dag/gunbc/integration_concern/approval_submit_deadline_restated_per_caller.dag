@@ -1,13 +1,11 @@
 module gunbc.integration_concern.approval_submit_deadline_restated_per_caller
 
-// THREE CONCERNS RAISED BY THE DESIGN WORKED EXAMPLE (gunbc.design_document worked_examples_blocks, "A Google
-// operation within a budget"), recorded so they outlive the rewrite that found them
-// (gunbc.design_argument::continuous_generalization). Each is Open: the example states the diagnosis, and
-// no home or migration has been chosen.
-
+import std.types { CommitSha }
+import std.optional { Absent }
 import std.algebra { FreeSemigroup }
+import gunbc.guarantee_stall { climbs_when }
 import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, SuspectedFork, approval_submit_deadline_restated_per_caller_authorities }
+import gunbc.integration_concern { CitesDeclaration, CitesHistorical, ConcernSighting, ExistingHome, HistoricalDeclaration, IntegrationConcern, PreservedObligation, SuspectedFork, Triaged, approval_submit_deadline_restated_per_caller_authorities }
 
 data approval_submit_deadline_restated_per_caller: IntegrationConcern = IntegrationConcern {
   identity: "approval_submit_deadline_restated_per_caller",
@@ -17,25 +15,43 @@ data approval_submit_deadline_restated_per_caller: IntegrationConcern = Integrat
   affected: FreeSemigroup {
     head: decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_file_stored_request"),
     tail: [
-      decl_ref(module_path: "gunbc.auth.gcp_iam_converge_run", decl_name: "gcp_iam_converge_submit_timeout"),
-      decl_ref(module_path: "gunbc.fleet.srv1_root_mutation_approval_run", decl_name: "srv1_root_mutation_submit_timeout"),
-      decl_ref(module_path: "gunbc.runner.runner_group_restriction_ensure_run", decl_name: "microvm_runner_group_submit_timeout"),
+      decl_ref(module_path: "gunbc.auth.gcp_iam_converge_run", decl_name: "request_and_wait_as"),
+      decl_ref(module_path: "gunbc.fleet.srv1_root_mutation_approval_run", decl_name: "srv1_root_mutation_file_and_wait"),
+      decl_ref(module_path: "gunbc.runner.runner_group_restriction_ensure_run", decl_name: "microvm_runner_group_file_and_create"),
       decl_ref(module_path: "gunbc.auth.approved_gcp_access", decl_name: "approved_gcp_file_request"),
       decl_ref(module_path: "gunbc.auth.branch_run_grant", decl_name: "branch_run_grant_request_wet"),
       decl_ref(module_path: "gunbc.fleet.printer_operator_approval", decl_name: "approve_and_print"),
+      decl_ref(module_path: "gunbc.tailscale_tailnet_converge_run", decl_name: "tailnet_file_and_wait"),
     ],
   },
-  question: "Is the 30 s submit_timeout every caller passes to approval_file_stored_request one decision -- how long any caller waits for the approval broker to accept a submission -- or several? It is 30 s at six sites: three per-module rows and three inline literals (a seventh, the printer hold release, was deleted on 2026-11-09). Equal values are a reason to ask, not a finding: if the broker's admission latency changed, would all six change together? If so the decision gets one owner, and callers may still pass it explicitly, including a tighter remaining budget.",
+  question: "Is the 30 s submit_timeout every caller passes to approval_file_stored_request one decision -- how long any caller waits for the approval broker to accept a submission -- or several? It stood at second(count: 30) at seven sites: three per-module rows, three inline literals, and the tailnet converger's row. The count was seven at the first sighting as well, by a different route: there the seventh was the printer hold release, which #16188 deleted on 2026-11-09, leaving six until #17592 added the tailnet row. Equal values are a reason to ask, not a finding: if the broker's admission latency changed, would all seven change together? If so the decision gets one owner, and callers may still pass it explicitly, including a tighter remaining budget.",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: "8d22701ad6ca9edf3e98ad5562efcd04031f4f36",
       evidence: FreeSemigroup {
-        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.auth.gcp_iam_converge_run", decl_name: "gcp_iam_converge_submit_timeout") },
+        head: CitesHistorical { declaration: HistoricalDeclaration { at: "8d22701ad6ca9edf3e98ad5562efcd04031f4f36" as CommitSha, module_path: "gunbc.auth.gcp_iam_converge_run", decl_name: "gcp_iam_converge_submit_timeout" } },
         tail: [CitesDeclaration { declaration: decl_ref(module_path: "gunbc.auth.approved_gcp_access", decl_name: "approved_gcp_file_request") }],
       },
-      account: "Found while writing the DESIGN worked example on durations: git grep for submit_timeout at this revision lists the seven sites named above, every one second(count: 30).",
+      account: "Found while writing the DESIGN worked example on durations: git grep for submit_timeout at this revision lists seven live restatements, every one second(count: 30) -- the six this row can still name (three per-module rows, three inline literals) plus the printer hold release, whose inline second(count: 30) sat in gunbc.fleet.printer_execution_hold at this revision and was deleted with the hold by #16188 on 2026-11-09, so it is not citable as a live declaration. The tailnet converger had no submit_timeout here yet; its row arrived at 9eed5bd94d8b, cited in the second sighting.",
     },
-    tail: [],
+    tail: [ConcernSighting {
+      revision: "9eed5bd94d8b3d8c2417522f3e52f2aff01735b7",
+      evidence: FreeSemigroup {
+        head: CitesHistorical { declaration: HistoricalDeclaration { at: "9eed5bd94d8b3d8c2417522f3e52f2aff01735b7" as CommitSha, module_path: "gunbc.tailscale_tailnet_converge_run", decl_name: "tailnet_approval_submit_timeout" } },
+        tail: [CitesDeclaration { declaration: decl_ref(module_path: "gunbc.tailscale_tailnet_converge_run", decl_name: "tailnet_file_and_wait") }],
+      },
+      account: "git grep for submit_timeout at this revision lists the tailnet converger's tailnet_approval_submit_timeout row, added at this revision by #17592: second(count: 30), passing to the same approval_file_stored_request, so it joined the family. It is not a seventh site stacked on the first sighting's count. The first sighting's seventh was the printer hold release, deleted by #16188 on 2026-11-09; the family stood at six in that interval and at seven again here, where this row replaces it.",
+    }],
   },
-  disposition: Open,
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_submit_timeout") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_file_stored_request"),
+        control: Absent,
+        statement: "callers keep the submit_timeout parameter, so a caller that gains a reason of its own -- a tighter remaining budget, a slower broker of its own -- passes its own Second instead of the shared row. The consolidation removes the restatement of one number at seven callers, not the caller's ability to disagree with it.",
+      },
+    ],
+    next: climbs_when(capability: "two records. First, the Integrated record itself on main, at the squash sha of the consolidation that moved the deadline to gunbc.auth.approval_gate::approval_submit_timeout, with the four per-module rows superseded at 0cd98f3e2490fb96c9baaca134e38361a6886144, and with a non-empty executions list: IntegrationEvidence.executions is FreeSemigroup of RetainedExecutionResult, so that record must retain at least one executed run (control, run, conclusion) observing the consolidated deadline as the callers pass it -- the two register witnesses establish the authorities' distinctness and the row's rendering, neither deadline behaviour nor that run. Second, the deadline stops being expressible as zero and stops crossing into the transport unvalidated: Second is Nat-counted, so second(count: 0) is writable and reaches curl as --max-time 0, which curl reads as no timeout at all, and PostJsonFromFile takes max_seconds as a NonEmptyStr with no range -- unit, range and transport sentinel are three obligations of their own"),
+  },
 }

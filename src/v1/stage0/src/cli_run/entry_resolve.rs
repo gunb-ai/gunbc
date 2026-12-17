@@ -145,6 +145,16 @@ pub(crate) fn build_module_path_index_uncached(source_roots: &[String]) -> HashM
     })
 }
 
+/// The index build WITHOUT the fatal wrapper: a refusal comes back as located values instead of
+/// reaching `refuse_module_index`, so a consumer that must account for its acquisition -- the
+/// review census -- can contain the refusal before the process boundary. `build_module_path_index`
+/// and its cached fatal route keep their exact behavior for every other caller.
+pub(crate) fn try_build_module_path_index(
+    source_roots: &[String],
+) -> Result<HashMap<String, String>, Vec<ModuleIndexRefusal>> {
+    try_build_module_path_index_uncached(source_roots)
+}
+
 fn try_build_module_path_index_uncached(
     source_roots: &[String],
 ) -> Result<HashMap<String, String>, Vec<ModuleIndexRefusal>> {
@@ -2004,18 +2014,18 @@ pub(crate) fn via_index_parse_one_source(
     if let Some(entry) = cached {
         return entry;
     }
-    // One acquisition, not one per walk -- see `cli_run::pool_acquire`. The pool census already
-    // tokenized these bytes under this spelling; the artifact keeps the annotation channel.
-    let artifact = super::pool_acquire::artifact_for(&source.path, &source.content);
-    let nl_index = super::pool_acquire::newline_index_for(&source.path, &source.content);
+    let (artifact, nl_index) = super::pool_acquire::artifact_for(&source.path, &source.content);
     let current_table = index.intern_table.borrow().clone();
     let single_si: Rc<HashMap<String, Rc<NewlineIndex>>> = Rc::new({
         let mut m = HashMap::new();
         m.insert(source.path.clone(), nl_index.clone());
         m
     });
-    let parsed =
-        v1_compiler_parse::parse_with_table(artifact.tokens.clone(), single_si, current_table);
+    let parsed = v1_compiler_parse::parse_with_table(
+        v1_compiler_tokenize::module_tokens(artifact),
+        single_si,
+        current_table,
+    );
     *index.intern_table.borrow_mut() = parsed.intern_table.clone();
     let entry = ParseCacheEntry {
         parse_result: parsed.result.clone(),
@@ -2346,32 +2356,10 @@ pub(crate) fn parse_module_node_from_index_source(
     source: Rc<v1_compiler_compile::SourceFile>,
 ) -> Result<(Rc<Node>, Rc<NewlineIndex>), String> {
     note_source_hash(index, &source);
-    let cached = index.parse_cache.borrow().get(&source.path).cloned();
-    let (parse_result, nl_index) = match cached {
-        Some(entry) => (entry.parse_result, entry.newline_index),
-        None => {
-            // One acquisition, not one per walk -- see `cli_run::pool_acquire`.
-            let tokens = super::pool_acquire::tokens_for(&source.path, &source.content);
-            let nl_index = super::pool_acquire::newline_index_for(&source.path, &source.content);
-            let current_table = index.intern_table.borrow().clone();
-            let single_si: Rc<HashMap<String, Rc<NewlineIndex>>> = Rc::new({
-                let mut m = HashMap::new();
-                m.insert(source.path.clone(), nl_index.clone());
-                m
-            });
-            let parsed = v1_compiler_parse::parse_with_table(tokens, single_si, current_table);
-            *index.intern_table.borrow_mut() = parsed.intern_table.clone();
-            let entry = ParseCacheEntry {
-                parse_result: parsed.result.clone(),
-                newline_index: nl_index.clone(),
-            };
-            index
-                .parse_cache
-                .borrow_mut()
-                .insert(source.path.clone(), entry.clone());
-            (entry.parse_result, entry.newline_index)
-        }
-    };
+    let ParseCacheEntry {
+        parse_result,
+        newline_index: nl_index,
+    } = via_index_parse_one_source(index, &source);
     if let Some(err) = &parse_result.error {
         let span = diagnostic_to_span(err.diagnostic.clone());
         let loc = format_error_loc(&span.file, span.start, &Rc::new(HashMap::new()));
@@ -2548,7 +2536,11 @@ pub fn whole_tree_resolved_ctx(
 /// → `emit_on_demand_family_crate_pr_native_agreement_failure_receipt`.
 ///
 /// Both corpus naming conventions are normalized away — `_holds` (claim witnesses) and
-/// `_passes` (the cheap-floor gate witnesses in `gunbc.instruments.floor_effect_gate_witness`) — and so
+/// `_passes` (historically the cheap-floor gate witnesses in
+/// `gunbc.instruments.floor_effect_gate_witness`, which stopped being Bool witnesses on 2026-12-11
+/// when the roadmap node gate-refusal-reason-survives-wrapper retype made them answer their gate's
+/// `ProcessExit`; the suffix is still normalized because the derivation is total and name-keyed, not
+/// because that population still uses it) — and so
 /// is neither: a name carrying no suffix projects to its own stem. That is the 2026-08-24
 /// change. Recognizing only `_holds` once left the gate witnesses unreachable from this
 /// channel, which is why ten consecutive `extdeps_scope_placement_gate_passes` reds reported
@@ -2637,12 +2629,24 @@ pub(crate) fn import_resolution_facts_with_observation(
 ) -> ImportResolutionObservation {
     #[cfg(test)]
     IMPORT_RESOLUTION_FACTS_CALL_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let abs_pool_roots = pool_roots_abs(pool_roots);
-    let abs_importer_roots = pool_roots_abs(importer_roots);
-    let declared: HashSet<String> = build_module_path_index(&abs_pool_roots)
+    let declared: HashSet<String> = build_module_path_index(&pool_roots_abs(pool_roots))
         .into_iter()
         .map(|(k, _)| k)
         .collect();
+    import_resolution_facts_walk(&declared, importer_roots, exclude_substrings)
+}
+
+/// THE ONE IMPORTER WALK, over a declared-module set the caller already established. The fatal
+/// wrapper above builds that set through the cached index; the accounted acquisition builds it
+/// through `try_build_module_path_index` and refuses before this walk would even start, so a
+/// refusal never reaches `refuse_module_index`. Both routes walk the same files, in the same
+/// order, with the same refusal accounting -- one authority, two outcomes.
+pub(crate) fn import_resolution_facts_walk(
+    declared: &HashSet<String>,
+    importer_roots: &[String],
+    exclude_substrings: &[String],
+) -> ImportResolutionObservation {
+    let abs_importer_roots = pool_roots_abs(importer_roots);
     let mut out = Vec::new();
     let mut observed_paths: HashSet<String> = HashSet::new();
     let mut read_refusals: Vec<(String, String)> = Vec::new();
@@ -2653,7 +2657,7 @@ pub(crate) fn import_resolution_facts_with_observation(
         }
         let mut dag_files = Vec::new();
         if let Err(cause) = collect_dag_files_tolerant(root_path, &mut dag_files) {
-            read_refusals.push((workspace_relative_repo_path(root), cause));
+            read_refusals.push((workspace_relative_entry_path(root), cause));
             continue;
         }
         dag_files.sort();
@@ -2662,11 +2666,11 @@ pub(crate) fn import_resolution_facts_with_observation(
             if is_excluded_import_path(&rel, exclude_substrings) {
                 continue;
             }
-            observed_paths.insert(workspace_relative_repo_path(&rel));
+            observed_paths.insert(workspace_relative_entry_path(&rel));
             let content = match file.read() {
                 Ok(c) => c,
                 Err(e) => {
-                    read_refusals.push((workspace_relative_repo_path(&rel), e.to_string()));
+                    read_refusals.push((workspace_relative_entry_path(&rel), e.to_string()));
                     continue;
                 }
             };
@@ -2780,7 +2784,9 @@ pub(crate) fn parse_module_node_tolerant(
     rel: &str,
     content: &str,
 ) -> Option<Rc<crate::v1_std_core::Node>> {
-    parse_module_node_located(rel, content).ok()
+    parse_module_node_located(rel, content)
+        .ok()
+        .map(|(tree, _)| tree)
 }
 
 /// `parse_module_node_tolerant` that keeps the parse refusal's located cause: `file:line:col:
@@ -2789,14 +2795,12 @@ pub(crate) fn parse_module_node_tolerant(
 pub(crate) fn parse_module_node_located(
     rel: &str,
     content: &str,
-) -> Result<Rc<crate::v1_std_core::Node>, String> {
-    let filename = rel.to_string();
-    // One acquisition, not one per walk -- see `cli_run::pool_acquire`.
-    let tokens = super::pool_acquire::tokens_for(&filename, content);
-    let source_index = super::pool_acquire::newline_index_for(&filename, content);
-    let source_indices = Rc::new(im::hashmap! {filename => source_index.clone()});
-    let result = crate::v1_compiler_parse::parse(tokens, source_indices);
-    located_module(&result, &source_index)
+) -> Result<(Rc<Node>, Rc<NewlineIndex>), String> {
+    let (artifact, lines) = super::pool_acquire::artifact_for(rel, content);
+    let indices = Rc::new(im::hashmap! {rel.to_owned() => lines.clone()});
+    let result = v1_compiler_parse::parse(v1_compiler_tokenize::module_tokens(artifact), indices);
+    let tree = located_module(&result, &lines)?;
+    Ok((tree, lines))
 }
 
 pub(super) fn located_module(
@@ -2904,11 +2908,26 @@ pub(crate) fn reference_pool_names_for_index(
 
 /// The name index for a consumer that holds no resolve index (the whole-pool selection tier's
 /// affected-set demand): its own heads walk over the roots, into the same derivation.
+///
+/// A ledger row directory whose roster cannot be derived is not a tolerable read miss: a short
+/// pool-name set would silently drop the roster module's names. This wrapper keeps that refusal
+/// fatal for its legacy consumers, while the accounted variant below hands the SAME located
+/// refusal to callers — the review census — that must contain it as an outcome, not die at it.
 pub(crate) fn reference_pool_names(pool_roots: &[String]) -> Rc<ReferencePoolNames> {
+    reference_pool_names_accounted(pool_roots).unwrap_or_else(|cause| panic!("{cause}"))
+}
+
+/// The same walk, with the roster-derivation refusal carried as a value: `Err(cause)` names the
+/// located failure (`acquire_dir_files`' own words — the path, the reserved identity, the fix).
+/// An accountable consumer turns that into its own typed refusal; nothing here shortens the
+/// pool silently, and nothing here exits the process.
+pub(crate) fn reference_pool_names_accounted(
+    pool_roots: &[String],
+) -> Result<Rc<ReferencePoolNames>, String> {
     let abs_pool_roots = pool_roots_abs(pool_roots);
     let key = abs_pool_roots.join("\u{1e}");
     if let Some(hit) = REFERENCE_POOL_NAMES_CACHE.with(|c| c.borrow().get(&key).cloned()) {
-        return hit;
+        return Ok(hit);
     }
     // A PROCESS-WIDE POOL FILL. The heads index is built once per pool per process and then
     // served to every consumer. Unrecorded, it was billed as the own CPU of whichever claim
@@ -2921,9 +2940,7 @@ pub(crate) fn reference_pool_names(pool_roots: &[String]) -> Rc<ReferencePoolNam
             continue;
         }
         let mut files = Vec::new();
-        // A ledger row directory whose roster cannot be derived is not a tolerable read miss:
-        // a short pool-name set would silently drop the roster module's names.
-        collect_dag_files_tolerant(root_path, &mut files).unwrap_or_else(|cause| panic!("{cause}"));
+        collect_dag_files_tolerant(root_path, &mut files)?;
         files.sort();
         for file in files {
             let rel = rel_path_for_layer_import(file.path());
@@ -2948,7 +2965,7 @@ pub(crate) fn reference_pool_names(pool_roots: &[String]) -> Rc<ReferencePoolNam
         started.elapsed(),
     );
     REFERENCE_POOL_NAMES_CACHE.with(|c| c.borrow_mut().insert(key, names.clone()));
-    names
+    Ok(names)
 }
 
 /// The heads reading of one pool file, `None` on a heads-grammar refusal. It is the pooled
@@ -3222,8 +3239,7 @@ pub(crate) fn parsed_file_references(
     self_module: &str,
     module_names: &HashSet<String>,
 ) -> Result<ParsedFileReferences, String> {
-    let tree = parse_module_node_located(rel, content)?;
-    let lines = super::pool_acquire::newline_index_for(rel, content);
+    let (tree, lines) = parse_module_node_located(rel, content)?;
     parsed_file_references_in_tree(
         self_module,
         &mut |name| module_names.contains(name),
@@ -3280,10 +3296,18 @@ pub(super) fn parsed_file_references_in_tree(
     // syntax the collector must learn, and a reconciliation miss names an accounting defect in
     // the collector itself (review 55667).
     if !classify.refusals.is_empty() {
-        return Err("binder-refusal".to_string());
+        return Err(classify.refusals.join("; "));
     }
     if !classify.reconciles() {
-        return Err("occurrence-accounting-mismatch".to_string());
+        let detail: Vec<String> = classify
+            .tally
+            .iter()
+            .map(|(cls, count)| format!("{cls:?}={count}"))
+            .collect();
+        return Err(format!(
+            "{self_module}: occurrence-accounting mismatch (collector tally: {})",
+            detail.join(", ")
+        ));
     }
     let positions = std::mem::take(&mut classify.bare_positions);
     let mut authored_types = std::collections::HashSet::new();
@@ -3341,8 +3365,29 @@ pub(crate) fn reference_edges_for_file_on_demand<
         bare,
         chains,
         imports,
+        authored_types,
         ..
     } = refs;
+    // TYPE POSITIONS ARE REFERENCES TOO -- ONE RULE PER SPELLING (roadmap node
+    // namespace-reference-derived-closure, type-position arm; plan leaf #17993; manager ruling: a
+    // DOTTED type path takes the same route as a dotted call chain, a BARE type name the same
+    // route as a bare call -- no new tier). `raw_parse_authored_type_names` fills this list with
+    // every type the file's syntax declares in signature, field, parameter, annotation, uses and
+    // transport positions. The qualified-callable demand (v1 qualified_result_type) already
+    // ACQUIRES these owner modules -- the qualified-reference witness records a referrer acquiring
+    // std.measure for `std.measure.BitWidth` in a return type -- while this edge loop DROPPED the
+    // list, so a full-path type named in a signature recorded no owner and the reference-derived
+    // closure could drop a module a program needs. Both loops below are UNCHANGED; each is now
+    // fed a second list: dotted type paths join the chain walk, bare type names the bare walk.
+    let mut type_chain_paths: Vec<Vec<String>> = Vec::new();
+    let mut bare_type_names: Vec<String> = Vec::new();
+    for ty in &authored_types {
+        if ty.contains('.') {
+            type_chain_paths.push(ty.split('.').map(str::to_string).collect());
+        } else {
+            bare_type_names.push(ty.clone());
+        }
+    }
     // Resolve to per-file (target_module → strongest confidence).
     let mut file_edges: std::collections::BTreeMap<String, RefEdgeResolution> =
         std::collections::BTreeMap::new();
@@ -3352,7 +3397,7 @@ pub(crate) fn reference_edges_for_file_on_demand<
             *entry = res;
         }
     };
-    for chain in &chains {
+    for chain in chains.iter().chain(type_chain_paths.iter()) {
         if let Some(m) =
             longest_declared_module_prefix(chain, |name| names.module_names.contains(name))
         {
@@ -3361,7 +3406,7 @@ pub(crate) fn reference_edges_for_file_on_demand<
             }
         }
     }
-    for name in &bare {
+    for name in bare.iter().chain(bare_type_names.iter()) {
         // A kernel or container spelling binds no module (`is_substrate_vocabulary`), so
         // it is never an edge: `String` in `std.primitives` once resolved UniqueBare to
         // std.string_type, a module the resolver never loads for that spelling.
@@ -3444,7 +3489,24 @@ pub fn reference_resolution_facts(
     if let Some(cached) = REFERENCE_EDGE_CACHE.with(|c| c.borrow().get(&cache_key).cloned()) {
         return cached;
     }
-    let names = reference_pool_names(pool_roots);
+    // THE POOL'S OWN NAME INDEX IS ACCOUNTED TOO. A ledger row directory whose roster cannot be
+    // derived (a physical roster.dag, an unreadable sibling) refuses HERE, in the same ledger as
+    // every other accounting refusal, so the review census — the consumer that must contain
+    // refusals as values — sees a located outcome instead of a process death. Before this, this
+    // one walk panicked on the very failure every other walk in this function reports.
+    let names = match reference_pool_names_accounted(pool_roots) {
+        Ok(names) => names,
+        Err(cause) => {
+            let unaccounted = vec![ReferenceAccountingRefusal {
+                path: abs_pool_roots.join("\u{1e}"),
+                cause: format!("the pool's name index could not be derived: {cause}"),
+            }];
+            REFERENCE_UNACCOUNTED_CACHE
+                .with(|c| c.borrow_mut().insert(cache_key.clone(), unaccounted));
+            REFERENCE_EDGE_CACHE.with(|c| c.borrow_mut().insert(cache_key, Vec::new()));
+            return Vec::new();
+        }
+    };
     let mut unaccounted: Vec<ReferenceAccountingRefusal> = Vec::new();
     let mut edges: Vec<ReferenceEdgeRaw> = Vec::new();
     for root in &abs_importer_roots {
@@ -3917,4 +3979,72 @@ pub(crate) fn provider_closure_of(
     .map_err(super::provider_acquire::ClosureOfError::Closure)?;
     extend_sources_to_both_closure_fixpoint(walked, index)
         .map_err(super::provider_acquire::ClosureOfError::Closure)
+}
+
+#[cfg(test)]
+mod sc267_reference_walker_twin_tests {
+    use super::parsed_file_references_in_tree;
+    use crate::v1_std_core::{
+        make_expr_node, newline_index_from_chars, Connective, ExprData, Node,
+        NodeOccurrenceIdentity, SourceSpan,
+    };
+    use std::rc::Rc;
+
+    fn synthetic_span() -> Rc<SourceSpan> {
+        Rc::new(SourceSpan {
+            file: "<synthetic>".to_string(),
+            start: 0,
+            end: 0,
+        })
+    }
+
+    fn base_node(name: &str) -> Node {
+        let base = make_expr_node(
+            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            Rc::new(ExprData::NoExprData),
+            Rc::new(im::Vector::new()),
+            None,
+            synthetic_span(),
+        );
+        Node {
+            name: name.to_string(),
+            connective: Connective::NoConnective,
+            ..(*base).clone()
+        }
+    }
+
+    fn tree_with_unnamed_param_declaration() -> Rc<Node> {
+        let declaration = Rc::new(Node {
+            params: Rc::new(vec![Rc::new(base_node(""))].into_iter().collect()),
+            ..base_node("badd")
+        });
+        Rc::new(Node {
+            children: Rc::new(vec![declaration].into_iter().collect()),
+            ..base_node("file")
+        })
+    }
+
+    // RED twin for the located binder refusal (namespace-reference-derived-closure loader
+    // hardening, still-cat-267). At base the walker answers the bare category word
+    // 'binder-refusal', losing both the file and the binder; the refusal must NAME them.
+    #[test]
+    fn walker_refusal_names_the_file_and_the_binder() {
+        let tree = tree_with_unnamed_param_declaration();
+        let lines = newline_index_from_chars(
+            "bail.demo".to_string(),
+            Rc::new(vec![0i64].into_iter().collect()),
+        );
+        let result = parsed_file_references_in_tree("bail.demo", &mut |_| true, &tree, &lines);
+        let Err(cause) = result else {
+            panic!("the collector must refuse a declaration parameter carrying no name");
+        };
+        assert!(
+            cause.contains("bail.demo"),
+            "refusal must name the file, got: {cause}"
+        );
+        assert!(
+            cause.contains("unsupported binder syntax") && cause.contains("parameter"),
+            "refusal must name the binder, got: {cause}"
+        );
+    }
 }

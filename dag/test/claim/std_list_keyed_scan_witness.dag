@@ -1,20 +1,15 @@
 module test.claim.std_list_keyed_scan_witness
 
-import std.logic { Bool }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { String, List, Int }
 import std.list { distinct_by_key, duplicated_by_key }
 import std.algebra { count_where }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, rows_all, row_count, selector_classes, severity_either, cmp_eq, cmp_at_least,
-  selector_all_blocking, single_module_fixture, inline_fixture_module,
+  selector_all_blocking, single_module_fixture, inline_fixture_module, measure_occurrences,
 }
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SUBJECT IS WHICH ELEMENT EACH KEYED SCAN RETURNS, so every row carries a payload that differs
-// from the other rows sharing its key. A scan returning the right KEYS but the wrong ELEMENT would
-// pass any claim that read keys only, which is how duplicated_by_key once shipped emitting the second
-// occurrence while its note promised the first (review 68028).
 type KeyedScanRow {
   key: String
   payload: String
@@ -31,8 +26,6 @@ fn rows() -> List<KeyedScanRow> {
    row(key: "c", payload: "c1"), row(key: "b", payload: "b2"), row(key: "a", payload: "a3")]
 }
 
-// The FIRST element of each duplicated key, once, in the order the keys were found to repeat: "a"
-// repeats before "b", and "c" never repeats. The second-occurrence reading would give a2, b2.
 test fn w_duplicated_by_key_returns_the_first_element_of_each_repeated_key() -> Bool {
   payloads(rs: duplicated_by_key(rows(), key_of)) == ["a1", "b1"]
 }
@@ -45,32 +38,20 @@ test fn w_keyed_scans_of_an_empty_list_are_empty() -> Bool {
   count(duplicated_by_key([], key_of)) == 0 && count(distinct_by_key([], key_of)) == 0
 }
 
-// THE DISCRIMINATING RED FOR THE SILENT-PREDICATE DEFECT (gunbc.recurring_failure_mode
-// builtin_predicate_actual_accepted_and_ignored). `count` is the 1-argument builtin; `count_where` is the
-// one authority for "how many satisfy P". A predicate actual handed to `count` used to be ACCEPTED and
-// DROPPED -- count([1,2,3], x => false) returned 3, a silent wrong answer under every witness that used
-// it. The repair refuses the surplus positional at type check (the builtin route skipped the arity wall
-// the direct-call route passes). So the RED asserts the surplus cell is refused with a blocking
-// CallPositionalSurplus, and the controls prove the refusal is located at the arity, not a crash:
-//   * the 1-argument count still resolves clean and counts correctly (count([1,2,3]) == 3);
-//   * count_where consults its predicate, so count_where([1,2,3], x => false) == 0 and
-//     count_where([1,2,3], x => x == 1) == 1 -- the value the vacuous 2-arg count claimed was 3.
-// On the pre-repair seed the surplus cell reports zero CallPositionalSurplus rows, so this RED is red
-// before the fix and green after (rung honesty: mechanically-preventable, executed evidence).
 data count_surplus_predicate_source: String =
-  "module test.claim.tmp_count_arity_probe\nimport std.types { Int }\nimport std.logic { Bool }\nfn probe() -> Int { count([1, 2, 3], fn(x) { false }) }\n"
+  "module test.claim.tmp_count_arity_probe\nimport std.types { Int }\nfn probe() -> Int { count([1, 2, 3], fn(x) { false }) }\n"
 
 data count_one_argument_source: String =
   "module test.claim.tmp_count_arity_probe\nimport std.types { Int }\nfn probe() -> Int { count([1, 2, 3]) }\n"
 
 test data w_count_refuses_a_surplus_predicate_actual: CompileFixtureRow =
   rows_all(rows: [
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: count_surplus_predicate_source)), selector: selector_classes(classes: ["CallPositionalSurplus"], severity: severity_either()), cmp: cmp_at_least(), k: 1),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: count_surplus_predicate_source)), selector: selector_classes(classes: ["InternalError"], severity: severity_either()), cmp: cmp_eq(), k: 0),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: count_surplus_predicate_source)), selector: selector_classes(classes: ["CallPositionalSurplus"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: count_surplus_predicate_source)), selector: selector_classes(classes: ["InternalError"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
   ])
 
 test data w_one_argument_count_still_resolves_clean: CompileFixtureRow =
-  row_count(fixture: single_module_fixture(inline_fixture_module(content: count_one_argument_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: count_one_argument_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
 test fn w_count_where_consults_its_predicate() -> Bool {
   count_where(xs: [1, 2, 3], predicate: fn(x) { false }) == 0 &&

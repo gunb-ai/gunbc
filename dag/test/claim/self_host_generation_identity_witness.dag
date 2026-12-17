@@ -28,21 +28,30 @@ import v2.compiler.self_host.generation {
   generation_identity_agrees,
   generation_identity_mismatched_axes,
   roster_order_verdict,
-  source_closure_axis_digest
+  source_closure_axis_digest,
+  sha256_digest_text
 }
 import std.algebra { fold_list, for_all, length }
-import v2.std.node { Hash, symbol_identity_digest }
 import std.optional { Absent, Present }
-import std.content_hash { sha512_hex_digest }
+import std.content_hash { sha512_hex_digest, Sha256Digest }
+import v2.std.node { Symbol }
+import v2.compiler.compile {
+  CompileLens,
+  RequiredLensCoverageClosed,
+  RequiredLensCoverageRow,
+  required_compile_lens_roster,
+  required_lens_roster_digest_of,
+  required_lens_roster_digest_text
+}
+import v2.compiler.self_host.promotion_admission {
+  GenerationLensCoverage,
+  lens_coverage_causes
+}
 
 data gi_artifact_baseline_hex: String = "8f31919534d1585a005d999df89eea61ae2aee36ed7f943b768f251bc38c7cbdd927d3dd88c1a1b9322552ee85bf2f866acfc2e9e9d718a6b4195e86b0943316"
 
 data gi_artifact_moved_hex: String = "f316fd8378b70362bcac957857fd6dd68292084d75a44bcdaaac7a113384ad78e6412513a229f7fdb0204a113fa17cb876304eb478d9099296a49ad209954edd"
 
-// An artifact identity is reachable ONLY through the validating mint. An unparseable
-// digest yields ArtifactNotMaterialized rather than a fabricated one, which admission
-// then refuses by name — the honest arm, and strictly better than a green axis
-// derived from bytes nobody observed.
 fn gi_artifact(hex: String) -> GeneratedArtifactIdentity {
   match sha512_hex_digest(hex: hex) {
     Present { value: d } =>
@@ -51,8 +60,8 @@ fn gi_artifact(hex: String) -> GeneratedArtifactIdentity {
   }
 }
 
-fn gi_digest(label: String) -> Hash {
-  symbol_identity_digest(sym: label)
+fn gi_digest(label: String) -> Sha256Digest {
+  sha256_digest_text(text: label)
 }
 
 fn gi_baseline() -> GenerationIdentity {
@@ -67,10 +76,6 @@ fn gi_baseline() -> GenerationIdentity {
   }
 }
 
-// One perturbation per axis. Each moves EXACTLY one fact and holds every other
-// fixed, so a carrier that folded the axes into a single scalar would be unable to
-// tell them apart — which is precisely what the per-axis assertions below
-// falsify.
 fn gi_perturbed(axis: GenerationAxis) -> GenerationIdentity {
   let base = gi_baseline()
   match axis {
@@ -147,16 +152,10 @@ fn gi_perturbed(axis: GenerationAxis) -> GenerationIdentity {
   }
 }
 
-// POSITIVE CONTROL. An identity agrees with itself on every axis.
 test fn generation_identity_agrees_with_itself() -> Bool {
   generation_identity_agrees(left: gi_baseline(), right: gi_baseline())
 }
 
-// THE KEYSTONE DISCRIMINATING RED, stated as a conjunction over the roster rather than one green per
-// axis so a silently-dropped arm cannot pass unnoticed. For each axis, perturbing it alone must
-// (a) break overall agreement, (b) report exactly ONE mismatched axis, and (c) name THAT axis.
-// Clause (c) is what a single opaque compiler_identity scalar cannot satisfy — it fails (b) and
-// (c) together with an undifferentiated mismatch.
 test fn each_axis_perturbation_names_exactly_its_own_axis() -> Bool {
   for_all(
     xs: generation_axes,
@@ -184,9 +183,6 @@ test fn each_axis_perturbation_names_exactly_its_own_axis() -> Bool {
   )
 }
 
-// The axes NOT perturbed must still agree, so a perturbation cannot be reported
-// as a whole-identity smear. Without this, an implementation that marked every axis
-// mismatched on any change would pass the naming assertion above by accident.
 test fn perturbing_one_axis_leaves_the_others_agreeing() -> Bool {
   for_all(
     xs: generation_axes,
@@ -221,11 +217,6 @@ fn gi_unbuilt() -> GenerationIdentity {
   }
 }
 
-// THE EMPTY-OBSERVATION NARROW CONTROL. Two generations never built do NOT agree on the artifact
-// axis: neither side carries an observed artifact, so `true` would render "we could not observe
-// either artifact" as "the artifacts agree" — ⊥-as-ignorance reported as ⊥-as-answer. The arm most
-// likely to be quietly relaxed later, so asserted in both directions: unbuilt-vs-unbuilt and
-// unbuilt-vs-built.
 test fn two_unmaterialized_artifacts_do_not_agree() -> Bool {
   !generation_axis_agrees(
     left: gi_unbuilt(),
@@ -257,9 +248,6 @@ fn gi_roster_canonical() -> SourceClosureRoster {
   }
 }
 
-// The SAME set of members, enumerated in a different order. A digest folded over
-// host traversal order would silently report this as a different generation; this
-// carrier refuses it instead, so the disorder is visible rather than laundered.
 fn gi_roster_reordered() -> SourceClosureRoster {
   SourceClosureRoster {
     members: [
@@ -302,10 +290,35 @@ test fn canonical_roster_admits_and_yields_a_digest() -> Bool {
     }
 }
 
-// DISCRIMINATING RED. A reordered roster REFUSES by name and does not produce a
-// digest. It must not silently re-sort (which would hide an order-unstable
-// producer) and must not fold anyway (which would make the same closure report as
-// two different generations).
+test fn member_content_reaches_the_axis_digest() -> Bool {
+  let left = SourceClosureRoster {
+    members: [
+      gi_member(identity: "a_module", content: "a-content"),
+      gi_member(identity: "b_module", content: "b-content")
+    ]
+  }
+  let content_moved = SourceClosureRoster {
+    members: [
+      gi_member(identity: "a_module", content: "a-content-MOVED"),
+      gi_member(identity: "b_module", content: "b-content")
+    ]
+  }
+  let left_hex = gi_axis_hex(roster: left)
+  let left_again = gi_axis_hex(roster: left)
+  let moved_hex = gi_axis_hex(roster: content_moved)
+  left_hex != "refused"
+    && moved_hex != "refused"
+    && gi_axis_hex(roster: left) == left_again
+    && (left_hex == moved_hex) == false
+}
+
+fn gi_axis_hex(roster: SourceClosureRoster) -> String {
+  match source_closure_axis_digest(roster: roster) {
+    SourceClosureAxisDigest { digest: d } => d.hex as String
+    SourceClosureAxisRefused { verdict: _ } => "refused"
+  }
+}
+
 test fn reordered_roster_refuses_naming_the_offending_member() -> Bool {
   !gi_ordered(roster: gi_roster_reordered())
     && match source_closure_axis_digest(roster: gi_roster_reordered()) {
@@ -320,8 +333,6 @@ test fn reordered_roster_refuses_naming_the_offending_member() -> Bool {
     }
 }
 
-// DISCRIMINATING RED. A duplicated member is its OWN verdict, not folded into the
-// ordering refusal — two different producer defects with two different remedies.
 test fn duplicate_member_refuses_as_a_distinct_verdict() -> Bool {
   !gi_ordered(roster: gi_roster_duplicate())
     && match source_closure_axis_digest(roster: gi_roster_duplicate()) {
@@ -349,16 +360,6 @@ test fn empty_member_identity_refuses() -> Bool {
   }
 }
 
-// The axis symbols must be pairwise distinct. If two axes shared a symbol, the
-// naming assertion above would still pass while a stale refusal pointed a reader at
-// the wrong fact — the defect this whole carrier exists to prevent.
-// THE LITERAL IS A COMPLETENESS PROXY, AND IT MOVES WITH THE COPRODUCT. It is here because the pairwise-distinctness fold below passes perfectly well over a SHORT
-// roster: a coproduct arm omitted from `generation_axes` is invisible to every check that folds the
-// roster, and the language cannot enumerate a coproduct's arms to derive the expected size. So the
-// count stands in for "the roster covers the type", and it is grounded in a closed authored
-// coproduct rather than measured from the corpus -- which is the narrow case gunbc.design_argument::fail_closed admits
-// a literal for. Bumping it is part of adding an axis, not an afterthought: an author who adds an
-// arm and not a roster row learns it here.
 test fn axis_symbols_are_pairwise_distinct() -> Bool {
   length(xs: generation_axes) == 7
     && for_all(
@@ -380,8 +381,6 @@ test fn axis_symbols_are_pairwise_distinct() -> Bool {
     )
 }
 
-// Test-side projection over the roster verdict coproduct; the authority exposes the
-// verdict itself, not a Bool (review 51217).
 fn gi_ordered(roster: SourceClosureRoster) -> Bool {
   match roster_order_verdict(roster: roster) {
     RosterCanonicallyOrdered => true
@@ -391,10 +390,6 @@ fn gi_ordered(roster: SourceClosureRoster) -> Bool {
   }
 }
 
-// FORGERY CONTROL. Text that is not a valid SHA-512 digest cannot become a materialized artifact.
-// Before ObservedArtifactDigest was sole_constructor over a validated digest, the axis was typed as
-// the structural Hash symbol_identity_digest mints from ANY symbol, so an artifact identity could be
-// authored with no build, file or observation behind it.
 test fn unobserved_text_cannot_become_a_materialized_artifact() -> Bool {
   match gi_artifact(hex: "not-a-digest") {
     ArtifactMaterialized { digest: _ } => false
@@ -408,4 +403,49 @@ test fn unobserved_text_cannot_become_a_materialized_artifact() -> Bool {
       ArtifactMaterialized { digest: _ } => true
       ArtifactNotMaterialized => false
     }
+}
+
+fn gi_binding_identity(contract: Sha256Digest) -> GenerationIdentity {
+  let base = gi_baseline()
+  GenerationIdentity {
+    producer_compiler: base.producer_compiler,
+    source_closure: base.source_closure,
+    target_model: base.target_model,
+    toolchain: base.toolchain,
+    build_configuration: base.build_configuration,
+    required_lens_contract: contract,
+    materialized_artifact: base.materialized_artifact
+  }
+}
+
+fn gi_coverage_row(lens: CompileLens) -> RequiredLensCoverageRow {
+  RequiredLensCoverageRow { lens: lens.identity, grain: lens.grain, observations: 1 }
+}
+
+test fn the_contract_axis_binds_to_the_sha256_of_the_roster_material() -> Bool {
+  let material = required_compile_lens_roster()
+  let base = gi_binding_identity(contract: sha256_digest_text(text: required_lens_roster_digest_text(lenses: material)))
+  let coverage = GenerationLensCoverage {
+    subject: base,
+    contract_material: material,
+    observed: RequiredLensCoverageClosed {
+      roster_digest: required_lens_roster_digest_of(lenses: material),
+      rows: material |> map(lens => gi_coverage_row(lens: lens))
+    }
+  }
+  length(lens_coverage_causes(receipt: ^gi_binding_receipt, coverage: coverage, expected: base)) == 0
+}
+
+test fn a_fingerprint_keyed_contract_axis_refuses_the_binding() -> Bool {
+  let material = required_compile_lens_roster()
+  let base = gi_binding_identity(contract: sha256_digest_text(text: required_lens_roster_digest_of(lenses: material)))
+  let coverage = GenerationLensCoverage {
+    subject: base,
+    contract_material: material,
+    observed: RequiredLensCoverageClosed {
+      roster_digest: required_lens_roster_digest_of(lenses: material),
+      rows: material |> map(lens => gi_coverage_row(lens: lens))
+    }
+  }
+  length(lens_coverage_causes(receipt: ^gi_binding_receipt, coverage: coverage, expected: base)) > 0
 }

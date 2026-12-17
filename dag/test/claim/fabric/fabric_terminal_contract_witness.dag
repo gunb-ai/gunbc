@@ -1,5 +1,9 @@
 module test.claim.fabric.fabric_terminal_contract_witness
 
+import std.durable_exclusive_hold { hold_fence_of }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
+import std.durable_compare_and_set { cas_generation_first }
+
 import test.claim.fabric.provider_use_fixture { fixture_route, fixture_permit_for }
 import std.types { NonEmptyStr, String, Bool, Int }
 import std.measure { money_amount_micro, money_amount_micro_count, hardware_thread_count, second, Second, MoneyRate }
@@ -17,16 +21,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The acceptance test for the terminal contract: two synthetic SCM bindings must
-// project into the same core carriers without the core naming either of them.
-
-// These fixtures stand in for a GitHub binding and a GitLab binding. Nothing
-// in this file imports a provider module, and nothing in product.fabric.*
-// names one - that absence IS the claim under test. The two bindings differ
-// only in the provenance they carry on their Demand, and the discriminating
-// assertion is that the Work identity they produce is IDENTICAL while the
-// demands remain distinct. If a provider fact ever leaks into Work, this
-// witness reds without anyone needing to notice the leak.
 data fixture_shape: Shape = Shape {
   hard: HardRequirements { threads: hardware_thread_count(8) },
   envelope: unstated_envelope(),
@@ -50,11 +44,6 @@ data fixture_contract: WorkContract = WorkContract {
   output_obligations: declared_terminal_obligations(ids: ["outputs-verdict"]),
 }
 
-// The key is DERIVED, never authored. An earlier version of this file declared
-// a constant and placed it into both synthetic demands, which made the headline
-// neutrality test unfalsifiable: it would have passed against a key that
-// ignored every contract input, while claiming to prove the opposite.
-
 data fixture_work_key: WorkKey = derive_work_key(
   contract: fixture_contract,
   requirements: fixture_requirements,
@@ -64,10 +53,6 @@ fn work_for_principal(p: NonEmptyStr) -> Work<NonEmptyStr> {
   work_for(principal: p, contract: fixture_contract, requirements: fixture_requirements)
 }
 
-// A contract differing in ONE semantic input - the source tree - and one
-// differing only in a scheduling-irrelevant way are the two controls the
-// derivation has to separate.
-
 data other_source_contract: WorkContract = WorkContract {
   execution: MaterializedProgram { program: "gunbc-required-floor", source: "sha256:tree-DIFFERENT", runtime_closure: "toolchain-rust-1.89" },
   steps: [WorkStep { step_id: "floor", resumability: ReceiptSatisfiable }],
@@ -76,11 +61,6 @@ data other_source_contract: WorkContract = WorkContract {
   output_contract: "outputs-verdict",
   output_obligations: declared_terminal_obligations(ids: ["outputs-verdict"]),
 }
-
-// Same contract, same capabilities and trust domain, DIFFERENT shape. Before
-// the shape fed the digest these derived one key while carrying different
-// machine requirements, and fungibility compares shape - so dedup identity and
-// matching constraints disagreed about whether two things were the same work.
 
 data bigger_shape_requirements: ExecutionRequirements = ExecutionRequirements {
   capacity_class: ControlPlaneCapacity,
@@ -146,8 +126,6 @@ data gitlab_binding_demand: Demand<NonEmptyStr> = demand_from_binding(
   ceiling: 400,
 )
 
-// The load-bearing claim: two providers, one Work.
-
 test fn two_bindings_project_into_one_work_identity() -> Bool {
   fabric_identity_key(id: demand_work(d: github_binding_demand))
     == fabric_identity_key(id: demand_work(d: gitlab_binding_demand))
@@ -156,27 +134,15 @@ test fn two_bindings_project_into_one_work_identity() -> Bool {
       != fabric_identity_key(id: gitlab_binding_demand.id)
 }
 
-// The derivation controls. Without these the test above is satisfied by a key
-// that ignores its inputs entirely, which is what an authored constant was.
-
 test fn one_changed_semantic_input_changes_the_work_key() -> Bool {
   derive_work_key(contract: fixture_contract, requirements: fixture_requirements)
     != derive_work_key(contract: other_source_contract, requirements: fixture_requirements)
 }
 
-// Requirements are part of the promise, not scheduling trivia: work that needs
-// a different architecture does not promise the same answer, so it must not
-// share a key with work that does.
-
 test fn changed_execution_requirements_change_the_work_key() -> Bool {
   derive_work_key(contract: fixture_contract, requirements: fixture_requirements)
     != derive_work_key(contract: fixture_contract, requirements: other_runtime_requirements)
 }
-
-// And the direction that matters most for the fabric: identical semantics
-// reached through two different providers derive the SAME key, so the
-// deduplication the whole design rests on is a property of the function rather
-// than of two fixtures happening to be given one constant.
 
 test fn identical_contracts_derive_one_key_regardless_of_who_asked() -> Bool {
   derive_work_key(contract: fixture_contract, requirements: fixture_requirements)
@@ -193,12 +159,6 @@ test fn identical_contracts_derive_one_key_regardless_of_who_asked() -> Bool {
     )
 }
 
-// Cost differs between the two demands while the Work they attach to does not.
-// This is the structural form of cost does not enter the work key.
-
-// A machine that cannot run one of them is not an interchangeable executor for
-// both, so a differing shape must derive a differing key.
-
 test fn a_different_machine_shape_changes_the_work_key() -> Bool {
   derive_work_key(contract: fixture_contract, requirements: fixture_requirements)
     != derive_work_key(contract: fixture_contract, requirements: bigger_shape_requirements)
@@ -212,16 +172,12 @@ test fn cost_terms_differ_without_forking_work() -> Bool {
       == (demand_work(d: gitlab_binding_demand).key as String)
 }
 
-// Different principals are different Work, even at an identical contract.
-
 test fn principals_do_not_share_work_identity() -> Bool {
   let mine = work_for_principal(p: "operator")
   let theirs = work_for_principal(p: "other-tenant")
   (mine.id.key as String) == (theirs.id.key as String)
     && (mine.id.principal as String) != (theirs.id.principal as String)
 }
-
-// An owned offer states zero explicitly; absence is not free.
 
 data owned_offer: SupplierOffer<NonEmptyStr> = SupplierOffer {
   id: FabricIdentity { principal: "operator", key: "offer-srv3-slot" },
@@ -265,8 +221,6 @@ test fn owned_supply_states_zero_rather_than_absent() -> Bool {
     && rented_offer.quantity_bound == 64
 }
 
-// Observed, quoted and unobserved supply are one type with three evidences.
-
 test fn observed_and_quoted_supply_share_one_offer_type() -> Bool {
   match owned_offer.evidence {
     ObservedSupply { observed_at: _, receipt: _ } =>
@@ -279,8 +233,6 @@ test fn observed_and_quoted_supply_share_one_offer_type() -> Bool {
     UnobservedSupply { obligation: _ } => false
   }
 }
-
-// A retry is a new attempt naming its cause, never a mutated old one.
 
 data lease_gen_9: LeaseIdentity = execution_lease_identity(
   resource: "lease-attempt-1",
@@ -318,16 +270,6 @@ test fn retry_is_a_new_attempt_naming_its_cause() -> Bool {
     }
 }
 
-// AN ESCALATION IS A NEW ATTEMPT AT THE SAME WORK, AND IT IS NOT A RETRY.
-// The two arms are deliberately the same SHAPE -- prior attempt plus the
-// receipt that established the prior result -- so the only thing separating
-// them is the arm itself. That is exactly why the discriminating control below
-// matches on the arm rather than on its payload: a witness that only checked
-// the prior-attempt key would pass identically against a lineage that had
-// collapsed escalation into InfrastructureRetry, which is the collapse the
-// authority's note argues against and therefore the one its evidence must be
-// able to see.
-
 data escalated_attempt: Attempt<NonEmptyStr> = Attempt {
   id: FabricIdentity { principal: "operator", key: "attempt-3" },
   work: FabricIdentity { principal: "operator", key: fixture_work_key },
@@ -353,12 +295,6 @@ test fn escalation_names_the_attempt_it_escalated_from() -> Bool {
   }
 }
 
-// THE DISCRIMINATING CONTROL. An escalation must not read as an infrastructure
-// loss and an infrastructure loss must not read as an escalation, because the
-// two license opposite conclusions about the work: a lost worker says nothing
-// about whether the model could carry the task, while an escalation says
-// precisely that it could not. If these ever collapse into one arm, the two
-// assertions below cannot both hold.
 test fn escalation_and_infrastructure_retry_do_not_read_as_each_other() -> Bool {
   let escalation_is_not_a_retry = match escalated_attempt.lineage {
     InfrastructureRetry { prior_attempt: _, cause_receipt: _ } => false
@@ -371,10 +307,8 @@ test fn escalation_and_infrastructure_retry_do_not_read_as_each_other() -> Bool 
   escalation_is_not_a_retry && retry_is_not_an_escalation
 }
 
-// A receipt carries the generation it was produced under, so a stale producer is
-// distinguishable from a current one.
-
 data stale_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "operator", key: "receipt-1" },
   attempt: FabricIdentity { principal: "operator", key: "attempt-1" },
   lease: execution_lease_identity(
@@ -407,6 +341,7 @@ fn fixture_grant() -> ExecutionGrant<NonEmptyStr>? {
           attempt: first_attempt.id,
           executor: "srv3",
           lease: lease_gen_9,
+          acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
           issued_at: "2026-08-18T01:00:00Z",
           maximum_liability: money_amount_micro(1000000),
         },
@@ -425,14 +360,8 @@ fn fixture_grant() -> ExecutionGrant<NonEmptyStr>? {
   }
 }
 
-// The receipt that makes the fence discriminating. It is at the SAME
-// generation as the grant and names the same attempt, and differs only in
-// which slice of the host it was produced against. A fence comparing
-// generations alone accepts it, which is the defect this fixture exists to
-// catch: generation is a small integer every lease starts at and increments
-// independently, so two unrelated leases share a number almost immediately.
-
 data other_slice_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "operator", key: "receipt-2" },
   attempt: FabricIdentity { principal: "operator", key: "attempt-1" },
   lease: execution_lease_identity(
@@ -447,11 +376,8 @@ data other_slice_receipt: Receipt<NonEmptyStr> = Receipt {
   },
 }
 
-// Same attempt KEY, different principal. This is the cross-tenant case: two
-// tenants naming their attempt identically must not share receipts, and a
-// key-only comparison admits this one.
-
 data foreign_principal_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "other-tenant", key: "receipt-4" },
   attempt: FabricIdentity { principal: "other-tenant", key: "attempt-1" },
   lease: lease_gen_9,
@@ -464,6 +390,7 @@ data foreign_principal_receipt: Receipt<NonEmptyStr> = Receipt {
 }
 
 data foreign_attempt_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "operator", key: "receipt-3" },
   attempt: FabricIdentity { principal: "operator", key: "attempt-99" },
   lease: lease_gen_9,
@@ -489,26 +416,18 @@ fn admission_label(r: Receipt<NonEmptyStr>) -> NonEmptyStr {
   }
 }
 
-// Acceptance must compare the WHOLE lease identity. The three refusals below
-// are each reachable only if a different part of that identity is checked:
-// generation alone cannot tell same-generation-different-slice from current,
-// and cannot tell a foreign attempt from a stale one.
-
 test fn acceptance_compares_lease_identity_not_only_generation() -> Bool {
   admission_label(r: stale_receipt) == "generation-stale"
     && admission_label(r: other_slice_receipt) == "different-lease"
     && admission_label(r: foreign_attempt_receipt) == "different-attempt"
 }
 
-// The cross-tenant control. Identity is the pair, so an attempt key alone is
-// not an attempt; a receipt carrying another principal's identically-named
-// attempt is refused rather than admitted.
-
 test fn a_receipt_from_another_principal_is_not_the_same_attempt() -> Bool {
   admission_label(r: foreign_principal_receipt) == "different-attempt"
 }
 
 data granted_lease_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "operator", key: "receipt-ok" },
   attempt: first_attempt.id,
   lease: lease_gen_9,
@@ -519,9 +438,6 @@ data granted_lease_receipt: Receipt<NonEmptyStr> = Receipt {
     completed_at: "2026-08-18T01:00:00Z",
   },
 }
-
-// The positive control. Without it every refusal above is satisfied by an
-// admission function that refuses everything.
 
 test fn a_receipt_from_the_granted_lease_is_admissible() -> Bool {
   match fixture_grant() {
@@ -536,13 +452,6 @@ test fn a_receipt_from_the_granted_lease_is_admissible() -> Bool {
       }
   }
 }
-
-// Resumability is declared per step, so a step with opaque effects cannot be
-// mistaken for a checkpointable one. The three tiers are discriminated
-// SEPARATELY rather than folded to a Bool: "may this be replayed" has three
-// answers, and idempotent-under-key differs from opaque-effects in what the
-// fabric is permitted to do, so a projection that answered false for both
-// would erase the distinction this type exists to carry.
 
 fn resumability_tier_of(step: WorkStep) -> NonEmptyStr {
   match step.resumability {
@@ -570,4 +479,3 @@ test fn resumability_is_declared_not_assumed() -> Bool {
     && opaque == "opaque-effects"
     && idempotent_tier != opaque
 }
-

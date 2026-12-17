@@ -1,11 +1,5 @@
 module test.claim.live_deploy.publication_access_grant_wet_witness
 
-// THE APPLY'S ACCESS-CONTROL GRANT LEG, BY REAL EXECUTION: setfacl as the directory's owner and getfacl's numeric
-// listing judged by the grant, over a temporary directory the claim creates and removes. The grant names the
-// unprivileged account every host carries; nothing touches a live instance, a repository the deploy owns, or a
-// credential. The row-level claims are test.claim.live_deploy.publication_access_rows_witness.
-
-import std.logic { Bool }
 import std.types { String, NonEmptyStr, Int }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
@@ -30,8 +24,6 @@ fn local_port(c: ArgvCommand) -> RunArgvTransportOutcome {
   }
 }
 
-// The unprivileged account every host carries, so the grant names a real account without touching any account
-// the deploy owns.
 fn nobody(uid: Int) -> PosixUser {
   PosixUser { name: "nobody" as NonEmptyStr, uid: uid, gid: 65534, shell: LoginShellUnobserved }
 }
@@ -43,10 +35,6 @@ fn leg_holds(path: String, user: PosixUser) -> Bool {
   }
 }
 
-// The apply's grant leg sets the entry as the directory's owner and reads it back: the account's real ID holds,
-// and a row declaring another ID for the same name refuses at the readback. After a mode change narrows the mask
-// below the entry, a readback refuses; there the set is answered without running, so the narrowed mask is what
-// the leg reads. RED if the leg trusts the set's exit status instead of the readback.
 test fn the_grant_leg_sets_and_reads_back_and_a_mismatch_refuses_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let path = dir.path as String

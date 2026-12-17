@@ -1,0 +1,131 @@
+module test.claim.native_frontier_ceiling_witness
+
+import std.types { Bool, List, NonEmptyStr }
+import std.optional { Present }
+import extdeps.bazel.label { PackagePath }
+import extdeps.bazel.target_pattern { SubtreeTargets, TargetPattern }
+
+import v2.compiler.native_test_vocabulary {
+  NativeTestStage, NativeTestStagePrepare, NativeTestStageEntry, NativeTestStageEval,
+  NativeTestStageExecutionUnavailable,
+  NativeRouteTestIdentity
+}
+import v2.workflow.v2_native_route {
+  NativeRouteExclusionCause, NativeEntryResolutionLimit, NativeExclusion, NativeRouteAdmitted, NativeEvalBoundary
+}
+import v2.workflow.native_route_progress_guard {
+  NativeProgressObservedReading, NativeProgressDispositionRow, native_progress_read_observed
+}
+import v2.workflow.native_frontier_debt {
+  NativeFrontierDebtRow, DebtRefused, NativeFrontierRosterStanding, RosterMinted, NativeFrontierMintReceipt
+}
+import v2.workflow.native_frontier_ratchet {
+  NativeFrontierVerdict, FrontierHeld, FrontierLost, FrontierAdvanced, FrontierGrewByOwnedCorrectnessFlip,
+  FrontierUnminted, FrontierNotAMeasurement, NativeFrontierFlipAuthority, native_frontier_verdict_over
+}
+
+data subject: NativeRouteTestIdentity = NativeRouteTestIdentity { module: "v2.test.ceiling", declaration: "typed_then_refused" }
+
+data owner_cause: NativeRouteExclusionCause = NativeEvalBoundary { reason: ^native_test_verdict_owned_by_native_test_verdict_realization }
+data entry_cause: NativeRouteExclusionCause = NativeEntryResolutionLimit { reason: ^native_test_entry_declaration_not_found }
+
+fn whole_pattern() -> TargetPattern {
+  SubtreeTargets { package: PackagePath { segments: ["v2" as NonEmptyStr] } }
+}
+
+data mint_receipt: NativeFrontierMintReceipt = NativeFrontierMintReceipt {
+  tested_tree: "0123456789abcdef0123456789abcdef01234567",
+  preparation_seed_identity: "seed",
+  emitted_closure_identity: "closure",
+  executable_identity: "executable"
+}
+
+fn minted(universe: List<NativeRouteTestIdentity>, rows: List<NativeFrontierDebtRow>, dispositions: List<NativeProgressDispositionRow>) -> NativeFrontierRosterStanding {
+  RosterMinted { receipt: mint_receipt, universe: universe, rows: rows, dispositions: dispositions, cause_transitions: [] }
+}
+
+fn refused_at(identity: NativeRouteTestIdentity, stage: NativeTestStage, cause: NativeRouteExclusionCause) -> NativeProgressObservedReading {
+  native_progress_read_observed(identity: identity, disposition: NativeExclusion { cause: cause }, refused_at: Present { value: stage })
+}
+
+fn debt_row(identity: NativeRouteTestIdentity, stage: NativeTestStage, cause: NativeRouteExclusionCause) -> NativeFrontierDebtRow {
+  NativeFrontierDebtRow { identity: identity, debt: DebtRefused { stage: stage, cause: cause } }
+}
+
+fn judge(standing: NativeFrontierRosterStanding, readings: List<NativeProgressObservedReading>) -> NativeFrontierVerdict {
+  native_frontier_verdict_over(
+    standing: standing,
+    readings: readings,
+    admission: NativeRouteAdmitted,
+    pattern: whole_pattern(),
+    authority: NativeFrontierFlipAuthority { owners: [], flips: [] }
+  )
+}
+
+fn is_held(v: NativeFrontierVerdict) -> Bool {
+  match v {
+    FrontierHeld => true
+    FrontierLost { findings: _ } => false
+    FrontierAdvanced { advanced: _, proposal: _ } => false
+    FrontierGrewByOwnedCorrectnessFlip { flips: _, advanced: _, proposal: _ } => false
+    FrontierUnminted { proposal: _ } => false
+    FrontierNotAMeasurement { reasons: _ } => false
+  }
+}
+
+fn is_lost(v: NativeFrontierVerdict) -> Bool {
+  match v {
+    FrontierLost { findings: _ } => true
+    FrontierHeld => false
+    FrontierAdvanced { advanced: _, proposal: _ } => false
+    FrontierGrewByOwnedCorrectnessFlip { flips: _, advanced: _, proposal: _ } => false
+    FrontierUnminted { proposal: _ } => false
+    FrontierNotAMeasurement { reasons: _ } => false
+  }
+}
+
+fn is_advanced(v: NativeFrontierVerdict) -> Bool {
+  match v {
+    FrontierAdvanced { advanced: _, proposal: _ } => true
+    FrontierHeld => false
+    FrontierLost { findings: _ } => false
+    FrontierGrewByOwnedCorrectnessFlip { flips: _, advanced: _, proposal: _ } => false
+    FrontierUnminted { proposal: _ } => false
+    FrontierNotAMeasurement { reasons: _ } => false
+  }
+}
+
+test fn a_member_with_no_row_holds_at_execution_unavailable() -> Bool {
+  is_held(judge(
+    standing: minted(universe: [subject], rows: [], dispositions: []),
+    readings: [refused_at(identity: subject, stage: NativeTestStageExecutionUnavailable, cause: owner_cause)]
+  ))
+}
+
+test fn a_refused_at_eval_row_holds_at_execution_unavailable() -> Bool {
+  is_held(judge(
+    standing: minted(universe: [subject], rows: [debt_row(identity: subject, stage: NativeTestStageEval, cause: entry_cause)], dispositions: []),
+    readings: [refused_at(identity: subject, stage: NativeTestStageExecutionUnavailable, cause: owner_cause)]
+  ))
+}
+
+test fn a_member_refusing_below_typed_still_reds() -> Bool {
+  is_lost(judge(
+    standing: minted(universe: [subject], rows: [], dispositions: []),
+    readings: [refused_at(identity: subject, stage: NativeTestStagePrepare, cause: entry_cause)]
+  ))
+}
+
+test fn a_member_expected_at_the_ceiling_that_refuses_at_entry_reds() -> Bool {
+  is_lost(judge(
+    standing: minted(universe: [subject], rows: [], dispositions: []),
+    readings: [refused_at(identity: subject, stage: NativeTestStageEntry, cause: entry_cause)]
+  ))
+}
+
+test fn a_member_progressing_from_entry_to_the_cut_is_advanced() -> Bool {
+  is_advanced(judge(
+    standing: minted(universe: [subject], rows: [debt_row(identity: subject, stage: NativeTestStageEntry, cause: entry_cause)], dispositions: []),
+    readings: [refused_at(identity: subject, stage: NativeTestStageExecutionUnavailable, cause: owner_cause)]
+  ))
+}

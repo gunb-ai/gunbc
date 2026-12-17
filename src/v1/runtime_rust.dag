@@ -14,16 +14,19 @@ fn rt_header() -> String {
     "use std::rc::Rc;\n\n")
 }
 
-// THE RUNTIME OWNS THE FEATURES IT GATES ON. `v1_rt.rs` is copied into every emitted crate and
-// carries `#[cfg(feature = ...)]` arms, so every manifest that compiles it must declare those
-// features or rustc reports `unexpected_cfgs` (a hard error under `-D warnings`). The cfg lines
-// below and every manifest writer read the name from here, so the two cannot drift apart.
 fn rt_text_lookup_work_counter_feature() -> CargoFeature {
   CargoFeature { name: "text_lookup_work_counter", dependencies: [] }
 }
 
 fn rust_runtime_cargo_features() -> List<CargoFeature> {
   [rt_text_lookup_work_counter_feature()]
+}
+
+fn rt_text_lookup_work_counter_forward(dependency_package: String) -> CargoFeature {
+  CargoFeature {
+    name: rt_text_lookup_work_counter_feature().name,
+    dependencies: [concat(dependency_package, "/", rt_text_lookup_work_counter_feature().name)]
+  }
 }
 
 fn rt_text_lookup_work_counter_cfg_on() -> String {
@@ -78,7 +81,43 @@ fn rt_text_lookup_work_counter() -> String {
     "  TEXT_LOOKUP_CHARS_WALKED.with(|c| c.set(c.get() + 1));\n",
     "}\n\n",
     rt_text_lookup_work_counter_cfg_off(),
-    "pub fn record_source_chars_index_lookup() {}\n\n")
+    "pub fn record_source_chars_index_lookup() {}\n\n",
+    "// CONVERSIONS, not walks: the walkers above count work done ON a character list somebody\n",
+    "// already converted, and none of them can see the conversion itself. This is the work the\n",
+    "// seed pays once per source file at its lex (`v1_compiler.tokenize::tokenize_artifact`) and,\n",
+    "// since node://v1-source-chars-converted-once, nowhere else on the ingest route -- the newline\n",
+    "// index is folded over the lex's own list (`v1.std_core::newline_index_from_chars`) instead of\n",
+    "// converting the text again here. A route that converts a file it already converted raises\n",
+    "// this above the file count, which is how `parse_witness source_chars` reads one conversion per\n",
+    "// file and refuses two. Its own counter, not another use of TEXT_LOOKUP_CHARS_WALKED: the walks\n",
+    "// a lex performs are the same either way and would only blur the number.\n",
+    "\n",
+    rt_text_lookup_work_counter_cfg_on(),
+    "thread_local! {\n",
+    "    static HOST_TEXT_CHARS_CONVERSIONS: Cell<u64> = Cell::new(0);\n",
+    "}\n\n",
+    rt_text_lookup_work_counter_cfg_on(),
+    "pub fn reset_host_text_chars_conversions() {\n",
+    "    HOST_TEXT_CHARS_CONVERSIONS.with(|c| c.set(0));\n",
+    "}\n\n",
+    rt_text_lookup_work_counter_cfg_off(),
+    "pub fn reset_host_text_chars_conversions() {}\n\n",
+    rt_text_lookup_work_counter_cfg_on(),
+    "pub fn take_host_text_chars_conversions() -> u64 {\n",
+    "    HOST_TEXT_CHARS_CONVERSIONS.with(|c| {\n",
+    "        let converted = c.get();\n",
+    "        c.set(0);\n",
+    "        converted\n",
+    "    })\n",
+    "}\n\n",
+    rt_text_lookup_work_counter_cfg_off(),
+    "pub fn take_host_text_chars_conversions() -> u64 { 0 }\n\n",
+    rt_text_lookup_work_counter_cfg_on(),
+    "pub fn record_host_text_chars_conversion() {\n",
+    "  HOST_TEXT_CHARS_CONVERSIONS.with(|c| c.set(c.get() + 1));\n",
+    "}\n\n",
+    rt_text_lookup_work_counter_cfg_off(),
+    "pub fn record_host_text_chars_conversion() {}\n\n")
 }
 
 fn rt_concat_trait() -> String {
@@ -114,7 +153,17 @@ fn rt_concat_trait() -> String {
     "impl<T: Clone> V2Concat for Vec<T> {\n",
     "    fn v1_concat(mut self, other: Vec<T>) -> Vec<T> { self.append(other); self }\n",
     "}\n\n",
-    "pub fn concat<T: V2Concat>(a: T, b: T) -> T { a.v1_concat(b) }\n\n")
+    "pub fn concat<T: V2Concat>(a: T, b: T) -> T { a.v1_concat(b) }\n\n",
+    "pub trait DagConstructorTag {\n",
+    "    fn dag_constructor_tag(&self) -> String;\n",
+    "}\n\n",
+    "/// Coproduct carriers reach generic seams behind an `Rc`; the delegation is the ONE\n",
+    "/// Rc answer -- the impl a coproduct earns stays the structural authority.\n",
+    "impl<T: DagConstructorTag + ?Sized> DagConstructorTag for std::rc::Rc<T> {\n",
+    "    fn dag_constructor_tag(&self) -> String {\n",
+    "        (**self).dag_constructor_tag()\n",
+    "    }\n",
+    "}\n\n")
 }
 
 fn rt_string_ops() -> String {
@@ -1062,39 +1111,6 @@ fn rt_rc_container_ops() -> String {
     "}\n\n")
 }
 
-// THE create-new REALIZATION IS PLACED IN THE RUNTIME MODULE, NOT INLINED AT THE CALL SITE.
-//
-// v1.compiler.emit_rust used to inline the whole staging-and-publish sequence into every
-// FileWriteCreateNew site as Rust source, which made it a SECOND authority beside the seed
-// interpreter's hand-written twin. The implementation now has one home,
-// extdeps.filesystem.rust_realization, and this row places its exact bytes where every emitted
-// module can already reach them: `emit_prelude` puts `use crate::v1_rt;` in each module, and the
-// runtime is mirrored into the partition's foundation crate, so `v1_rt::` resolves from a
-// partitioned crate as well as from the monolithic one. A crate-root definition would not: the
-// partition crates re-export only what stage0_crates names explicitly.
-// THE DIVERGING SEAM HELPER, AND WHY IT IS GENERIC RATHER THAN A BARE `panic!`.
-//
-// An unrealized host seam must refuse, and `panic!` is the refusal: a primitive whose body is a bare
-// self-call has no behaviour on this target, and emitting that shape verbatim produces a function
-// that compiles, runs and returns to no caller (gunbc.design_argument::fail_closed silent wrongness). What `panic!`
-// alone cannot do is stand where its RESULT IS CONSUMED. `!` coerces to any type in value position,
-// but it is not a method receiver, so `panic!("...").len()` refuses with E0599 and every argument
-// after it with `unreachable`. Measured on the v2-native CLI closure: two seams, five errors, none
-// of which named a seam.
-//
-// `unrealized_host_seam::<T>` is the same divergence with a NAME FOR ITS TYPE. The emitter renders
-// the turbofish from the call's own inferred type, so the expression is concrete, method resolution
-// works, and the program still cannot get past it. Nothing is fabricated: the function has no return
-// path.
-//
-// WHY NOT REFUSE THE WHOLE FUNCTION INSTEAD, which type-checks trivially because `!` coerces in
-// return position. That was built and withdrawn: deciding "does this body reach an unrealized seam"
-// needs a realizability predicate the emitter does not have -- the bridge inventory is not the set of
-// realizable primitives, since collection folds, pipelines and the operators are rendered by
-// dedicated arms with no bridge row -- so a body walk refused `v1.compiler.tokenize
-// source_code_point` and `v1.compiler.infer typecheck_module`, and the rebuilt seed panicked on its
-// own first tokenize. Typing the expression needs no such predicate: the call site already knows
-// what the call was supposed to return.
 fn rt_filesystem() -> String {
   concat(
     rust_file_create_new_canonical_block(), "\n",
@@ -1371,6 +1387,18 @@ fn rt_hash_ops() -> String {
     "    bytes_identity_hash(s.as_bytes())\n",
     "\}\n",
     "\n",
+    "/// std.content_hash sha256_hex_of_text: the declaration's three steps -- the text's UTF-8 octets\n",
+    "/// (a Rust `String` is UTF-8, so `as_bytes` is the encoding), their FIPS 180-4 SHA-256 digest by\n",
+    "/// RustCrypto sha2, rendered as 64 lowercase hex digits. The interpreter's free_call arm answers\n",
+    "/// through this body, and extdeps.crypto.sha2's pure fold is its differential oracle.\n",
+    "pub fn sha256_hex_of_text(text: String) -> String \{\n",
+    "    use sha2::Digest;\n",
+    "    sha2::Sha256::digest(text.as_bytes())\n",
+    "        .iter()\n",
+    "        .map(|octet| format!(\"\{:02x\}\", octet))\n",
+    "        .collect()\n",
+    "\}\n",
+    "\n",
     "pub fn hash_combine(a: Hash, b: Hash) -> Hash \{\n",
     "    expect_hash_digest(&a, \"a\");\n",
     "    expect_hash_digest(&b, \"b\");\n",
@@ -1518,17 +1546,6 @@ fn rt_resolution_silent_pick_telemetry() -> String {
     "}\n\n")
 }
 
-// THE REALIZATION-MEASUREMENT FRAGMENT. std.realization_measurement models the observations; this
-// is their emitted-runtime realization, and it is its own fragment rather than lines inside an
-// unrelated block so the population that must grow with the memory program -- peak, current and
-// allocator residency -- has one home to grow in.
-//
-// WHY THIS FRAGMENT HAD TO EXIST AT ALL. The clock was typed on the builtin surface and realized in
-// the interpreter, and the emitted route panicked at its first native call: a modeled operation, an
-// interpreter implementation and an emitted-runtime realization are THREE capabilities, and evidence
-// about either of the first two is not evidence about the third. std.primitive_identity already
-// rosters five derived surfaces including EmitHandler, and a runtime BODY surface is not among them
-// -- which is how a registry row with no body passed every rostered check.
 fn rt_realization_measurement() -> String {
   concat(
     "/// THE EMITTED REALIZATION OF std.realization_measurement ObserveElapsedAtSubject.\n",

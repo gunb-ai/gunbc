@@ -4,7 +4,6 @@ import extdeps.bmc.endpoint { BmcEndpoint, Redfish }
 import std.credentials { FactoryLogin }
 import std.os.types { OperatingSystemProduct, UbuntuOs, NobleNumbat2404Lts }
 import std.types { NonEmptyStr, Int, List }
-import std.logic { Bool }
 import extdeps.bmc.types { RedfishBootSourceOverrideTarget, RedfishAccountRole, AccountRoleAdministrator }
 import gunbc.auth.access_token_source { AccessEnsurePlan }
 import extdeps.bmc.openbmc { openbmc_factory_login }
@@ -17,25 +16,6 @@ import std.optional { Absent, Present }
 import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot, HostnameAllocation, allocated_canonical_hostname }
 import extdeps.dns.domain_name { DnsLabel }
 
-// QUARANTINED LEGACY LIFECYCLE (machine-intake ruling 2026-08-29, answer (b)).
-// FactoryDefault -> CredentialsRotated -> OsInstalled -> FabricJoined is a
-// SYNTHETIC progression: the pure functions below advance it to steady state
-// without consuming any receipt producer. It is retained as legacy vocabulary
-// and is explicitly NON-AUTHORITATIVE for machine intake. Standing conditions:
-// no new producer or consumer may be added to BmcOnboardingPhase; no
-// BmcOnboardingPhase, BmcLifecycleState or FabricJoined value may construct an
-// IntakePhaseStanding, an intake receipt, a disposition or a fleet admission
-// (the witness that derived both populations from the parse-only declaration
-// census -- consumers of this module's names under gunbc.machine_intake_*, and
-// bridging declarations in the intake and bmc pools -- was deleted 2026-12-04
-// with the host declaration-fact readers, so these conditions are held by review
-// until the compiler reports a module's consumers); the split of this module's BMC-security,
-// OS-provisioning and fabric-join content into the three intake transactions
-// (gunbc.machine_intake.phase) must land before the effectful intake executor
-// or before any live producer for BmcSecure, OsInstalled or
-// ServiceRuntimeAdmitted; and that migration terminates by DELETING this
-// lifecycle after its consumers move, never by keeping it as a second lifecycle
-// beside the three transactions.
 type BmcOnboardingPhase =
     FactoryDefault
   | CredentialsRotated
@@ -222,8 +202,6 @@ type BmcOnboardingPlan {
   bmc: BmcEndpoint
   redfish_system_id: NonEmptyStr
   factory_login: FactoryLogin
-  // Derived from the machine's registry name via bmc_admin_secret_id (2.3); Absent when the machine has
-  // no registry row, and the caller refuses rather than substituting an id (fail_closed).
   secret_name: NonEmptyStr?
   rotated_account_role: RedfishAccountRole
   start_phase: BmcOnboardingPhase
@@ -237,19 +215,6 @@ fn bmc_plan_steady_state_posture(plan: BmcOnboardingPlan) -> BmcCredentialPostur
   bmc_phase_credential_posture(phase: bmc_plan_steady_state_phase(plan: plan))
 }
 
-// THE ADMIN-CREDENTIAL SECRET ID, DERIVED FROM THE MACHINE'S NAME IN THE REGISTRY -- the one derivation
-// site for this kind (gunbc.plans.fleet_machine_authority 2.3, "the admin id"; lifted out of
-// altra_onboarding_plan's old concat so the IAM binding rows in gunbc.assimilate.bmc_token_federation and
-// gunbc.auth.fleet_secret_accessor_roster share it). It is `bmc-<name>-admin`, where <name> is the
-// machine's human name read out of gunbc.hostname_allocation.fleet_machine_registry, never the handle cast
-// (D12: a handle is opaque, and today it equals the name -- reading it would keep an old form after a
-// rename). A machine the registry does not know returns Absent; the caller refuses with its own cause
-// rather than substituting an id (gunbc.design_argument::fail_closed). Renaming a fleet machine in the
-// registry renames this secret through this one function and nothing may keep the old form.
-// THE ONE FORMAT OWNER for the admin-credential secret id: `bmc-<name>-admin`, spelled from the machine's
-// canonical NAME (the `DnsLabel` out of the registry). Both forms below route through this, so the affixes
-// are decided exactly once (gunbc.design_argument::single_authority; review 94196 F1). A caller never spells
-// `bmc-`/`-admin` beside the name, so the run-time lookup form and the registry-row form cannot drift.
 fn bmc_admin_secret_id_of_name(name: DnsLabel) -> NonEmptyStr {
   concat("bmc-", name as String, "-admin") as NonEmptyStr
 }
@@ -261,23 +226,10 @@ fn bmc_admin_secret_id(machine: HostIdentity) -> NonEmptyStr? {
   }
 }
 
-// THE TOTAL ROW FORM. A declarative fact about a REGISTERED machine (an admin-secret reference in the
-// WIF grant model) is keyed by the fleet_machine_registry row, not a bare handle string, so it reads the
-// machine's name through allocated_canonical_hostname -- total, no Optional, no fabricated default
-// (gunbc.plans.fleet_machine_authority 2.3, D12). The handle form above stays for run-time callers that
-// only hold a HostIdentity and may refuse on Absent.
 fn bmc_admin_secret_id_of(machine: HostnameAllocation) -> NonEmptyStr {
-  // THE SAME format as `bmc_admin_secret_id`, on the registry ROW whose name the plan declares, read
-  // through `allocated_canonical_hostname` then the one format owner; the two forms cannot name different
-  // secrets because both spell the id only through `bmc_admin_secret_id_of_name` (review 94196 F1).
   bmc_admin_secret_id_of_name(name: allocated_canonical_hostname(allocation: machine))
 }
 
-// ONE HOST CARRIER, EVERY NAME DERIVED FROM IT. The plan carries the fleet host identity beside its
-// BMC endpoint, and the custody secret name is derived from that identity rather than typed next to
-// it, so no caller can pair one host's secret with another host's BMC (review 67867). Both inputs
-// come from the fleet authorities: the identity from gunbc.fleet.fleet_intent_network, the endpoint from
-// that host's gunbc.fleet.fleet_intent baseboard.
 fn altra_onboarding_plan(host: HostIdentity, bmc_host: NonEmptyStr) -> BmcOnboardingPlan {
   BmcOnboardingPlan {
     host: host,
@@ -294,13 +246,6 @@ data srv3_onboarding_plan: BmcOnboardingPlan = altra_onboarding_plan(host: opera
 
 data srv4_onboarding_plan: BmcOnboardingPlan = altra_onboarding_plan(host: operator_host_srv4, bmc_host: srv4_baseboard.bmc.host)
 
-// srv1 AND srv2 JOIN THE LIFECYCLE srv3 AND srv4 WENT THROUGH, with their BMC endpoints read from the
-// fleet intent rather than retyped. They do NOT start from the factory credential: both were brought
-// up by hand on an operator-chosen root password (operator, 2026-09-18), and the one factory probe
-// against srv1 was refused (401). Their route in was gunbc.tools.bmc_onboard
-// bmc_takeover_credential, now deleted with the other legacy rotation entries; their next rotation
-// is gunbc.machine_intake.bmc_secure's. The OpenBMC factory login below still names the ACCOUNT
-// the remaining consumers of these plans act on, which is root on both.
 data srv1_onboarding_plan: BmcOnboardingPlan = altra_onboarding_plan(host: operator_host_srv1, bmc_host: srv1_baseboard.bmc.host)
 
 data srv2_onboarding_plan: BmcOnboardingPlan = altra_onboarding_plan(host: operator_host_srv2, bmc_host: srv2_baseboard.bmc.host)

@@ -45,10 +45,6 @@ import extdeps.systemd { LoadState, ActiveState, FragmentPathProperty, ExecStart
 import extdeps.systemd.systemctl { systemctl_show_properties_command, systemctl_show_property_value }
 import gunbc.executor_privileged_operation { ExecutorPrivilegedOperation, executor_privileged_operation_elevated }
 import extdeps.access.posix { file_mode_of_octal_text, PosixUser }
-// THE GROUP ROW, FOR THE TWO PRODUCTION BINDINGS IN THIS MODULE: the operation the plan builds, and the
-// readback refusal that checks it. Both compare the tree's group against the SAME declaration the grant
-// argv were built with -- two spellings of a group name is how a migration and its own proof could
-// disagree while both stayed green.
 import extdeps.ssh.session { shape_scp_copy_to_argv }
 import extdeps.llm.cli {
   shape_codex_login_status_env_args_for_program,
@@ -168,14 +164,6 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_git_worker_subtree_path, dashboard_git_worker_directory_children,
   dashboard_git_worker_subtree_confined_children, dashboard_git_subtree_readback_is_granted,
   dashboard_git_worker_subtree_walk_depth,
-  // These three are CALLED by this file (in the subtree grant readback below) and declared here in
-  // gunbc.roadmap.roadmap_dashboard_instance, but were never listed in this import. They resolved
-  // only by proximity to some other importer of the module in the entry's closure --
-  // residual_class_names.bare_name_resolved_by_proximity_standing_in_for_resolution (gunbc#15247) --
-  // and the effect checker refuses such a callee with 'no established callee identity', the failing
-  // set varying by which entry pulled the module in. Note dashboard_git_subtree_readback_is_granted
-  // two lines up is imported and is NOT this one: a near name standing in for the real one is
-  // exactly how this residual hides. Pattern: gunbc#15753, gunbc#15755.
   dashboard_git_subtree_readback_is_granted_under,
   dashboard_git_worker_subtree_granted_directory_mode,
   dashboard_git_worker_subtree_writes_files_in_place,
@@ -200,41 +188,6 @@ import gunbc.owned_directory {
   owned_directory_outcome_converged,
   owned_directory_outcome_detail,
 }
-
-// The wet path is an interpreter of HostDashboardInstance, not a parallel provisioning script. Its
-// high-level provision plan is pure and browser-visible; this module projects each operation to
-// typed argv, executes locally or through the instance's explicit SSH transport, records a typed
-// receipt, and performs a second independent observation before claiming convergence. Preflight
-// resolves the modeled controller ref once and carries that exact CommitSha through initial
-// observation and post-apply read-back; a target checkout that is clean against its own origin but
-// stale against the requested commit derives Apply, never false convergence. Codex runtime identity
-// (`--version` must realize `codex-cli`) and OAuth state (`login status`) are separate observations
-// and provision steps, so a broken npm/Node launcher cannot masquerade as an auth refusal;
-// successful stderr is retained in receipts rather than dropping runtime warnings. Source transport
-// has no handoff gap: inspect shallow state -> hydrate from the modeled remote when needed ->
-// mktemp directory -> git bundle -> metadata verify -> import into a new empty bare repository ->
-// scp to .next -> target mv -> local cleanup. The empty-repository import is the closure proof;
-// target mutation does not begin until it succeeds. A matching ownership-marker filename gates
-// every mutation of an existing isolated source clone. Production is read before mutation and again
-// after; repo HEAD plus /healthz must remain byte-identical. Recursive deletion is confined to the
-// fresh controller-side mktemp directory minted by this invocation; no instance or target state is
-// recursively deleted by apply.
-
-// DECLARED SCAFFOLD (review 44058, gunbc.design_argument::how_to_work). This module pins ~42 absolute /usr/bin/* program
-// literals while the SAME programs are already realized once, with identity probes and Ensure
-// policies, in gunbc.roadmap.roadmap_dashboard_instance.dashboard_execution_environment — a gunbc.design_argument::single_authority fork.
-// It is marked rather than substituted because the substitution is not mechanical: the sites split
-// across TWO hosts (dashboard_local_exec runs on the controller, dashboard_target_exec on the
-// instance) and only the target host has an environment to resolve against, while the
-// controller-side residue (cp, scp, mv, test, nc, sudo, chown) names provisioning tools that
-// are deliberately NOT dispatch capabilities — adding them to ExecutionCapability would put
-// provisioning tools on the roster dispatch admission requires. Picking the right carrier is a
-// model decision (which layer owns a host program token: the tool's extdeps model, the
-// OS/host-layout layer, or a second CapabilityRealization environment for the controller), and
-// gunbc.design_argument::how_to_work says that lands model-first, not improvised inside this change. DISSOLVES ON: a
-// controller DispatchHostEnvironment resolved through the existing dispatch_capability_program —
-// one concept at both breadths (gunbc.design_argument::minimize_redundancy horizontal) — at which point every literal here becomes a
-// resolver call and this row deletes.
 
 fn dashboard_target_exec(
   instance: HostDashboardInstance,
@@ -271,21 +224,6 @@ fn dashboard_run_target_argvs(
   )
 }
 
-// THE APPLY'S ONE PROJECTION FROM A BUILT COMMAND TO WHAT IT CAN RUN. The apply's only route to the
-// target is dashboard_target_exec -- the enrolled SSH user, which on the lab IS the instance's directory
-// owner and a member of the attempt group, and that is exactly the principal the posture and the
-// migration must run under: the repository belongs to that account, and chgrp needs group membership.
-// extdeps.exec.command's argv_words, not this module, decides that argv[0] is the program, so a posture
-// or migration command cannot arrive here with the program word in the wrong slot. A command with no
-// words projects to NO argv at all, so a step the model has no argv for runs nothing rather than running
-// something plausible.
-// THE PROJECTION IS TOTAL IN THE ONLY HONEST WAY: a built command with no words projects to NO argv --
-// an empty list -- rather than to an argv with an invented program. There is no legitimate empty
-// FilePath to stand for "nothing to run", and a made-up one would be a program name the model never
-// declared: the step would then run SOMETHING and report a result, which is the fabricated output this
-// whole follow-up exists to remove. The caller folds these lists, so a wordless command contributes no
-// step at all, and dashboard_git_owned_steps_are_runnable below refuses the posture and the migration
-// before either runs if a step is missing its argv rather than skipping it silently.
 fn dashboard_git_owned_step_argv(command: ArgvCommand) -> List<DashboardArgv> {
   let words = argv_words(command: command)
   match words.first() {
@@ -309,13 +247,6 @@ fn dashboard_run_git_owned_step(
   )
 }
 
-// THE POSTURE READBACK, AS GIT ANSWERS IT. `git config --local --get <key>` exits 1 with nothing on
-// stdout when the key is absent, so the decision compares TRIMMED STDOUT against the expected value
-// rather than trusting an exit status; a key git has never been told about therefore refuses, which is
-// the direction that matters. The three (key, expected) pairs come from
-// extdeps.git's git_shared_repository_posture_readbacks, built from the SAME rows the three write
-// commands are built from -- rename a key in the model and the write and its readback move together,
-// where a readback naming its own literals would keep checking the old key and call that green.
 fn dashboard_git_local_config_value_is_postured(
   instance: HostDashboardInstance,
   repo: FilePath,
@@ -356,22 +287,6 @@ fn dashboard_git_shared_repository_posture_readback_refusal(
   }
 }
 
-// THE MIGRATION READBACK, SUBTREE BY SUBTREE. Each subtree gets its own bounded walk and its own
-// decision, so a refusal can name WHICH subtree failed; the decision itself is the model's
-// dashboard_git_subtree_readback_is_granted -- the same figure the claims assert -- so the apply and the
-// claims cannot drift into disagreeing about what "granted" means. An empty receipt refuses: a walk that
-// matched nothing proves nothing about an existing tree, which is precisely the failure mode this
-// follow-up exists to kill (recurring failure mode
-// directory_ownership_assertion_stops_at_the_top_level).
-// THE PRODUCTION-ROUTE FOLD FOR ONE SUBTREE: run the model's own walk over the subtree and decide with
-// the model's own fold. THE GROUP IS SUPPLIED BY THE CALLER, EXPLICITLY AND WITHOUT A DEFAULT, for the
-// same reason the migration takes one: the fold compares find's `%g` against the token the grant was
-// told, and only the caller knows which token its host resolves. The apply's refusal passes
-// fleet_posix_worker_shared_group_name, the one declaration (see
-// dashboard_git_worker_subtree_migration_readback_refusal); a witness on a machine that has no such group
-// passes the group it actually grouped to, and the dry pairing claim
-// the_production_route_names_the_declared_group_in_every_grant_command keeps the production binding
-// executed so the substituted spelling is never the only route through this code.
 fn dashboard_git_worker_subtree_is_granted(
   instance: HostDashboardInstance,
   child: NonEmptyStr,
@@ -394,9 +309,6 @@ fn dashboard_git_worker_subtree_is_granted(
   ) && all(dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: reader), g => dashboard_git_worker_subtree_acl_grant_read_back(instance: instance, g: g))
 }
 
-// THE SUBTREE'S ACCESS-CONTROL GRANT, READ BACK BY ITS OWNER after the migration set it: getfacl's numeric listing
-// of the top, judged by the grant (gunbc.owned_directory directory_acl_grant_holds). A listing that could not be
-// read, and an unresolved grant, are both not granted.
 fn dashboard_git_worker_subtree_acl_grant_read_back(instance: HostDashboardInstance, g: DirectoryAclGrant) -> Bool {
   let acl = dashboard_run_git_owned_step(instance: instance, command: directory_acl_grant_readback_command(g: g))
   acl.success && directory_acl_grant_holds(g: g, receipt: acl.stdout)
@@ -412,9 +324,6 @@ fn dashboard_git_worker_subtree_migration_readback_refusal(
     child => !dashboard_git_worker_subtree_is_granted(
       instance: instance,
       child: child,
-      // THE TOKEN THE MIGRATION'S chgrp WAS TOLD, handed down from the op. This refusal is what the apply
-      // returns when the grant did not land, so it must check exactly the group the grant set -- not a
-      // second, independent reading of the declared row, which could drift from the one the command used.
       group: group,
       reader: reader,
     ),
@@ -577,19 +486,6 @@ fn dashboard_stage_bundle(
   )
 }
 
-// THE SOURCE IS CHECKED BEFORE THE COPY so a missing build refuses by its own path rather than
-// through cp's error. An absent target/release/gunbc is the ordinary state of a fresh controller
-// checkout — nobody has built yet — and it is the single most likely reason this step fails, so it
-// earns a refusal that names the file it looked for instead of a generic copy failure the reader
-// has to decode.\n\nThe destination directory is created first because the instance's bin/ has no
-// other creator: serve_binary is derived as a child of the instance root, and every other ensured
-// directory in the plan is a sibling. Relying on the copy to imply its parent would fail on a fresh
-// instance in a way that reads like a permissions problem.\n\nThe executable bit is set explicitly
-// rather than inherited. cp preserves mode from the source, which is correct today and silently
-// wrong the moment the build lands non-executable or the copy path changes — and a serve binary
-// that exists but cannot execute produces a service that fails to start with no indication the
-// provisioner is why.
-
 fn dashboard_ensure_serve_binary(
   instance: HostDashboardInstance,
   apply_workdir: FilePath,
@@ -603,9 +499,6 @@ fn dashboard_ensure_serve_binary(
   }
 }
 
-// THE LAB SERVE BINARY IS BUILT IN PLACE FROM THE ADMITTED REVISION (gunbc.live_deploy.serve_binary_build):
-// convergence has already reset repo_root to dashboard_instance_converged_ref (admitted_revision.ref_name), HEAD must equal that revision before
-// and after the build, and the install is stage + keep-previous + one rename with a digest and --version readback.
 fn dashboard_build_serve_binary_in_place(instance: HostDashboardInstance, path: FilePath) -> DashboardExecResult {
   let admitted = dashboard_target_exec(
     instance: instance,
@@ -639,8 +532,6 @@ fn dashboard_build_serve_binary_in_place(instance: HostDashboardInstance, path: 
   }
 }
 
-// EACH STEP RUNS ONLY AFTER ITS PREDECESSOR SUCCEEDED, so a failed mkdir or chmod leaves no .new or .prev
-// behind and the installed binary stays untouched until the one rename.
 fn dashboard_install_built_serve_binary(instance: HostDashboardInstance, build: ServeBinaryBuild) -> DashboardExecResult {
   let dir = dashboard_target_exec(instance: instance, program: "/usr/bin/dirname" as FilePath, args: [build.install_path])
   if !dir.success {
@@ -665,10 +556,6 @@ fn dashboard_install_built_serve_binary(instance: HostDashboardInstance, build: 
   }
 }
 
-// THE STAGED BINARY IS VERIFIED BEFORE THE RENAME (digest equals the built one, and --version names the
-// admitted revision without -dirty), so a refused binary is never live. The previous bin is kept as a hard
-// link only when one exists; the rename then replaces atomically, and a digest readback after it that
-// differs restores the kept previous bin rather than leaving the refused one installed.
 fn dashboard_keep_previous_and_rename(instance: HostDashboardInstance, build: ServeBinaryBuild) -> DashboardExecResult {
   let built_sum = dashboard_target_digest(instance: instance, path: serve_binary_built_path(build: build))
   let staged_sum = dashboard_target_digest(instance: instance, path: serve_binary_staged_path(build: build))
@@ -801,9 +688,6 @@ fn dashboard_ensure_local_origin(
   ])
 }
 
-// THE CONVERGENCE-SEEDED SOURCE HAS NO ORIGIN: convergence (R3) wrote the admitted ref into this very repo, so
-// this op can only reset it. By construction it carries no origin, no clone arm and no fetch -- an absent or
-// dirty repo or an absent ref is a typed refusal, never a clone or a read of any ref outside repo_root.
 fn dashboard_reset_converged_source_repo(
   instance: HostDashboardInstance,
   repo: FilePath,
@@ -886,11 +770,6 @@ fn dashboard_ensure_source_repo(
         ], ""),
       )
     } else {
-      // R3 ORDERING GUARD (loyal-deer-449): the lab's anchor (remote '.') is NOT brought in by
-      // `git fetch origin` -- CONVERGENCE populates it, so the cutover order is convergence first,
-      // ensure-source-repo second. A reset target that does not exist in the owned repo is refused
-      // by NAME, typed; falling back to origin/main would reintroduce exactly the shared-ref meaning
-      // collapse R3 removes (gunbc.design_argument::fail_closed: a typed, located refusal, never a fabricated default).
       let anchor_verify = dashboard_target_run(
         instance: instance,
         program: "/usr/bin/git" as FilePath,
@@ -925,18 +804,6 @@ fn dashboard_ensure_source_repo(
 }
 }
 
-// What `git rev-parse --verify --quiet <anchor>` MEANS on the target. The exit code is the only
-// witness that separates "the ref is absent" (exit 1, the case the guard exists for) from "the
-// command could not speak" (transport died, repo missing, permissions) -- collapsing both into one
-// Bool would tell the operator to run convergence when the real fault is elsewhere (gunbc.design_argument::fail_closed: a typed,
-// located diagnostic; no fabricated cause).
-//
-// "Could not speak" splits into two, and they must not share an arm. A command that RAN and returned
-// a status outside {0, 1} is `AnchorUnverifiable`, and its exit code is the witness -- report it. A
-// command that NEVER RAN on the target (`TargetNotRun`: transport refused, never dispatched) is
-// `AnchorVerifyNotSpawned`, and there is NO exit status to report: inventing one (an `-1`) would put
-// a plausible git status in front of the operator for a git process that was never spawned, exactly
-// the fabrication fail-closed refuses. It carries only the reason the command did not run.
 type DashboardAnchorVerification
   = AnchorPresent
   | AnchorAbsent
@@ -957,11 +824,6 @@ fn dashboard_anchor_verify_of_ran(ran: DashboardTargetRan) -> DashboardAnchorVer
   }
 }
 
-// The reset admission as a PURE decision (witnessable without host IO): an anchor ref the owned repo
-// does not carry refuses the reset by NAME, stating the cutover order; an anchor the verify command
-// could not report refuses with the command's OWN failure passed through, never the absent-ref text;
-// a verify command that never ran refuses naming that it never ran (no exit status claimed); a
-// present anchor lets it run.
 fn dashboard_source_repo_reset_admission(
   repo: String,
   anchor_ref: String,
@@ -1025,14 +887,6 @@ fn dashboard_read_instance_health(
     args: ["-fsS", dashboard_instance_health_url(instance: instance)],
   )
 }
-
-// Health readback identifies the served document POSITIONALLY, never by scanning it: the body must
-// parse as one JSON value and START with the emitter's own schema+instance_id prefix
-// (gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_health_identity_prefix). The scan this
-// replaces accepted the fragment from any nested value, so a foreign or stale server answering the
-// polled port — or a document merely mentioning the instance id — could report a converged apply
-// that never happened (gunbc.design_argument::fail_closed). Same rule as the dispatch admission receipt; one reading, two
-// consumers.
 
 fn dashboard_health_names_instance(
   instance: HostDashboardInstance,
@@ -1139,21 +993,6 @@ fn dashboard_apply_provision_op(
           codex_home: state_root as String,
         ),
       )
-    // THE SHARED-REPOSITORY POSTURE, EXECUTED BY THE APPLY, RUN TO COMPLETION AND READ BACK. This is
-    // the op's only execution site, and it is the FIRST thing in the plan that can touch the
-    // repository: core.sharedRepository decides the mode git gives every file and directory it creates
-    // from here on, so an attempt worktree added before this arm runs would arrive 0755/0644 and no
-    // later re-group could fix the files git had already opened without the group bit.
-    //
-    // WHY THE APPLY AND NOT A HOST STEP: the enrolled SSH user IS the repository's owner and a member
-    // of the attempt group (measured on srv1, 2026-10-17), so this needs no privilege the deploy does
-    // not already have -- and running it here is what puts its proof in the receipt the fold below
-    // builds from this result.
-    //
-    // WHY READ BACK AT ALL: writing and believing is the failure this follow-up exists to kill. Each of
-    // the three keys is asked of git itself through the model's own readback rows; if git reports
-    // anything else the arm REFUSES with the keys named, and the refusal carries the receipts of the
-    // steps that did run, so a half-applied instance is visible rather than inferred.
     DashboardEnsureGitSharedRepositoryPosture { repo } => {
       let posture_steps = dashboard_ensure_git_shared_repository_posture(instance: instance)
       if !dashboard_git_owned_steps_are_runnable(commands: posture_steps) {
@@ -1181,19 +1020,7 @@ fn dashboard_apply_provision_op(
       }
       }
     }
-    // THE ONE-TIME RE-GROUP OF THE SUBTREES AN EXISTING REPOSITORY ALREADY HOLDS, executed and read
-    // back the same way. IT RUNS UNDER THE APPLY'S PRINCIPAL BECAUSE IT MUST: chgrp to the attempt group
-    // requires the caller to be a member of it, and the existing entries belong to the instance's
-    // directory owner -- which is who this transport logs in as. The sweep is bounded and its prune
-    // group is declared (dashboard_instance_worker_git_subtree_migration says what each subtree is given
-    // and why the confined children are excluded); the readback then walks the SAME subtrees and applies
-    // the model's OWN grantedness figure to what find printed, refusing on an empty or unreadable
-    // receipt rather than accepting a grant it did not observe.
     DashboardMigrateGitWorkerSubtree { repo: _, group: group, reader: reader } => {
-      // THE TOKEN THE CALLER CARRIES, USED BY BOTH HALVES OF THIS ARM: the argv that grant, and the fold
-      // that reads the grant back, get the SAME value from the operation -- not two reads of a row that
-      // could be edited independently. Production reaches here through the plan site, which binds
-      // fleet_posix_worker_shared_group_name; the wet witness binds a token its host resolves.
       let migration_steps = dashboard_instance_worker_git_subtree_migration(
         instance: instance,
         group: group,
@@ -1225,19 +1052,6 @@ fn dashboard_apply_provision_op(
       }
       }
     }
-    // THE MOVE OF A STORE'S FLAT ENTRIES INTO ITS MEMBER, the same arm for every row. The plan is the pure
-    // move_plan over the two listings the target reports. Each entry, in order, stops the line on its first
-    // refusal: (1) its legacy bytes are read; (2) the content the row demands is derived from them (the held
-    // payload, or the bytes themselves); (3) a slot a previous run left is read back and must equal that content
-    // (else a collision, refused), an absent slot is written create-only through
-    // dashboard_target_write_create_new, which on CreateNewWritten is read back byte-equal; (4) only then is the
-    // flat entry removed. Every outcome but CreateNewWritten is a refusal, and nothing is removed on one: no entry
-    // is ever absent from the old place and unwritten in the new, and a rerun after any stop converges. The
-    // readback lists both directories again and refuses unless nothing legacy remains and every entry is present.
-    // THE ACTIVATION GATE: the last step of the plan, before the new dispatcher is started (a declared operator
-    // act for this instance). It re-observes the exclusion and refuses if any declared unit is running or unmasked.
-    // THE RETIREMENT LEG, before any entry moves: each declared unit is read, retired when it is not already
-    // excluded, and read again. An undeclared or conflicting fence has no unit to retire and refuses.
     DashboardRetireLegacyWriters { fence: fence } =>
       match fence {
         LegacyWriterUndeclared => dashboard_exec_refused(detail: "no legacy dispatcher unit is declared for this instance (legacy_writer_fences); nothing can be retired")
@@ -1252,7 +1066,7 @@ fn dashboard_apply_provision_op(
       if drift != "" {
         dashboard_exec_refused(detail: join([drift, "; the new dispatcher must not be activated"], ""))
       } else {
-        dashboard_exec_ok(stdout: join(["no unit runs the legacy flat-entry writer at activation; the successor serve unit is installed and started by the declared operator step gunbc.live_deploy.local_deploy live_deploy_local_apply --arg instance_id=", instance.instance_id as String, " (gunbc.live_deploy.desired, one emitter)"], ""))
+        dashboard_exec_ok(stdout: join(["no unit runs the legacy flat-entry writer at activation; the successor serve unit is installed and started by the CI dashboard_deploy transaction gunbc.live_deploy.apply live_deploy_apply_prod_role_transaction_wet (gunbc.live_deploy.desired, one emitter)"], ""))
       }
     }
     DashboardMoveAttemptStateEntries { row: row, fence: fence } => {
@@ -1267,9 +1081,6 @@ fn dashboard_apply_provision_op(
       } else {
         match move_plan(row: row, parent_listing: before.stdout, member_listing: member_before.stdout) {
           MoveNoop => {
-            // The same observation on the already-moved route: a store with nothing left to move still proceeds
-            // only while every declared legacy writer is stopped and masked. An undeclared fence has no unit to
-            // observe and no entry to protect here (it refuses on MoveApply, where entries would be taken).
             let drift = dashboard_legacy_writer_drift(instance: instance, fence: fence, undeclared_refuses: false)
             if drift != "" {
               dashboard_exec_refused(detail: join([drift, "; the move holds no entries but the writer exclusion must hold"], ""))
@@ -1280,9 +1091,6 @@ fn dashboard_apply_provision_op(
           MoveRefused { collision: c } =>
             dashboard_exec_refused(detail: join(["the member ", member, " already holds entries for ", c, " under another name; nothing was moved"], ""))
           MoveApply { entries: entries } => {
-            // THE LEGACY WRITER IS OBSERVED EXCLUDED before any entry is touched (legacy_writer_exclusion): the
-            // unit's is-active and is-enabled are read through the same target the move runs on. Anything but
-            // stopped AND masked, an unreadable unit, or an undeclared one refuses with nothing moved.
             let excluded = dashboard_legacy_writer_drift(instance: instance, fence: fence, undeclared_refuses: true)
             let moved = if excluded != "" {
               dashboard_exec_refused(detail: join([excluded, "; nothing was moved"], ""))
@@ -1296,16 +1104,8 @@ fn dashboard_apply_provision_op(
                 if !acc.success {
                   acc
                 } else {
-                  // THE EXCLUSION IS RE-OBSERVED at every entry boundary (and again before each removal): a mask
-                  // lifted or a unit restarted mid-move stops the line here, typed, with the entries already
-                  // moved kept and a rerun converging.
                   let drift_entry = dashboard_legacy_writer_drift(instance: instance, fence: fence, undeclared_refuses: true)
                   let old = dashboard_target_exec(instance: instance, program: "/bin/cat" as FilePath, args: ["--", legacy])
-                  // The transport trims trailing whitespace from stdout, so the text cat returns is not the file. A row
-                  // that carries the bytes themselves recovers the trimmed tail from a byte-per-line hex dump (od, ASCII,
-                  // so nothing is trimmed away) when it is newlines only, and refuses before writing when it is any other
-                  // whitespace. Equality is then proved bytes to bytes: the sha256 of the legacy entry against the sha256
-                  // of the slot, read on the target, never the trimmed text and never a character count.
                   let hex = match row.content {
                     HoldPayload => dashboard_exec_ok(stdout: "")
                     CarryBytes => dashboard_target_exec(instance: instance, program: "/usr/bin/od" as FilePath, args: ["-An", "-v", "-tx1", "-w1", "--", legacy])
@@ -1424,10 +1224,6 @@ fn dashboard_apply_provision_op(
   }
 }
 
-// THE ONE OBSERVATION of the legacy writer's exclusion, shared by every boundary that depends on it: "" when every
-// declared unit is stopped (inactive/failed) AND not loadable (not-found or masked), else the typed reason. An unreadable unit reads as not
-// stopped. undeclared_refuses is true where entries are being taken (nothing to observe is a refusal) and false
-// where a fence-less instance has no entry to protect (the Noop and activation routes).
 fn dashboard_legacy_writer_drift(instance: HostDashboardInstance, fence: LegacyWriterFence, undeclared_refuses: Bool) -> String {
   match fence {
     LegacyWriterUndeclared =>
@@ -1448,9 +1244,6 @@ fn dashboard_legacy_writer_drift(instance: HostDashboardInstance, fence: LegacyW
   }
 }
 
-// ONE unit's reading: `systemctl show -p LoadState -p ActiveState -p FragmentPath <unit>` through the target
-// (unprivileged: show reads the manager). A failed read, or a state word extdeps.systemd does not declare,
-// is the typed LegacyWriterUnitUnreadable, which is never excluded.
 fn dashboard_legacy_writer_reading(instance: HostDashboardInstance, systemctl: NonEmptyStr, unit: NonEmptyStr) -> LegacyWriterUnitReading {
   let cmd = systemctl_show_properties_command(unit: unit, properties: [LoadState, ActiveState, FragmentPathProperty, ExecStartProperty])
   let r = dashboard_target_exec(instance: instance, program: systemctl as FilePath, args: cmd.arguments)
@@ -1470,15 +1263,6 @@ fn dashboard_legacy_writer_reading(instance: HostDashboardInstance, systemctl: N
   }
 }
 
-// WHAT A LOADED UNIT RUNS, judged by EXACT comparison against the declared successor. The successor serve unit is
-// installed under the legacy unit's own name with the same handler, so the name cannot discriminate; what does is the
-// ExecStart the declared deployment emits (gunbc.live_deploy.emit live_deploy_serve_unit_file_over, the unit the
-// install step writes). The release revision is the ONE value that differs per release, so it is the only free
-// variable: it is read from the unit, must be a commit id (std.types commit_sha_text_holds), and the declared
-// rendering for that revision must equal the read argv text byte for byte. A unit that merely carries the release
-// argument but runs another binary, entry, handler, listener or budget is NOT the successor. An instance the roster
-// does not declare, or any text that does not parse, is LegacyWriterRunsOther (the fence then falls to the stopped
-// and unloadable checks, which refuse a running unit).
 fn dashboard_legacy_writer_runs(instance: HostDashboardInstance, show: String) -> LegacyWriterRuns {
   match desired_deployment_for_instance_id(instance_id: instance_id_text(id: instance.instance_id)) {
     DesiredDeploymentFound { row: row } => legacy_writer_runs_of_show(row: row, show: show)
@@ -1516,15 +1300,11 @@ fn dashboard_show_word(text: String, key: String) -> String {
   }
 }
 
-// A privileged operation run through the target: the elevated argv is the one the sudoers grant is rendered from.
 fn dashboard_run_privileged(instance: HostDashboardInstance, op: ExecutorPrivilegedOperation) -> DashboardExecResult {
   let e = executor_privileged_operation_elevated(op: op)
   dashboard_target_exec(instance: instance, program: e.bin_path as FilePath, args: e.args)
 }
 
-// THE RETIREMENT LEG, per declared unit: read, decide (legacy_writer_retirement), act through typed privileged
-// operations, read again, and require exclusion. On a failed act or a unit still not excluded, the retained bytes go
-// back and the leg refuses; the receipt text names the unit and the fragment digest before the act. A later plan step that refuses does not restore.
 fn dashboard_retire_legacy_writer(instance: HostDashboardInstance, ctl: NonEmptyStr, store: NonEmptyStr, unit: LegacyWriterUnit) -> DashboardExecResult {
   let before = dashboard_legacy_writer_reading(instance: instance, systemctl: ctl, unit: unit.name)
   let plan = legacy_writer_retirement(unit: unit, reading: before)
@@ -1558,7 +1338,6 @@ fn dashboard_retire_legacy_writer_act(instance: HostDashboardInstance, ctl: NonE
   }
 }
 
-// sha256 of a file read on the target ("" when it cannot be read): the first word of sha256sum's ASCII output.
 fn dashboard_target_digest(instance: HostDashboardInstance, path: String) -> String {
   let r = dashboard_target_exec(instance: instance, program: "/usr/bin/sha256sum" as FilePath, args: ["--", path])
   if r.success {
@@ -1568,8 +1347,6 @@ fn dashboard_target_digest(instance: HostDashboardInstance, path: String) -> Str
   }
 }
 
-// Whether a slot holds what the row demands: a held payload by its text, carried bytes by digest against the
-// legacy entry's (an empty digest never equals anything).
 fn dashboard_slot_equals(instance: HostDashboardInstance, row: MoveRow, slot: String, text: String, expected: String, src_digest: String) -> Bool {
   match row.content {
     HoldPayload => text == expected
@@ -1594,9 +1371,6 @@ type DashboardApplyFold {
   refused_detail: String
 }
 
-// Apply-after-preflight still threads the admitted source revision through observation, not
-// through this fold: service launch is gunbc.live_deploy.emit over the systemd ServiceProcess member.
-// An operation by name for a refusal: its kind and target, from the one row projection.
 fn dashboard_provision_op_label(op: DashboardInstanceProvisionOp) -> String {
   let row = dashboard_instance_provision_op_row(op: op)
   join([row.kind as String, "@", row.target as String], "")
@@ -1650,13 +1424,6 @@ fn dashboard_apply_plan(
   )
 }
 
-// ── THE INSTANCE'S DIRECTORIES, THROUGH THE ONE PROVIDER ─────────────────────────────────────────
-//
-// This route's host operations for gunbc.owned_directory owned_directory_ensure, and nothing else: two
-// read-only metadata reads (list a directory, stat a directory) through the instance's toolchain as the
-// instance's principal, each returning what it read or the typed origin of why it read nothing, and the
-// owned install. The decision, the plan, presence and the readback classification are the provider's,
-// shared with the live_deploy transaction. No exit status or diagnostic text is interpreted here.
 fn dashboard_observer_read(instance: HostDashboardInstance, program: FilePath, args: List<String>) -> ObserverRead {
   match dashboard_provision_transport(instance: instance) {
     DashboardLocalProvision => {
@@ -1672,8 +1439,6 @@ fn dashboard_observer_read(instance: HostDashboardInstance, program: FilePath, a
     DashboardSshProvision { host } =>
       match typed_argv_exec_over_ssh(host: host, argv: concat([program as String], args)) {
         TypedArgvExecRefused { reason } => ObserverReadFailed { origin: ObserverTransportRefused { cause: reason } }
-        // An overrun observer leg read nothing; the observer is reported as not having been answered,
-        // never as exited with some guessed status.
         TypedArgvExecOverran { deadline: d } => ObserverReadFailed { origin: ObserverTransportRefused { cause: typed_argv_exec_overran_reason(leg_hint: "dashboard observer", deadline: d) } }
         TypedArgvExecConverged { result } =>
           if result.exit_code == 0 { ObserverReadOut { stdout: result.stdout } }
@@ -1701,8 +1466,6 @@ fn dashboard_owned_directory_install(instance: HostDashboardInstance, plan: Owne
   ).success
 }
 
-// AN OBSERVE-ONLY INSTANCE CREATES NOTHING: its posture caps the provider at EnsureObserveOnly, so an
-// absent or drifted directory refuses instead of being installed.
 fn dashboard_directory_policy(instance: HostDashboardInstance) -> EnsurePolicy {
   match instance.actuation {
     DashboardObserveOnly => EnsureObserveOnly
@@ -1710,9 +1473,6 @@ fn dashboard_directory_policy(instance: HostDashboardInstance) -> EnsurePolicy {
   }
 }
 
-// EVERY DEMANDED DIRECTORY, ENSURED IN THE COMPOSITION'S ORDER, one receipt each, stopping at the first
-// that does not converge. The receipt's success is the provider's reconciled verdict -- the second
-// stat's -- never the install's exit status.
 fn dashboard_apply_owned_directories(instance: HostDashboardInstance) -> DashboardApplyFold {
   fold(
     dashboard_instance_directory_demands(realization: prod_role_realization(), instance: instance),
@@ -1746,8 +1506,6 @@ fn dashboard_apply_owned_directories(instance: HostDashboardInstance) -> Dashboa
   )
 }
 
-// THE DIRECTORIES, THEN THE PLAN. The plan's ops write into directories (the marker into the instance
-// root, the bundle into the inbox), so they run only once every demanded directory has converged.
 fn dashboard_apply_directories_then_plan(
   instance: HostDashboardInstance,
   plan: List<DashboardInstanceProvisionOp>,
@@ -1773,10 +1531,6 @@ fn dashboard_apply_directories_then_plan(
   }
 }
 
-// THE READBACK OF EVERY DEMAND, for the reconcile: the same stat the provider reads, decided under the
-// apply policy. An unreadable directory is an observation refusal (no field is evidence); a foreign
-// owner, a non-directory or a refused mode derivation is a directory refusal; anything the provider
-// would install is not yet converged.
 type DashboardDirectoriesObserved {
   observation_refusals: List<String>
   directory_refusals: List<String>
@@ -1868,22 +1622,6 @@ fn dashboard_production_snapshots_equal(
     && before.head == after.head
     && before.health == after.health
 }
-
-// PRODUCTION IS A PEER ON THE APPLYING HOST, and until this type existed the parameter forced every
-// apply to name one whether the host had one or not. Both uses assume locality without saying so:
-// the isolation check compares owned paths on one filesystem, and the liveness read-back curls
-// 127.0.0.1 at production's declared port. Passing a remote instance satisfies neither — it
-// compares this machine's paths against another machine's declarations, then probes a loopback port
-// nobody here is serving.\n\nThat is exactly how srv2's first apply failed. srv1-live was passed as
-// production because the parameter demanded an instance; its repo_root happened to exist here as a
-// hand-made symlink so the git half of the probe SUCCEEDED, and the refusal surfaced only as a curl
-// connection error against port 8080 — a true message about a check that should never have run. The
-// remedy for that refusal is not to start a server; it is to stop claiming srv1 is a peer of
-// anything on srv2.\n\nNoProductionPeer is a DECLARATION, not a skipped check. A host with no
-// production dashboard has nothing to be disjoint from and nothing whose liveness could be
-// disturbed, so both obligations are discharged by the shape of the argument rather than silently
-// bypassed inside the checks — and the reading below stays type-distinct across before and after,
-// so an apply cannot pair a real snapshot with an absent one and call the difference untouched.
 
 type DashboardProductionPeer
   = ProductionPeer { instance: HostDashboardInstance }
@@ -2120,13 +1858,6 @@ fn dashboard_instance_observe(
   }
 }
 
-// CONVERGED IMPLIES THE SERVED BYTES ARE THE DECLARED ORIGIN'S BYTES. The plan's DashboardEnsureServeBinary
-// only runs when reconcile derives Apply, and reconcile used to read no serve-binary fact at all, so a stale
-// binary at the path converged without the op ever running (srv1 lab, 2026-11-07: old 5592b17b served,
-// declared b42e9077 never copied, verdict Converged). Declared origins compare sha256 of the declared
-// artifact (controller side) with sha256 of the served path (target side); an unreadable side is never
-// current, because two failed reads must not agree. The build-in-place origin has no bytes before the build,
-// so its served binary must name the desired revision, the same readback the install itself demands.
 fn dashboard_serve_binary_current(instance: HostDashboardInstance, desired_source_revision: CommitSha) -> Bool {
   match dashboard_instance_serve_binary_origin(instance: instance) {
     BuildInPlaceFromAdmittedRevision => {
@@ -2154,22 +1885,6 @@ fn dashboard_declared_serve_binary_current(instance: HostDashboardInstance, decl
   let served_sum = dashboard_target_digest(instance: instance, path: instance.serve_binary as String)
   serve_binary_digest_check(built_sha256: local_sum, installed_sha256: served_sum) == ServeBinaryDigestsAgree
 }
-
-// A FRESH HOST COULD NOT REACH THE STEP THAT UNBLOCKS IT. Preflight ran in full before any plan
-// operation, and it refuses when the provider is unauthenticated — but the operation that CREATES
-// the state root a login writes into is a plan operation. So on a genuinely new instance the
-// sequence was: preflight refuses at provider-auth, the ensure-state-root op never runs, the
-// operator types codex login, and the CLI exits with 'that path does not exist'. The only way out
-// was to create the directory by hand, which is the workaround this repository treats as a
-// line-stop (review, 2026-07-30).\n\nsrv2 did not hit it because the login had already happened
-// before the ensure op existed. That is precisely the masking condition worth recording: the
-// deadlock is invisible on every host that was provisioned by hand first, and appears only on the
-// first host that was not.\n\nDashboardApplyPreflightBootstrapPending is the third outcome the
-// two-valued result could not express. Everything a deployment can do WITHOUT a credential —
-// directories, the state root itself, the serve binary — is genuinely ready; only the provider is
-// not. Reporting that as a flat refusal conflates 'this cannot proceed' with 'this can proceed up
-// to the point a human is required', and those have different next actions: one is a defect, the
-// other is an escalation.
 
 type DashboardApplyPreflightResult
   = DashboardApplyPreflightReady {
@@ -2280,7 +1995,6 @@ fn dashboard_source_preflight_decision(
   }
 }
 
-// THE SERVE BINARY LEFT THIS ROSTER BECAUSE IT STOPPED BEING A PRECONDITION. This list is what must ALREADY EXIST on the target for provisioning to be possible — git to clone, mkdir and mv and cp to place things, the provider executable to preflight auth. The serve binary used to qualify because instances borrowed production's, which was installed by a different mechanism and always present.\n\nMaking it instance-owned turned it into an OUTPUT of the very plan this preflight gates, and the two facts together are a deadlock: preflight refuses because the binary is absent, and the only thing that installs it is the apply preflight is refusing to admit. Observed exactly that way on srv2 — a refusal naming a path that nothing but the blocked apply could ever create.\n\nThe distinction the roster now holds is precondition versus deliverable, and it is worth stating because the deadlock is invisible while every path happens to pre-exist. dirname and chmod join for the same reason the binary leaves: the install step runs them, so they are genuinely required beforehand. Whether the binary landed is answered AFTER apply by the readback, which is where an output belongs.\n\nTMUX IS NOT A BASE PRECONDITION OF THIS APPLY. Dashboard service launch used to put `/usr/bin/tmux` on this list because this module started the serve process in a session. That path is deleted. The host still needs tmux for a different subject: dispatch-worker sessions in gunbc.roadmap.roadmap_dispatch_actuator, admitted as TmuxSessionCapability / TmuxPipeShellCapability. Those executables join this roster only through dashboard_instance_dispatch_platform_executables, so a reader cannot mistake a leftover launch-path row for evidence that this apply still launches via tmux.
 fn dashboard_required_target_executables(
   instance: HostDashboardInstance,
 ) -> List<FilePath> {
@@ -2316,17 +2030,6 @@ fn dashboard_required_target_executables(
   )
 }
 
-// ABSENT AND UNOBSERVED ARE DIFFERENT ANSWERS ABOUT A REQUIRED EXECUTABLE, and this survey is the
-// fold that stopped conflating them (review 45213). The predecessor filtered the required paths on
-// a Bool that was false for both, so a refused transport reported every required executable as
-// missing — a list of real paths, each of which may well exist, handed to an operator as the thing
-// to go install.\n\nThe survey refuses on the FIRST unobservable path rather than continuing,
-// because the refusal is a property of the transport and not of the path: once a probe could not be
-// delivered, the remaining probes carry no information either, and a partial missing-list assembled
-// from the ones that happened to answer is exactly the partial observation that looks complete.
-// Carrying the path alongside the reason keeps the refusal located — which probe stopped the line —
-// rather than reporting only that something went wrong.
-
 type DashboardExecutableSurvey
   = ExecutablesSurveyed { missing: List<FilePath> }
   | ExecutableSurveyRefused { path: FilePath, reason: String }
@@ -2359,19 +2062,6 @@ fn dashboard_survey_target_executables(
       )
   }
 }
-
-// THE THIRD VERDICT, because absent, unwritable and unobservable call for three different actions
-// (review 45213). This decision took three Bools, and the writability one came from the collapsing
-// predicate, so a refused transport arrived here as bootstrap_writable: false and the operator was
-// told the nearest modeled bootstrap parent is not writable — a claim about permissions on a
-// directory nobody managed to stat.\n\nBoth pre-existing arms are ACTIONABLE and that is what made
-// the collapse harmful rather than merely imprecise: absent says create it, not-writable says fix
-// its mode, and each sends someone to do something specific on evidence that was never gathered.
-// The new arm deliberately carries no instruction at all, only the path whose observation failed
-// and the reason it failed, because nothing about the bootstrap parent is known when the probe did
-// not run.\n\nIt is a separate variant rather than a reason string on the existing refusal so that
-// consumers must decide what to do with it — a match that forgot the case does not compile, which
-// is the wall the Bool never was.
 
 type DashboardBootstrapPreflight
   = DashboardBootstrapReady { bootstrap_root: FilePath }
@@ -2569,8 +2259,6 @@ fn dashboard_instance_apply_preflight(
   }
 }
 
-// THE CONTINUATION AFTER A SOURCE DECISION, shared by every seed arm: a refused or pending source stops
-// the line; a ready one proceeds to the executable survey and the initial reconcile.
 fn dashboard_apply_preflight_with_source(
   instance: HostDashboardInstance,
   source: DashboardApplyPreflightResult,
@@ -2633,10 +2321,6 @@ match source {
   }
 }
 
-// THE CONVERGENCE-SEEDED SOURCE DECISION. The only source read is the admitted ref in the INSTANCE's own
-// repository (where convergence writes it); there is no controller repository, so there is no
-// controller-source-* step. An absent ref -- or an absent repository, which makes the read fail the same
-// way -- refuses by name at admitted-source-ref; nothing falls back to another ref or a clone.
 fn dashboard_convergence_source_preflight_decision(
   instance: HostDashboardInstance,
   ref_read: DashboardExecResult,
@@ -2963,21 +2647,6 @@ fn dashboard_instance_apply_after_preflight(
   }
 }
 
-// THE ARM THAT BREAKS THE DEADLOCK: run everything a credential is not required for, then stop and
-// say what a human must do. The credential-free prefix is exactly the operations whose absence
-// blocked the login — the instance root, the attempts and attempt-state directories, the provider
-// state root, and the serve binary — none of which reads or writes a secret.\n\nIt is an
-// ESCALATION, not a success and not a defect. dashboard_apply_refused is reused as the carrier
-// because the deployment did not converge and must not report that it did, but the step name and
-// the remediation say plainly that the remaining work is a human's device-code login rather than a
-// broken deployment. Returning Converged here would be the fabricated verdict; returning a bare
-// refusal is what created the deadlock, because it left the directory uncreated.\n\nThe receipts
-// from the bootstrap operations are carried through, so a reader can see WHICH prerequisites were
-// satisfied before the stop. That distinguishes 'stopped at the credential with everything else in
-// place' from 'stopped early for an unrelated reason', which a refusal with an empty receipt list
-// cannot.
-
-// dashboard_apply_plan takes the two controller-side temp paths because its bundle operations need them; the bootstrap subset contains no bundle operation, so neither value is ever read. Passing a named marker rather than a plausible-looking /tmp path is deliberate — a realistic path would read as though a temp directory had been created and was being used, and the next reader would look for the mktemp that never ran. If a bundle op ever reaches this fold, the marker appears in the emitted argv and fails loudly instead of silently writing somewhere real.
 data dashboard_bootstrap_unused_temp_path: FilePath = "/nonexistent/gunbc-bootstrap-has-no-temp-dir" as FilePath
 
 fn dashboard_bootstrap_only_ops(
@@ -2995,10 +2664,6 @@ fn dashboard_bootstrap_only_ops(
       DashboardResetConvergedSourceRepo { repo: _, anchor_ref: _ } => false
       DashboardVerifyProviderRuntime { executable: _, state_root: _ } => false
       DashboardVerifyProviderAuth { executable: _, state_root: _ } => false
-      // Both git repository steps belong to the ACTUATING plan, not to the credential-free bootstrap:
-      // the bootstrap's job ends at creating the provider state root, and neither the posture nor the
-      // subtree re-group is anything it needs to do that. They are named here explicitly because the
-      // match is exhaustive -- a new op cannot slip into the bootstrap by accident.
       DashboardEnsureGitSharedRepositoryPosture { repo: _ } => false
       DashboardMigrateGitWorkerSubtree { repo: _ } => false
       DashboardMoveAttemptStateEntries { row: _, fence: _ } => false
@@ -3069,25 +2734,6 @@ fn dashboard_instance_apply(
   }
 }
 
-// THE DIRECTORIES AN INSTANCE'S CONSUMERS DEMAND, ENSURED ON THEIR OWN.
-//
-// This exists because the launch gates are ordered and the transition gate sits second: it reads
-// transition-inhibition.json under the instance root, and a root that does not exist makes the
-// ABSENCE of that file unestablished rather than established -- so it refuses, correctly, and no
-// later gate is ever reached. Ensuring the directories is therefore a prerequisite of evaluating any
-// launch at all.
-//
-// It is the same provider over the same list the full apply and the live_deploy transaction use
-// (gunbc.roadmap.dashboard_instance_directories dashboard_instance_directory_demands), never a second
-// list: adding a demand adds it here with no edit.
-//
-// WHAT IT DELIBERATELY DOES NOT DO. The full apply still ensures a serve binary and stages source.
-// Service launch is gunbc.live_deploy's systemd members, which have no macOS realization --
-// launchd is a different service model that nothing in this repository yet describes -- so running
-// the whole apply on a development machine would refuse at that step having already done work.
-// Naming the directory phase separately is what lets the honest part run without pretending the
-// rest exists. Modelling a launchd service realization is its own lane; until it lands, a local
-// instance is started by the operator rather than supervised.
 fn dashboard_instance_ensure_dispatch_roots(
   instance: HostDashboardInstance,
 ) -> DashboardApplyFold {
@@ -3102,17 +2748,6 @@ fn dashboard_instance_ensure_roots_fold_for_id(instance_id: String) -> Dashboard
   }
 }
 
-// THE CLI ENTRY, AND WHY IT IS A SEPARATE FUNCTION FROM THE FOLD ABOVE. `gunbc run` maps a run's
-// verdict to a process exit code and refuses any return type that does not carry one -- it will not
-// print a value and exit 0 for a run whose outcome it cannot read. So the fold, which is the
-// answer, is wrapped here into the exit the host can act on: a refused step exits non-zero carrying
-// the step and its detail, and a completed plan exits zero. The receipts stay in the printed value
-// either way, because "which roots already existed" is as much of an answer as "it worked".
-//
-// Selection is by declared instance_id against the roster, not a new named fold per instance:
-// macbook_local_ensure_roots_cli and srv2_deploy_ensure_roots_cli are named entries that pass
-// their id; a newly declared instance uses this function with that id and does not grow another
-// copy of the exit mapping.
 fn dashboard_instance_ensure_roots_cli(instance_id: String) -> ProcessExit {
   match dashboard_instance_ensure_roots_fold_for_id(instance_id: instance_id) {
     Present { value: fold } =>
@@ -3145,10 +2780,6 @@ fn srv2_deploy_ensure_roots_cli() -> ProcessExit {
   )
 }
 
-// THE EXIT MAPPING TAKES THE INSTANCE AND ITS PEER; ONLY THE NAMED ENTRIES BELOW CHOOSE THEM. Each
-// entry is selected by function name, resolves its instance and peer once, and hands both down;
-// nothing beneath it names an instance, and a newly declared lab adds two one-line entries rather
-// than another copy of the exit mapping.
 fn dashboard_instance_preflight_wet(instance: HostDashboardInstance, production: DashboardProductionPeer) -> ProcessExit {
   let result = dashboard_instance_apply_preflight(instance: instance, production: production)
   match result {
@@ -3188,26 +2819,6 @@ fn srv1_lab_dashboard_preflight_wet() -> ProcessExit {
   )
 }
 
-// BEFORE THIS BLOCK THIS MODULE CONTAINED THE STRING srv2 ZERO TIMES. Roughly sixteen hundred lines
-// of observe/preflight/apply/converge with typed refusals throughout, and every wet entry bound
-// srv1's lab — so srv2's declared instance had no provisioner anywhere in the tree. Its directories
-// could not be created by anything, which is why git and path observations on that page refused
-// against a source root and an attempts root that no code was able to bring into existence. This
-// module used to observe a tmux socket as dashboard service identity on the same page; that
-// observation is gone with the launch path. Dispatch-worker tmux is gunbc.roadmap.roadmap_dispatch_actuator,
-// not this apply.\n\nThat is the coverage-by-illusion shape one level up from a
-// witness: the mechanism was real, general, and complete, and it was simply never bound to the
-// second instance. An instance row declared without an actuation entry reads exactly like one that
-// has been provisioned and is refusing for a good reason, and the page cannot tell the operator
-// which it is looking at.\n\nsrv1's lab passes srv1_live as its peer; srv2's lab passes
-// NoProductionPeer, and the difference is not a convenience. An earlier draft of this very row
-// asserted the opposite — that srv1_live was the right peer for both labs because /opt/gunbc exists
-// on this machine too — and that reasoning was wrong in the way dashboard_production_peer_note now
-// records: the paths here are hand-made symlinks, not a production dashboard, so the isolation
-// check compared srv2's paths against srv1's declarations and the liveness probe curled a loopback
-// port nobody serves. Being disjoint from something that is not there is not a property worth
-// checking; declaring that it is not there is.
-
 fn srv2_lab_dashboard_preflight_wet() -> ProcessExit {
   dashboard_instance_preflight_wet(
     instance: srv2_lab_dashboard_instance(),
@@ -3221,4 +2832,3 @@ fn srv2_lab_dashboard_apply_wet() -> ProcessExit {
     production: NoProductionPeer { host: "srv2" as NonEmptyStr },
   )
 }
-

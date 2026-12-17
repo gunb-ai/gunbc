@@ -1,0 +1,280 @@
+module test.claim.keyed_read_declaration_authored_kind_witness
+
+import std.types { Bool, List, String }
+import std.algebra { Cons, for_all }
+import std.optional { Absent, Optional, Present }
+import std.occurrence_identity { OccurrenceSynthetic }
+import std.realization_schedule { ExecutionWitnessKind, ScheduleWitnessEntry }
+import v2.std.decl_index { DataItem, DeclFact, FnItem, ItemKind, OtherItem, ServiceItem, TypeItem, decl_facts_is_fn_like, qualified_name_from_module }
+import v2.std.node { Atom, Node, TypeNode, symbol_lexeme }
+import v2.lens.enforcement.vocab {
+  BoundConsumerWitness,
+  ConsumerWitnessBinding,
+  EnrolledInFloorRoster,
+  EnrollmentWitnessUnresolved,
+  consumer_kind_eq
+}
+import v2.lens.enforcement.receipts { consumer_enrolled_for }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, declaration_authored_kind, home_module_read }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { PreparedLexRules }
+
+data promised_home: String = "test.fixture.keyed_read_declaration_kind_promised"
+
+data promised_name: String = "promised"
+
+data promised_path: String = "dag/test/fixture/keyed_read_declaration_kind_promised.dag"
+
+data promised_authored_kind: ItemKind = FnItem
+
+data pool_home: String = "test.fixture.scaffold_disposition_census.pool.specimens"
+
+data pool_path: String = "dag/test/fixture/scaffold_disposition_census/pool/specimens.dag"
+
+data pool_data_name: String = "computed_disposition_specimen"
+
+data pool_nullary_fn_name: String = "compute_disposition_specimen_value"
+
+type AuthoredKindObservation {
+  home: String
+  file: Optional<String>
+  read: Bool
+  declarations: List<Node>
+  kind_evidence: Optional<ItemKind>
+}
+
+fn observe(home: String, name: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> AuthoredKindObservation {
+  match home_module_read(home: home, prepared: prepared, lex: lex) {
+    HomeModuleUnread { home: h, file: f, cause: _ } =>
+      AuthoredKindObservation { home: h, file: f, read: false, declarations: [], kind_evidence: Absent }
+    HomeModuleParsed { home: h, file: f, root: _, imported: _, bindings: bindings } => {
+      let matched = matched_declarations(bindings: bindings, wanted: name)
+      AuthoredKindObservation {
+        home: h,
+        file: Present { value: f },
+        read: true,
+        declarations: matched,
+        kind_evidence: kind_the_read_established(matched: matched)
+      }
+    }
+  }
+}
+
+fn matched_declarations(bindings: List<ModuleRootBinding>, wanted: String) -> List<Node> {
+  fold(bindings, init: [], f: fn(acc, binding) {
+    if symbol_lexeme(sym: binding.name) == wanted && declaration_names_value(declaration: binding.declaration) {
+      Cons { head: binding.declaration, tail: acc }
+    } else {
+      acc
+    }
+  })
+}
+
+fn kind_the_read_established(matched: List<Node>) -> Optional<ItemKind> {
+  match matched {
+    Cons { head: node, tail: rest } =>
+      if length(xs: rest) == 0 {
+        Present { value: declaration_authored_kind(declaration: node) }
+      } else {
+        Absent
+      }
+    _ => Absent
+  }
+}
+
+fn facts_for(obs: AuthoredKindObservation, entry: String, function: String) -> List<DeclFact> {
+  match obs.file {
+    Absent => []
+    Present { value: derived } =>
+      if !obs.read || derived != entry {
+        []
+      } else {
+        facts_with_kind(obs: obs, kind: obs.kind_evidence, entry: derived, function: function)
+      }
+  }
+}
+
+fn facts_with_kind(obs: AuthoredKindObservation, kind: Optional<ItemKind>, entry: String, function: String) -> List<DeclFact> {
+  match kind {
+    Absent => []
+    Present { value: k } =>
+      fold(obs.declarations, init: [], f: fn(acc, node) {
+        Cons {
+          head: DeclFact {
+            qualified_name: qualified_name_from_module(module_name: obs.home, name: function),
+            name: function,
+            kind: k,
+            node: node,
+            rel_path: entry
+          },
+          tail: acc
+        }
+      })
+  }
+}
+
+fn binding_row(entry: String, function: String) -> ConsumerWitnessBinding {
+  BoundConsumerWitness {
+    witness: ScheduleWitnessEntry { entry: entry, function: function, kind: ExecutionWitnessKind }
+  }
+}
+
+fn roster_row(entry: String, function: String) -> List<ScheduleWitnessEntry> {
+  [ ScheduleWitnessEntry { entry: entry, function: function, kind: ExecutionWitnessKind } ]
+}
+
+fn credited(obs: AuthoredKindObservation, entry: String, function: String) -> Bool {
+  let facts = facts_for(obs: obs, entry: entry, function: function)
+  length(xs: facts) == 1
+    && for_all(xs: facts, predicate: fn(fact) { decl_facts_is_fn_like(kind: fact.kind) })
+    && consumer_kind_eq(
+      a: consumer_enrolled_for(
+        binding: binding_row(entry: entry, function: function),
+        ci_entries: roster_row(entry: entry, function: function),
+        prepush_entries: [],
+        facts: facts
+      ),
+      b: EnrolledInFloorRoster
+    )
+}
+
+fn refused_by_kind(obs: AuthoredKindObservation, entry: String, function: String) -> Bool {
+  let facts = facts_for(obs: obs, entry: entry, function: function)
+  length(xs: facts) == 1
+    && for_all(xs: facts, predicate: fn(fact) { decl_facts_is_fn_like(kind: fact.kind) == false })
+    && consumer_kind_eq(
+      a: consumer_enrolled_for(
+        binding: binding_row(entry: entry, function: function),
+        ci_entries: roster_row(entry: entry, function: function),
+        prepush_entries: [],
+        facts: facts
+      ),
+      b: EnrollmentWitnessUnresolved
+    )
+}
+
+fn kind_answered(obs: AuthoredKindObservation, expected: ItemKind) -> Bool {
+  match obs.kind_evidence {
+    Absent => false
+    Present { value: got } => item_kind_eq(a: got, b: expected)
+  }
+}
+
+fn kind_unanswered(obs: AuthoredKindObservation) -> Bool {
+  match obs.kind_evidence {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+fn item_kind_eq(a: ItemKind, b: ItemKind) -> Bool {
+  match a {
+    FnItem => match b { FnItem => true, _ => false }
+    DataItem => match b { DataItem => true, _ => false }
+    TypeItem => match b { TypeItem => true, _ => false }
+    ServiceItem => match b { ServiceItem => true, _ => false }
+    OtherItem => match b { OtherItem => true, _ => false }
+  }
+}
+
+test fn the_keyed_read_resolves_the_authored_kind_through_the_production_resolver() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let promised_obs = observe(home: promised_home, name: promised_name, prepared: prepared, lex: lex)
+      let data_obs = observe(home: pool_home, name: pool_data_name, prepared: prepared, lex: lex)
+      let nullary_obs = observe(home: pool_home, name: pool_nullary_fn_name, prepared: prepared, lex: lex)
+      promised_obs.read
+        && kind_answered(obs: promised_obs, expected: promised_authored_kind)
+        && credited(obs: promised_obs, entry: promised_path, function: promised_name)
+        && data_obs.read
+        && kind_answered(obs: data_obs, expected: DataItem)
+        && refused_by_kind(obs: data_obs, entry: pool_path, function: pool_data_name)
+        && nullary_obs.read
+        && kind_answered(obs: nullary_obs, expected: FnItem)
+        && credited(obs: nullary_obs, entry: pool_path, function: pool_nullary_fn_name)
+    }
+  }
+}
+
+test fn a_data_kind_at_the_promised_path_and_name_is_refused_where_an_fn_kind_is_credited() -> Bool {
+  let fn_row = DeclFact {
+    qualified_name: qualified_name_from_module(module_name: promised_home, name: promised_name),
+    name: promised_name,
+    kind: FnItem,
+    node: phantom_promised_node(),
+    rel_path: promised_path
+  }
+  let data_row = DeclFact {
+    qualified_name: qualified_name_from_module(module_name: promised_home, name: promised_name),
+    name: promised_name,
+    kind: DataItem,
+    node: phantom_promised_node(),
+    rel_path: promised_path
+  }
+  consumer_kind_eq(
+    a: consumer_enrolled_for(
+      binding: binding_row(entry: promised_path, function: promised_name),
+      ci_entries: roster_row(entry: promised_path, function: promised_name),
+      prepush_entries: [],
+      facts: [ fn_row ]
+    ),
+    b: EnrolledInFloorRoster
+  )
+    && consumer_kind_eq(
+      a: consumer_enrolled_for(
+        binding: binding_row(entry: promised_path, function: promised_name),
+        ci_entries: roster_row(entry: promised_path, function: promised_name),
+        prepush_entries: [],
+        facts: [ data_row ]
+      ),
+      b: EnrollmentWitnessUnresolved
+    )
+}
+
+test fn an_fn_kind_at_the_wrong_path_is_not_credited() -> Bool {
+  let misplaced = DeclFact {
+    qualified_name: qualified_name_from_module(module_name: promised_home, name: promised_name),
+    name: promised_name,
+    kind: FnItem,
+    node: phantom_promised_node(),
+    rel_path: "dag/test/fixture/keyed_read_declaration_kind_promised_other.dag"
+  }
+  length(xs: filter(xs: [ misplaced ], predicate: fn(fact) {
+    decl_facts_is_fn_like(kind: fact.kind) && fact.rel_path == promised_path && fact.name == promised_name
+  })) == 0
+    && consumer_kind_eq(
+      a: consumer_enrolled_for(
+        binding: binding_row(entry: promised_path, function: promised_name),
+        ci_entries: roster_row(entry: promised_path, function: promised_name),
+        prepush_entries: [],
+        facts: [ misplaced ]
+      ),
+      b: EnrollmentWitnessUnresolved
+    )
+}
+
+test fn a_read_that_matched_no_declaration_answers_no_kind() -> Bool {
+  let no_match = AuthoredKindObservation {
+    home: promised_home,
+    file: Present { value: promised_path },
+    read: true,
+    declarations: [],
+    kind_evidence: Absent
+  }
+  kind_unanswered(obs: no_match)
+    && length(xs: facts_for(obs: no_match, entry: promised_path, function: promised_name)) == 0
+    && !credited(obs: no_match, entry: promised_path, function: promised_name)
+    && !refused_by_kind(obs: no_match, entry: promised_path, function: promised_name)
+}
+
+fn phantom_promised_node() -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: ^phantom_keyed_read_authored_kind_leaf } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}

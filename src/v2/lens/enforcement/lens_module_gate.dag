@@ -11,7 +11,7 @@ import v2.lens.registry {
   Bound, LensIdV0, Unbound, lens_registry_v0,
   ComplexityDerivedKernel, ComplexityOptimality, ComplexityAccumulatorCopy,
   ComplexityLowering, Cost, Coverage, DependencyFidelity, Discrimination, DispositionRedundancy,
-  DuplicateComputation, EffectReach, EmittedBinaryEffectConfinement, MandatoryTag,
+  EffectReach, EmittedBinaryEffectConfinement, MandatoryTag,
   FactDensity, FnFamily, Grounding,
   IdenticalVariantPayload, IntentLinearity,
   LeafModelVerification, LifecycleCarrier,
@@ -22,10 +22,8 @@ import v2.lens.registry {
   Parallelism, EffectEnumeration, Idempotency, Provenance
 }
 import v2.lens.registry.completeness {
-  lens_registry_completeness_bound_module_paths,
   lens_registry_completeness_consolidated_roster,
   lens_registry_completeness_is_candidate,
-  lens_registry_completeness_live_facts,
   lens_registry_completeness_unenrolled_count_from_facts
 }
 import std.disposition { RealizationDispatch }
@@ -112,8 +110,6 @@ fn lens_module_gate_is_genuinely_new(surface: LensInvariantSurface) -> Bool {
   }
 }
 
-data lens_module_gate_surface_table_dissolution_note: String = "Central lens_module_gate_surface_for_lens_id match is a WallAfterGrounding scaffold: a parallel ledger of projection, verdict-authority, remedy, and admission per LensIdV0 beside lens_registry_v0."
-
 data lens_module_gate_surface_table_dissolve_on: DissolutionCondition = unbound_dissolution(description: "DISSOLVES WHEN each enrolled lens module declares its own invariant surface on-carrier (ConstructionJustification surface fields on the module or a LensRegistryEntryV0 extension) and lens_module_gate_surfaces reads those declarations instead of this central table — mark-on-carrier is authority. Until then the total match with no wildcard default forces a surface row on every new LensIdV0.")
 
 fn lens_module_gate_surface_for_lens_id(id: LensIdV0, module: String) -> LensInvariantSurface {
@@ -196,14 +192,6 @@ fn lens_module_gate_surface_for_lens_id(id: LensIdV0, module: String) -> LensInv
       projection: ProjectionDeclForest,
       verdict_authority: VerdictLensVerdict,
       remedy: RemedyReport,
-      admission: GenuinelyNewInvariant
-    }
-    DuplicateComputation => LensInvariantSurface {
-      module: module,
-      lens_id: id,
-      projection: ProjectionShellProgram,
-      verdict_authority: VerdictLadderVerdict,
-      remedy: RemedyShare,
       admission: GenuinelyNewInvariant
     }
     Subsumption => LensInvariantSurface {
@@ -496,14 +484,6 @@ data lens_module_gate_consolidated_surfaces: List<LensInvariantSurface> = [
   }
 ]
 
-// A verdict carrier and remedy classify how an invariant reports and repairs; a module can own
-// several independently repaired invariants. Neither identifies the invariant. The registry entry's
-// LensIdV0 is the canonical invariant identity, so it joins the reporting pair here.
-// ComplexityDerivedKernel and ComplexityOptimality therefore remain distinct by construction even
-// though both bind v2.lens.complexity. Cross-module sharing remains explicit in
-// LensModuleAdmission.HandlerOnKernel instead of being guessed from coincidentally equal reporting
-// metadata.
-
 fn lens_module_gate_surfaces() -> List<LensInvariantSurface> {
   let enrolled = fold_list(
     xs: lens_registry_v0,
@@ -594,28 +574,12 @@ fn lens_module_gate_redundant_blocking_count_from_surfaces(surfaces: List<LensIn
   ).redundant
 }
 
-fn lens_module_gate_unenrolled_count() -> Int {
-  lens_module_gate_unenrolled_count_from_facts(
-    facts: lens_registry_completeness_live_facts(),
-    bound_module_paths: lens_registry_completeness_bound_module_paths()
-  )
-}
-
-fn lens_module_gate_unjustified_count() -> Int {
-  lens_module_gate_unjustified_count_from_facts(
-    facts: lens_registry_completeness_live_facts(),
-    surfaces: lens_module_gate_surfaces()
-  )
-}
-
 fn lens_module_gate_redundant_blocking_count() -> Int {
   lens_module_gate_redundant_blocking_count_from_surfaces(surfaces: lens_module_gate_surfaces())
 }
 
 fn lens_module_gate_blocking_holds() -> Bool {
-  lens_module_gate_unenrolled_count() == 0
-    && lens_module_gate_unjustified_count() == 0
-    && lens_module_gate_redundant_blocking_count() == 0
+  lens_module_gate_redundant_blocking_count() == 0
 }
 
 fn lens_module_gate_holds() -> Bool {

@@ -1,0 +1,21 @@
+module test.claim.roadmap.deployment_stage_compile_refusal
+
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, cmp_eq, measure_occurrences, row_count, selector_located, severity_blocking,
+  single_module_fixture, tree_file_fixture_module,
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+test fn control_missing_stage_refused() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: tree_file_fixture_module(
+      read_from: "dag/test/probe/deployment_stage_missing.dag",
+    )),
+    selector: selector_located(
+      diagnostic_class: "CallPositionalDeficit", subject_name: "stage", severity: severity_blocking(),
+    ),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences(),
+  )
+}

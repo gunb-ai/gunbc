@@ -112,12 +112,6 @@ WHAT REACHES THIS INTERFACE NOW. The modeled convergence spine — gunbc.fleet.f
 WHY THE HANDLER WAS NOT REBUILT, since not-rebuilt is a decision and not an omission. The cheapest available implementation while the frozen v1 engine stands is resolve-a-.dag-entry plus build-an-interpreter-context plus run, and that is precisely why it is wrong: it would make the interpreter load-bearing for a capability at the moment two lanes are deleting it, converting removable debt into an architectural dependency (gunbc.design_argument::single_authority, the deferred-deletion consequence catalogue). The Rust side carries no converge logic, and this row is not a scaffold pending dissolution: nothing here dissolves, because nothing temporary was built."
 }
 
-// SparkManagedAccessUnmeasured is the refusal for a Spark whose managed access nobody has looked
-// at. It is distinct from SparkPreEnrollment, whose message says "no converge route exists until
-// enrollment" -- srv5 and srv6 ARE enrolled (host_assimilation_program carries them with
-// InferenceServingParticipation), so reporting them as pre-enrollment states something false about
-// the fleet and points the remedy at the wrong thing. What is missing is a measurement, not an
-// enrollment.
 type ConvergeCliRefusalCause
   = PolicyUnsound { reason: String }
   | UnknownHost { host: String }
@@ -134,29 +128,10 @@ fn converge_cli_unknown_host_reason(host: String) -> String {
   concat("gunbc converge: unknown fleet host identity ", host)
 }
 
-// AN ENROLLED HOST WHOSE DEPLOYMENT REFUSED IS NOT AN UNKNOWN HOST, and this module has already
-// split that exact confusion once -- the applicability note above says UnknownHost "now means only
-// an identity outside the fleet". When the runner deployment plan moved to per-host refusal, a host
-// like srv2 stopped appearing among the derived converge targets, and the Absent arm below would
-// have reported a known, enrolled, correctly-refused host as an unknown identity. The two states
-// have opposite remedies: UnknownHost sends a reader to check the spelling, while this one sends
-// them to the reservation that could not be established. The plan's own typed cause is carried
-// through rather than re-described here, so there is one authority for why the host refused.
-//
-// THE CARRIER HOLDS THE PLAN'S OWN TYPED REFUSAL, NOT A RENDERED STRING. An earlier revision stored
-// host_deployment_refusal_text's output here, which made this arm a second representation of a fact the plan
-// already owns: a new HostRunnerDeploymentRefusal variant would have been flattened into prose at
-// the point of capture, and nothing downstream could have discriminated it again. Rendering is
-// deferred to the message edge, so the refusal survives as a value for as long as it is a value.
 fn converge_cli_host_deployment_refused_reason(host: String, cause: HostRunnerDeploymentRefusal) -> String {
   concat(concat(concat("gunbc converge: ", host), " is enrolled but its runner deployment refused, so no converge target exists for it — "), host_deployment_refusal_text(c: cause))
 }
 
-// A DERIVED HOST WITH NO CONVERGE TARGET IS AN INTERNAL INVARIANT BREAK, NOT A REFUSAL AND NOT AN
-// UNKNOWN HOST. The plan maps every fleet offer, so this arm should be unreachable; if a later
-// regression reaches it, it must not borrow either neighbour's vocabulary -- UnknownHost would deny
-// the subject exists and HostDeploymentRefused would claim the plan declined it on purpose, and
-// both send a reader somewhere the defect is not.
 fn converge_cli_converge_target_missing_reason(host: String) -> String {
   concat(concat("gunbc converge: ", host), " was derived by the runner deployment plan but no converge target was built for it, which is a defect in the converge policy rather than a refusal of the host")
 }
@@ -165,9 +140,6 @@ fn converge_cli_compute_inventory_absent_reason(host: String) -> String {
   concat("gunbc converge: host resolved by fleet converge policy but absent from compute inventory ", host)
 }
 
-// THE FLEET ROSTER DECIDES WHICH ABSENCE THIS IS. A host the plan never heard of refuses as
-// HostNotEnrolledInFleet and is genuinely unknown; any other refusal cause means the host was
-// considered and declined, which is a different fact with a different remedy.
 fn absent_converge_target_cause(host: String) -> ConvergeCliRefusalCause {
   match runner_host_deployment_for(p: runner_deployment_plan(), host: host as HostIdentity) {
     HostRunnerDeploymentRefused { refusal: r } =>
@@ -224,24 +196,12 @@ fn converge_cli_receipt_converged(r: ConvergeCliReceipt) -> Bool {
   r.verdict == VerdictConverged
 }
 
-// A fleet compute host is one the hardware catalog carries (gunbc.fleet.fleet_intent) -- read from that
-// catalog rather than re-listed here, so a host added to it is a compute host without editing this
-// predicate. A rented guest has no hardware row; it converges through the provider-guest route.
 fn converge_cli_is_fleet_compute_host(host: String) -> Bool {
   match fleet_compute_host_for_identity(identity: host as HostIdentity) {
     Present { value: _ } => true
     Absent => false
   }
 }
-
-// Provider-runtime cadence (Option A): srv1–srv4 fleet compute converge runs reconcile the
-// pinned Codex bundle via converge_provider_runtime_codex_receipt after slice1/knob-frontier
-// work (converge_cli_run_host_knobs) and join the adjunct into the host receipt before
-// converge_cli_publish writes the converge-receipt line. The knob is registered in
-// fleet_converge_policy (CodexRuntimeBundle). LocalShell is intentional for the per-host
-// timer route (`--host self` → kernel hostname); cross-host named-host converge must refuse
-// until transport selects SshShell per target — see codex_runtime_converge_local_shell_locus_note.
-data codex_runtime_converge_local_shell_locus_note: String = "ProvisionCodexRuntime on the converge adjunct uses LocalShell — the observe/ensure/read-back script runs on the machine executing gunbc, not on a named remote host. Production cadence is the per-host timer (`gunbc converge --host self` resolves kernel hostname before routing). Named-host converge from another machine (e.g. converge_cli_run(\"srv2\") on srv1) must refuse until transport selects SshShell per target (review 51883; dissolve-on: fleet_ssh transport binding for ProvisionCodexRuntime, same class as realize_provision_build_cache SshShell arms)."
 
 fn converge_kernel_short_hostname_from_content(raw: String) -> String {
   trim(s: raw)
@@ -254,11 +214,6 @@ fn converge_local_kernel_short_hostname() -> String {
   }
 }
 
-// THE KERNEL HOSTNAME IS AN OBSERVATION, NOT AN IDENTITY. It is resolved through the naming
-// authority (gunbc.hostname_allocation resolve_host_selector) to the stable HostIdentity it was
-// allocated to, and everything downstream carries that identity. A hostname nobody allocated, or one
-// that names more than one host, resolves to "" -- which no enrolled identity equals -- so a machine
-// answering to an unallocated name is never mistaken for a fleet host.
 fn converge_host_selector_identity(selector: String) -> String {
   match resolve_host_selector(selector: selector) {
     HostSelectorResolved { host: h } => h as String
@@ -274,19 +229,12 @@ fn converge_local_host_identity() -> String {
 }
 
 fn converge_codex_runtime_local_locus_matches_host(host: String) -> Bool {
-  // THE COMPARISON IS THE RESOLVED IDENTITY, NOT THE SPELLING: `host` is a dispatch selector and `local` is
-  // already resolved, so `host` resolves through the selector too before the two are compared -- otherwise a host
-  // named by a hostname that differs from its identity would never match the machine it names.
   let local = converge_local_host_identity()
   let target = converge_host_selector_identity(selector: host)
   local != "" && target != "" && target == local
 }
 
 fn converge_provider_runtime_codex_receipt(host: String) -> ConvergeCliReceipt? {
-  // THE COMPARISON IS THE RESOLVED IDENTITY, NOT THE SPELLING. `host` arrives as a dispatch selector and the
-  // local machine's identity is already resolved; comparing the two directly would refuse a host named by a
-  // hostname that differs from its identity, so `host` is resolved through the selector first and every use below
-  // -- the comparison, the compute-host cast and the receipt's own host -- is the resolved identity.
   let target = converge_host_selector_identity(selector: host)
   if !converge_cli_is_fleet_compute_host(host: target) {
     none
@@ -346,8 +294,6 @@ fn converge_provider_runtime_codex_receipt(host: String) -> ConvergeCliReceipt? 
   }
 }
 
-// Join semantics: host_knobs is PRIMARY so enrolled knob-frontier/slice1 refusal
-// messages survive when the codex adjunct also reports a Present reason.
 fn converge_cli_receipt_join_steps(primary: ConvergeCliReceipt, adjunct: ConvergeCliReceipt) -> ConvergeCliReceipt {
   ConvergeCliReceipt {
     host: primary.host,
@@ -381,26 +327,6 @@ fn converge_cli_routes_to_slice1(host: String) -> Bool {
   host == (operator_host_srv1 as String) || host == (operator_host_srv3 as String)
 }
 
-// APPLICABILITY, total over the fleet (operator verdict on PR 8045, join 3): every
-// enrolled host identity has exactly one arm — a real converge route, or a TYPED
-// frontier refusal naming what unblocks it. "Applicable" = a slice1 circuit exists for
-// the host's knobs today. srv2/srv4 are knob-frontier (whole-host typed refusal, the
-// pre-existing arm, dissolving as slice1 realizes their knobs); srv5/srv6 are
-// PRE-ENROLLMENT (no runner slots, no host layout yet — SPARK-SERVE-0 owns the repair;
-// their reach is probed at the modeled endpoint, gunbc.fleet.fleet_reach_endpoint) — a state
-// DISTINCT from UnknownHost, which now means only an identity outside the fleet.
-// SPARK-SERVE-0: the Sparks now have a ROUTE, and the route carries its own access standing.
-// ConvergeSparkPreEnrollment was nullary, so "CONVERGE does not know about this host" and "CONVERGE
-// knows about it and cannot act yet" were the same state -- and a state that cannot say what
-// unblocks it cannot be discharged, only replaced. ConvergeSparkRoute names the blocker instead:
-// today every Spark is SparkManagedAccessAbsent because the measured principal population admits
-// only the human bootstrap account, and the grounded arm becomes reachable the moment a managed
-// automation principal exists, with no widening edit to this coproduct.
-// UNOBSERVED IS NOT ABSENT, and fusing them is what let this seam lie. The two-arm version had no
-// state for "nobody has looked", so the only way to be total was to answer Absent -- and Absent
-// asserts a measurement. A host we have never contacted and a host we contacted and found bare are
-// different states with different remedies: the first is discharged by running a probe, the second
-// by provisioning a principal.
 type SparkManagedAccessStanding
   = SparkManagedAccessUnobserved { host: String, dissolves_on: String }
   | SparkManagedAccessAbsent { cause: String }
@@ -625,23 +551,10 @@ fn converge_cli_verify_run(host: String) -> ConvergeCliReceipt {
   }
 }
 
-// Receipt publication (CONVERGE-0 loop leg): on the SELF route — the per-host timer's
-// route, where the deployment guarantees the host layout exists — the receipt line is
-// WRITTEN to the declared receipts path before being printed, so a fold-side observation
-// job can read the host's last converge standing without a new commit. Publication uses
-// staging write + rename in the same directory (crash-safe; supersedes root-owned stale
-// files when the service principal owns the directory — no elevation). Publication
-// failure on that route FAILS CLOSED (converged=false with a typed reason): the loop's
-// product is the published receipt, so an unpublished converge must not report success.
-// Non-self routes (operator/CI supervised runs against a named host) are unchanged —
-// no write is attempted, because nothing guarantees the receipts directory there.
 fn fleet_converge_receipt_path(host: String) -> String {
   join([fleet_converge_receipt_dir, "/", host, "-converge-receipt.txt"], "")
 }
 
-// Same directory as the published receipt — POSIX rename permission is on the directory,
-// not the file being replaced, so a root-owned stale receipt from the pre-b1 unit user
-// can be superseded without elevation when the service principal owns the directory.
 fn fleet_converge_receipt_staging_path(host: String) -> String {
   join([fleet_converge_receipt_dir, "/", host, "-converge-receipt.staging"], "")
 }
@@ -662,15 +575,7 @@ fn converge_cli_atomic_receipt_write(host: String, content: String) -> String? {
   }
 }
 
-// Applied means committed plus independent read-back (gunbc.design_argument::fail_closed): rename alone is not the claim.
 data converge_cli_receipt_owner_readback_required: Bool = true
-
-// Interim owner readback routes through gunbc.command_runner.stat_owner_name_capture
-// (command_runner_scaffold population). Dissolve-on: extdeps.filesystem.filesystem_io
-// typed owner observation retires the stat argv arm.
-// Owner readback uses command_runner stat_owner_name_capture (command_runner_scaffold) until
-// extdeps.filesystem.filesystem_io carries a typed owner observation; then
-// converge_cli_receipt_owner_readback routes through that extdep.
 
 fn converge_cli_expected_receipt_owner_name() -> String {
   fleet_posix_operator_user.name
@@ -725,43 +630,6 @@ fn converge_cli_publish(out: ConvergeCliOutput, resolved: String, revision_line:
   }
 }
 
-// Operator verdict join 1 (2026-08-09; construction rework 2026-08-10, the empty-observation
-// narrow gunbc.design_argument::fail_closed): the self route is where a host READS the desired ref, and the knob receipt
-// alone cannot claim convergence while the deployed tree is not at the admitted revision.
-// converge_cli_receipt_join_revision MEETS the knob verdict with the revision standing on
-// the ConvergeVerdict lattice (converge_verdict_meet, VerdictAbsent < Drifted < VerdictConverged)
-// BEFORE the receipt line is rendered, so verdict=converged on the published converge-receipt
-// line is only constructable when the revision was observed AND matched. RevisionUnobserved
-// pulls the joint to VerdictAbsent — an applied=0/drifted=0 knob run that never observed the desired
-// revision can no longer render "converged" (bottom-as-ignorance is no longer written as
-// bottom-as-answer). The collector (join 5, fleet_receipt_collector parse_converge_receipt_line)
-// reads THIS one joint verdict off the converge-receipt line; converge_cli_revision_line
-// carries the revision OBSERVATION as evidence (observed=/drift/unobserved) and no longer a
-// second verdict= token, so the receipt holds exactly one verdict and the two cells cannot
-// disagree. This REPLACES the former bool-only converge_cli_revision_gate, which demoted the
-// converged flag while leaving the rendered line saying verdict=converged — the dual
-// representation the collector inherited. Drifted names both sides (desired AND local):
-// the catch-up's safe form is a compare-and-swap and so needs the prior. (This clause named
-// tree-sync as that realization until 2026-08-21; it is not one -- see the note on
-// converge_cli_revision_reason. The CAS-needs-the-prior reason is unaffected and is why the
-// arm carries both operands.)
-// The repo path is the ONE host_layout convention row.
-// DECLARED IMPRECISION, next-rung item (review, 2026-08-10). RevisionUnobserved maps to
-// VerdictAbsent, but converge_verdict (host_converge) already mints VerdictAbsent for "subject not present
-// on the host". So the isolated verdict=absent TOKEN conflates two states with OPPOSITE
-// remedies — install/converge the subject, vs fix the desired-ref observation (the srv1 b1
-// git-credential defect — different lane). This is the sentinel review 50817 warned about on
-// parse_converge_verdict_label, one level down in the value rather than the decode. It is
-// fail-closed, not fail-open (both fold not-converged, so acceptance correctly fails and the
-// collector is never misled), and the receipt as a WHOLE disambiguates: the self path always
-// emits the converge-revision evidence line beside this one, so verdict=absent + "unobserved
-// cause=" is the revision case and verdict=absent + "observed=<hex>" is the subject-absent
-// case. Only the isolated line-1 token is ambiguous, and only to a human remedy-router who
-// ignores line 2. A precise fix is a distinct Unobserved verdict, DEFERRED with the same
-// reasoning as the GitObjectId-in-VerdictConverged trigger below: it widens the shared
-// ConvergeVerdict enum that knob-only convergence uses and would never emit. That the enum
-// cannot carry this without burdening an unrelated consumer is itself the dual-representation
-// smell one rung up (the enum doing two jobs) — named here, not fixed here.
 fn converge_cli_revision_verdict(standing: FleetRevisionStanding) -> ConvergeVerdict {
   match standing {
     RevisionConverged { revision: _ } => VerdictConverged
@@ -780,15 +648,6 @@ fn converge_cli_receipt_join_revision(r: ConvergeCliReceipt, standing: FleetRevi
   }
 }
 
-// THE REMEDY THIS NAMES MUST BE ONE ANOTHER MODULE WOULD PERFORM, and until this row it named one
-// that `gunbc.live_deploy.deployed_tree_report` BLOCKS: "tree-sync is the catch-up realization".
-// A tree-only publication moves the deployed HEAD to the admitted revision and thereby flips
-// the launch admission's revision gate (`roadmap_launch_admission` `launch_gate_revision`, read by
-// both the belt tick and the dispatch route) from refusing to admitting WHILE THE INSTALLED
-// BINARY IS STILL THE OLD ONE, so the belt's next tick dispatches a mixed realization that was never
-// admitted as a release. Two authorities disagreed about one operation and the user-facing one was
-// pointing at the unsafe half — the typed verdict was correct the whole time, which is what made it
-// survive: nothing that reads the VERDICT is wrong, only the sentence a human acts on.
 fn converge_cli_revision_reason(standing: FleetRevisionStanding) -> String? {
   match standing {
     RevisionConverged { revision: _ } => none
@@ -853,28 +712,6 @@ fn converge_cli_verify_output(host: String) -> ConvergeCliOutput {
   converge_cli_output_with_verify(host: host, verify_only: true)
 }
 
-// MACHINE-ID HAZARD, checked (msg_1c4e0bce): self identity here derives from the
-// kernel hostname — NEVER /etc/machine-id, which both Sparks share from one baked DGX
-// image — machine-id is the duplicated non-anchor. Their SSH HOST KEYS ARE DISTINCT
-// (bold-eagle measured all three algorithms differing on both hosts, 2026-08-09 — an
-// earlier revision of this note claimed identical factory keys, which was FALSE), so
-// host-key IS a valid identity anchor for srv5/srv6 today and the fingerprint
-// enrollment registry can proceed against the two distinct keys with no repair
-// prerequisite; do not plan around host-key regeneration. Hostname is itself only
-// sound AFTER P0:host-identity-converge has set it; before that, two machines can
-// resolve one name — which is why the fleet fold classifies duplicate receipts for one
-// identity as a named ambiguity (never first-wins), so a collision surfaces as
-// NotConverged instead of one machine's receipt silently satisfying the other.
-// --host self (CONVERGE-0 loop leg): the per-host timer unit converges SELF, so the
-// literal "self" resolves to the machine's own short hostname before routing — the ONE
-// observation a host can always make about itself, read via extdeps.tools.hostname
-// os.Hostname.ReadShort (hermetic mock: localhost), never an env var or a config file a
-// deploy could skew. Any other value routes unchanged (the operator/CI form). An
-// unresolvable read falls through as the literal, landing in UnknownHost — a typed
-// refusal, never a fabricated identity.
-// `self` resolves through the local kernel hostname; any other selector -- a stable identity, an
-// allocated hostname, or a drawn name's shorter form -- resolves through the same naming authority.
-// An unresolvable selector is returned unchanged so the applicability below refuses it by name.
 fn converge_cli_resolve_self(host: String) -> String {
   if host == "self" {
     let kernel = converge_local_kernel_short_hostname()
@@ -973,13 +810,6 @@ fn converge_cli_run_host_knobs(host: String) -> ConvergeCliReceipt {
   }
 }
 
-// THE PROVIDER-GUEST ROUTE. The adoption runs where this process runs and refuses unless the provider
-// says that machine is the named guest (gunbc.host.provider_guest_adoption adopt_local_provider_guest); the receipt keeps its two
-// answers apart: a refused adoption is NotAdopted with its cause; an adopted guest whose microVM
-// execution is refused is reported as exactly that -- adopted, and unable to run the runner role --
-// so a green adoption is never presented as runnable capacity. An adopted guest whose execution is
-// admissible has no runner converge modeled yet, and says so as a frontier rather than reporting
-// convergence.
 fn converge_cli_provider_guest_receipt(host: String, intent: HostEnrollmentIntent) -> ConvergeCliReceipt {
   match adopt_local_provider_guest(intent: intent) {
     GuestAdoptionRefused { host: _, cause: c } => ConvergeCliReceipt {
@@ -1006,21 +836,6 @@ fn converge_cli_provider_guest_receipt(host: String, intent: HostEnrollmentInten
   }
 }
 
-// ───────────────────────────────────────────────────────────────────────────────────────────────
-// THE PEER-RUN HOSTNAME CONVERGE MODE — its three steps and its typed re-adopt, as entries.
-//
-// ONE ENTRY PER STEP, each reading its inputs from the environment the emitted step carries (the target
-// selector, the executing peer, the direction) and each RESOLVING THE PAIR ITSELF. They share no
-// resolved request across process boundaries: a step that inherited the plan step's live read would be
-// certifying the earlier step's reading rather than the machine's state, and the whole point of the
-// third step is that it is a second, independent reading (gunbc.design_argument::witness_one_interface).
-//
-// NOTHING HERE ACTS UNLESS THE DISPATCH CONFIRMED IT. The apply entry refuses unless the confirmation
-// the step carries says `converge`, on top of the step's own `if:` gate — two independent locks, because
-// the one thing this mode can do to a machine is rename it, and the first wet use is a scheduled window
-// on one host rather than whatever dispatch happens to fire (gunbc.design_argument::fail_closed).
-// ───────────────────────────────────────────────────────────────────────────────────────────────
-
 
 fn hostname_converge_env_value(name: NonEmptyStr) -> String {
   match shell.Env.Get(name: name).value {
@@ -1029,16 +844,6 @@ fn hostname_converge_env_value(name: NonEmptyStr) -> String {
   }
 }
 
-// THE PAIR IS RESOLVED FROM THE ENVIRONMENT, per step. A target or peer the dispatch did not name, a
-// peer that IS the target, a host with no committed baseline or no bound compute host, and a route the
-// fleet's own reach model declines all arrive as a typed cause the step refuses with — never as a
-// default, a fallback route, or a name guessed from the executor's own hostname.
-//
-// THREE SHAPES, because the dispatched word means different things to them and only one of them may write.
-// The apply parses the act word strictly (`converge`/`rollback`, nothing else); the read-only steps read an
-// absent word as the forward question; the re-adopt judges the baseline against the desired name and has no
-// direction to be told, so it resolves with no word at all. Each entry names the shape it wants -- there is
-// no flag for a caller to pass wrongly, and no step can borrow another step's reading of the word.
 fn hostname_converge_plan_resolution_from_env() -> HostnameConvergeResolution {
   hostname_converge_resolve_plan(
     target_selector: hostname_converge_env_value(name: hostname_converge_target_env_name),
@@ -1071,8 +876,6 @@ fn hostname_converge_receipt_write(text: String) -> Bool {
   true
 }
 
-// A REPORTED OUTCOME IS WRITTEN AND PASSED. The receipt is what the upload step publishes whether the
-// job passed or failed, so the refused run is the one somebody can still read.
 fn hostname_converge_report_exit(line: String) -> ProcessExit {
   let _w = hostname_converge_receipt_write(text: line)
   ExitSuccess
@@ -1092,10 +895,6 @@ fn hostname_converge_refusal_exit(line: String, step: String) -> ProcessExit {
   )
 }
 
-// THE DISPATCH ADMISSION ENTRY, RUN IN THE BUILD JOB. The converge job's runs-on is resolved before any
-// of its steps exist, so a gate inside that job is unreachable in exactly the state it would diagnose;
-// `build` carries generic labels, is always schedulable, and every host-scoped job needs it. It refuses
-// with a cause rather than declining quietly, so an operator never reads a skipped gate as a pass.
 fn fleet_converge_hostname_converge_dispatch_admission_wet() -> ProcessExit {
   let admission = hostname_converge_dispatch_admission(
     mode_raw: hostname_converge_env_value(name: hostname_converge_mode_env_name),
@@ -1114,10 +913,6 @@ fn fleet_converge_hostname_converge_dispatch_admission_wet() -> ProcessExit {
   }
 }
 
-// STEP ONE — THE DRY PLAN. Every fold it can reach is a report, so every fold exits 0: the plan step's
-// job is to say what the state means, including that it is a conflict naming both the baseline and the
-// desired name. Where a conflict turns the job red is the step that would have acted. The one failure
-// here is a live name nobody could read — a plan folded over a state no one read is not a plan.
 fn fleet_converge_hostname_converge_plan_wet() -> ProcessExit {
   match hostname_converge_plan_resolution_from_env() {
     ResolutionRefused { cause: c } =>
@@ -1135,12 +930,6 @@ fn hostname_converge_plan_exit(request: HostnameConvergeRequest) -> ProcessExit 
   }
 }
 
-// STEP TWO — THE WET APPLY, behind the dispatch's own act word. The word is checked here as well as in the
-// emitted `if:`, so the entry is safe to invoke by hand; a dispatch that did not say `converge` or
-// `rollback` refuses without touching a machine. The gate in YAML and this one read the same predicate over
-// the same data -- `hostname_converge_act_is_actuation`, on the value of the one field -- so they cannot
-// disagree about what the word is. And because the word also carries the DIRECTION, an apply cannot be
-// unlocked as a forward converge and executed as a rollback: the resolver parses the identical string.
 fn fleet_converge_hostname_converge_apply_wet() -> ProcessExit {
   let act = hostname_converge_env_value(name: hostname_converge_act_env_name)
   if !hostname_converge_act_is_actuation(value: act) {
@@ -1171,11 +960,6 @@ fn hostname_converge_apply_exit(request: HostnameConvergeRequest) -> ProcessExit
   }
 }
 
-// STEP THREE — THE INDEPENDENT READ-BACK. It reads the live name for itself and compares it with the
-// name the direction was to settle on. It fails when the name cannot be read at all, and — only where an
-// apply was confirmed for this dispatch — when the name did not land: a mode that claims to converge
-// must not go green having not. Without a confirmed apply a mismatch is the stated plan outcome (a
-// baseline the operator has not re-adopted yet), so it is reported rather than dressed up as a failure.
 fn fleet_converge_hostname_converge_read_back_wet() -> ProcessExit {
   let actuation_confirmed = hostname_converge_act_is_actuation(
     value: hostname_converge_env_value(name: hostname_converge_act_env_name),
@@ -1201,16 +985,6 @@ fn hostname_converge_read_back_exit(request: HostnameConvergeRequest, actuation_
   }
 }
 
-// THE TYPED RE-ADOPT, behind its own dispatch input. It admits on one state only — the live name already
-// IS the desired name — and what it emits is the DeployedIntentV0 the operator COMMITS; it has no path to
-// the committed row, which is what "must not silently overwrite the baseline" buys in code. A refusal is
-// red, so a run can never be read as having re-adopted when it did not.
-//
-// THE DISPATCH'S `refuse` IS CHECKED HERE AND NOT ONLY IN THE EMITTED `if:`, for the same reason the
-// apply step checks its own confirmation: this entry is reachable by hand, and the one step allowed to
-// move a stored baseline must not depend on a YAML condition to stay shut. A version of this entry
-// existed that read only the pair and never asked the question -- the `if:` was the only lock on the
-// baseline, and the comment here claimed otherwise.
 fn fleet_converge_hostname_converge_readopt_wet() -> ProcessExit {
   let act = hostname_converge_env_value(name: hostname_converge_act_env_name)
   if !hostname_converge_act_is_adopt(value: act) {

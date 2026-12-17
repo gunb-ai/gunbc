@@ -1,6 +1,5 @@
 module test.claim.generated_artifact_merge_driver_recipe
 
-import std.logic { Bool }
 import std.types { String }
 import gunbc.generated_artifact_merge_driver { expected_generated_artifact_merge_driver_sh }
 import gunbc.generated_artifact_merge_driver { generated_artifact_author_regen_command }
@@ -11,27 +10,6 @@ import std.disposition { Disposition, Scaffold, RealizationDispatch }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-// A REPAIR RECIPE IS A COMMAND, AND A COMMAND THAT REFUSES WHEN PASTED IS NOT A REPAIR. This file
-// is the enrolled evidence for that property over the emitted driver, and it exists because the
-// property held false twice on the same script at once, each defect invisible to every other
-// instrument in the tree:
-//
-//   - the author-regeneration arm's LAST command ended `claim_executor --required-regen-fixed-point`
-//     with no --source-root, and claim_executor's argument guard exits 2 on exactly that. The author
-//     reached it after two builds and two regen passes, so the cost was paid before the refusal.
-//     That mode is deleted (operator ruling 2026-10-04); the property is held for the calls left.
-//   - the heal arm's set-difference command is written between backticks, and the driver echoes its
-//     lines inside DOUBLE quotes, so bash ran the capture group as a command substitution and printed
-//     the instruction with the capture group deleted. The pasted result extracts no rows, and the
-//     comparison then reports EMPTY -- a pass measured over two empty sets, which is the exact
-//     vacuous green the recipe exists to prevent.
-//
-// THE SUBJECT IS THE EMITTED SCRIPT, NOT THE AUTHORED LIST, because the second defect lives in the
-// quoting and is invisible in the authored string. These assertions are string reads over the
-// emitter's output and cannot claim the command RUNS; the wet arm that executes the script is
-// test.claim.generated_artifact_merge_driver_real_execution. What they do close is the class that
-// was actually live: a recipe line that git renders differently from how its author wrote it.
 
 fn emitted_driver_script() -> String {
   expected_generated_artifact_merge_driver_sh(
@@ -46,10 +24,6 @@ test fn author_regeneration_recipe_uses_the_verified_heal_command() -> Bool {
     && !string_contains(s: script, pattern: "refused:")
 }
 
-// THE HEAL CASE ARM IS DELETED. Its quoting defects (the specimens of
-// printed_remedy_is_mangled_by_the_medium_that_prints_it) had no remaining subject once
-// DesignRungDrops left the committed roster. This file is hermetic discovery; the real-execution
-// module is excluded from that path, so the replacement control lives here and is executed.
 test fn emitted_driver_has_no_empty_heal_case_arm() -> Bool {
   let script = emitted_driver_script()
   string_contains(s: script, pattern: "case \"$merged_path\" in") == false
@@ -57,10 +31,6 @@ test fn emitted_driver_has_no_empty_heal_case_arm() -> Bool {
     && string_contains(s: script, pattern: "exit 1")
 }
 
-// THE MEDIUM DISPOSITION IS A TYPED, BOUND ROW -- not a comment and not a String of prose. The
-// binding is the whole of it: a Scaffold that names no declaration marks nothing, and a trigger
-// that names the artifact rather than the capability retires while the capability stays dead
-// (gunbc.design_argument::guarantee_ladder (no silent regression)).
 test fn emitted_driver_carries_a_bound_medium_disposition_with_a_capability_trigger() -> Bool {
   match generated_artifact_merge_driver_emit_scaffold {
     Scaffold { dissolves_to: to, bind: b } =>

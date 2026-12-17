@@ -11,30 +11,22 @@ import std.literal_elaboration {
   KernelNamedImportMintAmbiguous,
 }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  FixtureSource,
-  fixture_source,
-  compile_fixture,
-  fixture_has_class
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
+  RunnerFixtureManifest,
+  CompileFixtureRow,
+  manifest_fixture,
+  inline_fixture_module_at,
+  row_count,
+  row_completed_emission,
+  rows_all,
+  selector_all_rows,
+  selector_classes,
+  severity_either,
+  cmp_eq,
+  cmp_at_least
 }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensusRow }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-// ONE RULE: an authored import of a type that shares a kernel-mint spelling, and is not the
-// mint's own declaration, REFUSES at the import (v1.compiler.resolve resolve_import via
-// kernel_named_import_standing and kernel_named_import_diags). Unifying the two lookups would still leave two
-// Optional types in the closure; the kernel overlay would keep winning by name and the
-// imported declaration would keep winning by interned identity. Refusal is the construction.
-//
-// THE RED BYTES ARE THE FILES. Both live under fixtures/ (not a source-root): a second
-// Optional type in the accepted corpus is itself a leaf-name fork. This witness reads
-// those files and hands the bytes to compile_fixture (review 76934).
 
 data collision_path: String = "fixtures/native_emission_controls_optional_collision.dag"
 data importer_path: String = "fixtures/native_emission_controls_optional_importer.dag"
@@ -43,13 +35,6 @@ fn file_text(path: String) -> String {
   filesystem_read(path: path).content
 }
 
-fn file_source(path: String) -> FixtureSource {
-  fixture_source(path: path, content: file_text(path: path))
-}
-
-// SAME MODULE PATH as the collision file, but no `import std.types` — compile_fixture
-// does not supply that module. The module still DECLARES Optional so the control is
-// "import a non-kernel name from a module that also declares the colliding type".
 data collision_fn_source: String = "module gunbc.instruments.native_emission_controls_optional_collision\n\ntype Optional\n  = CollisionWrapped \{ value: Int \}\n  | CollisionEmpty\n\nfn collision_seven() -> Int \{\n  7\n\}\n"
 
 data non_kernel_import_source: String = "module probe_kernel_import_ok\n\nimport gunbc.instruments.native_emission_controls_optional_collision \{ collision_seven \}\n\nfn uses_fn() -> Int \{\n  collision_seven()\n\}\n"
@@ -60,66 +45,73 @@ data mint_decl_source: String = "module std.optional\n\ntype Optional<T>\n  = Ab
 
 data collision_class: String = "ImportCollidesWithKernelName"
 
-fn compile_importer() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      file_source(path: collision_path),
-      file_source(path: importer_path)
+fn importer_fixture() -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: [
+      inline_fixture_module_at(path: collision_path, content: file_text(path: collision_path)),
+      inline_fixture_module_at(path: importer_path, content: file_text(path: importer_path))
     ],
     entry: importer_path
-  })
+  )
 }
 
-fn compile_non_kernel_import() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source(collision_path, collision_fn_source),
-      fixture_source("probe_kernel_import_ok.dag", non_kernel_import_source)
+fn non_kernel_import_fixture() -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: [
+      inline_fixture_module_at(path: collision_path, content: collision_fn_source),
+      inline_fixture_module_at(
+        path: "probe_kernel_import_ok.dag",
+        content: non_kernel_import_source
+      )
     ],
     entry: "probe_kernel_import_ok.dag"
-  })
+  )
 }
 
-fn compile_mint_import() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("std/optional.dag", mint_decl_source),
-      fixture_source("probe_kernel_mint_import.dag", mint_import_source)
+fn mint_import_fixture() -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: [
+      inline_fixture_module_at(path: "std/optional.dag", content: mint_decl_source),
+      inline_fixture_module_at(
+        path: "probe_kernel_mint_import.dag",
+        content: mint_import_source
+      )
     ],
     entry: "probe_kernel_mint_import.dag"
-  })
+  )
 }
 
-fn outcome_rows(o: MultiModuleCompileFixtureOutcome) -> List<CompileDiagnosticCensusRow>? {
-  match o {
-    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } => Present { value: rows }
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } => Present { value: rows }
-    FixtureInstrumentRefused { cause: _ } => none
-  }
+test fn importing_a_non_mint_optional_refuses_at_the_import() -> CompileFixtureRow {
+  row_count(
+    fixture: importer_fixture(),
+    selector: selector_classes(classes: [collision_class], severity: severity_either()),
+    cmp: cmp_at_least(),
+    k: 1, measure: measure_occurrences()
+  )
 }
 
-fn outcome_clean(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      count(rows) == 0 && count(files) > 0 && n > 0,
-    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false,
-    FixtureInstrumentRefused { cause: _ } => false
-  }
+test fn importing_a_non_kernel_name_from_the_same_module_is_accepted() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      fixture: non_kernel_import_fixture(),
+      selector: selector_all_rows(),
+      cmp: cmp_eq(),
+      k: 0, measure: measure_occurrences()
+    ),
+    row_completed_emission(fixture: non_kernel_import_fixture())
+  ])
 }
 
-test fn importing_a_non_mint_optional_refuses_at_the_import() -> Bool {
-  match outcome_rows(o: compile_importer()) {
-    Absent => false
-    Present { value: rows } => fixture_has_class(rows: rows, wanted: collision_class)
-  }
-}
-
-test fn importing_a_non_kernel_name_from_the_same_module_is_accepted() -> Bool {
-  outcome_clean(o: compile_non_kernel_import())
-}
-
-test fn importing_the_kernel_mint_optional_is_accepted() -> Bool {
-  outcome_clean(o: compile_mint_import())
+test fn importing_the_kernel_mint_optional_is_accepted() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      fixture: mint_import_fixture(),
+      selector: selector_all_rows(),
+      cmp: cmp_eq(),
+      k: 0, measure: measure_occurrences()
+    ),
+    row_completed_emission(fixture: mint_import_fixture())
+  ])
 }
 
 fn owner_maybe_mint_rows() -> List<KernelMintDeclaration> {

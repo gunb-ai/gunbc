@@ -1,6 +1,5 @@
 module test.claim.durable_cas_fabric_storage_real_execution
 
-import std.logic { Bool }
 import std.types { String, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -24,19 +23,6 @@ import std.types { List }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE COMPARE-AND-SET OVER A FABRIC-DB HEAD, BY REAL EXECUTION against a file-backed store in a
-// temporary directory, through TWO bindings to it -- the shape two executors have (one placed
-// store, every executor reaching the same instance). Established here and nowhere hermetic: an
-// absent slot reads absent through both; a create-if-absent commits generation 1 and the other
-// binding reads it back at that generation with those bytes; a second create-if-absent through the
-// other binding is a precondition failure carrying the committed version, not a second
-// generation 1; an update expecting generation 1 commits generation 2; an update expecting the
-// stale generation 1 after that fails naming generation 2.
-
-// THE SCENARIO IS A HOST, NOT A DIRECTORY. An isolated instance root, the declared member stood up
-// from the same declaration, and the store opened through the one mint -- which is how production
-// opens it, so a scenario cannot hand the store a directory to sit at. A scenario or mint that
-// refuses fails the claim; it is never turned into a store.
 fn dcel_two_bindings(body: fn(FabricStorageBinding, FabricStorageBinding) -> Bool) -> Bool {
   match fabric_wet_scenario(template: "/tmp/gunbc_dcel_wet.XXXXXX" as NonEmptyStr) {
     FabricWetScenarioUnready { detail: _ } => false
@@ -112,14 +98,6 @@ test fn one_slot_is_one_head_and_two_bindings_see_one_generation_by_real_executi
   })
 }
 
-// A VALUE THAT CYCLES DOES NOT COLLAPSE THE GENERATION, AT THE STORE BOUNDARY THE REPAIR LIVES
-// AT. W1 observes the slot at A@1 and keeps the head's exact object ref O1; the slot moves to B@2
-// and back to A@3 (O3). The repair is that O3 != O1 -- each generation object carries the
-// generation it lands, so the same value at another generation is another object -- and W1's
-// append expecting O1 is FabricHeadMoved carrying the A@3 head. Without the generation in the
-// object O3 == O1 and that stale advance would pass the head's object comparison; a fresh
-// compare-and-set after the cycle would refuse on either implementation (it re-observes
-// generation 3), so this drives fabric_storage_append directly with W1's stale expectation.
 test fn a_cycled_value_does_not_let_a_stale_writer_advance_by_real_execution() -> Bool {
   dcel_one_binding(body: fn(store) {
     let key = "cycling-slot" as NonEmptyStr

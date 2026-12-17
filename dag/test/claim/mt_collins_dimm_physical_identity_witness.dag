@@ -1,6 +1,5 @@
 module test.claim.mt_collins_dimm_physical_identity_witness
 
-import std.logic { Bool }
 import std.measure { byte_size }
 import extdeps.publication { SpecificationDocumentDate }
 import extdeps.ampere.mt_collins_2u_user_guide.subject { doslab_mirror_authority }
@@ -41,8 +40,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A declared test subject, never a real chassis or a second operator observation.
-// DeclarationRef fixtures must resolve even when testing an unknown unit.
 data synthetic_other_unit: NonEmptyStr = "Synthetic unit with no physical-colour observation"
 
 fn refuses(connector: Nat, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>, cause: MtCollinsDimmIdentityRefusalCause) -> Bool {
@@ -68,7 +65,6 @@ test fn w_socket_disagreement_and_role_deficit_refuse() -> Bool {
   }], cause: PopulationRoleUnresolved)
 }
 
-// Duplicating a key inside ONE bank or ONE pair must not evade a row-count check.
 test fn w_duplicate_within_a_row_refuses() -> Bool {
   refuses(connector: 1, banks: [MtCollinsDimmFigureBank {
     figure: memory_connector_layout_figure, processor_socket: 0, processor_figure_label: "CPU0",
@@ -79,8 +75,6 @@ test fn w_duplicate_within_a_row_refuses() -> Bool {
   }], cause: ConnectorRepeatedInPairTable)
 }
 
-// All connector identities (not just the selected odd keys) must join. The reversed
-// banks distinguish spatial order from ascending numeric or channel order.
 test fn w_every_figure_connector_resolves() -> Bool {
   fold(dimm_figure_banks, init: true, f: (acc, bank) => acc && fold(bank.connectors_left_to_right, init: true, f: (ok, c) => ok && match resolve_dimm_diagram_identity(connector: c, banks: dimm_figure_banks, pairs: mt_collins_channel_connector_pairs) {
     DimmDiagramIdentityResolved { identity: i } => i.connector == c && i.channel.processor_socket == bank.processor_socket
@@ -146,7 +140,6 @@ test fn w_bad_population_never_returns_partial_slots() -> Bool {
   missing && count_mismatch && repeated
 }
 
-// The operator report must never turn into a platform-wide colour lookup.
 test fn w_operator_colour_report_is_unit_scoped_and_preserves_documentary_gaps() -> Bool {
   let actual = match colour_evidence_for_unit(unit: observed_unit) {
     UnitColourEvidence { divergence: d } => match d {
@@ -173,7 +166,6 @@ test fn w_operator_colour_report_is_unit_scoped_and_preserves_documentary_gaps()
   actual && another
 }
 
-// Agreement is a comparison of separate observations, not an authored constant.
 test fn w_mirror_comparison_rejects_different_unread_and_wrong_subject_receipts() -> Bool {
   let different = SpecificationCitationReadReceipt {
     subject: mt_collins_2u_user_guide_subject_ref,

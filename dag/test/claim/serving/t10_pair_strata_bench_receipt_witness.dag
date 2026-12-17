@@ -19,7 +19,6 @@ import gunbc.serving.t10_pair_strata_bench_receipt {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// a < t < b over three exactly-stated points; any absent point fails the claim rather than passing it.
 fn strictly_between(a: Nat?, t: Nat?, b: Nat?) -> Bool {
   match a {
     Absent => false
@@ -51,8 +50,6 @@ fn c4_of(r: PairBenchRow) -> Nat? { reported_rate_point(r: r.c4_aggregate) }
 fn c8_of(r: PairBenchRow) -> Nat? { reported_rate_point(r: r.c8_aggregate) }
 fn j4_of(r: PairBenchRow) -> Nat? { tokens_per_joule_point(r: r.c4_tokens_per_gpu_joule) }
 
-// THE T10 PAIR SITS BETWEEN THE A2 AND ADA PAIRS ON EVERY AGGREGATE THE SESSION STATED EXACTLY FOR ALL THREE
-// (c1 aggregate, c1 decode, c4 aggregate). c8 has no A2 figure, so it is checked only against the Ada.
 test fn t10_pair_aggregate_between_a2_and_ada() -> Bool {
   strictly_between(a: field_of(cards: NvidiaA2Pair, pick: c1_of), t: field_of(cards: TeslaT10Pair, pick: c1_of), b: field_of(cards: RtxTwoThousandAdaPair, pick: c1_of))
     && strictly_between(a: field_of(cards: NvidiaA2Pair, pick: d1_of), t: field_of(cards: TeslaT10Pair, pick: d1_of), b: field_of(cards: RtxTwoThousandAdaPair, pick: d1_of))
@@ -61,8 +58,6 @@ test fn t10_pair_aggregate_between_a2_and_ada() -> Bool {
     && strictly_between(a: Present { value: 0 }, t: field_of(cards: TeslaT10Pair, pick: c8_of), b: field_of(cards: RtxTwoThousandAdaPair, pick: c8_of))
 }
 
-// TOKENS PER GPU JOULE AT c4: the A2's approximate figure, below the T10's, below the Ada's. The T10's is closer
-// to the A2's than to the Ada's, which is the relayed "weak spot".
 test fn t10_pair_energy_efficiency_is_nearer_the_a2() -> Bool {
   match field_of(cards: NvidiaA2Pair, pick: j4_of) {
     Absent => false
@@ -76,7 +71,6 @@ test fn t10_pair_energy_efficiency_is_nearer_the_a2() -> Bool {
   }
 }
 
-// THE CAP THE T10s RAN AT IS THEIR RELAYED FLOOR: two cards at the 100 W minimum make the pair's 200 W cap.
 test fn t10_pair_ran_at_its_power_floor() -> Bool {
   match row_for(cards: TeslaT10Pair) {
     Absent => false
@@ -87,7 +81,6 @@ test fn t10_pair_ran_at_its_power_floor() -> Bool {
   }
 }
 
-// EVERY ROW IS RELAYED, NOT PINNED, AND NO RANGE WAS WRITTEN REVERSED. h11-new carries no fleet identity.
 test fn every_row_is_transcribed_uncited_and_well_formed() -> Bool {
   t10_pair_bench_rows.length() == 3
     && t10_pair_bench_rows.all(r =>
@@ -100,7 +93,6 @@ test fn every_row_is_transcribed_uncited_and_well_formed() -> Bool {
     }
 }
 
-// CHASSIS FANS ALONE THROTTLE THE PAIR; THE HAND-HELD BLOWER AVOIDED THROTTLE BUT PEAKED AT 87 C.
 test fn t10_cooling_rows_keep_the_throttle_and_the_peak() -> Bool {
   t10_pair_thermal_rows.length() == 2
     && t10_pair_thermal_rows.all(t => match t.cooling {
@@ -116,8 +108,6 @@ test fn t10_cooling_rows_keep_the_throttle_and_the_peak() -> Bool {
     })
 }
 
-// THE HAND-HELD BLOWER LEFT NO MARGIN: the 87 C peak, which came when the blower slipped, reached the operator-stated
-// maximum operating temperature exactly, the steady band stayed below it, and GPU1 ran hotter than GPU0 (1-5 C).
 test fn t10_blower_slip_peak_reached_the_stated_maximum() -> Bool {
   t10_pair_thermal_rows.any(t => match t.cooling {
     ChassisFansOnly => false

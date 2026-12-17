@@ -19,89 +19,26 @@ import product.printed_chassis.gpu_duct {
 }
 import extdeps.languages.json.emit { JsonKeyValue, json_kv, json_string, json_int }
 
-// ═══ THE SIDE-MOUNTED BLOWER DUCT ═══
-//
-// The operator's pose (2026-11-02, from a reference photograph of a blower shroud on a passive card): the
-// intact Delta BFB1012M lies with its broad face against ONE side face of the card, near the plug end, its
-// intake facing outward, and only a short chamber behind the end turns its air into the fin window. It spends
-// the space BESIDE the card -- the fan's thickness and a socket's walls -- and little behind it, the opposite
-// trade from the flat-on-end home. card_cooling_route BesideTheRow is not this pose: that home spans the
-// fan's 94.4 mm face across a lane; this one spends mainly the 33 mm thickness outward.
-//
-// SHAPE. One printed DUCT (operator, 2026-11-02: one piece, and curved like the reference shroud):
-//   socket   beside the card, above the end plane: the housing's outlet edge (the 94.4 mm DEPTH edge, cited:
-//            extdeps.fans.delta delta_bfb1012m_outlet) sits in it, and its body runs along the card's side;
-//   chamber  behind the end: the outlet blows into it, it turns, and it rises through the plug lip into the
-//            window. Over the card it stays below the 8-pin band, as every duct here does. Its back wall is
-//            part of the duct.
-// ONE PIECE, AND WHY IT PRINTS. The chamber is closed, and the recipe's supports are bed-only
-// (product.printing.process_geometry prototype_support_policy), so nothing can be supported inside it. The duct
-// therefore prints standing on its end (side_mount_duct_print_plane, LayOnYZ: the axis along the end face is
-// vertical). The turn's outline then lies in the bed plane and every chamber wall rises straight; the only
-// ceilings left are each cavity's top end, and stepped_cavity climbs those at 45 degrees in 2 mm steps. Laid
-// flat instead, the strips of ceiling between the outlet passage and the window bore would hang the length of
-// the face with nothing under them -- which is why the earlier version split off a lid.
-// THE TURN IS CURVED on the front side: the chamber's U -- down out of the socket, across behind the end, up
-// into the window -- is a profile prism (product.printed_chassis.assembly_geometry ProfilePrism) whose outer
-// and inner corners at the back wall are quarter circles, so the air turns on a radius instead of into a
-// corner. On the front side the chamber over the card runs the socket's full length: the 8-pin header and its
-// keep-out sit on the other face, so nothing stops it, and the window's top end is fed from the chamber
-// rather than open behind the flange. The back side carries the 8-pin cable crossing below and stops short of
-// the keep-out, and its turn is square-cornered: its chamber is three regions at two heights (the window
-// column, the lowered crossing over the cable channel and the socket), which one rounded outline does not
-// describe. It is one piece and printable as it stands; what it lacks is the rounded turn's lower loss.
-// TRIGGER for giving it one: the operator asks to print the back-face duct, which no fit has yet -- the
-// front face is the one printed (2026-11-02).
-//
-// THE SOCKET TAKES THE OUTLET, AND ONE SCREW HOLDS THE BLOWER (operator, 2026-11-04: the socket "is very big",
-// and "there is no screw mount"). The socket was the whole 94.4 mm edge while the outlet's place on it was
-// unread; it is now the outlet frame alone, with the lug arm on the label face
-// (product.printed_chassis.blower_outlet_mount). The label face is the one toward the card -- the intake is on the
-// other face only -- so the outlet's corner follows from the blower's handedness: one end of the edge on the
-// front side, the other on the back. The housing rests on ledges around the opening.
-//
-// THE CARD GAP holds the arm and the screw head between the blower and the card: 4.5 mm, which is the arm's
-// standing beyond the socket wall plus the head (blower_outlet_mount lug_arm_protrusion, 3.09 mm) and about
-// 1.4 mm clear of the card face.
-//
-// THE 8-PIN CABLE. The plugged head reaches about 6 mm behind the end and the cable turns inboard, parallel to
-// the end face (product.printed_chassis.chassis_clearances cable_bend_keepout). On the FRONT side nothing
-// printed crosses that region except the card flange every duct here carries. On the BACK side the chamber
-// must cross it to reach the socket, so the crossing is lowered: a channel `side_mount_cable_channel` deep is
-// left between the flange and the crossing's roof for the cable to run in, and the card screws are reached
-// through two access holes running from the back wall through that roof. On the front side the screws sit
-// beside the chamber, outside it, and are driven from behind the flange.
-//
-// The housing is modelled by its bounding rectangle (extdeps.fans.types RadialBlowerEnvelope): the real
-// housing is a rounded scroll inside it, so every clearance below is conservative for the fan itself.
-
 data side_mount_chamber_depth: Micrometer = micrometer(count: 30000)
 data side_mount_card_gap: Micrometer = micrometer(count: 4500)
 data side_mount_socket_depth: Micrometer = micrometer(count: 10000)
 data side_mount_cable_channel: Micrometer = micrometer(count: 10000)
 data side_mount_ledge: Micrometer = micrometer(count: 1500)
 data side_mount_access_bore: Micrometer = micrometer(count: 8000)
-// The radius of the curved turn at the back wall, on the outside; the inside is one wall less.
 data side_mount_turn_radius: Micrometer = micrometer(count: 16000)
 
-// The end-face plane in the part's frame: the chamber, then the flange the card seats against.
 fn side_mount_face_z(d: GpuDuctDesign) -> Int {
   um(m: side_mount_chamber_depth) + um(m: d.flange_thickness)
 }
 
-// What the part spends BEHIND the plug end: the chamber, the flange and the back wall. One function, read by the
-// geometry below and by product.printed_chassis.card_cooling_route's admission, so the two cannot drift.
 fn side_mount_rear_spend(d: GpuDuctDesign) -> Micrometer {
   micrometer(count: side_mount_face_z(d: d) + um(m: d.wall))
 }
 
-// What the part spends BESIDE the card, outward from its side face: the gap to the card, two socket walls,
-// two socket clearances and the housing at its thickness tolerance. Also read by the admission.
 fn side_mount_side_spend(d: GpuDuctDesign, b: BlowerDuctDesign) -> Micrometer {
   micrometer(count: um(m: side_mount_card_gap) + 2 * um(m: d.wall) + 2 * um(m: b.socket_clearance) + um(m: b.blower.thickness) + um(m: b.blower.thickness_tolerance))
 }
 
-// The socket's span across the card's thickness axis (y), outward from the chosen face.
 type SideSpan { lo: Int, hi: Int }
 
 fn side_span(f: EndFaceMeasurement, d: GpuDuctDesign, b: BlowerDuctDesign, side: CardFaceSide) -> SideSpan {
@@ -195,15 +132,8 @@ fn side_mount_parts(f: EndFaceMeasurement, card: CardEnvelope, d: GpuDuctDesign,
   concat([duct, blower, lug_screw_part(m: mount, half: half, clearance: b.socket_clearance, id: "SCREW")], card_reference_parts(f: f, card: card, d: d, face_z: face_z))
 }
 
-// A CAVITY THAT PRINTS STANDING ON ITS END. The duct prints with X up, so a cavity's top end would be a flat
-// ceiling over the whole turn. Instead the cavity is cut as its full outline up to `v_hi` minus one step
-// below the top, and then in steps of `side_mount_cavity_step` each starting one step higher off the back wall
-// (v = 0): the top end climbs at 45 degrees from the back wall toward the ceiling side, where the air turns up
-// into the window, and every step is a 2 mm ledge the printer bridges. A step's rounded corners are the
-// largest that stay inside the full outline's (radius r minus the step's height, internally tangent).
 data side_mount_cavity_step: Micrometer = micrometer(count: 2000)
 
-// The duct's print pose: the one fact the part, its notes and the readme all read.
 data side_mount_duct_print_plane: PrintPlane = LayOnYZ
 
 fn stepped_cavity(u_lo: Int, u_hi: Int, v_hi: Int, r: Int, x_lo: Int, x_hi: Int) -> List<Primitive> {
@@ -222,7 +152,6 @@ fn cavity_steps(remaining: Int, k: Int, step: Int, u_lo: Int, u_hi: Int, v_hi: I
   cavity_steps(remaining: remaining - 1, k: k + 1, step: step, u_lo: u_lo, u_hi: u_hi, v_hi: v_hi, r: r, x_from: x_from, acc: concat(acc, [slice]))
 }
 
-// A profile prism along X between two X bounds: the turn's (Y, Z) outline, extruded along the end face.
 fn x_prism(outline: List<ProfileVertex>, x_lo: Int, x_hi: Int) -> Primitive {
   prism(outline: outline, axis: Axis3X, length: x_hi - x_lo, x: (x_lo + x_hi) / 2, y: 0, z: 0)
 }

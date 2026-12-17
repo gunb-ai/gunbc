@@ -13,8 +13,6 @@ import gunbc.auth.access_token_source {
   WorkloadIdentityToken, GcloudPrintToken, OperatorSuppliedToken,
 }
 import gunbc.machine_intake.arrival_admission { arrival_admit_executor }
-// THE ONE SHARED hpm-check READ (landed from the boot lane's lift, #16719): the arrival leg below
-// calls it; this lane owns only its endpoint, wall bounds, artifact path and refusal wording.
 import gunbc.machine_intake.bmc_firmware_hpm_read { bmc_hpm_check_transport, HpmCheckTransportOk, HpmCheckTransportFailed, HpmCheckRetentionFailed }
 import gunbc.machine_intake.arrival_subject {
   admit_arrival_subject, ArrivalSubjectAdmitted, ArrivalSubjectInPopulation,
@@ -26,16 +24,6 @@ import gunbc.machine_intake.arrival_interlock {
 import gunbc.host.managed_host_unit_hold { unit_hold_store_path }
 import gunbc.host_state_root { host_state_tree }
 
-// THE ARRIVAL JOB'S WET DOOR (review 77263, review 77435, review 77746). Re-runs credential-free
-// admit so WIF cannot outrun a refused subject, then requires WorkloadIdentityToken (the minted
-// WIF bearer, in-process — not interpolated onto argv), takes arrival_archive_slot_acquire, and
-// arrival_archive_slot_release. It does not fold a dry/unobserved PriorLifeBoundary into
-// ExitSuccess: that would be fabricated plausible output (gunbc.design_argument::fail_closed). Until a live BMC/archive
-// observation is bound as the prefix input, the held door refuses with a typed cause. Witnesses
-// still supply a DryPriorLifeWorld to converge_mtjade1_arrival_prefix. BMC account writes and
-// the pinned bmc-mtjade1-gunbc accessor stay behind this door: the locus is
-// SecretLocusReservedNotOnAccessorRoster until FamilyObserved.
-
 import std.types { PathSegment, EpochMs, Bool, Int, FilePath }
 import std.list { first_where }
 import std.algebra { list_push, skip, length }
@@ -45,7 +33,6 @@ import extdeps.bmc.ipmi_session { ipmi_session_failure, IpmiSessionAuthRefused }
 import std.nat { nat_to_decimal_string }
 import std.integer { int_to_decimal_string }
 
-import std.credentials { Secret }
 import std.scoped_authorization { AttemptIdentity }
 import std.dissolution { DissolutionCondition, unbound_dissolution, dissolution_description }
 import gunbc.clock_read { observer_clock_read, ObserverClockObserved, ObserverClockUnreadable }
@@ -234,17 +221,10 @@ fn arrival_converge_under_archive_interlock(subject: ArrivalSubjectAdmitted) -> 
     ActionsVariablePresent { value: run_id } =>
       arrival_after_acquire(
         outcome: arrival_archive_slot_acquire(
-          // THE ARRIVAL INTERLOCK RIDES THE UNIT HOLD STORE'S DIRECTORY (its own store, sealed by its
-          // cohort): the path derives from gunbc.host.managed_host_unit_hold's declaration under
-          // gunbc.host_state_root's ONE tree -- no literal is repeated here.
           root: unit_hold_store_path(tree: host_state_tree()),
           subject: subject,
           owner: join(["arrival/", subject.host as String, "/", run_id], "") as DurableHoldOwnerRef,
-          // The same run id the owner is minted from: it is what lets the interlock tell "somebody else
-          // is inside the door" from "this run re-ran while still holding the slot".
           self_run_id: run_id,
-          // Production liveness is the DECLARED github GET, passed EXPLICITLY (no default to fall into a test
-          // value): the acquire reads the holder's run status through the same declared op the fold uses.
           live_reader: arrival_holder_run_liveness,
         ),
         body: fn() {
@@ -255,49 +235,11 @@ fn arrival_converge_under_archive_interlock(subject: ArrivalSubjectAdmitted) -> 
   }
 }
 
-// ============================================================================================
-// PXE 1d-b: THE ARRIVAL DOOR, generic over the arrival population. One run of this door takes
-// the admitted unit from unobserved to a folded arrival prefix: it fetches the accessor secret
-// through the subject's own WIF, runs the authenticated IPMI census (LAN print, user list,
-// channel getaccess -- the three reads that spend the controller's lockout budget, gated BEFORE
-// the first budget-spending one against the controller's own served threshold), reads the
-// Redfish ServiceRoot / AccountService / Managers / Accounts collection and each listed account,
-// prints the FRU, commits EVERY response through the content-addressed evidence store and reads
-// it back, mints the live BmcAccountStateObservation beside the FRU capture read back from the
-// store, and folds through the unit's own producer -- which stops at the PriorLifeBoundary with
-// the typed no-carriers cause until the live prior-life archive read (PXE 1d-c) commits and
-// reads back this controller's records. The observation and the fold's stop are BOTH the
-// deliverable: the fold consumes bmc.reading only after the boundary, so the door produces and
-// commits the observation before the fold and records it beside the refusal.
-// No path bypasses the store; commit_captured_response is the only BmcSuppliedResponse producer;
-// the password reaches the ops only through the 0600 file of gunbc.auth.private_secret_file's
-// bracket -- never argv, never a log, never the evidence tree; no published-credential probe
-// anywhere: the published account is derived from the fleet's own firmware-factory rule and
-// located in this run's census, never tested. Facts are derived, not rowed: endpoint and board
-// from the row's fleet BMC binding, firmware from THIS run's Manager read, the credential policy
-// by (board, observed firmware) refusing when the catalog carries none, and the managed and
-// published user ids from THIS run's own census.
-// ============================================================================================
 
-
-// THE BYTES THE SKIN READ THROUGH THE STORE, one per controller read, plus the paths the ops
-// authenticated with and the observer clock, attempt and resolved secret version the observation
-// is stamped with. Every response here is the bytes READ BACK from the content-addressed store:
-// the kernel never sees an in-memory response that skipped the store.
-// THE ALTRAD8UD PRIOR-LIFE FLEET BINDINGS the live archive read walks: the manager's LogServices
-// collection and the audit log service's served Id, and the VirtualMedia parent under that manager.
-// The chassis id is the single authority extdeps.boards.asrock_rack.asrock_altrad8ud_redfish_chassis_id.
-// These are READ-ONLY paths: the archive lane issues no write op of any kind.
 data altrad8ud_prior_life_log_services_path: NonEmptyStr = "/redfish/v1/Managers/bmc/LogServices"
 data altrad8ud_prior_life_audit_service_id: NonEmptyStr = "Audit"
 data altrad8ud_prior_life_manager_id: NonEmptyStr = "bmc"
 
-// WHAT THE LIVE PRIOR-LIFE READ OBSERVED, carried out of the credential brackets beside the captures it
-// was read with. The wet door has ONE arm here and NO dry fallback: a mint that stopped at an
-// authenticated refusal, or failed a read, refuses the run with its typed cause. A dry archive standing
-// in for a controller that was never read would FORGE the standing BmcSecure requires. The dry world is
-// selected by a typed reason on a caller that has no BMC at all -- never as a fallback at this call site.
-// (smart-crane-730, 2026-11-15.)
 type ArrivalLivePriorLife
   = LiveFacts { facts: LivePriorLifeFacts }
   | LiveStoppedOnAuthRefusal { stop: LiveCaptureStop, rows: List<LiveCarrierRow> }
@@ -305,12 +247,7 @@ type ArrivalLivePriorLife
 
 type ArrivalRunCaptures {
   census_text: String
-  // THE ACCESSDISCOVER: this run's Manager GET read-back bytes. The firmware fact is decoded from
-  // THESE bytes every run (never a row literal, never a second disk read).
   manager_body: String
-  // The channel-access response is an artifact of the run: committed, read back, and
-  // carried for observability. The assembler takes channel members from the fleet
-  // binding, not from these bytes, and the door does not pretend otherwise.
   channel_access_text: String
   lan_print_text: String
   service_root_body: String
@@ -324,30 +261,15 @@ type ArrivalRunCaptures {
   observation_time: EpochMs
   attempt: AttemptIdentity
   credential_epoch: Int
-  // The qualified subject the observation is made about: the skin binds it from the admitted
-  // subject's qualification record; the witness binds its fixture subject. The kernel never
-  // mints qualification -- it has no field to mint one into.
   observation_subject: MachineIntakeSubject
-  // The channel the census, getaccess and LAN reads were taken on. The SKIN chooses it from the
-  // unit row's grounded channel roster; a witness supplies its fixture channel. The kernel stamps
-  // the census, the channel member and the captures with it -- it is an environmental choice, not
-  // a fact about accounts.
   census_channel: IpmiChannelNumber
-  // Store paths of the channel-info bytes that grounded the roster, committed like every response.
   channel_info_store_paths: List<NonEmptyStr>
   prior_life: ArrivalLivePriorLife
 }
 
-// HOW LONG THE DOOR WAITS on one readonly BMC read: ONE workflow-policy decision, typed as a
-// duration, consumed by every ipmitool and Redfish read and rendered to the wire string only at
-// the transport boundary (DESIGN.md interface_realization_policy: policy must not leak into argv
-// as literals; std.measure::Second is the unit discipline the wire strings belong downstream of).
 type ArrivalReadPolicy {
-  // How long one ipmitool read may run before the tool terminates it.
   deadline: Second,
-  // How long past the deadline before the tool escalates to a kill.
   kill_after: Second,
-  // How long one Redfish GET may run.
   redfish_max_seconds: Second,
 }
 
@@ -365,13 +287,6 @@ fn arrival_kill_after_text() -> NonEmptyStr {
   join([nat_to_decimal_string(second_count(arrival_read_policy.kill_after)), "s"], "") as NonEmptyStr
 }
 
-// THE COUNTED CENSUS OPS IN ONE PLACE (review 94457): the operations that authenticate as the
-// managed account and can therefore PRESENT THE PASSWORD and spend the served Bad Password
-// Threshold. The budget gate counts THIS list and the census issues its reads FROM it -- adding,
-// removing or moving a counted read changes this list alone, and both the gate and the reads
-// follow automatically (gunbc.design_argument::single_authority: no second place restates the
-// count; gunbc.design_argument::fail_closed: a new op without its arms below is a compile error,
-// never a silent off-by-one against a hand-typed number).
 type ArrivalCountedCensusOp
   = CountedUserListOp
   | CountedChannelGetAccessOp
@@ -401,8 +316,6 @@ fn arrival_counted_ops_are_equal(a: ArrivalCountedCensusOp, b: ArrivalCountedCen
   }
 }
 
-// Issue one counted op. The op result is copied into plain fields because an operation's output
-// record is not a nameable type (same discipline as arrival_probe_channel).
 fn arrival_issue_counted_op(op: ArrivalCountedCensusOp, host: NonEmptyStr, managed_account: NonEmptyStr, password_file: NonEmptyStr, channel: NonEmptyStr) -> ArrivalCountedCensusOutput {
   match op {
     CountedUserListOp => {
@@ -431,9 +344,6 @@ fn arrival_redfish_max_seconds_text() -> NonEmptyStr {
   join([nat_to_decimal_string(second_count(arrival_read_policy.redfish_max_seconds)), "s"], "") as NonEmptyStr
 }
 
-// THE RUN'S OUTCOME. The fold's boundary stop is a SUCCESS of this run: the observation was
-// minted and the FRU committed beside the refusal; the receipt the skin prints says the stop is
-// not a convergence. Every other refusal names its typed cause.
 type ArrivalWetRunRecord
   = ArrivalRunRefused { reason: NonEmptyStr }
   | ArrivalRunObserved {
@@ -443,18 +353,9 @@ type ArrivalWetRunRecord
       published_user: IpmiUserId,
       policy: BmcCredentialPolicyRow,
       verdict: ArrivalPrefixVerdict,
-      // The gap the boundary stop leaves open, stated as the condition that dissolves it.
       dissolution: DissolutionCondition,
     }
 
-// THE PURE KERNEL. Given the run's store-read-back bytes and the in-band read the skin took, it
-// derives every fact the fold consumes -- endpoint and board from the row's fleet BMC binding,
-// the firmware from THIS run's Manager read, the credential policy by (board, observed firmware)
-// refusing when the catalog carries none, the managed and published user ids from THIS run's
-// census -- mints the observation beside the FRU capture, and folds through the unit's own
-// producer. Nothing here reads a controller or a file.
-// THE CAUSE CARRIERS: the door's refusal names the assembler's located cause, never a collapsed
-// diagnosis (fail_closed: every path fails with a typed, LOCATED diagnostic).
 fn arrival_capture_refusal_text(cause: BmcAccountStateCaptureRefusal) -> String {
   match cause {
     UserAccessRowsUndecodable { detail: detail } => concat("UserAccessRowsUndecodable: ", detail as String)
@@ -515,9 +416,6 @@ fn arrival_wet_prefix_record(
           match arrival_federation_pair_for_host(unit) {
                 Absent => ArrivalRunRefused { reason: "no arrival federation pair names this unit, so there is no accessor lane" as NonEmptyStr }
                 Present { value: pair } => {
-                  // The accessor's standing is enforced ABOVE the skin's secret traffic by the
-                  // gate match there; the kernel receives the gate's own ref as an input, so a
-                  // run can only be folded against a cited version (review 94085).
                     let endpoint = BmcControllerEndpoint { host: binding.bmc.host }
                     let board = BoardAuthorityRef { subject: row.platform }
                 match arrival_named_census_read(text: captures.census_text, channel: captures.census_channel) {
@@ -526,8 +424,6 @@ fn arrival_wet_prefix_record(
                   IpmiNamedCensusUnreadable { detail: detail } =>
                     ArrivalRunRefused { reason: concat("the census response is unreadable: ", detail as String) as NonEmptyStr }
                   IpmiNamedCensusAccepted { rows: census_rows } => {
-                    // THE MANAGED FACT, DERIVED: the census the run read names the accessor's
-                    // account exactly once. Nothing downstream re-reads or re-guesses it.
                     let managed_rows = census_rows.filter(r => (r.name as String) == (row.managed_account as String))
                     if managed_rows.length() != 1 {
                       return ArrivalRunRefused { reason: "this run's census does not name the accessor's account exactly once, so the managed fact cannot be derived; the door refuses rather than guess a user id" as NonEmptyStr }
@@ -536,9 +432,6 @@ fn arrival_wet_prefix_record(
                       Present { value: managed_row } => managed_row
                       Absent => ArrivalRunRefused { reason: "unreachable: the managed census match was checked to be exactly one" as NonEmptyStr }
                     }
-                    // THIS RUN'S AccessDiscover: the same fail-closed Manager reader the committed
-                    // fold uses, driven by the row. The firmware is read from the capture every
-                    // run; nothing here is a rowed firmware literal.
                     let manager_read = current_manager_read_of(
                       content: captures.manager_body,
                       expected_sha256: row.manager_capture_sha256,
@@ -562,9 +455,6 @@ fn arrival_wet_prefix_record(
                             ArrivalRunRefused { reason: concat("AccessDiscover has no carrier for the firmware fact: ", discriminator as String) as NonEmptyStr }
                           FamilyObserved { family: family } => {
                             let firmware = BmcFirmwareReleaseIdentity { family: family, raw_version: observed_manager.firmware_version as NonEmptyStr, semantic_version: none }
-                            // THE PUBLISHED FACT, DERIVED: the retired shared credential is what
-                            // this controller's family names as its factory-published account,
-                            // and the same census carries its id. Never probed, never rowed.
                             let published_name = bmc_firmware_factory_account(family: family)
                             let published_rows = census_rows.filter(r => word_equals_any(word: r.name as String, forms: [published_name as String]))
                             if published_rows.length() != 1 {
@@ -574,10 +464,6 @@ fn arrival_wet_prefix_record(
                               Present { value: published_row } => published_row
                               Absent => ArrivalRunRefused { reason: "unreachable: the published census match was checked to be exactly one" as NonEmptyStr }
                             }
-                            // THE CENSUS IS ALL-OR-NOTHING (review 94099): a served account body
-                            // that fails to decode is a TYPED REFUSAL, never a dropped row -- a
-                            // census missing an account would let the fold reason on a false
-                            // reading of which accounts exist. Counted, located, refused early.
                             let account_verdicts = captures.account_bodies.map(body => redfish_account_entry_from_body(body: body, managed_name: row.managed_account as String))
                             let unreadable_accounts = account_verdicts.filter(v => match v { AccountEntryUnreadable { detail: _why } => true AccountEntryRead { entry: _e } => false })
                             if unreadable_accounts.length() != 0 {
@@ -599,15 +485,6 @@ fn arrival_wet_prefix_record(
                                   published_break_glass: managed_reference,
                                   policy: machine_qualification_policy(admits: ProdRisk),
                                 }
-                                // THE FACTS ARE DERIVED, NOT ROWED: whether the break-glass generation
-                                // is the published password is what the policy row's factory-login
-                                // behaviour says (a forced-change row means the rotation left the
-                                // factory password; an accepted row means it is still live and its
-                                // retirement would retire nothing; unmeasured refuses -- the door does
-                                // not assert what it cannot know), and the served credential surfaces
-                                // are the row's grounded shared store -- the same rule the authorized
-                                // supplied-transport witness applies ("every surface the controller
-                                // serves, per its grounded policy row").
                                 let generation_claim: Bool? = match policy.factory_login {
                                   FactoryLoginAccepted { evidence: _evidence } => Present { value: true }
                                   FactoryLoginForcesPasswordChange { requirement: _requirement, evidence: _evidence } => Present { value: false }
@@ -655,11 +532,6 @@ fn arrival_wet_prefix_record(
                                   LiveReadRefused { cause: cause } =>
                                     ArrivalRunRefused { reason: concat("the live account-state read refused at the credential-policy admission: no served policy carries this run's observed firmware, and the door refuses rather than probe with the published credential -- ", arrival_supplied_read_refusal_text(cause: cause)) as NonEmptyStr }
                                   LiveReadMinted { observation: observation } => {
-                                    // THE FRU SECOND SOURCE, through the store: the bytes are the
-                                    // read-back the skin proved against the content address; the
-                                    // row is keyed by their digest and attributed to the bound
-                                    // controller the fleet names; minting is the very arm the
-                                    // committed row-keyed reader takes.
                                     let fru_row = BmcFruCaptureRow {
                                       unit: row.unit,
                                       capture_path: captures.fru_store_path,
@@ -673,23 +545,10 @@ fn arrival_wet_prefix_record(
                                       BmcFruCaptureRefused { gap: _ } =>
                                         ArrivalRunRefused { reason: "the FRU bytes read back from the store do not decode an identity-grade board area: IdentityBindProvisional has no second source and the door refuses rather than bind a serial on one reading" as NonEmptyStr }
                                       BmcFruCaptureObserved { observation: board } => {
-                                        // THE ONE MINT FOR AN IN-BAND UNIT'S IDENTITY INPUTS, in the
-                                        // module that owns the sealed type: the door contributes the
-                                        // FRU slot from the bytes IT committed and read back through
-                                        // the store; the mint reads the in-band board identity from
-                                        // the unit's committed capture row itself (no hand-supplied
-                                        // bytes) and derives the bound-unit keys, with the typed
-                                        // SMBIOS absence and its obligation carried inside.
                                         let inputs = altrad8ud_identity_bind_inputs_with_fru(
                                           unit: row.unit,
                                           fru: identity_fru_slot_of(read: fru_mint),
                                         )
-                                        // THE LIVE ARM, the door's only prior-life arm: the captures read
-                                        // inside this run's own credential brackets, and the store's
-                                        // read-back of the archive body this module re-derives. There is
-                                        // no dry world beside it -- a controller that was never read
-                                        // cannot be archived, and archiving one that was not read would
-                                        // forge the standing BmcSecure requires.
                                         match captures.prior_life {
                                           LiveFacts { facts: facts } => {
                                             let verdict = converge_arrival_through_bmc_secure(
@@ -708,12 +567,6 @@ fn arrival_wet_prefix_record(
                                               },
                                               locked: none,
                                             )
-                                            // THE STANDING OBLIGATION ON THIS ARM (inhabitance): the mock
-                                            // cases in prior_life_capture_live_witness prove the ROUTE and
-                                            // the REFUSALS. They were written from this controller family's
-                                            // documented surfaces, NOT transcribed from a capture of srv15's
-                                            // own controller, so the first live srv15 arrival is the check
-                                            // that its answers have this shape.
                                             ArrivalRunObserved {
                                               observation: observation,
                                               fru_read: fru_mint,
@@ -750,45 +603,12 @@ fn arrival_wet_prefix_record(
   }
 }
 
-// Commit one response to the content-addressed store. The retain itself writes, hashes and reads
-// back through the store's own machinery; a mismatch is a refusal here, not a retry.
 fn arrival_retain_response(root: FilePath, bytes: String) -> PrivateEvidenceBytesRetention {
   retain_private_evidence_bytes_detailed(root: root, bytes: bytes)
 }
 
-// The candidate channel numbers the readonly roster probes run over: ipmitool's channel-info space
-// on this class of controller; the candidate SET is only ever a probe list -- no number in it means
-// anything until the channel's own bytes say 802.3 LAN.
 data arrival_candidate_channel_numbers: List<IpmiChannelNumber> = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 
-// THE DOOR'S OWN IPMI LEGS IN ONE PLACE, for the reason gunbc.machine_intake.prior_life_capture_live
-// declares its own (gunbc.design_argument::single_authority), and named by the run that needed it:
-// 44249358201 put this door's CI step on a hand-picked figure, paid ~107 s of load plus 80 s of frontend
-// plus 4 s of normalize, and was killed with reconcile still open -- zero contact with the controller.
-// A consumer that wants the door's wall folds these rows instead of typing a number:
-//   * ONE ChannelInfo probe per candidate channel. The walk stops at the first channel whose bytes say
-//     802.3 LAN, so the walk's UPPER bound is the whole candidate list (arrival_candidate_channel_numbers).
-//   * ONE LanPrint: the read of the controller's SERVED bad-password threshold, which the roster refuses
-//     to assume (the refusal text at the threshold read names it "ipmi.LanPrint").
-//   * ONE call per counted census op: the map at arrival_counted_census_ops.map issues exactly that list,
-//     and it is the same list the lockout gate counts -- so a leg added to the census is counted against
-//     the lockout AND against the wall, from one row.
-// Each call is bounded by the pair the door itself passes as argv (arrival_read_policy): ipmitool's
-// --deadline plus --kill-after, the wall past which the transport kills the tool, so the retry bound
-// INSIDE the tool cannot extend the wall.
-// The door issues exactly one IPMI call outside the channel walk and the census: the managed account's
-// own lan print, bound to `lan` inside arrival_wet_read_account_state, whose refusal
-// ARRIVAL WET LAN PRINT INCOMPLETE is the only thing that can stop the run after it. This row is that
-// call's single home in the budget: a hand-maintained roster is the weakness the review named, so the rule
-// here is that an IPMI call counts IF AND ONLY IF it has a row in one of the three lists the fold reads --
-// arrival_candidate_channel_numbers (the walk's upper bound), this list, or arrival_counted_census_ops (the
-// map the census issues its calls FROM, so census calls cannot drift). A fourth kind of call added to the
-// door without a row here makes the fold too small, and the fold IS the shipped figure now: the operator's
-// ruling gunbc.design_ruling srv15_arrival_converge_step_raised_to_21_minutes authorizes the step's 21
-// minutes and the job's 51 (the ban ci_job_budgets_closed_to_growth required that row), so this roster is a
-// budget, not documentation. The pairing claim
-// test.claim.fleet.fleet_converge_arrival_step_budget_witness the_shipped_raise_carries_its_ledger_row
-// refuses a shipped figure whose ruling row has been removed or re-pointed.
 data arrival_threshold_read_legs: List<NonEmptyStr> = ["ipmi.LanPrint"]
 
 fn arrival_ipmi_leg_bound() -> Second {
@@ -801,38 +621,22 @@ fn arrival_wet_ipmi_legs_bound() -> Second {
   second(count: per_call * calls)
 }
 
-// THE hpm CHECK LEG'S BUDGET ENTRY: one controller round trip with the door's read walls, bounded
-// by the SAME arm as every other ipmitool leg -- an independent bound would let the roster and the
-// fold drift (the rule behind arrival_wet_ipmi_legs_bound, extended to this leg). It is not an
-// ipmi census leg: it enters the step fold as its own phase
-// (fleet_converge_arrival_converge_step_timeout_minutes) so the census pairing claim keeps counting
-// exactly the door's census legs.
 fn arrival_hpm_check_leg_bound() -> Second {
   arrival_ipmi_leg_bound()
 }
 
-// The retained artifact's path: under THIS unit's evidence root, keyed by the run, so a rerun
-// cannot read back a previous attempt's table (the boot lane's run-keyed-name lesson).
 fn arrival_wet_hpm_check_path(evidence_root: FilePath, run_wire: NonEmptyStr) -> NonEmptyStr {
   concat(evidence_root as String, concat("/hpm-check-", run_wire as String)) as NonEmptyStr
 }
 
-// The transport arm's refusal, in this lane's words (never routed through the boot lane's
-// classifier: the arrival refusals stay distinct and located, and a wrong answer here would send
-// the operator to inspect the wrong component).
 fn arrival_wet_hpm_check_refusal(host: NonEmptyStr, at: NonEmptyStr, exit_code: Int, transport_stderr: String, retained_path: NonEmptyStr) -> NonEmptyStr {
   join(["ARRIVAL WET HPM CHECK REFUSED: hpm check was not read at ", at as String, " against controller ", host as String, " (exit ", to_string(exit_code), "): ", transport_stderr, " -- the table was not retained at ", retained_path as String, "; the run is refused before the census reference commits"], "") as NonEmptyStr
 }
 
-// The retention arm's refusal (review 96635's rule for this lane): the controller ANSWERED, so the
-// only fault to name is the local write. No controller exit code is claimed; the endpoint is not
-// blamed.
 fn arrival_wet_hpm_retention_refusal(at: NonEmptyStr, retained_path: NonEmptyStr, write_error: String) -> NonEmptyStr {
   join(["ARRIVAL WET HPM RETENTION REFUSED: the controller answered; the hpm table could not be retained at ", retained_path as String, " (", at as String, "): ", write_error, " -- the run is refused until the evidence file can be written"], "") as NonEmptyStr
 }
 
-// A roster probe result carried with the channel number it answered: the op result is copied into
-// plain fields because an operation's output record is not a nameable type.
 fn arrival_probe_channel(host: NonEmptyStr, managed_account: NonEmptyStr, password_file: NonEmptyStr, number: IpmiChannelNumber) -> ChannelProbeReading {
   let probe = diagnostic.ipmi.Tool.ChannelInfo(bmc_host: host, username: managed_account, password_file: password_file, channel: to_string(number) as NonEmptyStr, deadline: arrival_deadline_text(), kill_after: arrival_kill_after_text(), cipher_suite_argv: ipmi_cipher_suite_argv(suite: none), retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()))
   ChannelProbeReading { number: number, stdout: probe.stdout, transport_stderr: probe.transport_stderr, success: probe.success }
@@ -844,10 +648,6 @@ type ChannelProbeReading {
   success: Bool
 }
 
-// Whether one failed roster probe's output is the controller REFUSING THE MANAGED CREDENTIAL
-// (RAKP 2 HMAC invalid / Unauthorized name / Insufficient privilege) -- the single shared vendor-line
-// classification (extdeps.bmc.ipmi_session, review 93445). A session that never came up says NOTHING
-// about the credential and is NOT a refusal of it.
 fn arrival_roster_probe_is_credential_refusal(output: String) -> Bool {
   match ipmi_session_failure(output: output) {
     Present { value: IpmiSessionAuthRefused } => true
@@ -855,13 +655,6 @@ fn arrival_roster_probe_is_credential_refusal(output: String) -> Bool {
   }
 }
 
-// THE ROSTER, probed under a STOP RULE (review 94226): channel-info probes authenticate, and each
-// REFUSED attempt spends exactly one unit of the controller's bad-password lockout budget (the ops
-// pin -R 1 -N 1). The roster therefore walks the candidates one at a time and STOPS at the first
-// probe the controller refused on credential grounds, so at most ONE failed attempt is spent before
-// the lockout gate reads the served threshold -- a stale secret cannot walk 15 failures onto the
-// managed account. Successful logins spend no threshold; an unestablished session is transport and
-// does not stop the walk.
 type ArrivalRosterOutcome =
   ArrivalRosterComplete { probes: List<ChannelProbeReading> }
   | ArrivalRosterCredentialRefused { after: IpmiChannelNumber, probes: List<ChannelProbeReading> }
@@ -907,10 +700,6 @@ fn arrival_read_back_retained(root: FilePath, reference: PrivateEvidenceRef) -> 
   }
 }
 
-// Projection of the per-account verdicts onto the census rows. THE REFUSAL IS THE CALLER'S
-// (kernel guard above): this projection is reached only when EVERY verdict decoded, so the
-// Unreadable arm below is kept for totality and is unreachable in a run that proceeds -- a
-// dropped account without refusal is review 94099's failure, witnessed against.
 fn arrival_account_entries(verdicts: List<RedfishAccountEntryVerdict>) -> List<BmcRedfishAccountCensusEntry> {
   match first(verdicts) {
     Absent => []
@@ -922,12 +711,6 @@ fn arrival_account_entries(verdicts: List<RedfishAccountEntryVerdict>) -> List<B
   }
 }
 
-// The observation-subject digests are RUN BINDINGS, not provenance claims: they bind the
-// observation to the exact Manager and census bytes this run read back from the store.
-
-// The LAN census members the fleet binding grounds for this unit: the bound
-// static address is the one fact that says which IPv4 the channel serves, and
-// an unbound network contributes NO member rather than a guessed one.
 fn arrival_lan_members(row: ArrivalUnitCaptureRow, channel: IpmiChannelNumber) -> List<IpmiChannelCensusMember> {
   match row.controller_network {
     BmcNetworkObservedStatic { address: address, prefix: _prefix, gateway: _gateway, link: _link, basis: _basis } => [ipmi_lan_channel_member(channel: channel, medium: IpmiMedium8023Lan, address: address)]
@@ -936,16 +719,6 @@ fn arrival_lan_members(row: ArrivalUnitCaptureRow, channel: IpmiChannelNumber) -
   }
 }
 
-// The credential epoch the reference binds: the resolved secret version's own
-// number, the digits after the final slash of the projected version id. The door
-// does not invent an epoch; the version that was read IS the epoch.
-// The reading is typed, and its refusal is a value the caller surfaces. An `Int`
-// position is inhabited only by an `Int` (the declared-type wall, PR #16699), so a
-// refusal has no lawful exit through one -- the old body returned a ProcessExit
-// carrier there, which is what the compiler refused at this line. The refusal is
-// returned instead, and the door's wet skin, the position already declared to end a
-// process, surfaces it. It is also read BEFORE the secret brackets open, so a
-// version id with no version number places neither a netrc nor a password file.
 type ArrivalEpochReading
   = ArrivalEpochRead { epoch: Int }
   | ArrivalEpochVersionEmpty { version: NonEmptyStr }
@@ -964,12 +737,6 @@ fn arrival_epoch_from_version(version: NonEmptyStr) -> ArrivalEpochReading {
   }
 }
 
-// THE WET SKIN. Admit, WIF and the archive interlock gate everything above it (unchanged). Below:
-// the accessor secret through the subject's own WIF; the managed password and the netrc placed by
-// gunbc.auth.private_secret_file brackets and torn down by them (the password never reaches argv,
-// a log, or the evidence tree); the lockout-budget gate BEFORE the first budget-spending op; the
-// controller reads; and every response committed to the store and READ BACK before the kernel
-// sees a byte. The boundary stop exits 0 with the receipt; any earlier refusal exits nonzero.
 fn arrival_run_wet_after_hold(subject: ArrivalSubjectAdmitted, run_wire: NonEmptyStr) -> ProcessExit
   uses fs: std.resources.Filesystem
 {
@@ -980,14 +747,6 @@ fn arrival_run_wet_after_hold(subject: ArrivalSubjectAdmitted, run_wire: NonEmpt
         Absent => exit_failure(reason: "ARRIVAL WET NO BMC BINDING: the fleet names no server BMC binding for this unit; its door runs from committed captures, not live reads")
         Present { value: binding } => {
           let host = binding.bmc.host
-          // THE FIVE-STAGE CREDENTIAL RULE IS THE SHARED BRACKET (gunbc.auth.managed_accessor_credential),
-          // implemented once and called by both lanes: pair row, THE pin gate (an uncited standing yields no
-          // ref and the operator is handed the citation obligation -- reviews 94066, 94085), the job's own
-          // token source, the Secret Manager read, and the 0600 password-file bracket, each refused typed
-          // and located. The netrc binding is arrival's own and opens inside the credential bracket.
-          // The epoch reading (#16717 class, site 1 of 2, #16736) is handled HERE, before any bracket
-          // this lane opens: a version id with no version number surfaces as a typed, located refusal
-          // naming the version, and never reaches arrival_run_wet_gated's Int parameter.
           match with_managed_accessor_credential(
             host: subject.host,
             file_name: "arrival-bmc-managed-password" as PathSegment,
@@ -1019,20 +778,12 @@ fn arrival_run_wet_after_hold(subject: ArrivalSubjectAdmitted, run_wire: NonEmpt
   }
 }
 
-// THE WET BODY, inside the credential brackets. The census operations count against the
-// controller's bad-password lockout, so the served threshold is read FIRST and the run refuses
-// before spending any attempt when the budget cannot carry the counted operations. Every response
-// commits through the private evidence store and is read back from it; no read reaches the kernel
-// by any other path. The password travels only in the bracket's 0600 file -- never argv, never the
-// environment, never a log -- and the netrc only in the bracket's own file.
 fn arrival_run_wet_gated(row: ArrivalUnitCaptureRow, binding: ServerBaseboard, host: NonEmptyStr, netrc: NetrcBinding, password_file: NonEmptyStr, credential_epoch: Int, subject: ArrivalSubjectAdmitted, run_wire: NonEmptyStr, accessor: SecretRef) -> ProcessExit
   uses fs: std.resources.Filesystem
 {
   let host_tree = host_state_tree()
   let evidence_root = concat(unit_hold_store_path(tree: host_tree), "/arrival-evidence") as FilePath
   let netrc_path = netrc.path as String
-  // THE CHANNEL ROSTER: candidate channels answer channel info; only channels whose medium is
-  // 802.3 LAN enter the census. The roster bytes are committed like every other response.
   let roster = arrival_probe_roster(host: host, managed_account: row.managed_account, password_file: password_file, numbers: arrival_candidate_channel_numbers)
   let roster_probes = match roster {
     ArrivalRosterCredentialRefused { after: refused_after, probes: refused_probes } => {
@@ -1055,13 +806,6 @@ fn arrival_run_wet_gated(row: ArrivalUnitCaptureRow, binding: ServerBaseboard, h
     Present { value: paths } => paths
     Absent => exit_failure(reason: "ARRIVAL WET ROSTER STORE REFUSED: a channel-info response did not commit to the evidence store")
   }
-  // THE BUDGET GATE, before any COUNTED census attempt: the served Bad Password Threshold must
-  // leave room for the counted census operations -- the very list the census below issues FROM
-  // (arrival_counted_census_ops), so the gate and the reads cannot drift apart.
-  // The roster above authenticates but is not counted: successful logins spend no threshold, and
-  // its stop rule caps spent FAILED attempts at one before this gate reads the served threshold
-  // with the managed account's own lan print (review 94226: the gate sits after at most one
-  // possible failure, never after fifteen).
   let lan = diagnostic.ipmi.Tool.LanPrint(bmc_host: host, username: row.managed_account, password_file: password_file, channel: census_channel_text, deadline: arrival_deadline_text(), kill_after: arrival_kill_after_text(), cipher_suite_argv: ipmi_cipher_suite_argv(suite: none), retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()))
   if !lan.success {
     return exit_failure(reason: "ARRIVAL WET LAN PRINT INCOMPLETE: the managed-account lan print did not complete; refusing before the budget-spending census")
@@ -1085,9 +829,6 @@ fn arrival_run_wet_gated(row: ArrivalUnitCaptureRow, binding: ServerBaseboard, h
       return exit_failure(reason: concat("ARRIVAL WET LOCKOUT UNMODELED: ", r as String))
     }
   }
-  // THE COUNTED READS, issued FROM the one ops list: each authenticates as the managed account
-  // through the bracket's password file only (no published-credential probe, ever), and the budget
-  // gate above counted this same list.
   let counted_outputs = arrival_counted_census_ops.map(op => arrival_issue_counted_op(op: op, host: host, managed_account: row.managed_account, password_file: password_file, channel: census_channel_text))
   if counted_outputs.filter(o => !o.success).length() > 0 {
     return exit_failure(reason: "ARRIVAL WET COUNTED READ INCOMPLETE: a counted census read did not complete; nothing partial is committed")
@@ -1110,17 +851,6 @@ fn arrival_run_wet_gated(row: ArrivalUnitCaptureRow, binding: ServerBaseboard, h
       return exit_failure(reason: "ARRIVAL WET COUNTED READ LOST: the ops list no longer yields the fru print -- list and reads have forked")
     }
   }
-  // THE FIRMWARE READING AS AN ARRIVAL OBSERVATION (smart-crane-730 ruling): the controller's
-  // `hpm check` table is read at THIS unit's endpoint through the ONE shared transport
-  // (gunbc.machine_intake.bmc_firmware_hpm_read -- the same function the boot lane calls), inside
-  // the same held slot and the same credential brackets, with the door's own read-policy walls and
-  // the shared retry bound. It is a READ-ONLY leg: it never mints a firmware fact into the
-  // qualification carrier -- those facts stay in the Manager Redfish carrier below -- and its
-  // product is the retained table file under this unit's evidence root, which the follow-up
-  // evidence PR commits with an EvidenceRef after the live run (the mtcollins1 precedent).
-  // Every arm terminates here: Ok records, the other two refuse typed and located, and the
-  // retention arm never passes through an ipmitool cause classifier, so a local write failure is
-  // never blamed on the controller (review 96635's rule, kept per-lane).
   let hpm_check_path = arrival_wet_hpm_check_path(evidence_root: evidence_root, run_wire: run_wire)
   let _ = match bmc_hpm_check_transport(
     controller_host: host,
@@ -1155,7 +885,6 @@ fn arrival_run_wet_gated(row: ArrivalUnitCaptureRow, binding: ServerBaseboard, h
   if account_gets.filter(g => !g.success).length() > 0 {
     return exit_failure(reason: "ARRIVAL WET ACCOUNT READ INCOMPLETE: a per-account GET did not complete; the census would be partial")
   }
-  // COMMIT EVERY RESPONSE, then read each back -- the store is the only path to the kernel.
   let census_ref = match arrival_retain_response(root: evidence_root, bytes: user_list_stdout) {
     PrivateEvidenceBytesRetained { ref: r } => r
     _ => {
@@ -1265,12 +994,6 @@ fn arrival_run_wet_gated(row: ArrivalUnitCaptureRow, binding: ServerBaseboard, h
     }
   }
   let attempt_value = concat("arrival-attempt-", run_wire as String) as NonEmptyStr
-  // THE LIVE PRIOR-LIFE ARCHIVE READ, inside the same held slot and the same credential brackets as the
-  // census: every carrier the platform's PriorLifePolicy row requires is read from THIS controller with
-  // the managed account over the -f password file and netrc these brackets minted; each response is
-  // committed to the evidence store and read back, and the archive body the fold will re-derive is
-  // committed here so the fold compares the store's OWN bytes against what it recomputes. The BMC clock
-  // carrier is decoded from the door's own GetManager read-back -- no second session is opened.
   let intake_subject = MachineIntakeSubject {
     subject: QualificationSubject {
       unit_key: UnitKey { kind: BoardUnitKey, value: row.unit as NonEmptyStr },
@@ -1307,8 +1030,6 @@ fn arrival_run_wet_gated(row: ArrivalUnitCaptureRow, binding: ServerBaseboard, h
           return exit_failure(reason: concat("ARRIVAL WET PRIOR-LIFE WRITE CLOCK UNREADABLE: ", d as String))
         }
       }
-      // The store's own read-back of the bytes we just retained. Absent means the store refused the
-      // read, and the fold's deadline rule refuses with it; an empty string NEVER stands in for it.
       let read_back = match arrival_read_back_each(root: evidence_root, bodies: [plan.body as String]) {
         Present { value: bs } => match first(bs) {
           Present { value: text } => Present { value: text as NonEmptyStr }
@@ -1412,4 +1133,3 @@ fn arrival_read_back_each(root: FilePath, bodies: List<String>) -> List<String>?
       }
   }
 }
-

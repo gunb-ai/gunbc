@@ -124,12 +124,30 @@ pub const INTEGRATION_CONCERN: DerivedRowRoster = DerivedRowRoster {
     roster_declaration: "integration_concern_roster",
 };
 
-pub const DERIVED_ROW_ROSTERS: [&DerivedRowRoster; 5] = [
+pub const PLAN_PIECE: DerivedRowRoster = DerivedRowRoster {
+    row_module: "gunbc.planning.piece",
+    row_dir_rel: "gunbc/planning/piece",
+    row_type: "Piece",
+    roster_module: "gunbc.planning.piece.roster",
+    roster_declaration: "piece_roster",
+};
+
+pub const PLAN_RESULT: DerivedRowRoster = DerivedRowRoster {
+    row_module: "gunbc.planning.result",
+    row_dir_rel: "gunbc/planning/result",
+    row_type: "Result",
+    roster_module: "gunbc.planning.result.roster",
+    roster_declaration: "result_roster",
+};
+
+pub const DERIVED_ROW_ROSTERS: [&DerivedRowRoster; 7] = [
     &RECURRING_FAILURE_MODE,
     &RUNG_DROP,
     &GUARANTEE_STALL,
     &LAYOUT_NAMESPACE_ROW,
     &INTEGRATION_CONCERN,
+    &PLAN_PIECE,
+    &PLAN_RESULT,
 ];
 
 /// The failure-mode ledger's parts, read by `rostered_row_join`'s file-to-roster join, which is
@@ -347,11 +365,6 @@ pub fn render_roster(roster: &DerivedRowRoster, names: &[String]) -> String {
     } = roster;
     let mut out = format!(
         "module {roster_module}\n\
-         \n\
-         // DERIVED from sibling files declaring a {row_type} row under their own stem. Do not\n\
-         // hand-edit. Membership is the directory filtered by declared type; order is the sorted\n\
-         // filename stem, which is the declaration name. An append is a new file in this\n\
-         // directory, never an edit here.\n\
          \n\
          import std.types {{ List }}\n\
          import {row_module} {{ {row_type} }}\n"

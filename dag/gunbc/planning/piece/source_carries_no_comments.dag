@@ -1,0 +1,24 @@
+module gunbc.planning.piece.source_carries_no_comments
+
+import gunbc.planning.piece { Piece, pid, minted, SourceIntentOwner, creates, seed_tests, native_tests }
+import gunbc.planning.piece.comment_guidance_is_one_authority { comment_guidance_is_one_authority }
+import gunbc.planning.piece.comment_uses_have_homes { comment_uses_have_homes }
+import gunbc.planning.piece.concerns_surface_where_code_is_edited { concerns_surface_where_code_is_edited }
+import gunbc.planning.piece.review_rejects_new_comments { review_rejects_new_comments }
+import gunbc.planning.piece.roadmap_items_cite_declarations { roadmap_items_cite_declarations }
+
+data source_carries_no_comments: Piece = Piece {
+  id: pid(s: "source-carries-no-comments"),
+  identity: minted(s: "rn_5CM43VXJ2NWLNZQWTOMTD6WP3I"),
+  owner: SourceIntentOwner,
+  name: "Source carries no comments",
+  produces: [creates(module_path: "test.claim.closing.source_carries_no_comments")],
+  delivers: [],
+  needs: [comment_guidance_is_one_authority.id, comment_uses_have_homes.id, concerns_surface_where_code_is_edited.id, review_rejects_new_comments.id, roadmap_items_cite_declarations.id],
+  checks: [
+    seed_tests(module_path: "test.claim.closing.source_carries_no_comments", anchor: "authored_comments_refuse_and_literal_slashes_parse"),
+    native_tests(module_path: "v2.test.claim.module_acquisition", anchor: "roadmap_comment_positions_are_refused"),
+    native_tests(module_path: "v2.test.claim.module_acquisition", anchor: "roadmap_literal_slashes_parse"),
+    native_tests(module_path: "v2.test.claim.module_acquisition", anchor: "authored_sources_refuse_comments"),
+  ],
+}

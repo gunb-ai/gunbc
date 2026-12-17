@@ -16,33 +16,6 @@ import product.fabric.supply { OfferQuote }
 import product.fabric.provider_route { ProviderRoute }
 import product.fabric.provider_admission { ProviderUsePermit }
 
-// An Attempt is one concrete try at a Work. Retries create attempts; they never
-// create new Work and never mutate a failed attempt back into a pending one.
-
-// Lineage is a typed reason rather than a counter, because the three reasons
-// an attempt exists have different authorization, different accounting and
-// different reuse rules, and a retry_count answers none of them.
-// InitialAttempt is the first try for a demand. InfrastructureRetry names the
-// prior attempt AND the receipt that classified the loss, so an attempt can
-// never claim infrastructure loss without evidence of it - the failure mode
-// that makes a real compile error retry forever is a classifier that discards
-// the termination reason. CapabilityEscalation is that same shape for a
-// DIFFERENT cause: the prior attempt reached a terminal result its resolved
-// model could not carry, and a more capable model takes the next try. It is a
-// sibling of InfrastructureRetry rather than an arm of one generic Retry
-// because the two differ in exactly the ways lineage exists to record --
-// authorization, accounting, and what the edge licenses you to conclude. An
-// infrastructure loss says nothing about the work; an escalation says the work
-// exceeded the capability that was tried, which is the single observation the
-// resident-model thesis is measured on, and collapsing the two would erase it.
-// Like InfrastructureRetry it names the prior attempt AND the receipt that
-// established the prior result, so an attempt can never claim escalation
-// without evidence of what it escalated from: merely resolving a more
-// expensive model after a cheaper one is a selection fact, not an escalation.
-// RequestedReexecution is a demand-driven rerun, which
-// is policy rather than infrastructure. An attempt carries no host and no
-// mutable status: the host lives on the ExecutionGrant, and the position in the run is
-// DERIVED from accepted receipts, never stored.
 type ExecutionAttemptLineage<P>
   = InitialAttempt { initiating_demand: FabricIdentity<P, DemandKey> }
   | InfrastructureRetry {
@@ -62,50 +35,12 @@ type Attempt<P> {
   created_at: Timestamp
 }
 
-// A resource claim is a quantity reserved against a conserved appropriation. The
-// money claim and the compute claims are the same shape at different magnitudes,
-// which is why one parameterized ledger serves both.
-
 type ReservationRef = NonEmptyStr where brand("ReservationRef")
 
-// THE EXECUTION LEASE IS ONE FENCE, not a bespoke record. It reuses std.durable_fence's
-// single Fence representation over std.durable_compare_and_set's CasGeneration, so an
-// execution lease is no longer its own idea of what a fence is. The duplicated
-// record this replaces carried an Int generation, which was a defect: the generation
-// of a durable slot is a CasGeneration everywhere else it is read (the cell grant, the
-// control plane, the exclusive hold), and holding an Int here forced a lossy Int
-// round-trip at every consumer that had to put it back into a slot generation -- and an
-// Int that is just "a number" invites the very confusion the fence exists to prevent.
-//
-// The fence's counter_scope is execution's OWN, set once by the constructor below and
-// not settable by a caller. That is what keeps the shared CasGeneration TYPE from
-// merging counters: an execution lease generation, a money epoch and a seat generation
-// are three counters that happen to share a representation. A caller cannot stamp a
-// seat's scope onto an execution lease, and a fence_verdict that met a foreign scope is
-// refused before its generation is ever compared.
-//
-// The claim names the EXACT reserved slice, not the host. Naming the host is
-// the defect that makes two admitted slices of one machine indistinguishable at the
-// fence, so a stale holder of one slice can invalidate a live holder of another.
-// Ownership and generation fencing come from std.temporal_effect HeldLease; what that
-// carrier does NOT supply is time - it has no timestamp and no expiry, and its stale
-// arm is a supplied observation rather than a verdict derived from a deadline. Lease
-// liveness is therefore new modeling that lands with the reservation ledger, and it is
-// stated here so no reader concludes from the presence of a generation that expiry is
-// already solved.
 type LeaseIdentity = ClaimedFence
 
-// The counter family execution's lease generation numbers within. Fixed here, never
-// supplied per call: no caller can mis-scope a lease. The per-attempt principal is
-// carried by the attempt's FabricIdentity and checked by fabric_identity_eq in
-// admit_receipt_for_grant, so it is deliberately NOT re-encoded into the fence -- "who
-// holds this" has one home (the attempt identity), and a fence facet filled with a
-// constant would advertise a holder check that could never fire.
 fn execution_fence_scope() -> FenceScope { "product.fabric.execution" as FenceScope }
 
-// THE ONE WAY TO MAKE AN EXECUTION LEASE. The scope is execution's own and is not a
-// parameter, so no caller can mis-scope a lease; the caller supplies only what genuinely
-// varies per lease: the resource or slot, the exact reserved claim, and the generation.
 fn execution_lease_identity(
   resource: NonEmptyStr,
   resource_fingerprint: ContentHash,
@@ -121,30 +56,14 @@ fn execution_lease_identity(
   }
 }
 
-// The resource or slot a lease names, for the consumers that key a cell or render a
-// receipt against it. Reading it through here keeps one meaning of the lease key.
 fn lease_resource(lease: LeaseIdentity) -> NonEmptyStr {
   (lease.fence.resource as String) as NonEmptyStr
 }
 
-// The lease generation as a plain count, for consumers that render or settle against an
-// integer (a JSON receipt, a money settlement). It is the SAME counter, projected; a
-// consumer must not reinterpret the CasGeneration itself.
 fn lease_generation_count(lease: LeaseIdentity) -> Int {
   fence_generation_count(fence: lease.fence)
 }
 
-// The ExecutionGrant is an authorization decision, not a bespoke fold. It projects into
-// std.access, whose AccessDecision is the only allow/deny result in the system.
-
-// There is deliberately no FabricGrantDecision of Allowed and Denied.
-// std.access is the one authorization kernel, its decision type is the only
-// allow/deny result, and every denial already carries a typed cause at
-// structured request coordinates. Minting a parallel decision sum here would
-// be the second authority DESIGN forbids, and it would immediately diverge:
-// one of the two would gain a refusal cause the other lacked. The positive
-// ExecutionGrant carrier below records what an admitted request produced; it is not a
-// second verdict.
 type FabricGrantAction =
   | ExecuteAttempt
 
@@ -159,6 +78,7 @@ type FabricGrantContext<P> {
   attempt: FabricIdentity<P, ExecutionAttemptKey>
   executor: P
   lease: LeaseIdentity
+  acquired_fence: Fence
   issued_at: Timestamp
   maximum_liability: MoneyAmountMicro
 }
@@ -171,13 +91,6 @@ type FabricGrantEvidence {
   principal_authority: ObservationReceiptRef
 }
 
-// THE PERMIT IS A FIELD OF THE GRANT, NOT A SIXTH OPAQUE RECEIPT. FabricGrantEvidence already
-// carries five ObservationReceiptRef rows the issuer does not interpret; a sixth string standing
-// beside them would be a positional convention where a sealed type already exists, which
-// product.fabric.provider_route ruled out for the route itself. The permit is the admission
-// decision's own carrier, so an auditor reading an ExecutionGrant alone can re-derive the
-// admitting posture revision, the route-facts revision and the route without consulting the
-// candidate that produced it.
 type ExecutionGrant<P> {
   id: FabricIdentity<P, GrantKey>
   object: FabricGrantObject<P>
@@ -200,16 +113,6 @@ fn grant_admitting_route<P>(g: ExecutionGrant<P>) -> ProviderRoute {
   g.permit.route
 }
 
-// Every reservation a grant requires is applied tentatively and committed only
-// if EVERY ledger admits. Resource admitted with money refused must commit no
-// resource reservation, and money admitted with resource refused must commit
-// no money reservation; both are one canonical state transition. A partial
-// commit is the state that leaks capacity or budget with no grant to account
-// for it, and it is unreachable only if the join is atomic rather than
-// sequential.
-// Receipts are what was materialized, executed and settled. Acceptance is gated
-// on the lease generation still being canonical.
-
 type ReceiptPayload
   = MaterializationReceipt { source: ContentHash, verified_at: Timestamp }
   | ExecutionReceipt {
@@ -228,43 +131,9 @@ type Receipt<P> {
   id: FabricIdentity<P, ReceiptKey>
   attempt: FabricIdentity<P, ExecutionAttemptKey>
   lease: LeaseIdentity
+  acquired_fence: Fence
   payload: ReceiptPayload
 }
-
-// Elapsed execution time is NOT by itself authoritative spend, which is why
-// the execution receipt carries billable seconds as an OBSERVATION and the
-// settlement receipt carries the settled amount as a separate fact. The
-// supplier binding owns the billing rule - when billing starts, the quantum
-// and rounding, minimum charge, fixed and setup charges, caps, and when
-// billing stops - because those differ per supplier and are already visible in
-// the cited rows: hourly rates alongside monthly caps and setup fees.
-// Settlement therefore derives from quote plus billable-usage evidence plus
-// release evidence, and MISSING RELEASE EVIDENCE HOLDS THE RESERVATION rather
-// than assuming the supplier stopped charging. Assuming release is the arm
-// that quietly under-reserves against a machine still billing.
-// Acceptance compares the WHOLE fence identity, not the generation alone, through the
-// ONE claimed_fence_verdict at std.durable_fence. Comparing generations only was a real
-// fencing hole: generation is a small integer that every lease starts at and increments
-// independently, so two entirely different leases sit at the same number almost
-// immediately, and a receipt produced under one would have been accepted against a
-// grant holding the other. The whole-fence comparison matches the counter scope and the
-// resource BEFORE the claim, and the claim BEFORE
-// the generation, so a generation is never compared across two fences that are not the
-// same fence -- including two counters that share the CasGeneration type but name
-// different scopes.
-//
-// The attempt is compared for the same reason, OUTSIDE the fence: a receipt names the
-// attempt that produced it and a grant names the attempt it authorized, and that is the
-// attempt's own identity, not a fence facet. It is compared as a full FabricIdentity,
-// not by key -- comparing keys alone admitted a receipt from a DIFFERENT PRINCIPAL that
-// happened to use the same attempt name, a cross-tenant fail-open. That is why the
-// principal lives on the attempt identity and is NOT re-encoded into the fence:
-// one concept, one authority.
-//
-// A cross-family fingerprint comparison REFUSES rather than reporting difference. Two
-// hashes from different families are not known-different, they are incomparable, and
-// collapsing that into "different" would report a definite mismatch where the honest
-// answer is that no comparison happened.
 
 type ReceiptAdmission =
   | ReceiptAdmissible

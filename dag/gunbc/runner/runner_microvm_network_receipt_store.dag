@@ -34,8 +34,6 @@ fn network_receipt_ancestors_owned() -> Bool {
     })
 }
 
-// The receipt covers the host's enrolled network population, including runner TAPs that
-// are not fabric execution cells. Consumers name the host, never a narrower workload roster.
 fn parse_host_network_receipt(text: String, host: HostIdentity) -> NetworkReceiptRead {
   match runner_host_deploy_for(host: host) {
     RunnerHostDeployUnmodeled { host: _ } => StoredNetworkReceiptUnreadable { reason: "network receipt host has no enrolled deployment" }
@@ -45,9 +43,6 @@ fn parse_host_network_receipt(text: String, host: HostIdentity) -> NetworkReceip
   }
 }
 
-// The population the receipt is read against is a SUPPLIED boundary input, so a witness can read bytes
-// observed under an earlier population (see test.claim.workspace_network_receipt_population) while the
-// production route above keeps reading the host's real committed one.
 fn parse_host_network_receipt_over(text: String, host: HostIdentity, population: List<RunnerSlotIdentity>) -> NetworkReceiptRead {
   match parse_converged_slot_network(text: text, candidates: population) {
     ConvergedSlotNetworkParsed { receipt } => if receipt.host == host { NetworkReceiptPresent { receipt: receipt } }
@@ -73,8 +68,6 @@ fn read_network_receipt(host: HostIdentity) -> NetworkReceiptRead {
   }
 }
 
-// Initial publication is atomic and never replaces a generation a controller may already use.
-// A rerun verifies the stored generation against fresh host readings before reaching this entry.
 fn publish_initial_network_receipt(receipt: ConvergedSlotNetwork) -> NetworkReceiptRead
   admit_callers: [decl_ref(module_path: "gunbc.runner.runner_microvm_network_observe", decl_name: "initialize_local_network_receipt")]
 {

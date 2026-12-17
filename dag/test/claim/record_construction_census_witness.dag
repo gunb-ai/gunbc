@@ -1,0 +1,392 @@
+module test.claim.record_construction_census_witness
+
+import std.algebra { length, list_append, list_head, list_map }
+import std.optional { Absent, Optional, Present, optional_absent, optional_present }
+import std.types { Bool, List }
+import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.integer { Int }
+import v2.std.node {
+  Atom,
+  Authored,
+  ComputationNode,
+  Conj,
+  ConstructTagEdge,
+  Edge,
+  MatchArmPatternEdge,
+  Node,
+  NodeFold,
+  NotADeclaration,
+  OccurrenceSynthetic,
+  Positional,
+  StructuralLabel,
+  Symbol,
+  TypeNode,
+  Value,
+  edge_is_core,
+  fold_node,
+  symbol_intern_lexeme,
+  symbol_lexeme,
+}
+import v2.std.text { String }
+import v2.std.node_query { ConstructTagAuthored, ConstructTagElided, NotAConstruct, construct_tag_reading }
+
+data census_home_specimens: String = "test.fixture.record_construction_census.specimens"
+data census_home_homonym: String = "test.fixture.record_construction_census.homonym"
+data census_home_qualified: String = "test.fixture.record_construction_census.qualified"
+
+data census_planted_names: List<String> = [
+  "CensusProbeSubject",
+  "census_probe_constructs_subject",
+  "census_probe_matches_subject_only",
+  "census_probe_string_literal_same_lexeme",
+  "record_construction_census_fixture_note",
+  "CensusProbeMode",
+  "census_probe_constructs_nullary",
+  "record_construction_census_nullary_note",
+  "census_probe_constructs_homonym_subject",
+  "record_construction_census_homonym_note",
+  "census_probe_constructs_subject_qualified",
+  "record_construction_census_qualified_note",
+]
+
+test fn w_census_fixture_homes_read_and_construction_provenance_is_conserved() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: census_home_specimens, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: _, file: _, cause: _ } => false
+        HomeModuleParsed { home: _, file: _, root: root_s, imported: _, bindings: _ } =>
+          match home_module_read(home: census_home_homonym, prepared: prepared, lex: dag_prepared_lex()) {
+            HomeModuleUnread { home: _, file: _, cause: _ } => false
+            HomeModuleParsed { home: _, file: _, root: root_h, imported: _, bindings: _ } =>
+              match home_module_read(home: census_home_qualified, prepared: prepared, lex: dag_prepared_lex()) {
+                HomeModuleUnread { home: _, file: _, cause: _ } => false
+                HomeModuleParsed { home: _, file: _, root: root_q, imported: _, bindings: _ } =>
+                  census_roster_covers(root_s: root_s, root_h: root_h, root_q: root_q)
+                    && census_subject_missing(
+                      names: census_all_names(root_s: root_s, root_h: root_h, root_q: root_q),
+                      decl: "census_probe_absent_decl",
+                    )
+                    && census_target_atom_present(n: root_s, target: symbol_of(text: "CensusProbeSubject"))
+                    && census_provenance_representation_present(n: root_s)
+                    && census_provenance_representation_present(n: root_h)
+                    && census_provenance_representation_present(n: root_q)
+                    && census_per_declaration_rows(root_s: root_s, root_h: root_h, root_q: root_q)
+              }
+          }
+      }
+  }
+}
+
+fn census_roster_covers(root_s: Node, root_h: Node, root_q: Node) -> Bool {
+  census_all_member(needles: census_planted_names, hay: census_all_names(root_s: root_s, root_h: root_h, root_q: root_q))
+}
+
+fn census_all_names(root_s: Node, root_h: Node, root_q: Node) -> List<String> {
+  list_append(
+    left: list_append(left: census_binding_names(root_s), right: census_binding_names(root_h)),
+    right: census_binding_names(root_q),
+  )
+}
+
+type CensusSubjectPresence = CensusSubjectFound { decl: String } | CensusSubjectMissing { decl: String }
+
+fn census_subject_presence(names: List<String>, decl: String) -> CensusSubjectPresence {
+  if census_member(needle: decl, hay: names) {
+    CensusSubjectFound { decl: decl }
+  } else {
+    CensusSubjectMissing { decl: decl }
+  }
+}
+
+fn census_subject_missing(names: List<String>, decl: String) -> Bool {
+  match census_subject_presence(names: names, decl: decl) {
+    CensusSubjectMissing { decl: _ } => true
+    CensusSubjectFound { decl: _ } => false
+  }
+}
+
+fn census_subject_found(names: List<String>, decl: String) -> Bool {
+  match census_subject_presence(names: names, decl: decl) {
+    CensusSubjectFound { decl: _ } => true
+    CensusSubjectMissing { decl: _ } => false
+  }
+}
+
+fn census_target_atom_present(n: Node, target: Symbol) -> Bool {
+  census_atom_occurrences(n: n, target: target) > 0
+}
+
+fn census_atom_occurrences(n: Node, target: Symbol) -> Int {
+  fold_node(
+    n: n,
+    algebra: NodeFold {
+      init: fn(n0) {
+        match n0.kind {
+          TypeNode { connective: Atom { identity: s } } =>
+            if symbol_lexeme(sym: s) == symbol_lexeme(sym: target) { 1 } else { 0 }
+          _ => 0
+        }
+      },
+      step: fn(acc, e, child) { acc + child }
+    }
+  )
+}
+
+data census_provenance_carrier_names: List<String> = ["record_construction_spelling"]
+
+fn census_edge_is_carrier(e: Edge) -> Bool {
+  edge_is_core(e: e, marker: ConstructTagEdge)
+    || match e.label {
+      StructuralLabel { label: _ } => false
+      Positional => false
+      Authored { name: nm } => census_member(needle: symbol_lexeme(sym: nm), hay: census_provenance_carrier_names)
+    }
+}
+
+fn census_carrier_edge_count(n: Node) -> Int {
+  fold_node(
+    n: n,
+    algebra: NodeFold {
+      init: fn(n0) { 0 },
+      step: fn(acc, e, child) { acc + child + (if census_edge_is_carrier(e: e) { 1 } else { 0 }) }
+    }
+  )
+}
+
+fn census_provenance_representation_present(n: Node) -> Bool {
+  census_carrier_edge_count(n: n) > 0
+}
+
+fn census_binding_names(root: Node) -> List<String> {
+  list_map(xs: module_root_declaration_bindings(root: root), f: fn(b) { (b.name as String) })
+}
+
+fn b_name(binding: ModuleRootBinding) -> Symbol {
+  binding.name
+}
+
+fn census_all_member(needles: List<String>, hay: List<String>) -> Bool {
+  match needles {
+    Empty => true
+    Cons { head: h, tail: t } => census_member(needle: h, hay: hay) && census_all_member(needles: t, hay: hay)
+  }
+}
+
+fn census_member(needle: String, hay: List<String>) -> Bool {
+  match hay {
+    Empty => false
+    Cons { head: h, tail: t } => if h == needle { true } else { census_member(needle: needle, hay: t) }
+  }
+}
+
+type CensusConstructionCount {
+  constructions: Int
+  self_is_target_atom: Bool
+  target_atoms_below: Int
+}
+
+fn census_construction_count_default() -> CensusConstructionCount {
+  CensusConstructionCount {
+    constructions: 0,
+    self_is_target_atom: false,
+    target_atoms_below: 0,
+  }
+}
+
+fn census_edge_is_construction(e: Edge) -> Bool {
+  match e.label {
+    StructuralLabel { label: _ } => false
+    Authored { name: nm } => nm == ^record_construction_spelling
+    Positional => false
+  }
+}
+
+fn census_spelling_names_target(spelling: String, target: Symbol) -> Bool {
+  spelling == symbol_lexeme(sym: target)
+    || ends_with(s: spelling, suffix: concat(".", symbol_lexeme(sym: target)))
+}
+
+fn census_reference_names_target(reference: Node, target: Symbol) -> Bool {
+  fold_node(
+    n: reference,
+    algebra: NodeFold {
+      init: fn(n0) {
+        match n0.kind {
+          TypeNode { connective: Atom { identity: s } } =>
+            if census_spelling_names_target(spelling: symbol_lexeme(sym: s), target: target) { 1 } else { 0 }
+          _ => 0
+        }
+      },
+      step: fn(acc, e, child) { acc + child }
+    }
+  ) > 0
+}
+
+fn census_self_is_counted_construct(n0: Node, target: Symbol) -> Bool {
+  match construct_tag_reading(n: n0) {
+    ConstructTagAuthored { reference: reference } => census_reference_names_target(reference: reference, target: target)
+    ConstructTagElided => false
+    NotAConstruct => false
+  }
+}
+
+fn census_construction_fold(n: Node, target: Symbol) -> CensusConstructionCount {
+  fold_node(
+    n: n,
+    algebra: NodeFold {
+      init: fn(n0) {
+        let self_construct = if census_self_is_counted_construct(n0: n0, target: target) { 1 } else { 0 }
+        match n0.kind {
+          TypeNode { connective: Atom { identity: s } } =>
+            if census_spelling_names_target(spelling: symbol_lexeme(sym: s), target: target) {
+              CensusConstructionCount {
+                constructions: self_construct,
+                self_is_target_atom: true,
+                target_atoms_below: 1,
+              }
+            } else {
+              CensusConstructionCount {
+                constructions: self_construct,
+                self_is_target_atom: false,
+                target_atoms_below: 0,
+              }
+            }
+          _ => CensusConstructionCount {
+            constructions: self_construct,
+            self_is_target_atom: false,
+            target_atoms_below: 0,
+          }
+        }
+      },
+      step: fn(acc, e, child) {
+        let suppressed = edge_is_core(e: e, marker: MatchArmPatternEdge)
+        let old_path = census_edge_is_construction(e: e) && child.self_is_target_atom
+        CensusConstructionCount {
+          constructions: acc.constructions
+            + (if suppressed { 0 } else { child.constructions })
+            + (if old_path { 1 } else { 0 }),
+          self_is_target_atom: acc.self_is_target_atom,
+          target_atoms_below: acc.target_atoms_below + (if suppressed { 0 } else { child.target_atoms_below }),
+        }
+      }
+    }
+  )
+}
+
+fn census_construction_count(n: Node, target: Symbol) -> Int {
+  census_construction_fold(n: n, target: target).constructions
+}
+
+type CensusSubjectResolution
+  = CensusSubjectResolved { decl: String, node: Node }
+  | CensusSubjectAbsent { decl: String }
+  | CensusSubjectAmbiguous { decl: String, count: Int }
+
+fn census_named_subject(root: Node, decl: String) -> CensusSubjectResolution {
+  let matches = filter(xs: module_root_declaration_bindings(root: root), predicate: fn(b) { symbol_lexeme(sym: b.name) == decl })
+  match list_head(xs: matches) {
+    Absent => CensusSubjectAbsent { decl: decl }
+    Present { value: only } =>
+      if length(xs: matches) == 1 {
+        CensusSubjectResolved { decl: decl, node: only.declaration }
+      } else {
+        CensusSubjectAmbiguous { decl: decl, count: length(xs: matches) }
+      }
+  }
+}
+
+fn census_subject_count(root: Node, decl: String, target: Symbol, expected: Int) -> Bool {
+  match census_named_subject(root: root, decl: decl) {
+    CensusSubjectResolved { decl: _, node: node } => census_construction_count(n: node, target: target) == expected
+    CensusSubjectAbsent { decl: _ } => false
+    CensusSubjectAmbiguous { decl: _, count: _ } => false
+  }
+}
+
+fn census_subject_nullary_row(root: Node, decl: String, target: Symbol) -> Bool {
+  match census_named_subject(root: root, decl: decl) {
+    CensusSubjectResolved { decl: _, node: node } =>
+      census_target_atom_present(n: node, target: target)
+        && census_construction_count(n: node, target: target) == 0
+    CensusSubjectAbsent { decl: _ } => false
+    CensusSubjectAmbiguous { decl: _, count: _ } => false
+  }
+}
+
+fn census_per_declaration_rows(root_s: Node, root_h: Node, root_q: Node) -> Bool {
+  let subject = symbol_of(text: "CensusProbeSubject")
+  let nullary_target = symbol_of(text: "CensusNullaryProbeMode")
+  census_subject_count(root: root_s, decl: "census_probe_constructs_subject", target: subject, expected: 1)
+    && census_subject_count(root: root_s, decl: "census_probe_matches_subject_only", target: subject, expected: 0)
+    && census_subject_count(root: root_s, decl: "census_probe_string_literal_same_lexeme", target: subject, expected: 0)
+    && census_subject_nullary_row(root: root_s, decl: "census_probe_constructs_nullary", target: nullary_target)
+    && census_subject_count(root: root_q, decl: "census_probe_constructs_subject_qualified", target: subject, expected: 1)
+    && census_subject_count(root: root_h, decl: "census_probe_constructs_homonym_subject", target: subject, expected: 1)
+}
+
+test fn missing_specimen_refuses_as_negative_sentinel() -> Bool {
+  let supplied_roster = list_append(left: census_planted_names, right: ["record_construction_census_fixture_note"])
+  census_all_member(needles: census_planted_names, hay: supplied_roster)
+    && census_subject_missing(names: supplied_roster, decl: "census_probe_absent_decl")
+    && census_subject_found(names: supplied_roster, decl: "census_probe_constructs_subject")
+}
+
+test fn restored_fold_counts_a_supplied_construction() -> Bool {
+  census_construction_count(n: supplied_probe_construction_node(), target: symbol_of(text: "CensusProbeSubject")) == 1
+    && census_construction_count(n: supplied_probe_plain_atom_node(), target: symbol_of(text: "CensusProbeSubject")) == 0
+    && census_construction_count(n: supplied_probe_construction_node(), target: symbol_of(text: "CensusOtherProbeMode")) == 0
+}
+
+test fn suffix_rule_names_a_qualified_supplied_spelling() -> Bool {
+  census_construction_count(n: supplied_qualified_construction_node(), target: symbol_of(text: "CensusProbeSubject")) == 1
+}
+
+fn symbol_of(text: String) -> Symbol {
+  symbol_intern_lexeme(lexeme: text)
+}
+
+fn supplied_atom(name: String) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: symbol_of(text: name) } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic,
+  }
+}
+
+fn supplied_construction_edge(target_name: String) -> Edge {
+  Edge {
+    label: Authored { name: symbol_of(text: "record_construction_spelling") },
+    target: supplied_atom(name: target_name),
+    declaration: NotADeclaration,
+  }
+}
+
+fn supplied_probe_construction_node() -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [supplied_construction_edge(target_name: "CensusProbeSubject")],
+    occurrence_id: OccurrenceSynthetic,
+  }
+}
+
+fn supplied_probe_plain_atom_node() -> Node {
+  supplied_atom(name: "CensusProbeSubject")
+}
+
+fn supplied_qualified_construction_node() -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      Edge {
+        label: Authored { name: symbol_of(text: "record_construction_spelling") },
+        target: supplied_atom(name: "test.fixture.record_construction_census.specimens.CensusProbeSubject"),
+        declaration: NotADeclaration,
+      }
+    ],
+    occurrence_id: OccurrenceSynthetic,
+  }
+}

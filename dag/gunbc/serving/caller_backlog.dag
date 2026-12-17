@@ -16,7 +16,7 @@ import product.fabric.execution { ReservationRef }
 import product.capacity.event_chain { PartitionId }
 import product.fabric.budget { MoneyAccount, held_money_generation, money_fence_of }
 import product.capacity.lease { LeaseGrant, lease_grant_expired_at }
-import std.durable_fence { Fence, fence_verdict, fence_admits_current, FenceCurrent, FenceGenerationStale, FenceForeignResource, FenceForeignScope }
+import std.durable_fence { Fence, fence_admits_current }
 import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused }
 import std.bytes { bytes_qualified_octets, utf8_encode_bytes }
 import std.encoding { base64_encode, UrlSafe }
@@ -31,28 +31,8 @@ import gunbc.durable_cas_file_store {
   file_compare_and_set, DefaultAccessCreateOnly, observe_cas_slot_state, cas_key_is_slot_addressable,
 }
 
-// ── THE BACKLOG IS THE CALLER'S, AND IT IS A PERSISTED SNAPSHOT, NEVER A ROUTER QUEUE ─────────
-//
-// gunbc.serving.caller_retry_contract names the seven properties a durable caller backlog owes.
-// This module is the executing basis: one logical-work record, persisted before any offer,
-// resumed from the snapshot after a controller dies, fenced by the fabric money-lease generation
-// (product.fabric.budget money_epoch_current, over std.durable_fence fence_verdict), cancelled only
-// into a terminal phase, and bounded across
-// the WHOLE recovery history so a succeeding probe cannot reset a failing request series.
-//
-// THERE IS NO ROUTER-LOCAL QUEUE. gunbc.serving.router_realization forbids MaintainAuthoritativeBindingLedger;
-// waiting work lives on this snapshot, which a controller restart reloads. A synthetic nudge
-// (re-persist, re-offer) is not required for the same logical work to be waiting again.
-
 type LogicalWorkId = NonEmptyStr where brand("LogicalWorkId")
 
-// THE WORK KEY IS THE CALLER'S, SUPPLIED, AND SURVIVES A PROCESS RESTART. A harness turn is named
-// by the dispatch node that owns it and the turn's ordinal within that dispatch; a per-process
-// minted subject (harness_turn_subject) is not a key because a restarted process mints a new one.
-// The id is the base64url (std.encoding, RFC 4648 section 5 alphabet: no slash, so it is a
-// valid durable slot key for any node id such as node://session-x) of the UTF-8 JSON array
-// [dispatch_node, ordinal]; JSON is injective over (string, int) and base64 over bytes, so
-// distinct keys never share an id.
 type DispatchTurnKey {
   dispatch_node: NonEmptyStr
   ordinal: Nat
@@ -90,17 +70,11 @@ type RecoveryEvent {
   succeeded: Bool
 }
 
-// THE SEAT AUTHORITY A RESERVATION IS READ FROM: a seat's grant lives in one partition of the seat authority
-// (one per serving card), so a reservation alone cannot say where its retirement is proved. The record carries
-// both, and a rebind names both as the predecessor it replaces, so a failover from card A to card B proves A's
-// seat retired in A's partition and then moves the record from {A, a} to {B, b} in one compare-and-set.
 type SeatRef {
   partition: PartitionId
   reservation: ReservationRef
 }
 
-// A work with no seat yet holds NO seat: the record's `seat` is absent, never a placeholder reservation, so
-// "unplaced" is a presence fact the type carries (gunbc.design_argument::conformance cardinality/absence) rather than a string convention.
 fn seat_refs_agree(held: SeatRef?, expected: SeatRef?) -> Bool {
   match held {
     Absent => match expected { Absent => true  Present { value: _ } => false }
@@ -169,9 +143,6 @@ fn waiting_record(work: LogicalWorkId, seat: SeatRef?) -> CallerWorkRecord {
   }
 }
 
-// Persist BEFORE offer: a turn that is not on the snapshot cannot be offered. Persist is
-// idempotent for an already-waiting identity (duplicate suppression) and refuses a cancelled or
-// bound-exceeded identity (cancellation is terminal; a bound is not a licence to start over).
 type PersistStanding
   = WaitingPersisted { record: CallerWorkRecord }
   | PersistIdempotent { record: CallerWorkRecord }
@@ -225,8 +196,6 @@ fn offer_persisted(snapshot: CallerBacklogSnapshot, work: LogicalWorkId) -> Offe
   }
 }
 
-// Resume reads the DURABLE snapshot. An empty in-memory view after a controller restart is not
-// a lost turn: the same logical work is still waiting, and no second persist is required.
 type ResumeStanding
   = ResumedWaiting { record: CallerWorkRecord }
   | ResumedTerminal { phase: CallerWorkPhase }
@@ -260,11 +229,6 @@ fn resume_after_restart(view: ControllerView, work: LogicalWorkId) -> ResumeStan
   resume_from_snapshot(snapshot: view.durable, work: work)
 }
 
-// THE SLOT PAYLOAD IS RFC 8259 JSON. encode_waiting builds a JsonValue for CallerWorkRecord and
-// serialize_json emits it (extdeps.languages.json.emit); decode_waiting parses with
-// parse_json_document (extdeps.languages.json.parse) and reads members through json_field_*.
-// Tabs and newlines in work or reservation ids are JSON-escaped, not a private refusal class.
-
 fn encode_phase(phase: CallerWorkPhase) -> JsonValue {
   match phase {
     WorkWaiting => json_object(members: [json_kv(key: "kind", value: json_string(s: "waiting"))])
@@ -290,7 +254,6 @@ fn encode_recovery_event(event: RecoveryEvent) -> JsonValue {
   ])
 }
 
-// A held seat is written as its two members; an absent seat writes neither, so absence stays absence on the wire.
 fn encode_seat_members(seat: SeatRef?) -> List<JsonKeyValue> {
   match seat {
     Absent => [] as List<JsonKeyValue>
@@ -487,10 +450,6 @@ fn decode_waiting_value(obj: JsonValue) -> CallerWorkRecord? {
 }
 
 fn decode_waiting_rest(obj: JsonValue, work_s: String, seat: SeatRef?) -> CallerWorkRecord? {
-  // The record carries no generation: the old field mixed a 0-based money epoch with a 1-based seat
-  // generation and the stored bytes never said which, so any reading of it invented provenance the
-  // history cannot establish. A legacy payload may still hold a "generation" key; the decoder reads
-  // only work/seat/phase/recovery and ignores it, so pre-change records still decode.
   match required_json_object(obj: obj, key: "phase") {
     Absent => none
     Present { value: phase_obj } =>
@@ -725,11 +684,6 @@ fn resume_waiting_durable(root: NonEmptyStr, work: LogicalWorkId) -> DurableResu
   }
 }
 
-// Ready supply oscillating (2 -> 0 -> 1 -> 2) does not expire a waiting turn and does not mint a
-// new identity. apply_ready_supply_law is the transition: ExpireWaitingOnZeroSupply drops the
-// waiting record at ready == 0; KeepWaitingAcrossZeroSupply is the admitted law and keeps it.
-// offer_against_ready_supply is what a controller does with that reading: zero supply is not
-// unpersisted work, it is waiting with no replica ready to take it.
 type ReadyOffer
   = SupplyReady { record: CallerWorkRecord }
   | SupplyAbsentWaiting { record: CallerWorkRecord }
@@ -813,20 +767,9 @@ type AttemptCommit
   | AttemptUnknownWork
   | AttemptDuplicate
 
-// THE FENCE IS A SUM OVER THE TWO SHAPES OF HOLDER, NOT TWO COMMIT FOLDS. A compute cell is fenced
-// by the money account's lease generation; a serving seat is not a money-settling cell
-// (docs/plans/serving-capacity-home-ruling.md) and is fenced by the generation of its
-// product.capacity.lease LeaseGrant: the replica presents its capacity Fence (resource identity and generation),
-// fence_verdict must find it current, the grant must be the work's reservation, and unexpired at `at`.
-// CONSUMERS (gunbc.design_argument::consumption): SeatLeaseFence and logical_work_id_of/DispatchTurnKey are consumed by the harness
-// serving seat (gunbc.harness.harness_seat harness_complete_caller_turn, harness_caller_admit), which
-// builds the fence from the grant it reads out of the seat partition at completion.
 type AttemptFence
   = ComputeCellFence { account: MoneyAccount, fence: Fence }
   | SeatLeaseFence { grant: LeaseGrant, holder: Fence, at: EpochSecs }
-
-// THE MONEY FENCE ARM reads the held epoch and compares against the presented fence; the seat arm
-// compares the holder fence against the grant's fence. Both route through std.durable_fence.
 
 fn attempt_fence_admits(fence: AttemptFence, reservation: ReservationRef) -> Bool {
   match fence {
@@ -839,19 +782,10 @@ fn attempt_fence_admits(fence: AttemptFence, reservation: ReservationRef) -> Boo
     SeatLeaseFence { grant: g, holder: h, at: now } =>
       (g.reference as String) == (reservation as String)
         && !lease_grant_expired_at(grant: g, at: now)
-        && (match fence_verdict(current: g.fence, presented: h) {
-          FenceCurrent => true
-          FenceGenerationStale { presented: _, current: _ } => false
-          FenceForeignResource { presented: _, current: _ } => false
-          FenceForeignScope { presented: _, current: _ } => false
-        })
+        && fence_admits_current(current: g.fence, presented: h)
   }
 }
 
-// Attempt fencing is attempt_fence_admits over the grant's reservation and the
-// generation the replica presents. A resumed old replica presenting a superseded generation
-// cannot commit. Completing through this fold is recovered completion: the same logical work,
-// the current generation, one terminal Completed phase — a second commit sees AttemptNotWaiting.
 fn commit_attempt(
   snapshot: CallerBacklogSnapshot,
   fence: AttemptFence,
@@ -979,13 +913,6 @@ fn cancel_work_durable(
   }
 }
 
-// A RESERVATION IS PER ATTEMPT, THE WORK IS NOT. A seat reference is unique over the pool's whole
-// history, so every placement of the same logical work after a released seat is granted under a
-// new reference. The record takes that reference here, from WorkWaiting only: a cancelled,
-// completed or bound-exceeded record is never revived by a later grant, and a commit presenting
-// the PREVIOUS reservation after a rebind meets attempt_fence_admits against the new one and
-// refuses. After the rebind record.reservation IS the current grant reference, so the work-to-grant
-// relation lives in this record once and no reader parses it out of a reference string.
 type RebindStanding
   = ReservationRebound { record: CallerWorkRecord }
   | RebindRefusedTerminal { phase: CallerWorkPhase }
@@ -993,11 +920,6 @@ type RebindStanding
   | RebindUnknownWork
   | RebindDuplicate
 
-// THE REBIND IS A CLAIM, NOT A REPLACEMENT. It names the reservation it expects to replace and is admitted
-// only when the record still holds exactly that one, so two retries of one work cannot both rebind from
-// the same predecessor: the second meets the first's reservation and refuses. Whether a bound
-// predecessor's grant is retired is the seat authority's fact, read by the caller before it names that
-// predecessor as expected; the record only guarantees that the claim is taken once per predecessor.
 fn rebind_reservation(snapshot: CallerBacklogSnapshot, work: LogicalWorkId, expected: SeatRef?, next: SeatRef) -> RebindStanding {
   match lookup_record(snapshot: snapshot, work: work) {
     CallerRecordAbsent => RebindUnknownWork
@@ -1245,8 +1167,6 @@ fn note_recovery_durable(
   }
 }
 
-// Retriability is a typed arm, not a shared process-exit status. Waiting work comes back;
-// cancellation, completion, and a surfaced recovery deficit are terminal.
 type CallerRetryDisposition
   = RetryComeBack { work: LogicalWorkId }
   | RetryTerminal { work: LogicalWorkId, cause: NonEmptyStr }
@@ -1267,9 +1187,6 @@ data idempotent_retry_basis_ref: DeclarationRef = decl_ref(module_path: "gunbc.s
 data no_expiry_on_long_wait_basis_ref: DeclarationRef = decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "apply_ready_supply_law")
 data durable_cancellation_basis_ref: DeclarationRef = decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "cancel_work_durable")
 data no_double_execution_basis_ref: DeclarationRef = decl_ref(module_path: "gunbc.serving.caller_backlog", decl_name: "commit_attempt_durable")
-// No double execution is the COMPOSITION of two folds, neither of which alone refuses a second attempt: the claim
-// (rebind_reservation_durable, sealed to harness_claim_seat, which refuses while the predecessor seat is not retired
-// in the seat authority) admits one attempt, and commit_attempt_durable admits one completion under the fenced grant.
 data no_double_execution_claim_basis_ref: DeclarationRef = decl_ref(module_path: "gunbc.harness.harness_seat", decl_name: "harness_claim_seat")
 
 data persist_before_offer_basis: NonEmptyStr = declaration_ref_display_key(ref: persist_before_offer_basis_ref) as NonEmptyStr

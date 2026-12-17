@@ -32,6 +32,7 @@
 // src/extdeps_version.rs
 // src/extdeps_version_semver.rs
 // src/gunbc_cli_dispatch_generated.rs
+// src/gunbc_cli_dispatch_host_generated.rs
 // src/gunbc_cli_dispatch_surface.rs
 // src/gunbc_crate_partition.rs
 // src/gunbc_emitted_crate_workspace.rs
@@ -52,6 +53,7 @@
 // src/gunbc_structural_realization_bindings.rs
 // src/lib.rs
 // src/main.rs
+// src/shared_codec_impls.rs
 // src/std_algebra.rs
 // src/std_checked_arithmetic.rs
 // src/std_coercion.rs

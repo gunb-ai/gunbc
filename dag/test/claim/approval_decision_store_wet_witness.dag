@@ -1,7 +1,6 @@
 module test.claim.approval_decision_store_wet_witness
 
 import extdeps.shell
-import std.logic { Bool }
 import std.types { String, NonEmptyStr, Timestamp }
 import std.scoped_authorization { AttemptIdentity }
 import gunbc.auth.approval_broker { BrokerDenied }
@@ -9,15 +8,6 @@ import gunbc.auth.approval_decision_store {
   StoredApprovalRequest, StoreWrite, StoreWritten, approval_mac_key_id,
   file_approval_request, commit_broker_decision, pending_escalations, PendingEscalationsListed, PendingEscalationsRefused,
 }
-
-// THE INHABITANCE CLAIM for the listing's membership rule (gunbc.design_argument::witness_one_interface, the pairing obligation):
-// test.claim.approval_decision_store_witness supplies observed slots to
-// pending_fold_step; this claim runs the REAL route the pending read takes --
-// file_approval_request and commit_broker_decision publishing generations into a throwaway store,
-// then pending_escalations listing it through cas_slot_keys and observe_escalation -- so the
-// supplied EscalationSlot shapes are what the store emits. Effects: shell.Mktemp.DirWithTemplate, the
-// CAS store's Filesystem reads and create-new writes, shell.Remove.RecursiveForce. Enrolled on the
-// local-repo wet lane (throwaway temp directory, no network).
 
 fn fresh_store_root() -> String {
   shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_approval_store.XXXXXX").path
@@ -44,8 +34,6 @@ fn written(w: StoreWrite) -> Bool {
   }
 }
 
-// One open request, one whose lifetime has passed, one decided: only the open one is listed. The
-// open one is the positive control, so an empty listing cannot pass.
 test fn the_store_lists_only_the_open_unexpired_request_by_real_execution() -> Bool {
   let root = fresh_store_root()
   let open = file_approval_request(root: root as NonEmptyStr, request: wet_request(id: "esc-open", expires_at: "2026-10-25T08:00:00Z"))

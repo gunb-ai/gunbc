@@ -11,7 +11,9 @@ import extdeps.bazel.target_pattern { TargetPattern, target_pattern_within }
 import gunbc.native_route_universe { native_route_default_pattern }
 import v2.compiler.native_test_vocabulary {
   NativeTestVerdict, NativeTestPassed, NativeTestReturnedFalse, NativeTestReturnedOther, NativeTestRefused,
+  NativeTestTyped,
   NativeTestStage, NativeTestStageContext, NativeTestStagePrepare, NativeTestStageEntry, NativeTestStageEval,
+  NativeTestStageExecutionUnavailable,
   NativeRouteMemberRow, NativeRouteTestIdentity, native_route_identity_qualified
 }
 import v2.workflow.v2_native_route {
@@ -58,58 +60,6 @@ import v2.workflow.compile_door_cause_ownership {
   known_frontier_causes, known_correctness_flips, cause_correctness_flip_lookup_over
 }
 
-// THE NATIVE V2 FRONTIER RATCHET: whether one complete native run over the whole native universe
-// kept, lost or advanced the debt `v2.workflow.native_frontier_roster` records.
-//
-// WHERE IT RUNS, AND WHY THERE. It is evaluated by the emitted-native compiler inside its own
-// `adjudicate` mode, beside `native_route_admission`, over the same receipt value. The per-identity
-// verdicts are typed values there, so the ratchet reads them as values. Anywhere else they would
-// first be written out as JSON and read back by a second decoder. The consumer that turns its
-// verdict into an exit status is the `//gunbc/instruments:v2-native-frontier` instrument. Its run
-// is bound to the native route's REQUIRED lane on the merge_group revision (operator ruling
-// 2026-09-27, which deleted the nightly `native-frontier` workflow that ran it on a schedule). Until
-// that lane is live nothing runs it, and gunbc.rung_drop v2_native_frontier_nightly_cadence says so.
-//
-// WHAT IT REUSES AND WHAT IT ADDS. The per-row comparison is gunbc#12049's guard, called row by
-// row: stage and cause regressions, subjects that left without a disposition, rename targets,
-// dispositions the run contradicts, cause changes at a fixed rank. This module adds two things.
-// First, THE OTHER HALF OF THE EQUALITY: an identity the run observed owing debt that the roster
-// does not carry is `NewDebt`, which the guard cannot see because it walks baseline rows only.
-// Second, THE ADVANCE: a roster row the run observed at a strictly better attainment has become a
-// false claim of debt, so the run proposes a roster without it. That proposal is how the roster
-// shrinks for refusals cleared anywhere.
-//
-// WHAT IT DELIBERATELY DOES NOT REUSE: the guard's whole-baseline adjudication clause
-// (`BaselineMintedUnderADifferentAdjudication`). That clause compares a baseline's closure
-// identity with the run's. This roster is compiled into the binary that judges it, so every roster
-// edit changes that closure. A closure comparison would therefore refuse every roster edit, and
-// with it every advance. Drift in the definition of green reaches this ratchet at identity grain
-// instead: a classification change moves a rostered identity's cause, and a cause change at a
-// fixed rank without a `NativeCauseTransitionRow` is refused by the guard's own clause.
-//
-// THE GREEN CONDITION IS COMPLETE MEASUREMENT, NOT ALL-PASS. Every planned identity must reach a
-// terminal verdict, and each honest failure must be rostered debt. So admission's population-
-// quality clauses (divergences present, unattributed exclusions, an empty positive population, a
-// regressed required pass) are debt facts this ratchet answers per identity, and they do not
-// block it. Every integrity clause (receipt identities, the universe join, controls, the emitted
-// build) still does, because a receipt that fails one of them is not a measurement.
-//
-// WHAT THE ROSTER CANNOT SEE, STATED BECAUSE A LOWER BOUND IS ONLY HONEST WHEN NAMED. A row is ONE
-// identity's FIRST terminal refusal: a test refused at `prepare` records the fatal chain that
-// stopped it, and says nothing about what `entry` or `eval` would have refused next. XL-2 P4
-// (gunbc#12116) made the RESOLVER occurrence-complete: `census-resolve` now reports one row per
-// independent failure chain. It did not make this route occurrence-complete per identity, and
-// three populations stay invisible to it: (i) a module whose FILE the front end refused, which
-// hides every refusal inside it; (ii) sites under a refused binder, which resolve marks
-// `ObservationIncomplete` and never visits; (iii) call arguments, which do not reach resolve at all
-// (gunbc.recurring_failure_mode call_expression_erased_at_v2_body_lowering). A shrinking roster
-// therefore bounds the frontier from below. It does not measure the frontier exactly.
-
-// ═══ reading the run ═══════════════════════════════════════════════════════════════════════
-
-// ONE MEMBER ROW, AS THE GUARD'S READING. The disposition is admission's own
-// (`native_route_disposition` against the floor's references, the same derivation admission's
-// census performs), so the ratchet and admission cannot classify one verdict two ways.
 fn native_frontier_reading(
   row: NativeRouteMemberRow,
   expected_red: List<String>,
@@ -123,6 +73,7 @@ fn native_frontier_reading(
   let refused_at =
     match row.verdict {
       NativeTestRefused { stage: s, diagnostics: _ } => optional_present(value: s)
+      NativeTestTyped => optional_absent()
       NativeTestPassed => optional_absent()
       NativeTestReturnedFalse => optional_absent()
       NativeTestReturnedOther => optional_absent()
@@ -142,8 +93,6 @@ fn native_frontier_readings(receipt: NativeRouteReceipt) -> List<NativeProgressO
   })
 }
 
-// ═══ debt, both directions ══════════════════════════════════════════════════════════════════
-
 fn native_frontier_debt_as_baseline(debt: NativeFrontierDebt) -> NativeBaselineAttainment {
   match debt {
     DebtRefused { stage: s, cause: c } => BaselineRefused { stage: s, cause: c }
@@ -151,14 +100,22 @@ fn native_frontier_debt_as_baseline(debt: NativeFrontierDebt) -> NativeBaselineA
   }
 }
 
-fn native_frontier_row_as_baseline(row: NativeFrontierDebtRow) -> NativeProgressBaselineRow {
-  NativeProgressBaselineRow { identity: row.identity, attained: native_frontier_debt_as_baseline(debt: row.debt) }
+fn native_route_clamp_baseline(attained: NativeBaselineAttainment) -> NativeBaselineAttainment {
+  let ceiling: NativeBaselineAttainment = BaselineRefused {
+    stage: NativeTestStageExecutionUnavailable,
+    cause: NativeEvalBoundary { reason: ^native_test_verdict_owned_by_native_test_verdict_realization }
+  }
+  if native_baseline_rank(b: attained) > native_baseline_rank(b: ceiling) {
+    ceiling
+  } else {
+    attained
+  }
 }
 
-// THE DEBT AN OBSERVATION OWES, or none. An agreement owes nothing. An unreached reading has no
-// constructor on this route, because the ratchet runs only inside a binary that started. It is
-// still answered, as no debt with a finding beside it (`native_frontier_unreached_findings`), and
-// never silently.
+fn native_frontier_row_as_baseline(row: NativeFrontierDebtRow) -> NativeProgressBaselineRow {
+  NativeProgressBaselineRow { identity: row.identity, attained: native_route_clamp_baseline(attained: native_frontier_debt_as_baseline(debt: row.debt)) }
+}
+
 fn native_frontier_observed_debt(attained: NativeRouteAttainment) -> Optional<NativeFrontierDebt> {
   match attained {
     AttainAgreed => optional_absent()
@@ -177,10 +134,6 @@ fn native_frontier_observed_debt_rows(observed: List<NativeProgressObservedRow>)
   })
 }
 
-// A NEW IDENTITY OWING DEBT. The roster asserts agreement for every identity it does not carry, so
-// an observed debt with no row is either a regression from agreement or a new subject that landed
-// refusing. Both are additions to a contract that is closed to growth, and neither has a
-// disposition that admits it.
 type NativeFrontierNewDebt {
   identity: NativeRouteTestIdentity
   debt: NativeFrontierDebt
@@ -198,9 +151,6 @@ fn native_frontier_new_debt(
   })
 }
 
-// A ROSTER ROW THE RUN OBSERVED STRICTLY ABOVE ITS BAR. The row now over-states the debt, and the
-// run's proposal is the roster without it (or with its later stage). Equal-rank rows are not
-// advances. Their cause changes are the guard's to judge.
 fn native_frontier_row_advanced(
   row: NativeFrontierDebtRow,
   observed: Map<String, NativeRouteAttainment>
@@ -215,32 +165,12 @@ fn native_frontier_row_advanced(
   }
 }
 
-// ═══ debt that grows because a wrong acceptance now refuses ══════════════════════════════════
-
-// AN ADDED IDENTITY WHOSE DEBT IS AN OWNED CORRECTNESS FLIP. The roster is closed to growth, and
-// this is the one way it grows: a change made a silently wrong acceptance refuse at a located site
-// (gunbc.design_argument::fail_closed), so the identity was never correct, only accepted. Reading that as a frontier
-// loss would punish the correction and invite reverting it. So an added identity (agreed at the
-// mint and refusing now, or new to the universe and refusing) is admitted when, and only when, the
-// cause it refused with has a fatal-grain row in v2.workflow.compile_door_cause_ownership
-// known_frontier_causes AND a known_correctness_flips declaration naming the pull request. The
-// disposition carries both, so the proposal pull request shows the owner and the flip it cites.
-// The declaration also names the mint it reconciles (`reconciles_tested_tree`); it admits nothing
-// against a roster minted from any other tree, so a re-mint ends the grant (review 71692).
-//
-// WHAT IS NEVER ADMITTED THIS WAY. A divergence (it has no cause an owner could declare). A cause
-// with no owning row, or an owning row with no flip declaration: that increase stays NEW DEBT or
-// ACCEPT-TO-REFUSE and the run is FrontierLost. An EXISTING debt row falling to an earlier stage:
-// that is a regression of debt already carried, not an added identity, and the guard's own clauses
-// still judge it. The admission is per identity, so a mixed run loses on exactly its unowned part.
 type NativeFrontierOwnedCorrectnessFlip {
   identity: NativeRouteTestIdentity
   debt: NativeFrontierDebt
   flip: CauseCorrectnessFlip
 }
 
-// The authority the admission reads, supplied rather than imported at the decision so the witness
-// can discriminate at this interface (native_frontier_verdict supplies the committed tables).
 type NativeFrontierFlipAuthority {
   owners: List<CauseOwnership>
   flips: List<CorrectnessFlipDeclaration>
@@ -276,8 +206,6 @@ fn native_frontier_owned_flip(
   }
 }
 
-// THE ADDED IDENTITIES THE AUTHORITY OWNS: every observed row whose baseline is agreement (in the
-// minted universe, no debt row) or absent (new to the universe), with an owned flip cause.
 fn native_frontier_owned_flips(
   observed_rows: List<NativeProgressObservedRow>,
   baseline_index: Map<String, NativeBaselineAttainment>,
@@ -306,10 +234,6 @@ fn native_frontier_owned_flips(
   })
 }
 
-// AN AGREED IDENTITY'S FALL, EXPRESSED IN THE GUARD'S OWN VOCABULARY. The guard already has the
-// disposition this is (`PriorAcceptanceWasNeverSound`); what it lacked was a source other than a
-// hand-authored per-identity row. Here the row is derived from the owned flip, so it cannot drift
-// from the run and cannot be written for an identity the run did not observe falling.
 fn native_frontier_flip_accept_to_refuse_row(f: NativeFrontierOwnedCorrectnessFlip) -> NativeAcceptToRefuseRow {
   NativeAcceptToRefuseRow {
     identity: f.identity,
@@ -334,11 +258,6 @@ fn native_frontier_flip_text(f: NativeFrontierOwnedCorrectnessFlip) -> String {
   ], "")
 }
 
-// ═══ integrity versus debt ═════════════════════════════════════════════════════════════════
-
-// EXHAUSTIVE, NO WILDCARD: a clause added to admission must be classified here before this module
-// compiles again. True means the clause is about whether the receipt IS a measurement, which the
-// ratchet cannot overrule. False means it is a per-identity debt fact the roster already answers.
 fn native_frontier_clause_is_integrity(cause: NativeRouteAdmissionRefusalCause) -> Bool {
   match cause {
     JobNameMismatch => true
@@ -382,25 +301,6 @@ fn native_frontier_integrity_refusals(admission: NativeRouteAdmission) -> List<S
   }
 }
 
-// ═══ the verdict ═══════════════════════════════════════════════════════════════════════════
-
-// FIVE ARMS, EACH WITH ITS OWN REMEDY. `Held` is equality: every observed debt is rostered at its
-// bar and no row over-states one. `Advanced` is equality after dropping or later-staging the rows
-// the run beat. It is green, and its `proposal` is the shrink pull request's content. `Lost`
-// carries every finding at once. `Unminted` is a complete run with nothing to hold it to, so it
-// only proposes. `NotAMeasurement` is a receipt that failed an integrity clause, or a pattern
-// narrower than the universe: that run cannot speak for the frontier at all.
-// A LOST RUN PROPOSES NOTHING (review, 2026-09-25). Its observed state is the regression, so a
-// roster rendered from it would make the regression the new baseline if applied: a backward
-// ratchet dressed as a proposal. So `FrontierLost` carries findings only. It has no field a
-// proposal could be read from, and `native_frontier_proposal` answers Absent for it by
-// construction. The findings name every identity, stage and cause the reader needs. Proposals
-// exist for the initial mint, a strictly monotone advance, and an admitted identity
-// reconciliation (a rename or a disposed removal), and for nothing else.
-//
-// A PROPOSED ROSTER: the universe the run discovered and the debt it observed, both of which the
-// committed roster must equal. Either one alone would reopen the hole the persisted universe
-// closes.
 type NativeFrontierProposal {
   universe: List<NativeRouteTestIdentity>
   rows: List<NativeFrontierDebtRow>
@@ -442,11 +342,6 @@ fn native_frontier_debt_text(debt: NativeFrontierDebt) -> String {
   }
 }
 
-// THE BASELINE IS THE WHOLE MINTED UNIVERSE (review, 2026-09-25). Every universe identity with no
-// debt row is BaselineAgreed, so the guard's own folds hold it to its bar: vanished without a
-// disposition is `MISSING WITHOUT A DISPOSITION`, and refused now is accept-to-refuse (there are no
-// accept-to-refuse rows, so that is always a finding). An agreed subject can no longer leave
-// silently.
 fn native_frontier_baseline_rows(
   universe: List<NativeRouteTestIdentity>,
   rows: List<NativeFrontierDebtRow>
@@ -457,16 +352,12 @@ fn native_frontier_baseline_rows(
     right: list_flat_map(xs: universe, f: fn(i) {
       match map_lookup(m: debt_index, key: native_route_identity_qualified(identity: i)) {
         Present { value: _ } => []
-        Absent => [NativeProgressBaselineRow { identity: i, attained: BaselineAgreed }]
+        Absent => [NativeProgressBaselineRow { identity: i, attained: native_route_clamp_baseline(attained: BaselineAgreed) }]
       }
     })
   )
 }
 
-// THE IDENTITIES A RENAME DISPOSITION POINTS AT. The guard admits a rename whose target attains at
-// least the original's bar, so the target's own debt is the original's debt under a new name, not
-// new debt. Without this join the target was reported as NEW DEBT for exactly the rename the guard
-// had just admitted.
 fn native_frontier_rename_targets(dispositions: List<NativeProgressDispositionRow>) -> List<String> {
   list_flat_map(xs: dispositions, f: fn(d) {
     match d.disposition {
@@ -477,12 +368,6 @@ fn native_frontier_rename_targets(dispositions: List<NativeProgressDispositionRo
   })
 }
 
-// WHAT MAKES THE COMMITTED ROSTER STALE WITHOUT ANY LOSS: a debt row the run beat, an identity the
-// run enrolled that the roster's universe lacks, and an identity a disposition removed. Each is a
-// difference between the roster and the run, so the run is not `Held` (equality). Each is an
-// advance, and the proposal is the roster the run supports. The dispositions themselves are not
-// carried into the proposal: once the removed identity is out of the universe, its disposition
-// describes nothing (`DisposedSubjectHasNoBaselineRow`).
 fn native_frontier_stale(
   rows: List<NativeFrontierDebtRow>,
   dispositions: List<NativeProgressDispositionRow>,
@@ -520,9 +405,6 @@ fn native_frontier_stale(
   )
 }
 
-// THE COMPARISON, OVER A MINTED ROSTER. Findings come from the guard (per baseline row, per
-// disposition, per cause transition), from the reading step (malformed readings), and from this
-// module (new debt, net of admitted rename targets).
 fn native_frontier_judge_minted(
   minted_tree: String,
   universe: List<NativeRouteTestIdentity>,
@@ -594,9 +476,6 @@ fn native_frontier_judge_minted(
   }
 }
 
-// THE ENTRY. `pattern` is the pattern the run adjudicated, and the ratchet speaks only for a run
-// whose pattern covers the whole planned universe. Over a narrower selection, every rostered
-// identity outside it would read as a subject that left, which is false.
 fn native_frontier_pattern_is_whole(pattern: TargetPattern) -> Bool {
   target_pattern_within(inner: native_route_default_pattern(), outer: pattern)
 }
@@ -615,9 +494,6 @@ fn native_frontier_verdict(
   )
 }
 
-// THE SAME DECISION OVER SUPPLIED VALUES, which is the interface the witness discriminates at.
-// `native_frontier_verdict` above is its one production caller, and it supplies the committed
-// standing and the receipt's own readings.
 fn native_frontier_verdict_over(
   standing: NativeFrontierRosterStanding,
   readings: List<NativeProgressObservedReading>,
@@ -640,9 +516,6 @@ fn native_frontier_verdict_over(
   }
 }
 
-// ═══ what the binary reports ══════════════════════════════════════════════════════════════
-
-// THE TERMINAL MARKER'S WORD. The instrument reads it, and only `held` and `advanced` pass.
 fn native_frontier_verdict_word(v: NativeFrontierVerdict) -> String {
   match v {
     FrontierHeld => "held"
@@ -654,7 +527,6 @@ fn native_frontier_verdict_word(v: NativeFrontierVerdict) -> String {
   }
 }
 
-// THE OPERATOR'S LINES: one per finding, each naming its subject.
 fn native_frontier_report_lines(v: NativeFrontierVerdict) -> List<String> {
   match v {
     FrontierHeld => ["held: the run's debt equals the roster"]
@@ -682,14 +554,6 @@ fn native_frontier_report_lines(v: NativeFrontierVerdict) -> List<String> {
   }
 }
 
-// THE PROPOSED ROSTER, AS THE `.dag` MODULE IT WOULD BE. Present for every arm except `Held` and
-// `NotAMeasurement`. The required native-route lane publishes it; it reaches
-// `src/v2/workflow/native_frontier_roster.dag` only through a reviewed pull request that carries it. Dispositions and cause transitions are NOT carried forward, because each describes
-// a transition relative to the rows it was written against: once the roster is re-minted from the
-// run, a disposition for a subject with no row and a transition whose cause no longer moves are
-// both findings in their own right (`DisposedSubjectHasNoBaselineRow`,
-// `CauseTransitionDispositionContradicted`). The pull request that added them is where they live
-// afterwards.
 fn native_frontier_proposal(v: NativeFrontierVerdict) -> Optional<NativeFrontierProposal> {
   match v {
     FrontierHeld => optional_absent()
@@ -707,6 +571,7 @@ fn native_frontier_stage_constructor(stage: NativeTestStage) -> String {
     NativeTestStagePrepare => "NativeTestStagePrepare"
     NativeTestStageEntry => "NativeTestStageEntry"
     NativeTestStageEval => "NativeTestStageEval"
+    NativeTestStageExecutionUnavailable => "NativeTestStageExecutionUnavailable"
   }
 }
 
@@ -749,9 +614,6 @@ fn native_frontier_row_line(row: NativeFrontierDebtRow) -> String {
   ], "")
 }
 
-// THE WHOLE ROSTER FILE. It carries only imports and the one data row, so the proposal restates no
-// declaration: the vocabulary lives in v2.workflow.native_frontier_debt, and the header below names only
-// what a minted row spells.
 fn native_frontier_proposal_lines(receipt: NativeRouteReceipt, proposal: NativeFrontierProposal) -> List<String> {
   list_flat_map(
     xs: [
@@ -798,8 +660,6 @@ fn native_frontier_proposal_lines(receipt: NativeRouteReceipt, proposal: NativeF
   )
 }
 
-// WHAT THE RENDERED MAIN PRINTS AFTER THE VERDICT: the roster file this run proposes, or nothing.
-// It is one call, so the driver makes no choice about when a proposal exists.
 fn native_frontier_proposal_file_lines(receipt: NativeRouteReceipt, v: NativeFrontierVerdict) -> List<String> {
   match native_frontier_proposal(v: v) {
     Absent => []

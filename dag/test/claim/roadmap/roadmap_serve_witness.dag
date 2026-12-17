@@ -95,10 +95,6 @@ import gunbc.auth.approval_status_wire { filed_approval_status_text, StatusNotFi
 import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
 import extdeps.ietf.http_semantics { HttpMethod, GET, POST, PUT }
 
-// Test-local extraction: a Refused build yields the EMPTY table, so every selection witness below
-// goes RED (nothing selects) — the discriminating direction; the production path never does this
-// (roadmap_serve_respond_for_instance answers 500 on Refused).
-
 fn live_table_or_empty() -> ServedRouteTable<RoadmapServeHandler> {
   match roadmap_serve_route_table_build() {
     ServedRouteTableBuilt { table: t } => t
@@ -182,8 +178,6 @@ fn fixture_dispatch_params() -> List<PathParamBinding> {
   [PathParamBinding { name: "node_id", value: "some-node" }]
 }
 
-// INHABITANCE: invoke the real handler with AuthAbsent and no fabric/plan mock. A Get before
-// admission is HostEffectRefused, not 403. Cleanup has no plan argument; dispatch must not force one.
 test fn unauthenticated_dispatch_refuses_before_actuation() -> Bool {
   let r = roadmap_serve_invoke_for_instance(
     instance: srv1_live_dashboard_instance(),
@@ -193,6 +187,23 @@ test fn unauthenticated_dispatch_refuses_before_actuation() -> Bool {
     release_revision: deploy_witness_release_revision,
   )
   r.status == 403 && string_contains(s: r.body, pattern: "google-oidc-session")
+}
+
+test fn unauthenticated_dispatch_on_the_test_stage_reaches_the_declaration_guard() -> Bool {
+  let r = serve_dispatch_handler_response_over(
+    instance: srv1_lab_dashboard_instance(),
+    plan: fn() { roadmap_plan_projection() },
+    params: fixture_dispatch_params(),
+    executor_word: "",
+    request: ServeHttpRequest {
+      method: POST,
+      path: "/dispatch/some-node",
+      body: "leaf_stage=not-a-number",
+      security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: AuthAbsent },
+    },
+    observed_at: fn() { "2026-12-14T12:00:00Z" },
+  )
+  r.status == 400 && string_contains(s: r.body, pattern: "leaf index") && !string_contains(s: r.body, pattern: "google-oidc-session")
 }
 
 fn fixture_live_session() -> AuthenticatedSession {
@@ -216,8 +227,6 @@ fn fixture_live_session() -> AuthenticatedSession {
   }
 }
 
-// CSRF REFUSAL IS BEFORE THE CLOCK. csrf_write_decision does not read observed_at; a live
-// session with an empty body must 403 here without Clock.Now.
 test fn dispatch_without_csrf_refuses_as_cross_site() -> Bool {
   let r = roadmap_serve_invoke_for_instance(
     instance: srv1_live_dashboard_instance(),
@@ -249,8 +258,6 @@ test fn authenticated_dispatch_with_csrf_passes_the_write_law() -> Bool {
   }
 }
 
-// CSRF-BEFORE-CLOCK ON AN EXISTING CALLER: assign goes through human_write_admission, not a
-// serve wrapper. A live session with no token must 403 without Clock.Now.
 test fn assign_without_csrf_refuses_without_the_clock() -> Bool {
   let r = serve_issue_assign_response_over(
     instance: srv2_preview_dashboard_instance(),
@@ -269,11 +276,6 @@ test fn assign_without_csrf_refuses_without_the_clock() -> Bool {
   r.status == 403 && string_contains(s: r.body, pattern: "CSRF token")
 }
 
-// THE AGENT DOOR THROUGH THE REAL ASSIGN ROUTE (pairing obligation for the request_authentication
-// admission): an attested lab-agent host-account peer on the LAB instance passes the write law and
-// reaches the handler's own lookup (the 404 is AFTER Permit, and the fixture plan has no such node,
-// which keeps the route off every host effect); the same request on a non-lab instance is 403 at the action axis.
-// The admitted write's author is the agent principal, never an operator.
 fn agent_door_assign(instance: HostDashboardInstance) -> ServeHttpResponse {
   serve_issue_assign_response_over(
     instance: instance,
@@ -335,22 +337,6 @@ test fn witness_405_response_carries_allowed() -> Bool {
   let r = roadmap_serve_selection_response_for_instance(instance: srv1_live_dashboard_instance(), sel: MethodNotAllowed { allowed: [POST] }, request: fixture_request(method: GET, path: "/dispatch/x"), release_revision: deploy_witness_release_revision)
   r.status == 405 && string_contains(s: r.body, pattern: "POST")
 }
-
-// The 404/409/503/502 rows are the REDs a lazy 200-or-500 collapse would fail (parent review
-// 2026-07-20): each refusal variant must map to ITS status, so a collapse of any arm reds exactly
-// one witness row below.
-//
-// THIS PIN WENT STALE WHILE THE PROTECTION IT DESCRIBES READ AS INTACT (review artifact 51368).
-// Five arms were added with explicit status mappings — stale session, revision drift, multiplicity
-// conflict, liveness unobserved, revision unobserved — while this witness still pinned the original
-// eight, so a regression mapping any new arm to 200 stayed green. The note claimed a protection the
-// assertion no longer provided, worse than an absent pin.
-//
-// The label, band, exemplar and button rosters were all swept when those arms landed; this one was
-// missed because it lives in a different witness module and is keyed by CONSTRUCTED variants rather
-// than a roster the compiler counts — nothing here goes non-exhaustive when an arm appears. That
-// asymmetry is the actual defect; until belt_dispatch_status_total is derived from the exemplar
-// roster the way the label set is, this assertion must be swept by hand alongside it.
 
 fn na(r: LaunchRefusal) -> BeltSpawnOutcome { SpawnNotAdmitted { node_id: "n", refusal: r } }
 
@@ -440,19 +426,6 @@ test fn witness_instance_route_names_posture_and_paths() -> Bool {
     && string_contains(s: r.body, pattern: "\"dispatch_attempt_state_root\": \"/home/briansrls/.local/share/gunbc-dashboard-instances/codex-provider-feedback-preview-v0/attempt-state\"")
 }
 
-// THE ROUTE COUNT STOPPED BEING A LITERAL, replaced by the claim the literal stood in for. Sixteen
-// was read off the live route roster, so adding /provider.json — a correct route this PR needed —
-// reds a witness with nothing to say about which routes exist: the live-state count-transcription
-// class ruled against on 2026-07-29 and swept in #7464, a third instance (review, 2026-07-30, found
-// by the full floor rather than any targeted run).\n\nThe replacement is strictly stronger. This
-// witness is for the live table BUILDING — the refusing arm below is the other half — and the
-// interesting failure is a build that silently drops a route rather than refusing.
-// serve_page_response_note in this module names that hazard: the EmitRejected => [] route-drop in
-// node_http_server_emit is a silent widen this path deliberately does not copy. A literal count
-// cannot tell a dropped route from a roster that legitimately grew; comparing against the roster
-// can, and never needs editing again.\n\nThe non-emptiness conjunct stays because equality
-// between two empty lists would hold vacuously.
-
 test fn witness_live_table_builds_ready_routes() -> Bool {
   match roadmap_serve_route_table_build() {
     ServedRouteTableBuilt { table: t } =>
@@ -460,10 +433,6 @@ test fn witness_live_table_builds_ready_routes() -> Bool {
     ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
   }
 }
-
-// The RED control for review 40286's section-5 catch: a malformed route literal through the SAME
-// build fold must REFUSE the whole table (typed, carrying the broken raw), never fabricate an empty
-// template that would silently match '/'.
 
 test fn witness_malformed_route_literal_refuses_table() -> Bool {
   let specs = [
@@ -483,11 +452,6 @@ test fn witness_unknown_method_refuses() -> Bool {
   }
 }
 
-// review 40359: an unrecognized method label is 501 Not Implemented (RFC 9110 section 15.6.2 — the
-// server does not implement the method at all), NEVER 405 (405 means the ROUTE exists but this
-// method is not in its allowed set, and carries the allowed set — the MethodNotAllowed arm). The
-// two arms must stay distinct statuses; collapsing them reds this row.
-
 test fn witness_unknown_method_folds_501_response() -> Bool {
   let r = roadmap_serve_respond_for_instance(instance: srv1_live_dashboard_instance(), method_label: "BREW", path: "/", body: "", tailscale_identity: "", release_revision: deploy_witness_release_revision)
   r.status == 501 && string_contains(s: r.body, pattern: "BREW")
@@ -504,11 +468,6 @@ test fn witness_known_methods_parse() -> Bool {
   }
 }
 
-// ── No approval link is served here or anywhere ──────────────────────────────────────────────
-// THE BEARER PAIR WAS DELETED IN THE DEVICE CUTOVER (ruling gunbc.design_ruling
-// one_approval_route_for_every_privileged_action): a capability is redeemed only through the device
-// route under an enrolled device's signature, so neither the GET that rendered a confirmation page nor
-// the POST that spent the capability is answered by this process. Restoring either mount reds this.
 test fn the_approval_link_routes_are_not_served() -> Bool {
   let get = roadmap_serve_respond_for_instance(
     instance: srv1_live_dashboard_instance(),
@@ -529,14 +488,6 @@ test fn the_approval_link_routes_are_not_served() -> Bool {
   get.status == 404 && post.status == 404
 }
 
-// THE FILING ROUTE STILL MOUNTED HERE IS NOT THE WRITER: under the cutover posture
-// (gunbc.auth.approval_cutover_posture BrokerServesAndWrites) this process is refused at writer
-// admission -- a 503 naming both processes -- before the envelope parse and before the store, keys
-// or publisher are read, which is also why this witness reaches the route in the hermetic frame.
-// The writer's parse-first behaviour is the broker's own claim
-// (test.claim.approval_broker_serve_witness the_writer_reaches_the_submission_fold_rather_than_the_gate).
-// THE RED: drop the admission consult from approval_submit_response and this route parses the
-// body and answers 400 "submission unreadable".
 test fn an_unreadable_submission_is_refused_before_any_host_read() -> Bool {
   let r = roadmap_serve_respond_for_instance(
     instance: srv1_live_dashboard_instance(),
@@ -550,42 +501,14 @@ test fn an_unreadable_submission_is_refused_before_any_host_read() -> Bool {
     && !string_contains(s: r.body, pattern: "submission unreadable")
 }
 
-// THE TRANSPORT-OBSERVATION CONTROLS LEFT WITH THE BEARER ROUTE. The forged-header controls posted to
-// /approve/{capability} and read the consent record's "transport observation" line; that route and
-// gunbc.auth.approval_broker IdentityAttribution's header arms were deleted in the device cutover
-// (ruling gunbc.design_ruling one_approval_route_for_every_privileged_action), so no handler here
-// turns a header into a principal any more -- a redemption names the enrolled login its device
-// signature verifies. The header's own reading stays test.claim.request_authentication_witness's
-// subject, and a_planted_header_list_reads_as_absent_single_or_repeated keeps the serve entry's half.
-// The garbage-body claim beside them expected the parse-first 400 from a process that is not the
-// writer; the non-writer 503 above is this route's answer and the 400 is the writer's
-// (test.claim.approval_broker_serve_witness).
-
 test fn an_unfiled_escalation_status_is_text_plain_standing() -> Bool {
   let body = filed_approval_status_text(status: StatusNotFiled)
   string_contains(s: body, pattern: "standing=")
     && !string_contains(s: body, pattern: "{")
 }
 
-// ── The plan authority is a parameter ───────────────────────────────────────────────────────────
-//
-// THE DISCRIMINATING DIRECTION IS THE NEGATIVE. Asserting that a caller-supplied plan appears in
-// the response would stay green if a surface under the route ALSO read the public carrier and
-// concatenated both; asserting that the public roadmap's own section title is ABSENT is what goes
-// red the moment any consumer below the parameterized fold reaches past its parameter to
-// roadmap_authority_projection(). That is the whole claim of the seam: one response, one plan.
-//
-// THE PATHS ARE CITED, NEVER SPELLED. The first cut of these witnesses typed "/roadmap.md" and
-// "/dispatch.json"; neither is a route, so all three asked an unrouted path and asserted nothing
-// (review 63317; the operator confirmed the 404s against a running instance). A witness that
-// spells its own copy of a route is a second authority for it, and it rots exactly that way. These
-// read the same declarations gunbc.roadmap.roadmap_serve now builds its route table from, so a renamed
-// route moves the table and the witness together.
-
 fn caller_supplied_plan_section_title() -> String { "A plan supplied by the caller" }
 
-// The public roadmap's own section title, from gunbc.roadmap.roadmap_authority active_section_for_acceptance.
-// Its presence in a response rendered over a caller-supplied plan IS the leak.
 fn public_plan_section_title() -> String { "Active deliverables" }
 
 fn caller_supplied_plan_fixture() -> RoadmapAuthorityProjection {
@@ -634,8 +557,6 @@ test fn witness_dispatch_json_answers_from_the_supplied_plan() -> Bool {
     && !string_contains(s: r.body, pattern: public_plan_section_title())
 }
 
-// A plan that failed to project refuses in ITS OWN vocabulary rather than serving an empty
-// roadmap: the detail the caller handed over is what the reader sees.
 test fn witness_supplied_plan_refusal_travels_to_the_wire() -> Bool {
   let detail = "the caller's plan carrier could not be read"
   let dispatch = serve_over_plan(
@@ -647,43 +568,11 @@ test fn witness_supplied_plan_refusal_travels_to_the_wire() -> Bool {
     && string_contains(s: dispatch.body, pattern: detail)
 }
 
-// A CONTROL FOR THE CONTROL. The witnesses above are claims about the PLAN, and a wrong path
-// would make every one of them vacuous while looking identical to a pass on the negative
-// assertions. This one asks an unrouted path and requires the 404, so "the responder answered from
-// the supplied plan" stays distinguishable from "the responder never reached a handler".
 test fn witness_an_unrouted_path_is_refused_not_answered() -> Bool {
   let r = serve_over_plan(plan: caller_supplied_plan_fixture(), path: "/roadmap.md")
   r.status == 404
 }
 
-// ── The DAILY surface, which is where the seam leaked ───────────────────────────────────────────
-//
-// WHAT THIS PROBE IS, AND WHAT IT IS NOT. It is a composition check over the served daily fold
-// (roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet) on both arms. It is NOT the control for the
-// leak that review 63317 found, and the first version of this block claimed it was.
-//
-// The claim was tested and it was false. With the leak deliberately restored in an isolated
-// worktree -- the refused arm routed back through the fold that read
-// accepted_roadmap_node_ids_projection() -- this witness still PASSED. The reason is structural,
-// not a weak assertion: under the hermetic witness route the carrier read REFUSES, that fold takes
-// its own refused arm, and it produces the same empty accepted set a clean render produces. No
-// input reachable from here distinguishes the two, so the RED is not authorable and no stronger
-// assertion could have made it so.
-//
-// gunbc.design_argument::guarantee_ladder: a check whose RED cannot be authored is not a weak wall, it is a decoration, and worse
-// than absent because it gets cited as coverage. So the defect was closed by CONSTRUCTION instead
-// (gunbc.roadmap.roadmap_page: the ambient-reading fold is deleted, and every caller supplies its accepted
-// set), and this block says plainly what it still earns: that both arms render, that a refused plan
-// carries the CALLER's detail rather than an empty public roadmap, and that the workspace readiness
-// strip renders in both. The v1-exit finish-line count text is retired from the strip (owner ruling
-// 2026-09-28), so neither the text nor its helper survives here.
-//
-// The negative used on the route witnesses above would be decoration here for a second reason: the
-// daily page renders work rows and bands, never the roadmap's section headings, so its absence is
-// true of a clean render too.
-
-// The served daily fold every observed render delegates to, with the head's style text supplied
-// empty: the claim reads the plan's arms in the body, never the stylesheet.
 fn daily_page_html_over_plan(plan: RoadmapAuthorityProjection) -> String {
   match try_serialize_html_source(node: roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
     proj: plan,
@@ -701,14 +590,6 @@ fn daily_page_html_over_plan(plan: RoadmapAuthorityProjection) -> String {
   }
 }
 
-// ── The route the plan parameter CANNOT reach refuses instead of answering ───────────────────────
-//
-// gunbc.design_argument::guarantee_ladder puts silent wrongness outside the ladder and forbids it outright, so the plan parameter
-// may not create a path where / answers 200 from a body rendered under an authority nobody can
-// name. The agreement is a declared fact of the call, and a caller that cannot declare it is
-// refused on that ONE route (review 63390). This is the executing evidence for that arm, and for
-// its other half: refusing / must not cost the routes whose plan DOES reach them.
-
 test fn witness_undeclared_daily_body_refuses_rather_than_answering() -> Bool {
   let r = serve_over_plan_declaring(
     plan: caller_supplied_plan_fixture(),
@@ -721,9 +602,6 @@ test fn witness_undeclared_daily_body_refuses_rather_than_answering() -> Bool {
     && string_contains(s: r.body, pattern: "a_prerendered_body_carries_no_identity_of_its_source")
 }
 
-// THE POSITIVE CONTROL, without which the refusal above is satisfiable by refusing everything: a
-// caller that cannot vouch for the daily body still gets every other route answered from its own
-// plan, and the refusal is located on / alone.
 test fn witness_undeclared_daily_body_costs_no_other_route() -> Bool {
   let dispatch = serve_over_plan_declaring(
     plan: caller_supplied_plan_fixture(),
@@ -734,9 +612,6 @@ test fn witness_undeclared_daily_body_costs_no_other_route() -> Bool {
     && !string_contains(s: dispatch.body, pattern: public_plan_section_title())
 }
 
-// THE ISSUE DETAIL ROUTES (owner ruling 2026-09-24): the issue's detail page is a real served
-// route — GET /issue/<node-id> selects the detail handler, POST /issue/<node-id>/assign selects
-// the durable-assign handler. Same table, same selection idiom as every other route.
 test fn witness_issue_detail_route_selects() -> Bool {
   selects(method: GET, path: "/issue/some-node", want: IssueDetailPageHandler)
     && selects(method: GET, path: "/issue/some-node/assignment", want: IssueAssignmentContextHandler)
@@ -744,10 +619,6 @@ test fn witness_issue_detail_route_selects() -> Bool {
     && selects(method: POST, path: "/issue/some-node/comment", want: IssueCommentHandler)
 }
 
-// ── The durable assign route: validation, concurrency, and the fabric execution entry point ──────
-// THE ASSIGN BODY'S WIRE SHAPE (the form ships enctype text/plain): a field reads as its own
-// name=value line, absent reads as empty; no percent-encoding exists to undo, and a value never
-// bleeds across lines.
 test fn witness_assign_form_field_reads_urlencoded_body() -> Bool {
   let body = "expected_revision=abc123&return_to=&assignee=briansrls%40gunb.ai"
   issue_form_field(body: body, name: "assignee") == "briansrls@gunb.ai"
@@ -757,9 +628,6 @@ test fn witness_assign_form_field_reads_urlencoded_body() -> Bool {
     && issue_form_field(body: "assignee=a@b.c", name: "assignee") == "a@b.c"
 }
 
-// AUTH FIRST: an unauthenticated write is 403 at the authentication axis, including an unknown
-// issue — there is no existence oracle for callers without a session, and no host read to
-// decide 404. Tailnet transport alone is not a person. 404 is after Permit.
 test fn witness_assign_route_refuses_404_and_403_before_any_host_read() -> Bool {
   let unknown = roadmap_serve_respond_for_instance(
     instance: srv2_preview_dashboard_instance(),
@@ -806,11 +674,6 @@ fn fixture_human_ref() -> PrincipalRef {
   PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: "sub-human" as NonEmptyStr }
 }
 
-// CONTROL 3b, the assign=ownership-only RED control: a FABRIC assignee ALSO never dispatches. Before
-// the ruling, assigning to the fabric workflow principal launched a worker through this follow-through
-// (the assign-as-launch coupling); now ASSIGN is ownership only and the body carries no launch
-// vocabulary at all -- no admitted session, no Work tab, no waiting-on-fabric. Launch belongs to the
-// CONTINUE/START FRESH verb behind ServeActionDispatchNode, not to ServeActionAssignIssue.
 test fn witness_fabric_assignment_never_dispatches() -> Bool {
   let r = serve_assignment_launch_follow_through_over(
     instance: srv2_preview_dashboard_instance(),
@@ -829,8 +692,6 @@ test fn witness_fabric_assignment_never_dispatches() -> Bool {
     && !string_contains(s: r.body, pattern: "launch pending")
 }
 
-// CONTROL 3, at the response seam: a HUMAN assignee NEVER dispatches — the follow-through records
-// the fact and stops, with no launch vocabulary anywhere in the body.
 test fn witness_human_assignment_never_dispatches() -> Bool {
   let r = serve_assignment_launch_follow_through_over(
     instance: srv2_preview_dashboard_instance(),
@@ -848,10 +709,6 @@ test fn witness_human_assignment_never_dispatches() -> Bool {
     && !string_contains(s: r.body, pattern: "session")
 }
 
-// CONTROL 5, at the response seam: an admission refusal DOES NOT UNDO the assignment — the body
-// opens with the recorded fact, the issue STAYS with Fabric, and the waiting condition is located
-// in the launch's typed vocabulary (label + reason), never "assignment failed". The status is the
-// launch refusal's own mapping.
 test fn witness_fabric_refusal_leaves_fabric_assigned_and_locates_the_wait() -> Bool {
   let blocked = serve_fabric_assignment_response(
     node_id: "some-node",
@@ -877,8 +734,6 @@ test fn witness_fabric_refusal_leaves_fabric_assigned_and_locates_the_wait() -> 
     && !string_contains(s: no_capacity.body, pattern: "assignment failed")
 }
 
-// CONTROL 4's success arm: an admitted fabric request names the session and points at the Work tab
-// — the page reflects the attempt through the existing workflow machinery.
 test fn witness_fabric_assignment_admitted_names_the_session() -> Bool {
   let r = serve_fabric_assignment_response(
     node_id: "some-node",
@@ -892,9 +747,6 @@ test fn witness_fabric_assignment_admitted_names_the_session() -> Bool {
     && string_contains(s: r.body, pattern: "Work tab")
 }
 
-// RE-ASSIGNING THE SAME REVISION JOINS THE EXISTING REQUEST: the admission's already-live arm
-// refuses the duplicate attempt, and the response says the assignment stands beside the refusal —
-// one work request, never a second attempt.
 test fn witness_reassign_same_revision_joins_the_existing_request() -> Bool {
   let r = serve_fabric_assignment_response(
     node_id: "some-node",
@@ -908,10 +760,6 @@ test fn witness_reassign_same_revision_joins_the_existing_request() -> Bool {
     && string_contains(s: r.body, pattern: "joins the existing attempt when one is live")
 }
 
-// ── The durable comment route: body wire shape, early refusals, retry-idempotence ────────────────
-// THE COMMENT BODY'S WIRE SHAPE: the body rides LAST (markdown freely carries newlines) — the
-// parse cuts at the FIRST body= opener and keeps everything after it verbatim, including a
-// literal "body=" inside the text or trailing newlines; a wire with no body field reads "".
 test fn witness_comment_body_parse_cuts_at_the_first_field_and_keeps_markdown_verbatim() -> Bool {
   let with_key = "key=abc-123&expected_revision=&body=first+line%0Asecond+line%0Abody%3D+not+a+field"
   let keyless = "body=just the body"
@@ -924,7 +772,6 @@ test fn witness_comment_body_parse_cuts_at_the_first_field_and_keeps_markdown_ve
     && issue_comment_body_of(wire: "") == ""
 }
 
-// AUTH FIRST on comment, same as assign: unknown issue without a session is 403, not 404.
 test fn witness_comment_route_refuses_404_and_403_before_any_host_read() -> Bool {
   let unknown = roadmap_serve_respond_for_instance(
     instance: srv2_preview_dashboard_instance(),
@@ -967,9 +814,6 @@ test fn witness_comment_route_refuses_404_and_403_before_any_host_read() -> Bool
     && empty_body_tailnet_only.status == 403
 }
 
-// THE RECORDED RESPONSE names the deep link — the FIRST WRITE and the RETRY share its spelling,
-// so the client re-anchors instead of re-posting (control 6's write-side half: a retry of either
-// shape reads back the same address).
 test fn witness_comment_recorded_response_names_the_deep_link() -> Bool {
   let comments = [
     IssueComment { ordinal: 1, comment: "k1" as NonEmptyStr, author: EventPrincipalAuthenticated { ref: fixture_human_ref() }, body: "one", visibility: "public" as NonEmptyStr, parent_comment: none, created_at: "t1", edited_at: "", deleted: false },
@@ -985,13 +829,6 @@ test fn witness_comment_recorded_response_names_the_deep_link() -> Bool {
     && missing.status == 502
     && !string_contains(s: missing.body, pattern: "#comment-")
 }
-
-// ── The auth routes (lane A3 frontier 3) ───────────────────────────────────────────────────────
-// The login surface's controls drive the handlers' PURE arms — the route table membership, the
-// config refusal, the redirect construction, the wrong-state refusal, the session render, the
-// logout clearing — exactly the arms the witnesses name; the IO arms (entropy, store, the
-// exchange, the verification) are the same substrate folds the earlier frontiers witnessed
-// piece by piece.
 
 fn witness_auth_session() -> AuthenticatedSession {
   AuthenticatedSession {
@@ -1014,8 +851,6 @@ fn witness_auth_session() -> AuthenticatedSession {
   }
 }
 
-// THE PICTURE-LESS SESSION, the never-blocks control: a login whose token carried no picture
-// seats a session whose profile projects none, and the wire answers with NO picture member.
 fn witness_auth_session_without_picture() -> AuthenticatedSession {
   AuthenticatedSession {
     session_id: "session-1" as NonEmptyStr,
@@ -1033,10 +868,6 @@ fn witness_auth_session_without_picture() -> AuthenticatedSession {
   }
 }
 
-// THE SESSION AND LOGIN ROUTES ARE SERVED, EACH BY ITS OWN HANDLER: the OIDC login, callback and
-// logout routes land with the seed's response-header transport (cli_run serve_write_response
-// writes the handler's Location and Set-Cookie lines), so each path selects its handler rather
-// than no route. RED if a login path stops selecting, or selects another handler.
 test fn the_session_and_login_routes_select_their_handlers() -> Bool {
   match roadmap_serve_route_table_build() {
     ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
@@ -1060,9 +891,6 @@ test fn the_session_and_login_routes_select_their_handlers() -> Bool {
   }
 }
 
-// THE SESSION ROUTE RENDERS THE STANDING: anonymous for absence (the pre-login spelling), and
-// the authenticated principal's label and expiry for a live session — a read renders, it
-// never decides.
 test fn the_session_route_renders_anonymous_and_authenticated_standings() -> Bool {
   string_contains(s: auth_session_body(evidence: AuthAbsent), pattern: "\"authenticated\": false")
     && !string_contains(s: auth_session_body(evidence: AuthAbsent), pattern: "principal:")
@@ -1073,12 +901,6 @@ test fn the_session_route_renders_anonymous_and_authenticated_standings() -> Boo
     && !string_contains(s: auth_session_body(evidence: AuthAbsent), pattern: "csrf")
 }
 
-// THE SESSION WIRE CARRIES THE PROFILE PROJECTION, OPTIONALLY (the never-blocks law on the
-// wire): a session whose login projected a picture answers with the picture member spelled as
-// the Uri wire form, and a named login answers with the name member; a session without them —
-// and every non-authenticated standing — answers with NO such member at all: absence is the
-// member's ABSENCE, never an empty string standing in for none, and the client renders
-// initials on absence, never an identity claim from a hole in the wire.
 test fn the_session_wire_carries_the_picture_only_when_the_profile_projects_one() -> Bool {
   string_contains(
     s: auth_session_body(evidence: GoogleOidcSession { session: witness_auth_session() }),
@@ -1096,8 +918,6 @@ test fn the_session_wire_carries_the_picture_only_when_the_profile_projects_one(
     && !string_contains(s: auth_session_body(evidence: SessionStandingInvalid { standing: SessionCookieAbsent }), pattern: "\"name\"")
 }
 
-// Anonymous context reads expose no token or history, and an authenticated request for
-// an unknown issue refuses before touching the event store.
 test fn witness_inline_assignment_context_refuses_without_session_or_issue() -> Bool {
   let anonymous = serve_issue_assignment_context_over(
     instance: srv2_preview_dashboard_instance(), plan: caller_supplied_plan_fixture(), params: [],
@@ -1114,29 +934,6 @@ test fn witness_inline_assignment_context_refuses_without_session_or_issue() -> 
     && !string_contains(s: unknown.body, pattern: "csrf-1")
 }
 
-// ── THE APPROVAL ROUTES, MID-CUTOVER ────────────────────────────────────────────────────────
-// The approval routes (the filing POST and the status GET, since the device cutover deleted the
-// bearer pair) are being moved to gunbc.auth.approval_broker_serve under its own unit
-// and slice, for an availability reason rather than a tidiness one: boot 15 refused on an approval
-// status poll because THIS process's heap was swapped and OOM-killed (side-chat ruling
-// 2026-09-19). The staged transaction deploys the broker dark and measures it BEFORE anything is
-// repointed, so during the window this table still mounts them -- and what these two claims
-// establish is that mounting them costs no second authority.
-//
-// WHAT IS ASSERTED: every approval row this table carries is a PROJECTION of the broker's own spec
-// -- same method, same path literal, same handler value -- so there is one place an approval route
-// is defined and one place it is implemented, while there are temporarily two tables serving it.
-// The RED is a hand-authored approval row appearing in roadmap_serve_own_route_specs: the counts
-// stop agreeing and the projection stops accounting for every approval path this table answers.
-//
-// THE WALL THIS BECOMES. At stage 6 of gunbc.auth.approval_broker_cutover the arm and the
-// projection are deleted, and these two claims are replaced by the standing regression control that
-// this table answers NOTHING for the two approval (method, path) pairs.
-
-// THE PROJECTION IS A SUBSET, BY IDENTITY: the broker also serves the device routes, which this table
-// deliberately does not mount (roadmap_mounts_during_cutover), so the old count equality with the
-// broker's whole table was false the day the device routes landed. Each projected row is the broker's
-// row (same method, same path literal), and the live table is exactly own rows plus projected rows.
 test fn roadmap_approval_rows_are_projected_from_the_broker() -> Bool {
   let projected = roadmap_serve_approval_cutover_route_specs()
   let broker = approval_broker_route_specs()
@@ -1146,9 +943,6 @@ test fn roadmap_approval_rows_are_projected_from_the_broker() -> Bool {
        == count(roadmap_serve_own_route_specs()) + count(projected)
 }
 
-// NO APPROVAL PATH IS ANSWERED BY A ROW THIS MODULE AUTHORED. The projection above could hold while
-// a hand-written row ALSO matched an approval request -- two owners with agreeing counts. This asks
-// selection instead: every approval request this table answers must land on the broker arm.
 fn roadmap_approval_request_lands_on_the_broker_arm(method: HttpMethod, path: String) -> Bool {
   match serve_select_route(table: live_table_or_empty(), method: method, path: path) {
     SelectedDynamic { handler: h, params: _ } => match h {
@@ -1166,9 +960,6 @@ test fn roadmap_approval_paths_are_owned_only_by_the_broker_arm() -> Bool {
     && roadmap_approval_request_lands_on_the_broker_arm(method: GET, path: "/approvals/esc-1")
 }
 
-// PLANTED REQUEST HEADERS AT THE READING: a field is selected by its name and nothing else, and
-// the three answers stay apart -- absent, one value, repeated with its count. A field whose name
-// merely contains the one asked for is not it.
 test fn a_planted_header_list_reads_as_absent_single_or_repeated() -> Bool {
   let headers = [
     ServeRequestHeader { name: "accept", value: "text/html" },
@@ -1199,13 +990,6 @@ fn witness_assignment_context_over_headers(headers: List<ServeRequestHeader>) ->
   )
 }
 
-// THE SERVED ENTRY, declared request headers to wire record, on the real assignment-context
-// route. That route answers from the authentication evidence alone when no human session is
-// present, so the claim performs no host read: no Cookie field and a Cookie field carrying no
-// session both answer the signed-out 401; a malformed session cookie answers the invalid-session
-// 401, so the field's VALUE reached the cookie decode; two Cookie fields answer 400 before any
-// route runs. Deleting the header reading from the entry, or handing it a field other than
-// Cookie, makes this fail.
 test fn the_served_entry_reads_the_cookie_field_from_its_declared_request_headers() -> Bool {
   let absent = witness_assignment_context_over_headers(headers: [ServeRequestHeader { name: "accept", value: "application/json" }])
   let other = witness_assignment_context_over_headers(headers: [ServeRequestHeader { name: "cookie", value: "theme=dark" }])

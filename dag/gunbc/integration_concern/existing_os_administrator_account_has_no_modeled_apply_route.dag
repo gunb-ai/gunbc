@@ -1,0 +1,59 @@
+module gunbc.integration_concern.existing_os_administrator_account_has_no_modeled_apply_route
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.types { CommitSha }
+import std.content_hash { Sha256Digest, Sha256DigestHex }
+import gunbc.integration_concern { CitesArtifact, CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap }
+
+data existing_os_administrator_account_has_no_modeled_apply_route: IntegrationConcern = IntegrationConcern {
+  identity: "existing_os_administrator_account_has_no_modeled_apply_route",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "gunbc.host.host_authorized_keys_reconcile", decl_name: "host_authorized_keys_reconcile"),
+    requirement: "Every route that brings up an OS the fleet reaches consumes the one roster (gunbc.design_ruling::fleet_authorized_keys_on_every_install_route). For a host whose OS already exists, the model can PLAN the administrator account's key population (host_authorized_keys_reconcile) and can READ and ground it (the fleet-converge administrator_access_observe mode), but it has no route that APPLIES it: no modeled effect creates the host-administrator account, installs its sudo grant, writes its authorized_keys from authorized_keys_for_account(FleetAccountHostAdministrator), or removes a key no principal grants. The Spark managed-access apply (gunbc.spark.managed_access_apply) is the nearest route and is scoped to the Spark roster and the automation principal.",
+    standing: RequirementEstablished {
+      by: CitesDeclaration {
+        declaration: decl_ref(module_path: "gunbc.design_ruling", decl_name: "fleet_authorized_keys_on_every_install_route"),
+      },
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "gunbc.host.host_authorized_keys_reconcile", decl_name: "host_authorized_keys_reconcile"),
+    tail: [
+      decl_ref(module_path: "gunbc.fleet.fleet_ssh_access", decl_name: "authorized_keys_for_account"),
+      decl_ref(module_path: "gunbc.design_ruling", decl_name: "dan_administrator_hand_bootstrap_operator_approved_2026_12_11"),
+      decl_ref(module_path: "gunbc.spark.managed_access_apply", decl_name: "spark_managed_access_apply_wet"),
+    ],
+  },
+  question: "What is the modeled apply route that converges an existing OS's host-administrator account -- account, sudo grant, exact key population, removal of keys no principal grants -- from the plan the reconcile already produces, and which principal performs its first leg on a host the fleet key does not yet reach?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "a294b4f5c7d0489fea7a64a1ff8dc9f9394b4beb" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration {
+          declaration: decl_ref(module_path: "gunbc.design_ruling", decl_name: "dan_administrator_hand_bootstrap_operator_approved_2026_12_11"),
+        },
+        tail: [],
+      },
+      account: "Sighted 2026-12-11 while enrolling dan (operator_host_6ce85c): dan's OS existed with no host-administrator account, and no route in the model could create one, so the operator approved a one-time hand bootstrap (the cited ruling). The same gap stands for any existing OS whose administrator key population drifts from the roster: the reconcile refuses to tear down a key it does not own and nothing applies its plan.",
+    },
+    tail: [
+      ConcernSighting {
+        revision: "f963ff5369f5b3afaacace4f830eddbd91b60cb8" as CommitSha,
+        evidence: FreeSemigroup {
+          head: CitesArtifact {
+            label: "fleet-converge run 49154183938 (2026-12-13), mode administrator_access_observe, subject host-6ce85c: the administrator-access-read-receipt artifact, verdict grounded",
+            sha256: Sha256Digest { hex: "45b758b657a0da42ce3d21f52bf769b869e26fd3f753d276eb55a5bfcdf4987a" as Sha256DigestHex },
+          },
+          tail: [
+            CitesDeclaration {
+              declaration: decl_ref(module_path: "gunbc.fleet.fleet_enrollment", decl_name: "dan_administrator_access_read_receipt"),
+            },
+          ],
+        },
+        account: "Second sighting: the account the hand bootstrap created is now READ by the fleet. administrator_access_observe as the fleet-automation principal over dan's tailnet anchor, from main once dan's administrator allocation row had landed, found exactly the rostered principals, password login refused and privilege proven, and grounded; dan's enrollment row is admitted on that receipt. That grounds this one account. It does not answer this row's question: the account was created by hand, and the model still has no apply route that would create or converge it on the next existing OS, so the row stays Open.",
+      },
+    ],
+  },
+  disposition: Open,
+}

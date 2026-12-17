@@ -61,19 +61,6 @@ import gunbc.harness.harness_reasoning_wire {
   harness_unit_model_id, harness_serving_unit_wire,
 }
 
-// A HOSTED HARNESS ROUTE: a unit the harness reaches through an upstream it does not operate, admitted by
-// leasing that upstream's quota rather than by taking a seat on a serving group. The seat model
-// (gunbc.harness.harness_seat) is about co-tenancy on an engine with loaded state; a hosted upstream
-// meters REQUESTS against a credential, so the honest capacity fact is the per-request quota and its
-// carrier is gunbc.fabric.fabric_quota over the upstream's published UpstreamRateLimit rows.
-//
-// FOUR THINGS HAPPEN HERE AND NOWHERE ELSE: the route's facts are joined from their upstream authorities;
-// the reasoning level a turn on the route runs at is SELECTED, not written down; the credential is
-// materialized and its liveness read before any turn spends it; and each request leases both of the
-// upstream's pools before it goes out and settles them after.
-
-// ── THE ROUTE, JOINED FROM ITS AUTHORITIES ────────────────────────────────────────────────────
-
 type HarnessHostedRoute {
   unit: HarnessServingUnit
   url: NonEmptyStr
@@ -86,8 +73,6 @@ type HarnessHostedRoute {
   terms: NvidiaApiTrialTerms
 }
 
-// A FLEET UNIT HAS NO HOSTED ROUTE, and the answer is absent rather than a default route: a caller that
-// reached this function with a fleet unit has mis-dispatched, and the seat binder refuses it by name.
 fn harness_hosted_route_for(unit: HarnessServingUnit) -> HarnessHostedRoute? {
   match unit {
     DeepseekV4FlashOnVllm => none
@@ -109,28 +94,6 @@ fn harness_hosted_route_for(unit: HarnessServingUnit) -> HarnessHostedRoute? {
   }
 }
 
-// ── THE REASONING LEVEL IS SELECTED, NOT WRITTEN DOWN ─────────────────────────────────────────
-//
-// The fleet harness runs at a declared level (gunbc.harness.harness_cli harness_reasoning_mode), chosen by
-// the operator for an engine whose compute is the fleet's. On a hosted free listing the trade is
-// different and stated by the listing itself: the price is zero per token and the limit is per request,
-// so a deeper effort costs neither money nor quota -- only latency and the completion budget its thinking
-// shares with the answer. That is a selection over a funded field (gunbc.design_argument::selection_precedes_convergence), so it is asked of
-// std.decision rather than answered by a constant.
-//
-// THE FIELD is the harness's three levels. THE AXES are reasoning depth (higher is better; the rank is the
-// effort's position in the listing's supported_efforts, which the reasoning-tokens guide says are
-// "returned in descending effort order", with disabled below every effort), money per request and quota
-// per request (lower is better; equal across the field by the listing's price and the limits page's
-// per-request metering), and admissibility. THE HARD CONSTRAINT is admissibility: a level the unit cannot
-// express, or a request whose max_tokens exceeds the listing's completion ceiling, reads 0 and is excluded
-// before Pareto, never ranked.
-//
-// LATENCY IS NOT A FUNDED AXIS, and that is the stated reason the answer is the deepest admitted level:
-// nothing in this harness measures per-effort latency on this listing, and a turn's deadline already
-// bounds it (gunbc.harness.harness_cli harness_request_deadline). Funding latency without a reading
-// would answer SelectionNeedsEvidence, which is the honest arm the day a latency budget binds; until then
-// depth dominates on a field where money and quota are equal.
 data harness_hosted_selection_module: String = "gunbc.harness.harness_hosted_route"
 
 fn hosted_ref(name: String) -> DeclarationRef {
@@ -159,9 +122,6 @@ fn hosted_level_identity(level: HarnessReasoningLevel) -> DeclarationRef {
   hosted_ref(name: join(["hosted_level_", harness_reasoning_level_wire(level: level) as String], ""))
 }
 
-// THE DEPTH RANK, from the listing's own order. Disabled is 0; an effort at index i of an n-long
-// descending list ranks n - i; an effort the listing does not carry has no rank, and the level that maps
-// to it is inadmissible anyway, so its reading is 0 and the hard constraint is what excludes it.
 type HostedRankAcc { seen: Bool, rank: Int }
 
 fn hosted_effort_rank(efforts: List<OpenRouterReasoningEffort>, effort: OpenRouterReasoningEffort) -> Int {
@@ -279,9 +239,6 @@ fn hosted_level_of_identity(identity: DeclarationRef) -> HarnessReasoningLevel? 
   }
 }
 
-// ANY ARM BUT A SELECTION IS A REFUSAL, carried with the arm's name. A turn does not run at a level the
-// selection did not choose: there is no fallback level, because a fallback is exactly the literal this
-// selection replaced.
 fn harness_hosted_level_choice(route: HarnessHostedRoute, max_tokens: TokenCount) -> HostedLevelChoice {
   match harness_hosted_level_selection(route: route, max_tokens: max_tokens) {
     SelectedWithin { candidate: c, receipt: _ } =>
@@ -297,14 +254,6 @@ fn harness_hosted_level_choice(route: HarnessHostedRoute, max_tokens: TokenCount
   }
 }
 
-// ── THE CREDENTIAL: MATERIALIZED, LIVENESS-READ, AND SCOPED TO THE BINDING ──────────────────────
-//
-// The key is fetched from Secret Manager, written as one header line into a 0600 file in a fresh
-// directory, and handed to curl by path (-H @file), so it is never an argv word. Liveness is read by the
-// key endpoint itself: GET /api/v1/key with the same header file asks OpenRouter whether this key is
-// accepted and cannot make a rejected key accepted, so the probe is inert (gunbc.readback_independence)
-// and gunbc.auth.materialized_secret with_materialized_secret is the gate that refuses a key the upstream
-// does not accept. The directory lives as long as the binding and is removed by its release.
 data openrouter_key_read_probe: ReadBackProbe = ReadBackProbe {
   label: "GET https://openrouter.ai/api/v1/key with the materialized bearer header file",
   subject: "the key this SecretRef holds is one OpenRouter currently accepts",
@@ -320,10 +269,6 @@ type HarnessHostedQuota {
   per_day: UpstreamRateLimit
 }
 
-// WHAT A HOSTED BINDING HOLDS IN PLACE OF A SEAT: the header file and the directory it lives in, the two
-// quota rows each request leases, the selected level, what the key read reported, and the terms that
-// govern the route. The terms ride the binding so every turn placed on it renders the standing it ran
-// under; they are not a gate this code can evaluate, because what the operator sends is not visible to it.
 type HarnessHostedAccess {
   header_dir: NonEmptyStr
   header_file: NonEmptyStr
@@ -336,11 +281,6 @@ type HostedBindOutcome
   = HostedBound { url: NonEmptyStr, model: NonEmptyStr, unit: HarnessServingUnit, level: HarnessReasoningLevel, access: HarnessHostedAccess }
   | HostedBindRefused { detail: String }
 
-// EACH WAY THE KEY CAN FAIL TO ARRIVE IS ITS OWN CAUSE, because they have different remedies: no Secret
-// Manager access token to fetch with (a federation or upsert problem, nothing to do with the secret), a
-// refused read (the secret or its accessor cell), a response that did not decode, and a response that
-// answered about another version. Collapsing them to "could not be read" would send the operator to the
-// secret when the fault is the token.
 type HostedKeyFetch
   = HostedKeyFetched { text: String }
   | HostedKeyFetchRefused { cause: String }
@@ -368,8 +308,6 @@ fn hosted_secret_text(route: HarnessHostedRoute) -> HostedKeyFetch {
   }
 }
 
-// THE KEY READ, AS AN OBSERVATION VERDICT FOR THE MATERIALIZATION GATE, plus the decoded body for the
-// binding. A transport failure is Inaccessible, never Converged: an unread key is not a live one.
 type HostedKeyObservation
   = HostedKeyObserved { key: OpenRouterKeyRead }
   | HostedKeyUnobserved { cause: String }
@@ -398,12 +336,6 @@ fn hosted_key_liveness(observation: HostedKeyObservation) -> ObservationVerdict?
   }
 }
 
-// THE KEY MUST BE ONE THAT CANNOT SPEND MONEY, and the binding refuses one that can. The operator capped
-// this key at zero credits so a request that strays onto a priced model answers 402 instead of charging;
-// a key read showing no cap, or a positive one, means that guard is gone, and a free-only route that ran
-// anyway would be the externalized degradation gunbc.design_argument::fail_closed names -- the same name, a different
-// burden. The daily tier is read from the same response: it is per ACCOUNT and the key cap does not
-// change it.
 fn hosted_access_from_key(route: HarnessHostedRoute, key: OpenRouterKeyRead, level: HarnessReasoningLevel, header_dir: NonEmptyStr, header_file: NonEmptyStr, short_hostname: String, actor: NonEmptyStr) -> HostedBindOutcome? {
   match key.spend_limit {
     KeySpendUncapped => none
@@ -428,12 +360,6 @@ fn hosted_access_from_key(route: HarnessHostedRoute, key: OpenRouterKeyRead, lev
   }
 }
 
-// THE DAY POOL STARTS FROM WHAT THE UPSTREAM SAYS REMAINS, NOT FROM ITS CEILING. The tier sets the
-// ceiling; free_model_daily_requests.remaining says how much of it is left today, including requests
-// another client of this key spent and requests made before this ledger existed. The reading is
-// recorded on the day partition (gunbc.fabric.fabric_quota fabric_quota_observe_upstream) before the binding is
-// handed out, so the first lease already sees it. A reading that cannot be recorded refuses the bind:
-// leasing against the bare ceiling would admit requests the upstream has already refused.
 fn hosted_day_remaining(key: OpenRouterKeyRead) -> Nat? {
   checked_int_to_nat(n: key.free_daily_remaining)
 }
@@ -489,9 +415,6 @@ fn hosted_bind_with_header(route: HarnessHostedRoute, header_dir: NonEmptyStr, h
   }
 }
 
-// THE BIND. A fetched secret that could not be written leaves nothing behind; any refusal after the
-// header file exists removes its directory before answering, so a refused bind holds no credential on
-// disk.
 fn harness_hosted_bind(unit: HarnessServingUnit, short_hostname: String, actor: NonEmptyStr, max_tokens: TokenCount) -> HostedBindOutcome {
   match harness_hosted_route_for(unit: unit) {
     Absent => HostedBindRefused { detail: join(["the unit ", harness_serving_unit_wire(unit: unit) as String, " is served on a fleet seat and has no hosted route"], "") }
@@ -543,42 +466,11 @@ fn harness_hosted_access_wire(access: HarnessHostedAccess) -> String {
   ], "")
 }
 
-// ── EACH REQUEST IS CHARGED TO BOTH POOLS BEFORE IT IS SENT ───────────────────────────────────
-//
-// THE LOCAL QUOTA IS A CLOSE, CONSERVATIVE PRE-CHECK, NOT AN EXACT GATE, AND THE UPSTREAM'S 429 IS THE
-// BACKSTOP. This route deliberately revises the 2026-09-06 ruling that a caller refuses before the upstream
-// would have answered 429 (gunbc.fabric.fabric_quota): the pools below make an over-spend rare and keep the
-// ledger honest, but nothing here can make the local count equal the upstream's at a window boundary --
-// the upstream counts a request when it RECEIVES it, and nothing on this side bounds when a process's first
-// request byte leaves. A 429 that gets through is a typed refusal carrying the upstream's own retry hints
-// (extdeps.openrouter.openrouter OpenRouterRateLimitRefusal), reported in the turn outcome and never
-// retried (operator decision, escalation msg_46a417a3). Machinery whose only job was to make the count
-// exact -- an admission lock, charging every window a request might span -- is deliberately absent.
-//
-// THE CHARGE AND THE RESPONSE ARE TWO LIFETIMES. The upstream counts a request in the window it ARRIVES
-// in, whatever happens to its answer afterwards; the answer may take minutes. An earlier revision held
-// the lease across the response and settled it afterwards, with the response deadline as the term --
-// and a 2,348-second term can never fit a 60-second lapsing window, so the minute pool refused
-// LeaseCrossesLapse on every request and nothing was ever sent. Shortening the term would not have
-// fixed it: a lease held until the answer arrives still outlives a window the request was counted in.
-//
-// SO A REQUEST IS CHARGED, NOT HELD. Each pool is leased for the remainder of its current window
-// (gunbc.fabric.fabric_quota QuotaTermToWindowEnd, read off the same clock reading the lease is stamped with),
-// and both leases are settled at one BEFORE the request goes out. The charge then stands for the rest of
-// the window whatever the response does, which is also the conservative accounting for a request whose
-// fate is unknown: a crash after the send, or a transport that failed mid-flight, still counted upstream
-// as far as anyone here can tell, so it is never refunded.
-//
-// BOTH POOLS OR NEITHER. The minute pool is leased first because it refills soonest; if the day pool then
-// refuses, the minute lease is settled at zero so its slot returns at once.
 type HostedRoundLease
   = HostedRoundCharged
   | HostedRoundQuotaFull { wire: String }
   | HostedRoundUnleasable { detail: String }
 
-// THE DECISION IS PURE AND THE LEASING IS NOT. What a pair of lease answers MEANS is decided from
-// supplied answers; the day pool is asked only when the minute pool leased, so its answer is absent
-// otherwise, and a refusal after the minute pool leased names that lease as owed back.
 type HostedRoundDecision
   = RoundBothLeased { minute: QuotaLease, day: QuotaLease }
   | RoundRefusedFull { wire: String, minute_to_return: QuotaLease? }
@@ -612,10 +504,6 @@ fn hosted_settle_refusal(s: QuotaSettle, pool: String) -> List<String> {
   }
 }
 
-// A CHARGE THAT DID NOT RECORD IS NOT SENT. The request has not gone out yet, so refusing costs nothing
-// upstream; sending it would spend quota the ledger does not show, which is the over-admission the
-// lease exists to prevent. A lease left unsettled by the refusal still charges until its window ends,
-// so the refusal errs on the side of spending less.
 fn hosted_round_charge_both(minute: QuotaLease, day: QuotaLease, minute_amount: Nat, day_amount: Nat) -> HostedRoundLease {
   let refused = concat(
     hosted_settle_refusal(s: fabric_quota_settle(lease: minute, actual: minute_amount), pool: "minute"),
@@ -628,10 +516,6 @@ fn hosted_round_charge_both(minute: QuotaLease, day: QuotaLease, minute_amount: 
   }
 }
 
-// THE CHARGE COVERS THIS SEND AND EVERY SEND STILL IN FLIGHT FROM AN EARLIER WINDOW
-// (gunbc.harness.harness_seat hosted_inflight_carried): each may arrive in this window, and none was
-// charged to it. A refusal carries the held seats' release hint, so a pool starved by seats whose holders
-// died says which seats and how to release them.
 fn harness_hosted_round_charge(quota: HarnessHostedQuota, carried_minute: Nat, carried_day: Nat, release_hint: String) -> HostedRoundLease {
   let minute_amount = carried_minute + 1
   let day_amount = carried_day + 1
@@ -649,8 +533,6 @@ fn harness_hosted_round_charge(quota: HarnessHostedQuota, carried_minute: Nat, c
   }
 }
 
-// THE UPSTREAM'S REFUSAL, DECODED. An error body is OpenRouter's typed error when it decodes; a body that
-// does not decode is reported as itself, because a transport failure has no error object to read.
 fn harness_hosted_refusal_cause(body: String) -> String {
   match openrouter_decode_error_body(body: body) {
     OpenRouterErrorDecoded { error: e } => openrouter_error_wire(e: e)
@@ -658,12 +540,6 @@ fn harness_hosted_refusal_cause(body: String) -> String {
   }
 }
 
-// ── WHAT A TURN CARRIES ABOUT HOW ITS REQUESTS ARE ADMITTED ───────────────────────────────────
-//
-// A fleet turn's requests are admitted by the seat it already holds, unauthenticated over the fleet's
-// network. A hosted turn's requests each lease quota and carry the bearer header file. The turn config
-// carries which, so the POST is chosen by the binding the turn was placed on, never re-derived from the
-// unit inside the loop.
 type HarnessBackendAccess
   = BackendAdmittedBySeat
   | BackendAdmittedByHostedQuota { header_file: NonEmptyStr, quota: HarnessHostedQuota }

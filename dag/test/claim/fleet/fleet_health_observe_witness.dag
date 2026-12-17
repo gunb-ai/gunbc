@@ -38,11 +38,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// These claims supply the collector's intermediate values -- decoded log entries and telemetry
-// points -- because they are about the window arithmetic, not about the wire. The wire decoders are
-// witnessed on real responses in test.claim.redfish_telemetry_witness; the route that joins the two
-// on live BMCs is the collector's own run.
-
 fn entry(id: Int, message: NonEmptyStr) -> RedfishLogEntry {
   RedfishLogEntry { id: id, severity: "Critical", message: message }
 }
@@ -62,8 +57,6 @@ test fn appended_entries_are_those_after_the_openings_newest_and_are_classified(
   }
 }
 
-// srv3's log wraps at about 1200 entries; if the opening's newest entry has rolled off by the close,
-// nothing about what was appended can be said.
 test fn a_log_that_wrapped_or_was_cleared_in_the_window_is_not_an_empty_append() -> Bool {
   let wrapped = match event_window(opening: [entry(id: 10, message: fan_note), entry(id: 11, message: fan_note)], closing: [entry(id: 12, message: fan_note)]) {
     BmcEventLogContinuityUnestablished { cause: _ } => true
@@ -83,8 +76,6 @@ data srv1_profile: BmcTelemetryProfile = BmcTelemetryProfile {
   surface_catalog: asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog,
 }
 
-// The surface follows the firmware the BMC reports, through the board catalog: 2.07 reads per-sensor
-// resources, 3.22 reads legacy Thermal, and a version the catalog does not know refuses.
 test fn the_surface_is_derived_from_the_reported_firmware() -> Bool {
   let v207 = match manager_firmware(body: "{\"FirmwareVersion\":\"2.07.00\"}") {
     ObservationEstablished { observed: f } => match telemetry_surface(telemetry: srv1_profile, firmware: f) { ObservationEstablished { observed: RedfishThermalSubsystemSensorCollection } => true _ => false }
@@ -112,7 +103,6 @@ fn point(name: NonEmptyStr, fan: Bool, reading: Int) -> RedfishTelemetryPoint {
   }
 }
 
-// Three samples of srv1's shape: FAN4 at zero every time, a null header, a DIMM temperature.
 test fn samples_fold_into_one_window_per_endpoint() -> Bool {
   let s1 = [point(name: "FAN4", fan: true, reading: 0), point(name: "FAN1", fan: true, reading: 1200), point(name: "TEMP_DIMM_C1", fan: false, reading: 99)]
   let s2 = [point(name: "FAN4", fan: true, reading: 0), point(name: "FAN1", fan: true, reading: 1100), point(name: "TEMP_DIMM_C1", fan: false, reading: 98)]
@@ -130,8 +120,6 @@ test fn samples_fold_into_one_window_per_endpoint() -> Bool {
   fans && temps
 }
 
-// A sensor that vanishes mid-window changes the population; that refuses rather than producing a
-// window over fewer samples than its neighbours.
 test fn a_population_change_mid_window_refuses() -> Bool {
   let s1 = [point(name: "FAN1", fan: true, reading: 1200), point(name: "FAN4", fan: true, reading: 0)]
   let s2 = [point(name: "FAN1", fan: true, reading: 1200)]

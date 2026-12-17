@@ -16,22 +16,6 @@ import v2.test.fixture.route_gap_admission_partition {
   partition_fixture_decided,
 }
 
-// THE ROUTE WITNESS for the route-gap admission partition (docs/plans/
-// route-gap-dormant-observation.md). The required floor's runner marshals the run's real values
-// -- the identities suppression removed with the ground that removed each, and the discovery
-// walk's declared-identity index WHOLE AS A KEYED MAP -- into `v2.workflow.floor_route_gap`
-// `.floor_route_gap_admission_partition`, the modeled relation on the authority that owns the
-// register; the membership judgment (`map_contains_key` per row) happens HERE, in the relation,
-// not in the marshal, and the runner-side classifier this relation replaces was deleted, so
-// this surface is the run site's only route to the answer. This claim drives that surface over
-// the shared fixture (src/v2/test/fixture/route_gap_admission_partition.dag) and asserts both
-// arms at identity grain on the floor: a declared suppressed row comes back MEASURED with its
-// ground kept (the declared `FloorRouteGapSuppressionGround` arms, not free labels), and a
-// misnamed enrollment -- renamed, deleted, or fabricated -- comes back REFUSED, the wall's
-// discriminating arm. Substrate inputs only: constructed lists and maps through the modeled
-// relation; no host effect, no service, no wet lane. The seed's pairing witness in
-// `required_floor_runner` evaluates the same fixture rows through `run_in_context_with_args`,
-// the real call path the run site uses.
 fn measured_row_holds(
   row: FloorRouteGapAdmissionRow,
   identity: String,
@@ -74,11 +58,6 @@ fn count_refused_naming(rows: List<FloorRouteGapAdmissionRow>, identity: String)
   })
 }
 
-// THE MEASUREMENT ARM, AT IDENTITY GRAIN, ACROSS ALL THREE DECLARED GROUNDS: a declared
-// suppressed row keeps its ground and is named, never absorbed into a count. For identities
-// whose module the 2026-08-29 gate cut withdrew this record closes nothing -- the gate decision
-// owns their dormancy. Membership is judged by the relation against the fixture's keyed
-// declared map.
 test fn the_partition_measures_a_declared_suppressed_row_with_its_ground_kept() -> Bool {
   let decided = floor_route_gap_admission_partition(
     suppressed: route_gap_partition_fixture_suppressed,
@@ -102,10 +81,6 @@ test fn the_partition_measures_a_declared_suppressed_row_with_its_ground_kept() 
     ) == 1
 }
 
-// THE WALL'S DISCRIMINATING ARM: an enrollment the tree does not declare refuses. Suppression
-// removes such a row before the reverse join, so no other guard can ever see it; the cheapest
-// way to fake a green run -- enrolling an identity that does not exist -- must come back as a
-// refusal, never as a count.
 test fn the_partition_refuses_an_enrollment_the_tree_does_not_declare() -> Bool {
   let decided = floor_route_gap_admission_partition(
     suppressed: route_gap_partition_fixture_suppressed,
@@ -118,10 +93,6 @@ test fn the_partition_refuses_an_enrollment_the_tree_does_not_declare() -> Bool 
     ) == 1
 }
 
-// THE ANSWER MATCHES THE EXPECTED LIST AT IDENTITY GRAIN: the fixture's expected rows are
-// consumed by the route the run site takes -- decided rows and expected rows name the same
-// identities in the same arms with the same grounds, and the decided list carries nothing
-// extra -- so "read by all three sides" is a claim the fixture itself discharges.
 test fn the_decided_rows_agree_with_the_expected_rows_at_identity_grain() -> Bool {
   let decided = partition_fixture_decided()
   count(decided) == count(route_gap_partition_fixture_expected)

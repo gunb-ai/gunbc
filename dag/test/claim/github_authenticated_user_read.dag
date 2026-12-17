@@ -1,6 +1,5 @@
 module test.claim.github_authenticated_user_read
 
-import std.logic { Bool }
 import std.types { String, Secret }
 import extdeps.transports.rest {
   RestStatusRefused, RestTransportRefused, RestBodyUndecodable,
@@ -23,7 +22,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE DISCRIMINATING READ RED: 401 is a refusal carrying the status, not success and not a throw.
 test fn an_unauthorized_read_is_a_refusal_carrying_401() -> Bool {
   match classify_rest_refusal(
     standing: RestReadExchange {
@@ -35,8 +33,6 @@ test fn an_unauthorized_read_is_a_refusal_carrying_401() -> Bool {
   }
 }
 
-// AN UNDOCUMENTED STATUS IS STILL NOT-SUCCESS. 418 is not in GitHub's documented set for GET /user;
-// classifying by an enum of known failures would treat it as success or drop it.
 test fn an_undocumented_status_on_a_read_is_still_a_refusal() -> Bool {
   match classify_rest_refusal(
     standing: RestReadExchange { refusal: RestStatusRefused { status: 418, body: "teapot" } },
@@ -115,9 +111,6 @@ test fn an_undecodable_body_on_a_mutation_is_commit_ambiguous() -> Bool {
   }
 }
 
-// THE MOCK GREEN IS THE FIXTURE LOGIN, NOT A LIVE USER. GetAuthenticatedUser publishes one
-// hermetic result (decoded 200). Asserting that exact spelling is what keeps this from being
-// the wet 401 / live-login witness in disguise.
 test fn perform_authenticated_user_read_binds_the_hermetic_fixture_login() -> Bool {
   match perform_github_authenticated_user_read(auth_token: "hermetic-fixture-token" as Secret) {
     GitHubAuthenticatedUserObserved { user } =>

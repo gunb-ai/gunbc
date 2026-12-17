@@ -1,7 +1,7 @@
 module gunbc.auth.approval_apns_publish
 
-import std.access { access_refusal_reason }
 import std.types { NonEmptyStr, String, Int, List, Bool, Unit, EpochSecs }
+import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery }
 import std.optional { Absent, Present }
 import std.algebra { trim, length }
 import std.decl_ref { decl_ref }
@@ -56,27 +56,11 @@ import gunbc.auth.approval_device_redemption {
   ApprovalDeviceStore, approval_device_store, ApprovalDeviceStoreReady, ApprovalDeviceStoreUnready,
   observe_device_windowed_slot, commit_device_windowed_slot, list_google_enrolments, GoogleEnrolmentsListed, GoogleEnrolmentListingRefused,
   observe_push_registration, PushRegistrationAbsent, PushRegistrationStored, PushRegistrationUnreadable,
-  PushProviderOutcome, PushProviderAccepted, PushProviderRefused, PushRegistrationInvalid, PushProviderUnreached, PushProviderNotSent, PushProviderUndecodable,
+  PushDeliveryAnswer, PushProviderAccepted, PushProviderRefused, PushRegistrationInvalid,
+  PushDeliveryUncertainty,
   push_outcome_of_apns,
 }
 
-// THE BROKER'S APNs PUBLISH: a filed request wakes every enrolled approver's phone through Apple's
-// push service, the one notification route (ruling gunbc.design_ruling
-// one_approval_route_for_every_privileged_action). extdeps.apple.apns owns the interface -- hosts,
-// headers, payload, provider token, status table -- and this module owns what extdeps may not:
-// which key, which team, where the key lives, which devices, and the TRANSPORT. It is apart from the
-// filing fold so the fold receives what was read rather than reading it.
-//
-// THE PUSH WAKES; IT DOES NOT CARRY THE DECISION (gunbc.auth.approval_device_wire ApprovalPushHint).
-// The alert is generic and the one custom key is the escalation id -- a locator, never a capability.
-// The phone reads the request and its capabilities over the assertion-authenticated read route.
-
-// ── The provider ─────────────────────────────────────────────────────────────────────────────
-// The .p8 auth key lives in Secret Manager (gunbai-secrets), pinned so a rotation is a reviewed
-// change rather than a silent swap, and reaches srv1 as an operator-only file through
-// gunbc.fleet.host_credential_custody_converge ApprovalApnsAuthKey; its accessor row is
-// gunbc.auth.fleet_secret_accessor_roster approval_apns_auth_key_accessor_row. The broker runs as the
-// operator account, and openssl reads the file itself, so the key never enters the evaluator.
 data approval_apns_auth_key_secret_ref: SecretRef = secret_ref_pin_version(
   ref: fleet_secret_ref(secret_id: "approval-apns-auth-key"),
   version: "1",
@@ -84,28 +68,11 @@ data approval_apns_auth_key_secret_ref: SecretRef = secret_ref_pin_version(
 
 data approval_apns_auth_key: JwsSigningKeyRef = HostKeyFile { path: "/etc/gunbc-approval-apns/auth-key.p8" }
 
-// NOT SECRETS, so not in Secret Manager: the key's id is printed beside it in Apple Developer > Keys
-// (supplied by the operator, 2026-10-25), and the team id is the account's Membership Team ID
-// (supplied 2026-09-22). The team id is the same characters as the App Attest App ID prefix
-// (gunbc.auth.approval_app_attest_config) but a different fact -- extdeps.apple.app_attest AppIdPrefix
-// says why -- so it is its own row rather than a cast of that one.
 data approval_apns_provider: ApnsProviderIdentity = ApnsProviderIdentity {
   team_id: "72HGYAMBVQ" as AppleTeamId,
   key_id: "FTXPF2UJ65" as ApnsKeyId,
 }
 
-// ── The provider token ───────────────────────────────────────────────────────────────────────
-// APPLE BOUNDS THE TOKEN FROM BOTH SIDES (extdeps.apple.apns apns_provider_token_max_age and
-// apns_provider_token_min_refresh): older than an hour is refused, and refreshing more than once in
-// twenty minutes is refused too. So the token is minted once and REUSED while its age plus the
-// refresh floor is still inside the maximum age: it never outlives the hour, and two mints are always
-// at least max_age - min_refresh apart, which is longer than the refresh floor. Both bounds are
-// Apple's Second rows and the comparison stays in Seconds; the window is derived, not chosen.
-
-// THE CACHE IS A WINDOWED CAS SLOT IN THE DEVICE STORE, for the reason the push registration is one:
-// its only fact is its head. CAS is what makes "at most one mint per window" hold across concurrent
-// filings -- a filing that loses the publish race uses the winner's token instead of minting a second
-// -- where a last-write-wins file would let two mints land inside one refresh floor.
 data approval_apns_provider_token_key: NonEmptyStr = "apns-provider-token"
 data approval_apns_provider_token_window_k: Int = 2
 data approval_apns_provider_token_record: NonEmptyStr = "gunbc.apns-provider-token.v1"
@@ -116,8 +83,6 @@ type CachedProviderToken {
   jwt: JwtCompactSerialization
 }
 
-// One field per line; none of the fields can carry a newline (the ids are config rows, the JWT is
-// base64url and dots), so the rendering is injective.
 fn cached_provider_token_text(t: CachedProviderToken) -> NonEmptyStr {
   join([approval_apns_provider_token_record as String, to_string(t.issued_at), t.provider.key_id as String, t.provider.team_id as String, t.jwt as String], "\n") as NonEmptyStr
 }
@@ -160,8 +125,6 @@ fn cached_provider_token_fields(fields: List<String>) -> CachedProviderToken? {
   }
 }
 
-// THE TOKEN'S AGE as a Second; none when the token claims an issue time after now (a clock that
-// stepped back), which refuses reuse rather than trusting a future iat.
 fn provider_token_age(t: CachedProviderToken, now: EpochSecs) -> Second? {
   match checked_int_to_nat(n: now - t.issued_at) {
     Absent => none
@@ -169,8 +132,6 @@ fn provider_token_age(t: CachedProviderToken, now: EpochSecs) -> Second? {
   }
 }
 
-// A token is reused only for the provider it was minted for (a changed key id or team is a different
-// token, never a stale one served), only once issued, and only while age + min_refresh < max_age.
 fn provider_token_reusable(t: CachedProviderToken, provider: ApnsProviderIdentity, now: EpochSecs) -> Bool {
   (t.provider.key_id as String) == (provider.key_id as String)
     && (t.provider.team_id as String) == (provider.team_id as String)
@@ -184,8 +145,6 @@ type ApnsProviderToken
   = ApnsProviderTokenReady { token: JwtCompactSerialization }
   | ApnsProviderTokenUnavailable { detail: String }
 
-// THE MINT: the JWS signing input over Apple's claims, signed ES256 by the modeled signer
-// (gunbc.jws_signer_realize jws_sign: openssl over the host key file, DER read to R || S).
 fn mint_apns_provider_token(provider: ApnsProviderIdentity, key: JwsSigningKeyRef, now: EpochSecs) -> ApnsProviderToken {
   match jws_signing_input(alg: JwsEs256, kid: Present { value: provider.key_id as NonEmptyStr }, payload_json: apns_provider_token_claims_json(identity: provider, issued_at: now)) {
     JwsEncodeNotOctets { observed: o } => ApnsProviderTokenUnavailable { detail: concat("the provider token's signing input carried a member outside octet range: ", to_string(o)) }
@@ -236,10 +195,6 @@ fn cached_token_in(slot: CasReadableSlot<NonEmptyStr>) -> CachedProviderToken? {
   }
 }
 
-// REUSE, OR MINT ONCE AND PUBLISH FROM WHAT WAS READ. A lost publish rereads nothing: the CAS answer
-// carries the winner, and the winner's token is used when it is reusable. A minted token whose
-// publish was refused is NOT sent -- an unrecorded token is exactly the second mint the window exists
-// to prevent.
 fn apns_provider_token_at(devices: ApprovalDeviceStore, provider: ApnsProviderIdentity, key: JwsSigningKeyRef, now: EpochSecs) -> ApnsProviderToken {
   match provider_token_window() {
     Absent => ApnsProviderTokenUnavailable { detail: "the provider token window is narrower than the store admits" }
@@ -280,10 +235,6 @@ fn mint_and_publish_provider_token(devices: ApprovalDeviceStore, window: CasGene
   }
 }
 
-// ── The sender ───────────────────────────────────────────────────────────────────────────────
-// WHAT THE BROKER READS BEFORE IT CAN SEND: curl on PATH, the clock, and a provider token. Read by the
-// handler and handed to the filing fold, exactly as the ntfy publisher token is, so a witness supplies
-// a sender and the fold still runs THROUGH the send.
 data apns_sender_host_cli_requirements: List<CliTool> = [curl_cli_tool]
 
 type ApnsSender
@@ -312,11 +263,6 @@ fn read_apns_sender() -> ApnsSender admit_callers: [
   }
 }
 
-// ── The targets ──────────────────────────────────────────────────────────────────────────────
-// EVERY ACTIVE ENROLMENT OF AN APPROVER, with its stored registration. Not the decision's subject --
-// any enrolled approver may decide -- and never a revoked enrolment, whatever token it left behind.
-// An enrolment with no registration, or one whose registration does not read, is NAMED in the answer
-// rather than skipped, so "nobody was notified" can be told from "nobody could be".
 type DevicePushTarget {
   enrollment_id: NonEmptyStr
   registration: PushRegistration
@@ -369,16 +315,6 @@ fn read_device_push_targets() -> DevicePushTargets admit_callers: [
   }
 }
 
-// ── The notice ───────────────────────────────────────────────────────────────────────────────
-// WHAT A PUSH SAYS, and both notices are generic: Apple sees every alert, so nothing in one names a
-// request, a requester or an account. The locator is the push's one custom key
-// (gunbc.auth.approval_device_wire ApprovalPushHint), and its SHA-256 is the collapse id, so a re-sent
-// notice replaces its own alert rather than stacking a second. The collapse id is the digest rather
-// than the locator itself because Apple caps it at 64 bytes (extdeps.apple.apns
-// apns_collapse_id_max_size) while a locator has no such bound -- a printer request's escalation id
-// is a prefix plus a 64-hex digest, 78 to 85 bytes -- and a digest is exactly 64 lowercase hex
-// octets for every locator, so no locator is left unsendable; the fit itself is still judged against
-// Apple's cap by extdeps.apple.apns apns_collapse_id, the one constructor every producer uses.
 type DevicePushNotice {
   locator: NonEmptyStr
   title: NonEmptyStr
@@ -391,23 +327,12 @@ fn approval_request_push_notice(escalation_id: NonEmptyStr) -> DevicePushNotice 
   DevicePushNotice { locator: escalation_id, title: approval_push_alert_title, body: approval_push_alert_body }
 }
 
-// THE NEW-DEVICE NOTICE (gunbc.auth.approval_device_routes publish_new_device_notice): the enrolled
-// devices learn that another one joined, keyed by the new enrolment so a resent enrolment collapses.
 data new_device_push_alert_title: NonEmptyStr = "New approval device enrolled"
 data new_device_push_alert_body: NonEmptyStr = "Another device was enrolled to approve requests. Revoke it from the devices list if this was not you."
 
 fn new_device_push_notice(enrollment_id: NonEmptyStr) -> DevicePushNotice {
   DevicePushNotice { locator: enrollment_id, title: new_device_push_alert_title, body: new_device_push_alert_body }
 }
-
-// ── The request ──────────────────────────────────────────────────────────────────────────────
-// Alert, immediately, time-sensitive, with the system sound (operator ruling 2026-11-14: approval
-// requests were being missed). A request waits a bounded time for its tap -- a fleet-converge grant
-// gives up after its await window -- so a push that sits silent behind Focus or in a summary costs the
-// run. The sound makes it audible; time-sensitive lets it through Focus. The level is granted by the
-// app's entitlement (extdeps.apple.apns apns_time_sensitive_entitlement_key, declared in
-// gunbc.approve_ios_project approve_entitlements); a build installed before that entitlement receives
-// it as active, which is what it got before, so the broker and the app ship in either order.
 
 type ApprovalPushRequest
   = ApprovalPushRequestReady { request: ApnsRequest }
@@ -421,10 +346,6 @@ fn utf8_octet_count(s: String) -> Int {
   length(bytes_octets(b: utf8_encode_bytes(s: s)))
 }
 
-// THE REGISTRATION'S TOPIC MUST BE THIS APP'S BUNDLE: the phone presents it, and a registration that
-// names another topic is not an address this broker sends approval wakeups to. The environment is the
-// registration's, because it is a fact of how the installed build was signed (extdeps.apple.apns
-// ApnsEnvironment), never a server preference.
 fn approval_push_request(registration: PushRegistration, notice: DevicePushNotice) -> ApprovalPushRequest {
   match registration {
     FcmRegistration { project: _, token: _ } => ApprovalPushRequestRefused { detail: "an FCM registration has no publish here (gunbc.auth.approval_device_redemption android_realization_frontier)" }
@@ -456,20 +377,9 @@ fn approval_push_request(registration: PushRegistration, notice: DevicePushNotic
   }
 }
 
-// ── The transport: curl over HTTP/2 ──────────────────────────────────────────────────────────
-// APNs SPEAKS ONLY HTTP/2, and the seed interpreter's rest transport is HTTP/1.1 (ureq), so the send
-// is curl with --http2 -- a host binary the broker host already carries and host_cli_dependency
-// enrolls -- not a `transport rest` operation that would be refused by Apple at the protocol layer.
-// ARGV IS `curl --config -` AND NOTHING ELSE: the URL, the bearer provider token, the headers and the
-// body travel on stdin (extdeps.tools.curl CurlConfigLine), so the credential is never an argv word.
-// The answer is curl's dumped head, body and status (extdeps.tools.curl curl_dumped_response), read
-// into the rest transport's RestResult -- the same HTTP outcome, realized by another client -- and
-// folded by extdeps.apple.apns apns_send_outcome_of, never re-classified here.
 data approval_apns_connect_bound: Second = second(count: 10)
 data approval_apns_request_bound: Second = second(count: 30)
 
-// The hermetic send is Apple's 200 shape and nothing else: a head carrying an apns-id that a live
-// APNs id (a UUID) cannot spell, an empty body, the status line curl writes last.
 data hermetic_apns_id: String = "hermetic-mock-apns-id"
 data hermetic_apns_send_stdout: String = "HTTP/2 200\napns-id: hermetic-mock-apns-id\n\n\n200"
 
@@ -514,8 +424,6 @@ fn apns_curl_config(r: ApnsRequest, token: JwtCompactSerialization) -> NonEmptyS
   )) as NonEmptyStr
 }
 
-// Apple's refusal body is { "reason": ... }; the reason is what a reader acts on, so it is lifted out
-// when the body is that shape and the body is kept whole when it is not.
 fn apns_refusal_reason(body: String) -> String {
   match parse_json_document(s: body) {
     JsonDocumentUnreadable { gap: _ } => body
@@ -538,8 +446,6 @@ fn apns_rest_result_of(exit_code: Int, stdout: String, stderr: String) -> RestRe
       CurlWroteNoHttpStatus { cause: c } => RestRefused { refusal: RestTransportRefused { cause: c } }
       CurlWroteHttpStatus { status: s } =>
         if (s as Int) == 200 {
-          // APNs names every accepted request by its apns-id; a 200 without one is not an acceptance
-          // this module can name, so it is the transport's undecodable answer, never an empty id.
           match curl_dumped_header(header_lines: dumped.header_lines, lowercase_name: apns_id_header_name) {
             Absent => RestRefused { refusal: RestBodyUndecodable { status: s, cause: "accepted response carried no apns-id header" } }
             Present { value: id } =>
@@ -558,16 +464,12 @@ fn send_apns(r: ApnsRequest, token: JwtCompactSerialization) -> ApnsSendOutcome 
   apns_send_outcome_of(rest: apns_rest_result_of(exit_code: sent.exit_code, stdout: sent.stdout, stderr: sent.stderr))
 }
 
-// ── The fan-out ──────────────────────────────────────────────────────────────────────────────
-type DevicePushOutcome
-  = DevicePushSent { enrollment_id: NonEmptyStr, outcome: PushProviderOutcome }
-  | DevicePushNotSent { enrollment_id: NonEmptyStr, detail: NonEmptyStr }
+type DevicePushResult
+  = DevicePushDelivered { enrollment_id: NonEmptyStr, delivery: Delivery<PushDeliveryAnswer, PushDeliveryUncertainty> }
+  | DevicePushPreconditionRefused { enrollment_id: NonEmptyStr, detail: NonEmptyStr }
 
-// NO RECIPIENT IS ITS OWN ARM, apart from a failure to attempt: the first device to enrol has no
-// other device to tell, which the new-device notice must be able to say without refusing the
-// enrolment, while an approval filing reads the same arm as "nobody was woken".
 type DeviceNotification
-  = DeviceNotificationAttempted { outcomes: List<DevicePushOutcome>, unregistered: List<NonEmptyStr>, unreadable: List<NonEmptyStr> }
+  = DeviceNotificationAttempted { outcomes: List<DevicePushResult>, unregistered: List<NonEmptyStr>, unreadable: List<NonEmptyStr> }
   | DeviceNotificationNoRecipient { unregistered: List<NonEmptyStr>, unreadable: List<NonEmptyStr> }
   | DeviceNotificationNotAttempted { detail: String }
 
@@ -583,8 +485,8 @@ fn notify_devices(targets: DevicePushTargets, sender: ApnsSender, notice: Device
           ApnsSenderReady { token: token } =>
             DeviceNotificationAttempted {
               outcomes: map(ts, t => match approval_push_request(registration: t.registration, notice: notice) {
-                ApprovalPushRequestRefused { detail: d } => DevicePushNotSent { enrollment_id: t.enrollment_id, detail: d }
-                ApprovalPushRequestReady { request: r } => DevicePushSent { enrollment_id: t.enrollment_id, outcome: push_outcome_of_apns(o: send_apns(r: r, token: token)) }
+                ApprovalPushRequestRefused { detail: d } => DevicePushPreconditionRefused { enrollment_id: t.enrollment_id, detail: d }
+                ApprovalPushRequestReady { request: r } => DevicePushDelivered { enrollment_id: t.enrollment_id, delivery: push_outcome_of_apns(o: send_apns(r: r, token: token)) }
               }),
               unregistered: un,
               unreadable: ur,
@@ -594,36 +496,39 @@ fn notify_devices(targets: DevicePushTargets, sender: ApnsSender, notice: Device
   }
 }
 
-fn device_push_outcome_accepted(o: DevicePushOutcome) -> Bool {
+fn device_push_outcome_accepted(o: DevicePushResult) -> Bool {
   match o {
-    DevicePushSent { enrollment_id: _, outcome: p } => match p {
-      PushProviderAccepted { provider: _, receipt: _ } => true
-      PushProviderRefused { provider: _, status: _, detail: _, retryable: _ } => false
-      PushRegistrationInvalid { provider: _, detail: _ } => false
-      PushProviderUnreached { provider: _, cause: _ } => false
-      PushProviderUndecodable { provider: _, status: _, cause: _ } => false
-      PushProviderNotSent { provider: _, refusal: _ } => false
-    }
-    DevicePushNotSent { enrollment_id: _, detail: _ } => false
+    DevicePushDelivered { enrollment_id: _, delivery: Answered { answer: PushProviderAccepted { provider: _, receipt: _ }, running: _ } } => true
+    _ => false
   }
 }
 
-fn device_push_outcome_sentence(o: DevicePushOutcome) -> String {
+fn device_push_outcome_sentence(o: DevicePushResult) -> String {
   match o {
-    DevicePushNotSent { enrollment_id: e, detail: d } => join([e as String, ": not sent: ", d as String], "")
-    DevicePushSent { enrollment_id: e, outcome: p } => join([e as String, ": ", match p {
-      PushProviderAccepted { provider: _, receipt: r } => join(["accepted (apns-id ", r as String, ")"], "")
-      PushProviderRefused { provider: _, status: s, detail: d, retryable: r } => join(["refused ", to_string(s), " ", d, if r { " (retryable)" } else { "" }], "")
-      PushRegistrationInvalid { provider: _, detail: d } => join(["the token is no longer registered (", d, "); the app re-presents one on launch"], "")
-      PushProviderUnreached { provider: _, cause: c } => concat("APNs unreached: ", c)
-      PushProviderUndecodable { provider: _, status: s, cause: c } => join(["APNs answer undecodable (", to_string(s), "): ", c], "")
-      PushProviderNotSent { provider: _, refusal: r } => concat("not sent, the credential was refused before dispatch: ", access_refusal_reason(refusal: r))
+    DevicePushPreconditionRefused { enrollment_id: e, detail: d } => join([e as String, ": not attempted: ", d as String], "")
+    DevicePushDelivered { enrollment_id: e, delivery: dl } => join([e as String, ": ", match dl {
+      Answered { answer: PushProviderAccepted { provider: _, receipt: r }, running: _ } => join(["accepted (apns-id ", r as String, ")"], "")
+      Answered { answer: PushProviderRefused { provider: _, status: s, detail: d, retryable: r }, running: _ } => join(["refused ", to_string(s), " ", d, if r { " (retryable)" } else { "" }], "")
+      Answered { answer: PushRegistrationInvalid { provider: _, detail: d }, running: _ } => join(["the token is no longer registered (", d, "); the app re-presents one on launch"], "")
+      Uncertain { cause: c } => join(["delivery uncertain (the push may or may not have landed): ", c.cause as String, push_provider_fact_suffix(u: c)], "")
+      ProvenNotSent { cause: c } => join(["not sent: ", c.cause as String, push_provider_fact_suffix(u: c)], "")
     }], "")
   }
 }
 
-// THE SENTENCE A FILER READS: every device's outcome by enrolment id, and the unregistered and
-// unreadable enrolments by count, so a partial delivery is never reported as a whole one.
+fn push_provider_fact_suffix(u: PushDeliveryUncertainty) -> String {
+  match u.provider_status {
+    Absent => ""
+    Present { value: s } =>
+      join([" (status ", to_string(s),
+        match u.provider_retryable {
+          Absent => ""
+          Present { value: r } => if r { ", retryable by the provider" } else { ", not retryable by the provider" }
+        },
+      ")"], "")
+  }
+}
+
 fn device_notification_sentence(n: DeviceNotification) -> String {
   match n {
     DeviceNotificationNotAttempted { detail: d } => concat("device push not attempted: ", d)

@@ -5,19 +5,10 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, RunnerFixtureManifest,
   inline_fixture_module_at, manifest_fixture,
-  row_count, selector_all_blocking, cmp_eq, cmp_at_least,
+  row_count, selector_all_blocking, cmp_eq, cmp_at_least, measure_occurrences,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-// ON THE RUNNER ROUTE (layer 2, family B). The seed instrument path (compile_fixture over
-// compile_dag_multi_module_fixture) and the hand fold (fixture_blocking_rows) are replaced by runner
-// rows on the SAME hermetic host fold (manifest_fixture, every module rendered, the caller's OWNED entry
-// path) -- not single_module_fixture. The oracle read only the BLOCKING diagnostic rows, so the port keeps
-// exactly that: the accept arm is a zero AllBlocking census (completed => zero blocking; a refusal carries
-// a blocking row, so a zero-blocking census is exactly the completed-and-clean state), and the refuse arm
-// is a positive AllBlocking census (a completed compile carries zero blocking rows, so a positive blocking
-// count is the refused state, never a completed one; a broken manifest is the typed CensusNotRunnable).
 
 data decoy_identity_callable: String = "module kmfx.ident_decoy\n\ntype ProcessExit = ExitSuccess | ExitFailure { reason: String }\n\ntype ProbeBox = { n: Int }\n\nfn census_exit(reason: String) -> ProcessExit {\n  ExitFailure { reason: reason }\n}\n"
 
@@ -36,10 +27,10 @@ test data a_census_identity_exit_call_inhabits_process_exit: CompileFixtureRow =
   row_count(
     fixture: run_with_decoy(probe: probe_identity_and_ctor),
     selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 0)
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 
 test data a_missing_census_identity_callee_still_refuses: CompileFixtureRow =
   row_count(
     fixture: run_with_decoy(probe: probe_missing_callee),
     selector: selector_all_blocking(),
-    cmp: cmp_at_least(), k: 1)
+    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())

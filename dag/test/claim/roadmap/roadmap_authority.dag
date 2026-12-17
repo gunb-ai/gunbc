@@ -1,5 +1,7 @@
 module test.claim.roadmap.roadmap_authority
 
+import extdeps.filesystem.filesystem_io { Filesystem }
+import test.claim.roadmap.roadmap_readiness_witness { rw_nodes }
 import std.content_hash { Fnv1a64Structural, content_hash_atom }
 import std.types { NonEmptyStr, String }
 import gunbc.roadmap.roadmap_authority {
@@ -20,7 +22,7 @@ import gunbc.roadmap.roadmap_authority {
   ActiveRoadmapEdgesProjected,
   ActiveRoadmapEdgesProjectionRefused,
   authored_merged_prs,
-  startable_nodes_missing_closing_contract_for_accepted,
+  closing_contract_candidates, startable_nodes_missing_closing_contract_for_accepted,
   frontier_sets_projection,
   FrontierSetsProjected,
   FrontierSetsProjectionRefused,
@@ -233,25 +235,6 @@ fn undelivered_receipt_fixture(rn: RoadmapNode) -> RoadmapAcceptanceReceipt {
   }
 }
 
-// ─── THE HERMETIC SCENARIO ───────────────────────────────────────────────────
-// WHY THIS EXISTS. Twenty-two of these witnesses were UNOBSERVED, and one refusal explained all of
-// them: the only way to an acceptance history was the LIVE load, which walks the event directory
-// through Filesystem.List, and the hermetic floor has no arm for that effect (claim_batch is hermetic
-// by default; publishing a Filesystem.List mock would FABRICATE the log this ledger's authority rests
-// on — the floor refuses it precisely so no witness can invent a history). So each witness now states
-// the scenario its own property is about: the events that scenario needs, spelled by the log's own
-// emitter, decoded back by the reader's own decoder, and folded by the same fold the live load uses.
-// Nothing is stubbed and nothing is shared — 21 scenarios for 21 witnesses, because a witness is
-// answerable for the single interface it discriminates at (gunbc.design_argument::witness_one_interface),
-// and a shared mega-fixture would be a second home for the acceptance facts
-// (gunbc.design_argument::single_authority).
-//
-// A scenario is not a substitute for the real route. Two witnesses keep it: the committed fixture, read
-// by roadmap_events_read_dir so the actual directory walk runs through the checkout carve-out, and the
-// same-reader witness that holds the live and committed routes to one reader.
-
-// The scenario's principal. It names an operator, never impersonates one: the subject is legibly a
-// fixture, so no scenario byte can be read as a real person's acceptance.
 fn scenario_principal() -> EventPrincipalAuthenticated {
   EventPrincipalAuthenticated { ref: PrincipalRef {
     authority: "google-oidc" as NonEmptyStr,
@@ -260,11 +243,6 @@ fn scenario_principal() -> EventPrincipalAuthenticated {
   } }
 }
 
-// THE RECEIPT THE FOLD WILL ADMIT: the node's own criteria digest, a red control executed, a handback
-// delivered. A receipt missing any of those is DROPPED by the fold, which is the point — a witness that
-// asserts a node was accepted has to spell an acceptance the log would actually honour, not merely say
-// so. The digest comes from the DECLARED node, so a scenario cannot accept a node on terms the model
-// does not state; a node the model does not declare gets a digest no receipt can match, and stays absent.
 fn scenario_digest(id: RoadmapNodeId) -> Fnv1a64Structural {
   match first(nodes() |> filter(n => n.node == id)) {
     Absent => tchash(s: "0000000000000000")
@@ -276,10 +254,6 @@ fn scenario_receipt(id: RoadmapNodeId) -> RoadmapAcceptanceReceipt {
   receipt_fixture(node: id as String, digest: scenario_digest(id: id))
 }
 
-// THE ACCEPTANCE WAS EARNED BY A PULL REQUEST, legibly the scenario's: a real url, merge time and head,
-// and a url whose number cannot be read as anybody's work. The other evidence case (no pull request at
-// all) is a CLOSED SET keyed by the receipt's own bytes, so a scenario could not argue into it even if
-// it wanted to — which is exactly why the scenarios do not want to.
 fn scenario_evidence() -> AcceptancePrEvidence {
   EarnedByPullRequest {
     pr_url: "https://github.com/gunb-ai/gunbc/pull/0" as NonEmptyStr,
@@ -302,8 +276,6 @@ fn scenario_revocation_kind(id: RoadmapNodeId, disposition: AcceptanceRevocation
   }
 }
 
-// ONE SCENARIO EVENT. Every scenario event is recorded at the same instant, so an ordering a witness
-// cares about is always the chain — the parent an event names — never a timestamp nobody read.
 fn scenario_event(node: RoadmapNodeId, parent: RoadmapEventId?, kind: RoadmapEventKind) -> RoadmapEvent {
   RoadmapEvent {
     node: node, author: scenario_principal(), parent: parent, kind: kind,
@@ -311,9 +283,6 @@ fn scenario_event(node: RoadmapNodeId, parent: RoadmapEventId?, kind: RoadmapEve
   }
 }
 
-// ONE NODE'S CHAIN, parent-threaded. A second event that does not name its predecessor's id is a fork,
-// and a forked chain refuses the whole fold — so a scenario with more than one event per node goes
-// through here rather than hand-numbering ids nobody can check.
 fn scenario_chain(node: RoadmapNodeId, kinds: List<RoadmapEventKind>) -> List<RoadmapEvent> {
   scenario_chain_after(node: node, kinds: kinds, after: Absent)
 }
@@ -335,9 +304,6 @@ fn scenario_chain_after(node: RoadmapNodeId, kinds: List<RoadmapEventKind>, afte
   }
 }
 
-// THE SCENARIO'S BYTES, out through the log's own emitter and back through the reader's own decoder —
-// the same decoder the directory walk feeds on the live route. A scenario that spells an event the wire
-// cannot carry is caught here, before any projection gets to call it a fact.
 fn scenario_retirement_kind() -> RoadmapEventKind {
   Retired { reason: "the scenario closed the node's story" as NonEmptyStr }
 }
@@ -351,10 +317,6 @@ fn scenario_envelopes(label: RoadmapNodeId, events: List<RoadmapEvent>) -> List<
   }
 }
 
-// THE HISTORY THE PROJECTIONS CONSUME: the scenario's envelopes through the fold the live load uses —
-// the same causal ordering, the same replay law, the same drop of a receipt whose criteria digest does
-// not match its node or whose evidence was never delivered. A refusal is carried as the refusal, never
-// swallowed: a scenario that cannot produce a history must make its witness red, not quietly empty.
 fn scenario_history(envs: List<RoadmapEventEnvelope>) -> RoadmapAcceptanceEventHistoryLoad {
   match roadmap_operator_acceptance_history_of(envelopes: envs) {
     OperatorAcceptanceHistoryRefused { detail: d } =>
@@ -364,7 +326,6 @@ fn scenario_history(envs: List<RoadmapEventEnvelope>) -> RoadmapAcceptanceEventH
   }
 }
 
-// WHAT THE SCENARIO RETIRES, read off the same envelopes by the same law.
 fn scenario_retired(envs: List<RoadmapEventEnvelope>) -> RoadmapRetiredNodeIds {
   roadmap_retired_node_ids_of(envs: envs)
 }
@@ -387,9 +348,6 @@ fn scenario_withheld(envs: List<RoadmapEventEnvelope>) -> List<RoadmapNodeId> {
   }
 }
 
-// THE HISTORY AS A LIST, for the witnesses that inspect receipts one by one. A refused fold answers the
-// empty list here because every caller of this one asserts about members it found; the refusal still
-// reaches a witness that asks for it, through scenario_history directly.
 fn scenario_event_history(envs: List<RoadmapEventEnvelope>) -> List<RoadmapAcceptanceEvent> {
   match scenario_history(envs: envs) {
     RoadmapAcceptanceEventHistoryLoaded { events: events } => events
@@ -397,13 +355,10 @@ fn scenario_event_history(envs: List<RoadmapEventEnvelope>) -> List<RoadmapAccep
   }
 }
 
-// THE AUTHORITY OVER A SCENARIO: the projection the live route would render, driven by the scenario's
-// own history and retirements instead of a directory walk.
 fn scenario_authority(envs: List<RoadmapEventEnvelope>) -> RoadmapAuthorityProjection {
   roadmap_authority_projection(history: scenario_history(envs: envs), retired: scenario_retired(envs: envs))
 }
 
-// THE CLOSING-CONTRACT PAIRS OVER A SCENARIO, in the carrier the probe counts want.
 fn scenario_pairs(envs: List<RoadmapEventEnvelope>) -> ClosingContractTaskPairsProjection {
   ClosingContractTaskPairsProjected {
     pairs: closing_contract_task_pairs_for_accepted(
@@ -411,8 +366,6 @@ fn scenario_pairs(envs: List<RoadmapEventEnvelope>) -> ClosingContractTaskPairsP
   }
 }
 
-// THE ACTIVE FRONTIER OVER A SCENARIO — the same projection the live route renders, with the scenario's
-// accepted/withheld sets where the live route would have put the directory walk's.
 fn scenario_active_nodes(envs: List<RoadmapEventEnvelope>) -> List<RoadmapNode> {
   active_roadmap_nodes_for_accepted(accepted: scenario_accepted(envs: envs), withheld: scenario_withheld(envs: envs))
 }
@@ -442,11 +395,16 @@ fn edge_exists(child: String, parent: String) -> Bool {
 }
 
 fn node_has_carrier_path(path: String) -> Bool {
-  nodes() |> any(n => n.carriers |> any(p => p.path == path))
+  declared_node(id: "fleet-state-frontier") |> any(n => n.carriers |> any(p => p.path == path))
 }
 
-fn node_count_with_carrier_path(path: String) -> Int {
-  nodes() |> filter(n => n.carriers |> any(p => p.path == path)) |> count
+fn closed_history(id: String) -> Bool {
+  let matches = declared_node(id: id)
+  count(matches) == 1 && all(matches, n =>
+    match n.dispatch { NotDispatchable => true  _ => false }
+      && match n.execution { ExecutionContractUnspecified => true  _ => false }
+      && match node_criteria_digest(rn: n) { Present { value: _ } => true  Absent => false }
+      && !any(edges(), e => e.child == n.node || e.parent == n.node))
 }
 
 fn mechanical_graph() -> CallGraph {
@@ -463,27 +421,20 @@ fn node_names() -> List<String> {
 }
 
 fn ticket_fields_complete(ticket: TicketFields) -> Bool {
-  !(ticket.headline == "")
-        && !(ticket.brief == "")
-        && !(ticket.displaced_cost == "")
-        && !(ticket.current_state == "")
-        && !(ticket.first_slice == "")
-        && !(ticket.red_control == "")
-        && !(ticket.out_of_scope == "")
-        && !(ticket.handback == "")
+  ticket.headline != "" && string_length(s: ticket.headline) <= 80
+    && !string_contains(s: ticket.headline, pattern: "\n") && !string_contains(s: ticket.headline, pattern: "\r")
 }
 
 fn active_node_admissible(n: RoadmapNode) -> Bool {
   !item_is_done(item: n.line, merged: [])
     && match line_ticket(item: n.line) {
-      Present { value } => ticket_fields_complete(ticket: value)
+      Present { value } => ticket_fields_complete(ticket: value) && (count(value.checks) > 0 || count(value.needs) > 0)
       Absent => false
     }
-    && count(n.carriers) > 0
     && !(n.owner == "")
     && match n.dispatch {
       Dispatchable { repo, acceptance } =>
-        repo == "gunbc" && acceptance == ManualAcceptance
+        repo == "gunbc" && acceptance == ManualAcceptance && count(n.carriers) > 0
       NotDispatchable => true
   }
 }
@@ -504,37 +455,17 @@ fn red_fixture(line: RoadmapItem) -> RoadmapNode {
   }
 }
 
-// THE RETIRED SET THIS FILE REASONS ABOUT. A retirement is a Retired event in the roadmap event log
-// (operator ruling gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08, step 1), so
-// a witness states which nodes it assumes retired rather than reading it off a row. These are the two
-// nodes step 1(a) retires in the live log; production reads the same set through
-// gunbc.roadmap.roadmap_authority roadmap_retired_node_ids_load, which refuses rather than guess.
 fn fixture_retired_node_ids() -> List<RoadmapNodeId> {
   [tnid(s: "entry-graph-union-construction"), tnid(s: "shell-dag-floor-peak-calibration-rows")]
 }
 
 fn red_ticket() -> RoadmapItem {
   TicketLine {
-    ticket: TicketFields {
-      headline: "planted completed-row RED",
-      brief: "Every required field is populated so only the forbidden completion or acceptance state can reject this fixture.",
-      displaced_cost: "none",
-      current_state: "fixture",
-      first_slice: "fixture",
-      red_control: "fixture",
-      out_of_scope: "fixture",
-      handback: "fixture",
-      updates: [],
-      authored_on: "",
-      last_verified_on: "",
-    },
+    ticket: TicketFields { headline: "planted completed-row RED", produces: [], needs: [], checks: [] },
   }
 }
 
 test fn witness_declared_graph_has_justified_size() -> Bool {
-  // THE SCENARIO: nothing accepted, nothing withdrawn — the frontier is the declared graph itself. This
-  // witness asks whether a graph of this size is justified and whether the note names the lane; the live
-  // event log has no bearing on either, so it is not read.
   match scenario_envelopes(label: "declared-graph-has-justified-size", events: []) {
     Absent => false
     Present { value: envs } =>
@@ -556,27 +487,11 @@ test fn witness_declared_graph_is_mechanically_acyclic() -> Bool {
     && !graph_has_multi_node_scc(names: node_names(), graph: mechanical_graph())
 }
 
-// ===== THE AUTHORING LAW WITNESSES: no row waits on its own container =====
-// These construct their own tiny containment graph and edges (never a live-state count), and reuse the authority's
-// OWN single containment walk (roadmap_estimate_derivation's contained_under, now counting decomposition pieces) --
-// no second walker. Each refusal names both the edge and the container.
-
-// Every declared TICKET row is a complete, unsigned, open ticket with a carrier and an owner; a
-// sized row is sized for this repository with manual acceptance, and an unsized row is simply not
-// ready (gunbc.roadmap.roadmap_readiness). The one superseded history row carries no ticket and is
-// outside this population by construction of its line.
 test fn witness_every_declared_row_is_complete_unsigned_ticket() -> Bool {
   all(nodes() |> filter(n => match line_ticket(item: n.line) { Present { value: _ } => true  Absent => false }), n => active_node_admissible(n: n))
 }
 
-data live_state_count_transcription_note: String = "NO LIVE-STATE COUNT PINS IN THIS FILE, deliberately, and the deleted ones are named so the class does not creep back. Removed: `count(accepted) == 8` here, and `\"63 declared · 8 accepted · 55 active\"` in test.claim.long.roadmap_page_witness. Both TRANSCRIBED a number nobody decided — they mirrored whatever the live authority happened to hold, so authoring any correct roadmap row redded them (observed twice; the second was PR #7463, whose only content was two new rows). A pin like that reports 'the roadmap changed', which is not a defect, while the reviewer's habit becomes editing the number to match — a check satisfied by editing the declaration, which gunbc.design_argument::fail_closed names as the tell that validation stood where construction was available. THE DISTINCTION THAT DECIDES WHETHER A COUNT MAY STAY: does the number come from a fixture the test CONSTRUCTS, or from live corpus state? test.claim.roadmap.roadmap_altitude_witness renders `doc_html(nodes: [done_signed_node(), open_node()])` and asserts `1 open · 1 done` — that is the renderer computing from two known inputs, so it is a specification and it stays; deleting it would remove real coverage. Same for the observation render witnesses over replayed fixture blocks, and for structural counts that encode a design fact rather than a population (two workflow lamps, three static routes). WHAT SURVIVED THE DELETION HERE, and why nothing was lost: this witness's actual invariant is the RELATIONSHIP `count(active_nodes()) == count(nodes()) - count(accepted)`, which is magnitude-independent and still asserted; the eight per-id acceptance assertions also stay, because they pin WHICH acceptances exist and a dropped one is real history loss (scm_prerequisite_acceptance_note). Only the magnitude went. Replacing it with `string_contains(page, roadmap_counts_label())` was considered and rejected as the vacuous form — both sides derive from the same function, so it asserts the page contains what the page computed (operator ruling 2026-07-30: no vacuous or tautological testing)."
-
 test fn witness_active_set_is_declared_minus_accepted() -> Bool {
-  // THE SCENARIO: the ten acceptances this witness names, each spelled as the log spells one. They are
-  // real declared rows carrying real receipts, so the fold admits them or this witness reddes — which is
-  // what keeps the per-id assertions honest now that no directory walk stands behind them. What stays
-  // asserted is the RELATIONSHIP this witness is actually for (see live_state_count_transcription_note):
-  // active == declared minus accepted minus withheld, with nothing accepted or withheld left inside.
   let wanted = [
     tnid(s: "namespace-occurrence-transport"),
     tnid(s: "pderive-typesafe-nullary-reflection"),
@@ -608,44 +523,6 @@ test fn witness_active_set_is_declared_minus_accepted() -> Bool {
   }
 }
 
-// ─── THE COMMITTED FIXTURE ──────────────────────────────
-// A SMALL EVENT LOG ON DISK, checked in under the checkout root, so the REAL Filesystem.List walk runs once
-// through the floor's checkout carve-out instead of being mocked. It is five generated artifacts: five rows of
-// gunbc.generated_artifact's population, whose bytes the log's own emitter produces in
-// gunbc.roadmap.roadmap_authority_fixture and whose only route to disk is
-// gunbc.instruments.generated_artifact_gate::write_generated_artifact. Nothing in this module writes them;
-// witness_committed_fixture_bytes_are_the_encoders_own reads each file back and compares it, byte for byte, to
-// what the roster's generator says it should be, so the fixture cannot rot away from the encoder it came from.
-
-// THE COMMITTED FIXTURE IS THE ROSTER'S, NOT THIS MODULE'S.
-//
-// Five committed JSON files under fixtures/roadmap_authority/events, each of them a member of
-// gunbc.generated_artifact's population and of gunbc.generated_artifact_registry's committed list. This module
-// READS them and writes nothing: the bytes come from the gate's own generator (artifact_generate), the paths
-// come from the roster's own artifact_location, and the walk root is DERIVED from the roster instead of being
-// spelled a second time here. That separation is the design, not a nicety -- the witness that demands a file and
-// the code that produces it must be different authorities, or the witness can be talked into agreement with
-// whatever the writer happens to do. An earlier revision of this change carried its own writer, its own path
-// guard and its own copy of the directory here; review 96472/96474/96479 each blocked that as a second path
-// beside a modelled route, and the ruling is that the roster is the route.
-//
-// WHAT EACH PIECE IS AUTHORITATIVE FOR.
-//   the path    -> gunbc.generated_artifact artifact_location, read back through artifact_directory / artifact_name
-//   the bytes   -> gunbc.generated_artifact_emit artifact_generate, which dispatches to the pure producer
-//                  gunbc.roadmap.roadmap_authority_fixture
-//   the walk    -> derived from the rostered directory; nothing here re-spells it, and
-//                  witness_committed_fixture_is_the_rosters_five_rows reddens if the two ever disagree
-//
-// REGENERATING IT IS THE ROSTER'S OWN WET RUN, not a command in this file: the gate materializes the parent
-// directory and reports a false Filesystem.Write as an exit failure naming the artifact path
-// (dag/gunbc/instruments/generated_artifact_gate.dag::write_generated_artifact), so a partial log can never be
-// reported as a fixture -- which is the property this change carried over when the local writer was deleted.
-// The byte witness below is what makes the commit load-bearing: regenerate and forget to commit, or hand-edit a
-// file, and it reddens before any projection is consulted.
-
-// A LIVE RECEIPT ON A NODE THE LOG HAS RETIRED REFUSES, with the node named. The receipt is the
-// operator's word that the work is done; the Retired event is the operator's word that the node is
-// over — and a node cannot be both, so the join says which one it refused on.
 test fn witness_live_receipt_on_retired_node_refuses_with_typed_cause() -> Bool {
   let victims = declared_node(id: "entry-graph-union-construction")
   count(victims) == 1
@@ -663,15 +540,6 @@ test fn witness_live_receipt_on_retired_node_refuses_with_typed_cause() -> Bool 
 }
 
 test fn witness_superseded_revocation_does_not_reopen_active_frontier() -> Bool {
-  // THE SCENARIO: that node is accepted, then revoked under the disposition that leaves it superseded.
-  // A revoked-but-superseded acceptance must NOT put the row back on the frontier -- it stays withheld.
-  // `gone` is accepted and then revoked under remains-superseded; `back` is accepted and then revoked
-  // under reopens-active-frontier. Only the disposition differs, so the pair is what makes this
-  // discriminate: conflate the two dispositions and one half goes red. A remains-superseded revocation is
-  // an admissible log fact only once the node is ALSO retired -- remains_superseded_revocations_join
-  // refuses one on an unretired node -- so `gone` carries its retirement too. That is why `back` shares the
-  // log: a retirement on its own would not put anything back on the frontier, so the reopened twin is what
-  // shows the claim is about the disposition and not about the retirement.
   let gone = tnid(s: "entry-graph-union-construction")
   let back = tnid(s: "namespace-occurrence-transport")
   match scenario_envelopes(label: gone, events: concat(
@@ -694,11 +562,6 @@ test fn witness_superseded_revocation_does_not_reopen_active_frontier() -> Bool 
 }
 
 test fn witness_reopen_revocation_returns_node_to_active_frontier() -> Bool {
-  // THE SCENARIO: one accepted row and one row the log says nothing about. An explicit revocation with
-  // the REOPEN disposition must put the accepted row back on the frontier. The absent row is the red
-  // control for the bug this witness used to carry: first(...) over a node with no receipt returned an
-  // Optional, and the fold then reached for a `node` field on it and crashed the claim. The absent row
-  // now answers with a Bool -- the typed refusal to claim anything about a node the log never accepted.
   let reopened_row = tnid(s: "namespace-occurrence-transport")
   let absent_row = roadmap_authority_fixture_absent_node()
   match scenario_envelopes(label: "reopen-revocation-returns-node", events: [
@@ -710,13 +573,11 @@ test fn witness_reopen_revocation_returns_node_to_active_frontier() -> Bool {
       match project_live_acceptance_receipts(history: prior) {
         LiveAcceptanceReceiptsReplayRefused => false
         LiveAcceptanceReceiptsReplayed { live: live } =>
-          // AN ABSENT NODE IS ANSWERED, NOT CRASHED ON.
           match first(live |> filter(r => r.node == absent_row)) {
             Absent => true
             Present { value: _ } => false
           }
           && match first(live |> filter(r => r.node == reopened_row)) {
-            // No receipt for a row the scenario accepted is the scenario's own bug: refuse, with a type.
             Absent => false
             Present { value: receipt } => {
               let reopened = concat(prior, [
@@ -748,13 +609,8 @@ test fn witness_reopen_revocation_returns_node_to_active_frontier() -> Bool {
 }
 
 test fn witness_remains_superseded_revocation_on_ticket_line_refuses() -> Bool {
-  // THE SCENARIO: that row, accepted by the log. THE CODE PROPERTY: remains-superseded is a state an
-  // OPERATOR chose, and only an explicit revocation carries that choice -- a row still standing as a
-  // live ticket line must REFUSE the join, naming the node. The absent-node half is the bug this witness
-  // used to have: first(...) on a row with no receipt gave an Optional and the fold reached through it
-  // for a `node` field. It now answers with a type.
-  let victims = declared_node(id: "namespace-occurrence-transport")
-  let ticket_row = tnid(s: "namespace-occurrence-transport")
+  let victims = declared_node(id: "namespace-reference-derived-closure")
+  let ticket_row = tnid(s: "namespace-reference-derived-closure")
   match scenario_envelopes(label: "remains-superseded-on-ticket-line", events: [
     scenario_event(node: ticket_row, parent: Absent, kind: scenario_acceptance_kind(id: ticket_row)),
   ]) {
@@ -765,7 +621,6 @@ test fn witness_remains_superseded_revocation_on_ticket_line_refuses() -> Bool {
     LiveAcceptanceReceiptsReplayRefused => false
     LiveAcceptanceReceiptsReplayed { live: live } => {
   match first(live |> filter(r => r.node == ticket_row)) {
-    // NO RECEIPT, A TYPED REFUSAL -- never a field lookup on an Optional.
     Absent => false
     Present { value: receipt } => {
   count(victims) == 1
@@ -865,20 +720,7 @@ test fn witness_orphan_reopen_revocation_refuses_frontier_sets() -> Bool {
   }
 }
 
-// RENAMED to the law it proves. This case used to ask whether a live acceptance replayed for a node whose
-// AUTHORED LINE was superseded refuses the frontier projection. There is no superseded line any more: a
-// retirement is a Retired event in the roadmap event log (operator ruling
-// gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08), so the question is now whether a
-// live acceptance replayed for a node THE LOG RETIRES refuses -- and it must, because retirement ends the
-// node's story and acceptance completes it: a log holding both is contradicted, not averaged. The node is
-// therefore named in the retired set the claim passes, and the refusal it must locate is the one the
-// authority projection emits for that contradiction, located by node
-// ('live-receipt-on-retired-node:<node>', dag/gunbc/roadmap/roadmap_authority.dag:6583-6586).
 test fn witness_live_receipt_on_a_log_retired_node_refuses_frontier_sets() -> Bool {
-  // THE SCENARIO: the log ACCEPTS the row and the log RETIRES it. Acceptance completes a node's story and
-  // retirement ends it, so a log holding both is contradicted -- and the frontier sets refuse, naming the
-  // row, rather than averaging the two. The retired set here is the carrier's own variant, not a caller's
-  // assertion, which is what makes this the log-retired case rather than the caller-retired one.
   let retired_row = tnid(s: "entry-graph-union-construction")
   match scenario_envelopes(label: retired_row, events: [
     scenario_event(node: retired_row, parent: Absent, kind: scenario_acceptance_kind(id: retired_row)),
@@ -887,12 +729,6 @@ test fn witness_live_receipt_on_a_log_retired_node_refuses_frontier_sets() -> Bo
     Present { value: envs } => match scenario_history(envs: envs) {
       RoadmapAcceptanceEventHistoryLoadRefused { detail: _ } => false
       RoadmapAcceptanceEventHistoryLoaded { events: prior } =>
-        // THE HISTORY GOES THROUGH UNCHANGED. It holds the one acceptance the scenario recorded, and that
-        // is already enough to contradict the retirement. Re-recording it -- which an earlier draft of this
-        // witness did -- is a DIFFERENT defect (duplicate_receipts_refuse_acceptance witnesses that), and
-        // the replay would then refuse for the wrong reason, so the detail this claim pins would never
-        // arrive. The retired set is the carrier's own loaded variant, which is what makes this the
-        // log-retired case rather than the caller-retired one.
         match frontier_sets_projection(
           history: RoadmapAcceptanceEventHistoryLoaded { events: prior },
           retired: RetiredNodeIdsLoaded { ids: [retired_row] },
@@ -905,14 +741,6 @@ test fn witness_live_receipt_on_a_log_retired_node_refuses_frontier_sets() -> Bo
   }
 }
 
-// CLASSIFIED LIVE/STATE, NOT CODE, and kept. What this witness asks is not what an acceptance does but
-// WHICH rows have in fact been accepted -- a fact whose only home is the synced event log, reached through
-// Filesystem.List, which the hermetic floor refuses and which may not be mocked (a stubbed listing would
-// fabricate the log; gunbc.design_argument::fail_closed). So it stays a wet/live witness, run by
-// claim_batch --wet over this entry, and it is EXCLUDED from the hermetic set by a typed carrier rather
-// than left as a silent gap: gunbc.rung_drop.roadmap_authority_accepted_parents_precede_dependents_live_state_only,
-// whose restoration trigger is the capability that would bring it back -- a live-probe home for roadmap
-// acceptance facts. The other fifty-one witnesses in this file carry their own events and run hermetically.
 test fn witness_accepted_parents_precede_dependents() -> Bool {
   match live_accepted_node_ids() {
     Absent => false
@@ -931,8 +759,6 @@ test fn witness_stale_criteria_digest_refuses_acceptance() -> Bool {
 }
 
 test fn witness_duplicate_receipts_refuse_acceptance() -> Bool {
-  // THE SCENARIO: one acceptance of one row. The log holds exactly that receipt; the row is accepted on
-  // it; and the same receipt spelled TWICE accepts nothing — a node cannot be accepted twice over.
   let subject = "namespace-occurrence-transport"
   match scenario_envelopes(label: subject, events: [
     scenario_event(node: subject, parent: Absent, kind: scenario_acceptance_kind(id: subject)),
@@ -964,12 +790,7 @@ test fn witness_receipt_for_unknown_node_accepts_nothing() -> Bool {
   all(nodes(), n => !node_accepted(receipts: [ghost], rn: n))
 }
 
-data acceptance_receipt_continuity_witness_note: String = "THE WALL AGAINST SILENT RECEIPT DELETION (acceptance_receipt_continuity_wall_note). Accepted and retired are read from the roadmap event log alone (gunbc.roadmap.roadmap_event_log); roadmap_acceptance_receipts projects live receipts only. The git-observed integrity witness that used to execute here (test.claim.roadmap.roadmap_receipt_continuity_live_witness) went with the carriers it read: it walked a revision-addressed observation carrier through git, and a chain in the log has no such prior — its parent is an event id in the same log. Its law is the fold's own (witness_deleted_history_event_refuses: a removed record with no withdrawal refuses) plus roadmap_acceptance_migration_verify, with RED controls in test.claim.roadmap.roadmap_receipt_continuity_acceptance: plant deleted events, prefix law, empty-prior bypass discriminant, digest-field mutation, wrong prior digest, revocation while live, duplicate revocations, exact revocation admit, criteria rewrite, and the typed load/projection refusal chain."
-
 test fn witness_vanished_receipt_without_revocation_refuses() -> Bool {
-  // THE SCENARIO: two accepted rows, then the same history with one acceptance quietly gone and no
-  // withdrawal to account for it. That is the shape of a silent history deletion, and the fold must
-  // refuse it rather than let the plan shrink by one row.
   let kept = "namespace-occurrence-transport"
   let vanished = "2-scm-git-upstream-model"
   match scenario_envelopes(label: "vanished-receipt", events: [
@@ -991,10 +812,6 @@ test fn witness_vanished_receipt_without_revocation_refuses() -> Bool {
 }
 
 test fn witness_explicit_revocation_authorizes_vanished_receipt() -> Bool {
-  // THE SCENARIO: one accepted row and one row the log says nothing about. The accepted one can be
-  // withdrawn by an explicit revocation naming its exact prior receipt; the absent one has no receipt to
-  // name, and asking for it answers with a TYPE (the empty case) rather than the crash this witness used
-  // to have -- first(...) on an absent node used to reach for a `node` field on an Optional.
   let accepted_row = tnid(s: "namespace-occurrence-transport")
   let absent_row = tnid(s: "roadmap-authority-scenario-absent-node")
   match scenario_envelopes(label: "explicit-revocation-authorizes-vanished-receipt", events: [
@@ -1006,13 +823,11 @@ test fn witness_explicit_revocation_authorizes_vanished_receipt() -> Bool {
       match project_live_acceptance_receipts(history: prior) {
         LiveAcceptanceReceiptsReplayRefused => false
         LiveAcceptanceReceiptsReplayed { live: live } => {
-          // THE ABSENT NODE ANSWERS TYPED: nothing to revoke, said with a Bool, never a field lookup.
           match first(live |> filter(r => r.node == absent_row)) {
             Absent => true
             Present { value: _ } => false
           }
           && match first(live |> filter(r => r.node == accepted_row)) {
-            // No receipt for a row the scenario accepted is the scenario's own bug; refuse, typed.
             Absent => false
             Present { value: receipt } => {
               let current = concat(prior, [
@@ -1038,39 +853,22 @@ test fn witness_explicit_revocation_authorizes_vanished_receipt() -> Bool {
 }
 
 test fn witness_accepted_parent_discharges_active_dependency() -> Bool {
-  // THE SCENARIO: the four parents whose work has landed. The declared half -- every edge_exists assertion
-  // below -- reads the .dag graph and is untouched; what the scenario carries is the frontier, so the
-  // claim stays what it always was: an accepted parent discharges its dependent's active dependency.
-  let landed = [
-    "namespace-occurrence-transport",
-    "pderive-typesafe-nullary-reflection",
-    "2-scm-compatibility-shape",
-    "2-claim-indexed-evidence",
-    // The only declared parent of declaration-identity-switchover. Without it that node keeps an active
-    // incoming edge and is not top-level: top level is not a property of a node, it is a property of
-    // everything above it, and the witness correctly refused until this row was in the accepted set.
-    "namespace-binding-kernel",
-  ]
-  match scenario_envelopes(
-    label: "accepted-parent-discharges-active-dependency",
-    events: map(landed, id => scenario_event(node: id, parent: Absent, kind: scenario_acceptance_kind(id: id)))) {
+  let parent = tnid(s: "declaration-identity-switchover")
+  let child = tnid(s: "pderive-source-slot-binding")
+  let downstream = tnid(s: "pderive-v2-emitter-consumer")
+  match scenario_envelopes(label: "accepted-parent-discharges-active-dependency", events: [
+    scenario_event(node: parent, parent: Absent, kind: scenario_acceptance_kind(id: parent)),
+  ]) {
     Absent => false
-    Present { value: scenario_envs } =>
-  let act = scenario_active_edges(envs: scenario_envs)
-  !(act |> any(e => e.child == "namespace-binding-kernel" && e.parent == "namespace-occurrence-transport"))
-    && !(act |> any(e => e.child == "pderive-static-supplemental-contract" && e.parent == "pderive-typesafe-nullary-reflection"))
-    && !(act |> any(e => e.child == "2-scm-p0-landing-spine"))
-    && is_top_level(edges: act, node: "declaration-identity-switchover")
-    && !is_top_level(edges: act, node: "pderive-source-slot-binding")
-    && edge_exists(child: "namespace-binding-kernel", parent: "namespace-occurrence-transport")
-    && edge_exists(child: "pderive-static-supplemental-contract", parent: "pderive-typesafe-nullary-reflection")
-    && edge_exists(child: "2-scm-compatibility-shape", parent: "2-scm-git-upstream-model")
-    && edge_exists(child: "2-scm-compatibility-shape", parent: "2-scm-mercurial-upstream-model")
-    && edge_exists(child: "2-scm-compatibility-shape", parent: "2-scm-pijul-upstream-model")
-    && !edge_exists(child: "2-scm-compatibility-shape", parent: "2-claim-indexed-evidence")
-    && edge_exists(child: "2-scm-p0-landing-spine", parent: "2-scm-compatibility-shape")
-    && edge_exists(child: "2-scm-p0-landing-spine", parent: "2-claim-indexed-evidence")
+    Present { value: envs } => {
+      let active = scenario_active_edges(envs: envs)
+      edge_exists(child: child as String, parent: parent as String)
+        && !is_top_level(edges: edges(), node: child)
+        && any(scenario_accepted(envs: envs), id => id == parent)
+        && is_top_level(edges: active, node: child)
+        && any(active, e => e.child == downstream && e.parent == child)
     }
+  }
 }
 
 fn exit_line_bound_to(l: V1FinishLine, node: String) -> Bool {
@@ -1087,10 +885,6 @@ test fn witness_exit_model_finish_lines_bind_declared_terminals() -> Bool {
     && exit_line_bound_to(l: InterpreterDeleted, node: "v1-interpreter-delete")
     && exit_line_bound_to(l: ProductsV1Free, node: "v1-products-v1-free")
     && exit_line_bound_to(l: ZeroHandMaintainedRust, node: "v1-zero-hand-maintained-rust")
-    // THE SCENARIO, twice: an unrelated acceptance must leave all four exit lines uncounted, and one
-    // accepted exit line must be counted -- so the count is shown to track the frontier rather than to
-    // read a constant. Neither case is the live log's business; the four rows being open is claimed by
-    // the assertions above, which still run against the declared graph.
     && match scenario_envelopes(label: "exit-finish-lines-open", events: [
       scenario_event(node: "namespace-occurrence-transport", parent: Absent, kind: scenario_acceptance_kind(id: "namespace-occurrence-transport")),
     ]) {
@@ -1105,58 +899,26 @@ test fn witness_exit_model_finish_lines_bind_declared_terminals() -> Bool {
     }
 }
 
-// RETIRED WITH ITS SUBJECT, not deleted for convenience: this case read an authored completion flag
-// (`red_ticket(done: true)`) to ask whether a finished ticket can come back. That flag is gone -- whether a
-// node is over is a fact of the roadmap event log, never of the row (operator ruling
-// gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08) -- so a row fitted with it would be
-// the second home the ruling deletes, and the claim would only be proving that a fabricated field fabricates
-// nothing. The fact it guarded is claimed where it now lives: an accepted node is off the plan in
-// dag/test/claim/roadmap/roadmap_event_log_witness.dag::a_retired_node_leaves_the_plan_the_way_an_accepted_one_does,
-// and an over node's dependency edge closes in
-// dag/test/claim/roadmap/roadmap_launch_canary_witness.dag::witness_canary_a_retired_parent_closes_the_dependency_and_an_unretired_one_does_not.
-
-// What this case proves now is stated in its name: no row kind that is not an admissible work item is
-// admissible, whatever text it carries. The row it used to fit was a 'superseded' line, and there is no
-// such row kind any more -- a retirement is a Retired event in the log, claimed in
-// dag/test/claim/roadmap/roadmap_event_log_witness.dag -- so the old name no longer described a kind of row.
 test fn witness_plain_line_is_not_an_admissible_work_item() -> Bool {
   !active_node_admissible(n: red_fixture(
     line: PlainLine { content: "retired history" },
   ))
 }
 
-// witness_active_sizes_are_intentional_and_nonuniform WAS HERE AND IS RETIRED WITH ITS SUBJECT.
-// It asserted that the authored size cells across the active rows were deliberate rather than one
-// value copied down the file -- every row sized, and at least one row at each end of the range.
-// Sizing is derived now and nothing carries a cell, so the claim has no population; weakening it
-// to "every row is dispatchable" would leave the witness green while asserting something the row
-// shape witness above already checks by identity. It is named in the population of
-// gunbc.rung_drop.roadmap_sizing_authored_to_derived beside the forecast controls, and its trigger
-// is the condition under which a derived distribution exists to make the claim about again.
-
-// Dated status notes belong on a ticket's updates thread (gunbc.roadmap.roadmap_authority updated), so the
-// thread is not what this claims is absent; what must never appear is execution state written into
-// the ticket's standing fields.
 test fn witness_authority_contains_no_mutable_execution_ledger() -> Bool {
   all(nodes() |> filter(n => match line_ticket(item: n.line) { Present { value: _ } => true  Absent => false }), n => match n.line {
     TicketLine { ticket } =>
-      ticket.authored_on == ""
-        && ticket.last_verified_on == ""
-        && !string_contains(s: ticket.current_state, pattern: "PR #")
-        && !string_contains(s: ticket.current_state, pattern: "session/")
-        && !string_contains(s: ticket.current_state, pattern: "CI run")
+      !string_contains(s: ticket.headline, pattern: "PR #")
+        && !string_contains(s: ticket.headline, pattern: "session/")
+        && !string_contains(s: ticket.headline, pattern: "CI run")
     _ => false
   }) && count(authored_merged_prs()) == 0
 }
 
-// The namespace binding chain: reference-derived closure after the kernel, the declaration-identity
-// switch-over absorbing canonical binding and the bound-only consumers (and, on 2026-12-07, the
-// import-list decision and the ambiguity discharge, dissolved by full-path references), and the rival-mechanism deletion after the switch-over and seed retirement. The
-// namespace-XL waves left with that program on 2026-11-10.
 test fn witness_namespace_chain_is_explicit() -> Bool {
-  edge_exists(child: "namespace-binding-kernel", parent: "namespace-occurrence-transport")
-    && edge_exists(child: "namespace-reference-derived-closure", parent: "namespace-binding-kernel")
-    && edge_exists(child: "declaration-identity-switchover", parent: "namespace-binding-kernel")
+  closed_history(id: "namespace-occurrence-transport")
+    && closed_history(id: "namespace-binding-kernel")
+    && edge_exists(child: "namespace-legacy-choice-retirement", parent: "names-bind-to-the-unique-declaration")
     && edge_exists(child: "namespace-legacy-choice-retirement", parent: "declaration-identity-switchover")
     && edge_exists(child: "namespace-legacy-choice-retirement", parent: "v1-interpreter-delete")
     && !id_exists(id: "namespace-canonical-binding")
@@ -1166,11 +928,11 @@ test fn witness_namespace_chain_is_explicit() -> Bool {
 }
 
 test fn witness_pderive_chain_and_namespace_prerequisite_are_explicit() -> Bool {
-    edge_exists(child: "pderive-static-supplemental-contract", parent: "pderive-typesafe-nullary-reflection")
-    && edge_exists(child: "pderive-source-slot-binding", parent: "pderive-static-supplemental-contract")
+    closed_history(id: "pderive-typesafe-nullary-reflection")
+    && closed_history(id: "pderive-static-supplemental-contract")
     && edge_exists(child: "pderive-source-slot-binding", parent: "declaration-identity-switchover")
     && edge_exists(child: "pderive-v2-emitter-consumer", parent: "pderive-source-slot-binding")
-    && edge_exists(child: "pderive-v2-emitter-consumer", parent: "v2-emitter-direct-rust-door")
+    && closed_history(id: "v2-emitter-direct-rust-door")
     && !id_exists(id: "pderive-error-movement-receipt")
 }
 
@@ -1181,62 +943,53 @@ test fn witness_second_generation_gates_the_native_bootstrap() -> Bool {
 }
 
 test fn witness_new_generator_precedes_fixed_point_and_old_generator_deletion() -> Bool {
-    edge_exists(child: "v2-emitter-direct-rust-door", parent: "v2-emitter-producer-provenance")
-    && edge_exists(child: "v2-emitter-production-compatible-corpus-module", parent: "v2-emitter-direct-rust-door")
+    closed_history(id: "v2-emitter-producer-provenance")
+    && edge_exists(child: "v2-emitter-production-compatible-corpus-module", parent: "v2-core-emitter-lowers-conjunction-in-value-position")
+    && edge_exists(child: "v2-emitter-production-compatible-corpus-module", parent: "v2-core-emitter-emits-prefix-not-in-value-position")
     && edge_exists(child: "v2-emitter-first-behavioral-module", parent: "v2-emitter-production-compatible-corpus-module")
     && edge_exists(child: "v2-emitter-native-crate-partition", parent: "v2-emitter-first-behavioral-module")
     && edge_exists(child: "v1-emitter-fixed-point", parent: "v2-emitter-native-bootstrap")
     && edge_exists(child: "v1-emitter-fixed-point", parent: "emitter-produces-main-rs")
-    && edge_exists(child: "v1-emitter-quarantine", parent: "native-production-admission")
-    && edge_exists(child: "v1-emitter-delete", parent: "v1-emitter-quarantine")
+    && !id_exists(id: "v1-emitter-quarantine")
+    && edge_exists(child: "v1-emitter-delete", parent: "native-production-admission")
     && edge_exists(child: "v1-emitter-delete", parent: "v1-emitter-fixed-point")
     && edge_exists(child: "v1-emitter-delete", parent: "native-frontier-required-lane")
     && edge_exists(child: "v1-interpreter-delete", parent: "v1-emitter-delete")
 }
 
 test fn witness_v1_exit_fan_in_matches_finish_line_split() -> Bool {
-  edge_exists(child: "v1-interpreter-quarantine", parent: "native-production-admission")
-    && !edge_exists(child: "v1-interpreter-quarantine", parent: "v1-hand-queue-drain")
-    && edge_exists(child: "v1-interpreter-delete", parent: "v1-interpreter-quarantine")
-    && !edge_exists(child: "v1-interpreter-delete", parent: "v1-test-migration")
-    && !edge_exists(child: "v1-interpreter-delete", parent: "v1-seed-honesty-decision")
+  !id_exists(id: "v1-interpreter-quarantine")
+    && edge_exists(child: "v1-interpreter-delete", parent: "native-production-admission")
+    && edge_exists(child: "v1-interpreter-delete", parent: "v1-interpreter-primitive-dispatch-authority")
+    && edge_exists(child: "v1-interpreter-delete", parent: "v1-emitter-delete")
     && !edge_exists(child: "v1-interpreter-delete", parent: "namespace-legacy-choice-retirement")
     && edge_exists(child: "v1-products-v1-free", parent: "v1-interpreter-delete")
     && edge_exists(child: "v1-products-v1-free", parent: "v1-hand-queue-drain")
     && edge_exists(child: "v1-zero-hand-maintained-rust", parent: "v1-products-v1-free")
     && !edge_exists(child: "v1-zero-hand-maintained-rust", parent: "v1-interpreter-delete")
-    && edge_exists(child: "v1-zero-hand-maintained-rust", parent: "v1-test-migration")
-    && edge_exists(child: "v1-zero-hand-maintained-rust", parent: "v1-seed-honesty-decision")
+    && closed_history(id: "v1-test-migration")
+    && closed_history(id: "v1-seed-honesty-decision")
     && !edge_exists(child: "v1-zero-hand-maintained-rust", parent: "namespace-legacy-choice-retirement")
     && !id_exists(id: "v1-ci-floor-cutover")
     && !id_exists(id: "v1-verification-ledger")
 }
 
-// Import-grammar deletion (XL-7) is withdrawn: imports are the terminal name mechanism
-// (gunbc.design_ruling imports_are_the_terminal_name_mechanism), so its node and every edge to it are
-// gone, and nothing may wait on it.
 test fn witness_import_deletion_is_withdrawn() -> Bool {
   !id_exists(id: "namespace-import-deletion")
     && !edge_exists(child: "namespace-import-deletion", parent: "namespace-legacy-choice-retirement")
     && !edge_exists(child: "v1-zero-hand-maintained-rust", parent: "namespace-import-deletion")
 }
 
-test fn witness_shell_batch_chain_is_explicit() -> Bool {
-  edge_exists(child: "shell-typed-invocation", parent: "shell-dag-cron-entry-line-builder")
-    && edge_exists(child: "shell-typed-invocation", parent: "shell-dag-live-deploy-restart-tailscale")
+test fn witness_the_closed_shell_batch_is_history() -> Bool {
+  !id_exists(id: "shell-typed-invocation")
+    && closed_history(id: "shell-dag-cron-entry-line-builder")
+    && closed_history(id: "shell-dag-live-deploy-restart-tailscale")
     && !id_exists(id: "shell-effectplan-to-bash")
     && !id_exists(id: "shell-gate-migration")
     && !id_exists(id: "roadmap-runtime-identity-join")
 }
 
-// The accepted SCM sequence stays declared as receipt-bearing history after the 2026-09-30 cut
-// removed the native-SCM program and its open P1 slice: every accepted row is still declared and
-// inactive, and nothing open is left in the family.
 test fn witness_accepted_scm_sequence_remains_declared_history() -> Bool {
-  // THE SCENARIO: the six accepted SCM rows, spelled as the log spells an acceptance. The declared half
-  // of this witness is untouched and stays live-reading of the .dag graph itself -- six rows on that
-  // carrier, and the three withdrawn ids still absent. What the scenario carries is the frontier fact:
-  // an accepted row is off the plan, and it stays declared history.
   let sequence = [
     "2-scm-git-upstream-model",
     "2-scm-mercurial-upstream-model",
@@ -1251,7 +1004,7 @@ test fn witness_accepted_scm_sequence_remains_declared_history() -> Bool {
     Absent => false
     Present { value: envs } => {
       let accepted = scenario_accepted(envs: envs)
-      node_count_with_carrier_path(path: "docs/plans/dag-scm-design.md") == 6
+      all(sequence, id => closed_history(id: id))
         && all(sequence, id =>
           id_exists(id: id) && !scenario_active_id_exists(envs: envs, id: id) && (accepted |> any(a => a == id)))
         && !id_exists(id: "2-scm-p1-proof-kernel")
@@ -1270,7 +1023,7 @@ test fn witness_namespace_reference_derived_closure_has_discriminating_contract(
         && validations |> any(validation => match validation {
           GunbcClaimValidation { entry, function } =>
             (entry as String) == "dag/test/claim/namespace_reference_derived_closure_acceptance.dag"
-              && function == "witness_namespace_reference_derived_closure_closing_contract_holds"
+              && function == "production_establishes_e_and_f_and_pool_perturbation_is_caught"
           CargoTestValidation { filter: _ } => false
           CargoFmtValidation => false
           ClosingContractAuthoringValidation { target: _ } => false
@@ -1279,16 +1032,17 @@ test fn witness_namespace_reference_derived_closure_has_discriminating_contract(
   }
 }
 
-test fn witness_v2_emitter_direct_rust_door_has_discriminating_contract() -> Bool {
-  match bound_execution_contract_for(id: "v2-emitter-direct-rust-door") {
+test fn witness_the_open_emitter_piece_runs_the_native_contract() -> Bool {
+  closed_history(id: "v2-emitter-direct-rust-door")
+    && match bound_execution_contract_for(id: "v2-emitter-production-compatible-corpus-module") {
     ExecutionContractUnspecified => false
     ExecutionContract { validations, extra_capabilities, path_scope: _, source_roots: _ } =>
       count(validations) == 1
         && count(extra_capabilities) == 0
         && validations |> any(validation => match validation {
           GunbcClaimValidation { entry, function } =>
-            (entry as String) == "dag/test/claim/long/direct_rust_door_production_group.dag"
-              && function == "direct_rust_door_production_group_closing_expectation_holds"
+            (entry as String) == "src/v2/test/claim/self_host/stage0_production_target.dag"
+              && function == "stage0_production_target_emits_boundary_compatible_source_holds"
           CargoTestValidation { filter: _ } => false
           CargoFmtValidation => false
           ClosingContractAuthoringValidation { target: _ } => false
@@ -1297,17 +1051,6 @@ test fn witness_v2_emitter_direct_rust_door_has_discriminating_contract() -> Boo
   }
 }
 
-// THE ACTIVE-SET CLAIM READS THE WHOLE PROJECTION: the page's focus row was deleted on 2026-09-30,
-// so an accepted row's absence here can only mean it was accepted, never that a view hid it. It
-// reads the projected rows themselves rather than their serialized markdown: every clause is a
-// fact about which rows the projection carries (an accepted row is absent, an active one present,
-// no superseded or awaiting-acceptance row survives), and serializing ~200 rows to find those facts
-// cost the markdown emitter's whole fold per run. The markers' spelling is the emitter's own
-// subject (test.claim.roadmap_emit_test); the clauses here are the same per-row predicates the
-// emitter renders them from (gunbc.roadmap.roadmap_emit acceptance_pending_suffix_inlines). The
-// superseded clause left with the authored supersession carrier: a row is out of the plan because it
-// is accepted or because the event log retires it, and projected_row_is_active had no caller left to
-// make that claim on main, so it goes rather than surviving as an import of a deleted name.
 fn inline_text_contains(i: MarkdownInline, pattern: String) -> Bool {
   match i {
     TextInline { text } => string_contains(s: text, pattern: pattern)
@@ -1315,11 +1058,7 @@ fn inline_text_contains(i: MarkdownInline, pattern: String) -> Bool {
   }
 }
 
-// The former markdown claim's text clause, split off because it is independent of which rows are
-// active: no projected row's line and no preamble paragraph carries an operator TODO.
 test fn witness_projection_carries_no_operator_todo() -> Bool {
-  // THE SCENARIO: nothing accepted, nothing retired. A leftover "Operator TODO" is a rendering defect of
-  // the projection, not a fact about anybody's log, so the projection is driven over a scenario instead.
   match scenario_envelopes(label: "no-operator-todo", events: []) {
     Absent => false
     Present { value: scenario_envs } => match scenario_authority(envs: scenario_envs) {
@@ -1334,8 +1073,6 @@ test fn witness_projection_carries_no_operator_todo() -> Bool {
   }
 }
 
-data execution_frontier_witness_note: String = "The execution-contract frontier is a COUNT, and these claims pin both of its halves. Before the first binding the count was zero — dispatch_environment_admit refused on every node, so nothing below Env in the workflow had ever executed end to end and the whole seven-segment strip was unreachable in production. A binding is therefore the gate for every downstream receipt, and an unwitnessed one could regress to zero silently (the way it already did once, when the 2026-07-27 authority refresh deleted the node that carried the prior contract and no claim noticed). The first claim proves the bound node yields a real contract rather than the fail-closed variant; the second proves the platform/task capability JOIN actually happens at admission — 8 fixed dispatch mechanics plus the one capability this contract's validation derives — which is the fact that turns a contract into an admissible environment; the third is the frontier itself, and it is the RED-shaped one: it fails if a binding is lost AND it fails if a second node is bound without this roster being updated, so the count in roadmap_execution_contract_frontier_note cannot silently drift from the authority it describes."
-
 fn bound_execution_contract_for(id: String) -> WorkItemExecutionContract {
   match nodes()
     |> filter(n => (n.node as String) == id)
@@ -1346,17 +1083,15 @@ fn bound_execution_contract_for(id: String) -> WorkItemExecutionContract {
   }
 }
 
-test fn witness_shell_typed_invocation_carries_a_real_contract() -> Bool {
-  match bound_execution_contract_for(id: "shell-typed-invocation") {
-    ExecutionContractUnspecified => false
-    ExecutionContract { validations, extra_capabilities: _, path_scope: _, source_roots: _ } => count(validations) == 1
-    NotAgentWork { mode: _ } => false
-  }
+test fn witness_the_closed_shell_contract_retains_its_receipt() -> Bool {
+  let id = "shell-typed-invocation-usb-gadget-configfs"
+  closed_history(id: id) && all(declared_node(id: id), n =>
+    (digest_or_zero(rn: n).digest as String) == "e86eb598e77d67ba")
 }
 
 test fn witness_bound_contract_joins_platform_and_task_capabilities() -> Bool {
   let caps = dispatch_required_capabilities(
-    contract: bound_execution_contract_for(id: "shell-typed-invocation"),
+    contract: bound_execution_contract_for(id: "namespace-reference-derived-closure"),
   )
   count(caps) == 9
     && any(caps, c => execution_capability_label(capability: c) == "gunbc-claim-runner")
@@ -1378,20 +1113,19 @@ test fn witness_every_binding_carries_a_validation() -> Bool {
 }
 
 test fn witness_bound_pair_covers_both_verify_directions() -> Bool {
-  match bound_execution_contract_for(id: "shell-typed-invocation") {
-    ExecutionContractUnspecified => false
-    ExecutionContract { validations, extra_capabilities: _, path_scope: _, source_roots: _ } => count(validations) == 1
-    NotAgentWork { mode: _ } => false
+  match bound_execution_contract_for(id: "roadmap-prerequisite-index-has-one-producer") {
+    ExecutionContract { validations, extra_capabilities: _, path_scope: _, source_roots: _ } =>
+      count(validations) == 2
+        && all(["witness_unmet_parents_block_startability", "witness_multi_parent_dependencies_are_not_flattened"], name =>
+          any(validations, op => match op {
+            GunbcClaimValidation { entry: _, function } => (function as String) == name
+            _ => false
+          }))
+    _ => false
   }
 }
 
-data rendered_containment_witness_note: String = "RENDERED NODES ARE DECLARED OR DERIVED — the wall against a second roadmap universe. The 2026-07-31 operator verdict on gunbc#7489 found a section rendering nodes from a section-local list that never entered declared_roadmap_nodes(): those nodes bypassed acceptance receipts, active-set derivation, and every witness in this file, while looking exactly like roadmap rows on the page. The first claim runs the containment predicate over BOTH real documents (the focus-independent authority view and the focused ROADMAP.md view — a ghost hidden by focus in one can render in the other). The second is the RED: a synthetic document carrying one undeclared node must count exactly one ghost, proving the predicate discriminates rather than vacuously passing whatever renders."
-
 test fn witness_ghost_node_outside_authority_is_counted() -> Bool {
-  // THE SCENARIO: nothing accepted. The probe's base document is the projection over that scenario and
-  // the sanctioned closing-contract pairs are the scenario's own -- so the count is the wall it claims to
-  // be (exactly the one synthetic ghost) with no directory walk behind it. The live nullary above stays
-  // the live route; both go through one law in dag/gunbc/roadmap/roadmap_spawner.dag.
   match scenario_envelopes(label: "ghost-probe", events: []) {
     Absent => false
     Present { value: envs } => match scenario_authority(envs: envs) {
@@ -1403,8 +1137,6 @@ test fn witness_ghost_node_outside_authority_is_counted() -> Bool {
 }
 
 test fn witness_altered_copy_of_declared_node_is_counted() -> Bool {
-  // THE SCENARIO, as above: the copied row is a declared row, so an altered copy of it is a ghost by the
-  // same law -- and the count is still exactly one, not zero-by-absence.
   match scenario_envelopes(label: "altered-copy-probe", events: []) {
     Absent => false
     Present { value: envs } => match scenario_authority(envs: envs) {
@@ -1416,11 +1148,6 @@ test fn witness_altered_copy_of_declared_node_is_counted() -> Bool {
 }
 
 test fn witness_projected_dependency_edges_include_closing_contract_projection() -> Bool {
-  // THE SCENARIO: nothing accepted, so the closing-contract obligations are the ones the un-accepted
-  // frontier owes. Both halves are read from the SAME scenario, which is the point: the dependency-edge
-  // projection must be a superset of the closing-contract edges for any frontier at all, and a live log
-  // can only ever show one frontier. Both sides are the caller-held list projections, so no live load is
-  // consulted and the containment is checked over a frontier the witness chose.
   match scenario_envelopes(label: "projected-edges-closing-contract", events: []) {
     Absent => false
     Present { value: envs } =>
@@ -1443,13 +1170,10 @@ test fn witness_projected_dependency_edges_include_closing_contract_projection()
 test fn witness_fleet_state_frontier_authority_is_host_converge_carrier() -> Bool {
   node_has_carrier_path(path: "dag/gunbc/host/host_converge.dag")
     && !node_has_carrier_path(path: "docs/plans/host-converge-inventory.md")
-    && string_length(s: filesystem_read(path: "dag/gunbc/host/host_converge.dag").content) > 0
+    && string_length(s: Filesystem.Read(path: "dag/gunbc/host/host_converge.dag").content) > 0
 }
 
 test fn witness_projected_dependency_edges_include_active_edges() -> Bool {
-  // THE SCENARIO: one accepted row, so the active set is not merely the whole declared graph and the
-  // superset claim has something to bite on. The frontier and the edge projection are driven from the
-  // SAME scenario, so the claim is the containment itself rather than a coincidence of one live log.
   match scenario_envelopes(label: "projected-edges-active", events: [
     scenario_event(node: "namespace-occurrence-transport", parent: Absent, kind: scenario_acceptance_kind(id: "namespace-occurrence-transport")),
   ]) {
@@ -1471,16 +1195,11 @@ test fn witness_projected_dependency_edges_include_active_edges() -> Bool {
   }
 }
 
-// ONE NULLARY PRODUCER, ENROLLED WARM (v2.workflow.floor_pure_producer_share): the verdict projects
-// the live roadmap twice, more than one claim's new-witness budget, so the claim reads it stored.
 test fn witness_withheld_sized_subject_does_not_mint_closing_contract_task() -> Bool {
   withheld_sized_subject_verdict()
 }
 
 fn withheld_sized_subject_verdict() -> Bool {
-  // THE SCENARIO: nothing accepted -- the frontier the minting rule is read against. The verdict is the
-  // rule's own: withholding a startable sized subject must take its would-be closing-contract task out
-  // with it, so the task was never owed independently of the row.
   match scenario_envelopes(label: "withheld-sized-subject", events: []) {
     Absent => false
     Present { value: envs } => match scenario_frontier(envs: envs) {
@@ -1492,32 +1211,13 @@ fn withheld_sized_subject_verdict() -> Bool {
 }
 
 fn withheld_sized_subject_verdict_over(accepted: List<RoadmapNodeId>) -> Bool {
-      let unfiltered = startable_nodes_missing_closing_contract_for_accepted(
-        accepted: accepted,
-        withheld: [],
-      )
-      if count(unfiltered) == 0 {
-        false
-      } else {
-        match first(unfiltered) {
-          Absent => false
-          Present { value: victim } =>
-            !(startable_nodes_missing_closing_contract_for_accepted(
-              accepted: accepted,
-              withheld: [victim.node],
-            ) |> any(x => x.node == victim.node))
-        }
-      }
+  let pending = closing_contract_candidates(nodes: rw_nodes(), edges: [], accepted: [], withheld: [])
+  let held = tnid(s: "rw-only-contract")
+  count(pending) == 1 && all(pending, n => n.node == held)
+    && count(closing_contract_candidates(nodes: rw_nodes(), edges: [], accepted: [], withheld: [held])) == 0
+    && count(startable_nodes_missing_closing_contract_for_accepted(accepted: accepted, withheld: [])) == 0
 }
 
-// A PREREQUISITE IS A DECLARED EDGE, NOT A SENTENCE IN A BOUNDARY. serve-held-open-response streams
-// an attempt's events from the fabric event log, so it waits on fabric-worker-event-log publishing
-// them there. Readiness fires only from declared edges, so the claim reads the ONE readiness the
-// page and the dispatcher read (node_readiness_in_graph over the declared graph): the dependent row
-// names the prerequisite among its dependency blockers, and the prerequisite's own blockers are
-// exactly its two declared parents -- factory-attempt-execution-on-fabric-lease and
-// factory-dogfood-route -- with no gap blocker beside them, so the blocker the dependent sees is the
-// edge's and not an unsatisfied-dependency gap that every row would carry.
 fn declared_dependency_blockers(id: String) -> List<String> {
   let graph = readiness_graph(nodes: nodes(), edges: edges(), accepted: [], withheld: [], receipt_mismatched: [])
   fold(declared_node(id: id), init: [], f: (acc, n) => match node_readiness_in_graph(node: n, graph: graph, merged: []) {

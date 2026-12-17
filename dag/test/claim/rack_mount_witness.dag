@@ -16,12 +16,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// A cited Rosewill 4U chassis asset in the cited Navepoint 18U rack. It is deliberately NOT called
-// an ALTRAD8UD fixture: no baseboard row, host identity, containment relation or compatibility
-// result appears here, and this band cannot decide board-to-chassis fit at all because
-// BaseboardCatalogRow carries no form factor. Naming the asset for a board the model does not
-// contain would be the claim outrunning the construction. The board identity returns when the
-// cited form-factor fact and the compatibility wall exist.
 fn rosewill_4u_asset() -> ChassisMount {
   ChassisMount { asset: ("srv-chassis-1" as PhysicalAssetIdentity), chassis: rosewill_rsv_r4000u_catalog, lowest_unit: 1 }
 }
@@ -30,8 +24,6 @@ fn second_rosewill_4u_asset(lowest: RackUnitPosition) -> ChassisMount {
   ChassisMount { asset: ("srv-chassis-2" as PhysicalAssetIdentity), chassis: rosewill_rsv_r4000u_catalog, lowest_unit: lowest }
 }
 
-// Free capacity is a RackUnit behind a construction, so the claim reads it through the carrier and
-// answers -1 on a refusal rather than a number that could be mistaken for a count.
 fn free_units(r: RackInstance) -> Int {
   match rack_units_free(r: r) {
     MountRefused { cause: _ } => 0 - 1
@@ -47,15 +39,10 @@ fn rack_of(mounts: List<ChassisMount>) -> RackInstance? {
 }
 
 
-// A 4U chassis at U1 occupies U1..U4 inclusive. Modelling it as a position rather than an interval
-// is what lets two mounts overlap while their positions differ.
 test fn a_mount_occupies_an_interval_derived_from_the_cited_chassis() -> Bool {
   mount_top_unit(m: rosewill_4u_asset()) == 4
 }
 
-// 18U of MOUNTING APERTURE is 800.1 mm exactly. Asserting 800100 micrometres keeps dead the
-// truncation an earlier revision shipped and an earlier version of this claim pinned at 800.
-// It is the aperture, not the rack's external height, which no cited row carries.
 test fn one_mounted_fixture_leaves_the_rest_of_the_rack_free() -> Bool {
   match rack_of(mounts: [rosewill_4u_asset()]) {
     Absent => false
@@ -70,7 +57,6 @@ test fn two_hosts_stack_without_colliding() -> Bool {
   }
 }
 
-// U4 is the top of the first chassis, so a second chassis starting there is metal in the same hole.
 test fn overlapping_mounts_refuse() -> Bool {
   match rack_instance(identity: ("rack-a" as RackIdentity), catalog: navepoint_18u_open_frame_catalog, mounts: [rosewill_4u_asset(), second_rosewill_4u_asset(lowest: 4)]) {
     MountReady { value: _ } => false
@@ -78,9 +64,6 @@ test fn overlapping_mounts_refuse() -> Bool {
   }
 }
 
-// PHYSICAL LABELS, NOT INPUT ORDER. The same collision is presented twice with the operands
-// swapped; the lower and upper identities must be decided by lowest_unit and stay put. An earlier
-// revision passed (already-admitted, incoming), so this pair of assertions disagreed with itself.
 fn collision_lower_upper(first: ChassisMount, second: ChassisMount) -> String {
   match rack_instance(identity: ("rack-a" as RackIdentity), catalog: navepoint_18u_open_frame_catalog, mounts: [first, second]) {
     MountReady { value: _ } => "no-collision"
@@ -106,7 +89,6 @@ test fn a_mount_past_the_top_refuses_and_names_the_overshoot() -> Bool {
   }
 }
 
-// Rack units are numbered from 1; U0 is not the floor, it does not exist.
 test fn a_mount_below_the_first_unit_refuses() -> Bool {
   match rack_instance(identity: ("rack-a" as RackIdentity), catalog: navepoint_18u_open_frame_catalog, mounts: [second_rosewill_4u_asset(lowest: 0)]) {
     MountReady { value: _ } => false
@@ -121,12 +103,6 @@ test fn mounting_one_asset_twice_refuses() -> Bool {
   }
 }
 
-// EXACTLY FULL: four 4U chassis and the cited 2U row fill all 18 units, so free capacity is zero
-// and not a refusal. This is the boundary the invariant behind rack_units_free rests on - a
-// difference that reaches exactly zero without going negative. An earlier revision of this claim
-// was NAMED for the zero-free boundary while its fixture occupied only 16 of 18 units and asserted
-// 2, so the case the name described was never executed and a regression in the zero path would
-// have stayed green.
 test fn a_rack_filled_to_capacity_reports_zero_free() -> Bool {
   match rack_instance(identity: ("rack-a" as RackIdentity), catalog: navepoint_18u_open_frame_catalog, mounts: [
     ChassisMount { asset: ("a" as PhysicalAssetIdentity), chassis: rosewill_rsv_r4000u_catalog, lowest_unit: 1 },
@@ -140,7 +116,6 @@ test fn a_rack_filled_to_capacity_reports_zero_free() -> Bool {
   }
 }
 
-// The partially filled rack, kept as its own claim rather than left standing in for the boundary.
 test fn a_partially_filled_rack_reports_the_remainder() -> Bool {
   match rack_instance(identity: ("rack-a" as RackIdentity), catalog: navepoint_18u_open_frame_catalog, mounts: [
     ChassisMount { asset: ("a" as PhysicalAssetIdentity), chassis: rosewill_rsv_r4000u_catalog, lowest_unit: 1 },
@@ -152,4 +127,3 @@ test fn a_partially_filled_rack_reports_the_remainder() -> Bool {
     MountReady { value: r } => free_units(r: r) == 2
   }
 }
-

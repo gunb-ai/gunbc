@@ -5,17 +5,6 @@ import v2.lens.common.construction_justification { ConstructionJustification, Wa
 import std.disposition { RealizationDispatch }
 import v2.std.text { String }
 
-// The stage0 crate's module layout, authored as registration rows.
-//
-// This module was carved out of v2.compiler.self_host.frontier when the
-// 27-row self-host frontier roster was deleted (see
-// stage0_crate_layout_carve_out_note). Crate layout is a separate concept
-// from self-host progress; it lived in the frontier module only because the
-// roster was once expected to contribute basenames to it, and by the time of
-// the deletion it contributed none.
-
-data stage0_crate_layout_carve_out_note: String = "CARVED OUT of v2.compiler.self_host.frontier at that module's deletion, and the carve-out is smaller than the old wiring because the roster term was provably empty. stage0_plain_pub_mod_basenames (then spelled stage0_lib_pub_mod_basenames) formerly appended compiler_frontier_emitter_produced_stage0_mod_basenames(), a fold over the roster admitting only EmitterProduced rows. All 27 roster rows were SeedRetained, so that fold returned the empty list at every call — the roster contributed nothing to crate layout on the day it was deleted, and dropping the term changes no emitted byte. The same argument retires hand_maintained_stage0_filenames' roster term and compiler_frontier_crate_layout_holds, whose one non-trivial conjunct counted EmitterProduced basenames against a baseline of zero. What survives here is what actually produced bytes: the intrinsic, scaffold and support-dir registration rows and their pub-mod / filename / dir projections."
-
 type SeedRetainedIntrinsicRegistration {
   basename: String
   has_pub_mod: Bool
@@ -26,64 +15,10 @@ type SeedRetainedSupportDirRegistration {
   basename: String
 }
 
-// THE PREMISE OF THE NOTE BELOW NO LONGER HOLDS, AND IT IS KEPT AS HISTORY, NOT AS THE REASON
-// (2026-10-04). It argues from the witness drivers opening with `use v1_compiler::v2_compiler_X as
-// seed;`. Those seed oracles were removed in gunbc#12316 and gunbc#12376, and the drivers
-// themselves -- every `self_host_*_shims/witness_main.rs` -- were deleted in gunbc#13098 and
-// gunbc#13185: a row's driver is now rendered from the roster row and calls a .dag contract
-// emitted beside its subject, and it imports nothing from the seed crate. The roster fields the
-// note cites (`shim_lib_rel`, `shim_writes`) are gone too. So the nine rows below are still
-// `has_pub_mod: true`, but the argument that made them so is no longer the reason they need to be;
-// whether any of them can flip back is a question this note does not answer and nobody has
-// measured. The 2026-08-20 text follows unchanged.
-//
-// NINE ROWS FLIPPED TO `has_pub_mod: true` (2026-08-20), AND THIS CORRECTS A CLAIM THE ROW BELOW
-// MAKES. `pre_existing_hand_retained_registration_backfill_note` states that the Gate-A oracles are
-// "never part of the stage0 crate's own mod tree at all" because the CSSL harness compiles them
-// standalone. The first half is what the harness does; the second half does not follow, and the
-// drivers say so directly: every `dag/gunbc/instruments/self_host_*_shims/witness_main.rs` opens with
-// `use v1_compiler::v2_compiler_X as seed;` -- the SEED crate, reached as an ordinary cargo
-// dependency of the generated `v1_compiled` crate. Their roster rows in
-// `gunbc.instruments.self_host_module_behavioral_transport_roster` carry `shim_lib_rel: ""` and
-// `shim_writes: []`, so the harness writes nothing into the seed crate that could supply that path,
-// and `gunbc.instruments.self_host_curated_seed_linked_harness` `cssl_closure_assembly_note` says plainly that
-// "seed lib.rs pub mod presence is external-oracle only" -- present, and read, on the oracle side.
-//
-// A module the seed crate does not declare cannot be imported from it, so those drivers do not
-// compile, so no behavioral receipt over these modules can be green OR red. That is the shape
-// gunbc.design_argument::fail_closed names specification-without-execution, one layer below the harness that was
-// believed to be the blocker: the machinery exists, and the seed side of the comparison has no
-// path to link against.
-//
-// WHAT THIS DOES NOT CLAIM. Declaring the modules is necessary, not sufficient, and it is not a
-// receipt: nothing here has executed a behavioral transport. It is also a TWO-GENERATION change --
-// the emitted lib.rs takes its pub-mod block from the committed
-// `gunbc_stage0_stage0_crate_layout_generated.rs`, which is itself one of the files
-// `--required-regen` reports as drifted -- so these declarations reach the built crate when the
-// seed is regenerated, not when this row merges.
-//
-// THE PREMISE ABOVE NO LONGER HOLDS (2026-10-04). No behavioral driver imports the seed any more:
-// the seed oracles were removed by gunbc#12316 and gunbc#12376, and gunbc#13185 deleted every
-// `self_host_*_shims/witness_main.rs` -- each roster row now names a .dag `contract_module` whose
-// driver is rendered beside the emitted subject. So the seed-import reason given for the nine
-// `has_pub_mod: true` flips is gone. Whether those rows are still needed for another reason is NOT
-// decided here: unflipping them is a two-generation change to the emitted lib.rs and owes its own
-// regenerated-seed receipt.
-//
-// ONE ROW DELETED (2026-08-20): `v1_compiler_expected_red_roster_join`. #8527 modelled that module
-// in `src/v1/expected_red_roster_join.dag` and deleted its hand-authored `.rs`, so it became
-// compiler-emitted -- but that commit RENAMED its registration row here (`expected_red_roster_join`
-// -> `v1_compiler_expected_red_roster_join`) instead of deleting it. A module cannot be both
-// emitted and seed-retained: the emitted lib.rs declares the file-derived set AND splices this
-// hand-maintained block, so the basename appeared twice. The failure is two-generation and neither
-// generation names the cause: generation 1 emits the block from the STALE committed
-// `gunbc_stage0_stage0_crate_layout_generated.rs` carrying the pre-#8527 bare `expected_red_roster_join`,
-// giving `E0583 file not found for module`; generation 2 emits the current basename and gives
-// `E0428 defined multiple times`. Measured, not predicted -- an earlier reading of this file
-// concluded the class self-heals in generation 2, which the E0428 refutes.
 data seed_retained_intrinsic_registrations: List<SeedRetainedIntrinsicRegistration> = [
   SeedRetainedIntrinsicRegistration { basename: "v1_interpreter", has_pub_mod: true, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "bounded_shell_host_drain", has_pub_mod: false, is_dir: false },
+  SeedRetainedIntrinsicRegistration { basename: "shared_codec", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "cli_run", has_pub_mod: true, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "codex_app_server_stdio_session", has_pub_mod: true, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "coproduct_reflection", has_pub_mod: true, is_dir: false },
@@ -191,11 +126,6 @@ fn dispatch_generated_macro_use_pub_mod_decl() -> String {
   "#[macro_use]\npub mod v1_interpreter_dispatch_generated;"
 }
 
-// THE FILE-TRANSPORT REALIZATION IS DECLARED BESIDE THE INTERPRETER THAT CALLS IT, for the same
-// reason the dispatch module is: it reaches disk through the wet actuator rather than through
-// compile_stage0()'s per-module emit, so it never appears in the emitted population that would
-// otherwise carry its declaration. Its content is the single authority
-// extdeps.filesystem.rust_realization, copied verbatim, and v1_interpreter is its only consumer.
 fn file_transport_generated_pub_mod_decl() -> String {
   "pub mod gunbc_file_transport_generated;"
 }
@@ -229,32 +159,10 @@ fn basenames_to_stage0_filenames(basenames: List<String>) -> List<String> {
   basenames |> map(basename_to_stage0_filename)
 }
 
-// These three keep their zero-arity shape deliberately. Their caller is
-// generated_artifact_emit.dag's ~18-variant dispatch, one match whose every arm is a zero-arg
-// generator returning String; giving them a parameter would force seventeen unrelated generators to
-// accept an argument they cannot use. Changing their arity broke this lane once: dag/gunbc and
-// dag/test/claim callers compile CLEAN at a stale arity because .dag does not arity-check these
-// cross-module sites, so the breakage surfaces only at run time.
-
-// TWO SOURCE-LIFECYCLE POPULATIONS AND ONE RENDERING UNION, kept apart because a consumer outside
-// rendering asks a lifecycle question of the first.
-//
-// THIS FUNCTION KEEPS ITS MEANING AND ITS NAME. `v2.compiler.self_host.stage0_executable_assembly`
-// consumes it as the RETAINED-MODULE POPULATION -- `stage0_live_retained_pub_mod_basenames` is
-// literally this call -- and a basename in that population must resolve to a seed-retention row or
-// the census refuses `RetainedModuleHasNoRetentionRow`. Widening it to "everything lib.rs declares"
-// would feed a GENERATED artifact into a RETAINED-SOURCE classifier, whose three available outcomes
-// are all wrong: the generated module falsely classifies as a retained host owner, or it refuses,
-// or someone adds a false retention row to make the census green. A misleading name is a smaller
-// defect than a population that answers a lifecycle question it cannot answer.
 fn hand_maintained_pub_mod_basenames() -> List<String> {
   seed_retained_intrinsic_pub_mod_basenames()
 }
 
-// THE RENDERING QUESTION AND THE ROOT-MODULE QUESTION ARE TWO QUESTIONS, and the narrow one may not
-// wear the broad name. This population is what the ORDINARY `pub mod <basename>;` formatter folds
-// over. It deliberately excludes the macro-spliced dispatch module, whose declaration this block
-// does render but as a side effect of the v1_interpreter basename, not as a row of its own.
 fn stage0_plain_pub_mod_basenames() -> List<String> {
   concat(hand_maintained_pub_mod_basenames(), wet_actuator_plain_pub_mod_basenames())
 }
@@ -263,18 +171,9 @@ fn emit_stage0_lib_pub_mod_block() -> String {
   format_pub_mod_declarations(basenames: stage0_plain_pub_mod_basenames())
 }
 
-// EVERY MODULE `lib.rs` ACTUALLY DECLARES, which is a superset of the rendering population by
-// exactly the macro-spliced row. A consumer asking "is this module a root module of the seed crate"
-// must read this and not the rendering one: naming the narrow population `stage0_lib_...` would
-// answer NO for v1_interpreter_dispatch_generated, which lib.rs plainly declares.
 fn stage0_lib_declared_module_basenames() -> List<String> {
   concat(hand_maintained_pub_mod_basenames(), wet_actuator_lib_module_basenames())
 }
-
-// This stays the UNION of every excluded family, including emitter_produced_divergent_stage0_files,
-// because its consumer, gunbc.heal_check, asks a question the union answers exactly: which basenames
-// the flat comparison of committed and emitted mirrors skips. The divergent population is also named
-// separately below, so it can be counted and enforced.
 
 fn hand_maintained_stage0_filenames() -> List<String> {
   concat(
@@ -292,21 +191,10 @@ type EmitterProducedDivergentRegistration {
   restoration_trigger: String
 }
 
-data emitter_produced_divergent_note: String = "A DECLARED RUNG DROP (gunbc.design_argument::guarantee_ladder), not a hand-authored file. These basenames ARE in compile_stage0()'s emitted population and what it emits DIVERGES from what is committed. Every other exclusion family above names a file the emitter does not produce at all, so for them exclusion from the regen comparison costs nothing; for these it suppresses a real authority-versus-artifact divergence. Declared rung: mitigatable — the divergence is measured, named and counted on every required-regen run, and the population is bounded by this list. Ceiling: structural impossibility — the file is decidable and fully modelled, so the reachable end state is that the emitter produces the committed bytes and this family is EMPTY, not that a check reports the gap. main was carried as a SeedRetainedIntrinsicRegistration, whose type asserts hand-authored source with no .dag authority; that is false of a file the emitter emits, and the false family is exactly what made the divergence unobservable. The consumer enforces this list in three directions rather than reading it as permission: an undeclared divergence FAILS (a new suppression cannot be added by editing Rust), a declared row that no longer diverges FAILS (the restoration trigger is mechanical, not prose), and a declared row the emitter no longer produces FAILS (a row cannot outlive its producer)."
-
-// CROSS-DIVERGENCE CALL CONTRACT, gunbc.design_argument::guarantee_ladder rung row. Invalid state: an emitted declaration and its
-// hand-retained caller disagree in parameter arity or order across the declared main.rs divergence
-// boundary. Current rung: mitigatable — rustc refuses the mismatch, but only when a consumer builds
-// the composed crate. Ceiling: structural impossibility, because both sides are modeled corpus
-// members. Next-rung capability trigger: the emitter renders, or a structural lens derives, the
-// caller-side dispatch contract from the same authority that renders the generated carrier
-// signature, so changing either arity or order cannot leave the retained call stale. At that point
-// this row is deleted with the independently authored caller contract; adding one compile test does
-// not satisfy the trigger because the lost relation is corpus-grain.
 data emitter_produced_divergent_registrations: List<EmitterProducedDivergentRegistration> = [
   EmitterProducedDivergentRegistration {
     basename: "main",
-    reason: "The complete shipped command grammar and realization selection now live in the ordinary generated gunbc_cli_dispatch_generated.rs carrier. main.rs retains only the host bodies behind CliDispatchHost and one generic delegation, plus bounded lifecycle instrumentation named here: the main-entry instant record at the top of main (cli_run::pre_entry_phase::record_invocation_start) and the compile receipt printing on the retained pre-exit paths (the compile handler's exit sites and Verdict::apply's _exit). These are retained host-body statements of the receipt instrument (Lane A, P0.1), not a new command population, verb-selection authority, or compile behavior. The instrumentation's eventual end state is the same as the host bodies': emitted, moved behind an emitted boundary, or removed — see the restoration trigger and dag/gunbc/bootstrap_operation_seed_growth.dag cli_dispatch_host_boundary_seed_growth_justification.",
+    reason: "The complete shipped command grammar and realization selection now live in the ordinary generated gunbc_cli_dispatch_generated.rs carrier. main.rs retains only the host bodies behind CliDispatchHost and one generic delegation, plus bounded lifecycle instrumentation named here: the main-entry instant record at the top of main (cli_run::pre_entry_phase::record_invocation_start) and the compile receipt printing on the retained pre-exit paths (the compile handler's exit sites and Verdict::apply's _exit). These are retained host-body statements of the receipt instrument (Lane A, P0.1), not a new command population, verb-selection authority, or compile behavior. The instrumentation's eventual end state is the same as the host bodies': emitted, moved behind an emitted boundary, or removed — see the restoration trigger and dag/gunbc/bootstrap_operation_seed_growth.dag cli_dispatch_host_boundary_seed_growth_justification. AS OF THE stage0-verb BOUNDARY: stage0_verb is no longer a retained body — it is a one-line delegation to the emitted boundary function gunbc_cli_dispatch_host_generated::stage0_verb_host_body, in the emitted file gunbc_cli_dispatch_host_generated.rs, and main.rs carries the matching 'mod gunbc_cli_dispatch_host_generated;' declaration. The retained bodies remaining are retained_host_kernel, compiler_identity_verb, run_verb and invoke_bound_target_producer, each to move behind the same generated file by the same route.",
     restoration_trigger: "Delete this row when every retained host body, INCLUDING the bounded lifecycle instrumentation above (emitted, moved behind an emitted boundary, or removed), is gone from the divergence AND the emitter candidate main.rs is byte-equal to the committed main.rs. Formatting differences do not satisfy or defer the trigger."
   }
 ]
@@ -321,23 +209,6 @@ fn emitter_produced_divergent_stage0_files() -> List<String> {
   )
 }
 
-// THE FIELD NAMES THE DECLARATION ROUTE, NOT THE PRESENCE OF A DECLARATION, and the distinction is
-// not pedantic: a `has_pub_mod: false` on the dispatch row would be false in plain English, because
-// that module DOES reach `lib.rs` -- through a `#[macro_use] pub mod` line the v1_interpreter row
-// splices, which `pub_mod_decl_lines_for_basename` already special-cases. What separates the rows is
-// WHO EMITS the declaration and in what form:
-//
-//   MacroUsePubModSpliced   in lib.rs, but as a `#[macro_use] pub mod` line the v1_interpreter row
-//                           renders, which `pub_mod_decl_lines_for_basename` already special-cases.
-//   PlainPubMod             this projection renders an ordinary `pub mod <basename>;` line.
-//
-// The evaluation-budget consequence projection is the first wet-actuator artifact in the third
-// class, because `cli_run` imports it as an ordinary module. Answering that with a
-// SeedRetainedIntrinsicRegistration was available and would have been false: that type asserts
-// hand-authored source with no .dag authority, the opposite of this file's lifecycle.
-// A third route, PathIncluded (a `#[path=...] mod` nested inside a host file), was deleted with its two
-// members, the bootstrap roster projections, once no Rust read them; every remaining row is a root
-// module of lib.rs.
 type WetActuatorDeclarationRoute
   = MacroUsePubModSpliced
   | PlainPubMod
@@ -347,34 +218,15 @@ type WetActuatorGeneratedRegistration {
   declaration_route: WetActuatorDeclarationRoute
 }
 
-// release_locus_seed_constants_generated: #12011 committed this registry-generated seed file
-// (authority gunbc.release_locus_seed_constants_emit, reached through main_wet) and hand-added its
-// `pub mod` line to lib.rs without a row here, so the stage0 regen refused
-// CommittedMirrorNoLongerEmitted on it and the emitted lib.rs omitted the line. The same row is owed
-// by every registry-generated seed file reached through main_wet: native_route_seed_boundary_generated
-// (authority gunbc.native_route_seed_boundary_emit) is registered here in the commit that adds it.
 data wet_actuator_generated_registrations: List<WetActuatorGeneratedRegistration> = [
   WetActuatorGeneratedRegistration { basename: "v1_interpreter_dispatch_generated", declaration_route: MacroUsePubModSpliced },
   WetActuatorGeneratedRegistration { basename: "evaluation_budget_consequence_generated", declaration_route: PlainPubMod },
   WetActuatorGeneratedRegistration { basename: "gunbc_file_transport_generated", declaration_route: PlainPubMod },
   WetActuatorGeneratedRegistration { basename: "release_locus_seed_constants_generated", declaration_route: PlainPubMod },
   WetActuatorGeneratedRegistration { basename: "native_route_seed_boundary_generated", declaration_route: PlainPubMod },
-  // THE INSTRUMENT TABLE IS THE SAME FAMILY, FOR THE SAME REASON. Its bytes come from
-  // gunbc.instruments.instrument_registry_emit through the seed-build wet actuator, exactly as
-  // native_route_seed_boundary_generated's come from its own emit module, so `compile_stage0()` never
-  // observes it and the committed-not-emitted join would refuse it as a lost mirror. PlainPubMod is
-  // not a label: it is the fact that `src/v1/stage0/src/lib.rs` declares the module, which is what
-  // lets `target_invocation_host` import the rows at compile time, so the basename must join
-  // `wet_actuator_lib_module_basenames` and `stage0_plain_pub_mod_basenames` and have its
-  // `pub mod` line rendered by emit_stage0_lib_pub_mod_block rather than typed into lib.rs by hand.
   WetActuatorGeneratedRegistration { basename: "instrument_registry_generated", declaration_route: PlainPubMod }
 ]
 
-// THE CRATE EXPOSURE IS ITS OWN ENROLLMENT, and that is why this projection exists rather than the
-// filename one answering for both. Registry membership decides that the artifact is GENERATED and
-// drift-adjudicated; it says nothing about whether the seed can import the module. A file could be
-// generated, committed, drift-clean and still unreachable from `cli_run` -- an unused twin, which
-// the plan's consumer bar rejects by name.
 fn wet_actuator_plain_pub_mod_basenames() -> List<String> {
   fold(
     wet_actuator_generated_registrations,

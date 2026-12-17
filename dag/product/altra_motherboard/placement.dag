@@ -74,27 +74,6 @@ import extdeps.cpu.ampere_altra_package {
   altra_package_body_width,
 }
 
-// WHERE THE PARTS GO, AND WHICH PARTS THIS REPOSITORY IS ENTITLED TO SAY THAT ABOUT. Placing a
-// component requires its body envelope, and a body envelope is a VENDOR fact: the part is whatever
-// size the vendor made it, so a number chosen because it looks about right is fabricated plausible
-// output in its most dangerous form — a layout built from invented dimensions passes every
-// geometric check, draws convincingly, and cannot be assembled. THE BOARD OUTLINE IS A DIFFERENT
-// KIND OF FACT and is authored here without citation: how big we make our own board is our
-// decision, not a claim about anyone document. WHY EACH COMPONENT IS BLOCKED COMES FROM THE
-// ATTACHMENT STACK, and specifically from EACH LAYER ITS OWN. An earlier revision of this module
-// bound the processor SOCKET to the processor PACKAGE standing, which reopened the category error
-// that module exists to prevent: the package is the part placed inside the socket, its bottom-land
-// geometry is not the socket board geometry, and the two are separately governed by different
-// vendors. A witness then locked that wrong edge in. Because of it this module also asserted a
-// false dependency — that a redistribution decision about the package would unblock socket
-// geometry and DDR routing. It does not; it establishes the package body and nothing else. The
-// socket now derives its blocker from the socket layer, so a decision recorded against the package
-// cannot silently unblock it.
-// WHAT A COMPONENT IS ON THIS BOARD, which is what the population is checked against. A roster of
-// identities would say the board has twelve parts; a roster of ROLES says it has a processor
-// socket, four memory slots and a boot device, which is the claim a design review actually makes.
-// The memory slot carries its channel because two slots on one channel and one slot on each of two
-// channels are different boards, and an identity-only roster cannot tell them apart.
 type BoardComponentRole
   = ProcessorSocket
   | ProcessorPackage
@@ -111,11 +90,6 @@ type BoardComponentRole
   | StorageEndpoint
   | DebugConnector
 
-// A DISPLAY NAME FOR DIAGNOSTICS, AND DELIBERATELY NOT AN EQUALITY. An earlier revision of this
-// module compared roles by this string, which the module's own note warns against: a role compared
-// through a rendered name is a role whose equality an edit to that name can redefine. Equality is
-// structural below; this exists so a refusal can say WHICH role, and nothing reads it to decide
-// whether two roles are the same.
 fn role_tag(r: BoardComponentRole) -> NonEmptyStr {
   match r {
     ProcessorSocket => "ProcessorSocket"
@@ -135,25 +109,6 @@ fn role_tag(r: BoardComponentRole) -> NonEmptyStr {
   }
 }
 
-// EQUALITY WENT THROUGH THREE WRONG SHAPES BEFORE THIS ONE, and each is worth keeping because the
-// next author will reach for one of them. The first derived a channel with -1 standing for "this
-// role has no channel" -- a degenerate value absorbing ignorance. The second matched both sides
-// directly and carried eleven nested wildcard arms over a closed coproduct. The third replaced
-// both with a projected key record whose discriminator was a bare Int.
-// NO KEY RECORD, BECAUSE A KEY RECORD IS A WRITABLE ILLEGAL STATE. An earlier revision projected
-// each role to RoleKey { kind: Int, slot }, and the Int was an in-band discriminator: kind 99 was
-// constructible, the numbers were arbitrary (ProcessorPackage ended up 12 because it was added
-// last, which is the "pick another magic number" hazard showing itself), and the record carried
-// the bad state around. The ordinal below is not stored anywhere -- it exists only inside the
-// comparison -- so there is no value that can hold 99 and nothing to validate.
-//
-// WHY NOT A DOUBLE MATCH ON THE COPRODUCT, which is the obvious answer and was tried twice. A
-// nested match over twelve variants is a hundred and forty-four arms if it is total, and eleven
-// nested wildcard arms if it is not -- and a wildcard here is a silent hazard rather than a
-// stylistic one, because a thirteenth role would compare equal to nothing and report every plan as
-// missing it, with no arm to update and no failure pointing here. Two total projections give the
-// same guarantee at twelve arms each: neither has a wildcard, so a thirteenth role fails to
-// compile in both until someone decides its ordinal and whether it carries a slot.
 fn role_ordinal(r: BoardComponentRole) -> Int {
   match r {
     MemoryModuleSlot { slot: _ } => 1
@@ -173,8 +128,6 @@ fn role_ordinal(r: BoardComponentRole) -> Int {
   }
 }
 
-// THE SLOT IS ABSENT, NOT A SENTINEL. A processor socket does not have channel minus one; it has
-// no channel at all, and the option is what says so.
 fn role_slot(r: BoardComponentRole) -> DdrSlotIdentity? {
   match r {
     MemoryModuleSlot { slot: s } => Present { value: s }
@@ -194,10 +147,6 @@ fn role_slot(r: BoardComponentRole) -> DdrSlotIdentity? {
   }
 }
 
-// SLOT EQUALITY IS THE DESIGN LAYER'S, NOT RETYPED HERE. An earlier revision compared a bare
-// channel integer, which could not distinguish the two DIMM positions on one channel at all: the
-// near and far slots differ in stub length and loading, and two connectors that compare equal are
-// two connectors that can silently become one.
 fn slots_equal(sa: DdrSlotIdentity?, sb: DdrSlotIdentity?) -> Bool {
   match sa {
     Present { value: x } =>
@@ -218,22 +167,6 @@ fn roles_equal(a: BoardComponentRole, b: BoardComponentRole) -> Bool {
     && slots_equal(sa: role_slot(r: a), sb: role_slot(r: b))
 }
 
-// AN ENVELOPE IS EITHER ESTABLISHED FROM A SOURCE OR IT IS AN OBLIGATION. There is no third arm
-// carrying a provisional number, and that absence is the construction: a placement cannot be built
-// from a guess because a guess has no representation here.
-// THE SOURCE IS A DECLARATION, NOT A SENTENCE ABOUT ONE. This carried a NonEmptyStr, and the two
-// values it held show why that was wrong in two different ways. One was literally a module path and
-// a declaration name written as prose -- a second, unresolvable spelling of something the namespace
-// already names, which nothing can check and which rots silently when the declaration is renamed.
-// The other fused two facts: the declaration this module read AND the document section that
-// declaration came from. The second is not ours to state. Where the package authority got its
-// dimensions is a fact belonging to the package authority; restating it here creates a copy that
-// stays confidently wrong when the authority corrects itself.
-//
-// A DeclarationRef says only what this module actually did: it read that declaration. It is not yet
-// CHECKED -- nothing in the corpus verifies these resolve, which is the citation-staleness class
-// gunbc.design_argument::single_authority names -- but a name the namespace could resolve is decidable in principle, and a
-// sentence is not decidable at all.
 type ComponentEnvelopeStanding
   = EnvelopeEstablished { envelope: PackageBodyEnvelope, source: DeclarationRef }
   | EnvelopeNotEstablished { gap: FactAuthorityBlocker }
@@ -245,15 +178,6 @@ type PlannedComponent {
   origin: Point2
 }
 
-// EACH ARM, AND WHY IT IS ITS OWN ARM. ComponentEnvelopeNotEstablished carries the gap with the
-// refusal so the reader learns which question to ask, not merely that one exists.
-// RequiredRoleUnfilled is a role the design requires that nothing fills; ComponentFillsNoRequired
-// Role is its mirror, a part on the board answering to nothing.
-// PlannedIdentityRepeated is refused HERE rather than left to the geometry layer, and that is the
-// whole reason it exists: physical.dag does refuse a repeated identity, but it only ever sees
-// components whose envelopes are established, so a duplicate among OBLIGATIONS is invisible to it.
-// The reference plan carried exactly that - four memory slots sharing one identity, harmless only
-// while their envelopes stayed outstanding, and a collision the moment they landed.
 type PlacementRefusal
   = ComponentEnvelopeNotEstablished { component: NonEmptyStr, gap: FactAuthorityBlocker }
   | RequiredRoleUnfilled { role: BoardComponentRole }
@@ -264,19 +188,6 @@ type PlacementRefusal
   | RequiredFunctionWithoutJustifiedPartOnBoard { requirement: BoardRequirementIdentity }
   | DesignIsNotAdmitted { causes: DesignRefusalSet }
 
-// WHICH DESIGN THIS PLAN WAS BUILT FROM, carried so that a projection cannot mix two boards. A
-// plan is derived from a design, and once several projections exist -- a scene, a fabrication
-// artifact, a receipt -- the failure that costs the most is not one of them being wrong. It is two
-// of them being right about DIFFERENT boards: each internally consistent, each passing its own
-// checks, and disagreeing about what was built. Nothing downstream can detect that unless the plan
-// says which design it came from.
-//
-// IT IS AN IDENTITY, AND DELIBERATELY NOT CALLED A REVISION. A DeclarationRef names the design
-// declaration; it does not change when that declaration's CONTENTS are edited in place, so it
-// distinguishes two designs and not two states of one design. Calling it a revision would claim
-// the second and deliver the first, and a stamp that cannot notice an edit is worse than no stamp
-// while wearing the name of one. What a real revision needs is a content hash of the design, which
-// std.content_hash already provides; that is a further step and it is not taken here.
 type BoardPlacementPlan {
   frame: CoordinateFrameIdentity
   outline: AxisAlignedRectangle2
@@ -287,21 +198,6 @@ type BoardPlacementPlan {
 fn altra_1p_minimum_ref() -> DeclarationRef {
   decl_ref(module_path: "product.altra_motherboard.minimal_design", decl_name: "altra_1p_minimum")
 }
-
-// THE REQUIRED POPULATION IS DERIVED FROM THE DESIGN, never listed beside it. A hand-written
-// roster of four memory slots is a second statement of the channel count, and the copy that
-// disagrees when someone selects six channels is the one nobody edits.
-//
-// AND IT IS DERIVED FROM NAMED SLOTS, NOT FROM A COUNT. This module previously expanded the
-// channel count into [0..n), which is cardinality standing where identity was required: it
-// asserts that a four-channel board populates channels zero through three, an arithmetic answer
-// to a design question. The topology now names its controllers and its per-channel positions, so
-// the required roles are the cross product of two authored sets rather than a generated range --
-// and a board that populates DDR0, DDR1, DDR4 and DDR5 is expressible, which under the old shape
-// it was not.
-// CLOCK FUNCTIONS STAY OFF THIS ROSTER. They are modeled in product.altra_motherboard.realization
-// and projected as functional obligations without coordinates — putting them on the physical
-// roster made the exactly-one population join silently decide that one device provides them.
 
 fn plan_component_identities(plan: BoardPlacementPlan) -> List<NonEmptyStr> {
   fold(plan.components, init: [], f: fn(acc, c) { concat(acc, [c.identity]) })
@@ -323,41 +219,15 @@ fn realization_placement_refusals(plan: BoardPlacementPlan) -> List<PlacementRef
   )
 }
 
-// ================= WHICH ROLES A BOARD OWES, AS A FUNCTION OF WHAT IT IS FOR =================
-//
-// THE ROLE SET USED TO BE A CONSTANT AND THAT MADE THE INTENT A HALF-MEASURE. minimal_design
-// already selects the DDR channel count against DesignIntent, because the same count is
-// admissible for bring-up and refused for production. Every OTHER requirement then ignored the
-// same distinction: required_roles returned the identical thirteen whether the board was a
-// production server or a debug fixture, so a fixture was obliged to carry a host network PHY and
-// an NVMe endpoint it does not need to come out of reset. A design intent that governs one axis
-// and is silent on the rest is not a modelled intent, it is a comment with a type.
-//
-// THE BASIS IS TYPED BECAUSE THESE TWO KINDS OF CLAIM MUST NOT BE CONFUSED. The channel-count
-// gate is backed by Ampere's own datasheet, which documents the one- and two-channel populations
-// as engineering debug. NOTHING BELOW HAS THAT BACKING. That a bring-up fixture may omit host
-// networking is this repository's design judgement, not a vendor statement, and a reader deciding
-// whether to trust a row needs to see which it is. Modelling the basis as prose would let the two
-// blur on the next edit; as a coproduct, a row claiming vendor backing has to name an authority.
 type RoleRequirementBasis
   = VendorProductionEnvelope { authority: ExternalAuthority }
   | RepositoryDesignPolicy { because: NonEmptyStr }
 
-// THREE ARMS, NOT A BOOL PER INTENT. RequiredUnderEveryIntent is a POSITIVE claim -- this role is
-// owed no matter what the board is for -- rather than the absence of a gate, which is what a
-// two-field record of Bools would have made it. The difference shows up when a third intent is
-// added: a Bool pair silently leaves the new intent unrepresented, while these arms state their
-// scope and requirement_applies_under below has to decide.
 type RoleRequirement
   = RequiredUnderEveryIntent { basis: RoleRequirementBasis }
   | RequiredOnlyUnderProduction { basis: RoleRequirementBasis }
   | RequiredOnlyUnderBringUp { basis: RoleRequirementBasis }
 
-// TOTAL OVER THE ROLE COPRODUCT, WHICH IS THE WHOLE POINT OF WRITING IT THIS WAY. A new
-// BoardComponentRole cannot be added without failing to compile HERE, so its necessity is decided
-// by whoever adds it rather than inherited from whichever default a wildcard happened to name.
-// That is the distinction DESIGN calls total-at-the-level-examined-blind-one-level-down: a match
-// that compiles and looks complete while the arm that decides the outcome was never written.
 fn role_requirement(r: BoardComponentRole) -> RoleRequirement {
   match r {
     ProcessorSocket => RequiredUnderEveryIntent {
@@ -405,8 +275,6 @@ fn role_requirement(r: BoardComponentRole) -> RoleRequirement {
   }
 }
 
-// THE ONE PLACE INTENT IS APPLIED, so adding a DesignIntent breaks exactly here and loudly rather
-// than in fourteen role arms.
 fn requirement_applies_under(req: RoleRequirement, intent: DesignIntent) -> Bool {
   match req {
     RequiredUnderEveryIntent { basis: _ } => true
@@ -427,19 +295,12 @@ fn role_is_required_under(r: BoardComponentRole, intent: DesignIntent) -> Bool {
   requirement_applies_under(req: role_requirement(r: r), intent: intent)
 }
 
-// THE CANDIDATE SET IS ENUMERATED ONCE. Every non-slot role the board can carry, in one list, so
-// required_roles filters rather than re-listing -- a second hand-maintained list would be the fork
-// that drifts the first time a role is added to one and not the other.
 fn every_non_slot_role() -> List<BoardComponentRole> {
   [ProcessorSocket, ProcessorPackage, BoardControlCpld, BootFirmwareEeprom, FirmwareFlash,
    ResetController, ProcessorRailSequencer, ProcessorPowerStage, ProcessorPowerGoodSupervisor,
    HostNetworkPhy, ManagementNetworkPath, StorageEndpoint, DebugConnector]
 }
 
-// PHYSICAL ROLES ARE OWED BY ROUTED COPPER. This fold read d.memory.topology -- the POPULATED
-// topology -- so an eight-routed/four-populated board asked for four physical DIMM connectors and
-// was indistinguishable here from a board that routed only four. A connector is fabricated whether
-// or not a module ships in it, so the obligation follows the routed set.
 fn required_roles(d: AltraMinimalMotherboard) -> List<BoardComponentRole> {
   let slots = fold(board_slot_identities(d: d), init: [], f: fn(acc, s) {
     concat(acc, [MemoryModuleSlot { slot: s }])
@@ -462,20 +323,6 @@ fn design_requires_role(d: AltraMinimalMotherboard, r: BoardComponentRole) -> Bo
   fold(required_roles(d: d), init: false, f: fn(acc, q) { acc || roles_equal(a: q, b: r) })
 }
 
-// COMPLETENESS IS AN IDENTITY JOIN, NOT A COUNT. Asserting that the plan has fourteen components
-// would pass for a plan with two processor sockets and no clock generator. Both directions are
-// walked because they fail differently: a missing role is an unbuilt board, and an extra component
-// is a part nobody has justified.
-//
-// AND THE JOIN IS ON MULTIPLICITY, NOT MERE PRESENCE. An earlier revision asked only whether SOME
-// component filled each role, which admitted a board with two processor sockets: both answered a
-// required role, so neither was unjustified, and nothing was missing. The board was wrong and every
-// check passed. Every role this board has is exactly-one -- each DIMM slot is a distinct identity
-// rather than a quantity -- so exactly-one is enforced directly. A role that legitimately admits
-// several parts (decoupling, say) is not representable here today, and the day one exists this
-// becomes a projection of that role's declared multiplicity rather than a fixed comparison. It is
-// deliberately not written as one now: a multiplicity axis with a single inhabited value is a field
-// carried but never joined, which reads as a guarantee while deciding nothing.
 fn population_refusals(d: AltraMinimalMotherboard, plan: BoardPlacementPlan) -> List<PlacementRefusal> {
   let missing = fold(required_roles(d: d), init: [], f: fn(acc, r) {
     let fills = role_fill_count(plan: plan, r: r)
@@ -522,8 +369,6 @@ type IdentityScan {
   out: List<PlacementRefusal>
 }
 
-// A REPEATED IDENTITY IS REPORTED ONCE, not once per occurrence, so four slots sharing a name
-// produce one refusal naming it rather than four saying the same thing.
 fn identity_refusals(plan: BoardPlacementPlan) -> List<PlacementRefusal> {
   let scan = fold(plan.components, init: IdentityScan { seen: [], out: [] }, f: fn(acc, c) {
     let dup = if planned_identity_occurrences(cs: plan.components, id: c.identity) > 1
@@ -537,11 +382,6 @@ fn identity_refusals(plan: BoardPlacementPlan) -> List<PlacementRefusal> {
   scan.out
 }
 
-// THE DESIGN JOIN IS ITS OWN CAUSE RATHER THAN A PRECONDITION, because a plan built from another
-// design does not merely fail the population check -- it fails it in a way that reads like ordinary
-// missing work. An eight-channel plan admitted against a four-channel design reports four
-// unjustified slots, which is what a board with four spare connectors would report, and the reader
-// fixes the wrong thing. Naming the mismatch says the two are not comparable at all.
 fn design_refusals(d_ref: DeclarationRef, plan: BoardPlacementPlan) -> List<PlacementRefusal> {
   if declaration_ref_eq(a: plan.design, b: d_ref) {
     []
@@ -550,19 +390,6 @@ fn design_refusals(d_ref: DeclarationRef, plan: BoardPlacementPlan) -> List<Plac
   }
 }
 
-// THE DESIGN IDENTITY IS AN ARGUMENT, NOT A CONSTANT REACHED FOR INSIDE. An earlier revision took
-// the design value d and then compared the plan against a hardcoded altra_1p_minimum_ref(), so the
-// join answered the same question no matter which design was passed: a plan built from design A,
-// admitted against design B, agreed with A and passed. The caller is the one who knows which
-// declaration it read the design out of, so the caller states it and the mismatch becomes real.
-// THE DESIGN IS JUDGED HERE, BY THE CANONICAL JUDGE, BEFORE ANY GEOMETRY IS DERIVED FROM IT.
-// Without this arm placement had a SIBLING PATH: a raw board reached required_roles and
-// memory_slot_obligations directly, so physical connector obligations were derived from a design
-// nobody had admitted. A refused design could produce a placement and a PCB world.
-//
-// This calls admit_routed_design itself rather than accepting a caller-supplied admission, which
-// is what keeps possession of an accepted value from being treated as proof that judgment
-// occurred -- there is no forged-verdict boundary here because there is no verdict parameter.
 fn design_admission_causes(d: AltraMinimalMotherboard) -> List<PlacementRefusal> {
   match admit_board(b: d) {
     RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } => []
@@ -593,11 +420,6 @@ type PlacementAdmission
   = PlacementAdmitted { plan: BoardPlacementPlan }
   | PlacementRefused { causes: List<PlacementRefusal> }
 
-// THE ADMISSION IS THE SAME QUESTION UNDER BOTH INTENTS, and that is deliberate. An unestablished
-// envelope is not more acceptable during bring-up: the part is still whatever size it is, and a
-// bring-up board that cannot be assembled is not a lesser failure than a production one. The
-// intent already decides what the design admits in minimal_design; it does not get a second,
-// weaker meaning here.
 fn admit_placement(d: AltraMinimalMotherboard, d_ref: DeclarationRef, plan: BoardPlacementPlan) -> PlacementAdmission {
   let causes = placement_causes(d: d, d_ref: d_ref, plan: plan)
   if placement_refusal_count(cs: causes) == 0 {
@@ -607,11 +429,6 @@ fn admit_placement(d: AltraMinimalMotherboard, d_ref: DeclarationRef, plan: Boar
   }
 }
 
-// ONLY THE COMPONENTS WHOSE SIZE IS KNOWN BECOME PLACEMENTS. This is the bridge to the body-
-// envelope collision check, and it deliberately cannot carry an obligation across: a component
-// with no established envelope has no extent, so handing it to a geometric check would require
-// inventing one. The obligations are reported by the admission above rather than smuggled here
-// as zero-sized parts that collide with nothing.
 fn placeable_components(plan: BoardPlacementPlan) -> List<ComponentPlacement> {
   fold(plan.components, init: [], f: fn(acc, c) {
     match c.envelope {
@@ -630,16 +447,6 @@ fn outstanding_obligation_count(plan: BoardPlacementPlan) -> Int {
   placement_refusal_count(cs: envelope_refusals(plan: plan))
 }
 
-// THE BOARD'S OWN FRAME AND OUTLINE, authored rather than cited because they are ours. 305 by 267
-// millimetres, drawn in micrometres because the frame is sub-millimetre registered; this is a
-// declared board size and NOT a claim of conformance to any mechanical standard. Conformance would
-// be a cited constraint checked against this outline, which is a different fact and is not made
-// here by choosing similar numbers.
-// The frame identity is MINTED, not named. A coordinate frame is an allocator occurrence in the
-// spatial-frame space rather than a string, and the distinction is not cosmetic: two frames with
-// the same spelling would compare equal while registering different quanta. The board's frame is
-// registered by its consumer with a micrometre quantum, which is what physical.dag's sub-millimetre
-// requirement checks — a half-millimetre package pitch is not expressible in whole millimetres.
 fn altra_board_frame() -> CoordinateFrameIdentity { coordinate_frame_identity(occurrence: 21) }
 
 fn altra_board_outline() -> OrthogonalConstruction<AxisAlignedRectangle2> {
@@ -649,7 +456,6 @@ fn altra_board_outline() -> OrthogonalConstruction<AxisAlignedRectangle2> {
   )
 }
 
-// Vendor body length is the drawing major axis; map it to board X (body_width) and width to Y (body_height).
 fn envelope_from_package_body(b: PackageBodyDimensions, source: DeclarationRef) -> ComponentEnvelopeStanding {
   EnvelopeEstablished {
     envelope: PackageBodyEnvelope {
@@ -676,27 +482,11 @@ data power_good_envelope: ComponentEnvelopeStanding = envelope_from_package_body
   source: decl_ref(module_path: "extdeps.power.ti_tps3808", decl_name: "tps3808_dbv0006a_body"),
 )
 
-// THE ONE ESTABLISHED ENVELOPE. The board-control CPLD is an iCE40 in TQ144, whose body dimensions
-// come from the public Lattice datasheet this tree already cites, and are read from the package row
-// rather than retyped — so a correction there moves this placement instead of leaving it agreeing
-// with a number that has changed.
 data board_control_envelope: ComponentEnvelopeStanding = EnvelopeEstablished {
   envelope: body_envelope_of_ice40_package(p: ice40_tq144_package),
   source: decl_ref(module_path: "extdeps.programmable_logic.ice40.subject", decl_name: "ice40_tq144_package"),
 }
 
-// THE FIRST ENVELOPE THIS BOARD ESTABLISHES FROM A CITED AUTHORITY RATHER THAN OWING. Every other
-// obligation on this board is open because nobody has selected the part or found the document; the
-// processor package is the one subject where the fact IS established and the carriage decision IS
-// made, so the split standing has to be able to produce geometry and not only blockers. If this
-// module could still only emit obligations here, the two-axis standing would be decorative: an
-// established fact that no consumer can turn into a dimension is indistinguishable from an
-// unestablished one.
-//
-// AND IT IS THE PACKAGE'S ROLE, NOT THE SOCKET'S. The package occupies board volume once seated,
-// which constrains keepout and neighbour clearance; the socket's land pattern remains unknown and
-// its role remains an obligation. Two roles, two standings, and clearing one does not clear the
-// other — the distinction this PR's root defect erased.
 data processor_package_envelope: ComponentEnvelopeStanding = EnvelopeEstablished {
   envelope: PackageBodyEnvelope {
     package_designator: altra_package_body_designator,
@@ -706,19 +496,6 @@ data processor_package_envelope: ComponentEnvelopeStanding = EnvelopeEstablished
   source: decl_ref(module_path: "extdeps.cpu.ampere_altra_package", decl_name: "altra_package_body_width"),
 }
 
-// THE SOCKET IS NOT THE PACKAGE. Binding the socket role to processor_package_standing was this
-// PR's root defect: it reopened the category error the attachment stack exists to prevent, and a
-// witness had locked the wrong edge in. The socket's blocker is derived from the SOCKET layer's
-// own axes. Deriving it rather than asserting one also means the legal decision recorded against
-// the package cannot silently unblock the socket, which is precisely the false dependency this
-// module previously encoded.
-//
-// THE ABSENT ARM IS UNREACHABLE WHILE THE SOCKET IS UNRESOLVED, and it refuses rather than
-// inventing an obstacle. A socket layer reporting no blocker means the fact was established and
-// the carriage decided, at which point what is owed here is a real envelope binding to the socket
-// vendor's drawing — not a fabricated obligation standing in for one. Answering with a plausible
-// blocker would report an established subject as blocked, which is the fabricated plausible output
-// pointed the other way.
 fn socket_envelope_blocker() -> FactAuthorityBlocker {
   match subject_blocker(fact: socket_standing.fact, carriage: socket_standing.carriage) {
     Present { value: b } => b
@@ -738,10 +515,6 @@ fn obligation(g: FactAuthorityBlocker, id: NonEmptyStr, r: BoardComponentRole, x
   }
 }
 
-// THE IDENTITY CARRIES BOTH COORDINATES, because the slot has two. Naming these by channel alone
-// would have given the two positions on one channel a single identity, which the identity-repeat
-// refusal above exists to catch -- but only once their envelopes land, and by then the board is
-// drawn. Naming them fully means the collision cannot be authored in the first place.
 fn memory_slot_obligations(d: AltraMinimalMotherboard) -> List<PlannedComponent> {
   fold(board_slot_identities(d: d), init: [], f: fn(acc, s) {
     let ch = ddr_channel_ordinal(c: s.channel)
@@ -756,66 +529,6 @@ fn memory_slot_obligations(d: AltraMinimalMotherboard) -> List<PlannedComponent>
   })
 }
 
-// THE REFERENCE PLAN, AND IT REFUSES. That is the honest state of this increment rather than a
-// defect in it: one envelope is established and the rest are obligations, so the plan names every
-// part the design requires and can place exactly one of them. The refusals are the increment's
-// deliverable — each is typed, carries its own cause, and is counted, so the remaining work is
-// visible and prioritisable instead of being absent.
-// ON THE REFUSED-OUTLINE ARM: A BOARD WITH NO OUTLINE IS NOT A BOARD WITH A SMALL OUTLINE. An
-// earlier draft answered a refused construction with a degenerate one-micrometre rectangle so the
-// return type could stay simple, which is the absorbing fallback in its purest form: every
-// component would then have been reported as outside the outline, and the real cause — that the
-// outline never constructed — replaced by a dozen plausible ones.
-// THE PLAN DOES NOT EXIST FOR A BOARD THE JUDGE REFUSED, and that is a statement about
-// CONSTRUCTION rather than about the verdict. An earlier revision of this cut derived the roles,
-// the connector obligations and this plan from a raw board, and only consulted `admit_board` later
-// when `placement_causes` assembled its verdict. Review 5094151475 named the gap exactly: the
-// canonical judge was part of the placement ANSWER but did not precede the production of
-// design-specific geometry, so an unadmitted board still yielded a plan and a preview, and the
-// control that proved `placement_causes` reports `DesignIsNotAdmitted` proved nothing about
-// whether the plan could be built at all.
-//
-// SO ADMISSION IS THE FIRST THING THIS FUNCTION DOES. The refusal is a third arm rather than a
-// geometry cause because a design refusal and an outline refusal are different facts with
-// different owners -- collapsing them into `OrthogonalRefused` would have put an Altra design
-// vocabulary inside `std.orthogonal_geometry`, which is the layer inversion gunbc.design_argument::single_authority forbids, and
-// would have told a caller "the outline is wrong" about a board whose outline is fine.
-//
-// THE CONSTRUCTION IS INLINE IN THE ADMITTED ARM, AND THAT IS THE WHOLE POINT OF THE SHAPE. An
-// earlier revision split it into an `altra_reference_plan_admitted()` helper called from that arm,
-// and claimed there was "no way to reach the ready arm except by being a design the judge admits".
-// Review 5095322755 showed the claim was false: the helper was an ordinary callable declaration
-// that minted BoardPlanReady WITHOUT calling admit_board, and an adjacent function -- or, absent
-// caller sealing, an importer -- could call it directly. A wrapper does not dominate every call
-// merely because its present caller behaves correctly. Inlining removes the bypass rather than
-// documenting it away; the ready arm now has no entry point that is not the judge's own arm.
-//
-// AND THE DESIGN IS A PARAMETER SO THE REFUSAL IS AUTHORABLE. Keeping this nullary and reading the
-// canonical board made the judge inert for every input the corpus can express: the canonical board
-// is admitted, so no in-corpus caller could ever observe the refusing arm, and a check whose RED
-// cannot be written is a decoration that will be cited as coverage. Taking the design lets a
-// witness hand it a board the judge rejects and require the exact BoardPlanDesignNotAdmitted arm.
-// `altra_reference_plan()` is that same function at the canonical declaration.
-//
-// THE IDENTITY IS MINTED HERE, NEVER SUPPLIED, and that is the correction to my own first attempt
-// at the parameter. It took `(d, d_ref)` as adjacent arguments with no join between them, so a
-// caller could pair one board's geometry with another board's declaration reference and the plan
-// would claim an identity its components did not come from. Review 5095578768 caught it. There is
-// now no identity parameter at all: the only reference this function can write is the canonical
-// one, and it can only reach that line for a design equal to the canonical board.
-//
-// AND PLAN AVAILABILITY IS A THIRD OUTCOME RATHER THAN A SILENT WIDENING. The same first attempt
-// let EVERY admitted design reach BoardPlanReady -- a six-channel board has no plan on this
-// increment, and `altra_pcb_world_for` had always said so, but the parameterized constructor would
-// have built it one anyway. Admissible-but-unplanned is a different fact from inadmissible and
-// from ready, so it gets its own arm. The equality it consults is `complete_design_eq` at the
-// design layer, the same one pcb_world consults, because two maintained answers to "is this the
-// canonical planned board" is the fork gunbc.design_argument::single_authority forbids.
-//
-// ON "BEFORE CONSTRUCTING ANYTHING": the `fixed` roster below is built before the match, and it is
-// the same roster for every board, so it is not design-specific geometry and nothing escapes when
-// admission refuses. The boundary this function actually holds is the accurate one to state -- the
-// judge runs before design-specific geometry is promoted to BoardPlanReady.
 type BoardPlanConstruction
   = BoardPlanDesignNotAdmitted { causes: DesignRefusalSet }
   | BoardPlanUnavailableForDesign { only_available: DeclarationRef }
@@ -892,17 +605,6 @@ fn altra_reference_plan_for(d: AltraMinimalMotherboard) -> BoardPlanConstruction
   }
 }
 
-// THE BOARD'S FRAME REGISTRATION, which is board configuration rather than a cited fact: we chose
-// to register this board at micrometre grain, and physical.dag checks that choice is fine enough
-// to express the geometry rather than trusting it. At millimetre grain a half-millimetre package
-// pitch is not expressible and two adjacent pins collapse onto one coordinate.
-// A REFUSED REGISTRATION IS REPORTED, NOT SWALLOWED. An earlier revision answered the EMPTY
-// registry when register_frame refused, discarding the cause. That is the absorbing fallback in
-// its quietest form: the board frame is then simply absent, the geometry check downstream reports
-// BoardFrameUnregistered, and the actual cause -- a non-decimal length scale, or a frame
-// registered twice -- is replaced by a symptom that names neither. The two states are different
-// (nobody registered it / registering it was refused, and for a stated reason) and only one of
-// them is a defect in this function's own argument.
 type AltraFrameRegistryStanding
   = FrameRegistryEstablished { registry: SpatialFrameRegistry }
   | FrameRegistryRefused { cause: FrameRegistrationRefusal }
@@ -923,17 +625,6 @@ fn board_article(plan: BoardPlacementPlan) -> BoardPhysicalArticle {
   }
 }
 
-// HOW MANY PARTS THE GEOMETRY CHECK DID NOT SEE, and it is counted from the causes rather than
-// assumed to be zero. Two refusal classes describe a part that will occupy board area later and
-// was not available to be checked now: a required role nothing fills, and a component whose
-// envelope is still owed. Realization refusals name functional gaps on identities that may already
-// have cited bodies on the plan — those parts were checked geometrically, so they do not belong
-// in this count. The other placement refusals describe parts that ARE present and are defects in
-// what was checked rather than gaps in what was not.
-// A DESIGN REFUSAL IS NOT AN UNCHECKED PART, so it contributes nothing to this count: the question
-// is how many PARTS the geometry pass could not examine, and an unadmitted design is a fact about
-// the board. It is not silence either -- the same cause list carries DesignIsNotAdmitted for any
-// consumer asking the design question.
 fn parts_not_geometrically_checked(d: AltraMinimalMotherboard, d_ref: DeclarationRef, plan: BoardPlacementPlan) -> Int {
   fold(placement_causes(d: d, d_ref: d_ref, plan: plan), init: 0, f: fn(acc, c) {
     match c {
@@ -949,17 +640,6 @@ fn parts_not_geometrically_checked(d: AltraMinimalMotherboard, d_ref: Declaratio
   })
 }
 
-// A CLEAN GEOMETRY ANSWER ON A PARTIAL BOARD IS NOT A CLEAN BOARD, and this coproduct is what
-// stops the two from being spelled the same way. Running the body-envelope check over the parts
-// whose size is known is worth doing and its result is worth reporting -- but the parts still
-// owed will occupy area too, and any of them may land on top of something. A single admitted arm
-// would let a board with one placed component and thirteen obligations report exactly what a
-// finished board reports, which is the rung inflation gunbc.design_argument::guarantee_ladder names: the honest answer and the
-// flattering one are indistinguishable, so the flattering one is what gets consumed downstream
-// and drawn as if it were checked.
-//
-// The scope is DERIVED from the count of unchecked parts, not authored beside it, so the complete
-// arm has no constructor reachable while anything is owed.
 type BoardBodyLayoutStanding
   = BodyLayoutAdmittedOverEveryRequiredPart { article: BoardPhysicalArticle }
   | BodyLayoutCheckedOverEstablishedSubsetOnly { parts_still_owed: Int, geometry: PhysicalAdmission }

@@ -471,8 +471,6 @@ fn ts_inhabitant_boolean_node() -> Node {
   ts_bool_inhabitant_node(id: ^ts_inhabitant_boolean, facts: ts_facts_boolean)
 }
 
-// The field of an inhabitant record whose target is the type the record declares; every other
-// field states a fact about that type (v2.std.kind roster_kind_index).
 fn ts_declared_inhabitants_subject_field() -> Symbol {
   ^ts_inhabitant_field_atom
 }
@@ -554,11 +552,6 @@ fn ts_emitted_add_fn_node() -> Node {
 }
 
 
-// Delimiting discipline for this target. ts_token_kw_then named a THEN KEYWORD TYPESCRIPT DOES NOT
-// HAVE: a copy of .dag's ML-style if/then/else, none of whose three tokens had a lex rule, so nothing
-// executed it and nothing caught the fiction. TypeScript's if/else is a statement; the conditional
-// operator is its value form and is self-delimiting -- `c ? a : b` ends with its else arm. No
-// value-producing loop either, so loop_token stays unspelled and the loop form refuses.
 fn ts_value_expression_projection() -> TargetValueExpressionProjection {
   ts_value_expression_projection_full(
     record_literal_names_type: Omit,
@@ -700,10 +693,6 @@ fn ts_add_operator_realization_row() -> Node {
   )
 }
 
-// A CAST'S CROSSING IS SPELLED AS ITS OPERAND. v2.compiler.infer admits only an Identity or Exact
-// crossing (v2.std.coercion coercion_cast_crossing), so source and target share one representation
-// and TypeScript needs no conversion; its own `as` would claim a numeric conversion the model did not
-// make.
 fn ts_coerce_operator_realization_row() -> Node {
   target_operator_realization_node(
     operation: canonical_operation_op_coerce(),
@@ -1242,8 +1231,6 @@ fn ts_fn_add_scaffold_relation_row_node() -> Node {
   ts_grammar_relation_row_node(row: ts_grammar_relation_row())
 }
 
-// TypeScript owns target grammar rows; this shared produced-declaration schema feeds their
-// signature slots. It handles the canonical add body and arbitrary emitted function names.
 data ts_produced_decl_render_rows: ProducedDeclRenderRows = ProducedDeclRenderRows {
   signature: [
     ProducedSignatureFixed { token_class: ^ts_token_kw_function },
@@ -1492,8 +1479,6 @@ __gunbc_b.writeInt32LE(__gunbc_r, 0);
 process.stdout.write(__gunbc_b);
 "
 
-// The ambient variables this target's emitted program may see; see v2.std.host_transport
-// HostBuildEnvironment. Toolchain LOCATIONS only -- no flag carrier.
 fn ts_host_build_environment() -> HostBuildEnvironment {
   HostBuildEnvironment { ambient_names: concat(host_process_location_names(), ["NODE_PATH"]) }
 }
@@ -1857,8 +1842,6 @@ fn ts_sg2_binary_fn_source_type_node() -> Node {
   )
 }
 
-// THE RETIRED POSITIONAL-TYPES ARROW [x, y], built by hand because it has no producer: no domain
-// binders and no order edge. Program P's control that such an Arrow refuses at projection.
 fn ts_sg2_arrow_malformed_source_type_node() -> Node {
   Node {
     kind: TypeNode { connective: Arrow },
@@ -2337,12 +2320,6 @@ fn ts_num_lit_lex_rule() -> LexRule {
   TokenRule { token_class: ^ts_token_num_lit, pattern: ts_num_lit_lex_pattern() }
 }
 
-// A SINGLE-QUOTED STRING'S BODY IS ITS OWN CLASS. StringTextChar is the DOUBLE-quoted body class
-// (it excludes `"` and newline, not `'`), so a body of bare StringTextChar both consumed the closing
-// `'` and refused a `"` inside, and every single-quoted string refused (gunbc.recurring_failure_mode
-// ts_single_quoted_string_body_reuses_the_double_quoted_char_class). SingleQuotedStringTextChar
-// excludes exactly `'` and newline, so the body and the close are disjoint by construction and a
-// double quote is ordinary text. Escapes (`\'`) are a stated frontier: the TS subset models none.
 fn ts_string_lit_lex_rule() -> LexRule {
   TokenRule {
     token_class: ^ts_token_string_lit,
@@ -2401,10 +2378,6 @@ fn ts_lex() -> LexRules {
   ModeledLexRules { root: ts_lex_rules() }
 }
 
-// The token-class membership map for ts_lex_rules(), built ONCE and read by key: the
-// membership of a class is a pure function of this module-literal rule set, so per-query
-// rebuilds of the set and linear scans of it were authored duplication (gunbc.design_argument::minimize_redundancy,
-// gunbc.recurring_failure_mode.nested_membership_scan_where_a_map_primitive_exists).
 data ts_lex_token_class_membership: Map<Symbol, Bool> = lex_rule_set_token_class_map(rules: ts_lex_rules())
 
 fn ts_lex_token_symbol(sym: Symbol) -> Bool {

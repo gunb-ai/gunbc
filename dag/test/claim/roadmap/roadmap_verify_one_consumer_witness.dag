@@ -1,0 +1,873 @@
+module test.claim.roadmap.roadmap_verify_one_consumer_witness
+
+import std.types { Bool, String, NonEmptyStr, CommitSha }
+import std.optional { Present, Absent }
+import std.content_hash {
+  content_hash_of_value,
+  serialize_content_hash,
+  sha256_hex_digest,
+  as_content_hash_cryptographic,
+  Sha256Digest,
+  ContentHash,
+}
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.git.object_store { git_null_sha1_object_id }
+import extdeps.languages.json.emit {
+  json_int,
+  serialize_json,
+  json_object,
+  json_array,
+  json_kv,
+  json_string,
+  JsonValue,
+  JsonKeyValue,
+}
+import extdeps.languages.json.parse {
+  parse_json_document,
+  json_document_gap_text,
+  JsonDocumentParsed,
+  JsonDocumentUnreadable,
+}
+import gunbc.roadmap.roadmap_validation_oracle {
+  ValidationVerdict,
+  ValidationNotRun,
+  ValidationPassed,
+  ValidationRefused,
+  ValidationRefusalCause,
+  ValidationContractUnspecified,
+  ValidationContractClosesNothing,
+  ValidationOracleUnpinnable,
+  ValidationOracleMissing,
+  ValidationOracleAmbiguous,
+  ValidationOracleUnpinnedDependency,
+  ValidationOracleMoved,
+  ValidationOracleCrossFamilyIdentityIncomparable,
+  ValidationOraclePinUnrecorded,
+  ValidationPinReceiptUnreadable,
+  ValidationCommandUnrealized,
+  ValidationSubjectUnnameable,
+  ValidationCommandRefused,
+  ValidationComputeInfrastructureRefused,
+  ValidationChangeWindowRefused,
+  ValidationNotAgentWork,
+  validation_refusal_cause_key,
+  validation_refusal_cause_detail,
+  validation_refusal_cause_fields,
+  validation_refusal_cause_decode,
+  validation_receipt_json,
+  validation_receipt_decode,
+  ValidationReceiptDecoded,
+  ValidationReceiptUndecodable,
+  legacy_attempt_record_key,
+  legacy_attempt_record_detail,
+  legacy_attempt_refusal_cause,
+  validation_receipt_schema,
+  LegacyAttemptRefused,
+}
+import gunbc.roadmap.roadmap_execution_contract {
+  OperatorExclusiveMode,
+  GunbcClaimValidation,
+  ValidationOperation,
+  ModeledValidationCommand,
+}
+import std.types { FilePath }
+import gunbc.roadmap.roadmap_verification_receipt {
+  VerificationReceipt,
+  ValidationExecution,
+  SharedComputationCitation,
+  ComputationComputed,
+  ExactVerificationReceiptAbsent,
+  ExactVerificationReceiptPresent,
+  ExactVerificationReceiptUnreadable,
+  ExactVerificationReceiptSource,
+  VerificationReceiptPresent,
+  VerificationReceiptAbsent,
+  VerificationReceiptFileSource,
+  VerificationFileDecoded,
+  VerificationFileUnreadable,
+  VerificationEvidenceLegacyAttemptLevel,
+  VerificationEvidenceV1LegacyExactHead,
+  LegacyExactHeadVerificationReceipt,
+  verification_file_evidence_for,
+  HandInPopulationAbsent,
+  HandInPopulationUnreadable,
+  belt_hand_in_executed_population,
+  hand_in_population_establishes_nothing_ran,
+  hand_in_population_was_unreadable,
+  hand_in_executed_population_text,
+  ExecutedPopulation,
+  ExecutedRan,
+  ExecutedNothingRan,
+  ExecutedPopulationUnreadable,
+  executed_population_key,
+  executed_population_text,
+  executed_population_establishes_ran,
+  executed_population_establishes_nothing_ran,
+  executed_population_was_unreadable,
+  executed_ran_executions,
+  executed_population_ran_one,
+  executed_population_join,
+  executed_population_json,
+  executed_population_member,
+  executed_population_state_member,
+  executed_population_unreadable_word,
+  executed_ran_word,
+  executed_ran_member,
+  executed_nothing_ran_word,
+  verification_receipt_json,
+  verification_receipt_decode,
+  VerificationReceiptDecoded,
+  VerificationReceiptUndecodable,
+  verification_receipt_text_classify,
+  VerificationReceiptTextUndecodable,
+  verification_subject_json,
+  verification_receipt_schema,
+  belt_verification_decision,
+  BeltVerificationRun,
+  BeltVerificationDefer,
+  BeltVerificationRefuse,
+  belt_verification_refused_cause,
+}
+import gunbc.roadmap.roadmap_belt_actuate {
+  SharedComputationPopulationCitations,
+  SharedComputationPopulationEstablishesNone,
+  SharedComputationPopulationUnreadable,
+  shared_computation_citations_of,
+  shared_computation_reading_of_population,
+  belt_verify_one_receipt_observation_of,
+  belt_verify_one_gate,
+  belt_claim_run_evidence,
+  belt_claim_run_output,
+  BeltClaimRunOutput,
+  RunOutputPresent,
+  RunOutputAbsent,
+  RunOutputUnreadable,
+  belt_claim_run_population,
+  belt_covered_claims_all_passed_output,
+  belt_verify_one_recorded_route,
+  VerifyOneReceiptAbsent,
+  VerifyOneReceiptRecorded,
+  VerifyOneReceiptUnreadable,
+  VerifyOneRun,
+  VerifyOneNoOp,
+  VerifyOneRefuse,
+  RecordedAnswers,
+  RecordedReruns,
+  VerifyAsBelt,
+  VerifyAsOperatorResume,
+}
+import gunbc.compute.work_request {
+  work_outcome_wire_unresolved,
+  work_default_build,
+  WorkRefusedByInfrastructure,
+  WorkSucceeded,
+  WorkFailed,
+  WorkOutcome,
+  WorkLeaseExpired,
+  ExpiredBeforeLaunch,
+  ExpiredBeforeStart,
+  ExpiredWhileRunning,
+  DependencyNotSucceeded,
+  ComputeCapacityLedgerUnavailable,
+  WorkSubject,
+  GitTreeProvenance,
+  provider_refusal_observation,
+  provider_refusal_reports_work_ran,
+  work_invocation_phase_decode,
+  WorkInvocationPhase,
+  PhaseNotStated,
+  PhaseBeforeInvocation,
+  PhaseAttemptRan,
+  PhaseUnreadable,
+}
+import gunbc.compute.work_provider_local {
+  ComputeLayout,
+  ComputeProducerLeasesUnready,
+  ComputeReservation,
+  ComputeReservationRefused,
+  ComputeReleaseRefused,
+  UnitTermination,
+  UnitAttemptCompleted,
+  compute_unreleased_record,
+  provide_result_document,
+  ProvideResult,
+  ProvideFresh,
+  HostRecordStatus,
+  HostRecordWritten,
+}
+import gunbc.compute.compute_work_records { compute_work_records }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating }
+import extdeps.shell
+import gunbc.roadmap.roadmap_workflow_progress {
+  verification_evidence_segment,
+  handoff_verification_standing,
+  VerificationSubjectObservation,
+  VerificationSubjectObserved,
+  HandoffVerificationStanding,
+  VerificationOutstanding,
+}
+import test.claim.roadmap.roadmap_verification_receipt_witness {
+  head_a,
+  subject_at,
+  exact_head_receipt,
+}
+
+fn present_file(text: String) -> VerificationReceiptFileSource {
+  VerificationReceiptPresent { text: text }
+}
+
+fn one_execution() -> ValidationExecution {
+  ValidationExecution {
+    validation: GunbcClaimValidation {
+      entry: "dag/test/claim/exact_head_test.dag" as FilePath,
+      function: "exact_head_holds" as NonEmptyStr,
+    },
+    command: ModeledValidationCommand {
+      label: "gunbc-claim" as NonEmptyStr,
+      program: "/opt/gunbc/bin/gunbc" as FilePath,
+      args: ["test", "--source-root", "dag"],
+    },
+    exit_code: 0,
+    stdout: "true\n",
+    stderr: "",
+    computation: none,
+  }
+}
+
+fn infrastructure_refusal() -> ValidationVerdict {
+  ValidationRefused {
+    cause: ValidationComputeInfrastructureRefused {
+      reason: "the claim run ended refused_by_infrastructure: dependency <build:release:gunbc,claim_batch> ended failed",
+    },
+  }
+}
+
+fn population_ran() -> ExecutedPopulation {
+  exact_head_receipt(head: head_a).executed
+}
+
+fn receipt_at(
+  head: CommitSha,
+  population: ExecutedPopulation,
+  verdict: ValidationVerdict,
+) -> VerificationReceipt {
+  VerificationReceipt {
+    subject: subject_at(head: head),
+    oracle_identity: content_hash_of_value(value: "pinned-oracle"),
+    executed: population,
+    verdict: verdict,
+  }
+}
+
+fn text_at(
+  head: CommitSha,
+  population: ExecutedPopulation,
+  verdict: ValidationVerdict,
+) -> String {
+  verification_receipt_json(receipt: receipt_at(head: head, population: population, verdict: verdict))
+}
+
+fn passed_v2_text() -> String {
+  text_at(head: head_a, population: population_ran(), verdict: ValidationPassed {
+    command: "gunbc test //test/claim/roadmap/roadmap_consumer_probe:all",
+    oracle_identity: content_hash_of_value(value: "pinned-oracle"),
+  })
+}
+
+fn refused_v2_text() -> String {
+  text_at(head: head_a, population: population_ran(), verdict: infrastructure_refusal())
+}
+
+fn populationless_document_at(head: CommitSha) -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "schema", value: json_string(s: "roadmap-verification-receipt/v2")),
+    json_kv(key: "subject", value: verification_subject_json(subject: subject_at(head: head))),
+    json_kv(
+      key: "oracle_identity",
+      value: json_string(s: serialize_content_hash(hash: content_hash_of_value(value: "pinned-oracle")) as String),
+    ),
+    json_kv(key: "executions", value: json_array(elements: [])),
+  ]))
+}
+
+fn attempt_level_document() -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "schema", value: json_string(s: validation_receipt_schema as String)),
+    json_kv(key: "verdict", value: json_string(s: "refused")),
+    json_kv(key: "detail", value: json_string(s: "the oracle was not pinned")),
+    json_kv(key: "cause_kind", value: json_string(s: "pin-receipt-unreadable")),
+    json_kv(key: "cause_detail", value: json_string(s: "the pin file could not be read")),
+    json_kv(
+      key: "cause_fields",
+      value: json_object(members: [
+        json_kv(key: "detail", value: json_string(s: "the pin file could not be read")),
+      ]),
+    ),
+  ]))
+}
+
+fn gate_refuses(document: String, expecting: String) -> Bool {
+  match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+    evidence: verification_file_evidence_for(
+      expected: subject_at(head: head_a),
+      source: present_file(text: document),
+    ),
+  )) {
+    VerifyOneRefuse { reason } => expecting == "" || string_contains(s: reason, pattern: expecting)
+    _ => false
+  }
+}
+
+fn gate_run(document: String) -> Bool {
+  match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+    evidence: verification_file_evidence_for(
+      expected: subject_at(head: head_a),
+      source: present_file(text: document),
+    ),
+  )) {
+    VerifyOneRun => true
+    _ => false
+  }
+}
+
+test fn the_real_gate_re_establishes_a_matching_population_less_receipt() -> Bool {
+  gate_run(document: populationless_document_at(head: head_a))
+}
+
+test fn the_real_gate_refuses_an_attempt_level_receipt() -> Bool {
+  gate_refuses(document: attempt_level_document(), expecting: "attempt-level")
+}
+
+test fn the_real_gate_refuses_a_population_less_receipt_of_another_subject() -> Bool {
+  gate_refuses(document: populationless_document_at(head: head_b), expecting: "another subject")
+}
+
+
+test fn the_real_gate_refuses_a_v1_exact_head_receipt() -> Bool {
+  match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+    evidence: VerificationFileDecoded {
+      evidence: VerificationEvidenceV1LegacyExactHead {
+        legacy: LegacyExactHeadVerificationReceipt {
+          subject: subject_at(head: head_a),
+          oracle_identity: content_hash_of_value(value: "pinned-oracle"),
+          executions: [one_execution()],
+          verdict: ValidationPassed {
+            command: "gunbc test",
+            oracle_identity: content_hash_of_value(value: "pinned-oracle"),
+          },
+        },
+      },
+    },
+  )) {
+    VerifyOneRefuse { reason } =>
+      string_contains(s: reason, pattern: "v1 exact-head") && string_contains(s: reason, pattern: "change-window identity")
+    _ => false
+  }
+}
+
+test fn the_real_gate_still_refuses_bytes_it_cannot_read() -> Bool {
+  (match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+    evidence: verification_file_evidence_for(
+      expected: subject_at(head: head_a),
+      source: present_file(text: "hand written by another hand"),
+    ),
+  )) {
+    VerifyOneRefuse { reason: _ } => true
+    _ => false
+  })
+    && (match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+      evidence: verification_file_evidence_for(
+        expected: subject_at(head: head_a),
+        source: VerificationReceiptAbsent,
+      ),
+    )) {
+      VerifyOneRun => true
+      _ => false
+    })
+}
+
+test fn the_recorded_route_answers_a_recorded_pass_at_once_in_both_modes() -> Bool {
+  let passed = passed_v2_text()
+  (match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+      evidence: verification_file_evidence_for(
+        expected: subject_at(head: head_a),
+        source: present_file(text: passed),
+      ),
+    )) {
+      VerifyOneNoOp { verdict_key, detail: _ } => verdict_key == "passed"
+      _ => false
+    })
+    && (match belt_verify_one_recorded_route(
+      mode: VerifyAsBelt,
+      verdict_key: "passed",
+      detail: "gunbc test",
+      source: present_file(text: passed),
+    ) {
+      RecordedAnswers { result: _ } => true
+      RecordedReruns => false
+    })
+    && (match belt_verify_one_recorded_route(
+      mode: VerifyAsOperatorResume,
+      verdict_key: "passed",
+      detail: "gunbc test",
+      source: present_file(text: passed),
+    ) {
+      RecordedAnswers { result: _ } => true
+      RecordedReruns => false
+    })
+}
+
+test fn the_recorded_route_reruns_a_recorded_refusal_only_for_the_operator() -> Bool {
+  let refused = refused_v2_text()
+  (match belt_verify_one_recorded_route(
+      mode: VerifyAsBelt,
+      verdict_key: "refused",
+      detail: "the claim run ended refused_by_infrastructure",
+      source: present_file(text: refused),
+    ) {
+      RecordedAnswers { result: _ } => true
+      RecordedReruns => false
+    })
+    && (match belt_verify_one_recorded_route(
+      mode: VerifyAsOperatorResume,
+      verdict_key: "refused",
+      detail: "the claim run ended refused_by_infrastructure",
+      source: present_file(text: refused),
+    ) {
+      RecordedReruns => true
+      RecordedAnswers { result: _ } => false
+    })
+}
+
+fn cause_decodes(kind: String, fields_text: String) -> Bool {
+  match parse_json_document(s: fields_text) {
+    JsonDocumentUnreadable { gap: _ } => false
+    JsonDocumentParsed { value: fields } =>
+      match validation_refusal_cause_decode(cause_kind: kind, cause_fields: fields) {
+        Absent => false
+        Present { value: _ } => true
+      }
+  }
+}
+
+test fn a_refusal_cause_whose_fields_are_not_an_object_does_not_parse() -> Bool {
+  !cause_decodes(kind: "contract-unspecified", fields_text: "null")
+    && !cause_decodes(kind: "contract-unspecified", fields_text: "\"fields\"")
+    && !cause_decodes(kind: "contract-unspecified", fields_text: "[]")
+    && !cause_decodes(kind: "contract-unspecified", fields_text: "[1, 2]")
+    && cause_decodes(kind: "contract-unspecified", fields_text: "{}")
+    && !cause_decodes(kind: "compute-infrastructure-refused", fields_text: "null")
+    && !cause_decodes(kind: "pin-receipt-unreadable", fields_text: "\"the pin file is empty\"")
+    && cause_decodes(kind: "pin-receipt-unreadable", fields_text: "{\"detail\": \"the pin file is empty\"}")
+}
+
+test fn the_unpinned_imports_field_is_the_list_it_was_or_the_cause_refuses() -> Bool {
+  let cause = ValidationOracleUnpinnedDependency {
+    entry: "dag/test/claim/x_test.dag",
+    imports: ["std.types", "gunbc.std.map", "extdeps.pin"],
+  }
+  let wire = serialize_json(v: validation_refusal_cause_fields(cause: cause))
+  (match parse_json_document(s: wire) {
+    JsonDocumentUnreadable { gap: _ } => false
+    JsonDocumentParsed { value: fields } =>
+      match validation_refusal_cause_decode(
+        cause_kind: validation_refusal_cause_key(cause: cause),
+        cause_fields: fields,
+      ) {
+        Absent => false
+        Present { value: read_back } =>
+          match read_back {
+            ValidationOracleUnpinnedDependency { entry: e, imports } =>
+              (e == "dag/test/claim/x_test.dag")
+                && (count(imports) == 3)
+                && (count(filter(imports, i => i == "std.types")) == 1)
+                && (count(filter(imports, i => i == "gunbc.std.map")) == 1)
+                && (count(filter(imports, i => i == "extdeps.pin")) == 1)
+            _ => false
+          }
+      }
+  })
+    && !unpinned_cause_decodes(serialize_json(v: json_object(members: [
+      json_kv(key: "entry", value: json_string(s: "dag/test/claim/x_test.dag")),
+    ])))
+    && !unpinned_cause_decodes(serialize_json(v: json_object(members: [
+      json_kv(key: "entry", value: json_string(s: "dag/test/claim/x_test.dag")),
+      json_kv(key: "imports", value: json_string(s: "std.types\ngunbc.std.map")),
+    ])))
+    && !unpinned_cause_decodes(serialize_json(v: json_object(members: [
+      json_kv(key: "entry", value: json_string(s: "dag/test/claim/x_test.dag")),
+      json_kv(key: "imports", value: json_array(elements: [json_string(s: "std.types"), json_int(n: 1)])),
+    ])))
+    && !unpinned_cause_decodes(serialize_json(v: json_object(members: [
+      json_kv(key: "entry", value: json_string(s: "dag/test/claim/x_test.dag")),
+      json_kv(key: "imports", value: json_array(elements: [json_string(s: "std.types")])),
+      json_kv(key: "imports", value: json_array(elements: [json_string(s: "extdeps.pin")])),
+    ])))
+}
+
+fn unpinned_cause_decodes(document: String) -> Bool {
+  match parse_json_document(s: document) {
+    JsonDocumentUnreadable { gap: _ } => false
+    JsonDocumentParsed { value: fields } =>
+      match validation_refusal_cause_decode(cause_kind: "oracle-unpinned-dependency", cause_fields: fields) {
+        Absent => false
+        Present { value: _ } => true
+      }
+  }
+}
+
+test fn a_moved_cause_carries_both_hash_families_over_the_wire() -> Bool {
+  match sha256_hex_digest(hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") {
+    Absent => false
+    Present { value: digest } => {
+      let cause = ValidationOracleMoved {
+        expected: as_content_hash_cryptographic(digest: digest),
+        observed: content_hash_of_value(value: "observed-structural-oracle"),
+      }
+      let wire = serialize_json(v: validation_refusal_cause_fields(cause: cause))
+      string_contains(s: wire, pattern: "sha256:")
+        && (match parse_json_document(s: wire) {
+          JsonDocumentUnreadable { gap: _ } => false
+          JsonDocumentParsed { value: fields } =>
+            match validation_refusal_cause_decode(cause_kind: "oracle-moved", cause_fields: fields) {
+              Absent => false
+              Present { value: read_back } =>
+                serialize_json(v: validation_refusal_cause_fields(cause: read_back)) == wire
+            }
+        })
+        && !hash_cause_decodes(serialize_json(v: json_object(members: [
+          json_kv(key: "expected", value: json_string(s: "not-a-hash")),
+          json_kv(key: "observed", value: json_string(s: "0123456789abcdef")),
+        ])))
+    }
+  }
+}
+
+fn hash_cause_decodes(document: String) -> Bool {
+  match parse_json_document(s: document) {
+    JsonDocumentUnreadable { gap: _ } => false
+    JsonDocumentParsed { value: fields } =>
+      match validation_refusal_cause_decode(cause_kind: "oracle-moved", cause_fields: fields) {
+        Absent => false
+        Present { value: _ } => true
+      }
+  }
+}
+
+fn consumer_claim(name: String) -> ValidationOperation {
+  GunbcClaimValidation {
+    entry: "dag/test/claim/roadmap/roadmap_verify_one_consumer_witness.dag" as FilePath,
+    function: name as NonEmptyStr,
+  }
+}
+
+fn consumer_covered() -> List<ValidationOperation> {
+  [consumer_claim(name: "alpha_holds"), consumer_claim(name: "beta_holds")]
+}
+
+fn consumer_alpha_line() -> String {
+  "//test/claim/roadmap/roadmap_verify_one_consumer_witness:alpha_holds HELD outcome=Pass eval_steps=2 cpu_ms=0"
+}
+fn consumer_beta_line() -> String {
+  "//test/claim/roadmap/roadmap_verify_one_consumer_witness:beta_holds HELD outcome=Pass eval_steps=3 cpu_ms=0"
+}
+fn consumer_beta_unobserved_line() -> String {
+  "//test/claim/roadmap/roadmap_verify_one_consumer_witness:beta_holds UNOBSERVED outcome=NotAttempted eval_steps=0 cpu_ms=0"
+}
+fn foreign_beta_line() -> String {
+  "//test/claim/roadmap/roadmap_hand_in_population_witness:beta_holds HELD outcome=Pass eval_steps=3 cpu_ms=0"
+}
+
+fn nothing_prior() -> ExecutedPopulation {
+  ExecutedNothingRan { established_by: "witness: an earlier claim of this subject ran nothing" }
+}
+
+fn claim_population_of_envelope(document: String) -> ExecutedPopulation {
+  belt_claim_run_population(
+    prior: nothing_prior(),
+    evidence: belt_claim_run_evidence(
+      document: document,
+      covered: consumer_covered(),
+      command: one_execution().command,
+      citation: none,
+      record: HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: provider_refusal_observation(document: document),
+  )
+}
+
+fn success_envelope(log_path: String) -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "ending", value: json_string(s: "succeeded")),
+    json_kv(key: "identity", value: json_string(s: "outcome-real-run")),
+    json_kv(key: "outputs", value: json_array(elements: [])),
+    json_kv(key: "log_path", value: json_string(s: log_path)),
+  ]))
+}
+
+test fn a_real_success_reads_as_ran_from_the_log_its_envelope_references() -> Bool {
+  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_run.XXXXXX").path
+  let log = join([dir as String, "/run.log"], "")
+  let wrote = Filesystem.Write(
+    path: log,
+    content: join([consumer_alpha_line(), consumer_beta_line(), ""], "\n"),
+  )
+  let result = wrote.success
+    && executed_population_establishes_ran(population: claim_population_of_envelope(document: success_envelope(log_path: log)))
+    && (count(executed_ran_executions(population: claim_population_of_envelope(document: success_envelope(log_path: log)))) == 2)
+    && belt_covered_claims_all_passed_output(
+      covered: consumer_covered(),
+      output: belt_claim_run_output(document: success_envelope(log_path: log)),
+    )
+  let gone = shell.Remove.RecursiveForce(path: dir)
+  result && gone.success
+}
+
+test fn a_success_whose_referenced_log_is_gone_stays_unreadable() -> Bool {
+  let document = success_envelope(log_path: "/tmp/gunbc_wb850_definitely_absent/run.log")
+  (match belt_claim_run_output(document: document) {
+    RunOutputUnreadable { path, error: _ } => path == "/tmp/gunbc_wb850_definitely_absent/run.log"
+    _ => false
+  })
+    && executed_population_was_unreadable(population: claim_population_of_envelope(document: document))
+    && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: document))
+    && !executed_population_establishes_ran(population: claim_population_of_envelope(document: document))
+    && !belt_covered_claims_all_passed_output(
+      covered: consumer_covered(),
+      output: belt_claim_run_output(document: document),
+    )
+}
+
+test fn an_envelope_without_a_referenced_log_names_no_output() -> Bool {
+  let document = serialize_json(v: json_object(members: [
+    json_kv(key: "ending", value: json_string(s: "succeeded")),
+    json_kv(key: "identity", value: json_string(s: "outcome-no-log")),
+  ]))
+  (match belt_claim_run_output(document: document) {
+    RunOutputAbsent { reason: _ } => true
+    _ => false
+  })
+    && executed_population_was_unreadable(population: claim_population_of_envelope(document: document))
+    && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: document))
+    && !executed_population_establishes_ran(population: claim_population_of_envelope(document: document))
+}
+
+fn settled_instance(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "wb850-population-wet" as NonEmptyStr),
+    instance_id: "wb850-population-wet" as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: root as FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18099,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+fn settled_record(instance: HostDashboardInstance, ended_log: String) -> ProvideResult {
+  settled_record_ending(
+    instance: instance,
+    ended_log: ended_log,
+    identity: "outcome-settled",
+    outcome: WorkSucceeded { identity: "outcome-settled", outputs: [], log_path: ended_log },
+  )
+}
+
+fn settled_record_ending(
+  instance: HostDashboardInstance,
+  ended_log: String,
+  identity: String,
+  outcome: WorkOutcome,
+) -> ProvideResult {
+  compute_unreleased_record(
+    layout: ComputeLayout {
+      root: "target/wb850-settle",
+      work_dir: "target/wb850-settle/work",
+      checkout: "target/wb850-settle/checkout",
+      out_dir: "target/wb850-settle/out",
+      leases: ComputeProducerLeasesUnready { detail: "witness: this record consults no lease directory" },
+      producer_hold: none,
+      identity_hex: "wb850settled",
+      staging_dir: "target/wb850-settle/staging",
+      target_dir: "target/wb850-settle/target",
+      records: compute_work_records(instance: instance, identity: identity),
+    },
+    identity: identity,
+    subject: WorkSubject {
+      manifest: Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
+      provenance: GitTreeProvenance { tree: git_null_sha1_object_id },
+    },
+    op: work_default_build(),
+    outcome: outcome,
+    reservation: ComputeReservationRefused { detail: "witness: the reservation was held; this record reports its release" },
+    returned: ComputeReleaseRefused { detail: "the ledger could not be reached to discharge the charge" },
+    reference: "outcome-settled#w1" as NonEmptyStr,
+    termination: UnitAttemptCompleted { detail: "the unit reported its exit before the release was attempted" },
+  )
+}
+
+fn settled_record_document(r: ProvideResult) -> String {
+  provide_result_document(r: r)
+}
+
+test fn the_release_that_could_not_discharge_a_settled_seat_reads_what_actually_ran() -> Bool {
+  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_settled.XXXXXX").path
+  let instance = settled_instance(root: dir as String)
+  let log = join([dir as String, "/settled-run.log"], "")
+  let record = settled_record(instance: instance, ended_log: log)
+  let document = settled_record_document(r: record)
+  let result = Filesystem.Write(
+    path: log,
+    content: join([consumer_alpha_line(), consumer_beta_line(), ""], "\n"),
+  ).success
+    && (match record { ProvideFresh { host_record: HostRecordWritten } => true  _ => false })
+    && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: document)) {
+      Present { value: ended_as } => ended_as == "succeeded"
+      Absent => false
+    })
+    && executed_population_establishes_ran(population: claim_population_of_envelope(document: document))
+    && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: document))
+    && (count(executed_ran_executions(population: claim_population_of_envelope(document: document))) == 2)
+    && (match settled_record(instance: instance, ended_log: join([dir as String, "/never-written.log"], "")) {
+      ProvideFresh { document: after_run_document, host_record: HostRecordWritten } =>
+        executed_population_was_unreadable(population: claim_population_of_envelope(document: after_run_document))
+          && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: after_run_document))
+          && !executed_population_establishes_ran(population: claim_population_of_envelope(document: after_run_document))
+          && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: after_run_document)) {
+            Present { value: ended_as } => ended_as == "succeeded"
+            Absent => false
+          })
+      _ => false
+    })
+  let gone = shell.Remove.RecursiveForce(path: dir)
+  result && gone.success
+}
+
+test fn a_prerequisite_refusal_still_establishes_a_nothing_ran() -> Bool {
+  let document = work_outcome_wire_unresolved(
+    o: WorkRefusedByInfrastructure {
+      identity: "outcome-dependency-refused",
+      cause: DependencyNotSucceeded { dependency_identity: "build:release:gunbc", ending: "failed" },
+    },
+    op: work_default_build(),
+  )
+  executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: document))
+    && !executed_population_was_unreadable(population: claim_population_of_envelope(document: document))
+    && string_contains(s: executed_population_text(population: claim_population_of_envelope(document: document)), pattern: "dependency-not-succeeded")
+}
+
+fn written_log_establishes_no_population(lines: List<String>) -> Bool {
+  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_neg.XXXXXX").path
+  let log = join([dir as String, "/run.log"], "")
+  let wrote = Filesystem.Write(path: log, content: join(concat(lines, [""]), "\n")).success
+  let document = success_envelope(log_path: log)
+  let population = claim_population_of_envelope(document: document)
+  let verdict = executed_population_was_unreadable(population: population)
+    && !executed_population_establishes_ran(population: population)
+    && !executed_population_establishes_nothing_ran(population: population)
+    && !belt_covered_claims_all_passed_output(
+      covered: consumer_covered(),
+      output: belt_claim_run_output(document: document),
+    )
+  let gone = shell.Remove.RecursiveForce(path: dir)
+  wrote && gone.success && verdict
+}
+
+test fn a_log_the_route_never_printed_for_this_identity_establishes_no_population() -> Bool {
+  written_log_establishes_no_population(lines: [consumer_alpha_line()])
+    && written_log_establishes_no_population(lines: [consumer_alpha_line(), foreign_beta_line()])
+    && written_log_establishes_no_population(lines: [consumer_alpha_line(), consumer_beta_unobserved_line()])
+}
+
+fn decoded_phase(document: String) -> WorkInvocationPhase {
+  match parse_json_document(s: document) {
+    JsonDocumentParsed { value } => work_invocation_phase_decode(doc: value)
+    JsonDocumentUnreadable { gap } => PhaseUnreadable { reason: json_document_gap_text(gap: gap) }
+  }
+}
+
+test fn the_release_after_an_attempt_that_never_got_its_turn_reports_no_run() -> Bool {
+  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_expiry.XXXXXX").path
+  let instance = settled_instance(root: dir as String)
+  let log = join([dir as String, "/expiry-run.log"], "")
+  let wrote = Filesystem.Write(
+    path: log,
+    content: join([consumer_alpha_line(), consumer_beta_line(), ""], "\n"),
+  ).success
+  let launch = settled_record_ending(
+    instance: instance,
+    ended_log: log,
+    identity: "outcome-expired-launch",
+    outcome: WorkLeaseExpired {
+      identity: "outcome-expired-launch",
+      stage: ExpiredBeforeLaunch,
+      detail: "the seat's term ended before the unit was submitted",
+    },
+  )
+  let start = settled_record_ending(
+    instance: instance,
+    ended_log: log,
+    identity: "outcome-expired-start",
+    outcome: WorkLeaseExpired {
+      identity: "outcome-expired-start",
+      stage: ExpiredBeforeStart,
+      detail: "the unit started; the command was skipped at its start check",
+    },
+  )
+  let running = settled_record_ending(
+    instance: instance,
+    ended_log: log,
+    identity: "outcome-expired-running",
+    outcome: WorkLeaseExpired {
+      identity: "outcome-expired-running",
+      stage: ExpiredWhileRunning,
+      detail: "the manager stopped the unit at its RuntimeMaxSec",
+    },
+  )
+  let failed = settled_record_ending(
+    instance: instance,
+    ended_log: log,
+    identity: "outcome-failed",
+    outcome: WorkFailed { identity: "outcome-failed", exit_code: 1, log_path: log },
+  )
+  let launch_doc = provide_result_document(r: launch)
+  let start_doc = provide_result_document(r: start)
+  let running_doc = provide_result_document(r: running)
+  let failed_doc = provide_result_document(r: failed)
+  let result = wrote
+    && (match decoded_phase(document: launch_doc) { PhaseNotStated => true  _ => false })
+    && (match decoded_phase(document: start_doc) { PhaseNotStated => true  _ => false })
+    && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: launch_doc)) {
+      Absent => true
+      Present { value: _ } => false
+    })
+    && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: start_doc)) {
+      Absent => true
+      Present { value: _ } => false
+    })
+    && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: launch_doc))
+    && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: start_doc))
+    && !executed_population_establishes_ran(population: claim_population_of_envelope(document: launch_doc))
+    && !executed_population_establishes_ran(population: claim_population_of_envelope(document: start_doc))
+    && (match decoded_phase(document: running_doc) {
+      PhaseAttemptRan { ended_as } => ended_as == "lease_expired"
+      _ => false
+    })
+    && (match decoded_phase(document: failed_doc) {
+      PhaseAttemptRan { ended_as } => ended_as == "failed"
+      _ => false
+    })
+    && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: running_doc))
+    && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: failed_doc)) {
+      Present { value: ended_as } => ended_as == "failed"
+      Absent => false
+    })
+    && executed_population_establishes_ran(population: claim_population_of_envelope(document: failed_doc))
+  let gone = shell.Remove.RecursiveForce(path: dir)
+  result && gone.success
+}

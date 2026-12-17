@@ -71,70 +71,15 @@ import gunbc.parse_verdict_restore {
   parse_verdict_tee_append,
 }
 
-// THE PULL-REQUEST SIDE OF THE PLANNING FAST LANE (gunbc.read_set_publish is the main side; the operator
-// admitted the receipt it consumes in #gunbc.design_ruling::seed_read_set_receipt_is_admitted, "so the
-// required job can skip the emit and build when a pull request changes nothing that acquisition reads").
-//
-// ONE UNIT, ONE DECISION, THE FULL PATH AS THE FALLBACK. Early in the required job, a pull-request run
-// restores the fast-lane unit main saved for the nearest first-parent ancestor of the base (the same located
-// ancestors and selection policy as the parse-verdict chain, gunbc.parse_verdict_restore), and one step
-// decides whether that unit covers the change. The unit is saved as main's LAST step, so its presence for a
-// sha means every step of that sha's run went green; it holds the seed's read-set receipt for both emitted
-// products, the native CLI that run built, and that binary's compiler identity. If no changed path since the
-// restored ancestor is an input of that run, the closure-dependent steps (the seed build and
-// both emit-and-build subjects) would compute what they computed there, so the run
-// reuses that verdict and runs only the whole-tree checks over the pull request's tree with the restored
-// binary. Anything else -- no unit, an incomplete or malformed unit, a diff git cannot answer, a changed input,
-// a failure inside the step -- is the full path, unchanged.
-//
-// THE RULE IS fast_lane_decide; THE STEP IS ITS REALIZATION. The pure function below is what the witness
-// (test.claim.read_set_restore_witness) executes. The emitted script is built from the same rule rows
-// (fast_lane_declared_entries, the recording kinds of v2.std.read_set, std.content_hash
-// sha256_hex_digit_count) and checks the same conditions in the same order; the two realizations of the
-// matching itself (list membership and prefix tests here, grep there) are kept equal by construction of the
-// rows, not by a shared executor -- that residue is stated, not hidden.
-//
-// THE DIFF IS FROM THE RESTORED ANCESTOR, NOT FROM THE BASE, so commits main gained after the restored
-// ancestor are judged too. Rename detection is OFF (`--no-renames`), so a rename is reported as the deletion
-// of its old path and the addition of its new one: both sides are tested against the rules with no parsing of
-// rename records. The diff is NUL-delimited; a path carrying a newline cannot be decided line-wise and forces
-// the full run.
-//
-// A RESTORED BINARY IS NOT CALLED FRESH. The emit steps that pass GUNBC_NATIVE_PRODUCT_REUSE=fresh do not run
-// on a reused run, and the decision prints which ancestor's binary it reuses. The fresh-product label keeps
-// its meaning: where it is passed, this run built the product.
-
-// ═══ THE RULE ═══
-//
-// THE VALIDITY QUESTION IS v2.std.read_set's (validate_read_set, its one matcher and the recording format);
-// this lane is its required-job consumer (gunbc.plans.read_set_convergence section 2.4): it adds the checks on
-// the restored realization product (receipt present, binary executable, identity well formed), declares the
-// inputs the recorder does not observe, and maps every outcome that is not valid to a full run with its cause.
-
-// WHY AN INPUT IS DECLARED rather than observed.
 type FastLaneDeclaredInput
   = FastLaneFixedInput
   | FastLaneDecisionImplementation
 
-// THE FIXED INPUTS: what the guarded steps consume that the receipt does not record. The seed's own source
-// (src/v1) builds the binary every guarded step runs, and stays an invalidating input until the current seed
-// identity can be established independently of the restored binary (gunbc.plans.read_set_convergence, A1);
-// the workspace manifests, lockfile, toolchain pin and cargo configuration decide how both the seed and the
-// emitted crates are built; the native CLI's control walks read fixture roots; and .github holds the workflow
-// that is executing, including this decision's own emitted script.
-// The seed's build inputs are declared once in gunbc.seed_build_inputs (heal's scoped round reads the same
-// list); this lane adds what is its own: the fixture roots and the executing workflow tree.
 data fast_lane_fixed_input_members: List<ReadSetMember> = concat(seed_build_input_members, [
   ReadSetDir { path: "fixtures" },
   ReadSetDir { path: ".github" },
 ])
 
-// THE DECISION'S OWN IMPLEMENTATION, AND THE LAYOUT POLICY THE CHECKS READ. Running a changed decision to
-// judge whether its own change may skip is circular, so a change to any of these modules is a full run. The
-// machinery they import reaches the job only through the regenerated workflow, which .github/ already covers.
-// Named by module, so the path is the layout's (gunbc.source_layout layout_module_storage_path). A module the
-// layout cannot place is a full run in the rule and refuses emission of the step (fast_lane_decision_script),
-// so the lane switches itself off rather than miss its own implementation.
 data fast_lane_decision_implementation_modules: List<String> = [
   "v2.std.read_set",
   "gunbc.seed_build_inputs",
@@ -184,10 +129,6 @@ type FastLaneVerdict
   = FastLaneReuse
   | FastLaneFullRun { cause: FastLaneFullRunCause }
 
-// THE WHOLE IDENTITY FILE IS VALIDATED, not a line of it: exactly the digest followed by one newline, as the
-// stage step writes it, so a valid line followed by an unterminated tail is malformed. The script checks the
-// same three facts: the byte count, a single newline, and the first sha256_hex_digit_count bytes being the
-// digest -- together they leave the newline nowhere but last.
 fn fast_lane_identity_file_bytes() -> Int { sha256_hex_digit_count + 1 }
 
 fn fast_lane_identity_is_well_formed(identity_text: String) -> Bool {
@@ -196,7 +137,6 @@ fn fast_lane_identity_is_well_formed(identity_text: String) -> Bool {
     && lower_hex_64(value: substring(s: identity_text, start: 0, end: sha256_hex_digit_count))
 }
 
-// THE CONSUMER'S MAPPING: valid reuses; anything else is the full run, carrying why.
 fn fast_lane_verdict_of_validity(validity: ReadSetValidity<FastLaneDeclaredInput>) -> FastLaneVerdict {
   match validity {
     ReadSetValid => FastLaneReuse
@@ -205,10 +145,6 @@ fn fast_lane_verdict_of_validity(validity: ReadSetValidity<FastLaneDeclaredInput
   }
 }
 
-// THE DECISION. Reuse only when a unit was restored, it is complete and well formed, the decision's own
-// modules are placed, every receipt line is readable, git answered the diff, and no changed path is covered
-// by a declared input (fixed or implementation) or a recorded file, probe or directory. The order is the
-// emitted script's order.
 fn fast_lane_decide(unit: FastLaneUnitObservation, changes: ReadSetChangeObservation) -> FastLaneVerdict {
   match unit {
     FastLaneUnitAbsent => FastLaneFullRun { cause: FastLaneNoUnitRestored }
@@ -240,13 +176,6 @@ data fast_lane_layout_check_step_name: String = "Check the layout with the resto
 data fast_lane_reference_check_step_name: String = "Check marked references with the restored native CLI (fast lane)"
 data fast_lane_decision_unemittable_marker: String = "__GUNBC_FAST_LANE_DECISION_UNEMITTABLE__"
 data fast_lane_ancestor_env: String = "FAST_LANE_ANCESTOR"
-// ONE STRUCTURED CLASSIFICATION LINE per pull-request decision, so the reuse rate is countable from logs
-// without re-deriving it (grep key: a timestamped line starting `fast lane: classify -- <category>`).
-// Every category except `reuse` is a full run; a full run is never skipped. `full_stale_unit` names the
-// CORRECT decline of a unit older than a compiler-input change main gained after the located ancestor --
-// the remedy is a NEWER unit arriving sooner (save-after-native-cli, wider lookback, wait-for-base), never
-// loosening this decision; the name is chosen so nobody later reads the stale decline as a decision bug.
-// `full_indeterminate` is the fail-safe: the PR's own diff could not be computed to split own vs stale.
 data fast_lane_class_prefix: String = "fast lane: classify -- "
 data fast_lane_class_reuse: String = "reuse"
 data fast_lane_class_miss_none: String = "miss_none"
@@ -270,6 +199,7 @@ fn fast_lane_restore_step(ordinal: Int) -> Step {
     id: Present { value: materialization_restore_step_id(id_prefix: fast_lane_restore_id_prefix, ordinal: ordinal) },
     path: fast_lane_unit_path(),
     cache_key: fast_lane_restore_key(ordinal: ordinal),
+    restore_keys: Absent,
     condition: materialization_restore_chain_condition(id_prefix: fast_lane_restore_id_prefix, ordinal: ordinal)
   )
 }
@@ -284,9 +214,6 @@ fn fast_lane_restored_ancestor_template() -> String {
   })
 }
 
-// THE RECEIPT GRAMMAR AS EXTENDED REGULAR EXPRESSIONS, rendered from the kinds in v2.std.read_set. A
-// readable line starts with a kind, the separator and a character that is not `/`; an abnormal path has a
-// `.` or `..` segment, a doubled slash or a trailing slash (fast_lane_receipt_path_is_normal).
 fn fast_lane_receipt_kind_alternation() -> String {
   join(["(", join(concat(read_set_exact_kinds, [read_set_kind_dir]), "|"), ")"], "")
 }
@@ -329,8 +256,6 @@ fn fl_output(name: String, value: Node) -> Node {
 
 fn fl_say(text: String) -> Node { fl_cmd(ws: [fl_lit(t: "echo"), fl_lit(t: join(["fast lane: ", text], ""))]) }
 
-// THE STRUCTURED CLASSIFICATION LINE, emitted once per decision right before the skip output, so the reuse
-// rate is countable from the run log without re-deriving the bucket. It never changes the skip decision.
 fn fl_classify(category: String) -> Node {
   fl_cmd(ws: [fl_lit(t: "echo"), fl_lit(t: join([fast_lane_class_prefix, category], ""))])
 }
@@ -361,19 +286,6 @@ fn fl_decline_listing(cond: Node, reason: String, listing: Node, category: Strin
   )
 }
 
-// THE PR-OWN DIFF, computed only to split an input-hit decline into full_own vs full_stale_unit. It is a
-// labeling aid and nothing else, so it is strictly non-fatal: `pr-own.ok` is written only when `git diff`
-// answered, and a failure to compute it leaves the marker absent so the decline labels `full_indeterminate`
-// rather than guessing. It must never be able to turn a reuse into a full run, so it sits on a `|| true`.
-//
-// THE FORK POINT, NOT THE EVENT BASE. A pull_request run judges the merge ref (HEAD is main merged into the
-// branch), and the event's base.sha is the base branch tip from when the PR was OPENED -- it goes stale as
-// main advances. `BASE_SHA...HEAD` against that stale sha therefore diffs main's own commits in, and a
-// stale-unit decline on a plan-only PR that merely predates main churn gets labeled `full_own` (run 43826192352
-// of PR 16574, a roadmap-only change, was labeled full_own for dag/gunbc/parse_verdict_schema.dag -- a commit
-// main gained after the PR opened). The honest own-set is what the branch contributed over its fork point:
-// `git merge-base HEAD origin/main` to HEAD, where origin/main is the freshly fetched base branch. If git
-// cannot answer, or answers with no fork point, the marker stays absent and the label is `full_indeterminate`.
 fn fl_compute_pr_own(pr_own: Node, pr_own_ok: Node) -> Node {
   bash_build_or_else(
     left: bash_build_and_then(
@@ -403,11 +315,6 @@ fn fl_compute_pr_own(pr_own: Node, pr_own_ok: Node) -> Node {
   )
 }
 
-// THE CLASSIFICATION OF AN INPUT-HIT DECLINE. If the PR itself changed one of the offending paths it is
-// `full_own` (the decision is doing its job for the right reason); otherwise the offending path came only
-// from main commits after the located ancestor, so the restored unit is stale -- `full_stale_unit`, whose
-// remedy is a newer unit arriving sooner, not a looser decision. If the PR-own set was unavailable, the
-// label is `full_indeterminate` (still a full run).
 fn fl_classify_input_hit(listing: Node, pr_own: Node, pr_own_ok: Node) -> Node {
   bash_build_if_else_from_stmts(
     cond: fl_test(ws: [fl_lit(t: "-s"), pr_own_ok]),
@@ -436,9 +343,6 @@ fn fl_decline_input_hit(cond: Node, reason: String, listing: Node, pr_own: Node,
 }
 
 
-// A grep whose "no line selected" (status 1) is an answer and whose error (status 2) is not: the selected
-// lines go to `out`, and only an error fails the statement, which under `bash -e` ends the step before it can
-// write skip=true.
 fn fl_grep_into(words: List<Node>, out: Node) -> Node {
   bash_build_or_else(
     left: bash_build_with_redir_to_file(inner: fl_cmd(ws: words), path: out),
@@ -604,8 +508,6 @@ fn fast_lane_decision_script_is_renderable() -> Bool {
   fast_lane_decision_script_outcome() != Absent
 }
 
-// A DECISION MODULE THE LAYOUT CANNOT PLACE REFUSES EMISSION: the marker is not a command, so the step fails,
-// `skip` is never written, and every guarded step runs -- the rule's FastLaneImplementationUnplaceable, realized.
 fn fast_lane_decision_script() -> String {
   if length(xs: fast_lane_unplaceable_modules()) > 0 {
     fast_lane_decision_unemittable_marker
@@ -617,10 +519,6 @@ fn fast_lane_decision_script() -> String {
   }
 }
 
-// CONTINUE-ON-ERROR IS THE FAIL-CLOSED ARM, NOT A SOFTENING. `skip=true` is the script's last act; any
-// failure before it leaves the output unwritten, and every guarded step runs on `skip != 'true'`, so a
-// decision that errors is a full run and the job's verdict comes from the full path. Failing the job
-// instead would make a broken shortcut a red pull request that the full path would have judged.
 fn fast_lane_decision_step() -> Step {
   RunStep {
     name: Present { value: fast_lane_decision_step_name },
@@ -637,9 +535,6 @@ fn fast_lane_decision_step() -> Step {
   }
 }
 
-// THE GUARD OF A CLOSURE-DEPENDENT STEP: it runs unless the decision answered skip. A step that already
-// carries its own condition is left as it is -- running it on every run is the conservative reading -- and the
-// witness asserts every guarded step of the job carries exactly this guard.
 fn fast_lane_full_run_expression() -> Expression {
   NotEquals {
     left: ContextAccess { context: Steps, path: [fast_lane_decision_step_id, "outputs", fast_lane_skip_output] },
@@ -666,12 +561,6 @@ fn fast_lane_unless_reused(step: Step) -> Step {
   }
 }
 
-// THE WHOLE-TREE CHECKS A REUSED RUN STILL OWES, with the restored binary over the pull request's tree: the
-// two live-root walks the native CLI's control run carries (v1_compiler.cli_run.native_lane_runner
-// walk_population_controls and walk_reference_controls), with the same verbs and roots. The third,
-// parse-population over the live roots, is the parse-verdict reuse walk that already runs on every pull
-// request (gunbc.parse_verdict_restore parse_verdict_reuse_walk_step), reading the shared native-CLI
-// expressions. On a full run these checks are inside the emit step's control run, so these steps do not run.
 fn fast_lane_check_command(verb: String) -> String {
   parse_verdict_invocation_command(
     bin: native_cli_bin(),

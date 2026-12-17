@@ -32,8 +32,6 @@ import v2.std.witness { Holds, Violates, Witness }
 
 
 
-data source_authority_module_note: String = "Wave 2 Gate-A flip lane: v2.compiler.source_authority is the cross-tree ingest and round-trip authority (parse→normalize→resolve→serialize laws over DagSourceReadWitness / SourceRootIngest). Curated seed-linked scaffold defers full tree behavioral oracle until emitter Rc/Optional coherence (#6775) greens rustc on the closure."
-
 type DagSourceAst {
   tree: ParseTree
 }
@@ -57,10 +55,6 @@ type DagSourceReadWitness {
 
 type SourceRootIngest = FreeMonoid<DagSourceReadWitness>
 
-data source_root_coverage_note: String = "Capless closure transport (ingest-manifest-source-ref-carrier design stage 4): the manifest emitter no longer inlines Lossless source text. Every read is carried as a SourceRef row in host_source_root_closure_refs (path + source root + content hash). host_source_root_ingest stays Empty; consumers read through refs with hash verification at consumption time.
-
-manifest_inline_list_max (64) is the historical inline-text capacity boundary. Past it the INLINE carrier is refused via SourceRootManifestElided { read_count, cap } — typed, located, counted — while the closure-ref carrier still carries the full population (produced_row_count == ingest_read_count). Overflow must never render as zero rows and an empty ingest (DESIGN empty-observation narrow). At or below the cap, coverage is SourceRootCoverageComplete."
-
 data manifest_inline_list_max: Int = 64
 
 type SourceRootCoverage
@@ -78,21 +72,11 @@ type DiscoveredSourceRefsDigest
       cause: DiscoveredSourceRefsDigestUnavailableCause
     }
 
-// CLOSED (operator ruling 2026-08-04, merge requirement): population identity lives in
-// FrontierProbeDiscoveredClosure — refs and population_digest are sealed together by
-// frontier_probe_discovered_closure_seal and cannot be authored as independent halves. Host
-// manifest consumption binds receipt digest to the sealed closure in
-// frontier_probe_discovered_closure_subject_from_host_manifest before probe execution.
-
 type FrontierProbeDiscoveredClosure {
   refs: List<SourceRef>,
   population_digest: DiscoveredSourceRefsDigest,
   entry: SourceRef
 }
-
-// Closed probe-side closure carrier (operator ruling 2026-08-04): refs, population_digest, and
-// entry are one subject. population_digest is always derived from refs at seal time — never a
-// separate caller input.
 
 fn frontier_probe_discovered_closure_seal(
   refs: List<SourceRef>,
@@ -112,18 +96,6 @@ type SourceRootProvenanceCoverageReceipt {
   coverage: SourceRootCoverage
 }
 
-data source_root_coverage_arms_note: String = "THREE arms, not two, because the two producers fail for different reasons and their remedies differ. SourceRootManifestElided is the HOST emitter's refusal: a declared cap rejected the whole row list, and the fix is a bigger cap or a carrier that does not inline source text. SourceRootRowsMissing is the IN-GRAPH derivation's refusal: produced rows do not match reads with NO cap involved, which means rows were lost somewhere and the fix is finding that bug. Collapsing them would have forced the in-graph derivation to name a cap it does not have — fabricating a number to satisfy a shape (gunbc.design_argument::fail_closed). Distinct causes, distinct arms, each carrying only numbers its own producer actually knows.
-
-A fourth arm, SourceRootManifestAbsent, is the COMMITTED STUB's state: no host manifest has been supplied at this source root yet. It is not Complete (that would be a vacuous truth over zero rows, exactly the shape a witness can ride green while proving nothing), it is not RowsMissing (nothing was read, so 0 against 0 is not a shortfall), and it is not Elided (no cap rejected anything). Its remedy is different too: run the emitting gate, or order the overlay root after the stub. The stub previously said coverage_complete: false, which was fail-closed but mute about which of these four it meant."
-
-data source_root_coverage_is_complete_note: String = "A DELIBERATE one-question projection, not a dissolution back to the Bool this coproduct replaced (review 39781 raised exactly this, and the distinction is worth stating precisely).
-
-What it answers: 'is coverage complete?' — nothing else. It discards WHICH deficit occurred, and that discard is correct at its call sites, which are all ASSERTIONS: a witness asserting complete coverage needs a boolean, and inlining the same four-arm match at each of them would be four copies of one decision (gunbc.design_argument::minimize_redundancy). The predicate is the DRY form of a fact the coproduct still owns.
-
-What it is NOT: the old coverage_complete field. That was the receipt's ONLY representation of coverage, so a consumer had no way to learn the cause — the information did not exist anywhere. Now the cause is carried on the receipt, and any consumer that needs it matches SourceRootCoverage directly and gets read_count, cap, or produced_row_count. Nothing is lost; one caller-chosen question is answered.
-
-It carries no Disposition because it is not a scaffold: there is no future state in which this becomes wrong, so there is no honest dissolution trigger to declare, and inventing one would be a scaffold marker that can never fire (gunbc.design_argument::how_to_work — every scaffold lands with a named trigger, which equally means a non-scaffold must not fake one). The rule it must keep: this predicate may never become the only way to read coverage. If a consumer ever needs the reason and reaches for a Bool instead, that consumer is wrong, not this projection."
-
 fn source_root_coverage_is_complete(coverage: SourceRootCoverage) -> Bool {
   match coverage {
     SourceRootCoverageComplete => true
@@ -132,34 +104,6 @@ fn source_root_coverage_is_complete(coverage: SourceRootCoverage) -> Bool {
     SourceRootManifestAbsent => false
   }
 }
-
-// TWO CARRIERS, TWO COMPLETENESS QUESTIONS, NEITHER ANSWERING FOR THE OTHER.
-// source_root_coverage_is_complete asks whether the INLINE carrier is complete. This asks whether
-// the CLOSURE-REF carrier is, and the two differ on exactly one variant.
-//
-// SourceRootManifestElided is the host emitter reporting that a declared cap rejected the inline
-// row list (source_root_coverage_arms_note states it in those words). Past that cap the ref
-// population stays complete -- produced_row_count still equals ingest_read_count -- which the
-// manifest carrier note also states. So for a consumer that reads through refs and never touches
-// the inline text, Elided is a fact about a carrier it does not consume, and refusing on it is a
-// wrong-subject check rather than a strict one. It refused every closure over the cap regardless of
-// contents: the compiler's own closure is 107 modules against a cap of 64, so the first executed
-// seven-boundary product receipt refused at boundary 2 for a reason that had nothing to do with its
-// subject.
-//
-// WHAT THIS PREDICATE STILL REFUSES, and why the arm is narrowed rather than deleted.
-// SourceRootRowsMissing is the in-graph derivation losing rows with no cap involved -- a real
-// deficit for either carrier. SourceRootManifestAbsent is the committed stub, where nothing has
-// been supplied at all; admitting it would be a vacuous truth over zero rows. Deleting the coverage
-// arm outright would LOOK safe, because source_root_closure_ref_transport_complete independently
-// catches RowsMissing (its produced_row_count == ingest_read_count clause is exactly that variant's
-// negation) -- but that makes the guarantee incidental to arm ORDER, and a later reorder would walk
-// a real deficit through. A replacement preserves every required refusal or it has erased a
-// correctness distinction (operator ruling, smart-ram-730, 2026-08-21).
-//
-// WHY IT LIVES HERE and not as an inline match in the driver: the coverage coproduct is this
-// module's, so a second unnamed answer to its completeness question authored at a call site would
-// be exactly the nicknaming this repository consolidates later at cost.
 
 fn source_root_ref_transport_coverage_admits(coverage: SourceRootCoverage) -> Bool {
   match coverage {
@@ -179,8 +123,6 @@ fn source_root_closure_ref_transport_complete(
     && (length(xs: refs) == receipt.ingest_read_count)
 }
 
-// Positive ingest_read_count requires produced_row_count and closure-ref population to match —
-// never zero rows with a positive read count (pre-capless empty-observation narrow).
 fn source_root_overflow_never_empty_population_holds(
   receipt: SourceRootProvenanceCoverageReceipt,
   refs: List<SourceRef>
@@ -198,28 +140,11 @@ type SourceIrArtifactProvenance {
   span_index: SpanIndex
 }
 
-data source_ref_authority_note: String = "Stage 0 of docs/plans/ingest-manifest-source-ref-carrier-design.md §6: the typed reference to a STORAGE REALIZATION. Declared here, with the path⇄module binding authority, because both the ingest-manifest rows and the later Phase-3 host-effect boundary must consume ONE spelling — established before it has two consumers rather than reconciled after them (gunbc.design_argument::single_authority).
-
-What it names is deliberately NOT a module. A manifest row is a host-boundary artifact about files the host read, and only host boundaries project paths, so a path-shaped ref is correct exactly there; module identity, where one exists, is the DERIVED fact ModuleStorageBinding already owns and is JOINED to a ref, never fused into it. A ModuleRef | FileRef coproduct was rejected for that reason: it would fuse the two facts this lane exists to keep apart (parent ruling 2026-07-19).
-
-This is a TYPE DECLARATION ONLY. The effect-boundary enforcement that makes bare-string file dependencies unwritable is Phase 3 and does not land here."
-
-data source_ref_no_fidelity_note: String = "SourceRef carries NO DecodeFidelity field, and that is a modeling decision rather than an omission. Fidelity is a property of a DECODE — how faithfully bytes became a value — and it already has a single authority in Medium<R> { carried, fidelity } (dag/extdeps/communication/medium.dag). A ref decodes nothing; it names a location. A fidelity ON the ref would therefore assert how faithfully something decodes BEFORE any read established it (gunbc.design_argument::fail_closed fabricated plausible output), and would stand a second fidelity authority beside Medium's (gunbc.design_argument::single_authority).
-
-The requirement that a row declare its fidelity is real and is ALREADY SATISFIED: DagSourceReadWitness holds source: Medium<String>, which carries it. The constraint this places on the later carrier migration — the stage-4 read-through must return Medium<String>, never a bare String, or the Lossless boundary silently goes undeclared — is recorded as named constraint C1 in the design note, because that failure produces nothing red at the diff."
-
-data source_ref_seed_homonym_note: String = "NAME COLLISION, deliberate and marked. src/v1/01_tokenize.dag:53 declares a DIFFERENT type also called SourceRef — a tokenizer input handle { file, text, source_chars } that CARRIES the source bytes. The two are inverted on the exact axis this type turns on: that one contains the source, this one exists precisely so rows do not.
-
-The seed's use is itself the nickname violation (a ref that carries everything references nothing), so the correct name goes to the correct use rather than the correct use being renamed around a misnomer — renaming here would invert which use is authoritative and fork this spelling from the design docs' at the moment of declaration (gunbc.design_argument::single_authority; parent ruling 2026-07-19). No hard collision exists: the two resolve by subtree, and the fork-prevention wall keys on identical variant payloads, which two differently-shaped records do not trigger.
-
-dissolve-on: the v1 tokenizer being next touched or deleted, at which point the seed's type is renamed to SourceBuffer — the honest name for a thing holding bytes. The v1_delete milestone discharges this naturally. The note is homed HERE rather than in src/v1/01_tokenize.dag so that an inert marker costs zero touches on a load-bearing v1 pipeline stage, and anyone about to collide with the name finds it by grepping the name itself."
-
 type SourceStorageIdentity {
   path: String
   source_root: SourceRootRef
 }
 
-// Storage realization identity for a manifest SourceRef row: path plus source_root only. Content hash is a separate observation layered on SourceRef. Closure population uniqueness is enforced at storage identity; two rows sharing storage but disagreeing on content_hash is a typed storage-hash conflict, not two valid refs.
 type SourceRef {
   path: String
   source_root: SourceRootRef
@@ -405,12 +330,6 @@ fn source_storage_hash_conflict_in_list(refs: List<SourceRef>) -> Bool {
   )
 }
 
-// Selection-grain placeholder hash for declared SourceRef rows
-// (docs/plans/declared-source-ref-selection-design.md §7): content-hash-as-selection-key belongs to
-// the resolve-cost lane, not this task. Rows carry the field for shape compatibility with the
-// eventual pinned authority; selection today keys on storage path resolved through
-// ModuleStorageIndex only.
-
 fn source_ref_path(ref: SourceRef) -> String {
   ref.path
 }
@@ -462,8 +381,6 @@ fn source_ref_list_has_duplicate(refs: List<SourceRef>) -> Bool {
     }
   )
 }
-
-data module_storage_binding_authority_note: String = "Phase 1 of docs/plans/module-identity-storage-binding-design.md §2: a module is a node (containment subtree); a file is ONE storage realization of module content (gunbc.design_argument::minimize_redundancy Realization). The path⇄module binding is therefore DERIVED at parse — the compiler parsed the files and knows which modules came out — never authored. This is the single home for that fact. It once shared the job with 27 hand-authored FrontierQualifiedModuleBinding rows in the self-host frontier module, kept in step by a standing parity witness; those rows and that witness are deleted with the frontier roster, so the duality this sentence used to describe as an interim is closed and the host-side build_module_path_index is now the only other projection. Task 4 repointed the host producer through v1_compiler_parse (src/v1/stage0/src/module_path_index); DeclarationScanned deleted. Scope is the LIVE 1:1 binding the tree enforces today; many-to-many (fragment identity/order, several-modules-one-file) is a NAMED DEFERRAL until a consumer prices it (gunbc.design_argument::how_to_work), never a silent assumption. What lands now is the provenance coproduct, so zero-file produced modules are representable honestly rather than pretending they came from parse."
 
 type ModuleStorageProvenance
   = ParsedFromSource { artifact: Artifact, span_index: SpanIndex }
@@ -676,25 +593,6 @@ fn module_storage_binding_from_provenance(
   }
 }
 
-// The name-derivation refusal FORWARDS the derivation's own diagnostics unchanged rather than
-// substituting a port-level source_authority_diagnostic. Substituting would satisfy 'typed' while
-// destroying 'located' (gunbc.design_argument::fail_closed requires both): qualified_name_from_module_node reports at the offending
-// node, whereas source_authority_port locates only the stage. Dropping that is the same loss of
-// signal the silent-drop arm caused, one tier milder — the caller learns THAT a module name failed
-// but not WHERE. This also keeps the authority path identical to the sibling arm in
-// v2.compiler.program_assembly, so one derivation failure does not produce two different
-// diagnostics depending on which entry point ran.
-
-// prepare_grammar is hoisted ABOVE the fold, exactly as v2.compiler.program_assembly does
-// (program_assembly_prepare_once_note): the grammar is well-formed-checked, validated, and
-// FIRST/nullable-analyzed ONCE per ingest, then parse_module_prepared reuses the PreparedGrammar
-// for every read. Deriving the binding over a K-module ingest therefore validates the grammar once,
-// not K times — the recompute-per-module cost this dissolves (gunbc.design_argument::how_to_work bare-minimum cost: a proven
-// cost-shape defect is always fixed, and 'K is small here' is not a time-stable fact — K becomes
-// the whole tree once the projections replace the hand tables). Empty ingest is guarded so it never
-// pays the one-time prepare for zero reads, and an invalid grammar fails the whole derivation
-// before any read is parsed, carrying the validation diagnostic — never a per-read silent skip.
-
 fn module_storage_binding_from_parse_artifact(
   artifact: ParseArtifact,
   source_read: DagSourceReadWitness
@@ -767,7 +665,6 @@ fn module_storage_binding_from_read_with_model(
   }
 }
 
-// gunbc.design_argument::fail_closed — a failure arm REFUSES, never widens. A read whose module name cannot be derived is a located refusal, NOT a dropped binding: the pre-Phase-1 derivation in v2.compiler.program_assembly kept the root and left the index unchanged on Rejected, so a module that failed name extraction became silently invisible to every downstream lookup (an absorbing fallback in drop form — the deficit's frequency zeroed by construction). Duplicate module within the index is likewise a typed refusal here: it is the modeled form of the host panic at src/v1/stage0/src/cli_run.rs module_path_collision_panic_message, so the live 1:1 binding is enforced by the model rather than incidentally by a Rust panic.
 fn module_storage_binding_module(binding: ModuleStorageBinding) -> QualifiedName {
   binding.module
 }
@@ -775,14 +672,6 @@ fn module_storage_binding_module(binding: ModuleStorageBinding) -> QualifiedName
 fn module_storage_binding_module_dotted(binding: ModuleStorageBinding) -> String {
   qualified_name_to_dotted_string(qn: binding.module)
 }
-
-// Module identity compares STRUCTURALLY on QualifiedName (= FreeMonoid<Symbol>), never through a
-// rendered dotted string. Routing identity through qualified_name_to_dotted_string would allocate
-// two strings per comparison — n per insert, so n^2 string builds over an ingest — to answer a
-// question the symbol list already answers, and it would make a rendering function load-bearing for
-// identity (gunbc.design_argument::how_to_work bare-minimum cost; gunbc.design_argument::single_authority the dotted form is a projection FOR DISPLAY, not the identity
-// authority). The hand-rolled qualified_name_eq was already dissolved into structural == when
-// QualifiedName became a FreeMonoid alias; this reuses that, it does not re-mint it.
 
 fn module_storage_index_contains_module(
   index: ModuleStorageIndex,
@@ -892,13 +781,6 @@ fn module_storage_bindings_from_ingest(
   )
 }
 
-// The zero-file case, representable by construction (gunbc.design_argument::minimize_redundancy): the body producer already creates modules
-// with no file at all, which is the standing proof that identity cannot be the path.
-// ProducedByBehavior carries the producing behavior instead of an artifact, so such a module enters
-// the binding table honestly rather than being excluded (today
-// source_ir_artifact_provenance_from_model rejects every non-SourceFile artifact, so produced
-// modules cannot enter provenance at all).
-
 fn module_storage_produced_binding(
   module: QualifiedName,
   producer: Symbol,
@@ -935,19 +817,6 @@ fn module_storage_binding_file_path(binding: ModuleStorageBinding) -> Optional<S
       optional_absent()
   }
 }
-
-// THE BINDING TABLE'S ONLY PRODUCER IS THE IN-GRAPH DERIVATION, module_storage_bindings_from_ingest: it
-// parses each module of an ingest and records module, path and provenance -- deliberately no source
-// text, which is why this carrier differs from SourceRootIngest. The host manifest emitter that once
-// supplied the same rows from a whole-repository walk is deleted by the source layout cutover
-// (gunbc.plans.source_layout_authority (deleted 2026-11-08)): a module's file is decided by its name and the layout rule
-// (v2.cli.repository_layout), and a driver acquires only the modules it requests, so no walk exists to
-// enumerate paths and no second supply remains to be reconciled with the derivation.
-
-// Both requested directions are queries against ONE table (design gunbc.design_argument::minimize_redundancy). file → graph region: given a
-// path, the module parsed from it. module → file(s): given a module reference, its current storage
-// — needed ONLY at host boundaries; user code and tool .dag reference modules and never see paths.
-// A produced module answers Absent for storage, which is a real answer, not a miss.
 
 fn module_storage_module_for_path(
   index: ModuleStorageIndex,
@@ -1114,14 +983,6 @@ fn source_ast_equal_witness(
   }
 }
 
-// THE PROJECTION OUT OF THE SEALED CARRIER, WHICH THIS CALL SITE OWED SINCE BL-1.
-// `NormalizedTree` was an alias for `Node` until BL-1 sealed it into a sole-constructor record so
-// that wrapper-retention evidence could not reach resolve as a bare `Node`. Sealing it made
-// `NormalizedDagSourceAst.tree` a carrier rather than a node, and `source_authority_node_equal`
-// asks for nodes. The neighbouring `source_ast_equal_witness` reads correctly only because
-// `DagSourceAst.tree` is a `ParseTree`, still an alias -- so the two sites look identical and are
-// not. `.root` is `v2.compiler.normalized_tree`'s own projection out of the carrier, the same one
-// `normalized_tree_roots_to_nodes` uses.
 fn normalized_source_ast_equal_witness(
   original: NormalizedDagSourceAst,
   reparsed: NormalizedDagSourceAst
@@ -1376,18 +1237,6 @@ fn source_authority_round_trip(
   )
 }
 
-// ---- the storage rule (gunbc.plans.source_layout_authority (deleted 2026-11-08), R5) --------------------------------
-//
-// THE ONE FACT THAT MAPS A MODULE NAME TO ITS FILE. Module `a.b.c` lives at `<root(a)>/b/c.dag`:
-// the namespace root decides which tree holds it and whether the top segment is part of the
-// relative path (the v2 tree elides `v2`, every other tree keeps its namespace as the first
-// directory). Paths follow names, never the reverse. The rule is expressed over a LOGICAL tree
-// (SourceRootRef) and a relative path and never over a host path, so a storage binding supplies the
-// host directory and nothing here knows it. The repository's own roots are POLICY and arrive as a
-// SourceStorageLayout value at the entry boundary; this module imports no repository fact.
-// `namespace_rows` are the namespace rows (gunbc.source_layout_namespaces) in their order; the one membership
-// read over them (v2.std.cross_tree.import_model namespace_declared) is asked by the storage lookup per
-// candidate and by the population enumeration per listed module.
 type StorageNamespaceRoot {
   namespace: String
   tree: SourceRootRef
@@ -1415,10 +1264,6 @@ fn source_storage_layout(
   }
 }
 
-// A LEDGER NAMESPACE WHOSE ROSTER MODULE HAS NO FILE (gunbc.source_layout LayoutDerivedRoster is the
-// repository's policy; the rule is below). The rows live one per module directly under
-// `row_namespace`, and `<row_namespace>.roster` is the list of them, derived by acquisition from the
-// sibling modules that declare a `row_type` row under their own stem.
 type StorageDerivedRoster {
   row_namespace: String
   row_type: String
@@ -1444,12 +1289,6 @@ fn module_file_relative_path(segments: List<String>) -> String {
   concat(join(segments, "/"), ".dag")
 }
 
-// A SEGMENT IS A MODULE-SYNTAX IDENTIFIER, decided by the alphabet the tokenizer lexes an identifier
-// with (v2.compiler.tokenize char_in_class), never by a second list here. The path rule joins segments
-// with `/`, so a segment admitted with a separator in it would derive the file of a different name
-// (`a/b` and `a.b` would both be stored at a/b.dag) and a name would stop being the key of its file.
-// Refusing every non-identifier segment before any path is derived makes the name-to-path map
-// injective over the names it accepts, and a derived path stays beneath its tree.
 fn module_name_segment_is_identifier(segment: String) -> Bool {
   let scalars = unicode_scalar_unfold(s: segment)
   match string_head(s: scalars) {
@@ -1475,15 +1314,7 @@ fn segment_count(segments: List<String>) -> Int {
   fold_list(xs: segments, empty: 0, cons: fn(n, segment) { n + 1 })
 }
 
-// The file a module name is stored at. A name is a nonempty dotted sequence of identifier segments;
-// anything else is refused with its cause, before any path is derived. The namespace a layout elides is a directory that does
-// not exist, so a name made of only that namespace has no file.
 fn module_file(layout: SourceStorageLayout, name: String) -> ModuleFileDerivation {
-  // The carrier is host text, so the home is the host-text split: everything downstream of this line --
-  // `module_file_relative_path`, `repository_path_of_module_file` -- composes these segments with the host joins.
-  // The structural `v2.std.text.string_split` compiles here and then answers differently; that measurement, and
-  // why a bare `split` has no bindable home, is recorded on the recurring-failure-mode row
-  // `a_structural_pattern_walk_over_host_text_is_admitted_with_no_unfold`. Full path, and no import.
   let segments = std.host_text.string_split_on(s: name, delimiter: ".")
   if name == "" || module_name_has_non_identifier_segment(segments: segments) {
     ModuleNameUnderivable { name: name, cause: "a module name is a nonempty dotted sequence of identifier segments (letters, digits and underscore, not starting with a digit)" }
@@ -1512,11 +1343,6 @@ fn source_root_ref_label(tree: SourceRootRef) -> String {
   }
 }
 
-// The module name a file's position implies: the inverse of module_file, derived from the same
-// rows. A path that is not a `.dag` file has no name. The caller compares module_file of the
-// derived name with the file to decide whether the file is at its rule position; a position the
-// rule cannot reach (a case-folded segment, a stem with a dot) therefore compares unequal rather
-// than being silently normalised.
 type ModuleNameForFile
   = ModuleNameDerived { name: String }
   | ModuleFileNotNamed { file: ModuleFileRef, cause: String }
@@ -1537,35 +1363,6 @@ fn module_name_for_file(layout: SourceStorageLayout, file: ModuleFileRef) -> Mod
   }
 }
 
-// ---- derived roster modules -------------------------------------------------------------
-//
-// ONE RULE FOR EVERY ONE-ROW-PER-FILE LEDGER. The rows are the authority for the ledger's membership;
-// a hand-appended list of them is a second authoring of the same fact, and a list written to disk
-// is a second authority beside the rows (gunbc.design_argument::single_authority). So the roster is a module with no file,
-// and its text is a function of the sibling modules alone:
-//
-//   module    <row_namespace>.roster
-//   members   every module directly under <row_namespace> that declares `data <stem>: <row_type> =`
-//             under its own file stem; a helper module beside the rows declares none and is not one
-//   order     the sorted stems, which are the declaration names
-//   value     `data <last segment of row_namespace>_roster: List<row_type> = [ <members> ]`
-//
-// Names and order are DERIVED from the namespace and the listing, never declared per ledger: the
-// policy row carries only what cannot be derived (which namespaces are ledgers, which type selects a
-// row). The v1 seed realizes the same contract in v1_compiler.cli_run.derived_row_roster
-// (DERIVED_ROW_ROSTERS) and is the regression oracle for this rule, not its specification.
-//
-// TWO REFUSALS, BOTH CORRECTIONS OF A SILENT SEED ARM. A sibling that declares a `row_type` row under
-// a name other than its stem is refused here, located (DerivedRosterRowMisplaced): the seed drops such
-// a row from the list and leaves its discovery to an off-path parse join, so natively it would simply
-// vanish. And the reading of a declaration line tolerates the spacing the formatter may write around
-// `:` and `=`, where the seed matched one exact spelling of the line.
-//
-// THE SELECTION READS DECLARATION LINES, NOT THE PARSE, and that is named rather than hidden: it is
-// discovery over the source text, exact for the formatter's one-line `data` head, and a head split
-// across lines is not seen. Its next rung is declaration introspection that BINDS a discovered data
-// declaration as a typed value (gunbc.guarantee_stall.roster_re_enumerates_its_own_rows_stall), at
-// which point no roster module is needed at all and this section deletes.
 fn derived_roster_stem() -> String {
   "roster"
 }
@@ -1585,7 +1382,6 @@ fn derived_roster_declaration(roster: StorageDerivedRoster) -> String {
   concat(derived_roster_namespace_leaf(roster: roster), "_", derived_roster_stem())
 }
 
-// The ledger whose roster `module` is, if it is one.
 fn derived_roster_named(layout: SourceStorageLayout, module: String) -> Optional<StorageDerivedRoster> {
   list_find_first(xs: layout.derived_rosters, predicate: fn(r) { derived_roster_module(roster: r) == module })
 }
@@ -1594,8 +1390,6 @@ fn derived_roster_row_module(roster: StorageDerivedRoster, stem: String) -> Stri
   concat(roster.row_namespace, ".", stem)
 }
 
-// The ledger `module` is a sibling of, if it is one: a module directly under a roster's row namespace,
-// other than the roster itself. Its bytes are an input of that roster's derivation.
 fn derived_roster_sibling_of(layout: SourceStorageLayout, module: String) -> Optional<StorageDerivedRoster> {
   list_find_first(xs: layout.derived_rosters, predicate: fn(r) {
     let prefix = concat(r.row_namespace, ".")
@@ -1605,8 +1399,6 @@ fn derived_roster_sibling_of(layout: SourceStorageLayout, module: String) -> Opt
   })
 }
 
-// One sibling of a roster: a module directly under the row namespace, by its file stem, with the bytes
-// acquisition read for it.
 type DerivedRosterSibling {
   stem: String
   content: String
@@ -1616,7 +1408,6 @@ type DerivedRosterSelection
   = DerivedRosterSelected { members: List<String> }
   | DerivedRosterRowMisplaced { stem: String, declared: String }
 
-// The declaration a line heads, when the line is a `data` head declaring a value of `row_type`.
 fn derived_roster_line_row(line: String, row_type: String) -> Optional<String> {
   if !line.starts_with(prefix: "data ") {
     optional_absent()
@@ -1639,7 +1430,6 @@ fn derived_roster_line_row(line: String, row_type: String) -> Optional<String> {
   }
 }
 
-// Every `row_type` row a sibling declares, by declaration name, in source order.
 fn derived_roster_sibling_rows(content: String, row_type: String) -> List<String> {
   fold_list(xs: split(s: content, delimiter: "\n"), empty: [], cons: fn(acc, line) {
     match derived_roster_line_row(line: line, row_type: row_type) {
@@ -1675,8 +1465,6 @@ fn derived_roster_select_sibling(acc: DerivedRosterSelectAcc, sibling: DerivedRo
   }
 }
 
-// THE MEMBERSHIP: the siblings that declare a row under their own stem, sorted by stem. The siblings
-// arrive in any order; the roster's order is the rule's, never the listing's.
 fn derived_roster_select(roster: StorageDerivedRoster, siblings: List<DerivedRosterSibling>) -> DerivedRosterSelection {
   let selected = fold_list(
     xs: siblings,
@@ -1689,17 +1477,9 @@ fn derived_roster_select(roster: StorageDerivedRoster, siblings: List<DerivedRos
   }
 }
 
-// THE ROSTER MODULE'S TEXT over its sorted members. The bytes are the seed's render_roster's, so a
-// consumer that reads the derived module natively and one that reads it through the seed compile one
-// module, and the positive control (v2.test.claim.derived_roster_seed_agreement) compares the two.
 fn derived_roster_text(roster: StorageDerivedRoster, members: List<String>) -> String {
   let header = join([
     concat("module ", derived_roster_module(roster: roster)),
-    "",
-    concat("// DERIVED from sibling files declaring a ", roster.row_type, " row under their own stem. Do not"),
-    "// hand-edit. Membership is the directory filtered by declared type; order is the sorted",
-    "// filename stem, which is the declaration name. An append is a new file in this",
-    "// directory, never an edit here.",
     "",
     "import std.types { List }",
     concat("import ", roster.row_namespace, " { ", roster.row_type, " }"),
@@ -1717,9 +1497,6 @@ fn derived_roster_text(roster: StorageDerivedRoster, members: List<String>) -> S
   )
 }
 
-// The ASCII case fold of a name or path, the key two names collide under on a case-insensitive
-// filesystem. Only ASCII letters fold: a non-ASCII byte string compares as itself, so two names
-// that differ only in a non-ASCII case are not claimed to collide.
 fn ascii_case_fold_from(s: String, at: Int, acc: List<String>) -> List<String> {
   if at >= string_length(s: s) {
     acc
@@ -1737,27 +1514,6 @@ fn ascii_case_fold(s: String) -> String {
   join(ascii_case_fold_from(s: s, at: 0, acc: []), "")
 }
 
-// ---- lookup by name -------------------------------------------------------------------
-//
-// A QUALIFIED REFERENCE IS SPLIT INTO MODULE AND MEMBER BY PROBING PREFIXES, LONGEST FIRST, and each
-// probe is one exact read whose answer is tri-state: the file is present, the file is absent, or
-// the read was refused (unreadable, the wrong kind, a transport failure). Only absence falls back to
-// a shorter prefix. A refusal is NOT absence: treating an unreadable file as absent would let the
-// shorter prefix answer for a module that exists, which is the silent widening gunbc.design_argument::fail_closed
-// forbids. No candidate present is an unknown module, never a guess.
-//
-// The lookup is two steps a driver alternates, so the READ SET is exactly the probes it asked for:
-// reference_next_read names the next file to read, reference_after_probe consumes the answer. The
-// driver that reads through a bound filesystem handler is effectful; resolve_reference_over runs the
-// same two steps over a supplied observation and is the control for the decision itself.
-//
-// The cross-tree verdict (v2.std.cross_tree.import_model cross_tree_import_admitted) is decided HERE,
-// before the read, because a candidate's tree and namespace are known from its name alone. Admission requires
-// both namespaces to have a row in the layout, and there is no direction: a crossing between two declared
-// namespaces is admitted either way, and an importer whose namespace has no row is refused without the
-// candidate being read. A cross-tree CANDIDATE whose namespace has no row is skipped, not refused:
-// longest-first probing asks `v2.std.text.String` (namespace `v2.std.text`, a module, not a row)
-// before `v2.std.text`, and no module is stored in a namespace with no row.
 type ModuleFileProbe
   = ModuleFilePresent { file: ModuleFileRef, content: String }
   | ModuleFileAbsent { file: ModuleFileRef }
@@ -1773,7 +1529,6 @@ fn prefix_accumulate(acc: PrefixAccumulator, segment: String) -> PrefixAccumulat
   PrefixAccumulator { names: list_snoc_item(xs: acc.names, item: next), current: next }
 }
 
-// The dotted prefixes of a reference, longest first: `a.b.c` -> a.b.c, a.b, a.
 fn reference_prefixes(reference: String) -> List<String> {
   list_reverse(xs: fold_list(
     xs: split(s: reference, delimiter: "."),
@@ -1804,7 +1559,6 @@ fn storage_cross_tree_verdict(layout: SourceStorageLayout, from_tree: SourceRoot
   )
 }
 
-// A cross-tree candidate in a namespace with no row names no stored module (see above).
 fn storage_candidate_unstorable(layout: SourceStorageLayout, from_tree: SourceRootRef, module: String, file: ModuleFileRef) -> Bool {
   !source_root_ref_eq(a: from_tree, b: file.tree) && !namespace_declared(rows: layout.namespace_rows, namespace: module_namespace(name: module))
 }
@@ -1823,8 +1577,6 @@ fn reference_next_read_derived(
   }
 }
 
-// The next file to read: the first remaining candidate that has a file at all. A candidate with no
-// file (a namespace the layout elides, such as `v2` alone) is skipped, because it names a directory.
 fn reference_next_read(
   layout: SourceStorageLayout,
   from_tree: SourceRootRef,
@@ -1861,7 +1613,6 @@ type ReferenceAdvance
   = ReferenceDecided { lookup: ReferenceLookup }
   | ReferenceContinue { rest: List<String> }
 
-// The member of a reference once its module is known: the segments after the module's own.
 fn reference_member(reference: String, module: String) -> String {
   let consumed = segment_count(segments: split(s: module, delimiter: "."))
   join(skip(xs: split(s: reference, delimiter: "."), n: consumed), ".")
@@ -1906,8 +1657,6 @@ fn module_file_probe_file(probe: ModuleFileProbe) -> ModuleFileRef {
   }
 }
 
-// What a supplied observation says about one file. A file the observation does not mention is
-// absent, which is what a storage binding answers for a path that is not there.
 fn observed_probe_of(observed: List<ModuleFileProbe>, file: ModuleFileRef) -> ModuleFileProbe {
   match list_find_first(xs: observed, predicate: fn(probe) { module_file_ref_eq(a: module_file_probe_file(probe: probe), b: file) }) {
     Present { value: probe } => probe
@@ -1937,7 +1686,6 @@ fn resolve_reference_from(
   }
 }
 
-// The lookup run over a supplied observation: the decision procedure, without the reads.
 fn resolve_reference_over(
   reader: ModuleHeaderReader,
   layout: SourceStorageLayout,
@@ -1957,25 +1705,6 @@ fn resolve_reference_over(
   )
 }
 
-// ---- the layout check -----------------------------------------------------------------
-//
-// ONE MODE: HOLD OR REFUSE. The check is a pure fold over three supplied values -- the storage
-// layout, the namespace rows the repository declares, and the header (location and `module` line)
-// of every governed `.dag` file. The population is enumerated by the native CLI through the bound
-// filesystem handler; nothing here reads, and the check reads headers, never bodies. Every refusal is typed and located, and the verdict carries all
-// of them: a line stopped is analyzed whole.
-//
-// A namespace row is a namespace that DIRECTLY contains modules; its ancestors are derived and carry
-// no row. The rows are checked as an identity join in both directions -- a file in a namespace with
-// no row is UndeclaredNamespace, a row whose namespace holds no module is NamespaceRowWithoutModules
-// -- never a count, so a swap of one namespace for another cannot pass.
-//
-// Whether a file is generated is NOT a fact of the layout: `gunbc.generated_artifact_registry` is that
-// fact's single authority, and this check neither reads nor restates it -- a generated module is held
-// to its rule position like any other. The registry's converse obligation (a registered `.dag`
-// artifact's producer declares the module its registered location is the rule position of) is
-// owned beside the registry, not here, so the compiler's own CLI closure does not reach the fleet
-// hosts and plans the registry enumerates.
 type LayoutFileHeader {
   file: ModuleFileRef
   declared: ModuleHeaderRead
@@ -1995,7 +1724,6 @@ type LayoutVerdict
   = LayoutHolds
   | LayoutRefused { refusals: List<LayoutRefusal> }
 
-// The namespace a module name lives in: the name without its last segment.
 fn module_namespace(name: String) -> String {
   let segments = split(s: name, delimiter: ".")
   join(take_segments(segments: segments, n: segment_count(segments: segments) - 1), ".")
@@ -2032,7 +1760,6 @@ fn text_set_has(set: Map<String, Bool>, name: String) -> Bool {
   }
 }
 
-// A header's refusals other than the duplicate and registry joins, which look across headers.
 fn header_position_refusals(layout: SourceStorageLayout, namespaces: Map<String, Bool>, header: LayoutFileHeader) -> List<LayoutRefusal> {
   match module_name_for_file(layout: layout, file: header.file) {
     ModuleFileNotNamed { file: file, cause: cause } => [FileNotNamed { file: file, cause: cause }]
@@ -2075,8 +1802,6 @@ fn no_refusals() -> List<LayoutRefusal> {
   []
 }
 
-// Folded from the last header to the first, each header's few refusals joined ahead of the rest, so the
-// refusals come out in the headers' order at the cost of the population and not its square.
 fn headers_position_refusals(layout: SourceStorageLayout, namespaces: Map<String, Bool>, headers: List<LayoutFileHeader>) -> List<LayoutRefusal> {
   fold_list(
     xs: list_reverse(xs: headers),
@@ -2085,11 +1810,6 @@ fn headers_position_refusals(layout: SourceStorageLayout, namespaces: Map<String
   )
 }
 
-// The headers grouped by the ASCII case fold of the module they declare: two files declaring one
-// module, or modules differing only by case (which collide on a case-insensitive filesystem), land
-// in one group. Both lists are built by prepending, so the grouping costs the size of the population
-// and not its square; `order` and each group's members therefore run newest first, and the readers
-// restore the order the headers came in.
 type DeclaredGroups {
   order: List<String>
   members: Map<String, List<LayoutFileHeader>>
@@ -2143,7 +1863,6 @@ fn headers_duplicate_refusals(headers: List<LayoutFileHeader>) -> List<LayoutRef
   )
 }
 
-// The namespaces the observed files actually occupy, by position.
 fn occupied_namespaces(layout: SourceStorageLayout, headers: List<LayoutFileHeader>) -> Map<String, Bool> {
   fold_list(
     xs: headers,
@@ -2157,7 +1876,6 @@ fn occupied_namespaces(layout: SourceStorageLayout, headers: List<LayoutFileHead
   )
 }
 
-// One refusal per declared row no file occupies, in the rows' order.
 fn namespace_row_refusals(occupied: Map<String, Bool>, namespaces: List<String>) -> List<LayoutRefusal> {
   list_map(
     xs: filter(xs: namespaces, predicate: fn(namespace) { text_set_has(set: occupied, name: namespace) == false }),
@@ -2193,11 +1911,6 @@ fn layout_check(
   }
 }
 
-// ---- rendering the verdict ------------------------------------------------------------
-//
-// One line per refusal and none capped: the verdict carries all of them so a line stopped is analyzed
-// whole, and each line names the file by its tree and path (module_file_key) so the author can act on
-// it where it is.
 fn layout_refusal_text(refusal: LayoutRefusal) -> String {
   match refusal {
     UndeclaredNamespace { file: file, namespace: namespace } =>

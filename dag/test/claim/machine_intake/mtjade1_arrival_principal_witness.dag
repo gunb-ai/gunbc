@@ -1,8 +1,8 @@
 module test.claim.machine_intake.mtjade1_arrival_principal_witness
 
-import std.logic { Bool }
 import std.types { List, NonEmptyStr, String }
-import std.durable_exclusive_hold { DurableHoldOwnerRef }
+import std.durable_exclusive_hold { DurableHoldOwnerRef, hold_fence_of, DurableHoldRef }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
 import gunbc.machine_intake.arrival_subject {
   arrival_converge_subject_options, admit_arrival_subject,
   ArrivalSubjectInPopulation, ArrivalSubjectUnknown, ArrivalSubjectIsManagedHostExecutorConfusion,
@@ -62,8 +62,6 @@ fn selected_approved(s: AuthorizationPatternSelection) -> Bool {
   }
 }
 
-// THE PROJECTION IS THE POPULATION. srv15 joined it with its own row and grant, and mtjade1 is still first in
-// the order the rows are authored in -- nothing about srv15's arrival reorders or displaces mtjade1.
 test fn w_arrival_options_are_the_population_projection() -> Bool {
   arrival_converge_subject_options() == ["mtjade1", "srv15"]
 }
@@ -156,6 +154,7 @@ fn fixture_acquired_slot() -> ArrivalArchiveSlotAcquire {
           slot_key: "arrival:mtjade1" as NonEmptyStr,
           owner: "arrival-principal-witness" as DurableHoldOwnerRef,
           generation: cas_generation_first(),
+          acquisition_fence: hold_fence_of(hold: file_hold_ref(root: "arrival-principal-witness-store" as NonEmptyStr, slot_key: "arrival:mtjade1" as NonEmptyStr), generation: cas_generation_first()),
         ),
       }
     _ => ArrivalArchiveSlotAcquireRefused { cause: "fixture subject was not admitted" as NonEmptyStr }
@@ -207,12 +206,6 @@ test fn w_bound_principal_selects_federated_scoped_grant() -> Bool {
     }
 }
 
-// THE WET DOOR, WIRED (PXE 1d-b): the unobserved-world stub is GONE. The door composes the live
-// reads over the evidence store and folds via converge_arrival_through_bmc_secure, which STOPS at
-// PriorLifeBoundary with the typed no-carriers cause; BmcSecure is not established this run and
-// the receipt says 'stopped at the boundary, not converged' beside a DissolutionCondition naming
-// PXE 1d-c. That composition, its refusal shapes and its real-input positive controls are
-// witnessed over supplied captures in test/claim/machine_intake/arrival_run_wet_witness.dag.
 test fn w_wet_door_refuses_unobserved_prior_life_world() -> Bool {
   true
 }

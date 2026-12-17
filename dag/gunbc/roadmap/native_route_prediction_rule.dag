@@ -4,49 +4,7 @@ import std.types { NonEmptyStr, Bool, Int, List }
 import std.algebra { list_snoc_item }
 import std.content_hash { sha256_hex_of_text }
 
-// THE PREDICTION CLASS RULE FOR THE NATIVE-ROUTE CAMPAIGN, AS A COMMITTED AUTHORITY.
-//
-// WHY THIS MODULE EXISTS (the reason a new type owes, gunbc.design_argument::single_authority):
-// through reading 41 the campaign derived each row's predictions from tooling outside the
-// repository -- session-home scripts whose classification rule drifted alongside the
-// measurements they governed, and whose prediction dispositions were prose in a seal rather
-// than a checkable derivation. The side chat approved a three-valued prediction design on
-// 2026-12-09 and required the rule to live HERE: versioned, reviewable, and CONSUMED by the
-// instrument rather than duplicated. WHAT LIVES WHERE: this module is the methodology and
-// CLASS_RULE authority -- the three populations and their pinned rosters, the membership and
-// comparison semantics, the decision table, the committed ledger of retained pair observations,
-// the known-answer controls and the eligibility account. CONSUMED BY: the witness
-// dag/test/claim/native_route_prediction_rule_witness.dag, which IMPORTS these functions and
-// data and measures the semantics (18 test fns); tools/native_route_prediction_rule_controls.sh,
-// a mutation harness that proves the witness READS this committed data -- it mutates the data in
-// a copy of the tree and the claim suite must go red; and tools/native_route_prediction_driver.sh,
-// a MECHANICAL git-only instrument (pair inventory and verify-pairs) that carries no rule constant
-// and supplies each seal's changed-path and manifest inventory verbatim. A seal-time parser that
-// re-reads these data declarations outside the compiler is PENDING: it lands with the first seal
-// under this rule (the reading at adoption_boundary_seq, or that reading's standing-rule
-// substitute); until then the witness is the only consumer that checks this data. Individual
-// predictions stay in immutable pre-fire seals; history stays in the carrier and in receipts.
-// NOTHING HERE RE-SCORES HISTORY: the known-answer cases are replay controls over retained
-// observations, not retroactive validation, and no earlier reading's seal, score or row
-// changes. SCREENING (which pair to fire) is NOT governed by this module and is unchanged.
-//
-// ADOPTION: this rule governs prospectively from adoption_boundary_seq. See
-// receipts/prediction-rule-proposal-v3-2026-12-09.txt (session evidence) for the reviewed
-// design text this module realizes; where prose and data disagree, THIS FILE IS THE AUTHORITY.
-
 data class_rule_version: NonEmptyStr = "native-route-prediction-class-rule/v1"
-
-// THE THREE POPULATIONS (R, S, E). A changed path's MEMBERSHIP VECTOR is the three-bit word
-// (in R)(in S)(in E); the CLASS TUPLE is the sorted set of occupied vectors, pipe-joined (the
-// CANONICAL FORM: class_tuple_canonical). Class identity is equality of that canonical form
-// and nothing else -- paths and per-component counts are audit detail, never comparison
-// material. A path counts as CHANGED if it differs at EITHER endpoint: additions, deletions
-// and renames each count at the endpoint where they exist (renames contribute both sides),
-// so deleting an input cannot hide its change.
-//
-// POPULATION V (src/v1/compiler) was DECLINED at adoption: its path roster (267 paths at
-// 2026-12-09) is a strict SUBSET of S, so it is not materially distinct evidence. Reconsider
-// only if observed predictive failures under R/S/E justify a fourth population.
 
 type ReadSetKeyRule {
   namespace_prefix: NonEmptyStr
@@ -63,12 +21,6 @@ type SeedInputRule {
   exact_dirs: List<NonEmptyStr>
   linked_manifest: NonEmptyStr
 }
-// THE SIX DISPOSITIONS. Forced arms REQUIRE the direction; abstention arms carry the
-// retirement condition named in the methodology: AbstainNoObservation retires at the next
-// eligible observation; AbstainConflict at a separately reviewed discriminator;
-// AbstainNewClass at its first eligible measured pair; AbstainNoAuthority at a repaired
-// measurement-authority boundary. Budget does not shrink monotonically: new classes and
-// contradictions can grow it.
 type PredictionOutcome
   = ForcedDiffers
   | ForcedSame
@@ -92,10 +44,6 @@ type LedgerEntry {
   authority: NonEmptyStr
   scored: Bool
 }
-// INTERSECTING-ONLY OBSERVATIONS are a SEPARATE disclosure channel: pairs whose class tuple
-// shares a component with the target but is not equal. They are context for the seal's prose
-// and can NEVER force a prediction, never enter predict, and never override a required
-// outcome -- this type is kept out of the ledger path entirely (control C5).
 type ContextEntry {
   comparison_seq: Int
   class_tuple: NonEmptyStr
@@ -109,16 +57,13 @@ type KnownAnswerCase {
   eligible_entry_count: Int
   evidence_cutoff_seq: Int
   authority: NonEmptyStr
-  note: NonEmptyStr
 }
 type IneligibleReading {
   seq: Int
   criterion: NonEmptyStr
-  reason: NonEmptyStr
+  missing_receipt: NonEmptyStr
 }
 
-// Path-to-key rules for R membership (first matching non-empty namespace_prefix wins; the
-// empty prefix is the catch-all spelling path:<rel>). The KEY must appear in read_set_keys.
 data read_set_key_rules: List<ReadSetKeyRule> = [
   ReadSetKeyRule { namespace_prefix: "dag/", key_prefix: "dag:" },
   ReadSetKeyRule { namespace_prefix: "src/v2/", key_prefix: "v2:" },
@@ -126,16 +71,8 @@ data read_set_key_rules: List<ReadSetKeyRule> = [
   ReadSetKeyRule { namespace_prefix: "", key_prefix: "path:" },
 ]
 
-// E membership: a changed path hits the emitted census if the path ITSELF is a census member
-// (when it lives under src/), or -- for any .dag path -- its emitted spelling does: strip the
-// first four characters of the path, replace slashes with underscores, swap the .dag suffix
-// for .rs, and prefix emitted_prefix. Both candidates are checked for any path; a hit via
-// EITHER counts.
 data census_emitted_prefix: NonEmptyStr = "src/v1/stage0/src/"
 
-// S membership: the exact files, the exact directories (and everything under them), plus the
-// linked-crate directories LISTED IN EACH ENDPOINT'S OWN TREE at linked_manifest (a window
-// that changes the projection itself changes the seed slice). Resolution is PER ENDPOINT.
 data seed_input_rule: SeedInputRule = SeedInputRule {
   exact_files: ["Cargo.lock" as NonEmptyStr, "Cargo.toml" as NonEmptyStr, "rust-toolchain" as NonEmptyStr, "rust-toolchain.toml" as NonEmptyStr],
   exact_dirs: [".cargo" as NonEmptyStr, "src/v1/stage0" as NonEmptyStr],
@@ -144,10 +81,6 @@ data seed_input_rule: SeedInputRule = SeedInputRule {
 
 data component_labels: List<NonEmptyStr> = ["000" as NonEmptyStr, "001" as NonEmptyStr, "010" as NonEmptyStr, "011" as NonEmptyStr, "100" as NonEmptyStr, "101" as NonEmptyStr, "110" as NonEmptyStr, "111" as NonEmptyStr]
 
-// THE DECISION TABLE. predict walks THIS table over the eligible ledger slice; the table is
-// the single authority for what forces a prediction and what abstains. The labels are the
-// exclusive states of the eligible slice, computed by eligible_state; each appears exactly
-// once (witness-checked).
 data decision_table: List<DecisionTableRow> = [
   DecisionTableRow { label: "all_differs" as NonEmptyStr, outcome: ForcedDiffers },
   DecisionTableRow { label: "all_same" as NonEmptyStr, outcome: ForcedSame },
@@ -157,48 +90,20 @@ data decision_table: List<DecisionTableRow> = [
   DecisionTableRow { label: "missing_authority" as NonEmptyStr, outcome: AbstainNoAuthority },
 ]
 
-// RECORDED MEASUREMENT AUTHORITIES for the emitted-compiler field. Two eras exist because
-// the instrument changed at r32 (rows before it took the executable identity from the seed
-// binary). COMPATIBILITY IS IDENTITY: observations pool only under one and the same
-// authority string; opposite authorities NEVER pool, cancel or override each other. The
-// unlabelled era is retained but is NOT a prediction source for v1 seals (no v1 seal may
-// name an unlabelled authority for the emitted-compiler field); it is kept so the
-// r28-to-r31 observations stay inspectable and so the no-pooling control has teeth.
 data unlabelled_compiler_authority: NonEmptyStr = "host-facts per FIRE-META:compiler_sha256 (unlabelled, r28 to r31 era)" as NonEmptyStr
 data labelled_compiler_authority: NonEmptyStr = "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr
 
-// ELIGIBILITY. A retained pair observation is eligible for a target reading iff: its
-// entry_rule_version marks it as classified under this rule; its comparison_seq is STRICTLY
-// BELOW the target's EVIDENCE CUTOFF (pinned in the seal, normally the target's own seq --
-// this is what makes a pre-fire seal pre-fire even when the archive already holds later
-// readings); its class tuple canonically equals the target's; and its authority is
-// compatible. Eligibility is INDEPENDENT of historical score: a scored FAIL's observation
-// remains eligible evidence (control C7).
 data entry_rule_version_label: NonEmptyStr = "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr
 data class_rule_v1_ineligible: List<IneligibleReading> = [
   IneligibleReading {
     seq: 27,
     criterion: "fire_receipt_absent" as NonEmptyStr,
-    reason: "r27 has no usable FIRE-META in the retained archive (the pair baseline arm's receipt is missing), so neither endpoint, nor the measured direction, nor the measurement authority of any r27 observation can be pinned; an observation whose instrument cannot be named is not eligible evidence under any rule version. The same criterion applies to EVERY retained observation: the ledger admits only pairs whose both-arm FIRE-META receipts enumerate (the registry walk refuses a pair without them), and no earlier retained observation fails it -- r28 is the oldest pair with complete receipts." as NonEmptyStr,
+    missing_receipt: "FIRE-META" as NonEmptyStr,
   },
 ]
 
-// ADOPTION BOUNDARY: v1 governs PROSPECTIVELY from this reading. Every ledger entry below is
-// history recorded under the standing rule; none of their seals, scores or rows changes.
 data adoption_boundary_seq: Int = 42
 
-// KNOWN-ANSWER CASES: the five replay controls of the accepted methodology (design text
-// delivered 2026-12-09 as receipts/prediction-rule-proposal-v3-2026-12-09.txt). The tuples,
-// outcomes and counts below are PINNED data; the witness known_answers_replay re-executes every
-// case over THIS committed ledger at the stated cutoffs, and the mutation harness shows the
-// claims read these pins (flipping a tuple, a direction or a decision-table outcome turns the
-// suite red). Re-deriving the tuples from git plus the pinned rosters outside the compiler is
-// part of the PENDING seal-time parser obligation named in the header. Each replays
-// predict_from_ledger over the committed ledger at the stated evidence cutoff, always under
-// the LABELED compiler authority, and must reproduce the stated outcome and eligible count.
-// Together: forced_same (r33), authority non-pooling yielding abstain_no_observation (r34:
-// same-class r28 exists but only under the unlabelled authority), abstain_new_class twice
-// (r36, r40), forced_differs (r41).
 data known_answer_cases: List<KnownAnswerCase> = [
   KnownAnswerCase {
     seq: 33,
@@ -207,7 +112,6 @@ data known_answer_cases: List<KnownAnswerCase> = [
     eligible_entry_count: 1,
     evidence_cutoff_seq: 33,
     authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
-    note: "replay control for the reading-33 pair 751bc2ed14fd6f4d036da15326bd6c3c1a31768e..791464add9f76d7ab9e042ec23e5d39d6a0295cf" as NonEmptyStr,
   },
   KnownAnswerCase {
     seq: 34,
@@ -216,7 +120,6 @@ data known_answer_cases: List<KnownAnswerCase> = [
     eligible_entry_count: 0,
     evidence_cutoff_seq: 34,
     authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
-    note: "replay control for the reading-34 pair 35bcb6bd1b35ef24b521caf3fc100d345692a7a4..c341ca8b2de1c36782805e58c1a1742b11347004" as NonEmptyStr,
   },
   KnownAnswerCase {
     seq: 36,
@@ -225,7 +128,6 @@ data known_answer_cases: List<KnownAnswerCase> = [
     eligible_entry_count: 0,
     evidence_cutoff_seq: 36,
     authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
-    note: "replay control for the reading-36 pair 2a933f916f0f8ad9b0acdb493ba21f1e4973dac9..52d69a536d26800709065b36a638f4a9a702c105" as NonEmptyStr,
   },
   KnownAnswerCase {
     seq: 40,
@@ -234,7 +136,6 @@ data known_answer_cases: List<KnownAnswerCase> = [
     eligible_entry_count: 0,
     evidence_cutoff_seq: 40,
     authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
-    note: "replay control for the reading-40 pair 67c5242f571e2220218fd44a912a28e7b971b029..0d09dafa106dd9b4a1b821a96b8144db5fa777df" as NonEmptyStr,
   },
   KnownAnswerCase {
     seq: 41,
@@ -243,17 +144,9 @@ data known_answer_cases: List<KnownAnswerCase> = [
     eligible_entry_count: 1,
     evidence_cutoff_seq: 41,
     authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
-    note: "replay control for the reading-41 pair fb090dde4b06e0fdbbb40bb8beb0db3c52840d25..36a21bc555bd920e03e75eb476a8276ec436d16a" as NonEmptyStr,
   },
 ]
 
-// THE COMMITTED LEDGER: every retained executed-pair observation of the emitted-compiler
-// field, independently enumerated from the archives' FIRE-META receipts (NOT generated from
-// this ledger -- the witness re-checks that the enumeration covers the contiguous seq range
-// from the retained-window floor (28) through the LATEST COMMITTED READING in the carrier log
-// (gunbc.roadmap.native_route_reading::latest_reading), with no duplicates), classified under this rule. DUTY: when a new reading lands,
-// its observation is APPENDED HERE (append-only; never rewrite an earlier entry) in the same
-// PR that records the row, and each seal carries the ledger identity (ledger_identity).
 data ledger_entries: List<LedgerEntry> = [
   LedgerEntry {
     comparison_seq: 28,
@@ -381,15 +274,6 @@ data ledger_entries: List<LedgerEntry> = [
     authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
     scored: true,
   },
-  // Appended by the reading-43 carrier PR per the ledger duty (manager ruling,
-  // quiet-bear-113, 2026-12-10): the reading that records a pair appends its OWN
-  // entry in the same change. The seq-42 row is the omission this duty had missed:
-  // the r42 row landed without a ledger entry, so r43's pre-fire derivation ran on
-  // an incomplete ledger (5 eligible where 6 were due). The disposition was
-  // unaffected (6 consistent ObservedSame still force SAME_REQUIRED); r43's row
-  // discloses the deficit. These two entries shift ledger_identity from
-  // eb10457a57184975614101460bd699f71c1d65bde3ddc39fe2fa7a3ca0ca9e7e to the value
-  // computed over the 16 committed entries and named in that PR's body and row.
   LedgerEntry {
     comparison_seq: 42,
     base_head_full: "36a21bc555bd920e03e75eb476a8276ec436d16a..0961b72a312484cec6ab9257a95bbc9d50a533b9" as NonEmptyStr,
@@ -408,11 +292,46 @@ data ledger_entries: List<LedgerEntry> = [
     authority: labelled_compiler_authority,
     scored: true,
   },
+  LedgerEntry {
+    comparison_seq: 44,
+    base_head_full: "888f3803e61321c6a6514b2d0b983bace756096f..e40ec15acd8cdf13d0df0f3310f8beafc672964f" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: labelled_compiler_authority,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 45,
+    base_head_full: "e83f90824939540952673663bc0b7a652cb825d9..ee3c1682a6aead9f61350baf4e4463301151eae2" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|001|010|011|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: labelled_compiler_authority,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 46,
+    base_head_full: "302630a8b9e185c0322653881d7627126a6c5215..320cd932b3627db060fdb8f4d4391d46237e18c3" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|010|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: labelled_compiler_authority,
+    scored: false,
+  },
+
+  LedgerEntry {
+    comparison_seq: 47,
+    base_head_full: "4d76085fc0db3a856b778bbae24b4a2680ebf8d3..d3641c9f9c907e73189faef1f0fa4529e7c94e02" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|001|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: labelled_compiler_authority,
+    scored: false,
+  },
 ]
 
-// ---------------------------------------------------------------------------
-// DERIVATION (pure, total; the witness controls exercise exactly these functions)
-// ---------------------------------------------------------------------------
+data expected_ledger_identity: NonEmptyStr = "cd92cf25b8ceb10cd407b33692cfe35cf69ddefe4ee161622d0a239e238d5b7f" as NonEmptyStr
 
 fn list_contains(xs: List<NonEmptyStr>, needle: NonEmptyStr) -> Bool {
   match xs.first() {
@@ -422,10 +341,6 @@ fn list_contains(xs: List<NonEmptyStr>, needle: NonEmptyStr) -> Bool {
 }
 
 
-// Canonical form of a class tuple: the occupied component labels in ASCENDING component
-// order (component_labels is that order), pipe-joined. Both the witness and the instrument
-// produce class identity through THIS canonical form; an unsorted or duplicate spelling is
-// not a class tuple, and equal-class comparison is equality of canonical strings.
 fn class_tuple_canonical(occupied: List<NonEmptyStr>) -> NonEmptyStr {
   join(canonical_step(occupied: occupied, remaining: component_labels, acc: [] as List<NonEmptyStr>), "|")
 }
@@ -440,15 +355,10 @@ fn canonical_step(occupied: List<NonEmptyStr>, remaining: List<NonEmptyStr>, acc
   }
 }
 
-// The occupied component set of a changed-path population, given per-path membership vectors
-// -- the CLASS FUNCTION's core: dedupe by canonical membership vectors only. Membership
-// itself is computed by the instrument from the pinned rosters and the endpoint-resolved
-// seed rule (and independently by the witness fixture below).
 fn occupied_components(bits: List<NonEmptyStr>) -> NonEmptyStr {
   class_tuple_canonical(occupied: bits)
 }
 
-// The exclusive state of the eligible slice, in decision-table order.
 fn eligible_state(ledger: List<LedgerEntry>, target_seq: Int, class_tuple: NonEmptyStr, authority: NonEmptyStr) -> NonEmptyStr {
   match authority_recorded(ledger: ledger, authority: authority) {
     false => "missing_authority"
@@ -479,9 +389,6 @@ fn authority_recorded(ledger: List<LedgerEntry>, authority: NonEmptyStr) -> Bool
   }
 }
 
-// Prior-only scan at the cutoff: a class counts as observed if some entry BELOW the
-// evidence cutoff carries it. A target's own observation in the committed ledger must not
-// disguise its first appearance as a recurrence (the r36 and r40 known answers pin this).
 fn class_ever_observed(ledger: List<LedgerEntry>, class_tuple: NonEmptyStr, target_seq: Int) -> Bool {
   match ledger.first() {
     Absent => false
@@ -492,8 +399,6 @@ fn class_ever_observed(ledger: List<LedgerEntry>, class_tuple: NonEmptyStr, targ
   }
 }
 
-// Eligibility, spelled once. NOTE the scored field is not consulted: eligibility is
-// INDEPENDENT of historical score (control C7).
 fn ledger_entry_is_eligible(e: LedgerEntry, target_seq: Int, class_tuple: NonEmptyStr, authority: NonEmptyStr) -> Bool {
   match e.entry_rule_version == entry_rule_version_label {
     false => false
@@ -549,9 +454,6 @@ fn decision_outcome_step(rows: List<DecisionTableRow>, label: NonEmptyStr) -> Pr
   }
 }
 
-// THE DERIVATION. Predict the emitted-compiler field for a target reading from a ledger.
-// The decision table is consulted THROUGH decision_outcome, so the table -- not prose, not
-// the instrument -- decides what is required and what abstains.
 fn predict_with_ledger(ledger: List<LedgerEntry>, target_seq: Int, class_tuple: NonEmptyStr, authority: NonEmptyStr) -> PredictionOutcome {
   decision_outcome(label: eligible_state(ledger: ledger, target_seq: target_seq, class_tuple: class_tuple, authority: authority))
 }
@@ -560,9 +462,6 @@ fn predict_from_ledger(target_seq: Int, class_tuple: NonEmptyStr, authority: Non
   predict_with_ledger(ledger: ledger_entries, target_seq: target_seq, class_tuple: class_tuple, authority: authority)
 }
 
-// Ledger identity: sha256 over the CANONICAL JOIN of the committed ledger, one line per
-// entry in file order, fields in declaration order, semicolon-separated. Seals carry this
-// digest next to the evidence cutoff, so a seal pins WHAT it read, not just where it cut.
 fn ledger_canonical_line(e: LedgerEntry) -> NonEmptyStr {
   concat(concat(concat(concat(concat(e.entry_rule_version, ";"), concat(e.base_head_full, ";")), concat(e.class_tuple, ";")), concat(direction_word(e: e), ";")), concat(concat(e.authority, ";"), bool_word(e: e)))
 }
@@ -580,8 +479,6 @@ fn ledger_canonical_step(ledger: List<LedgerEntry>, acc: List<NonEmptyStr>) -> L
 }
 fn ledger_identity() -> NonEmptyStr { sha256_hex_of_text(text: ledger_canonical(ledger: ledger_entries)) }
 
-// Canonical joins for the pinned rosters -- the witness checks these against roster_sha256,
-// so the pins are checkable in-repo against the committed content, without any receipt.
 fn read_set_canonical() -> NonEmptyStr { join(read_set_keys, "\n") }
 fn emitted_census_canonical() -> NonEmptyStr { join(emitted_census_paths, "\n") }
 fn seed_rule_canonical(rule: SeedInputRule) -> NonEmptyStr {
@@ -636,8 +533,6 @@ fn list_length(xs: List<NonEmptyStr>) -> Int {
   match xs.first() { Absent => 0, Present { value: h } => 1 + list_length(xs: xs.skip(n: 1)) }
 }
 
-// Ineligible-seq checks the witness uses for the r27 exclusion (no ledger entry may carry an
-// ineligible seq; every ineligible reading states a criterion and a reason).
 fn ledger_holds_no_ineligible_seq(ledger: List<LedgerEntry>) -> Bool {
   match ledger.first() {
     Absent => true
@@ -673,10 +568,6 @@ fn known_answers_replay_more(rest: List<KnownAnswerCase>) -> Bool {
     }
   }
 }
-
-// ---------------------------------------------------------------------------
-// PINNED ROSTER CONTENT (committed; the roster pins above bind them)
-// ---------------------------------------------------------------------------
 
 data read_set_keys: List<NonEmptyStr> = [
   "dag:extdeps/communication/fidelity_carriers.dag" as NonEmptyStr,

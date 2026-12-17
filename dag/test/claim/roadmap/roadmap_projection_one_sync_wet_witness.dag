@@ -1,0 +1,175 @@
+module test.claim.roadmap.roadmap_projection_one_sync_wet_witness
+
+import std.types { Bool, String, NonEmptyStr }
+import std.optional { Present, Absent }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.git_workdir_free_route { run_git_argv_workdir_free, GitWorkdirFreeSpawned, GitWorkdirFreeRefused }
+import gunbc.principal_projection { PrincipalRef }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, Pathless }
+import gunbc.roadmap.roadmap_event_log {
+  RoadmapEvent, RoadmapEventEnvelope, Claimed, EventPrincipal, EventPrincipalAuthenticated,
+}
+import gunbc.roadmap.roadmap_event_carrier {
+  RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_branch,
+  roadmap_event_append, roadmap_projection_read_one_snapshot,
+  roadmap_event_snapshot_namespace,
+  EventAppended, EventAlreadyPresent, EventAppendRefused,
+  CarrierProjectionRead, RoadmapStandingsAtHead, StandingsAtHead, StandingsAtHeadUnobserved,
+  RoadmapAllEventsRead, AllEventsRead, AllEventsReadRefused,
+  CarrierClosed, CarrierSnapshotClose, SnapshotClosed,
+}
+import test.claim.roadmap.roadmap_event_carrier_fixture {
+  RoadmapEventCarrierReady, RoadmapEventCarrierRefused,
+  roadmap_event_carrier_provision, roadmap_event_carrier_run_scoped,
+  RoadmapCarrierScopedMintRefused, RoadmapCarrierScopedRan,
+}
+import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
+
+fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
+
+fn alpha_node() -> RoadmapNodeId { "pinned-account-alpha" as NonEmptyStr as RoadmapNodeId }
+fn beta_node() -> RoadmapNodeId { "pinned-account-beta" as NonEmptyStr as RoadmapNodeId }
+
+fn witness_principal() -> EventPrincipal {
+  EventPrincipalAuthenticated { ref: PrincipalRef {
+    authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr,
+    subject: "roadmap-projection-one-sync-wet-witness" as NonEmptyStr } }
+}
+
+fn claimed_event(node: RoadmapNodeId, recorded_at: String) -> RoadmapEvent {
+  RoadmapEvent {
+    node: node,
+    author: witness_principal(),
+    parent: none,
+    kind: Claimed { assignee: witness_principal(), return_to: witness_principal(), grain: Pathless },
+    recorded_at: recorded_at,
+  }
+}
+
+type WitnessGitRun { ok: Bool, exit_code: Int, out: String }
+
+fn git_run(argv: List<String>) -> WitnessGitRun {
+  match run_git_argv_workdir_free(argv: argv) {
+    GitWorkdirFreeSpawned { exit_code: code, stdout: out } =>
+      WitnessGitRun { ok: code == 0, exit_code: code, out: trim(s: out) }
+    GitWorkdirFreeRefused => WitnessGitRun { ok: false, exit_code: -1, out: "<wall refused>" }
+  }
+}
+
+fn git(argv: List<String>) -> String {
+  git_run(argv: argv).out
+}
+
+fn origin_tip(origin: String) -> String {
+  git(argv: ["--git-dir", origin, "rev-parse", roadmap_events_branch as String])
+}
+
+fn install_advance_hook(hooks_dir: String, origin: String, target: String) -> Bool {
+  let hook_path = concat(hooks_dir, "/reference-transaction")
+  let body = join([
+    "#!/bin/sh\n",
+    "if [ -e \"", hooks_dir, "/advanced\" ]; then exit 0; fi\n",
+    ": > \"", hooks_dir, "/advanced\"\n",
+    "git --git-dir=\"", origin, "\" update-ref refs/heads/", roadmap_events_branch as String, " \"", target, "\"\n",
+    "exit 0\n",
+  ], "")
+  shell.Mkdir.Parents(path: hooks_dir as FilePath).success
+    && Filesystem.Write(path: hook_path, content: body).success
+    && shell.Exec.RunArgv(program: "chmod" as NonEmptyStr, arguments: ["+x", hook_path]).exit_code == 0
+}
+
+fn envelope_nodes(events: RoadmapAllEventsRead) -> List<String> {
+  match events {
+    AllEventsRead { envelopes } => map(envelopes, e => e.event.node as String)
+    AllEventsReadRefused { step: _, reason: _ } => []
+  }
+}
+
+fn row_nodes(at_head: RoadmapStandingsAtHead) -> List<String> {
+  match at_head {
+    StandingsAtHead { head: _, rows } => map(rows, r => r.node_id)
+    StandingsAtHeadUnobserved { step: _, reason: _ } => []
+  }
+}
+
+fn head_of(at_head: RoadmapStandingsAtHead) -> String {
+  match at_head {
+    StandingsAtHead { head, rows: _ } => head as String
+    StandingsAtHeadUnobserved { step: _, reason: _ } => ""
+  }
+}
+
+fn names_alpha_only(nodes: List<String>) -> Bool {
+  count(nodes) == 1 && any(nodes, n => n == (alpha_node() as String))
+}
+
+fn snapshot_closed(close: CarrierSnapshotClose) -> Bool {
+  match close {
+    SnapshotClosed => true
+    _ => false
+  }
+}
+
+fn one_sync_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout) -> Bool {
+  let origin = instance.local_origin_root as String
+  let alpha = roadmap_event_append(layout: layout, event: claimed_event(node: alpha_node(), recorded_at: "2026-12-13T01:00:00Z"))
+  match alpha.result {
+    EventAppendRefused { id: _, step, reason } =>
+      claim(join(["the alpha append refused at ", step, ": ", reason], ""), false)
+    EventAlreadyPresent { id: _ } => claim("a fresh carrier answered the alpha append as already present", false)
+    EventAppended { id: _, published_as: _ } => {
+      let h1 = origin_tip(origin: origin)
+      let beta = roadmap_event_append(layout: layout, event: claimed_event(node: beta_node(), recorded_at: "2026-12-13T02:00:00Z"))
+      match beta.result {
+        EventAppendRefused { id: _, step: _, reason: _ } => claim("the beta append refused, so the advance had nothing to advance to", false)
+        EventAlreadyPresent { id: _ } => claim("a fresh carrier answered the beta append as already present", false)
+        EventAppended { id: _, published_as: _ } => {
+          let h2 = origin_tip(origin: origin)
+          let rewound = git_run(argv: ["--git-dir", origin, "update-ref", join(["refs/heads/", roadmap_events_branch as String], ""), h1])
+          let hooks_dir = concat(instance.instance_root as String, "/hooks")
+          let configured = git_run(argv: ["-C", instance.repo_root as String, "config", "core.hooksPath", hooks_dir])
+          let hooks_readback = git_run(argv: ["-C", instance.repo_root as String, "config", "--get", "core.hooksPath"])
+          let common_dir = git_run(argv: ["-C", instance.repo_root as String, "rev-parse", "--path-format=absolute", "--git-common-dir"])
+          let installed = install_advance_hook(hooks_dir: hooks_dir, origin: origin, target: h2)
+          let origin_before = origin_tip(origin: origin)
+          let read = roadmap_projection_read_one_snapshot(layout: layout)
+          let advanced = Filesystem.Read(path: concat(hooks_dir, "/advanced")).success
+          let origin_after = origin_tip(origin: origin)
+          let head = head_of(at_head: read.result.at_head)
+          claim("the two appends and the rewind all answered, and the hook was installed (h1 nonempty: ", h1 != "")
+            && claim("h2 nonempty and distinct from h1", h2 != "" && h1 != h2)
+            && claim("the origin was rewound to h1 before the read", rewound.ok && origin_before == h1)
+            && claim("core.hooksPath was set on the shared repository", configured.ok && hooks_readback.out == hooks_dir)
+            && claim("the hook was written and made executable", installed)
+            && claim("the read named a head rather than refusing", head != "")
+            && claim("that head is the revision the read synchronized to, not the one that appeared mid-read", head == h1)
+            && claim("the standings name alpha alone", names_alpha_only(nodes: row_nodes(at_head: read.result.at_head)))
+            && claim("the envelopes name alpha alone -- beta never entered the pinned revision", names_alpha_only(nodes: envelope_nodes(events: read.result.events)))
+            && claim("both members name one set of nodes", row_nodes(at_head: read.result.at_head) == envelope_nodes(events: read.result.events))
+            && claim("the advance really landed during the read (the hook fired)", advanced)
+            && claim("and the origin stands at h2 afterwards", origin_after == h2)
+            && claim("the private snapshot was closed", snapshot_closed(close: read.close))
+        }
+      }
+    }
+  }
+}
+
+test fn the_projection_read_pins_every_member_to_the_one_revision_it_synchronized_to() -> Bool {
+  match roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_projection_one_sync_wet.XXXXXX" as NonEmptyStr,
+    body: fn(scratch) {
+      let instance = fabric_fixture_instance(root: scratch.path)
+      match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+        RoadmapEventCarrierRefused { step: _, detail: _ } => claim("the fixture refused to stand the carrier up", false)
+        RoadmapEventCarrierReady { instance: provisioned, layout: layout, scratch: _ } =>
+          one_sync_judgement(instance: provisioned, layout: roadmap_event_carrier_layout_for_instance(instance: provisioned))
+      }
+    }
+  ) {
+    RoadmapCarrierScopedMintRefused { detail: _ } => claim("the scratch mint refused", false)
+    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
+  }
+}

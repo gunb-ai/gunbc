@@ -16,7 +16,7 @@ import gunbc.rung_drop {
 
 import std.algebra { FreeSemigroup }
 import std.removal_tombstone { RemovalTombstone }
-import v2.lens.module_impact_query { ModuleIdentity }
+import v2.std.module_identity { ModuleIdentity }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 import gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash {
   mtcollins1_bmc_secure_standing_predates_reflash,
@@ -109,8 +109,6 @@ test fn w_a_record_whose_subject_is_current_is_an_ordinary_member() -> Bool {
   }
 }
 
-// A STALE SUBJECT UNDER NO DECLARED DROP REFUSES: covering is the record's own fact, so minting
-// the same facts without the drop leaves the stale-subject arm with nothing to stand on.
 test fn w_a_superseded_subject_with_no_declared_drop_is_absent() -> Bool {
   match mtcollins1_managed_host_admission() {
     Absent => false
@@ -249,16 +247,6 @@ fn drop_with_standing(standing: RungDropStanding) -> RungDrop {
   }
 }
 
-// A DECLARED DROP QUALIFIES ONLY WHILE IT STANDS, and the check is now a read of the record's own
-// value -- no roster, no citation. Superseded is the honest shape of the 2026-10-04 ruling (its
-// trigger never fired); Retired would CLAIM the trigger fired. Neither may default to membership.
-// THE ARM CARRIES THE RECORD'S OWN VALUE -- identity included -- with no roster lookup and prose
-// unread. The covering decision reads ONLY drop.standing (covering_drop_is_standing); neither the
-// identity nor the population sentence is consulted to DECIDE coverage, so the drop that qualifies a
-// stale subject is the one the record cites, verbatim. This is the honest inverse of the citation-era
-// claim (a foreign-identity standing value DOES still cover -- coverage is the record's cited fact,
-// not a lookup): what is guaranteed is that no substitution and no prose search can happen. A future
-// "look the drop up by host name" regression turns this red.
 test fn w_the_membership_carries_the_record_value_identity_and_ignores_prose() -> Bool {
   match mtcollins1_managed_host_admission() {
     Absent => false
@@ -374,14 +362,6 @@ test fn w_a_retired_covering_drop_is_absent() -> Bool {
   }
 }
 
-// ADMISSION PERMITS A PLATFORM THAT DOES NOT CARRY SMpro (the manager's HOLD ruling, seam side).
-// The x86 specimen is snappy's SUPPLIED WITNESS INPUT (his managed_host_witness owns the fixture and
-// the row-side claim); the family here wraps the SAME cited catalog row (extdeps.cpu.amd
-// .ryzen_9_7950x3d_catalog -- the corpus's real x86 silicon, gunbc.design_argument::fail_closed: the row carries the identity).
-// Minting the whole mtcollins1 record with smpro := NotCarried must ADMIT, and the projection must
-// still bind the member: standings_bound_to_record_subject now holds access==secure and compares an
-// SMpro endpoint ONLY when the platform carries a site -- requiring one is what once forced an x86
-// host to fabricate an Ampere site to be managed at all.
 test fn w_admission_permits_a_platform_that_does_not_carry_smpro() -> Bool {
   let amd_7950x3d = SoCFamily {
     name: "Ryzen 9 7950X3D",
@@ -416,8 +396,6 @@ test fn w_admission_permits_a_platform_that_does_not_carry_smpro() -> Bool {
   }
 }
 
-// A Dissolved row is the only form of a loss whose members no longer exist: it carries a
-// RemovalTombstone and no population field. The helper mints one from the record's own cited value.
 fn drop_dissolved_population_deleted() -> RungDrop {
   let base = mtcollins1_bmc_secure_standing_predates_reflash
   RungDrop {
@@ -441,8 +419,6 @@ fn drop_dissolved_population_deleted() -> RungDrop {
   }
 }
 
-// A DISSOLUTION erases the drop from live accounting, so it can no longer qualify a subject: the declared-drop
-// arm is gone and the stale-subject host drops out of the projection entirely.
 test fn w_an_admissibly_dissolved_covering_drop_is_absent() -> Bool {
   match mtcollins1_managed_host_admission() {
     Absent => false

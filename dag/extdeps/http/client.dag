@@ -32,8 +32,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-data http_client_handler_layering_note: String = "gunbc.design_argument::single_authority shape/transport split: this module is the agnostic HTTP *client* interface (the client half of extdeps.http; extdeps.http.server is the serving half). The shell/curl argv rows below are ONE bound transport handler of the shape (the tool authority is extdeps.tools.curl); the declarative `transport rest` machinery (config modeled in extdeps.transports.rest) is the peer handler - N handlers, one shape, dispatch peripheral. REST itself is a behavioral refinement of HTTP (method semantics honored: GET safe/readonly, PUT idempotent; stateless requests over URI-named resources), not a different client - `transport rest` today carries nothing REST-specific and is honestly the native HTTP-client transport. GetFollowRedirectsBoundedWithHeaderFile is the registry GET: Accept is an argv header, Authorization is curl -H @file so the bearer is not an argv word (gunbc.credential_argv_exposure), -L follows a blob redirect, deadline is the caller."
-
 fn http_client_localhost_connect_timeout_flag() -> String {
   to_string(second_count(s: curl_localhost_connect_timeout))
 }
@@ -46,10 +44,6 @@ fn http_client_max_time_flag(max_time: Second) -> NonEmptyStr {
   to_string(second_count(s: max_time)) as NonEmptyStr
 }
 
-// THE ONE GET ARGV BUILDER FOR CALLERS THAT RUN CURL OVER A REMOTE SHELL, taking the caller's
-// deadline (the GetWithin operation is the local-transport twin): the deadline is the caller's
-// policy, never this module's number. A builder that baked curl_localhost_max_time in was the
-// second authority on the probe bound (review 67443).
 fn http_client_get_argv(url: NonEmptyStr, max_time: Second) -> List<String> {
   [
     "curl",
@@ -62,9 +56,6 @@ fn http_client_get_argv(url: NonEmptyStr, max_time: Second) -> List<String> {
   ]
 }
 
-// The same bounded GET over a unix socket (curl --unix-socket, curl(1)): the URL names the path the
-// server routes on and the connection is made to the socket file. GetWithinUnixSocket is its
-// local-transport twin.
 fn http_client_get_unix_socket_argv(socket: NonEmptyStr, url: NonEmptyStr, max_time: Second) -> List<String> {
   [
     "curl",
@@ -79,9 +70,6 @@ fn http_client_get_unix_socket_argv(socket: NonEmptyStr, url: NonEmptyStr, max_t
   ]
 }
 
-// The argv for a bounded GET that must KNOW HOW the server failed (the GET_WITH_STATUS_BODY op), with the
-// one split authority's suffix: extdeps.tools.curl's curl_body_before_http_code /
-// classify_curl_http_code_after_newline read the LAST line as the status and everything before it as the body.
 fn http_client_get_with_status_argv(url: NonEmptyStr, max_time: Second) -> List<String> {
   [
     "curl",
@@ -96,10 +84,6 @@ fn http_client_get_with_status_argv(url: NonEmptyStr, max_time: Second) -> List<
   ]
 }
 
-// curl(1) --retry / --retry-delay words, rendered here from std.measure carriers. Together with the
-// caller's per-request --max-time they bound how long a polling wait can last; a caller must not
-// spell them as string literals (gunbc.design_argument::single_authority: an argv carries a literal it should receive as a
-// parameter).
 fn http_client_retry_flag(attempts: Nat) -> NonEmptyStr {
   to_string(attempts) as NonEmptyStr
 }
@@ -108,12 +92,6 @@ fn http_client_retry_delay_flag(delay: Second) -> NonEmptyStr {
   to_string(second_count(s: delay)) as NonEmptyStr
 }
 
-// A readiness poll for a caller that runs curl AS A CONTAINER ENTRYPOINT (curlimages/curl): the curl
-// ARGUMENTS only, no program word — the image is the program. The body is discarded (-o /dev/null),
-// every transport error is retried (--retry-all-errors: a connection refused while the server boots
-// is curl 7, which plain --retry would not retry), and the status code is the whole of stdout
-// (-w '%{http_code}'), so the caller compares it exactly. attempts x delay + max_time is the bound
-// on the wait; all three arrive as carriers from the caller's policy.
 fn http_client_probe_status_arguments(url: NonEmptyStr, attempts: Nat, delay: Second, max_time: Second) -> List<String> {
   [
     "-sS",
@@ -132,77 +110,6 @@ fn http_client_probe_status_arguments(url: NonEmptyStr, attempts: Nat, delay: Se
   ]
 }
 
-// THE DEADLINE IS AN INPUT, NOT A LITERAL IN THIS ARGV, and the distinction is the one
-// gunbc.design_argument::single_authority draws between an interface fact and a policy fact. How long a caller is willing to wait
-// for ITS backend is the caller's business; curl's ability to bound a request is ours. A number
-// written here would be this module answering a question it cannot know, and every caller with a
-// different backend would then need a second operation.
-//
-// WITHOUT IT THE WAIT WAS UNBOUNDED, which is not a slow path but a missing refusal: DESIGN section
-// 5 rules that a bounded "forever" is not an "unknown" error. Measured on this deployment, a wedged
-// backend held one harness POST open for over thirty minutes while the router answered an unrelated
-// probe in 0.15ms -- so the turn was neither progressing nor failing, and no arm existed to say so.
-// StatusWithin -- A STATUS IS AN ANSWER; ONLY NO STATUS IS SILENCE. Every GET carries -f, which
-// turns a 4xx or 5xx into a failed operation -- right for a caller that wants a body, wrong for a
-// caller asking whether anything is THERE: a front door returning 401 or 500 answered. That
-// operation asks only for the status line, within the caller's deadline, and fails only when no
-// HTTP response was received at all -- and WHY is carried as curl's exit code, because "no
-// response" is not one fact: a failed connect (curl 7) and a deadline (curl 28) are different
-// readings for a caller asking whether anything is THERE, and neither proves absence on its own.
-// The consumer maps the code; the transport reports it. The codes are curl's own facts and live
-// with the tool authority: extdeps.tools.curl curl_exit_outcome.
-//
-// PostStdinWithin, A BOUNDED POST WHOSE TRANSPORT OUTCOME IS KEPT, NOT FOLDED INTO SUCCESS. The request body goes
-// on stdin (curl --data-binary @-), so no body byte passes through argv or a shared file. Without
-// -f, an HTTP error status is an ANSWER (exit 0), and the status is appended as the final line by
-// -w, so a caller can tell a server's refusal from curl never reaching it: curl's own exit code
-// carries the transport outcome (6 could not resolve, 7 could not connect, 28 timed out, 35 TLS
-// handshake failed -- curl(1) EXIT CODES), and a consumer classifies it rather than reading the
-// stderr text.
-// PostFormFromFile IS THE FORM SPELLING of the same bounded POST as PostJsonFromFile, declared
-// at module grain because an operation's rationale cannot live inside the service body: it is
-// for endpoints that read application/x-www-form-urlencoded (the OAuth token endpoint among
-// them), one content-type line differs, and the body still rides --data @{file} so a client
-// secret in the form body is never an argv word (gunbc.credential_argv_exposure).
-// PostJsonFromFileWithHeaderFile IS PostJsonFromFile FOR AN ENDPOINT THAT AUTHENTICATES, with the
-// credential carried exactly as GetFollowRedirectsBoundedWithHeaderFile carries it: one header line in
-// a caller-owned file read by curl -H @file, so the bearer is never an argv word
-// (gunbc.credential_argv_exposure) and the body still rides --data @{file}. --fail-with-body keeps an
-// error status's body, which is where a hosted API's typed refusal lives. The response headers are dumped
-// to a caller-owned file (curl -D) because a refusal's retry hints (Retry-After, X-RateLimit-*) are headers
-// and --fail-with-body returns only the body.
-// GetBoundedWithHeaderFile IS THE GET TWIN OF PostJsonFromFileWithHeaderFile: request headers from a caller-owned
-// file (curl -H @file, so a bearer is never an argv word -- gunbc.credential_argv_exposure -- and a conditional
-// header such as If-Match rides beside it), and the response headers dumped to a caller-owned file (curl -D),
-// because a validator the next request must echo (an ETag, RFC 9110 section 8.8.3) is a RESPONSE HEADER and the
-// body alone does not carry it. --fail-with-body keeps an error status's body; the status itself is the dump's
-// last status line (extdeps.http.header_dump), so a caller reads 412 or 404 from the dump, not from stderr.
-// PostJsonFromFileWithHeaderFilePinned AND GetBoundedWithHeaderFilePinned ARE THE SAME TWO REQUESTS TO AN
-// ENDPOINT WHOSE CERTIFICATE IS PINNED. Trust is the one certificate in ca_file (--cacert) AND the public key in
-// pinned_pubkey_file (--pinnedpubkey, which curl checks in addition to the chain, so a certificate some other
-// authority signed still fails); verification is never turned off. A mismatch is curl exit 60 or 90
-// (extdeps.tools.curl CurlPeerFailedVerification, CurlPinnedPubkeyMismatch) and happens in the handshake, before any request byte is sent. The
-// exit code is an output because the caller must tell a refused certificate from an unreachable server.
-// PostStdinWithinUnixSocket, THE SAME BOUNDED POST OVER A UNIX SOCKET (curl --unix-socket, curl(1)):
-// the URL still names the scheme, authority and path the server routes on, but the connection is
-// made to the socket file and the kernel attests the caller to the server. The exit codes are
-// PostStdinWithin's; a socket that is absent or not traversable is exit 7, could not connect.
-// PostFormFromFile IS THE FORM SPELLING of the same bounded POST as PostJsonFromFile, declared
-// at module grain because an operation's rationale cannot live inside the service body: it is
-// for endpoints that read application/x-www-form-urlencoded (the OAuth token endpoint among
-// them), one content-type line differs, and the body still rides --data @{file} so a client
-// secret in the form body is never an argv word (gunbc.credential_argv_exposure).
-// Probe, A LIVENESS PROBE: one bounded connection attempt, answered as DATA on every arm. This is
-// the observation half of a readiness poll (the retry loop lives with the caller, which owns the
-// budget): StatusWithin REFUSES a nonzero curl, which is the wrong shape for polling a server that
-// is still warming up -- "connection refused" is an expected answer mid-startup, not a refusal.
-// Probe maps the curl exit code through untouched (7 refused, 28 timed out, 0 with an HTTP status
-// in stdout; `000` on stdout is curl's no-response marker per man curl(1), `-w %{http_code}`), so
-// the caller can distinguish "not up yet" from "up and wrong" without this operation inventing a
-// retry policy.
-// GetBoundedReportingPeer IS GetBounded WHOSE LAST STDOUT LINE IS THE ADDRESS IT CONNECTED TO
-// (curl -w %{remote_ip}, curl(1)): a consumer that must know WHO served the body reads the peer from
-// the same connection that carried it, rather than from a second resolution that could disagree.
 service http.Client {
   operation Get {
     requires Network
@@ -312,33 +219,6 @@ service http.Client {
     }
   }
 
-  // A BOUNDED GET FOR A CALLER THAT MUST KNOW HOW THE SERVER FAILED, not only whether it answered.
-  // GetWithin carries -f, which makes curl exit 22 on any 4xx/5xx AND DISCARD THE BODY: over that op
-  // a crash-looping serve and an unreachable one arrive as the same transport failure. That collapse
-  // is the harm gunbc.recurring_failure_mode a_deploy_that_observes_its_own_service_cannot_repair_it
-  // names -- the only modeled route to repair a service required the service to be healthy, so a
-  // deploy over a sick service refused and recovery went out of band.
-  //
-  // THE DIFFERENCE THIS OP PRESERVES IS AN ANSWER VERSUS NO ANSWER, and it is preserved by curl's own
-  // exit, not by a guess: without -f curl exits 0 for ANY reply it received (200, 403, 503) and exits
-  // nonzero only when no reply was obtained (7 refused, 28 timed out, 6 unresolvable -- curl(1) EXIT
-  // CODES). The status is appended by `-w '\n%{http_code}'` -- the spelling extdeps.tools.curl
-  // classify_curl_http_code_after_newline and curl_body_before_http_code already own -- so the caller
-  // splits a real status from a real body with the one authority for that format, and a reply that
-  // identifies a release is still read as that release.
-  //
-  // THE CONNECT DEADLINE IS A DECLARED INPUT, spelled exactly as the module's nearest sibling spells
-  // it (GetQueryStdinWithin, which also writes the `-w "\n%{http_code}"` reply line): the op binds
-  // `{connect_seconds}` and the CALLER supplies it from the one authority,
-  // `http_client_localhost_connect_timeout_flag` (value `curl_localhost_connect_timeout` in
-  // extdeps.tools.curl). So the local op and the remote-shell builder
-  // `http_client_get_with_status_argv` are two bound transports of ONE shape -- the module's standing
-  // pattern, the peer pair being GetWithin / http_client_get_argv -- where the argv ROWS are spelled
-  // per transport but every VALUE in them resolves to one place. A probe's connect-deadline behaviour
-  // no longer depends on which route ran (review on #14194: the two copies differed; they do not now).
-  // An argv ELEMENT expression is not used here because std.operation_argv refuses to evaluate
-  // one (ArgvExpressionUnsupported, a pinned deficit) -- binding it as an input is the form that
-  // carries the same fact without growing that deficit.
   operation GetWithinWithStatus {
     requires Network
     input { url: NonEmptyStr, connect_seconds: NonEmptyStr, max_seconds: NonEmptyStr }
@@ -425,12 +305,6 @@ service http.Client {
     }
   }
 
-  // PostStdinWithinRetryingRefused IS PostStdinWithin FOR A SERVER THAT MAY STILL BE BINDING: curl itself retries a REFUSED
-// connection (--retry-connrefused, curl(1)) once a second (--retry-delay 1) until the caller's startup window closes
-// (--retry-max-time) or the retry count, which is that same window in seconds, is spent. The window is the caller's input,
-// derived from the server's own declared startup bound, never a literal here; no caller-side sleep, and a refusal past the
-// window is still exit 7 for the caller to classify. curl retries only transient transfer errors besides the refusal, so
-// an ANSWER (any HTTP status the server gives) is not retried by this flag set except the transient statuses curl(1) lists.
   operation PostStdinWithinRetryingRefused {
     requires Network
     input { url: NonEmptyStr, request_body: String, connect_seconds: NonEmptyStr, max_seconds: NonEmptyStr, startup_seconds: NonEmptyStr }

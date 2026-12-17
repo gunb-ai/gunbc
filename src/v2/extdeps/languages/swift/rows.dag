@@ -65,25 +65,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// SWIFT AS GRAMMAR ROWS, READ IN THE EMIT DIRECTION (gunbc.design_argument::closed_grounded_substrate: one grammar, rows authored in
-// extdeps/languages, the fold unchanged). Every production below is a FormalProduction; emission
-// derives a relation row from the lowered program (derive_grammar_relation_row_node) and the generic
-// row serializer (v2.compiler.target_serialize) spells it. There is no Swift printer: layout is three
-// grammar facts -- a fixed token's spelling, the line token (an EmitLineBreaks class), and the nested
-// occurrence of a code block's statements (grammar_formal_nested_occurrence, unit ^swift_indent).
-//
-// Productions sharing a left-hand side are told apart by a leading kind tag (a bound terminal of
-// class ^swift_tok_kind, spelled empty), the precedent of v2.extdeps.languages.bash_command_fold.
-// Identifiers and lexemes (literals, operators, comment lines) are free terminal slots spelled by
-// the emitted atom. The layout choices a canonical Swift text makes -- a blank line between members
-// that have bodies, a guard with one simple statement on one line -- are CHOICES AMONG PRODUCTIONS
-// made by the lowering below (swl_*), not formatting applied afterwards.
-//
-// Ingest reads the same rows forward (v2.std.grammar reads a nested occurrence as a plain one); the
-// Swift lexer that would feed it is the declared frontier v2.extdeps.languages.swift.syntax
-// swift_syntax_ingest_frontier.
-
-// ── Row constructors ───────────────────────────────────────────────────────────────────────────
 fn swr_p(lhs: Symbol, tag: Symbol, rhs: List<FormalGrammarSymbol>) -> FormalProduction {
   grammar_formal_production(lhs: lhs, rhs: list_append(left: [grammar_formal_terminal_bound(identity: ^swift_tok_kind, binding: tag)], right: rhs))
 }
@@ -98,7 +79,6 @@ fn swr_cat(parts: List<List<FormalProduction>>) -> List<FormalProduction> {
   fold(parts, init: [], f: (acc, part) => list_append(left: acc, right: part))
 }
 
-// A list of `item` separated by `sep` (a fixed token): one | item sep rest.
 fn swr_sep_list(lhs: Symbol, item: Symbol, sep: Symbol) -> List<FormalProduction> {
   [
     swr_p(lhs: lhs, tag: ^swr_k_one, rhs: [swr_n(x: item)]),
@@ -106,17 +86,14 @@ fn swr_sep_list(lhs: Symbol, item: Symbol, sep: Symbol) -> List<FormalProduction
   ]
 }
 
-// An optional `inner`: none | some.
 fn swr_opt(lhs: Symbol, inner: List<FormalGrammarSymbol>) -> List<FormalProduction> {
   [swr_p(lhs: lhs, tag: ^swr_k_none, rhs: []), swr_p(lhs: lhs, tag: ^swr_k_some, rhs: inner)]
 }
 
-// A code block: " {" then its statements, nested one level, then "}" on its own line.
 fn swr_block_rhs(body: Symbol) -> List<FormalGrammarSymbol> {
   [swr_t(c: ^swift_tok_block_open), swr_nb(x: body), swr_line(), swr_t(c: ^swift_tok_rbrace)]
 }
 
-// ── The productions ───────────────────────────────────────────────────────────────────────────
 fn swift_row_productions_structure() -> List<FormalProduction> {
   swr_cat(parts: [[
     swr_p(lhs: ^swr_file, tag: ^swr_k_file, rhs: [swr_n(x: ^swr_top)]),
@@ -294,7 +271,6 @@ fn swift_row_productions() -> List<FormalProduction> {
   ])
 }
 
-// ── The target: fixed token spellings, the line token, the indent unit ──────────────────────
 fn swr_lex(c: Symbol, text: String) -> LexRule {
   TokenRule { token_class: c, pattern: LiteralPattern { text: chars(text: text) } }
 }
@@ -388,10 +364,6 @@ fn swift_row_target_model(row: Node) -> TargetModel {
   }
 }
 
-// The target's rules hold the program's derived row and nothing else. Emission serializes that row
-// directly (v2.compiler.target_serialize target_serialize_derived_row_bounded); a derived row is flat apart
-// from its nested blocks, so the serializer never re-selects a row through a production catalog, and
-// building one per emission would be work nothing reads.
 fn swift_row_rules(row: Node) -> Node {
   swl_named_conj(name: ^swift_relation_rule_program, target: row)
 }
@@ -400,7 +372,6 @@ fn swl_named_conj(name: Symbol, target: Node) -> Node {
   Node { kind: TypeNode { connective: Conj }, children: [Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }], occurrence_id: OccurrenceSynthetic }
 }
 
-// ── Emission ──────────────────────────────────────────────────────────────────────────────────
 type SwiftRowEmission
   = SwiftRowEmitted { source: String }
   | SwiftRowEmissionRefused { reason: Symbol }
@@ -417,9 +388,6 @@ fn swift_rows_emit_source_file(f: SwiftSourceFile) -> SwiftRowEmission {
   }
 }
 
-// ── The lowering: SwiftSourceFile -> the emitted tree the rows read ──────────────────────────
-// Each node is [kind tag, slots...] in the order its production's slots appear (free terminals and
-// nonterminals take a slot, fixed terminals do not).
 fn swl_atom(s: Symbol) -> Node {
   Node { kind: TypeNode { connective: Atom { identity: s } }, children: [], occurrence_id: OccurrenceSynthetic }
 }
@@ -434,7 +402,6 @@ fn swl_node(tag: Symbol, slots: List<Node>) -> Node {
 
 fn swl_ident(s: String) -> Node { swl_atom(s: s) }
 
-// A non-empty list as the one|cons chain its sep_list productions read.
 fn swl_list(items: List<Node>) -> Node {
   fold(list_reverse_nodes(xs: items), init: SwlListAcc { started: false, node: swl_node(tag: ^swr_k_none, slots: []) }, f: (acc, item) =>
     if acc.started { SwlListAcc { started: true, node: swl_node(tag: ^swr_k_cons, slots: [item, acc.node]) } }
@@ -458,8 +425,6 @@ fn swl_opt_list(items: List<Node>) -> Node {
 fn swl_none() -> Node { swl_node(tag: ^swr_k_none, slots: []) }
 fn swl_some(slots: List<Node>) -> Node { swl_node(tag: ^swr_k_some, slots: slots) }
 
-// A list where a blank line may separate neighbours: the cons chain of swr_top and swr_members.
-// Each item carries whether a blank line precedes it; the chain is built from the last item back.
 type SwlGapItem {
   node: Node
   blank_before: Bool
@@ -490,7 +455,6 @@ type SwlGapScan {
   items: List<SwlGapItem>
 }
 
-// blank(previous, next) decides the line between two neighbouring declarations.
 fn swl_gap_items(ds: List<SwiftDecl>, members: Bool) -> List<SwlGapItem> {
   fold(ds, init: SwlGapScan { previous: none, items: [] }, f: (acc, d) =>
     SwlGapScan {
@@ -510,7 +474,6 @@ fn list_snoc_gap(xs: List<SwlGapItem>, item: SwlGapItem) -> List<SwlGapItem> {
   list_append(left: xs, right: [item])
 }
 
-// ── Comments ────────────────────────────────────────────────────────────────────────────────
 fn swl_comment_text(c: SwiftComment) -> String {
   match c {
     SwiftLineComment { text: t } => if t == "" { "//" } else { concat("// ", t) }
@@ -522,7 +485,6 @@ fn swl_comments(cs: List<SwiftComment>) -> Node {
   swl_list(items: map(cs, c => swl_atom(s: swl_comment_text(c: c))))
 }
 
-// ── Types ───────────────────────────────────────────────────────────────────────────────────
 fn swl_type(t: SwiftType) -> Node {
   match t {
     SwiftTypeIdentifier { name: n, generic_arguments: a } =>
@@ -545,7 +507,6 @@ fn swl_inherits(i: List<SwiftType>) -> Node {
   swl_opt_list(items: map(i, x => swl_type(t: x)))
 }
 
-// ── Attributes and modifiers ────────────────────────────────────────────────────────────────
 fn swl_modifier(m: SwiftDeclarationModifier) -> String {
   match m {
     SwiftStaticModifier => "static "
@@ -580,7 +541,6 @@ fn list_reverse_attrs(xs: List<SwiftAttribute>) -> List<SwiftAttribute> {
   fold(xs, init: [], f: (acc, x) => list_append(left: [x], right: acc))
 }
 
-// ── String literals: a text segment's lexeme is its escaped spelling ─────────────────────────
 fn swl_escape_scalar(cp: Char) -> String {
   if cp == 92 { "\\\\" }
   else if cp == 34 { "\\\"" }
@@ -592,8 +552,6 @@ fn swl_escape_scalar(cp: Char) -> String {
   else {
     match from_code_point(cp: cp) {
       Ok { value: spelled } => spelled
-      // std.unicode.scalar refused it as a scalar: it is spelled by its code point, the same
-      // lossless escape a non-printable scalar takes, never dropped.
       Err { value: _ } => join(["\\u\{", int_to_upper_hex(n: cp), "\}"], "")
     }
   }
@@ -614,7 +572,6 @@ fn list_reverse_segments(xs: List<SwiftStringSegment>) -> List<SwiftStringSegmen
   fold(xs, init: [], f: (acc, x) => list_append(left: [x], right: acc))
 }
 
-// ── Expressions ─────────────────────────────────────────────────────────────────────────────
 fn swl_infix(o: SwiftInfixOperator) -> String {
   match o {
     SwiftAddOperator => " + "
@@ -715,7 +672,6 @@ fn swl_expr(e: SwiftExpr) -> Node {
   }
 }
 
-// ── Patterns ────────────────────────────────────────────────────────────────────────────────
 fn swl_bindkw(k: SwiftBindingKeyword) -> Node {
   match k { SwiftLet => swl_node(tag: ^swr_k_let, slots: [])  SwiftVar => swl_node(tag: ^swr_k_var, slots: []) }
 }
@@ -733,7 +689,6 @@ fn swl_pattern(p: SwiftPattern) -> Node {
   }
 }
 
-// ── Statements ──────────────────────────────────────────────────────────────────────────────
 fn swl_stmt_has_block(s: SwiftStmt) -> Bool {
   match s {
     SwiftExpressionStmt { expr: _ } => false
@@ -832,7 +787,6 @@ fn swl_stmt(s: SwiftStmt) -> Node {
   }
 }
 
-// ── Declarations ────────────────────────────────────────────────────────────────────────────
 fn swl_decl_has_body(d: SwiftDecl) -> Bool {
   match d {
     SwiftImportDecl { attributes: _, module_name: _ } => false
@@ -881,7 +835,6 @@ fn swl_flag(b: Bool) -> Node {
   if b { swl_some(slots: []) } else { swl_none() }
 }
 
-// A member list: a blank line between two neighbours when either has a body.
 fn swl_member_block(members: List<SwiftDecl>) -> Node {
   swl_node(tag: ^swr_k_block, slots: [swl_gapped(items: swl_gap_items(ds: members, members: true))])
 }
@@ -921,7 +874,6 @@ fn swl_decl(d: SwiftDecl) -> Node {
   }
 }
 
-// ── A source file: a blank line between top-level declarations, except adjacent imports ─────
 fn swl_file(f: SwiftSourceFile) -> Node {
   swl_node(tag: ^swr_k_file, slots: [swl_gapped(items: swl_gap_items(ds: f.declarations, members: false))])
 }

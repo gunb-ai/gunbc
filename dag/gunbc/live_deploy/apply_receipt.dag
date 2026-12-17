@@ -29,29 +29,6 @@ import gunbc.actions_run_binding {
   ActionsVariablePresent, ActionsVariableAbsent,
 }
 
-// THE DASHBOARD TRANSACTION'S TYPED RECEIPT. gunbc.live_deploy.apply live_deploy_apply_prod_role_wet
-// observes the candidate, decides the target, applies, gates on readiness and reads the digest back
-// -- and then flattens all of it to ProcessExit, so the workflow that dispatched it could name no
-// revision it installed, no tree it verified, no transaction it belonged to. This receipt is minted
-// by the receipted entry (live_deploy_apply_prod_role_transaction_wet) around that same composition: the
-// fold is reused, not re-implemented, and what is added is the expected revision the operator typed
-// (RLM_EXPECTED_REVISION), the candidate's root-tree object identity, the fleet plan/apply
-// provenance the dispatch named, and one independent readiness observation taken AFTER the apply
-// returned.
-// 
-// THE PLAN HASH IS PROVENANCE HERE, NOT ELIGIBILITY. R is the shared safety key across the four
-// runs; the plan and apply run identities ride on this receipt so the final join cannot pair an
-// arbitrary fleet transaction with an arbitrary dashboard transaction, but nothing about a plan
-// hash decides whether this deploy may proceed -- that stays with the candidate observation
-// the existing fold already performs, and with per-member identity on the host. There is no
-// target-decision field on this receipt.
-// 
-// THE CANDIDATE TREE OID IS `git rev-parse HEAD:` -- the colon form names the root tree of HEAD,
-// and it is the one spelling of that object the fleet portability wall admits
-// (gunbc.fleet.fleet_known_hosts_anchor portable_remote_word_char_allowed admits ':' and refuses '^', '{'
-// and '}'), so the candidate side and the deployed side
-// (built in extdeps.git beside the other git verbs, gunbc.live_deploy.deployed_tree_observation delivers it) read the same object
-// the same way.
 data live_deploy_apply_receipt_schema: String = "live-deploy-apply-receipt/v4"
 
 type LiveDeployRoleSingletonDisposition
@@ -135,13 +112,6 @@ fn live_deploy_apply_receipt_artifact_path_for(instance_id: String) -> String {
   join([live_deploy_apply_receipt_dir_for(instance_id: instance_id), "/live_deploy_receipt.json"], "")
 }
 
-// THE PATH IS RELATIVE TO THE DEPLOYING CHECKOUT. A CI transaction writes it in the workflow
-// runner's workspace and the fleet-converge job uploads that directory as a GitHub Actions
-// artifact (gunbc.live_deploy.apply_receipt gunbc_live_deploy_receipt_artifact_dir). An operator-local apply writes
-// the same relative path on the operator's machine — the record of the LATEST local apply for that
-// instance_id (Filesystem.Write overwrites). Those are different filesystems: a local apply cannot
-// overwrite the uploaded CI artifact.
-
 data rlm_plan_run_id_env_name: String = "RLM_PLAN_RUN_ID"
 data rlm_apply_run_id_env_name: String = "RLM_APPLY_RUN_ID"
 data rlm_dashboard_run_id_env_name: String = "RLM_DASHBOARD_RUN_ID"
@@ -186,16 +156,6 @@ fn read_live_deploy_fleet_provenance() -> LiveDeployFleetProvenanceRead {
       }
   }
 }
-
-// THE target_decision FIELD AND ITS LABEL WERE DELETED 2026-09-07 (operator ruling). They recorded
-// the verdict of the deploy ordering gate -- proceed / terminal-no-op / refused -- and that gate is
-// gone, so the field had no referent left. A field whose only reachable value is a constant is dead
-// data, not a receipt.
-
-// ONE RECEIPT, TWO PROVENANCE ARMS. Fleet plan/apply run identities, RLM expected revision, and
-// the Actions run binding exist only on the dashboard transaction. Operator-local apply has none
-// of those; inventing an ActionsRunBinding would be a fabricated observation. v3 of this schema
-// required them at the top level and is refused at decode, not mapped.
 
 type LiveDeployApplyProvenance
   = FleetTransactionProvenance {
@@ -606,8 +566,6 @@ fn read_live_deploy_apply_receipt_at(path: String) -> LiveDeployApplyReceiptDeco
   }
 }
 
-// THE CANDIDATE ROOT TREE, read from the deploying checkout by the same colon form the deployed
-// side uses, so the two identities are the same object read the same way.
 type CandidateTreeOidObservation
   = CandidateTreeOidObserved { oid_hex: String }
   | CandidateTreeOidUnobservable { detail: String }
@@ -625,31 +583,6 @@ fn observe_candidate_root_tree_oid(repo: String) -> CandidateTreeOidObservation 
     }
   }
 }
-
-// THE TRANSACTION'S REFUSAL RECEIPT.
-//
-// WHY THIS EXISTS. The transaction entry names itself receipted -- the CI step that runs it says
-// "receipted" -- yet until 2026-11-04 only one writer existed (live_deploy_receipted_decided's
-// arms), downstream of EVERY admission. A run refused by RunUnbound, FleetProvenanceAbsent,
-// CandidateNotExpected or PreSwapRefused left the receipt directory empty, and the job's visible
-// failure was the upload action's generic "No files were found with the provided path" (runs
-// 36719161144 and 39177393512: a ten-word fold refusal cost the operator an unreadable job). A
-// refusal is an output of the transaction (gunbc.design_argument::fail_closed: it must name its path), so the transaction writes a
-// receipt for it. This is the shape the repo already repaired twice: the role-singletons arm writes
-// a receipt on refusal (apply.dag assess_and_admitted), and the roster step writes an interrupted
-// Unavailable receipt before its first request (#15735).
-//
-// WHY A SEPARATE DOCUMENT RATHER THAN A NEW MEMBER OF live-deploy-apply-receipt/v4. The apply
-// receipt records what APPLY did; its members (candidate identity, tree, role-singleton
-// disposition, readiness) are observations that a refusal before those steps never made, and
-// encoding their absence as placeholder strings would put invented facts in the record (gunbc.design_argument::goal_safe_efficient_predictable).
-// A refusal says what refused -- nothing more. Consumers: the upload artifact (a refused run's
-// receipt is downloadable, which is the point), the exactly-one-receipt assertion step, and the
-// operator. The rollback readback keeps reading ONLY the apply-receipt filename and cannot mistake
-// this document for one.
-//
-// THE WITNESS IS dag/test/claim/live_deploy/apply_receipt_witness: encode/decode round trip,
-// schema refusal, identity mismatch, and the exactly-one naming.
 
 data live_deploy_transaction_refusal_schema: String = "live-deploy-transaction-refusal/v1"
 
@@ -770,53 +703,9 @@ fn read_live_deploy_transaction_refusal_receipt_at(path: String) -> LiveDeployTr
   }
 }
 
-// ═════════════════════════ EXACTLY-ONE-RECEIPT JOB-SIDE ADMISSION ═════════════════════════
-// WHAT THE TRANSACTION MINTS, STATED AT THE GRAIN THE EVIDENCE SUPPORTS. On every terminal arm the
-// fold REACHES, it mints a document -- an apply receipt on decision, a named refusal otherwise --
-// and that is why the deploy job's final assertion can be a count and a pairing rather than
-// hand-written shell in the workflow (gunbc.design_argument::how_to_work: raw shell implementing
-// semantics expressible in .dag is a scaffold tell). It mints NOTHING on an arm the fold never
-// reaches, and there are ways to reach none: the step's own deadline, a cancelled run, a lost runner.
-// fleet-converge run 45322329169 job 138208015742 is the record of such a window -- the deploy step
-// concluded cancelled at 06:10:27Z, the receipt directory held no document, and this job's
-// always()-fed assertion and post steps still ran -- and WHAT ENDED THE FOLD is not in that record
-// and is not decided here. An ABSENT document therefore carries
-// NO information about the target; it is evidence about this job's observer and nothing else. An
-// earlier revision of this comment, and of the zero-document verdict text below, asserted the
-// unbounded "mints a document on every terminal arm (apply or named refusal)"; that claim is
-// withdrawn here, and the standing this module now emits is held by
-// test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.
-//
-// THE RULES, each with a name: exactly one decodable receipt (apply XOR refusal); zero receipts is a
-// REFUSAL of this assertion -- loud, typed, never a pass -- whether the step succeeded or failed; two receipts
-// in one run is a deploy that both decided and refused; a document unreadable by BOTH decoders is a
-// receipt the job cannot vouch for; and the pairing -- an apply receipt means the step succeeded, a
-// refusal means it failed -- a mismatch means one of the two is lying, which is a named refusal, not
-// a mystery. A directory that cannot be LISTED fails by name; a directory that is absent lists empty
-// and fails as a zero receipt, which is the truth ABOUT THIS JOB'S DOCUMENTS. What the target did in
-// that window is a different subject and is never inferred from the count: see
-// live_deploy_dashboard_absent_receipt_handoff.
 data live_deploy_receipt_assert_dir_env_name: String = "GUNBC_LIVE_DEPLOY_RECEIPT_DIR"
 data live_deploy_deploy_conclusion_env_name: String = "GUNBC_DEPLOY_STEP_CONCLUSION"
 
-// THE HAND-OFF, SPOKEN BY THE VERDICT ITSELF. WHY A ROW AND NOT A COMMENT: the two states a
-// dashboard-deploy job can be in are told apart ONLY by whether this job's own observer survived,
-// and the verdict text is the one artifact an operator actually reads off the run. A comment cannot
-// be witnessed and cannot appear in a log line, so the standing travels inside the emitted claim and
-// the witness can put it under test. The two cases, named here and nowhere else in this module:
-//   SURVIVING OBSERVER  -- the runner lived, this always()-fed step ran, so an observer exists and
-//                          its whole report is that the directory holds no document.
-//   LOST RUNNER         -- the job record shows no post steps at all: neither the assertion nor the
-//                          upload ran; earlier deploy steps may already have run, a remote mutation
-//                          among them, so there is no inside observer to strengthen, the target's
-//                          outcome is unknown until an outside observer reads it, and no arm of
-//                          DashboardReceiptAssertVerdict exists to be read as the target's outcome.
-// Neither case is an apply outcome, and the read of what srv1 actually did belongs to the roadmap
-// frontier this row names. THE FRONTIER'S OWN TRIGGER HAS SINCE BEEN RESTATED (ledger #17620,
-// 2026-12-08): the two GitHub conditions above are its historical and pure-model subject, and the case
-// the observer must actually serve is a srv1 pair-delivery run that leaves no receipt document, which
-// is revisited once pair delivery is active on srv1. The emitted hand-off carries that standing; the
-// module keeps emitting only what this job observed.
 data live_deploy_dashboard_absent_receipt_handoff: String = "the absent document is evidence about this job's observer, never about the target: this step ran, so this assertion is the surviving observer and it reports the absence and nothing more; if the runner is lost before the receipt assertion and upload, those later observations do not run; earlier deploy steps may already have run, a remote mutation among them, so the target's outcome remains unknown until an outside observer reads it, and no arm of DashboardReceiptAssertVerdict may be read as the target's outcome. Both readings belong to roadmap frontier deploy-reconcile-lost-runner-receipt. Its GitHub job-record conditions -- a dashboard-deploy run holding zero receipt documents while the deploy step concluded cancelled or failed, or a run whose job record shows no post steps at all -- are the historical and pure-model subject it recorded from run 45322329169. The outside observer is still owed there: its implementation is restated for the case that will actually exist, a srv1 pair-delivery run holding zero receipt documents whose delivery step concluded before the receipt was ever written while the target serve still reports a revision, and it is revisited once pair delivery is active on srv1."
 
 type DashboardReceiptAssertVerdict
@@ -831,14 +720,6 @@ fn dashboard_receipt_assert_verdict_text(verdict: DashboardReceiptAssertVerdict)
   match verdict {
     AssertAdmitted { kind, name } => join(["dashboard receipt assertion admitted: exactly one ", kind, " receipt (", name, ")", " with deploy-step conclusion admitted"], "")
     AssertListingUnreadable { reason } => join(["dashboard receipt assertion refused: the receipt directory could not be listed: ", reason], "")
-    // OBSERVED FACTS AND NOTHING ELSE. What this arm knows is the listing and the conclusion it was
-    // handed: the directory listed successfully, it holds no receipt document, and the deploy step
-    // concluded this string -- and the admission accepts ANY word the workflow supplies for it, so
-    // 'success' is as reachable as 'cancelled' and none of them says HOW the fold ended. A document
-    // count establishes no apply outcome and no target outcome, so both are named UNKNOWN rather than
-    // left for a reader to infer. External termination is one reason a transaction can leave no
-    // document; it is not a finding this verdict is entitled to make, and it is written as a
-    // possibility so the sentence cannot be quoted as one.
     AssertZeroReceipts { conclusion } => join(["dashboard receipt assertion refused: the receipt directory listed successfully and holds no receipt document while the deploy step concluded '", conclusion, "'; a document count establishes neither the apply outcome nor the target's deploy outcome, and both are UNKNOWN to this verdict; a fold terminated from outside is one reason a transaction can leave no document and is not a finding this verdict makes -- ", gunbc.live_deploy.apply_receipt.live_deploy_dashboard_absent_receipt_handoff], "")
     AssertMultipleReceipts { names } => join(["dashboard receipt assertion refused: more than one receipt document (", names, "); one deploy run decides exactly once"], "")
     AssertUnreadableReceipt { name, reason } => join(["dashboard receipt assertion refused: '", name, "' is neither a decodable apply receipt nor a decodable transaction refusal: ", reason], "")
@@ -846,8 +727,6 @@ fn dashboard_receipt_assert_verdict_text(verdict: DashboardReceiptAssertVerdict)
   }
 }
 
-// ONE DOCUMENT, THREE VERDICTS: apply receipt, transaction refusal, or unreadable -- with BOTH
-// decoders' reasons when unreadable, because which decoder refused says which writer broke.
 type DashboardReceiptDocument
   = ReceiptDocumentApply { name: String }
   | ReceiptDocumentRefusal { name: String }
@@ -875,8 +754,58 @@ fn classify_dashboard_receipt_documents(dir: String, names: List<String>) -> Lis
   map(names, name => classify_dashboard_receipt_document(dir: dir, name: name))
 }
 
-// PURE ON THE LISTING AND THE CONCLUSION, so the rules above have witnesses that never touch a file:
-// the entry below only lifts Filesystem.List and the two environment variables into these arguments.
+type LiveDeployTransactionOuterFailed
+  = RetainChildReceipts { count: Int }
+  | PublishNothingZeroReceipts {}
+  | PublishNothingUnreadable { detail: String }
+
+fn live_deploy_transaction_outer_failed_verdict(
+  listed_success: Bool,
+  listing_error: String,
+  json_name_count: Int,
+  docs: List<DashboardReceiptDocument>,
+) -> LiveDeployTransactionOuterFailed {
+  if !listed_success {
+    PublishNothingUnreadable { detail: listing_error }
+  } else if json_name_count == 0 {
+    PublishNothingZeroReceipts {}
+  } else {
+    let unreadable = filter(docs, d => match d { ReceiptDocumentUnreadable { name: _, reason: _ } => true ReceiptDocumentApply { name: _ } => false ReceiptDocumentRefusal { name: _ } => false })
+    if json_name_count != length(docs) {
+      PublishNothingUnreadable { detail: "the classifier returned fewer documents than the listing yielded .json rows — the child's record is not fully established and nothing is published over a partial answer" }
+    } else if length(unreadable) > 0 {
+      PublishNothingUnreadable { detail: "at least one .json document in the receipt directory failed both decoders — the child's record is not established, and nothing is published over an unestablished record" }
+    } else {
+      RetainChildReceipts { count: length(docs) }
+    }
+  }
+}
+
+fn live_deploy_transaction_outer_failed_handoff(
+  dir: String,
+  listed_success: Bool,
+  listing_error: String,
+  listing: String,
+) -> LiveDeployTransactionOuterFailed {
+  let names = filter(listing.split(delimiter: "\n"), name => name != "" && ends_with(s: name, suffix: ".json"))
+  live_deploy_transaction_outer_failed_verdict(
+    listed_success: listed_success,
+    listing_error: listing_error,
+    json_name_count: length(names),
+    docs: classify_dashboard_receipt_documents(dir: dir, names: names),
+  )
+}
+
+fn live_deploy_transaction_outer_failed_observation(dir: String) -> LiveDeployTransactionOuterFailed {
+  let listed = Filesystem.List(path: dir)
+  live_deploy_transaction_outer_failed_handoff(
+    dir: dir,
+    listed_success: listed.success,
+    listing_error: listed.error,
+    listing: listed.entries,
+  )
+}
+
 fn admit_dashboard_deploy_receipts(dir: String, listed_success: Bool, listing_error: String, listing: String, conclusion: String) -> DashboardReceiptAssertVerdict {
   if !listed_success {
     AssertListingUnreadable { reason: listing_error }
@@ -907,7 +836,6 @@ fn admit_dashboard_deploy_receipts(dir: String, listed_success: Bool, listing_er
   }
 }
 
-// The list has exactly one name when this is called; the Absent arm only names the impossible.
 fn single_name(names: List<String>) -> String {
   match names.first() {
     Present { value: value } => value
@@ -915,8 +843,6 @@ fn single_name(names: List<String>) -> String {
   }
 }
 
-// THE STEP'S ENTRY: two environment variables the workflow pins, the directory listing the
-// filesystem reports, and the verdict -- admitted exits 0, every refusal exits 1 naming its rule.
 fn assert_dashboard_deploy_receipts() -> ProcessExit {
   let dir = actions_variable_trimmed(name: live_deploy_receipt_assert_dir_env_name as NonEmptyStr)
   let conclusion = actions_variable_trimmed(name: live_deploy_deploy_conclusion_env_name as NonEmptyStr)
@@ -929,60 +855,12 @@ fn assert_dashboard_deploy_receipts() -> ProcessExit {
 }
 
 
-// ═════════════════════ LOST-RUNNER DEPLOY RECONCILIATION (deploy-reconcile-lost-runner-receipt) ═════════════════════
-// THE FRONTIER OPENED BY deploy-apply-deadline-covers-cold-start, given a home with a trigger.
-//
-// THIS IS AN EXPLICITLY PARTIAL MODEL (read before crediting it). This head lands the pure reconciliation
-// model -- the trigger over a SUPPLIED run record, the no-cause typed target observation, its codec and
-// the outside-the-receipt-directory record path -- and nothing more. It does NOT run a named outside
-// observer that reads a real run/job record, performs the target read through the existing readiness
-// reader and poll policy, and WRITES the observation document; that composition is still OWED on this
-// node and is gated on the operator approving a concrete standing-runner proposal (a new trigger site
-// outside fleet_converge_dashboard_deploy_job). Nothing here establishes that an outside observation
-// occurred, and this must not be recorded as a completed reconciliation.
-//
-// THE ASYMMETRY THIS SECTION HONOURS. When the runner SURVIVES, the deploy job's own always()
-// receipt assertion (fleet_converge_dashboard_receipt_assert_step) runs and reports the absent
-// document as AssertZeroReceipts -- an inside observer already holds the verdict. When the runner is
-// LOST, NO step of that job runs at all: no document and no verdict exist inside it, and an absent
-// document carries NO information about the target. The two cases both present as "an empty receipt
-// directory plus a non-success conclusion," so they cannot be told apart from the receipt directory
-// alone -- the discriminator is whether the JOB RECORD shows the post steps ran. The trigger below
-// reads that; it never reads a cause from the absence, and it never re-issues the deploy to find out
-// (DESIGN, the Google worked example: OutcomeUnknown resolves only by later observation, never by
-// re-issuing the mutation).
-//
-// THE OUTCOME IS NEVER FABRICATED, THE OBSERVATION NEVER INVENTS A CAUSE. For the lost-runner case
-// the ONLY durable fact available is an observation made OUTSIDE the deploy job of what the target
-// SERVES -- the revision healthz reports -- which establishes that the target subsequently served
-// that revision WITHOUT saying whether the interrupted attempt's own apply succeeded (that stays
-// UNKNOWN, exactly as run 45322329169 left it). The observation type and its record therefore carry
-// the observed revision, whether healthz answered, and the poll count -- and NO cause field. A record
-// that tried to attribute a cause refuses at the record site (lost_runner_observation_record_decode).
-// The empty receipt directory stays AssertZeroReceipts (unknown-admitting, not an apply failure); if
-// the observation document were misplaced INTO the receipt directory it refuses as
-// AssertUnreadableReceipt through classify_dashboard_receipt_document, never as AssertMultipleReceipts
-// (which needs two documents there) -- which is why the record's site is OUTSIDE the receipt directory
-// (lost_runner_observation_record_path_for).
-
-// THE SUPPLIED RUN RECORD. The three facts the trigger reads are exactly the ones the workflow can
-// hand an observer without re-deciding anything: the receipt-directory document count, the deploy
-// step's conclusion (carried under live_deploy_deploy_conclusion_env_name), and whether the job's
-// post steps ran. The trigger fn is pure on these, so its witnesses never touch a file or the network.
 type LostRunnerRunRecord {
   receipt_document_count: Int
   deploy_step_conclusion: String
   job_shows_post_steps: Bool
 }
 
-// THE THREE ANSWERS, and each is a claim about WHO OBSERVES -- not about what the deploy decided.
-//   LostRunnerReconcile       -- no post step ran: no inside observer exists, so an outside
-//                                observation must be recorded; the absent document carries no target fact.
-//   SurvivingObserverRecords  -- a post step ran: the always() receipt assertion already refused the
-//                                empty directory as AssertZeroReceipts inside the job; nothing outside needs to.
-//   NotThisCase { reason }    -- a document exists (the transaction recorded itself), or the empty
-//                                directory is paired with a success conclusion (the fold exited without
-//                                deciding, which the job's own assertion refuses) -- not an interrupted runner.
 type LostRunnerReconcileTrigger
   = LostRunnerReconcile
   | SurvivingObserverRecords
@@ -996,11 +874,6 @@ fn lost_runner_reconcile_trigger_text(t: LostRunnerReconcileTrigger) -> String {
   }
 }
 
-// THE TRIGGER, pure on the supplied record. It fires (lost-runner / surviving-observer) exactly on a
-// zero-document, interrupted run, and splits those two on whether any post step ran -- the same split
-// the boundary names ("When the runner is lost, no step of that job runs at all"). A document present
-// is never this case (the transaction minted one; the job's own assertion owns its verdict); an empty
-// directory under a success conclusion is the fold exiting without deciding, not a lost runner.
 fn reconcile_lost_runner_deploy_receipt(record: LostRunnerRunRecord) -> LostRunnerReconcileTrigger {
   if record.receipt_document_count > 0 {
     NotThisCase { reason: join(["the receipt directory holds ", to_string(record.receipt_document_count), " document(s); the transaction recorded itself and the job's own receipt assertion owns its verdict"], "") }
@@ -1013,28 +886,12 @@ fn reconcile_lost_runner_deploy_receipt(record: LostRunnerRunRecord) -> LostRunn
   }
 }
 
-// THE TARGET OBSERVATION: what the serve REPORTS, and nothing more. No cause field -- an observation
-// establishes that the target serves a revision, it never states why the deploy was interrupted, and
-// a field for a cause would invite exactly that fabrication. observed_revision is "" only when the
-// serve gave no readable revision (it did not answer, or answered without an identity); that is the
-// honest absence, not a mismatch promoted into an outcome.
 type LostRunnerTargetObservation {
   observed_revision: String
   healthz_answered: Bool
   poll_count: Int
 }
 
-// THE READ REUSES THE READINESS PATH, ADDING NO SECOND READER OR POLL POLICY. It consumes the very
-// HealthzEffectiveRead the readiness reader produces (gunbc.live_deploy.readiness live_deploy_healthz_get_for_url)
-// and the SAME identity-observation primitive that healthz_body_verdict climbs through
-// (gunbc.running_release_identity observe_running_release_identity), so there is no second body parser.
-// It deliberately does NOT call healthz_body_verdict: that verdict compares against an expected
-// revision and its mismatch is an APPLY decision, which is precisely what must not be fabricated here
-// (the node and DESIGN, OutcomeUnknown). We report the observed revision; whether it matches a
-// candidate is a question for a decision site that owns that comparison, not for a reconciliation observer.
-// poll_count is supplied by the poll driver, which is bounded by the ONE poll policy
-// (gunbc.live_deploy.service_ready live_deploy_service_ready_poll_bound / live_deploy_service_ready_poll_max_attempts);
-// minting a record past that bound refuses below, so the observer can never claim a poll the policy disadmits.
 fn observe_lost_runner_target(read: gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead, poll_count: Int) -> LostRunnerTargetObservation {
   match read {
     gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: body } =>
@@ -1051,17 +908,8 @@ fn observe_lost_runner_target(read: gunbc.roadmap.roadmap_site_surface_types.Hea
   }
 }
 
-// THE DURABLE OBSERVATION RECORD, written OUTSIDE the receipt directory so the receipt assertion never
-// counts it. Its schema is its own, so it is decodable by NEITHER the apply decoder nor the refusal
-// decoder: if it were misplaced INTO the receipt directory, classify_dashboard_receipt_document would
-// refuse it as AssertUnreadableReceipt (both decoders' reasons named) -- the proof that the correct
-// site is outside, and the reason AssertMultipleReceipts (which needs two documents there) is the
-// wrong name for a single misplacement.
 data live_deploy_lost_runner_observation_schema: String = "live-deploy-lost-runner-observation/v1"
 
-// OUTSIDE the receipt directory. The receipt directory is target/live-deploy-<instance_id>-receipt
-// (live_deploy_apply_receipt_dir_for); this record lives in its OWN sibling directory and is never
-// listed by assert_dashboard_deploy_receipts, which lists only the receipt directory.
 fn lost_runner_observation_record_path_for(instance_id: String) -> String {
   join(["target/live-deploy-lost-runner-observation-", instance_id, "/live_deploy_lost_runner_observation.json"], "")
 }
@@ -1106,10 +954,6 @@ fn lost_runner_observation_record_json(r: LostRunnerObservationRecord) -> JsonVa
   ])
 }
 
-// THE MINT, and THE POLL-BOUND GUARD. The poll count the observer claims must be one the single poll
-// policy admits -- an observation is not a licence to assert more polls than the bound allows, so this
-// is the consumer of live_deploy_service_ready_poll_max_attempts. minting past the bound refuses rather
-// than recording a fabricated poll. The identity is minted last, over the members.
 type LostRunnerObservationMint
   = LostRunnerObservationMinted { record: LostRunnerObservationRecord }
   | LostRunnerObservationRefused { reason: String }
@@ -1144,10 +988,6 @@ fn mint_lost_runner_observation_record(target: String, instance_id: String, obse
   }
 }
 
-// THE RECORD SITE. It requires the schema and every member, verifies the identity, and -- the point of
-// (2) -- REFUSES any document that carries a "cause" member: an observation names what the target
-// reports, never why the deploy was interrupted, so a constructed attempt to attribute a cause is
-// rejected HERE, not absorbed. This is where the no-cause discipline is enforced on the wire.
 fn lost_runner_observation_carries_cause(doc: JsonValue) -> Bool {
   match json_object_unique_member(v: doc, key: "cause") {
     JsonMemberFound { value: _ } => true

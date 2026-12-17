@@ -1,0 +1,61 @@
+module test.claim.nullary_row_competing_witness
+
+import std.types { Bool, Int, List, String }
+import std.algebra { Cons, Empty }
+import v2.std.node { Symbol }
+import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.std.node_reflection { coproduct_nullary_inhabitants }
+import test.claim.nullary_row_competing_alpha { AlphaSum }
+import test.claim.nullary_row_competing_beta { BetaSum }
+
+fn beta_discriminant(value: BetaSum) -> Symbol {
+  ^BetaIdle
+}
+
+fn alpha_discriminant(value: AlphaSum) -> Symbol {
+  ^Idle
+}
+
+fn beta_tag(value: BetaSum) -> Symbol {
+  match value {
+    BetaIdle => ^beta_idle
+    BetaBusy => ^beta_busy
+    _ => ^competing_identity_mismatch
+  }
+}
+
+fn alpha_tag(value: AlphaSum) -> Symbol {
+  match value {
+    Idle => ^alpha_idle
+    Busy => ^alpha_busy
+    Other => ^alpha_other
+    _ => ^competing_identity_mismatch
+  }
+}
+
+fn tag_sequence_matches(actual: List<Symbol>, expected: List<Symbol>) -> Bool {
+  match actual {
+    Cons { head: a, tail: rest } =>
+      match expected {
+        Cons { head: e, tail: es } => a == e && tag_sequence_matches(actual: rest, expected: es)
+        Empty => false
+      }
+    Empty => count(expected) == 0
+  }
+}
+
+test fn witness_nullary_row_spells_beta_arms_under_competition() -> Bool {
+  match coproduct_nullary_inhabitants(type_name: ^BetaSum, discriminant_of: beta_discriminant) {
+    Accepted { value: inhabitants, diagnostics: _ } =>
+      tag_sequence_matches(actual: map(xs: inhabitants, f: fn(v) { beta_tag(value: v) }), expected: [^beta_idle, ^beta_busy])
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn witness_nullary_row_spells_alpha_arms_under_competition() -> Bool {
+  match coproduct_nullary_inhabitants(type_name: ^AlphaSum, discriminant_of: alpha_discriminant) {
+    Accepted { value: inhabitants, diagnostics: _ } =>
+      tag_sequence_matches(actual: map(xs: inhabitants, f: fn(v) { alpha_tag(value: v) }), expected: [^alpha_idle, ^alpha_busy, ^alpha_other])
+    Rejected { diagnostics: _ } => false
+  }
+}

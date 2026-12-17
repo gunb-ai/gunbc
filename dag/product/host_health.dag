@@ -30,32 +30,6 @@ import std.goal_assessment {
 }
 import std.algebra { non_empty_to_list }
 
-// ONE HOST'S FITNESS AGAINST A DECLARED HEALTH GOAL, ASSESSED FROM A BOUNDED READ-ONLY WINDOW.
-//
-// This module is pure. It owns the carriers a health observation fills and the assessment that
-// judges them; it acquires nothing and it decides nothing operational. Whether a divergent host is
-// drained, readmitted or repaired is admission policy downstream, and nothing here can express an
-// effect -- the assessment is a function from values to a std.goal_assessment coproduct.
-//
-// THE CHECK IS STATELESS IN IMPLEMENTATION AND RECEIPT-RELATIVE IN SEMANTICS. Memory error
-// counters are cumulative, so an opening/closing pair taken inside one run only sees an error that
-// lands while the run is open. "Nothing new since the last time this host was judged fit" needs a
-// left edge older than the run, and that edge is an explicit input -- HostHealthBaselineBasis --
-// never hidden state the checker keeps. With no admitted baseline, a nonzero opening total is
-// history nobody has dispositioned: it is neither a fresh failure nor health, so it is carried as an
-// unknown and the host cannot be green.
-//
-// SIGNALS ARE NOT SUMMED ACROSS SOURCES. The memory-controller counters, firmware error records and
-// BMC event log can each report the same hardware event; adding them would fabricate a rate. Each
-// signal keeps its own slot and its own continuity.
-
-// WHAT MUST STAY FIXED FOR TWO COUNTER READINGS TO BE SUBTRACTABLE. A counter restarted by its
-// source (a new generation), a different producer, or a different endpoint roster each resets or
-// re-denominates the count, so a difference across any of them is not a count of new errors.
-// `producer` names the out-of-band resource family the counts came from; `generation` is the
-// source's own reset identity as that producer reports it; `endpoint_set` is the ordered list of
-// counter endpoints (per-DIMM or per-processor resources) read. The source is out of band by
-// standing rule: a count the BMC does not expose is an unknown, never a host-OS read.
 type CounterEpoch {
   host: HostIdentity
   producer: NonEmptyStr
@@ -85,8 +59,6 @@ type CounterWindowUnestablishedCause
   | CounterEndpointSetChanged
   | CounterRegressed
 
-// `opening_residue` is the total the left edge already carried. It is kept, not discarded: with an
-// admitted baseline it is history someone judged; without one it is the undispositioned residue.
 type CounterWindowStanding
   = CounterDeltaEstablished {
       corrected_delta: Int,
@@ -112,9 +84,6 @@ fn counter_epoch_change(
   }
 }
 
-// A DECREASE IS A RESET, NEVER "ZERO NEW ERRORS". 5 -> 0 inside one apparent epoch means the counter
-// was reset or its source replaced by something the epoch did not capture; subtracting would report
-// a negative or a clamped zero, and both are fabrications.
 fn counter_window_standing(left: CounterSnapshot, right: CounterSnapshot) -> CounterWindowStanding {
   match counter_epoch_change(left: left.epoch, right: right.epoch) {
     Present { value: cause } => CounterWindowUnestablished { cause: cause }
@@ -132,28 +101,15 @@ fn counter_window_standing(left: CounterSnapshot, right: CounterSnapshot) -> Cou
   }
 }
 
-// THE LEFT EDGE IS AN INPUT. A prior baseline is the last snapshot someone ADMITTED or explicitly
-// dispositioned -- never simply the previous run's reading. If the previous run saw a new error and
-// became the next run's baseline automatically, the error would vanish after one cycle: that is the
-// absorbing fallback gunbc.design_argument::fail_closed forbids. Selecting and admitting a baseline is therefore not
-// this module's job, and nothing here can mint one from an observation.
 type HostHealthBaselineBasis
   = NoPriorBaseline
   | PriorAdmittedBaseline { snapshot: CounterSnapshot }
 
-// AVAILABILITY IS CARRIED BESIDE THE VALUE, NEVER ENCODED IN IT. A present reading of 0 C stays a
-// reading; a sensor the BMC reports as disabled and one that published no value this sample are
-// different facts again. None of them is converted into "absent", which is derived only from the
-// expectation join (an expected sensor with no window at all).
 type TemperatureSample
   = TemperatureReadingPresent { celsius: Celsius }
   | TemperatureReadingUnavailable
   | TemperatureSensorDisabled
 
-// THE BMC'S OWN THRESHOLD JUDGEMENT, KEPT AS EVIDENCE. It is not the only policy -- a BMC can carry
-// no caution threshold at all for a part that needs one -- but it is not discarded either. The
-// three standing levels follow the IPMI sensor threshold classes (non-critical, critical,
-// non-recoverable), which Redfish's Status.Health also collapses into.
 type BmcThresholdStanding
   = BmcThresholdClear
   | BmcThresholdNonCritical
@@ -168,30 +124,15 @@ type TemperatureWindow {
   worst_bmc_standing: BmcThresholdStanding
 }
 
-// A LIMIT CARRIES WHO SAYS SO (the carrier is extdeps.cited_field RowField<Celsius>, the one evidence authority). There is deliberately no fleet-wide default: a limit is a fact about
-// a component grade and a sensor's meaning, and until that fact is grounded the honest answer is
-// that the limit is unestablished -- which can never produce a green.
 type TemperatureExpectation {
   sensor: NonEmptyStr
   limit: RowField<Celsius>
 }
 
-// WHICH SENSORS A HOST SHOULD EXPOSE IS ITSELF A FACT THAT CAN BE MISSING. A host whose sensor
-// roster was never read has no denominator, so its temperature signal is unknown rather than judged
-// against whatever happened to answer.
 type HostTemperatureExpectation
   = TemperatureRosterDeclared { sensors: List<TemperatureExpectation> }
   | TemperatureRosterUnestablished
 
-// A BMC EVENT LOG IS A WRAPPING HISTORY ORDERED BY THE SERVICE'S OWN ENTRY IDS. The observer reads it
-// at the window's opening and closing and hands over what it established: how many entries were
-// already there (history this run did not see arrive), and the entries appended during the window.
-// Continuity is the observer's to establish -- the opening's newest entry must still be present at
-// the close, or the log wrapped past it or was cleared -- and a window it cannot establish arrives
-// as its own arm, never as an empty append.
-//
-// Entries arrive classified by the observer against the image's message registry. An entry nothing
-// classifies is an unknown, not a pass.
 type BmcEventKind
   = CorrectedMemoryErrorEvent
   | UncorrectedMemoryErrorEvent
@@ -224,17 +165,6 @@ type HostHealthGoal sole_constructor {
   baseline: HostHealthBaselineBasis
 }
 
-// EVERY SIGNAL SLOT IS AN OBSERVATION ATTEMPT OF ITS OWN. One unreadable source does not erase the
-// others: srv1 answering in-band while its BMC refuses still yields its memory and fan evidence,
-// with the refused slot carried as a located unknown.
-//
-// Processor and platform errors (APEI/GHES records of non-memory sections, PCIe AER) have their own
-// slot and no summation with the memory counters. Their producer must cover the whole counter
-// epoch; a kernel ring buffer or a rotated journal does not, which is why an observer without a
-// durable event producer on the host refuses this slot rather than reading "nothing found".
-// WHY NOT std.goal_assessment ObservationAttempt HERE: a signal slot has THREE outcomes, not two. The
-// out-of-band surface may answer, may answer and simply not carry the signal, or may fail to answer,
-// and the last two have different remedies (a BMC telemetry requirement versus an access fault).
 type HostSignalAttempt<T>
   = SignalObserved { observed: T }
   | SignalNotExposedOutOfBand { observed_surface: NonEmptyStr }
@@ -288,8 +218,6 @@ type HostHealthDeviation
   | DimmThermalAsserted { subject: NonEmptyStr, events: Int }
   | SensorThresholdAsserted { sensor: NonEmptyStr, critical: Bool, events: Int }
 
-// A SIGNAL THE BMC NEVER EXPOSES AND ONE IT FAILED TO ANSWER ARE DIFFERENT GAPS with different owners:
-// the first is a telemetry requirement on the BMC surface, the second an access or reachability fault.
 type HostHealthUnknown
   = RequiredSignalUnavailable { signal: HostHealthSignal, cause: NonEmptyStr }
   | RequiredSignalNotExposedOutOfBand { signal: HostHealthSignal, observed_surface: NonEmptyStr }
@@ -314,8 +242,6 @@ type HostHealthRefusal
   | EmptyTemperatureWindow { sensor: NonEmptyStr }
   | FanAssessmentRefused { cause: FanTachRefusalCause }
 
-// THE EVIDENCE OF A GREEN NAMES WHAT WAS ESTABLISHED, not merely that nothing was wrong: which
-// baseline the counters were read against and how many endpoints each signal judged.
 type HostHealthEvidence sole_constructor {
   host: HostIdentity
   against_baseline: Bool
@@ -325,8 +251,6 @@ type HostHealthEvidence sole_constructor {
 
 type HostHealthAssessment = GoalAssessment<HostHealthEvidence, HostHealthDeviation, HostHealthUnknown, HostHealthRefusal>
 
-// One signal's contribution. Refusals short-circuit the whole host; deviations and unknowns
-// accumulate across signals so partial evidence is never lost to a sibling's gap.
 type SignalVerdict {
   deviations: List<HostHealthDeviation>
   unknowns: List<HostHealthUnknown>
@@ -368,12 +292,6 @@ fn memory_increments(
   )
 }
 
-// WITH NO BASELINE, the in-run window still detects an error that lands while the check runs, and
-// a nonzero opening total is undispositioned history -- so a positive total yields an unknown even
-// when the in-run delta is zero, and a zero total with a stable window is clean-since-epoch.
-//
-// WITH A BASELINE, the left edge is the baseline snapshot; the in-run window must still be stable,
-// because an epoch change during the run is a gap the baseline cannot bridge.
 fn assess_memory(
   goal_host: HostIdentity,
   baseline: HostHealthBaselineBasis,
@@ -510,9 +428,6 @@ fn judge_temperature(expectation: TemperatureExpectation, windows: List<Temperat
               judged: 1,
             }
             FromCitedFigure { value: limit_value, standing: standing } => match standing {
-              // Only a figure cited to its authority is a wall (gunbc.design_argument::epistemic_humility). A transcribed-uncited figure is a
-              // bet, and an observed one is this repository's measurement (a past maximum is not the component grade's critical temperature): neither
-              // yields a divergence or a green, and a new standing variant must be decided here.
               TranscribedUncited { read_obligation: _ } => SignalVerdict {
                 deviations: bmc,
                 unknowns: [ThermalLimitUnestablished { sensor: w.sensor }],
@@ -579,12 +494,6 @@ fn assess_temperatures(
   }
 }
 
-// History is residue: with no admitted event baseline (HEALTH-1 owns that), entries that were
-// already in the log when the window opened are neither news nor cleared, so a nonzero history is
-// an unknown. Among appended entries, an ASSERT is a deviation and a DEASSERT is the recovery of
-// one, so only asserts diverge; a memory-error detail record accompanies an error already counted
-// and adds nothing. Deviations are aggregated per subject with a count, because a flapping sensor
-// that asserts hundreds of times in a window is one condition, not hundreds.
 fn distinct_names(names: List<NonEmptyStr>) -> List<NonEmptyStr> {
   reverse(fold(names, init: [], f: (acc, n) => if any(acc, x => x == n) { acc } else { concat([n], acc) }))
 }
@@ -687,9 +596,6 @@ fn assess_host_health(goal: HostHealthGoal, observed: HostHealthObserved) -> Hos
   }
 }
 
-// ONE ENTRY PER ROSTERED HOST, AND THE OBSERVATION IS OPTIONAL WHILE THE GOAL IS NOT. The fold is
-// driven by the goals, so a host whose collector produced nothing is still present: its whole
-// observation is refused with a located cause, and it cannot shorten the denominator.
 type HostHealthInspection = GoalInspection<HostIdentity, HostHealthGoal, HostIdentity, HostHealthObserved, HostHealthEvidence, HostHealthDeviation, HostHealthUnknown, NonEmptyStr, HostHealthRefusal>
 
 type FleetHealthDeviation { host: HostIdentity, deviation: HostHealthDeviation }
@@ -718,10 +624,6 @@ fn host_names(hosts: List<HostIdentity>) -> List<NonEmptyStr> {
   map(hosts, h => h as NonEmptyStr)
 }
 
-// A HOST THE COLLECTOR COULD NOT REACH ARRIVES AS A KEYED REFUSAL. `observations` is keyed by host
-// so an unreachable host's refusal is attributable; a refusal keyed to a host not on the roster is
-// a refusal of the whole fleet assessment, because it means the collector and the roster disagree
-// about what the fleet is.
 type KeyedHostObservation {
   host: HostIdentity
   attempt: ObservationAttempt<HostHealthObserved, NonEmptyStr>
@@ -772,10 +674,6 @@ type SignalVerdictAt {
   unknowns: List<FleetHealthUnknown>
 }
 
-// THE FLEET IS GREEN ONLY IF EVERY ROSTERED HOST IS. A host-level refusal (the inputs for that host
-// were malformed) is a fleet-level unknown rather than a fleet refusal, so one bad host does not
-// hide the other hosts' findings; the fleet refuses only when the roster or the keying is itself
-// inconsistent.
 fn assess_fleet_health(goals: List<HostHealthGoal>, observations: List<KeyedHostObservation>) -> FleetHealthReceipt {
   let roster = map(goals, g => g.host)
   let refusal: FleetHealthRefusal? = if count(roster) == 0 { Present { value: EmptyRoster } } else {

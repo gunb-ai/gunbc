@@ -3,8 +3,17 @@ module test.claim.approval_request_client_witness
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, NonEmptyStr, String, List, Int }
 import std.optional { Present, Absent }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, blocking_subject_census, census_verdict, census_exit, CensusVerdict }
+import gunbc.instruments.multi_module_compile_fixture {
+  row_count,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_classes,
+  selector_located,
+  severity_blocking,
+  cmp_eq,
+  cmp_at_least,
+  CompileFixtureRow, measure_occurrences,
+}
 import gunbc.auth.approval_request_client {
   approval_loopback_origin, approval_loopback_origin_for, approval_loopback_origin_of, approval_request_submit_path,
   ApprovalLoopbackOrigin, ApprovalLoopbackOriginResolved, ApprovalLoopbackOriginRefused,
@@ -73,24 +82,16 @@ fn would_dial(st: ApprovalOriginStanding) -> List<String> {
   }
 }
 
-// The behavioural REDs run the pure classifier, which returns a STANDING and no dial token; the token
-// is minted only on the sealed live route (the compile REDs below).
-
-// (5) POSITIVE CONTROL: today's selection, the broker as writer, an executor on srv1 -- would dial the
-// broker's loopback on srv1.
 test fn todays_broker_writer_on_the_srv1_holder_is_dialable_from_srv1() -> Bool {
   would_dial(st: classify_approval_origin(origin: approval_loopback_origin_for(writer: BrokerProcess, realization: prod_role_actuated_realization()), executor: on_host(h: "srv1")))
     == ["srv1", approval_broker_loopback_base_url(port: approval_broker_listen_port) as String]
 }
 
-// (1) The role on srv2-deploy, the broker as writer, an executor on srv2: would dial.
 test fn a_broker_writer_on_a_srv2_holder_is_dialable_from_srv2() -> Bool {
   would_dial(st: classify_approval_origin(origin: approval_loopback_origin_for(writer: BrokerProcess, realization: srv2_holds()), executor: on_host(h: "srv2")))
     == ["srv2", approval_broker_loopback_base_url(port: approval_broker_listen_port) as String]
 }
 
-// (2) The role on srv2-deploy, the broker as writer, an executor on srv1: refuses before any request,
-// naming both hosts -- it does not dial srv1's loopback, where a stale broker may still answer.
 test fn a_broker_writer_on_a_srv2_holder_refuses_a_srv1_executor_before_any_request() -> Bool {
   match classify_approval_origin(origin: approval_loopback_origin_for(writer: BrokerProcess, realization: srv2_holds()), executor: on_host(h: "srv1")) {
     ApprovalExecutorNotTheOriginHost { origin_host, executor_host } => (origin_host as String) == "srv2" && executor_host == "srv1"
@@ -98,7 +99,6 @@ test fn a_broker_writer_on_a_srv2_holder_refuses_a_srv1_executor_before_any_requ
   }
 }
 
-// (3) Switching the writer to the roadmap changes the endpoint and keeps the holder's host.
 test fn the_roadmap_writer_changes_the_endpoint_and_keeps_the_holders_host() -> Bool {
   let r = srv2_holds()
   would_dial(st: classify_approval_origin(origin: approval_loopback_origin_for(writer: BrokerProcess, realization: r), executor: on_host(h: "srv2")))
@@ -107,7 +107,6 @@ test fn the_roadmap_writer_changes_the_endpoint_and_keeps_the_holders_host() -> 
     == ["srv2", approval_loopback_origin_of(instance: srv2_deploy_dashboard_instance()) as String]
 }
 
-// (4) NoProdRole refuses on both writer arms, whatever the executor is.
 fn unresolved_under_no_prod_role(w: ApprovalServingProcess) -> Bool {
   match classify_approval_origin(origin: approval_loopback_origin_for(writer: w, realization: no_prod_role()), executor: on_host(h: "srv1")) {
     ApprovalOriginUnresolved { cause: ProdRoleUnheld } => true
@@ -119,7 +118,6 @@ test fn no_prod_role_refuses_on_both_writer_arms() -> Bool {
   unresolved_under_no_prod_role(w: RoadmapProcess) && unresolved_under_no_prod_role(w: BrokerProcess)
 }
 
-// An executor that cannot read its own hostname does not dial either.
 test fn an_executor_whose_host_is_unobserved_refuses() -> Bool {
   match classify_approval_origin(origin: approval_loopback_origin_for(writer: BrokerProcess, realization: prod_role_actuated_realization()), executor: HostnameShortCaptureRefused { reason: "hostname -s exited unsuccessfully" }) {
     ApprovalExecutorHostUnobserved { reason: _ } => true
@@ -127,46 +125,44 @@ test fn an_executor_whose_host_is_unobserved_refuses() -> Bool {
   }
 }
 
-// ── THE DIAL TOKEN CANNOT BE FORGED, AND THE FILING STEP CANNOT BE REACHED AROUND IT ───────────
-// ONE probe source carries every forged route, one function each, so the floor compiles it once (the
-// census is memoized by source; each compile costs the census, gunbc.recurring_failure_mode
-// entry_scoped_typecheck_rss_tracks_the_name_census) and each claim reads ITS refusal by class AND
-// subject -- the refused callee or type -- so no claim can pass on another route's refusal.
 data forged_approval_routes_source: String = "module probe_forged_approval_routes\nimport gunbc.auth.approval_request_client { mint_dialable_approval_origin, DialableApprovalOrigin, approval_origin_admission_here, ApprovalOriginAdmission }\nimport gunbc.auth.approval_gate { approval_file_stored_request_at, ApprovalFiling }\nimport gunbc.auth.approval_decision_store { StoredApprovalRequest }\nimport std.measure { Second }\nfn forge_by_mint() -> DialableApprovalOrigin { mint_dialable_approval_origin(host: \"srv1\", origin: \"http://127.0.0.1:8085\") }\nfn forge_by_literal() -> DialableApprovalOrigin { DialableApprovalOrigin { host: \"srv1\", origin: \"http://127.0.0.1:8085\" } }\nfn obtain_admission() -> ApprovalOriginAdmission { approval_origin_admission_here() }\nfn bypass_filing(d: DialableApprovalOrigin, s: StoredApprovalRequest, t: Second) -> ApprovalFiling { approval_file_stored_request_at(dial: d, stored: s, body_file_name: \"x\", submit_timeout: t) }\n"
 
 data canonical_approval_routes_source: String = "module probe_canonical_approval_routes\nimport gunbc.auth.approval_gate { approval_file_stored_request, approval_standing_read, ApprovalFiling, ApprovalStandingRead }\nimport gunbc.auth.approval_decision_store { StoredApprovalRequest }\nimport std.measure { Second }\nimport std.types { Timestamp, NonEmptyStr }\nfn file(s: StoredApprovalRequest, t: Second) -> ApprovalFiling { approval_file_stored_request(stored: s, body_file_name: \"x\", submit_timeout: t) }\nfn read(e: NonEmptyStr, x: Timestamp) -> ApprovalStandingRead { approval_standing_read(escalation_id: e, expires_at: x) }\n"
 
-fn forged_route_verdict(class: String, subject: String) -> CensusVerdict {
-  census_verdict(census: blocking_subject_census(source: forged_approval_routes_source, wanted_class: class, wanted_subject: subject), holds: fn(n) { n >= 1 })
+fn forged_route_refusal(class: String, subject: String) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: forged_approval_routes_source)),
+    selector: selector_located(diagnostic_class: class, subject_name: subject, severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1,
+  measure: measure_occurrences())
 }
 
-// (1) An outside module cannot mint the token: not through the mint, not as a literal, and not by
-// calling the live admission (which is where the hostname is read).
-test fn no_outside_module_can_mint_a_dial_token_through_the_mint() -> ProcessExit {
-  census_exit(forged_route_verdict(class: "ConstructorCallAdmissionRefused", subject: "mint_dialable_approval_origin"))
+test fn no_outside_module_can_mint_a_dial_token_through_the_mint() -> CompileFixtureRow {
+  forged_route_refusal(class: "ConstructorCallAdmissionRefused", subject: "mint_dialable_approval_origin")
 }
 
-test fn no_outside_module_can_write_a_dial_token_literal() -> ProcessExit {
-  census_exit(forged_route_verdict(class: "SoleConstructorViolation", subject: "DialableApprovalOrigin"))
+test fn no_outside_module_can_write_a_dial_token_literal() -> CompileFixtureRow {
+  forged_route_refusal(class: "SoleConstructorViolation", subject: "DialableApprovalOrigin")
 }
 
-test fn no_outside_module_can_call_the_live_origin_admission() -> ProcessExit {
-  census_exit(forged_route_verdict(class: "ConstructorCallAdmissionRefused", subject: "approval_origin_admission_here"))
+test fn no_outside_module_can_call_the_live_origin_admission() -> CompileFixtureRow {
+  forged_route_refusal(class: "ConstructorCallAdmissionRefused", subject: "approval_origin_admission_here")
 }
 
-// (2) The filing step that reads the key, writes the envelope and POSTs is reachable only from the
-// filing composition that admitted the origin.
-test fn no_outside_module_can_call_the_filing_step() -> ProcessExit {
-  census_exit(forged_route_verdict(class: "ConstructorCallAdmissionRefused", subject: "approval_file_stored_request_at"))
+test fn no_outside_module_can_call_the_filing_step() -> CompileFixtureRow {
+  forged_route_refusal(class: "ConstructorCallAdmissionRefused", subject: "approval_file_stored_request_at")
 }
 
-// (3) THE CONTROL: the canonical filing and standing-read routes compile with no admission refusal.
-test fn the_canonical_filing_and_standing_read_routes_compile() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: canonical_approval_routes_source, wanted_class: "ConstructorCallAdmissionRefused"), holds: fn(n) { n == 0 }))
+test fn the_canonical_filing_and_standing_read_routes_compile() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: canonical_approval_routes_source)),
+    selector: selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0,
+  measure: measure_occurrences())
 }
 
-// THE REGRESSION run 37265259209 hit: the live origin is the declared writer's, the broker's loopback
-// when the broker writes, never the roadmap's port.
 test fn the_live_origin_is_the_declared_writers() -> Bool {
   let r = prod_role_actuated_realization()
   resolved_host_and_origin(o: approval_loopback_origin()) == resolved_host_and_origin(o: approval_loopback_origin_for(writer: approval_writer_process(authority: approval_writer_authority), realization: r))
@@ -242,10 +238,6 @@ test fn poll_expires_after_expires_at_unless_already_decided() -> Bool {
     }
 }
 
-// THE FILED WINDOW GOVERNS A PENDING REQUEST, NOT THE CALLER'S: a rerun that computed a fresh,
-// later window cannot keep a filing pending past the expires_at the broker filed; and a filing
-// still inside its own window stays pending even when the caller's window has passed. The caller's
-// window governs only a request that is not filed.
 test fn a_pending_filing_expires_by_its_filed_window_not_the_callers() -> Bool {
   match approval_poll_standing(status: StatusPending { expires_at: "2026-09-16T21:00:00Z" }, observed_at: "2026-09-16T21:30:00Z", expires_at: "2026-09-16T23:00:00Z") {
     PollExpired => true
@@ -265,8 +257,6 @@ test fn a_pending_filing_expires_by_its_filed_window_not_the_callers() -> Bool {
     }
 }
 
-// THE BOUNDARY IS THE CAPABILITY'S: at the exact expires_at the request is expired (the broker
-// can no longer redeem the capability), one second before it is still pending / still fileable.
 test fn the_exact_expiry_instant_is_expired_and_one_second_before_is_live() -> Bool {
   match approval_poll_standing(status: StatusPending { expires_at: "2026-09-16T21:00:00Z" }, observed_at: "2026-09-16T21:00:00Z", expires_at: "2026-09-16T23:00:00Z") {
     PollExpired => true
@@ -307,12 +297,6 @@ test fn status_text_round_trips_through_the_same_grammar() -> Bool {
     }
 }
 
-// THE FILING DECISION IS TRANSPORT-FIRST, and these four fixtures are the discriminating pair: the
-// SAME body is a refusal over a non-2xx and an admission over a 2xx, so neither the status alone nor
-// the body alone decides. The first is the 2026-11-05 failure verbatim -- the broker wrote the
-// submission, could not publish over ntfy because the publisher token was gone, and answered 503 with
-// a body that still read filed=yes; the gate read the body alone, believed the filing, and spent its
-// whole poll window waiting for a decision nobody had been asked to make.
 test fn filing_decision_refuses_a_503_whose_body_says_filed() -> Bool {
   match approval_filing_from_post(success: false, body: submission_filed_text(filed: true, reason: "approval submission: filed esc-1 but the publisher token is unavailable: absent")) {
     ApprovalFilingRefused { reason } =>
@@ -336,9 +320,6 @@ test fn filing_decision_refuses_a_2xx_whose_body_does_not_say_filed() -> Bool {
   }
 }
 
-// A curl that never reached the broker (exit 6/7/28: no resolve, no connect, timed out) has no body
-// at all; an empty body must never be read as a filing either, and the reason says no answer came
-// rather than quoting a status the broker never sent.
 test fn filing_decision_refuses_a_transport_failure_with_no_body() -> Bool {
   match approval_filing_from_post(success: false, body: "") {
     ApprovalFilingRefused { reason } =>

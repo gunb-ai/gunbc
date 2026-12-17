@@ -1,9 +1,15 @@
 module test.claim.wire_spelling_injective_witness
 
+import std.algebra { Empty, fold_list }
 import std.types { String, List, Bool, NonEmptyStr }
 import std.optional { Optional, Present, Absent }
-import v2.std.decl_index { DeclFact }
+import v2.std.node { Node, symbol_lexeme }
 import v2.std.node_query { coproduct_arm_list_from_node }
+import v2.std.integer { Int }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.compiler.lexical_scope { module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import extdeps.apple.apns { ApnsDevelopment, ApnsProduction }
 import gunbc.auth.approval_capability { ProposeApprove, ProposeDeny, proposed_decision_name }
 import gunbc.auth.approval_device_wire {
@@ -17,21 +23,15 @@ import gunbc.auth.approval_device_wire {
   wire_admission_platform,
   wire_admission_apns_environment,
   wire_admission_decision,
+  wire_admission_signature_suite,
+  wire_admission_public_key_encoding,
+  wire_admission_signature_encoding,
   EnrolmentStandingActive,
   EnrolmentStandingRevoked,
   enrolment_standing_wire,
   apns_environment_wire
 }
 
-// INJECTIVITY OF THE MULTI-ARM NULLARY SPELLING FNS: platform, enrolment refusal, standing, APNs
-// environment and decision. The single-arm sums (suite and the two encodings) are trivially injective,
-// and the payload sum DeviceRedemptionOutcome is AsAuthored, so neither is listed. Totality is the
-// compiler's (an exhaustive match); distinctness is checked here, and ONE inhabitance claim joins each
-// supplied arm list to its declaration's arm count so a new arm cannot be left unlisted.
-//
-// first_repeated_spelling lives here, not in a production module, because its only consumer is this
-// witness; the generator that will emit raw-value enums is the later consumer and would move it then.
-// It names the first spelling an EARLIER arm already used, in one pass over a Set of those seen.
 type SpellingScan { seen: Set<String>, repeated: Optional<String> }
 
 fn first_repeated_spelling(spellings: List<String>) -> Optional<String> {
@@ -54,8 +54,6 @@ fn refusal_spellings() -> List<String> {
   map(google_enrolment_refusal_kinds(), k => google_enrolment_refusal_wire_label(k: k) as String)
 }
 
-// The nested closed sum's own spellings, and the refusal sum's TOP-LEVEL arms: the stored-mismatch arm
-// is spelled "stored_mismatch:<field>" and counts once as an arm.
 fn stored_field_spellings() -> List<String> {
   map(stored_enrolment_field_wire_kinds(), f => stored_enrolment_field_wire_label(f: f) as String)
 }
@@ -81,17 +79,87 @@ test fn every_nullary_wire_spelling_is_injective() -> Bool {
     && no_repeat(xs: apns_spellings()) && no_repeat(xs: decision_spellings())
 }
 
-// RED: a fixture fn that spells two arms alike is named.
 test fn a_fixture_spelling_two_arms_alike_is_refused() -> Bool {
   match first_repeated_spelling(spellings: ["ios", "android", "ios"]) { Present { value: v } => v == "ios"  Absent => false }
 }
 
-// RED: the first spelling an EARLIER arm already used is named, not the first one that merely occurs twice.
 test fn the_named_spelling_is_the_first_repeat_in_declaration_order() -> Bool {
   match first_repeated_spelling(spellings: ["a", "b", "b", "a"]) { Present { value: v } => v == "b"  Absent => false }
 }
 
-fn covers(facts: List<DeclFact>, name: String, spellings: List<String>) -> Bool {
-  let hits = filter(facts, f => f.qualified_name == name)
-  count(hits) == 1 && all(hits, f => count(coproduct_arm_list_from_node(node: f.node)) == count(spellings))
+type ArmObservation {
+  qualified_name: String
+  arm_count: Int
+}
+
+fn covers(observations: List<ArmObservation>, name: String, spellings: List<String>) -> Bool {
+  let hits = filter(observations, o => o.qualified_name == name)
+  count(hits) == 1 && all(hits, o => o.arm_count == count(spellings))
+}
+
+fn arm_count_of_declaration(node: Node) -> Int {
+  count(coproduct_arm_list_from_node(node: node))
+}
+
+fn home_observations(home: String) -> List<ArmObservation> {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => Empty
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: _, file: _, cause: _ } => Empty
+        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
+          let named = module_root_declaration_bindings(root: root)
+          fold_list(
+            xs: named,
+            empty: Empty,
+            cons: fn(acc, b) {
+              concat(acc, [ArmObservation {
+                qualified_name: concat(h, ".", symbol_lexeme(sym: b.name)),
+                arm_count: arm_count_of_declaration(node: b.declaration),
+              }])
+            }
+          )
+      }
+  }
+}
+
+fn refusal_arm_spellings() -> List<String> {
+  concat(filter(refusal_spellings(), x => !string_contains(s: x, pattern: ":")), ["stored_mismatch"])
+}
+
+fn declared_sum_homes() -> List<String> {
+  ["gunbc.auth.approval_device_wire", "extdeps.apple.apns", "gunbc.auth.approval_capability", "extdeps.crypto.signature"]
+}
+
+test fn supplied_arm_lists_cover_the_declared_arms() -> Bool {
+  let observations = fold_list(
+    xs: declared_sum_homes(),
+    empty: Empty,
+    cons: fn(acc, h) { concat(acc, home_observations(home: h)) }
+  )
+  covers(observations: observations, name: "gunbc.auth.approval_device_wire.MobilePlatform", spellings: platform_spellings())
+    && covers(observations: observations, name: "gunbc.auth.approval_device_wire.GoogleEnrolmentRefusalWire", spellings: refusal_arm_spellings())
+    && covers(observations: observations, name: "gunbc.auth.approval_device_wire.StoredEnrolmentFieldWire", spellings: stored_field_spellings())
+    && covers(observations: observations, name: "gunbc.auth.approval_device_wire.EnrolmentStandingWire", spellings: standing_spellings())
+    && covers(observations: observations, name: "extdeps.apple.apns.ApnsEnvironment", spellings: apns_spellings())
+    && covers(observations: observations, name: "gunbc.auth.approval_capability.ProposedDecision", spellings: decision_spellings())
+    && covers(observations: observations, name: "extdeps.crypto.signature.SignatureSuite", spellings: wire_admission_signature_suite.declared)
+    && covers(observations: observations, name: "extdeps.crypto.signature.PublicKeyEncoding", spellings: wire_admission_public_key_encoding.declared)
+    && covers(observations: observations, name: "extdeps.crypto.signature.SignatureEncoding", spellings: wire_admission_signature_encoding.declared)
+    && cover_negative_comparisons_hold(observations: observations)
+}
+
+fn supplied_observations() -> List<ArmObservation> {
+  [ArmObservation { qualified_name: "gunbc.auth.approval_device_wire.GoogleEnrolmentRefusalWire", arm_count: count(refusal_arm_spellings()) }]
+}
+
+fn cover_negative_comparisons_hold(observations: List<ArmObservation>) -> Bool {
+  let refusal = "gunbc.auth.approval_device_wire.GoogleEnrolmentRefusalWire"
+  !covers(observations: observations, name: refusal, spellings: filter(refusal_arm_spellings(), x => x != "token_refused"))
+    && !covers(observations: observations, name: refusal, spellings: concat(refusal_arm_spellings(), ["extra"]))
+    && !covers(observations: observations, name: "gunbc.auth.approval_device_wire.NoSuchSum", spellings: refusal_arm_spellings())
+}
+
+test fn the_cover_comparison_refuses_a_list_that_is_not_the_declared_arms() -> Bool {
+  cover_negative_comparisons_hold(observations: supplied_observations())
 }

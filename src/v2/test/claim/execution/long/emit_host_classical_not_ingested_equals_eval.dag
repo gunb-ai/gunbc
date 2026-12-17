@@ -39,7 +39,7 @@ import v2.extdeps.languages.rust_fixtures {
   rust_match_target_model_staging
 }
 import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations, claim_inferred_facts_from_nodes }
-import v2.std.cardinality { RankingComponent, TerminationProof }
+import v2.std.cardinality { RankingComponent }
 import std.algebra { list_at_optional }
 import std.optional {
   Absent,
@@ -136,11 +136,6 @@ fn ingested_resolved_module_from_source(source: String) -> Outcome<ResolvedTree>
   )
 }
 
-// THE ARROW, ROOTED IN ITS MODULE'S RESOLVED DECLARATIONS. Its parameter references are path-keyed
-// (v2.std.qualified_name parameter_reference_node, e.g. p.classical_not.x) and infer grounds them
-// through ResolvedTree.resolved_declarations, so an arrow lifted out of its module without those
-// declarations would ask an empty index and refuse. The module's own resolved declarations travel
-// with it; the corpus-wide symbol_index does not, because no stage after resolve reads it.
 fn ingested_arrow_from_source(source: String) -> Outcome<ResolvedTree> {
   bind_outcome(
     o: ingested_resolved_module_from_source(source: source),
@@ -204,10 +199,6 @@ fn ingested_staging_inferred_tree_from_source(source: String) -> Outcome<Inferre
   ingested_staging_inferred_tree_from_arrow(arrow: ingested_arrow_from_source(source: source))
 }
 
-// Takes the ARROW, not the source: the emit claims supply the rostered
-// ingested_classical_not_arrow_with_body rather than re-ingesting per claim (gunbc.design_argument::single_authority witness
-// rule). ingested_classical_not_arrow_has_match_holds is the inhabitance claim over that same served
-// arrow, whose producer runs the real tokenize->parse->normalize->resolve->find-arrow path.
 fn ingested_emit_shape_frontier_tree_from_arrow(arrow: Outcome<ResolvedTree>) -> Outcome<InferredTree> {
   bind_outcome(
     o: arrow,
@@ -249,26 +240,6 @@ fn ingested_wet_emit_eval_composed_tree_from_source(source: String) -> Outcome<I
   )
 }
 
-// THE TWO INGESTED ARROWS, FORCED ONCE OUTSIDE THE CLAIM FOLD. Every tree producer in this file
-// begins from the same tokenize→parse→normalize→resolve→find-arrow pipeline over one of the two
-// module-constant sources above, and the required floor builds a fresh evaluation frame per
-// claim, so each claiming claim re-paid the whole pipeline: claim_batch's gross [witness]
-// receipt prices the pipeline at ~370-420ms of every ~475-510ms emit claim here, and the
-// branch's required-floor run refused the three emit claims below on exactly that (the two
-// staging claims' FAIL rows name marginal_cpu_ns 488209894/473955219 against limit_ms=500; the
-// canonical claim went INTERRUPTED-BEFORE-VERDICT at cpu_at_least=501ms). The pipeline is a pure
-// function of a module constant, so the per-claim recompute is gunbc.design_argument::demand_before_materialization redundant work and the
-// repair is the cross-claim pure tier's WARM arm (v2.workflow.floor_pure_producer_share), never
-// a raised ceiling. Warm and not claim-forced by the ceiling arithmetic: a claim-forced fill
-// happens inside the first touching claim's fold, and a ~370ms fill leaves under 130ms of
-// headroom on this lane's own measurement while the lane's runner crossed the ceiling on the
-// meet/join arms at 545/550ms for work this host performs in ~400ms (run 34290525720's
-// COMPLETED-OVER-COST rows) — an in-fold fill of this size dies mid-flight there exactly as
-// prepare_grammar's did. Nullary because only a nullary producer is preparation-forceable, and
-// the arrow rooted in its module's resolved declarations (Outcome<ResolvedTree>, data only) is the deepest pipeline stage whose value stays closure-free and
-// therefore portable: the InferredTree one stage up carries the facts PartialFunction and can
-// never store (ServeCacheValueNotPortable). Same nullary-per-fixture shape as
-// v2.compiler.ingested_fixture_arrows' arrow producers.
 fn ingested_classical_not_arrow_with_body() -> Outcome<ResolvedTree> {
   ingested_arrow_from_source(source: ingested_classical_not_source)
 }
@@ -323,9 +294,9 @@ fn ingested_classical_not_generic_facts(node: Node) -> InferredFacts {
     resolved: node,
     algebra: rust_emit_host_runtime_primitive_type_node(),
     descent: Holds {
-      value: v2.std.cardinality.TerminationProof {
+      value: v2.std.cardinality.LexicographicDescent {
         non_increasing: [],
-        strict: v2.std.cardinality.RankingComponent { measured: ^ingested_classical_not_generic_descent }
+        strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^ingested_classical_not_generic_descent }
       }
     }
   )
@@ -574,11 +545,6 @@ test fn ingested_classical_not_canonical_emit_accepts_holds() -> Bool {
   }
 }
 
-// The inhabitance claim for the real path: the served arrow IS ingested_arrow_from_source over
-// ingested_classical_not_source, forced in the floor's warm pure-producer prep, so the real
-// tokenize->parse->normalize->resolve->find-arrow path executes every floor run and this claim
-// asserts its route (a Match body). An ingest break makes the served producer Rejected, and the
-// control below executes that arm.
 test fn ingested_classical_not_arrow_has_match_holds() -> Bool {
   ingested_arrow_has_match_body(arrow: ingested_classical_not_arrow_with_body())
 }
@@ -702,35 +668,8 @@ test fn ingested_classical_not_match_only_param_scrutinee_infer_refuses_holds() 
   )
 }
 
-// Marked scaffold (lane: witness-realization / emit-host wet legs; owner:
-// v2-inferred-tree-completeness; trigger: carrier split makes incomplete InferredTree unwritable so
-// staging cannot compose over infer judgments). ingested_staging_inferred_tree_from_source is
-// facts-flow-forward: Holds preserves canonical infer facts verbatim, including GroundingNotDerived
-// — never upgrades infer's judgment to hand-composed DerivedGrounding. Violates (lookup miss) alone
-// receives ingested_classical_not_composed_facts as the offline wet-leg frontier until the trigger
-// fires. ingested_wet_emit_eval_composed_tree_from_source is the separate wet-only carrier:
-// composed DerivedGrounding on every lookup so emit accepts and eval admits facts — never enrolled
-// per-PR and never masquerades as canonical infer output.
-
-// KERNEL-D TESTING RE-STEER (operator direction, 2026-07-24): per-PR layer-boundary mock proof for
-// the classical_not cutover's emit-to-text half — ingested_emit_shape_frontier_tree_from_arrow
-// (orch-emit-compatible empty facts map) -> assert emitted Rust TEXT (string compare, no compile).
-// ingested_canonical_inferred_tree_from_arrow is the pure infer carrier.
-// FRONTIER CLOSED (2026-09-06, grounding-frontier branch): the specimen's real-infer tree fully
-// derives — the grammar-production roster grounds the module identity atom, the binding-reference
-// rule grounds the parameter atom from the arrow domain, and the product rules compose the rest —
-// so ingested_classical_not_canonical_emit_accepts_holds and
-// ingested_classical_not_staging_emit_accepts_holds now witness that emit ACCEPTS the canonical
-// and staging trees and pins the emitted text's shape (the same shape the frontier-path witnesses
-// pin). The translate-refuses-underived behavior stays enrolled on hand-staged frontier fixtures
-// in translate_underived_refusal.dag. Wet/nightly emit-vs-eval legs use
-// ingested_wet_emit_eval_composed_tree_from_source (composed facts on every lookup — emit accepts,
-// eval admits); shape-frontier stays emit-only. Deliberately excludes wet legs from per-PR
-// CommitCheckEnrollment.
-
 test fn ingested_classical_not_arrow_empty_domain_infer_refuses_holds() -> Bool {
   ingested_classical_not_param_scrutinee_domain_unresolved_infer_refuses(
     tree: ingested_classical_not_arrow_empty_domain_fixture()
   )
 }
-

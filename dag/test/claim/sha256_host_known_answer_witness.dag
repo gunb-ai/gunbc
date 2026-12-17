@@ -1,21 +1,11 @@
 module test.claim.sha256_host_known_answer_witness
 
-import std.logic { Bool }
 import std.types { String }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.content_hash { sha256_hex_of_text }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE HOST SHA-256 AGAINST KNOWN ANSWERS, one host call per claim. sha256_hex_of_text (the host
-// seam, RustCrypto sha2) must equal the known answer for each text. For the empty, "abc" and NIST
-// 448-bit texts the known answer is the FIPS 180-4 published value that test.claim.sha256_fips_witness_
-// test asserts of the pure fold (extdeps.crypto.sha2 sha256_hex), so host == pure holds transitively
-// through the shared value. For the padding boundaries (55 octets, the last that fits one block with
-// its length field; 56, which forces a second; 63/64/65, straddling the block edge; 130, three blocks)
-// the known answers are computed by an independent implementation (Python hashlib); the pure fold is
-// not asserted on those here, because interpreting it costs ~200k eval steps per block. The direct
-// pure-vs-host comparison on all nine vectors ran as a local receipt (see the PR).
 fn matches_known(text: String, known: String) -> Bool {
   sha256_hex_of_text(text: text) == known
 }

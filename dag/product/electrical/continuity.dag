@@ -1,6 +1,5 @@
 module product.electrical.continuity
 
-import std.logic { Bool }
 import std.types { String, NonEmptyStr, List }
 import std.nat { Nat }
 import product.placement_supply { PhysicalAssetIdentity, physical_asset_identity_eq }
@@ -11,34 +10,10 @@ import product.electrical.connectivity {
   component_local_label,
 }
 
-// WHAT A MULTIMETER OBSERVED ON A BUILT BOARD, KEPT AS OBSERVATIONS. product.electrical.connectivity
-// owns identity -- which component, which terminal, which design -- and ElectricalNet, the direct
-// conductor relation. A bench reading is neither: it is a receipt that, on one physical asset under
-// stated conditions, two terminals beeped or did not, or a diode-mode display with the probes where
-// they were. Every reading names exactly two ElectricalTerminalRefs and the evidence it rests on.
-//
-// WHAT IS DERIVED IS REACHABILITY, NEVER A NET. A buzzer asserts below its threshold through an intact
-// fuse, a milliohm shunt, an inductor, a closed switch, a zero-ohm link. So two terminals that beep are
-// observed LOW-IMPEDANCE REACHABLE under the test conditions, and that relation is transitive over
-// readings; it is not that they are one copper net, and nothing here constructs an ElectricalNet. A
-// fuse that beeps end to end stays a component between two terminals.
-//
-// A SILENT BUZZER IS NOT AN OPEN CIRCUIT. Continuity mode beeps below a threshold (tens of ohms on most
-// meters); silence says only that the path measured above it. A junction, a resistor or a powered-down
-// regulator can sit behind that silence, so a silent reading separates low-impedance classes and asserts
-// nothing about infinite resistance.
-//
-// STANDINGS ARE TOTAL AND NEVER FIRST-MATCH. A pair is Reachable with every reading that supports it,
-// ReadAboveThreshold with every silent reading that separates it, Contradicted when its class contains a
-// pair read silent, or Unestablished. A junction is Forward with its forward readings and a reverse standing that
-// stays ReverseUnread until someone reads it, Contradicted when readings disagree, or Unestablished.
-
 type PowerState
   = Unpowered
   | Energized
 
-// Whether the module sat on the carrier while it was read; a session that did not say is unrecorded,
-// never assumed removed.
 type ModuleState
   = ModuleRemoved
   | ModuleInstalled { asset: PhysicalAssetIdentity }
@@ -49,17 +24,11 @@ type BenchConditions {
   module: ModuleState
 }
 
-// What a reading rests on. The words are transcriptions; no derivation reads their text. An operator's
-// photograph is cited by REFERENCE, never by a sentence: `citation` names the bytes in the store (and the
-// box inside them) so the claim can be re-checked against the image, or names the gap where the bytes never
-// reached the store -- see product.electrical.photograph. A free-text locator alone used to be this arm's
-// whole content, and it made a marking unverifiable by construction.
 type EvidenceRef
   = OperatorStatement { stated_on: NonEmptyStr, verbatim: NonEmptyStr }
   | OperatorPhotograph { citation: PhotographCitation }
   | SellerListingPhotograph { listing: NonEmptyStr, read_on: NonEmptyStr }
 
-// An evidence reference as a report quotes it.
 fn evidence_ref_text(e: EvidenceRef) -> String {
   match e {
     OperatorStatement { stated_on, verbatim } => join(["'", verbatim as String, "' (", stated_on as String, ")"], "")
@@ -68,12 +37,6 @@ fn evidence_ref_text(e: EvidenceRef) -> String {
   }
 }
 
-// The frame a piece of evidence is a citation OF, when it is one. A spoken statement carries no image
-// behind it, and a seller's listing photograph is an image we never held: neither can be what a
-// stored-bytes check leans on, so both come back Absent and the CALLER decides what the gap costs --
-// which is why this returns an Option instead of failing. The evidence is kept either way; only the
-// inference that would rest on it is refused. Anything that needs pixels out of an unphotographed
-// statement has to say so through its own typed arm, not by reading through this one.
 fn evidence_citation(e: EvidenceRef) -> PhotographCitation? {
   match e {
     OperatorPhotograph { citation } => Present { value: citation }
@@ -86,12 +49,6 @@ type ContinuityResult
   = BuzzerAsserted
   | BuzzerNotAsserted
 
-// WHETHER EACH PROBE POINT WAS RECORDED OR INFERRED. An operator's "this beeps to ground" names one point;
-// the other is the reference they were using, which the record infers from what they said earlier. A
-// statement over a population ("everything I touched", "nothing goes to ground", "the very middle pin")
-// names no exact first point either: the visible terminals it covers each stand for a touch, inferred
-// with that basis. An inferred point is kept, typed with its basis, and every derivation that rests on
-// one says so -- an inference neither deleted nor promoted to a recorded point (gunbc.design_argument::epistemic_humility).
 type PointProvenance
   = PointRecorded
   | PointInferred { basis: NonEmptyStr }
@@ -118,15 +75,6 @@ fn point_is_inferred(p: PointProvenance) -> Bool {
   }
 }
 
-// WHERE A READING STANDS AGAINST THE ASSET'S RECORDED EVENTS. An accidental bridge, a short or a part
-// lifted off the board can change what a later reading means, so every reading -- a beep here, a
-// voltage or a resistance in product.electrical.bench_session -- states its order against recorded
-// events: before these, after these, after these and before those, or unrecorded against these. EACH
-// ARM STATES ORDER AGAINST THE EVENTS IT LISTS AND NOTHING ELSE: an event it does not list is of
-// unknown order to the reading, never assumed later. So recording a new event leaves every earlier
-// reading unplaced against it until its order is stated; an event added to the record never
-// manufactures chronology for a reading. The keys are BenchIncident and AssetAlteration keys
-// (product.electrical.bench_session), and a key that resolves to no recorded event is refused there.
 type ReadingOrder
   = BeforeIncidents { keys: List<NonEmptyStr> }
   | AfterIncidents { keys: List<NonEmptyStr> }
@@ -144,7 +92,6 @@ type ContinuityObservation {
   evidence: EvidenceRef
 }
 
-// What a derivation's readings rest on: recorded probe points only, or some inferred ones (named).
 type EvidenceGrade
   = RecordedPointsOnly
   | IncludesInferredPoints { readings: List<ContinuityObservation> }
@@ -181,8 +128,6 @@ type DiodeModeObservation {
   evidence: EvidenceRef
 }
 
-// ── REACHABILITY ──────────────────────────────────────────────────────────────────────────────
-
 type ReachabilityClass {
   members: List<ElectricalTerminalRef>
   supporting: List<ContinuityObservation>
@@ -217,8 +162,6 @@ fn touches(c: ReachabilityClass, o: ContinuityObservation) -> Bool {
   terminal_in(ts: c.members, t: o.first) || terminal_in(ts: c.members, t: o.second)
 }
 
-// One buzzer reading folded into the classes so far: the classes it touches and its two terminals
-// become one class carrying every supporting reading; the classes it does not touch are kept.
 fn merge_reading(classes: List<ReachabilityClass>, o: ContinuityObservation) -> List<ReachabilityClass> {
   let touching = filter(classes, c => touches(c: c, o: o))
   let apart = filter(classes, c => !touches(c: c, o: o))
@@ -234,7 +177,6 @@ fn class_of(classes: List<ReachabilityClass>, t: ElectricalTerminalRef) -> Reach
   filter(classes, c => terminal_in(ts: c.members, t: t)).first()
 }
 
-// The members a terminal is reachable to: its class, or the terminal alone when no buzzer reached it.
 fn reach_of(classes: List<ReachabilityClass>, t: ElectricalTerminalRef) -> List<ElectricalTerminalRef> {
   match class_of(classes: classes, t: t) {
     Absent => [t]
@@ -247,8 +189,6 @@ fn silences_between(observations: List<ContinuityObservation>, asset: PhysicalAs
     && ((terminal_in(ts: xs, t: o.first) && terminal_in(ts: ys, t: o.second)) || (terminal_in(ts: ys, t: o.first) && terminal_in(ts: xs, t: o.second))))
 }
 
-// THE CLASSES ARE BUILT ONCE PER BOARD. Every standing on one board reads the same classes, so a caller
-// asking several questions of one board builds the graph once and asks each through reach.
 type ReachabilityGraph {
   asset: PhysicalAssetIdentity
   observations: List<ContinuityObservation>
@@ -324,8 +264,6 @@ fn supporting_readings(s: ReachabilityStanding) -> List<ContinuityObservation> {
   }
 }
 
-// ── JUNCTIONS ─────────────────────────────────────────────────────────────────────────────────
-
 type ReverseStanding
   = ReverseUnread
   | ReverseOverLimit { readings: List<DiodeModeObservation> }
@@ -354,7 +292,6 @@ fn is_forward(d: DiodeDisplay) -> Bool {
   }
 }
 
-// Readings with red on x and black on y, forward or over limit as asked.
 fn oriented(rs: List<DiodeModeObservation>, x: ElectricalTerminalRef, y: ElectricalTerminalRef, forward: Bool) -> List<DiodeModeObservation> {
   filter(rs, o => is_forward(d: o.display) == forward && match o.probes {
     RedBlack { red, black } => terminal_ref_equal(a: red, b: x) && terminal_ref_equal(a: black, b: y)
@@ -369,9 +306,6 @@ fn reverse_standing(over: List<DiodeModeObservation>) -> ReverseStanding {
   }
 }
 
-// In diode mode the red probe is positive: a forward display with red on x and black on y puts the
-// anode on x and the cathode on y. Forward both ways, or forward and over limit in one orientation, is a
-// contradiction; a reading with probe placement unrecorded orients nothing.
 fn junction_between(observations: List<DiodeModeObservation>, asset: PhysicalAssetIdentity, a: ElectricalTerminalRef, b: ElectricalTerminalRef) -> JunctionStanding {
   let rs = filter(observations, o => on_asset(asset: asset, a: o.asset) && across_pair(o: o, a: a, b: b))
   let fwd_ab = oriented(rs: rs, x: a, y: b, forward: true)
@@ -394,8 +328,6 @@ fn junction_between(observations: List<DiodeModeObservation>, asset: PhysicalAss
     }
   }
 }
-
-// ── RENDERING (diagnostics only; nothing above reads these strings) ──────────────────────────
 
 fn terminal_text(t: ElectricalTerminalRef) -> String {
   join([component_local_label(c: t.component) as String, " ", t.terminal as String], "")

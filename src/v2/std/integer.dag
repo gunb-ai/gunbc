@@ -118,21 +118,6 @@ type Representation
 
 type OverflowDisposition = Wrapping | Saturating | UndefinedBehavior | Trapping
 
-type Int8 = Compose<Int, MachineWidth<8>>
-type Int16 = Compose<Int, MachineWidth<16>>
-type Int32 = Compose<Int, MachineWidth<32>>
-type Int64 = Compose<Int, MachineWidth<64>>
-type Int128 = Compose<Int, MachineWidth<128>>
-
-type UInt8 = Compose<UInt, MachineWidth<8>>
-type UInt16 = Compose<UInt, MachineWidth<16>>
-type UInt32 = Compose<UInt, MachineWidth<32>>
-type UInt64 = Compose<UInt, MachineWidth<64>>
-type UInt128 = Compose<UInt, MachineWidth<128>>
-
-type IntPlatform = Compose<Int, MachineWidth<PointerWidth>>
-type UIntPlatform = Compose<UInt, MachineWidth<PointerWidth>>
-
 fn integer_standard_integer_type_decode_invalid_diagnostic(source_carrier: Node) -> Diagnostic {
   Diagnostic {
     reason: ^integer_standard_integer_type_decode_invalid,
@@ -161,8 +146,6 @@ fn integer_standard_integer_type_interval_node_row(t: StandardIntegerType) -> St
   }
 }
 
-// One enumeration of the closed set: the roster above is the only place the ten types are listed,
-// so a type added there reaches this table and the decoder without a second list to forget.
 data integer_standard_integer_type_interval_nodes: List<StandardIntegerTypeIntervalNode> = list_map(xs: integer_standard_integer_type_roster, f: fn(t) { integer_standard_integer_type_interval_node_row(t: t) })
 
 fn integer_standard_integer_type_from_node_step(
@@ -249,22 +232,10 @@ fn integer_range_endpoint_node(endpoint: IntegerRangeEndpoint) -> Node {
   }
 }
 
-// THE INT VALUE TYPE, AS A NODE. This module owns what `Int` denotes, exactly as v2.std.logic
-// bool_node owns what `Bool` denotes: a language's binding join (v2.extdeps.languages.dag
-// dag_binding_denotation) points here, and every consumer of an Int value's type -- infer's
-// literal, add and branch rules, the evaluator's primitive type -- reads this one node. Its atom
-// identity keeps the spelling `dag_binding_type_int` it carried before the authority moved here;
-// that is the identity every consumer compares against, so renaming it is a separate migration.
 fn integer_int_type_node() -> Node {
   integer_inhabitant_atom(id: ^dag_binding_type_int)
 }
 
-// THE TYPES OF A DECIMAL MAGNITUDE'S NODE ENCODING, AS NODES. integer_decimal_magnitude_node encodes
-// a magnitude as fold_list_node over integer_decimal_digit_node: each digit atom is a DecimalDigit and
-// each cons cell (and the empty tail) is a FreeMonoid<DecimalDigit>. v2.compiler.infer
-// infer_literal_payload_entries grounds an accepted int literal's magnitude payload against these,
-// so the resolved type it records for a payload node is that node's type in this authority, and not
-// the literal that carries it.
 fn integer_decimal_digit_type_node() -> Node {
   integer_inhabitant_atom(id: ^integer_type_decimal_digit)
 }
@@ -823,12 +794,6 @@ fn integer_signed_i32_le_bytes_to_int(bytes: List<Byte>) -> Outcome<Int> {
   }
 }
 
-// THE CONTENT IDENTITY OF AN Int, at cost proportional to its digits. The digests already in the
-// corpus that take an integer are unary -- v2.std.node byte_limb_hash_peano_digest (one
-// combine_hash per unit, one shared tag for every value outside 0..255) and the byte-offset cache
-// key built on it -- so a consumer hashing arbitrary integers either paid the magnitude or
-// collided. The canonical decimal spelling is injective over Int (a leading "-" only for
-// negatives, no leading zeros), so its content atom is too.
 fn integer_int_content_digest(value: Int) -> Fnv1a64Structural {
   content_hash_tagged_structural(
     tag: "integer-int-decimal",
@@ -836,26 +801,8 @@ fn integer_int_content_digest(value: Int) -> Fnv1a64Structural {
   )
 }
 
-// MODEL CONTRACT, not a new value wrapper. The source remains Compose<A,MachineWidth<N>>:
-// its inhabitants are A intersected with the existing interval. Keeping Compose folded preserves
-// infer_int_literal_value_at's existing width observation. No other Compose gets a value carrier.
-// The ten std.integer aliases and ten v2.std.integer aliases express the same width axis. Their
-// Int declarations have different current realizations; a width binding must not silently change
-// either unbounded Int. No bounds are copied here: std.integer_interval owns the symbolic intervals; this module keeps their node codecs.
 fn integer_width_domain(width: StandardIntegerType) -> IntegerExtent {
   integer_standard_integer_type_interval_spec(standard_integer_type: width)
 }
 
-// Same signedness AND interval inclusion: no implicit narrowing, signedness change, saturation,
-// truncation or wrapping. This also makes all implicit widening chains denote the same value.
-// UInt8 -> Int16 is total and exact but remains named under the recorded signedness rule in
-// gunbc.recurring_failure_mode.a_width_constrained_integer_admits_a_value_outside_its_width;
-// the prohibition is that rule, not a claim that this particular crossing loses information.
-// The source policy is checked/trapping, independent of Rust debug/release overflow settings.
-// A named checked arithmetic operation returns absence/refusal on a result outside the interval;
-// ordinary width arithmetic must propagate a located refusal, never select target wrapping.
-// Existing named wrapping operations remain explicit alternatives. This legacy disposition is
-// the projection of std.integer IntegerOverflowSemantics' raise arm; it does not claim that a
-// hardware trap, panic and typed refusal are one effect. The effectful consumer must retain its
-// particular failure carrier. Saturating and wrapping are never implicit defaults.
 fn integer_width_default_overflow() -> OverflowDisposition { Trapping }

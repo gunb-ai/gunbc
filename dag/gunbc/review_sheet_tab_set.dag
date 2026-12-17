@@ -25,26 +25,6 @@ import gunbc.review_sheet_tab_locator {
   review_tab_candidate_text,
 }
 
-// A KIND DECLARES ITS EXACT TAB SET, AND THIS MODULE MAKES THE SPREADSHEET CARRY IT. The tab locator
-// answers "the one tab with this title"; this answers the question one level up -- does the
-// workbook carry exactly the declared titles, no more and no fewer -- and it is the only writer of
-// tabs. Selection precedes convergence (gunbc.design_argument::selection_precedes_convergence): plan_review_tab_set decides from a
-// supplied reading and a supplied declaration, and converge_review_tab_set performs that decision
-// and reads the set back independently.
-//
-// THE ONE RENAME IS THE CREATE'S OWN TAB. drive.Files.CreateFile mints a spreadsheet with exactly
-// one tab under upstream's default title, and the Drive request cannot name it. So a workbook whose
-// only tab is undeclared while no declared tab exists is the state this pipeline's own create
-// produces, and that tab becomes the first declared title; the rest are added. Any other undeclared
-// tab is a person's edit or another writer's, and renaming or deleting it would be this converge
-// authoring a decision about data it did not make, so it refuses and names the tabs.
-//
-// THE PLAN CANNOT SEE WHETHER THAT ONE TAB IS UNTOUCHED, SO THE CONVERGE LOOKS BEFORE IT RENAMES. A
-// sole undeclared tab is also what a kind sees when someone renamed its only tab, rows and all, and
-// renaming that back would be the converge reasserting a title over a person's edit. So the rename
-// is performed only after a FORMULA whole-tab read of that tab answers empty; an occupied tab, or a
-// read that could not answer, refuses with what it saw.
-
 type TabRename {
   sheet_id: Int
   from: NonEmptyStr
@@ -140,11 +120,6 @@ fn tab_set_converge_text(o: TabSetConvergeOutcome) -> String {
   }
 }
 
-// EACH STEP'S ANSWER IS NOT THE VERDICT; THE READBACK IS. A rename or add that Sheets refused, or
-// whose commit is ambiguous, leaves the workbook in whatever state it is in, and the second reading
-// says which. So the steps are issued in plan order and the outcome is decided by planning again
-// over the re-read set: converged is verified, anything else is reported with both the change that
-// was attempted and what the workbook now shows.
 fn perform_tab_rename(spreadsheet_id: NonEmptyStr, rename: TabRename) -> Bool uses net: Network {
   match sheets.Spreadsheets.RenameSheet(
     spreadsheet_id: spreadsheet_id as String,

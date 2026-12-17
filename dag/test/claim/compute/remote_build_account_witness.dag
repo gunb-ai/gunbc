@@ -14,7 +14,7 @@ import gunbc.fleet.fleet_posix_accounts {
 }
 import gunbc.fleet.fleet_root_equivalent_groups { fleet_root_equivalent_group_names }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, srv1_live_dashboard_instance, srv1_lab_dashboard_instance, srv2_deploy_dashboard_instance,
+  HostDashboardInstance, srv2_deploy_dashboard_instance,
   dashboard_instance_for_host, DashboardInstanceForHost, DashboardInstanceHostUnknown,
   dashboard_instance_is_disjoint_from_public_builtins, host_capacity_ledger_home,
   capacity_ledger_directory_owner, capacity_ledger_legacy_owner_frontier,
@@ -23,7 +23,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   capacity_ledger_frontier_confers_operator_ownership, ReOwnRulingNotYetMade, ReOwnRulingMade,
 }
 import std.decl_ref { decl_ref, declaration_ref_eq }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, OwnedDirectoryManaged, SameUserRegroupToDeclaredGroup, ForeignOwnershipRefuses }
+import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, OwnedDirectoryManaged, SameUserRegroupToDeclaredGroup, ForeignOwnershipRefuses, SameUserRegroupFromPriorGroup }
 import gunbc.managed_directory { DirectoryOwnerGroupWritableSetgidSticky, DirectoryOwnerAllEveryoneTraverse }
 import gunbc.compute.host_capacity { ComputeSubjectResolution, compute_capacity_root,
   compute_capacity_directories, compute_capacity_directories_carrier, ComputeLedgerSharing,
@@ -31,7 +31,7 @@ import gunbc.compute.host_capacity { ComputeSubjectResolution, compute_capacity_
   compute_ledger_sharing_carrier, compute_capacity_root_carrier, host_capacity_subject, host_capacity_subject_in,
   host_capacity_build_seat, ComputeSubjectResolved, ComputeSubjectHostUnresolved, ComputeBuildPool,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_srv14 }
 import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_host_is_serving, remote_build_host_is_serving_candidate, RemoteBuildServingAccount, remote_build_serving_account }
 import gunbc.compute.remote_build_serving_identity {
   remote_build_serving_instance,
@@ -48,23 +48,11 @@ import gunbc.compute.remote_build_serve_principal {
 import std.measure { ByteSize, kibibyte, kibibyte_count, kibibyte_from_byte_size_floor }
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_memory_max }
 
-// HERMETIC CONTROLS for the account remote builds are served as (operator, 2026-11-15): the account row, the
-// principal the serving entry admits, the serving instance it owns, and the one ledger it shares with the service
-// user. Since 2026-12-06 that account is the restricted compile account on every serving host: the remote-build
-// account left with the old route (gunbc.design_ruling
-// remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06). They do NOT establish that the account exists on a host with these ids: it is created by hand,
-// and the serving entry's own principal read-back (remote_build_serve_principal) is the check that runs
-// there on every request.
-
-// ── the account ────────────────────────────────────────────────────────────────────────────────────
-
 test fn the_remote_build_account_holds_no_root_equivalent_group() -> Bool {
   fleet_posix_restricted_compile_user.uid != 0
     && fleet_posix_restricted_compile_supplementary_groups |> all(g => !(fleet_root_equivalent_group_names |> any(r => r as String == g.name as String)))
 }
 
-// sshd runs a forced command through the login shell, so a nologin shell would accept the key and run
-// nothing.
 test fn the_remote_build_account_can_run_a_forced_command() -> Bool {
   posix_shell_permits_command_execution(shell: fleet_posix_restricted_compile_user.shell)
 }
@@ -75,8 +63,6 @@ test fn the_remote_build_ids_collide_with_no_known_principal() -> Bool {
   ids |> all(i => !(taken |> any(t => t == i)))
     && fleet_posix_compute_ledger_group_gid != fleet_posix_restricted_compile_user.gid
 }
-
-// ── the principal the serving entry admits ─────────────────────────────────────────────────────────
 
 data w_group_file: String = "briansrls:x:1000:\ngunbc-compile:x:1007:\nkvm:x:993:\ngunbc-compute:x:1006:briansrls,gunbc-compile\ndocker:x:998:gunbc-compile\n"
 
@@ -101,7 +87,6 @@ test fn the_account_in_its_own_and_the_ledger_group_is_admitted() -> Bool {
   w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [fleet_posix_compute_ledger_group_gid])), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
 }
 
-// A key installed in the operator's authorized_keys serves nothing.
 test fn the_operator_is_not_admitted() -> Bool {
   !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: fleet_posix_operator_user.uid, groups: "1000 1006 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
 }
@@ -110,8 +95,6 @@ test fn the_account_in_a_root_equivalent_group_is_not_admitted() -> Bool {
   !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [fleet_posix_compute_ledger_group_gid, 998])), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
 }
 
-// The hand step can miss each half of the ledger share, and each miss refuses at the principal check
-// rather than at the first reservation (review 95574).
 test fn the_account_outside_the_ledger_group_is_not_admitted() -> Bool {
   !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [])), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
 }
@@ -121,7 +104,6 @@ test fn a_ledger_group_at_another_gid_is_not_admitted() -> Bool {
   !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [1008])), group_file: moved, service_user: fleet_posix_operator_user.name))
 }
 
-// The declared gid held under another name is not the declared group: only the by-name check sees it.
 test fn the_ledger_gid_under_another_name_is_not_admitted() -> Bool {
   let renamed = "briansrls:x:1000:\ngunbc-compile:x:1007:\nbuilders:x:1006:briansrls,gunbc-compile\ngunbc-compute:x:1008:briansrls\n"
   !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [fleet_posix_compute_ledger_group_gid])), group_file: renamed, service_user: fleet_posix_operator_user.name))
@@ -131,12 +113,6 @@ test fn a_ledger_group_without_the_service_user_is_not_admitted() -> Bool {
   let without = "briansrls:x:1000:\ngunbc-compile:x:1007:\ngunbc-compute:x:1006:gunbc-compile\n"
   !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: w_uid(), groups: w_groups(extra: [fleet_posix_compute_ledger_group_gid])), group_file: without, service_user: fleet_posix_operator_user.name))
 }
-
-// ── whose ledger the serving entry authorizes ──────────────────────────────────────────────────────
-// The service user the principal check demands is the owner of the capacity home the ledger lives in --
-// the same carrier the ledger subject resolves through -- and NOT a separate dashboard-instance lookup.
-// A host that runs a dashboard instance keeps that instance's owner; a serving host with none takes the
-// host home's declared owner; a host with neither names no owner and is refused.
 
 fn w_owner_matches_instance_owner(host: String) -> Bool {
   match dashboard_instance_for_host(host: host) {
@@ -149,16 +125,10 @@ fn w_owner_matches_instance_owner(host: String) -> Bool {
   }
 }
 
-// srv1 and srv2 RUN a dashboard instance, so their ledger is that instance's home and its owner names the
-// service user -- the name the instance lookup returned before, unchanged.
 test fn a_dashboard_host_keeps_its_instance_owner_as_the_ledger_service_user() -> Bool {
   ["srv1", "srv2"] |> all(name => w_owner_matches_instance_owner(host: name))
 }
 
-// srv3 and srv4 have NO dashboard instance to ask, and that used to end the request: the serving entry
-// refused with "no ledger instance is declared for host" while the ledger subject it would have written
-// resolved happily at the host home. Red control: this reds the moment the owner comes from an instance
-// lookup again -- the instance arm here is proven absent, so only the host home can answer.
 test fn a_serving_host_with_no_dashboard_instance_names_its_host_home_owner() -> Bool {
   ["srv3", "srv4"] |> all(name => {
     match dashboard_instance_for_host(host: name) {
@@ -176,10 +146,6 @@ test fn a_serving_host_with_no_dashboard_instance_names_its_host_home_owner() ->
   })
 }
 
-// A host that is neither rostered nor runs an instance has no ledger to authorize: the owner is not
-// defaulted to the remote-build account or to any instance, it is refused. srv9 (retired: on neither serving
-// row, no dashboard instance) carries this red control; butch (srv14) carried it until his roster admission
-// gave him a host home, and he now answers declared -- the flip this claim's subject change records.
 test fn a_host_with_neither_a_home_nor_an_instance_names_no_ledger_owner() -> Bool {
   match remote_build_serve_ledger_owner(host: "srv9") {
     ServeLedgerOwnerUndeclared { host: other } => other == "srv9"
@@ -191,16 +157,10 @@ test fn a_host_with_neither_a_home_nor_an_instance_names_no_ledger_owner() -> Bo
     }
 }
 
-// ── the serving instance ───────────────────────────────────────────────────────────────────────────
-
 fn w_under_home(home: String, path: FilePath) -> Bool {
   starts_with(s: path as String, prefix: concat(home, "/"))
 }
 
-// Every roster instance is its serving account's own: owned by it, rooted in its home, and sharing no
-// owned path with any declared dashboard instance. The serving account is the restricted compile account on
-// every host (the remote-build account left with the old route on 2026-12-06), so the instance's owner and
-// home are that account's on every roster host.
 test fn every_serving_instance_is_the_accounts_own() -> Bool {
   count(remote_build_candidates()) > 0
     && remote_build_candidates() |> all(c => remote_build_serving_account(host: c.host).user.name as String == fleet_posix_restricted_compile_user.name as String)
@@ -214,8 +174,6 @@ test fn every_serving_instance_is_the_accounts_own() -> Bool {
     })
 }
 
-// ── the one ledger ─────────────────────────────────────────────────────────────────────────────────
-
 fn w_shared(s: ComputeLedgerSharing) -> Bool {
   match s {
     ComputeLedgerSharedWithRemoteBuild => true
@@ -223,10 +181,6 @@ fn w_shared(s: ComputeLedgerSharing) -> Bool {
   }
 }
 
-// THE SHARED LEDGER IS THE HOST HOME, so the sharing test asks the subject (resolved BY HOST), not the
-// host's dashboard instance. The subject on a roster host carries the host home at /opt/gunbc, which
-// compute_ledger_sharing groups to the ledger group; a host that resolved through the old
-// dashboard_instance_for_host path -- srv2 to /home, srv3/srv4 to nothing -- would report unshared here.
 fn w_host_ledger_is_shared(host: HostIdentity) -> Bool {
   match host_capacity_subject(instance: remote_build_serving_instance(host: host), pool: ComputeBuildPool) {
     ComputeSubjectHostUnresolved { host: _ } => false
@@ -234,19 +188,14 @@ fn w_host_ledger_is_shared(host: HostIdentity) -> Bool {
   }
 }
 
-// THE JOIN THE SHARE EXISTS FOR: every host the roster serves resolves to a ledger its directories
-// share with the remote-build account, so a request never reserves in a ledger it cannot write. A roster
-// derived from anything but the serving-host row would break this.
 test fn every_roster_host_resolves_to_a_shared_ledger() -> Bool {
   count(remote_build_candidates()) == count(remote_build_serving_hosts())
     && remote_build_candidates() |> all(c => w_host_ledger_is_shared(host: c.host))
 }
 
-// Only the ledger the host resolves to is shared: srv1's lab and every srv2 instance keep theirs.
 test fn a_ledger_off_the_serving_route_stays_the_service_users() -> Bool {
-  !w_shared(s: compute_ledger_sharing(instance: srv1_lab_dashboard_instance()))
-    && !w_shared(s: compute_ledger_sharing(instance: srv2_deploy_dashboard_instance()))
-    && !w_shared(s: compute_ledger_sharing(instance: remote_build_serving_instance(host: "srv1" as HostIdentity)))
+  !w_shared(s: compute_ledger_sharing(instance: srv2_deploy_dashboard_instance()))
+    && !w_shared(s: compute_ledger_sharing(instance: remote_build_serving_instance(host: operator_host_srv2)))
 }
 
 fn w_area_is_group_shared(t: OwnedDirectoryTarget) -> Bool {
@@ -255,7 +204,7 @@ fn w_area_is_group_shared(t: OwnedDirectoryTarget) -> Bool {
       owner.group as String == fleet_posix_compute_ledger_group_name as String
         && owner.user as String == fleet_posix_operator_user.name as String
         && match mode { DirectoryOwnerGroupWritableSetgidSticky => true  _ => false }
-        && match group_adoption { SameUserRegroupToDeclaredGroup => true  ForeignOwnershipRefuses => false }
+        && match group_adoption { SameUserRegroupToDeclaredGroup => true  ForeignOwnershipRefuses => false  SameUserRegroupFromPriorGroup { prior_group: _ } => false }
     OwnedDirectoryManaged { directory: _ } => false
   }
 }
@@ -265,14 +214,11 @@ fn w_area_is_service_only(t: OwnedDirectoryTarget, instance: HostDashboardInstan
     OwnedDirectoryDeclared { member: _, path: _, owner, mode, group_adoption } =>
       owner.group as String == instance.directory_owner.group as String
         && match mode { DirectoryOwnerAllEveryoneTraverse => true  _ => false }
-        && match group_adoption { SameUserRegroupToDeclaredGroup => false  ForeignOwnershipRefuses => true }
+        && match group_adoption { SameUserRegroupToDeclaredGroup => false  ForeignOwnershipRefuses => true  SameUserRegroupFromPriorGroup { prior_group: _ } => false }
     OwnedDirectoryManaged { directory: _ } => false
   }
 }
 
-// On a serving host's ledger (srv4's host home) the ledger root stays traverse-only and its two areas are
-// group-writable setgid in the ledger group, re-grouped rather than re-owned; srv2-deploy's three stay the
-// service user's. srv1-live was the example until 2026-12-06, when srv1 left the candidate row with the old route.
 test fn the_shared_ledger_grants_exactly_its_two_areas() -> Bool {
   let live = compute_capacity_directories_carrier(home: host_capacity_ledger_home(host: "srv4" as NonEmptyStr, build_seat: host_capacity_build_seat(host: operator_host_srv4)))
   let deploy = srv2_deploy_dashboard_instance()
@@ -284,45 +230,16 @@ test fn the_shared_ledger_grants_exactly_its_two_areas() -> Bool {
     && count(other |> filter(t => w_area_is_service_only(t: t, instance: deploy))) == 3
 }
 
-// A HOST THAT LEFT THE CANDIDATE ROW KEEPS NO SHARED LEDGER. srv1 sat on the candidate row with a suspended
-// dispatch standing until 2026-12-06, when it left both rows with the old route (gunbc.design_ruling
-// remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06); its live ledger is
-// the service user's again. The history this claim was written for:
-// A SUSPENDED DISPATCH STANDING IS NOT A WITHDRAWN SERVING ROUTE. The two questions now have separate rows to
-// answer (gunbc.compute.remote_build_hosts: remote_build_serving_hosts is the live dispatch gate,
-// remote_build_serving_candidate_hosts is where the serving route is provisioned), and srv1 sits on one and not
-// the other. Both halves asserted, because a reader who conflates them re-keys the ledger posture and silently
-// rewrites a live host's permissions: the account, the capacity home and an unsettled seat are still on that
-// disk, and the remote-build account still has to reach its own ledger. The claim above is this one's red
-// control -- key the posture back to the dispatch gate and srv1's areas stop being group-shared.
 test fn a_suspended_host_is_still_a_provisioned_candidate() -> Bool {
-  !remote_build_host_is_serving(host: operator_host_srv1)
-    && !remote_build_host_is_serving_candidate(host: operator_host_srv1)
-    && match compute_ledger_sharing(instance: srv1_live_dashboard_instance()) {
+  !remote_build_host_is_serving(host: operator_host_srv2)
+    && !remote_build_host_is_serving_candidate(host: operator_host_srv2)
+    && match compute_ledger_sharing(instance: srv2_deploy_dashboard_instance()) {
       ComputeLedgerSharedWithRemoteBuild => false
       ComputeLedgerServiceOnly => true
     }
-    // CONTROL: a host still on the candidate row keeps its shared posture.
     && remote_build_host_is_serving_candidate(host: operator_host_srv4)
 }
 
-// THE LEDGER MUST BE REACHABLE BY AN ACCOUNT THAT IS NOT ITS OWNER, and a ledger inside another
-// account's home is not: a home is closed to other accounts (the srv1 lab's 200/CHDIR on
-// /home/briansrls/.local/share, gunbc.recurring_failure_mode
-// a_foreign_uid_is_handed_a_path_it_cannot_reach_or_a_manager_creates_one_its_consumer_cannot_use).
-//
-// THE LEDGER IS FOUND BY HOST NOW, so the question is asked of the HOST-SHARED home, not of whatever
-// instance the host happens to resolve. It is asked through gunbc.compute.host_capacity
-// host_capacity_subject, which resolves the carrying instance BY HOST. THIS IS THE RED CONTROL. srv1's
-// host home and srv1's own dashboard instance BOTH live at /opt/gunbc, so the root alone cannot tell the
-// host home from a walk of srv1's dashboard instance -- the host home carries actuator_host == the host,
-// while srv1's dashboard instance is actuated from the operator laptop ("macbook"). If
-// host_capacity_subject ever goes back to walking gunbc.roadmap.roadmap_dashboard_instance
-// dashboard_instance_for_host, srv1's ledger resolves through its macbook-actuated dashboard instance and
-// the actuator_host check reds even though the root still reads /opt/gunbc. (The seal witness
-// a_host_with_no_dashboard_instance_still_resolves_its_ledger_by_host carries the same claim for the
-// not-yet-admitted srv2/srv3/srv4 on the model home; PR 5 adds each of them to this roster as it creates
-// its home on disk, at which point they are checked here too.)
 test fn every_roster_hosts_ledger_is_the_host_home_not_an_instance_tree() -> Bool {
   remote_build_serving_hosts() |> all(h => match host_capacity_subject(instance: remote_build_serving_instance(host: h), pool: ComputeBuildPool) {
     ComputeSubjectHostUnresolved { host: _ } => false
@@ -333,15 +250,6 @@ test fn every_roster_hosts_ledger_is_the_host_home_not_an_instance_tree() -> Boo
   })
 }
 
-// ONE LEDGER PER HOST, NOT ONE PER INSTANCE. The requesting instance here is a remote-build SERVING
-// instance whose own root is NOT /opt/gunbc (line 156 above already asserts it is not the shared ledger);
-// the ledger it mints on srv2 -- which has several dashboard instances scattered under /home/briansrls --
-// is the single host home. srv2 is not on the roster yet (PR 5 admits it the day it creates and reads
-// back its home), so this asks the claim of the host home directly through host_capacity_subject_in,
-// forcing srv2's host_capacity_home as the carrying instance. If the ledger followed the requesting
-// instance, or any one of srv2's several /home instances instead of the host home, it lands outside
-// /opt/gunbc/compute/capacity and this reds. This is the "every instance on a host reserves in that one
-// ledger" claim, discriminated.
 test fn every_instance_on_a_host_reserves_in_the_one_host_ledger() -> Bool {
   let srv2_home = host_capacity_ledger_home(host: "srv2" as NonEmptyStr, build_seat: host_capacity_build_seat(host: "srv2" as HostIdentity))
   let ledger = host_capacity_subject_in(requesting: remote_build_serving_instance(host: "srv2" as HostIdentity), host_home: srv2_home, pool: ComputeBuildPool)
@@ -349,11 +257,6 @@ test fn every_instance_on_a_host_reserves_in_the_one_host_ledger() -> Bool {
     && (compute_capacity_root_carrier(home: ledger.subject.home) as String) == "/opt/gunbc/compute/capacity"
 }
 
-// srv3/srv4 HAVE NO DASHBOARD INSTANCE TO CARRY THEIR LEDGER, yet the remote-build account's reservation
-// still lands in the SINGLE host ledger -- asked of the host home directly through
-// host_capacity_subject_in, forcing srv3/srv4's host_capacity_home. The root must be the one host home
-// /opt/gunbc/compute/capacity, not any per-instance tree. The build-pool carve that admission brings is
-// witnessed in the seal witness (the_admitted_hosts_carve_one_slot_into_the_build_pool).
 test fn srv3_and_srv4_reserve_in_the_one_host_ledger() -> Bool {
   ["srv3", "srv4"] |> all(name => {
     let home = host_capacity_ledger_home(host: (name as String) as NonEmptyStr, build_seat: host_capacity_build_seat(host: (name as String) as HostIdentity))
@@ -363,11 +266,6 @@ test fn srv3_and_srv4_reserve_in_the_one_host_ledger() -> Bool {
   })
 }
 
-// ── per-host ledger owner: the single-authority witnesses ─────────────────────────────────────────
-
-// (1) srv3/srv4's ledger rows are BYTE-IDENTICAL to what the old universal rule produced. The legacy
-// frontier keeps them under the operator login; if the frontier were removed or the discriminator
-// changed, this reds. This is the byte-identity preservation witness.
 test fn srv3_and_srv4_ledger_owner_is_legacy_operator_preserving_byte_identity() -> Bool {
   ["srv3", "srv4"] |> all(name => {
     let owner = capacity_ledger_directory_owner(host: (name as String) as NonEmptyStr)
@@ -377,78 +275,41 @@ test fn srv3_and_srv4_ledger_owner_is_legacy_operator_preserving_byte_identity()
 }
 
 
-// (3) The discriminator IS THE FRONTIER'S OWN MEMBERSHIP — never the live-roster or candidate row. A
-// fresh host joins the candidate row and then the serving roster as it converges; if the ledger owner
-// were keyed on either, a freshly-converged host would re-own (serving account → briansrls) on the next run.
 fn owner_is_build_account(o: PosixOwnerNames) -> Bool { (o.user as String) == (fleet_posix_restricted_compile_user.name as String) }
 fn owner_is_operator(o: PosixOwnerNames) -> Bool { (o.user as String) == (fleet_posix_operator_user.name as String) }
 
-// Discriminating control: butch IS a serving candidate (remote_build_host_is_serving_candidate is true —
-// that is the very status that "flips on admission") and ken no longer is, yet each owner is the serving account
-// (the restricted compile account), NOT the operator. An implementation keyed on remote_build_host_is_serving_candidate would return the
-// operator for them and go red here. And srv3/srv4 — which ARE on the live roster AND in the frontier —
-// resolve to the operator only because they are in the frontier. So the owner is the operator iff the
-// host is in the frontier (and carries no dashboard instance); candidate/roster status never decides it.
 test fn the_owner_discriminator_is_the_frontier_not_the_candidate_or_roster_row() -> Bool {
-  // butch is a serving CANDIDATE, yet not operator-owned; ken, retired from both rows on 2026-12-04, is no
-  // candidate and is not operator-owned either -- candidate/roster status does not decide, in either direction.
-  !remote_build_host_is_serving_candidate(host: operator_host_e2d4b7)
+  remote_build_host_is_serving_candidate(host: operator_host_e2d4b7)
     && remote_build_host_is_serving_candidate(host: operator_host_srv14)
     && owner_is_build_account(capacity_ledger_directory_owner(host: "host-e2d4b7" as NonEmptyStr))
     && !owner_is_operator(capacity_ledger_directory_owner(host: "srv14" as NonEmptyStr))
-    // the frontier members (srv3/srv4) ARE operator-owned, and they are exactly the non-instance hosts
-    // whose owner is the operator — the frontier is the authority, not the roster.
     && owner_is_operator(capacity_ledger_directory_owner(host: "srv3" as NonEmptyStr))
     && owner_is_operator(capacity_ledger_directory_owner(host: "srv4" as NonEmptyStr))
     && all(capacity_ledger_legacy_owner_frontier.members, h => owner_is_operator(capacity_ledger_directory_owner(host: (h as String) as NonEmptyStr)))
 }
 
-// (4) The frontier's retirement condition is CONSUMED DATA, not a comment or a dangling field
-// (source_annotations: a dissolution condition belongs in a typed carrier AND is exercised; consumption: a
-// row no fold reads is dangling; guarantee_ladder: discriminating reds). The single consumer
-// capacity_ledger_frontier_confers_operator_ownership reads ALL THREE discharge fields on the route the
-// owner function runs — entry_owner_read, read_instrument (compared against the designated instrument), and
-// re_own_ruling — and the frontier retires only when all three say so. This witness drives every arm so no
-// gate can be gutted to a constant or the instrument check removed without going red.
-//   - positive control: the LIVE discharge confers operator ownership (srv3/srv4 stay byte-identical);
-//   - all three gates satisfied → does NOT confer (the frontier CAN discharge);
-//   - RED (instrument gate): proved-clear by a WRONG instrument still confers → read_instrument is load-bearing;
-//   - RED (read gate): right instrument + landed ruling but read NOT yet performed still confers → the read
-//     is required;
-//   - RED (ruling gate): right instrument + proved-clear read but NO landed ruling still confers → a read
-//     alone cannot re-own a live ledger; the ruling is required. Each gate is independently discriminated.
 test fn the_frontier_discharge_is_consumed_and_falsifiable() -> Bool {
   let live = capacity_ledger_legacy_owner_frontier.discharge
-  // The fixture ruling names THIS witness module, not a fabricated gunbc.design_ruling row (epistemic
-  // humility: do not assert a citation that exists nowhere) — any ReOwnRulingMade value exercises the gate.
   let fixture_ruling = decl_ref(module_path: "test.claim.compute.remote_build_account_witness", decl_name: "the_frontier_discharge_is_consumed_and_falsifiable")
-  // positive control: the live discharge keeps the frontier operator-owned.
   capacity_ledger_frontier_confers_operator_ownership(discharge: live)
-    // the live state is precisely un-discharged on all three gates.
     && match live.entry_owner_read { ReadNotYetPerformed => true ReadProvedClear => false }
     && match live.re_own_ruling { ReOwnRulingNotYetMade => true ReOwnRulingMade { ruling: _ } => false }
     && declaration_ref_eq(a: live.read_instrument, b: capacity_ledger_entry_owner_read_instrument)
-    // FULL discharge — all three gates satisfied — does NOT confer operator ownership. Discriminating: a
-    // consumer that ignored any gate (always true) fails here.
     && !capacity_ledger_frontier_confers_operator_ownership(discharge: CapacityLedgerFrontierDischarge {
          entry_owner_read: ReadProvedClear,
          read_instrument: capacity_ledger_entry_owner_read_instrument,
          re_own_ruling: ReOwnRulingMade { ruling: fixture_ruling },
        })
-    // RED: a proved-clear read by the WRONG instrument still confers ownership (the instrument gate is live).
     && capacity_ledger_frontier_confers_operator_ownership(discharge: CapacityLedgerFrontierDischarge {
          entry_owner_read: ReadProvedClear,
          read_instrument: decl_ref(module_path: "test.claim.compute.remote_build_account_witness", decl_name: "not_the_designated_read_instrument"),
          re_own_ruling: ReOwnRulingMade { ruling: fixture_ruling },
        })
-    // RED: right instrument + landed ruling but the read has NOT yet been performed still confers ownership.
     && capacity_ledger_frontier_confers_operator_ownership(discharge: CapacityLedgerFrontierDischarge {
          entry_owner_read: ReadNotYetPerformed,
          read_instrument: capacity_ledger_entry_owner_read_instrument,
          re_own_ruling: ReOwnRulingMade { ruling: fixture_ruling },
        })
-    // RED: right instrument + a proved-clear read but NO landed ruling still confers ownership — a
-    // read alone cannot re-own a live ledger; the ruling gate is required, not inferred.
     && capacity_ledger_frontier_confers_operator_ownership(discharge: CapacityLedgerFrontierDischarge {
          entry_owner_read: ReadProvedClear,
          read_instrument: capacity_ledger_entry_owner_read_instrument,
@@ -456,50 +317,26 @@ test fn the_frontier_discharge_is_consumed_and_falsifiable() -> Bool {
        })
 }
 
-// (4b) The frontier decision keys on the DECLARED MEMBERSHIP, not the live serving roster. The shipped
-// frontier [srv3, srv4] is coincident with remote_build_serving_hosts, so the real data cannot separate the
-// two authorities; capacity_ledger_owner_for_membership is the pure frontier decision and this witness drives
-// it with a membership list that DISAGREES with the roster. srv3 IS on the serving roster (red control below
-// confirms remote_build_host_is_serving(srv3)), yet with an EMPTY membership the pure decision hands srv3 the
-// build account — a roster-keyed implementation would instead hand srv3 the operator login and go red here.
 test fn the_frontier_keys_on_membership_not_the_serving_roster() -> Bool {
   let empty_members: List<HostIdentity> = []
-  // positive: a real member, un-discharged, gets the operator login.
   owner_is_operator(capacity_ledger_owner_for_membership(host: "srv3" as NonEmptyStr, members: [operator_host_srv3], discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_restricted_compile_user))
-    // RED CONTROL: srv3 is on the live serving roster (so a roster-keyed authority would call it operator)…
     && remote_build_host_is_serving(host: "srv3" as NonEmptyStr)
-    // …but the frontier decision, given an empty membership, hands srv3 the BUILD account. A roster-keyed
-    // implementation returns operator here regardless of the members argument — this is the discriminator.
     && owner_is_build_account(capacity_ledger_owner_for_membership(host: "srv3" as NonEmptyStr, members: empty_members, discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_restricted_compile_user))
-    // a rostered-in-name host that is a member with the membership list given gets operator (membership wins
-    // over any roster read, in both directions).
     && owner_is_operator(capacity_ledger_owner_for_membership(host: "srv4" as NonEmptyStr, members: [operator_host_srv4], discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_restricted_compile_user))
 }
 
-// (4c) OFF THE FRONTIER, THE LEDGER IS THE HOST'S SERVING ACCOUNT'S. A serving host is served by the account
-// remote_build_serving_account names, and its ledger is that account's. Supplied at the decision's interface:
-// the restricted account as serving account names it as owner (positive), a different supplied account names
-// THAT account (RED: a decision that ignored its serving argument would answer the same for both), and a frontier
-// member still gets the operator login whichever account serves (the frontier is not overridden). The last line
-// runs the real route -- capacity_ledger_directory_owner reading remote_build_serving_account -- for srv14.
 test fn the_ledger_off_the_frontier_is_the_serving_accounts() -> Bool {
   let empty_members: List<HostIdentity> = []
   let restricted = capacity_ledger_owner_for_membership(host: "srv14" as NonEmptyStr, members: empty_members, discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_restricted_compile_user)
   let other = capacity_ledger_owner_for_membership(host: "srv14" as NonEmptyStr, members: empty_members, discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_worker_user)
   (restricted.user as String) == (fleet_posix_restricted_compile_user.name as String)
     && (restricted.group as String) == (fleet_posix_restricted_compile_user.name as String)
-    // RED: another supplied serving account owns the ledger instead
     && (other.user as String) == (fleet_posix_worker_user.name as String)
     && !owner_is_build_account(other)
-    // CONTROL: a frontier member is the operator's, whatever account serves it
     && owner_is_operator(capacity_ledger_owner_for_membership(host: "srv3" as NonEmptyStr, members: [operator_host_srv3], discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_restricted_compile_user))
-    // THE REAL ROUTE: srv14's ledger is the restricted account's
     && (capacity_ledger_directory_owner(host: "srv14" as NonEmptyStr).user as String) == (fleet_posix_restricted_compile_user.name as String)
 }
 
-// ProcessExit door over EVERY test fn in this module (roster GENERATED from the module's own
-// `test fn` declarations when written). Hermetic discovery remains the completeness authority;
-// this door exists to post a receipt.
 fn check_or_name(name: String, held: Bool) -> String {
   if held { return "" }
   return concat(name, "\n")
@@ -541,8 +378,6 @@ fn run_remote_build_account_witness() -> ProcessExit {
   }
 }
 
-// THE SERVING ACCOUNT, as remote_build_serving_account answers it for every serving host: these claims are about
-// that account's judgment.
 data w_remote_build_account: RemoteBuildServingAccount = RemoteBuildServingAccount {
   user: fleet_posix_restricted_compile_user,
   home: fleet_posix_restricted_compile_home(),

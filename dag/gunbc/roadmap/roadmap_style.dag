@@ -62,42 +62,7 @@ import gunbc.design.catalog {
   okabe_ito, solarized,
 }
 
-// The srv1 roadmap dashboard re-grounded on the register (operator, tenth pass 2026-07-21: refactor
-// the roadmap visualization to the visual themes). This makes the dashboard the SECOND CONSUMER of
-// gunbc.design.material and gunbc.design.theme — the design-library lift's own justification bar (a
-// layer earns extraction when its second consumer arrives). Day atlas is the base projection (an
-// operational tool read in daylight), night via prefers-color-scheme — same Theme rows as the
-// public site, zero new colors. The old hand-hex stylesheet (traffic-light status chips, #0969da
-// links, #2da44e progress bar) is deleted: status is conveyed by the state WORD plus quiet material
-// differences — done recedes to text-dim, review carries a brass BORDER mark (brass is never a text
-// material — review finding 2: day brass is 3.96:1, clears the 3:1 graphical bar, fails the 4.5:1
-// text bar); the progress bar fill is the figure role (progress = derived fact, lit). This
-// dissolves the css_rule props-as-String scaffold that lived here (css_rule_props_scaffold): the
-// stylesheet is now typed CssDecl rows on the shared BuildRule machinery. Figure-class styling
-// (.sky-edge/.star-halo) is IMPORTED from moodboard.figure_rules — the
-// single authority for figure role rows, accent_study precedent — never re-minted here (review
-// 40756); roadmap_rules() is the full serialized set (instance rules + figure rules + behavior
-// rules) so the unthemed-color census and the brass-never-text check see exactly what the page
-// ships. P2 (token migration): every length/font literal now routes through a gunbc.design.scale
-// token var (spacing/type/font + dimension), with scale_root_css() emitted in :root alongside the
-// theme vars — proven visually-neutral (resolving the tokens reproduces the pre-migration CSS
-// byte-for-byte) and gated by the untokened-length census over roadmap_instance_rules(). Residue
-// named: gunbc.site.moodboard.figure_rules (imported here) still carries raw border/radius px — its
-// dimension-token lift is moodboard's own follow-on, the sibling of the color lift, so the length
-// census scopes to this module's authored rules.
-
-// The workspace's danger completion (operator-directed 2026-07-24, remodel W1b): island-pastel
-// carries no danger hue by design and the base set stays pure — the completion lives HERE, at the
-// consuming layer (gunbc.design.palette swatch_set_for_use_note). venom is the ACNH scorpion's tail
-// — a venom red-brown sampled from the tail stinger (inspiration, not citation, the same standing
-// as the island set itself). It is a FILL material for the loud/fail bands with ivory ink (graded
-// AAA by the palette witnesses); venom-on-loam grades DecorationOnly, so venom is never a text
-// color on the workspace's dark inks. Consumed by the band→material binding (W1c) and the /sandbox
-// swatch auditioner (W1f).
-
 data island_venom: Swatch = Swatch { name: "venom", color: Srgb8 { r: 138, g: 47, b: 35 } }
-
-data in_family_ink_note: String = "The ink rule, generalized from loam (operator ruling 2026-07-24, after the first band cut shipped loam on every light fill and the operator read mint's warm-brown ink as venom-family): a fill's ink is the fill's OWN hue at ink depth, so ink never borrows another band's temperature — mint carries a deep green, butter a dark olive, aqua a deep teal, venom keeps ivory (a dark fill takes the light ink). Each is a Derived member anchored on its fill, and the palette witnesses hold every ink >= AA on its own fill by the WCAG kernel."
 
 data island_mint_ink: Swatch = Swatch { name: "mint-ink", color: Srgb8 { r: 26, g: 74, b: 43 } }
 data island_butter_ink: Swatch = Swatch { name: "butter-ink", color: Srgb8 { r: 74, g: 60, b: 10 } }
@@ -108,27 +73,11 @@ data island_pastel_for_workspace: SwatchSetForUse = SwatchSetForUse {
   base: island_pastel,
   completions: [
     swatch_filed(sw: island_venom),
-    swatch_derived(sw: island_mint_ink, anchor_name: "mint", note: "mint hue at ink depth (in_family_ink_note)"),
-    swatch_derived(sw: island_butter_ink, anchor_name: "butter", note: "butter hue at ink depth (in_family_ink_note)"),
-    swatch_derived(sw: island_aqua_ink, anchor_name: "aqua", note: "aqua hue at ink depth (in_family_ink_note)"),
+    swatch_derived(sw: island_mint_ink, anchor_name: "mint"),
+    swatch_derived(sw: island_butter_ink, anchor_name: "butter"),
+    swatch_derived(sw: island_aqua_ink, anchor_name: "aqua"),
   ],
-  use_note: "roadmap workspace bands need a danger hue (fail/loud fills) and in-family inks for the light fills; the completions live at this layer",
 }
-
-// The instrument's band materials (remodel W1c/W1g, operator rulings 2026-07-24). Two laws meet
-// here. FIRST, the instrument-area amendment: the glare envelope is a per-area L×C region, and a
-// tactile instrument is louder than prose chrome BY LAW — island-pastel fills that the quiet
-// envelope refuses for body chrome are lawful on the control, because a big satisfying button is
-// supposed to out-speak body text (the operator's GitHub-merge-button archetype: the band is
-// carried by the FILL). SECOND, per-theme routing: a band color is a (theme × band) -> swatch
-// assignment emitted under the SAME :root / [data-theme] / prefers-color-scheme selector grammar
-// theme_root_css uses, so the day/night toggle and the swatch auditioner both retune it without
-// structural change. Today both themes assign the same island swatches — the declared retune point
-// is band_paints_for_theme, one row per theme when the operator's eyes ask for it. Mapping: invite
-// (the rest-state 'safe to act' fill) = mint on loam ink · in-progress = butter on loam · ok (the
-// session chip) = aqua on loam · fail and loud = venom on ivory (ink pairings graded by the WCAG
-// kernel in the palette witnesses: loam carries AA on mint/aqua/butter, ivory carries AAA on
-// venom).
 
 type BandPaint {
   key: String
@@ -136,31 +85,9 @@ type BandPaint {
   ink: Swatch
 }
 
-// GRADUATION (operator choice 2026-07-24, after auditioning live: 'okabe-ito actually looks pretty
-// good — could we use that somehow?'): okabe-ito is the workspace's chosen band set. The default
-// paints ARE the audition derivation — fills from the okabe mapping rows, inks picked per fill by
-// the WCAG kernel (black wins every light fill; the graduated-default witness raises the bar to AA
-// normal text, which every pairing clears). island-pastel demotes to a one-click audition option,
-// built over its for-use completion so venom and the in-family inks stay modeled — and the kernel
-// derivation REPRODUCES the old hand ink rows exactly (mint-ink wins on mint, ivory on venom),
-// which is the in-family rule shown to be derivable rather than hand-held. Flipping the choice back
-// is this one fn body plus the toggle defaults.
-
 fn workspace_band_paints() -> List<BandPaint> {
   audition_paints(a: audition_okabe_ito)
 }
-
-// The press stop, DERIVED and TOTAL (round-5 fix, root-caused by the management lane 2026-07-24:
-// the receipt targeted the ONE pressed var that existed — invite's — on the base selector, so
-// pressing a fail/loud pill flashed the green family for the press window: a fabricated 'ready'
-// painted over a fault, the pixel-layer twin of the fabricated plausible output gunbc.design_argument::fail_closed forbids. Partial
-// derivation presenting as total; the graduation obligation discharged at the wrong grain; no
-// witness asked the totality question). One authority ratio applied to every band fill — a press
-// deepens THE MATERIAL IT PRESSES, per family, by construction: band_var_decls emits
-// --band-<key>-pressed for every BandPaint row, so the pressed family is total over the bands AND
-// over every audition set for free, and the two hand-deepened swatches this replaces (mint-pressed,
-// bluish-green-pressed) dissolve into the derivation. The receipt realizes per state family and the
-// family-preservation witness holds with a RED on a cross-family press.
 
 data press_stop_per_mille: Int = 842
 
@@ -180,12 +107,6 @@ fn band_paints_for_theme(t: Theme) -> List<BandPaint> {
   workspace_band_paints()
 }
 
-// The band var NAMES route through gunbc.design.state_response.state_var_name with the family's own
-// prefix (composition slice 1): the prefix and role-suffix grammar was previously spelled here AND
-// in every consumer that referenced a var — the census, the receipt values, the paint rules — so a
-// rename would have been a hunt. Now the family row owns the prefix and the role enum owns the
-// suffixes; this fold and every reference derive from the same two authorities.
-
 fn band_var_decls(rows: List<BandPaint>) -> List<CssDecl> {
   flat_map(rows, r => [
     decl(prop: CustomProperty { name: state_var_name(prefix: dispatch_state_family.var_prefix, key: r.key, role: FillVar) }, value: swatch_paint(sw: r.fill)),
@@ -193,19 +114,6 @@ fn band_var_decls(rows: List<BandPaint>) -> List<CssDecl> {
     decl(prop: CustomProperty { name: state_var_name(prefix: dispatch_state_family.var_prefix, key: r.key, role: PressedVar) }, value: band_pressed_paint(r: r)),
   ])
 }
-
-// The swatch auditioner (remodel W1f, operator 2026-07-24: deliberately undecided on swatches — so
-// switching must cost a click, not a restructure). Each audition set emits its band vars under
-// :root[data-swatch-set=NAME] — the data-theme selector grammar reused verbatim, emitted AFTER the
-// band blocks so an audition choice overrides both themes uniformly. The FILL mapping per set is
-// five hand rows (which hue plays danger is a design call); the INK per fill is DERIVED — the set's
-// own swatch with the highest computed WCAG contrast against that fill, by the same cited kernel
-// that grades the palette — so an audition set never ships an illegible pairing by construction. A
-// set whose fill mapping fails to resolve emits NO block and the sandbox witness counts it red —
-// absence is loud, never a fabricated color. The island default is the absent attribute. The former
-// press-fill residue is DISSOLVED (round-5): band_var_decls emits a derived --band-<key>-pressed
-// for every row, so audition sets carry their own in-family press stops by the same construction as
-// the chosen set.
 
 type AuditionFillRow {
   key: String
@@ -260,9 +168,6 @@ fn swatch_named(s: SwatchSet, name: String) -> Swatch? {
   swatches_of(s: s) |> filter(sw => sw.name == name) |> first
 }
 
-// A swatch beside its relative luminance, computed ONCE per audition set: the ink choice compares
-// every swatch against every fill, and the contrast ratio is a function of the two luminances, so
-// deriving a swatch's luminance per comparison re-ran the sRGB linearisation for each pair.
 type AuditionLit {
   swatch: Swatch
   luminance: Int
@@ -315,8 +220,6 @@ fn auditioner_root_css() -> String {
   join(map(audition_sets, a => audition_block_css(a: a)), "\n")
 }
 
-// The band paints do not vary by theme (band_paints_for_theme ignores it), so the declarations are
-// derived once and every theme-scoped block carries the same value.
 fn band_root_css() -> String {
   let decls = band_var_decls(rows: workspace_band_paints())
   theme_scoped_blocks(
@@ -326,24 +229,11 @@ fn band_root_css() -> String {
   )
 }
 
-// The round strip: a flex row of time-weighted segments. Read rounds take the dim text material so
-// they recede; a write round takes the figure material so it reads at a glance as the event it is;
-// a reasoning round (no tool call) takes the figure halo, the palette's softest figure member, so
-// thinking sits between reading and writing in weight and stays on the palette (operator, 2026-09-05:
-// pleasant, neutral, nothing alarming); an unmeasured round is outlined rather than filled, so "not
-// observed" never paints as either.
 data round_fill_cycle: MotionCycle = MotionCycle { name: "round-fill", frames: [Keyframe { offset_percent: 0, decls: [decl(prop: Transform, value: "scaleX(0)")] }, Keyframe { offset_percent: 100, decls: [decl(prop: Transform, value: "scaleX(1)")] }] }
 data round_fill_timing: TimingToken = TimingToken { name: "round-fill", duration_ms: 800, easing: "ease-out" }
 data round_pulse_cycle: MotionCycle = MotionCycle { name: "round-pulse", frames: [Keyframe { offset_percent: 0, decls: [decl(prop: Opacity, value: "1")] }, Keyframe { offset_percent: 50, decls: [decl(prop: Opacity, value: "0.55")] }, Keyframe { offset_percent: 100, decls: [decl(prop: Opacity, value: "1")] }] }
 data round_pulse_timing: TimingToken = TimingToken { name: "round-pulse", duration_ms: 3000, easing: "ease-in-out" }
 
-// THE FILL SCHEDULE REACHES A SEGMENT AS CUSTOM PROPERTIES, NEVER AS INLINE ANIMATION LONGHANDS. The
-// page used to write animation-delay and animation-duration inline per segment for the replay; an
-// inline longhand outranks every stylesheet rule, so on the live segment it also overrode the pulse
-// rule's 3000ms and the pulse ran at the fill's 120ms floor -- the "flashing" the operator saw
-// (2026-09-05). The segment now carries --fill-delay and --fill-duration; these longhands read them,
-// and they sit AFTER the fill shorthand and BEFORE the pulse shorthand, so the pulse's own timing is
-// the last word on a live segment by cascade order rather than by anything inline.
 data round_fill_delay_var: String = "fill-delay"
 data round_fill_duration_var: String = "fill-duration"
 
@@ -354,10 +244,6 @@ fn round_fill_schedule_decls() -> List<CssDecl> {
   ]
 }
 
-// THE STANDING CHIP: one neutral chip family, the state read from the class suffix. Claimed and in
-// progress take the figure halo; blocked and handed back take the loud band so a stuck node reads
-// as stuck; forked and incomplete histories take the boundary role, since they are facts about the
-// log, not about the work.
 fn standing_chip_rules() -> List<BuildRule> {
   [
     StaticRule { selector: ClassSelector { name: standing_chip_class }, decls: [
@@ -381,11 +267,6 @@ fn standing_chip_rules() -> List<BuildRule> {
   ]
 }
 
-// The round strip's GEOMETRY and MOTION stay on the per-kind classes; the COLOR moved to the
-// semantic activity-line vocabulary (operator request 2026-09-21, gunbc.roadmap.roadmap_presentation
-// ActivityLineClass): read dims, write takes the figure role, a no-tool-call round is the provider
-// round-trip (figure halo), unmeasured stays outlined-never-filled. The paint values are unchanged
-// — this is a re-homing to one vocabulary, proven byte-mapped by the digest re-pin.
 fn activity_round_strip_rules() -> List<BuildRule> {
   [
     StaticRule { selector: ClassSelector { name: activity_round_strip_class }, decls: [
@@ -447,14 +328,11 @@ fn activity_round_strip_rules() -> List<BuildRule> {
   ]
 }
 
-// The issue page's rail shows the BuildMeter element, so the page carries that element's own
-// rules, unchanged, and (in roadmap_styles) the element tokens they read.
 fn roadmap_rules() -> List<BuildRule> {
   concat(roadmap_instance_rules(),
     concat(figure_rules(), concat(activity_round_strip_rules(), concat(standing_chip_rules(), concat(roadmap_behavior_rules(rows: roadmap_behaviors), concat(build_meter_rules(), concat(status_chip_rules(), concat(priority_mark_rules(), field_list_rules()))))))))
 }
 
-// The instrument's base rule, with its rest-state paint DERIVED (composition slice 1): the ink/fill/border decls splice in from the family roster's rest member via state_rest_decl at the exact positions the authored order demands, so the rest-to-invite binding is spelled only in dispatch_state_family — the base rule can no longer disagree with the roster it used to restate. Geometry decls stay authored here; they are the button's own facts, not state functions.
 fn dispatch_btn_base_decls() -> List<CssDecl> {
   concat([
     decl(prop: FontSize, value: scale_var(t: text_13)),
@@ -479,58 +357,6 @@ fn dispatch_btn_base_decls() -> List<CssDecl> {
     decl(prop: FontWeight, value: "600"),
   ])))))
 }
-
-// roadmap_instance_rules composes head + the state-paint fold + tail at the exact position the four
-// hand per-state rules occupied (composition slice 1): the per-state blocks now emit from
-// state_paint_rules over dispatch_state_family x dispatch_stateful_channels — roster order, channel
-// order — so the mapping lives once and a new family member paints itself. The split into head/tail
-// is placement, not meaning: byte order is pinned by the digest oracle.
-
-// The in-row actuator at chip scale (composition slice 2, SIGNED ruling 2026-07-24: chip-scale in
-// rows; instrument feel carried by press physics; full-size specimen in the sandbox gallery).
-// DERIVED-NOT-SET: the row override's extent is the ROW's density token (min-height var(--h-row))
-// and its width ceiling is the same caption-derived reservation the base declares (min-width and
-// max-width one authority, so the chip is fixed-width in rows and a caption morph can never reflow
-// the row) — no fresh literal enters here, witnessed. The base .dispatch-btn keeps the h-control
-// full-size grain, which is exactly what the sandbox gallery renders (row scope is .node-head
-// descendant, gallery buttons sit outside it). Press physics untouched: the detent and receipt
-// folds target .dispatch-btn and apply at both scales, per-family-honest. The three PROVISIONAL
-// rows discharged at the operator's pass (2026-07-25): h-row 24px SIGNED KEPT (height_row_note);
-// the gutter SPLIT — columns space-8, badge flow space-4 (roadmap_row_gutter_split_note); the
-// ellipsis glyph DEFERRED with its trigger — the clip guard stands until the first caption able to
-// exceed the reservation lands (likely W2's ticket vocabulary), at which point the caption span
-// moves the client textContent target and text-overflow becomes honest.
-
-// The under-head activity region's materials (A2, replacing workflow lamps v0 — the lamp/stage chip
-// rules deleted with their DOM): the summary is a text-role sentence, the ledger and evidence rows
-// are dim mono lines, and obligation state paints by TEXT COLOR from the same band vocabulary the
-// chips used (pending dims, active in-progress, failed fail-band, refused loud-band) — state stays
-// text-and-material distinguishable without borders fighting the row rhythm. A refused or anomalous
-// container carries the loud left border the reason surfaces already use, so anomaly reads at a
-// glance without a new material. The workflow-controls wrapper remains the one ActuatorRegion grid
-// item, now holding actions only.
-
-// PROMINENCE DERIVES FROM SELECTION x PRIORITY, NEVER FROM AVAILABILITY ALONE (A2 hierarchy
-// closeout, operator gap ruling 2026-08-02). Every in-row dispatch control rests QUIET — surface
-// fill, dim ink, plain border — whatever its priority, because an unselected row's operation is
-// context, not the subject; the invite band returns only on the action-focal class, which the
-// client program grants to exactly one control: the selected row's primary action. NAMED FOR WHAT
-// IT MEANS (operator review, S0): the class says 'selection-granted focal prominence', not liveness
-// — live already means live session / live observation elsewhere in this product, so the earlier
-// action-live spelling was a semantic-overlap nickname and was renamed, not kept. An override
-// (action-secondary) never earns action-focal — deliberate out-of-order dispatch stays operable and
-// stays quiet. CASCADE LAW, load-bearing: these rules emit BEFORE the state-family paint rules at
-// equal specificity, so a status class (requested / ok / fail / loud) always outvotes prominence —
-// emphasis never overrides truth, and a quiet button that gets dispatched still turns its honest
-// band. The rest-band key is READ from dispatch_state_family's roster rather than respelled, so a
-// renamed rest member cannot strand these rules on a dead var. Scoping rides the action-* classes
-// themselves — only production row buttons carry them (dispatch_button_axes_note), so the sandbox
-// gallery's raw register specimens keep rendering full-voice, and the two-class specificity stays
-// EQUAL to the status rules so emission order alone decides. The li.node:focus-visible outline is
-// the keyboard half of the same selection grammar: a row is focusable (tabindex on the li),
-// keyboard focus is VISIBLE by the register's focus token, and the client program grants the same
-// selection on keyboard focus and Enter/Space that a click grants — selection is never
-// mouse-exclusive.
 
 fn dispatch_rest_band_key() -> String {
   fold(dispatch_state_family.members, init: "", f: (acc, m) => match m.binding {
@@ -570,20 +396,6 @@ fn roadmap_instance_rules() -> List<BuildRule> {
         roadmap_instance_rules_tail())))
 }
 
-// The stale-attempt dim rules in the head list below (operator ruling 2026-09-20): an attempt
-// whose launch revision is no longer the deployed head is evidence for a superseded question — its
-// region dims to the pending-obligation's recession and its summary drops to the dim role. The row
-// keeps every fact behind its disclosure; only the volume changes.
-// THE ISSUE SURFACE'S TOKENS (owner directive 2026-09-22: anchor on the Buganizer look, captured
-// VERIFIED in docs/plans/buganizer-visual-contract.md). The values are the product's own,
-// consumed from extdeps.google.issue_tracker (the interface model) and emitted as scoped custom
-// properties — the rules below reference the vars, so a re-capture retunes the surface in ONE
-// place. Only issue content rules consume these variables. The shared shell, identity
-// controls, and focus responses use theme roles and never fall back through this palette.
-// BOTH SCHEMES: the palette is gunbc.site.element.palette, whose two scheme functions answer
-// every slot, so a token cannot exist in one scheme and be missing in the other. The dark values
-// are the captured dark palette of 2026-10-04 where the capture reached and the owner-directed
-// 2026-09-23 values where it did not; that module says which is which.
 fn issue_token_decls(night: Bool) -> List<CssDecl> {
   concat(palette_decls(night: night), [
     decl(prop: CustomProperty { name: "fabric-badge-bg" }, value: swatch_paint(sw: brand_mark_badge_stone)),
@@ -599,51 +411,11 @@ fn issue_tracker_root_css() -> String {
     css_block(
       selector: join([":root[data-theme=\"", night_theme.name, "\"]"], ""),
       decls: issue_token_decls(night: true)),
-    // The same theme grammar as gunbc.design.theme.theme_scoped_blocks, through the upstream
-    // media wire rather than a hand-joined copy of its text: this was the THIRD place that
-    // spelled "@media (prefers-color-scheme: …)" by hand from an untyped field.
     css_media_rule_wire(
       condition: MediaPrefersColorScheme { preference: night_theme.scheme },
       body: css_block(selector: ":root:not([data-theme])", decls: issue_token_decls(night: true))),
   ], "\n")
 }
-
-// THE TABLE IS ONE GRID (owner ruling 2026-09-24, the derivation law + the column-alignment fix):
-// the roster-derived track template lands ONCE, on .issue-table itself — never a per-row spelling —
-// and the header row and every issue row reach it through display: contents, so their cells are
-// direct grid children of the one container and every track aligns by construction. The old shape
-// gave the header and each row its OWN grid: max-content tracks measure per container, so every row
-// sized its columns independently of the header, and a long cell (an indefinite-width flex item)
-// pushed the row past the page. The issue-cell containment chain (min-width 0 + overflow hidden +
-// nowrap + ellipsis) holds unchanged on the shared grid: the title track is the roster's
-// minmax(0, 1fr), so a long title or status ellipsizes inside its track instead of widening the
-// row. The row chrome a contents wrapper cannot paint (padding, border-bottom, min-height, hover
-// background) moves onto the cells — one rule per surface, below. The ul/li/header/row contents
-// rules are the load-bearing half: the wrappers generate no boxes, so the header's and each row's
-// cells parent DIRECTLY into the table's one grid; the band-filter hide rules and the search
-// filter's inline display still beat contents (display: none from either channel wins), so
-// filtering is untouched. VERTICAL ALIGNMENT (owner complaint 2026-09-24, staggered rows): the
-// grid aligns items stretch, never baseline — under baseline each cell shrank to its own content
-// and every border-bottom drew at a different height, so one row showed a cascade of offsets. Under
-// stretch every cell spans the row's full height, so the underlines are one continuous line; the
-// text rides a line-height equal to the row-height token (vertical centering without flex, which
-// would break the ellipsis chain), and the actions cell centers its buttons on the same law.
-// THE VIEW RULES AND BAND CHROME RETIRE WITH THE TABS (owner ruling 2026-09-25, "just copy
-// buganizer"): the data-view visibility switch and the frontier-bucket band-section family leave
-// this list — one table renders, nothing hides or shows by view, and no served surface renders a
-// frontier-bucket class any more. The kept machinery's rules stay (the /sandbox exhibit and the
-// /roadmap taskbar still render project chains, taskbars, and dispatch controls).
-
-// THE AVATAR IMAGE LAYERS OVER THE INITIALS inside the same chip (2026-09-27 avatar lane): the
-// chip gains position:relative + overflow:hidden, and the .site-avatar img rule paints any
-// image inside a chip absolute / inset 0 / 100% x 100% / object-fit cover — the never-blocks
-// law rendered (the initials stay in the span, so a slow or failed image renders them; the
-// client's alt="" keeps a broken image invisible). The DESCENDANT SELECTOR is the projection
-// the assignee avatar slots reuse: any <img> inside an .site-avatar chip paints the same way
-// when the resolution chain lands their pictures. object-fit rides RawProperty — the one
-// property outside the modeled set this rule needs (same escape the repo-atlas stroke-width
-// rows use).
-data issue_avatar_image_note: String = "THE AVATAR IMAGE LAYERS OVER THE INITIALS inside the same chip (2026-09-27 avatar lane): the chip gains position:relative + overflow:hidden, and .site-avatar img paints any image inside a chip absolute / inset 0 / 100% x 100% / object-fit cover — the never-blocks law rendered (the initials stay in the span, so a slow or failed image renders them; the client's alt=\"\" keeps a broken image invisible). The descendant selector is the projection the assignee avatar slots reuse, and object-fit rides RawProperty — the one property outside the modeled set this rule needs (same escape the repo-atlas stroke-width rows use)."
 
 fn roadmap_instance_rules_head() -> List<BuildRule> {
   [
@@ -1120,10 +892,6 @@ fn roadmap_instance_rules_head() -> List<BuildRule> {
       decl(prop: TextOverflow, value: "ellipsis"),
       decl(prop: MinWidth, value: "0"),
     ] },
-    // THE UNDISPLAYABLE MARKER IS VISIBLE: the words that stand where a name should stand are set
-    // apart (dim, italic, dotted underline) so a missing identity reads as a failure at a glance
-    // and is never mistaken for a name. gunbc.design_ruling::rendered_principals_are_never_raw —
-    // the marker is the located error, so it is styled as one, not hidden behind the row.
     StaticRule { selector: ClassSelector { name: "principal-undisplayable" }, decls: [
       decl(prop: Color, value: "var(--issue-text-dim)"),
       decl(prop: FontStyle, value: "italic"),

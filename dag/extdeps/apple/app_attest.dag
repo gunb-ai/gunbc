@@ -1,7 +1,6 @@
 module extdeps.apple.app_attest
 
 import std.types { NonEmptyStr, String, Int, List, Timestamp, brand }
-import std.logic { Bool }
 import std.decl_ref { DeclarationRef, decl_ref }
 import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused }
 import std.measure { byte_size_count }
@@ -40,9 +39,6 @@ import extdeps.standards.rfc_5280 {
 }
 import extdeps.standards.rfc_7468 { pem_decode, PemDecoded, PemRefused, pem_certificate_label }
 
-// DeviceCheck DCAppAttestService, and Apple's server-side validation procedure for its attestation
-// objects. Cited pages: "Establishing your app's integrity", "Validating apps that connect to your
-// server", "DCAppAttestService".
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -50,60 +46,12 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// ── What an attestation establishes, and what it does not ────────────────────────────────────
-// App Attest generates its OWN P-256 key in the Secure Enclave (generateKey), separate from any
-// CryptoKit key, and Apple certifies that key as belonging to a genuine instance of the app with a
-// named team id and bundle id on genuine Apple hardware. Two things it does NOT give:
-//
-//   * It cannot be gated by biometrics -- DCAppAttestService exposes no access-control policy -- so
-//     it proves the APP, not the operator. The decision-signing key is the CryptoKit enclave key
-//     under extdeps.apple.secure_enclave BiometryCurrentSet.
-//   * It certifies nothing about any other key. The link from the attested app to the decision key
-//     is made by the enrolment protocol: the clientDataHash the app attests over commits to the
-//     decision key and the one-time enrolment code (gunbc.auth.approval_device_redemption).
-
 type AttestKeyId = NonEmptyStr where brand("AttestKeyId")
 
-// Two environments by entitlement (com.apple.developer.devicecheck.appattest-environment), visible
-// to the server as the authenticator data's AAGUID: "appattestdevelop" or "appattest" followed by
-// seven zero bytes. TestFlight and App Store builds attest in production.
 type AppAttestEnvironment
   = AppAttestDevelopment
   | AppAttestProduction
 
-// ── Validation, in Apple's order ─────────────────────────────────────────────────────────────
-// The attestation object is CBOR { fmt: "apple-appattest", attStmt: { x5c, receipt }, authData }.
-// Apple's current procedure; each failure is its own refusal because each is a different incident.
-//
-//   1. x5c chains to the Apple App Attestation Root CA
-//
-// AttestationChainUntrusted is step 1 over the one path Apple presents (credential certificate <-
-// intermediate <- pinned root), checked with the RFC 5280 CA-authority checks modeled here rather
-// than full path validation: exactly two certificates, issuer/subject
-// name joins, validity windows at the expectation's clock, the intermediate's AUTHORITY TO ACT AS
-// A CA (rfc_5280 x509_ca_authority: basicConstraints cA TRUE, pathLenConstraint over zero
-// intermediates below, keyUsage keyCertSign when present), and both ECDSA signatures. NOT modeled,
-// and not claimed: revocation (Apple publishes no CRL or OCSP for this chain), certificate
-// policies, name constraints, and the critical-extension-recognition rule of §6.1.4 (o).
-//   2. nonce = SHA256(authData || clientDataHash)
-//   3. nonce equals the credential certificate extension OID 1.2.840.113635.100.8.2
-//   4. SHA256(credential public key) equals the key id
-//   5. authData RP ID hash equals SHA256(App ID) -- App ID prefix, ".", bundle id
-//   6. authData counter is 0
-//   7. AAGUID names the expected environment
-//   8. authData credentialId equals the key id
-//   9. apple_validation_category_01 (UInt32, extensions CBOR) names an admitted launch category
-//  10. apple_bundle_version_01 (String, extensions CBOR) is the distributed app version
-//
-// Steps 9 and 10 apply to the authenticator data's extensions map, which Apple's page describes as
-// "extensions: CBOR that includes optional client properties": the map is optional. A real device
-// attestation (iPhone, iOS 26.6.2, AAGUID appattestdevelop) carries 164 octets of authData with the
-// ED flag clear and no extensions at all, so there is no value for either step to check and neither
-// refuses (NotCarried). A map that IS carried is held to both steps: a missing member is still
-// AttestationValidationCategoryAbsent / AttestationBundleVersionAbsent.
-//
-// The server then STORES the credential public key and the receipt: the key verifies every later
-// assertion, and the receipt is the handle for Apple's fraud-metric call.
 type AttestationRefusal
   = AttestationFormatUnexpected { declared: String }
   | AttestationChainUntrusted { detail: String }
@@ -123,14 +71,6 @@ type AttestationRefusal
 data app_attest_nonce_extension_oid: NonEmptyStr = "1.2.840.113635.100.8.2"
 
 
-// ── The trust anchor ─────────────────────────────────────────────────────────────────────────
-// Apple App Attestation Root CA, published at apple.com/certificateauthority as PEM and pinned
-// here byte for byte: CN=Apple App Attestation Root CA, O=Apple Inc., ST=California; secp384r1
-// key; ecdsa-with-SHA384 self-signature. Step 1 of the validation chains x5c to THIS certificate
-// and no other; a rotation is a new pinned row, never a fetch. ITS IDENTITY IS A DATA ROW, NOT
-// PROSE: apple_app_attestation_root_ca_sha256_hex below is the SHA-256 of the DER these lines
-// decode to, and test.claim.x509_rfc5280_witness computes the digest over the decoded PEM and
-// compares (review 69660 of gunbc#11975), so an edited line reds a claim rather than a comment.
 data apple_app_attestation_root_ca_pem_lines: List<String> = [
   "-----BEGIN CERTIFICATE-----",
   "MIICITCCAaegAwIBAgIQC/O+DvHN0uD7jG5yH2IXmDAKBggqhkjOPQQDAzBSMSYw",
@@ -152,27 +92,16 @@ fn apple_app_attestation_root_ca_pem() -> String {
   join(apple_app_attestation_root_ca_pem_lines, "\n")
 }
 
-// SHA-256 of the root's DER, as `openssl x509 -outform der | sha256sum` reads it from Apple's PEM.
 data apple_app_attestation_root_ca_sha256_hex: NonEmptyStr = "1cb9823ba28ba6ad2d33a006941de2ae4f513ef1d4e831b9f7e0fa7b6242c932"
 
-// The credential certificate's nonce extension value is DER: SEQUENCE { [1] EXPLICIT OCTET
-// STRING nonce } (Apple, step 3: "the single octet string ... under the sequence"), so the
-// extension's OCTET STRING carries a SEQUENCE carrying a context tag carrying the 32 octets.
 data app_attest_nonce_extension_context_tag: Int = 1
 
-// THE APP ID IS "<App ID prefix>.<bundle id>". Apple: the prefix is USUALLY the 10-character team
-// identifier, and is read from the app's Identifier entry in the developer account -- so it is its
-// own fact, not a second name for the team id, and the verifier is configured with it directly.
 type AppIdPrefix = NonEmptyStr where brand("AppIdPrefix")
 
 fn app_attest_app_id(prefix: AppIdPrefix, bundle_id: NonEmptyStr) -> NonEmptyStr {
   join([prefix as String, bundle_id as String], ".") as NonEmptyStr
 }
 
-// ── Verified facts, minted only at the seam ──────────────────────────────────────────────────
-// Same boundary as extdeps.crypto.mac VerifiedMessage: nothing outside this module constructs a
-// verified attestation or assertion, and each names what it was verified OVER, so a success cannot
-// be paired afterwards with another enrolment's or another request's bytes.
 type VerifiedAttestation sole_constructor {
   key_id: AttestKeyId
   public_key_point_b64url: NonEmptyStr
@@ -185,12 +114,6 @@ type AttestationVerification
   = AttestationVerified { verified: VerifiedAttestation }
   | AttestationRefused { cause: AttestationRefusal }
 
-// THE SUCCESS MINT IS SEALED (review 5289941544). Its admitted callers are ITS ONE REAL SUPPLIER
-// and, beside it, the named fixture declarations of test.claim.approval_device_redemption_witness,
-// which supply verified evidence to redemption admission at THAT interface (gunbc.design_argument::single_authority). Every
-// non-supplier entry is a test.* declaration; a module not on this roster cannot mint a success at
-// all, and is refused at compile time. THE PAIRING OBLIGATION, stated so a reader sees that supplying
-// the evidence did not remove the last real execution: the attestation's real path runs in test.claim.app_attest_verifier_witness the_sample_passes_every_step_before_the_extension_steps (Apple's object through verify_attestation), and the chain's P-384 signatures are the declared frontier gunbc.auth.approval_device_redemption ecdsa_verification_realization_frontier, triggered by MachineWidth<N> reification letting this closure emit.
 fn attestation_verification_from_implementation(
   key_id: AttestKeyId,
   public_key_point_b64url: NonEmptyStr,
@@ -215,9 +138,6 @@ fn attestation_verification_from_implementation(
 }
 
 
-// THE SECOND ADMITTED MINT: AN ATTESTATION A NATIVE REALIZATION OF verify_attestation ANSWERED, taking the std proof
-// that this fold's native realization is bound (see extdeps.crypto.signature signed_message_from_native_realization),
-// so no proof, or a proof for another fold, mints nothing. Its one admitted caller is the consumer's decode.
 fn verified_attestation_from_native_realization(
   proof: NativeRealizationProof,
   key_id: AttestKeyId,
@@ -234,20 +154,6 @@ fn verified_attestation_from_native_realization(
 }
 
 
-// ── Assertions ───────────────────────────────────────────────────────────────────────────────
-// Each later request carries an assertion: CBOR { signature, authenticatorData } produced by
-// generateAssertion(keyId, clientDataHash). Apple's procedure: (1) clientDataHash = SHA256(clientData);
-// (2) nonce = SHA256(authenticatorData || clientDataHash); (3) the signature verifies for nonce under
-// the STORED public key; (4) the RP ID hash equals SHA256(App ID); (5) the counter exceeds the
-// previous assertion's; (6) the embedded challenge matches the one issued; (7) validationCategory
-// and (8) bundleVersion, from the extensions CBOR. Only after all eight does Apple call it trusted.
-//
-// THIS MODULE'S SUCCESS IS NAMED FOR LESS, deliberately: AssertionAuthentic covers steps 1-4, 7 and
-// 8 -- the parts a verifier can decide from the assertion, the client data and the stored key.
-// Step 5 needs the previous counter and step 6 needs the issued challenge; both are the CONSUMER'S
-// state, so the counter is carried out for the consumer to compare (or to state why it does not) and
-// the client data is carried out for the consumer to join to its challenge. A value named for full
-// trust would claim checks this producer cannot make.
 type AssertionRefusal
   = AssertionSignatureInvalid
   | AssertionAppIdMismatch { expected_app_id: NonEmptyStr }
@@ -268,12 +174,6 @@ type AssertionVerification
   = AssertionAuthentic { authentic: AuthenticAssertion }
   | AssertionRefused { cause: AssertionRefusal }
 
-// THE SUCCESS MINT IS SEALED (review 5289941544). Its admitted callers are ITS ONE REAL SUPPLIER
-// and, beside it, the named fixture declarations of test.claim.approval_device_redemption_witness,
-// which supply verified evidence to redemption admission at THAT interface (gunbc.design_argument::single_authority). Every
-// non-supplier entry is a test.* declaration; a module not on this roster cannot mint a success at
-// all, and is refused at compile time. THE PAIRING OBLIGATION, stated so a reader sees that supplying
-// the evidence did not remove the last real execution: the assertion's real path runs in test.claim.app_attest_verifier_witness the_sample_assertion_passes_rp_id_and_refuses_on_absent_extensions (Apple's object through verify_assertion); its P-256 signature verification is the declared frontier gunbc.auth.approval_device_redemption ecdsa_verification_realization_frontier, triggered by MachineWidth<N> reification letting this closure emit.
 fn assertion_verification_from_implementation(
   key_id: AttestKeyId,
   public_key_point_b64url: NonEmptyStr,
@@ -294,7 +194,6 @@ fn assertion_verification_from_implementation(
   }
 }
 
-// THE SECOND ADMITTED MINT FOR AN ASSERTION, on the same terms as verified_attestation_from_native_realization.
 fn authentic_assertion_from_native_realization(
   proof: NativeRealizationProof,
   key_id: AttestKeyId,
@@ -309,28 +208,6 @@ fn authentic_assertion_from_native_realization(
   if proof.fold == decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "verify_assertion") { Present { value: AuthenticAssertion { key_id: key_id, public_key_point_b64url: public_key_point_b64url, counter: counter, client_data: client_data } } } else { none }
 }
 
-
-// ══ THE VERIFIER FOLDS ═══════════════════════════════════════════════════════════════════════
-// Apple's procedure above, executed over the readers: CBOR (extdeps.standards.rfc_8949), the
-// authenticator data (webauthn_authenticator_data), DER and X.509 (x690_der, rfc_5280), the pinned
-// root (rfc_7468 over apple_app_attestation_root_ca_pem_lines), SHA-256/SHA-384 (crypto.sha2) and
-// the two NIST curves (crypto.nist_p256, nist_p384). These are the folds that SUPPLY
-// attestation_verification_from_implementation and assertion_verification_from_implementation;
-// nothing else does, and the seams keep minting VerifiedAttestation / AuthenticAssertion.
-//
-// ORDER OF THE CHECKS, and why it is not Apple's list order. The verdict is a conjunction, so the
-// order changes only which refusal is reported first, and it is chosen by cost: every structural
-// check (decode, nonce, key id, RP ID, counter, AAGUID, credentialId, category, version, names
-// and validity of the chain) runs before the two ECDSA verifications of the chain, because one
-// interpreted P-384 verification is minutes and gigabytes (gunbc#11645, the roadmap row
-// v1-interpreter-p256-verify-cost-shape) and an object that fails a cheap check must not pay for
-// the expensive one. Apple's step 1 -- the chain signatures -- is therefore the LAST thing to run.
-//
-// WHAT THE CALLER SUPPLIES, all of it the caller's own fact: the object as received; the key id
-// as the app sent it (standard base64 of 32 octets); the client data the app attested over, which
-// the caller hashes here (Apple: clientDataHash = SHA-256 of the challenge); the App ID it is
-// configured with (app_attest_app_id); the environment it expects; the instant it observes; and
-// the launch categories it admits and the bundle version it distributed, for steps 9 and 10.
 
 data app_attest_format: String = "apple-appattest"
 data app_attest_aaguid_development: String = "appattestdevelop"
@@ -374,7 +251,6 @@ fn app_attest_member_octets(v: CborValue, key: String) -> List<Int>? {
   }
 }
 
-// The decoded object's parts, once the shape is established.
 type AttestationParts {
   leaf: List<Int>
   ca: List<Int>
@@ -443,7 +319,6 @@ fn attestation_parts(object: List<Int>) -> AttestationPartsRead {
   }
 }
 
-// Step 3's extension value: DER SEQUENCE { [1] { OCTET STRING nonce } }.
 fn credential_certificate_nonce(leaf: X509Certificate) -> List<Int>? {
   match x509_extension(cert: leaf, oid: app_attest_nonce_extension_oid as String) {
     X509ExtensionFound { extension: x } =>
@@ -478,18 +353,6 @@ fn app_attest_root() -> X509Certificate? {
   }
 }
 
-// One chain link: `subject` signed by `issuer`, under the issuer's key, with the digest the
-// subject's signature algorithm names. `none` is an encoding refusal -- an algorithm or curve the
-// verifier does not carry, or a signature that is not an ECDSA-Sig-Value for the issuer's width --
-// and never a verdict. ITS EVIDENCE: the refusing arms are claimed cheaply over the real leaf
-// (test.claim.app_attest_verifier_witness); the two verifying links are enrolled there and in
-// test.claim.p384_dag_ecdsa_witness and are NOT executed on the interpreter: a P-384
-// verification at 16 limbs exceeds what a session container holds, by the instrument the roadmap
-// row v1-interpreter-p256-verify-cost-shape names; their executing route is the native gunbc test
-// row the frontier names.
-// THE DIGEST IS COMPUTED ONLY AFTER BOTH ENCODING REFUSALS HAVE BEEN ASKED: the algorithm and the
-// curve are facts of the two certificates' fields, and a link that will refuse on its issuer's
-// curve owes no hash of its subject's TBS.
 fn chain_link_digest_of(subject: X509Certificate) -> List<Int> {
   if subject.signature_algorithm == oid_ecdsa_with_sha256 { sha256(message: subject.tbs.tbs_octets) } else { sha384(message: subject.tbs.tbs_octets) }
 }
@@ -507,9 +370,6 @@ fn chain_link_verifies(subject: X509Certificate, issuer: X509Certificate) -> Boo
   }
 }
 
-// The issuer's key selects the curve, and the curve row is the one authority for the coordinate
-// width the DER SIG-VALUE is read at and the verifier checks (review 69750 of gunbc#11989: a
-// `width:` literal beside the curve value that owns it was a second authority for one fact).
 fn issuer_curve(named_curve: String) -> PrimeCurve? {
   if named_curve == oid_secp384r1 { Present { value: p384_curve } }
   else if named_curve == oid_prime256v1 { Present { value: p256_curve } }
@@ -566,14 +426,6 @@ fn validity_refusal(cert: X509Certificate, observed_at: Timestamp, which: String
   }
 }
 
-// Steps 9 and 10 read the authenticator data's extensions map. EACH READER HAS ITS OWN RESULT
-// SUM, NAMING EXACTLY WHAT IT CAN CONCLUDE (review 69983 of gunbc#11989). Returning the whole
-// AttestationRefusal made the reader's real range -- three constructors -- invisible to its
-// consumers, so the assertion mappers had to carry a fallback arm for ten constructors the reader
-// cannot emit, and that arm needed a hand-written table of the sum's own constructor names to
-// print. A fallback that cannot fire is a decoration (gunbc.design_argument::guarantee_ladder) and the name table was a
-// second naming authority for constructors the Node tree already names (gunbc.design_argument::single_authority). With the range
-// declared, BOTH consumers below are total by construction and neither needs either.
 type ValidationCategoryReading
   = ValidationCategoryAdmitted
   | ValidationCategoryNotCarried
@@ -654,11 +506,6 @@ fn base64_of(octets: List<Int>, url_safe: Bool) -> String? {
   }
 }
 
-// THE STRUCTURAL STEPS, EACH A NAMED CHECK over the decoded object (steps 2..10 and the chain's names,
-// validity and CA authority; the chain signatures are step 1 and run last in verify_attestation).
-// Named so a claim can discriminate ONE step at its own interface (gunbc.design_argument::single_authority) instead of
-// paying every earlier step's hashes to reach it; the ORDER is its own declared fact,
-// attestation_step_order, which the fold below consumes and a witness pins.
 type AttestationStep
   = KeyIdLengthStep
   | NonceStep
@@ -698,7 +545,6 @@ fn key_id_length_step(d: AttestationDecoded, e: AttestationExpectation) -> Attes
   if count(expected_key_id_octets(e: e)) != 32 { Present { value: AttestationKeyIdMismatch { declared: e.key_id } } } else { none }
 }
 
-// Step 2-3: the leaf's nonce extension is SHA-256(authData || SHA-256(clientData)).
 fn nonce_step(d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal?
   admit_callers: [
     decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_step_refusal"),
@@ -790,10 +636,6 @@ fn intermediate_validity_step(d: AttestationDecoded, e: AttestationExpectation) 
   validity_refusal(cert: d.ca, observed_at: e.observed_at, which: "intermediate")
 }
 
-// THE DISPATCHER IS REACHABLE ONLY THROUGH THE ORDER: the fold and ordered_step_refusal are its only
-// admitted callers, and each named check admits only this dispatcher. So no claim or consumer can run
-// a step except through attestation_step_order -- a step absent from the order is unreachable
-// rather than silently green (review 5289941544).
 fn attestation_step_refusal(step: AttestationStep, d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal?
   admit_callers: [
     decl_ref(module_path: "extdeps.apple.app_attest", decl_name: "attestation_structural_refusal"),
@@ -818,9 +660,6 @@ fn attestation_step_refusal(step: AttestationStep, d: AttestationDecoded, e: Att
   }
 }
 
-// ONE STEP, REACHED THROUGH THE ORDER. A step that attestation_step_order does not list answers
-// AttestationStepNotInOrder instead of running, so a unit claim over a step dropped from production's
-// order goes red even though the step's own check is unchanged.
 type OrderedStepReading
   = OrderedStepRan { refusal: AttestationRefusal? }
   | AttestationStepNotInOrder
@@ -830,7 +669,6 @@ fn ordered_step_refusal(step: AttestationStep, d: AttestationDecoded, e: Attesta
   else { AttestationStepNotInOrder }
 }
 
-// The fold over the declared order; a step is evaluated only while nothing has refused.
 fn attestation_structural_refusal(d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal? {
   fold(attestation_step_order(), init: none, f: (acc, step) => match acc {
     Present { value: a } => Present { value: a }
@@ -838,10 +676,6 @@ fn attestation_structural_refusal(d: AttestationDecoded, e: AttestationExpectati
   })
 }
 
-// EVERYTHING DECODED ONCE, then carried: the parts, both certificates, the pinned root and the
-// authenticator data are read here and handed to the refusal fold and to the success mint alike
-// (review 69631 of gunbc#11989: an earlier cut re-decoded the object on the success path, which is
-// the shared-ancestor duplication gunbc.design_argument::minimize_redundancy names).
 type AttestationDecoded {
   parts: AttestationParts
   leaf: X509Certificate
@@ -877,9 +711,6 @@ fn decode_attestation(object: List<Int>) -> AttestationDecode {
   }
 }
 
-// The two chain links are SEQUENCED, not listed: a list evaluates both elements, and each is the
-// most expensive computation in the corpus, so a refused first link must not buy the second
-// (review 69668 of gunbc#11989).
 fn attestation_refusal(d: AttestationDecoded, e: AttestationExpectation) -> AttestationRefusal? {
   match attestation_structural_refusal(d: d, e: e) {
     Present { value: r } => Present { value: r }
@@ -891,9 +722,6 @@ fn attestation_refusal(d: AttestationDecoded, e: AttestationExpectation) -> Atte
   }
 }
 
-// THE SUPPLIER of attestation_verification_from_implementation. On success the verified facts
-// are the credential certificate's public key (SEC 1 point, base64url), the receipt (base64) and
-// the environment the AAGUID named, over exactly the client data supplied.
 fn verify_attestation(object: List<Int>, e: AttestationExpectation) -> AttestationVerification {
   match decode_attestation(object: object) {
     AttestationDecodeRefused { cause: c } => AttestationRefused { cause: c }
@@ -914,11 +742,6 @@ fn verify_attestation(object: List<Int>, e: AttestationExpectation) -> Attestati
   }
 }
 
-// ── Assertions ───────────────────────────────────────────────────────────────────────────────
-// The assertion is CBOR { signature, authenticatorData }. Apple's authenticatorData here is the
-// 37-octet prefix -- rpIdHash || flags || counter -- with the AT bit set and no attested data
-// (extdeps.apple.app_attest_sample_ios_14_4); when the ED bit is set, an extensions CBOR map
-// follows and consumes the rest. Anything else is refused.
 type AssertionAuthenticatorData {
   prefix: AuthenticatorDataPrefix
   extensions: CborValue?
@@ -977,10 +800,6 @@ fn assertion_parts(object: List<Int>) -> AssertionPartsRead {
   }
 }
 
-// The assertion's steps 7 and 8 share the attestation's READERS -- not its refusal sum -- so each
-// reading maps to its assertion twin directly and every arm is reachable (review 69983 of
-// gunbc#11989). An undecodable member stays undecodable with its cause (review 69702: a wildcard
-// had reported a malformed category as absent); there is no wildcard left to regress to.
 fn assertion_category_refusal(extensions: CborValue?, admitted: List<Int>) -> AssertionRefusal? {
   match read_validation_category(extensions: extensions, admitted: admitted) {
     ValidationCategoryAdmitted => none
@@ -1001,13 +820,6 @@ fn assertion_version_refusal(extensions: CborValue?, expected: NonEmptyStr) -> A
   }
 }
 
-// THE STRUCTURAL CHECKS ARE NAMED STEPS FOLDED IN A DECLARED ORDER, the same shape the attestation
-// half uses (AttestationStep, attestation_step_order): a step is evaluated only while nothing has
-// refused, so an earlier refusal buys no later SHA-256 (review 69668 of gunbc#11989). An earlier cut
-// folded a List<fn() -> AssertionRefusal?> of thunks, which the interpreter ran but the Rust
-// emission refused ("function 'r' not found in scope" at the thunk application) when the native
-// App Attest program (gunbc.instruments.native_app_attest) first emitted this closure; one step
-// vocabulary for both halves is also one idiom where there were two.
 type AssertionStep
   = AssertionAppIdStep
   | AssertionValidationCategoryStep
@@ -1040,9 +852,6 @@ fn assertion_structural_refusal(parts: AssertionParts, e: AssertionExpectation) 
   })
 }
 
-// Steps 1-4, 7 and 8 (the module's stated scope for AssertionAuthentic); the counter is carried
-// out for the consumer's step 5 and the client data for its step 6. As with attestations the
-// P-256 verification (step 3) runs after the structural checks.
 fn assertion_refusal(parts: AssertionParts, e: AssertionExpectation) -> AssertionRefusal? {
   match assertion_structural_refusal(parts: parts, e: e) {
     Present { value: r } => Present { value: r }
@@ -1055,15 +864,6 @@ fn assertion_refusal(parts: AssertionParts, e: AssertionExpectation) -> Assertio
   }
 }
 
-// Steps 1-3 alone: nonce = SHA-256(authenticatorData || SHA-256(clientData)), and the DER
-// signature verifies for it under the stored P-256 key. THE NONCE IS THE SIGNED MESSAGE, NOT THE
-// DIGEST: Apple's "signature is valid for nonce" is an ECDSA-with-SHA256 signature over the
-// 32-octet nonce, so the curve verifier receives SHA-256(nonce). Established on the sample by
-// execution -- the fold first supplied the nonce as the digest and Apple's real signature refused,
-// while openssl `dgst -sha256 -verify` over the nonce bytes accepted it. Its own producer so it
-// can be claimed over real bytes independently of the structural steps (the sample assertion
-// predates the extensions steps 7 and 8 read, so the whole fold refuses on it before this runs).
-// The stored key is decoded FIRST: an undecodable key is an encoding refusal and owes no nonce.
 fn assertion_signature_verifies(parts: AssertionParts, e: AssertionExpectation) -> Bool? {
   match base64_decode(s: e.public_key_point_b64url as String, variant: UrlSafe) {
     Absent => none
@@ -1082,10 +882,6 @@ fn assertion_signature_verifies_for(object: List<Int>, e: AssertionExpectation) 
   }
 }
 
-// THE SUPPLIER of assertion_verification_from_implementation: the document is decoded once and
-// both the counter and the refusal are read from that decode. A refusal is built as the refusal
-// arm directly; the seam is reached only with the facts a success carries, so no stand-in counter
-// or key ever exists (review 69652 of gunbc#11989).
 fn verify_assertion(object: List<Int>, e: AssertionExpectation) -> AssertionVerification {
   match assertion_parts(object: object) {
     AssertionPartsRefused { cause: c } => AssertionRefused { cause: c }

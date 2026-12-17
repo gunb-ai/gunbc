@@ -1,0 +1,15 @@
+module gunbc.planning.piece.aws_spot_general_purpose_cards
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, changes, seed_tests }
+import gunbc.planning.piece.aws_spot_launch_and_boot { aws_spot_launch_and_boot }
+
+data aws_spot_general_purpose_cards: Piece = Piece {
+  id: pid(s: "aws-spot-general-purpose-cards"),
+  identity: minted(s: "rn_NAKS2AM3R8Z74AJ5E2TP4WRFMT"),
+  owner: FleetOwner,
+  name: "Cheaper AWS cards serve the Strata iq3_s tier as rented overflow",
+  produces: [changes(module_path: "product.fabric.serving_recipe", decl_name: "ServingEngine")],
+  delivers: [],
+  needs: [aws_spot_launch_and_boot.id],
+  checks: [seed_tests(module_path: "test.claim.fabric.serving_recipe_witness", anchor: "serving_recipe_frontier_builds_a_keyed_roster")],
+}

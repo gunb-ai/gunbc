@@ -8,7 +8,7 @@ import std.occurrence_identity { OccurrenceSynthetic }
 import v2.compiler.resolve { empty_module_outcome_index, module_outcome_index, module_outcome_module, ClosureProviderRefusal, ModuleOutcome, ResolvedTree }
 import v2.std.symbol_index { empty_symbol_index }
 import v2.compiler.infer { DerivedGrounding, InferredFacts, InferredTree, infer_facts_lookup_miss_diagnostic }
-import v2.std.cardinality { RankingComponent, TerminationProof }
+import v2.std.cardinality { RankingComponent }
 import std.types { Map }
 import v2.std.constraints {
   CanonicalGrounding,
@@ -30,10 +30,6 @@ import v2.std.diagnostic { Accepted, Rejected }
 import std.optional { Absent, optional_present }
 import std.algebra { Cons, list_append, list_map, empty_map }
 
-// A HAND-BUILT TREE SUPPLIED AT INFER'S INTERFACE (gunbc.design_argument::single_authority: a witness supplies its input
-// rather than executing the layers beneath it). infer takes resolve's output, which carries the index
-// resolution consulted; a supplied tree was never resolved, so it carries an index holding NO
-// declarations -- the name says so, and a declaration lookup through it finds nothing and refuses.
 fn claim_resolved_tree_without_declarations(root: Node) -> ResolvedTree {
   ResolvedTree { root: root, symbol_index: empty_symbol_index(), resolved_declarations: empty_symbol_index(), occurrence_resolutions: empty_map(), duplicate_binding_records: [], module_outcomes: [], outcome_index: empty_module_outcome_index(), member_kinds: no_member_declaration_kinds(), type_declaration_modifiers: type_declaration_modifiers_covering_no_modules(), constructing_module: optional_absent() }
 }
@@ -69,7 +65,7 @@ fn claim_canonical_grounding(
 
 fn claim_inferred_facts_witness(
   grounding: CanonicalGrounding,
-  descent: Witness<v2.std.cardinality.TerminationProof>
+  descent: Witness<v2.std.cardinality.LexicographicDescent>
 ) -> InferredFacts {
   InferredFacts {
     grounding: DerivedGrounding { grounding: grounding },
@@ -83,7 +79,7 @@ fn claim_inferred_facts_witness(
 fn claim_inferred_facts_from_nodes(
   resolved: Node,
   algebra: Node,
-  descent: Witness<v2.std.cardinality.TerminationProof>
+  descent: Witness<v2.std.cardinality.LexicographicDescent>
 ) -> InferredFacts {
   claim_inferred_facts_witness(
     grounding: CanonicalGrounding {
@@ -114,9 +110,9 @@ fn claim_inferred_facts(
       algebra_symbol: algebra_symbol,
     ),
     descent: Holds {
-      value: v2.std.cardinality.TerminationProof {
+      value: v2.std.cardinality.LexicographicDescent {
         non_increasing: [],
-        strict: v2.std.cardinality.RankingComponent { measured: descent_symbol }
+        strictly_decreasing: v2.std.cardinality.RankingComponent { measured: descent_symbol }
       }
     }
   )
@@ -142,22 +138,6 @@ fn claim_inferred_facts_for_tree(tree: InferredTree, node: Node) -> Witness<Infe
 }
 
 
-// A SUPPLIED CALL TO ONE DECLARATION, AS RESOLVE EMITS IT. The callee is a bodied Arrow built by the
-// production assembler lowering itself uses (v2.compiler.body_lowering_fold body_lower_callable_arrow over
-// v2.std.arrow_signature declared_signature), the call is a Transform whose first positional child is the
-// declaration reference (v2.std.qualified_name declaration_reference_node) and whose actuals are Authored
-// edges, and both stand as Authored members of one module root -- the shape a real front end produces for
-// `fn <callee>(...) -> T { body }` beside one call to it. resolved_declarations carries the callee at its
-// path and each declared parameter at the callee's path extended by its name, which is where
-// v2.compiler.infer reads a declaration reference's denotation and a parameter reference's type.
-//
-// EVERY AUTHORED POSITION CARRIES ITS OWN MINTED OCCURRENCE (claim_minted), as the real front end's do.
-// Infer keys its facts by node, so two synthetic type atoms of one spelling are ONE key, and a codomain
-// atom structurally equal to the type infer derives for it is refused as grounding_evidence_is_source
-// (v2.std.constraints canonical_grounding_from_derived_type). Callers pass distinct ids per position.
-//
-// A supplied tree is a hypothesis about resolve's output; every module that uses this owes a real-path
-// row over authored source asserting the same route, which is what makes it a reading.
 type ClaimParam {
   name: Symbol
   type_node: Node
@@ -171,8 +151,6 @@ fn claim_minted_atom(identity: Symbol, n: Int) -> Node {
   Node { kind: TypeNode { connective: Atom { identity: identity } }, children: [], occurrence_id: claim_minted(n: n) }
 }
 
-// A literal the language's own constructor builds; a refused lexeme becomes an atom no reader takes for
-// an Int, so a row depending on it goes red rather than passing on a fabricated value.
 fn claim_int_literal(lexeme: String, n: Int) -> Node {
   match dag_int_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: claim_minted(n: n)) {
     Accepted { value: literal, diagnostics: _ } => literal
@@ -246,16 +224,6 @@ fn claim_resolved_call_tree(
 }
 
 
-// A SUPPLIED FIELD PROJECTION OFF A PARAMETER, AS RESOLVE EMITS IT: `fn <fn_name>(<param>: <receiver>) ->
-// <codomain> { <param>.<field> }` beside the record declarations the index carries. A record declaration is a
-// Conj of Authored binder edges (v2.std.node_query binder_edge), the parameter's type is whatever node the
-// caller supplies (a declaration reference to a record, a kernel type atom, a reference naming nothing), and
-// the body is v2.std.node_query field_projection_node over the parameter reference resolve mints
-// (v2.std.qualified_name parameter_reference_node). resolved_declarations carries each supplied record at its
-// path, the function at its path and the parameter at the function's path extended by its name. A record that
-// is NOT supplied is absent from the index, which is the state a provider dropped from the closure leaves;
-// `unavailable` is the refused-provider roster resolve hands infer beside it (ResolvedTree
-// module_outcomes), the cause infer reports ahead of such a miss.
 type ClaimRecord {
   path: QualifiedName
   fields: List<ClaimParam>
@@ -297,9 +265,6 @@ fn claim_resolved_projection_tree(
       ),
       occurrence_id: OccurrenceSynthetic
     },
-    // THE PRE-RESOLVE FILL NAMES EVERY OBSERVED MODULE ROOT: a closure miss reads its provider's refusal through
-    // the declaration's fill-time owning module (unavailable_provider_for_path), so each supplied outcome's module
-    // is a root here, while resolved_declarations stays the index the miss is read against.
     symbol_index: fold(unavailable, init: empty_symbol_index(), f: fn(acc, o) { symbol_index_mark_module_root(index: acc, qualified_path: module_outcome_module(o: o)) }),
     resolved_declarations: claim_parameter_entries(
       index: symbol_index_insert(index: with_records, qualified_path: fn_path, resolved: declaration),

@@ -58,10 +58,6 @@ import gunbc.live_deploy.emit {
   live_deploy_attempt_unit_drain_path_unit_file, live_deploy_attempt_unit_drain_service_unit_file,
   AttemptUnitDrainServiceReady, AttemptUnitDrainServiceRefused,
 }
-// THE TWO OWNED STEPS THAT ROSE ONTO THE RELEASE ROSTER (roadmap node
-// deploy-release-roster-carries-every-owned-step): each member's identity is read over the SAME
-// authorities the apply route uses to lay it and the gate uses to demand it -- the read-of-record for
-// what a KEEP excuses, and the broker's own endpoint rows for what its routes must proxy.
 import gunbc.live_deploy.deploy_artifact_read_sets { deployment_artifact_read_set }
 import gunbc.live_deploy.deploy_artifact_closure { ArtifactReadSet, Declared, DeclaredRead, ReadKind, DirectoryExists, FileContent, TreeContent }
 import extdeps.systemd.unit_file { serialize_systemd_unit_file }
@@ -104,11 +100,8 @@ import gunbc.live_deploy.member_identity {
   decide_member, release_member_roster, MemberDecision, ConvergedMember, ReleaseTarget,
   DirectoryRoot, DirectoryRootIdentity, RootAt, DirectoryRootStanding, RootConverged, RootModeRepairable, RootAccessRepairable, MemberRefusedOnHost,
   EffectDerivation, EffectsDerived, EffectsRefused, derive_member_plan, effect_labels, plan_mutation_count,
-  // WORKER-ROOT-EQUIVALENT-3 members: the two new ConvergedMember variants and their identities.
   GitWorkerSubtree, GitWorkerSubtreeAt, SubtreeConverged, SubtreeNeedsRegroup,
   RepositorySharedPosture, RepositorySharedPostureAt, RepositorySharedPostureIdentity,
-  // THE DRAIN PAIR AND THE BROKER FRONT DOOR, on their own kinds (roadmap node
-  // deploy-release-roster-carries-every-owned-step).
   DrainPathUnit, DrainPathUnitAt, DrainPathUnitIdentity,
   ServeRoute, ServeRouteAt, ServeRouteIdentity, ServeRouteBackend,
   ServeRouteServing, RouteServesDeclared, RouteServesAnother, RouteNotServed,
@@ -116,12 +109,9 @@ import gunbc.live_deploy.member_identity {
 }
 import extdeps.rust.cargo { cargo_default_release_dir_rel }
 
-// WORKER-ROOT-EQUIVALENT-3: the instance rows and the single-home posture/subtree builders. These come
-// from the dashboard-instance module (which imports NO live_deploy module -- cycle-safe; five other
-// live_deploy modules already import it), so the roster gate reads the instance's declared worker account
-// and the posture document is laid out by the same function the emitter hashes.
 import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, WorkerDedicatedAccount, WorkerIsServiceUser,
+  HostDashboardInstance,
+  dashboard_instance_worker_identity,
   dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown,
   dashboard_git_worker_directory_children, dashboard_git_worker_subtree_path,
   dashboard_git_worker_subtree_confined_children, dashboard_git_worker_subtree_walk_depth,
@@ -134,21 +124,6 @@ import extdeps.git { git_local_config_get_command }
 import extdeps.tools.findutils { find_subtree_mode_readback_command }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
 
-// THE HOST'S SIDE OF THE RECONCILE, read by the evaluator that plans the deploy so the decision and
-// the mutation are one evaluation (operator direction, 2026-09-06: one semantic evaluation per
-// convergence transaction; nothing here starts a second evaluator on the host). Each observation is
-// ONE interface with TWO realizations, which is gunbc.design_argument::witness_one_interface's rule for transport: when the
-// executor is the host (LocalShell) the read is the tool's own typed operation -- extdeps.git.inspect,
-// extdeps.crypto.hash, extdeps.systemd.systemctl, extdeps.filesystem, extdeps.shell -- and when the
-// host is behind ssh the same invocation goes as argv through gunbc.host.host_effect_realize
-// run_typed_argv_transport, which rightly refuses LocalShell because it has no remote target. The
-// argv builders and the operations spell one invocation each; that pair is the extdeps seam every
-// shell-transported operation carries today, and it folds when an operation's transport row can be
-// read back.
-// WHOSE privilege the parent-listing leg reads. TYPED, not a bare Bool, because this arm is shared
-// by more than a dozen legs (sha256, cat, systemctl, git, stat, rm, ...) and a Bool invited a caller
-// to believe an "elevated" arm elevates THOSE too (review 94925): the type itself says elevation is
-// the LISTING question's and nothing else's.
 type ListingPrivilege = BareListing | ElevatedListing
 
 type ObservationArm
@@ -164,13 +139,6 @@ fn observation_arm(transport: HostEffectTransport) -> ObservationArm {
   }
 }
 
-// THE ARM WHOSE PARENT-LISTING LEG RUNS ELEVATED (sudo -n, extdeps.sudo.elevation -- the same
-// elevation every privileged leg of the fleet converges carries). The bootstrap principal cannot
-// list a root:root 0750 parent: the fresh host's /etc/sudoers.d on srv14 proved it (runner-host-file
-// converge run 43387068589 -- the sudoers row's absence could never be established and the file
-// plan refused fail-closed). ELEVATION BELONGS TO THE LISTING QUESTION ONLY -- it rides as the
-// typed listing privilege on the transport arm, and every other leg of this arm reads the bare
-// bootstrap principal. The walk, the argv and the membership read stay one authority.
 fn observation_arm_elevated_listing(transport: HostEffectTransport) -> ObservationArm {
   match observation_arm(transport: transport) {
     OverTransport { transport: t, listing: _ } => OverTransport { transport: t, listing: ElevatedListing }
@@ -178,7 +146,6 @@ fn observation_arm_elevated_listing(transport: HostEffectTransport) -> Observati
   }
 }
 
-// A REMOTE LEG: one argv, its stdout on exit zero, a typed refusal otherwise.
 type Leg
   = LegOut { stdout: String }
   | LegRefused { cause: String }
@@ -198,17 +165,6 @@ fn leg_of(success: Bool, stdout: String, stderr: String, leg: String) -> Leg {
   if success { LegOut { stdout: stdout } } else { LegRefused { cause: join([leg, " failed: ", stderr], "") } }
 }
 
-// ABSENCE IS ESTABLISHED BY A SUCCESSFUL LISTING OF THE PARENT, never by a failed read of the child
-// (extdeps.filesystem.filesystem_io's rule). Locally that is the modeled listing observation; over a
-// transport it is `ls -1 -A` of the parent and membership of the basename in its lines.
-//
-// AN ABSENT ANCESTOR ESTABLISHES ABSENCE TOO. On a host that has never been deployed the executable's
-// parent directory does not exist, so listing it refuses -- and the first cut read that refusal as
-// indeterminate and refused the whole plan before the effect that creates the directory could run
-// (review on PR #10696). A listing that refuses is followed by the presence question one level up:
-// an ancestor that is itself absent (established by listing ITS parent) means the child is absent;
-// an ancestor that is present but cannot be listed is a real refusal and stays indeterminate. The
-// walk is bounded by the path's depth and stops at the root, which is listed directly.
 type EntryPresence
   = EntryPresent
   | EntryAbsent
@@ -228,22 +184,6 @@ type ParentWalk {
   acc: List<String>
 }
 
-// path_basename is the single std.filesystem fold -- member_observe imports it (root_generalization);
-// the former local copy was a byte-for-byte duplicate and is gone.
-
-// THE TWO PURE HALVES OF A TRANSPORT LISTING, named so a caller that must supply its OWN transport
-// consumes them rather than re-minting them: gunbc.runner.runner_host_file_converge's tree-presence
-// read and gunbc.fleet.host_credential_custody_converge's custody read both dial THESE two, over
-// their own transports. The argv and the membership read are the same facts whichever principal runs
-// them, and two copies of a membership predicate can drift into two answers about one question
-// (gunbc.design_argument::minimize_redundancy: net concepts must not grow by re-invention).
-//
-// Whether ONE NAMED ENTRY is present is not this route's question any more -- entry_presence_in_parent
-// asks extdeps.filesystem.filesystem_io's lookup, which needs the parent's search bit and not its read
-// bit -- so the privileged parent-listing leg that used to serve it is deleted with the arm it served
-// (gunbc.design_argument::consumption: a declaration with no consumer over an executing route is
-// dangling, and a witness alone does not feed it). The elevation an arm carries still rides every
-// reading leg that remains, below.
 fn parent_listing_argv(parent: String) -> List<String> {
   ["ls", "-1", "-A", "--", parent]
 }
@@ -252,16 +192,6 @@ fn listing_contains_entry(stdout: String, name: String) -> Bool {
   any(split(s: stdout, delimiter: "\n"), entry => entry == name)
 }
 
-// THE ONE ELEVATION EVERY READING LEG OF AN ARM USES. A leg that reads a path the bootstrap principal
-// cannot read (the parent of a named entry under a root:root 0750 directory; a root-only file for a
-// digest, a document or a metadata read) wraps its argv in the SAME elevation the writes use --
-// extdeps.sudo.elevation, spelled once. A bare arm reads exactly as before; an elevated arm elevates
-// every READING leg, not one of them, because the fresh srv14 host proved the whole class at once: the
-// sudoers listing refused (run 43387068589) AND the metadata readback find refused right after its own
-// successful write (run 43448221797). Refused elevation still answers a refusal -- Indeterminate for
-// presence, the leg's own refusal otherwise -- never a fabricated absence or match. Its production
-// consumers build the arm with observation_arm_elevated_listing: gunbc.runner.runner_host_file_converge
-// does so for its artifact and file presence reads over FleetSsh, which arrive here as the lookup leg.
 fn elevated_leg_argv(privilege: ListingPrivilege, argv: List<String>) -> List<String> {
   match privilege {
     BareListing => argv
@@ -269,9 +199,6 @@ fn elevated_leg_argv(privilege: ListingPrivilege, argv: List<String>) -> List<St
   }
 }
 
-// THE DIGEST AND DOCUMENT LEGS OF AN ARM NAME THEIR OWN ARGV DECISION, so a witness asserts the
-// ROUTE and not only the answer (gunbc.design_argument::witness_one_interface): an elevated arm's
-// sha256 and cat run through the one elevation, a bare arm's run exactly as they always did.
 fn sha256_leg_argv(path: String, privilege: ListingPrivilege) -> List<String> {
   elevated_leg_argv(privilege: privilege, argv: sha256sum_argv(path: path))
 }
@@ -279,17 +206,6 @@ fn sha256_leg_argv(path: String, privilege: ListingPrivilege) -> List<String> {
 fn unit_document_leg_argv(path: String, privilege: ListingPrivilege) -> List<String> {
   elevated_leg_argv(privilege: privilege, argv: ["cat", "--", path])
 }
-
-// THE ONE LOOKUP LEG AN ARM RIDES: `ls -l -n -d -- <path>` under `LC_ALL=C`. The words are the
-// utility's own (extdeps.tools.ls, whose comment commits to this shape: one entry's metadata with no
-// format word, because the `%` a `stat -c` needs is refused at the fleet SSH edge), the binding is the
-// modelled one so the failure text is the errno the reader admits, and the leg rides the arm's own
-// transport and the arm's own elevation -- the same wrapper the listing arm has, so a lookup of a
-// root-owned directory answers for an elevated arm exactly as its listing does. ONE leg, because ONE
-// question is asked. The `test -L` / `test -e` / `test -x` trio this replaced asked three questions and
-// still could not answer the one: `test`'s exit 1 does not distinguish an entry that is absent from one
-// that could not be stat'ed, and a probe of the parent's search bit cannot recover what the entry's own
-// observation threw away -- it only adds a window in which the parent's mode can change between legs.
 
 fn entry_lookup_command(path: String) -> ArgvCommand {
   env_prefixed_command(bindings: [EnvSet { name: "LC_ALL", value: "C" }], command: ls_long_numeric_entries_command(paths: [path]))
@@ -299,8 +215,6 @@ fn entry_lookup_leg_argv(path: String, privilege: ListingPrivilege) -> List<Stri
   elevated_leg_argv(privilege: privilege, argv: argv_words(command: entry_lookup_command(path: path)))
 }
 
-// ONE LEG ON THE HOST ARM: run locally, with the spawn kept as a value -- a utility that could not be
-// spawned is an unreadable answer, not a status, and certainly not a false.
 fn host_entry_lookup_reading(path: String) -> FilesystemEntryLookup {
   match run_shell_command_observe_outcome(command: entry_lookup_command(path: path), transport: LocalExec) {
     ProcessRan { observation: observation } => filesystem_entry_lookup_reading_of_exit(path: path, exit_code: observation.exit_code, stdout: observation.stdout, stderr: observation.stderr)
@@ -308,9 +222,6 @@ fn host_entry_lookup_reading(path: String) -> FilesystemEntryLookup {
   }
 }
 
-// ONE LEG ON THE PEER ARM, as every other peer leg goes: through the typed argv transport. A transport
-// that could not carry the leg is an unreadable answer, never a false -- no process ran, and an exit
-// status for it would be a fabricated observation (gunbc.design_argument::fail_closed).
 fn peer_entry_lookup_reading(transport: HostEffectTransport, path: String, privilege: ListingPrivilege) -> FilesystemEntryLookup {
   match run_typed_argv_transport(argv: entry_lookup_leg_argv(path: path, privilege: privilege), transport: transport) {
   TypedArgvExecOverran { deadline: d } => FilesystemEntryUnobservable { path: path, cause: join(["the lookup leg could not be carried to the peer: ", typed_argv_exec_overran_reason(leg_hint: "member observe", deadline: d)], "") }
@@ -327,22 +238,14 @@ fn entry_presence_in_parent(arm: ObservationArm, parent: String, name: String) -
   }
 }
 
-// THE HOST ARM ASKS THE HOST. Unprivileged, on purpose: what presence needs from the observing
-// principal is the search bit it already holds on the parent, never a read it was deliberately denied,
-// and asking for more here would be the widening this whole route exists to avoid.
 fn host_entry_presence_in_parent(parent: String, name: String) -> EntryPresence {
   entry_lookup_to_presence(lookup: host_entry_lookup_reading(path: join([parent, "/", name], "")))
 }
 
-// THE PEER ARM ASKS THE PEER, through the typed argv transport every other peer leg rides and under the
-// same elevation, so both arms answer the same question about the same name by the same route and any
-// asymmetry between them is a real difference on the hosts rather than an artifact of the model.
 fn peer_entry_presence_in_parent(transport: HostEffectTransport, privilege: ListingPrivilege, parent: String, name: String) -> EntryPresence {
   entry_lookup_to_presence(lookup: peer_entry_lookup_reading(transport: transport, path: join([parent, "/", name], ""), privilege: privilege))
 }
 
-// The owner's answer in this module's vocabulary: one arm per carrier, and the cause of an unobservable
-// answer is the host's own words, carried unchanged.
 fn entry_lookup_to_presence(lookup: FilesystemEntryLookup) -> EntryPresence {
   match lookup {
     FilesystemEntryPresentByLookup { path: _ } => EntryPresent
@@ -355,9 +258,6 @@ fn entry_presence(arm: ObservationArm, path: String) -> EntryPresence {
   entry_presence_above(arm: arm, path: path, below: Absent)
 }
 
-// The ancestor walk in tail position, so the Rust realization lowers it to a loop. `below` is the
-// cause read one level down: an ancestor that is present answers with that cause, an absent one
-// answers absent, and the root answers with its own cause -- the same answers the nested walk gave.
 fn entry_presence_above(arm: ObservationArm, path: String, below: Optional<String>) -> EntryPresence {
   let parent = path_parent(path: path)
   let name = path_basename(path: path)
@@ -376,8 +276,6 @@ fn entry_presence_above(arm: ObservationArm, path: String, below: Optional<Strin
   }
 }
 
-// THE EXECUTABLE: the host's own sha256 of the installed file (coreutils sha256sum, cited in
-// extdeps.crypto.hash), read the same way on both arms and parsed once.
 fn sha256_leg(arm: ObservationArm, path: String) -> Leg {
   match arm {
     OnTheHostItself => {
@@ -402,28 +300,12 @@ fn observe_executable(arm: ObservationArm, path: String) -> ObservedMember {
   }
 }
 
-// The release's executable is the deploying checkout's build, the same source the install step
-// copies from; its digest is read where the evaluator runs, whatever transport the host is behind.
-// The emitter verifies the source against this digest again immediately before the copy, so a build
-// that changes between planning and actuation stops the line rather than installing under a stale
-// identity (gunbc.live_deploy.emit emit_release_member_effects).
 data release_executable_source_path: String = concat(cargo_default_release_dir_rel, "/gunbc")
 
 fn desired_executable() -> ObservedMember {
   observe_executable(arm: OnTheHostItself, path: release_executable_source_path)
 }
 
-// THE UNIT FILE: the installed document's content hash.
-//
-// ONE LEG, TWO STANDING POLICIES OVER ABSENCE, because two members read unit documents for different
-// reasons. observe_unit_file has ALREADY established presence via entry_presence before calling, so a
-// document missing at read time contradicts the listing -- that IS a refusal, with the contradiction
-// named. The repository-shared-posture member has no such prior: the two maintenance units are
-// installed BY THAT MEMBER, so on a host that never ran it absence is the expected standing, the same
-// re-writable standing as an unset config key -- it moves the digest and the member re-asserts. A
-// single policy could not serve both: forcing the refusal policy is what killed the re-root's first
-// fresh-lab deploy (absent units refused the plan), and forcing the standing policy would let the
-// serve unit's listing-and-read contradiction pass as a standing.
 type UnitDocumentAbsence
   = AbsentContradictsListing
   | AbsentIsTheStanding
@@ -514,9 +396,6 @@ fn desired_oidc_config_file(cfg: TrackerWebOidcServeConfig) -> MemberIdentity {
   } }
 }
 
-// THE MANAGER: systemd's own answer to whether the loaded unit matches the file on disk. The wire
-// values are `yes` and `no` (measured on srv1, 2026-09-06, for a loaded unit and for a not-found
-// one, which also answers `no`); anything else is a vocabulary the model does not know and refuses.
 fn manager_standing_leg(arm: ObservationArm, unit: NonEmptyStr) -> Leg {
   match arm {
     OnTheHostItself => {
@@ -543,11 +422,6 @@ fn desired_unit_manager() -> MemberIdentity {
   UnitManagerAt { standing: ManagerLoadedCurrent }
 }
 
-// THE PROCESS: its ActiveState from the manager and, when Active, the release it reports over
-// /healthz through the same probe readiness uses (gunbc.live_deploy.readiness), read through
-// gunbc.running_release_identity so a body the identity channel cannot decode refuses here with the
-// same cause readiness would give. An Active process that cannot be probed is unobservable, not
-// stale: refusing is the honest answer, and a plan that restarted it would be acting on a guess.
 fn active_state_leg(arm: ObservationArm, unit: NonEmptyStr) -> Leg {
   match arm {
     OnTheHostItself => {
@@ -558,22 +432,9 @@ fn active_state_leg(arm: ObservationArm, unit: NonEmptyStr) -> Leg {
   }
 }
 
-// THE ACTIVE STATE TRAVELS WITH THE ANSWER, because the two together are the incident's shape:
-// Active and answering-503 is a service the manager believes in and the network says is not
-// serving, which is a different thing from Failed-and-silent. A restart policy makes that pair the
-// normal look of a crash-loop, and the pair is what decide_member judges.
 fn running_process_identity(active: SystemdUnitActiveState, spec: DeploymentSpec, transport: HostEffectTransport) -> ObservedMember {
   match live_deploy_healthz_get_for_port(port: deployment_plan_listen_port(spec: spec), spec: spec, transport: transport) {
     HealthzProbeRefused { probe_error } => MemberUnobservable { member: ServiceProcess, cause: join(["the process is active but /healthz refused: ", probe_error], "") }
-    // THE ARM THE LEDGER'S THIRD OCCURRENCE TURNED ON. systemd said Active (a service in a
-    // restart-flurry is Active) and /healthz ANSWERED, and the pair was reported as "could not
-    // observe the host" -- the same arm as an unreachable host -- so decide_member refused and the
-    // only modeled route to repair the service required the service to be healthy. It was observed:
-    // what was observed was that it is not serving. That is a fact the plan may act on, and it is
-    // not an inability to look (the annotation above this function's caller's own words: an Active
-    // process that cannot be probed is unobservable, NOT stale -- and this one could be probed).
-    // Whether it means a replacement is decide_member's domain assessment, over the member's own
-    // revision; nothing is decided here (gunbc.design_argument::earliest_unjustified_boundary, D14).
     HealthzAnsweredUnhealthy { status, detail } =>
       MemberObserved { identity: ProcessAt { process: ProcessObservedUnhealthy { active: active, status: status, detail: detail } } }
     HealthzBodyRead { body } => match observe_running_release_identity(healthz_body: body) {
@@ -607,18 +468,6 @@ fn desired_service_process(candidate: CandidateRelease) -> MemberIdentity {
   ProcessAt { process: ProcessRunningRelease { revision: candidate.revision } }
 }
 
-// THE PUBLISHED TREE: HEAD, then the three-leg tracked-projection comparison the deployed-tree record
-// established as the instrument (read-tree into a private index, status against it, ignored paths),
-// reusing its argv builders and its reading so two observers cannot disagree about what clean means.
-//
-// THE PRIVATE INDEX IS A SCRATCH FILE THE OBSERVATION OWNS: minted by mktemp so two observations --
-// of the same release, under two principals, from the workflow and the operator path at once --
-// never share a path or a lock, and removed after the reads on every arm, including the refusing
-// ones. The first cut used one fixed path per revision under /tmp and never removed it, and declared
-// the write readonly (review on PR #10696). The scratch's creation and removal are effects and are
-// modeled as such (extdeps.shell shell.Mktemp, extdeps.filesystem Filesystem.Delete, coreutils rm -f
-// over a transport); a scratch that could not be removed refuses the observation, because an
-// observation that leaves state on the host has not finished.
 fn head_leg(arm: ObservationArm, repo: String) -> Leg {
   match arm {
     OnTheHostItself => {
@@ -722,9 +571,6 @@ fn projection_legs(arm: ObservationArm, repo: NonEmptyStr, revision_hex: String,
   }
 }
 
-// Mint, read, release, then answer: the reading is computed before the scratch is removed, and the
-// removal's outcome is adjudicated before the reading is returned, so a leaked scratch cannot ride
-// under a clean answer.
 fn tracked_projection(arm: ObservationArm, repo: NonEmptyStr, revision_hex: String) -> ProjectionReading {
   match scratch_index(arm: arm) {
     ScratchRefused { cause } => ProjectionUnreadable { cause: cause }
@@ -770,19 +616,6 @@ fn desired_tree(candidate: CandidateRelease) -> MemberIdentity {
   TreeIdentity { tree: TreePublicationIdentity { revision: candidate.revision, tracked_projection_clean: true } }
 }
 
-// THE DECISIONS ARE MAPPED FROM THE ROSTER, not assembled slot by slot. Naming each member on the
-// left of an assignment made the roster and the decisions two lists an author had to keep in step;
-// mapping the roster makes them one. Adding a member is a row in the roster and an arm in each of
-// these two total functions -- the compiler names the arm it is missing, which a record of slots
-// could not do because a slot left unwritten is a type error somewhere else entirely.
-// THE ROOT ROSTER IS THE DEPLOYMENT'S DIRECTORY DEMANDS, not a list here and not the steps. Every
-// directory the deployment creates is an owned-directory target in
-// gunbc.live_deploy.spec deployment_directory_demands -- the instance's consumers' demands
-// (gunbc.roadmap.dashboard_instance_directories) and the host's -- and each joins the roster as one
-// DirectoryRoot, so the directories created and the directories read back are one list. The first
-// roster read the dispatch roots and the compute root off the step kinds and the provider-state root
-// off the spec, and left out every auth store, the event worktree and the inbox: the production route
-// neither created nor read them back.
 fn deployment_member_roster(spec: DeploymentSpec) -> List<ConvergedMember> {
   concat(
     concat(
@@ -805,17 +638,6 @@ fn deployment_member_roster(spec: DeploymentSpec) -> List<ConvergedMember> {
   )
 }
 
-// THE DRAIN PAIR AND THE BROKER FRONT DOOR RIDE THE ROSTER, GATED ON THE STEP THAT REALIZES THEM.
-// Until this slice the release plan verified everything the deploy owns EXCEPT these two, and the only
-// way an all-kept plan cleared the deploy artifact gate was for a witness to hand-write their rows --
-// spelled as DirectoryRoot, a kind that verifies neither a unit file nor a serve route. The gate is
-// exactly the spec's own step list: a deployment whose lab plan did not select the system-manager
-// launcher owns no drain pair, and one that holds no prod role owns no front door, so no member rides
-// for them and their plan is byte-for-byte what it was.
-//
-// THE MEMBER IS SPELLED FROM THE STEP'S OWN ROW, never from a re-rendered path: identity_member_of_step
-// binds the same step to the same member, so the roster's member and the step's member are one string
-// by construction, not by two spellings agreeing.
 fn deployment_owned_step_member(
   spec: DeploymentSpec,
   kind: UpsertArtifactKind,
@@ -835,16 +657,10 @@ fn deployment_serve_route_members(spec: DeploymentSpec) -> List<ConvergedMember>
   deployment_owned_step_member(spec: spec, kind: ApprovalBrokerFrontDoor, mint: s => ServeRoute { route: s.path })
 }
 
-// THE STEP THIS KIND IS, FROM THE DEPLOYMENT'S OWN DECLARED STEPS. Finding the row rather than
-// rebuilding it is what makes the read-of-record below the SAME row the gate demands: location and
-// read-set stay one fact owned by gunbc.live_deploy.spec deployment_owned_steps.
 fn deployment_step_for_upsert_kind(spec: DeploymentSpec, kind: UpsertArtifactKind) -> Optional<DeploymentArtifactStep> {
   find_step_for_upsert_kind(steps: spec.steps, kind: kind)
 }
 
-// ONE ROW OR ABSENT, WALKED NOT FOLDED: the fold's INIT needed a cast from an unannotated empty answer
-// to the row's own optional, which the type discipline refuses (a cast does not eliminate an absence).
-// Walking the list is the same answer with no cast to argue about.
 fn find_step_for_upsert_kind(steps: List<DeploymentStep>, kind: UpsertArtifactKind) -> Optional<DeploymentArtifactStep> {
   match steps {
     Empty => Absent
@@ -856,9 +672,6 @@ fn find_step_for_upsert_kind(steps: List<DeploymentStep>, kind: UpsertArtifactKi
   }
 }
 
-// THE INSTANCE ROW, read from the deployment's own instance id -- the same lookup the apply route's
-// attempt-helper closure makes (gunbc.live_deploy.apply_legs attempt_helper_snapshot_closure), so a
-// deployment with no roster row refuses the drain plan and its observation alike.
 fn deployment_instance_row(spec: DeploymentSpec) -> Optional<HostDashboardInstance> {
   match dashboard_instance_for_id(instance_id: spec.instance_id as String) {
     DashboardInstanceForId { instance: instance } => Present { value: instance }
@@ -866,20 +679,10 @@ fn deployment_instance_row(spec: DeploymentSpec) -> Optional<HostDashboardInstan
   }
 }
 
-// THE WORKER-ROOT-EQUIVALENT-3 MEMBERS, GATED ON THE WORKER BEING A SEPARATE ACCOUNT. These exist
-// because a SECOND POSIX identity -- the dedicated gunbc-worker -- has to be able to COMMIT into the
-// instance's repository, and committing writes loose objects into existing fan-out directories, refs and
-// reflogs. When the worker IS the service user (srv1_live, WorkerIsServiceUser) there is no second
-// identity to grant to: the service user already owns the tree, and these members would be asserting a
-// group-writeness nobody consumes -- worse, they would put writes into srv1_live's plan that its prod
-// posture does not want. So the gate is exactly the discriminator: dedicated -> these members ride the
-// roster; service-user -> the roster is byte-for-byte what it was before this slice (the prod-untouched
-// claim). The path is derived from the instance row, never from a caller-supplied string, so no spec can
-// claim a subtree by spelling one.
 fn deployment_dedicated_worker_instance(spec: DeploymentSpec) -> Optional<HostDashboardInstance> {
   match dashboard_instance_for_id(instance_id: spec.instance_id as String) {
     DashboardInstanceForId { instance } =>
-      match instance.worker {
+      match dashboard_instance_worker_identity(instance: instance) {
         WorkerDedicatedAccount => Present { value: instance }
         WorkerIsServiceUser => none
       }
@@ -908,22 +711,6 @@ fn deployment_repository_shared_posture_members(spec: DeploymentSpec) -> List<Co
   }
 }
 
-// ONE SUBTREE, READ AS ITS INTERIORS: the model's own bounded walk (extdeps.tools.findutils
-// find_subtree_mode_readback_command, the same command the migration's readback and the claims use) run
-// under the deploy principal, then decided by the model's OWN grantedness fold
-// dashboard_git_subtree_readback_is_granted -- so the observer, the apply and the claims cannot drift
-// into disagreeing about what "granted" means, because they call the same function. THE STANDING IS
-// BINARY ON PURPOSE: converged when the fold passes, needs-regroup when it does not -- INCLUDING a
-// receipt that came back empty or a top not yet created, because the fix for "absent" and for
-// "present-but-wrong" is the same idempotent re-group + additive sweep, and the sweep fragment runs
-// AFTER the sibling DirectoryRoot's install created the top (fragment injection order). Only a read that
-// could not be attempted at all (transport refused, process not spawned) is MemberUnobservable: that
-// refuses the derivation rather than silently planning a re-group on a host we could not look at.
-//
-// THE GROUP IS THE DECLARED TOKEN: the fold compares find's `%g` against fleet_posix_worker_shared_group_name,
-// the one row production grants and proves under. This is the PRODUCTION route (gunbc.design_argument::single_authority pairing): a wet
-// witness that groups a throwaway tree to a token its own host resolves passes that token to the fold
-// directly, and keeps this production spelling executed so the substituted value is never the only route.
 fn observe_git_worker_subtree(arm: ObservationArm, instance: HostDashboardInstance, path: String, child: NonEmptyStr) -> ObservedMember {
   let member = GitWorkerSubtree { path: path as NonEmptyStr, child: child }
   match subtree_readback_leg(arm: arm, instance: instance, child: child) {
@@ -932,8 +719,6 @@ fn observe_git_worker_subtree(arm: ObservationArm, instance: HostDashboardInstan
       if !dashboard_git_subtree_readback_is_granted(child: child, group: fleet_posix_worker_shared_group_name, receipt: receipt) {
         MemberObserved { identity: GitWorkerSubtreeAt { path: path as NonEmptyStr, child: child, standing: SubtreeNeedsRegroup { observed: subtree_receipt_note(receipt: receipt) } } }
       } else {
-        // THE SUBTREE'S ACCESS-CONTROL GRANTS ARE PART OF ITS GRANT: a top whose modes hold and whose declared
-        // named entry does not is not converged, and the regroup it is planned into sets and reads the entry back.
         match subtree_acl_read(arm: arm, grants: dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: dashboard_git_worker_publication_reader(instance: instance))) {
           SubtreeAclUnobservable { cause } => MemberUnobservable { member: member, cause: cause }
           SubtreeAclMissing { note } =>
@@ -950,9 +735,6 @@ type SubtreeAclRead
   | SubtreeAclMissing { note: String }
   | SubtreeAclUnobservable { cause: String }
 
-// EVERY GRANT OF THE SUBTREE, READ BACK IN ORDER; the first that does not hold answers for the subtree. A
-// listing that does not show the grant is MISSING (the regroup sets it); a listing that could not be taken is
-// UNOBSERVABLE, never read as either.
 fn subtree_acl_read(arm: ObservationArm, grants: List<DirectoryAclGrant>) -> SubtreeAclRead {
   match grants {
     Empty => SubtreeAclHeld
@@ -998,12 +780,6 @@ type SubtreeRead
   = SubtreeReadOut { receipt: String }
   | SubtreeReadUnobservable { cause: String }
 
-// THE LOCAL ARM runs find directly (the deploy principal is the instance's directory owner, which is a
-// member of the attempt group and can already read every entry -- so this needs no privilege the deploy
-// does not have; a find that cannot read a dir prints what it can and exits nonzero, and an unreadable
-// top is simply a not-yet-granted tree, decided by the fold, not an unobservable). The REMOTE ARM sends
-// the same argv through the transport; if the transport refuses a token (the portable-allowlist refusal)
-// the read is honestly unobservable rather than faked.
 fn subtree_readback_leg(arm: ObservationArm, instance: HostDashboardInstance, child: NonEmptyStr) -> SubtreeRead {
   let command = find_subtree_mode_readback_command(
     target: dashboard_git_worker_subtree_path(instance: instance, child: child),
@@ -1026,43 +802,14 @@ fn subtree_readback_leg(arm: ObservationArm, instance: HostDashboardInstance, ch
   }
 }
 
-// A BOUNDED NOTE about what the receipt said, for the refusal text and the stale-plan fingerprint. A
-// converged vs needs-regroup distinction does not need the WHOLE find printout (which could be thousands
-// of fan-out lines) carried into a fingerprint -- it needs enough to say, in a refusal, roughly how much
-// the host held. The line count and whether the top appeared is that summary; it is derived, not a
-// copy of the raw bytes.
 fn subtree_receipt_note(receipt: String) -> NonEmptyStr {
   let lines = filter(split(s: receipt, delimiter: "\n"), l => trim(s: l) != "")
   join(["lines=", to_string(value: length(lines))], "") as NonEmptyStr
 }
 
-// THE REPOSITORY POSTURE, READ AS ONE DOCUMENT. The same five things the deploy writes -- three local
-// config keys and the two maintenance unit files -- are read back from the host in the order that builds
-// the document (git asks for each key via extdeps.git's typed read, mirroring repo_local_git_config's
-// ConfigLocalGetInRepo read; the two unit files are read through the SAME leg the UnitFile member uses),
-// laid out by the shared dashboard_git_shared_repository_posture_document, and hashed to one digest.
-// Comparing that digest to the desired digest (declared pairs + declared unit serializations, hashed the
-// same way) decides the standing. If a key is missing, git reports a different value, a unit drifted on
-// disk, or an extra unit appeared, the digest moves and the member re-asserts -- all five at once, because
-// they are one obligation. A read that cannot be attempted at all is MemberUnobservable.
-//
-// WHY READ EVERYTHING RATHER THAN TRUSTING A WRITER: writing and believing is the failure this slice
-// exists to kill. The posture member's readback is independent of the write -- the observer does not know
-// or care whether a prior deploy wrote the keys; it asks git and the filesystem and decides from the
-// answer, exactly like the UnitFile member does not trust that a unit is installed because a step ran.
 fn observe_repository_shared_posture(arm: ObservationArm, instance: HostDashboardInstance) -> ObservedMember {
   let member = RepositorySharedPosture { path: instance.repo_root as NonEmptyStr }
   let repo = instance.repo_root as FilePath
-  // THE REPOSITORY IS ESTABLISHED PRESENT FIRST, by the corpus rule (extdeps.filesystem.filesystem_io):
-  // absence is a SUCCESSFUL PARENT LISTING without the entry -- never a failed read of the child, and
-  // here, decisively, never git's exit code. The re-root's first fresh-lab deploy is the case this
-  // establishes: on a fresh instance the source repository DOES NOT EXIST YET (the same apply clones
-  // it later in the script stage, after the artifact stage that carries the clone), so every leg below
-  // would have been reading a path with no repository in it. Absence is not unobservable: it is the
-  // member's ordinary MemberAbsentOnHost, which the generic Create arm decides as
-  // AssertRepositorySharedPosture -- a step the emitted script already runs AFTER the step that creates
-  // the repository. A present-but-unreadable repository (exit 128 from git inside it) stays honestly
-  // unobservable through the config legs; only a parent listing that itself failed is refused here.
   match entry_presence(arm: arm, path: repo as String) {
     EntryPresenceIndeterminate { cause } => MemberUnobservable { member: member, cause: join(["listing the parent of ", repo as String, " to establish the repository: ", cause], "") }
     EntryAbsent => MemberAbsentOnHost { member: member }
@@ -1087,31 +834,12 @@ type PostureRead
   = PostureReadOut { document: String }
   | PostureReadUnobservable { cause: String }
 
-// ONE CONFIG-KEY READBACK, carrying the key it read so the pairs assemble from the legs alone (the legs
-// are mapped over dashboard_git_worker_posture_readback_keys, which is the declared order, so the observed
-// document lays out exactly like the desired one and differs only in content). A key git reports is its
-// value; a key git does not report is the sentinel -- a MISSING key is a real, re-writable standing, not a
-// refusal, and it moves the digest; only a transport refusal or a process that never spawned is
-// unobservable.
 type PostureConfigLeg
   = PostureConfigPair { key: NonEmptyStr, value: String }
   | PostureConfigUnobservable { cause: String }
 
 data posture_missing_sentinel: String = "\u{0}absent"
 
-// BOTH ARMS read through argv (extdeps.git's git_config_local_get_command -- the READ whose write mirror
-// the posture's config step is). The local arm runs it under the deploy principal (the instance owner,
-// which already owns and can read its repository config, so this asks for no privilege the deploy lacks);
-// the remote arm sends the same argv through the transport and is honestly unobservable on a transport
-// refusal, never a faked "missing".
-// THE REPOSITORY IS ESTABLISHED PRESENT BEFORE ANY LEG RUNS (see observe_repository_shared_posture),
-// so this leg never has to guess existence from git's exit code. git's documented outcome vocabulary
-// then splits cleanly: exit 0 is the value; exit 1 is THE KEY UNSET -- a real, re-writable standing,
-// the sentinel; ANY OTHER nonzero exit is a failed read of a repository the filesystem says is there
-// (128: not a repository, unreadable config, ...), and a failed read is unobservable, never a silent
-// "unset". Conflating them is the class: at the re-root's first fresh-lab deploy, `git config` died
-// with 128 because the repository did not exist yet, and every key was being recorded as "unset"
-// while the units beside it refused -- one half lying, the other refusing, the plan dead either way.
 fn posture_config_leg(arm: ObservationArm, repo: FilePath, key: NonEmptyStr) -> PostureConfigLeg {
   let command = git_local_config_get_command(repo: repo, key: key as String)
   let read_failure_cause = join(["git config --get ", key as String, " at ", repo as String], "")
@@ -1198,17 +926,6 @@ fn deployment_oidc_config_members(spec: DeploymentSpec) -> List<ConvergedMember>
   }
 }
 
-// THE DIRECTORY'S METADATA, READ UNDER THE DEPLOY PRINCIPAL'S PINNED READ-ONLY GRANTS. A managed
-// directory may admit only its owner (the fabric store's root derives owner-execute alone), so the job
-// user can neither list it nor stat what is under it, while a correctly protected tree must still read
-// as converged in planning and readback. Both reads are gunbc.executor_privileged_operation operations
-// bound to one named directory -- ListDirectoryEntries and ReadDirectoryIdentity -- rendered into the
-// runner host's sudoers by gunbc.runner.runner_host_grants for exactly the directories this deployment
-// demands and their ancestors, the same authorization machinery every other root operation of this
-// principal goes through; no path-unrestricted grant is added. The local arm runs the elevated command
-// with its spawn as a value (gunbc.command_runner run_shell_command_observe_outcome); the remote arm
-// sends the same elevated argv through the transport. Either way the read's origin stays typed
-// (gunbc.owned_directory ObserverFailure) and presence and absence are the provider's to decide.
 fn privileged_directory_read(arm: ObservationArm, op: ExecutorPrivilegedOperation) -> ObserverRead {
   match arm {
     OnTheHostItself =>
@@ -1238,18 +955,6 @@ fn owned_directory_observation_on_host(arm: ObservationArm, path: String) -> Ens
   )
 }
 
-// THE PROVIDER DECIDES; THIS ONLY PROJECTS ITS DECISION ONTO THE MEMBER VOCABULARY. The decision is
-// gunbc.owned_directory owned_directory_decide's -- the same one the dashboard apply's provider makes --
-// so a directory is converged, created, repaired or refused here for exactly the reasons it would be
-// there:
-//   Noop                          -> observed at RootConverged (the desired identity: keep)
-//   Apply, the directory absent   -> MemberAbsentOnHost (Create -> CreateRoot)
-//   Apply, the directory present  -> observed at RootModeRepairable (Replace -> RepairRootMode)
-//   Refuse, nothing could be read -> MemberUnobservable (refuses the derivation)
-//   Refuse, a state it will not change (another principal's directory, a non-directory, a mode that
-//          cannot be derived)      -> MemberRefusedOnHost (refuses the derivation; never re-owned)
-// The post-apply readback (deployment_identity_readback) re-derives through this same function, so
-// the readback is a second independent observation of every demanded directory.
 fn observe_owned_directory(arm: ObservationArm, spec: DeploymentSpec, path: NonEmptyStr) -> ObservedMember {
   let member = DirectoryRoot { path: path }
   match owned_directory_demand_at(ts: deployment_directory_demands(spec: spec), path: path as String) {
@@ -1266,9 +971,6 @@ fn observe_owned_directory(arm: ObservationArm, spec: DeploymentSpec, path: NonE
   }
 }
 
-// A CONVERGED DIRECTORY IS CONVERGED ONLY WITH ITS NAMED GRANTS: each declared grant at the path is read back by
-// numeric ID, and a missing one makes the directory repairable rather than converged; a listing that could not
-// be taken leaves it unobservable. Any other standing is returned as it was -- its repair runs the grants too.
 fn owned_directory_access_of(arm: ObservationArm, spec: DeploymentSpec, path: NonEmptyStr, observed: ObservedMember) -> ObservedMember {
   match observed {
     MemberObserved { identity: RootAt { root: DirectoryRootIdentity { path: _, standing: RootConverged } } } =>
@@ -1311,25 +1013,12 @@ fn owned_directory_member_of_decision(
   }
 }
 
-// WHAT THE DRAIN STEP WRITES, IN ONE SPELLING. The two unit documents, serialized as the emitter
-// renders them: the install legs lay exactly these bytes (gunbc.live_deploy.apply_legs
-// deploy_apply_attempt_drain_plan hashes the same two renders into its payloads), so the pair the host
-// holds after a run of the step IS this pair. desired_member_identity's DrainPathUnit arm asks it what a
-// KEPT host must hold; the observation control of
-// roadmap node deploy-release-roster-carries-every-owned-step supplies it back as the reading of such a
-// host, and mutates one document to say the host drifted. A SECOND spelling of the step's output on the
-// witness side would be two renderings agreeing only by eye -- the class
-// gunbc.design_argument::single_authority refuses -- which is why the renderers are reached here and nowhere else.
 type DrainPathUnitStepDocuments { document: String, service_document: String }
 
 type DrainPathUnitDocuments
   = DrainStepDocumentsAt { documents: DrainPathUnitStepDocuments }
   | DrainStepDocumentsUnavailable { cause: String }
 
-// THE REFUSAL, IN THE STANDING'S OWN WORDS. The launch argument the service unit's ExecStart needs is
-// admitted by gunbc.cli_invoke's grammar, and its refusal is a structured answer, not a string; an
-// unrenderable member says WHY it could not be rendered, the same way every other MemberUnobservable
-// cause in this module does.
 fn drain_service_refusal_words(cause: NamedArgumentAdmission) -> String {
   match cause {
     NamedArgumentAdmitted { argument: argument } =>
@@ -1378,11 +1067,6 @@ fn desired_member_identity(
       TrackerWebOidcPlacementUnbound { instance_id: _, reason: _ } => none
       TrackerWebOidcPlacementMissingRealization { instance_id: _, environment: _ } => none
     }
-    // The desired standing of a git-worker subtree is "converged" -- the declared state it is meant to
-    // hold. The declared PATH is derived from the instance row (never from the member's own field), so the
-    // comparison is against what the model means, not what a caller spelled. A member that reaches here on
-    // a non-dedicated instance is a roster defect (nothing put it there), and the closed-world answer is
-    // none -- no desired identity, so nothing can be planned for it.
     GitWorkerSubtree { path: _, child } => match deployment_dedicated_worker_instance(spec: spec) {
       none => none
       Present { value: instance } => Present { value: desired_git_worker_subtree(instance: instance, child: child) }
@@ -1391,15 +1075,6 @@ fn desired_member_identity(
       none => none
       Present { value: instance } => Present { value: desired_repository_shared_posture(instance: instance) }
     }
-    // THE DRAIN PAIR'S DESIRED STANDING IS WHAT ITS STEP WOULD WRITE. Both documents come from the
-    // emitter's own renderers -- the two calls the install legs hash into their payloads
-    // (gunbc.live_deploy.apply_legs deploy_apply_attempt_drain_plan) -- so "installed equals desired"
-    // means byte-identical to what this deploy would lay, and a KEEP that skips the write is honest. The
-    // covered standing is the declared one: the launcher snapshot the step's helper-snapshot leg installs.
-    // The PATH is derived from the names, never read back off the member, so the comparison is against
-    // what the model means; a member spelling another path can only ever be rewritten. No instance row
-    // means no locus to render against, and the launch argument being refused means the step itself will
-    // not pin an argv -- either way the closed-world answer is none, and nothing is planned for the member.
     DrainPathUnit { path: _ } => match drain_path_unit_step_documents(spec: spec, candidate: candidate) {
       DrainStepDocumentsUnavailable { cause: _ } => none
       DrainStepDocumentsAt { documents: docs } => Present { value: DrainPathUnitAt { unit: DrainPathUnitIdentity {
@@ -1409,12 +1084,6 @@ fn desired_member_identity(
         covered: AllReadsHeld,
       } } }
     }
-    // THE FRONT DOOR'S DESIRED STANDING IS THE ROUTE SET ITS STEP REALIZES: every endpoint the broker's
-    // own authority enumerates, each proxied to the backend THAT endpoint declares (the comparison is
-    // against extdeps.tailscale.serve tailscale_serve_proxy_url, the upstream's own spelling of its
-    // target), over a release that is laid. The route label is the approve endpoint's key -- the spelling
-    // gunbc.live_deploy.spec deployment_approval_broker_front_door_steps puts on the step -- so the member
-    // the roster mints and the member the step names are one string.
     ServeRoute { route: _ } => Present { value: ServeRouteAt { route: ServeRouteIdentity {
       route: tailscale_serve_route_member_path(endpoint: approval_broker_approve_front_door(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port)),
       backends: map(
@@ -1441,9 +1110,6 @@ fn observed_member_on_host(
     ServiceProcess => observe_service_process(spec: spec, transport: transport)
     DirectoryRoot { path } => observe_owned_directory(arm: arm, spec: spec, path: path)
     OidcConfigFile => observe_oidc_config_file(arm: arm, spec: spec)
-    // The observation reads the host; the instance row is looked up, not supplied, and a member on a
-    // non-dedicated instance is a roster defect. Refusing to observe it (unobservable, so the derivation
-    // refuses rather than silently planning) is the closed-world arm.
     GitWorkerSubtree { path, child } => match deployment_dedicated_worker_instance(spec: spec) {
       none => MemberUnobservable { member: member, cause: "git-worker subtree on a non-dedicated-worker instance" }
       Present { value: instance } => observe_git_worker_subtree(arm: arm, instance: instance, path: path as String, child: child)
@@ -1452,45 +1118,18 @@ fn observed_member_on_host(
       none => MemberUnobservable { member: member, cause: "repository shared posture on a non-dedicated-worker instance" }
       Present { value: instance } => observe_repository_shared_posture(arm: arm, instance: instance)
     }
-    // THE DRAIN PAIR IS A SYSTEMD UNIT FACT, so its identity is the two unit documents at their own paths
-    // plus the standing of the launcher snapshot its .path unit watches. The pair is read as ONE fact over
-    // the same arm: it is installed together by one step, and a plan is only sound when it saw all of it,
-    // so any leg that refuses refuses the member. An established absence of either unit IS the standing of
-    // a host that never ran the step -- MemberAbsentOnHost, the same answer the serve unit gives -- and
-    // the plan installs the pair.
     DrainPathUnit { path } =>
       observe_drain_path_unit(arm: arm, spec: spec, candidate: candidate, member: member, path: path as String)
-    // THE BROKER FRONT DOOR IS A TAILSCALE SERVE ROUTE FACT, so its identity is what `tailscale serve
-    // status` answers at every key the release mounts, plus the standing of the release those routes front.
     ServeRoute { route } =>
       observe_serve_route(arm: arm, spec: spec, candidate: candidate, member: member, route: route as String)
   }
 }
 
-// ── THE DRAIN PAIR AND THE BROKER FRONT DOOR, OBSERVED ────────────────────────────────────────────
-//
-// WHICH OF THE READS A KEEP EXCUSES THE HOST SHOWED. One presence question per declared read of the
-// member's own step, in the read-of-record's own order, over the arm the caller brought -- the same
-// absence rule extdeps.filesystem.filesystem_io holds every other reading leg to (absence established by
-// a successful listing of the parent, never by a failed read of the child). An indeterminate answer is a
-// REFUSAL of the member, not an absence: a KEEP may excuse only paths the observation established, which
-// is the gate's own rule read from the observing side.
 type CoveredReads
   = CoveredReadsStanding { standing: ReadStanding }
   | CoveredReadsRefused { cause: String }
   | CoveredReadsWrongKind { path: NonEmptyStr, declared: String, observed: NonEmptyStr }
 
-// WHAT THE LOOKUP LEGS' ANSWERS LICENSE, and the caller that produces the answers is a PARAMETER because
-// the same decision must hold on the deploy host and in a witness: the host passes its own lookup legs
-// (entry_kind on the deployment's observation arm), a claim passes the bytes its fixture printed, and
-// NEITHER passes a verdict (gunbc.design_argument::single_authority, as entry_lookup_presence_witness
-// states it: supply bytes at the reader's interface, never a conclusion). Three answers, three
-// consequences: a name that is ABSENT is missing -- the one answer that licenses a repair rather than a
-// KEEP; a name that is there under the WRONG declared kind REFUSES the member, because the coverage a KEEP
-// then grants would be for a read that was never performed (a file at the launch-snapshot directory's path
-// is not a directory, and a directory at the digest environment file's is not its content); and a name the
-// leg could not CLASSIFY refuses too, because an unreadable fact may not license a KEEP
-// (gunbc.design_argument::fail_closed).
 fn covered_reads_standing(reads: List<DeclaredRead>, kind_of: fn(String) -> EntryKind) -> CoveredReads {
   match fold(reads, init: CoveredWalk { missing: [], wrong: none, refused: none }, f: (acc, r) => match acc.wrong {
     Present { value: _ } => acc
@@ -1527,12 +1166,6 @@ type CoveredWalk {
   refused: Optional<String>
 }
 
-// WHAT THE SAME LOOKUP LEG SAID THE QUERIED NAME *IS*, read through this fleet's one ls reader
-// (extdeps.tools.ls, sole authority over its own output) on the SAME single-name query leg presence used
-// -- one leg per read, no second parser, no second instant. Presence alone cannot license a KEEP: the fold
-// above compares this with the read's own declared kind before any coverage is granted. Absent is not a
-// kind -- it is the answer that licenses a repair (fail_closed keeps an invented absence off the KEEP
-// side) -- and an entry the reader refused to classify is unobservable, which is a refusal, not a keep.
 type EntryKind
   = EntryKindPresent { path: String, entry_type: NonEmptyStr }
   | EntryKindAbsent { path: String, cause: String }
@@ -1566,9 +1199,6 @@ fn entry_kind(arm: ObservationArm, path: String) -> EntryKind {
   }
 }
 
-// THE KIND A PRESENT ENTRY MUST CARRY FOR ITS READ TO HAVE HAPPENED. Each declared kind names what its
-// read performs, and the answer is that fact stated as the type letter ls prints -- never a widening that
-// lets any present entry stand for any read.
 fn declared_kind_honored(kind: ReadKind, entry_type: NonEmptyStr) -> Bool {
   match kind {
     DirectoryExists => entry_type == "d"
@@ -1585,7 +1215,6 @@ fn declared_kind_words(kind: ReadKind) -> String {
   }
 }
 
-// THE OBSERVED TYPE SAID PLAINLY: a bare letter in a refusal nobody can act on is not evidence.
 fn entry_type_word(entry_type: NonEmptyStr) -> String {
   if entry_type == "d" { "a directory" }
   else if entry_type == "-" { "a regular file" }
@@ -1593,13 +1222,6 @@ fn entry_type_word(entry_type: NonEmptyStr) -> String {
   else { join(["an entry whose type letter is '", entry_type, "'"], "") }
 }
 
-// THE CALL THE TWO OBSERVERS MAKE, one spelling of the read-of-record kind each, and the claims ride
-// THESE rather than naming a kind themselves. The step's row lives in the deployment's declared steps
-// under the OWNERSHIP-ROUTE wrapper (OwnedArtifactKind UpsertOwned), while the read of record is keyed by
-// the unwrapped UpsertArtifactKind whose lookup applies that wrapper itself
-// (find_step_for_upsert_kind) -- two coproducts for one step, which is exactly where a caller can go
-// wrong and go wrong quietly: the lookup then finds no row, and the member would have been kept on
-// coverage that was never read. Here one miswired kind refuses the member, in a witness as on the host.
 fn drain_path_unit_covered_reads(
   spec: DeploymentSpec,
   candidate: CandidateRelease,
@@ -1631,12 +1253,6 @@ fn covered_reads_of_owned_step(
   }
 }
 
-// THE MEMBER'S OWN STEP'S READ-OF-RECORD, as one row: the step is found on the deployment's declared
-// steps and the read-set is asked of the SAME total match the gate demands (gunbc.live_deploy
-// .deploy_artifact_read_sets deployment_artifact_read_set), so the paths a KEEP excuses are the paths the
-// gate requires covered and nobody has to keep two lists in step. A step the deployment does not own, an
-// instance row that does not exist, or a read-set that is not a declared one all refuse the member --
-// none of them is a licence to keep it.
 type MemberCoveredReadSet
   = MemberCoveredReadSet { reads: List<DeclaredRead> }
   | MemberCoveredReadSetUnavailable { cause: String }
@@ -1716,12 +1332,6 @@ fn observe_drain_path_unit(
   }
 }
 
-// THE SERVE-STATUS LEG, ONE INTERFACE WITH TWO REALIZATIONS like every other reading leg of an arm: the
-// host's own typed command when the executor is the host, the same argv through the transport otherwise,
-// under the arm's own elevation. It is not a clock-bound readback like
-// gunbc.auth.tailnet_serve_readback's -- that one is evidence about who a REQUEST came through and
-// carries a freshness bound; this one asks whether the listener holds the route this deploy declares,
-// and the plan derived from it re-points the route when it does not.
 fn serve_status_leg(arm: ObservationArm) -> Leg {
   match arm {
     OnTheHostItself => match run_shell_command_observe_outcome(command: tailscale_serve_status_json_command(), transport: LocalExec) {
@@ -1733,9 +1343,6 @@ fn serve_status_leg(arm: ObservationArm) -> Leg {
   }
 }
 
-// WHAT THE LISTENER ANSWERS AT ONE KEY, decided by the sanctioned projection -- never by grepping the
-// document. An answer that could not be parsed is no answer at all (none), and the caller refuses the
-// member; an empty proxy list is an established absence (RouteNotServed).
 fn serve_route_serving_of(status: String, endpoint: TailscaleServeEndpoint) -> ServeRouteServing? {
   match tailscale_serve_status_route_proxy_targets(status_json: status, key: tailscale_serve_route_key(endpoint: endpoint)) {
     ServeStatusUnreadable => none
@@ -1775,17 +1382,6 @@ fn observe_serve_route(
   }
 }
 
-// THE FRONT DOOR'S ANSWER, ONE PRODUCTION ROUTE FOR THE EXECUTOR AND ITS CLAIMS alike: the executor
-// hands it the status document its leg brought back and the presence answer the arm's listing gave for
-// the step's declared reads; a witness supplies the SAME two readings at the reader's interface -- the
-// rule gunbc.design_argument::single_authority sets at
-// dag/test/claim/live_deploy/entry_lookup_presence_witness.dag -- and never a verdict. The identity
-// folds EVERY key the release mounts through the sanctioned projection, so a document readable at some
-// keys and unreadable at others yields no identity at all rather than a partial one the plan would
-// install over.
-
-// EVERY KEY OR NONE: the front door is one member, so a status the projection cannot read at ANY of its
-// keys yields no identity rather than a partial one the plan would install over.
 fn all_serve_route_servings(status: String, endpoints: List<TailscaleServeEndpoint>) -> Optional<List<ServeRouteBackend>> {
   fold(endpoints, init: Present { value: [] as List<ServeRouteBackend> }, f: (acc, e) => match acc {
     Absent => Absent
@@ -1796,12 +1392,6 @@ fn all_serve_route_servings(status: String, endpoints: List<TailscaleServeEndpoi
   })
 }
 
-// THE DRAIN PAIR'S ANSWER, ONE PRODUCTION ROUTE FOR THE EXECUTOR AND ITS CLAIMS: the two unit
-// documents are the host's own words as the reading legs returned them, and `covered` is the presence
-// answer the arm gave for the step's declared reads. A witness supplies THOSE readings, never a
-// verdict; the identity is what decide_member then compares against desired_member_identity's render
-// of the step's own emitter output, which is what makes a KEEP here the same KEEP the artifact gate
-// counts.
 fn drain_path_unit_observation_of(
   member: ConvergedMember,
   path: String,
@@ -1859,8 +1449,6 @@ fn release_member_plan(
   )
 }
 
-// THE DESIRED EXECUTABLE READ BACK AS ANOTHER MEMBER'S IDENTITY: one refusal, shared by every
-// non-executable MemberIdentity arm of deployment_effect_plan.
 fn desired_executable_is_another_member(desired_bin: MemberIdentity) -> EffectDerivation {
   EffectsRefused { refusals: [MemberRefused { member: Executable, cause: DesiredIdentityIsForAnotherMember { desired: gunbc.live_deploy.member_identity.member_identity_member(i: desired_bin) } }] }
 }
@@ -1900,15 +1488,14 @@ fn deployment_effect_plan(spec: DeploymentSpec, candidate: CandidateRelease, tra
         desired_executable_is_another_member(desired_bin: desired_bin)
       RepositorySharedPostureAt { posture: _ } =>
         desired_executable_is_another_member(desired_bin: desired_bin)
+      DrainPathUnitAt { unit: _ } =>
+        desired_executable_is_another_member(desired_bin: desired_bin)
+      ServeRouteAt { route: _ } =>
+        desired_executable_is_another_member(desired_bin: desired_bin)
     }
   }
 }
 
-// THE READBACK AFTER MUTATION IS THE SAME OBSERVATION RUN AGAIN. Process readiness proves the unit
-// answers as the candidate; it cannot prove the executable and unit file on disk are the identities
-// the plan declared, because an equivalent binary or a rewritten unit would answer the same. So
-// after the readiness gate the deploy re-derives its plan and requires it empty: every member is
-// AlreadyConverged, or the transaction did not converge and says which members still differ.
 type IdentityReadback
   = IdentityReadbackConverged
   | IdentityReadbackDrift { remaining: List<String> }

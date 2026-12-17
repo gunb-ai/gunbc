@@ -35,22 +35,6 @@ import gunbc.machine_intake.receipt {
   intake_receipt_structural_fingerprint,
 }
 
-// ADMITTED IS DERIVED, NEVER AUTHORED (machine-intake ruling 2026-08-29 §11). The three top-
-// level arms are kept and each preserves WHY it was reached. FleetAdmissionStanding is derived
-// from phase receipts: identity bound, BMC secured, prior-life boundary, boot delivery,
-// diagnostic boot attested, inventory conformant, memory qualified, subsystems qualified,
-// arrival soak, OS provisioned, placement qualified, cleanup confirmed, AND the qualification
-// subject still current. A hand-authored strategy.foo_held_unit = Admitted row cannot
-// substitute for those producers because the only path to FleetAdmissible is
-// derive_fleet_admission over a ValidatedIntakeReceiptLedger — one genesis, every link
-// checked, one subject and attempt — whose receipts' subject matches. RUNG, honestly: this is
-// mechanically preventable, not structurally impossible — .dag record literals are public, so
-// an Admitted { admission_receipt: FleetAdmissionReceipt { ... } } literal can still be
-// WRITTEN; what the construction guarantees is that no derivation produces it without the
-// receipts, and what the witness executes is that the derivation refuses on each missing
-// phase. The construction wall over the literal is the corpus-wide gap docs/plans/hollow-
-// alias-construction-wall.md names, the same row as ValidatedBmcFanCurve; this module claims
-// no more than that.
 type IntakePhaseStanding
   = PhaseSatisfiedByReceipt { receipt: ContentHash }
   | PhaseRefusedByReceipt { owner: QualificationRefusalOwner, cause: NonEmptyStr, receipt: ContentHash }
@@ -61,10 +45,6 @@ fn receipt_is_for_phase(receipt: IntakeReceiptEnvelope, phase: IntakePhase) -> B
   receipt.phase == phase
 }
 
-// The standing of one phase against the receipt ledger for THIS subject. The
-// latest receipt for the phase decides; a receipt whose subject is stale — a
-// pre-repair attempt re-read after a DIMM swap — is reported as a subject
-// mismatch, never silently skipped and never silently counted.
 fn phase_standing(
   phase: IntakePhase,
   subject: QualificationSubject,
@@ -108,18 +88,11 @@ type PhaseRefusal {
   cause: NonEmptyStr
 }
 
-// Which receipt satisfied a phase: the structural fingerprint of the LAST
-// receipt for that phase in the validated ledger (last-wins), so an admission
-// names the exact retry it read, not merely the phase.
 type PhaseReceiptBinding {
   phase: IntakePhase
   receipt: ContentHash
 }
 
-// The admission preserves the provenance it was derived from (ruling 3 §4):
-// the terminal fingerprint of the validated ledger it read, the attempt's
-// policy digest, and one receipt binding per required phase. An admission
-// without these could not say which ledger it admitted.
 type FleetAdmissionReceipt {
   subject: QualificationSubject
   ledger_terminal_fingerprint: ContentHash
@@ -147,18 +120,6 @@ type AdmissionFold {
   subject_currency: SubjectCurrency
 }
 
-// The union of the axes that moved across every mismatched receipt. A
-// validated ledger carries one subject, so today the union is over one
-// subject's currency; the fold still merges rather than overwriting so the
-// answer stays correct if the ledger ever admits retries under a superseded
-// subject. Never a constant.
-
-// The admission predicate, as a fold over the required roster, reading ONLY
-// a validated ledger (one genesis, linked, one subject and attempt, monotone)
-// — a raw receipt list has no entry here. The subject handed in is the one
-// OBSERVED NOW (the last identity read), and it is compared against the
-// subject each receipt was produced for; a receipt from before a repair is a
-// mismatch, not a satisfaction.
 fn derive_fleet_admission(
   observed_subject: QualificationSubject,
   ledger: ValidatedIntakeReceiptLedger,
@@ -257,10 +218,6 @@ fn first_phase(phases: List<IntakePhase>) -> IntakePhase? {
   })
 }
 
-// The ruling's mapping, in its order of precedence. An observed hardware
-// defect inside an open return window is the only path to ReturnWindow; every
-// other owner's refusal, every unobserved phase and every stale subject is a
-// PartsHold with its reason — loud, and never a false hardware diagnosis.
 fn admitted_class_of_qualification_digest(digest: ContentHash) -> DeploymentRiskClass? {
   if content_hash_equal(left: digest, right: machine_qualification_policy_digest(policy: machine_qualification_policy(admits: TestRisk))) {
     Present { value: TestRisk }
@@ -334,4 +291,3 @@ fn derive_disposition(
       }
   }
 }
-

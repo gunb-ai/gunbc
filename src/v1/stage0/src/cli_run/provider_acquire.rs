@@ -834,7 +834,7 @@ pub(super) mod tests {
     /// crossing is the nonempty-transport half). Over the parsed `src/v1/04_infer.dag`:
     /// an `InferEmissions` record literal appears only inside its authority functions, and a
     /// `.diagnostics` / `.provider_demands` read off an emissions value appears only there and at
-    /// `typecheck_module`'s stage-boundary finalization. Construction is identified exactly, by the
+    /// `typecheck_module_demanded`'s stage-boundary finalization. Construction is identified exactly, by the
     /// literal's type name. Projection is identified SYNTACTICALLY -- a field read whose base is a
     /// `.emissions` field or a local whose name ends in `emissions` -- so a projection through a
     /// differently-named local escapes it; the next rung is the same reader over the typed graph,
@@ -850,17 +850,16 @@ pub(super) mod tests {
             "infer_emissions_filter_diagnostics",
             "infer_emissions_concat_all",
         ];
-        const FINALIZATION: &[&str] = &["typecheck_module"];
+        const FINALIZATION: &str = "typecheck_module_demanded";
         let path = "src/v1/04_infer.dag";
         let content = std::fs::read_to_string(super::super::process_workspace_root().join(path))
             .expect("04_infer.dag is readable");
-        let artifact = super::super::pool_acquire::artifact_for(path, &content);
-        let nl = super::super::pool_acquire::newline_index_for(path, &content);
+        let (artifact, nl) = super::super::pool_acquire::artifact_for(path, &content);
         let mut si = HashMap::new();
         si.insert(path.to_string(), nl);
         let si = Rc::new(si);
         let parsed = crate::v1_compiler_parse::parse_with_table(
-            artifact.tokens.clone(),
+            crate::v1_compiler_tokenize::module_tokens(artifact),
             si.clone(),
             crate::v1_std_core::empty_intern_table(),
         );
@@ -906,9 +905,7 @@ pub(super) mod tests {
                         ExprData::ExprVar { .. } => base_name.ends_with("emissions"),
                         _ => false,
                     };
-                    if on_emissions
-                        && !AUTHORITY.contains(&owner.as_str())
-                        && !FINALIZATION.contains(&owner.as_str())
+                    if on_emissions && !AUTHORITY.contains(&owner.as_str()) && owner != FINALIZATION
                     {
                         projections.push(format!("{owner}: {base_name}.{field}"));
                     }

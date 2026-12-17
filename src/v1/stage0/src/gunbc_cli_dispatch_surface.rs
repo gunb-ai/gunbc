@@ -4,6 +4,7 @@
 use self::AdmittedBootstrapOperationIdentity::*;
 use self::CliArmRealization::*;
 use self::CliBootstrapExecutionClass::*;
+use self::CliBootstrapSourceOrigin::*;
 use self::CliDispatchGuaranteePosition::*;
 use self::CliOperandArity::*;
 use self::CliOperandValue::*;
@@ -154,16 +155,10 @@ pub fn admitted_bootstrap_operation_declaration(
     identity: AdmittedBootstrapOperationIdentity,
 ) -> Rc<DeclarationRef> {
     match identity.clone() {
-        AdmittedBootstrapOperationIdentity::GunbcProductBuildBootstrapOperation => {
-            gunbc_build_operation_ref()
-        }
-        AdmittedBootstrapOperationIdentity::GunbcFleetConvergeOperation => {
-            gunbc_fleet_converge_operation_ref()
-        }
-        AdmittedBootstrapOperationIdentity::GunbcRemoteBuildOperation => {
-            gunbc_remote_build_operation_ref()
-        }
-    }
+    crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcProductBuildBootstrapOperation => gunbc_build_operation_ref(),
+    crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcFleetConvergeOperation => gunbc_fleet_converge_operation_ref(),
+    crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcRemoteBuildOperation => gunbc_remote_build_operation_ref(),
+}
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -184,9 +179,19 @@ pub struct CliBootstrapReceiptChannel {
     pub path: String,
 }
 
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum CliBootstrapSourceOrigin {
+    CallerWorktreeSources,
+    RunningBinarySources,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CliBootstrapDagOperationBinding {
     pub operation: AdmittedBootstrapOperationIdentity,
+    pub source_origin: CliBootstrapSourceOrigin,
     pub source_roots: Rc<Vec<String>>,
     pub public_operands: Rc<Vec<Rc<CliBootstrapOperandBinding>>>,
     pub public_options: Rc<Vec<Rc<CliBootstrapOptionBinding>>>,
@@ -319,10 +324,14 @@ pub fn gunbc_cli_version_identity(
 
 pub fn gunbc_cli_version_text(identity: Rc<CliVersionIdentity>) -> String {
     match (*identity.clone()).clone() {
-        CliVersionIdentity::CliCleanSourceCommit { commit: commit, .. } => commit.clone(),
-        CliVersionIdentity::CliDirtySourceCommit { commit: commit, .. } => {
-            v1_rt::concat(commit.clone(), "-dirty".to_string())
-        }
+        crate::gunbc_cli_dispatch_surface::CliVersionIdentity::CliCleanSourceCommit {
+            commit: commit,
+            ..
+        } => commit.clone(),
+        crate::gunbc_cli_dispatch_surface::CliVersionIdentity::CliDirtySourceCommit {
+            commit: commit,
+            ..
+        } => v1_rt::concat(commit.clone(), "-dirty".to_string()),
     }
 }
 
@@ -354,6 +363,7 @@ pub fn gunbc_fleet_converge_operation_ref() -> Rc<DeclarationRef> {
 pub fn gunbc_fleet_converge_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
     Rc::new(CliBootstrapDagOperationBinding {
         operation: AdmittedBootstrapOperationIdentity::GunbcFleetConvergeOperation {},
+        source_origin: CliBootstrapSourceOrigin::CallerWorktreeSources {},
         source_roots: Rc::new(vec!["dag".to_string(), "src/v2".to_string()]),
         public_operands: Rc::new(vec![]),
         public_options: Rc::new(vec![
@@ -405,6 +415,7 @@ pub fn gunbc_remote_build_operation_ref() -> Rc<DeclarationRef> {
 pub fn gunbc_remote_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
     Rc::new(CliBootstrapDagOperationBinding {
         operation: AdmittedBootstrapOperationIdentity::GunbcRemoteBuildOperation {},
+        source_origin: CliBootstrapSourceOrigin::RunningBinarySources {},
         source_roots: Rc::new(vec!["dag".to_string(), "src/v2".to_string()]),
         public_operands: Rc::new(vec![
             Rc::new(CliBootstrapOperandBinding {
@@ -445,6 +456,7 @@ pub fn gunbc_remote_build_operation_binding() -> Rc<CliBootstrapDagOperationBind
 pub fn gunbc_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
     Rc::new(CliBootstrapDagOperationBinding {
         operation: AdmittedBootstrapOperationIdentity::GunbcProductBuildBootstrapOperation {},
+        source_origin: CliBootstrapSourceOrigin::CallerWorktreeSources {},
         source_roots: Rc::new(vec!["dag".to_string(), "src/v2".to_string()]),
         public_operands: Rc::new(vec![Rc::new(CliBootstrapOperandBinding {
             parameter: "program".to_string(),
@@ -461,7 +473,7 @@ pub fn gunbc_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
 
 pub fn cli_realization_missing_refusal(realization: Rc<CliArmRealization>) -> Option<String> {
     match (*realization.clone()).clone() {
-        CliArmRealization::CliKnownOperationNoRealization {
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliKnownOperationNoRealization {
             operation: operation,
             ..
         } => Some(
@@ -473,17 +485,80 @@ pub fn cli_realization_missing_refusal(realization: Rc<CliArmRealization>) -> Op
             ])
             .join(&"".to_string()),
         ),
-        CliArmRealization::CliDelegatesToHostFn { symbol: symbol, .. } => std::option::Option::None,
-        CliArmRealization::CliRetainedHostKernel => std::option::Option::None,
-        CliArmRealization::CliRefusesUnwired {
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliDelegatesToHostFn {
+            symbol: symbol,
+            ..
+        } => std::option::Option::None,
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRetainedHostKernel => {
+            std::option::Option::None
+        }
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRefusesUnwired {
             successor: successor,
             ..
         } => std::option::Option::None,
-        CliArmRealization::CliInvokesBoundTargetProducer => std::option::Option::None,
-        CliArmRealization::CliInvokesBootstrapDagOperation {
-            binding: binding, ..
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBoundTargetProducer => {
+            std::option::Option::None
+        }
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBootstrapDagOperation {
+            binding: binding,
+            ..
         } => std::option::Option::None,
     }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CliClaimLabelForm {
+    pub example: String,
+    pub meaning: String,
+}
+
+pub fn cli_claim_label_forms() -> Rc<Vec<Rc<CliClaimLabelForm>>> {
+    Rc::new(vec![
+        Rc::new(CliClaimLabelForm {
+            example: "//test/claim/<module>:<test_fn>".to_string(),
+            meaning: "one claim".to_string(),
+        }),
+        Rc::new(CliClaimLabelForm {
+            example: "//test/claim/<module>:all".to_string(),
+            meaning: "every claim of one module".to_string(),
+        }),
+        Rc::new(CliClaimLabelForm {
+            example: "//test/claim/<dir>/...".to_string(),
+            meaning: "the module at `<dir>` and every module beneath it".to_string(),
+        }),
+        Rc::new(CliClaimLabelForm {
+            example: "//test/claim/<module>".to_string(),
+            meaning: "the one claim named like the module's last segment".to_string(),
+        }),
+    ])
+}
+
+pub fn cli_claim_label_forms_doc() -> Rc<Vec<String>> {
+    v1_rt::concat(
+        Rc::new({
+            let mut __result = Vec::new();
+            for f in cli_claim_label_forms().iter().cloned() {
+                __result.push(
+                    Rc::new(vec![
+                        "`".to_string(),
+                        f.example.clone(),
+                        "`: ".to_string(),
+                        f.meaning.clone(),
+                        ";".to_string(),
+                    ])
+                    .join(&"".to_string()),
+                );
+            }
+            __result
+        }),
+        Rc::new(vec![
+            "`<module>` is the declared module path after test.claim with `.` written `/`"
+                .to_string(),
+            "(module test.claim.a.b_witness is `//test/claim/a/b_witness:all`), never the"
+                .to_string(),
+            "storage path: `//dag/test/claim:<file>` is refused.".to_string(),
+        ]),
+    )
 }
 
 pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
@@ -614,6 +689,53 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliSubcommandRow {
+    verb: "compiler-identity".to_string(),
+    variant: "CompilerIdentity".to_string(),
+    doc: Rc::new(vec!["Print the whole-source-subject compiler identity for a submitted tree and an observed toolchain.".to_string(), "The single derivation remote-compile-reuses-the-compiler-build keys NativeCompilerArtifactRequest on;".to_string(), "its body is the one shared fold. derive-never-pass-in: it takes only the tree to observe and the".to_string(), "observed toolchain, never a caller-chosen identity.".to_string()]),
+    operands: Rc::new(vec![]),
+    options: Rc::new(vec![Rc::new(CliOptionRow {
+    field: "subject_root".to_string(),
+    long: "subject-root".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: std::option::Option::None,
+}),
+    arity: CliOptionArity::CliRequired,
+    doc: Rc::new(vec!["Path to the submitted source tree whose whole src/v1 subject is observed".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "toolchain".to_string(),
+    long: "toolchain".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: std::option::Option::None,
+}),
+    arity: CliOptionArity::CliRequired,
+    doc: Rc::new(vec!["The observed toolchain identity that built the compiler".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+})]),
+    realization: Rc::new(CliArmRealization::CliDelegatesToHostFn {
+    symbol: "compiler_identity_verb".to_string(),
+}),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliSubcommandRow {
+    verb: "build-slice-identity".to_string(),
+    variant: "BuildSliceIdentity".to_string(),
+    doc: Rc::new(vec!["Print the build-slice identity of a checkout, and the one this binary carries.".to_string(), "Two lines: `checkout <identity>` derived over the checkout's seed build inputs, and".to_string(), "`carried <identity>` stamped into this executable at build. They are the two sides of".to_string(), "the freshness equality `gunbc test` judges, from the one derivation that equality uses,".to_string(), "so a caller keys a binary store on the checkout line instead of re-spelling the hash.".to_string()]),
+    operands: Rc::new(vec![]),
+    options: Rc::new(vec![Rc::new(CliOptionRow {
+    field: "checkout".to_string(),
+    long: "checkout".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: std::option::Option::None,
+}),
+    arity: CliOptionArity::CliRequired,
+    doc: Rc::new(vec!["Root of the checkout whose build slice is derived (the workspace root holding Cargo.toml)".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+})]),
+    realization: Rc::new(CliArmRealization::CliDelegatesToHostFn {
+    symbol: "build_slice_identity_verb".to_string(),
+}),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliSubcommandRow {
     verb: "stage0".to_string(),
     variant: "Stage0".to_string(),
     doc: Rc::new(vec!["Run a seed build or verification operation.".to_string()]),
@@ -666,7 +788,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }), Rc::new(CliSubcommandRow {
     verb: "converge".to_string(),
     variant: "Converge".to_string(),
-    doc: Rc::new(vec!["Plan or apply fleet convergence for the host this process runs on, through the same".to_string(), "plan -> hashed bundle -> lease -> apply -> receipt spine the fleet-converge workflow runs,".to_string(), "under an operator-local run binding. `--mode plan` writes /tmp/fleet-converge-plan and".to_string(), "prints the plan receipt; `--mode apply` takes that plan's run id and bundle hash;".to_string(), "`--mode deploy` converges the srv1 dashboard deployment from this checkout's HEAD.".to_string()]),
+    doc: Rc::new(vec!["Plan or apply fleet convergence for the host this process runs on, through the same".to_string(), "plan -> hashed bundle -> lease -> apply -> receipt spine the fleet-converge workflow runs,".to_string(), "under an operator-local run binding. `--mode plan` writes the per-run artifact directory (GUNBC_FLEET_CONVERGE_PLAN_ARTIFACT_DIR) and".to_string(), "prints the plan receipt; `--mode apply` takes that plan's run id and bundle hash;".to_string(), "`--mode deploy` is RETIRED (operator decision 2026-12-10): it refuses with".to_string(), "OperatorLocalDeployDissolved — the CI dashboard_deploy transaction is the one deploy path.".to_string()]),
     operands: Rc::new(vec![]),
     options: Rc::new(vec![Rc::new(CliOptionRow {
     field: "host".to_string(),
@@ -729,7 +851,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     text_default: Some("".to_string()),
 }),
     arity: CliOptionArity::CliRequired,
-    doc: Rc::new(vec!["If set, the checkout must be on this branch for --mode deploy; empty admits HEAD's branch".to_string()]),
+    doc: Rc::new(vec!["Accepted for grammar compatibility; its only consumer was the retired --mode deploy arm (operator decision 2026-12-10, escalation msg_1d9d597d)".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     realization: Rc::new(CliArmRealization::CliInvokesBootstrapDagOperation {
@@ -739,7 +861,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }), Rc::new(CliSubcommandRow {
     verb: "remote".to_string(),
     variant: "Remote".to_string(),
-    doc: Rc::new(vec!["Compile one .dag entry, or run hermetic claims, on a remote-build serving host instead of this one:".to_string(), "`gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.".to_string(), "The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it, a".to_string(), "full roster refuses rather than queues, and the receipt names every host tried and its answer. A test".to_string(), "packs the selected modules into as few requests as one admits, sends them one after another, and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered.".to_string()]),
+    doc: Rc::new(vec!["Compile one .dag entry, or run hermetic claims, on a remote-build serving host instead of this one:".to_string(), "`gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.".to_string(), "The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it. A".to_string(), "host that answers full is asked again after its own retry allowance while the wait fits --wait-bound (else".to_string(), "the re-attach window); a wait that would not fit ends, typed, and the receipt names every host tried and its answer. A test".to_string(), "packs the selected modules into as few requests as one admits, sends them one after another, and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered.".to_string()]),
     operands: Rc::new(vec![Rc::new(CliOperandRow {
     field: "operation".to_string(),
     placeholder: "OPERATION".to_string(),
@@ -752,7 +874,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     placeholder: "TARGET".to_string(),
     value: CliOperandValue::CliRemoteBuildRequestOperand {},
     arity: CliOperandArity::CliExactlyOneOperand {},
-    doc: Rc::new(vec!["compile: the .dag entry, relative to the worktree root and under dag/. test: a target pattern, as for `gunbc test`".to_string()]),
+    doc: v1_rt::concat(Rc::new(vec!["compile: the .dag entry, relative to the worktree root and under dag/. test: a claim label or pattern, as for `gunbc test`:".to_string()]), cli_claim_label_forms_doc()),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     options: Rc::new(vec![Rc::new(CliOptionRow {
@@ -831,7 +953,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     placeholder: "TARGET_PATTERN".to_string(),
     value: CliOperandValue::CliTargetPatternOperand {},
     arity: CliOperandArity::CliOneOrMoreOperands {},
-    doc: Rc::new(vec!["Names of the claims to run: an exact label (`//test/claim/x:the_claim`),".to_string(), "every claim of one module (`//test/claim/x:all`), or a module and everything".to_string(), "beneath it (`//test/claim/x/...`). A bare `//test/claim/x` is bazel shorthand".to_string(), "for the one claim `//test/claim/x:x`. Several operands run exactly the claims".to_string(), "they denote, together in ONE process; an identity two operands both denote".to_string(), "is selected once.".to_string()]),
+    doc: v1_rt::concat(v1_rt::concat(Rc::new(vec!["Names of the claims to run:".to_string()]), cli_claim_label_forms_doc()), Rc::new(vec!["Several operands run exactly the claims they denote, together in ONE process;".to_string(), "an identity two operands both denote is selected once.".to_string()])),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     options: Rc::new(vec![Rc::new(CliOptionRow {
@@ -880,6 +1002,13 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     arity: CliOptionArity::CliRequired {},
     doc: Rc::new(vec!["Judge each held claim's eval steps by the required floor's step standing for".to_string(), "its identity, read from the corpus, and print the standing on its line.".to_string(), "Claim-route only.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "local".to_string(),
+    long: "local".to_string(),
+    value: Rc::new(CliOptionValue::CliToggleValue {}),
+    arity: CliOptionArity::CliRequired {},
+    doc: Rc::new(vec!["Run here instead of on a remote-build serving host. Without it, //test/claim".to_string(), "targets run as `gunbc remote test` does, and a remote refusal is the answer:".to_string(), "there is no local fallback. Also local: --wet, --record, a run under".to_string(), "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),".to_string(), "or GUNBC_TEST_ROUTE=local.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     realization: Rc::new(CliArmRealization::CliInvokesBoundTargetProducer),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
@@ -891,11 +1020,9 @@ pub fn gunbc_cli_generated_dispatch_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>
         let mut __result = Vec::new();
         for sub in gunbc_cli_subcommands().iter().cloned() {
             if match sub.emission.clone() {
-                CliSurfaceEmission::CarriedByGeneratedDispatch => true,
-                CliSurfaceEmission::AbsentFromShippedDispatch => false,
-            } {
-                __result.push(sub);
-            }
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => true,
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => false,
+} { __result.push(sub); }
         }
         __result
     })
@@ -908,11 +1035,9 @@ pub fn cli_subcommand_generated_dispatch_options(
         let mut __result = Vec::new();
         for opt in sub.options.clone().iter().cloned() {
             if match opt.emission.clone() {
-                CliSurfaceEmission::CarriedByGeneratedDispatch => true,
-                CliSurfaceEmission::AbsentFromShippedDispatch => false,
-            } {
-                __result.push(opt);
-            }
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => true,
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => false,
+} { __result.push(opt); }
         }
         __result
     })
@@ -925,11 +1050,9 @@ pub fn cli_subcommand_generated_dispatch_operands(
         let mut __result = Vec::new();
         for operand in sub.operands.clone().iter().cloned() {
             if match operand.emission.clone() {
-                CliSurfaceEmission::CarriedByGeneratedDispatch => true,
-                CliSurfaceEmission::AbsentFromShippedDispatch => false,
-            } {
-                __result.push(operand);
-            }
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => true,
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => false,
+} { __result.push(operand); }
         }
         __result
     })
@@ -940,45 +1063,19 @@ pub fn gunbc_cli_shipped_dispatch_gap() -> Rc<Vec<String>> {
 }
 
 pub fn cli_shipped_dispatch_gap_of(subcommands: Rc<Vec<Rc<CliSubcommandRow>>>) -> Rc<Vec<String>> {
-    subcommands.iter().cloned().fold(
-        Rc::new(vec![]),
-        |acc: Rc<Vec<String>>, sub: Rc<CliSubcommandRow>| match sub.emission.clone() {
-            CliSurfaceEmission::AbsentFromShippedDispatch => {
-                v1_rt::concat(acc.clone(), Rc::new(vec![sub.verb.clone()]))
-            }
-            CliSurfaceEmission::CarriedByGeneratedDispatch => {
-                let with_operands = sub.operands.clone().iter().cloned().fold(
-                    acc.clone(),
-                    |inner: Rc<Vec<String>>, operand: Rc<CliOperandRow>| match operand
-                        .emission
-                        .clone()
-                    {
-                        CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::concat(
-                            inner.clone(),
-                            Rc::new(vec![v1_rt::concat(
-                                sub.verb.clone(),
-                                v1_rt::concat(".".to_string(), operand.placeholder.clone()),
-                            )]),
-                        ),
-                        CliSurfaceEmission::CarriedByGeneratedDispatch => inner.clone(),
-                    },
-                );
-                sub.options.clone().iter().cloned().fold(
-                    with_operands.clone(),
-                    |inner: Rc<Vec<String>>, opt: Rc<CliOptionRow>| match opt.emission.clone() {
-                        CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::concat(
-                            inner.clone(),
-                            Rc::new(vec![v1_rt::concat(
-                                sub.verb.clone(),
-                                v1_rt::concat(".".to_string(), opt.long.clone()),
-                            )]),
-                        ),
-                        CliSurfaceEmission::CarriedByGeneratedDispatch => inner.clone(),
-                    },
-                )
-            }
-        },
-    )
+    subcommands.iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<String>>, sub: Rc<CliSubcommandRow>| match sub.emission.clone() {
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::concat(acc.clone(), Rc::new(vec![sub.verb.clone()])),
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => {
+        let with_operands = sub.operands.clone().iter().cloned().fold(acc.clone(), |inner: Rc<Vec<String>>, operand: Rc<CliOperandRow>| match operand.emission.clone() {
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::concat(inner.clone(), Rc::new(vec![v1_rt::concat(sub.verb.clone(), v1_rt::concat(".".to_string(), operand.placeholder.clone()))])),
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => inner.clone(),
+});
+sub.options.clone().iter().cloned().fold(with_operands.clone(), |inner: Rc<Vec<String>>, opt: Rc<CliOptionRow>| match opt.emission.clone() {
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::concat(inner.clone(), Rc::new(vec![v1_rt::concat(sub.verb.clone(), v1_rt::concat(".".to_string(), opt.long.clone()))])),
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => inner.clone(),
+})
+},
+})
 }
 
 pub fn gunbc_cli_shipped_dispatch_gap_rendered() -> String {
@@ -1039,6 +1136,10 @@ pub struct GunbcProductBuildBootstrapOperation;
 pub struct GunbcFleetConvergeOperation;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GunbcRemoteBuildOperation;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CallerWorktreeSources;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RunningBinarySources;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CliAbsoluteLabelOperand;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

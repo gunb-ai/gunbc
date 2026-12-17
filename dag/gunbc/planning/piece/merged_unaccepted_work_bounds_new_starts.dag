@@ -1,0 +1,16 @@
+module gunbc.planning.piece.merged_unaccepted_work_bounds_new_starts
+
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, changes, owed_tests }
+import gunbc.planning.piece.acceptance_is_a_stage_of_every_dispatched_node { acceptance_is_a_stage_of_every_dispatched_node }
+import gunbc.planning.piece.owed_replan_refuses_dispatch { owed_replan_refuses_dispatch }
+
+data merged_unaccepted_work_bounds_new_starts: Piece = Piece {
+  id: pid(s: "merged-unaccepted-work-bounds-new-starts"),
+  identity: minted(s: "rn_TDNZ2OTKFMUGLLKE7ZBRC6I96Y"),
+  owner: PlanningOwner,
+  name: "A project with two merged unaccepted nodes refuses a new start",
+  produces: [creates(module_path: "test.claim.roadmap.roadmap_merged_unaccepted_bound_witness"), changes(module_path: "gunbc.roadmap.roadmap_readiness", decl_name: "node_readiness_gaps")],
+  delivers: [],
+  needs: [acceptance_is_a_stage_of_every_dispatched_node.id, owed_replan_refuses_dispatch.id],
+  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_merged_unaccepted_bound_witness")],
+}

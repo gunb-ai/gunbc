@@ -53,7 +53,7 @@ fn body() {
     for s in &sources {
         let idx = build_newline_index(s.path.clone(), s.content.clone());
         si = crate::v1_rt::rc_map_insert(si, s.path.clone(), idx.clone());
-        let toks = crate::v1_compiler_tokenize::tokenize(
+        let toks = crate::v1_compiler_tokenize::tokenize_module(
             s.content.clone(),
             s.path.clone(),
             crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -123,6 +123,8 @@ fn body() {
             demand.clone(),
             None,
             true,
+            Rc::new(im::Vector::new()),
+            Rc::new(im::Vector::new()),
         );
         assert_eq!(f.typed.items.len(), p.typed.items.len());
         for (fi, pi) in f.typed.items.iter().zip(p.typed.items.iter()) {
@@ -219,7 +221,7 @@ pub(super) fn graph_from_scoped(
     for s in &sources {
         let idx = build_newline_index(s.path.clone(), s.content.clone());
         si = crate::v1_rt::rc_map_insert(si, s.path.clone(), idx.clone());
-        let toks = crate::v1_compiler_tokenize::tokenize(
+        let toks = crate::v1_compiler_tokenize::tokenize_module(
             s.content.clone(),
             s.path.clone(),
             crate::extdeps_languages_dag_syntax::dag_parse_environment(),
@@ -265,7 +267,15 @@ fn route_messages(
             requested: Rc::new(requested.iter().map(|s| s.to_string()).collect()),
         })
     };
-    let pass = infer::typecheck_scoped(graph.clone(), si.clone(), intern.clone(), scope, true);
+    let pass = infer::typecheck_scoped(
+        graph.clone(),
+        si.clone(),
+        intern.clone(),
+        scope,
+        true,
+        Rc::new(im::Vector::new()),
+        Rc::new(im::Vector::new()),
+    );
     pass.graph
         .diagnostics
         .iter()
@@ -317,6 +327,8 @@ fn grain_typecheck(
             demand.clone(),
             None,
             true,
+            Rc::new(im::Vector::new()),
+            Rc::new(im::Vector::new()),
         );
         for d in r.diagnostics.iter() {
             messages.push(crate::v1_std_core::diagnostic_to_message(
@@ -1191,7 +1203,6 @@ fn main_wet_one_evaluates_service_surface_on_the_run_grain() {
                 &ctx,
                 "main_wet_one",
                 &bound,
-                true,
             );
             eprintln!(
                 "MAIN_WET ok={} err={:?}",
@@ -1916,6 +1927,8 @@ fn wire_contract_read_seed_body() {
             demand.clone(),
             None,
             true,
+            Rc::new(im::Vector::new()),
+            Rc::new(im::Vector::new()),
         );
         let path = authored_name_at(si.clone(), r.typed.module.clone());
         let vs = infer::build_variant_export_surface(r.typed.clone(), surfaces.clone(), si.clone());
@@ -2246,7 +2259,7 @@ fn with_frame_reference_run(
                 source_indices.clone(),
                 crate::v1_interpreter::ExecutionMode::Hermetic,
             );
-            check(crate::v1_interpreter::run_in_context(&ctx, root, false));
+            check(crate::v1_interpreter::run_in_context(&ctx, root));
         })
         .unwrap()
         .join()

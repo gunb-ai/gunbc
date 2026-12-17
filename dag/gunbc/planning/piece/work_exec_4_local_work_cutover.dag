@@ -1,0 +1,15 @@
+module gunbc.planning.piece.work_exec_4_local_work_cutover
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, owed_tests }
+import gunbc.planning.piece.work_exec_3_automatic_sizing { work_exec_3_automatic_sizing }
+
+data work_exec_4_local_work_cutover: Piece = Piece {
+  id: pid(s: "work-exec-4-local-work-cutover"),
+  identity: minted(s: "rn_V22G3K7YYFYCSRXDT5BYMW2JA9"),
+  owner: FleetOwner,
+  name: "Local build, test, validate submit only through the durable route",
+  produces: [changes(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_provide"), creates(module_path: "test.claim.compute.local_work_cutover_witness")],
+  delivers: [],
+  needs: [work_exec_3_automatic_sizing.id],
+  checks: [owed_tests(module_path: "test.claim.compute.local_work_cutover_witness")],
+}

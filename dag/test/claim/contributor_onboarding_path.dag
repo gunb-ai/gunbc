@@ -49,40 +49,14 @@ fn string_contains_marker(haystack: String, marker: String) -> Bool {
   string_contains(s: haystack, pattern: marker)
 }
 
-// WHY THERE IS NO ORDINAL ARM HERE ANY MORE (review 65422).
-//
-// Three arms used to live in this span: a gapless-total-order control and two authored REDs, a
-// duplicated ordinal and a gapped one. They are gone because their SUBJECT is gone. A step no
-// longer carries an authored ordinal -- its position is the list's -- so a duplicate or a gap has
-// no constructor, and a fixture cannot express one to hand the predicate.
-//
-// That is the same disposition this module already applied to the verification check: when a
-// state stops being writable, its check is a decoration and gunbc.design_argument::guarantee_ladder calls a decoration
-// worse than absent because it gets cited as coverage. So the arms are deleted rather than kept
-// green, and the count of enrolled witnesses drops by two -- which is the honest direction when a
-// guarantee moves from validation to construction.
-
-// EVERY OBSTACLE IS REACHABLE FROM THE PATH. An identity join over step ids, not a count: an
-// obstacle filed against a step that does not exist is invisible exactly when it fires, and a
-// count of obstacles cannot see it.
 test fn every_obstacle_names_a_declared_step() -> Bool {
   count(obstacles_with_undeclared_step()) == 0 && count(onboarding_obstacles) > 0
 }
 
-// THE DISCRIMINATING RED FOR THE JOIN. A step id that is not declared must not answer true, or
-// the arm above is satisfied by a predicate that accepts everything.
 test fn an_undeclared_step_id_is_not_accepted() -> Bool {
   !step_id_is_declared(id: "no-such-step") && step_id_is_declared(id: "build")
 }
 
-// THE BUS-FACTOR CENSUS IS NON-EMPTY AND IS REPORTED RATHER THAN ASSERTED AWAY.
-//
-// This arm deliberately does NOT assert that the path is fully self-serve, because it is not:
-// pushing needs a credential and merging is an operator decision. A witness asserting zero
-// blocked steps would be a witness that had to be deleted the moment it told the truth. What it
-// asserts is that the census is populated and that every blocked step carries the KIND of help it
-// needs -- a blocked step whose blocker said only "blocked" would answer one number to a question
-// that needs three.
 test fn the_bus_factor_census_is_populated_and_typed() -> Bool {
   let blocked = steps_blocked_on_others()
   let gated = operator_gated_obstacles()
@@ -92,29 +66,17 @@ test fn the_bus_factor_census_is_populated_and_typed() -> Bool {
     && fold(gated, init: true, f: fn(acc, o) { acc && disposition_is_operator_gated(d: o.disposition) })
 }
 
-// THE UNDISCOVERABLE OBSTACLES ARE THE POINT OF THE ROSTER, so the roster must contain some. An
-// obstacle whose error text explains itself costs minutes; one whose text points elsewhere costs
-// a day and a message to the operator. If this population were empty the roster would be
-// recording only the cheap half.
 test fn the_roster_carries_obstacles_the_error_text_does_not_explain() -> Bool {
   count(obstacles_undiscoverable_from_symptom()) > 0
     && count(obstacles_undiscoverable_from_symptom()) <= count(onboarding_obstacles)
 }
 
-// THE BUILD COMMAND IS THE AUTHORITY'S, REACHED THROUGH THE PROJECTION THE READER GETS.
-//
-// This is not a measure-equals-measure change detector: it drives the RENDERED DOCUMENT, which is
-// what a newcomer actually reads, and asserts the argv the build authority produces appears in it.
-// A projection that dropped the build step, or rendered a step with an empty command, goes red
-// here while every arm above stays green.
 test fn the_rendered_page_carries_the_authority_build_argv() -> Bool {
   let md = expected_contributor_onboarding_md()
   let argv = repo_self_build_command(bins: [gunbc_bin_name])
   string_contains_marker(haystack: md, marker: argv)
 }
 
-// AND THE PAGE NAMES EVERY STEP IT DECLARES. A projection that renders nine of ten steps leaves a
-// reader stopping at the gap with no way to know a step was missing.
 test fn the_rendered_page_names_every_declared_step() -> Bool {
   let md = expected_contributor_onboarding_md()
   fold(onboarding_steps, init: true, f: fn(acc, s) {
@@ -122,11 +84,6 @@ test fn the_rendered_page_names_every_declared_step() -> Bool {
   })
 }
 
-// THE READING ORDER COVERS THE FIRST DAY AT ALL. The item's obstacle is that DESIGN.md is not a
-// first-day document; a reading order with nothing marked first-day would restate the problem.
-// THE FIRST-DAY ARM, WITH A DISCRIMINATING FIXTURE (review 64627). The previous form asserted
-// only that the roster was non-empty, so a reading order with nothing marked first-day stayed
-// green -- which is the exact state the item's obstacle describes, passed off as covered.
 data fixture_readings_without_a_first_day: List<DesignReading> = [
   DesignReading {
     parts: FreeSemigroup { head: ReferencePart { title: "a fixture section", cite: decl_ref(module_path: "gunbc.design_document", decl_name: "ci_contract_blocks") }, tail: [] },
@@ -159,19 +116,20 @@ test fn a_reading_order_with_no_first_day_is_refused() -> Bool {
     && count(fixture_readings_without_a_first_day) > 0
 }
 
-// AND THE PRIORITY DISCRIMINATOR ITSELF IS NOT TRUE-FOR-EVERYTHING, which is what would make
-// both arms above satisfiable by a predicate that answers first-day to any row.
 test fn only_the_first_day_priority_answers_first_day() -> Bool {
   reading_priority_is_first_day(pr: FirstDay)
     && !reading_priority_is_first_day(pr: BeforeFirstCommit)
     && !reading_priority_is_first_day(pr: WhenItBites)
 }
 
-// THE READING ORDER NAMES DESIGN BY REFERENCE, AND THE RENDERED PATH CARRIES IT. Each reading's label is
-// rendered from its parts (a claim row's title and citation, or a named part's heading and citation),
-// and the projected onboarding document must contain every one of them -- so a reading cannot drift
-// back to a free-text section number through regeneration -- and must no longer describe DESIGN as a
-// serial chain of numbered sections.
+test fn how_to_work_is_read_on_the_first_day() -> Bool {
+  let marker = "gunbc.design_argument::how_to_work"
+  any(first_day_readings(), r => string_contains(s: design_reading_label(r: r), pattern: marker))
+    && any(onboarding_design_reading, r =>
+         string_contains(s: design_reading_label(r: r), pattern: marker)
+           && reading_priority_is_first_day(pr: r.priority))
+}
+
 test fn the_rendered_reading_order_names_design_by_symbol() -> Bool {
   let md = expected_contributor_onboarding_md()
   all(onboarding_design_reading, r => string_contains(s: md, pattern: design_reading_label(r: r)))

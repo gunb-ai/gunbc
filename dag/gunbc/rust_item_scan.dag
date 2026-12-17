@@ -22,79 +22,6 @@ import gunbc.rust_item_identity {
 import std.algebra { trim, list_snoc_item, freemonoid_empty, fold_list, length, list_map }
 import std.types { Bool, Int, List, NonEmptyStr, String }
 
-// WHY THIS READER EXISTS, AND WHAT CAPABILITY IT RESTORES.
-//
-// The item-grain census that gunbc.seed_growth_admission's completeness join needs had exactly one
-// realization -- scripts/rust_item_census.py -- and it was deleted by gunbc#9132 with the rest of
-// the measurement corpus. Nothing replaced it, so from 2026-08-24 there was NO ROUTE in this
-// repository to enumerate Rust items at identity grain. THAT DROP WAS NEVER DECLARED, and it could
-// not have been caught by the delete-first census gunbc.design_argument::replacement_migration relies on: the census's
-// consumers were lanes rather than modules, so no dependent could refuse when it went. It is also
-// a live instance of gunbc.design_argument::guarantee_ladder (no silent regression)'s own rule that a restoration trigger must name the
-// CAPABILITY -- rust_item_host_observation_scaffold_note's dissolution read "producer lands and
-// enrolls; Python script deleted", a conjunction whose second half an unrelated cut satisfied while
-// the producer never landed.
-//
-// THE DELETED SCRIPT'S DEFECT IS NOT REPRODUCED HERE, and that is the reason this is authored in
-// .dag rather than transliterated. Its ITEM_PATTERNS were a SECOND roster of Rust item keywords,
-// authored beside -- and independent of -- the grammar authority that already owns them. That is
-// the gunbc.design_argument::single_authority nicknaming violation, and the census predicted its own failure from it:
-// gunbc.bare_reference_scanner_admission records the script over-reporting one diff by 100 percent,
-// counting nine fixture declarations authored inside Rust raw string literals as Rust items. Here
-// the item-keyword population is READ FROM extdeps.languages.rust.syntax rust_item_forms. There is
-// no second roster; a keyword the grammar authority does not carry is not an item here, by
-// construction rather than by diligence.
-//
-// WHAT THIS IS NOT: a Rust parser. No ingest grammar for Rust exists in this tree -- the rust
-// authority carries item FORMS and lexical spellings for emission, not a parse table -- so this
-// reader recognizes item HEADERS and their extents by scope depth over rustfmt-normalized source,
-// and REFUSES on any structural line it does not recognize. That refusal is what makes an
-// incomplete recognizer safe: incompleteness surfaces as a typed, located line-stop rather than as
-// a smaller population, which is the empty-observation narrow gunbc.design_argument::fail_closed forbids. It is also
-// what keeps the raw-string defect above from recurring in a new spelling: source inside a raw
-// string literal that reaches a scope boundary is not a recognized structural line, so it refuses
-// instead of minting a phantom item.
-// Item-grain reader over rustfmt-normalized Rust source. Item keywords are read from
-// extdeps.languages.rust.syntax rust_item_forms and are not re-coined; every structural line the
-// recognizer cannot classify is a typed, located refusal rather than a dropped line. Replaces the
-// deleted scripts/rust_item_census.py, whose regex ITEM_PATTERNS were the second roster this reader
-// refuses to author. THREE CONSTRUCTS ARE RECOGNIZED AS EXTENTS THAT DECLARE NOTHING -- a wrapped
-// use list, a wrapped attribute, and a macro invocation block -- because rustfmt continues each
-// past its first line and a reader that met the continuation at a scope boundary would refuse most
-// of the population it exists to census. A macro block additionally records its REGION: the grammar
-// authority carries no macro item form, so a declaration made by a macro cannot be named here, and
-// a changed line inside one is reported UNATTRIBUTED rather than file-level, because a declaration
-// added inside a macro is hand-Rust growth and file-level is the answer that would admit it
-// silently. ONE MACRO IS THE EXCEPTION, BY UPSTREAM CITATION RATHER THAN BY THIS READER'S CHOICE:
-// extdeps.rust.std_thread_local records that std's thread_local! body is a sequence of `static`
-// declarations, so its block is a scope whose statics are named items of the enclosing module.
-
-// THE RECOGNIZER'S PRECONDITION IS A REPOSITORY FACT, NOT AN ASSUMPTION. Extents are decided by
-// scope depth: a scope opened at indent 4*d contains structural lines at indent 4*(d+1), and closes
-// at a line that is exactly a closing brace at its own indent. That is rustfmt's normal form, and
-// `cargo fmt --all --check` is a documented check over this tree, so the precondition is one the
-// repository already holds rather than one this reader hopes for. WHERE IT DOES NOT HOLD THE READER
-// REFUSES: a file whose bodies are not so normalized reaches a line it cannot classify and returns
-// RustFileScanRefused naming the line and its text. It never guesses an extent, because a guessed
-// extent silently mis-attributes a changed line to the wrong item -- the one failure mode that
-// would let the admission join report green over an unenumerated addition.
-
-// INLINE MODULES ARE SCOPES, NOT LEAVES, because the citation vocabulary already treats them that
-// way. gunbc.declaration_index_seed_growth cites seven declarations under
-// v1_compiler.cli_run.bare_reference_scanner_tests -- an inline `mod` inside cli_run.rs whose
-// members are cited individually. A reader that recorded the mod as one opaque item would make
-// those seven citations unjoinable, so the scan descends and each item carries the dotted path of
-// its enclosing inline modules. An impl block inside a module nests the same way; a method's
-// impl_subject comes from the nearest enclosing impl, never from a module.
-
-// FOUR SCOPES THAT RECORD NOTHING SIT BESIDE THE THREE THAT DO, and each exists because rustfmt
-// wraps a construct across lines that this reader would otherwise meet at a scope boundary and
-// refuse. A `use` list, a derive attribute and a macro invocation all continue past their first
-// line; none of them is an item, so none records one. Measured on the seed's hand-maintained Rust
-// before they existed, wrapped `use` lists alone refused 58 files -- a recognizer safe enough to be
-// useless, which is the failure mode a fail-closed reader has to be watched for.
-// THE RAW LITERAL AN ITEM HAS OPEN, WITH WHERE IT OPENED, OR NONE. One variant rather than a
-// terminator string beside a flag, so "opened on the header with no terminator" has no constructor.
 type RawLiteral
   = NoRawLiteral
   | OpenRawLiteral { terminator: String, opened_on_header: Bool }
@@ -120,21 +47,6 @@ type RustScanScope
       initializer_continued: Bool
     }
 
-// A MACRO INVOCATION'S BLOCK IS AN EXTENT WITH NO ITEM, AND A CHANGE INSIDE IT IS UNATTRIBUTED.
-//
-// `macro_rules! name { … }` and `lazy_static! { … }` declare real things, and this reader cannot
-// name them: the grammar authority carries no macro item form, and inventing one here would be the
-// second roster this module exists not to author. Recognizing the EXTENT keeps the file scannable.
-// Reporting a change inside it as file-level would be the fail-open: a declaration added inside a
-// macro is hand-Rust growth. So the region is recorded, a changed line inside it is UNATTRIBUTED,
-// and the admission join stops the line. Named ceiling, not silence.
-//
-// THREAD_LOCAL! IS NOT A MACRO REGION, because its grammar is an upstream fact rather than a guess:
-// std documents its body as "any number of static declarations", each with optional attributes and
-// visibility (extdeps.rust.std_thread_local, cited at the pinned 1.93.0 docs). ThreadLocalScope
-// admits exactly those lines -- a `static` header, an attribute, a comment -- and refuses anything
-// else, so a static added inside it is an ADDED item by name, and a body the citation does not
-// describe still stops the line. Every other macro stays at the ceiling above.
 type RustMacroRegion {
   macro_name: String
   start_line: Int
@@ -182,13 +94,6 @@ fn rust_keyword_is_item_form(word: String) -> Bool {
   any(xs: rust_item_keywords(), predicate: fn(k) { k == word })
 }
 
-// TOTAL OVER THE AUTHORITY'S KEYWORDS AND OVER NOTHING ELSE. std.syntax ItemFormKind collapses
-// trait, impl, const and static into OtherForm, so the kind cannot be read off the form's kind
-// field alone; the keyword decides. Membership still comes from the authority -- every caller has
-// already asked rust_keyword_is_item_form -- so this never widens the population, it only names
-// what the authority admitted. rust_item_kind_keyword_mapping_is_total is the executing evidence
-// that the two stay in step: a keyword added to the grammar authority and not named here reds it,
-// rather than silently acquiring a plausible kind.
 fn rust_item_kind_for_keyword(word: String) -> RustItemKind {
   if word == "fn" { RustFunction }
   else if word == "struct" { RustStruct }
@@ -273,11 +178,6 @@ fn word_is_item_modifier(word: String) -> Bool {
   any(xs: rust_item_modifier_words, predicate: fn(m) { m == word })
 }
 
-// `const` IS THE ONE SPELLING THAT IS BOTH A MODIFIER AND AN ITEM KEYWORD. It opens a constant on
-// its own and modifies a function when `fn` follows, so the peel consults the NEXT word rather than
-// the current one. Getting this wrong in either direction is a silent mis-classification -- `const
-// fn foo` recorded as a constant named `fn`, or `const C` dropped entirely -- so the discriminating
-// pair is authored as a witness rather than argued for here.
 fn peel_item_modifiers(s: String, fuel: Int) -> String {
   if fuel <= 0 {
     s
@@ -311,12 +211,6 @@ fn peeled_item_head(text: String) -> String {
   peel_item_modifiers(s: text, fuel: 8)
 }
 
-// THE IMPL SUBJECT IS THE TEXT THE CITATION VOCABULARY ALREADY USES. The uncitable item this
-// repository has carried in prose since the Cargo-manifest bridge is spelled
-// "std::fmt::Display for Stage0CargoBinManifestParseRefusal", so the subject recovered here is the
-// header text after `impl` and its generics with the body brace and any where-clause removed --
-// exactly that string. Recovering some other normal form would fork one identity into two
-// spellings that coincide only until someone edits either.
 fn strip_impl_generics(s: String) -> String {
   let t = trim(s: s)
   if starts_with(s: t, prefix: "<") {
@@ -350,10 +244,6 @@ fn line_is_blank(text: String) -> Bool {
   trim(s: text) == ""
 }
 
-// EXPORTED BECAUSE A SECOND READER ASKS IT: gunbc.rust_item_host_observation's reference producer
-// skips exactly the lines this scan skips, so "is this line a comment or attribute" has one
-// answer in one place. It is a LEADING test: a trailing `// ...` after code, or a `/* */` block,
-// is not recognised here, and neither reader claims otherwise.
 fn line_is_attribute_or_comment(text: String) -> Bool {
   let t = trim(s: text)
   starts_with(s: t, prefix: "#[")
@@ -366,12 +256,6 @@ fn line_is_file_level_declaration(text: String) -> Bool {
   w == "use" || w == "crate"
 }
 
-// A TRAILING `//` COMMENT IS NOT PART OF THE DECLARATION IT FOLLOWS. `const LEN: usize = 8 + 16; //
-// offset, length` ends at its semicolon; reading the comment's last character as the line's end
-// left the const open, and it swallowed the const after it (resolved_graph_cache.rs
-// PART_DESCRIPTOR_LEN over V3_HEADER_LEN) -- silently. A `//` opens a comment when it is outside a
-// string literal, and on one line that is decided by the parity of the quotes before it. A `//`
-// with an odd count before it is inside a literal (a URL), and the search continues past it.
 fn code_before_line_comment_from(text: String, at: Int) -> String {
   let found = find_from(s: text, at: at, pattern: "//")
   if found < 0 {
@@ -397,10 +281,6 @@ fn code_before_line_comment(text: String) -> String {
   code_before_line_comment_from(text: text, at: 0)
 }
 
-// A HEADER CLOSES ON ITS OWN LINE when it carries no block that outlives it: a `;`-terminated
-// declaration, or a whole item written on one line. Otherwise it opens a scope that closes at a
-// brace at its own indent. There is no third case, and a line matching neither at a scope boundary
-// is exactly the state this reader refuses on.
 fn head_closes_on_its_own_line(text: String) -> Bool {
   let t = trim(s: code_before_line_comment(text: text))
   let n = string_length(s: t)
@@ -426,34 +306,6 @@ fn repeat_hashes(n: Int, acc: String) -> String {
   if n <= 0 { acc } else { repeat_hashes(n: n - 1, acc: concat(acc, "#")) }
 }
 
-// A RAW STRING IS THE ONE CONSTRUCT THAT PUTS ARBITRARY TEXT AT A SCOPE BOUNDARY, and it is the
-// exact construct the deleted census misread: gunbc.bare_reference_scanner_admission records it
-// counting nine .dag declarations authored inside Rust raw string literals as Rust items. The
-// terminator is recovered from the opening delimiter's own hash count -- which is what makes the
-// literal self-describing and the recovery decidable rather than a guess -- and while it is open
-// every line is skipped, so no text inside a literal can be read as structure.
-//
-// A LITERAL OPENED IN A BODY IS THE SAME LEXICAL FACT AS ONE OPENED ON A HEADER, so it is tracked
-// the same way. An item's extent ends at its own closing brace, and a brace inside a string literal
-// is not a closing brace -- that is what an item IS, read lexically, and it holds wherever the
-// literal opens. Tracking only header-opened literals made the reader treat a body literal's own
-// column-zero `}` as the item's close: it closed the enclosing fn early and then refused the
-// literal's tail at the scope boundary, which put every witness binary that authors a .dag fixture
-// in a `let src = r#"...` out of reach (gunbc#12886's census stopped there, on
-// interp_recorded_fixture_witness.rs). Worse than the refusal, a literal whose text happened to
-// read as Rust items after the premature close would have minted phantom items -- the deleted
-// script's defect arriving by a second route. So every item line is read for an UNCLOSED raw
-// literal: the opener must begin a token (an `r` or `br` not continuing an identifier, which is
-// what keeps `"error"` from reading as `r"`), its terminator is recovered from its own hash count,
-// and a literal closed on the same line is skipped so a second opener after it is still seen.
-//
-// WHAT THIS STILL DOES NOT COVER, named rather than left to be found: an ordinary (non-raw) string
-// literal continued across lines, and a raw-string opener spelled inside an ordinary string or a
-// trailing comment. Neither has a self-describing terminator this reader can recover without a
-// lexer, so neither is tracked; if one carries a column-zero brace the premature close leaves text
-// at a scope boundary and the file REFUSES. A whole-line `//` comment is skipped, since its text
-// is never code. The next rung is a modeled Rust lexer, at which point this whole recognizer
-// deletes in its favour.
 fn find_from(s: String, at: Int, pattern: String) -> Int {
   let n = string_length(s: s)
   let m = string_length(s: pattern)
@@ -498,13 +350,10 @@ fn raw_string_unclosed_from(s: String, at: Int) -> String {
   }
 }
 
-// The terminator of the raw string literal this line leaves OPEN, or "" when it leaves none.
 fn raw_string_terminator(text: String) -> String {
   if starts_with(s: trim(s: text), prefix: "//") { "" } else { raw_string_unclosed_from(s: text, at: 0) }
 }
 
-// The terminator still open after the line that closes `raw`: a literal closed on this line may be
-// followed by another opened on it.
 fn raw_string_terminator_after_close(text: String, raw: String) -> String {
   let close = find_from(s: text, at: 0, pattern: raw)
   if close < 0 { raw } else { raw_string_unclosed_from(s: text, at: close + string_length(s: raw)) }
@@ -540,10 +389,6 @@ fn scan_top_raw_terminator(scopes: List<RustScanScope>) -> String {
   )
 }
 
-// A LITERAL OPENED ON THE HEADER IS THE ITEM'S OWN VALUE, so the line that ends it may end the item
-// (`pub const SRC: &str = r#"` ... `"#;`). A literal opened in a body is an expression inside the
-// item, so the line that ends it is body: its `"#;` ends a statement, never the item, and reading it
-// as the close would end a fn at its first fixture.
 fn scan_top_raw_opened_on_header(scopes: List<RustScanScope>) -> Bool {
   fold_list(
     xs: list_last_scope(xs: scopes),
@@ -574,14 +419,6 @@ fn scan_top_raw_opened_on_header(scopes: List<RustScanScope>) -> Bool {
   )
 }
 
-// AN EXPRESSION-BODIED ITEM WHOSE HEADER ENDS AT `=` ENDS AT ITS OWN SEMICOLON, ONE INDENT DEEPER.
-// rustfmt breaks `static NAME: T =` before a long initializer and continues it at the next indent,
-// so the declaration's closing `;` is on a line at that continuation indent, not at the item's own.
-// Reading only the item's own indent left such an item open past its semicolon: a top-level
-// `static PROVIDER_BOOTSTRAP_STORE_SKIPS: AtomicUsize =` in cli_run.rs swallowed the fn after it
-// until that fn's `}`, so the fn was never an item and an edit to it was attributed to the static --
-// a silent mis-attribution, not a refusal. The continuation indent is the item's scope boundary, so
-// the test is the boundary line that ends the statement; a deeper line is the initializer's body.
 fn scan_top_initializer_continued(scopes: List<RustScanScope>) -> Bool {
   fold_list(
     xs: list_last_scope(xs: scopes),
@@ -661,14 +498,6 @@ fn scan_state_with_raw(state: RustScanState, raw: String) -> RustScanState {
   )
 }
 
-// AN ITEM CLOSES AT ITS OWN INDENT ON A LINE THAT ENDS THE DECLARATION, and the test admits exactly
-// two shapes because rustfmt produces exactly two. A block item ends on a line beginning with its
-// closing brace -- `}` for a struct or a fn, `});` for a static built from a closure, `];` for a
-// slice literal, all of which begin with the brace or bracket that opened them; a declaration
-// without a surviving block ends on a line terminated by a semicolon. What the test deliberately
-// does NOT admit is any other line at the item's indent, which is why a wrapped signature's `) ->
-// T {` is body rather than a close, and why arbitrary text is far more likely to refuse than to
-// close an item early.
 fn line_closes_item(text: String) -> Bool {
   let t = trim(s: text)
   starts_with(s: t, prefix: "}") || starts_with(s: t, prefix: "]") || ends_with(s: t, suffix: ";")
@@ -1051,18 +880,6 @@ fn scan_scope_is_item(scopes: List<RustScanScope>) -> Bool {
   )
 }
 
-// THE STEP ASKS ONE QUESTION AND REFUSES WHEN IT CANNOT ANSWER IT: is this line at the current
-// scope boundary. Deeper lines are body and are never inspected -- which is why this reader needs
-// neither brace matching nor string-literal tracking, since it never asks a question whose answer
-// depends on them. A line SHALLOWER than the boundary, or one at the boundary that is not a
-// recognized structural form, is the state that refuses; that is the arm the deleted script did not
-// have, and its absence is why the script silently minted phantom items from raw-string fixtures.
-// CLOSING A WRAPPED ATTRIBUTE KEEPS ITS ATTACHMENT, which the ordinary scope close would drop. An
-// attribute belongs to the declaration BELOW it, so the item's extent must begin at the attribute
-// rather than at its own header line; the general close resets that attachment because every other
-// scope genuinely ends a region. Losing it here would not change any item's identity, but it would
-// leave the attribute's own lines outside every item, so an edit to a derive would be reported as
-// file-level -- an under-attribution, which is the quiet direction.
 fn scan_close_attribute_scope(state: RustScanState) -> RustScanState {
   fold_list(
     xs: list_last_scope(xs: state.scopes),
@@ -1111,13 +928,6 @@ fn line_opens_macro_invocation(text: String) -> Bool {
     && starts_with(s: trim(s: drop_prefix_length(s: t, n: string_length(s: name))), prefix: "!")
 }
 
-// A LINE ENDING IN A BACKSLASH CONTINUES A STRING LITERAL, SO THE NEXT LINE IS LITERAL TEXT. In Rust
-// source a backslash-newline is an escape that exists only inside a string literal, so the line after
-// it is that literal's text at whatever indent its author chose -- column zero, or five -- and never
-// structure. rustfmt does not re-indent it, which is why indent alone misreads it: a continued line
-// beginning with `}` at an item's own indent read as that item's close, and the line that ends the
-// literal with `";` sat at no indent the close tests asked about. Inside a raw literal a backslash is
-// an ordinary character, and a comment's trailing backslash continues nothing.
 fn scan_state_mark_continuation(state: RustScanState, text: String) -> RustScanState {
   let continues =
     scan_top_raw_terminator(scopes: state.scopes) == ""
@@ -1137,11 +947,6 @@ fn scan_state_mark_continuation(state: RustScanState, text: String) -> RustScanS
   }
 }
 
-// THE EXPRESSION-BODIED FORMS ARE THE GRAMMAR AUTHORITY'S, NOT A LIST KEPT HERE: an item of a kind
-// whose rust_item_forms row carries ExprBody (`const`, `static`) is a declaration ended by its own
-// semicolon, so the line that finishes a continued string literal with `;` ends it. A fn body ends at
-// its brace and is never ended that way, which is what keeps a `let s = "...\` inside a body from
-// closing the fn.
 fn scan_top_item_is_expression_bodied(scopes: List<RustScanScope>) -> Bool {
   fold_list(
     xs: list_last_scope(xs: scopes),
@@ -1437,18 +1242,6 @@ fn item_contains_line(item: RustItemIdentity, line: Int) -> Bool {
   line >= item.start_line && line <= item.start_line + item.loc - 1
 }
 
-// ATTRIBUTION HAS NO UNKNOWN ARM, AND THAT IS A PROPERTY OF THE SCAN RATHER THAN OPTIMISM HERE.
-// scan_rust_source refuses on every structural line it cannot classify, so on a RustFileScanned
-// every line is either inside an item or is a recognized file-level line. The only residual
-// question is whether the line exists at all, which is why the third arm is a range fact and not a
-// "could not tell". A caller holding a RustFileScanRefused already has its refusal and never
-// reaches this function.
-//
-// THE INNERMOST CONTAINING ITEM WINS. A method's lines are inside both the method and its impl
-// block, and a module's members are inside the module; the containing item with the greatest start
-// line is the one the change is about. Reporting the outer one would attribute a method edit to the
-// impl block, which is precisely the mis-attribution that would let a new capability land inside an
-// enclosing scope with no addition to report.
 fn macro_region_contains_line(region: RustMacroRegion, line: Int) -> Bool {
   line >= region.start_line && line <= region.start_line + region.loc - 1
 }

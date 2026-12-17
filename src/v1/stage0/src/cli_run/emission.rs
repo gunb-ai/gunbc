@@ -141,6 +141,14 @@ pub(super) fn prepare(
     }) {
         return stopped("root-admission", cause);
     }
+    // THE COMPILER HANDS IN THE RUNNING-PROGRAM SOURCE CLOSURE (node
+    // gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated,
+    // manager P1-1 ruling): the entry subject's compile goes through the demand
+    // acquisition, and `settle_with` hands the admitted layout closure to every
+    // round -- this route never derives it beside the loader. The PrimaryRoot
+    // subject compiles outside an acquisition and keeps the default []; the
+    // subject row then refuses, leaving no carrier -- an honest refusal, never
+    // a fabricated closure.
     let options = v1_compiler_compile::default_compile_pipeline_options();
     let (sources, resolved) = match &request.subject {
         CompileSubject::Entry(entry_path) => {
@@ -279,9 +287,14 @@ impl PreparedEmission<'_> {
             .iter()
             .map(|target| TargetEmission {
                 target_name: render_target_name(target),
-                result: v1_compiler_compile::emit_resolved_for_target(
+                // The output form is the request's STATED one. The two native entries ask for
+                // WorkspaceFinalFiles (realized as a Cargo workspace); every other caller of this
+                // transaction asks for StandaloneAssembly. The form selects only which final bodies
+                // the Rust emitter renders; non-Rust targets ignore it.
+                result: v1_compiler_compile::emit_resolved_for_target_in_output_form(
                     resolved.clone(),
                     target.clone(),
+                    request.output_form.clone(),
                 ),
             })
             .collect();

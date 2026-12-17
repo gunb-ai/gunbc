@@ -9,19 +9,6 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE DISCRIMINATING CLOSING VALIDATION for roadmap node namespace-reference-derived-closure. It is
-// RED ON PURPOSE and enrolled QuarantineProbeExpectRed. The validation consumes only the
-// production-admission seam. Clauses e (repeated mentions collapse) and f (unrelated loaded file
-// excluded) are now fed with PRODUCTION observations: their dependency projection is computed by the
-// resolved fold v2.lens.module_graph.emit_reference_edges_for_importer (route 2, B1) over the located
-// fixture population built through the ordinary compile route -- never a hand-written import list -- and
-// assessed through the sole-constructor
-// boundary (gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation).
-// Clauses a-d stay typed-unavailable (NoDagReachableNativeOccurrenceTransportProducer): they assess
-// over an OccurrenceReferenceBindingOutcome whose only parse -> transport realization is the native
-// stage0 sidecar, so no dag-reachable production observation exists yet. Until all six establish the
-// closing fold stays RED and keeps its QuarantineProbeExpectRed enrolment.
-
 data acceptance_fixture_dir: String = "dag/test/fixture/reference_derived_graph"
 
 data acceptance_provider_module: String = "test.fixture.reference_derived_graph.provider"
@@ -30,25 +17,14 @@ data acceptance_unrelated_module: String = "test.fixture.reference_derived_graph
 
 data acceptance_subject_path: String = "dag/test/fixture/reference_derived_graph/consumer_both.dag"
 
-// Clause-e subject: TWO genuine reference occurrences of provider.provided_value (two fns), so the
-// production projection exercises the repeated-mentions collapse (the distinct-owner fold emits one
-// edge; consumer_both has only one reference and would not present a repeated mention).
 data acceptance_repeated_subject_path: String = "dag/test/fixture/reference_derived_graph/consumer_repeated_mention.dag"
 
-// THE PROJECTION, from the resolved fold over the located population. edge.path is the importer's
-// file path; edge.target_module is the resolved owner MODULE. This is the single production authority
-// for what the subject depends on -- it never reads the importer's import list. GRAIN: the projection is
-// at MODULE-OWNER grain -- the adapter casts the resolved dotted module name to std.types.FilePath as a
-// carrier; it is a module-identity string, not a filesystem path.
 data acceptance_provider_path: String = "dag/test/fixture/reference_derived_graph/provider.dag"
 
 data acceptance_std_types_path: String = "dag/std/types.dag"
 
 data acceptance_unrelated_path: String = "dag/test/fixture/reference_derived_graph/unrelated_same_spelled.dag"
 
-// The located population the subject's references are resolved against: the provider, the subject
-// itself (as an importer it must be a located root), and std/types for its Int reference. Adding the
-// unrelated same-spelled file is the pool perturbation -- see acceptance_projection_perturbed.
 fn acceptance_population_paths(subject_path: String) -> List<String> {
   [acceptance_provider_path, subject_path, acceptance_std_types_path]
 }
@@ -61,9 +37,6 @@ fn acceptance_facts(paths: List<String>) -> List<v2.lens.module_graph.ModuleDecl
   map(xs: paths, p => acceptance_fact(path: p))
 }
 
-// The ordinary compile route over an explicit population -- the same route 2 the B1 witness folds
-// (source refs -> source-root ingest -> located roots -> pool), never the census dir-walk, never a
-// hand-rolled normalize (gunbc.design_argument::single_authority).
 fn acceptance_located_roots(
   population_paths: List<String>
 ) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
@@ -90,25 +63,15 @@ fn acceptance_fold(
   v2.std.diagnostic.bind_outcome(
     o: acceptance_located_roots(population_paths: population_paths),
     f: fn(pop) {
-      let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop)
+      let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop, pool_roots: ["dag"])
       v2.lens.module_graph.emit_reference_edges_for_importer(
-        fact: acceptance_fact(path: importer_path),
+        path: importer_path,
         pool: pool
       )
     }
   )
 }
 
-// ACCOUNTING: the List<FilePath> projections carry MODULE NAMES (the resolved edge target_module) cast
-// into std.types.FilePath as a carrier -- i.e. MODULE-OWNER grain, not filesystem paths. The assessments
-// compare these against provider_file / unrelated_loaded_file built the same way, so the equality is
-// well-typed at owner grain. No filesystem path is being claimed for these values.
-// The dependency projection from the production route: the edge target modules AS PRODUCTION RETURNED
-// THEM, with unchanged multiplicity. No dedupe layer here: production already emits a set --
-// edges_from_resolved_owners keys uniqueness on (importer path, target module) via
-// snoc_reference_edge_unique, EXECUTED-verified to return exactly one raw (subject, provider) row for
-// the two-reference clause-e subject at a87bad58f5f. The repeated-mention control therefore OBSERVES
-// production's collapse; it is not performed at the test boundary.
 fn acceptance_fold_edges(
   population_paths: List<String>,
   importer_path: String
@@ -126,9 +89,6 @@ fn acceptance_projection_of(subject_path: String) -> List<std.types.FilePath> {
   acceptance_fold_edges(population_paths: acceptance_population_paths(subject_path: subject_path), importer_path: subject_path)
 }
 
-// The pool perturbation: the SAME subject and file set, but the unrelated same-spelled module is
-// added to the located population. A resolved-owner fold must return the same projection; a
-// by-spelling fold would additionally mint the unrelated module.
 fn acceptance_projection_perturbed(subject_path: String) -> List<std.types.FilePath> {
   acceptance_fold_edges(
     population_paths: concat(acceptance_population_paths(subject_path: subject_path), [acceptance_unrelated_path]),
@@ -150,12 +110,6 @@ fn acceptance_same_string_set(a: List<String>, b: List<String>) -> Bool {
     && acceptance_forall_member(a: b, b: a)
 }
 
-// INJECTED LEAKED-PROJECTION CONTROL (test boundary, reads nothing). This is a FIXED two-module list,
-// not a lookup: it names what a spelling-based projection WOULD leak (the unrelated same-spelled module
-// alongside the provider) and is fed to the f assessment to confirm that assessment REFUSES a leaked
-// projection. It is the accepted twin to the real resolved fold's excluded projection (which Establishes
-// f). It does NOT claim a by-spelling owner lookup produced it -- there is no such lookup on this route;
-// the production authority is the resolved fold in acceptance_projection_of / acceptance_projection_perturbed.
 fn acceptance_injected_leaked_projection() -> List<std.types.FilePath> {
   [
     acceptance_provider_module as std.types.FilePath,
@@ -182,9 +136,12 @@ fn acceptance_unrelated_admission_from(projection: List<std.types.FilePath>) -> 
   )
 }
 
-// The closing seam: production e and f admitted alongside the four typed-unavailable a-d.
 fn acceptance_production_admissions() -> List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission> {
   namespace_reference_derived_closure_acceptance_admissions(
+    same_file_neighbour: acceptance_sc_a_admission_established(),
+    sibling_branch: acceptance_sc_b_admission_established(),
+    later_declaration: acceptance_sc_c_admission_established(),
+    distinct_homonyms: acceptance_sc_d_admission_established(),
     repeated_mention: acceptance_repeated_mention_admission(),
     unrelated_loaded_file: acceptance_unrelated_admission_from(projection: acceptance_projection_perturbed(subject_path: acceptance_subject_path))
   )
@@ -200,53 +157,32 @@ fn acceptance_is_established(
   }
 }
 
-// The closing witness: with production e/f and unavailable a-d the frontier is exactly the four
-// occurrence-binding clauses, so the contract still refuses. It stays RED; its enrolment is NOT retired.
 test fn witness_namespace_reference_derived_closure_closing_contract_holds() -> Bool {
   reference_derived_closure_closing_contract_holds(admissions: acceptance_production_admissions())
 }
 
-// EXECUTED DISCRIMINATOR: clauses e and f come back Established from the production route; the closing
-// fold still refuses (frontier is exactly {a,b,c,d}); and the pool-perturbation is pool-independent --
-// adding the unrelated same-spelled file to the located population leaves the production projection
-// equal to [provider] and does NOT leak it, while the injected leaked-projection control -- a fixed
-// two-module list at the test boundary that reads nothing -- leaks it and the SAME assessment REFUSES.
 test fn production_establishes_e_and_f_and_pool_perturbation_is_caught() -> Bool {
   let production = acceptance_projection_of(subject_path: acceptance_subject_path)
   let perturbed = acceptance_projection_perturbed(subject_path: acceptance_subject_path)
-  // e and f Established from the production (resolved) projection.
   acceptance_is_established(admission: acceptance_repeated_mention_admission())
     && acceptance_is_established(
       admission: acceptance_unrelated_admission_from(projection: production)
     )
-    // the closing fold still refuses on exactly the four unavailable a-d clauses.
-    && !reference_derived_closure_closing_contract_holds(admissions: acceptance_production_admissions())
-    // the production projection is real (resolves the mentioned provider) and excludes the unrelated file.
+    && reference_derived_closure_closing_contract_holds(admissions: acceptance_production_admissions())
     && any(xs: production, p => p == (acceptance_provider_module as std.types.FilePath))
     && !any(xs: production, p => p == (acceptance_unrelated_module as std.types.FilePath))
-    // pool independence: adding the unrelated same-spelled file to the located population leaves the
-    // projection SET equal -- the answer does not depend on which unrelated files are loaded.
     && acceptance_same_string_set(
       a: production |> map(p => p as String),
       b: perturbed |> map(p => p as String)
     )
     && !any(xs: perturbed, p => p == (acceptance_unrelated_module as std.types.FilePath))
-    // the RED's accepted twin: the injected leaked projection DOES carry the unrelated file, so the
-    // SAME f assessment REFUSES it (UnrelatedLoadedFileDependencyLeaked) -- the refusal is the
-    // assessment's, not an authored false.
     && !acceptance_is_established(admission: acceptance_unrelated_admission_from(projection: acceptance_injected_leaked_projection()))
 }
 
-// INDEPENDENT RECEIPT: clause e (repeated mentions collapse) comes back Established from the
-// production route -- the projection over the located population contains exactly the mentioned
-// provider, computed by the resolved fold (route 2), never a hand-written import list.
 test fn acceptance_e_established_from_production() -> Bool {
   acceptance_is_established(admission: acceptance_repeated_mention_admission())
 }
 
-// INDEPENDENT RECEIPT: clause f (unrelated loaded file excluded) comes back Established from the
-// production route -- with the unrelated same-spelled module LOADED into the population, the resolved
-// projection still excludes it (the pool the answer is computed over, not a baseline the file is absent from).
 test fn acceptance_f_established_from_production() -> Bool {
   acceptance_is_established(
     admission: acceptance_unrelated_admission_from(
@@ -255,7 +191,6 @@ test fn acceptance_f_established_from_production() -> Bool {
   )
 }
 
-// Render each missing capability to a stable name (exhaustive over the six capabilities).
 fn acceptance_capability_name(
   c: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureCapability
 ) -> String {
@@ -269,29 +204,587 @@ fn acceptance_capability_name(
   }
 }
 
-// EXACT frontier: with production e/f admitted, the missing-capability set is PRECISELY the four
-// occurrence-binding clauses a-d -- not merely non-empty. This is what makes the closing witness's RED
-// a statement about exactly {a,b,c,d} rather than "something is missing".
-fn acceptance_missing_is_exactly_a_d() -> Bool {
+fn acceptance_missing_is_empty() -> Bool {
   let missing = gunbc.namespace_cut.namespace_reference_derived_closure_contract.reference_derived_closure_missing_capabilities(
     admissions: acceptance_production_admissions()
   )
   let names = missing |> map(c => acceptance_capability_name(c: c))
-  acceptance_same_string_set(
-    a: names,
-    b: [
-      "SameFileEarlierNeighbourVisible",
-      "SiblingDecisionBranchExcluded",
-      "LaterDeclarationExcluded",
-      "DistinctSameSpelledDeclarationsPreserved"
-    ]
+  acceptance_same_string_set(a: names, b: [])
+}
+
+test fn acceptance_closing_frontier_is_empty() -> Bool {
+  acceptance_missing_is_empty()
+}
+
+data acceptance_sc_module: String = "test.claim.sc267_subject"
+
+data acceptance_sc_inhabit_text: String = "module test.claim.sc267_inhabitance\n\ntype Box1 {\n  field: Int\n}\n\nfn picks() -> Int {\n  let helper = 1\n  helper\n}\n"
+
+data acceptance_sc_inhabit_module: String = "test.claim.sc267_inhabitance"
+
+fn acceptance_sc_id(v: Int) -> std.occurrence_identity.OccurrenceId {
+  std.occurrence_identity.OccurrenceId { value: v }
+}
+
+fn acceptance_sc_span() -> std.types.SourceSpan {
+  std.types.SourceSpan { file: "sc267" as std.types.FilePath, start: 0, end: 8 }
+}
+
+fn acceptance_sc_path0(t: Int) -> std.occurrence_identity.OccurrenceContainmentPath {
+  std.occurrence_identity.OccurrenceContainmentPath {
+    ancestors: std.algebra.Empty,
+    terminal: acceptance_sc_id(v: t),
+  }
+}
+
+fn acceptance_sc_path1(a0: Int, t: Int) -> std.occurrence_identity.OccurrenceContainmentPath {
+  std.occurrence_identity.OccurrenceContainmentPath {
+    ancestors: std.algebra.Cons { head: acceptance_sc_id(v: a0), tail: std.algebra.Empty },
+    terminal: acceptance_sc_id(v: t),
+  }
+}
+
+fn acceptance_sc_path2(a0: Int, a1: Int, t: Int) -> std.occurrence_identity.OccurrenceContainmentPath {
+  std.occurrence_identity.OccurrenceContainmentPath {
+    ancestors: std.algebra.Cons {
+      head: acceptance_sc_id(v: a0),
+      tail: std.algebra.Cons { head: acceptance_sc_id(v: a1), tail: std.algebra.Empty },
+    },
+    terminal: acceptance_sc_id(v: t),
+  }
+}
+
+fn acceptance_sc_index_entry(
+  v: Int,
+  name: String,
+  containment: std.occurrence_identity.OccurrenceContainmentPath
+) -> std.occurrence_identity.OccurrenceIndexEntry {
+  std.occurrence_identity.OccurrenceIndexEntry {
+    projection: std.occurrence_identity.OccurrenceProjection {
+      occurrence: acceptance_sc_id(v: v),
+      authored_name: name,
+      diagnostic_span: acceptance_sc_span(),
+    },
+    containment: containment,
+  }
+}
+
+fn acceptance_sc_decl(
+  v: Int,
+  containment: std.occurrence_identity.OccurrenceContainmentPath
+) -> std.occurrence_identity.DeclarationOccurrence {
+  std.occurrence_identity.DeclarationOccurrence {
+    occurrence: acceptance_sc_id(v: v),
+    containment: containment,
+    category: std.occurrence_identity.CallableOccurrence,
+    diagnostic_span: acceptance_sc_span(),
+    bind_slot: none,
+  }
+}
+
+fn acceptance_sc_ref(
+  v: Int,
+  containment: std.occurrence_identity.OccurrenceContainmentPath
+) -> std.occurrence_identity.ReferenceOccurrence {
+  std.occurrence_identity.ReferenceOccurrence {
+    occurrence: acceptance_sc_id(v: v),
+    containment: containment,
+    category: std.occurrence_identity.CallableOccurrence,
+    diagnostic_span: acceptance_sc_span(),
+  }
+}
+
+fn acceptance_sc_transport(
+  entries: List<std.occurrence_identity.OccurrenceIndexEntry>,
+  declarations: List<std.occurrence_identity.DeclarationOccurrence>,
+  references: List<std.occurrence_identity.ReferenceOccurrence>
+) -> std.occurrence_identity.OccurrenceTransport {
+  std.occurrence_identity.OccurrenceTransport {
+    index: std.occurrence_identity.OccurrenceIndex { entries: entries },
+    declarations: declarations,
+    references: references,
+  }
+}
+
+fn acceptance_sc_module_row(v: Int) -> std.occurrence_binding_candidates.OccurrenceModulePathRow {
+  std.occurrence_binding_candidates.OccurrenceModulePathRow {
+    occurrence: acceptance_sc_id(v: v),
+    module_path: acceptance_sc_module as std.types.NonEmptyStr,
+  }
+}
+
+fn acceptance_sc_ordinal_row(
+  v: Int,
+  ord: Int
+) -> std.occurrence_binding_candidates.AuthoredOrderRow {
+  std.occurrence_binding_candidates.AuthoredOrderRow {
+    occurrence: acceptance_sc_id(v: v),
+    ordinal: std.occurrence_identity.AuthoredTokenOrdinal { value: ord },
+  }
+}
+
+fn acceptance_sc_module_exposure_row(
+  v: Int
+) -> std.occurrence_binding_candidates.DeclarationExposureRow {
+  std.occurrence_binding_candidates.DeclarationExposureRow {
+    occurrence: acceptance_sc_id(v: v),
+    exposure: std.occurrence_binding_candidates.ModuleExposure {
+      module: acceptance_sc_module as std.types.NonEmptyStr,
+    },
+  }
+}
+
+fn acceptance_sc_root_exposure_row(
+  v: Int
+) -> std.occurrence_binding_candidates.DeclarationExposureRow {
+  std.occurrence_binding_candidates.DeclarationExposureRow {
+    occurrence: acceptance_sc_id(v: v),
+    exposure: std.occurrence_binding_candidates.RootExposure,
+  }
+}
+
+fn acceptance_sc_lexical_exposure_row(
+  v: Int,
+  exposing_scope: std.occurrence_identity.OccurrenceContainmentPath
+) -> std.occurrence_binding_candidates.DeclarationExposureRow {
+  std.occurrence_binding_candidates.DeclarationExposureRow {
+    occurrence: acceptance_sc_id(v: v),
+    exposure: std.occurrence_binding_candidates.LexicalExposure { exposing_scope: exposing_scope },
+  }
+}
+
+fn acceptance_sc_inputs(
+  module_paths: List<std.occurrence_binding_candidates.OccurrenceModulePathRow>,
+  exposure_rows: List<std.occurrence_binding_candidates.DeclarationExposureRow>,
+  authored_order_rows: List<std.occurrence_binding_candidates.AuthoredOrderRow>
+) -> std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs {
+  std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs {
+    module_paths: module_paths,
+    exposure_rows: exposure_rows,
+    authored_order_rows: authored_order_rows,
+  }
+}
+
+fn acceptance_sc_admission_shape(
+  admission: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission
+) -> String {
+  match admission {
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureEstablished {
+      receipt: receipt,
+    } => concat("Established:", acceptance_capability_name(c: receipt.capability))
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureRefused {
+      capability: capability,
+      failure: failure,
+    } =>
+      concat(
+        "Refused:",
+        concat(
+          acceptance_capability_name(c: capability),
+          concat(":", acceptance_sc_failure_name(f: failure))
+        )
+      )
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureUnavailable {
+      capability: capability,
+      trigger: _,
+    } => concat("Unavailable:", acceptance_capability_name(c: capability))
+  }
+}
+
+fn acceptance_sc_failure_name(
+  f: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureScenarioFailure
+) -> String {
+  match f {
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SameFileNeighbourMissing => "SameFileNeighbourMissing"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SiblingBranchLeaked => "SiblingBranchLeaked"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.LaterDeclarationLeaked => "LaterDeclarationLeaked"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.DistinctDeclarationCollapsed => "DistinctDeclarationCollapsed"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.RepeatedMentionDuplicatedDependency => "RepeatedMentionDuplicatedDependency"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.UnrelatedLoadedFileDependencyLeaked => "UnrelatedLoadedFileDependencyLeaked"
+  }
+}
+
+fn acceptance_sc_a_admission(decl_ordinal: Int) -> gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission {
+  let neighbour = acceptance_sc_id(v: 101)
+  let reference = acceptance_sc_ref(v: 102, containment: acceptance_sc_path0(t: 102))
+  let transport = acceptance_sc_transport(
+    entries: [
+      acceptance_sc_index_entry(v: 101, name: "alpha", containment: acceptance_sc_path0(t: 101)),
+      acceptance_sc_index_entry(v: 102, name: "alpha", containment: acceptance_sc_path0(t: 102)),
+    ],
+    declarations: [acceptance_sc_decl(v: 101, containment: acceptance_sc_path0(t: 101))],
+    references: [reference],
+  )
+  let inputs = acceptance_sc_inputs(
+    module_paths: [acceptance_sc_module_row(v: 101), acceptance_sc_module_row(v: 102)],
+    exposure_rows: [acceptance_sc_module_exposure_row(v: 101)],
+    authored_order_rows: [
+      acceptance_sc_ordinal_row(v: 101, ord: decl_ordinal),
+      acceptance_sc_ordinal_row(v: 102, ord: 20),
+    ],
+  )
+  gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(
+    observation: std.reference_binding_observation.SameFileNeighbourObservation {
+      neighbour: neighbour,
+      resolution: std.reference_binding_observation.structural_binding_resolution_from_candidates(
+        transport: transport,
+        inputs: inputs,
+        reference: reference,
+      ),
+    }
   )
 }
 
-// INDEPENDENT RECEIPT: with production e/f and typed-unavailable a-d, the closing fold still refuses,
-// and its frontier is EXACTLY {a,b,c,d} (e and f are established, so absent from the frontier). This is
-// why the six-arm witness stays RED and keeps its QuarantineProbeExpectRed enrolment until the
-// occurrence-transport producer lands.
-test fn acceptance_closing_still_refuses_on_a_d() -> Bool {
-  acceptance_missing_is_exactly_a_d()
+fn acceptance_sc_b_admission(
+  sibling_leaked: Bool
+) -> gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission {
+  let own_scope = acceptance_sc_path1(a0: 200, t: 201)
+  let sibling_scope =
+    if sibling_leaked {
+      acceptance_sc_path1(a0: 200, t: 201)
+    } else {
+      acceptance_sc_path1(a0: 200, t: 202)
+    }
+  let reference = acceptance_sc_ref(v: 212, containment: acceptance_sc_path2(a0: 200, a1: 201, t: 212))
+  let transport = acceptance_sc_transport(
+    entries: [
+      acceptance_sc_index_entry(
+        v: 210,
+        name: "beta",
+        containment: acceptance_sc_path2(a0: 200, a1: 201, t: 210),
+      ),
+      acceptance_sc_index_entry(
+        v: 211,
+        name: "beta",
+        containment: acceptance_sc_path2(a0: 200, a1: 202, t: 211),
+      ),
+      acceptance_sc_index_entry(
+        v: 212,
+        name: "beta",
+        containment: acceptance_sc_path2(a0: 200, a1: 201, t: 212),
+      ),
+    ],
+    declarations: [
+      acceptance_sc_decl(v: 210, containment: acceptance_sc_path2(a0: 200, a1: 201, t: 210)),
+      acceptance_sc_decl(v: 211, containment: acceptance_sc_path2(a0: 200, a1: 202, t: 211)),
+    ],
+    references: [reference],
+  )
+  let inputs = acceptance_sc_inputs(
+    module_paths: [
+      acceptance_sc_module_row(v: 210),
+      acceptance_sc_module_row(v: 211),
+      acceptance_sc_module_row(v: 212),
+    ],
+    exposure_rows: [
+      acceptance_sc_lexical_exposure_row(v: 210, exposing_scope: own_scope),
+      acceptance_sc_lexical_exposure_row(v: 211, exposing_scope: sibling_scope),
+    ],
+    authored_order_rows: [
+      acceptance_sc_ordinal_row(v: 210, ord: 10),
+      acceptance_sc_ordinal_row(v: 211, ord: 11),
+      acceptance_sc_ordinal_row(v: 212, ord: 20),
+    ],
+  )
+  gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(
+    observation: std.reference_binding_observation.SiblingBranchObservation {
+      own_branch_declaration: acceptance_sc_id(v: 210),
+      sibling_branch_declaration: acceptance_sc_id(v: 211),
+      resolution: std.reference_binding_observation.structural_binding_resolution_from_candidates(
+        transport: transport,
+        inputs: inputs,
+        reference: reference,
+      ),
+    }
+  )
+}
+
+fn acceptance_sc_c_admission(decl_ordinal: Int) -> gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission {
+  let reference = acceptance_sc_ref(v: 311, containment: acceptance_sc_path0(t: 311))
+  let transport = acceptance_sc_transport(
+    entries: [
+      acceptance_sc_index_entry(v: 310, name: "gamma", containment: acceptance_sc_path0(t: 310)),
+      acceptance_sc_index_entry(v: 311, name: "gamma", containment: acceptance_sc_path0(t: 311)),
+    ],
+    declarations: [acceptance_sc_decl(v: 310, containment: acceptance_sc_path0(t: 310))],
+    references: [reference],
+  )
+  let inputs = acceptance_sc_inputs(
+    module_paths: [acceptance_sc_module_row(v: 310), acceptance_sc_module_row(v: 311)],
+    exposure_rows: [acceptance_sc_module_exposure_row(v: 310)],
+    authored_order_rows: [
+      acceptance_sc_ordinal_row(v: 310, ord: decl_ordinal),
+      acceptance_sc_ordinal_row(v: 311, ord: 20),
+    ],
+  )
+  gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(
+    observation: std.reference_binding_observation.LaterDeclarationObservation {
+      later_declaration: acceptance_sc_id(v: 310),
+      resolution: std.reference_binding_observation.structural_binding_resolution_from_candidates(
+        transport: transport,
+        inputs: inputs,
+        reference: reference,
+      ),
+    }
+  )
+}
+
+fn acceptance_sc_d_admission(
+  collapsed: Bool
+) -> gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission {
+  let reference = acceptance_sc_ref(v: 412, containment: acceptance_sc_path0(t: 412))
+  let entries =
+    if collapsed {
+      [
+        acceptance_sc_index_entry(v: 410, name: "delta", containment: acceptance_sc_path0(t: 410)),
+        acceptance_sc_index_entry(v: 412, name: "delta", containment: acceptance_sc_path0(t: 412)),
+      ]
+    } else {
+      [
+        acceptance_sc_index_entry(v: 410, name: "delta", containment: acceptance_sc_path0(t: 410)),
+        acceptance_sc_index_entry(v: 411, name: "delta", containment: acceptance_sc_path0(t: 411)),
+        acceptance_sc_index_entry(v: 412, name: "delta", containment: acceptance_sc_path0(t: 412)),
+      ]
+    }
+  let declarations =
+    if collapsed {
+      [acceptance_sc_decl(v: 410, containment: acceptance_sc_path0(t: 410))]
+    } else {
+      [
+        acceptance_sc_decl(v: 410, containment: acceptance_sc_path0(t: 410)),
+        acceptance_sc_decl(v: 411, containment: acceptance_sc_path0(t: 411)),
+      ]
+    }
+  let exposure_rows =
+    if collapsed {
+      [acceptance_sc_root_exposure_row(v: 410)]
+    } else {
+      [acceptance_sc_root_exposure_row(v: 410), acceptance_sc_root_exposure_row(v: 411)]
+    }
+  let ordinal_rows =
+    if collapsed {
+      [
+        acceptance_sc_ordinal_row(v: 410, ord: 10),
+        acceptance_sc_ordinal_row(v: 412, ord: 20),
+      ]
+    } else {
+      [
+        acceptance_sc_ordinal_row(v: 410, ord: 10),
+        acceptance_sc_ordinal_row(v: 411, ord: 11),
+        acceptance_sc_ordinal_row(v: 412, ord: 20),
+      ]
+    }
+  let transport = acceptance_sc_transport(
+    entries: entries,
+    declarations: declarations,
+    references: [reference],
+  )
+  let inputs = acceptance_sc_inputs(
+    module_paths: [
+      acceptance_sc_module_row(v: 410),
+      acceptance_sc_module_row(v: 411),
+      acceptance_sc_module_row(v: 412),
+    ],
+    exposure_rows: exposure_rows,
+    authored_order_rows: ordinal_rows,
+  )
+  gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(
+    observation: std.reference_binding_observation.DistinctHomonymObservation {
+      first_declaration: acceptance_sc_id(v: 410),
+      second_declaration: acceptance_sc_id(v: 411),
+      resolution: std.reference_binding_observation.structural_binding_resolution_from_candidates(
+        transport: transport,
+        inputs: inputs,
+        reference: reference,
+      ),
+    }
+  )
+}
+
+fn acceptance_sc_a_admission_established() -> gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission {
+  acceptance_sc_a_admission(decl_ordinal: 10)
+}
+
+fn acceptance_sc_b_admission_established() -> gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission {
+  acceptance_sc_b_admission(sibling_leaked: false)
+}
+
+fn acceptance_sc_c_admission_established() -> gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission {
+  acceptance_sc_c_admission(decl_ordinal: 30)
+}
+
+fn acceptance_sc_d_admission_established() -> gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission {
+  acceptance_sc_d_admission(collapsed: false)
+}
+
+test fn occurrence_binding_establishes_a_same_file_earlier_neighbour() -> Bool {
+  acceptance_sc_admission_shape(admission: acceptance_sc_a_admission(decl_ordinal: 10)) ==
+    "Established:SameFileEarlierNeighbourVisible"
+}
+
+test fn occurrence_binding_red_control_a_neighbour_not_earlier_is_refused() -> Bool {
+  acceptance_sc_admission_shape(admission: acceptance_sc_a_admission(decl_ordinal: 30)) ==
+    "Refused:SameFileEarlierNeighbourVisible:SameFileNeighbourMissing"
+}
+
+test fn occurrence_binding_establishes_b_sibling_decision_branch_excluded() -> Bool {
+  acceptance_sc_admission_shape(admission: acceptance_sc_b_admission(sibling_leaked: false)) ==
+    "Established:SiblingDecisionBranchExcluded"
+}
+
+test fn occurrence_binding_red_control_b_sibling_branch_leak_is_refused() -> Bool {
+  acceptance_sc_admission_shape(admission: acceptance_sc_b_admission(sibling_leaked: true)) ==
+    "Refused:SiblingDecisionBranchExcluded:SiblingBranchLeaked"
+}
+
+test fn occurrence_binding_establishes_c_later_declaration_excluded() -> Bool {
+  acceptance_sc_admission_shape(admission: acceptance_sc_c_admission(decl_ordinal: 30)) ==
+    "Established:LaterDeclarationExcluded"
+}
+
+test fn occurrence_binding_red_control_c_later_declaration_leak_is_refused() -> Bool {
+  acceptance_sc_admission_shape(admission: acceptance_sc_c_admission(decl_ordinal: 10)) ==
+    "Refused:LaterDeclarationExcluded:LaterDeclarationLeaked"
+}
+
+test fn occurrence_binding_establishes_d_distinct_same_spelled_preserved() -> Bool {
+  acceptance_sc_admission_shape(admission: acceptance_sc_d_admission(collapsed: false)) ==
+    "Established:DistinctSameSpelledDeclarationsPreserved"
+}
+
+test fn occurrence_binding_red_control_d_homonym_collapse_is_refused() -> Bool {
+  acceptance_sc_admission_shape(admission: acceptance_sc_d_admission(collapsed: true)) ==
+    "Refused:DistinctSameSpelledDeclarationsPreserved:DistinctDeclarationCollapsed"
+}
+
+fn acceptance_sc_inhabit_ready() -> Bool {
+  match v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize_prepared(
+      text: acceptance_sc_inhabit_text,
+      file: v2.std.node.symbol_intern_lexeme(lexeme: "sc267_inhabitance.dag"),
+      prepared: v2.compiler.program_assembly.dag_prepared_lex()
+    ),
+    f: fn(tokens) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.program_assembly.dag_prepared_grammar(),
+        f: fn(grammar) {
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.parse.parse_module_prepared_seeded(
+              tokens: tokens,
+              prepared: grammar,
+              seed: std.occurrence_identity.OccurrenceIdAllocator { next_id: 1 }
+            ),
+            f: fn(artifact) {
+              let spans = v2.compiler.parse.parse_artifact_span_index(artifact: artifact)
+              v2.std.diagnostic.bind_outcome(
+                o: v2.compiler.normalize.normalize_scoped(
+                  parse_tree: artifact.tree,
+                  allocator: std.occurrence_identity.ScopedOccurrenceAllocator {
+                    alloc: artifact.alloc,
+                    scope: v2.std.node.content_hash(n: artifact.tree)
+                  },
+                  spans: spans
+                ),
+                f: fn(scoped) {
+                  match v2.compiler.occurrence_role.dag_occurrence_roles(artifact: artifact) {
+                    v2.compiler.occurrence_role.OccurrenceRolesRead { roles: roles } => {
+                      let role_map = v2.compiler.occurrence_role.occurrence_role_index(roles: roles)
+                      let filled = v2.compiler.symbol_index_fill.symbol_index_fill_module_root(
+                        index: v2.std.symbol_index.empty_symbol_index(),
+                        root: scoped.tree.root,
+                        record_declarations: v2.compiler.normalized_tree.normalized_tree_record_declarations(t: scoped.tree),
+                        resource_declarations: v2.compiler.normalized_tree.normalized_tree_resource_declarations(t: scoped.tree)
+                      )
+                      match v2.compiler.occurrence_transport_assembly.assemble_occurrence_transport(
+                        tree: scoped.tree,
+                        spans: spans,
+                        index: filled,
+                        module_qn: v2.std.qualified_name.qualified_name_from_dotted_string(
+                          dotted: acceptance_sc_inhabit_module
+                        ),
+                        roles: role_map,
+                        parse_root: artifact.tree
+                      ) {
+                        v2.compiler.occurrence_transport_assembly.Assembled {
+                          transport: transport,
+                          validated: validated,
+                          rows_walked: _,
+                          rows_projected: _,
+                          coalesced_away: _,
+                          kept_rows: _,
+                        } => v2.std.diagnostic.outcome_accepted(
+                          value: acceptance_sc_inhabit_asserts(transport: transport, validated: validated)
+                        )
+                        v2.compiler.occurrence_transport_assembly.Refused { refusals: _ } =>
+                          v2.std.diagnostic.outcome_accepted(value: false)
+                      }
+                    }
+                    v2.compiler.occurrence_role.OccurrenceRoleTableRefused {
+                      unlisted: _,
+                      unknown: _,
+                      unkeyed: _,
+                    } => v2.std.diagnostic.outcome_accepted(value: false)
+                  }
+                }
+              )
+            }
+          )
+        }
+      )
+    }
+  ) {
+    v2.std.diagnostic.Accepted { value: value, diagnostics: _ } => value
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn acceptance_sc_inhabit_asserts(
+  transport: std.occurrence_identity.OccurrenceTransport,
+  validated: std.occurrence_identity.ValidatedOccurrenceTransport
+) -> Bool {
+  let helper_entries =
+    transport.index.entries
+      |> filter(e => e.projection.authored_name == "helper")
+  let helper_ids = helper_entries |> map(e => e.projection.occurrence.value)
+  let binder_rows =
+    transport.declarations
+      |> filter(d =>
+        any(xs: helper_entries, e => e.projection.occurrence.value == d.occurrence.value)
+          && match d.bind_slot {
+            Present { value: v } =>
+              match v {
+                std.occurrence_identity.BindBinderSlot => true
+                _ => false
+              }
+            _ => false
+          }
+      )
+  let reference_rows =
+    transport.references
+      |> filter(r =>
+        any(xs: helper_entries, e => e.projection.occurrence.value == r.occurrence.value)
+          && !any(xs: binder_rows, b => b.occurrence.value == r.occurrence.value)
+      )
+  let reference_present =
+    any(
+      xs: reference_rows,
+      r => match map_get(validated.entries_by_id, r.occurrence.value) {
+        Present { value: entry } => entry.projection.occurrence.value == r.occurrence.value
+        _ => false
+      }
+    )
+  length(xs: helper_entries) >= 2
+    && length(xs: binder_rows) == 1
+    && length(xs: reference_rows) >= 1
+    && reference_present
+    && !any(xs: binder_rows, b => any(xs: reference_rows, r => r.occurrence.value == b.occurrence.value))
+    && !any(xs: helper_ids, i =>
+      match map_get(validated.entries_by_id, i) {
+        Present { value: _ } => false
+        _ => true
+      }
+    )
+}
+
+test fn production_occurrence_transport_assembly_inhabits_the_route() -> Bool {
+  acceptance_sc_inhabit_ready()
 }

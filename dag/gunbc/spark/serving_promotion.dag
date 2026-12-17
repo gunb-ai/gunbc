@@ -18,33 +18,6 @@ import gunbc.spark.arm_memory_fit {
   CacheFitVerdict, CacheFitProved, CacheFitRefused, CacheFitUnestablished,
 }
 
-// ── ONE PROMOTION STEP FOR EVERY SERVING SUBJECT ─────────────────────────────────────────────────
-//
-// WHAT IT REPLACES. GLM's normal serving was admitted by an execution-compatibility receipt plus a
-// proved memory fit; DeepSeek V4.1's production admission was its own fold over a capacity report
-// (gunbc.spark.v41_capacity_measurement, now deleted). Neither asked for quality, and neither bound
-// its evidence to the exact subject, so a measurement on one checkpoint, quantization or ceiling could
-// stand for another. Here one fold answers for any subject -- including a checkpoint that does not exist
-// yet -- from five receipts, each of which must name THIS subject's key (serving_subject_key):
-//   1. execution compatibility   (gunbc.spark.serving_compatibility)
-//   2. all-rank memory fit       (gunbc.spark.arm_memory_fit ArmMemoryFitVerdict, proved)
-//   3. resolved-layout cache fit (gunbc.spark.arm_memory_fit CacheFitVerdict, bound to the subject and
-//                                  the allocation plan it was read from)
-//   4. quality                   on the agentic acceptance set, against the incumbent
-//   5. workload calibration      on the real trace, against the incumbent
-// Anything missing admits a BOUNDED MEASUREMENT SERVE only, and the standing names every missing or
-// failing receipt at once. Nothing here launches anything: the launch wall consumes the standing.
-//
-// RELATIVE TO THE INCUMBENT, NOT ABSOLUTE. A quality or goodput figure means something only beside the
-// configuration it would replace, measured on the same inputs; so both receipts compare against the
-// incumbent's receipt on the same set or trace, and a comparison across different sets refuses.
-
-// THE THRESHOLDS ARE ONE POLICY ROW -- the operator's ruling of 2026-10-02 for the FIRST production
-// promotion: 200 basis points quality non-inferiority on the same exact versioned acceptance manifest, no
-// higher tool-call parse-failure rate, accepted turns per hour at least the incumbent's, and zero
-// preemptions, OOM events, engine restarts and forward-progress stalls or lost requests in the promotion
-// trace. The calibration must also have sustained the ceiling being promoted. The zero-preemption rule
-// is to be replaced by a bounded waste ratio once receipts carry recomputed input (deforking cut 6).
 type ServingPromotionPolicy {
   quality_non_inferiority_margin: BasisPoint
   allow_more_tool_parse_failures: Bool
@@ -59,28 +32,10 @@ data serving_promotion_policy: ServingPromotionPolicy = ServingPromotionPolicy {
   require_zero_preemptions: true,
 }
 
-// ── WHO PRODUCES THE RECEIPTS: A DECLARED FRONTIER, NOT A CLAIM (review 74125) ───────────────────
-//
-// In this change the fold and the launch wall CONSUME the receipts; nothing PRODUCES a quality or a
-// calibration receipt yet, so every caller passes no_promotion_receipts and every subject's standing is
-// a measurement serve. That costs no admission that existed before -- no production path plans
-// ArmNormalServing through the memory wall (Group B renders and relaunches as ArmBoundedExperiment,
-// V4.1 plans as one), and every subject's memory fit is unestablished, which already refused normal
-// serving at the memory gate -- but it means normal serving is restored for a subject only by these
-// producers, named here with what each must be sufficient for.
 data serving_promotion_quality_producer_frontier: DissolutionCondition = unbound_dissolution(description: "TRIGGER: an agentic acceptance-set run against a launched subject that records each attempt as gunbc.econ.llm_attempt_receipt LlmAttemptReceipt and folds them into a QualityReceipt whose subject_key is gunbc.spark.serving_performance_subject serving_subject_key of the subject that served them, together with the incumbent's QualityReceipt on the same acceptance manifest digest. SUFFICIENT FOR: a launch's promotion_receipts carries a quality receipt that names that subject, so serving_promotion_standing can judge quality against the incumbent rather than report it missing." as NonEmptyStr)
 
 data serving_promotion_calibration_producer_frontier: DissolutionCondition = unbound_dissolution(description: "TRIGGER: a trace-replay run through gunbc.spark.serving_load_runner (deforking cut 6, the shared runner and workload subject) against a launched subject, reading preemptions, engine restarts, OOM events and accepted turns per hour from the engine and the harness, and folding them into a WorkloadCalibrationReceipt keyed by that subject's serving_subject_key and the trace digest; for DeepSeek V4.1 the Group A wet staircase's V41CapacityReport projected through gunbc.spark.v41_capacity_measurement v41_calibration_receipt is the same receipt, reached when that launch passes it as its promotion_receipts. SUFFICIENT FOR: a launch's promotion_receipts carries a calibration receipt that names that subject and the incumbent's on the same trace, so serving_promotion_standing can judge goodput and stability rather than report them missing." as NonEmptyStr)
 
-// ── THE SUBJECT-BOUND RECEIPTS ────────────────────────────────────────────────────────────────────
-//
-// EVERY RECEIPT NAMES ITS SUBJECT BY gunbc.spark.serving_performance_subject ServingSubjectKey, compared by
-// exact preimage. Quality names the exact acceptance manifest by content digest, not by a name. A
-// calibration receipt names the realized collective transport it ran on (a launch cannot know it in
-// advance), its forward-progress stalls and lost requests, and the concurrency it actually sustained.
-// THE ACCEPTANCE MANIFEST IS ITS DIGEST AND ITS POPULATION (side-chat review): a receipt proves the manifest
-// only when it attempted every case the manifest names, so the case count travels with the digest and two
-// manifests are equal only when both agree.
 type AcceptanceManifest {
   digest: ContentHash
   cases: Nat
@@ -114,17 +69,12 @@ type WorkloadCalibrationReceipt {
   evidence: NonEmptyStr
 }
 
-// THE CACHE FIT IS EVIDENCE ABOUT ONE SUBJECT'S OWN ALLOCATION PLAN (review on #12984): a verdict computed
-// for another checkpoint's or ceiling's plan cannot be borrowed, because the receipt names the subject and
-// the plan it was read from.
 type SubjectBoundCacheFit {
   subject_key: ServingSubjectKey
   allocation_plan: ContentHash
   verdict: CacheFitVerdict
 }
 
-// AN UNOBSERVED COUNT IS NOT ZERO, AND THE TYPE KEEPS IT THAT WAY: the four counts are matched together and
-// read only in the arm where every one is Present.
 type CalibrationCounts
   = CalibrationCountsObserved { preemptions: Nat, engine_restarts: Nat, out_of_memory_events: Nat, stalls: Nat }
   | CalibrationCountsMissing { missing: List<NonEmptyStr> }
@@ -171,9 +121,6 @@ type ServingPromotionEvidence {
   resolved_allocation_plan: ContentHash?
 }
 
-// THE RECEIPTS A CALLER HOLDS, separate from the two verdicts the launch wall computes itself
-// (compatibility and the all-rank memory fit), so no caller can supply a verdict the wall would
-// compute differently.
 type ServingPromotionReceipts {
   cache: SubjectBoundCacheFit?
   quality: QualityReceipt?
@@ -184,7 +131,6 @@ type ServingPromotionReceipts {
   resolved_allocation_plan: ContentHash?
 }
 
-// NO RECEIPT HAS BEEN PRODUCED, stated as such: a subject with these receipts is a measurement serve.
 data no_promotion_receipts: ServingPromotionReceipts = ServingPromotionReceipts {
   cache: none, quality: none, calibration: none, incumbent_subject_key: none, incumbent_quality: none, incumbent_calibration: none,
   resolved_allocation_plan: none,
@@ -213,7 +159,6 @@ type ServingPromotionStanding
   | PromotionMeasurementServeOnly { missing: List<NonEmptyStr> }
   | PromotionRefused { cause: NonEmptyStr }
 
-// ── THE FOLD ─────────────────────────────────────────────────────────────────────────────────────
 fn serving_promotion_standing(subject: ServingPerformanceSubject, evidence: ServingPromotionEvidence, policy: ServingPromotionPolicy) -> ServingPromotionStanding {
   let key = serving_subject_key(s: subject)
   let ceiling = parse_int(s: serving_subject_axis_value(s: subject, a: AxisMaxNumSeqs) as String)
@@ -240,7 +185,6 @@ fn promotion_fold(key: ServingSubjectKey, ceiling: Int?, evidence: ServingPromot
   }
 }
 
-// A REFUSED FIT IS NOT A MISSING RECEIPT: a shape that cannot fit is refused outright, not measured.
 fn memory_refusal(m: ArmMemoryFitVerdict?) -> NonEmptyStr? {
   match m {
     Absent => none
@@ -263,7 +207,6 @@ fn memory_missing(m: ArmMemoryFitVerdict?) -> List<NonEmptyStr> {
   }
 }
 
-// A CACHE VERDICT FOR ANOTHER SUBJECT IS NEITHER A REFUSAL NOR A PROOF FOR THIS ONE: it is missing.
 fn cache_bound_to_resolved_plan(b: SubjectBoundCacheFit, resolved: ContentHash?) -> Bool {
   match resolved {
     Absent => false
@@ -286,9 +229,6 @@ fn cache_refusal(key: ServingSubjectKey, c: SubjectBoundCacheFit?, resolved: Con
   }
 }
 
-// THE VERDICT MUST BE ABOUT THE PLAN THIS SUBJECT ACTUALLY RESOLVED (side-chat review): the receipt names the
-// plan it read by content digest, and promotion compares it with the plan identity read off the candidate's
-// own launch. A verdict about any other plan -- or with no resolved plan observed -- is missing, not proof.
 fn cache_missing(key: ServingSubjectKey, c: SubjectBoundCacheFit?, resolved: ContentHash?) -> List<NonEmptyStr> {
   match c {
     Absent => ["resolved-layout cache fit: no allocation plan has been read from this subject's own launch" as NonEmptyStr]
@@ -307,8 +247,6 @@ fn cache_missing(key: ServingSubjectKey, c: SubjectBoundCacheFit?, resolved: Con
   }
 }
 
-// THE INCUMBENT IS A NAMED SUBJECT: its receipts must carry the incumbent's key, and that key must not be
-// the candidate's -- otherwise a caller could pass the candidate's own receipt as the baseline.
 fn incumbent_defect(key: ServingSubjectKey, incumbent_key: ServingSubjectKey?, receipt_key: ServingSubjectKey, what: String) -> NonEmptyStr? {
   match incumbent_key {
     Absent => Present { value: join([what, ": no incumbent subject is named, so there is nothing to compare against"], "") as NonEmptyStr }
@@ -319,13 +257,10 @@ fn incumbent_defect(key: ServingSubjectKey, incumbent_key: ServingSubjectKey?, r
   }
 }
 
-// A COUNT IS A SUBSET OF ATTEMPTS: a receipt claiming more accepted turns or parse failures than attempts
-// proves nothing and is refused as malformed.
 fn quality_counts_possible(r: QualityReceipt) -> Bool {
   r.accepted <= r.attempts && r.tool_parse_failures <= r.attempts
 }
 
-// QUALITY: present, about this subject, on the incumbent's exact acceptance manifest, within the margin.
 fn quality_missing(key: ServingSubjectKey, q: QualityReceipt?, incumbent_key: ServingSubjectKey?, incumbent: QualityReceipt?, policy: ServingPromotionPolicy) -> List<NonEmptyStr> {
   match q {
     Absent => ["quality: no acceptance-set receipt for this subject" as NonEmptyStr]
@@ -358,9 +293,6 @@ fn quality_missing(key: ServingSubjectKey, q: QualityReceipt?, incumbent_key: Se
   }
 }
 
-// CALIBRATION: about this subject, on its realized transport, with every count observed and zero
-// where the policy requires, at the ceiling being promoted, and at least the incumbent's goodput on the
-// same trace.
 fn calibration_missing(key: ServingSubjectKey, ceiling: Int?, c: WorkloadCalibrationReceipt?, incumbent_key: ServingSubjectKey?, incumbent: WorkloadCalibrationReceipt?, policy: ServingPromotionPolicy) -> List<NonEmptyStr> {
   match c {
     Absent => ["workload calibration: no receipt on the real trace for this subject" as NonEmptyStr]

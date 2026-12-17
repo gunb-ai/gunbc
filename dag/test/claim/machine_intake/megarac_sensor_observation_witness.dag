@@ -22,17 +22,10 @@ import std.measure { byte_size_count }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE INPUT IS THIS CONTROLLER'S OWN `sdr elist`, read whole from the committed capture the
-// 32-DIMM bring-up row names (mtcollins1_sdr_capture: 7899 bytes, ASCII, so its length in scalars
-// is its byte count). Both sockets were up when it was read. A missing path reads as empty on
-// this route, so every claim over it first asserts the length.
 fn table_text() -> String {
   Filesystem.Read(path: mtcollins1_sdr_capture.artifact_path as String).content
 }
 
-// THE NAMING IS READ THROUGH THE REAL ADMISSION OF THE MANAGED HOST mtcollins1 (gunbc.host.megarac_managed_host,
-// operation MegaRacSdrSocketNaming): its observed build is the one the prefix was read on. Every claim
-// below reads through it, so a host that stopped admitting would turn each of them red.
 fn rule() -> MegaRacSdrSocketNamingRule? {
   match megarac_host_admission_for(host: operator_host_mtcollins1 as NonEmptyStr, operation: MegaRacSdrSocketNaming) {
     MegaRacHostRefused { cause: _ } => none
@@ -68,7 +61,6 @@ fn table_text_of(lines: List<SdrLineResult>, sockets: List<Int>) -> String {
   match rule() { Present { value: n } => megarac_sensor_table_text(naming: n, lines: lines, sockets: sockets)  Absent => "" }
 }
 
-// A CARRIER ADMITTED FOR ANOTHER MEGARAC OPERATION MINTS NO NAMING.
 test fn a_host_admitted_for_virtual_media_mints_no_socket_naming() -> Bool {
   naming_bound() && match megarac_host_admission_for(host: operator_host_mtcollins1 as NonEmptyStr, operation: MegaRacVirtualMediaAttach) {
     MegaRacHostRefused { cause: _ } => false
@@ -76,13 +68,6 @@ test fn a_host_admitted_for_virtual_media_mints_no_socket_naming() -> Bool {
   }
 }
 
-// EACH NAMING READ IS GROUNDED IN THE CAPTURE IT NAMES, not in this file's word for it. Every row of
-// gunbc.machine_intake.megarac_sensor_observation megarac_sdr_socket_naming_reads carries the capture that READ the naming on that build: the 32-DIMM bring-up
-// `sdr elist`, and the boot diagnostics retained for boot run 37102391062, which is the very capture
-// this controller's MegaRacSdrSocketNaming receipt points at (its table repeats, which is why the floor
-// is 38 rows and not a total). The claim reads each row's own bytes and refuses a row whose prefix
-// those bytes do not use, so a row invented for a build nobody read, or a prefix that drifted, goes red
-// here rather than as a sensor reading that silently attributes nothing.
 test fn the_prefix_a_naming_read_names_is_the_prefix_its_own_capture_uses() -> Bool {
   all(megarac_sdr_socket_naming_reads, r => {
     let rows = decoded_sensor_lines(lines: sdr_decode_lines(stdout: Filesystem.Read(path: r.capture as String).content))
@@ -90,9 +75,6 @@ test fn the_prefix_a_naming_read_names_is_the_prefix_its_own_capture_uses() -> B
   })
 }
 
-// THE OPERATOR'S PAGE LABEL IS NOT A BUILD THIS CONTROLLER WAS READ TO RUN: the page says 0.45.3, and no
-// capture was read on a release named that, so no naming row resolves to it. A row for the label would
-// be a label wearing a read build's clothes, and this is the red that says so.
 test fn the_page_label_release_has_no_socket_naming_read() -> Bool {
   count(megarac_sdr_socket_naming_reads.filter(r => bmc_firmware_release_identity_eq(a: r.firmware, b: megarac_firmware_0_45_3))) == 0
 }
@@ -117,22 +99,16 @@ fn no_socket(name: String) -> Bool {
   match socket_of(name: name) { Present { value: _ } => false Absent => true }
 }
 
-// ── the name prefix, and why it and not the entity ──────────────────────────────────────────
-
 test fn the_prefix_names_the_socket_and_nothing_else_does() -> Bool {
   naming_bound() && socket_is(name: "CPU1_0V75_PCP", expected: 1) && socket_is(name: "CPU0_SOC_Temp", expected: 0)
     && no_socket(name: "FAN0_0_Speed") && no_socket(name: "CPU") && no_socket(name: "CPUX_Temp")
 }
 
-// The premise the prefix rests on, read from the controller's bytes: the same rail on the two
-// sockets carries ONE entity id, so grouping by entity would put both sockets in one group.
 test fn the_entity_field_does_not_separate_the_sockets_on_this_controller() -> Bool {
   let pcp = map(filter(table(), r => match r { SdrLineDecoded { line: l } => (l.name as String) == "CPU0_0V75_PCP" || (l.name as String) == "CPU1_0V75_PCP" _ => false }),
     r => match r { SdrLineDecoded { line: l } => l.entity_id as String _ => "" })
   table_read_whole() && count(pcp) == 2 && join(pcp, ",") == "19.0,19.0"
 }
-
-// ── the real table: both sockets present, nothing to report ──────────────────────────────────
 
 test fn each_socket_has_its_38_sensors() -> Bool {
   let t = table()
@@ -146,8 +122,6 @@ test fn the_discrete_status_sensors_are_kept_per_socket() -> Bool {
 test fn a_two_socket_table_with_every_status_ok_has_no_anomaly() -> Bool {
   table_read_whole() && count(anomalies(lines: table(), sockets: [0, 1], expected: Present { value: [0, 1] })) == 0
 }
-
-// ── discriminating reds over the same bytes ──────────────────────────────────────────────────
 
 fn table_with(from: String, to: String) -> List<SdrLineResult> {
   sdr_decode_lines(stdout: join(split(s: table_text(), delimiter: from), to))
@@ -173,7 +147,6 @@ test fn the_rendering_groups_by_socket() -> Bool {
   table_read_whole() && string_contains(s: t, pattern: "socket 1 (CPU1_ sensors:") && string_contains(s: t, pattern: "CPU1_CPU_VCORE | 58h | ok | 19.51 | 1.03 Volts")
 }
 
-// GAP 2: AN EMPTY SOCKET'S MISSING SENSORS ARE AN ANOMALY ONLY WHEN THE RECEIPT EXPECTS THE SOCKET.
 test fn a_socket_with_no_sensor_is_no_anomaly_when_only_socket_0_is_expected() -> Bool {
   table_read_whole() && count(anomalies(lines: table_with(from: "CPU1_", to: "GONE_"), sockets: [0, 1], expected: Present { value: [0] })) == 0
     && count(anomalies(lines: table_with(from: "CPU1_", to: "GONE_"), sockets: [0, 1], expected: Absent)) == 0

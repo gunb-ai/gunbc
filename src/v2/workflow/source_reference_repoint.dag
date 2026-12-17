@@ -9,19 +9,6 @@ import gunbc.source_root_read { source_root_walk, source_root_read_file, SourceR
 import std.host_text { chars }
 import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, collection_join_shape, list_push }
 
-// A SOURCE REWRITE IS EDITS BY POSITION, PRODUCED FROM THE SEED'S OWN READING OF THE FILE. A module
-// that moves takes every reference to it along, and those references are found in the seed's token
-// stream rather than by a text search: a comment is not a token, and a path spelled inside a
-// string is one string token, so neither is a reference and neither is touched. The tokens come
-// through v2.workflow.parsed_import_statement_production, the one crossing by which a module under dag
-// reaches the seed's lexer (the floor resolves dag and src/v2 only), and they are produced
-// natively: tokenizing through the interpreter did not finish 901 files in forty minutes. The producer
-// returns edits; apply_source_edits splices them. A second producer (a literal rewrite over the
-// parse tree) reuses the applier and the walk unchanged.
-//
-// POSITIONS ARE CODE POINTS, because that is the unit the seed tokenizer's spans are in. The
-// applier slices the same code-point list the tokenizer indexed, so a non-ASCII character before
-// an edit cannot shift it.
 type SourceEdit {
   start: Int
   end: Int
@@ -33,8 +20,6 @@ type SpliceState {
   cursor: Int
 }
 
-// Edits are applied in position order and must not overlap; each producer here emits disjoint
-// spans by construction.
 fn apply_source_edits(text: String, edits: List<SourceEdit>) -> String {
   let cs = chars(text)
   let ordered = edits |> sort_by(e => e.start)
@@ -46,9 +31,6 @@ fn apply_source_edits(text: String, edits: List<SourceEdit>) -> String {
   join(list_push(st.pieces, chars_to_string(chars: cs, start: st.cursor, end: count(cs))), "")
 }
 
-// ONE MODULE PATH MOVING TO ANOTHER. Three reference forms carry a module path and all three are
-// rewritten: the path of an import, the prefix of a qualified name, and the module_path of a
-// DeclarationRef row (a string, but one whose position says it names a module).
 type ReferenceRepoint {
   from_path: String
   to_path: String
@@ -58,12 +40,6 @@ fn token_is_word(tok: Token, word: String) -> Bool {
   (tok.class == ^ShIdent || tok.class == ^ShKeyword) && tok.lexeme == word
 }
 
-// ONE PASS OVER THE TOKENS, carrying how much of the path the current dotted name has matched.
-// `matched` counts whole segments; `after_word` says the next token must be a dot to continue.
-// `prev_dot` is what makes a match begin only at the START of a dotted name: the segments inside a
-// longer chain are never a second match, and a field access spelled like the path's tail is not
-// one. `prev_colon` and `before_colon_is_module_path` recognise the one string position that
-// names a module.
 type RepointScan {
   edits: List<SourceEdit>
   matched: Int
@@ -92,10 +68,6 @@ fn segment_at(segments: List<String>, at: Int) -> String {
   }
 }
 
-// A word that completes the path emits the edit and ends the match; what follows the matched
-// prefix is not inspected, so an import path (which ends there) and a qualified name (which
-// continues) both keep their remainder. The match is by whole segments, so a module whose last
-// segment merely starts with the moved one is left alone.
 fn repoint_scan_word(scan: RepointScan, tok: Token, segments: List<String>, repoint: ReferenceRepoint, matched: Int, start: Int) -> RepointScan {
   if matched == count(segments) {
     repoint_scan_carry(scan: scan, tok: tok, edits: list_push(scan.edits, SourceEdit { start: start, end: tok.end, replacement: repoint.to_path }), matched: 0, after_word: false, start: 0)
@@ -128,8 +100,6 @@ fn module_path_repoint_edits(tokens: List<Token>, repoint: ReferenceRepoint) -> 
   }
 }
 
-// The whole rewrite of one file's text. A file that does not mention the path is not tokenized:
-// containing the path's spelling is necessary for holding a reference to it.
 fn repointed_source_text(path: String, text: String, repoints: List<ReferenceRepoint>) -> String {
   fold(repoints, init: text, f: (current, r) =>
     if string_contains(s: current, pattern: r.from_path) {
@@ -137,24 +107,15 @@ fn repointed_source_text(path: String, text: String, repoints: List<ReferenceRep
     } else { current })
 }
 
-// THE MOVES THIS TREE HAS MADE THROUGH THIS INSTRUMENT. Re-running after a move is a no-op: the
-// rewritten text holds no reference to the old path, so no edit is produced.
 data source_reference_repoints: List<ReferenceRepoint> = [
   ReferenceRepoint { from_path: "v2.std.optional", to_path: "std.optional" }
 ]
 
-// A MEMBER RETIRED FROM ITS MODULE: a name an import list names from `module_path` that no longer lives
-// there (it resolves through another authority, so there is nothing to repoint it TO). The second
-// producer the applier was built for: it reads the same token stream, finds each `import <module_path>
-// { ... }` statement, and deletes the retired entry with exactly one adjacent comma, so a single-line
-// list, a multi-line list and a trailing comma all keep their layout. A statement left with no member
-// loses its whole line. A comment is not a token and a string is one token, so neither is touched.
 type ImportMemberRetirement {
   module_path: String
   member: String
 }
 
-// One entry of an import list: its first token names it; `comma_end` is -1 when no comma follows it.
 type ImportListEntry {
   name: String
   start: Int
@@ -162,7 +123,6 @@ type ImportListEntry {
   comma_end: Int
 }
 
-// stage 0 outside an import; 1 reading its dotted path; 2 inside its braces.
 type ImportListScan {
   edits: List<SourceEdit>
   stage: Int
@@ -195,14 +155,10 @@ fn entry_at(entries: List<ImportListEntry>, at: Int) -> ImportListEntry {
   }
 }
 
-// The nearest KEPT entry before position i (the caller guarantees one exists).
 fn kept_before(entries: List<ImportListEntry>, at: Int, path: String, retirements: List<ImportMemberRetirement>) -> ImportListEntry {
   last_entry(entries |> take(at) |> filter(e => !entry_is_retired(name: e.name, path: path, retirements: retirements)))
 }
 
-// The span one retired entry occupies, with one comma. Not last: from the entry to the next entry, which
-// takes its comma and the whitespace after it. Last: from the previous KEPT entry's comma (or its end,
-// when the retired entry has no comma) to the retired entry's own end, which takes the separator in front.
 fn retired_entry_span(entries: List<ImportListEntry>, at: Int, path: String, retirements: List<ImportMemberRetirement>) -> SourceEdit {
   let e = entry_at(entries: entries, at: at)
   if at + 1 < count(entries) {
@@ -214,11 +170,10 @@ fn retired_entry_span(entries: List<ImportListEntry>, at: Int, path: String, ret
   }
 }
 
-// Overlapping deletions (two retired neighbours) are one deletion: the applier requires disjoint spans.
 fn merged_deletions(spans: List<SourceEdit>) -> List<SourceEdit> {
   fold(spans |> sort_by(e => e.start), init: [], f: (acc, e) =>
     if count(acc) > 0 && e.start <= last_deletion(acc).end {
-      list_push(acc |> take(count(acc) - 1), SourceEdit { start: last_deletion(acc).start, end: max_int(a: last_deletion(acc).end, b: e.end), replacement: "" })
+      list_push(acc |> take(count(acc) - 1), SourceEdit { start: last_deletion(acc).start, end: std.realization_width.int_max(a: last_deletion(acc).end, b: e.end), replacement: "" })
     } else { list_push(acc, e) })
 }
 
@@ -229,12 +184,6 @@ fn last_deletion(spans: List<SourceEdit>) -> SourceEdit {
   }
 }
 
-fn max_int(a: Int, b: Int) -> Int {
-  if a > b { a } else { b }
-}
-
-// The edits for one closed import statement: none when nothing it names is retired; the whole line (and
-// its newline) when everything is; otherwise one merged deletion per retired run.
 fn import_list_edits(scan: ImportListScan, rbrace_end: Int, newline_after: Bool, retirements: List<ImportMemberRetirement>) -> List<SourceEdit> {
   let retired_at = scan.entries |> enumerate |> filter(p => entry_is_retired(name: p.second.name, path: scan.path, retirements: retirements)) |> map(p => p.first)
   if count(retired_at) == 0 { [] }
@@ -286,18 +235,14 @@ fn import_member_retirement_edits(tokens: List<Token>, text: String, retirements
     import_scan_step(scan: scan, tok: tok, cs: cs, retirements: retirements)).edits
 }
 
-// A file that spells neither a retired member nor its module is not tokenized.
 fn retired_source_text(path: String, text: String, retirements: List<ImportMemberRetirement>) -> String {
   let relevant = retirements |> filter(r => string_contains(s: text, pattern: r.module_path) && string_contains(s: text, pattern: r.member))
   if count(relevant) == 0 { text }
   else { apply_source_edits(text: text, edits: import_member_retirement_edits(tokens: parsed_import_observation_live(file: path, source: text).tokens, text: text, retirements: relevant)) }
 }
 
-// THE MEMBERS THIS TREE HAS RETIRED THROUGH THIS INSTRUMENT. Re-running is a no-op: the rewritten
-// text names no retired member, so no edit is produced.
 data source_import_member_retirements: List<ImportMemberRetirement> = []
 
-// Every rewrite this instrument knows, in one pass per file: moves first, then retirements.
 fn rewritten_source_text(path: String, text: String) -> String {
   retired_source_text(path: path, text: repointed_source_text(path: path, text: text, repoints: source_reference_repoints), retirements: source_import_member_retirements)
 }
@@ -310,9 +255,6 @@ fn repoint_write(path: String, content: String) -> ProcessExit {
   else { exit_failure(reason: join(["source reference repoint: write failed for ", path, ": ", w.error], "")) }
 }
 
-// ONE FILE AT A TIME. The walk yields paths; each file is read, rewritten and written before the
-// next is read, so nothing is held but the path list. A file that does not mention a moved path is
-// read and dropped without being tokenized.
 fn repoint_one_path(path: String) -> ProcessExit {
   match source_root_read_file(path: path) {
     FilesystemExactPathRead { path: observed, content: content } =>
@@ -332,8 +274,6 @@ fn repoint_one_text(path: String, content: String) -> ProcessExit {
   else { repoint_write(path: path, content: next) }
 }
 
-// A file the walk listed but cannot read is reported as pending, so the verdict refuses and
-// names it: an unread file is never counted as already repointed.
 fn repoint_path_is_pending(path: String) -> Bool {
   match source_root_read_file(path: path) {
     FilesystemExactPathRead { path: observed, content: content } =>
@@ -353,7 +293,6 @@ fn repoint_root_tasks() -> List<SourceRootWalkTask> {
   source_reference_repoint_roots |> map(path => SourceRootWalkTask { path: path, root: true, origin: path })
 }
 
-// The wet entry: rewrite every file under the roots that still references a moved module.
 fn repoint() -> ProcessExit {
   match source_root_walk(pending: repoint_root_tasks(), paths: [], suffix: ".dag") {
     SourceRootPathsRefused { path: path, kind: kind, cause: cause } =>
@@ -368,7 +307,6 @@ fn repoint() -> ProcessExit {
   }
 }
 
-// The read-only entry: fails, naming the files, while any reference to a moved module remains.
 fn repoint_pending() -> ProcessExit {
   match source_root_walk(pending: repoint_root_tasks(), paths: [], suffix: ".dag") {
     SourceRootPathsRefused { path: path, kind: kind, cause: cause } =>

@@ -2,11 +2,12 @@ module v2.compiler.target_serialize
 
 import std.types { Bool, List }
 import std.occurrence_identity {
-  OccurrenceSynthetic
+  OccurrenceSynthetic,
+  authored_occurrence_of
 }
 import v2.compiler.inferred_tree {
   InferredFacts,
-  InferredTree
+  no_inferred_facts
 }
 import v2.compiler.infer { infer_nullary_zero_param_coproduct_arm_use, infer_nullary_zero_param_coproduct_arm_declared }
 import v2.extdeps.languages.dag {
@@ -41,6 +42,7 @@ import v2.std.compilers.target_model {
   target_value_expression_conditional,
   target_project_transform_primitive_apply_in_arrow_scope,
   target_project_transform_callable_apply_in_arrow_scope,
+  ResolvedDeclarationChannel,
   target_transform_operator_child,
   target_value_expr_arrow_has_value_expression_body,
   target_value_expr_diagnostic,
@@ -195,20 +197,15 @@ import std.optional {
   optional_absent,
   optional_present
 }
-import std.algebra { list_map, list_find_first, Empty, PartialFunction, list_snoc_item, fold_list, is_empty, list_tail, list_at_optional, collection_concat_shape, collection_count_shape }
+import std.algebra { list_map, list_find_first, Empty, PartialFunction, list_snoc_item, fold_list, is_empty, list_tail, list_at_optional, collection_concat_shape, collection_count_shape, map_lookup }
 import v2.std.text {
-  String
+  String,
+  string_eq
 }
 import v2.std.grammar {
   grammar_relation_row_reverse_parse_selection,
   node_atom_identity_optional
 }
-
-// THE SOURCE SERIALIZER, APART FROM THE TRANSLATE STAGE. Serializing an emitted node against a
-// TargetModel is a grammar fold over the target's relation rows and concrete-syntax projections: it
-// needs no inference, resolution or ingest. While it lived inside v2.compiler.translate, every module
-// that renders text through it -- the bash command fold behind gunbc.shell_command_text among them --
-// compiled the whole pipeline to reach it. Moved verbatim; v2.compiler.translate imports it.
 
 type TargetNodeTree = Node
 
@@ -562,9 +559,6 @@ fn concrete_token_kind_child(parent: Node) -> Outcome<Node?> {
     edge_name: ^concrete_syntax_token_field_kind
   )
 }
-// A NESTED BLOCK (v2.std.grammar grammar_nested_block_edge, derived from a
-// grammar_formal_nested_occurrence) is recognized before the token/nonterminal split: it carries
-// its unit and the child's own token items, which the serializer renders as one std.layout nest.
 fn token_sequence_item_kind(item: Node) -> Outcome<TokenSequenceItemKind> {
   match optional_named_child_ignoring_positional(parent: item, edge_name: ^grammar_nested_block_tokens) {
     Accepted { value: Present { value: tokens_node }, diagnostics: _ } =>
@@ -627,8 +621,6 @@ fn token_sequence_item_kind_flat(item: Node) -> Outcome<TokenSequenceItemKind> {
 }
 
 
-// The fold-list's items in order, walked with an accumulator so the walk is a tail call: a long
-// token list (a nested block of a large program) is not a stack as deep as the list.
 fn grammar_tokens_fold_list_targets(remaining: Int, node: Node) -> Outcome<List<Node>> {
   grammar_tokens_fold_list_targets_into(remaining: remaining, node: node, acc: Empty)
 }
@@ -681,9 +673,6 @@ fn grammar_tokens_node_targets(tokens_node: Node) -> Outcome<List<Node>> {
     }
   )
 }
-// THE DECL ROUTE'S FOLD OVER A LAYOUT-KEEPING SPINE: a token is spelled as in the flat fold, a nested block is
-// the same std.layout nest the grammar-row route makes (target_text_nested) by the unit the target spells, and
-// an unspelled unit refuses (translate_layout_unit_unspelled) rather than printing the block flat.
 fn serialize_concrete_syntax_layout_to_source_string(
   target: TargetModel,
   items: List<ConcreteSyntaxLayoutItem>
@@ -721,8 +710,6 @@ fn serialize_concrete_syntax_layout_item(target: TargetModel, item: ConcreteSynt
   }
 }
 
-// The one rule both routes nest by: the unit must be spelled by the target (an unspelled unit refuses), and the
-// body is built only once it is, then wrapped in the std.layout nest.
 fn nest_by_spelled_unit(target: TargetModel, unit: Symbol, body: fn() -> Outcome<TargetText>) -> Outcome<TargetText> {
   match map_get_checked(target.binding_spellings, unit) {
     Accepted { value: Present { value: unit_spelling }, diagnostics: _ } =>
@@ -748,18 +735,46 @@ fn serialize_concrete_syntax_tokens_to_source_string(
   )
 }
 
-// The transform operator position is a TWO-REPRESENTATION boundary: resolution canonicalizes a
-// surface operator atom into its canonical-operation wire node (resolve_surface_operator_atom), so
-// a production tree carries the wire, while fixture trees that bypass resolution still carry the
-// surface token atom. The decode tries the wire first; only a wire miss falls to the surface-token
-// table, and only a surface-table miss routes to callable apply. The arms are disjoint (a wire
-// node's identity is a CanonicalOperation discriminant with named fields; a surface token is a
-// dag_token_* atom; anything else is shape-invalid), so the dispatch adds no fallback widening.
+fn translate_declared_callable_callee(
+  operator_child: Node,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
+) -> Outcome<Symbol> {
+  match resolved_declarations {
+    Absent =>
+      outcome_rejected(
+        d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_channel_absent, node: operator_child)
+      )
+    Present { value: channel } =>
+      match authored_occurrence_of(identity: operator_child.occurrence_id) {
+        Absent =>
+          outcome_rejected(
+            d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_unresolved, node: operator_child)
+          )
+        Present { value: occurrence } =>
+          match map_lookup(m: channel.declarations, key: occurrence) {
+            Absent =>
+              outcome_rejected(
+                d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_unresolved, node: operator_child)
+              )
+            Present { value: declaration } =>
+              if string_eq(a: declaration.module_path as String, b: channel.emitting_module) {
+                outcome_accepted(value: symbol_intern_lexeme(lexeme: declaration.decl_name as String))
+              } else {
+                outcome_rejected(
+                  d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_foreign_declaration, node: operator_child)
+                )
+              }
+          }
+      }
+  }
+}
+
 fn translate_project_transform_surface_or_callable_in_arrow_scope(
   arrow: Node,
   body: Node,
   operator_child: Node,
-  target: TargetModel
+  target: TargetModel,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<TargetValueExpression> {
   match operator_child.kind {
     TypeNode { connective: Atom { identity: op_sym } } =>
@@ -779,11 +794,47 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
             target: target,
             source_bool_form: dag_value_expression_projection().bool_literal_form,
             handle_transform: fn(a, b, t) {
-              translate_project_transform_in_arrow_scope(arrow: a, body: b, target: t)
+              translate_project_transform_in_arrow_scope(
+                arrow: a,
+                body: b,
+                target: t,
+                resolved_declarations: resolved_declarations
+              )
+            },
+            declared_callee: optional_absent()
+          )
+      }
+    TypeNode { connective: Conj } =>
+      match declaration_reference_path_optional(node: operator_child) {
+        Absent =>
+          outcome_rejected(
+            d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child)
+          )
+        Present { value: _ } =>
+          bind_outcome(
+            o: translate_declared_callable_callee(
+              operator_child: operator_child,
+              resolved_declarations: resolved_declarations
+            ),
+            f: fn(callee) {
+              target_project_transform_callable_apply_in_arrow_scope(
+                arrow: arrow,
+                body: body,
+                target: target,
+                source_bool_form: dag_value_expression_projection().bool_literal_form,
+                handle_transform: fn(a, b, t) {
+                  translate_project_transform_in_arrow_scope(
+                    arrow: a,
+                    body: b,
+                    target: t,
+                    resolved_declarations: resolved_declarations
+                  )
+                },
+                declared_callee: optional_present(value: callee)
+              )
             }
           )
       }
-    TypeNode { connective: Conj } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
     TypeNode { connective: Disj } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
     TypeNode { connective: Arrow } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
     TypeNode { connective: Instantiation } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
@@ -794,7 +845,8 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
 fn translate_project_transform_in_arrow_scope(
   arrow: Node,
   body: Node,
-  target: TargetModel
+  target: TargetModel,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<TargetValueExpression> {
   bind_outcome(
     o: target_transform_operator_child(node: body),
@@ -813,42 +865,19 @@ fn translate_project_transform_in_arrow_scope(
             arrow: arrow,
             body: body,
             operator_child: operator_child,
-            target: target
+            target: target,
+            resolved_declarations: resolved_declarations
           )
       }
     }
   )
 }
 
-// A GENERIC ARROW IS REFUSED HERE, NOT SERIALIZED WITHOUT ITS TYPE PARAMETERS. The signature
-// scaffold (grammar_relation_row_for_bodied_arrow_serialize) is built from the target's grammar
-// rows and reads nothing off the Arrow's type-parameter edge (v2.std.type_binder), so serializing a `fn f<T>` would
-// emit `fn f(x: T) -> T` -- a target program naming a type its declaration never introduced, the
-// edge dropped with no diagnostic. Until the target grammar carries a type-parameter row this
-// path refuses translate_reason_generic_arrow_not_rendered, located at the Arrow; rendering is
-// that row's work (the type_decl half and this one are the two frontiers
-// gunbc.recurring_failure_mode generic_type_parameter_resolved_as_an_ordinary_atom_in_v2 names).
 fn translate_generic_arrow_not_rendered_diagnostic(arrow: Node) -> Diagnostic {
   Diagnostic {
     reason: ^translate_reason_generic_arrow_not_rendered,
     at: node_locus(node: arrow),
     correction: Unavailable { reason: ExternalContractUnknown }
-  }
-}
-
-// DECLARED GAP: this serialize entry is given an emitted Node, not an InferredTree. Nullary-arm
-// stamp lookup therefore cannot fire here; a declaration-reference body refuses
-// emit_declaration_reference_inferred_facts_absent rather than guessing. The module-emit path
-// carries the real tree. empty_symbol_index at these call sites is the same gap: no resolve index
-// is in scope at relation-row serialize.
-fn serialize_facts_absent_tree(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: fn(_key) {
-        Absent
-      }
-    }
   }
 }
 
@@ -896,8 +925,8 @@ fn nullary_coproduct_arm_binding_spelling(body: Node) -> Optional<Symbol> {
   }
 }
 
-fn inferred_facts_for_projected_node(tree: InferredTree, node: Node) -> Optional<InferredFacts> {
-  tree.facts.lookup(node)
+fn inferred_facts_for_projected_node(node_facts: PartialFunction<Node, InferredFacts>, node: Node) -> Optional<InferredFacts> {
+  node_facts.lookup(node)
 }
 
 fn project_nullary_arm_binding(node: Node) -> Outcome<TargetValueExpression> {
@@ -909,10 +938,6 @@ fn project_nullary_arm_binding(node: Node) -> Outcome<TargetValueExpression> {
   }
 }
 
-// WHERE A FACT IS ABSENT BY CONSTRUCTION. Inference types values, not patterns, so the only position
-// whose reference legitimately carries no facts is a match-arm pattern; anywhere else an absent fact is an
-// inference gap and stays the facts_absent refusal. The pattern occurrences of one arrow are read ONCE
-// (match_arm_pattern_nodes) and carried down the recursion, so the guard is a membership test, not a rescan.
 fn match_arm_pattern_nodes(arrow: Node) -> List<Node> {
   fold(
     node_subtree_nodes(root: arrow),
@@ -944,50 +969,46 @@ fn node_is_match_arm_pattern(patterns: List<Node>, node: Node) -> Bool {
   }
 }
 
-// A NESTED VALUE REUSES THE FACTS-AWARE RULE. A marked declaration reference reached through a record
-// field or a match arm is projected by project_value_node_from_inferred_facts, the one place that
-// knows a reference is a nullary coproduct arm; every other node stays the transform projection.
-// A match-arm PATTERN has no inferred facts (inference does not type patterns), so a marked reference
-// there with no facts asks the declaration directly -- the same predicate, minus the facts hop.
 fn project_nested_node_with_facts(
   arrow: Node,
   node: Node,
   target: TargetModel,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex,
-  patterns: List<Node>
+  patterns: List<Node>,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<TargetValueExpression> {
   match node.kind {
     TypeNode { connective: Conj } =>
-      if project_nested_pattern_without_facts(node: node, tree: tree, declarations: declarations, patterns: patterns) {
+      if project_nested_pattern_without_facts(node: node, node_facts: node_facts, declarations: declarations, patterns: patterns) {
         project_nullary_arm_binding(node: node)
       } else {
         project_value_node_from_inferred_facts(
           arrow: arrow,
           node: node,
           target: target,
-          tree: tree,
+          node_facts: node_facts,
           declarations: declarations,
           handle_transform: fn(a, b, t) {
-            project_nested_node_with_facts(arrow: a, node: b, target: t, tree: tree, declarations: declarations, patterns: patterns)
+            project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, patterns: patterns, resolved_declarations: resolved_declarations)
           }
         )
       }
-    ComputationNode { behavior: _ } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
-    TypeNode { connective: Atom { identity: _ } } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
-    TypeNode { connective: Disj } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
-    TypeNode { connective: Arrow } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
-    TypeNode { connective: Instantiation } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
+    ComputationNode { behavior: _ } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    TypeNode { connective: Atom { identity: _ } } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    TypeNode { connective: Disj } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    TypeNode { connective: Arrow } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    TypeNode { connective: Instantiation } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
   }
 }
 
 fn project_nested_pattern_without_facts(
   node: Node,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex,
   patterns: List<Node>
 ) -> Bool {
-  match inferred_facts_for_projected_node(tree: tree, node: node) {
+  match inferred_facts_for_projected_node(node_facts: node_facts, node: node) {
     Present { value: _ } => false
     Absent =>
       node_is_match_arm_pattern(patterns: patterns, node: node)
@@ -1000,11 +1021,11 @@ fn project_value_node_from_inferred_facts(
   arrow: Node,
   node: Node,
   target: TargetModel,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex,
   handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
 ) -> Outcome<TargetValueExpression> {
-  match inferred_facts_for_projected_node(tree: tree, node: node) {
+  match inferred_facts_for_projected_node(node_facts: node_facts, node: node) {
     Present { value: facts } =>
       if infer_nullary_zero_param_coproduct_arm_use(
         node: node,
@@ -1017,7 +1038,7 @@ fn project_value_node_from_inferred_facts(
           arrow: arrow,
           node: node,
           target: target,
-          tree: tree,
+          node_facts: node_facts,
           declarations: declarations,
           handle_transform: handle_transform
         )
@@ -1027,7 +1048,7 @@ fn project_value_node_from_inferred_facts(
         arrow: arrow,
         node: node,
         target: target,
-        tree: tree,
+        node_facts: node_facts,
         declarations: declarations,
         handle_transform: handle_transform
       )
@@ -1038,7 +1059,7 @@ fn project_occupancy_carrier_from_inferred_facts(
   arrow: Node,
   occupancy: Node,
   target: TargetModel,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex,
   handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
 ) -> Outcome<TargetValueExpression> {
@@ -1059,22 +1080,18 @@ fn project_occupancy_carrier_from_inferred_facts(
         arrow: arrow,
         node: inner,
         target: target,
-        tree: tree,
+        node_facts: node_facts,
         declarations: declarations,
         handle_transform: handle_transform
       )
   }
 }
 
-// The Branch's value slots are read through the v2.std.node table, not by indexing the positional list
-// beside it (DESIGN 3: the roles live at the table). This is the VALUE route, so all three slots must be
-// Present: an else-less (two-positional) Branch owes a value it cannot produce and refuses here with the
-// shape reason, exactly as the positional read refused a missing index 2.
 fn project_branch_from_inferred_facts(
   arrow: Node,
   body: Node,
   target: TargetModel,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex,
   handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
 ) -> Outcome<TargetValueExpression> {
@@ -1097,9 +1114,6 @@ fn project_branch_from_inferred_facts(
           )
         Present { value: then_arm } =>
           match branch_slot_target(n: body, slot: BranchElseSlot) {
-            // The condition and the then arm are read; only the else arm is missing. That is the else-less
-            // shape, which this VALUE route cannot render -- but it is not a malformed node, so it does not
-            // get the malformed-shape reason (DESIGN 5: one cause per reason).
             Absent =>
               outcome_rejected(
                 d: target_value_expr_diagnostic(
@@ -1113,7 +1127,7 @@ fn project_branch_from_inferred_facts(
                   arrow: arrow,
                   node: cond,
                   target: target,
-                  tree: tree,
+                  node_facts: node_facts,
                   declarations: declarations,
                   handle_transform: handle_transform
                 ),
@@ -1123,7 +1137,7 @@ fn project_branch_from_inferred_facts(
                       arrow: arrow,
                       node: then_arm,
                       target: target,
-                      tree: tree,
+                      node_facts: node_facts,
                       declarations: declarations,
                       handle_transform: handle_transform
                     ),
@@ -1133,7 +1147,7 @@ fn project_branch_from_inferred_facts(
                           arrow: arrow,
                           node: else_arm,
                           target: target,
-                          tree: tree,
+                          node_facts: node_facts,
                           declarations: declarations,
                           handle_transform: handle_transform
                         ),
@@ -1160,7 +1174,7 @@ fn project_value_node_structurally(
   arrow: Node,
   node: Node,
   target: TargetModel,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex,
   handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
 ) -> Outcome<TargetValueExpression> {
@@ -1170,13 +1184,13 @@ fn project_value_node_structurally(
         arrow: arrow,
         body: node,
         target: target,
-        tree: tree,
+        node_facts: node_facts,
         declarations: declarations,
         handle_transform: handle_transform
       )
     TypeNode { connective: Conj } =>
       if declaration_reference_body_marked(target: node) {
-        match inferred_facts_for_projected_node(tree: tree, node: node) {
+        match inferred_facts_for_projected_node(node_facts: node_facts, node: node) {
           Absent =>
             outcome_rejected(d: emit_declaration_reference_facts_absent_diagnostic(body: node))
           Present { value: _ } =>
@@ -1237,25 +1251,13 @@ fn project_value_node_structurally(
 fn project_arrow_body_from_inferred_facts(
   arrow: Node,
   target: TargetModel,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex,
   handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
 ) -> Outcome<TargetValueExpression> {
   match find_arrow_body_child(root: arrow) {
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
     Accepted { value: body, diagnostics: _ } =>
-      // A BODY THAT IS A FUNCTION VALUE IS NOT PROJECTED BY KIND HERE. Its shape is decided
-      // by the target's FunctionTypeRealizationRow for the item's return position — the row
-      // carries the capture mode (`move`, which a capture by value needs to outlive this frame)
-      // and the boxing (`Box::new(` ... `)` over a boxed return) — and only the realized-closure
-      // route reads that row. The structural dispatch below answers from the node's kind alone,
-      // and the kind it sees on a returned closure is the kind a closure in any OTHER position
-      // (an argument, a let) also has; that projection deliberately leaves a closure unreleased,
-      // so routing a RETURNED closure through it emitted `|x| { ... }` where the target's row
-      // says `move |x| { ... }`, dropping the capture and the box and emitting Rust that will not
-      // typecheck. The classifier is the same one the value-expression admission and the sibling
-      // target_project_arrow_body_to_value_expression dispatch on, so the produced-declaration
-      // route no longer holds its own answer to which forms project as returned closures.
       match classify_arrow_body_form(target: body) {
         FunctionValueBody =>
           target_project_realized_closure(
@@ -1266,25 +1268,12 @@ fn project_arrow_body_from_inferred_facts(
             source_bool_form: dag_value_expression_projection().bool_literal_form,
             handle_transform: handle_transform
           )
-        DirectAtomBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
-        RecordConstructBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
-        DeclarationReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
-        ParameterReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
-        LexicalReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
+        DirectAtomBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        RecordConstructBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        DeclarationReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        ParameterReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        LexicalReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
         ComputationBody { behavior: Bind } =>
-          // A `let` whose TAIL is the returned closure is the same item-return position as a body
-          // that is a bare closure: binding a value first does not change the item's declared
-          // return type, so the tail closure still owes the target's FunctionTypeRealizationRow its
-          // capture and boxing. The classifier answers FunctionValueBody only when the body's OWN
-          // kind is an arrow, so a Bind body reaches the form dispatch below -- and that route
-          // carries NO position: v2.std.compilers.target_model
-          // target_value_expr_project_body_subexpression hardwires the Bind tail to Absent, and
-          // target_project_bind_tail then projects the tail as a closure in an ordinary value
-          // position, which by design leaves it unreleased -- no `move`, no box. The position is
-          // already a parameter of the authority (target_project_bind_let takes it and threads it
-          // down through nested `let`s); what was missing was a caller at the item body SAYING it,
-          // exactly as the sibling item-body route in target_model says it. A `let` in any other
-          // position still passes Absent, so the distinction stays where it belongs.
           target_project_bind_let(
             arrow: arrow,
             body: body,
@@ -1294,31 +1283,6 @@ fn project_arrow_body_from_inferred_facts(
             handle_transform: handle_transform
           )
         ComputationBody { behavior: Branch } =>
-          // A BODY THAT BRANCHES BUILDS THE RETURNED CLOSURE AT ITS ARMS, WHICH IS THE SAME
-          // ITEM-RETURN POSITION AS A BARE TAIL: the arms are the only places the body's value is
-          // made, so each arm closure still owes the target's FunctionTypeRealizationRow its capture
-          // and boxing. The form dispatch below carries no position --
-          // v2.std.compilers.target_model target_value_expr_project_body_subexpression hands a
-          // Branch to target_project_branch_bool_if_else with the tail position Absent -- and an arm
-          // closure projected without it falls to the ordinary value route, which by design leaves a
-          // closure unreleased: no `move`, no box. The authority already threads the position (the
-          // sibling item-body route in target_model says it for the same reason it is said here);
-          // what was missing was a caller at THIS item body. A branch in any other position still
-          // passes Absent, so the distinction stays where it belongs.
-          //
-          // THE AUTHORITY IS ASKED BEFORE IT IS HANDED THE POSITION, because its own admission is
-          // about the TEST's form: Rust's `if` is condition-typed only, so
-          // v2.std.compilers.target_model target_value_expr_branch_bool_gate admits a bool LITERAL
-          // test and refuses any other test with ^target_value_expr_reason_transform_shape_invalid,
-          // which is that shape's own reason and what
-          // v2.test.claim.self_host.closure_emission pins for a non-boolean test. This route used to
-          // answer a Branch body through the value fallback below, which reads the branch's three
-          // slots with no gate on the test at all, and so emitted -- or refused with
-          // ^target_value_expr_reason_branch_else_less_as_value -- shapes the authority cannot type.
-          // Handing those to the authority would move the reason and drop the emission, and that is
-          // not what an arm-position fix is for: the test's form and the arm's position are different
-          // causes, so they keep different callers (DESIGN 5). A test the authority admits goes to the
-          // authority with the position; a test it refuses keeps the route that could answer it.
           if target_value_expr_branch_bool_gate(node: body, source_bool_form: dag_value_expression_projection().bool_literal_form) {
             target_project_branch_bool_if_else(
               arrow: arrow,
@@ -1329,18 +1293,9 @@ fn project_arrow_body_from_inferred_facts(
               handle_transform: handle_transform
             )
           } else {
-            project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
+            project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
           }
         ComputationBody { behavior: Match } =>
-          // The arms of a match are arms of the same shape, and the same position is threaded
-          // through target_project_match to each arm body. The same ask-before-you-claim guard
-          // applies: v2.std.compilers.target_model target_value_expr_match_gate admits only the
-          // scrutinee and pattern shapes that authority can type, and the value fallback below used
-          // to answer the rest, so a shape it refuses keeps that route rather than trading an
-          // emission for ^target_value_expr_reason_transform_shape_invalid. Rust's production target
-          // does not yet SPELL a match -- v2.test.claim.body_lowering.function_value_body_route pins
-          // that refusal -- so for Rust even an admitted match projects its value expression and the
-          // print side refuses, which is the honest order: the projection is no longer the boundary.
           if target_value_expr_match_gate(node: body) {
             target_project_match(
               arrow: arrow,
@@ -1351,10 +1306,10 @@ fn project_arrow_body_from_inferred_facts(
               handle_transform: handle_transform
             )
           } else {
-            project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
+            project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
           }
-        ComputationBody { behavior: _ } => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
-        UnsupportedArrowBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
+        ComputationBody { behavior: _ } => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        UnsupportedArrowBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
       }
   }
 }
@@ -1362,26 +1317,22 @@ fn project_arrow_body_from_inferred_facts(
 fn target_serialize_bodied_arrow_from_model(
   target: TargetModel,
   emitted: Node,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex
 ) -> Outcome<TargetText> {
   if count(type_param_names(n: emitted)) > 0 {
     outcome_rejected(d: translate_generic_arrow_not_rendered_diagnostic(arrow: emitted))
   } else {
-    target_serialize_bodied_arrow_with_scaffolded_header(target: target, emitted: emitted, tree: tree, declarations: declarations)
+    target_serialize_bodied_arrow_with_scaffolded_header(target: target, emitted: emitted, node_facts: node_facts, declarations: declarations, resolved_declarations: optional_absent())
   }
 }
 
-// THE SERIALIZATION AFTER THE GENERIC GUARD. The fixed-scaffold routes (the declared-gap callers that
-// reach target_serialize_bodied_arrow_from_model with the ground-row `add` scaffold) cannot render a
-// type-parameter list and keep the guard above; the produced-declaration route builds its scaffold
-// from the target's own rows, which may carry a type-parameter segment, so it enters here directly
-// (v2.compiler.emit_produced emit_produced_decl_with_target).
 fn target_serialize_bodied_arrow_with_scaffolded_header(
   target: TargetModel,
   emitted: Node,
-  tree: InferredTree,
-  declarations: SymbolIndex
+  node_facts: PartialFunction<Node, InferredFacts>,
+  declarations: SymbolIndex,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<TargetText> {
   bind_outcome(
     o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
@@ -1397,10 +1348,10 @@ fn target_serialize_bodied_arrow_with_scaffolded_header(
                 o: project_arrow_body_from_inferred_facts(
                   arrow: emitted,
                   target: target,
-                  tree: tree,
+                  node_facts: node_facts,
                   declarations: declarations,
                   handle_transform: fn(a, b, t) {
-                    project_nested_node_with_facts(arrow: a, node: b, target: t, tree: tree, declarations: declarations, patterns: arm_patterns)
+                    project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, patterns: arm_patterns, resolved_declarations: resolved_declarations)
                   }
                 ),
                 f: fn(expr) {
@@ -1438,9 +1389,6 @@ fn target_serialize_relation_row_from_model_bounded(
   target_serialize_relation_row_with_lex_bounded(remaining, target, lex_literal_index(rules: target.lex), emitted)
 }
 
-// ONE ROW'S SERIALIZATION, GIVEN THE TARGET'S SPELLING INDEX. The index is a fact about the target, the
-// same for every row of one serialization, so it is built once at the entry and carried down: a
-// nonterminal inside a row re-enters here with the index it was handed, never rebuilding it (gunbc.design_argument::minimize_redundancy).
 fn target_serialize_relation_row_with_lex_bounded(
   remaining: Int,
   target: TargetModel,
@@ -1452,7 +1400,7 @@ fn target_serialize_relation_row_with_lex_bounded(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: emitted)
     )
   } else if target_value_expr_arrow_has_value_expression_body(arrow: emitted) {
-    target_serialize_bodied_arrow_from_model(target: target, emitted: emitted, tree: serialize_facts_absent_tree(root: emitted), declarations: empty_symbol_index())
+    target_serialize_bodied_arrow_from_model(target: target, emitted: emitted, node_facts: no_inferred_facts(), declarations: empty_symbol_index())
   } else {
     bind_outcome(
       o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
@@ -1478,10 +1426,6 @@ fn target_serialize_relation_row_with_lex_bounded(
   }
 }
 
-// SERIALIZE A ROW THE CALLER ALREADY DERIVED. A target that derives its program's row
-// (v2.std.grammar derive_grammar_relation_row_for_lhs) holds the row the serializer would otherwise
-// re-select by reverse-parsing the same program against the same productions -- a third resolution of
-// one program for one demand (gunbc.design_argument::demand_before_materialization). This entry reads the given row's tokens directly.
 fn target_serialize_derived_row_bounded(remaining: Int, target: TargetModel, row: Node) -> Outcome<TargetText> {
   if remaining <= 0 {
     outcome_rejected(translate_serialize_recursion_limit_exhausted_diagnostic(emitted: row))
@@ -1500,9 +1444,6 @@ fn target_serialize_derived_row_bounded(remaining: Int, target: TargetModel, row
   }
 }
 
-// THE ROW'S TOKEN ITEMS IN ORDER, as one TargetText. A nested block renders its own items through
-// this same fold and is wrapped whole in one nest, spelled by the target (binding_spellings), so a
-// block's contents are indented exactly once and can never be left open.
 fn serialize_relation_row_tokens_bounded(remaining: Int, target: TargetModel, lex: LexLiteralIndex, tokens: List<Node>) -> Outcome<TargetText> {
   fold_list(
     xs: tokens,
@@ -1539,9 +1480,6 @@ fn serialize_relation_row_nested_bounded(
   )
 }
 
-// A nest's unit must be spelled by the target. The binding lookup's fallback to the symbol's own
-// name is right for an identifier and wrong for an indent, so an unspelled unit refuses rather than
-// indenting by the symbol's name.
 fn translate_layout_unit_unspelled_diagnostic(unit: Symbol) -> Diagnostic {
   Diagnostic {
     reason: ^translate_layout_unit_unspelled,
@@ -1591,7 +1529,7 @@ fn target_serialize_source_from_model_bounded(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: emitted)
     )
   } else if target_value_expr_arrow_has_value_expression_body(arrow: emitted) {
-    target_serialize_bodied_arrow_from_model(target: target, emitted: emitted, tree: serialize_facts_absent_tree(root: emitted), declarations: empty_symbol_index())
+    target_serialize_bodied_arrow_from_model(target: target, emitted: emitted, node_facts: no_inferred_facts(), declarations: empty_symbol_index())
   } else if is_dag_import_carrier(emitted: emitted) {
     bind_outcome(
       o: module_import_projection_from_target(target: target),
@@ -1655,15 +1593,6 @@ fn target_serialize_source_from_model(
   )
 }
 
-// THE ROW A PRODUCER ALREADY SELECTED IS SERIALIZED, NOT SELECTED AGAIN. A fold that derives the
-// relation row for its emitted node from the production catalog (v2.extdeps.languages.bash_command_fold
-// bash_fold_relation_row_witness) and then builds its target model FROM that row holds the row the
-// generic entry above would re-select from the same rules. This entry keeps what the generic path
-// owes a caller -- the same recursion budget, the same refusal when it is exhausted, and nonterminal
-// items selected through the generic path -- and drops only that second selection of a row the
-// caller established. The caller supplies the rules' subtree count
-// (translate_serialize_measure's rules budget) because it built the rules node and can count it
-// without walking a constant catalog once per leaf.
 fn target_serialize_source_from_selected_row(
   target: TargetModel,
   emitted: Node,

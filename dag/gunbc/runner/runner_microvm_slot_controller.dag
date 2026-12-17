@@ -165,30 +165,6 @@ import gunbc.runner.runner_microvm_lifecycle_realize {
 
 data runner_microvm_slot_controller_disposition: ConstructionMechanism = SingleAuthority
 
-// THE PROCESS THE microVM SLOT UNIT EXECS AS ITS MainPID (gunbc.runner.runner_microvm_slot_unit): the one
-// production route into gunbc.runner.runner_microvm_lifecycle_realize run_controller, and the consumer
-// that dissolved its controller_main_pid_consumer_frontier row.
-//
-// WHAT THIS MODULE IS AND IS NOT. It is COMPOSITION and nothing else: every decision it reaches is
-// made by a module that already owned it -- cell admission by the readiness store, the reservation
-// re-read by gunbc.fabric.fabric_required_build_cell, cell binding by gunbc.runner.runner_microvm_attempt, the
-// credential mint by gunbc.runner.runner_jit_perform and gunbc.github_effect_perform, the guest shape
-// by gunbc.runner.runner_microvm, the launch plan by gunbc.runner.runner_attempt_launch, the sanitation subject by
-// gunbc.runner.runner_microvm_network, and the attempt itself by the lifecycle controller. This module
-// obtains each one's INPUTS from the host and hands the outputs down in the order the world
-// requires; it adds no verdict and no second orchestration model (gunbc.design_argument::single_authority, replacement
-// migrations: integrate the landed controller, never stand a second one beside it).
-//
-// THE ORDER IS THE SAFETY PROPERTY. Nothing is minted before the slot is bound to this machine and
-// its reservation has been re-read from the host CAS; nothing is staged before run_controller has
-// recorded the attempt in flight; and every stage before the mint is free of host mutation, so a
-// refusal there leaves the host exactly as it was found.
-//
-// EVERY STAGE THAT CANNOT PROCEED REFUSES WITH THE STAGE NAMED AND THE HOST UNTOUCHED. The refusal
-// carrier below has one arm per stage so an operator reading a receipt knows which authority said
-// no and what to go and read -- the environment, the roster, the machine's own name, the locus,
-// the guest image, the reservation, the cell's ownership, the App control plane, the shape, or the
-// network receipt. A String would send them to the wrong module.
 type SlotControllerRefusal
   = EnvironmentAbsent { name: String }
   | SlotNotAFabricMember { instance: String }
@@ -210,8 +186,6 @@ type SlotControllerOutcome
   | SlotControllerSettledWithoutLaunch { reason: String }
   | SlotControllerCommissioned
 
-// ── stage 1: the slot, from the unit's own instance ─────────────────────────────────────────────
-
 fn environment_value(name: String) -> String? {
   match shell.Env.Get(name: name as NonEmptyStr).value {
     Absent => none
@@ -219,11 +193,6 @@ fn environment_value(name: String) -> String? {
   }
 }
 
-// THE SLOT IS SELECTED OUT OF THE FABRIC ROSTER, NOT PARSED OUT OF A STRING. The unit instance is
-// %i, which the emitter sets to the slot's instance name; matching it against
-// fabric_execution_slot_identities is the same selection-over-candidates the network receipt parser
-// uses, and it refuses by construction for any instance the roster does not admit -- a GitHub slot,
-// a typo, a host that has no fabric member.
 fn slot_of_instance(instance: String) -> RunnerSlotIdentity? {
   fold(fabric_execution_slot_identities(), init: none, f: (acc, s) =>
     match acc {
@@ -232,22 +201,14 @@ fn slot_of_instance(instance: String) -> RunnerSlotIdentity? {
     })
 }
 
-// THE MACHINE MUST BE THE SLOT'S HOST, READ FROM THE KERNEL AND JOINED THROUGH THE SAME BINDING THE
-// FLEET-CONVERGE micro-VM MODES USE (gunbc.runner.runner_microvm_host_ready microvm_host_binding_of):
-// a unit for srv1-13 started on any other machine refuses before reading anything else.
 fn bind_slot_host(slot: RunnerSlotIdentity) -> MicrovmHostBinding {
   match hostname_short_read(transport: LocalShell) {
-    // A failed probe is this site's fact and stays its own refusal. An EMPTY answer is not: it goes to the
-    // rule as the string it is, so "the machine named nothing" is said once, in gunbc.hostname_allocation,
-    // rather than re-tested here with a locally-invented reason next to the rule's own.
     HostnameShortCaptureRefused { reason: r } =>
       MicrovmHostBindingRefused { cause: HostObservationFailed { reason: r } }
     HostnameShortCaptured { value: v } =>
       microvm_host_binding_of(expected: slot.host as String, observed: trim(s: v))
   }
 }
-
-// ── stage 2: the locus and the guest image, read as existence ───────────────────────────────────
 
 fn path_is_executable(path: String) -> Bool
   uses net: Network
@@ -261,15 +222,6 @@ fn path_exists(path: String) -> Bool
   process_outcome_admitted(outcome: run_shell_command_capture(command: test_exists_command(path: path), transport: LocalExec))
 }
 
-// THE VMM AND THE JAILER ARE THE LOCUS'S, root-owned and installed beside this binary by the same
-// deploy (gunbc.host.host_effect_realize, the typed microVM controller install fold). The job-user
-// copy under
-// the executor's HOME (gunbc.runner.runner_microvm_host_ready) is never read here, which is what this
-// reference buys: the VMM the controller launches is the locus's, not a binary sitting in the
-// executor's writable HOME. It is NOT a claim that the job user cannot reach the locus -- ghrunner's
-// path-unrestricted sudo install says otherwise on srv1 (gunbc.rung_drop
-// the_job_user_holds_a_path_unrestricted_root_grant), and this is the trusted-workload shakedown
-// that makes no isolation claim, exactly as the guest-image note below states (review 70080).
 type LocusBinaries { firecracker: String, jailer: String }
 
 fn locus_binaries(release_dir: String) -> LocusBinaries {
@@ -279,12 +231,6 @@ fn locus_binaries(release_dir: String) -> LocusBinaries {
   }
 }
 
-// THE GUEST IMAGE SOURCES ARE THE JOB USER'S BUILT IMAGE (gunbc.runner.runner_guest_image, built by the
-// guest_image_converge mode under the executor's HOME) and the cited kernel beside it. STATED
-// RATHER THAN HIDDEN: those files are job-user-writable and the plan copies them into a root-owned
-// jail, so a hostile job on this host could alter the next attempt's guest. This is the trusted-
-// workload shakedown and makes no isolation claim; moving the image into the root-owned locus is
-// the same repair the VMM already had and is named, not done, here.
 type GuestImageSources { kernel: String, rootfs: String }
 
 fn guest_image_sources(spec: RunnerHostSpec) -> GuestImageSources {
@@ -295,13 +241,6 @@ fn guest_image_sources(spec: RunnerHostSpec) -> GuestImageSources {
   }
 }
 
-// ── stage 3: the reservation, re-read from the host CAS ─────────────────────────────────────────
-
-// THE DEMAND, OFFER AND ATTEMPT ARE DERIVED, NOT REMEMBERED (gunbc.runner.runner_microvm_shakedown):
-// the same authority the broker used, so the grant key the CAS carries as the hold owner is one this
-// process re-derives. Only a cell held by exactly this attempt's grant, at the generation read, is
-// observed; a cell still held under the pre-cutover reservation owner is ReservationHeldPreCutover
-// and nothing is planned over it.
 fn observe_reservation(slot: RunnerSlotIdentity) -> RequiredBuildCellObservation
   uses net: Network, fs: Filesystem
 {
@@ -318,20 +257,8 @@ fn observe_reservation(slot: RunnerSlotIdentity) -> RequiredBuildCellObservation
   }
 }
 
-// ── stage 4: the credential ─────────────────────────────────────────────────────────────────────
-
-// THE BINDING IS DERIVED ONLY WHERE THE SEALED RESERVATION SNAPSHOT IS HELD. MicroVmCellBinding is an unsealed union and
-// bind_owned_attempt(owned: true) mints its owned arm from a caller's Bool, so this builder and mint_attempt_credential
-// are admitted only along slot_controller_launch_admitted, which obtains the binding from bind_microvm_to_cell over the
-// RequiredBuildCellSnapshot (the cell's ownership observation) before the mint.
-// The microVM attempt's binding of the shared mint rule (gunbc.runner.runner_jit_mint_binding): its
-// subject is the sealed cell-bound attempt, its group the shakedown group, its signer the
-// controller-custodied key.
 fn attempt_mint_binding(binding: MicroVmCellBinding) -> JitMintBinding admit_callers: [
   decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "mint_attempt_credential"),
-  // The attempt witness executes this mint on the sealed fixture binding (prod gap sweep: the
-  // function was gated to one production caller and run by NOTHING, which is how its closure
-  // broke unnoticed). The witness is the verifying caller the roster admits for it.
   decl_ref(module_path: "test.claim.runner.runner_microvm_attempt_witness", decl_name: "attempt_mint_binding_binds_the_shakedown_lane"),
 ] {
   jit_mint_binding(
@@ -358,17 +285,6 @@ fn mint_attempt_credential(binding: MicroVmCellBinding, state: GitHubAppControlP
   mint_for_binding(binding: attempt_mint_binding(binding: binding), state: state).performance
 }
 
-// ── stage 5: the slot network receipt, read from its durable host path ──────────────────────────
-
-// THE RECEIPT IS READ FROM ITS DURABLE ROOT-OWNED PATH (gunbc.runner.runner_microvm_network
-// runner_microvm_converged_receipt_path), PARSED, AND THE SUBJECT DERIVED FROM THE PARSED VALUE --
-// the consumption gunbc.runner.runner_microvm_network's converged_slot_network_parse_consumer_frontier
-// named. The producer is the administrator-edge observe the network lane owns (parent ruling
-// 2026-09-21: never a job-user-writable file that root believes); until it lands every read here
-// is Unreadable, which refuses the attempt BEFORE the mint rather than quarantining a cell after a
-// run. The brief's network-quarantine arm is reached only once a receipt exists and the readings
-// themselves are Unreadable.
-
 type NetworkSubjectResolution
   = NetworkSubjectResolved { subject: SlotNetworkSanitationSubject }
   | NetworkSubjectRefused { refusal: SlotControllerRefusal }
@@ -385,8 +301,6 @@ fn resolve_network_subject(slot: RunnerSlotIdentity) -> NetworkSubjectResolution
     }
   }
 }
-
-// ── the composition ─────────────────────────────────────────────────────────────────────────────
 
 fn slot_controller(instance: String, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome
   uses net: Network, fs: Filesystem
@@ -439,9 +353,6 @@ fn slot_controller_on_reservation(
   }
 }
 
-// Both the broker and direct controller must admit the current purpose before any JIT mint. THIS FN IS THE MINT'S ENTRY, so it is
-// admitted only from slot_controller_on_reservation, whose microvm_ci_admission gate (withdrawn cell, recovery, executor, purpose,
-// slot/snapshot join) a caller holding a genuine snapshot would otherwise skip.
 fn slot_controller_launch_admitted(slot: RunnerSlotIdentity, snapshot: RequiredBuildCellSnapshot,
   bins: LocusBinaries, image: GuestImageSources, invocation_id: NonEmptyStr) -> SlotControllerOutcome
   uses net: Network, fs: Filesystem
@@ -480,23 +391,6 @@ fn slot_controller_launch_admitted(slot: RunnerSlotIdentity, snapshot: RequiredB
   }
 }
 
-// THE MINT HAPPENS BEFORE THE PLAN, SO A REFUSED PLAN CAN ALREADY HAVE A REGISTRATION BEHIND IT,
-// AND THAT DECIDES WHICH ARM A REFUSAL TAKES (review 69759 found the first cut running the
-// controller only on an authorized plan while its note claimed otherwise). Two facts, two arms:
-//   - the plan refused and the mint DELIVERED a registration (LaunchRefusedJitCredential and
-//     LaunchRefusedPriorResources are exactly the post-mint refusals): run_controller runs anyway,
-//     because its in-flight record carries the registration id and its teardown runs whatever the
-//     launch did -- which for a refused plan is VmmNotPlanned and the stop-and-observe readbacks --
-//     so the registration is RECORDED against the cell rather than lost. What no module does today
-//     is delete the organization registration itself: the JIT registration is ephemeral on GitHub's
-//     side and this lane names it as a residue rather than claiming a reconciliation it does not
-//     perform.
-//   - the plan refused and no registration was delivered (the mint itself refused, or the
-//     authorization refused before the credential was admitted): nothing exists to reconcile, and
-//     the refusal is reported with the host untouched.
-// The identity's credential device path is derived the way the planner derives it -- the jail root
-// for this attempt and the jail's credential path -- so the readback proves absent the path a
-// launch would have used, not a path invented for the refusal.
 fn minted_registration(mint: JitMintPerformance) -> Int? {
   match mint {
     JitMintReceived { delivery: d } =>
@@ -569,8 +463,6 @@ fn slot_controller_launch(
   }
 }
 
-// ── the entry the unit execs, and its receipt ───────────────────────────────────────────────────
-
 fn refusal_text(r: SlotControllerRefusal) -> String {
   match r {
     EnvironmentAbsent { name: n } => join(["EnvironmentAbsent ", n, " -- the unit did not set it, so the controller cannot name its slot or locus"], "")
@@ -623,14 +515,6 @@ fn controller_outcome_label(c: ControllerOutcome) -> String {
   }
 }
 
-// THE EXIT IS ZERO ONLY WHEN THE CONTROLLER RAN AND ITS RECEIPT IS ON DISK. A run that quarantined
-// its cell still exits zero: the unit's job was to run the attempt and settle the cell, and it did.
-// A refusal before the controller exits non-zero with the stage named, so systemd's own failed
-// state is the operator's first signal that no attempt happened. AND A RECEIPT THAT COULD NOT BE
-// WRITTEN IS ITSELF A FAILURE (review 69796: the first cut discarded the write's result): the
-// receipt is the one operator-facing artifact of an incarnation, and Restart=no exists so a
-// refused slot stays refused until someone has read it -- exiting zero over an unwritten receipt
-// would be the fabricated success gunbc.design_argument::fail_closed forbids.
 fn microvm_slot_controller_main() -> ProcessExit
   uses net: Network, fs: Filesystem
 {
@@ -653,10 +537,6 @@ fn microvm_slot_controller_main() -> ProcessExit
   }
 }
 
-// systemd SETS $INVOCATION_ID FOR EVERY SERVICE IT STARTS (systemd.exec(5)): a 128-bit id unique
-// to this unit incarnation. It is the attempt's invocation id -- written to the readiness store
-// before staging, set on the VMM unit's Environment, read back at teardown -- so the whole attempt
-// is keyed on the one identifier systemd itself minted for this process.
 data systemd_invocation_id_env_name: String = "INVOCATION_ID"
 
 fn controller_exit(instance: String, invocation_id: NonEmptyStr, outcome: SlotControllerOutcome) -> ProcessExit
@@ -686,9 +566,6 @@ fn controller_exit_code(instance: String, text: String, outcome: SlotControllerO
   }
 }
 
-// Workspace convergence invokes this entry after the same host, reservation, network and
-// installed-release observations. Only the workload planner and wait callback differ from CI;
-// admission, durable in-flight recording, staging, jailer launch and teardown remain shared.
 fn run_workspace_slot(
   binding: WorkspaceLaunchBinding,
   subject: SlotNetworkSanitationSubject,
@@ -713,8 +590,6 @@ fn run_workspace_slot(
   )
 }
 
-// The controller has already bound this host and allocation. A host-local client needs the
-// invocation-bound guest key exchange; only a gateway client additionally needs forwarding proof.
 fn workspace_observe_admitted_connection(store: FabricStorageBinding, identity: AttemptIdentity, launch: AttemptLaunch, owner: PrincipalRef) -> WorkspaceConnectionReading {
   match workspace_enrolled_ssh_access(owner: owner) {
     Absent => WorkspaceConnectionUnavailable { reason: "workspace owner has no admitted SSH access policy" }
@@ -736,9 +611,6 @@ fn workspace_observe_admitted_connection(store: FabricStorageBinding, identity: 
   }
 }
 
-// The existing installed unit selects a workload from its current durable reservation.
-// A missing workspace never supplies a fabricated runner credential; the original CI path
-// independently re-admits its own hold and GitHub authorities.
 fn slot_controller_dispatch(instance: String, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome {
   match environment_value(name: "CREDENTIALS_DIRECTORY") {
     Absent => slot_controller(instance: instance, release_dir: release_dir, invocation_id: invocation_id)
@@ -755,8 +627,6 @@ fn slot_controller_dispatch(instance: String, release_dir: String, invocation_id
   }
 }
 
-// The reviewed commissioning credential uses the same installed controller and slot unit.
-// Publication is only reached after actual host, runtime, history and sanitation readback.
 fn workspace_slot_dispatch_directive(text: String, instance: String, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome {
   let commissioning = match parse_json_document(s: text) {
     JsonDocumentParsed { value: body } => match json_field_string(obj: body, key: "schema") {
@@ -801,8 +671,6 @@ fn workspace_commissioning_slot_refused(reason: String) -> SlotControllerOutcome
   SlotControllerRefused { refusal: WorkloadAdmissionRefused { detail: concat("commissioning: ", reason) } }
 }
 
-// The directive names its owner; only an enrolled owner's ledger is reread, and the reread
-// ledger -- not the directive -- must carry the planned allocation.
 fn workspace_slot_dispatch_launch(text: String, instance: String, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome {
   match workspace_launch_directive_from_text(text: text) {
     WorkspaceLaunchDirectiveRefused { reason } => workspace_slot_refused(reason: reason)
@@ -836,7 +704,6 @@ fn workspace_slot_refused(reason: String) -> SlotControllerOutcome {
   SlotControllerRefused { refusal: ShapeRefused { detail: reason } }
 }
 
-// Reconcile the deadline even after hold commit; retirement still requires observed sanitation.
 fn workspace_slot_from_ledger(allocation: WorkspaceAllocation, store: FabricStorageBinding, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome {
   match clock_now_probed_at() {
     Absent => workspace_slot_refused(reason: "workspace desired-state clock is unreadable")
@@ -849,9 +716,6 @@ fn workspace_slot_from_ledger(allocation: WorkspaceAllocation, store: FabricStor
   }
 }
 
-// THE HELD CELL, READ IN THE ONE ALLOCATION STORE. The plan records which store it was prepared against
-// (WorkspaceReservationPlan.root, persisted); a plan naming any other store is refused here rather than read at
-// the path it names, so no IO route takes its root from record content.
 fn workspace_observe_held_cell(prepared: WorkspaceReservationPlan, held: WorkspaceReservation) -> RequiredBuildCellObservation {
   let key = fabric_cell_allocation_key(slot: held.slot)
   match fabric_allocation_store(tree: host_state_tree()) {
@@ -901,9 +765,6 @@ fn workspace_slot_from_current_ledger(allocation: WorkspaceAllocation, store: Fa
   }
 }
 
-// WITHDRAWN READINESS IS NOT AN ALLOCATABLE SLOT. A withdrawn cell or host may still be retired --
-// teardown and release only remove a hold -- but it never receives a new workspace incarnation;
-// a reservation on it waits for readiness to be re-established rather than launching over it.
 type WorkspaceSlotRoute
   = WorkspaceSlotRecover { bound: CellBoundAttempt }
   | WorkspaceSlotRetire
@@ -974,8 +835,6 @@ fn workspace_slot_launch_under_exclusion(reservation: WorkspaceReservation, live
   } }
 }
 
-// The root-owned installed controller applies only the durable plan already selected for its unit.
-// The host binding precedes this call; a job-writable interpreter never acquires the privileged hold.
 fn workspace_slot_apply_if_needed(allocation: WorkspaceAllocation, slot: RunnerSlotIdentity, store: FabricStorageBinding, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome {
   match allocation.reservation {
     Present { value: _ } => workspace_slot_from_ledger(allocation: allocation, store: store, release_dir: release_dir, invocation_id: invocation_id)
@@ -1014,26 +873,27 @@ fn workspace_slot_apply_if_needed(allocation: WorkspaceAllocation, slot: RunnerS
 
 fn workspace_settle_controller_outcome(reservation: WorkspaceReservation, store: FabricStorageBinding, outcome: ControllerOutcome) -> SlotControllerOutcome {
   match outcome {
-    ControllerRanAttempt { launch: _, trigger: _, bring_up: _, teardown: completed } =>
-      workspace_settle_teardown_result(reservation: reservation, store: store, outcome: outcome, teardown: completed)
-    ControllerRecovered { teardown: recovered } =>
-      workspace_settle_teardown_result(reservation: reservation, store: store, outcome: outcome, teardown: recovered)
+    ControllerRanAttempt { launch: _, trigger: _, bring_up: _, teardown: completed } => match fabric_allocation_store(tree: host_state_tree()) {
+      FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "teardown completed but the allocation store is unready; reservation remains held")
+      FabricAllocationStoreReady { store: cells } => workspace_settle_teardown_result(reservation: reservation, store: store, cells: cells, outcome: outcome, teardown: completed)
+    }
+    ControllerRecovered { teardown: recovered } => match fabric_allocation_store(tree: host_state_tree()) {
+      FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "teardown completed but the allocation store is unready; reservation remains held")
+      FabricAllocationStoreReady { store: cells } => workspace_settle_teardown_result(reservation: reservation, store: store, cells: cells, outcome: outcome, teardown: recovered)
+    }
     other => SlotControllerRan { outcome: other }
   }
 }
 
-fn workspace_settle_teardown_result(reservation: WorkspaceReservation, store: FabricStorageBinding, outcome: ControllerOutcome, teardown: TeardownRun) -> SlotControllerOutcome {
+fn workspace_settle_teardown_result(reservation: WorkspaceReservation, store: FabricStorageBinding, cells: FabricAllocationStore, outcome: ControllerOutcome, teardown: TeardownRun) -> SlotControllerOutcome {
   match clock_now_probed_at() {
     Absent => workspace_slot_refused(reason: "teardown completed but release clock is unreadable; reservation remains held")
-    Present { value: now } => match fabric_allocation_store(tree: host_state_tree()) {
-    FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "teardown completed but the allocation store is unready; reservation remains held")
-    FabricAllocationStoreReady { store: cells } => match workspace_complete_teardown(store: store, cells: cells,
+    Present { value: now } => match workspace_complete_teardown(store: store, cells: cells,
       reservation: reservation, teardown: teardown, observed_at: now) {
       WorkspaceStoreWritten { allocation: observed } => if (observed.phase == WorkspaceReleased) { SlotControllerRan { outcome: outcome } }
         else { workspace_slot_refused(reason: concat("workspace cleanup remains outstanding: ", observed.reason)) }
       WorkspaceStoreConflict => workspace_slot_refused(reason: "workspace teardown settlement remains unconfirmed; recovery must retain owner quota")
       WorkspaceStoreWriteRefused { reason: _ } => workspace_slot_refused(reason: "workspace teardown settlement remains unconfirmed; recovery must retain owner quota")
-    }
     }
   }
 }
@@ -1054,7 +914,6 @@ fn workspace_slot_recover_released(reservation: WorkspaceReservation, store: Fab
   }
 }
 
-// Withdrawal still goes through in-flight persistence and shared sanitation. The plan starts no VM.
 fn workspace_retire_reserved_slot(reservation: WorkspaceReservation, subject: SlotNetworkSanitationSubject, store: FabricStorageBinding, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome {
   let bins = locus_binaries(release_dir: release_dir)
   match workspace_retirement_identity(reservation: reservation, invocation_id: invocation_id, firecracker_binary: bins.firecracker) {
@@ -1065,8 +924,6 @@ fn workspace_retire_reserved_slot(reservation: WorkspaceReservation, subject: Sl
   }
 }
 
-// Read-only qualification entry over the same host and network authorities the controller uses.
-// It creates no readiness, journal, reservation or runtime state. A failed observation is named.
 fn workspace_initial_sanitation_observe_wet(instance: String) -> ProcessExit {
   match slot_of_instance(instance: instance) {
     Absent => exit_failure(reason: "initial sanitation instance is not a fabric member")

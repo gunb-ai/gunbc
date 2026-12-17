@@ -1,7 +1,49 @@
 module gunbc.fleet.fleet_plan_artifact_location
-import std.types { String }
 
-data fleet_converge_plan_artifact_dir: String = "/tmp/fleet-converge-plan"
+import std.types { String, NonEmptyStr, List }
+import std.optional { Optional, Present, Absent }
+import std.algebra { trim }
+import extdeps.shell
 
-data fleet_reviewed_plan_path: String = "/tmp/fleet-converge-plan/plan.txt"
-data fleet_reviewed_apply_path: String = "/tmp/fleet-converge-plan/apply.sh"
+data fleet_converge_plan_artifact_dir_env: NonEmptyStr = "GUNBC_FLEET_CONVERGE_PLAN_ARTIFACT_DIR"
+
+type FleetConvergePlanArtifactDirResolution
+  = Resolved { dir: String }
+  | EnvAbsent { env_name: String }
+  | EnvEmpty { env_name: String }
+
+fn fleet_converge_plan_artifact_dir_decision(
+  env_value: Optional<String>,
+) -> FleetConvergePlanArtifactDirResolution {
+  match env_value {
+    Absent => EnvAbsent { env_name: fleet_converge_plan_artifact_dir_env as String }
+    Present { value: raw } =>
+      if trim(s: raw) == "" {
+        EnvEmpty { env_name: fleet_converge_plan_artifact_dir_env as String }
+      } else {
+        Resolved { dir: raw }
+      }
+  }
+}
+
+fn resolve_fleet_converge_plan_artifact_dir() -> FleetConvergePlanArtifactDirResolution {
+  fleet_converge_plan_artifact_dir_decision(
+    env_value: shell.Env.Get(name: fleet_converge_plan_artifact_dir_env).value,
+  )
+}
+
+data fleet_converge_plan_verdict_file_name: String = "serve_entry_verdict.json"
+data fleet_converge_plan_body_file_name: String = "plan.txt"
+data fleet_converge_plan_apply_shell_file_name: String = "apply.sh"
+data fleet_converge_plan_baseline_hex_file_name: String = "observed_baseline.hex"
+data fleet_converge_plan_content_hash_file_name: String = "plan_content.hex"
+data fleet_converge_plan_subject_host_file_name: String = "subject_host.txt"
+data fleet_converge_plan_generation_file_name: String = "plan_generation.txt"
+data fleet_converge_plan_prior_generation_file_name: String = "prior_generation.txt"
+data fleet_converge_plan_member_set_fp_file_name: String = "subject_member_set.txt"
+data fleet_converge_plan_subject_scope_file_name: String = "subject_scope.txt"
+data fleet_converge_plan_receipt_file_name: String = "plan_receipt.json"
+
+fn fleet_converge_plan_artifact_file_path(dir: String, file_name: String) -> String {
+  join([dir, "/", file_name], "")
+}

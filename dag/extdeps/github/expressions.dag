@@ -88,12 +88,6 @@ type Expression
   | NumberLiteral { text: String }
   | FilteredContextAccess { context: ExpressionContext, path: List<FilterSegment> }
 
-// THE OBJECT FILTER IS A SEGMENT KIND, NOT A KEY. github_expression_operators_authority lists
-// `*` ("object filter") beside `.` and `[ ]`; its example is `fruits.*.name`. A `*` spelled as a
-// plain key would be the same text as the literal key `['*']`, which reads a property named `*`
-// and not a filter, so the filter is its own constructor and an ordinary ContextAccess path can
-// never mean one. A path holding any filter is FilteredContextAccess; one holding none is always
-// ContextAccess, so no existing consumer's reading of a plain path moves.
 type FilterSegment
   = FilterKey { name: String }
   | FilterAll
@@ -102,9 +96,6 @@ type TemplateSegment
   = LiteralText { text: String }
   | Interpolation { expression: Expression }
 
-// A step's `outcome` in the steps context: success, failure, cancelled or skipped, the result before
-// continue-on-error is applied (its `conclusion` is the result after). docs.github.com/en/actions/
-// writing-workflows/choosing-what-your-workflow-does/accessing-contextual-information-about-workflow-runs#steps-context
 type StepContextOutcome
   = StepOutcomeSuccess
   | StepOutcomeFailure
@@ -120,7 +111,6 @@ fn step_context_outcome_wire(outcome: StepContextOutcome) -> String {
   }
 }
 
-// `steps.<step_id>.outcome == '<outcome>'`.
 fn step_outcome_is(step_id: String, outcome: StepContextOutcome) -> Expression {
   Equals {
     left: ContextAccess { context: Steps, path: [step_id, "outcome"] },
@@ -220,40 +210,6 @@ data default_expression_spellings: ExpressionSpellings = {
   null_literal: "null",
 }
 
-// THIS WRITER HAS A CANONICAL SPELLING FOR PATH SEGMENTS, AND THE CHOICE IS OURS RATHER THAN
-// THE GRAMMAR'S.
-//
-// The cited authority (docs.github.com, this module's anchor) admits two forms for reaching a
-// property: index notation `['name']`, and property dereference `.name`. Its rule for the second
-// is quoted rather than paraphrased, because an earlier revision of this comment paraphrased it
-// wrongly: "In order to use property dereference syntax, the property name must start with a
-// letter or `_` and contain only alphanumeric characters, `-`, or `_`."
-//
-// SO A HYPHEN IS ADMITTED BY THE DOT FORM, AND AN EARLIER REVISION OF THIS COMMENT SAID THE
-// OPPOSITE. It read that `-` is the subtraction operator, that `needs.a-b.result` "does not name
-// a property at all", and that it evaluates to the empty string. THAT IS FALSE and it was never
-// measured -- it was asserted from recall by one session, deferred to by another, and written
-// into an authority where a reader would have taken it as established. It is corrected in place
-// rather than deleted, because the correction is the more useful record: the two of us AGREEING
-// was produced by deference, not by evidence, and an agreement whose generator is deference is
-// not corroboration.
-//
-// WHAT THE POLICY ACTUALLY IS: index notation for anything outside the narrow dereference
-// production, dot notation otherwise. That is a claim about US, not about GitHub. It is chosen
-// because index notation is explicit, reaches ARBITRARY keys uniformly, and does not depend on
-// the narrower production at all -- so a segment this writer has never seen before cannot be
-// rendered into a form the consumer might read as an operator expression. Both forms are valid
-// for the segments we emit today; this one stays valid for the segments we do not.
-//
-// WHY IT IS MODELED HERE AND NOT AT A CALL SITE. The production is a fact about the upstream
-// language, so a consumer hand-spelling `['...']` for its own case would be a second account of
-// the grammar (gunbc.design_argument::single_authority). Choosing the form from the SEGMENT means a caller cannot spell it
-// wrong -- construction rather than a rule callers must remember (gunbc.design_argument::fail_closed).
-//
-// THE PREDICATE IS NARROWER THAN THE PRODUCTION, DELIBERATELY, and its name says which question
-// it answers. `path_segment_takes_dot_form` is THIS WRITER'S canonical choice; it is not
-// `path_segment_is_valid_with_a_dot`, which would be a different function with `-` admitted. A
-// reader who confuses the two will conclude GitHub rejects something GitHub accepts.
 fn dot_form_code_point(c: Int) -> Bool {
   (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c == 95)
 }
@@ -262,12 +218,6 @@ fn dot_form_leading_code_point(c: Int) -> Bool {
   (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c == 95)
 }
 
-// THE START CHARACTER IS A SEPARATE RULE FROM THE REST, AND THAT SHAPE IS THE UPSTREAM
-// PRODUCTION'S, NOT A CONVENIENCE. The cited sentence says the name must START WITH a letter or
-// `_` and then CONTAIN ONLY the wider set, so `0a` is excluded by the start rule while every one
-// of its characters is individually admitted. Folding the two into one alphabet would admit it,
-// and this is the one place where the predicate and the production agree exactly rather than the
-// predicate being the narrower canonical choice.
 fn path_segment_takes_dot_form(segment: String) -> Bool {
   match segment.chars().first() {
     Absent => false
@@ -340,17 +290,6 @@ fn serialize_expression_with(expression: Expression, sp: ExpressionSpellings) ->
   }
 }
 
-// OPERATOR PRECEDENCE IS THE UPSTREAM GRAMMAR'S, AND THE TREE CARRIES GROUPING THAT TEXT MUST
-// RE-STATE. github_expression_operators_authority lists the operators in precedence order:
-// comparison (==, !=) binds tighter than &&, which binds tighter than ||. A tree whose LogicalAnd
-// holds a LogicalOr operand means (a || b) && c; rendering it bare as `a || b && c` reads back as
-// a || (b && c) -- a different expression under the same tree. So an operand whose own operator
-// binds LOOSER than its parent's is wrapped in a group; nothing else is, so every tree that never
-// nested a looser operator under a tighter one renders byte-for-byte as before. The tree needs no
-// Group node: grouping is determined by the tree's shape, and a second representation of it would
-// let the two disagree.
-// `!` is the unary operator that binds tighter than comparison in the same operator list, so its
-// operand is grouped unless it is an atom (`!cancelled()`, `!(a == b)`).
 type ExpressionPrecedence = OrPrecedence | AndPrecedence | ComparisonPrecedence | NotPrecedence | AtomPrecedence
 
 fn expression_precedence_rank(p: ExpressionPrecedence) -> Int {
@@ -456,22 +395,6 @@ fn function_from_name(name: String) -> ExpressionFunction? {
   })
 }
 
-// THE PARSER IS A TOKENIZER PLUS A PRECEDENCE PARSER OVER THE UPSTREAM GRAMMAR, READ FROM THE SAME
-// ExpressionSpellings ROWS THE WRITER USES (gunbc.design_argument::closed_grounded_substrate: one grammar, both directions).
-//
-// Upstream (github_expression_operators_authority, "Operators") tabulates, tightest first: logical
-// grouping `( )`, index `[ ]`, property dereference `.`, `!`, `<` `<=` `>` `>=` `==` `!=`, `&&`,
-// `||`. Comparison operators share one level and associate left, as `&&` and `||` do. Literals
-// (same page, "Literals"): `true`, `false`, `null`, "any number format supported by JSON", and
-// strings in single quotes with `''` as the escape; "wrapping with double quotes (`"`) will throw
-// an error", so a double quote is not a token here and the input is refused. Whitespace between
-// tokens is insignificant. The page states no case rule for context or property names (it says
-// only that string COMPARISON and contains/startsWith/endsWith ignore case), so names are matched
-// exactly, as before; this module does not invent a case-folding the cited page does not state.
-//
-// WHAT IS REFUSED, AS A TYPED Absent AND NEVER A PARTIAL PARSE: any unrecognized character, an
-// unterminated string, unbalanced grouping, trailing tokens, a numeric or expression index
-// (`a[0]`, `a[b.c]`), `[*]`, a dot followed by a non-name, an unknown context or function.
 type ExpressionToken
   = TokName { text: String }
   | TokString { value: String }
@@ -556,8 +479,6 @@ fn is_space_code(c: Int) -> Bool {
   c == 32 || c == 9 || c == 10 || c == 13
 }
 
-// A spelling that begins with a letter (a word operator) only matches as a whole word; a symbolic
-// one matches wherever it starts.
 fn punct_row_matches(rest: String, row: PunctRow, allow_words: Bool) -> Bool {
   let w = string_length(s: row.spelling)
   if w == 0 || !starts_with(s: rest, prefix: row.spelling) {
@@ -636,8 +557,6 @@ fn decimal_mantissa_admitted(text: String) -> Bool {
   }
 }
 
-// The cited page: "any number format supported by JSON", and its examples add hexadecimal.
-// Admitted: `-?(0[xX]hex+ | digits(.digits)?([eE][+-]?digits)?)`.
 fn number_text_admitted(text: String) -> Bool {
   let body = if starts_with(s: text, prefix: "-") { substring(s: text, start: 1, end: string_length(s: text)) } else { text }
   if starts_with(s: body, prefix: "0x") || starts_with(s: body, prefix: "0X") {
@@ -661,7 +580,6 @@ fn number_text_admitted(text: String) -> Bool {
   }
 }
 
-// Single-quoted string with `''` as the escape for one quote; none other.
 fn scan_string_body(s: String, j: Int, n: Int, q: String, acc: String) -> StringScan? {
   let qw = string_length(s: q)
   if j >= n {
@@ -734,7 +652,6 @@ type ParsedPath {
   rest: List<ExpressionToken>
 }
 
-// The keys of a path that holds no `*` filter; a path with one has no plain reading: Absent.
 fn plain_path_keys(path: List<FilterSegment>) -> List<String>? {
   match path.first() {
     Absent => Present { value: [] }
@@ -964,8 +881,6 @@ fn ingest_expression(src: String) -> Expression? {
   ingest_expression_with(src: src, sp: default_expression_spellings)
 }
 
-// Index of the closing delimiter at or after j that lies outside every string literal, so a
-// `}}` inside a quoted string does not close the interpolation. No close: Absent.
 fn find_interpolation_close(s: String, j: Int, n: Int, close: String, q: String) -> Int? {
   if j >= n {
     none
@@ -988,8 +903,6 @@ fn literal_segments(text: String) -> List<TemplateSegment> {
   if text == "" { [] } else { [ LiteralText { text: text } ] }
 }
 
-// The delimiters are upstream's bare `${{` and `}}`: the spaces a writer puts inside them are
-// whitespace the tokenizer skips, not part of the delimiter. A `${{` with no close is Absent.
 fn ingest_segments_from(s: String, i: Int, n: Int, sp: ExpressionSpellings, open: String, close: String, acc: List<TemplateSegment>) -> List<TemplateSegment>? {
   let parts = split(s: substring(s: s, start: i, end: n), delimiter: open)
   let lead = match parts.first() {
@@ -1146,47 +1059,11 @@ fn template_uses_context(template: ExpressionTemplate, target: ExpressionContext
   })
 }
 
-// LogicalAnd and Equals were added because a consumer needed to LOWER a job condition rather than
-// concatenate one (review 49400 on gunbc#7903: the falsifier alert's trust-wall condition was being
-// built by nested concat of raw expression text — a foreign-language executable string in normal
-// form, authored outside the module that owns that language, in the very change that declares that
-// class as residue to shrink). Both are ordinary GitHub Actions expression syntax
-// (docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/evaluate-expressions-in-workflows-and-actions#operators,
-// read 2026-08-06), so this models what upstream already has.
-//
-// NO GROUPING CONSTRUCT WAS ADDED, AND THAT IS THE LOAD-BEARING DECISION. GitHub binds && tighter
-// than ||, so an Or nested under an And needs parentheses to keep its meaning, and the first
-// attempt here made LogicalOr parenthesize unconditionally. review 49430 refused it, correctly and
-// on the strongest possible ground: this module is READ IN BOTH DIRECTIONS — parse_expression_with
-// is the inverse of serialize_expression_with — and the change added a construct to emission that
-// ingest could not read, so `(a || b)` serialized out and would not parse back. That is precisely
-// the one-grammar-both-directions invariant gunbc.design_argument::closed_grounded_substrate states, broken by editing one direction
-// alone. Three round-trip witnesses and an emission golden would have caught it; they were not run,
-// and the earlier claim on the PR that they had been was wrong.
-//
-// So emission is UNCHANGED from before this row, and the precedence hazard is answered where it
-// actually arises — at the authoring site, by choosing a shape that needs no grouping.
-// gunbc.falsifier_alert_admission builds its condition in DISTRIBUTED form, `A && B && s || A && B
-// && d`, which under GitHub's own precedence already parses as the intended `(A && B && s) || (A &&
-// B && d)`. Adding parentheses to this grammar remains legitimate future work, but it is a change
-// to BOTH directions plus the goldens that pin them, not a serializer edit.
-//
-// ASYMMETRY CLOSED: parse_expression_with now reads the full documented grammar (the ingest
-// direction of the same ExpressionSpellings rows the serializer writes): &&, ||, comparisons, !,
-// parentheses, literals, calls and context paths. Parentheses are ingest-only; the serializer
-// still emits a grouping-free spelling, so a right-nested tree reads back left-associated.
-
 fn any_template_accesses_runner_var_via_env(templates: List<ExpressionTemplate>) -> Bool {
   fold(templates, init: false, f: (acc, template) =>
     acc || template_accesses_runner_var_via_env(template: template))
 }
 
-// GITHUB ACTIONS TRUTHINESS (github_expression_operators_authority, operators): the falsy
-// values are the boolean false, the numbers 0 and -0, empty string, and null. Non-empty strings
-// are truthy, including the strings "false" and "0" — `${{ 'false' && 'x' }}` is `'x'`. This
-// evaluator is string-only; Equals/NotEquals encode a boolean false as the empty string, so
-// treating the string "false" as falsy would invent a string-typed boolean GitHub does not have.
-// format() substitution is github_expression_format_authority `format` with replaceValue0 as `{0}`.
 fn gha_value_is_truthy(s: String) -> Bool {
   s != ""
 }

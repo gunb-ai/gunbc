@@ -221,49 +221,6 @@ import gunbc.runner.runner_host_grants { bootstrap_principal_is_not_the_grantee,
 import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
 import gunbc.generated_artifact { RunnerHostSudoersArtifact, artifact_path }
 
-// THE HOST FILES A RUNNER HOST MUST CARRY FOR ITS SLOTS TO BE TORN DOWN WHOLE, CONVERGED OVER THE
-// FLEET EDGE AS THE HOST'S ADMINISTRATOR.
-//
-// WHAT IT FIXES, MEASURED. apt-daily-upgrade installs security updates every morning; when one of them
-// replaces a library a runner maps (libc6 on 2026-09-11), needrestart runs `systemctl restart` over
-// every actions-runner@ unit. The live unit is `KillMode=process`, so the restart kills the listener
-// and nothing else: srv1's journal records `Unit process ... (Runner.Worker) remains running after unit
-// stopped` for the in-flight job's worker, claim_executor and gunbc, then `Found left-over process ...
-// Ignoring`, and thirteen seconds later a new listener takes a new job into the SAME _work directory.
-// The two jobs then delete each other's toolchain and checkout and share one slot's memory ceiling --
-// the vanished rustc, registry sources and toolchain components the CI floor reported that morning.
-// srv1's dpkg log shows needrestart restarting runner units on ten separate days since June.
-//
-// TEARDOWN AND NEEDRESTART STILL REACH THE FLEET WHEN DEPRIV CANNOT. Those two files are the orphan
-// class; neither is sufficient alone, and neither depends on the job-user docker uid. Depriv is a
-// per-file refusal while runner_job_user_xdg_runtime_uid is TranscribedUncited: it is withheld
-// (counted, not written) so live depriv.conf is not overwritten from a bet. The fragment waits
-// with it: installing the unit file without a modeled depriv drop-in would be correct only on
-// hosts that still happen to carry a hand-placed depriv.conf. Fragment User= is still
-// deploy.runner_user, not root, when the figure is CitedToAuthority and both files land.
-//
-// WHO WRITES, AND WHY NOT THE CI JOB USER. Both files are evaluated by root: systemd merges the drop-in
-// and needrestart `eval`s its conf.d snippet as Perl. A sudo grant letting the fleet-converge job user
-// install them would let every CI job on the host, pull requests included, stage its own content and
-// become root. So the writes run over the fleet SSH edge as the declared administrator principal
-// (gunbc.fleet.fleet_bootstrap_principal executor_bootstrap_principal), and the job user gains no grant.
-//
-// NOTHING HERE RESTARTS A SLOT. The drop-in takes effect at daemon-reload for every loaded unit, and a
-// running job keeps running; the next stop of that slot, from any source, reaches the whole cgroup.
-//
-// EVERY DECISION IS DERIVED FROM WHAT THE HOST REPORTS, NOT FROM WHAT THIS RUN DID, so a run that stops
-// partway is finished by the next one. Whether a reload is owed is the manager's own NeedDaemonReload,
-// not "this invocation wrote a file" -- the latter is false on the retry after a reload failed, which
-// would leave the bytes right and the manager stale forever. Whether the teardown holds is read from
-// EVERY slot unit, desired or merely loaded, not from a representative one. And a file is only left in
-// place when its bytes AND its ownership are right: root evaluates both files, so an identical file a
-// CI user could rewrite is not converged.
-
-// EACH DECLARED FILE CARRIES THE FileTreeScope THAT AUTHORIZES ITS WRITES, as its own field: one scope
-// per file, exactly as gunbc.fleet.site_pxe_edge_converge seals a per-file scope and
-// gunbc.host.host_primary_network_apply seals its staged files against the named primary_network_netplan_run_scope.
-// The file's scope is also its ancestor floor: the root-only ancestor probe starts at that scope's root,
-// so a file in one tree is never judged against another tree's directories.
 type FleetHostFileDesired {
   subject: NonEmptyStr
   path: FilePath
@@ -282,20 +239,10 @@ type RunnerHostFileDesiredPopulation
   = RunnerHostFilesDesired { files: List<FleetHostFileDesired>, withheld: List<RunnerHostFileWithheld> }
   | RunnerHostFilesDesiredRefused { cause: NonEmptyStr }
 
-// THE SCOPE THE HOST'S /etc FILES CARRY: the unit drop-ins, the depriv pair, the sudoers install, the
-// network and reader rows. It is no longer the whole of what the converge may write -- each file is
-// sealed against its OWN scope field -- but every /etc row names this one, so the /etc hosts' admitted
-// set is unchanged, and a write outside a row's own tree still refuses at admission.
 data fleet_host_file_scope: FileTreeScope = FileTreeScope { root_path: "/etc" as NonEmptyStr }
 
 data runner_needrestart_conf_d_stem: NonEmptyStr = "50-gunbc-actions-runner" as NonEmptyStr
 
-// THE SLOT'S CPU CEILING, AS THE DROP-IN THE CONVERGE OWNS. 60-fleet-cpu.conf is the managed name
-// (gunbc.host.host_converge gunbc_runner_per_slot_cpu_dropin_path), and its one value is the per-slot
-// quota gunbc.ci.ci_runner_placement host_cpu_allocation derives for this host -- the same field the
-// unit's CARGO_BUILD_JOBS binds to. Writing it here replaces whatever occupies that path, including
-// a hand-placed copy, so the path cannot be left as orphan drift. It does not depend on the job
-// user's uid, so it reaches a host whose uid read failed.
 type RunnerSlotCpuDesired
   = SlotCpuDesired { per_slot: HardwareThreadCount, file: FleetHostFileDesired }
   | SlotCpuRefused { cause: NonEmptyStr }
@@ -371,11 +318,6 @@ fn runner_host_depriv_file(depriv: String) -> FleetHostFileDesired {
   }
 }
 
-// A DEPLOY SLOT'S ROLE DROP-IN IS A FILE OF THE POPULATION, one per deploy slot of the host, delivered
-// by the same converge and read back by the same byte comparison as the template drop-ins. A host
-// with no deploy slot owes none. A refused rendering is WITHHELD with its own cause and never skipped,
-// and what remains is delivered: the slot then keeps whatever drop-in it has, and its tenancy
-// reading (gunbc.ci.deploy_slot_tenancy deploy_slot_observed_tenancy) says what it runs as.
 fn runner_host_slot_role_file(spec: RunnerHostSpec, slot: RunnerSlotIdentity) -> FleetHostFileDesired? {
   match runner_unit_slot_role_dropin_text(spec: spec, slot: slot) {
     Absent => Absent
@@ -400,17 +342,10 @@ fn runner_host_slot_role_withheld(spec: RunnerHostSpec, slot: RunnerSlotIdentity
   }
 }
 
-// ── Every managed drop-in loads its own keys ─────────────────────────────────────────────────────
-
 fn runner_host_path_is_unit_dropin(path: String) -> Bool { ends_with(s: path_parent(path: path), suffix: ".service.d") }
 
 fn runner_host_path_is_template_dropin(path: String) -> Bool { string_contains(s: path_parent(path: path), pattern: "@.service.d") }
 
-// THE GUARD ON A MANAGED DROP-IN: the loaded drop-ins of the host's desired units are read, and the file is
-// refused if a loaded drop-in that does not sort before it sets one of its keys (read_dropin_override_over).
-// A template drop-in exempts the converge's own INSTANCE drop-ins, whose purpose is to override it for one
-// unit; whether they sort after it is a claim over the managed population, not a runtime finding. A file
-// that is not a unit drop-in is not guarded.
 fn runner_host_dropin_guard_over(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, file: FleetHostFileDesired, managed: List<FleetHostFileDesired>) -> DropinOverrideReading? {
   let path = file.path as String
   if !runner_host_path_is_unit_dropin(path: path) { none } else {
@@ -421,8 +356,6 @@ fn runner_host_dropin_guard_over(subject: RunnerHostFileSubject, context: FleetS
   }
 }
 
-// A REFUSED GUARD IS A REFUSED PLAN: the file is not written or left as settled, so the run does not
-// reload or actuate on a drop-in whose keys would not load.
 fn runner_host_file_result_guarded(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, mode: FleetHostFileConvergeMode, privilege: FleetHostPrivilegeStanding, file: FleetHostFileDesired, managed: List<FleetHostFileDesired>) -> FleetHostFileResult {
   let planned = plan_fleet_host_file(subject: fleet_subject_of(s: subject), context: context, file: file)
   let guarded = match runner_host_dropin_guard_over(subject: subject, context: context, file: file, managed: managed) {
@@ -436,17 +369,6 @@ fn runner_host_file_result_guarded(subject: RunnerHostFileSubject, context: Flee
   fleet_host_file_result_of_planned(subject: fleet_subject_of(s: subject), context: context, mode: mode, privilege: privilege, planned: guarded)
 }
 
-// ── A renamed managed drop-in retires its old name ───────────────────────────────────────────────
-
-// THE ROLE DROP-IN'S SUPERSEDED NAME (gunbc.runner.runner_unit_file
-// runner_unit_slot_role_superseded_dropin_file_name) is a file this converge placed and now removes, so a host
-// never keeps a second copy of a role that loses to the template. Absent is the converged state; present is
-// removed as root and read again, and only a re-read that finds it gone settles. The observation and the
-// removal are the retired-path rule the unit residue uses (retired_path_standing_over,
-// retired_file_removal_leg). It is not a RetiredHostResidue row because that shape retires a UNIT -- it stops
-// and disables it -- and the unit here is the live deploy slot whose old drop-in alone is retired.
-// DISSOLUTION: srv1 is the only host that ever carried the old name; once a converge of every host with a
-// deploy slot reads it absent, runner_unit_slot_role_superseded_dropin_file_name and this step are deleted.
 type SupersededDropinResult
   = SupersededDropinAbsent { path: String }
   | SupersededDropinRemoved { path: String }
@@ -457,22 +379,10 @@ fn runner_host_superseded_dropin_paths(host: HostIdentity) -> List<String> {
   map(filter(deploy_slot_identities, s => (s.host as String) == (host as String)), s => runner_unit_slot_role_superseded_dropin_path(slot: s) as String)
 }
 
-// THE SET-PROPERTY SHADOWS OF THE CAPS THIS CONVERGE OWNS retire by the same rule. `systemctl set-property`
-// on a runner unit (the root-era caps of 2026-08-11) leaves 50-<Property>.conf under the unit's .d in
-// /etc/systemd/system.control or /run/systemd/system.control, and those directories outrank the
-// template's cap drop-ins, so a shadow of a cap property is a second writer of that cap. This converge is
-// the runner-unit drop-ins' one writer, so it removes exactly those files for its desired units and the
-// properties its cap members set (gunbc.host.host_axis_caps control_shadow_residue_paths,
-// runner_slot_cap_properties) -- never the unit's other drop-ins, which `systemctl revert` would take
-// (gunbc.recurring_failure_mode a_residue_teardown_removes_every_dropin_of_the_unit_it_names).
 fn runner_host_control_shadow_paths(subject: RunnerHostFileSubject) -> List<String> {
   flat_map(subject.desired_units, u => map(control_shadow_residue_paths(unit: u, properties: runner_slot_cap_properties()), p => p as String))
 }
 
-// A SHADOW IS REMOVED ONLY OVER SETTLED CAPS. Removing a set-property shadow exposes the template's cap
-// drop-ins; while the cap phase has not settled them (reload_barred), that could raise a slot's effective
-// caps to bytes nobody admitted, so an apply refuses the path instead of removing it, and an observe-only
-// run reads it as usual.
 fn retire_control_shadow_over(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, mode: FleetHostFileConvergeMode, privilege: FleetHostPrivilegeStanding, caps_settled: Bool, path: String) -> SupersededDropinResult {
   match mode {
     FleetHostFilesObserveOnly => retire_superseded_dropin_over(subject: subject, context: context, mode: mode, privilege: privilege, path: path)
@@ -578,15 +488,6 @@ fn runner_host_slot_role_withheld_files(host: HostIdentity) -> List<RunnerHostFi
   }
 }
 
-// THE SUDOERS DROP-IN IS THE RENDERED ARTIFACT'S BYTES, FROM THE ONE PRODUCER OF THEM. The content is
-// gunbc.runner.runner_host_grants runner_host_sudoers_body -- the same fold
-// tier_o_artifact_emit consumes, that decides, per host, between runner_host_sudoers_content and the refused-width variant, and the
-// one the drift watch compares the committed file with -- so what lands on the host is what is
-// committed, never a second rendering. It is installed by the ADMINISTRATOR, which holds its own
-// root through the bootstrap edge and so does not need the grants this file confers (the grantee
-// cannot install its own grant). Only the rendered lines are written: 0440 root-owned, validated by
-// visudo on the staging path before the rename, and read back byte-for-byte by the converge.
-// A host whose body cannot be rendered is WITHHELD with the producer's own cause, not skipped.
 type RunnerHostSudoersDesired
   = SudoersFileDesired { file: FleetHostFileDesired }
   | SudoersFileWithheld { withheld: RunnerHostFileWithheld }
@@ -625,11 +526,6 @@ fn runner_host_files_with_optional_depriv(
     Absent => tail
     Present { value: text } =>
       match wrapper {
-        // THE WRITER AND ITS WRAPPER TRAVEL TOGETHER: the wrapper is what the unit's ExecStart
-        // runs, so the same convergence that delivers the fragment and the depriv drop-in (whose
-        // capability pair the wrapper's uid drop needs) delivers it, before any actuation. A host
-        // whose spec does not name the gunbc listener principal keeps the ctrl-installed script
-        // for now -- the integration concern homed at runner_lifecycle_jit_wrapper_path.
         Absent => concat([runner_host_fragment_file(fragment: fragment), runner_host_depriv_file(depriv: text)], tail)
         Present { value: script } =>
           concat(
@@ -644,18 +540,11 @@ fn runner_host_files_with_optional_depriv(
   }
 }
 
-// THE THREE ANSWERS THE CONVERGE CAN GIVE ABOUT THE WRAPPER, typed at the boundary that decides
-// them: skip (the host's listener principal is the legacy one -- a modeled deferral, closed by the
-// per-host cutover), write (the renderer produced a script), blocked (the renderer refused, with its
-// cause). Only the middle arm reaches the writer.
 type RunnerHostJitWrapper
   = RunnerHostJitWrapperSkip
   | RunnerHostJitWrapperWrite { script: String }
   | RunnerHostJitWrapperBlocked { cause: String }
 
-// THE WRAPPER FILE ENTRY: installed where runner_lifecycle_jit_wrapper_path models it, mode 0755
-// (the unit's user, neither the root owner nor a special group, must execute it), content rendered
-// by the same module that renders the template whose environment it reads.
 fn runner_host_jit_wrapper_file(script: String) -> FleetHostFileDesired {
   FleetHostFileDesired {
     subject: "runner-jit-wrapper" as NonEmptyStr,
@@ -667,18 +556,6 @@ fn runner_host_jit_wrapper_file(script: String) -> FleetHostFileDesired {
   }
 }
 
-// A REFUSED WIDTH IS NOT AN UNMODELED HOST, AND CARRYING ITS CAUSE IS THE WHOLE POINT.
-//
-// `runner_host_deploy_for` answers three ways and this fold reads all three. srv2 IS modeled --
-// address, principals and app are all declared -- and what refuses is its admitted runner width, so
-// the refused arm and the unmodeled arm answer different questions: a reader told "no runner deploy
-// row" would go looking for a missing declaration that is present. The width refusal's own cause
-// travels into the desired-population refusal unedited, rather than being restated here.
-//
-// THIS BLOCK SITS ON THE DECLARATION BECAUSE DESIGN gunbc.design_argument::source_annotations ADMITS NOTHING ELSE. It was first
-// written inside the match arm it describes, which the parse phase refuses -- "source annotation
-// sits inside a declaration body" -- and that refusal is the same one gunbc#8976 hit.
-// THE CPU DROP-IN JOINS EVERY ADMITTED POPULATION, uid read or not; a refused population stays refused.
 fn runner_host_file_desired_population_from_uid_reading(
   host: HostIdentity,
   reading: RunnerJobUserUidReading,
@@ -706,9 +583,6 @@ fn runner_host_file_desired_population_from_uid_reading(
   }
 }
 
-// THE UNIT FRAGMENT IS DELIVERED, AND THEREFORE ITS ENVIRONMENT IS OWED, EXACTLY WHEN THE POPULATION
-// CARRIES IT. Where the job user's uid could not be read the fragment is withheld, the host keeps
-// whatever unit it already runs, and the slot environment is reported rather than judged.
 fn runner_host_files_deliver_fragment(files: List<FleetHostFileDesired>) -> Bool {
   any(files, f => (f.path as String) == (runner_unit_system_path as String))
 }
@@ -758,11 +632,6 @@ fn runner_host_unit_files_desired(
                       },
                     ],
                   }
-                // THE WRAPPER RENDERING TRAVELS TYPED: a refused render REFUSES this pass. Writing
-                // the refusal marker at 0755 over a working wrapper -- which the old untyped seam
-                // did -- crash-loops every slot on the next actuation while the converge reports
-                // converged. Skipping is a modeled arm: hosts whose listener principal is the legacy
-                // root one keep the ctrl-installed script until their B3d cutover.
                 RunnerUnitText { text: depriv } =>
                   let wrapper =
                     if !runner_jit_wrapper_applies(unit_user: d.unit_user) {
@@ -805,20 +674,11 @@ fn runner_host_unit_files_desired(
   }
 }
 
-// ── The subject host ─────────────────────────────────────────────────────────────────────────────
-
-// A FLEET HOST WITH DECLARED FILE ROWS: the host and the SSH target its administrator is reached at. The
-// file core -- the privilege probe, the plan, the write and the mode readback -- reads nothing else, so it
-// takes this subject and serves any fleet host whose rows are declared, runner or not. Its first
-// non-runner consumer is a declared frontier: the BMC export host's reader rows, which has no runner slot
-// (the second change of the boot medium reader route, work item adhoc-0abea207-7ec).
 type FleetHostFileSubject {
   host: HostIdentity
   target: SshTarget
 }
 
-// A RUNNER HOST IS A FLEET HOST WITH SLOT ROWS: the units its slot phases (caps, actuations, retirement)
-// act on, beside the host and target the file core reads.
 type RunnerHostFileSubject {
   host: HostIdentity
   target: SshTarget
@@ -836,9 +696,6 @@ type RunnerHostFileSubjectAdmission
   = RunnerHostFileSubjectAdmitted { subject: RunnerHostFileSubject }
   | RunnerHostFileSubjectRefused { cause: String }
 
-// A host with no runner deploy row has no slots to protect and no declared administrator, and a host
-// whose deploy row names no desired slot has no unit the teardown could be verified on; both refuse
-// rather than converging files nothing would consume.
 fn runner_host_file_subject(host: HostIdentity) -> RunnerHostFileSubjectAdmission {
   match runner_host_deploy_for(host: host) {
     RunnerHostDeployUnmodeled { host: h } =>
@@ -876,27 +733,6 @@ fn runner_host_file_subject(host: HostIdentity) -> RunnerHostFileSubjectAdmissio
   }
 }
 
-// A HOST WHOSE RETIREMENT OBLIGATION IS NOT DERIVABLE GETS NO SUBJECT, because retired_units is
-// what this module tells the host to tear down. `required_retirees_for_host` answers
-// `RetireesUnresolved` when the host's committed width does not resolve, and reading that as an
-// empty retiree list would converge the host's files against "nothing is retiring" -- the silence
-// this change removes everywhere else, surviving in the one module that decides teardown. The
-// refusal arm already exists here, so the obligation joins the other two conditions this
-// constructor refuses on.
-// WHO WE REACH A RUNNER HOST AS, in one place. The ADDRESS IS THE ENDPOINT OF THE HOST'S ENROLLED
-// KNOWN-HOSTS ANCHOR ROW (`anchored_host_key_row`, the same material the anchor gate materializes):
-// an ssh may only connect where the host key is anchored, so the anchor is the authority for the
-// address, not a check beside it (gunbc.design_argument::single_authority). srv1-srv4 keep their
-// hostname-keyed anchors; srv14 connects at its anchored LAN address (srv14_host_lan_endpoint, via
-// the enrolled row). A host with no anchor row refuses, typed and located -- there is NO fallback to
-// the reach layer's bare identity, which cannot reach a LAN-only host (that gap is recorded in
-// gunbc.integration_concern, home gunbc.plans.fleet_machine_authority item 2.3; the probe layer stays
-// for its probe callers, untouched here). The principal is the declared administrator, the executor's
-// bootstrap identity, which is the ONLY identity whose key sits in the administrator's authorized_keys
-// on the hosts (operator and node-orch do not); neither depends on the deploy row, so a converge that
-// resolves its subject some other way -- gunbc.fleet.host_credential_custody_converge resolves custody
-// from the host SPEC, because the App key does not depend on slot width -- consumes this rather than
-// spelling the pair again.
 fn administrator_ssh_target(host: HostIdentity) -> SshTargetResolution {
   anchored_ssh_target(host: host, principal: executor_bootstrap_principal.login)
 }
@@ -935,21 +771,11 @@ fn runner_host_file_subject_over_obligation(
   }
 }
 
-// THE SLOTS THIS HOST LENDS TO FABRIC EXECUTION ARE NOT RUNNER SLOTS: their membership is
-// gunbc.runner.runner_slot_allocation fabric_execution_slot_identities, read here and never restated
-// here -- that population has moved before (gunbc.design_ruling::
-// srv3_srv4_fabric_slots_serve_ci retired srv3's and srv4's cells on 2026-11-09), which is precisely why
-// no copy of it belongs in this comment. Their
-// actions-runner@ unit is not desired, so a masked or absent one is the declared state and a loaded
-// one is a runner occupying a slot the model gave to fabric -- neither is "a desired slot masked by
-// mistake", which is how observe run 38662663858 misread srv1-13.
 fn runner_host_fabric_member_units(host: HostIdentity) -> List<NonEmptyStr> {
   fabric_execution_slot_identities()
     |> filter(id => (id.host as String) == (host as String))
     |> map(id => runner_slot_unit_name(slot: id))
 }
-
-// ── File observation and plan (pure) ─────────────────────────────────────────────────────────────
 
 type FleetHostFileStanding
   = HostFileIdentical
@@ -957,25 +783,10 @@ type FleetHostFileStanding
   | HostFileAbsent
   | HostFileUnobservable { reason: String }
 
-// THE PROBE READS METADATA; IT DOES NOT ANSWER PRESENCE. This was `test -e`, whose exit 1 was read
-// here as HostFileAbsent -- and GNU `test -e` is stat(path) == 0, so ENOENT, EACCES on an ancestor
-// directory, ELOOP, ENOTDIR and EIO all answer 1 with an empty stderr. "The file is not there" and
-// "I could not look" arrived as one value, and they license opposite actions: the absent arm walks
-// into the write-admission and comparison path for a file this module exists to keep root-owned and
-// non-injectable. The read has two honest outcomes and absence is not one of them.
-//
-// WHAT THE READ ESTABLISHES IS THAT THE PATH'S METADATA WAS REPORTED, AND NOTHING ABOUT ITS KIND
-// (review 80352). The probe is `extdeps.tools.stat` `stat_default_report_command` because a `-c %F`
-// format cannot cross the fleet SSH edge, and the default report is human text: carrying any of it as
-// a "file type" would give one field two meanings. No consumer here needs the kind -- the comparison
-// and root-only reads that follow decide what the path is -- so the arm carries no payload.
 type FleetHostFileMetadataReading
   = HostFileMetadataReported
   | HostFileMetadataUnread { cause: String }
 
-// A COMPLETED READ THAT PRINTED NOTHING IS NOT A REPORT. Exit success is a fact about the CALL, never
-// about whether the output carrying the answer arrived, so an empty report is unread -- the same
-// separation gunbc.fabric.fabric_cell_acquire draws over this operation.
 fn classify_host_file_metadata(exit_code: Int, stdout: String, stderr: String) -> FleetHostFileMetadataReading {
   if exit_code == 0 {
     let w = trim(s: stdout)
@@ -989,11 +800,6 @@ fn classify_host_file_metadata(exit_code: Int, stdout: String, stderr: String) -
   }
 }
 
-// THE THREE OUTCOMES THE PROBE OWES, WITH ABSENCE ESTABLISHED BY THE PARENT AND NEVER BY THE PROBE'S
-// SILENCE. The read decides presence; when it failed, what the containing directory already said
-// about this entry decides whether nothing is there or nobody could look. The parent standing is
-// gunbc.live_deploy.member_observe `entry_presence`, the landed authority for that rule over a
-// transport, consumed rather than restated (gunbc.design_argument::single_authority).
 type FleetHostFilePathStanding
   = HostFilePathPresent
   | HostFilePathAbsent
@@ -1013,10 +819,6 @@ fn classify_host_file_path(reading: FleetHostFileMetadataReading, parent: EntryP
   }
 }
 
-// THE SETTLED ARM, AT THE STANDING'S OWN GRAIN. A path that was read continues into the byte
-// comparison and is not settled here, so this answers `none` for it; absence and unreadability are
-// settled, and they land on DIFFERENT standings -- which is the whole repair, because `test -e`
-// sent both to HostFileAbsent and HostFileAbsent plans a write.
 fn fleet_host_file_settled_standing(st: FleetHostFilePathStanding) -> FleetHostFileStanding? {
   match st {
     HostFilePathPresent => none
@@ -1025,34 +827,20 @@ fn fleet_host_file_settled_standing(st: FleetHostFilePathStanding) -> FleetHostF
   }
 }
 
-// THE PROBE MUST CROSS THE EDGE IT RUNS OVER. It was `stat -c %F`, and `%` is outside the fleet SSH
-// portability alphabet, so every file leg and every residue leg reported "NOT attempted" on every
-// host (observe runs 38350252200, 38662663858, 38662666227, 38662668957) while a witness pinned the
-// refused words as correct. The default report needs no format word; only the exit status and whether
-// any report was printed are read, and the reading carries no kind (FleetHostFileMetadataReading).
 fn runner_host_file_metadata_probe_argv(path: String) -> List<String> {
   argv_words(command: stat_default_report_command(path: path))
 }
 
-// WHO CAN CHANGE A FILE IS PART OF WHAT THE FILE IS, when root evaluates it. A byte-exact needrestart
-// snippet that the CI user owns, or that sits in a directory the CI user can write, is a root-code
-// injection point that merely happens to hold the right bytes today. So every path the file depends on
-// -- the file and each ancestor directory up to the write scope -- must be owned by root and writable by
-// no group and no other user.
 type FleetHostPathMetadata
   = PathsRootOnly
   | PathsNotRootOnly { paths: List<String>, detail: String }
   | PathsUnobservable { reason: String }
   | PathsNotApplicable
 
-// The directories a file's safety rests on: every ancestor from the file's OWN write scope's root down
-// to the file's own directory. Each is a prefix of the path ending just before one of its separators.
 fn fleet_host_path_ancestors(scope: FileTreeScope, path: String) -> List<String> {
   path_ancestors_within_scope(scope: scope, path: path)
 }
 
-// THE SAME RULE OVER ANY WRITE SCOPE: a custody row on a different medium roots its ancestors at its
-// own scope (gunbc.fleet.host_credential_custody_converge custody_medium_scope), not at /etc.
 fn path_ancestors_within_scope(scope: FileTreeScope, path: String) -> List<String> {
   filter(
     path_ancestor_prefixes(path: path),
@@ -1061,31 +849,14 @@ fn path_ancestors_within_scope(scope: FileTreeScope, path: String) -> List<Strin
   )
 }
 
-// The predicate is evaluated FAR-SIDE by find, which prints exactly the named paths that are of the
-// given type, owned by root:root, and carry neither the group- nor the other-write bit; `-maxdepth 0`
-// keeps it to the named paths themselves. What comes back is therefore the SAFE set, and anything
-// requested and not printed failed at least one clause -- including not existing, and a symlink where a
-// file or directory was expected, since find does not follow links here.
 fn runner_host_root_only_find_argv(paths: List<String>, kind: String) -> List<String> {
   concat(["find"], concat(paths, ["-maxdepth", "0", "-type", kind, "-user", "root", "-group", "root", "-not", "-perm", "/022"]))
 }
 
-// A FILE IS ROOT-ONLY AT ITS DESIRED MODE, NOT AT "ANY MODE NOBODY ELSE CAN WRITE". Same far-side find, same
-// printed-set classification (classify_root_only_paths), but the permission clause is the EXACT mode, spelled
-// by typed_remote_file_write's own remote_file_mode_octal -- the spelling the chmod leg uses, so the observation
-// and the write cannot disagree about what 0440 is. An identical-bytes root-owned 0644 file is therefore not
-// printed for a 0440 desire, and the action is a repair write rather than an adoption.
 fn runner_host_file_mode_find_argv(path: String, mode: RemoteFileMode) -> List<String> {
   ["find", path, "-maxdepth", "0", "-type", "f", "-user", "root", "-group", "root", "-perm", remote_file_mode_octal(mode: mode)]
 }
 
-// A FIND THAT DID NOT SUCCEED OBSERVED NOTHING, FOR EVERY CALLER. The transport's "converged" means a result
-// came back, not that the command succeeded, and this classifier used to decide from stdout alone:
-// exit 1 with an empty stdout ("Permission denied") read as a repairable mismatch (a write), and a failed
-// run that happened to print the path read as a match (an adoption or a go-ahead to install). So an
-// unsuccessful execution is unobservable BEFORE stdout is read; only a successful run may establish a
-// match or a mismatch. find exits 0 whether or not the predicate printed a path, so exit 0 is the whole
-// success signal.
 fn classify_root_only_paths(requested: List<String>, exit_code: Int, stdout: String, stderr: String) -> FleetHostPathMetadata {
   if exit_code != 0 {
     PathsUnobservable { reason: join(["the far-side find did not succeed, so its output establishes neither a match nor a mismatch; exit=", to_string(exit_code), " ", trim(s: stderr)], "") }
@@ -1116,10 +887,6 @@ fn runner_host_path_metadata_wire(m: FleetHostPathMetadata) -> String {
   }
 }
 
-// `ancestors` is the root-only reading of the ancestor directories that EXIST; `absent_ancestors` is the
-// tail of the chain that does not, established by listing each one's parent (entry_presence), never read
-// from a failed find. A file whose drop-in directory was never created is therefore an observed absence
-// with a declared repair, not an unobservable path.
 type FleetHostFileObservation {
   content: FleetHostFileStanding
   file_metadata: FleetHostPathMetadata
@@ -1132,10 +899,6 @@ type FleetHostFileAction
   | HostFileWrite
   | HostFileActionRefused { reason: String }
 
-// The ancestors are decided first because the converge does not own them: a writable directory above
-// the file cannot be repaired by writing the file, and writing into it would publish root-evaluated
-// bytes where a CI user can replace them. Unsafe FILE metadata, by contrast, IS repaired by a write --
-// the staged file is created by root and renamed over the old one, replacing its owner and mode.
 fn fleet_host_file_action(observation: FleetHostFileObservation) -> FleetHostFileAction {
   if length(observation.absent_ancestors) > 0 {
     fleet_host_file_action_under_absent_ancestors(observation: observation)
@@ -1144,10 +907,6 @@ fn fleet_host_file_action(observation: FleetHostFileObservation) -> FleetHostFil
   }
 }
 
-// THE DIRECTORIES ARE CREATED ONLY WHERE NOTHING ELSE COULD HAVE PLACED THE FILE: the ancestors that exist
-// must be root-only (the same refusal as a write into an existing tree), and the file must read absent,
-// since a file cannot exist below a directory that does not. Any other content reading under an absent
-// directory contradicts the presence walk and refuses.
 fn fleet_host_file_action_under_absent_ancestors(observation: FleetHostFileObservation) -> FleetHostFileAction {
   match observation.ancestors {
     PathsNotRootOnly { paths: ps, detail: d } =>
@@ -1215,10 +974,6 @@ type FleetHostFilePlanned {
   action: FleetHostFileAction
 }
 
-// ── Slot population and teardown (pure) ──────────────────────────────────────────────────────────
-
-// One slot unit as the manager reports it. Every value is carried as the manager spells it; the
-// judgment below decides what each means.
 type RunnerSlotUnitReading {
   unit: NonEmptyStr
   load_state: String
@@ -1229,11 +984,6 @@ type RunnerSlotUnitReading {
   environment: String
 }
 
-// WHAT A SLOT MUST CARRY BEYOND ITS TEARDOWN: the derived CPU ceiling, always; CARGO_BUILD_JOBS at
-// the same per-slot figure where this run delivers the unit fragment that renders it; and no
-// MAKEFLAGS whenever the fragment is delivered OR the jobserver residue is absent -- a host whose
-// daemon is gone (retired here or by hand) must not hand cargo an auth clause for a FIFO nobody
-// serves, whoever wrote its unit.
 type RunnerSlotExpectation {
   intent: RunnerUnitLifecycleIntent
   cpu_quota_identity: String
@@ -1242,13 +992,6 @@ type RunnerSlotExpectation {
   role_environments: List<SlotRoleEnvironment>
 }
 
-// A SLOT WHOSE ROLE DROP-IN REPLACES THE TEMPLATE'S JOB USER IS JUDGED ON THE ENVIRONMENT IT LOADED, not on
-// the file that was written: the manager's merged Environment must assign the role's job user and, where
-// the role runs no containers, carry no DOCKER_HOST but an empty one. srv1-02 was read 'effective' in L2
-// run 40950610061 while depriv.conf's ghrunner won over its role (gunbc.runner.runner_unit_file
-// runner_unit_slot_role_dropin_file_name). Only slots with a role drop-in carry a row: a CI slot's job user
-// is the template's, which a host may not have opted into, so asserting it here would be a new fleet-wide
-// requirement this change does not make.
 type SlotRoleEnvironment {
   unit: NonEmptyStr
   job_user: NonEmptyStr
@@ -1311,8 +1054,6 @@ fn runner_slot_expectation(per_slot: HardwareThreadCount, fragment_delivered: Bo
   }
 }
 
-// systemctl prints Environment= as space-separated NAME=value words; a quoted LABELS_JSON word may
-// contain spaces, so a variable is matched as a word START, never by splitting on '='.
 fn slot_environment_names(environment: String, name: String) -> Bool {
   starts_with(s: environment, prefix: concat(name, "=")) || string_contains(s: environment, pattern: concat(" ", concat(name, "=")))
 }
@@ -1322,8 +1063,6 @@ fn slot_environment_assigns(environment: String, name: String, value: String) ->
   environment == w || starts_with(s: environment, prefix: concat(w, " ")) || ends_with(s: environment, suffix: concat(" ", w)) || string_contains(s: environment, pattern: join([" ", w, " "], ""))
 }
 
-// ONE JUDGMENT OVER A LOADED, RELOADED, TEARDOWN-EFFECTIVE SLOT. An undecodable quota is not a
-// match; a missing MAKEFLAGS is required, not merely tolerated, where the fragment was delivered.
 fn classify_slot_allocation(reading: RunnerSlotUnitReading, expect: RunnerSlotExpectation) -> RunnerSlotUnitStanding {
   let observed = systemd_cpu_quota_per_sec_identity(q: parse_systemd_cpu_quota_per_sec_show(raw: trim(s: reading.cpu_quota_per_sec)))
   let cpu_ok = match observed { Absent => false Present { value: q } => q == expect.cpu_quota_identity }
@@ -1366,20 +1105,6 @@ type RunnerSlotUnitStanding
   | SlotRetirementIncomplete { cause: String }
   | SlotUnitUnread
 
-// ORDER MATTERS AND IS THE POINT. A unit the manager has not loaded still gets a show block, carrying
-// the manager's DEFAULTS -- and the default KillMode is control-group, so reading KillMode first would
-// certify a slot that does not exist. A loaded unit whose configuration changed on disk reports the
-// OLD values until a reload, so NeedDaemonReload is read before the pair it would otherwise vouch for.
-//
-// THE POPULATION IS JUDGED AGAINST THE SLOTS THAT SHOULD EXIST, NOT AGAINST THE GLOB. A masked unit is
-// discharged only by the retirement authority's OWN verdict on it: `retirements` carries
-// gunbc.runner.runner_slot_retirement runner_retirement_standing for each unit the width transition obliges
-// retired, and only RetirementComplete -- mask held, service not running, workload cgroup empty or
-// absent -- reads SlotRetiredAsDeclared. Masked is the inhibit, not the drain: a retiree masked mid-job
-// still holds its worker, so a pending or unobserved retirement refuses as SlotRetirementIncomplete.
-// A masked unit with no retirement standing -- one the authority does NOT retire -- stays not-loaded,
-// because ignoring masked units would hide a slot masked by mistake; a retiree still loaded is still
-// judged on its teardown, because it can still run a job.
 fn classify_runner_slot_unit_against_retirement(reading: RunnerSlotUnitReading, expect: RunnerSlotExpectation, retirements: List<RunnerRetirementStanding>) -> RunnerSlotUnitStanding {
   let intent = expect.intent
   let own = filter(retirements, st => retirement_unit(s: st) == (reading.unit as String))
@@ -1416,17 +1141,6 @@ fn runner_slot_unit_standing_wire(standing: RunnerSlotUnitStanding) -> String {
   }
 }
 
-// THE RELOAD STATE IS ITS OWN FACT, never a value of the lifecycle standing. A loaded unit that owes a
-// reload is still a fabric member running a runner, or a teardown-effective slot, and a later
-// classification of the lifecycle must not overwrite it. Derived once, from the raw show observation.
-//
-// WHETHER A TEMPLATE RELOAD WOULD REACH A LIVE CGROUP IS A SECOND, INDEPENDENT FACT (`reach`): it holds
-// for every loaded unit whether or not it owes a reload. A unit is Inert when its OWN show block says
-// LoadState Masked or NotFound only, ActiveState=inactive and no ControlGroup -- a reload applies limits to a running
-// cgroup, and this unit has none. Derived once here, from that block alone (never from fabric or
-// retiree membership, and any missing key reads ReachesLiveCgroup); every cap-phase arm that asks
-// about exposure to the reload reads this field. Arms asking something else (retirement completion,
-// idleness, live-cap readability) do not.
 type SlotReloadStatus = SlotReloadNotPending | SlotReloadOwed | SlotReloadUnobserved
 type SlotReloadReach = ReachesLiveCgroup | ReloadInert
 
@@ -1453,13 +1167,6 @@ fn slot_reload_reach_for(unit: NonEmptyStr, show_stdout: String) -> SlotReloadRe
   if slot_unit_inert_in_show(unit: unit, show_stdout: show_stdout) { ReloadInert } else { ReachesLiveCgroup }
 }
 
-// STOPPED, NO CGROUP -- both read from the unit's own block; any key missing is not inert. A LOADED unit
-// is not thereby reachable: what a daemon-reload can hit is a PROCESS, and ActiveState plus the control
-// group are the facts that say whether one exists. Stopped is ActiveState inactive OR failed: a
-// unit whose last run failed has no process either, and with a blank ControlGroup a reload reaches nothing.
-// Inactive alone read srv1-02 (masked after crash-looping, ActiveState=failed, no cgroup) as reaching a
-// live cgroup, which withheld the cap phase, which barred the reload its own role drop-in needed (L2 run
-// 41154097819, 2026-10-31). Activating, deactivating and reloading are not stopped, whatever the cgroup.
 fn slot_active_state_is_stopped(active: String) -> Bool {
   match parse_systemd_unit_active_state(raw: active) {
     Absent => false
@@ -1497,15 +1204,12 @@ type RunnerSlotPopulation
   = SlotPopulationObserved { units: List<RunnerSlotUnitResult> }
   | SlotPopulationUnobservable { reason: String }
 
-// The last three are the retirement authority's readings (gunbc.runner.runner_slot_retirement
-// retirement_observation_from_readings), carried by the SAME show so a retiree costs no round trip.
 data runner_slot_show_properties: List<SystemdUnitProperty> = [IdProperty, LoadState, NeedDaemonReload, KillModeProperty, ExitTypeProperty, UnitFileState, ActiveState, ControlGroup, CPUQuotaPerSecUSec, EnvironmentProperty]
 
 fn runner_unit_name_is_slot(name: String) -> Bool {
   starts_with(s: name, prefix: runner_unit_prefix) && ends_with(s: name, suffix: runner_unit_suffix)
 }
 
-// Plain list-units rows carry the unit name as the first field; every other field is presentation.
 fn runner_slot_units_from_list_units(stdout: String) -> List<String> {
   filter(
     map(filter(split(s: stdout, delimiter: "\n"), l => trim(s: l) != ""), l => fold(split(s: trim(s: l), delimiter: " "), init: "", f: (acc, w) => if acc == "" { w } else { acc })),
@@ -1513,13 +1217,6 @@ fn runner_slot_units_from_list_units(stdout: String) -> List<String> {
   )
 }
 
-// THE POPULATION IS THE UNION, DESIRED FIRST, THEN THE REQUIRED RETIREES, THEN LOADED EXTRAS. A
-// desired slot the manager does not hold must be seen as NOT-LOADED rather than skipped, and a loaded
-// slot outside both rosters -- a leftover incarnation, a slot added by hand -- is still a unit a
-// restart can orphan from. A required retiree is a member BY DECLARATION, never by listing: absence
-// from list-units is not retirement, whose completion is the retirement authority's verdict over
-// inhibition, a stopped service and an empty or absent cgroup. list-units names each unit the manager
-// holds once, so the loaded half needs no de-duplication of its own.
 fn runner_slot_population_units(desired: List<NonEmptyStr>, retired: List<NonEmptyStr>, loaded: List<String>) -> List<NonEmptyStr> {
   let declared = concat(desired, filter(retired, r => !any(desired, d => (d as String) == (r as String))))
   concat(declared, map(filter(loaded, l => !any(declared, d => (d as String) == l)), l => l as NonEmptyStr))
@@ -1570,12 +1267,6 @@ fn parse_runner_slot_show_block(block: String) -> RunnerSlotUnitReading? {
   }
 }
 
-// Each requested unit is joined to the block that NAMES it; a unit with no block of its own is UNREAD,
-// never borrowed from a neighbour's.
-// A fabric member's runner unit is judged before anything else: masked or not-found is the declared
-// state; loaded is a runner on a slot the model gave to fabric, and it refuses by name. A member that
-// list-units named but `systemctl show` returned no block for is a failed read and stays
-// SlotUnitUnread -- never mapped to the declared state.
 fn classify_fabric_member_unit(reading: RunnerSlotUnitReading) -> RunnerSlotUnitStanding {
   if trim(s: reading.load_state) == "loaded" { SlotFabricMemberRunsARunner } else { SlotFabricMemberNotARunner { load_state: trim(s: reading.load_state) } }
 }
@@ -1617,10 +1308,6 @@ fn classify_runner_slot_population(units: List<NonEmptyStr>, retirements: List<R
     })
 }
 
-// A reload read is PENDING when the unit's OWN reading says NeedDaemonReload is not no, or the unit could
-// not be read at all (an unread unit proves nothing about what a reload would load, so it counts pending).
-// Derived once from the slot readings; the two questions below are its only consumers. The lifecycle
-// standing (SlotReloadPending) is a WIRE summary, not a reload authority -- it no longer decides anything.
 fn runner_slot_reload_pending_by_read(status: SlotReloadStatus) -> Bool {
   match status {
     SlotReloadNotPending => false
@@ -1629,28 +1316,12 @@ fn runner_slot_reload_pending_by_read(status: SlotReloadStatus) -> Bool {
   }
 }
 
-// THE ONE WITHHOLD QUESTION (ruling msg_f159865d, after run 43561214659 refused butch in a circular wait:
-// caps withheld until every instance read reload=no, the reload waited until caps settled). A reload is
-// withheld only when it could reach LIVE, UNDRAINED, PENDING work: some observed unit whose read says
-// ActiveState is NOT stopped (the reach read -- inert means stopped with an empty control group), which
-// this run has not drained, and which is pending from EITHER the manager's read (an earlier run's change)
-// OR this run's own writes (the template and its drop-ins are shared by every instance, so a slot that
-// read clean is pending the moment a unit source changes -- review 95442). It is NOT "every instance
-// reads reload=no": a STOPPED slot with a pending change is exactly why the reload must run, not a
-// reason to withhold it.
-// The cap phase's withhold, the pre-actuation gate and the manager-reload gate all consume this function.
-// An unobservable population cannot prove there is no live undrained work, so it blocks (fail-closed).
 fn runner_slot_reload_is_blocked_by_live_work(
   population: RunnerSlotPopulation,
   drained: List<NonEmptyStr>,
   results: List<FleetHostFileResult>,
   also_changed: Bool,
 ) -> Bool {
-  // PENDING has TWO SOURCES: the manager's own read (a change from an earlier run is still owed) and
-  // THIS run's writes (the template and its drop-ins are shared by every instance; a daemon-reload
-  // loads them into every unit, so a slot that read clean a moment ago is pending once this run has
-  // written -- review 95442). Only a unit the reload can REACH matters, and a drained unit has nothing
-  // live left to reach.
   match population {
     SlotPopulationUnobservable { reason: _ } => true
     SlotPopulationObserved { units: us } => {
@@ -1666,9 +1337,6 @@ fn runner_slot_reload_is_blocked_by_live_work(
   }
 }
 
-// Whether the manager holds ANY pending reload read at all -- the question of whether a reload is owed,
-// as distinct from whether it is safe (the blocked question above). A stopped slot's pending change is
-// owed precisely because a reload must land it before the slot next starts.
 fn runner_slot_population_has_pending_reload_read(population: RunnerSlotPopulation) -> Bool {
   match population {
     SlotPopulationUnobservable { reason: _ } => false
@@ -1710,14 +1378,6 @@ fn runner_slot_population_read_completely(population: RunnerSlotPopulation) -> B
   }
 }
 
-// ── Remote legs ──────────────────────────────────────────────────────────────────────────────────
-
-// EVERY ARGV THIS ROUTE SENDS OVER THE FLEET EDGE IS ONE OF THESE LEGS, and fleet_host_leg_argv is
-// the only place one becomes words. The legs are a closed coproduct so the portability witness can
-// derive the command set from the route rather than list it by hand: a new remote call has to add an
-// arm here, and runner_host_leg_kind (exhaustive) plus runner_host_leg_kinds make the witness cover it.
-// The typed_remote_file_write legs (stage, chmod, rename, compare, unlink) and the parent listing of
-// gunbc.live_deploy.member_observe run through their own modules' builders and are covered there.
 type FleetHostRemoteLeg
   = LegAdministratorPrivilegeProbe
   | LegRootOnlyFind { paths: List<String>, kind: String }
@@ -1734,12 +1394,6 @@ type FleetHostRemoteLeg
 fn fleet_host_leg_argv(leg: FleetHostRemoteLeg) -> List<String> {
   match leg {
     LegAdministratorPrivilegeProbe => sudo_elevate_argv(command: ["true"])
-    // The find readbacks run ELEVATED through the one elevation the writes already use: a bare
-    // bootstrap principal cannot even stat a path inside a root:root 0750 parent (the fresh srv14's
-    // /etc/sudoers.d, runner-host-file converge run 43448221797 -- the metadata readback after a
-    // SUCCESSFUL write died on "find: Permission denied", refusing a row that was already correct).
-    // A denied read stays Unobservable, never a mismatch: elevation changes who may read, not what a
-    // failed read answers (classify_root_only_paths).
     LegRootOnlyFind { paths: ps, kind: k } => sudo_elevate_argv(command: runner_host_root_only_find_argv(paths: ps, kind: k))
     LegFileModeFind { path: p, mode: m } => sudo_elevate_argv(command: runner_host_file_mode_find_argv(path: p, mode: m))
     LegMetadataProbe { path: p } => sudo_elevate_argv(command: runner_host_file_metadata_probe_argv(path: p))
@@ -1776,10 +1430,6 @@ fn run_fleet_host_leg(subject: FleetHostFileSubject, context: FleetSshExecutionC
   typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,target: subject.target, context: context, argv: fleet_host_leg_argv(leg: leg))
 }
 
-// THE LEGS ONE HOST'S RUN CAN ISSUE, from that host's own subject, desired files and residue, with
-// representative stand-ins only where the route builds the argv from a host answer (the retiree
-// events read uses the real builder over the subject's own retirees). A witness checks each against
-// the transport's portability admission.
 fn runner_host_run_legs(subject: RunnerHostFileSubject, files: List<FleetHostFileDesired>, residue: RetiredHostResidue) -> List<FleetHostRemoteLeg> {
   let population = runner_slot_population_units(desired: subject.desired_units, retired: subject.retired_units, loaded: [])
   concat(
@@ -1826,8 +1476,6 @@ fn runner_host_run_legs(subject: RunnerHostFileSubject, files: List<FleetHostFil
   )
 }
 
-// EVERY SLOT'S TREE IS READ, NOT ONLY THE DEPLOY SLOT'S: the owner-and-mode find and the release grep
-// run for each target the tree fold judges (converge_runner_slot_trees), at the release the fleet pins.
 fn runner_slot_tree_read_legs(subject: RunnerHostFileSubject) -> List<FleetHostRemoteLeg> {
   match fleet_runner_slot_artifact() {
     Absent => list_flat_map(subject.slot_trees, t => [LegElevated { command: runner_slot_tree_owned_find_argv(target: t) }])
@@ -1877,11 +1525,6 @@ fn observe_fleet_host_paths(
   }
 }
 
-// THE ANCESTOR CHAIN, WITH ITS ABSENT TAIL. One find over every ancestor answers the common case. find
-// exits nonzero when a named path does not exist, and that exit alone cannot tell absence from a refusal,
-// so a failed find is followed by the presence question for each ancestor (entry_presence, the walk that
-// already establishes a file's own absence). Absent ancestors must be a tail of the chain; the find is
-// then re-run over the ancestors that exist, so their root-only reading is still a successful find.
 type FleetHostAncestorsReading {
   metadata: FleetHostPathMetadata
   absent: List<String>
@@ -1943,9 +1586,6 @@ fn fleet_host_ancestors_after_presence(
   }
 }
 
-// THE PURE HALF: which ancestors exist and which do not, from one presence answer per ancestor, in the
-// chain's root-to-leaf order. Any undetermined answer undetermines the whole reading, and an absent
-// ancestor above a present one contradicts itself, so both refuse rather than create.
 type AncestorTail
   = AncestorTailNone
   | AncestorTailAbsent { present: List<String>, absent: List<String> }
@@ -1972,8 +1612,6 @@ fn classify_fleet_host_ancestor_presence(chain: List<String>, presence: List<Anc
   }
 }
 
-// THE DIRECTORY AN ABSENT ANCESTOR IS CREATED AS: root-owned, at the executor's managed directory mode,
-// which carries no group or other write bit, so the root-only readback admits exactly what was created.
 fn fleet_host_ancestor_directory_argv(path: String) -> List<String> {
   map(executor_privileged_operation_argv(op: EnsureOwnedDirectory {
     path: path as NonEmptyStr, owner: "root" as NonEmptyStr, group: "root" as NonEmptyStr, mode: executor_managed_directory_mode,
@@ -2006,12 +1644,6 @@ fn fleet_host_file_standing_of_report(report: RemoteFileComparisonReport) -> Fle
   }
 }
 
-// THE PARENT IS ENUMERATED ONLY WHEN THE READ FAILED, because that is the only outcome whose
-// meaning the parent decides. `entry_presence` is a remote leg -- `ls -1 -A --` of the parent over
-// the same transport, recursing up the ancestor chain when a listing refuses -- so asking it beside
-// a read that already answered buys a standing the classifier discards (gunbc.design_argument::minimize_redundancy, and
-// gunbc.design_argument::how_to_work's bare minimum cost). Both of the classifier's parent-dependent outcomes stay inhabited
-// by production, because this arm is the only route that can reach them (gunbc.design_argument::consumption).
 fn observe_fleet_host_file_path(
   subject: FleetHostFileSubject,
   context: FleetSshExecutionContext,
@@ -2032,10 +1664,6 @@ fn observe_fleet_host_file_path(
   }
 }
 
-// THE PLAN'S "IDENTICAL" AND THE APPLY'S "CONVERGED" ARE ONE JUDGMENT OVER ONE LEG. The comparison is
-// typed_remote_file_write's own far-side `cmp -s -` with the declared bytes on stdin, classified by
-// its own exit vocabulary, so an observation cannot call a file converged that the write's read-back
-// would call different.
 fn observe_fleet_host_file_content(
   subject: FleetHostFileSubject,
   context: FleetSshExecutionContext,
@@ -2096,11 +1724,6 @@ fn observe_fleet_host_file(
   }
 }
 
-// ── Every required retiree, read from the population's own two reads ────────────────────────────────
-
-// A RETIREE'S THREE RETIREMENT READINGS OUT OF THE BATCHED SHOW, OR NOTHING. A retiree whose block is
-// missing, or whose block lacks any of the three keys, is `RetireeNotShown` and reads unobserved --
-// never retired: absence from an output is not retirement, exactly as absence from list-units is not.
 type RetireeShowReading
   = RetireeShown { unit: NonEmptyStr, unit_file_state: String, active_state: String, control_group: String }
   | RetireeNotShown { unit: NonEmptyStr }
@@ -2135,17 +1758,6 @@ fn runner_retiree_show_readings(retired: List<NonEmptyStr>, show_stdout: String)
   map(retired, r => runner_retiree_show_reading(unit: r, show_stdout: show_stdout))
 }
 
-// THE ONE EVENTS READ, AND IT NAMES A DIRECTORY RATHER THAN THE FILES. Every retiree's own cgroup
-// path carries systemd's escaped slice component, which the fleet's typed argv edge REFUSES
-// (portable_remote_word_char_allowed admits no backslash) -- so an argv listing those paths never
-// executes. gunbc.runner.runner_slot_retirement retirement_cgroup_events_read_root derives the deepest
-// UNESCAPED ancestor instead, and grep walks it for the one file name. Still one exec whatever the
-// number of retirees.
-//
-// THREE ARMS, BECAUSE THERE ARE THREE FACTS. An optional collapsed "no retiree holds a cgroup" into
-// "their roots disagree", so the only population that ever read the collapsed cause was the one it
-// described wrongly, and the roots naming the disagreement were dropped on the floor. A read that is
-// NOT OWED is not a read that was REFUSED.
 type RetireeCgroupEventsRead
   = RetireeCgroupEventsNotOwed
   | RetireeCgroupEventsArgv { argv: List<String> }
@@ -2172,10 +1784,6 @@ fn runner_retiree_cgroup_events_read(readings: List<RetireeShowReading>) -> Reti
   }
 }
 
-// The two arms that issue no exec, as the batch a retiree reads. NotOwed reaches no reader -- every
-// retiree of such a population reports a blank ControlGroup, which cgroup_occupancy_from_batched_events
-// answers as CgroupAbsent without consulting the batch -- so its cause says what it is, not what the
-// refused arm's says.
 fn runner_retiree_cgroup_events_unread(read: RetireeCgroupEventsRead) -> CgroupEventsBatch {
   match read {
     RetireeCgroupEventsNotOwed => CgroupEventsBatchUnread { cause: "no retiree of this population holds a workload cgroup, so no read was owed" }
@@ -2233,11 +1841,6 @@ fn observe_runner_slot_population(
   }
 }
 
-// ── The job user's uid, read from the host ──────────────────────────────────────────────────────
-
-// THE UID IS READ OVER THE ADMINISTRATOR EDGE THIS RUN ALREADY HOLDS, from the deploy row's job
-// user, and is never committed (operator approval 2026-10-14). A refused or unparseable read is
-// JobUserUidUnobserved, which withholds depriv and the unit fragment for this host only.
 fn observe_runner_job_user_uid(subject: RunnerHostFileSubject, context: FleetSshExecutionContext) -> RunnerJobUserUidReading
 {
   match runner_host_deploy_for(host: subject.host) {
@@ -2254,15 +1857,6 @@ fn observe_runner_job_user_uid(subject: RunnerHostFileSubject, context: FleetSsh
   }
 }
 
-// ── The deploy slot's account ──────────────────────────────────────────────────────────────────
-// A HOST WITH A DEPLOY SLOT OWES ITS ACCOUNT BEFORE ITS ROLE DROP-IN (gunbc.runner.runner_slot_job_role
-// srv1_deploy_slot). The drop-in names the account the slot's jobs run as, and the listener refuses
-// to start when that account does not exist (ctrl jit-runner.sh: "is not a user on this host"), so a
-// drop-in delivered before its account would take the slot down at its next restart. The converge
-// reads the account, creates it as the administrator when it is absent and the run applies, reads it
-// back, and withholds the role drop-in by name whenever the account is not there. Observe mode reads
-// and creates nothing. Absent is only getent's own key-not-found status; any other failure is
-// unreadable, which is not absence and creates nothing.
 type DeploySlotAccountStanding
   = HostHasNoDeploySlot
   | DeploySlotAccountPresent { uid: Int, passwd_line: NonEmptyStr }
@@ -2294,8 +1888,6 @@ fn observe_deploy_slot_account(subject: RunnerHostFileSubject, context: FleetSsh
   }
 }
 
-// THE DECISION AFTER THE FIRST READ, pure: what the run does next and what it reports when it does
-// nothing. Only an absent account in an apply run with the administrator's privilege is created.
 type DeploySlotAccountStep
   = DeploySlotAccountSettled { standing: DeploySlotAccountStanding }
   | DeploySlotAccountCreate
@@ -2343,28 +1935,6 @@ fn converge_deploy_slot_account(
   }
 }
 
-// ── The spec's two OS accounts ───────────────────────────────────────────────────────────────
-// A HOST JOINING THE FLEET OWES THE TWO ACCOUNTS ITS RUNNER HOST SPEC NAMES, before any tree is
-// chowned to them or any unit runs as them. Butch (srv14) is the first host to learn this the hard
-// way: it arrived through B1's enrollment with no OS accounts at all, and every existing route read
-// a job user's uid or chowned a tree to an account someone had created by hand on the older hosts.
-// THE NAMES COME FROM THE SPEC AND NOWHERE ELSE (B2: the RunnerHostSpec is the one storage of the
-// runner principal) -- there is no second account list and no hand-written bootstrap script, which is
-// what makes this safe to run on a machine nobody has logged into. The unit user is the service
-// account the listener units run as: --system, nologin, no home -- the same account the machine-intake
-// capture envelope creates at its runner-account stage on a capture-enrolled host, created here for a
-// host that enrolled without one. The job user is what every CI slot's job runs as and owns its slot
-// tree (runner_slot_tree_targets_of), so its home is created with it, same as the deploy slot's
-// account gets its own. The create rides the same elevated leg the deploy slot's account already
-// rides; the sudo authorization is the per-binary useradd grant fleet_posix_accounts
-// ci_runner_sudo_binaries carries, not a new rule. runner_user -- the SSH login the converge itself
-// connects as -- is deliberately NOT ensured: an absent administrator login means this run could not
-// have started, and minting interactive logins is not this route's authority.
-//
-// A MISSING ACCOUNT AFTER AN APPLY RUN IS NOT BARRED HERE; IT FAILS CLOSED DOWNSTREAM: a slot tree
-// whose owner cannot be resolved fails its hold and withholds its files, and a unit whose User= does
-// not exist never reaches active. The standing is recorded per account so the run report says which
-// name did not arrive, instead of leaving the reader to infer it from a withheld slot.
 type RunnerSpecAccountStanding
   = RunnerSpecAccountPresent { login: NonEmptyStr, uid: Int }
   | RunnerSpecAccountCreated { login: NonEmptyStr, uid: Int }
@@ -2375,8 +1945,6 @@ type RunnerSpecAccountRead
   | RunnerSpecAccountReadAbsent
   | RunnerSpecAccountReadUnreadable { cause: NonEmptyStr }
 
-// ONE ROLE OF THE SPEC'S ACCOUNT PAIR: the login to read, and the operation that creates it when
-// absent. Built from a spec, so the pair is exactly what the host's principal declaration names.
 type RunnerSpecAccountRole {
   login: NonEmptyStr
   op: ExecutorPrivilegedOperation
@@ -2415,9 +1983,6 @@ fn observe_runner_spec_account(subject: RunnerHostFileSubject, context: FleetSsh
   }
 }
 
-// THE SAME DECISION SHAPE AS THE DEPLOY SLOT'S ACCOUNT, applied to each spec name: only an absent
-// account in an apply run with the administrator's privilege is created; observe mode reads and
-// creates nothing; unreadable is not absence and creates nothing.
 fn converge_runner_spec_account(
   subject: RunnerHostFileSubject,
   context: FleetSshExecutionContext,
@@ -2452,9 +2017,6 @@ fn converge_runner_spec_account(
   }
 }
 
-// EVERY NAME THE SPEC NAMES, in one pass: the unit user first (the listener's account, so the units
-// have something to run as), then the job user (the trees' owner). A host whose deploy row is absent
-// or refused has no spec to read and yields no standings -- the subject admission already refused it.
 fn converge_runner_spec_accounts(
   subject: RunnerHostFileSubject,
   context: FleetSshExecutionContext,
@@ -2470,34 +2032,6 @@ fn converge_runner_spec_accounts(
   }
 }
 
-// ── Every runner slot's tree ─────────────────────────────────────────────────────────────────────
-// A SLOT'S WHOLE TREE IS OWNED BY ITS JOB USER (gunbc.runner.runner_slot_provision: the provisioner
-// removes, recreates and extracts it as that user). A tree is HELD when three facts read back: it is
-// a directory owned by the account its role selects (gunbc.runner.runner_slot_job_role
-// runner_slot_job_user), at the mode its role selects (runner_slot_job_role_tree_mode), and its
-// listener is the release the fleet pins (gunbc.runner.runner_slot_provision fleet_runner_slot_artifact).
-// Any one failing is the same remedy: drain, remove, and re-extract from the pinned, digest-verified
-// archive, owned by the role's account from its first byte. A slot whose job is still running is
-// masked and left pending, settled by a later run, as every drain is.
-//
-// WHY THE RELEASE IS PART OF HOLDING IT. The provisioner extracts only for a slot it is ADDING
-// (runner_slot_provision_plan_over: MemberChanged emits nothing), and a JIT-registered listener never
-// updates itself (extdeps.github.actions_runner: the JIT settings carry DisableUpdate = True). So before
-// this read, a pin change reached new slots only, and every existing slot kept the release it was
-// first extracted with until GitHub stopped assigning it jobs: 2.334.0 on 2026-08-25, and 2.336.0,
-// announced for 2026-11-05 in every fleet job's setup log on 2026-11-04. With it, moving the pin and
-// applying this converge is the whole upgrade.
-//
-// WHY A DEPLOY SLOT IS ONLY ONE ROLE OF THE SAME RULE. This fold began as the deploy slot's ownership
-// transition (a CI tree any pull request job could have rewritten is never handed over to the deploy
-// account, gunbc.plans.srv1_deploy_principal_split (deleted 2026-11-08)), and that is still its deploy arm: the account and
-// the owner-only mode are the deploy role's answers. What the deploy slot alone adds is that its
-// account must be held first (deploy_slot_account_is_held); a CI slot's account is the host's job user,
-// which the slot's unit already runs as.
-// ONE SLOT'S TREE AS THE CONVERGE ACTS ON IT: the unit that runs it, the directory, and the role that
-// selects its account and mode. Built once from the host's deploy row with the subject
-// (runner_slot_tree_targets_of), so the slots whose trees are judged are exactly the desired slots
-// the actuation phase activates.
 type RunnerSlotTreeTarget {
   unit: NonEmptyStr
   slot_dir: NonEmptyStr
@@ -2524,10 +2058,6 @@ type RunnerSlotTreeStanding
   | RunnerSlotTreePending { unit: NonEmptyStr, cause: NonEmptyStr }
   | RunnerSlotTreeRefused { unit: NonEmptyStr, cause: NonEmptyStr }
 
-// QUEUED IS NOT HELD: a queued first install has nothing to drain (the tree is proved absent, so the
-// role account holding it cannot be true of the tree), and a held standing would hold off the very
-// build that installs the tree. QUEUED IS NOT SETTLED-REBUILT either: no tree exists yet; the build
-// happens in the post-write actuation step, after the unit template, the cap drop-ins and the reload.
 fn runner_slot_tree_held(standing: RunnerSlotTreeStanding) -> Bool {
   match standing {
     RunnerSlotTreeHeld { unit: _ } => true
@@ -2557,34 +2087,11 @@ fn deploy_slot_account_is_held(standing: DeploySlotAccountStanding) -> Bool {
   }
 }
 
-// ---------------------------------------------------------------------------
-// THE OBSERVED SLOT LIFECYCLE: was this slot EVER instantiated on the host?
-// A fresh host has neither the loaded unit nor the install tree, and BOTH absences are FACTS, not
-// failures. Converge run 43448221797 proved the cost of conflating them: the tree read asked only
-// "is this directory the account's", a never-existing directory reads the same as an unreadable one,
-// and the cap bracket then drained and enabled a unit whose template was not on disk yet. From the
-// parent's ruling: "Absence is a fact, not a failure... a NotInstantiated slot has nothing to drain
-// and nothing to bracket; its caps come from the drop-ins at first load, via the actuation that
-// already enables and starts it."
-// ---------------------------------------------------------------------------
-
-// THREE ANSWERS, and only a FAILED read is the third. `test -e` answers 0 present, 1 absent, >1
-// error; a refused leg is the same as an error -- the read did not complete, so it establishes
-// nothing. A bare find could not even ask: as the unprivileged principal it exits non-zero for both
-// "No such file" and "Permission denied" and cannot tell them apart (the exact conflation that
-// refused butch's never-built tree).
 type RunnerSlotTreePresence
   = TreeAbsent
   | TreePresent
   | TreePresenceUnreadable { cause: String }
 
-// THE PRESENCE READ IS THE ELEVATED PARENT LISTING THE #16449 ARM ALREADY BUILT -- not a new leg and
-// not a bare `test`: `sudo -n` exits 1 for its OWN refusal, which a bare exit code cannot tell apart
-// from an existence answer, and a fabricated absence is exactly what fail_closed forbids. The answer
-// comes from the STDOUT CONTENT (listing_contains_entry over the parent directory); a refusal -- the
-// leg refused, or sudo's own word in stderr -- establishes nothing and reads UNREADABLE. The parent
-// directory's own absence (ls: cannot access ... No such file or directory, exit 2) proves the child
-// absent: no directory contains what its parent lacks.
 fn runner_slot_tree_presence_argv(slot_dir: String) -> List<String> {
   parent_listing_argv(parent: path_parent(path: slot_dir))
 }
@@ -2593,15 +2100,6 @@ fn runner_slot_tree_presence_entry(slot_dir: String) -> String {
   path_basename(path: slot_dir)
 }
 
-// THE RED CONTROL THE PARENT ASKED FOR: exit 1 carrying SUDO'S REFUSAL WORDS MUST NOT READ AS ABSENT.
-// (A sudo refusal prints "sudo: ..." on stderr and exits 1; ls's missing-directory answer exits 2 with
-// its own words and no entry on stdout.)
-// THE ONE ELEVATION-REFUSAL TEST (gunbc.design_argument::single_authority). `sudo -n` prints its own
-// "sudo:" word on stderr and exits 1 for its OWN refusal -- a bare exit code cannot tell that apart from
-// an existence answer, and reading a refused elevation as a real answer is a fail_closed violation. Any
-// elevated read whose stderr carries sudo's own word ESTABLISHED NOTHING. One authority, reused by
-// runner_slot_tree_presence below and by gunbc.host.export_host_reader_converge's removal readbacks --
-// a second copy of the "sudo:" match would be a second authority.
 fn elevated_read_refused_elevation(stderr: String) -> Bool {
   string_contains(s: stderr, pattern: "sudo:")
 }
@@ -2618,23 +2116,6 @@ fn classify_runner_slot_tree_presence(exit_code: Int, stdout: String, stderr: St
   }
 }
 
-// The slot's lifecycle, read as one fact from the two readings: the manager's load state for the unit
-// ("" when the manager has never heard of the name, "not-found" for a name it cannot resolve,
-// "loaded" once a template is on disk) and the install tree's presence, both read ELEVATED so a
-// root:root 0750 parent cannot turn an absence into a refusal. NOT-INSTANTIATED is BOTH halves absent
-// -- never-loaded unit AND no tree -- which is precisely a slot the host has never run; a half-slot
-// (a loaded unit with no tree, or a tree with no unit) is INSTANTIATED and keeps the careful path:
-// drains, brackets and rebuild rules all apply to anything that has ever existed.
-// THE DISCRIMINATOR IS THE UNIT'S OWN PROCESS, NOT THE MANAGER'S LOAD WORD (the parent's re-derivation,
-// msg_f4e58911): a template INSTANCE reports LoadState=loaded the moment the TEMPLATE exists, whether or
-// not the instance ever started -- so butch, whose template run 43448221797 itself wrote, would sit
-// forever in "loaded + no tree" under a LoadState test. ActiveState decides: a treeless slot with NO
-// PROCESS (inactive or failed -- systemd.unit(5)'s two no-process states, systemd_unit_active_state_is_stopped)
-// has nothing to drain and nothing to bracket whatever the manager says about loading, and takes the
-// first-install route. A treeless slot WITH a process is a real anomaly -- an active runner cannot run
-// from no tree -- and REFUSES, typed, rather than queueing a build under a live unit. The reading is the
-// EXISTING slot-properties read (read_slot_over: Id, LoadState, UnitFileState, ActiveState), and a read
-// that did not complete is Unreadable -- never a guessed absence.
 type RunnerSlotInstantiation
   = SlotNotInstantiated
   | SlotInstantiated { unit: NonEmptyStr }
@@ -2667,13 +2148,6 @@ fn runner_slot_instantiation_is_instantiated(instantiation: RunnerSlotInstantiat
   }
 }
 
-// WHETHER THE TREE IS THE ACCOUNT'S, asked far side by find in the module's own portable-word idiom
-// (runner_host_root_only_find_argv): the directory is printed exactly when it is a directory owned by
-// the account. A stat format would carry a percent sign the fleet transport refuses
-// (the_percent_format_stat_probe_is_refused_by_the_transport).
-// THE MODE IS PART OF HOLDING IT: an owned tree at any mode but its role's
-// (gunbc.runner.runner_slot_job_role runner_slot_job_role_tree_mode) is rebuilt like an unowned one, so a
-// deploy tree created before the confidentiality wall, and the 0644 registration inside it, do not survive.
 fn runner_slot_tree_mode_octal(target: RunnerSlotTreeTarget) -> String {
   file_mode_octal(mode: runner_slot_job_role_tree_mode(role: target.role))
 }
@@ -2682,7 +2156,6 @@ fn runner_slot_tree_owned_find_argv(target: RunnerSlotTreeTarget) -> List<String
   ["find", target.slot_dir as String, "-maxdepth", "0", "-type", "d", "-user", target.owner as String, "-perm", runner_slot_tree_mode_octal(target: target)]
 }
 
-// Printed: owned. Exit 0 and nothing printed: not owned. Anything else: not read.
 fn classify_runner_slot_tree_owned(slot_dir: String, exit_code: Int, stdout: String) -> Bool? {
   if exit_code != 0 { none }
   else if trim(s: stdout) == slot_dir { Present { value: true } }
@@ -2698,10 +2171,6 @@ fn observe_runner_slot_tree_owned(subject: RunnerHostFileSubject, context: Fleet
   }
 }
 
-// DID THE TREE EVER EXIST here, asked ELEVATED: the same leg that reads an owned tree must ask about
-// the absence, because a bare `find`/`test` as the bootstrap principal answers non-zero for BOTH "No
-// such file" and "Permission denied" in a root:root 0750 parent and cannot tell them apart. A refused
-// leg is an UNREADABLE read, never an absence (classify_runner_slot_tree_presence).
 fn observe_runner_slot_tree_presence(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, target: RunnerSlotTreeTarget) -> RunnerSlotTreePresence {
   match run_fleet_host_leg(subject: fleet_subject_of(s: subject), context: context, leg: LegElevated { command: runner_slot_tree_presence_argv(slot_dir: target.slot_dir as String) }) {
   TypedArgvExecOverran { deadline: d } => TreePresenceUnreadable { cause: join(["the existence read was refused: ", typed_argv_exec_overran_reason(leg_hint: "runner host file", deadline: d)], "") }
@@ -2710,11 +2179,6 @@ fn observe_runner_slot_tree_presence(subject: RunnerHostFileSubject, context: Fl
   }
 }
 
-// WHETHER THE TREE'S LISTENER IS THE PINNED RELEASE, read from its dependency manifest and never by
-// running it (extdeps.github.actions_runner actions_runner_listener_deps_manifest_relative_path).
-// grep's exit is the whole answer: selected is current, not selected is another release, and anything
-// else (an absent or unreadable manifest) is not read, which refuses rather than rebuilding a tree
-// whose state this run could not see.
 fn runner_slot_tree_release_argv(target: RunnerSlotTreeTarget, runner_release: ActionsRunnerRelease) -> List<String> {
   grep_fixed_word_quiet_argv(
     pattern: actions_runner_listener_release_marker(runner_release: runner_release),
@@ -2736,24 +2200,13 @@ fn observe_runner_slot_tree_release(subject: RunnerHostFileSubject, context: Fle
   }
 }
 
-// THE TREE'S NEXT STEP AFTER THE OWNER READ, pure.
 type RunnerSlotTreeStep
   = RunnerSlotTreeSettled { standing: RunnerSlotTreeStanding }
   | RunnerSlotTreeDrainThenRebuild
 
-// THE TWO READS ARE ANSWERED TOGETHER: either one unread refuses (an unread fact is not a held one,
-// and a rebuild over a tree this run could not see is not a decision), and either one false is the one
-// remedy. `release_current` is read only once ownership is read, and the cause names whichever failed.
 fn runner_slot_tree_step(target: RunnerSlotTreeTarget, runner_release: ActionsRunnerRelease, account_held: Bool, instantiation: RunnerSlotInstantiation, owned: Bool?, release_current: Bool?, mode: FleetHostFileConvergeMode, privilege: FleetHostPrivilegeStanding) -> RunnerSlotTreeStep {
   let unit = target.unit
   match instantiation {
-    // ABSENCE IS A FACT, NOT A FAILURE. A slot the host has NEVER instantiated -- the manager has never
-    // loaded the unit AND the tree's absence is PROVEN (the elevated existence read completed and said
-    // no) -- has nothing to drain and nothing to bracket, so no drain gates its build and the account
-    // gate of the rebuild path does not speak for it: the gate exists so a rebuild cannot remove a tree
-    // someone owns, and a PROVEN absent tree is owned by no one. Its build is QUEUED for the one place
-    // the order lives: the post-write actuation step, after the unit template, the cap drop-ins and the
-    // manager reload -- so the first load takes its caps from drop-ins that exist on disk.
     SlotNotInstantiated =>
       match mode {
         FleetHostFilesObserveOnly => RunnerSlotTreeSettled { standing: RunnerSlotTreePending { unit: unit, cause: "the slot has never been instantiated: no unit loaded and no install tree; an apply queues the first build after the unit files and the reload" as NonEmptyStr } }
@@ -2800,19 +2253,6 @@ fn runner_slot_tree_step(target: RunnerSlotTreeTarget, runner_release: ActionsRu
   }
 }
 
-// THE REBUILD, AS ONE VERIFIED INSTALL: the archive is fetched by the administrator into a stage of
-// its own, verified against the release's pinned digest, and only then is the tree removed,
-// recreated owned by the role's account, and extracted AS that account, so no file in it is owned by
-// anyone else; the stage is removed last.
-//
-// THE STAGE IS WRITABLE BY ROOT ALONE FROM BEFORE THE FETCH UNTIL AFTER THE EXTRACT, because the digest
-// is checked by one leg and the bytes are read by a later one: an archive any other account could
-// replace between them would be extracted unverified under the deploy key while the run reports it
-// verified. So the stage is not in /tmp (the CI slots' jobs share it, gunbc.plans.srv1_deploy_principal_split (deleted 2026-11-08))
-// but a member of the host-state tree, which root owns and nobody else writes
-// (gunbc.host_state_root host_state_tree_root); it is removed and recreated root-owned before the
-// fetch, so nothing left in it by an earlier run survives, and the fetch itself runs as root, so the
-// archive is root's file.
 fn runner_slot_stage_dir() -> String {
   join([host_state_tree_path(tree: host_state_tree()) as String, "/deploy-slot-runner-stage"], "")
 }
@@ -2827,9 +2267,6 @@ fn deploy_slot_runner_stage_fetch_commands(stage: String, url: String, tarball: 
   ]
 }
 
-// The extract leaves the tree's own mode alone (extdeps.tools.tar tar_extract_command):
-// the runner archive's `./` entry carries 0755, and a default extract re-applied it to the 0700 tree
-// (gunbc.recurring_failure_mode an_archive_extract_reapplies_its_directory_mode_to_the_destination).
 fn runner_slot_tree_rebuild_commands(target: RunnerSlotTreeTarget, stage: String, tarball: String) -> List<ArgvCommand> {
   [
     executor_privileged_operation_elevated_command(op: RemoveDirectoryTree { path: target.slot_dir }),
@@ -2877,18 +2314,6 @@ fn rebuild_runner_slot_tree(subject: RunnerHostFileSubject, context: FleetSshExe
   }
 }
 
-// RELEASING AN ADMISSION ON A SLOT THE HOST MAY NEVER HAVE INSTANTIATED. The bracket's release leg
-// (gunbc.runner.runner_host_cap_bracket::release_slot_over) starts a unit the withdraw masked and reads
-// back loaded/enabled/active -- and NOTHING ASKS WHETHER THE SLOT'S RUNNER TREE IS THERE. A kept slot
-// can be a unit whose tree the host never built: srv3-06 and srv3-07 are exactly that (withdraw 44595938568
-// masked thirteen kept units; restore 44606128349 reported srv3-06/07 ACTIVATED with a live MainPID and no
-// cgroup, and the caps converge 44621007740 then read REFUSED step=slot-tree 'slot tree absent while active'
-// for both). The unit starts, the listener never comes up, and the cap phase stays unsettled forever --
-// gunbc.recurring_failure_mode::a_restore_reopens_a_slot_the_host_never_provisioned. So the release of a
-// KEPT unit goes through the tree first: a tree proved absent takes the host's OWN queued-first-install
-// path (rebuild_runner_slot_tree), and a unit that has a process while its tree is absent is an anomaly and
-// REFUSES -- it is never started again to find out. This is the intake the converge's tree leg already
-// applies to its slots (converge_runner_slot_tree); the release route was the one that bypassed it.
 fn runner_slot_release_intake_over(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, unit: NonEmptyStr) -> SlotActuationOutcome {
   let tree = first_where(xs: subject.slot_trees, keep: t => t.unit == unit)
   match tree {
@@ -2912,56 +2337,15 @@ fn runner_slot_release_intake_over(subject: RunnerHostFileSubject, context: Flee
   }
 }
 
-// EVERY KEPT UNIT'S RELEASE GOES THROUGH THAT INTAKE.
 fn runner_slot_release_intakes_over(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, units: List<NonEmptyStr>) -> List<SlotActuationOutcome> {
   map(units, u => runner_slot_release_intake_over(subject: subject, context: context, unit: u))
 }
 
-// ── A KEPT SLOT THE HOST NEVER PROVISIONED: QUIET THE LOOP, THEN BUILD ─────────────────────────
-//
-// srv3-06 and srv3-07 have failed two converge runs the same way (44593179957, 44621007740): the unit
-// template loads, ExecStart has no working tree to run from, the process exits, Restart=always starts it
-// again, and every read says ActiveState=activating. The tree leg therefore refuses with "slot tree
-// absent while active", the actuation never settles, and because
-// runner_host_cpu_dropin_gate filters 60-fleet-cpu.conf out of the plan while ANY actuation on the host
-// is unsettled, all THIRTEEN kept srv3 slots read ALLOCATION-NOT-EFFECTIVE CPUQuotaPerSecUSec=5s
-// want=9000000us and the caps are withheld host-wide. Two units that were never provisioned hold the
-// whole host's ceiling. Waiting does not help: the loop cannot end on its own, and masking a unit the
-// model intends to keep would strand it and strip its drop-ins (recurring_failure_mode
-// a_running_unit_masked_loses_its_drop_ins_at_the_next_reload).
-//
-// SO THE LOOP IS QUIETED WITH A STOP -- but a stop is a mutation of a live systemd unit, so it is
-// admitted only by ONE observation that answers all three of the host's own facts about that unit, read
-// from a single `systemctl show` (the six words the slot reader requires PLUS ControlGroup and
-// TasksCurrent, which is the same argv pair gunbc.runner.runner_slot_actuation slot_actuation_argvs
-// already sends):
-//   * MainPID names no process (NoMainProcess: "0" -- an unparseable pid is unread, a pid that is there
-//     is a process that is there);
-//   * the unit cgroup is empty: TasksCurrent counts the cgroup and every descendant (slot_task_count_of_show,
-//     cgroup v2 pids controller), so zero means no Runner.Listener and no Runner.Worker anywhere under
-//     the unit, and a blank ControlGroup means there is no workload cgroup at all;
-//   * the registration the unit names is not held: the registration read returns no identity AND the
-//     listing that proved the tree absent proves the directory that registration file lives in is absent
-//     -- a failed `cat` on its own proves nothing, it is how every unread read in this domain looks.
-// ANY one of the three unanswered is UNKNOWN, and unknown refuses without dispatching anything: srv3-13
-// is the standing lesson that a count read beside the wrong moment can be wrong about a job, and a unit
-// holding a registration can be about to take one. The stop is then read back through the same reader and
-// must come back stopped (inactive or failed) before any install leg runs.
-//
-// ONLY A KEPT SLOT TAKES THIS LEG. A unit the desired roster does not name is being withdrawn: its tree
-// stays unbuilt and its activation stays held, exactly as before, because building a slot the fleet has
-// decided to retire would create work for the retirement to undo (manager condition, 2026-11-20).
 type RestartLoopStanding
   = LoopQuiet { unit: NonEmptyStr, evidence: String }
   | LoopLive { unit: NonEmptyStr, why: String }
   | LoopUnread { unit: NonEmptyStr, why: String }
 
-// PURE, AND TESTED HERMETICALLY: the three facts as the host answered them, and nothing else.
-// THE TAIL THE TWO QUIET SHAPES SHARE. A reading can answer "the cgroup holds nothing" or "there is no
-// workload cgroup at all"; from there the admission decides one way, from one pair of facts. Spelled twice the
-// two copies drift -- which is gunbc.recurring_failure_mode.
-// a_restore_reopens_a_slot_the_host_never_provisioned arriving again inside one fold -- so it is spelled once
-// and the two arms differ only in the evidence they hand back.
 fn loop_quiet_or_refused(unit: NonEmptyStr, tree_absent_proven: Bool, registration_held: Bool, quiet_evidence: String) -> RestartLoopStanding {
   if !tree_absent_proven {
     LoopUnread { unit: unit, why: "the tree standing the admission was handed is not a proven absence, so the registration inside it is unproven too" }
@@ -3010,7 +2394,6 @@ fn runner_slot_restart_loop_standing(unit: NonEmptyStr, show_stdout: String, reg
   }
 }
 
-// THE LEG. Read once; admit or refuse on that read; stop; read back through the same reader.
 type LoopSettlement
   = LoopStoppedForInstall { unit: NonEmptyStr, read: SlotActuationReading, evidence: String }
   | LoopRefusedForInstall { unit: NonEmptyStr, step: NonEmptyStr, why: String }
@@ -3025,8 +2408,6 @@ fn settle_unprovisioned_slot_loop_over(subject: RunnerHostFileSubject, context: 
   let argv = systemctl_show_properties_argv(units: [unit], properties: concat(slot_actuation_show_properties, [ControlGroup, TasksCurrent]))
   match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: subject.target, context: context, argv: argv) {
     TypedArgvExecRefused { reason: why } => LoopRefusedForInstall { unit: unit, step: "stop-admission", why: join(["the admission read was refused at the edge: ", why], "") }
-    // A read that ran past its ceiling admitted nothing: the stop is not attempted, and the install is
-    // refused rather than taken as proof the unit is quiet.
     TypedArgvExecOverran { deadline: d } => LoopRefusedForInstall { unit: unit, step: "stop-admission", why: typed_argv_exec_overran_reason(leg_hint: "slot stop-admission read", deadline: d) }
     TypedArgvExecConverged { result: r } =>
       if !r.success {
@@ -3081,9 +2462,6 @@ fn converge_runner_slot_tree(
   let presence = observe_runner_slot_tree_presence(subject: subject, context: context, target: target)
   let first_read = read_slot_over(target: subject.target, context: context, unit: unit)
   let first_instantiation = runner_slot_instantiation(unit: unit, read: first_read, presence: presence)
-  // A KEPT slot the host never provisioned, whose unit is stuck in a failing restart loop, is quieted by
-  // a stop so its tree can be built at all; every other standing keeps the reading it had, and a unit the
-  // desired roster does not name is never stopped (see the fold above).
   let settlement = if runner_slot_loop_settlement_is_due(instantiation: first_instantiation, presence: presence, kept: any(subject.desired_units, d => d == unit)) { Present { value: settle_unprovisioned_slot_loop_over(subject: subject, context: context, unit: unit, presence: presence) } } else { none }
   let loop_refusal = match settlement {
     Present { value: LoopRefusedForInstall { unit: _, step: st, why: w } } => Present { value: join([st, ": ", w], "") }
@@ -3094,47 +2472,24 @@ fn converge_runner_slot_tree(
     _ => first_read
   }
   let instantiation = runner_slot_instantiation(unit: unit, read: unit_read, presence: presence)
-  // THE LIFECYCLE IS READ FIRST, so a tree that has never been built cannot be mistaken for an
-  // unreadable one (converge run 43448221797, butch's first apply): existence and the manager's word
-  // come before any ownership question, and the ownership/release reads are asked only of a tree that
-  // is there. A QUEUED first install performs its build in the post-write actuation step -- after the
-  // unit template, the cap drop-ins and the reload -- in the one place the order lives
-  // (runner_host_slot_actuations).
   let owned = if account_held && runner_slot_instantiation_is_instantiated(instantiation: instantiation) { observe_runner_slot_tree_owned(subject: subject, context: context, target: target) } else { none }
   let release_current = match owned {
     Absent => none
     Present { value: o } => if o { observe_runner_slot_tree_release(subject: subject, context: context, target: target, runner_release: runner_release) } else { none }
   }
-  // A loop this admission could not quiet is a typed refusal naming the step it died at; the tree is never
-  // built under a unit the manager still considers live, and nothing is retried to find out what happens.
   match loop_refusal {
     Present { value: why } => RunnerSlotTreeRefused { unit: unit, cause: join(["the restart loop was not settled: ", why], "") as NonEmptyStr }
     Absent => match runner_slot_tree_step(target: target, runner_release: runner_release, account_held: account_held, instantiation: instantiation, owned: owned, release_current: release_current, mode: mode, privilege: privilege) {
     RunnerSlotTreeSettled { standing: st } => st
     RunnerSlotTreeDrainThenRebuild =>
-      // NEVER MASK A RUNNING UNIT (gunbc.runner.runner_slot_actuation NeverMaskARunningUnit): an idle slot is
-      // stopped and then masked; a busy or stopping one is left untouched and unmasked for a later run. The
-      // MaskWhileRunning drain this fold used before masked twelve busy srv4 slots on 2026-11-04 (run
-      // 41861708547); the mask's reload stripped their cap drop-ins and slice mid-job.
       match drain_runner_slot_under_over(target: subject.target, context: context, unit: unit, admission: NeverMaskARunningUnit {}) {
         SlotDrainPending { unit: _, cause: c } => RunnerSlotTreePending { unit: unit, cause: join(["not drained: ", slot_drain_pending_cause_wire(c: c), "; the rebuild waits for a later run"], "") as NonEmptyStr }
         SlotActuationRefused { unit: _, step: st, reason: why } => RunnerSlotTreeRefused { unit: unit, cause: join(["the drain refused at ", st, ": ", why], "") as NonEmptyStr }
         SlotActivated { unit: _ } => RunnerSlotTreeRefused { unit: unit, cause: "the drain answered activated" as NonEmptyStr }
-        // An activation held by the withdrawal cannot come out of this drain call either -- the held arm is
-        // produced by the activation leg, not by a drain -- and it is written out because the fold is total
-        // over the sum: a unit this host is not allowed to start may not have its tree rebuilt and activated.
         SlotActivationHeldByWithdrawal { unit: _, cause: _ } => RunnerSlotTreeRefused { unit: unit, cause: "the activation leg is held by the withdrawn record" as NonEmptyStr }
         SlotNotInstalled { unit: _ } => RunnerSlotTreeRefused { unit: unit, cause: "the slot's unit is not installed, so there is no drained slot whose tree this run may remove" as NonEmptyStr }
-        // drain_runner_slot_under_over answers Noop only for DrainAlreadyMasked: an earlier pass masked the
-        // slot once it was read stopped, and it has since settled. That is the pending drain settling, so the
-        // slot is as drained as SlotDrainedAndMasked and its tree is rebuilt.
         SlotActuationNoop { unit: _, state: _ } => rebuild_runner_slot_tree(subject: subject, context: context, target: target)
         SlotDrainedAndMasked { unit: _ } => rebuild_runner_slot_tree(subject: subject, context: context, target: target)
-        // THE GATE'S OWN OUTCOMES CANNOT COME OUT OF THIS CALL: the retirement standing is decided upstream,
-        // by gunbc.runner.runner_replacement_readback, before any drain is issued, and the effect below only
-        // ever answers with the six arms above. They are written out because the fold is total over the sum the
-        // effect returns, and each one answers with a refusal that says what it saw -- a silent fallback here
-        // would let a retirement nobody authorized read as a drained slot whose tree may now be rebuilt.
         SlotRetirementWithheld { unit: _, cause: cause } =>
           RunnerSlotTreeRefused {
             unit: unit,
@@ -3174,20 +2529,11 @@ fn converge_runner_slot_trees(
     target => converge_runner_slot_tree(subject: subject, context: context, mode: mode, privilege: privilege, account: account, target: target))
 }
 
-// ── The deploy slot's host reading ───────────────────────────────────────────────────────────────
-// WHAT THE HOST HOLDS FOR THE DEPLOY ROUTE, read after the slots are, as the administrator: the job user
-// each slot's loaded Environment assigns, and, for the deploy slot's tree and every file the listener
-// keeps in it (extdeps.github.actions_runner actions_runner_state_paths), the owner, group and mode of
-// the path and of each ancestor, judged against every other runnable slot's account
-// (gunbc.ci.deploy_slot_tenancy deploy_slot_privacy). Paths are judged one by one, never from the tree's
-// mode alone (operator, 2026-10-30): a 0644 file inside a later-widened tree must fail on the file.
 fn deploy_slot_private_paths(slot: RunnerSlotIdentity) -> List<NonEmptyStr> {
   let dir = runner_slot_dir_path(slot: slot)
   concat([dir], map(actions_runner_state_paths(root: dir), p => p as NonEmptyStr))
 }
 
-// The value a loaded Environment assigns to one name: the word that starts with `NAME=`, to the next
-// blank. A job user carries no blank (extdeps.access.posix PosixLoginName).
 fn slot_environment_value(environment: String, name: String) -> String? {
   let key = concat(name, "=")
   match first(filter(split(s: environment, delimiter: " "), w => starts_with(s: w, prefix: key))) {
@@ -3196,8 +2542,6 @@ fn slot_environment_value(environment: String, name: String) -> String? {
   }
 }
 
-// A SLOT CAN RUN unless the manager holds it masked or holds no unit for it; an inactive, loaded slot
-// can be started and is a tenant.
 fn slot_load_state_can_run(load_state: String) -> Bool {
   let l = trim(s: load_state)
   l != "masked" && l != "not-found"
@@ -3212,8 +2556,6 @@ fn deploy_slot_entry_readings(paths: List<String>, exit_code: Int, stdout: Strin
     }))
 }
 
-// THE STATE PATHS FROM ONE LISTING OF THE TREE. A name the successful listing does not carry is absent;
-// a listing that failed reads nothing, so every state path is unread rather than absent.
 fn deploy_slot_listing_readings(directory: String, paths: List<String>, exit_code: Int, stdout: String) -> List<DeploySlotPathReading> {
   if exit_code != 0 {
     map(paths, p => DeploySlotPathUnread { path: p as NonEmptyStr, reason: join(["the tree's listing failed (exit=", to_string(exit_code), ")"], "") })
@@ -3241,14 +2583,6 @@ fn deploy_slot_job_user_identity(user: NonEmptyStr, exit_code: Int, stdout: Stri
   }
 }
 
-// WHERE THE DEPLOY SLOT'S HOST HALF IS READ FROM. The converge reads it over the administrator edge it
-// already holds. The controller install reads it ON THE SLOT, as the deploy slot's own user and before
-// the job's agent holds any key, because that reading is what decides whether the key may be loaded
-// at all: read over the edge, it would rest on the credential whose safety it establishes. Every read
-// below is one an unprivileged account can make of its own slot: systemctl show and list-units are the
-// manager's answer to anyone, id reads the account database, and the path listings name the slot
-// tree's ancestors and the tree the slot's user owns. On the edge the listings run elevated, as the
-// converge always ran them.
 type DeploySlotReadRoute
   = DeploySlotReadOverFleetEdge { subject: RunnerHostFileSubject, context: FleetSshExecutionContext }
   | DeploySlotReadOnTheSlot
@@ -3319,10 +2653,6 @@ fn observe_deploy_slot_path_readings(route: DeploySlotReadRoute, slot: RunnerSlo
   concat(chain_readings, state_readings)
 }
 
-// ONE SHOW OF EVERY SLOT UNIT NAMED, then the deploy slot's user, every other runnable slot's user,
-// each of those users' identity, and the deploy slot's paths. The names are the converge's population
-// or the install's own listing (observe_deploy_slot_host_reading_on_the_slot); both derive them through
-// runner_slot_population_units, so the two reads cover one set of units.
 fn observe_deploy_slot_host_reading(route: DeploySlotReadRoute, names: List<NonEmptyStr>, slot: RunnerSlotIdentity) -> DeploySlotHostReading {
   let unit = runner_slot_unit_name(slot: slot)
   match run_deploy_slot_read_leg(route: route, leg: DeploySlotShowUnits { units: names }) {
@@ -3375,11 +2705,6 @@ fn observe_deploy_slot_host_readings(subject: RunnerHostFileSubject, context: Fl
     })
 }
 
-// THE DEPLOY SLOT'S HOST HALF, READ ON THE SLOT by the job that runs there, before any key is loaded:
-// the slot units the host lists beside the ones its deploy row names, then the same reading the
-// converge prints. A host that is not a runner host, or whose units cannot be listed, is an unread
-// reading, never a private one. Run anywhere but the deploy slot's own host, the slot's unit is not
-// among the manager's and the reading is unread.
 fn observe_deploy_slot_host_reading_on_the_slot(slot: RunnerSlotIdentity) -> DeploySlotHostReading {
   let unit = runner_slot_unit_name(slot: slot)
   match runner_host_file_subject(host: slot.host) {
@@ -3408,9 +2733,6 @@ fn deploy_slot_host_reading_observed(r: DeploySlotHostReading) -> Bool {
   }
 }
 
-// WHY THE ROLE DROP-IN MAY NOT BE DELIVERED, if it may not: the account is not held, or a deploy
-// slot's tree is not yet its account's. The drop-in is then withheld by name, so an apply refuses
-// rather than restarting a slot under no user or over a tree another user could have written.
 fn deploy_slot_role_dropin_bar(account: DeploySlotAccountStanding, trees: List<RunnerSlotTreeStanding>) -> NonEmptyStr? {
   match account {
     DeploySlotAccountMissing { cause: c } => Present { value: join(["the deploy slot's account ", deploy_slot_job_user as String, " is not held: ", c as String], "") as NonEmptyStr }
@@ -3439,21 +2761,16 @@ fn admit_files_for_deploy_slot(files: List<FleetHostFileDesired>, withheld: List
   }
 }
 
-// A DEPLOY SLOT WHOSE TREE IS NOT HELD IS NOT ACTIVATED: activating it would unmask the old tree under
-// the old role. Its outcome is the tree's own, pending or refused, never an activation.
 fn runner_slot_tree_actuation(standing: RunnerSlotTreeStanding) -> SlotActuationOutcome? {
   match standing {
     RunnerSlotTreeHeld { unit: _ } => none
     RunnerSlotTreeRebuilt { unit: _ } => none
-    // A QUEUED FIRST INSTALL HOLDS NOTHING BACK: the actuation step is exactly where its build runs,
-    // immediately before the enable+start that loads the unit for the first time.
     RunnerSlotTreeQueuedForFirstInstall { unit: _ } => none
     RunnerSlotTreePending { unit: u, cause: _ } => Present { value: SlotDrainPending { unit: u, cause: DrainPendingJobRunningLeftUnmasked } }
     RunnerSlotTreeRefused { unit: u, cause: c } => Present { value: SlotActuationRefused { unit: u, step: "slot-tree", reason: c as String } }
   }
 }
 
-// A QUEUED FIRST INSTALL IS NOT BRACKETED AND NOT DRAINED.
 fn runner_slot_tree_is_queued_for_first_install(standing: RunnerSlotTreeStanding) -> Bool {
   match standing {
     RunnerSlotTreeQueuedForFirstInstall { unit: _ } => true
@@ -3464,13 +2781,6 @@ fn runner_slot_tree_is_queued_for_first_install(standing: RunnerSlotTreeStanding
   }
 }
 
-// THE BRACKET AND THE DRAIN REACH ONLY UNITS THE HOST HAS INSTANTIATED. A slot queued for its first
-// install has no cgroup to drain and nothing running to stop, and -- decisively -- must not be MASKED:
-// masking a unit whose template is not on disk yet leaves the name resolving to a mask symlink and
-// strands the first load. Its caps arrive at the first load from the SAME drop-in files this phase
-// writes for every unit of the template, loaded by the enable+start of the post-write actuation step
-// (the parent's ruling on converge run 43448221797: "the cap bracket and drain apply only to
-// Instantiated units"). One function decides the set, so no phase of the bracket can disagree.
 fn cap_bracket_units(units: List<NonEmptyStr>, holder: BracketHolder, trees: List<RunnerSlotTreeStanding>) -> List<NonEmptyStr> {
   let queued = map(filter(trees, tree => runner_slot_tree_is_queued_for_first_install(standing: tree)), tree => runner_slot_tree_unit(standing: tree))
   filter(bracket_units_to_bracket(units: units, holder: holder), u => !any(queued, q => q == u))
@@ -3506,20 +2816,6 @@ fn runner_job_user_uid_reading_line(reading: RunnerJobUserUidReading) -> String 
   }
 }
 
-// ── Retired host residue: the ctrl-jobserver ─────────────────────────────────────────────────────
-
-// WHAT THE RETIRED DAEMON LEFT ON A HOST, AS ITS INSTALLER PLACED IT. Cited from gunb-ai/ctrl
-// scripts/session-dashboard/host/install-ctrl-jobserver.sh: the daemon at /usr/local/sbin, its unit
-// at /etc/systemd/system, its knobs at /etc/default, and the FIFO's directory /var/lib/ctrl/jobserver
-// (the FIFO lived inside it; the names are gunbc.host.ctrl_jobserver_residue). Operator
-// ruling 2026-10-14 retires it: allocation is declared up front as each slot's CPU ceiling, so
-// nothing lends permits at runtime and nothing can leak them.
-//
-// ABSENT IS THE CONVERGED STATE, NOT A FAILURE. The residue may already have been removed by hand,
-// or by gunb-ai/ctrl deleting its installers; a host with no unit and none of the paths is a Noop
-// whose readback passes. Whatever is present is stopped, disabled and removed, the manager is
-// reloaded if the unit file went, and the SAME observation is re-read: the result is settled only
-// when that re-read finds nothing.
 type RetiredHostResidue {
   unit: NonEmptyStr
   files: List<String>
@@ -3537,9 +2833,6 @@ type RetiredResidueObservation
   | ResiduePresent { unit_known: Bool, present: List<String> }
   | ResidueUnobservable { cause: String }
 
-// LoadState is the one reading that tells an absent unit from a present one; any other answer than
-// not-found is a unit the manager still knows. Each path is settled by the same metadata-then-parent
-// rule the desired files use, so "could not look" never reads as "absent".
 type ResiduePathReading {
   path: String
   standing: FleetHostFilePathStanding
@@ -3586,7 +2879,6 @@ type RetiredResidueResult
   | ResidueNotAttempted { reason: String }
   | ResidueRetirementWithheld { reason: String }
 
-// One elevated leg; a nonzero exit is a refusal at that step, never swallowed.
 fn retire_leg(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, step: String, argv: List<String>) -> String?
 {
   match run_fleet_host_leg(subject: fleet_subject_of(s: subject), context: context, leg: LegElevated { command: argv }) {
@@ -3620,9 +2912,6 @@ type RetireLeg {
   argv: List<String>
 }
 
-// ONE RULE FOR A RETIRED PATH, shared by the unit residue above and a superseded managed drop-in
-// (retire_superseded_dropin_over): how it is observed -- the metadata probe settled by the
-// metadata-then-parent rule, so "could not look" never reads as absent -- and how a retired file is removed.
 fn retired_path_standing_over(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, path: String) -> FleetHostFilePathStanding {
   match run_fleet_host_leg(subject: fleet_subject_of(s: subject), context: context, leg: LegMetadataProbe { path: path }) {
   TypedArgvExecOverran { deadline: d } => HostFilePathUnreadable { cause: typed_argv_exec_overran_reason(leg_hint: "runner host file", deadline: d) }
@@ -3644,10 +2933,6 @@ fn run_retire_legs(subject: RunnerHostFileSubject, context: FleetSshExecutionCon
   })
 }
 
-// RETIREMENT WAITS FOR ITS REPLACEMENT TO HOLD (review 80136). The daemon is removed only once the
-// unit fragment that stops pointing cargo at its FIFO has landed on this host AND every slot reads
-// back that environment; otherwise retiring it would leave units still carrying MAKEFLAGS for a FIFO
-// nobody serves while the run reported success. Absent residue is a Noop whatever the gate says.
 type ResidueRetirementGate
   = ResidueRetirementAdmitted
   | ResidueRetirementGated { reason: String }
@@ -3664,8 +2949,6 @@ fn residue_retirement_gate(withheld: List<RunnerHostFileWithheld>, fragment_deli
   }
 }
 
-// THE DECISION BEFORE ANY LEG, pure so its RED is authorable: Present is the final result with no
-// actuation, Absent means retire now.
 fn retired_residue_precheck(
   observed: RetiredResidueObservation,
   mode: FleetHostFileConvergeMode,
@@ -3728,7 +3011,6 @@ fn retired_residue_settled(result: RetiredResidueResult) -> Bool {
   }
 }
 
-// Observe-only succeeds when it could SEE the residue, present or not.
 fn retired_residue_observed(result: RetiredResidueResult) -> Bool {
   match result {
     ResidueAlreadyAbsent => true
@@ -3755,8 +3037,6 @@ fn retired_residue_result_line(result: RetiredResidueResult) -> String {
   }, "\n"], "")
 }
 
-// ── Apply ────────────────────────────────────────────────────────────────────────────────────────
-
 type FleetHostFileConvergeMode
   = FleetHostFilesObserveOnly
   | FleetHostFilesApply
@@ -3773,9 +3053,6 @@ type FleetHostFileResult {
   outcome: FleetHostFileOutcome
 }
 
-// The judgment over the post-write metadata reading, apart from the leg that takes it: the reason a wrong
-// mode, a wrong owner or an unreadable reading refuses at the metadata readback even though the bytes read
-// back, or nothing when the file is root-only at its desired mode.
 fn fleet_host_file_readback_refusal(metadata: FleetHostPathMetadata) -> String? {
   match metadata {
     PathsRootOnly => none
@@ -3785,9 +3062,6 @@ fn fleet_host_file_readback_refusal(metadata: FleetHostPathMetadata) -> String? 
   }
 }
 
-// A write is converged only when its bytes read back AND the published file is root-only at its desired mode. The byte
-// read-back is typed_remote_file_write's; the ownership read-back is here, because that carrier
-// deliberately claims nothing about metadata it never reads.
 fn apply_fleet_host_file(
   subject: FleetHostFileSubject,
   context: FleetSshExecutionContext,
@@ -3805,9 +3079,6 @@ fn apply_fleet_host_file(
   }
 }
 
-// THE ABSENT ANCESTORS ARE CREATED TOP-DOWN AS ROOT, AND THE WHOLE CHAIN IS READ BACK before any byte is
-// written: a write lands only beneath directories this run read as root-only, whether they existed or
-// were just created. Nothing is created when the observation found every ancestor present.
 fn create_fleet_host_absent_ancestors(
   subject: FleetHostFileSubject,
   context: FleetSshExecutionContext,
@@ -3919,8 +3190,6 @@ fn runner_host_privilege_wire(privilege: FleetHostPrivilegeStanding) -> String {
   }
 }
 
-// ── The run ──────────────────────────────────────────────────────────────────────────────────────
-
 type RunnerHostFileRun {
   subject: RunnerHostFileSubject
   mode: FleetHostFileConvergeMode
@@ -3951,9 +3220,6 @@ fn plan_fleet_host_file(
   FleetHostFilePlanned { file: file, observation: observation, action: fleet_host_file_action(observation: observation) }
 }
 
-// The reload decision reads the manager AFTER the writes, so it covers this run's writes and any
-// earlier run's write whose reload never happened; the slots are then read again, and that second
-// reading is the one the terminal is judged on.
 fn runner_host_manager_reload_step(
   subject: RunnerHostFileSubject,
   context: FleetSshExecutionContext,
@@ -3976,26 +3242,11 @@ fn runner_host_manager_reload_step(
   }
 }
 
-// THE FABRIC/RETIREE DRAIN LEG'S PER-UNIT ACTUATION, NAMED SO IT IS A ROUTE A CLAIM CAN DRIVE. This is
-// behavior-preserving wiring only -- same call order, same arguments, no policy of its own: it forwards to
-// gunbc.runner.runner_slot_actuation drain_runner_slot_under_over with the ONE admission there,
-// NeverMaskARunningUnit (gunbc.design_argument::fail_closed). A candidate this leg drains is therefore
-// stopped before it is masked, and a unit with a job in flight is left running AND UNMASKED for a later
-// pass; the mask-while-running entry it used to call (drain_and_mask_runner_slot_over) is deleted, so no
-// route constructs mask-of-running (roadmap node fleet-no-route-masks-a-running-unit, class
-// gunbc.recurring_failure_mode::a_running_unit_masked_loses_its_drop_ins_at_the_next_reload).
 fn runner_host_drain_leg_actuate(target: SshTarget, context: FleetSshExecutionContext, unit: NonEmptyStr) -> SlotActuationOutcome
 {
   drain_runner_slot_under_over(target: target, context: context, unit: unit, admission: NeverMaskARunningUnit {})
 }
 
-// THE SLOT POPULATION IS BROUGHT TO THE COMMITTED WIDTH BEFORE ITS CPU CEILING IS WRITTEN. Apply mode
-// activates every desired runner slot (gunbc.runner.runner_slot_actuation activate_runner_slot_over) and
-// drains every fabric member and required retiree (runner_host_drain_leg_actuate, which stops before it
-// masks and never masks a unit that is still running) over the
-// same administrator edge; observe mode actuates nothing. The per-slot quota divides the host by the
-// committed width, so writing it while fewer slots run would hold the live runners to a share sized
-// for slots that are not there -- the CPU drop-in is withheld until every actuation settled.
 fn runner_host_slot_actuations(
   subject: RunnerHostFileSubject,
   context: FleetSshExecutionContext,
@@ -4007,8 +3258,6 @@ fn runner_host_slot_actuations(
   withdrawal: RunnerHostWithdrawalStanding,
 ) -> List<SlotActuationOutcome>
 {
-  // THE HAND NOTICES ARE NOT AN ACTUATION, so they are not gated on the mode or on privilege: they are the
-  // receipt's own words about units no leg will touch, and a plan read is exactly when an operator wants them.
   concat(
     runner_host_hand_capacity_notices(subject: subject, population: population, readback: retirement),
     match mode {
@@ -4020,23 +3269,9 @@ fn runner_host_slot_actuations(
         AdministratorPrivilegeAvailable =>
           concat(
             match activation_held_by_withdrawal(standing: withdrawal) {
-              // THE WITHDRAWN RECORD HOLDS THE ACTIVATION LEG. The units below are read as stopped or
-              // unmasked exactly because a withdraw has just closed them; unmask+enable+start on that reading
-              // is the withdrawal undone by the next converge, which is what this host did on 2026-11-19
-              // (run 44438184186 activated all 15 kept slots of a host withdrawn 18 minutes earlier, and CI
-              // landed on them within the hour). Nothing is touched here: the arm names the record and the
-              // run says, in the same receipt that carries its file writes, that the host is still out.
               Present { value: why } => map(subject.desired_units, u => SlotActivationHeldByWithdrawal { unit: u, cause: why })
               Absent => map(subject.desired_units, u =>
               match first(filter(trees, t => (runner_slot_tree_unit(standing: t) as String) == (u as String))) {
-                // THE ONE PLACE THE FRESH SLOT'S ORDER LIVES. The dependencies: the unit template and the
-                // cap drop-ins are WRITTEN by the write phase above; the manager RELOADS after those writes
-                // (runner_host_pre_actuation_reload, which owes a reload whenever a fragment is written);
-                // THE TREE IS BUILT HERE, in this fold, immediately before the enable+start -- and never for
-                // a queued unit before them, because the enable would name a unit file that is not on disk
-                // (converge run 43448221797: "Failed to enable unit: Unit file ... does not exist"). The
-                // build is the SAME function the rebuild path uses, and a queued unit reaches no drain:
-                // the tree's absence is proven, so there is nothing that could be running under it.
                 Present { value: t } =>
                   if runner_slot_tree_is_queued_for_first_install(standing: t) {
                     match first(filter(subject.slot_trees, tree => (tree.unit as String) == (u as String))) {
@@ -4066,8 +3301,6 @@ fn runner_host_slot_actuations(
                   DrainNow { unit: u } => runner_host_drain_leg_actuate(target: subject.target, context: context, unit: u)
                   DrainHeld { unit: u, cause: why } => SlotRetirementWithheld { unit: u, cause: why }
                   DrainRefusedByStanding { unit: u, cause: why } => SlotRetirementRefused { unit: u, cause: why }
-                  // THE GATE NEVER SPOKE ABOUT THIS CANDIDATE: nobody drains it. A drain leg whose gate was
-                  // skipped reports instead of acting, which is what makes the gate impossible to bypass.
                   DrainUndecided { unit: u, cause: why } => SlotRetirementUndecided { unit: u, cause: why }
                 },
             ),
@@ -4077,48 +3310,20 @@ fn runner_host_slot_actuations(
   )
 }
 
-// WHAT THE RETIREMENT GATE IS HANDED. SUPPLIED, NOT READ HERE, in the same style as every other readback
-// in this module (the population, the trees, the privilege are all handed in by the caller): the org roster
-// read is gunbc.fleet.organization_runner_roster_read's, and the qualification verdicts are
-// gunbc.runner.runner_qualification_dispatch's. A caller that brings NEITHER retires nothing -- which is the
-// fail-closed default, and the reason a route cannot forget the gate by forgetting to wire it.
-// The three fields are the WHOLE of what a pass knew: `roster` is the org runner roster reading that answers
-// "did the replacement register", `qualification_verdicts` are the collected floor-job verdicts that answer
-// "did it complete a job", and `pass` says which entry assembled them -- an observe pass holds neither and
-// says `ObservePassDidNotRead` rather than presenting an empty roster as a search that found nothing. The
-// set each one is judged AGAINST is not carried here at all: it is derived at judgment time by
-// `replacement_incoming_for_host` from gunbc.runner.runner_width_transition and
-// gunbc.runner.runner_slot_allocation's committed widths, the same authorities `required_retirees_for_host`
-// reads, so the replacement set and the retiree set cannot be built from different worlds.
 type RunnerRetirementReadback sole_constructor {
   roster: OrganizationRunnerRosterEvidence?
   qualification_verdicts: List<ReplacementJobEvidence>
   pass: RetirementReadbackPass
 }
 
-// WHICH PASS PRODUCED THE CARRIER, said rather than inferred. The registration leg is an ORG REST READ, and
-// the two CI entries do not have the same standing to make it: the converge (apply) step mints an
-// org-scoped installation token in its prelude (gunbc.runner.runner_ci_step gunbc_ci_runner_host_file_converge_invoke,
-// whose comment names the roster as the reason) and the observe step mints none. So the roster read lives in
-// the APPLY ENTRY and nowhere else, and an observe carrier says so instead of presenting an empty roster as
-// though it had looked and found nothing -- which is the difference between "the replacement never
-// registered" and "this pass did not ask".
 type RetirementReadbackPass
   = ConvergeApplyReadLive
   | ObservePassDidNotRead
 
-// THE OBSERVE PASS BRINGS NOTHING, AND SAYS SO. No roster, no verdicts: an observe run has no
-// installation token for an org read and dispatches no floor job. Every declared retirement it reports is
-// therefore WITHHELD -- which an observe run must do anyway, since it drains nothing -- and each hand
-// notice says the proof was not read by this pass rather than implying the replacement failed to appear.
 fn runner_retirement_readback_observe_pass() -> RunnerRetirementReadback {
   RunnerRetirementReadback { roster: none, qualification_verdicts: [], pass: ObservePassDidNotRead }
 }
 
-// THE CARRIER THE APPLY ENTRY BUILDS. The roster is the registration leg, read by the converge entry (the
-// only place with the token for it); the qualification verdicts are the completed-job leg, which is a leg a
-// converge run cannot read at all -- declared below as a frontier with its trigger, so the empty list there
-// is a frontier's evidence and not an oversight.
 fn runner_retirement_readback_of(
   roster: OrganizationRunnerRosterEvidence?,
   qualification_verdicts: List<ReplacementJobEvidence>,
@@ -4126,64 +3331,20 @@ fn runner_retirement_readback_of(
   RunnerRetirementReadback { roster: roster, qualification_verdicts: qualification_verdicts, pass: ConvergeApplyReadLive }
 }
 
-// THE DECLARED FRONTIER FOR PHASE TWO, with its trigger (gunbc.design_argument::consumption: an authority
-// with no production caller is either wired in the change that adds it or declared as a frontier with its
-// trigger; `LegAuthorityImplemented` is that declaration, at capability grain).
-//
-// AUTHORITY: the join is implemented and witnessed -- `replacement_proven_of_host` turns a roster read and
-// collected job evidence into a per-slot proof, and the leg that consumes the proof is the one the apply route
-// maps over (`runner_host_drain_leg_decided`).
-//
-// WHAT ALREADY RUNS IN PRODUCTION. The producer of the carrier is not a promise: the qualification attempt
-// route (gunbc.runner.runner_qualification_attempt_run::qualification_attempt_bound, a wet hosted route)
-// collects the dispatched run and decides the attempt THROUGH the carrier --
-// gunbc.runner.runner_qualification_dispatch::replacement_job_evidence_of_collected, whose collected reading
-// only gunbc.runner.runner_qualification_dispatch::replacement_job_evidence_of may mint. So the fact "this
-// slot's registered runner took its floor job and it concluded" is minted by an executing route today; the
-// converge gate withholds on the very same carrier, which is why the two cannot drift.
-//
-// WHAT IS OWED: the hand-off at this entry. `runner_retirement_readback_of` is called with
-// `qualification_verdicts: []`; the landing passes, per incoming slot, the evidence that route attests. A
-// converge run cannot dispatch a floor job itself -- that would turn a file converge into a nine-minute job
-// queue -- so it reads what the attempt route proved, which is why the hand-off is the owed edge rather than a
-// read this entry makes.
-//
-// TRIGGER, WHICH CAN ACTUALLY HAPPEN: a qualification attempt has run for one of the host's incoming slots --
-// the attempt route's collect stage reached `QualificationRunCollected` and its minted reading is what the
-// gate would read. That is an event the fleet causes when it brings a slot up, not a description of the
-// missing wiring. UNTIL THE HAND-OFF LANDS the entry supplies `[]`, every declared retirement is WITHHELD with
-// the replacement named and the plan says so per slot: the withhold is the fail-closed direction, so the owed
-// wiring delays retirements rather than authorizing them, and this row is what keeps that standing state
-// tracked instead of permanent by accident.
 data converge_replacement_job_proof_leg: RouteLegStanding = LegAuthorityImplemented {
   authority: decl_ref(module_path: "gunbc.runner.runner_replacement_readback", decl_name: "replacement_proven_of_host"),
   wiring_owed: "the converge entry supplies qualification_verdicts: []; the landing passes, per incoming slot, the CollectedFloorJobReading that gunbc.runner.runner_qualification_attempt_run::qualification_attempt_bound already attests through gunbc.runner.runner_qualification_dispatch::replacement_job_evidence_of_collected; trigger: a qualification attempt has reached QualificationRunCollected for one of the host's incoming slots",
 }
 
-// THE DECISIONS FOR THE HOST'S DRAIN CANDIDATES. `live` comes from the host's OWN unit reading (the
-// population fold's loaded units), which is what makes a hand-started slot visible at all: it is in no
-// derived list, so the only place it can be seen is the host. The four lists the standing is judged
-// against are all taken from the subject -- the same lists that produced the candidate -- so the
-// classification cannot disagree with the authority that asked for the drain.
 fn runner_host_retire_drain_decisions(
   subject: RunnerHostFileSubject,
   population: RunnerSlotPopulation,
   readback: RunnerRetirementReadback,
 ) -> List<RetireDrainDecision> {
-  // THE LIVE UNITS COME FROM THE HOST'S OWN READING, and an unobservable reading is an EMPTY live set --
-  // never "everything" and never "nothing is running". A hand-started unit is only visible through this
-  // list, so the empty case is the fail-closed case: with no reading a candidate that is in no derived
-  // list cannot be claimed as working capacity either, and it lands in `DrainCandidateUnexplained`, which
-  // is refused rather than drained.
   let live = match population {
     SlotPopulationObserved { units: us } => map(us, r => r.unit)
     SlotPopulationUnobservable { reason: _ } => []
   }
-  // THE OBSERVATIONS GO IN AND THE GATE DERIVES WHAT IT MUST PROVE. The leg used to build the proven set
-  // itself, over the incoming population only, and its own claim caught the consequence: a slot the host is
-  // bringing up -- desired, no install tree yet, exactly srv1-03..06 of gunb-ai/gunbc#16144 -- was never in
-  // the set the readback was asked about, so it could never be proven and its retiree was withheld forever,
-  // whatever evidence arrived. Which slots are waited on is one fact with one producer, inside the gate.
   retire_drain_decisions(
     candidates: runner_host_drain_units(subject: subject),
     desired: subject.desired_units,
@@ -4196,7 +3357,6 @@ fn runner_host_retire_drain_decisions(
   )
 }
 
-// THE LEG THE APPLY ROUTE MAPS OVER: one step per drain candidate, in the candidate's order.
 fn runner_host_drain_leg_decided(
   subject: RunnerHostFileSubject,
   population: RunnerSlotPopulation,
@@ -4210,11 +3370,6 @@ fn runner_host_drain_leg_decided(
   map(runner_host_drain_units(subject: subject), u => retire_drain_leg_step(unit: u, decisions: decisions))
 }
 
-// THE HAND-STARTED UNITS OF THIS HOST: live on the host, and in NO derived list -- not desired, not a
-// required retiree, not a fabric member. They are the units the cap phase already reads and never touches
-// (`runner_host_cap_extras` states that rule in prose); here they are enumerated so the receipt can say
-// something true about them per slot. An unobservable population reading is the empty list -- the claim
-// that a unit is hand-started capacity needs the reading, and without it nothing is asserted.
 fn runner_host_hand_started_units(
   subject: RunnerHostFileSubject,
   population: RunnerSlotPopulation,
@@ -4232,8 +3387,6 @@ fn runner_host_hand_started_units(
   )
 }
 
-// THE PER-SLOT HAND NOTICE, emitted on every mode including observe-only: an operator reading a plan is
-// exactly the audience for "the replacement you would hand this runner's capacity to has now run a job".
 fn runner_host_hand_capacity_notices(
   subject: RunnerHostFileSubject,
   population: RunnerSlotPopulation,
@@ -4244,9 +3397,6 @@ fn runner_host_hand_capacity_notices(
     SlotPopulationObserved { units: us } => map(us, r => r.unit)
     SlotPopulationUnobservable { reason: _ } => []
   }
-  // THE NOTICE AND THE GATE READ THE SAME WAITING SET -- the incoming population plus what this plan is
-  // bringing up -- so the line an operator acts on can never say "hand retirement is now safe" while the
-  // drain leg is still withholding the derived retirements on a slot nobody has proven.
   let provisioning = provisioning_slots(desired: subject.desired_units, live: live)
   let waiting = waiting_slots(incoming: incoming, provisioning: provisioning)
   let proven = replacement_proven_of_host(
@@ -4304,23 +3454,6 @@ fn runner_host_cpu_dropin_gate(
   }
 }
 
-// ── The slot memory-cap phase ────────────────────────────────────────────────────────────────────
-
-// THE CAP DROP-INS ARE RUNNER-HOST FILES, SIBLINGS OF THE CPU DROP-IN, AND THEIR CONTENT HAS ONE
-// AUTHORITY: gunbc.host.host_axis_caps derived_runner_slot_cap_members, the same member list
-// gunbc.live_deploy renders for srv1 (its memory members are the unchanged prefix of this list). They are
-// written only after the retirement gate (cap_raise_standing) admits, exactly as the srv1 route is
-// gated, and a written file is not convergence: each slot is then converged on its LIVE cgroup
-// (gunbc.runner.runner_slot_cap_converge), because the drop-in is template-level and a running slot keeps
-// the caps it started with.
-// A TRANSITIONAL CI SLOT'S CAPS ARE ITS OWN INSTANCE DROP-INS, never the template's. The template drop-ins
-// (20-fleet-width.conf .. 50-fleet-tasks.conf) set the fleet row on every instance; srv1-01 is granted the
-// envelope's remainder (gunbc.runner.runner_slot_allocation transitional_ci_slot_memory_max_of_envelope), so
-// its MemoryMax, MemoryHigh and MemorySwapMax are rendered from gunbc_runner_slot_desired_for -- the same
-// grant host_runner_pool_charge charges -- into 70-transitional-*.conf under the instance's own drop-in
-// directory. LATER IS BY FILE NAME (extdeps.systemd.unit_file systemd_drop_in_applies_after): 70- sorts after
-// every template cap drop-in, so the instance value wins. Only the transitional slots COMMITTED at the host's
-// width carry one; a host with none renders the template files alone.
 fn runner_host_transitional_cap_members(host: HostIdentity) -> List<CapMember> {
   match committed_slot_identities(host: host) {
     CommittedPopulationDerived { members: ms } =>
@@ -4399,23 +3532,10 @@ type RunnerHostCapPhase
   = CapPhaseNotOwed
   | CapPhaseWithheld { cause: String }
   | CapPhaseObserved { readings: List<SlotCapUnitStanding> }
-  // `certified` is what the drain bracket ADMITTED: one typed {unit, registration} record per admitted idle
-  // listener, each naming the JIT-minted identity the roster was joined on. It comes from the bracket's own
-  // verdict (BracketDrained.certified) and is not re-read, so the receipt can state what was certified for
-  // these caps without a second host leg; the receipt RENDERS the record, it does not parse a packed string.
-  // The admitted units downstream are derived from these records, so there is one authority, not two lists
-  // that must agree. In apply mode this is the only place that identity reaches an operator: the
-  // observe-only slot-registration line is deliberately absent here, because an apply must not ask the host
-  // who is registered AFTER its own writes have landed.
   | CapPhaseRan { files: List<FleetHostFileResult>, reload: RunnerHostManagerReload, slots: List<SlotCapOutcome>, certified: List<CertifiedListener> }
 
 data runner_host_cap_phase_not_owed: RunnerHostCapPhase = CapPhaseNotOwed
 
-// THE OBSERVED PHASE IS SETTLED WHEN EVERY READING READ. A cap that could not be looked at is never a
-// settled no: SlotCapUnread / SlotCapsUnread keep the phase unsettled, so an unreadable cap cannot hide
-// behind a mode (gunbc.design_argument::fail_closed). AtDesired, Drifted (ReadingsDisagree), Owed (NeedRestart) and Stopped all READ
-// something, and reading something IS what observe mode came for -- settledness here names the quality
-// of the observation, not whether a change was applied.
 fn runner_host_cap_phase_observed_settled(readings: List<SlotCapUnitStanding>) -> Bool {
   all(readings, r => match r.standing {
     SlotCapsUnread { cause: _ } => false
@@ -4431,31 +3551,12 @@ fn runner_host_cap_phase_settled(phase: RunnerHostCapPhase) -> Bool {
     CapPhaseRan { files: fs, reload: rl, slots: ss, certified: _ } =>
       all(fs, r => fleet_host_file_outcome_settled(outcome: r.outcome))
         && runner_host_manager_reload_settled(r: rl)
-        // THE RUN-LEVEL FOLD (slot_cap_outcome_host_settled), not the per-unit one: a bracket that excluded
-        // its own holder, wrote every cap file, reloaded the manager once and read back every drained slot
-        // has done all a pass CAN do on this host; its holder is DEFERRED-SELF, owed and named on the wire
-        // (row and caps-slots-on-old-shape both list it), to be bracketed by the next pass from another
-        // slot. Failing the run for the holder would red every srv3/srv4 converge forever -- the wall the
-        // CI gate needs down is not this. What the run must NEVER do is claim the holder converged: that
-        // claim belongs only to SlotCapsSelfAtDesired, judged per-unit by slot_cap_outcome_settled.
         && all(ss, o => slot_cap_outcome_host_settled(o: o))
   }
 }
 
-// THE OBSERVE VERDICT ON THE CAP PHASE: observe succeeds only if the phase IS an observation and one
-// that was fully READ. Withheld (could not look at the population) and any Unread reading (could not
-// look at a slot) refuse -- a cap observation that could not be completed is not a success (gunbc.design_argument::fail_closed:
-// loud, never a pass). CapPhaseNotOwed refuses in observe too: production's observe arm cannot produce
-// it since P4, so one arriving on an observe run record was hand-fabricated -- the base defect, the
-// two-valued answer that hides "could not look". CapPhaseRan is the APPLY arm; a Ran phase riding an
-// observe run is from another route's run and says nothing about what THIS mode looked at.
-// At-desired is NOT required: Owed, Drifted/ReadingsDisagree and Stopped are all fully read, and the
-// READING is what observe came for -- a host that owes caps is observed, not failed.
 fn runner_host_cap_phase_observed_verdict(phase: RunnerHostCapPhase) -> Bool {
   match phase {
-    // An EMPTY readings list observed nothing either -- all([]) is vacuously true, and a zero-reading
-    // "observation" is the same hiding as the base's two-valued answer. The featured observation has
-    // at least the featured unit; nothing to read is a subject refusal upstream, not a phase.
     CapPhaseObserved { readings: rs } => length(rs) > 0 && runner_host_cap_phase_observed_settled(readings: rs)
     CapPhaseNotOwed => false
     CapPhaseWithheld { cause: _ } => false
@@ -4476,10 +3577,6 @@ fn runner_host_cap_phase_text(phase: RunnerHostCapPhase) -> String {
       join([
         join(map(fs, r => runner_host_file_result_line(r: r)), ""),
         "caps-reload=", runner_host_manager_reload_wire(reload: rl), "\n",
-        // WHAT THE BRACKET CERTIFIED, named. A cap applied to a JIT-registered listener is only provable
-        // against the registration the bracket actually joined on, and that name cannot be recovered later
-        // from the slot: the next job re-mints it. So the receipt that says "caps applied" has to say which
-        // registration was admitted while it still holds the answer.
         "caps-certified=", if length(cs) == 0 { "none (no listener needed a roster join)" } else { join(map(cs, c => certified_listener_line(c: c)), " ") }, "\n",
         join(map(ss, o => concat(slot_cap_outcome_wire(o: o), "\n")), ""),
         "caps-slots-on-old-shape=", join(map(filter(ss, o => !slot_cap_outcome_settled(o: o)), o => match o { SlotCapsLeftInPlace { unit: u } => u as String SlotCapsRestartedAndRead { unit: u } => u as String SlotCapsSelfAtDesired { unit: u } => u as String SlotCapsSelfDeferred { unit: u, detail: _ } => u as String SlotCapsHolderLedgerRefused { unit: u, cause: _ } => u as String SlotCapsRefused { unit: u, step: _, reason: _ } => u as String }), " "), "\n",
@@ -4487,13 +3584,6 @@ fn runner_host_cap_phase_text(phase: RunnerHostCapPhase) -> String {
   }
 }
 
-// THE AFFECTED POPULATION IS EVERY UNIT A RELOAD WOULD REACH, not only the declared sets: the template
-// reload reaches an instance nobody declared. Declared and retired units are ours to drain; a unit
-// outside both is an EXTRA, which this route reads (caps, idleness) but never drains, activates or
-// retires. An extra is a hazard exactly when the template reload would reach a live cgroup for it (`reach`,
-// derived once from its own show block): an extra with no unit file (masked or not-found), inactive and cgroupless has nothing to apply to.
-// The lifecycle standing never vetoes that fact: LoadState and ActiveState are independent, so a masked
-// but ACTIVE extra is reached however it is classified.
 fn runner_host_cap_extras(desired_units: List<NonEmptyStr>, retired_units: List<NonEmptyStr>, population: RunnerSlotPopulation) -> List<NonEmptyStr> {
   match population {
     SlotPopulationUnobservable { reason: _ } => []
@@ -4502,16 +3592,12 @@ fn runner_host_cap_extras(desired_units: List<NonEmptyStr>, retired_units: List<
   }
 }
 
-// THE CAP FILES ARE OBSERVED THROUGH THE EXISTING FILE ROUTE FIRST. Settled means files AND live limits,
-// so a missing, stale or wrong-mode drop-in is a difference even when the live caps match.
 fn runner_host_cap_files_state(subject: RunnerHostFileSubject, context: FleetSshExecutionContext, privilege: FleetHostPrivilegeStanding) -> CapFilesState {
   let planned = map(runner_host_cap_files(host: subject.host), f => fleet_host_file_result(subject: fleet_subject_of(s: subject), context: context, mode: FleetHostFilesObserveOnly, privilege: privilege, file: f))
   let refused = filter(map(planned, r => match r.planned.action { HostFileActionRefused { reason: why } => concat(r.planned.file.path as String, concat(": ", why)) HostFileLeaveInPlace => "" HostFileWrite => "" }), c => c != "")
   if length(refused) > 0 {
     CapFilesUnreadable { cause: join(refused, "; ") }
   } else {
-    // One partition: a file either differs or contributes nothing, and the nonempty carrier is built at
-    // that split, so a difference with no named file cannot be written.
     let differing: FreeSemigroup<NonEmptyStr>? = fold(planned, init: none, f: (acc, r) =>
       match r.planned.action {
         HostFileWrite => {
@@ -4528,17 +3614,10 @@ fn runner_host_cap_files_state(subject: RunnerHostFileSubject, context: FleetSsh
   }
 }
 
-// A UNIT-FILE CHANGE IS PENDING when any observed instance owes a reload, read from its own reload status
-// (never from the lifecycle standing, which a fabric or retirement classification replaces); an instance
-// that could not be read is unknown and counts as pending (an unread unit proves nothing about what a reload would load).
-// systemd reports an instance's NeedDaemonReload for the template's drop-ins too. The answer is LOCATED:
-// the units and which of the two each is, kept typed until the refusal is rendered.
 fn runner_host_cap_pending_reloads(population: RunnerSlotPopulation, bracket_units: List<NonEmptyStr>) -> HostPendingReloads {
   match population {
     SlotPopulationUnobservable { reason: r } => HostPopulationUnobserved { reason: r }
     SlotPopulationObserved { units: us } => {
-      // One partition: a unit either owes a kind of pending reload or contributes nothing, and the
-      // nonempty carrier is built at that split, so an empty "pending" cannot be written.
       let located: FreeSemigroup<UnitPendingReload>? = fold(us, init: none, f: (acc, r) =>
         match slot_reload_pending_kind(status: r.reload, reach: r.reach, in_bracket: any(bracket_units, b => (b as String) == (r.unit as String))) {
           Absent => acc
@@ -4558,11 +3637,6 @@ fn runner_host_cap_pending_reloads(population: RunnerSlotPopulation, bracket_uni
   }
 }
 
-// An inert owed reload contributes nothing for a unit the bracket never touches. Inside the bracket's set it
-// is kept, typed as inert: the bracket's activation unmasks, enables and starts every unit in that set, so
-// there a masked unit stops being inert mid-bracket and its pending change would load onto a live cgroup;
-// host_cap_plan withholds the bracket arm on it and nothing else. Fabric members are outside that set by
-// construction (desired_runner_slot_members), and the width phase only masks and stops them, never unmasks.
 fn slot_reload_pending_kind(status: SlotReloadStatus, reach: SlotReloadReach, in_bracket: Bool) -> PendingReloadKind? {
   match status {
     SlotReloadNotPending => none
@@ -4574,42 +3648,15 @@ fn slot_reload_pending_kind(status: SlotReloadStatus, reach: SlotReloadReach, in
   }
 }
 
-// THE BAR ON EVERY OTHER RELOAD SITE. A withheld phase means a cap differs (or is unknown) and the host was
-// not quiescent; a phase that ran but did not settle left a cap file written, partly applied or unread.
-// Either way a later ordinary reload COULD load a lower-cap file onto a busy slot -- so the bar bars the
-// reload sites exactly when something live, undrained and pending exists, which is the one question
-// runner_slot_reload_is_blocked_by_live_work answers (ruling msg_f159865d: the bar is not a blanket "every
-// instance reads reload=no" -- a stopped slot's pending change is why the reload must RUN). Only a phase
-// that owed nothing, or ran and settled, opens the sites without consulting the blocked question at all.
 fn runner_host_cap_phase_bars_reload(phase: RunnerHostCapPhase) -> Bool {
   match phase {
     CapPhaseWithheld { cause: _ } => true
     CapPhaseNotOwed => false
-    // An observed-but-unread cap leaves the cap state UNKNOWN exactly as an unsettled ran phase does, so
-    // it bars host-wide reloads the same way. A reading that came back (any other standing) answers the
-    // question and opens the sites.
     CapPhaseObserved { readings: rs } => !runner_host_cap_phase_observed_settled(readings: rs)
     CapPhaseRan { files: _, reload: _, slots: _, certified: _ } => !runner_host_cap_phase_settled(phase: phase)
   }
 }
 
-// ORDER, HOST-WIDE (ruling of clever-crane-830): the drop-ins are template-level, so write + daemon-reload
-// re-applies the caps to every running instance and can OOM-kill a busy slot's job. This phase runs
-// FIRST, before any ordinary write or reload. The retirement gate, then EVERY loaded instance's live caps
-// and idleness and the cap files' own standing are read with no mutation. One busy or unproven slot, an
-// unreadable or disagreeing reading, or an unexpected loaded instance refuses the WHOLE host: no write,
-// no reload, and a withheld phase BARS the later reload sites too (a pending lower-cap file would
-// otherwise be loaded by an unrelated reload). Files and live caps both at desired are left in place.
-// Otherwise every declared slot is drained and masked, the files are written, the manager reloaded,
-// every slot activated, and each one's live cgroup read back.
-// THE OBSERVE ARM OF THE CAP PHASE. It invokes the SAME live read the apply uses,
-// read_host_cap_standings_over (systemctl show + the /sys/fs/cgroup file reads, over
-// typed_argv_exec_over_fleet_ssh), for the same affected population -- and stops there. It writes no
-// drop-in, reloads no manager, drains no slot: the mode chooses the action, never whether the host was
-// looked at (gunbc.design_argument::fail_closed, and the T2.2 ruling of clever-crane-830: an observation gated behind apply was the
-// defect -- observe claiming "not owed" while nothing was read was the two-valued answer that hides
-// "could not look"). An unobservable population withholds exactly as apply does: the cause is named,
-// never a silent settled.
 fn observe_runner_host_cap_phase(
   subject: RunnerHostFileSubject,
   context: FleetSshExecutionContext,
@@ -4625,15 +3672,6 @@ fn observe_runner_host_cap_phase(
   }
 }
 
-// A WITHDRAWN HOST DOES NOT ENTER THE CAP BRACKET'S ARM. host_cap_plan decides from the cap standings, and
-// on a withdrawn host those standings ARE the withdrawal's doing: every unit stopped, the old envelope
-// loaded, the fleet row not yet loaded. The plan may name the bracket -- drain, write, unmask, start, read
-// back -- and it is the record, not the plan, that decides whether a slot of this host is opened. So the
-// bracket arm is replaced by the in-place write: the managed cap files land on the inert units and the
-// manager reloads, which is the whole of what a converge may do to a withdrawn host's envelope. Where the
-// files are already on disk and only the loaded values are stale, a converge owes nothing further --
-// starting the unit is what loads them, and that is runner_host_restore's act -- and the withheld cause
-// says so, rather than leaving a refusal whose reason lives somewhere else.
 fn runner_host_cap_plan_under_withdrawal(plan: HostCapPlan, standing: RunnerHostWithdrawalStanding, files: CapFilesState) -> HostCapPlan {
   match activation_held_by_withdrawal(standing: standing) {
     Absent => plan
@@ -4661,8 +3699,6 @@ fn run_runner_host_cap_phase(
 ) -> RunnerHostCapPhase
 {
   match mode {
-    // Observe asks the OBSERVER; the apply never reaches this arm. One route to the reading, whichever
-    // mode asked (the old NotOwed arm here claimed a settled no with nothing looked at).
     FleetHostFilesObserveOnly => observe_runner_host_cap_phase(subject: subject, context: context, population: population)
     FleetHostFilesApply =>
       match population {
@@ -4677,16 +3713,10 @@ fn run_runner_host_cap_phase(
             standings: standings,
             files: cap_files,
             extras: extras,
-            // The pending question is asked over THE bracket set (cap_bracket_units, the one authority):
-            // a slot queued for its first install is never unmasked-and-started by the bracket, so its
-            // pending cannot reach a bracket activation. The holder stands not-on-subject here: the live
-            // holder can only shrink the set, and the holder deferral answers for its own unit.
             pending_reloads: runner_host_cap_pending_reloads(population: population, bracket_units: cap_bracket_units(units: subject.desired_units, holder: HolderNotOnSubject { why: "the live holder, if any, can only shrink this set; its own deferral answers for it" }, trees: trees)),
             retirement_cause: runner_host_cap_gate_cause(standing: runner_host_cap_retirement_gate(retired_units: subject.retired_units, population: population)),
           ), standing: withdrawal, files: cap_files) {
             HostCapsWithheld { cause: c } => CapPhaseWithheld { cause: c }
-            // Nothing was drained and no join was needed, so there is no identity to name: an empty list
-            // here is a real answer, not a gap. A non-empty list with no drain would be a fabrication.
             HostCapsLeaveInPlace => CapPhaseRan {
               files: [],
               reload: ManagerReloadNotOwed,
@@ -4713,22 +3743,11 @@ fn run_runner_host_cap_phase(
   }
 }
 
-// WHETHER A MANAGED DROP-IN'S KEYS ARE THE ONES THAT LOAD. systemd merges a unit's drop-ins -- the
-// template's and the instance's -- in one file-name order (extdeps.systemd.unit_file
-// systemd_drop_in_applies_after), so a loaded drop-in sorting at or after a managed one that sets one of
-// its keys wins over it, whatever directory either sits in. Each affected unit's loaded drop-ins are read,
-// and a managed drop-in refuses if such a file sets a key it sets, or if that cannot be read. One check for
-// every managed drop-in this converge writes or leaves (the deploy slot's role drop-in lost its job user to
-// depriv.conf exactly this way, L2 run 40950610061), the in-place cap write included. The one declared
-// exemption is a managed INSTANCE drop-in over a template one: that override is the instance's purpose, and
-// its order is a claim over the managed population, not a runtime finding.
 type DropinOverrideReading
   = DropinsNoLaterSetter
   | DropinsLaterSetter { files: FreeSemigroup<NonEmptyStr> }
   | DropinsUnread { cause: String }
 
-// THE KEYS A DROP-IN SETS, as grep fixed strings `Key=`: every `Key=value` line, skipping section headers
-// and comments. Read from the content this converge renders, so the keys are the write's own.
 fn dropin_setting_keys(content: String) -> List<NonEmptyStr> {
   list_flat_map(map(split(s: content, delimiter: "\n"), l => trim(s: l)), l =>
     if l == "" || starts_with(s: l, prefix: "#") || starts_with(s: l, prefix: ";") || starts_with(s: l, prefix: "[") || !string_contains(s: l, pattern: "=") { [] }
@@ -4739,17 +3758,12 @@ fn list_head_or(xs: List<String>, fallback: String) -> String {
   match list_head(xs: xs) { Present { value: x } => x Absent => fallback }
 }
 
-// THE LOADED DROP-INS THAT COULD WIN OVER A WRITTEN FILE: every distinct loaded path, other than a written
-// one or an exempt one, that the written file does not apply after -- a later name, or an equal name in
-// another directory, which replaces the written file outright.
 fn dropins_that_could_override(written: List<NonEmptyStr>, loaded: List<String>, exempt: List<NonEmptyStr>) -> List<NonEmptyStr> {
   let candidates = filter(loaded, p => trim(s: p) != "" && !any(written, w => (w as String) == p) && !any(exempt, e => (e as String) == p) && any(written, w => !systemd_drop_in_applies_after(later_file_name: path_basename(path: w as String), earlier_file_name: path_basename(path: p))))
   let unique: List<String> = fold(candidates, init: [], f: (acc, p) => if any(acc, a => a == p) { acc } else { concat(acc, [p]) })
   map(unique, p => p as NonEmptyStr)
 }
 
-// `systemctl show --property=DropInPaths` over N units prints one `DropInPaths=` line per unit (empty
-// after the `=` when the unit has none). Fewer lines than units is an incomplete read, never "no drop-ins".
 fn parse_loaded_dropin_paths(show_stdout: String, unit_count: Int) -> List<String>? {
   let lines = filter(map(split(s: show_stdout, delimiter: "\n"), l => trim(s: l)), l => starts_with(s: l, prefix: "DropInPaths="))
   if length(lines) != unit_count { none } else {
@@ -4757,7 +3771,6 @@ fn parse_loaded_dropin_paths(show_stdout: String, unit_count: Int) -> List<Strin
   }
 }
 
-// grep -l: exit 1 is no candidate setting a key; exit 0 names the files that do; anything else is unread.
 fn classify_dropin_override(candidates: List<NonEmptyStr>, exit_code: Int, stdout: String) -> DropinOverrideReading {
   if length(candidates) == 0 { DropinsNoLaterSetter }
   else if exit_code == 1 { DropinsNoLaterSetter }
@@ -4848,26 +3861,12 @@ fn run_runner_host_cap_bracket(
 ) -> RunnerHostCapPhase
 {
   match bracket_holder_identify(target: subject.target, context: context, units: subject.desired_units) {
-    // FAIL CLOSED BEFORE ANY WET EFFECT, AND ONLY WHERE THE ANSWER IS ACTUALLY UNKNOWN (review 86600).
-    // The bracket runs on a slot of the host it converges, and it can only exclude the slot it runs on if
-    // it can PROVE which one that is (its own cgroup leaf, joined to that unit's current registration and
-    // the RUNNER_NAME the Actions job carries). An unverifiable holder means an unverifiable exclusion,
-    // and a wrong exclusion is exactly the accident this whole module exists to prevent -- so nothing is
-    // masked, nothing is written, and the cause is named.
     HolderUnidentified { cause: c } => CapPhaseWithheld { cause: join(["host untouched, nothing masked: the bracket could not identify the slot it runs on: ", c], "") }
-    // A JOB THAT RUNS NOWHERE ON THIS HOST HAS NOTHING TO EXCLUDE, and that is decidable, not a failure:
-    // a dispatcher or another host's slot holds no unit here, so the exclusion set is EMPTY and every
-    // desired unit is bracketed exactly as before the holder work existed. Refusing here would silently
-    // narrow the target -- a host could then only ever be converged from one of its own slots -- with no
-    // safety to show for it (gunbc.design_argument::fail_closed: a decidable case gets its full answer, not a refusal).
     HolderNotOnSubject { why: w } => run_cap_bracket_excluding(subject: subject, context: context, mode: mode, privilege: privilege, desired: desired, started: started, trees: trees, holder: HolderNotOnSubject { why: w })
     HolderIdentified { unit: holder } => run_cap_bracket_excluding(subject: subject, context: context, mode: mode, privilege: privilege, desired: desired, started: started, trees: trees, holder: HolderIdentified { unit: holder })
   }
 }
 
-// THE BRACKET ITSELF, once the holder question is answered: acquire the units the holder may not be
-// drained of, drain them, then the post-drain phase. One route for both the on-host (excludes one unit)
-// and off-host (excludes nothing) shapes, so the two cases cannot drift apart.
 fn run_cap_bracket_excluding(
   subject: RunnerHostFileSubject,
   context: FleetSshExecutionContext,
@@ -4892,8 +3891,6 @@ fn run_cap_bracket_excluding(
   }
 }
 
-// EVERYTHING AFTER A DRAINED BRACKET, as one function so the order is executable on its own: the fresh
-// admission reading, then (only if it admits) the first cap-applying effect.
 fn cap_phase_after_drain_over(
   subject: RunnerHostFileSubject,
   context: FleetSshExecutionContext,
@@ -4906,13 +3903,6 @@ fn cap_phase_after_drain_over(
   trees: List<RunnerSlotTreeStanding>,
 ) -> RunnerHostCapPhase
 {
-  // THE FRESH ADMISSION READING GATES THE FIRST CAP-APPLYING EFFECT, FOR EVERY AFFECTED LIVE LISTENER. The
-  // write and the reload that follows it are what apply a cap to a running unit, so the three readings
-  // are taken again for every observed unit, owned or foreign, before the write and not only before the stop.
-  // THE HOLDER IS NOT OBSERVED HERE: it carries a live Runner.Worker BY DESIGN (it is the job running this
-  // bracket), so gating on it would either trip the fresh-drain re-check or count it as a foreign live
-  // listener and refuse the very write that converges the host -- the exclusion the driver chose is
-  // honoured here too, and the holder answers for itself through the live cgroup read-back below.
   let gated = cap_bracket_set(subject: subject, holder: holder, trees: trees)
   match cap_write_gate_of(closure: runner_host_cap_admission_closure, observed: gated, owned: owned, readings: read_slot_drain_pass_over(target: subject.target, context: context, units: gated)) {
     CapWriteRefused { causes: cs } => withheld_after_readmit(subject: subject, context: context, owned: owned, head: concat("no cap was written, reloaded, stopped or started: the admission was read again immediately before the first cap-applying effect and no longer holds: ", join(cs, "; ")))
@@ -4932,20 +3922,11 @@ fn write_reload_and_restart_admitted_over(
   trees: List<RunnerSlotTreeStanding>,
 ) -> RunnerHostCapPhase
 {
-  // WHICH units to stop-and-restart is DERIVED from what the bracket certified, not carried alongside it as
-  // a second list that would have to agree by luck (gunbc.design_argument::single_authority): each record names its own unit and the registration
-  // that unit was joined on, so there is one authority for the admitted set.
   let admitted = map(certified, c => c.unit)
   let files = map(runner_host_cap_files(host: subject.host), f => fleet_host_file_result(subject: fleet_subject_of(s: subject), context: context, mode: mode, privilege: privilege, file: f))
   let reload = runner_host_pre_actuation_reload(subject: subject, context: context, mode: mode, privilege: privilege, results: files, also_changed: false, pending_on_manager: false)
   let written = all(files, r => fleet_host_file_outcome_settled(outcome: r.outcome)) && runner_host_manager_reload_settled(r: reload)
-  // RE-ADMISSION ON THE FAILED-WRITE PATH TOO: a slot left masked would stay out of service.
   let readmitted = if written { [] } else { runner_slot_release_intakes_over(subject: subject, context: context, units: owned) }
-  // ONLY AN OWNED UNIT IS ACTIVATED: a unit someone else masked is not unmasked here (activation would
-  // lift their mask); its caps are not proven by this run, so it is reported unsettled by name.
-  // AN ADMITTED IDLE LISTENER IS STOPPED ONLY AFTER ITS THREE READINGS ARE TAKEN AGAIN (stop_admitted_listener_over);
-  // the activation then starts it, which is what applies the caps. A listener whose reading no longer holds
-  // is not stopped and is reported by name with the residual; the obligation stays held, so the release finalizer unmasks it.
   let restarts = if written { map(filter(owned, u => any(admitted, a => a == u)), u => stop_admitted_listener_over(target: subject.target, context: context, unit: u)) } else { [] }
   let owned_slots = map(owned, u => if written {
     match first(filter(restarts, r => listener_restart_unit(r: r) == u)) {
@@ -4960,32 +3941,12 @@ fn write_reload_and_restart_admitted_over(
   })
   let foreign_slots = map(filter(cap_bracket_set(subject: subject, holder: holder, trees: trees), u => length(filter(owned, o => o == u)) == 0), u =>
     SlotCapsRefused { unit: u, step: "foreign-mask", reason: "masked by someone else before this run: not unmasked and not activated, so its caps are applied when its owner re-admits it and are not proven here" })
-  // THE HOLDER IS JUDGED ONLY BY ITS LIVE CGROUP (the parent ruling): the holder counts as converged ONLY
-  // when memory.max, memory.swap.max and memory.high all read back from its live cgroup at the desired
-  // bytes -- no carve-out for who wrote the drop-in. Value-disagreement is DEFERRED (only a pass dispatched
-  // from ANOTHER slot can stop/start the holder), but the deferral is COUNTED on the host and BOUNDED
-  // (review 86146, finding 2): the ledger in the holder's slot directory counts deferred passes, past
-  // the fleet bound the same reading refuses red, and a converged holder clears the count. A ledger this
-  // pass cannot read or write REFUSES red (review 86323, finding 1) and this pass resets it behind that
-  // loud step -- see holder_ledger_after_verdict. A FAILED READ of the live cgroup is likewise a
-  // REFUSAL, not a deferral (review 86146, finding 1; gunbc.design_argument::fail_closed: a failure arm refuses, never widens).
   let holder_slots = match holder {
-    // UNREACHABLE FROM THE ROUTE: the entry withholds on this arm before any bracket effect, so no drain
-    // can complete with an unidentified holder. Refusing loudly here (rather than returning []) keeps the
-    // impossible case impossible: a future caller that skipped the entry's check could not add an empty
-    // holder row and call the host converged.
     HolderUnidentified { cause: c } => [SlotCapsRefused { unit: "bracket-holder" as NonEmptyStr, step: "holder-unidentified", reason: join(["a bracket completed while the holder was unidentified, which the entry forbids: ", c], "") }]
     HolderNotOnSubject { why: _ } => []
     HolderIdentified { unit: u } => {
   let holder_ledger = holder_deferral_ledger_read(host: subject.host as String, unit: u)
   let holder_slot = slot_cap_holder_standing_over(target: subject.target, context: context, unit: u, desired: slot_cap_desired_at_unit(host: subject.host, unit: u, template: desired), ledger: holder_ledger)
-  // BOOKKEEPING FOLLOWS THE VERDICT: clear on converged, count on deferred, reset behind the ledger
-  // refusal, untouched otherwise. A bookkeeping failure on a DEFERRAL upgrades the holder to a REFUSAL
-  // (review 86323, finding 1, same principle gunbc.design_argument::fail_closed): a deferral whose count cannot be written would
-  // be read back at the SAME stale number by every future pass, and a count that never advances can never
-  // reach the bound -- that is a permanent green wearing a number, which is exactly the uncounted
-  // degradation the bound exists to make impossible. Refusing here is loud, counted, and self-healing:
-  // the next pass retries the write from the same number.
   let holder_bookkeeping = holder_ledger_after_verdict(host: subject.host as String, unit: u, verdict: holder_slot, ledger: holder_ledger)
   match holder_bookkeeping {
     Absent => [holder_slot]
@@ -4997,14 +3958,8 @@ fn write_reload_and_restart_admitted_over(
     }
   }
   let slots = concat(concat(owned_slots, foreign_slots), holder_slots)
-  // DISCHARGED ONLY AFTER A READ-BACK THAT THE HOST ADMITS AGAIN; otherwise the obligation stays held.
-  // The host-settled fold is used, not the unit-settled one: a DEFERRED SELF is the bracket physically
-  // completing everything it CAN do on this host (see slot_cap_outcome_host_settled), so it must not strand
-  // the obligation and deny service to every drained slot. It never claims the unit converged -- the wire
-  // row for a deferred self says so loudly, and slot_cap_outcome_settled stays false for it.
   let admitting = if written { all(owned_slots, o => slot_cap_outcome_host_settled(o: o)) } else { match host_left_of_readmit(units: owned, outcomes: readmitted) { HostAdmitting => true _ => false } }
   let discharged = if admitting { write_bracket_obligation(host: subject.host as String, units: owned, discharged: true) } else { Present { value: "host not read back as admitting" } }
-  // A discharge that did not land is reported, not hidden: release would then find the units unmasked and issue no argv.
   let discharge_note = match discharged { Present { value: w } => if admitting { map(cap_bracket_set(subject: subject, holder: holder, trees: trees), u => SlotCapsRefused { unit: u, step: "discharge", reason: w }) } else { [] } Absent => [] }
   CapPhaseRan { files: files, reload: reload, slots: concat(slots, discharge_note), certified: certified }
 }
@@ -5017,11 +3972,6 @@ fn withheld_after_readmit(subject: RunnerHostFileSubject, context: FleetSshExecu
   CapPhaseWithheld { cause: join([head, "; ", host_left_wire(l: left), " restored=", join(map(restored, o => slot_actuation_outcome_wire(o: o)), " "), "; ", release_envelope_wire(policy: runner_host_cap_drain_policy), match discharged { Present { value: w } => concat(" obligation-discharge: ", w) Absent => "" }], "") }
 }
 
-// ORDER: privilege, observe every file, write the ones that need it, read every slot, reload if the
-// manager owes one, read every slot again. The privilege leg runs FIRST and gates every write, so a host
-// where the declared administrator cannot sudo reports that by name. Observation does not need
-// privilege and still runs, so an observe-only dispatch against such a host still says what WOULD be
-// written and what the slots hold.
 fn fleet_host_file_result(
   subject: FleetHostFileSubject,
   context: FleetSshExecutionContext,
@@ -5055,12 +4005,6 @@ fn fleet_host_file_result_of_planned(
   }
 }
 
-// A RELOAD IS OWED WHENEVER THIS RUN PUT A FRAGMENT ON DISK. The manager's own NeedDaemonReload word
-// is read by reload_runner_host_manager; it is NOT the gate HERE: a file written this instant is owed
-// a reload by THIS run even if the manager's poll has not flagged the unit yet (and a run that wrote a
-// template whose enable would name it must reload before the enable -- the ordering half of the parent's
-// ruling on converge run 43448221797). A leave-in-place, a refusal, a not-attempted and an observe-only
-// outcome each owe nothing; one write anywhere owes everything.
 fn manager_reload_owed_for_results(results: List<FleetHostFileResult>, also_changed: Bool) -> Bool {
   also_changed || any(results, r => match r.outcome {
     HostFileConvergedByWrite { converged: _ } => true
@@ -5071,13 +4015,6 @@ fn manager_reload_owed_for_results(results: List<FleetHostFileResult>, also_chan
   })
 }
 
-// THE ORDERING, IN ONE PLACE (ruling msg_8d792a3c). The deadlock of run 43561214659 lived in HOW the
-// converge orders cap phase, reload bar, pre-actuation reload, admission and the manager reload -- three
-// sites each spelling a piece of it. The pure decision now lives here; the converge calls it and runs the
-// effects. Inputs: the cap-phase result, the population read at the site in question, this run's file
-// results and whether the phase changed anything beyond them. The bar only bars when something live,
-// undrained and PENDING would be reached (runner_slot_reload_is_blocked_by_live_work); PENDING comes from
-// the manager's read or from this run's own writes.
 type RunnerHostPreReloadGate
   = PreReloadNotOwed
   | PreReloadAttempt
@@ -5093,7 +4030,6 @@ type RunnerHostReloadOrdering {
   manager: RunnerHostManagerReloadGate
 }
 
-// The units the cap phase drained, as one derivation from the phase result (certified drains).
 fn cap_drained_units(phase: RunnerHostCapPhase) -> List<NonEmptyStr> {
   match phase {
     CapPhaseRan { files: _, reload: _, slots: _, certified: cs } => map(cs, c => c.unit)
@@ -5101,15 +4037,6 @@ fn cap_drained_units(phase: RunnerHostCapPhase) -> List<NonEmptyStr> {
   }
 }
 
-// ONE function holds the ordering (ruling msg_8d792a3c): inputs are the cap-phase result, the population
-// read, this run's file results and whether the phase changed anything beyond them; outputs are the
-// pre-reload decision, the actuation admission and the manager-reload decision. PENDING has two sources
-// (the manager's read, or this run's own writes -- the template and its drop-ins are shared by every
-// instance); the bar only bars when a reload would REACH live, undrained work. The admission is the
-// PREDICTION from these inputs: withheld skips, otherwise the same admission authority (re-asked by the
-// driver with the pre reload's ACTUAL outcome, so an effect that fails to settle still bars actuation).
-// The manager decision stays Attempt unless the bar holds: whether the reload is OWED at that moment is
-// asked of the LATE read inside runner_host_manager_reload_step -- an effect only the run can take.
 fn runner_host_reload_ordering(
   cap_phase: RunnerHostCapPhase,
   population: RunnerSlotPopulation,
@@ -5134,9 +4061,6 @@ fn runner_host_reload_ordering(
   RunnerHostReloadOrdering { pre: pre, admission: admission, manager: manager }
 }
 
-// A WRITTEN UNIT FILE IS LOADED BEFORE ANY SLOT IS ACTUATED. When this run wrote a file, the manager
-// is reloaded first, so an activation starts the unit the fragment just declared rather than a stale
-// one. The answer is the run's own typed reload standing (RunnerHostManagerReload), never a slot result.
 fn runner_host_pre_actuation_reload(
   subject: RunnerHostFileSubject,
   context: FleetSshExecutionContext,
@@ -5169,9 +4093,6 @@ fn runner_host_manager_reload_settled(r: RunnerHostManagerReload) -> Bool {
   }
 }
 
-// NO SLOT IS STARTED FROM AN UNRELOADED OR UNWRITTEN UNIT FILE. In apply mode the actuations run only
-// when every unit-file write settled and the pre-actuation reload settled; otherwise they are skipped
-// whole, the CPU drop-in is withheld with them, and the run refuses on the cause.
 type RunnerHostActuationAdmission
   = ActuationAdmitted
   | ActuationSkipped { cause: String }
@@ -5205,14 +4126,11 @@ fn run_runner_host_files(
   run_runner_host_files_admitted(subject: subject, context: context, files: admitted.files, withheld: admitted.withheld, mode: mode, per_slot: per_slot, privilege: privilege, account: account, spec_accounts: spec_accounts, trees: trees, retirement: retirement)
 }
 
-// THE DEPLOY SLOT'S ROLE DROP-IN WAITS ON THE DEPLOY SLOT'S TREE ALONE: a CI slot still draining toward the
-// pinned release says nothing about whether the deploy tree is its account's.
 fn deploy_role_slot_trees(subject: RunnerHostFileSubject, trees: List<RunnerSlotTreeStanding>) -> List<RunnerSlotTreeStanding> {
   let deploy_units = map(filter(subject.slot_trees, t => match t.role { DeployJobSlot => true CiJobSlot => false }), t => t.unit as String)
   filter(trees, t => any(deploy_units, u => u == (runner_slot_tree_unit(standing: t) as String)))
 }
 
-// THE RUN OVER THE FILES THE DEPLOY SLOT'S ACCOUNT ADMITS.
 fn run_runner_host_files_admitted(
   subject: RunnerHostFileSubject,
   context: FleetSshExecutionContext,
@@ -5227,29 +4145,15 @@ fn run_runner_host_files_admitted(
   retirement: RunnerRetirementReadback,
 ) -> RunnerHostFileRun
 {
-  // ORDER (review on ff67e67949): every file but the CPU drop-in is written first and the manager
-  // reloaded, so a fresh host has the unit fragment before a slot is activated and converges in one
-  // pass; then the slots are actuated; only then is the CPU drop-in written, gated on every actuation
-  // having settled, so no host carries the committed-width quota over fewer running slots.
   let residue_observed = observe_retired_residue(subject: subject, context: context, residue: ctrl_jobserver_retired_residue)
   let early_expect = runner_slot_expectation(per_slot: per_slot, fragment_delivered: runner_host_files_deliver_fragment(files: files), residue_absent: match residue_observed {
     ResidueAbsent => true
     ResiduePresent { unit_known: _, present: _ } => false
     ResidueUnobservable { cause: _ } => false
   })
-  // THE CAP PHASE RUNS BEFORE ANY WRITE OR RELOAD: the template reload is host-wide, so every reload
-  // below is barred when the phase withholds.
-  // THE OBSERVATION IS NOT GATED BEHIND THE APPLY (defect of record, T2.2): BOTH modes read the live slot
-  // caps through the same read_host_cap_standings_over route; the mode chooses only what the phase may DO.
-  // Observe reads per-slot standings and writes nothing — a mode that answered "caps not owed" without
-  // looking was a two-valued answer hiding "could not look" (gunbc.design_argument::fail_closed). The population fold is read once here and
-  // shared by both arms; apply's behavior is byte-equal (same reads, same order).
   let early_population = observe_runner_slot_population(subject: subject, context: context, expect: early_expect)
   let cap_phase = match mode {
     FleetHostFilesObserveOnly => observe_runner_host_cap_phase(subject: subject, context: context, population: early_population)
-    // THE WITHDRAWN RECORD, read ONCE for every leg that could open a slot of this host. The legs below read
-    // the units, and on a withdrawn host the units read exactly as the withdrawal left them: stopped, masked,
-    // the old envelope loaded. Deciding from that reading alone is what re-opens a host the model has closed.
     FleetHostFilesApply => run_runner_host_cap_phase(subject: subject, context: context, mode: mode, privilege: privilege, population: early_population, trees: trees, withdrawal: runner_host_withdrawal_standing(host: subject.host))
   }
   let reload_barred = runner_host_cap_phase_bars_reload(phase: cap_phase)
@@ -5260,13 +4164,7 @@ fn run_runner_host_files_admitted(
     map(runner_host_control_shadow_paths(subject: subject), p => retire_control_shadow_over(subject: subject, context: context, mode: mode, privilege: privilege, caps_settled: !reload_barred, path: p)),
   )
   let superseded_changed = any(superseded, r => superseded_dropin_removed(r: r))
-  // THE ORDERING (ruling msg_8d792a3c): one function decides the pre-reload gate, the admission and the
-  // manager-reload gate from the cap-phase result, the population read and this run's changes; the driver
-  // below only consumes those decisions and runs the effects.
   let ordering = runner_host_reload_ordering(cap_phase: cap_phase, population: early_population, results: unit_results, also_changed: superseded_changed)
-  // A barred phase bars the reload ONLY while something live, undrained and pending could be reached;
-  // when nothing can be hit the reload runs (and when the manager holds a pending change from an earlier
-  // run, it is owed -- enable+start must not actuate on stale sources; ruling msg_f159865d).
   let pre_reload = match ordering.pre {
     PreReloadAttempt => runner_host_pre_actuation_reload(subject: subject, context: context, mode: mode, privilege: privilege, results: unit_results, also_changed: superseded_changed, pending_on_manager: runner_slot_population_has_pending_reload_read(population: early_population))
     PreReloadNotOwed => ManagerReloadNotOwed
@@ -5274,9 +4172,6 @@ fn run_runner_host_files_admitted(
   }
   let admission = match mode {
     FleetHostFilesObserveOnly => ActuationAdmitted
-    // The prediction admitted actuation only with files settled and the reload unwithheld; the same
-    // authority is re-asked with the pre reload's ACTUAL outcome, so an effect that failed to settle
-    // still bars actuation.
     FleetHostFilesApply => match ordering.admission {
       ActuationAdmitted => runner_host_actuation_admission(results: unit_results, pre_reload: pre_reload)
       ActuationSkipped { cause: why } => ActuationSkipped { cause: why }
@@ -5290,20 +4185,12 @@ fn run_runner_host_files_admitted(
   let cpu_results = map(filter(gated.files, f => (f.path as String) == (gunbc_runner_per_slot_cpu_dropin_path as String)), f => runner_host_file_result_guarded(subject: subject, context: context, mode: mode, privilege: privilege, file: f, managed: files))
   let results = concat(unit_results, cpu_results)
   let fragment_delivered = runner_host_files_deliver_fragment(files: gated.files)
-  // THE READ-BACK EXPECTATION CARRIES EACH ROLE SLOT'S ENVIRONMENT, so a slot whose loaded job user is not
-  // its role's is not effective (runner_host_role_environments). The early reading above, which the cap
-  // phase consumes, does not: whether a slot's role loaded is this run's finding, not a cap precondition.
   let expect = runner_slot_expectation_with_roles(host: subject.host, expect: runner_slot_expectation(per_slot: per_slot, fragment_delivered: fragment_delivered, residue_absent: match residue_observed {
     ResidueAbsent => true
     ResiduePresent { unit_known: _, present: _ } => false
     ResidueUnobservable { cause: _ } => false
   }))
   let before = observe_runner_slot_population(subject: subject, context: context, expect: expect)
-  // The gate decided bar x blocked; the step asks OWED of the late read (and re-checks it), so a reload
-  // is never claimed owed without the manager's own word at the moment of attempt.
-  // THE ORDERING FUNCTION AGAIN, AT THE LATE MOMENT (review 95457): actuation may itself have started a
-  // slot, and a reload that was unreachable at the early read can reach a live cgroup now. One authority,
-  // asked at the moment it acts on -- the same call the pre gate got, fed the post-actuation read.
   let ordering_late = runner_host_reload_ordering(cap_phase: cap_phase, population: before, results: unit_results, also_changed: superseded_changed)
   let reload = match ordering_late.manager {
     ManagerGateWithheld { reason: why } => ManagerReloadOwedNotAttempted { reason: why }
@@ -5364,10 +4251,6 @@ fn runner_host_file_planned_refused(p: FleetHostFilePlanned) -> Bool {
   }
 }
 
-// WHAT EACH MODE MAY CALL SUCCESS. Observe succeeds when it could SEE everything -- privilege probed,
-// every file classified, every slot unit read -- whatever it saw; drift is its finding, not its failure.
-// Apply succeeds only when the host now holds every declared file, root-only, and EVERY slot unit
-// reports the declared teardown with nothing pending a reload.
 fn runner_host_file_run_succeeded(run: RunnerHostFileRun) -> Bool {
   match run.mode {
     FleetHostFilesObserveOnly =>
@@ -5378,9 +4261,6 @@ fn runner_host_file_run_succeeded(run: RunnerHostFileRun) -> Bool {
         && !any(run.results, r => runner_host_file_planned_refused(p: r.planned))
         && retired_residue_observed(result: run.residue)
         && runner_slot_population_read_completely(population: run.slots)
-        // THE CAP PHASE IS CONSUMED HERE (manager ruling, review 5588645431): the phase is the last
-        // thing observe came for, so a run whose cap observation was withheld or any of it unread
-        // REFUSES -- it must not print OBSERVED-UNREAD and still exit success.
         && runner_host_cap_phase_observed_verdict(phase: run.cap_phase)
         && all(run.superseded, r => superseded_dropin_observed(r: r))
         && all(run.deploy_readings, r => deploy_slot_host_reading_observed(r: r))
@@ -5401,18 +4281,10 @@ fn runner_host_file_run_succeeded(run: RunnerHostFileRun) -> Bool {
         && runner_host_cap_phase_settled(phase: run.cap_phase)
         && all(run.superseded, r => superseded_dropin_settled(r: r))
         && all(run.deploy_readings, r => deploy_slot_host_walls_hold(r: r))
-        // THE SPEC PAIR OWNS ITS OWN OUTCOME (manager ruling on the deleted realize path, carried
-        // here): an apply run whose spec-named account is still missing -- absent and uncreated,
-        // unreadable (which is never absence), or absent with the administrator refused -- REFUSES.
-        // The run must never report success for an account creation that did not run. Observe mode
-        // reports standings and gates nothing, exactly as the deploy-slot account does.
         && all(run.spec_accounts, a => runner_spec_account_settled(a: a))
   }
 }
 
-// A spec account has SETTLED when the host carries it: read present, or created and read back.
-// Missing is never settled -- it covers absent-with-cause and unreadable alike, and neither is a
-// host that carries the account the spec names.
 fn runner_spec_account_settled(a: RunnerSpecAccountStanding) -> Bool {
   match a {
     RunnerSpecAccountPresent { login: _, uid: _ } => true
@@ -5473,23 +4345,13 @@ fn runner_host_file_run_text(run: RunnerHostFileRun) -> String {
   ], "")
 }
 
-// ── The CI entries ───────────────────────────────────────────────────────────────────────────────
-
 data runner_host_file_converge_attempt_raw: String = "runner-host-file-converge-ci"
 
-// ONE HOST PER RUN, NAMED BY THE DISPATCH. The fleet-converge workflow already carries the operator's
-// chosen host in FLEET_CONVERGE_EXPECTED_HOST; an unset host refuses rather than fanning a root-file
-// write across the fleet from an empty variable.
 fn runner_host_file_ci_wet(
   mode: FleetHostFileConvergeMode,
   retirement: RunnerRetirementReadback,
 ) -> ProcessExit
 {
-  // THE SPLIT APPLIES TO THE ACT MODE, NOT THE OBSERVER (operator ruling 2026-10-24, run 40085967610).
-  // In OBSERVE mode the run reports on the host the job is pinned to -- reading one's own host is not a
-  // drain, and plan mode has always observed the executor. In APPLY mode the run writes AND drains the
-  // bracket on a host it must NOT be standing on: the subject arrives as its own input, and the typed
-  // precheck refuses before the subject admission, the ssh context, and every leg.
   match mode {
     FleetHostFilesObserveOnly => runner_host_file_ci_wet_hosted(
       mode: mode,
@@ -5528,21 +4390,12 @@ fn runner_host_file_ci_wet_hosted(
             FleetSshContextRefused { cause: c } => exit_failure(reason: c)
             FleetSshContextReady { context: context, receipt: context_receipt } => {
               let uid_reading = observe_runner_job_user_uid(subject: subject, context: context)
-              // THE CONVERGE'S OWN EFFECT EDGE reads the receipt, once, at this leg's read time.
               match runner_host_file_desired_population_from_uid_reading(host: raw_host as HostIdentity, reading: uid_reading, receipt: runner_user_session_receipt_observed(host: raw_host as HostIdentity)) {
                 RunnerHostFilesDesiredRefused { cause: c } => exit_failure(reason: c as String)
                 RunnerHostFilesDesired { files: files, withheld: withheld } =>
                   match runner_slot_cpu_desired(host: raw_host as HostIdentity) {
                     SlotCpuRefused { cause: c } => exit_failure(reason: c as String)
                     SlotCpuDesired { per_slot: per_slot, file: _ } => {
-                  // THE RETIREMENT GATE IS FED HERE FROM THE ENTRY THAT RAN: the carrier arrives from the
-                  // CI entry, which is the only place allowed to read the org roster (it is the step with
-                  // the org-scoped installation token; the observe step has none, and its carrier says
-                  // `ObservePassDidNotRead`). The qualification verdicts are supplied by nobody yet -- the
-                  // route that dispatches the floor job owns that leg, declared as a frontier above -- so a
-                  // bare `runner_host_file_converge` apply WITHHOLDS every declared retirement rather than
-                  // destroying capacity it cannot prove is replaced. That is the standing the operator
-                  // asked for on 2026-11-09, and it is a behaviour, not a TODO: the arms below say why.
                   let run = run_runner_host_files(
                     subject: subject,
                     context: context,
@@ -5579,12 +4432,6 @@ fn runner_host_file_ci_wet_hosted(
   }
 }
 
-// THE OBSERVE ENTRY NEVER READS THE ROSTER. It reports on the host the job is pinned to and drains nothing,
-// so it needs no proof of a replacement -- and it MUST NOT reach the org read: `gunbc.runner.runner_ci_step`'s
-// `gunbc_ci_runner_host_file_observe_invoke` mints no installation token for it (only the converge step's
-// prelude does), so EXACTLY ONE run-step target may reach `organization_runner_roster_live_read`, and it must be
-// the converge target. Keeping the read on this entry alone is what keeps that true; no instrument checks it
-// (see gunbc.recurring_failure_mode.roster_token_witness_supplied_target_has_no_executed_real_path_pairing).
 fn runner_host_file_observe_ci_wet() -> ProcessExit
 {
   runner_host_file_ci_wet(
@@ -5593,10 +4440,6 @@ fn runner_host_file_observe_ci_wet() -> ProcessExit
   )
 }
 
-// THE APPLY ENTRY READS THE REGISTRATION LEG, because it is the only step with the token to read it. One
-// org roster read per converge dispatch, paid before any leg runs: the alternative -- letting the shared
-// route read it -- would put a REST call the observe step cannot authorize behind an operator's plan-only
-// run, and would make the roster-reach instrument red by giving it a second roster-reading target.
 fn runner_host_file_converge_ci_wet() -> ProcessExit
 {
   runner_host_file_ci_wet(
@@ -5608,32 +4451,6 @@ fn runner_host_file_converge_ci_wet() -> ProcessExit
   )
 }
 
-// THE CURRENT REGISTRATION IDENTITY EACH SLOT'S LISTENER IS RUNNING UNDER, read from the host by
-// gunbc.runner.runner_slot_actuation.slot_current_registration_over_unit over the same
-// administrator-over-fleet-SSH edge (ssh.Session.ExecPortableWords) every other slot reading uses.
-//
-// WHY THE FIELD EXISTS. A fleet listener registers under a JIT-minted suffix
-// (srv3-02-1792728034-201414), never under the slot's own name, and the suffix changes per job -- so the
-// name a listener registered under is a fact about the host that no slot name can supply. The cap bracket
-// needs that identity to join the organization roster on it, and today does not have it: the bracket still
-// joins on the slot's BARE name, which is why every running idle listener is reported as having no
-// registration on the roster and caps are withheld. THIS CHANGE DOES NOT FIX THAT JOIN; it lands only the
-// read, so the bracket's later change can consume it. When that change lands it must call
-// slot_current_registration_over_unit rather than derive the identity again, and the line should STAY empty
-// in apply mode: the bracket will read the identity itself in its cap phase and carry it in its own verdict,
-// so a second read here would be a redundant leg on the way to a WRITE, reading the host after writes landed.
-//
-// SO THE ONE CALLER OF THIS READ, AT THIS HEAD, IS THIS RECEIPT. No consumer exists in the bracket yet; the
-// claim made here is about the read's SHAPE, which a real host has to confirm and a witness cannot: the live
-// runner_host_file_observe receipt from a srv3/srv4 host is the gunbc.design_argument::single_authority inhabitance evidence that the host holds
-// the suffixed shape. A slot whose identity cannot be read appears as an unreadable naming the unit; the read
-// never falls back to the slot's name, so neither does the receipt.
-//
-// THE MODE DECISION, SEPARATED FROM THE READ. Asked of the host in OBSERVE mode only. In observe mode nothing
-// else in this route asks who is registered, so the receipt is the only place an operator can see the identity
-// the bracket WOULD join on. In apply mode the line is empty because nothing in this change consumes it there,
-// and an unrequired read on the way to a WRITE would report an identity that this run's own writes may have
-// just changed.
 fn runner_host_current_registration_line(mode: FleetHostFileConvergeMode, target: SshTarget, context: FleetSshExecutionContext, units: List<NonEmptyStr>) -> String {
   match mode {
     FleetHostFilesObserveOnly => runner_host_current_registration_text(target: target, context: context, units: units)
@@ -5641,21 +4458,9 @@ fn runner_host_current_registration_line(mode: FleetHostFileConvergeMode, target
   }
 }
 
-// WHAT THE CAP BRACKET'S DRAIN WOULD FIND, UNIT BY UNIT, in observe mode only: the same reading the drain
-// pass takes (gunbc.runner.runner_host_cap_bracket read_slot_drain_pass_over -- shape, worker, and the org
-// roster it joins on). WHY: the drain refuses by NAMING UNITS and
-// nothing else -- run 44232633417 said "13 slots unproven" and never said why -- and the two causes it can
-// mean are opposite fixes. A slot at run=listener-idle means the drain has a stop to issue and needs only
-// the operator's drain permission (runner_slot_retirement host_drain_interruption_authorization); a slot at
-// run=unobserved means the process reading did not attribute the unit at all, and no stop leg can be honest
-// about it until the reading itself is fixed. Guessing which one srv4 was would cost a 90-minute bound.
-// The evidence for this line is the live observe receipt, as it is for the registration line above it: a
-// witness cannot show what a host answers, and the line is read-only, so it is cheaper than guessing.
 fn runner_host_drain_reading_line(mode: FleetHostFileConvergeMode, target: SshTarget, context: FleetSshExecutionContext, units: List<NonEmptyStr>) -> String {
   match mode {
     FleetHostFilesObserveOnly => runner_host_drain_reading_text(target: target, context: context, units: units)
-    // apply mode does not pay for it: the drain's own pass reads the same shape again when it acts, and a
-    // read here would sit between the run's writes and its read-backs.
     FleetHostFilesApply => ""
   }
 }
@@ -5676,8 +4481,6 @@ fn drain_admission_word(admission: SlotAdmissionState) -> String {
   }
 }
 
-// THE CAUSE IS PRINTED WITH THE STATE, because the state is not the finding: `unobserved` without its
-// cause cannot tell the operator whether the unit's show read failed or its processes went unattributed.
 fn drain_run_word(run: SlotRunState) -> String {
   match run {
     RunStopped => "stopped"
@@ -5694,28 +4497,12 @@ fn drain_run_word(run: SlotRunState) -> String {
 fn runner_host_current_registration_text(target: SshTarget, context: FleetSshExecutionContext, units: List<NonEmptyStr>) -> String {
   join(map(units, u => match slot_current_registration_over_unit(target: target, context: context, unit: u) {
     UnitRegistrationRead { unit: un, instance: _, name: n } => join(["slot-registration unit=", un as String, " agent_name=", n as String, "\n"], "")
-    // only two answers are reachable from this read: it asks the host for every unit it is given. A slot
-    // that is not running an idle listener still answers with what its tree holds, which is what an
-    // operator wants here; the bracket's OWN pass is what decides not to consult the roster for it.
     UnitRegistrationUnreadable { unit: un, cause: c } => join(["slot-registration unit=", un as String, " UNREADABLE ", c, "\n"], "")
   }), "")
 }
 
-// THE FINALIZER OF THE CAP BRACKET, RUN AFTER THE CONVERGE STEP WHATEVER ITS FATE (the workflow step is
-// `if: always()`, which also runs when the job is cancelled or times out). A converge step killed by its
-// timeout after masking leaves the masks in place; this entry re-admits the bracket's OWNED units and reads
-// each back. Owned = the host's declared-live slots (subject.desired_units): a declared-masked slot
-// (fabric) is never in that set, so it stays masked by construction. Selection is the converge step's own:
-// the same dispatch-named host, the same subject. Re-admitting an already-admitting slot is a read-back
-// no-op. A release that cannot read the host back as admitting exits failure and names what it left.
 fn runner_host_cap_release_ci_wet() -> ProcessExit
 {
-  // THE SPLIT CARRIED THROUGH THE FINALIZER: the obligation lives in the EXECUTOR's job temp (this job
-  // wrote it), but the units it re-admits live on the SUBJECT -- so when the dispatch named one, the
-  // release resolves its subject from SUBJECT_HOST, the same host the converge step acted on. Without a
-  // named subject it falls back to the dispatch host, the pre-split behavior. A converge step that died
-  // before the bracket opened owes nothing: the obligation read comes back absent and the release is a
-  // settled no-op, which is exactly what a refused split run leaves behind.
   match actions_variable_read(name: fleet_converge_subject_host_env_name) {
     ActionsVariablePresent { value: named_subject } => runner_host_cap_release_for_host(named_subject)
     ActionsVariableAbsent => match actions_variable_read(name: fleet_converge_expected_host_env_name) {
@@ -5747,10 +4534,6 @@ fn runner_host_cap_release_for_host(raw_host: String) -> ProcessExit
       }
 }
 
-// THE ONE FINISHER OF THE RELEASE, for every arm including the ones that could not start: the receipt is
-// written from the actual result at the path #gunbc.runner.runner_host_file_converge::gunbc_ci_runner_host_cap_release_receipt_path declares (the workflow's cat and upload read the same
-// path), a write that fails fails the step, and the exit follows the verdict. The converge receipt is a
-// different path and is never touched.
 fn finish_runner_host_cap_release(host: String, decision: ReleaseDecision, outcomes: List<SlotActuationOutcome>) -> ProcessExit
 {
   let verdict = release_verdict_of(decision: decision, outcomes: outcomes)
@@ -5766,8 +4549,6 @@ fn finish_runner_host_cap_release(host: String, decision: ReleaseDecision, outco
   }
 }
 
-// EACH FINALIZER WRITES ITS OWN RECEIPT: the always() release runs right after the converge step, so a shared
-// path would replace the converge receipt, the record of a failed or withheld bracket.
 data gunbc_ci_runner_host_file_converge_receipt_path: String = "target/runner-host-file-converge-receipt.txt"
 
 data gunbc_ci_runner_host_cap_release_receipt_path: String = "target/runner-host-cap-release-receipt.txt"

@@ -3,7 +3,7 @@ module gunbc.runner.runner_slot_allocation
 import gunbc.fleet.fleet_enrollment { CiRunnerParticipation, hosts_enrolled_for }
 import std.types { Int, String, List, Bool }
 import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.design_ruling { srv1_transitional_ci_slot_is_kept_until_the_deploy_slot_serves, hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign, ken_build_pool_one_seat_default_approved_2026_11_26 }
+import gunbc.design_ruling { srv1_transitional_ci_slot_is_kept_until_the_deploy_slot_serves, hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign, ken_build_pool_one_seat_default_approved_2026_11_26, srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13, remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16, remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16, remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16 }
 import std.algebra { take_prefix }
 import std.nat { Nat, nat_range_inclusive }
 import std.measure { ByteSize, byte_size, byte_size_count, measure_add, measure_sub, MeasureDifference, MeasureSubtrahendExceedsMinuend, measure_fit_count_floor, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value }
@@ -14,7 +14,7 @@ import product.host_identity { HostIdentity }
 import extdeps.github.actions { runner_labels_equivalent }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_identity_equal }
 import gunbc.whole_corpus_compile_admission { whole_corpus_compile_public_root_peak }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15 }
 import gunbc.session_reservation_policy { SessionReservationBytesResolution, ReservationBytes, ReservationBytesNotApplicable, ReservationBytesUnestablished, session_reservation_bytes }
 import gunbc.host.host_memory_observation { gunbc_ci_host_memory_observation_for, oomd_actuation_floor }
 import gunbc.host.host_memory_carrier { HostUsableRam, HostFixedOverhead, HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured, HostFixedOverheadMeasured, HostFixedOverheadAllowance, HostFixedOverheadUnmeasured }
@@ -38,50 +38,15 @@ type HostRunnerSlotAllocation {
 }
 
 data gunbc_runner_slot_allocation_authority_disposition: Disposition = Terminal {
-  reason: "RE-DERIVED 2026-09-19 UNDER THE OPERATOR RULING 'there is no CPU demand - the processes we run are single core - do NOT overthink it please': cores_per_slot is an AUTHORED POLICY of 1 (gunbc_runner_cores_per_slot_policy), no longer derived from MemoryMax against a vendor memory-per-vCPU ratio, so the CPU axis admits 128 on every M128-30 host and STOPS BINDING; committed width is the memory-admitted width -- srv1 15, srv3/srv4 17 at the 26 GiB slot, fleet 49; and cpu_quota is SlotCpuQuotaUnbounded, so no finite CPU ceiling is declared for a runner unit or a fabric cell slice and the affirmative reset `CPUQuota=` is emitted in its place (the reported srv4 runner-unit census found unlimited quotas -- other units and the fabric boundary require their own readback -- and a 100% quota would throttle parallel link/codegen; the reset is a declared representation -- applying it to an EXISTING finite quota is explicitly blocked at gunbc.fabric.fabric_cell_effect and gunbc.host.host_converge, each naming its trigger). Every figure below that names a cores_per_slot of 6 or 10, a CPU admission of 21 or 12, or a CPU-bound committed width is PRIOR configuration retained as history.\n\nSingle authority for fleet runner-slot desired allocation (operator rulings 2026-07-10 superseding the 2026-07-05 brief; MemoryHigh-emit + swap-provisioning 2026-07-11; srv3 host-standup converge 2026-07-21; PER-HOST WIDTH + 14GiB slot 2026-08-05; srv4 disk row-pin retired + apply-time preflight 2026-08-06). Fleet-uniform per-slot row: 6 cores (DERIVED 2026-08-23 from the 16GiB MemoryMax at the surveyed 1 core : 3 GiB memory-per-vCPU convention, superseding an authored 8 that stated no relation to the ceiling beside it -- gunbc_runner_memory_per_core reads it from gunbc.runner.runner_shape_census rather than restating it as a literal here) · 16GiB MemoryMax · 15GiB MemoryHigh (the authored max−1GiB relation, its own emitted knob per the 2026-07-11 ruling — a hit at 16GiB spills to swap after throttling at 15; raised from 14/13 by the 2026-08-17 floor-peak ruling in gunbc_runner_slot_memory_max_ruling_note) · 32GiB MemorySwapMax · TasksMax 16384 (the 2026-06-21 incident REPAIR value restored by operator ruling 2026-08-08 on PR 8045: TasksMax=512 WAS the diagnosed EAGAIN/process-creation outage value, and the earlier 512 row here inverted that diagnosis; any lower derived envelope value must be separately accepted and never below live task demand) · cpu_weight 100. PER-HOST width, RE-DERIVED 2026-08-27: MEMORY admits 25 on srv1 and 29 on srv3/srv4 at the 16GiB slot, and on srv2 IT IS UNESTABLISHED. CPU admits 21 on every host (128 cited cores at 6 per slot); disk admits nothing numeric anywhere. COMMITTED width is the minimum over those axes. SUPERSEDED 2026-09-13 BY THE 26/25 GiB TRANSITION: the slot is 26 GiB MemoryMax / 25 GiB MemoryHigh, cores_per_slot rises 6 -> 10, and CPU admits 12 on every host (128 cited cores at 10 per slot), so srv1/srv3/srv4 commit 12 and the fleet commits 36. srv2 NO LONGER HOLDS 5 AND HOLDS NOTHING: the held arm is deleted, its width RESOLVES TO A TYPED REFUSAL, and `gunbc.runner.runner_host_deploy` constructs no operational deploy row for it at all. The figures in the rest of this row that describe the 16/15 slot and the 21-wide commitment are the PRIOR configuration and are retained only as the transition's starting point -- they are not the current standing and must not be cited as one.\n\nsrv1 MOVED 27 -> 25 AND THAT IS A SYNCHRONIZATION, NOT A NEW TARGET. The 27 was consistent with an ungrounded 20 GiB fleet-wide session figure; that figure is deleted and srv1 carries an evidence-backed 52 GiB allowance, which removes three slots from the derivation this literal claims to report. No committed width moves, because srv1's CPU axis binds at 21 either way.\n\nsrv2's HELD 5 IS DELETED (2026-09-13) AND WHAT REPLACED IT IS THE TYPED REFUSAL THIS NOTE ASKED FOR. The paragraph below states the eventual construction fix as replacing the Int API with a typed standing so an unestablished host cannot be read as a number at all; that is now done at the DEPLOY seam -- `RunnerHostDeployAdmission` constructs an operational row only in the admitted arm, so srv2 yields a cause and no row, and zero can no longer inhabit `RunnerHostDeploy`. The historical argument is kept because it is what motivated the construction; the held number it defends no longer exists. Its session reservation is unestablished, so the memory subtraction cannot be performed at all -- there is no denominator to subtract. A held number and a derived one are different claims: the first says what the host is currently running while it is re-grounded, the second says what the conservation wall would pass, and only the second is evidence. The previous revision of this sentence listed 5 beside three derived figures as though the four were the same kind of fact, which is exactly the reading the ruling forbids. test.claim.host.host_allocation_conservation the_srv2_width_derivation_is_unestablished is the executed statement of this, and derived_width_reproduces_the_surviving_host_classes carries the hosts whose widths DO derive. A third witness, every_derived_width_matches_its_authored_copy, used to sit beside them asserting that each derived width equalled an authored copy of itself; it is DELETED, because the authored copies it compared against are gone and a check whose RED is no longer authorable is a permanently green row cited as coverage (gunbc.design_argument::guarantee_ladder). The eventual construction fix is to replace this Int API with a typed standing (MemoryWidthDerived / MemoryWidthUnestablished) so an unestablished host cannot be read as a number at all; until then this note is the boundary and those two surviving witnesses are the wall. THE BINDING AXIS CHANGED AND THAT IS THE HEADLINE: memory bound every host in this fleet's entire history until 2026-08-22, and now binds only srv2, the one host whose 64GiB install failed training and was reverted. Everywhere else CPU binds, which is why host_memory_admitted_width reporting 29 is not a commitment to 29 (width_minimum_now_spans_three_axes_note). srv4's disk stays DiskWidthUnconstrained at allocation with the apply-time gate gunbc.runner.runner_lifecycle runner_width_disk_preflight unchanged. Live fleet ran 5 slots on EVERY host when this was written, so srv3/srv4's sixth slot is a provisioning target rather than a description (gunbc_runner_slot_width_ruling_note). GUARANTEED mode is now STRUCTURAL rather than checked — runner_slice_cap is DERIVED as slots × MemoryMax instead of being a second literal, so Σ per-slot MemoryMax ≤ slice_cap holds by construction and an oversubscribed slice has no representation here (gunbc.design_argument::fail_closed construction-over-validation; the prior 80GiB literal was kept coherent with 5 × 16GiB by hand, which the old note admitted when it called them 'coherent by construction at these values' — a coincidence maintained by an author, not a derivation). The real remaining constraint is CONSERVATION against host RAM, which is not this module's to check: gunbc.ci.ci_runner_placement holds it, now against OS-usable RAM with the per-host session slice and per-host fixed overhead charged. Per-axis targets are operator-set; never reconcile this row toward live readback (live is not automatically truth — the 32-vs-0 swap fork existed precisely because the apply was assumed rather than readback-proven). Downstream: gunbc.ci.ci_floor_measurement (declared vs live cap fork), gunbc.ci.ci_runner_placement, gunbc.host.host_converge, gunbc.host.host_standup (prefix:host-converge + P1:runner-deploy-slot), gunbc.runner.runner_slot_enforcement, gunbc.fleet.fleet_show_effective_read. ctrl applies host-side; gunbc emits converge — never apply from this module."
+  reason: "RE-DERIVED 2026-09-19 UNDER THE OPERATOR RULING 'there is no CPU demand - the processes we run are single core - do NOT overthink it please': cores_per_slot is an AUTHORED POLICY of 1 (gunbc_runner_cores_per_slot_policy), no longer derived from MemoryMax against a vendor memory-per-vCPU ratio, so the CPU axis admits 128 on every M128-30 host and STOPS BINDING; committed width is the memory-admitted width -- srv1 15, srv3/srv4 17 at the 26 GiB slot, fleet 49; and cpu_quota is SlotCpuQuotaUnbounded, so no finite CPU ceiling is declared for a runner unit or a fabric cell slice and the affirmative reset `CPUQuota=` is emitted in its place (the reported srv4 runner-unit census found unlimited quotas -- other units and the fabric boundary require their own readback -- and a 100% quota would throttle parallel link/codegen; the reset is a declared representation -- applying it to an EXISTING finite quota is explicitly blocked at gunbc.fabric.fabric_cell_effect and gunbc.host.host_converge, each naming its trigger). Every figure below that names a cores_per_slot of 6 or 10, a CPU admission of 21 or 12, or a CPU-bound committed width is PRIOR configuration retained as history.\n\nSingle authority for fleet runner-slot desired allocation (operator rulings 2026-07-10 superseding the 2026-07-05 brief; MemoryHigh-emit + swap-provisioning 2026-07-11; srv3 host-standup converge 2026-07-21; PER-HOST WIDTH + 14GiB slot 2026-08-05; srv4 disk row-pin retired + apply-time preflight 2026-08-06). Fleet-uniform per-slot row: 6 cores (DERIVED 2026-08-23 from the 16GiB MemoryMax at the surveyed 1 core : 3 GiB memory-per-vCPU convention, superseding an authored 8 that stated no relation to the ceiling beside it -- gunbc_runner_memory_per_core reads it from gunbc.runner.runner_shape_census rather than restating it as a literal here) · 16GiB MemoryMax · 15GiB MemoryHigh (the authored max−1GiB relation, its own emitted knob per the 2026-07-11 ruling — a hit at 16GiB spills to swap after throttling at 15; raised from 14/13 by the 2026-08-17 floor-peak ruling in gunbc_runner_slot_memory_max_ruling_note) · 32GiB MemorySwapMax · TasksMax 16384 (the 2026-06-21 incident REPAIR value restored by operator ruling 2026-08-08 on PR 8045: TasksMax=512 WAS the diagnosed EAGAIN/process-creation outage value, and the earlier 512 row here inverted that diagnosis; any lower derived envelope value must be separately accepted and never below live task demand) · cpu_weight 100. PER-HOST width, RE-DERIVED 2026-08-27: MEMORY admits 25 on srv1 and 29 on srv3/srv4 at the 16GiB slot, and on srv2 IT IS UNESTABLISHED. CPU admits 21 on every host (128 cited cores at 6 per slot); disk admits nothing numeric anywhere. COMMITTED width is the minimum over those axes. SUPERSEDED 2026-09-13 BY THE 26/25 GiB TRANSITION: the slot is 26 GiB MemoryMax / 25 GiB MemoryHigh, cores_per_slot rises 6 -> 10, and CPU admits 12 on every host (128 cited cores at 10 per slot), so srv1/srv3/srv4 commit 12 and the fleet commits 36. srv2 NO LONGER HOLDS 5 AND HOLDS NOTHING: the held arm is deleted, its width RESOLVES TO A TYPED REFUSAL, and `gunbc.runner.runner_host_deploy` constructs no operational deploy row for it at all. The figures in the rest of this row that describe the 16/15 slot and the 21-wide commitment are the PRIOR configuration and are retained only as the transition's starting point -- they are not the current standing and must not be cited as one.\n\nsrv1 MOVED 27 -> 25 AND THAT IS A SYNCHRONIZATION, NOT A NEW TARGET. The 27 was consistent with an ungrounded 20 GiB fleet-wide session figure; that figure is deleted and srv1 carries an evidence-backed 52 GiB allowance, which removes three slots from the derivation this literal claims to report. No committed width moves, because srv1's CPU axis binds at 21 either way.\n\nsrv2's HELD 5 IS DELETED (2026-09-13) AND WHAT REPLACED IT IS THE TYPED REFUSAL THIS NOTE ASKED FOR. The paragraph below states the eventual construction fix as replacing the Int API with a typed standing so an unestablished host cannot be read as a number at all; that is now done at the DEPLOY seam -- `RunnerHostDeployAdmission` constructs an operational row only in the admitted arm, so srv2 yields a cause and no row, and zero can no longer inhabit `RunnerHostDeploy`. The historical argument is kept because it is what motivated the construction; the held number it defends no longer exists. Its session reservation is unestablished, so the memory subtraction cannot be performed at all -- there is no denominator to subtract. A held number and a derived one are different claims: the first says what the host is currently running while it is re-grounded, the second says what the conservation wall would pass, and only the second is evidence. The previous revision of this sentence listed 5 beside three derived figures as though the four were the same kind of fact, which is exactly the reading the ruling forbids. test.claim.host.host_allocation_conservation the_srv2_width_derivation_is_zero_and_an_unsized_hosts_is_unestablished is the executed statement of this (its srv2 half answers zero since the operator's 2026-12-13 split was authored; the unestablished half stands on ken), and derived_width_reproduces_the_surviving_host_classes carries the hosts whose widths DO derive. A third witness, every_derived_width_matches_its_authored_copy, used to sit beside them asserting that each derived width equalled an authored copy of itself; it is DELETED, because the authored copies it compared against are gone and a check whose RED is no longer authorable is a permanently green row cited as coverage (gunbc.design_argument::guarantee_ladder). The eventual construction fix is to replace this Int API with a typed standing (MemoryWidthDerived / MemoryWidthUnestablished) so an unestablished host cannot be read as a number at all; until then this note is the boundary and those two surviving witnesses are the wall. THE BINDING AXIS CHANGED AND THAT IS THE HEADLINE: memory bound every host in this fleet's entire history until 2026-08-22, and now binds only srv2, the one host whose 64GiB install failed training and was reverted. Everywhere else CPU binds, which is why host_memory_admitted_width reporting 29 is not a commitment to 29 (width_minimum_now_spans_three_axes_note). srv4's disk stays DiskWidthUnconstrained at allocation with the apply-time gate gunbc.runner.runner_lifecycle runner_width_disk_preflight unchanged. Live fleet ran 5 slots on EVERY host when this was written, so srv3/srv4's sixth slot is a provisioning target rather than a description (gunbc_runner_slot_width_ruling_note). GUARANTEED mode is now STRUCTURAL rather than checked — runner_slice_cap is DERIVED as slots × MemoryMax instead of being a second literal, so Σ per-slot MemoryMax ≤ slice_cap holds by construction and an oversubscribed slice has no representation here (gunbc.design_argument::fail_closed construction-over-validation; the prior 80GiB literal was kept coherent with 5 × 16GiB by hand, which the old note admitted when it called them 'coherent by construction at these values' — a coincidence maintained by an author, not a derivation). The real remaining constraint is CONSERVATION against host RAM, which is not this module's to check: gunbc.ci.ci_runner_placement holds it, now against OS-usable RAM with the per-host session slice and per-host fixed overhead charged. Per-axis targets are operator-set; never reconcile this row toward live readback (live is not automatically truth — the 32-vs-0 swap fork existed precisely because the apply was assumed rather than readback-proven). Downstream: gunbc.ci.ci_floor_measurement (declared vs live cap fork), gunbc.ci.ci_runner_placement, gunbc.host.host_converge, gunbc.host.host_standup (prefix:host-converge + P1:runner-deploy-slot), gunbc.runner.runner_slot_enforcement, gunbc.fleet.fleet_show_effective_read. ctrl applies host-side; gunbc emits converge — never apply from this module."
 }
 
 data gunbc_runner_slot_width_ruling_note: String = "SUPERSEDED 2026-08-23 AND RETAINED AS METHOD. Everything below is the derivation as it stood when memory bound every host in the fleet, and its METHOD is unchanged and still correct: width is the largest count the conservation wall passes, charging each host its own overhead and sessions slice against OS-usable RAM. What changed is an INPUT and an AXIS. The input: the 2026-08-22 DIMM upgrade plus the /proc/meminfo reads that followed took srv1, srv3 and srv4 from about 125 GiB usable to about 502 GiB, so memory admission moved to 27/5/29/29. The axis: CPU is now charged too, at 128 cited cores and 6 cores per slot, admitting 21 everywhere. Committed width is 21/5/21/21.\n\nSO THE QUESTION THIS NOTE ANSWERS NO LONGER HAS THE ANSWER IT GIVES. Reading on for CURRENT widths will mislead; read on for how a width is derived, which is the part worth keeping. The one claim below that has fully inverted is the tightest-number warning: it says srv1/srv2 hold 5 slots with roughly a gibibyte to spare and that any upward correction to the sessions reservation drops them to 4. That is now true of srv2 ALONE. srv1 has roughly 170 GiB of slack at its committed width and is bound by cores, not bytes.\n\nPRIOR TEXT FOLLOWS UNEDITED. WHY srv3/srv4 GET 6 AND srv1/srv2 STAY AT 5, RE-DERIVED AT THE 16GiB SLOT (operator ruling 2026-08-17). The derivation below is unchanged in method and re-run on the new per-slot ceiling: with runner-available RAM of about 111.4GiB on the managed hosts and about 81.0GiB on the legacy pair, a 16GiB slot admits 6 on srv3/srv4 (7 x 16 = 112GiB exceeds 111.4GiB) and still 5 on srv1/srv2 (5 x 16 = 80GiB against 81.0GiB). Fleet total 24 -> 22.\n\nTHE LEGACY MARGIN IS 1.0GiB AND IT IS THE TIGHTEST NUMBER IN THIS MODULE. srv1/srv2 hold 5 slots with roughly one gibibyte to spare, so any upward correction to the 20GiB sessions reservation or to the legacy fixed-overhead allowance drops them to 4. That is the first thing to re-check if either input moves, and it is why the sessions reservation's own dissolve-on (a measured concurrent-peak series) now has a width consequence attached to it rather than only a budget one.\n\nWIDTH IS NOW AHEAD OF THE FLEET, WHICH IS THE OPPOSITE OF THE MEMORY AXIS AND MUST NOT BE READ AS A DESCRIPTION. Observed 2026-08-17 across all four hosts: srv1, srv2, srv3 and srv4 each run FIVE loaded actions-runner instances. So 6 on srv3/srv4 is a PROVISIONING TARGET — two slots that do not exist yet — while 5 on srv1/srv2 matches live. A reader checking this row against systemctl will find srv3/srv4 short by one and that is the model leading, not drifting behind.\n\nSUPERSEDED DERIVATION AT THE 14GiB SLOT, RETAINED AS METHOD (operator ruling 2026-08-05): the width difference is DERIVED from two per-host facts, not granted by preference. First, sessions: gunbc.session_residency host_session_residency places interactive session containers on srv1 and srv2 and on neither managed host, so srv1/srv2 owe a sessions reservation out of the same host RAM and srv3/srv4 do not. Second, fixed overhead: gunbc.ci.ci_floor_measurement carries a measured upper bound for the managed hosts and an operator allowance for the legacy pair, which differ by 10.4GiB per host.\n\nRun the conservation arithmetic with both charged and the MEMORY admissions fall out — srv3/srv4 admit 7 slots at 14GiB and refuse 8 (an eighth would need 112GiB against ~111.6GiB available, over by less than a gibibyte), srv1/srv2 admit 5 and refuse 6. Neither number is authored here as a target; both are the largest width gunbc.ci.ci_runner_placement's wall will pass, and if either per-host fact is corrected the admissible width moves with it.\n\nMEMORY ADMISSION IS NOT THE FULL STORY FOR DISK ON srv4. This note explains the memory axis; gunbc_runner_committed_width derives committed width as the minimum over allocation-time axes. srv4's disk row-pin is retired: host_disk_admitted_width returns DiskWidthUnconstrained and srv4 commits 6 like srv3 at allocation (7 before the 2026-08-17 16GiB ruling); insufficient or unobservable disk at apply is refused by gunbc.runner.runner_lifecycle runner_width_disk_preflight rather than lowering allocation to 5.\n\nTHE SESSIONS FACT IS RESIDENCY, AND SAYING SO HERE IS LOAD-BEARING. An earlier revision of this note derived the same widths from gunbc.build_cache.build_cache_instance instead — whether a host carried an InteractiveSessionCompiles cache instance — which merely CORRELATED with sessions living there. That proxy is the defect this change removes, and gunbc.session_residency why_this_is_not_derived_from_the_build_cache_roster_note records how close it came: the session cache on srv1 and srv2 was found provably dead on 2026-08-06 and deleted, so dropping its now-meaningless roster rows would have stopped charging both hosts their reservation and admitted 7 slots each on a wall returning true. A note still reasoning from the roster would invite exactly that edit, which is why it is corrected rather than left as harmless prose.\n\nTHE FLEET-UNIFORM ROW IS WHY THIS COULD NOT BE EXPRESSED BEFORE. gunbc_committed_host_runner_slot_allocation took a host and then read three globals, so 'this host is different' had nowhere to live and the only way to raise srv3/srv4 was to raise all four — which on srv1/srv2 would have overcommitted by 17GiB against a wall that could not see the sessions it was overcommitting against."
 
-// WHAT A CELL OFFERS A WORK, AS THE ENVELOPE VOCABULARY THE BROKER COMPARES. The floor's Work now
-// states a memory requirement (gunbc.fabric.fabric_witness_run reading gunbc.floor.floor_demand), and
-// product.fabric.supply refuses an offer that states no memory against a Work that states some --
-// so every offer standing for one of these cells must say what the cell grants, and it must say it
-// from THIS row rather than from a fixture literal. MemoryMax is the grant: it is the ceiling the
-// cell enforces, and a guest sized inside it (gunbc.runner.runner_microvm) is judged against the same
-// number. Threads are not restated here; HardRequirements carries them at the offer's own site.
 fn gunbc_runner_slot_offer_envelope() -> ResourceEnvelope {
   memory_envelope(min_bytes: gunbc_runner_slot_desired().memory_max)
 }
 
-// ── THE ONE 28 GiB microVM SHAKEDOWN SLOT ON srv1 (operator decision, side chat 2026-09-21) ────
-//
-// THIS IS A PER-SLOT ROW BESIDE A FLEET-UNIFORM ONE, AND THE ASYMMETRY IS DECLARED RATHER THAN
-// SMUGGLED. gunbc_runner_slot_desired is fleet-uniform on purpose (every note above derives width
-// from ONE slot size), and the fleet row does NOT move here: the expecting-red witness over the
-// production shape (test.claim.runner.runner_microvm_witness) still reads that row and still refuses,
-// which is the runner_microvm_floor_fit_stall trigger left exactly where it was. What the operator
-// decided is narrower: ONE slot, on srv1, carries a 28 GiB OUTER ceiling so that one bounded microVM
-// attempt can be shaken down end to end -- guest memory plus the realization allowance
-// (gunbc.compute.vm vm_vmm_realization_allowance) plus every other charged
-// overhead inside the cell's slice. The declaration is gunbc.rung_drop.microvm_shakedown_slot_row_
-// above_fleet_row, which carries the population (this one slot), the reason and the restoration
-// trigger; this row is the value that declaration is about.
-//
-// SWAP IS OFF FOR THIS SLOT AND THE THROTTLE LINE IS THE CEILING. The fleet row spills to swap after
-// throttling one GiB below MemoryMax; both are exactly what censors a memory reading (the 2026-09-19
-// pin receipt in gunbc.floor.floor_demand is censored on that axis). A shakedown whose whole point is an
-// attributable peak cannot be read through a throttle or a spill, so memory_swap_max is zero -- a hit
-// at the line is a kernel OOM inside the guest, not a slower success -- and memory_high equals
-// memory_max, so nothing reclaims below the ceiling. A run that fails at 28 GiB yields ATTRIBUTION
-// (memory.peak of a fresh per-attempt cgroup) and never a larger request: no arm here or downstream
-// raises the ceiling on a failed fit.
-//
-// THE INDEX IS AUTHORED, NOT THE TOP OF THE WIDTH, for the reason the deleted srv3/srv4
-// `fabric_first_slot_index` note gave: an index at the width moves when the width moves. It need not sit
-// inside 1..width: the slot is a committed member by identity (host_committed_identities_at), and the
-// fleet range beneath it is 1..(width - 1). 13 is the index the live unit, cell slice and allocation-store
-// key already carry.
 data gunbc_microvm_shakedown_slot_memory_max: ByteSize = byte_size(30064771072)
 
 data gunbc_microvm_shakedown_slot_index: Nat = 13
@@ -90,13 +55,6 @@ fn srv1_microvm_shakedown_slot() -> RunnerSlotIdentity {
   RunnerSlotIdentity { host: operator_host_srv1, slot_index: gunbc_microvm_shakedown_slot_index }
 }
 
-// THE SLOTS A REVISION JOB MAY RUN ON, AND THERE IS NO DEFAULT. A revision job (gunbc.runner.
-// runner_revision_job_main) refuses any slot not on this list. A slot is added here only by an
-// operator-approved change: starting a microVM slot on a host is a host mutation and a slot on srv1
-// is a capacity decision there. OPERATOR DECISION 2026-10-18 (msg_ad04724a via bright-moth-475):
-// srv1-14 is the revision-job slot, funded by moving two of the four user-work pool slots to it
-// (gunbc.live_deploy.user_work_pool_slots), so srv1 still admits two CI slots. The workspace
-// commissioning slot (srv1-13) is never a revision-job slot.
 data srv1_revision_job_slot_index: Nat = 14
 
 fn srv1_revision_job_slot() -> RunnerSlotIdentity {
@@ -105,13 +63,6 @@ fn srv1_revision_job_slot() -> RunnerSlotIdentity {
 
 data revision_job_slots: List<RunnerSlotIdentity> = [srv1_revision_job_slot()]
 
-// EVERY SLOT WHOSE IDENTITY IS AUTHORED RATHER THAN DERIVED FROM THE WIDTH, AND EACH IS CHARGED ITS
-// OWN CELL PLUS ITS OWN CONTROLLER SLICE. This list is the one fact the single-slot special cases
-// (the shakedown slot's charge, its place in the committed identities) were each a copy of; a second
-// authored slot is a row here, not another special case. Order is the order of the identities.
-// srv1-02 IS THE DEPLOY SLOT (decision D4 = A of gunbc.plans.srv1_deploy_principal_split (deleted 2026-11-08)). The index is
-// authored because renaming live state is not free; it lives here, beside the other authored indices, so
-// the fleet range can charge it first, and gunbc.runner.runner_slot_job_role reads it from here.
 data srv1_deploy_slot_index: Nat = 2
 
 fn srv1_deploy_slot() -> RunnerSlotIdentity {
@@ -120,29 +71,6 @@ fn srv1_deploy_slot() -> RunnerSlotIdentity {
 
 data deploy_slot_identities: List<RunnerSlotIdentity> = [srv1_deploy_slot()]
 
-// A TRANSITIONAL CI SLOT IS A DECLARED ROW ON TOP OF THE WIDTH THE ENVELOPE ADMITS, SIZED TO THE ENVELOPE REMAINDER (no over-admission; see below). At the 25 GiB
-// slot (#15850) srv1's envelope admits two authored microVM slots and the deploy slot srv1-02, and no
-// CI slot. srv1-01, a CI slot in group gunbai, is the only srv1 runner that has served the
-// srv1-pinned fleet-converge jobs: 16 of 16 in the 60 completed runs read 2026-11-05. srv1-02 is not
-// in service: masked after the 2026-10-30 crash loop, recorded at
-// gunbc.recurring_failure_mode a_residue_teardown_removes_every_dropin_of_the_unit_it_names. So the
-// operator ruled option (a): keep srv1-01 until the deploy slot serves (2026-11-05, relayed by
-// merry-fox-82 msg_07ba9a54 and keen-otter-392). The row is charged ON TOP of the memory-admitted
-// width. WHAT IT IS GRANTED IS WHATEVER THE FOLD LEAVES, never a pinned figure: while authorship
-// charged the two microVM slots unconditionally srv1's charged envelope was 47.85 GiB (145.85 less 52
-// shakedown and 46 revision-job) and the remainder granted srv1-01 ~22.85 GiB; since those slots read
-// MicrovmSlotNotRealized (microvm_slot_realization below, gunbc.design_ruling::
-// srv1_microvm_slot_charge_waits_for_realization) the envelope is 145.85 GiB, the fold admits five
-// fleet rows, and the remainder granted is ~20.85 GiB. Both figures are the same fold over a different
-// standing, which is the point of deriving it (operator narrowed option (a) to B on 2026-11-06: grant
-// the remainder, so there is no over-admission). Keeping the
-// slot preserves an OBSERVED route, not guaranteed scheduling: srv1-01 is a shared CI slot.
-// THE EXIT IS NOT MODELED HERE (gunbc.design_argument::consumption, a declared frontier): it is the deletion of this row, taken when
-// ALL of (1) the three deploy_slot_tenancy walls (gunbc.ci.deploy_slot_tenancy) read back current,
-// (2) a srv1-pinned converge job is observed completed on srv1-02, (3) the operator signs off. No fold
-// reads those readings today, so a typed condition list would be a row nothing consumes (review 91374);
-// the consumer is the later change that makes the deploy slot's standing observable, and until then the
-// exit is an operator act recorded in the ruling's provenance.
 type TransitionalCiSlot {
   identity: RunnerSlotIdentity
   ruling: DeclarationRef
@@ -163,50 +91,64 @@ fn host_transitional_ci_slot_count(host: HostIdentity) -> Int {
   host_transitional_ci_slot_identities(host: host).length()
 }
 
-// WHY A HOST TAKES NO CI SLOTS IS A RULING, NOT AN ABSENCE.
-//
-// Operator ruling 2026-11-19, gunbc.design_ruling hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign,
-// on the CI shape, verbatim: "OK i think basically we should start using standard 2 core github runners just
-// as placeholder runners to shell out to remote builds - and then we need a better flexible build system".
-// A host that ruling takes out of CI is answered by a DECIDED zero -- the arm the arithmetic itself takes when
-// it comes out empty, RunnerWidthDerived { slots: 0 }, which gunbc.runner.runner_host_deploy admits as
-// RunnerHostDeployZeroWidthAdmitted -- and NOT by WidthComputeOfferAbsent. That absence is EPISTEMIC: it says the
-// fleet has not offered this machine to CI, or has never surveyed it (see the three-arm comment at this module's
-// committed_width_with_serving, and "the old scalar zero conflated 'no host entry' with 'zero slots' there").
-// Conflating the two would make a recorded decision depend on whether someone had happened to delete an offer
-// row, and would leave no way to tell "we decided no" from "we do not know" -- so an UNRULED host with no offer
-// keeps refusing, exactly as it did before this row existed.
-//
-// WHAT THIS IS NOT. It is not a substitute for retiring the host's ComputeOffer, which is its own change with the
-// same ruling cited: while an offer still stands, this row OVERLAYS it -- the host has the hardware width and is
-// ruled not to spend it on CI. It is not a memory statement either: the envelope, its measurements and the serving
-// charge keep answering unchanged, and what takes the freed envelope is the build pool
-// (gunbc.runner.runner_slot_desired host_build_pool_reservation), which reads this decision as a zero, not as a gap.
-type RuledZeroCiWidth {
+type RuledCiWidth {
   host: HostIdentity
+  slots: Int
   ruling: DeclarationRef
 }
 
-data ruled_zero_ci_widths: List<RuledZeroCiWidth> = [
-  RuledZeroCiWidth {
+data ruled_ci_widths: List<RuledCiWidth> = [
+  RuledCiWidth {
     host: operator_host_srv14,
+    slots: 0,
     ruling: hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign.reference,
   },
-  RuledZeroCiWidth {
+  RuledCiWidth {
     host: operator_host_e2d4b7,
-    // Ken (host-e2d4b7) takes no CI slots: no CI runners live there and the ruling that
-    // admitted his build pool ruled the width zero with it (option A, approved BY DEFAULT
-    // on operator escalation msg_5ffaed22-4d67-49a3-ace8-5fa55008c5a2). The width answers
-    // the decided-zero arm -- RuledZeroCpuOffer, not the epistemic offer-absence.
+    slots: 0,
     ruling: ken_build_pool_one_seat_default_approved_2026_11_26.reference,
+  },
+  RuledCiWidth {
+    host: operator_host_srv2,
+    slots: 0,
+    ruling: srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13.reference,
+  },
+  RuledCiWidth {
+    host: operator_host_33d28b,
+    slots: 0,
+    ruling: remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16.reference,
+  },
+  RuledCiWidth {
+    host: operator_host_srv15,
+    slots: 0,
+    ruling: remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16.reference,
+  },
+  RuledCiWidth {
+    host: operator_host_srv1,
+    slots: 4,
+    ruling: remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16.reference,
   },
 ]
 
-// ONE QUESTION, ONE AUTHORITY (gunbc.design_argument single_authority): this is the only place that answers
-// "has a ruling taken this host out of CI width", and membership in the list IS the answer -- a ruling whose
-// host is not listed changes no width.
+fn host_ruled_ci_width(host: HostIdentity) -> Optional<Int> {
+  match filter(ruled_ci_widths, r => (r.host as String) == (host as String)) |> first() {
+    Present { value: r } => Present { value: r.slots }
+    Absent => Absent
+  }
+}
+
+fn host_ci_width_is_ruled(host: HostIdentity) -> Bool {
+  match host_ruled_ci_width(host: host) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
 fn host_ci_width_is_ruled_zero(host: HostIdentity) -> Bool {
-  ruled_zero_ci_widths.any(r => (r.host as String) == (host as String))
+  match host_ruled_ci_width(host: host) {
+    Present { value: n } => n == 0
+    Absent => false
+  }
 }
 
 data authored_microvm_slots: List<RunnerSlotIdentity> = [srv1_microvm_shakedown_slot(), srv1_revision_job_slot()]
@@ -215,17 +157,10 @@ fn host_authored_microvm_slots(host: HostIdentity) -> List<RunnerSlotIdentity> {
   filter(authored_microvm_slots, s => (s.host as String) == (host as String))
 }
 
-// A WIDTH SMALLER THAN THE AUTHORED LIST COMMITS ONLY ITS FIRST SLOTS, and membership, fleet range and
-// charge all read this one answer (review 81866): a width of 1 on srv1 is srv1-13 alone, charged as
-// such, never two members charged as one fleet slot.
 fn host_authored_slots_within_width(host: HostIdentity, width: Int) -> List<RunnerSlotIdentity> {
   take_prefix(host_authored_microvm_slots(host: host), width)
 }
 
-// A REVISION-JOB SLOT MUST BE GRANTED EXACTLY THE FLEET ROW. One image serves every revision-job
-// slot and its guest unit's MemoryMax is baked from the fleet row (runner_revision_job_guest), so a
-// slot whose granted row differs would run a guest sized for a cell it does not have. Asked of the
-// authored rows, so changing a revision-job slot's row refuses here rather than at a job.
 fn revision_job_slots_match_the_fleet_row() -> Bool {
   fold(
     revision_job_slots,
@@ -239,17 +174,9 @@ fn slot_is_microvm_shakedown_slot(slot: RunnerSlotIdentity) -> Bool {
   runner_slot_identity_equal(a: slot, b: srv1_microvm_shakedown_slot())
 }
 
-// WHAT ONE SLOT IS GRANTED, ASKED PER SLOT. Every consumer that renders or judges a cell's envelope
-// for a NAMED slot reads this rather than the fleet row: the cell slice directives and their
-// sudoers grant (gunbc.fabric.fabric_cell_effect, gunbc.runner.runner_host_grants), the cell boundary digest
-// (gunbc.fabric.fabric_cell_converge) and the guest shape (gunbc.runner.runner_microvm). A consumer with no slot in
-// hand -- width arithmetic, the fleet offer envelope -- keeps reading gunbc_runner_slot_desired,
-// because the fleet row IS the answer to a question asked of no particular slot.
-// A workspace-designated shakedown cell has the finite CPU envelope of its largest admitted
-// profile. CI-purpose cells retain the runner policy; guest sizing consumes this same boundary.
 fn gunbc_runner_slot_desired_for(slot: RunnerSlotIdentity) -> RunnerSlotDesired {
   let base = gunbc_runner_slot_desired_base_for(slot: slot)
-  if identity_in_list(identity: slot, members: host_transitional_ci_slot_identities(host: slot.host)) {
+  if identity_in_list(identity: slot, members: host_transitional_ci_slot_identities(host: slot.host)) && !host_ci_width_is_ruled(host: slot.host) {
     let remainder = transitional_ci_slot_memory_max(host: slot.host)
     RunnerSlotDesired {
       memory_max: remainder,
@@ -265,9 +192,6 @@ fn gunbc_runner_slot_desired_for(slot: RunnerSlotIdentity) -> RunnerSlotDesired 
   }
 }
 
-// THE BASE ANSWER, BEFORE A TRANSITIONAL SLOT'S REMAINDER. The remainder is derived from the envelope
-// less the authored slots' charge, and that charge reads each authored slot's grant; an authored slot is
-// never transitional, so the charge reads this base and the two folds do not call each other.
 fn gunbc_runner_slot_desired_base_for(slot: RunnerSlotIdentity) -> RunnerSlotDesired {
   let fleet = gunbc_runner_slot_desired()
   if slot_is_microvm_shakedown_slot(slot: slot) {
@@ -287,22 +211,10 @@ fn gunbc_runner_slot_desired_base_for(slot: RunnerSlotIdentity) -> RunnerSlotDes
   }
 }
 
-// ── runner label vocabulary ───────────────────────────────────────────────────────────────────────
-//
-// THE SLOT DECLARES ONLY ITS CLASS LABEL (gunbc-heavy). Provenance, OS and architecture are facts
-// about the host and are derived from its ComputeOffer by gunbc.runner.runner_spec_from_offer; spelling
-// them here too would be a second source for them. gunbc.runner.runner_registration_labels composes the
-// three parts.
-//
-// THE HOST LABEL IS WHERE THE RUNNER RUNS, never a host it mutates over SSH: every caller passes
-// a slot's own host (RunnerSlotIdentity.host) or the host a job is pinned to.
 fn runner_host_label(host: HostIdentity) -> String {
   host as String
 }
 
-// MEMBERSHIP UNDER GITHUB'S LABEL EQUIVALENCE (extdeps.github.actions runner_labels_equivalent),
-// which union, selector satisfaction and set equality below all inherit. Host identities are not
-// folded: only label strings reach this comparison.
 fn runner_label_set_contains(labels: List<String>, label: String) -> Bool {
   labels |> any(l => runner_labels_equivalent(a: l, b: label))
 }
@@ -311,8 +223,6 @@ fn runner_label_set_union(a: List<String>, b: List<String>) -> List<String> {
   concat(a, b |> filter(l => !runner_label_set_contains(labels: a, label: l)))
 }
 
-// A SELECTOR IS SATISFIED BY SET MEMBERSHIP, not order: GitHub schedules a job onto a runner that
-// carries every label runs-on names, whatever else it carries and in whatever order it registered.
 fn runner_labels_satisfy_selector(held: List<String>, selector: List<String>) -> Bool {
   selector |> all(l => runner_label_set_contains(labels: held, label: l))
 }
@@ -321,144 +231,6 @@ fn runner_label_sets_equal(a: List<String>, b: List<String>) -> Bool {
   runner_labels_satisfy_selector(held: a, selector: b) && runner_labels_satisfy_selector(held: b, selector: a)
 }
 
-// Unknown hosts refuse rather than defaulting. A width is a claim about a specific machine's RAM,
-// and handing an unclassified host the width the measured hosts reached (21 as of 2026-08-23) would
-// be the same borrowed-premise failure the fixed-overhead fallback carries
-// (gunbc.host.host_memory_observation gunbc_ci_host_fixed_overhead_for, whose unknown arm refuses for
-// the same reason) — worse here, because width multiplies the per-slot ceiling. Zero slots is the fail-closed answer:
-// gunbc.ci.ci_runner_placement's any_unfit arm already refuses a plan that admits zero runners on an
-// enrolled host, so an unclassified host produces a located PlanUnsound rather than a silent five.
-
-// A HOST'S WIDTH AT ALLOCATION IS THE MINIMUM OVER ALLOCATION-TIME CONSTRAINTS. Until this row
-// existed the committed width returned the MEMORY verdict under a name that read as the
-// full commitment — the defect that made srv4's roster and prose disagree when a disk row-pin
-// silently lowered allocation to 5 while runner_host_deploy named seven slots.
-//
-// Collapsing 'one constraint admits this width' into 'this host should run this width' is the same
-// conflation gunbc.ci.ci_floor_measurement refuses for overhead: an axis nobody resolved is not an
-// axis that permits everything. Memory admission and disk admission remain separate answers at
-// allocation; derived_runner_slots_of takes their minimum when disk admits a numeric cap,
-// otherwise memory alone.
-//
-// srv4's historical five-slot disk row-pin is retired (operator 2026-08-06):
-// host_disk_admitted_width returns DiskWidthUnconstrained citing apply-time gunbc.runner.runner_lifecycle
-// runner_width_disk_preflight, so srv4 commits 21 at allocation like srv3 (6 before the 2026-08-23
-// CPU axis, 7 before the 2026-08-17 16GiB ruling) — disk no longer derives a lower minimum here.
-// Insufficient or unobservable disk at apply refuses rather than absorbing to width 5
-// (gunbc_runner_slot_allocation_srv4_admission_note).
-//
-// HONEST RESIDUAL: srv1-3 still have DiskWidthUnconstrained without a measured disk width — status
-// quo, not a new widen. Dissolve-on for allocation-time disk on all hosts is a per-host
-// disk-headroom term folded into runner_deployment_plan; srv4's apply-time gate remains even after
-// that lands.
-
-// THESE FOUR NUMBERS MOVED BECAUSE THE MACHINES DID, and the arithmetic that produces them is
-// unchanged. Each is the largest slot count gunbc.ci.ci_runner_placement's conservation wall passes
-// for that host at the 16 GiB slot, charging that host's fixed overhead, its sessions slice, and
-// the OOMD actuation floor against its OS-USABLE RAM. The 2026-08-22 DIMM upgrade and the
-// /proc/meminfo reads that followed changed the usable-RAM input on three of the four hosts, so the
-// outputs moved with it:
-//
-//   srv1  5 -> 27   (usable 125 GiB bound -> 502.24 GiB measured 2026-08-23)
-//   srv2  5 ->  5   (bound 134217728000 -> measured 134314512384; the upgrade failed training here
-//   and was reverted, so the population is unchanged and the width with it)
-//   srv3  6 -> 29   (bound -> 502.25 GiB measured 2026-08-22)
-//   srv4  6 -> 29   (bound -> 502.25 GiB measured 2026-08-22)
-//
-// TWENTY-NINE IS NOT A COMMITMENT AND MUST NOT BE READ AS ONE. This function answers what MEMORY
-// admits and nothing else; the committed width is gunbc_runner_committed_width, which takes the
-// minimum over memory, CPU and disk. When these literals landed it was 21 for srv1/srv3/srv4,
-// because 128 cores at 6 per slot was the binding axis; as of 2026-09-19 cores_per_slot is the
-// policy of 1, the CPU axis admits 128, and the memory admission IS the commitment on every derived
-// host -- by ruling, not by the coincidence that once made this function's answer read as the
-// commitment. The minimum still runs over all three axes so that stays a derivation, not a rename.
-//
-// THESE ARE STILL AUTHORED LITERALS AND THAT IS STILL DEBT. test.claim.host.host_allocation_conservation
-// derived_width_reproduces_every_authored_literal re-runs the arithmetic and joins it to each
-// number here, which is validation standing where construction was available (gunbc.design_argument::fail_closed): the wall
-// concedes the bad state is writable and catches it afterwards. The construction fix is for this
-// function to CALL that derivation rather than restate its result, and it is blocked on an import
-// cycle -- gunbc.ci.ci_floor_measurement imports this module for the slot shape, so this module cannot
-// import the measurement. Breaking it means moving the slot shape to its own authority, which is a
-// separate change across roughly twenty-five files. Correcting these literals does NOT dissolve the
-// second representation; it leaves a corrected copy where an uncorrected one stood.
-
-// srv1 MEMORY-ADMITS 25, NOT 27, ONCE ITS SESSION RESERVATION IS CHARGED (2026-08-27). The 27 was
-// consistent with the ungrounded 20 GiB fleet-wide session figure it was computed against; that
-// figure is deleted and srv1 now carries an evidence-backed 52 GiB allowance, which removes three
-// slots from the derivation (28 uncharged, 25 charged). This row is not a target and never was --
-// gunbc_runner_slot_width_ruling_note states both numbers are "the largest width the wall will
-// pass" -- so leaving 27 beside a wall that passes 25 is the second-representation defect this
-// module exists to prevent, and test.claim.host.host_allocation_conservation
-// derived_width_reproduces_every_authored_literal is the probe that caught it by recomputing the
-// derivation this literal claims to be.
-//
-// NO COMMITTED WIDTH MOVES. derived_runner_slots_of takes the minimum over the memory, CPU and
-// disk axes, and srv1's CPU axis binds at 21; min(27,21) and min(25,21) are both 21. The correction
-// restores agreement between the literal and the arithmetic without changing what any host commits.
-// THE ENVELOPE IS THE INVARIANT; THE WIDTH IS THE QUOTIENT. This module used to author the
-// WIDTH per host -- 25 on srv1, 29 on srv3/srv4 -- and those numbers are only true AT A GIVEN
-// SLOT SIZE. They were derived against a 16 GiB MemoryMax and carried no relation to it, so
-// raising the slot left them asserting a width the host cannot hold: 21 slots x 26 GiB is
-// 546 GiB against srv1's measured 502.24 GiB of RAM. The check that would catch that lives in
-// `gunbc.ci.ci_runner_placement`, which IMPORTS this module, so it is downstream of the literal and
-// cannot constrain it. A hand-authored width is therefore not merely stale-able, it is a
-// fail-open the acyclicity of the import graph guarantees nothing will see.
-//
-// WHAT IS PRESERVED AND WHAT IS NEW, stated precisely because the alternative reading is
-// circular. This change makes NO new claim about any host's memory. The prior literals asserted
-// "25 slots of 16 GiB fit on srv1" -- which IS the assertion "400 GiB of runner memory is
-// available on srv1" -- and that assertion is carried forward unchanged as the envelope below.
-// What changes is that the division is now performed rather than pre-computed, so the width
-// tracks the slot size instead of silently contradicting it.
-//
-// THESE ARE NOT BACK-COMPUTED FROM THE WIDTHS THEY REPLACE in the sense that would make them
-// unfalsifiable: each is checkable against the measured host RAM in
-// `gunbc.host.host_memory_observation` `gunbc_ci_host_usable_ram_for` less the session reservation this
-// module already imports. srv1: MemTotal 539281129472 (502.24 GiB, /proc/meminfo, read 2026-08-23)
-// less the 55834574848 (52 GiB) session allowance leaves 450.24 GiB, against a 400 GiB envelope --
-// the 50.24 GiB residue being fixed overhead, the oomd actuation floor and the control-plane
-// charge that `ci_runner_placement` accounts separately. The envelope is the quantity that does
-// NOT move when the slot size moves, which is why it is the right thing to author here.
-//
-// dissolve-on: the usable-RAM and fixed-overhead facts become reachable from this module without
-// a cycle -- today they sit in `gunbc.ci.ci_floor_measurement` and `gunbc.ci.ci_runner_placement`, both
-// of which import this one -- at which point the envelope is computed from them and this authored
-// row deletes rather than being kept beside a derivation of the same number.
-// THE ENVELOPE IS DERIVED FROM THE HOST, AND AN UNESTABLISHED INPUT REFUSES IN THE RESOLUTION
-// BELOW -- though runner_memory_envelope_bytes_of still flattens that refusal to zero for its
-// existing callers, which is stated exactly at that function and is NOT closed by this change
-// (operator direction 2026-09-18: "we can't assume a uniform fleet, i would just derive as
-// much as possible from the actual state of the machines here"). What stood here was one authored
-// literal per host and an `else` arm of 0, which is the conflation gunbc.design_argument::fail_closed forbids at its most
-// consequential: a host measured to have no runner memory and a host nobody wrote a row for
-// produced the same Int, so every consumer downstream read "this machine has no capacity" for what
-// was actually "nobody answered". srv2 was the live instance of that second reading.
-//
-// SIX TERMS, EACH FROM ITS OWN AUTHORITY, AND NONE OF THEM AUTHORED HERE. Usable RAM and fixed
-// overhead come from gunbc.host.host_memory_observation -- per-host /proc/meminfo reads and the operator
-// allowance -- the session slice from gunbc.session_reservation_policy, the oomd actuation headroom
-// from oomd_actuation_floor as a fraction of THIS host's RAM, and the control-plane charge from
-// gunbc.fabric.fabric_control_plane_charge, and the served deployment slices from
-// gunbc.live_deploy.served_slice_charge. The first two were unreachable from this module until the
-// extraction that accompanies this change; that cycle is what forced the literals, and its removal
-// is what retires them.
-//
-// EVERY ARM THAT CANNOT ANSWER REFUSES BY NAME, WHICH IS WHY THIS IS A CHAIN AND NOT A SUM. None of
-// the six inputs has a total projection to bytes, and that is deliberate at each authority --
-// gunbc.fabric.fabric_control_plane_charge says so outright, that a total function from its claim to
-// ByteSize cannot exist honestly because one arm has no bytes to return. So the derivation matches
-// each in turn and carries the refusing input's own cause outward; there is no spelling of "derive
-// the envelope" that skips a refusal, rather than one a reviewer has to notice.
-// EVERY PER-HOST FACT THE WIDTH CHAIN READS, GATHERED ONCE, SO THE CHAIN IS A FUNCTION OF VALUES.
-// The width derivation below used to look each input up by HostIdentity at the link that consumed
-// it -- usable RAM, fixed overhead, session reservation, control-plane and served claims, disk, the
-// shakedown slot, and the CPU axis -- so a claim about the derivation could reach it only through
-// whatever the keyed tables held, and a host without rows (mtcollins1 before its census receipt)
-// could not be asked about at all. host_width_facts is now the ONE producer of those inputs and
-// every *_of function consumes the record. The host-keyed functions remain as
-// f(host) = f_of(host_width_facts(host)), so no consumer changes and no width moves: the same
-// lookups, read once at one place instead of once per link.
 type HostWidthFacts {
   host: HostIdentity
   cpu: HostCpuWidthResolution
@@ -490,21 +262,6 @@ type RunnerMemoryEnvelope
   = RunnerMemoryEnvelopeDerived { bytes: ByteSize }
   | RunnerMemoryEnvelopeUnestablished { cause: String }
 
-// THE SEVENTH TERM (B4a, 2026-11-10): A SERVING HOST PAYS FOR THE RESERVATIONS IT RUNS. Every serving
-// replica's memory reservation is subtracted from this host's runner memory envelope, for EVERY host that
-// carries a reservation row -- not the prod-role host alone. gunbc.live_deploy.served_slice_charge charges
-// the one host the deployment is pinned to; a srv3/srv4 host running a Strata engine was charging nothing,
-// because nothing typed existed to charge with. Now it does (gunbc.serving.serving_reservation) and the
-// width folds it here. The CPU reservation prices on its own axis below (the CPU width reads the
-// exclusive-withheld cores); a host with no reservation row is charged zero, so the prod-role host and every
-// non-serving host are unaffected. The GPU CI-width axis is NOT here yet -- serving_reservation carries no GPU
-// reservation and this file no longer imports a GPU fold, because no consumer reads one; B4b re-adds the GPU
-// cards/power-cap fact together with the GPU CI admission that stops counting a serving card as free. An EXPLICITLY unmeasured reservation (ServingMemoryUnread) returns Absent and
-// the width FAILS CLOSED rather than charge a fabricated figure (fail_closed) -- charging zero for an
-// unmeasured engine would silently overbook CI. The _with_serving sibling lets the witness flip a charge on
-// and off to prove it is CONSUMED, not orphaned.
-// The HostIdentity entry point delegates to runner_memory_envelope_of (review 93550, minimize_redundancy):
-// building the facts and folding through the SAME match is the one place the unmeasured-reservation refusal lives.
 fn host_runner_memory_envelope_resolution(host: HostIdentity) -> RunnerMemoryEnvelope {
   runner_memory_envelope_of(f: host_width_facts(host: host))
 }
@@ -517,9 +274,6 @@ fn runner_memory_envelope_of(f: HostWidthFacts) -> RunnerMemoryEnvelope {
   runner_memory_envelope_of_optional(f: f, serving: host_memory_reserved(host: f.host))
 }
 
-// The Absent (unmeasured-reservation) refusal, factored out so a WITNESS can drive it with an EXPLICIT Absent and
-// prove the fail_closed arm directly -- without needing a real host to carry an unmeasured roster row (butch's
-// production row is B4b's). A Present charge flows to the same deriving path the roster-fed call uses.
 fn runner_memory_envelope_of_optional(f: HostWidthFacts, serving: Optional<ByteSize>) -> RunnerMemoryEnvelope {
   match serving {
     Present { value: s } => runner_memory_envelope_of_with_serving(f: f, serving: s)
@@ -581,18 +335,7 @@ fn envelope_after_session(f: HostWidthFacts, usable: ByteSize, overhead: ByteSiz
   }
 }
 
-// THE SERVED DEPLOYMENT IS THE SIXTH TERM, AND ITS ABSENCE WAS A LIVE REFUSAL. gunbc.fleet.fleet_host_budget
-// host_allocation_verdict charges the served slices (gunbc.live_deploy.served_slice_charge) against
-// the same host RAM this envelope divides, so an envelope that did not subtract them sized the
-// runner pool into memory the verdict had already given away. While the CPU axis bound the width
-// the gap was invisible; once cores_per_slot fell to 1 (#11716) memory bound, and when the served
-// slices grew to 40 + 10 GiB (#12015) srv1's derived width no longer conserved and
-// gunbc.ci.ci_runner_placement refused it as over-committed. Width and verdict now subtract one set of
-// residents, so a width this module derives is one the verdict can admit.
 fn envelope_after_control_plane(f: HostWidthFacts, usable: ByteSize, overhead: ByteSize, session: ByteSize, control_plane: ByteSize, serving: ByteSize) -> RunnerMemoryEnvelope {
-  // THE SEVENTH TERM rides in with the sixth: `serving` is the fold of this host's serving-replica memory
-  // reservations, priced at entry. It is not gated on the deployment placement -- a srv3/srv4 host that runs
-  // a Strata engine but no prod deployment still owes its reserved memory back to the runner pool.
   match f.served_deployment {
     ServedDeploymentClaimUnmeasured { cause: why } =>
       RunnerMemoryEnvelopeUnestablished {
@@ -604,15 +347,6 @@ fn envelope_after_control_plane(f: HostWidthFacts, usable: ByteSize, overhead: B
       envelope_final(usable: usable, overhead: overhead, session: session, control_plane: control_plane, served_deployment: m, serving: serving, build_pool: host_build_pool_reservation(host: f.host))
   }
 }
-
-// host_build_pool_reservation MOVED to gunbc.runner.runner_slot_desired -- the leaf that already owns
-// gunbc_runner_slot_memory_max and the srv3/srv4 host constants -- so BOTH it (subtracted from the
-// envelope_final below) and gunbc.compute.host_capacity host_capacity_build_seat (which divides it into
-// the pool seat) read the carve from ONE function. host_capacity cannot import this module (it already
-// reaches it transitively via gunbc.compute.unit_bounds -> the fabric chain, so a host_capacity ->
-// runner_slot_allocation edge closes a cycle the resolver rejects); the leaf is the shared source. See
-// the full single-authority + ci_runner_placement conservation docstring at
-// gunbc.runner.runner_slot_desired.host_build_pool_reservation.
 
 fn envelope_final(usable: ByteSize, overhead: ByteSize, session: ByteSize, control_plane: ByteSize, served_deployment: ByteSize, serving: ByteSize, build_pool: ByteSize) -> RunnerMemoryEnvelope {
   RunnerMemoryEnvelopeDerived {
@@ -638,26 +372,6 @@ fn envelope_final(usable: ByteSize, overhead: ByteSize, session: ByteSize, contr
   }
 }
 
-// WHERE THE CLASS HAS *NOT* CLIMBED, SAID HERE RATHER THAN LEFT FOR A READER TO DISCOVER (
-// gunbc.design_argument::guarantee_ladder (rung honesty), rung honesty; review 67854). The resolution above carries the distinction between a host
-// with no runner memory and a host whose inputs nobody established. THIS SHIM THEN DISCARDS IT: the
-// unestablished arm becomes 0, host_memory_admitted_width divides that 0, and the consumer sees the
-// same Int it saw before. So the conflation is closed AT THE RESOLUTION and is still open AT THIS
-// SEAM, and any reading of the annotation above as "an unestablished host can no longer be read as
-// a number" is wrong at this line.
-//
-// WHY THE SHIM SURVIVES THIS CHANGE rather than being propagated now: host_memory_admitted_width has
-// 32 references across seven modules, so the typed standing is a sweep with its own blast radius,
-// not a rider on an envelope repair. The module note above already names that construction fix --
-// replace the Int API with MemoryWidthDerived / MemoryWidthUnestablished -- and the deploy seam
-// already performs it, so gunbc.runner.runner_host_deploy RunnerHostDeployAdmission constructs no
-// operational row for an unestablished host and the zero cannot reach a deployment.
-//
-// NEXT-RUNG TRIGGER, naming the capability and not an artifact: host_memory_admitted_width and this
-// function return a typed standing, so that no caller anywhere in the corpus can obtain an Int for a
-// host whose envelope was never established. Until then the zero is bounded by the deploy-seam
-// admission and by nothing else, and that is the honest rung -- mechanically preventable at the
-// boundary, not structurally impossible at the type.
 fn runner_memory_envelope_bytes_of(f: HostWidthFacts) -> Int {
   match runner_memory_envelope_of(f: f) {
     RunnerMemoryEnvelopeDerived { bytes: b } => byte_size_count(b: b)
@@ -665,41 +379,14 @@ fn runner_memory_envelope_bytes_of(f: HostWidthFacts) -> Int {
   }
 }
 
-// EVERY HOST DIVIDES, INCLUDING THE ONE THAT CANNOT. srv2 carried a second special arm here --
-// returning its held 5 -- alongside a second held arm reached by its own path, so removing that one
-// alone left the bypass standing on the other foot. Both are gone: a host whose session charge is
-// unestablished has an envelope of zero, and zero divided by the slot size is a width of zero.
-//
-// THAT IS THE REFUSAL, NOT A CONFIDENT CLAIM OF EMPTINESS, and the distinction lives where it can
-// be acted on rather than here. An earlier revision of this note argued the opposite -- that
-// answering zero would "convert an unestablished fact into a confident refusal" -- and that was
-// true only while zero meant `provision nothing`. It does not: `gunbc.ci.ci_runner_placement`
-// `admit_or_refuse_zero_width` REFUSES a zero-width host by name rather than deploying it, so the
-// zero propagates as a stop rather than as an instruction. Keeping a held number here to avoid that
-// was protecting the reader from a word while leaving the walls unable to see the host at all.
 fn host_memory_admitted_width(host: HostIdentity) -> Int {
   memory_admitted_width_of(f: host_width_facts(host: host))
 }
 
-// THE TOTAL WALL A DEPLOY ROW MAY SIT UNDER, DECLARED ONCE. host_memory_admitted_width alone is the
-// base-only fleet-row PROJECTION -- it counts only the slots the fleet row divides into the envelope --
-// while the committed width fold grants a host whose envelope leaves a sub-25 GiB remainder ONE
-// transitional CI slot on top of that projection. The wall a materialized deploy row must stay under is
-// therefore the projection PLUS that grant, and the + transitional addend is written exactly once, here.
-// The committed fold derived_runner_slots_of_over reads it through the rows-parameterized form below, and
-// the witnesses that assert the wall (test.claim.host.host_allocation_conservation,
-// test.claim.runner.runner_slot_allocation_witness and test.claim.runner.runner_slot_provision_witness)
-// read this accessor rather than re-spelling the sum -- so the base projection and the total wall cannot
-// drift apart across separate spellings.
 fn memory_admitted_total_width(host: HostIdentity) -> Int {
   memory_admitted_total_width_over(f: host_width_facts(host: host), rows: microvm_slot_realization_rows)
 }
 
-// THE SAME WALL AGAINST SUPPLIED REALIZATION ROWS, so the committed fold derived_runner_slots_of_over
-// reads the total THROUGH this declaration instead of re-spelling base + transitional. The rows reach the
-// base fold exactly as they reach every other rows-parameterized width fold: a transitional slot released
-// from the authored charge by a positive not-realized reading widens both the base width and, through it,
-// the wall -- so the fold and the default-rows accessor above cannot disagree, they differ only in rows.
 fn memory_admitted_total_width_over(f: HostWidthFacts, rows: List<MicrovmSlotRealizationRow>) -> Int {
   memory_admitted_width_of_envelope_over(
     envelope: byte_size(runner_memory_envelope_bytes_of(f: f)),
@@ -715,50 +402,16 @@ fn memory_admitted_width_of(f: HostWidthFacts) -> Int {
   )
 }
 
-// AN AUTHORED MICROVM SLOT IS NOT A RUNNING ONE. srv1-13 and srv1-14 have been authored since their
-// rows landed -- shape, identity, controller slice -- and nothing microVM has ever been installed on
-// srv1: no controller unit, no `gunbc-microvm-slot@` instance, only the network ruleset unit
-// gunbc-microvm-nft.service is active (operator reading, 2026-11-09 ~01:20Z). Charging their ~98 GiB
-// anyway reserved memory for slots that do not exist and took two CI slots off srv1 with them
-// (gunbc.design_ruling::srv1_microvm_slot_charge_waits_for_realization, operator 2026-11-09 "yes
-// please do A and then B"). The charge now follows the slot's REALIZATION; the shape, the identity and
-// the lane's own rows are untouched, so the charge returns the moment the lane is installed.
-//
-// REALIZATION IS A STANDING, NOT A BOOLEAN (gunbc.design_argument::fail_closed). Three arms, because
-// "nobody looked" and "we looked and it is not there" are different facts and only ONE of them is
-// allowed to move memory:
-//   MicrovmSlotRealized          -- a positive read that the controller is installed AND the slot is
-//                                   live. Charges, exactly as authorship charged before.
-//   MicrovmSlotNotRealized       -- a positive read that they are not. Releases the charge.
-//   MicrovmSlotRealizationUnobserved -- nobody read it, the read failed, or the reader could not tell.
-//                                   CHARGES. Absence of an observation must never silently free memory,
-//                                   so the release direction requires a POSITIVE read of absence.
-// That requirement is why the wet receipt home cannot be this gate: gunbc.runner.runner_microvm_slot_unit
-// microvm_receipt_store and microvm_receipt_history answer MicrovmReceiptStoreUnready /
-// MicrovmReceiptHistoryRefused for "the store directory is not there" and "the store is not root-owned"
-// in the SAME arm, so on an uninstalled host they report unobserved, and an unobserved host keeps its
-// charge. The read that legitimately WRITES MicrovmSlotRealized is the install route's own readback --
-// gunbc.live_deploy.apply microvm_controller_install_wet, which reads the candidate's tree receipt, the
-// VMM receipt and whether systemd loads the slot template. Until that route writes a row, the rows
-// below are the model's own readings with their provenance in the carrier.
 type MicrovmSlotRealization
   = MicrovmSlotRealized { observed_at: String, reading: String }
   | MicrovmSlotNotRealized { observed_at: String, reading: String, invalidated_by: DeclarationRef }
   | MicrovmSlotRealizationUnobserved { cause: String }
 
-// THE ROW, KEYED BY SLOT. A slot with no row is MicrovmSlotRealizationUnobserved by
-// microvm_slot_realization below: the rows ARE the positive reads and are never the default, which is
-// what keeps a new authored slot -- or a slot whose row was deleted -- charged rather than free.
 type MicrovmSlotRealizationRow {
   slot: RunnerSlotIdentity
   realization: MicrovmSlotRealization
 }
 
-// THE srv1 READING, 2026-11-09 ~01:20Z (operator, to bold-wren-111; facts carried verbatim into the
-// row). `invalidated_by` is the row's DISSOLUTION: the named route is the event after which this
-// reading is false, so an install that leaves the row standing is contradicted by the model rather
-// than by a comment. gunbc.integration_concern::microvm_lane_install_must_flip_its_slot_realization
-// carries the obligation on the lane to flip it.
 data srv1_microvm_shakedown_slot_realization: MicrovmSlotRealizationRow = MicrovmSlotRealizationRow {
   slot: srv1_microvm_shakedown_slot(),
   realization: MicrovmSlotNotRealized {
@@ -782,9 +435,6 @@ data microvm_slot_realization_rows: List<MicrovmSlotRealizationRow> = [
   srv1_microvm_revision_job_slot_realization,
 ]
 
-// THE LOOKUP, AND THE DEFAULT THAT KEEPS MEMORY RESERVED. A slot absent from the rows is unobserved,
-// and unobserved charges (see the standing above); a fold rather than an optional so the refusal to
-// release is a value the width chain can see, not an absence it must remember to handle.
 fn microvm_slot_realization_over(rows: List<MicrovmSlotRealizationRow>, slot: RunnerSlotIdentity) -> MicrovmSlotRealization {
   fold(
     rows,
@@ -797,9 +447,6 @@ fn microvm_slot_realization(slot: RunnerSlotIdentity) -> MicrovmSlotRealization 
   microvm_slot_realization_over(rows: microvm_slot_realization_rows, slot: slot)
 }
 
-// WHICH ARMS MOVE MEMORY, read from the standing and nowhere else (gunbc.design_argument::single_authority).
-// Both retaining arms are spelled out rather than collapsed into a default arm so that adding a fourth
-// arm to the standing reddens here instead of defaulting into a free release of host memory.
 fn microvm_slot_charge_is_owed(standing: MicrovmSlotRealization) -> Bool {
   match standing {
     MicrovmSlotRealized { observed_at: _, reading: _ } => true
@@ -812,12 +459,6 @@ fn microvm_slot_charge_is_owed_for(slot: RunnerSlotIdentity) -> Bool {
   microvm_slot_charge_is_owed(standing: microvm_slot_realization(slot: slot))
 }
 
-// THE RELEASE IS A PRECONDITION THE INSTALL ROUTE REFUSES ON, not only a row it is expected to flip
-// (review 92701). While a slot's row releases its charge, its memory is already promised to CI width;
-// the route that would make the slot real (gunbc.live_deploy.apply microvm_controller_install_wet, each
-// row's invalidated_by) must refuse until the row stops releasing -- set to MicrovmSlotRealized, or
-// deleted so the slot is unobserved and charged -- which drops the committed width back BEFORE the slot
-// can exist. A stale release can therefore not oversubscribe the host: it blocks the install instead.
 fn microvm_slots_releasing_their_charge_over(rows: List<MicrovmSlotRealizationRow>) -> List<RunnerSlotIdentity> {
   map(filter(rows, r => !microvm_slot_charge_is_owed(standing: r.realization)), r => r.slot)
 }
@@ -826,26 +467,8 @@ fn microvm_slots_releasing_their_charge() -> List<RunnerSlotIdentity> {
   microvm_slots_releasing_their_charge_over(rows: microvm_slot_realization_rows)
 }
 
-// THE SHAKEDOWN SLOT'S CHARGE IS THE ATTEMPT'S CEILING PLUS ITS CONTROLLER'S OWN SLICE. The
-// controller runs beside the cell, not inside it (gunbc.runner.runner_microvm_slot_unit
-// microvm_controller_slice_memory_max), and that is host memory charged PER SLOT all the same: a
-// shakedown slot costs ~52 GiB of admitted width today, not 28, and a width that counted only the
-// cell would be wrong by the controller (parent ruling 2026-09-22). The controller's figure is the
-// symptom of the seed's retained preparation set and falls with loyal-ibex-544's reduction; this
-// sum reads the row, so it falls with it.
-// THE CONTROLLER'S OWN CEILING: the measured whole-corpus demand row (the seed's resolve of the
-// controller's closure is the same front half that row measured) plus headroom for the typed-module
-// cache the seed sizes against its budget. gunbc.runner.runner_microvm_slot_unit renders it into
-// gunbc-microvm-controller.slice and carries the srv1 readings behind it.
 data microvm_controller_slice_cache_headroom: ByteSize = byte_size(8589934592)
 
-// THE SUM STAYS IN THE CARRIER. An earlier cut of this function unwrapped
-// whole_corpus_compile_public_root_peak with byte_size_count, added a bare Int, and let
-// gunbc.runner.runner_microvm_slot_unit re-wrap the result one module later -- which is this same change
-// MINTING a ByteSize authority and discarding it on the next line (review 70050). std.measure
-// measure_add is the existing surface for adding two measures of one quantity and scale, so
-// reaching past it to Int arithmetic is gunbc.design_argument::minimize_redundancy's re-invention of a concept that already
-// has a home.
 fn microvm_controller_slice_memory_max() -> ByteSize {
   measure_add(a: whole_corpus_compile_public_root_peak, b: microvm_controller_slice_cache_headroom)
 }
@@ -858,10 +481,6 @@ fn gunbc_microvm_shakedown_slot_charge() -> ByteSize {
   authored_microvm_slot_charge(slot: srv1_microvm_shakedown_slot())
 }
 
-// WHAT THE ENVELOPE ACTUALLY PAYS FOR ONE AUTHORED SLOT: its full charge while the standing owes it,
-// and nothing once a POSITIVE reading says the slot is not realized. The shape function above is left
-// alone -- a slot that is not running still has a shape, and gunbc.runner.runner_microvm_slot_unit
-// renders the controller slice from it; only the envelope stops paying.
 fn authored_microvm_slot_envelope_charge_over(slot: RunnerSlotIdentity, rows: List<MicrovmSlotRealizationRow>) -> ByteSize {
   if microvm_slot_charge_is_owed(standing: microvm_slot_realization_over(rows: rows, slot: slot)) {
     authored_microvm_slot_charge(slot: slot)
@@ -870,9 +489,6 @@ fn authored_microvm_slot_envelope_charge_over(slot: RunnerSlotIdentity, rows: Li
   }
 }
 
-// THE CHARGE OF A HOST'S AUTHORED SLOTS IS THE SUM OF WHAT THE ENVELOPE PAYS FOR EACH, in the carrier.
-// `_over` takes the standing rows so the width question can be asked against a supplied reading -- that
-// is how the witness restores the charge for a live controller without touching a declared row.
 fn authored_microvm_slots_charge_over(slots: List<RunnerSlotIdentity>, rows: List<MicrovmSlotRealizationRow>) -> ByteSize {
   fold(
     slots,
@@ -885,28 +501,10 @@ fn authored_microvm_slots_charge(slots: List<RunnerSlotIdentity>) -> ByteSize {
   authored_microvm_slots_charge_over(slots: slots, rows: microvm_slot_realization_rows)
 }
 
-// THE WIDTH COST OF THE SHAKEDOWN SLOT IS DERIVED HERE AND NOWHERE ELSE. The host that carries it
-// spends its envelope on the slot's whole charge first -- the 28 GiB cell plus the controller's
-// slice -- and divides the remainder by the fleet row, so the cost is whatever the quotient loses
-// rather than a number written into the declaration. An envelope that cannot hold the charge at
-// all admits zero, which gunbc.ci.ci_runner_placement refuses by name exactly as it refuses an
-// unestablished host.
-// THE FOLD STAYS IN THE CARRIER (review 70236). An earlier cut took the envelope as a bare Int and
-// excused it on the grounds that its divisor, the fleet row, was an Int on main; but that row
-// already has a ByteSize projection, gunbc_runner_slot_memory_max, so the excuse did not hold.
-// std.measure measure_sub keeps "the envelope cannot hold the charge" as its own arm rather than a
-// comparison beside the subtraction, and measure_fit_count_floor owns the division and its
-// zero-divisor guard -- so the conservation arithmetic the shakedown rung-drop depends on is
-// unit-checked end to end instead of trusted across an unwrap.
 fn memory_admitted_width_of_envelope(envelope: ByteSize, authored_slots: List<RunnerSlotIdentity>) -> Int {
   memory_admitted_width_of_envelope_over(envelope: envelope, authored_slots: authored_slots, rows: microvm_slot_realization_rows)
 }
 
-// THE SAME FOLD AGAINST SUPPLIED REALIZATION ROWS. Nothing else in the width chain reads a standing:
-// the fold takes the rows, looks each authored slot up in them, and charges what the standing owes.
-// Passing the rows is how a live controller is put back in front of the same arithmetic -- with both
-// srv1 microVM slots read as MicrovmSlotRealized this returns the width srv1 had while authorship
-// charged unconditionally, which is the discriminating claim the witness pins.
 fn memory_admitted_width_of_envelope_over(envelope: ByteSize, authored_slots: List<RunnerSlotIdentity>, rows: List<MicrovmSlotRealizationRow>) -> Int {
   if authored_slots.length() > 0 {
     match measure_sub(a: envelope, b: authored_microvm_slots_charge_over(slots: authored_slots, rows: rows)) {
@@ -919,16 +517,6 @@ fn memory_admitted_width_of_envelope_over(envelope: ByteSize, authored_slots: Li
   }
 }
 
-// WHAT A TRANSITIONAL CI SLOT IS GRANTED IS THE ENVELOPE'S REMAINDER, DERIVED FROM THE SAME FOLD THE WIDTH
-// READS (operator option (a) narrowed to B, 2026-11-06). memory_admitted_width_of_envelope spends the
-// envelope on the authored slots' charge, then divides the rest by the fleet row and keeps the quotient;
-// the remainder that division loses is what srv1 has left after the deploy slot, and a transitional slot
-// is sized to exactly that, split across the host's transitional slots. Sized to a fleet row it would
-// over-admit the envelope and gunbc.ci.ci_runner_placement host_allocation_verdict would refuse the host
-// (HostAllocationOversubscribedOnHost), which is why the row is NOT charged the fleet constant. A host
-// with no authored slots has no remainder to grant; an envelope that cannot hold the authored charge
-// grants zero; committed_width_of REFUSES that case by name (WidthSlotShapeInadmissible) and never commits the
-// slot at MemoryMax zero. Both arms (envelope under the authored charge; exact-fit remainder of zero) are that refusal.
 fn transitional_ci_slot_memory_max_of_envelope(envelope: ByteSize, authored_slots: List<RunnerSlotIdentity>, transitional_count: Int) -> ByteSize {
   transitional_ci_slot_memory_max_of_envelope_over(
     envelope: envelope,
@@ -938,11 +526,6 @@ fn transitional_ci_slot_memory_max_of_envelope(envelope: ByteSize, authored_slot
   )
 }
 
-// THE GRANDFATHERED GRANT DIVIDES THE SAME ENVELOPE THE WIDTH DIVIDES, standing rows included: a slot
-// released from the charge by a positive not-realized reading widens BOTH the width and the remainder,
-// and a reading that says it is realized narrows both. Any drift between this fold and
-// memory_admitted_width_of_envelope_over is the over-admission gunbc.ci.ci_runner_placement refuses by
-// name (HostAllocationOversubscribedOnHost), so the two are given the same rows by construction.
 fn transitional_ci_slot_memory_max_of_envelope_over(envelope: ByteSize, authored_slots: List<RunnerSlotIdentity>, transitional_count: Int, rows: List<MicrovmSlotRealizationRow>) -> ByteSize {
   match measure_sub(a: envelope, b: authored_microvm_slots_charge_over(slots: authored_slots, rows: rows)) {
     MeasureSubtrahendExceedsMinuend => byte_size(0)
@@ -986,68 +569,6 @@ fn host_disk_admitted_width(host: HostIdentity) -> HostDiskWidthConstraint {
   }
 }
 
-// CPU IS AN ADMISSION AXIS AND UNTIL THIS ROW IT WAS NOT ONE AT ALL. The width derivation
-// took a minimum over memory and disk and never asked how many cores the host had, so
-// cores_per_slot existed only as a field reported in HostRunnerSlotAllocation -- a number carried
-// to consumers and constraining nothing. That field is now DELETED: with CPU a real admission axis
-// the figure constrains through host_cpu_admitted_width, and nothing read the reported copy. That was harmless while memory was the tight axis on every
-// host and it stopped being harmless the moment it was not: the 2026-08-22 DIMM upgrade took srv3
-// and srv4 from 125 GiB of usable RAM to about 502 GiB, memory admission moved from 6 to 29, and
-// with disk DiskWidthUnconstrained on both the minimum would have degenerated to memory alone and
-// committed twenty-nine 6-core slots on a 128-core machine.
-//
-// THE HOST CORE COUNT IS READ FROM THE HOST'S OWN OFFER, NOT FROM ONE CATALOG ROW FOR EVERY HOST.
-// The previous revision divided extdeps.cpu.ampere altra_max_m12830_catalog cores for every
-// HostIdentity it was asked about and never looked at the host, so a host carrying a different
-// part, or a different number of sockets, inherited 128 cores from a row about some other machine:
-// the board spec standing where the host's own processors were available. The width is now the
-// threads of every CpuProcessor in the host's gunbc.ci.ci_fleet offer (gunbc.fleet.fleet_intent
-// processor_rows_thread_total), so the part and the socket count both reach the axis. Every current
-// host's offer carries one fleet_intent_cpu (M128-30, 128 threads), so no current width moves.
-//
-// A HOST WITH NO FLEET OFFER HAS NO CPU WIDTH, WHICH IS NOT A WIDTH OF ZERO (review 75298). A zero
-// here would sit inside the minimum over axes and read as a host with no cores -- the zero-sentinel
-// gunbc.recurring_failure_mode state_space_conflation names -- so the absent offer is its own arm,
-// and gunbc_runner_committed_width carries it out as WidthComputeOfferAbsent.
-//
-// WHAT THIS DOES NOT MODEL, said plainly because the number looks more complete than it is: there
-// is no CPU RESERVATION. Every core is offered to runner slots, so 128 cores at 1 per slot admits
-// 128 and the host, its kernel, and the interactive session containers on srv1 and srv2 are charged
-// nothing on this axis. The memory axis DOES charge them -- a flat fixed overhead on every host
-// plus a sessions slice on the two hosts that carry sessions -- so the omission is confined to CPU,
-// where oversubscription degrades throughput rather than triggering the OOM kill that makes memory
-// unforgiving. Under the 2026-09-19 ruling the axis is expected NOT to bind (the workload is single
-// core), so the gap has no width consequence today; it is kept as an axis so a host that is not an
-// M128-30, or a future cores_per_slot policy above 1, is charged by construction.
-//
-// THE QUOTIENT STAYS IN THE CARRIER: threads over threads-per-slot, both HardwareThreadCount. The withheld cores
-// arrive in that SAME carrier (host_cores_withheld_from_runner), so the offered pool is a hardware-thread
-// subtraction, never a bare scalar mixed into one (unit rule, gunbc.design_argument::single_authority).
-//
-// THE CPU AXIS, PRICED IN THE CARRIER (B4a, 2026-11-10; over-commit typed 2026-11-11). Until recently this axis
-// had NO CPU reservation: every core was offered to runner slots, kept as an axis so a host that is not an
-// M128-30, or a cores_per_slot policy above 1, is charged by construction. A serving replica that takes cores
-// EXCLUSIVELY is that day arriving: exclusively-withheld cores belong to no other tenant, so they cannot be offered
-// to CI. An AFFINITY pin -- a cpuset the engine may run on -- is NOT withheld; the runner keeps those cores and the
-// width is unchanged. Only the exclusive arm reduces width, by exactly the cores withheld (witnessed in
-// test.claim.serving.serving_runner_width_witness). srv3/srv4/butch pin AFFINITIVELY, so their offered threads are
-// unchanged and the axis stays non-binding, as the 2026-09-19 ruling intends.
-//
-// FAIL CLOSED, NOT CLAMPED (review 93506, gunbc.design_argument::fail_closed). This function used to return an
-// ordinary Int and floor-clamp an over-committed host (exclusive cores exceed host threads) to zero -- a fabrication
-// no reader could tell from a host that genuinely offers nothing. A reservation set larger than the machine is
-// CONTRADICTORY input, so it now refuses: measure_sub (std.measure) decides the offered pool, and
-// MeasureSubtrahendExceedsMinuend becomes the typed CpuWidthOverCommitted arm rather than a plausible zero. A
-// genuine zero -- withheld EQUALS threads -- stays CpuWidthDerived { slots: 0 }, distinct from the refusal.
-//
-// THE PROCESSOR AXIS IS ASKED BEFORE THE ARITHMETIC, AND ASKED IN ONE PLACE (review 96379; the ruling that admits
-// the census-less ken offer is quoted in this PR's body). This axis used to test the empty list itself, which made it
-// one of four sibling leaves of the same rule -- the other three (the RAM total, the thread fold, the primary-CPU read)
-// still answered as if an unread board had been measured. All four now derive from
-// gunbc.fleet.fleet_intent::host_hardware_census_of, whose standing is PER AXIS: this function asks it once, reads the
-// processor axis it established and folds threads with gunbc.fleet.fleet_intent::processor_rows_thread_total rather
-// than re-testing emptiness on the way. An unread processor axis is CpuWidthCensusAbsent; note the grain -- a host can
-// have a read processor axis and an unread memory axis (mtcollins1), and that changes the RAM read, not this one.
 fn compute_host_cpu_admitted_width(host: ComputeHost) -> HostCpuWidthResolution {
   let census = host_hardware_census_of(host: host)
   match census.processors {
@@ -1060,10 +581,6 @@ fn compute_host_cpu_admitted_width(host: ComputeHost) -> HostCpuWidthResolution 
   }
 }
 
-// THE SINGLE HOME OF THE CPU SUBTRACTION. Both operands are HardwareThreadCount; measure_sub (std.measure) decides
-// the offered pool and REFUSES an over-commit (MeasureSubtrahendExceedsMinuend -> CpuWidthOverCommitted) rather than
-// clamping to a fabricated zero. A genuine zero (withheld equals threads -> offered 0) is CpuWidthDerived { slots: 0 },
-// a distinct arm. Exposed for the width witness, which exercises the arithmetic and both refusals without a fleet row.
 fn cpu_width_of_threads_withheld(host: HostIdentity, threads: HardwareThreadCount, withheld: HardwareThreadCount) -> HostCpuWidthResolution {
   match measure_sub(a: threads, b: withheld) {
     MeasureDifference { value: available } =>
@@ -1076,20 +593,7 @@ fn cpu_width_of_threads_withheld(host: HostIdentity, threads: HardwareThreadCoun
 type HostCpuWidthResolution
   = CpuWidthDerived { slots: Int }
   | CpuWidthOfferAbsent { host: HostIdentity }
-  // CONTRADICTORY INPUT, refused not clamped: the host's exclusive serving reservations exceed its threads, so no
-  // offered pool exists and the cores axis admits no width. Located (host) and quantitative (threads/withheld) so a
-  // reader sees it is over-committed, not empty. Distinct from CpuWidthDerived { slots: 0 } (a host that exactly
-  // withholds all its threads) -- the state-space conflation gunbc.recurring_failure_mode state_space_conflation warns of.
   | CpuWidthOverCommitted { host: HostIdentity, threads: HardwareThreadCount, withheld: HardwareThreadCount }
-  // THE OFFER EXISTS AND ITS PROCESSOR CENSUS DOES NOT. A ComputeHost row lists no processors because the fleet
-  // has never read that board, NOT because the board has no cores; folding the empty list to
-  // hardware_thread_count(0) would put "never surveyed" and "measured: nothing" in the same number, which is the
-  // zero-sentinel this module already refuses for the over-commit case above (gunbc.recurring_failure_mode.state_space_conflation::state_space_conflation;
-  // the cardinality/absence domain's collection emptiness). This reading is not new here:
-  // gunbc.host.host_effect_realize::provision_build_cache_arch_unknown_host_fixture builds exactly this shape --
-  // "a host the fleet knows by identity but whose processor inventory is empty, the shape a freshly-racked srvN
-  // has before its BMC read lands" -- and its claim is that realization must REFUSE it. Located at the host, and
-  // the read that closes it is the in-band SMBIOS read named on the unit's intake row.
   | CpuWidthCensusAbsent { host: HostIdentity }
 
 fn host_cpu_admitted_width(host: HostIdentity) -> HostCpuWidthResolution {
@@ -1101,30 +605,9 @@ fn host_cpu_admitted_width(host: HostIdentity) -> HostCpuWidthResolution {
 
 data width_minimum_now_spans_three_axes_note: String = "THE MINIMUM IS OVER THREE AXES AND THE THIRD ONE IS WHY THIS CHANGE IS SAFE. Memory admits 29 on the upgraded hosts, CPU admits 21, disk admits nothing numeric, so the commitment is 21 -- and the two answers coexist under their own names instead of one of them being suppressed to keep the other honest. width_is_a_minimum_over_axes_note records what happens when they are collapsed: the committed width once returned the memory verdict under a name that read as the full commitment, and srv4's roster and its prose disagreed as a result.\n\nSo host_memory_admitted_width saying 29 is not a claim that 29 runners may exist. It is the true answer to the question that function asks, and it is the minimum's job -- not the literal's -- to keep the fleet from acting on it."
 
-// WHICH AXIS ACTUALLY BOUND THE WIDTH, WHICH THE MINIMUM DISCARDS.
-//
-// derived_runner_slots_of takes a minimum over three axes and returns a number. That number
-// cannot say what would unblock more capacity, and the answer differs per host: where memory binds
-// the remedy is DIMMs, where cores bind it is a different machine, and the two are unrelated
-// purchases. A reader given only the total assumes one binding axis across the fleet and plans
-// against the wrong one. From 2026-08-23 to 2026-09-19 the CPU axis made srv1/srv3/srv4 core-bound;
-// under the one-core-per-slot policy memory binds them again, while srv2 is bound by no axis at
-// all: its memory admission is unmeasured for want of a session denominator, so its width is
-// refused rather than derived, and the remedy there is re-grounding that denominator rather than
-// any purchase.
-//
-// THE UNMEASURED AXIS IS REPORTED AS UNMEASURED, NOT AS ADMITTING EVERYTHING. Disk currently
-// returns DiskWidthUnconstrained on every host, and this module's own reason string is explicit
-// that this is "an unmeasured axis, not a measured all-clear". Rendering that as "disk admits any
-// width" would turn an absence of observation into a positive clearance -- the state-space
-// conflation this corpus keeps finding, where not-applicable and not-observed wear one symbol.
 type WidthAxisStanding
   = AxisAdmits { axis: NonEmptyStr, slots: Int }
   | AxisUnmeasured { axis: NonEmptyStr, reason: NonEmptyStr }
-  // CONTRADICTORY, not unobserved. The axis's inputs are present but mutually inconsistent (e.g. exclusive serving
-  // reservations exceed the machine's threads), so the axis REFUSES. It is NOT AxisUnmeasured: that name means the
-  // input was never read and the remedy is to observe it, whereas here the remedy is to fix the reservation. Naming
-  // them apart is the state_space_conflation guard this module already applies to memory.
   | AxisRefused { axis: NonEmptyStr, reason: NonEmptyStr }
 
 fn width_axis_standing_label(standing: WidthAxisStanding) -> String {
@@ -1138,23 +621,6 @@ fn width_axis_standing_label(standing: WidthAxisStanding) -> String {
   }
 }
 
-// A HOST WHOSE SESSION DENOMINATOR IS UNKNOWN HAS NO MEMORY ADMISSION TO STATE, and the memory arm
-// now says so the way the disk arm beside it already does. This axis was built as AxisAdmits
-// unconditionally, so srv2 reported `AxisAdmits { memory, 5 }` -- a positive capacity claim -- while
-// the reservation policy and its witnesses said the derivation cannot run at all. The prose note in
-// this module was corrected to call that 5 a HELD allocation, and a note cannot turn an AxisAdmits
-// value into a hold: the contradiction was in the value, one layer below the sentence describing it.
-//
-// The repair mints nothing. WidthAxisStanding already carries AxisUnmeasured for exactly this, and
-// the disk arm already routes through it -- its own comment says rendering an unmeasured axis as a
-// width "would turn an absence of observation into a positive clearance". Memory now does the same.
-// THE DENOMINATOR IS THE FACT, AND A BOOL WAS THE WRONG SHAPE FOR IT. This answered
-// `host_memory_width_is_established` -- a Bool -- so every consumer that needed to SAY WHY the
-// memory axis could not be derived had to re-read the reservation policy for itself or invent a
-// sentence. One fact, two readings, and the invented sentence is what reached the operator: the
-// deploy seam wrote "resolved to zero" over a host whose reservation policy had a specific cause
-// on file. The standing carries the cause, so a refusal downstream quotes the authority that
-// refused rather than describing the number it saw.
 type MemoryDenominatorStanding
   = MemoryDenominatorEstablished
   | MemoryDenominatorUnestablished { cause: NonEmptyStr }
@@ -1222,15 +688,6 @@ fn width_axis_binds_at(standing: WidthAxisStanding, committed: Int) -> Bool {
   }
 }
 
-// THE BINDING AXES ARE THOSE SITTING AT THE COMMITTED WIDTH, AND THERE MAY BE MORE THAN ONE.
-//
-// Returning a single winner would have to break ties arbitrarily, and a tie is real information:
-// two axes at the same number means relieving either one alone buys nothing. An unmeasured axis is
-// never binding -- it cannot be, since it states no width -- which is why the predicate above
-// answers false for it rather than treating absence as a bound.
-// NOTHING BINDS A WIDTH THAT DOES NOT RESOLVE. An unresolved width has no number for an axis to
-// sit at, so the binding set is empty -- and the label below says WHICH of the two empty cases it
-// is rather than rendering one sentence over both.
 fn host_binding_width_axes(host: HostIdentity) -> List<WidthAxisStanding> {
   match gunbc_runner_committed_width(host: host) {
     RunnerWidthUnresolved { cause: _ } => []
@@ -1239,18 +696,6 @@ fn host_binding_width_axes(host: HostIdentity) -> List<WidthAxisStanding> {
   }
 }
 
-// A HELD WIDTH IS BOUND BY NOTHING, AND THE LABEL MUST NOT SAY "bound by" WITH AN EMPTY TAIL.
-//
-// This head was written when every host derived its width as a minimum over axes, so the binding
-// set was never empty and "bound by " could safely be a constant prefix. Once srv2's memory axis
-// became honestly unmeasured that assumption broke: nothing sits at its committed width, the
-// binding set is empty, and the prefix rendered a positive claim -- "bound by " followed by
-// nothing -- onto the operator's panel. That is the same fabrication this whole change exists to
-// remove, one layer further out, and it reached RENDERED OUTPUT rather than staying internal.
-//
-// The three states are named separately because their remedies differ: an axis binds (relieve that
-// axis), the width is held (re-ground the denominator, no purchase helps), or nothing binds and
-// nothing is held (a derivation defect, since a derived width must come from some axis).
 fn width_binding_head(host: HostIdentity) -> String {
   let binding = host_binding_width_axes(host: host)
   if (binding |> count) > 0 {
@@ -1276,9 +721,6 @@ fn host_width_binding_label(host: HostIdentity) -> String {
     match a {
       AxisAdmits { axis: _, slots: _ } => false
       AxisUnmeasured { axis: _, reason: _ } => true
-      // A refused axis is NOT unmeasured -- calling it that would tell the operator to observe a fact that is
-      // present but contradictory; the remedy is to fix the reservation, not to read again. It surfaces through the
-      // committed-width refusal (RunnerWidthUnresolved + its cause text), not as an unmeasured axis.
       AxisRefused { axis: _, reason: _ } => false
     })
   join([
@@ -1296,25 +738,6 @@ fn host_width_binding_label(host: HostIdentity) -> String {
   ], "")
 }
 
-// A ZERO-MEMORY SLOT SHAPE ADMITS NO RUNNERS, AND THE HELD ARM MUST NOT OUTRANK THAT.
-//
-// This refusal was previously carried by ACCIDENT, in a function whose deletion is the point of the
-// change that added this one. gunbc.fleet.fleet_host_budget declared_runner_count_for computed
-// measure_fit_count_floor(slots * memory_max, memory_max), and that projection returns ZERO when its
-// divisor is zero rather than dividing -- so a zero-memory slot shape reached a zero width through
-// arithmetic nobody wrote for that purpose. The identity slots * k / k = slots holds only for k > 0,
-// so the deletion of that round trip was behaviour-preserving on the current tree and NOT on every
-// tree the source can express.
-//
-// The derived path would NOT refuse without this: cores_per_slot is an authored policy with no
-// relation to memory_max, so a zero ceiling yields a zero memory quotient but a full CPU admission.
-// THE HELD PATH WOULD NOT EITHER. It is consulted
-// first and answers with an authored number that never consults the slot shape at all, so srv2's held
-// five would survive a slot shape admitting nothing -- committing five runners on a ceiling of zero
-// bytes. That is the one place the accidental refusal was load-bearing, and it is why the standing is
-// checked BEFORE the held arm rather than inside the derivation.
-//
-// Zero reaches ZeroRunnerWidth in gunbc.ci.ci_runner_placement, so the host refuses rather than deploys.
 type RunnerSlotShapeStanding
   = RunnerSlotShapeAdmitted
   | RunnerSlotShapeRefusedZeroMemoryMax
@@ -1327,58 +750,18 @@ fn runner_slot_shape_standing(d: RunnerSlotDesired) -> RunnerSlotShapeStanding {
   }
 }
 
-// UNKNOWN AND ZERO ARE DIFFERENT ANSWERS, AND THE CANONICAL WIDTH ANSWER NOW SAYS WHICH ONE IT IS.
-//
-// WHAT THIS REPLACES. `gunbc_runner_slots_per_host` returned an Int. A host whose session charge is
-// unestablished (srv2) yielded a zero envelope, a zero memory admission and a zero minimum, and that
-// Int carried the unestablished condition as a scalar 0 a consumer could not tell from a grounded
-// zero. The function's own note declared that gap and named this type as its trigger: the canonical
-// width answer becomes a RunnerWidthResolution -- derived, or unresolved-with-cause -- and every
-// production call site carries or refuses that cause instead of reading an Int. That is what this
-// change is; the Int declaration is DELETED rather than left beside this one, because two answers to
-// one question is the fork gunbc.design_argument::replacement_migration exists to prevent and a surviving Int is the attractor gunbc.design_argument::replacement_migration's
-// replacement-migration rule names -- every nearby question would keep being answered in its
-// vocabulary while it stood.
-//
-// THE UNRESOLVED ARMS ARE THE TWO INPUTS THAT GENUINELY HAVE NO ANSWER, and neither is a host
-// admitting no runners. A slot shape with a zero MemoryMax gives the division no denominator at all
-// -- it is a malformed question, not a host of width zero -- and it is checked before the per-host
-// derivation for the reason the deleted RunnerSlotShapeStanding note gave: a per-host answer must not
-// outrank a slot shape that admits nothing. An unestablished session reservation is the srv2 case,
-// and the cause it carries is the reservation policy's own sentence rather than one invented here.
-//
-// A HOST NOT IN THE FLEET RESOLVES UNRESOLVED, AND THAT IS A CHANGE. It reaches
-// `session_reservation_bytes` with no sizing row, which answers ReservationBytesUnestablished, so an
-// unknown host now yields a cause instead of the scalar 0 the Int answered. That zero was the same
-// conflation wearing a second face: "this host is not modeled" is not "this host admits no runners".
 type RunnerWidthUnresolvedCause
   = WidthMemoryDenominatorUnestablished { host: HostIdentity, cause: NonEmptyStr }
   | WidthSlotShapeInadmissible { reason: NonEmptyStr }
   | WidthComputeOfferAbsent { host: HostIdentity }
-  // THE OFFER EXISTS AND ITS BOARD WAS NEVER READ. WidthComputeOfferAbsent says there is no offer to read at all;
-  // this says an offer stands and lists no processor census. Kept a separate arm because the two sentences differ
-  // -- one is "the fleet has not offered this machine to CI", the other is "the fleet has offered a machine whose
-  // cores it has not read" -- and collapsing them would put never-surveyed and measured-zero in one word
-  // (gunbc.recurring_failure_mode.state_space_conflation::state_space_conflation). Produced by compute_host_cpu_admitted_width, which asks
-  // the census before the arithmetic; the read that closes it is that unit's in-band SMBIOS obligation.
   | WidthCpuCensusAbsent { host: HostIdentity }
-  // CONTRADICTORY INPUT refused, not clamped: a host whose exclusive serving reservations exceed its threads.
-  // Located (host) and quantitative (threads/withheld) so a downstream refusal QUOTES the shortfall (fail_closed).
   | WidthCpuOverCommitted { host: HostIdentity, threads: HardwareThreadCount, withheld: HardwareThreadCount }
-  // A SERVING REPLICA'S MEMORY RESERVATION IS UNMEASURED. Distinct from WidthMemoryDenominatorUnestablished (whose
-  // divisor is the session reservation): here the SUBTRAHEND -- bytes a serving engine holds -- was never read, so
-  // the width refuses rather than book the engines zero and hand the runner RAM they own (the butch/srv14 case; B4b
-  // lifts it by reading the per-engine reservation from the box). A DIFFERENT producer and meaning than the
-  // denominator, so its own arm rather than a relabel (single_authority, epistemic_humility).
   | WidthServingMemoryUnestablished { host: HostIdentity, reason: NonEmptyStr }
 
 type RunnerWidthResolution
   = RunnerWidthDerived { slots: Int }
   | RunnerWidthUnresolved { cause: RunnerWidthUnresolvedCause }
 
-// ONE RENDERING OF THE CAUSE, SO A DOWNSTREAM REFUSAL QUOTES IT RATHER THAN DESCRIBING IT. Each
-// consumer that must produce a String reason reaches this, which is why no consumer needs to know
-// how many arms the cause has or what any of them mean.
 fn runner_width_unresolved_cause_text(cause: RunnerWidthUnresolvedCause) -> String {
   match cause {
     WidthMemoryDenominatorUnestablished { host: h, cause: c } =>
@@ -1426,24 +809,10 @@ fn committed_width_of(f: HostWidthFacts) -> RunnerWidthResolution {
   committed_width_of_over(f: f, rows: microvm_slot_realization_rows)
 }
 
-// THE SAME WIDTH QUESTION AGAINST SUPPLIED REALIZATION ROWS, so the model can be asked what a host's
-// width would be under a reading it has not taken -- which is how a witness shows that a live microVM
-// controller restores the charge and pulls the width back down, without editing a declared row. The
-// rows reach BOTH envelope folds (the width and the transitional grant), never one of them: a width
-// that widened while the grant stayed put is the over-admission gunbc.ci.ci_runner_placement refuses.
 fn committed_width_of_over(f: HostWidthFacts, rows: List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
   committed_width_with_serving(f: f, serving: host_memory_reserved(host: f.host), rows: rows)
 }
 
-// THE SAME WIDTH QUESTION WITH THE SERVING CHARGE SUPPLIED, so a witness can drive the fail-closed
-// SERVING-MEMORY gate directly -- roster-free -- by handing in Absent, WITHOUT needing a committed roster
-// row that is Unread. committed_width_of_over is exactly this fold with the charge read from the roster
-// (host_memory_reserved(host: f.host)); that read is the only difference. The gate below consumes `serving`,
-// never the roster, so an otherwise-valid host's facts (e.g. srv14's, whose roster charge is now Read) still
-// prove the refusal when the charge is handed in as Absent -- which is how the width-level Unread refusal stays
-// tested now that no live roster host is Unread. The supplied rows reach BOTH envelope folds (the width and the
-// transitional grant), never one of them, exactly as committed_width_of_over does: a width that widened while
-// the grant stayed put is the over-admission gunbc.ci.ci_runner_placement refuses.
 fn committed_width_with_serving(f: HostWidthFacts, serving: Optional<ByteSize>, rows: List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
   match runner_slot_shape_standing(d: gunbc_runner_slot_desired()) {
     RunnerSlotShapeRefusedZeroMemoryMax =>
@@ -1453,15 +822,6 @@ fn committed_width_with_serving(f: HostWidthFacts, serving: Optional<ByteSize>, 
         },
       }
     RunnerSlotShapeAdmitted =>
-      // A SERVING REPLICA'S UNMEASURED MEMORY REFUSES THE WIDTH, for EVERY serving host (the general form of the
-      // butch/srv14 case). The supplied `serving` is Absent only when a serving replica's reservation is unread; a
-      // host with no serving row is Present{zero} and an all-measured host is Present{bytes}, so this gate fires for
-      // exactly the hosts whose engine RAM is unaccounted -- and NOT for srv2 (no serving row), leaving srv2's
-      // session-denominator refusal to the arm below. Refusing HERE is what keeps such a host out of the admitted
-      // set instead of booking it the fabricated zero that runner_memory_envelope_bytes_of's shim would otherwise
-      // hand back -- an unmeasured reservation is a refusal, not a width of zero (fail_closed, epistemic_humility).
-      // The charge is SUPPLIED by the caller (see committed_width_with_serving's comment), so the refusal is testable
-      // without a committed Unread roster row; committed_width_of_over supplies host_memory_reserved(host: f.host).
       match serving {
         Absent =>
           RunnerWidthUnresolved {
@@ -1477,37 +837,33 @@ fn committed_width_with_serving(f: HostWidthFacts, serving: Optional<ByteSize>, 
                 cause: WidthMemoryDenominatorUnestablished { host: f.host, cause: c },
               }
             MemoryDenominatorEstablished =>
-              if host_ci_width_is_ruled_zero(host: f.host) {
-                // THE RULING ANSWERS WHERE THE ARITHMETIC WOULD HAVE. It is placed after the slot-shape,
-                // serving and memory-denominator gates rather than before them, because a ruling about how much
-                // of a host CI may take says nothing about whether the host's facts are in hand: a ruled-zero host
-                // with an unestablished envelope still reports the cause it reported before this row existed. The
-                // answer it gives is the SAME ARM the arithmetic gives when it comes out empty, so every consumer
-                // that already handles an empty width -- the deploy's zero-width admission, the build-pool carve --
-                // handles this host with no new case.
-                RunnerWidthDerived { slots: 0 }
-              } else {
-              if host_transitional_ci_slot_count(host: f.host) > 0 && byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(envelope: byte_size(runner_memory_envelope_bytes_of(f: f)), authored_slots: f.authored_slots, transitional_count: host_transitional_ci_slot_count(host: f.host), rows: rows)) == 0 {
-                RunnerWidthUnresolved {
-                  cause: WidthSlotShapeInadmissible {
-                    reason: "the host declares a transitional CI slot but its envelope leaves no remainder to grant it (the envelope cannot hold the authored charge, or the remainder after the whole fleet-width slots is zero), so the slot is refused rather than committed at MemoryMax zero" as NonEmptyStr,
-                  },
-                }
-              } else {
-              match f.cpu {
-                CpuWidthOfferAbsent { host: h } =>
-                  RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: h } }
-                CpuWidthCensusAbsent { host: h } =>
-                  RunnerWidthUnresolved { cause: WidthCpuCensusAbsent { host: h } }
-                CpuWidthOverCommitted { host: h, threads: t, withheld: w } =>
-                  RunnerWidthUnresolved { cause: WidthCpuOverCommitted { host: h, threads: t, withheld: w } }
-                CpuWidthDerived { slots: by_cpu } =>
-                  RunnerWidthDerived { slots: derived_runner_slots_of_over(f: f, by_cpu: by_cpu, rows: rows) }
-              }
-              }
+              match host_ruled_ci_width(host: f.host) {
+                Present { value: ruled } => RunnerWidthDerived { slots: ruled }
+                Absent => committed_width_by_envelope(f: f, rows: rows)
               }
           }
       }
+  }
+}
+
+fn committed_width_by_envelope(f: HostWidthFacts, rows: List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
+  if host_transitional_ci_slot_count(host: f.host) > 0 && byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(envelope: byte_size(runner_memory_envelope_bytes_of(f: f)), authored_slots: f.authored_slots, transitional_count: host_transitional_ci_slot_count(host: f.host), rows: rows)) == 0 {
+    RunnerWidthUnresolved {
+      cause: WidthSlotShapeInadmissible {
+        reason: "the host declares a transitional CI slot but its envelope leaves no remainder to grant it (the envelope cannot hold the authored charge, or the remainder after the whole fleet-width slots is zero), so the slot is refused rather than committed at MemoryMax zero" as NonEmptyStr,
+      },
+    }
+  } else {
+    match f.cpu {
+      CpuWidthOfferAbsent { host: h } =>
+        RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: h } }
+      CpuWidthCensusAbsent { host: h } =>
+        RunnerWidthUnresolved { cause: WidthCpuCensusAbsent { host: h } }
+      CpuWidthOverCommitted { host: h, threads: t, withheld: w } =>
+        RunnerWidthUnresolved { cause: WidthCpuOverCommitted { host: h, threads: t, withheld: w } }
+      CpuWidthDerived { slots: by_cpu } =>
+        RunnerWidthDerived { slots: derived_runner_slots_of_over(f: f, by_cpu: by_cpu, rows: rows) }
+    }
   }
 }
 
@@ -1524,45 +880,12 @@ fn derived_runner_slots_of_over(f: HostWidthFacts, by_cpu: Int, rows: List<Micro
   }
 }
 
-// CORES PER SLOT IS AN AUTHORED POLICY OF ONE, AND THE AUTHORITY IS AN OPERATOR RULING.
-//
-// Operator ruling, 2026-09-19, verbatim: "there is no CPU demand - the processes we run are single
-// core - do NOT overthink it please".
-//
-// WHAT THIS REPLACES. cores_per_slot was ceil(memory_max / memory_per_core), where memory_per_core
-// was read from a surveyed Ubicloud aarch64 catalog (3 GB decimal per vCPU) through
-// gunbc.runner.runner_shape_census. That figure is a vendor's commercial proportioning of an Ampere Altra
-// Q80-30 and was answering a different question -- how a cloud prices memory against vCPUs -- while
-// being consumed as how many cores one CI slot NEEDS, which is a fact about the workload. At the
-// 26 GiB slot it answered 10 and bound the fleet at 128/10 = 12 per host. The workload runs single
-// core, so the CPU axis was reserving ten times the demand from a price list. The survey reading,
-// its per-arm refusal vocabulary (RunnerMemoryPerCoreResolution) and the derived resolution
-// (RunnerCoresPerSlotResolution) are DELETED with it, not left beside this row: two answers to one
-// question is the fork gunbc.design_argument::single_authority exists to prevent, and none of their refusing arms had a producer
-// once the survey went.
-//
-// WHAT IT IS NOT. It is not derived from memory_max, not from a vendor catalog, and not a
-// measurement: it is the placement policy the ruling states. It is also NOT a CPU ceiling --
-// gunbc_runner_slot_cpu_quota is SlotCpuQuotaUnbounded, so a slot may use every core the scheduler
-// gives it under cpu_weight; this number only says how many slots the host's cited core count
-// admits, and at 1 it admits all 128, which stops the CPU axis from binding.
 data gunbc_runner_cores_per_slot_policy: HardwareThreadCount = hardware_thread_count(count: 1)
 
 fn gunbc_runner_cores_per_slot() -> HardwareThreadCount {
   gunbc_runner_cores_per_slot_policy
 }
 
-// THE CAP IS A FUNCTION OF THE WIDTH, SO IT TAKES THE WIDTH. This took a HOST and re-derived the
-// width inside itself, which made it a second place a host's width was read and gave it no way to
-// report a host whose width does not resolve -- it would have had to answer some ByteSize anyway,
-// and the only available one is a zero cap, which reads as "this host may spend no memory on
-// runners" rather than "no cap is derivable for it". A caller that has already resolved the width
-// passes the number; a caller that has not cannot reach this at all, which is the census.
-//
-// gunbc.fleet.fleet_host_budget gunbc_runner_pool_budget_for IS DELETED WITH IT. That function was
-// `gunbc_runner_slice_cap_declared(host: host)` and nothing else -- a second name for one concept
-// (gunbc.design_argument::single_authority), which mattered here because it is the name the conservation wall read, so the wall
-// and the deploy row reached the width by two routes that had to be kept agreeing by hand.
 fn gunbc_runner_slice_cap_for_width(slots: Int) -> ByteSize {
   gunbc_runner_slot_demand_sum_memory_max(
     slots: slots,
@@ -1570,24 +893,10 @@ fn gunbc_runner_slice_cap_for_width(slots: Int) -> ByteSize {
   )
 }
 
-// WHAT A HOST'S COMMITTED RUNNERS COST ITS MEMORY BUDGET, AND THE ONE PLACE IT IS ANSWERED. The width
-// above charges the shakedown slot at gunbc_microvm_shakedown_slot_charge (its 28 GiB MemoryMax plus
-// the controller slice) before dividing the rest by the fleet row; the conservation verdict in
-// gunbc.ci.ci_runner_placement used to charge slots x the fleet row instead, so on srv1 it counted the
-// shakedown slot as one ordinary 26 GiB slot and undercharged the host by the difference -- the
-// direction that hides demand. Both now read the shakedown charge from the same declaration.
-// This is the BUDGET charge, not the runner slice's systemd cap (gunbc_runner_slice_cap_for_width):
-// the controller slice is its own unit and is charged here, not inside the runner slice.
 fn host_runner_pool_charge(host: HostIdentity, slots: Int) -> ByteSize {
   host_runner_pool_charge_over(host: host, slots: slots, rows: microvm_slot_realization_rows)
 }
 
-// THE POOL CHARGE IS AN ENTRY POINT LIKE THE WIDTH, so it reads the standing rather than keeping a second
-// one: what a host's slots cost is the same answer the width divided by, and a witness that has to speak
-// about a lane that has arrived and a lane that has not -- gunbc.test.claim.runner.runner_slot_allocation_witness
-// asserts both readings of srv1's pool -- takes the rows explicitly. Consumers: the placement verdict
-// (gunbc.ci.ci_runner_placement) and the conservation claims (gunbc.test.claim.host.host_allocation_conservation)
-// through the unqualified entry point; the `_over` shape is the witness's seam.
 fn host_runner_pool_charge_over(host: HostIdentity, slots: Int, rows: List<MicrovmSlotRealizationRow>) -> ByteSize {
   let authored = host_authored_slots_within_width(host: host, width: slots)
   let transitional = host_transitional_slots_within_width(host: host, committed: slots)
@@ -1602,7 +911,6 @@ fn host_runner_pool_charge_over(host: HostIdentity, slots: Int, rows: List<Micro
   }
 }
 
-// A TRANSITIONAL SLOT IS CHARGED ITS OWN GRANT, never the fleet row (see transitional_ci_slot_memory_max_of_envelope).
 fn transitional_slots_charge(slots: List<RunnerSlotIdentity>) -> ByteSize {
   fold(
     slots,
@@ -1620,17 +928,6 @@ fn gunbc_runner_slot_oversubscription_within_slice(slots: Int, per_slot: ByteSiz
     byte_size_count(b: slice_cap)
 }
 
-// THE ALLOCATION ROW EXISTS ONLY WHERE A WIDTH RESOLVES, AND srv2'S ROW IS NOW THE REFUSAL. This
-// returned a HostRunnerSlotAllocation for every host, so `gunbc_runner_slot_allocation_srv2` was a
-// row asserting BOTH "this host has a committed allocation" and "it is zero slots wide, with a zero
-// slice cap" -- the sentinel encoding gunbc.runner.runner_host_deploy had already removed one layer out,
-// still standing at the authority that feeds it. A `data` row whose declared shape has no arm to
-// match on is exactly the case the declared gap named as why this could not be a rider on a smaller
-// change.
-//
-// THE REFUSED ARM KEEPS THE HOST rather than dropping it from the roster, for the reason
-// RunnerHostDeployAdmission gives: dropping srv2 would convert "refused" into "not modeled", which
-// is a different fact with a different remedy and the one that lets a fleet total look complete.
 type HostRunnerSlotAllocationStanding
   = HostSlotAllocationAdmitted { allocation: HostRunnerSlotAllocation }
   | HostSlotAllocationWidthUnresolved { host: HostIdentity, cause: RunnerWidthUnresolvedCause }
@@ -1655,50 +952,14 @@ data gunbc_runner_slot_allocation_srv3: HostRunnerSlotAllocationStanding = gunbc
   host: operator_host_srv3
 )
 
-// srv4 MEMORY-ADMITS 29 AND COMMITS 21, THE CPU AXIS BINDING (2026-08-23). This row said 'srv4
-// commits 6 slots at the memory axis' and that srv4's admitted deploy runner_count and this roster
-// 'both name 6 as the materialization target'. Both sentences were true when written and were
-// falsified by the CPU axis landing; they are replaced rather than annotated, because two accounts
-// of one width is what this module exists to prevent. Neither number is authored here: memory
-// admission and the committed minimum are both derived, and runner_count on the deploy row derives
-// from gunbc_runner_committed_width, so there is one authoring and this note is a reading of it.
-//
-// DISK BINDING IS STILL NOT FOLDED INTO the width derivation. The historical five-slot row
-// pin stays retired; host_disk_admitted_width returns DiskWidthUnconstrained and apply-time
-// preflight in gunbc.runner.runner_lifecycle refuses insufficient or unobservable headroom rather than
-// absorbing to a lower width.
-//
-// AND AT WIDTH 21 THAT PREFLIGHT IS EXPECTED TO REFUSE srv4, WHICH IS A REAL CONSEQUENCE AND NOT A
-// HYPOTHETICAL. runner_slot_disk_budget_per_slot is 40.96 GB, so the preflight charges 21 x 40.96 =
-// about 860 GB against srv4's 500 GB NVMe. Recorded here because the allocation axis CANNOT see it
-// -- disk is unconstrained at allocation by the 2026-08-06 ruling -- so this module commits a width
-// whose materialization the actuator is expected to stop. That is the fail-closed arm working, and
-// it means srv4 has a committed width it cannot currently reach.
-//
-// THE 40.96 GB IS NOT A MEASUREMENT AND THE REFUSAL ABOVE INHERITS THAT.
-// runner_slot_disk_budget_per_slot_note derives it from 'about 38GB per slot at width 7 on 500GB
-// class disk' -- disk size divided by the desired width, so the charge was computed FROM the width
-// it is now used to constrain. A separate observation of live per-slot usage under an active
-// reclaimer came in near 2.5 GB, two orders off. So whether srv4 genuinely cannot hold 21 slots is
-// UNRESOLVED, and the honest statement is that the model cannot currently tell: a circular charge
-// refusing a derived width is two unmeasured numbers meeting. DISSOLVE-ON: a measured per-slot disk
-// series on srv4, at which point either the preflight refusal is real and the committed width must
-// answer for it, or the charge was an artifact and the refusal disappears.
-
 data gunbc_runner_slot_allocation_srv4: HostRunnerSlotAllocationStanding = gunbc_committed_host_runner_slot_allocation(
   host: operator_host_srv4
 )
 
-// One standing per enrolled CI host, read off gunbc.fleet.fleet_enrollment: a host enrolled for CI has a
-// standing -- admitted or refused with its cause -- the moment it is enrolled, without a new row here.
 fn gunbc_committed_runner_slot_allocation_standings() -> List<HostRunnerSlotAllocationStanding> {
   map(hosts_enrolled_for(wanted: CiRunnerParticipation), h => gunbc_committed_host_runner_slot_allocation(host: h))
 }
 
-// THE ADMITTED SUBSET IS NAMED AS A SUBSET. A consumer that sums, folds or renders rows can only do
-// so over rows that exist, and this is the one place the refused hosts are dropped -- under a name
-// that says they were. A fold over `gunbc_committed_runner_slot_allocation_standings` is the way to
-// ask about the whole fleet including its refusals.
 fn gunbc_admitted_runner_slot_allocations() -> List<HostRunnerSlotAllocation> {
   fold(
     gunbc_committed_runner_slot_allocation_standings(),
@@ -1723,32 +984,6 @@ type RunnerSlotEffectiveCapObservation
       probed_at: String,
     }
   | RunnerSlotEffectiveCapUnmeasured
-
-// EFFECTIVE KERNEL CAPS ARE NOT THIS MODULE'S INPUT. gunbc_runner_slot_desired is the single
-// authority for the fleet per-slot row; per-axis targets are operator-set and never reconciled
-// toward live readback — live is not automatically truth, and the 32-vs-0 swap fork existed
-// precisely because apply was assumed rather than readback-proven.
-//
-// THE 16GiB/15GiB ROW IS OBSERVATION-DERIVED FROM A DIFFERENT SUBJECT: the 2026-08-17 floor-peak
-// ruling superseding the 2026-08-05 floor_peak_post calibration in
-// gunbc_runner_slot_memory_max_ruling_note (186 cgroup peaks, p50 10.32GiB, max 10.96GiB). That
-// derivation is complete; a per-slot systemctl show on an unconverged host is evidence of
-// CONVERGENCE DEBT, not a second numeric source for the declaration.
-//
-// srv2-03 WAS the discriminating specimen and has stopped being one: the declaration moved to
-// 16GiB/15GiB and its observation now matches, so runner_slot_effective_cap_drifts_from_declaration
-// is FALSE on it (gunbc_srv2_03_drift_dissolved_by_ruling_note).
-// gunbc_synthetic_drifted_cap_observation is the replacement discriminating input, deliberately
-// synthetic so no convergence can green it — the repair is host_axis_caps deploy apply (author
-// derived drop-ins, shadow revert), never editing gunbc_runner_slot_desired toward the observation.
-// Until apply lands, memory_governor arms against the live cgroup on that slot (15GiB throttle),
-// while placement and ci_budget_tree size against the declared MemoryHigh — the honest residual in
-// gunbc_ci_runner_slot_memory_max_live_source. THAT ENVELOPE QUESTION IS NOW CLOSED:
-// gunbc_srv2_03_converge_floor_fit_note records that the floor's compliance with the superseded
-// 14GiB/13GiB budget was measured and FAILED — an uncensored 15509315584-byte peak above the old
-// max, plus srv1's two pinned slots after it was actually converged there. The floor lane no longer
-// needs coordinating before a converge on srv2-03, because srv2-03 has nothing to converge on this
-// axis.
 
 data gunbc_srv2_03_effective_cap_observation: RunnerSlotEffectiveCapObservation = RunnerSlotEffectiveCapMeasured {
   runner_unit: "actions-runner@srv2-03.service",
@@ -1780,30 +1015,6 @@ type ConvergedSlotThrottleObservation {
   probed_at: String
 }
 
-// THE OBSERVATION THAT SUPERSEDED THE 14GiB ROW, CARRYING THE LINE IT WAS TAKEN UNDER
-// (gunbc.ci.ci_floor_measurement gunbc_ci_floor_run_peak_receipt_carries_its_own_line_note: a peak is
-// evidence only together with the armed line, or it silently re-interprets itself when the
-// declaration moves). Read on srv1 2026-08-17 by direct systemctl show plus memory.events and
-// memory.peak on each slot's cgroup.
-//
-// ALL FIVE srv1 SLOTS CARRIED THE DECLARED 14GiB/13GiB, which is the fact that refuted the premise
-// this change opened on — srv1 was believed to be sitting at 16GiB/15GiB like srv2-03, and it was
-// not; it was converged. srv1-01/02/03 peaked at 2.08/10.06/8.17GiB with zero events of any kind.
-// srv1-04 and srv1-05 both peaked at EXACTLY 13.00GiB — the armed MemoryHigh to the byte — against
-// 829 and 44803 memory.high events, zero memory.max events and zero oom_kills.
-//
-// A PEAK EQUAL TO THE ARMED THROTTLE LINE IS A CENSORED LOWER BOUND, not demand: the same reading
-// gunbc_runner_slot_memory_max_ruling_note applied to the four 15.0GiB pins in its 186-sample
-// calibration. Two of five slots pinned is a different regime from four of 186, and the difference
-// is that the 2026-08-05 convergence moved the line down onto the workload. Zero oom_kills does not
-// mean the envelope fit — reclaim and swap absorbed the overage, and the host carried 10GiB of swap
-// in use at the same reading.
-//
-// WHAT THIS IS NOT EVIDENCE FOR: it does not measure the floor's demand, because a censored bound
-// cannot. The demand figure is gunbc_floor_measured_peak_observation, measured off-host by the
-// claim-scope instrument. This observation establishes only that the declared line was being hit
-// and held.
-
 data gunbc_srv1_04_converged_slot_throttle_observation: ConvergedSlotThrottleObservation = ConvergedSlotThrottleObservation {
   runner_unit: "actions-runner@srv1-04.service",
   armed_memory_max: byte_size(15032385536),
@@ -1830,91 +1041,6 @@ fn converged_slot_is_pinned_at_armed_throttle_line(obs: ConvergedSlotThrottleObs
   byte_size_count(b: obs.memory_peak) == byte_size_count(b: obs.armed_memory_high)
     && obs.memory_high_events > 0
 }
-
-// THE FLOOR'S PEAK, MEASURED IN BYTES FROM cgroup memory.peak WITH ITS ARMED LINE BESIDE IT — no
-// longer an interpretation of a rendered string. Read on srv2 2026-08-17 across all five slots,
-// each carrying memory.high at 16106127360 and memory.high events at ZERO, so every figure below is
-// an UNCENSORED peak rather than a throttle pin (the censored-bound distinction
-// gunbc_runner_slot_memory_max_ruling_note turns on).
-//
-// THE THREE HIGHEST CLEAN PEAKS: srv2-02 at 15509315584 bytes, srv2-05 at 15501008896, srv2-04 at
-// 15474360320. The carrier takes the maximum, 15509315584, because a per-slot ceiling must hold the
-// heaviest observed slot and not a central tendency.
-//
-// THIS RETIRES THE UNIT AMBIGUITY BY OBSERVATION RATHER THAN BY PREFERENCE, which is the point. The
-// prior revision of this row carried a hand-typed 15600000000 — the DECIMAL reading of a
-// claim-scope receipt rendered as '15.6 GB' — and openly conceded that the BINARY reading
-// (16750372454) would make the wall conjunct fail. A load-bearing gate hinging on an author's
-// choice between two readings is the 2026-08-01 test-oracle ruling's concern, correctly raised in
-// review on this PR.
-//
-// The readings are now DISCRIMINATED, not chosen. Under the binary reading demand would be
-// 16750372454 bytes, which EXCEEDS the 16106127360 line these five slots were armed at — so they
-// would be pinned with nonzero memory.high events. All five report zero. The binary reading is
-// therefore refuted by measurement, and the decimal reading is independently corroborated: the
-// measured maximum sits within 0.6 percent of it. The rendered string is retained as corroboration
-// only; nothing gates on it.
-//
-// WHAT THIS IS STILL NOT: a bound on the floor's DEMAND. A clean peak is a lower bound on what the
-// workload wanted on the runs observed, and srv4-05 was separately pinned at exactly 15.00GiB with
-// 1789 events on the same day, so at least one slot on this fleet wants MORE than the 15GiB line.
-// The 16GiB/15GiB row is therefore a strict improvement over 14GiB/13GiB and NOT a claim that
-// throttling is eliminated. Dissolve-on: a floor-run receipt series emitting peak and armed line
-// per run, which would replace this single-day cross-sectional read with a distribution.
-
-// THE THREE ROWS THAT STOOD HERE -- gunbc_floor_measured_peak_observation, its armed line and the
-// uncensored guard -- MOVED TO gunbc.floor.floor_demand ON 2026-09-19 AND ARE RE-DERIVED THERE FROM A
-// TYPED RECEIPT. They carried the 2026-08-17 srv2 reading (15509315584 bytes against a 16106127360
-// line) long after the 2026-09-12 ruling above had sized this row to a 24.4 GiB uncensored
-// measurement that existed only in that ruling's prose, so the wall's input was a stale figure the
-// wall passed trivially. The names are unchanged and this module imports them, so the conjunct in
-// gunbc_runner_slot_allocation_wall_holds reads the 2026-09-12 receipt without a second literal.
-// The unit-ambiguity argument that used to sit here retired with the reading it discriminated.
-
-// SUPERSEDED BY THE 2026-08-17 RULING, RETAINED BECAUSE ITS QUESTION WAS ANSWERED RATHER THAN
-// ABANDONED. This note asked whether converging srv2-03 DOWN to a 14GiB/13GiB declaration would be
-// the first enforcement of the modeled envelope against the CI floor, and recorded that the floor's
-// compliance with that envelope was UNMEASURED — neither known-good nor known-bad.
-//
-// IT IS NOW MEASURED AND THE FLOOR DID NOT FIT. gunbc_floor_measured_peak_observation is an
-// uncensored 15509315584-byte peak, above the 14GiB MemoryMax the old row declared. And the
-// convergence this note warned about was actually performed — on srv1, not srv2-03 — where two
-// slots then sat pinned at exactly 13.00GiB with 829 and 44803 memory.high events
-// (gunbc_srv1_converged_slot_throttle_observation). So the answer is not hypothetical: enforcing
-// that envelope degraded the consumer, and the declaration moved to 16GiB/15GiB rather than the
-// fleet moving down to 14/13.
-//
-// CONSEQUENCE FOR srv2-03 SPECIFICALLY: it is no longer drifted on this axis at all — its
-// 16GiB/15GiB readback now equals the declaration, so there is no convergence to perform and no
-// first-enforcement event pending (gunbc_srv2_03_drift_dissolved_by_ruling_note). The
-// FloorCgroupLeafEventAtEntry snapshot below stays as the zero-event baseline it always was.
-//
-// WHAT DOES NOT CHANGE: this note is not evidence for reconciling a declaration toward a readback,
-// and never was. The row moved on a floor-peak measurement; srv2-03 agreeing with the result is a
-// coincidence, recorded as one in gunbc_runner_slot_memory_max_ruling_note.
-
-// srv2-03'S DRIFT IS DISSOLVED BY THE 2026-08-17 RULING, AND THAT IS A CONSEQUENCE TO RECORD RATHER
-// THAN A RESULT TO CLAIM. The host was drifted 2GiB above a 14GiB/13GiB declaration; the
-// declaration moved to 16GiB/15GiB for reasons having nothing to do with srv2-03 (a floor-peak
-// measurement plus an observed throttle pin on srv1, gunbc_runner_slot_memory_max_ruling_note), and
-// the observation now equals the target. NOTHING WAS APPLIED TO srv2-03 and no convergence work was
-// performed on it — the gap closed from the declaration's side.
-//
-// CONSEQUENCE, AND THIS NOTE IS ITS RECEIPT:
-// srv2_03_effective_envelope_drifts_two_gib_above_declaration and
-// srv2_03_converge_would_first_enforce_modeled_envelope became FALSE and are DELETED, together with
-// the two witnesses that asserted them. They were retired rather than negated. Inverting them would
-// assert 'srv2-03 agrees with the declaration', a claim about one host's convergence state on one
-// day that decays the instant anything is applied.
-//
-// THE GENERAL RELATIONS ARE UNCHANGED and remain this module's authority on readback refusal:
-// runner_slot_effective_cap_drifts_from_declaration and
-// gunbc_runner_slot_allocation_refuses_effective_readback_reconciliation still refuse exactly as
-// before. But srv2-03 was their only discriminating input and it has stopped discriminating, so
-// this change would have left them UNWITNESSED — the silent half of the failure.
-// gunbc_synthetic_drifted_cap_observation replaces it deliberately as a SYNTHETIC fixture rather
-// than another host reading, so no future convergence can quietly green it the way convergence just
-// greened srv2-03.
 
 data gunbc_synthetic_drifted_cap_observation: RunnerSlotEffectiveCapObservation = RunnerSlotEffectiveCapMeasured {
   runner_unit: "synthetic-drifted-slot.service",
@@ -1961,121 +1087,11 @@ fn gunbc_runner_slot_allocation_refuses_effective_readback_reconciliation(obs: R
   }
 }
 
-// WHAT THIS WALL USED TO ASSERT WAS ITS OWN INPUT. Three of its five conjuncts compared
-// gunbc_runner_slot_desired's fields to byte literals retyped from that same declaration twenty
-// lines above, in the same file — measure() == measure() with the equality maintained by hand,
-// which the 2026-08-01 test-oracle ruling names exactly: automate the literal's update and the
-// assertion collapses to nothing, so the manual update WAS the assertion's entire content. It could
-// only ever fail when someone edited one copy and forgot the other, and it would have gone red on
-// this change for that reason and no other.
-//
-// The conjuncts that replace them are relations between INDEPENDENTLY derived quantities, so each
-// can fail for a reason worth knowing. The max−1GiB relation is the authored MemoryHigh law from
-// the 2026-07-11 ruling and it is checkable without naming either number. The MemoryHigh ≥ floor
-// conjunct is the load-bearing one and it is NEW: gunbc_floor_minimum_viable_armed_budget is a
-// MEASURED refusal threshold (12GiB, from the doomed-witness receipts below) that claim_executor
-// enforces at arm time, and MemoryHigh is precisely the budget the run-time governor arms against —
-// so shrinking the slot cap below it would ship a fleet on which every floor run refuses itself.
-// Nothing connected those two rows before; the 14GiB ruling is what made the distance between them
-// small enough to matter.
-//
-// THE FLOOR-PEAK CONJUNCT ADDED 2026-08-17 is the second load-bearing relation and the one that
-// would have prevented this change's own hazard: gunbc_floor_measured_peak_observation is an
-// independently measured demand figure, and requiring MemoryHigh >= it makes a per-slot row the
-// floor cannot fit in UNWRITABLE rather than discoverable at 3am on a converged host. It is a
-// relation between two independently derived quantities in exactly the sense this note demands —
-// neither number is retyped from the other — and it fails for a reason worth knowing: either the
-// declaration shrank below measured demand, or demand grew past the declaration.
-//
-// ITS INPUT IS GUARDED BY gunbc_floor_measured_peak_is_uncensored, which is not decoration: a peak
-// equal to its own armed line is a THROTTLE PIN, a censored lower bound, and gating a ceiling on
-// one would silently size the fleet to whatever line happened to be in force rather than to demand
-// — the precise confusion this module spent two rulings distinguishing. Requiring the observation
-// to sit strictly below the line it was taken under makes a censored figure unusable as the gate's
-// input rather than merely discouraged.
-//
-// Guaranteed mode is deliberately NOT asserted here any more. runner_slice_cap is derived as slots
-// × MemoryMax, so Σ ≤ cap is true by construction and a check of it would be the vacuous
-// restatement gunbc.design_argument::fail_closed says to prefer construction over.
-// gunbc_runner_slot_oversubscription_within_slice survives as the general relation for callers
-// holding two independent numbers.
-
-// THE ZERO-OR-UNESTABLISHED DISJUNCT IS GONE, AND WHAT REPLACED IT IS CONSTRUCTION (2026-09-20).
-//
-// The conjunct read `a.slots_per_host > 0 || !host_memory_width_is_established(host: a.host)`: a
-// row could carry a zero width provided the host's session charge was unestablished. That was the
-// only honest shape available while every host produced a row, and it is validation standing where
-// construction was available (gunbc.design_argument::fail_closed) -- the disjunct re-stated, as a predicate over a row, the
-// condition under which the row should never have existed.
-//
-// A host whose width does not resolve now produces no allocation row at all
-// (HostSlotAllocationWidthUnresolved), so the fold below runs over admitted rows only and the
-// conjunct is just `> 0`. The red it must keep is unchanged and stays authorable: a host with a
-// RESOLVED width that still derives zero is a defect in the derivation, and it fails here.
-//
-// THE FLEET RESULT IS STILL INCOMPLETE WHEN A HOST REFUSES, AND THE SUBSET IS NAMED RATHER THAN
-// FILTERED. `gunbc_admitted_runner_slot_allocations` says in its own name that it is the admitted
-// subset, and `gunbc_committed_runner_slot_allocation_standings` remains the way to ask about the
-// whole fleet including its refusals -- which is the difference between this and the repair the
-// previous note rejected, where the host vanished from the roster entirely and the wall passed by
-// no longer being able to see it.
-//
-// THE CORES-TIMES-MEMORY-PER-CORE CONJUNCT IS DELETED (2026-09-19), not rewritten: it asserted
-// cores_per_slot * memory_per_core >= memory_max, which was the derivation of cores_per_slot read
-// back as a relation, and the derivation is gone (gunbc_runner_cores_per_slot_policy). A compiler
-// admission was recorded on that conjunct's earlier form and the record survives here: it once
-// passed a two-variant resolution coproduct to a parameter declared as a one-field measure at a
-// CALL-argument position and the corpus accepted it over 3,136 witnesses -- a floor-level "values
-// inhabit declared types" admission. test.claim.declared_type_inhabitance_direct_call_witness
-// refuses distinct unapplied constructors through a call, so this is not that case; the
-// discriminator (coproduct producer, alias-expanded generic at the parameter, cross-module
-// resolution) is unmeasured and the trigger is a probe matrix over producer kind x judgment
-// position with one-axis REDs and positive controls, enrolled where the floor folds it.
-// THE FLOOR CONJUNCTS ARE WITHDRAWN WITH THE FLOOR (operator ruling 2026-10-09, gunbc.rung_drop
-// v1_required_lanes_withdrawn). The paragraphs above describe MemoryHigh >= the floor's minimum
-// viable budget and >= its measured uncensored peak, guarded by the uncensored check: relations
-// between the slot and a TENANT. The floor lane is deleted and runs in no fleet slot, so a slot
-// sized to it would be a row sized to a dead tenant; the floor's own envelope lives on as
-// gunbc.floor.floor_demand gunbc_floor_pinned_memory_max / _high, where its receipts join
-// (test.claim.floor.floor_demand_witness_test). The drop that described this conjunct's weakness,
-// gunbc.rung_drop slot_row_pinned_below_demonstrated_demand_unrefused, is Superseded under the
-// same ruling with v1_required_lanes_withdrawn as its loss holder.
-//
-// THE SWAP CONJUNCT IS INVERTED BY THE SAME RULING. It required MemorySwapMax ABOVE MemoryMax (the
-// spill the 2026-08 model allowed); the ruling is "MemorySwapMax=0 ... no thrashing allowed ever",
-// so the wall requires exactly zero, and gunbc test refuses a subject step that charged swap
-// anyway (gunbc.host.memory_envelope).
-//
-// WHAT THE SLOT MUST CLEAR NOW is the demand of the emit-and-build steps that run in it, and no
-// receipt measures it yet: the first cold required run's MEMORY RECEIPT (gunbc test, peak_bytes at
-// the slot grain) is that oracle, and a MemoryHigh >= measured-subject-peak conjunct returns here
-// with that receipt as its input -- a declared frontier, never a number copied from the tree
-// (gunbc.design_argument::fail_closed, the oracle rule).
-// THE THROTTLE-LINE CONJUNCT, 2026-11-04 (operator: an overrun must crash, not slow): MemoryHigh equals
-// MemoryMax. It used to require MemoryHigh one GiB BELOW the maximum, which is exactly the band in
-// which the kernel throttles and never kills (gunbc.runner.runner_slot_desired, the 2026-11-04 ruling
-// carries the control receipts). A row declaring a lower line would be a slot that crawls.
-// A HOST RULED OUT OF CI IS ALLOCATED ZERO, AND THE WALL SAYS WHICH ZEROS IT TOLERATES, 2026-11-19. The
-// `slots_per_host > 0` conjunct is not decoration: it is what keeps srv2's old sentinel out -- this authority
-// used to hand every host a row, and srv2's said "committed allocation" AND "zero slots with a zero slice cap"
-// while its width was UNRESOLVED, a fabricated zero standing where a refusal belonged (the same sentinel
-// gunbc.runner.runner_host_deploy had already removed one layer out; see the note over
-// gunbc_committed_host_runner_slot_allocation). Zero is now legal in exactly one shape: the width is a derived
-// zero whose stated cause is a ruling in ruled_zero_ci_widths, AND the row's slice cap is zero with it, so a
-// ruled-zero host cannot carry a positive envelope it did not ask for. Every other zero -- an absent offer, an
-// unread serving ceiling, an unmeasured census -- is still refused before an allocation row is ever built. That
-// is the pair my witness separates: butch_with_an_unresolved_width_still_refuses_the_deploy and
-// an_unruled_host_with_no_offer_stays_an_absence (test.claim.runner.runner_ci_width_ruled_zero_witness).
-// IS THIS ALLOCATION'S SLOT COUNT ONE THE MODEL IS ALLOWED TO HOLD? Positive is ordinary. Zero is ordinary
-// ONLY where a ruling authorized it and the row carries no envelope with it -- see the note on the wall below.
-// Named as a function so a witness can put a hand-built zero through it instead of trusting an aggregate.
 fn runner_slot_allocation_zero_is_authorized(a: HostRunnerSlotAllocation) -> Bool {
   a.slots_per_host > 0
     || (host_ci_width_is_ruled_zero(a.host) && byte_size_count(b: a.runner_slice_cap) == 0)
 }
 
-// THE WALL IS THE ALLOCATION-ROW CONSISTENCY VERDICT: per-slot row is throttle-at-max with no swap, and every
-// admitted host's slots fit its own slice cap and are a slot count the model is allowed to hold.
 fn gunbc_runner_slot_allocation_wall_holds() -> Bool {
   let per_slot = gunbc_runner_slot_desired()
   (byte_size_count(b: per_slot.memory_high) == byte_size_count(b: per_slot.memory_max))
@@ -2224,132 +1240,11 @@ type RunnerSlotPurpose
   = SlotServesGitHubActions
   | SlotServesFabricExecution
 
-// THE VARIANT IS NOT NAMED RunnerSlotMember BECAUSE THAT NAME IS TAKEN, AND THE COLLISION IS
-// SILENT AT THE SITE. gunbc.runner.runner_slot_provision already declares a plain record type
-// RunnerSlotMember { instance_name, slot_dir } -- a different concept entirely, a materialized
-// install tree rather than a committed allocation. Names resolve against one flat whole-tree
-// namespace, so a coproduct variant spelled the same way resolved to THAT product, and the floor
-// refused: "if branches resolve to incompatible types: Coproduct(RunnerSlotMembership) vs
-// Product(RunnerSlotMember)" -- one arm the coproduct, the other someone else's record, in a
-// function whose arms are all variants of one type.
-//
-// RECORDED BECAUSE NOTHING LOCAL SHOWS IT. The source reads as an ordinary coproduct, every witness
-// ran green under the interpreter, and `gunbc compile` typechecks clean; only the floor sees it. A
-// future rename back to RunnerSlotMember would silently rebind to the provision record again.
-//
-// An earlier revision of this comment blamed a longest-common-prefix effect between the variant and
-// RunnerSlotMembership. That was a guess that fit the symptom, and it was wrong -- the cause is an
-// ordinary duplicate declaration, found by grepping the tree rather than by reasoning about the
-// resolver. The wrong explanation is kept here because it is the plausible one and the next reader
-// will reach for it too.
-// MEMBERSHIP HAS THREE ANSWERS BECAUSE THE WIDTH HAS TWO STANDINGS. "Outside the committed
-// population" is a claim ABOUT a population, and it carries the width it was measured against --
-// so on a host whose width does not resolve there is no number to carry and no population to be
-// outside of. The third arm is that state, and it is the one the fleet planner needed: with only
-// two arms, every slot on srv2 was reported as lying outside a committed population of zero, which
-// is how a live runner came to read as a registration belonging to no fleet slot at all.
 type RunnerSlotMembership
   = CommittedSlotMember { identity: RunnerSlotIdentity, purpose: RunnerSlotPurpose }
   | SlotOutsideCommittedPopulation { identity: RunnerSlotIdentity, committed_width: Int }
   | SlotMembershipWidthUnresolved { identity: RunnerSlotIdentity, cause: RunnerWidthUnresolvedCause }
 
-// THE CARVE IS AN EXACT IDENTITY, NOT AN INDEX ARITHMETIC RULE, AND THE FIRST VERSION OF THIS
-// MODULE GOT THAT WRONG IN THE EXACT WAY IT WAS WRITTEN TO PREVENT. It derived purpose by comparing
-// the index against a count -- fabric if slot_index > committed - fabric_count -- which reproduces
-// count-as-authority one level below the enumeration where it was just removed. Two measured
-// consequences: the fabric slot MOVED with the width (srv3 at width 7 would have made srv3-07 the
-// fabric slot and handed srv3-06 back to Actions, silently relabelling a slot that may be running),
-// and it answered SlotServesComputeFabric for identities that are not slots at all -- executed
-// against that version, before either number meant anything it now would:
-// runner_slot_purpose(srv1, 6) and (srv3, 99) both returned fabric, though srv1 is five wide and
-// neither index is a committed member. Both subjects are named as history: srv3 carries no fabric
-// member at all since the 2026-11-09 ruling below, and srv1's members are 13 and 14.
-//
-// So the fabric member is AUTHORED as an identity and the counts are PROJECTIONS over it. A fabric
-// member stays the same identity when the width moves, and if the width ever falls below its index
-// the slot leaves the committed population and says so, rather than the fabric role sliding onto the
-// slot below it.
-//
-// srv3 AND srv4 NO LONGER CARRY FABRIC EXECUTION SLOTS. They did -- srv3-06/07 and srv4-06/07, by the
-// operator decisions of 2026-08-21 and 2026-09-18 -- and the identities, the two index literals that
-// minted them, and the notes that recorded those decisions are DELETED here by gunbc.design_ruling::
-// srv3_srv4_fabric_slots_serve_ci (operator, 2026-11-09: "hand srv3's and srv4's fabric slots to CI in
-// runner_slot_allocation, so 18 CI runners on each", answered "A is fine"). The two decisions
-// SUPERSEDED by it are not restated in this file any more; the ruling row carries their provenance and
-// the live read that falsified them (masked, no install tree under /opt/actions-runner, no fabric cell
-// and no fabric slice on either host). What is kept from the deleted notes is the reason the members
-// were authored as identities at all, above: it describes a mechanism this module still uses for the
-// members srv1 carries.
-//
-// WHAT THE FLEET STANDS IN AFTER THE DELETION, STATED RATHER THAN LEFT TO BE INFERRED FROM A SHORTER
-// LIST. Fabric execution is NOT an empty role: srv1-13 (the bounded microVM shakedown, placed on srv1 by
-// the operator on 2026-09-21 -- the host with the KVM grant, the Firecracker install and the built guest
-// image) and srv1-14 (the revision job) remain execution members, so the role still has members and every
-// consumer that folds over them still has something to fold over. What IS now true, and was not before,
-// is that they are all on ONE HOST.
-//
-// WHY THE POPULATION IS NOW ONE HOST, RE-DERIVED RATHER THAN INHERITED. The 2026-08-21 ruling excluded
-// srv1 because the control plane was taking a temporary srv1 slice, and
-// `gunbc.fabric.fabric_control_plane_charge` `fabric_control_plane_placement` is
-// ControlPlaneUnplaced -- the control plane is on no host at all. The constraint that survived was a
-// RELATION between two placements, neither of which is pinned: the control plane must not share a
-// host with the capacity it schedules. Filling every host with execution slots would settle that
-// relation by omission, so srv1 was held free as the host the control plane can still land on and the
-// execution members went to srv3 and srv4 instead; the 2026-09-18 note deleted above added the second
-// member per host as "the smallest population in which a failure domain can be chosen". The 2026-11-09
-// ruling ends that arrangement: srv1 keeps the two members the operator placed on it by name, srv3 and
-// srv4 carry none, no failure domain can be chosen inside fabric execution (an execution cell has exactly
-// one place to be), and the control-plane relation is no longer protected by this list at all. This
-// module does not pretend otherwise and does not restore either property by quietly re-placing a member:
-// whether the control plane may share srv1 with the entire execution population, whether fabric execution
-// needs a second host, and where the control plane is pinned are operator decisions this module cannot
-// make from its own facts. The list below changes only when such a decision is recorded as a
-// gunbc.design_ruling row naming the member.
-//
-// srv2 IS ABSENT AND THAT IS A REFUSAL IT AUTHORED, NOT AN OMISSION HERE. Its committed width is
-// zero because host_runner_memory_envelope_resolution answers RunnerMemoryEnvelopeUnestablished for
-// it: the session-slice denominator on that host is unestablished on measured evidence
-// (gunbc.session_reservation_policy srv2_session_aggregate_denominator), so the subtraction cannot
-// be performed at all. Any index on srv2 therefore lands in SlotOutsideCommittedPopulation, and srv2
-// enters this list when its session charge is measured, by no other route.
-//
-// AN EARLIER REVISION OF THIS NOTE DESCRIBED A MECHANISM THIS SAME CHANGE DELETED, which is worth
-// recording rather than silently rewriting. It said the width was zero because
-// host_runner_memory_envelope_bytes (since replaced by runner_memory_envelope_bytes_of) "has no arm for it" and warned against "restoring a special-case
-// arm". That was true while the envelope was one authored literal per host with an else arm of zero.
-// This change replaced those literals with a derivation over five authorities, so there are no arms
-// to restore or bypass; the refusal now comes from an input that cannot answer rather than from a
-// table that never named the host. The warning it carried is preserved in the derivation itself,
-// where an unestablished input refuses by name instead of resolving to a number.
-//
-// NO WIDTH FIGURE IS QUOTED HERE ON PURPOSE, AND THE PREVIOUS ATTEMPT AT THIS SENTENCE QUOTED TWO
-// (review 69341). An earlier revision said srv3 and srv4 "both admit 6 at memory", which had been
-// wrong since the 2026-08-22 DIMM upgrade with nothing able to notice; the correction then named a
-// derived width and a binding axis of its own, and the 2026-09-19 cores_per_slot ruling falsified
-// those too. Transcribing a number to explain why numbers should not be transcribed is the whole
-// failure in one paragraph. The widths are a derived three-axis minimum -- read them from
-// gunbc_runner_committed_width, which refuses rather than answering for a host whose inputs are
-// unestablished, and never from prose.
-//
-// THIS IS THE EXECUTION MEMBER ONLY. The srv1 control-plane slice is NOT a member of this list and
-// must not become one: an allocatable executor and a statically pinned bootstrap have opposite
-// liveness properties -- the executor is selected by Demand and appears in a SupplierOffer, the control
-// plane is placed by host convergence, never appears in a SupplierOffer, and must not need a Grant to
-// start. Overloading one variant across both would erase exactly that distinction, which is why
-// the variant is named SlotServesFabricExecution rather than SlotServesComputeFabric.
-// srv1 NOW CARRIES THE ENTIRE EXECUTION POPULATION, AND THE PARAGRAPH ABOVE STILL GOVERNS THE
-// CONTROL-PLANE SLICE. The 2026-09-21 operator decision places the bounded microVM shakedown on srv1 and
-// the revision job slot is srv1-14, so both remaining members -- srv1-13 and srv1-14 -- are on the host
-// that also holds the fabric's slice capacity and, if it is ever pinned, its control plane. The fleet-
-// converge spine creates their cells and slices from this list, and the slot controller's attempt is
-// derived from a reservation on each cell. Nothing here re-derives the width: srv1's committed width comes
-// from gunbc_runner_committed_width like every other host's, and these two indices are members of it.
-// AND THEY ARE THE SAME TWO SLOTS THE MICROVM STANDING PRICES, NOT A THIRD FAMILY. srv1-13 is the bounded
-// microVM shakedown slot and srv1-14 the revision job slot -- the same identities the microVM realization
-// standing weighs for memory. "Fabric execution member" is a ROLE those two slots also hold, which is what
-// makes them the fleet's execution population; it is not a third kind of slot, and nothing here should be
-// read as re-labelling srv1's microVM slots as fabric-only. When that standing gates a charge it is
-// talking about these same identities, and the two readings must not be allowed to drift apart.
 fn fabric_execution_slot_identities() -> List<RunnerSlotIdentity> {
   [
     srv1_microvm_shakedown_slot(),
@@ -2369,17 +1264,6 @@ fn identity_in_list(identity: RunnerSlotIdentity, members: List<RunnerSlotIdenti
   )
 }
 
-// MEMBERSHIP PRECEDES PURPOSE. Asking what a slot is FOR only means something once it is a slot,
-// and the committed width is what decides that. An identity outside the range is refused with the
-// width it was measured against rather than being classified, so "is this a committed member" and
-// "what is its purpose" stay two questions with two answers.
-// AN EMPTY POPULATION AND AN UNDERIVABLE ONE ARE DIFFERENT ANSWERS, AND THE LIST COULD ONLY SAY
-// THE FIRST. This returned List<RunnerSlotIdentity>, so a host whose width does not resolve came
-// back as `[]` -- indistinguishable from a host correctly enumerated as holding no slots, and read
-// downstream as the positive claim "this host has no committed members". That claim is what made
-// gunbc.fleet.fleet_runner_connectivity decode every live srv2 registration as naming no committed fleet
-// slot, which made gunbc.runner.runner_capacity_plan refuse EVERY host's plan once the roster it folds
-// became a live read. The empty list was true of the derivation and false about the fleet.
 type CommittedSlotPopulation
   = CommittedPopulationDerived { members: List<RunnerSlotIdentity> }
   | CommittedPopulationWidthUnresolved { host: HostIdentity, cause: RunnerWidthUnresolvedCause }
@@ -2395,18 +1279,6 @@ fn committed_slot_identities(host: HostIdentity) -> CommittedSlotPopulation {
   }
 }
 
-// AUTHORED SLOTS ARE MEMBERS BY THEIR AUTHORED IDENTITY, NOT BY FALLING INSIDE 1..width. The width
-// (memory_admitted_width_of_envelope) charges them FIRST and fills the remainder with fleet slots, so
-// on a host that carries n of them the width is n + the fleet count. Membership mirrors that: the
-// first (width - n) indices not authored, plus the authored identities. Enumerating 1..width instead
-// named a fleet slot the width never charged for and dropped an authored slot the moment the width
-// fell to or below its index (srv1 14 -> 11, operator ruling via the parent session, 2026-09-26: keep
-// srv1-13, rename no live state). The indices stay authored for the reason
-// gunbc_microvm_shakedown_slot_index gives; only the fleet range is derived.
-// THE DEPLOY SLOT IS CHARGED BEFORE THE CI PREFIX. A deploy slot is a committed member whose index is
-// authored (srv1_deploy_slot_index), so a width that cannot hold every fleet index must drop CI slots,
-// never the deploy slot: a bare prefix of the indices lost srv1-02 at the 25 GiB slot (width 3, prefix
-// {1}) while its role stayed declared. The result stays in index order.
 fn host_deploy_slot_identities(host: HostIdentity) -> List<RunnerSlotIdentity> {
   filter(deploy_slot_identities, d => (d.host as String) == (host as String))
 }
@@ -2478,13 +1350,6 @@ fn count_fabric_members(identities: List<RunnerSlotIdentity>) -> Int {
   )
 }
 
-// THE COUNTS ARE PROJECTIONS OF THE POPULATION, NEVER THE AUTHORITY FOR IT. That direction is the
-// whole point: a width can say six slots exist, but it cannot say the sixth belongs to the fabric
-// while the first five are GitHub runners. Read the members, then count them.
-// THE COUNTS REUSE RunnerWidthResolution RATHER THAN MINTING A SECOND ONE. A count of slots is a
-// width -- derived from the same population under the same standing -- so a parallel
-// SlotCountResolution would be two carriers for one shape, and every consumer would have to learn
-// both (gunbc.design_argument::minimize_redundancy). What they answer differs; what can be said about their derivability does not.
 fn count_github_members(identities: List<RunnerSlotIdentity>) -> Int {
   fold(
     identities,
@@ -2509,10 +1374,6 @@ fn host_github_slot_count(host: HostIdentity) -> RunnerWidthResolution {
   }
 }
 
-// Operator-authorized desired transfer of one existing budgeted cell to workspace use.
-// This withdraws new CI work through the shared purpose sanction; it is not a commissioning
-// receipt. Current history, sanitation, host budget, image and access must still be observed
-// before workspace_host_offer_admit can admit an offer for the cell. Requests remain host-agnostic.
 data workspace_dedicated_slot_designations: List<RunnerSlotIdentity> = [srv1_microvm_shakedown_slot()]
 
 fn identity_is_workspace_execution_member(identity: RunnerSlotIdentity) -> Bool {

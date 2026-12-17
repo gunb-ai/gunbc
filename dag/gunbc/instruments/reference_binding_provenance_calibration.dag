@@ -71,32 +71,8 @@ import gunbc.namespace_cut.namespace_reference_derived_closure_admission {
   P2aStructuralCandidateProducer7515,
   P2aReferenceDependencyProjection7515,
   P2aPoolIndependentDependencyProjection7515,
-  NoDagReachableNativeOccurrenceTransportProducer,
   assess_reference_binding_observation,
 }
-
-// STEP 0 CALIBRATION FOR REFERENCE-OCCURRENCE BINDING PROVENANCE, run BEFORE the namespace cut's
-// corpus run rather than after it.
-//
-// WHY IT RUNS FIRST, which is the whole justification: A CELL THAT NEVER FIRES IS INDISTINGUISHABLE
-// FROM A CELL THAT FIRES AND FINDS NOTHING. A corpus run over thousands of sources that reports no
-// index-refusal provenances is reporting one of two utterly different facts -- the corpus is clean,
-// or the instrument cannot express that answer -- and nothing in the output separates them. This
-// module measures, on controlled fixtures, WHICH CELLS THE CONSUMER CAN TELL APART, so the corpus
-// run's zeros become readable. It does NOT measure what the production path can produce -- it hands
-// the consumer a constructed resolution and never executes the producer -- and that limit is
-// recorded per cell as UNSUPPORTED BY THIS ROUTE with the missing input named.
-//
-// THE MATRIX IS FOUR BY SEVEN and deliberately not larger. The rows are the four observation KINDS
-// carried by ReferenceBindingObservation; the columns are the seven arms of
-// StructuralBindingResolution. ReferenceBindingProductionGap's three arms are a separate question
-// and are NOT a third axis: a third dimension turns a readable matrix into something nobody checks,
-// so where a gap arm is the only route to a cell that is recorded in the cell's own note.
-//
-// WHAT A CELL RECORDS IS DISTINGUISHABILITY, NOT A COUNT. The instrument under calibration answers
-// with a provenance, and the question is whether a consumer can TELL two provenances apart. So a
-// cell that fires but produces an answer byte-identical to another cell's is not a populated cell;
-// it is a collapsed one, and it is recorded as such with the mechanism named.
 
 type CalibrationObservationKind
   = SameFileNeighbourKind
@@ -113,18 +89,6 @@ type CalibrationResolutionArm
   | IndexDeclarationBucketRefusedArm
   | ProductionRefusedArm
 
-// CALIBRATION STANDING IS FOUR-VALUED, and the four are not degrees of the same thing.
-//
-// Failing to demonstrate a cell does not establish that the cell is impossible; it establishes that
-// the evidence was not obtained. Collapsing those two makes the matrix assert something it cannot
-// know -- the same error as reporting a blind spot as a clean result, pointed the other way.
-// Symmetrically, a demonstration shows a cell UNDER IDENTIFIED CONDITIONS and does not establish
-// universal capability over arbitrary inputs, which is why CalibrationDemonstrated carries its
-// conditions rather than standing alone.
-//
-// CalibrationRefusedOrIncomplete is the arm this instrument most needs and the easiest to omit: a
-// calibration run that dies halfway must not leave its cells looking empty, because empty reads as
-// a negative observation about the subject and it is nothing of the kind.
 type CalibrationStanding
   = CalibrationDemonstrated {
       conditions: String,
@@ -140,9 +104,6 @@ type CalibrationStanding
       cause: String,
     }
 
-// DISTINGUISHABILITY IS WHAT THE EVIDENCE SAYS; STANDING IS WHETHER THE EVIDENCE WAS OBTAINED.
-// They are carried separately because one word answering both would hide whichever was asked
-// second, and because a cell can be perfectly demonstrated and still be a collapse.
 type CellDistinguishability
   = ProvenanceDistinguished {
       admission: String,
@@ -152,10 +113,6 @@ type CellDistinguishability
       mechanism: String,
     }
 
-// TWO SUBJECTS, TWO STANDINGS. "The consumer can tell this arm apart" and "the production path can
-// produce this arm" are different questions, and this route -- which supplies a constructed
-// resolution directly to the consumer -- can only testify about the first. Giving them one standing
-// field would let the consumer evidence be read as production evidence.
 type ProvenanceCell {
   kind: CalibrationObservationKind
   arm: CalibrationResolutionArm
@@ -185,15 +142,6 @@ fn resolution_arm_label(a: CalibrationResolutionArm) -> String {
   }
 }
 
-// THE DENOMINATOR IS BOUND TO THE DECLARED VOCABULARY BY EXHAUSTIVENESS, NOT BY THESE LISTS.
-//
-// If the matrix's axes came from the cases this instrument managed to produce, every cell would be
-// populated by construction and the instrument would report itself complete -- a denominator
-// computed from its own numerator. The two functions below are total matches over the types AS STD
-// DECLARES THEM, so an arm added to StructuralBindingResolution or a kind added to
-// ReferenceBindingObservation makes this module fail to compile rather than silently shrink the
-// denominator. The lists are then checked against those matches by an executing control; they are a
-// traversal order, not the authority for what exists.
 fn arm_of_resolution(r: StructuralBindingResolution) -> CalibrationResolutionArm {
   match r {
     StructuralBindingResolved { binding_outcome: _ } => ResolvedArm
@@ -206,11 +154,6 @@ fn arm_of_resolution(r: StructuralBindingResolution) -> CalibrationResolutionArm
   }
 }
 
-// The four kinds this census covers are the four that carry a StructuralBindingResolution. The two
-// remaining ReferenceBindingObservation arms (RepeatedMentionDependencyObservation,
-// UnrelatedLoadedFileObservation) carry no resolution at all, so they have no column in a
-// kind-by-arm matrix; they are named here rather than dropped silently, because a kind absent from
-// an exhaustive match is invisible and a kind mapped to Absent is a stated exclusion.
 fn kind_of_observation(o: ReferenceBindingObservation) -> CalibrationObservationKind? {
   match o {
     SameFileNeighbourObservation { neighbour: _, resolution: _ } => Present { value: SameFileNeighbourKind }
@@ -242,12 +185,6 @@ data calibration_resolution_arms: List<CalibrationResolutionArm> = [
   IndexDeclarationBucketRefusedArm,
   ProductionRefusedArm,
 ]
-
-// THE FIXTURE TRANSPORT IS THE CONTRACT TEST'S, REBUILT RATHER THAN IMPORTED, because a test module
-// is not an authority a production instrument may depend on -- the dependency would invert the
-// direction and make deleting a test break a census. Three declarations spelled "x" (oids 1, 2, 3)
-// and one reference (oid 10) give every kind a matching and a non-matching supply without a second
-// fixture shape.
 
 fn oid(value: Int) -> OccurrenceId { OccurrenceId { value: value } }
 
@@ -332,10 +269,6 @@ fn resolved(supplied_candidates: List<OccurrenceId>) -> StructuralBindingResolut
   }
 }
 
-// The candidate supply that makes each kind's clause hold. Distinct per kind because the four
-// capabilities ask structurally different questions of the same reference: the neighbour clause
-// wants ONE bound declaration, the later-declaration clause wants the reference UNBOUND, and the
-// homonym clause wants exactly TWO ambiguous candidates.
 fn matching_supply(kind: CalibrationObservationKind) -> List<OccurrenceId> {
   match kind {
     SameFileNeighbourKind => [oid(value: 1)]
@@ -398,12 +331,6 @@ fn observation_for(
   }
 }
 
-// THE COMPARATOR IS NOT A COLUMN. A supply that resolves successfully and still fails the clause is
-// a genuine structural non-match, reached through the production resolver with no refusal anywhere.
-// It is what the six refusal arms are measured AGAINST -- if a typed refusal renders the same as
-// this, the consumer cannot tell "the index could not be built" from "the index was built and the
-// answer was no". Adding it as an eighth column would have been a denominator derived from what
-// this instrument produces rather than from what std declares.
 fn non_matching_supply(kind: CalibrationObservationKind) -> List<OccurrenceId> {
   match kind {
     SameFileNeighbourKind => [oid(value: 2)]
@@ -413,10 +340,6 @@ fn non_matching_supply(kind: CalibrationObservationKind) -> List<OccurrenceId> {
   }
 }
 
-// RENDERING IS THE MEASUREMENT INSTRUMENT, not decoration. Two cells are distinguishable exactly
-// when a consumer reading the admission can tell them apart, so the render carries EVERY field the
-// admission carries and nothing else -- adding the arm's own name here would fabricate a
-// distinction the consumer does not have, and the matrix would report the collapse as clean.
 fn capability_word(c: ReferenceDerivedClosureCapability) -> String {
   match c {
     SameFileEarlierNeighbourVisible => "SameFileEarlierNeighbourVisible"
@@ -444,7 +367,6 @@ fn trigger_word(t: ReferenceDerivedClosureTrigger) -> String {
     P2aStructuralCandidateProducer7515 => "P2aStructuralCandidateProducer7515"
     P2aReferenceDependencyProjection7515 => "P2aReferenceDependencyProjection7515"
     P2aPoolIndependentDependencyProjection7515 => "P2aPoolIndependentDependencyProjection7515"
-    NoDagReachableNativeOccurrenceTransportProducer => "NoDagReachableNativeOccurrenceTransportProducer"
   }
 }
 
@@ -478,10 +400,6 @@ fn non_matching_render(kind: CalibrationObservationKind) -> String {
 
 data non_matching_comparator_label: String = "resolved-but-structurally-non-matching (comparator, not a column)"
 
-// THE COLLISION SET IS COMPUTED, NOT DECLARED. Every other arm of the same kind is rendered and
-// compared, and so is the non-matching comparator. Nothing here encodes an expectation about which
-// arms collapse: a declared expectation is a prediction, and the reason this runs before the corpus
-// is that predictions about this instrument have been wrong.
 fn collisions_for(
   kind: CalibrationObservationKind,
   arm: CalibrationResolutionArm,
@@ -524,24 +442,6 @@ fn cell_distinguishability(
   }
 }
 
-// THE CONSUMER STANDING IS DERIVED FROM AN EXECUTED JUDGEMENT, AND IT TOOK TWO REPAIRS TO GET THERE.
-//
-// FIRST it was a CONSTANT FUNCTION returning CalibrationDemonstrated unconditionally, so three arms
-// of a four-armed vocabulary were unconstructible and the field carried zero information -- a
-// fixture pinned at an absorbing extreme, where admission cannot fail because the input cannot
-// differ.
-//
-// THEN it round-tripped the kind and the arm and STILL NEVER CALLED THE CONSUMER, while its own
-// conditions string said the case had been "judged by assess_reference_binding_observation". That is
-// this instrument's own subject one layer up: a claim of consumer execution that no consumer
-// execution backs. It was not wrong on today's inputs, because the caller happened to supply
-// consistent arguments -- which is exactly how this class survives, since a derivation that asserts
-// what it did not perform is invisible while its inputs stay well-formed.
-//
-// It now takes ONE observation and reads the resolution OUT of it, so the judged case and the
-// checked arm cannot be two different things -- the previous signature took both and could be handed
-// a matched pair by convention alone. And CalibrationDemonstrated is reached only after
-// assess_reference_binding_observation actually runs, carrying that call's attributed result.
 fn resolution_of_observation(o: ReferenceBindingObservation) -> StructuralBindingResolution? {
   match o {
     SameFileNeighbourObservation { neighbour: _, resolution } => Present { value: resolution }
@@ -614,15 +514,6 @@ fn consumer_standing(
   )
 }
 
-// THE PRODUCTION STANDING IS A DIFFERENT SUBJECT AND THIS ROUTE CANNOT TESTIFY ABOUT IT.
-//
-// This census hands the consumer a CONSTRUCTED resolution. It therefore never calls
-// std.reference_binding_observation.structural_binding_resolution_from_candidates and never drives
-// std.occurrence_binding_candidates.occurrence_candidate_index_build, so it obtains no evidence
-// about whether the production path can reach a given arm. That is UNSUPPORTED BY THIS ROUTE, not
-// unreachable: the route lacks the input, and the missing input is named below because that name is
-// the next-rung trigger.
-//
 fn index_build_refusal_unsupported() -> CalibrationStanding {
   CalibrationUnsupportedByThisRoute {
     missing_input: "a fixture that drives std.occurrence_binding_candidates.occurrence_candidate_index_build to this specific index-build refusal",
@@ -630,15 +521,6 @@ fn index_build_refusal_unsupported() -> CalibrationStanding {
   }
 }
 
-// ProductionRefusedArm carries an additional and separately sourced fact, and its SCOPE is the whole
-// of its content: no PRODUCTION-ROUTE module constructs StructuralBindingProductionRefused. Stated
-// unscoped -- "no module anywhere" -- it is simply false, because THIS MODULE constructs it, in
-// resolution_for_arm, and so would any other evidence carrier. That is a whole-tree namespace
-// question this module cannot answer from inside a fold over fixtures; it is re-derived by
-//   grep -rn "StructuralBindingProductionRefused" dag/ src/ --include=*.dag --include=*.rs
-// reading production carriers and evidence carriers as different populations, and is recorded as a
-// note on a standing that stays UNSUPPORTED BY THIS ROUTE, because a grep is not a demonstration
-// either.
 fn production_standing(arm: CalibrationResolutionArm) -> CalibrationStanding {
   match arm {
     ResolvedArm =>
@@ -719,11 +601,6 @@ fn calibration_body_of(cells: List<ProvenanceCell>) -> String {
     f: fn(acc, c) { concat(acc, concat(cell_line(c: c), "\n\n")) })
 }
 
-// THE INSTRUMENT REFUSES ON THE MEASURED MATRIX AND WRITES IT FIRST. Writing before refusing is the
-// stopped-line audit of gunbc.design_argument::fail_closed: the operator gets every cell to analyse and the line still
-// stops. A green here would mean the provenance the carrier pays to preserve survives to a consumer,
-// and that every arm's production route is established -- which is exactly what the corpus run
-// would otherwise assume without having asked.
 fn standing_is_demonstrated(s: CalibrationStanding) -> Bool {
   match s {
     CalibrationDemonstrated { conditions: _ } => true
@@ -733,12 +610,6 @@ fn standing_is_demonstrated(s: CalibrationStanding) -> Bool {
   }
 }
 
-// SOUNDNESS READS BOTH STANDINGS, AND IT READ ONLY ONE. The consumer standing was carried, rendered,
-// and never consumed by the admission -- so a cell with RefusedOrIncomplete consumer standing was
-// SOUND as long as its production standing was demonstrated. Descriptive data standing where an
-// admission obligation belonged, which is the distinction this whole instrument exists to enforce,
-// unenforced on itself. It stays red today only because the production axis is unsupported; repair
-// that axis and the consumer axis would have silently admitted everything.
 fn cell_is_sound(c: ProvenanceCell) -> Bool {
   match c.distinguishability {
     ProvenanceDistinguished { admission: _ } =>
@@ -754,10 +625,6 @@ fn unsound_cells(cells: List<ProvenanceCell>) -> List<ProvenanceCell> {
   })
 }
 
-// THE KEY IS (kind, arm) AND IT EXISTS SO COMPLETENESS CAN BE AN IDENTITY JOIN RATHER THAN A COUNT.
-// calibration_cells folds one list across the other, so its cardinality is a PRODUCT of two traversal
-// lists -- and a product cannot distinguish 28 distinct cells from 28 cells in which one key appears
-// twice and another never appears at all. Keying each cell makes that difference visible.
 fn cell_key(c: ProvenanceCell) -> String {
   concat(observation_kind_label(k: c.kind), concat(" x ", resolution_arm_label(a: c.arm)))
 }
@@ -794,19 +661,6 @@ fn distinct_kind_label_count() -> Int {
   distinct_kind_label_count_of(kinds: calibration_observation_kinds)
 }
 
-// THE VERDICT IS SEPARATED FROM THE EFFECT, and that separation is what makes the refusal testable
-// rather than merely believed. Fused into the report, the refusal arm was reachable only through an
-// argument guard and a filesystem write, so a control could assert the PREDICATE that feeds the
-// decision and never the decision itself -- and could not distinguish "refuses because cells are
-// unsound" from "never evaluated that branch at all". That is this file's own count-oracle defect a
-// third time: asserting a precondition of an outcome and naming it after the outcome. A pure
-// cells-to-ProcessExit function removes the fusion instead of testing around it.
-// TRAVERSAL INTEGRITY IS PART OF THE VERDICT, because an EMPTY or INCOMPLETE traversal has an empty
-// unsound-cell list and would otherwise be reported as success -- the absorbing arm, where "nothing
-// was wrong" and "nothing was measured" produce the same exit. The declared population is the
-// product of the two declared axes, and the cells must carry that many DISTINCT (kind, arm) keys;
-// counting entries cannot tell a complete traversal from one that visited an arm twice and another
-// never.
 fn declared_cell_population_over(
   kinds: List<CalibrationObservationKind>,
   arms: List<CalibrationResolutionArm>,
@@ -818,52 +672,6 @@ fn declared_cell_population() -> Int {
   declared_cell_population_over(kinds: calibration_observation_kinds, arms: calibration_resolution_arms)
 }
 
-// LENGTH AND DISTINCT-KEY COUNT ARE BOTH REQUIRED, AND CHECKING ONLY ONE IS THE DEFECT EITHER WAY.
-// The distinct-key conjunct establishes COVERAGE -- every declared cell is present -- and says
-// nothing about UNIQUENESS: a 29-element population made of the 28 cells plus one duplicate has 28
-// distinct keys and would pass. The length conjunct establishes uniqueness given coverage. Together
-// length == distinct == declared is the identity join; either count alone is a count.
-//
-// This became reachable when the report was parameterised on its population, which was the right
-// repair for a different gap: it made the population an INPUT a caller shapes rather than something
-// this module derives, so a duplicate can now arrive through the parameter rather than only through
-// the traversal lists the first two conjuncts guard.
-// THE AXES ARE PARAMETERS HERE AND GLOBALS ONLY AT THE CALL BELOW, and that is the whole content
-// of this shape rather than a style preference. Every conjunct in this function used to read the
-// two module-level axis lists directly, so NO FIXTURE COULD SUPPLY A DEGENERATE AXIS: an empty
-// axis, a short axis, or an axis carrying a duplicate label were all unrepresentable in any test,
-// and the refusal arms for them were therefore unauthorable -- decorations that would be cited as
-// coverage. gunbc.design_argument::guarantee_ladder's own instruction is to ask whether the check's RED is authorable
-// BEFORE writing the check, and to ask it at the fixture boundary rather than at the accepted
-// corpus. Taking the axes as parameters is what moves those reds inside the boundary a fixture
-// can reach.
-//
-// THE POSITIVE DENOMINATOR IS THE FIRST TWO CONJUNCTS AND IT IS NOT REDUNDANT WITH THE REST. With
-// both axes empty the declared population is 0, an empty cell list has length 0 and 0 distinct
-// keys, and every remaining conjunct holds VACUOUSLY -- nothing measured and nothing wrong reach
-// the same exit, which is this file's own subject relocated one level up into the axes. That state
-// is now refused by name.
-//
-// WHAT THESE CONJUNCTS DO NOT ESTABLISH, stated because an earlier revision let a reader believe
-// otherwise: `distinct_*_label_count_of == list_length` compares a list to its own deduplication.
-// It goes red when two variants render the SAME LABEL -- which would collapse two cell keys into
-// one and is worth refusing -- and it CANNOT go red when a variant is MISSING from the list. It is
-// a COLLISION check, never a COMPLETENESS one.
-//
-// AXIS COMPLETENESS AGAINST THE VARIANT TYPES IS NOT ESTABLISHED ANYWHERE, AND CANNOT BE IN THIS
-// LANGUAGE TODAY. `calibration_observation_kinds` and `calibration_resolution_arms` are authored
-// lists, and nothing binds either to `CalibrationObservationKind` or `CalibrationResolutionArm`.
-// Add a variant to one of those coproducts WITHOUT appending to its list and the declared
-// population silently shrinks; the cells shrink with it; every conjunct above still holds; and an
-// entire observation kind goes unmeasured under a success exit. Deriving the population from the
-// TYPE would need enumeration of a coproduct's constructors from inside a fold, which the
-// substrate does not offer -- there is no unfold, no range, and no constructor-listing primitive,
-// so the list cannot be produced from the type by any construction available here. A third
-// hand-maintained list would be a second authority for the same fact and would not close it.
-// The missing capability, not a workaround, is what retires this: CONSTRUCTOR ENUMERATION FOR A
-// DECLARED COPRODUCT, sufficient that an axis list is DERIVED rather than authored and adding a
-// variant cannot leave an axis short. Until then the exposure is real and is declared rather than
-// papered over.
 fn traversal_is_complete_over(
   cells: List<ProvenanceCell>,
   kinds: List<CalibrationObservationKind>,
@@ -897,11 +705,6 @@ fn calibration_verdict(cells: List<ProvenanceCell>) -> ProcessExit {
   }
 }
 
-// THE REPORT IS PARAMETERISED ON ITS CELL POPULATION so its SUCCESS arm is reachable through the
-// real effectful path. Computing the population inside meant the only outcome a wet witness could
-// ever observe was refusal, which is a one-sided arm: a report that refuses unconditionally would
-// satisfy it. The entry point below supplies the measured population; a witness supplies a
-// constructed sound one and must see ExitSuccess after a real write.
 fn provenance_calibration_report_over(cells: List<ProvenanceCell>, out: String) -> ProcessExit {
   if out == "" {
     exit_failure(reason: "provenance_calibration_report: --arg out=<path> is required -- the matrix is written, not printed")

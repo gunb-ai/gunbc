@@ -1,12 +1,21 @@
 module gunbc.roadmap.roadmap_review_role
 
 import std.types { String, Int, List, Bool, NonEmptyStr }
-import extdeps.posix.signal { linux_standard_signal_render }
+import extdeps.posix.signal { linux_standard_signal_render, linux_standard_signal_number }
+import extdeps.systemd.invocation_id { SystemdInvocationId, systemd_invocation_id_of }
+import extdeps.systemd.service_exec { ServiceResult, service_result_wire_label }
+import gunbc.roadmap.roadmap_attempt_exit_spool {
+  AttemptExitRecord, AttemptExitRecordObservation,
+  AttemptExitRecordFound, AttemptExitRecordNone, AttemptExitRecordWriterUnsubstituted, AttemptExitRecordUnreadable,
+  AttemptProcessEnd, AttemptProcessExitedWith, AttemptProcessSignaled,
+}
 import extdeps.languages.json.parse {
   parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
   json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
 }
-import extdeps.languages.json.emit { JsonValue, JsonString, JsonArray, JsonObject }
+import extdeps.languages.json.emit {
+  JsonValue, JsonString, JsonArray, JsonObject, json_object, json_kv, json_string, json_null, json_bool,
+}
 import gunbc.roadmap.roadmap_workflow_stage {
   WorkflowSegmentState, WorkflowSegmentComplete, WorkflowSegmentFailed, WorkflowSegmentRefused,
   WorkflowSegmentPending, WorkflowSegmentActive,
@@ -20,11 +29,6 @@ import gunbc.roadmap.roadmap_refused_retry {
 }
 import gunbc.design_argument { ReviewAnswerAlgebra, YesIsADefect, ConformanceThreeValued }
 
-// THE REVIEW VERDICT, AS THE REVIEWER WRITES IT AND THE BELT READS IT. Three words because three
-// remedies: approved admits publication; changes requested carries located reasons and feeds the next
-// turn of the same lineage; cannot-judge is the reviewer's refusal -- a fact it needed and could not
-// establish -- which is an environment problem, never a verdict on the work, and must not be read as
-// either of the other two.
 type ReviewReason {
   path: String
   reason: String
@@ -39,25 +43,12 @@ type ReviewVerdictDecode
   = ReviewVerdictDecoded { verdict: HeadVerdict }
   | ReviewVerdictUndecodable { reason: String }
 
-// THE VERDICT FILE AS OBSERVED, before decoding. Absent and unreadable are different facts with
-// different remedies (spawn a reviewer; fix the read), so the belt carries both and the segment
-// names each.
 type ReviewReceiptSource
   = ReviewReceiptAbsent
   | ReviewReceiptPresent { text: String }
   | ReviewReceiptUnreadable { detail: String }
 
 data review_verdict_schema: String = "roadmap-review-verdict/v1"
-
-// The grammar the reviewer is told and the decoder enforces, one authority for both.
-fn review_verdict_shape_text() -> String {
-  join([
-    "{\"schema\": \"", review_verdict_schema, "\", \"verdict\": \"approve\" | \"request_changes\" | \"cannot_judge\", ",
-    "\"summary\": \"<one sentence, required for approve>\", ",
-    "\"reasons\": [{\"path\": \"<file>\", \"reason\": \"<what is wrong or missing>\"}] (required and non-empty for request_changes), ",
-    "\"reason\": \"<which fact could not be established>\" (required for cannot_judge)}",
-  ], "")
-}
 
 fn review_member_string(doc: JsonValue, key: String) -> String? {
   match json_object_unique_member(v: doc, key: key) {
@@ -100,8 +91,12 @@ fn review_reasons_of(doc: JsonValue) -> List<ReviewReason>? {
 fn review_verdict_decode(text: String) -> ReviewVerdictDecode {
   match parse_json_document(s: text) {
     JsonDocumentUnreadable { gap } => ReviewVerdictUndecodable { reason: join(["verdict file is not JSON: ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: doc } =>
-      match review_member_string(doc: doc, key: "schema") {
+    JsonDocumentParsed { value: doc } => review_verdict_of_document(doc: doc)
+  }
+}
+
+fn review_verdict_of_document(doc: JsonValue) -> ReviewVerdictDecode {
+  match review_member_string(doc: doc, key: "schema") {
         Absent => ReviewVerdictUndecodable { reason: "verdict file has no schema member" }
         Present { value: s } =>
           if s != review_verdict_schema {
@@ -112,7 +107,6 @@ fn review_verdict_decode(text: String) -> ReviewVerdictDecode {
               Present { value: w } => review_verdict_of_word(doc: doc, word: w)
             }
           }
-      }
   }
 }
 
@@ -159,23 +153,328 @@ fn review_verdict_detail(v: HeadVerdict) -> String {
   }
 }
 
+type ReviewLaunchCoordinate {
+  node_id: String
+  attempt_key: String
+  criterion_key: String
+  head_sha: String
+}
 
-// ONE CRITERION'S EVIDENCE: its verdict file as observed, and its reviewer's process. The belt reads
-// both per criterion; the reconciliation below folds the roster into one segment.
+type ReviewVerdictInvocation
+  = VerdictInvocationNamed { id: SystemdInvocationId }
+  | VerdictInvocationUnstated { detail: String }
+
+data review_verdict_invocation_member: String = "invocation"
+
+fn review_verdict_invocation_of(doc: JsonValue) -> ReviewVerdictInvocation {
+  match json_object_unique_member(v: doc, key: review_verdict_invocation_member) {
+    JsonMemberFound { value: JsonString { value: s } } =>
+      match systemd_invocation_id_of(text: s) {
+        Present { value: id } => VerdictInvocationNamed { id: id }
+        Absent => VerdictInvocationUnstated { detail: join(["the ", review_verdict_invocation_member, " member is not 32 lowercase hexadecimal digits"], "") }
+      }
+    JsonMemberFound { value: _ } => VerdictInvocationUnstated { detail: join(["the ", review_verdict_invocation_member, " member is not a string"], "") }
+    JsonMemberAbsent => VerdictInvocationUnstated { detail: join(["the receipt has no ", review_verdict_invocation_member, " member"], "") }
+    JsonMemberDuplicated { count: times } => VerdictInvocationUnstated { detail: join(["the receipt names the ", review_verdict_invocation_member, " member ", to_string(value: times), " times"], "") }
+    JsonMemberNotAnObject => VerdictInvocationUnstated { detail: "the receipt is not a JSON object" }
+  }
+}
+
+type ReviewVerdictReading
+  = ReviewVerdictRead { verdict: HeadVerdict, invocation: ReviewVerdictInvocation }
+  | ReviewVerdictReadUndecodable { reason: String }
+  | ReviewVerdictReadUnreadable { detail: String }
+  | ReviewVerdictReadAbsent
+
+fn review_verdict_reading(receipt: ReviewReceiptSource) -> ReviewVerdictReading {
+  match receipt {
+    ReviewReceiptAbsent => ReviewVerdictReadAbsent
+    ReviewReceiptUnreadable { detail } => ReviewVerdictReadUnreadable { detail: detail }
+    ReviewReceiptPresent { text } =>
+      match parse_json_document(s: text) {
+        JsonDocumentUnreadable { gap } => ReviewVerdictReadUndecodable { reason: join(["verdict file is not JSON: ", json_document_gap_text(gap: gap)], "") }
+        JsonDocumentParsed { value: doc } =>
+          match review_verdict_of_document(doc: doc) {
+            ReviewVerdictUndecodable { reason } => ReviewVerdictReadUndecodable { reason: reason }
+            ReviewVerdictDecoded { verdict } => ReviewVerdictRead { verdict: verdict, invocation: review_verdict_invocation_of(doc: doc) }
+          }
+      }
+  }
+}
+
+type ReviewReceiptRefusal
+  = ReceiptSaidNothing
+  | ReceiptRefusedToRead { detail: String }
+  | ReceiptNotInShape { reason: String }
+  | ReceiptNamedNoInvocation { detail: String }
+
+type ReviewNoVerdictCause {
+  receipt: ReviewReceiptRefusal
+  result: ServiceResult
+  end: AttemptProcessEnd
+  exit_entry: String
+}
+
+type ReviewJoinedOutcome
+  = ReviewOutcomeJoined {
+      coordinate: ReviewLaunchCoordinate,
+      invocation_id: SystemdInvocationId,
+      verdict: HeadVerdict,
+      result: ServiceResult,
+      end: AttemptProcessEnd,
+      exit_entry: String,
+    }
+  | ReviewOutcomeNoVerdict {
+      coordinate: ReviewLaunchCoordinate,
+      invocation_id: SystemdInvocationId,
+      cause: ReviewNoVerdictCause,
+    }
+  | ReviewOutcomeInvocationDiffers {
+      coordinate: ReviewLaunchCoordinate,
+      verdict_invocation: SystemdInvocationId,
+      exit_invocation: SystemdInvocationId,
+    }
+  | ReviewOutcomeEndUnobserved {
+      coordinate: ReviewLaunchCoordinate,
+      verdict: HeadVerdict,
+      claimed_invocation: SystemdInvocationId,
+      reason: String,
+    }
+  | ReviewOutcomeNothingToJoin {
+      coordinate: ReviewLaunchCoordinate,
+      reason: String,
+    }
+
+fn review_outcome_join(
+  coordinate: ReviewLaunchCoordinate,
+  reading: ReviewVerdictReading,
+  exit_observation: AttemptExitRecordObservation,
+) -> ReviewJoinedOutcome {
+  match exit_observation {
+    AttemptExitRecordFound { record } =>
+      match systemd_invocation_id_of(text: record.invocation_id) {
+        Absent => ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join(["the exit record ", record.entry_name, " names an invocation that is not 32 lowercase hexadecimal digits, so it cannot be put beside any verdict"], "") }
+        Present { value: exit_invocation } => review_outcome_of_record(coordinate: coordinate, reading: reading, record: record, exit_invocation: exit_invocation)
+      }
+    AttemptExitRecordNone =>
+      review_outcome_without_end(coordinate: coordinate, reading: reading, reason: "the exit spool holds no record of this launch's reviewer unit ending")
+    AttemptExitRecordWriterUnsubstituted { entries, variables } =>
+      review_outcome_without_end(
+        coordinate: coordinate,
+        reading: reading,
+        reason: join(["an exit entry for this launch (", join(entries, "; "), ") still spells the stop variables unexpanded (", join(variables, ", "), "), so it was written by something that never went through the manager's substitution and reports no end"], ""),
+      )
+    AttemptExitRecordUnreadable { reason } =>
+      review_outcome_without_end(coordinate: coordinate, reading: reading, reason: join(["the exit spool could not be read: ", reason], ""))
+  }
+}
+
+fn review_outcome_of_record(
+  coordinate: ReviewLaunchCoordinate,
+  reading: ReviewVerdictReading,
+  record: AttemptExitRecord,
+  exit_invocation: SystemdInvocationId,
+) -> ReviewJoinedOutcome {
+  match reading {
+    ReviewVerdictRead { verdict, invocation: VerdictInvocationNamed { id } } =>
+      if id == exit_invocation {
+        ReviewOutcomeJoined {
+          coordinate: coordinate,
+          invocation_id: id,
+          verdict: verdict,
+          result: record.result,
+          end: record.end,
+          exit_entry: record.entry_name,
+        }
+      } else {
+        ReviewOutcomeInvocationDiffers { coordinate: coordinate, verdict_invocation: id, exit_invocation: exit_invocation }
+      }
+    ReviewVerdictRead { verdict: _, invocation: VerdictInvocationUnstated { detail } } =>
+      review_outcome_no_verdict(coordinate: coordinate, record: record, receipt: ReceiptNamedNoInvocation { detail: detail })
+    ReviewVerdictReadUndecodable { reason } =>
+      review_outcome_no_verdict(coordinate: coordinate, record: record, receipt: ReceiptNotInShape { reason: reason })
+    ReviewVerdictReadUnreadable { detail } =>
+      review_outcome_no_verdict(coordinate: coordinate, record: record, receipt: ReceiptRefusedToRead { detail: detail })
+    ReviewVerdictReadAbsent =>
+      review_outcome_no_verdict(coordinate: coordinate, record: record, receipt: ReceiptSaidNothing)
+  }
+}
+
+fn review_outcome_no_verdict(
+  coordinate: ReviewLaunchCoordinate,
+  record: AttemptExitRecord,
+  receipt: ReviewReceiptRefusal,
+) -> ReviewJoinedOutcome {
+  match systemd_invocation_id_of(text: record.invocation_id) {
+    Absent => ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join(["the exit record ", record.entry_name, " names an invocation that is not 32 lowercase hexadecimal digits, so it cannot be put beside any verdict"], "") }
+    Present { value: exit_invocation } =>
+      ReviewOutcomeNoVerdict {
+        coordinate: coordinate,
+        invocation_id: exit_invocation,
+        cause: ReviewNoVerdictCause { receipt: receipt, result: record.result, end: record.end, exit_entry: record.entry_name },
+      }
+  }
+}
+
+fn review_outcome_without_end(
+  coordinate: ReviewLaunchCoordinate,
+  reading: ReviewVerdictReading,
+  reason: String,
+) -> ReviewJoinedOutcome {
+  match reading {
+    ReviewVerdictRead { verdict, invocation: VerdictInvocationNamed { id } } =>
+      ReviewOutcomeEndUnobserved { coordinate: coordinate, verdict: verdict, claimed_invocation: id, reason: reason }
+    ReviewVerdictRead { verdict: _, invocation: VerdictInvocationUnstated { detail } } =>
+      ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join([detail, "; and ", reason], "") }
+    ReviewVerdictReadUndecodable { reason: shape } =>
+      ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join(["the verdict file is not in shape: ", shape, "; and ", reason], "") }
+    ReviewVerdictReadUnreadable { detail } =>
+      ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join(["the verdict file could not be read: ", detail, "; and ", reason], "") }
+    ReviewVerdictReadAbsent =>
+      ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join(["no verdict is recorded, and ", reason], "") }
+  }
+}
+
+fn review_admitted_verdict(outcome: ReviewJoinedOutcome) -> HeadVerdict? {
+  match outcome {
+    ReviewOutcomeJoined { verdict } => Present { value: verdict }
+    ReviewOutcomeEndUnobserved { verdict } => Present { value: verdict }
+    ReviewOutcomeNoVerdict { cause: _ } => none
+    ReviewOutcomeInvocationDiffers { exit_invocation: _ } => none
+    ReviewOutcomeNothingToJoin { reason: _ } => none
+  }
+}
+
+fn review_receipt_refusal_text(refusal: ReviewReceiptRefusal) -> String {
+  match refusal {
+    ReceiptSaidNothing => "no verdict file was written for this launch"
+    ReceiptRefusedToRead { detail } => join(["the verdict file could not be read: ", detail], "")
+    ReceiptNotInShape { reason } => join(["the verdict file is not in shape: ", reason], "")
+    ReceiptNamedNoInvocation { detail } => join(["the verdict file names no invocation identity: ", detail], "")
+  }
+}
+
+fn review_joined_end_text(end: AttemptProcessEnd) -> String {
+  match end {
+    AttemptProcessExitedWith { status } => join(["exited ", to_string(value: status)], "")
+    AttemptProcessSignaled { signal } => join(["killed by ", linux_standard_signal_render(n: linux_standard_signal_number(signal: signal))], "")
+  }
+}
+
+fn review_joined_outcome_key(outcome: ReviewJoinedOutcome) -> String {
+  match outcome {
+    ReviewOutcomeJoined { verdict: _ } => "joined"
+    ReviewOutcomeNoVerdict { cause: _ } => "no_verdict"
+    ReviewOutcomeInvocationDiffers { exit_invocation: _ } => "invocation_differs"
+    ReviewOutcomeEndUnobserved { verdict: _ } => "end_unobserved"
+    ReviewOutcomeNothingToJoin { reason: _ } => "nothing_to_join"
+  }
+}
+
+fn review_joined_outcome_text(outcome: ReviewJoinedOutcome) -> String {
+  match outcome {
+    ReviewOutcomeJoined { coordinate, invocation_id, verdict, result, end, exit_entry } =>
+      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": ", review_verdict_key(v: verdict), " (", review_verdict_detail(v: verdict), ") under invocation ", invocation_id as String, ", which ", service_result_wire_label(result: result), " with ", review_joined_end_text(end: end), " in ", exit_entry], "")
+    ReviewOutcomeNoVerdict { coordinate, invocation_id, cause } =>
+      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": no verdict under invocation ", invocation_id as String, " -- ", review_receipt_refusal_text(refusal: cause.receipt), "; the unit ", service_result_wire_label(result: cause.result), " with ", review_joined_end_text(end: cause.end), " in ", cause.exit_entry], "")
+    ReviewOutcomeInvocationDiffers { coordinate, verdict_invocation, exit_invocation } =>
+      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": not joined -- the verdict names invocation ", verdict_invocation as String, " and the exit record names ", exit_invocation as String], "")
+    ReviewOutcomeEndUnobserved { coordinate, verdict, claimed_invocation, reason } =>
+      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": ", review_verdict_key(v: verdict), " is recorded and admitted under the invocation it claims (", claimed_invocation as String, "), which no exit record corroborates, and its end is not observed: ", reason], "")
+    ReviewOutcomeNothingToJoin { coordinate, reason } =>
+      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": nothing to join -- ", reason], "")
+  }
+}
+
+data review_joined_outcome_schema: String = "roadmap-review-outcome/v1"
+
+fn review_joined_outcome_json(outcome: ReviewJoinedOutcome) -> JsonValue {
+  json_object(members: concat(
+    [
+      json_kv(key: "schema", value: json_string(s: review_joined_outcome_schema)),
+      json_kv(key: "outcome", value: json_string(s: review_joined_outcome_key(outcome: outcome))),
+      json_kv(key: "node", value: json_string(s: review_joined_coordinate(outcome: outcome).node_id)),
+      json_kv(key: "attempt_key", value: json_string(s: review_joined_coordinate(outcome: outcome).attempt_key)),
+      json_kv(key: "criterion_key", value: json_string(s: review_joined_coordinate(outcome: outcome).criterion_key)),
+      json_kv(key: "head_sha", value: json_string(s: review_joined_coordinate(outcome: outcome).head_sha)),
+    ],
+    match outcome {
+      ReviewOutcomeJoined { invocation_id, verdict, result, end, exit_entry } => [
+        json_kv(key: "invocation_id", value: json_string(s: invocation_id as String)),
+        json_kv(key: "verdict", value: json_string(s: review_verdict_key(v: verdict))),
+        json_kv(key: "verdict_detail", value: json_string(s: review_verdict_detail(v: verdict))),
+        json_kv(key: "service_result", value: json_string(s: service_result_wire_label(result: result))),
+        json_kv(key: "end", value: json_string(s: review_joined_end_text(end: end))),
+        json_kv(key: "exit_entry", value: json_string(s: exit_entry)),
+      ]
+      ReviewOutcomeNoVerdict { invocation_id, cause } => [
+        json_kv(key: "invocation_id", value: json_string(s: invocation_id as String)),
+        json_kv(key: "verdict", value: json_null()),
+        json_kv(key: "cause", value: json_string(s: review_receipt_refusal_text(refusal: cause.receipt))),
+        json_kv(key: "service_result", value: json_string(s: service_result_wire_label(result: cause.result))),
+        json_kv(key: "end", value: json_string(s: review_joined_end_text(end: cause.end))),
+        json_kv(key: "exit_entry", value: json_string(s: cause.exit_entry)),
+      ]
+      ReviewOutcomeInvocationDiffers { verdict_invocation, exit_invocation } => [
+        json_kv(key: "verdict", value: json_null()),
+        json_kv(key: "verdict_invocation", value: json_string(s: verdict_invocation as String)),
+        json_kv(key: "exit_invocation", value: json_string(s: exit_invocation as String)),
+      ]
+      ReviewOutcomeEndUnobserved { verdict, claimed_invocation, reason } => [
+        json_kv(key: "verdict", value: json_string(s: review_verdict_key(v: verdict))),
+        json_kv(key: "verdict_detail", value: json_string(s: review_verdict_detail(v: verdict))),
+        json_kv(key: "claimed_invocation", value: json_string(s: claimed_invocation as String)),
+        json_kv(key: "corroborated_by_exit_record", value: json_bool(b: false)),
+        json_kv(key: "reason", value: json_string(s: reason)),
+      ]
+      ReviewOutcomeNothingToJoin { reason } => [
+        json_kv(key: "verdict", value: json_null()),
+        json_kv(key: "reason", value: json_string(s: reason)),
+      ]
+    },
+  ))
+}
+
+fn review_joined_coordinate(outcome: ReviewJoinedOutcome) -> ReviewLaunchCoordinate {
+  match outcome {
+    ReviewOutcomeJoined { coordinate } => coordinate
+    ReviewOutcomeNoVerdict { coordinate } => coordinate
+    ReviewOutcomeInvocationDiffers { coordinate } => coordinate
+    ReviewOutcomeEndUnobserved { coordinate } => coordinate
+    ReviewOutcomeNothingToJoin { coordinate } => coordinate
+  }
+}
+
+fn review_verdict_shape_text() -> String {
+  join([
+    "{\"schema\": \"", review_verdict_schema, "\", \"verdict\": \"approve\" | \"request_changes\" | \"cannot_judge\", ",
+    "\"summary\": \"<one sentence, required for approve>\", ",
+    "\"reasons\": [{\"path\": \"<file>\", \"reason\": \"<what is wrong or missing>\"}] (required and non-empty for request_changes), ",
+    "\"reason\": \"<which fact could not be established>\" (required for cannot_judge), ",
+    "\"", review_verdict_invocation_member, "\": \"<the 32-hex $INVOCATION_ID named in your instructions>\"}",
+  ], "")
+}
+
+fn review_verdict_invocation_instruction(invocation: SystemdInvocationId?) -> String {
+  match invocation {
+    Present { value: id } => join([
+      "Include the member \"", review_verdict_invocation_member, "\": \"", id as String,
+      "\" in your verdict file, exactly as spelled here. It is the invocation identity the service manager gave the unit running you; the host joins your verdict to that unit's process-exit record by it, and without it your verdict is not admitted to that launch.\n",
+    ], "")
+    Absent => join([
+      "Your environment names no $INVOCATION_ID, so omit the \"", review_verdict_invocation_member,
+      "\" member from your verdict file entirely. Do not invent a value: a verdict that names an invocation it did not run under is read as no verdict at all.\n",
+    ], "")
+  }
+}
+
+
 type CriterionReviewEvidence {
   criterion_key: String
   source: ReviewReceiptSource
   process: WorkerProcessEvidence
 }
 
-// THE RECONCILIATION IS A FOLD WITH A DOMINANCE ORDER, NOT A VOTE. Reviews of different criteria are
-// expected to disagree -- the goal reviewer approves while the fail-closed reviewer requests changes
-// -- and that is not a conflict to resolve but the reason they were separated: each answer keeps its
-// criterion's name. The aggregate rule: any changes-requested fails the segment and carries every
-// requesting criterion's reasons; else any cannot-judge, undecodable or unreadable verdict, or an
-// unobserved reviewer, refuses it (a criterion nobody could judge is not an approval); else any criterion
-// still without a verdict leaves it active if its reviewer runs and pending if not -- a reviewer that
-// ended without a verdict waits for them; else such an ending refuses it; only all-approved completes.
 type CriterionStanding
   = CriterionApproved { key: String, summary: String }
   | CriterionChangesRequested { key: String, reasons: List<ReviewReason> }
@@ -266,8 +565,6 @@ fn standing_is_running(s: CriterionStanding) -> Bool {
     CriterionAwaitingReviewer { key: _ } => false
   }
 }
-// A criterion that has not yet reached a terminal standing: its reviewer runs, or it has not been launched
-// (the round's cohort admission left it waiting). Its outcome is still to come.
 fn standing_is_unfinished(s: CriterionStanding) -> Bool {
   match s {
     CriterionApproved { key: _, summary: _ } => false
@@ -297,18 +594,6 @@ fn standing_blocks(s: CriterionStanding) -> Bool {
   }
 }
 
-// A criterion whose reviewer ENDED without ever writing a verdict -- the environment signature the
-// refused-review route turns on. A reviewer exited non-zero or was signalled without producing a
-// verdict; a reviewer still running, awaiting, unobserved, or one that wrote any verdict (approve,
-// changes, cannot-judge, undecodable, unreadable) is NOT this. It is the review's analogue of a
-// verification receipt refused for an infrastructure cause. THE ENDINGS THAT QUALIFY, named: an OOM-kill
-// or any other signal; a reviewer that exited without ever writing its verdict file; and the reviewer's
-// request-pending exit -- the reviewer exiting because the model-pool front answered 429/502/503, which
-// is pool capacity, never the candidate (srv1 shell-dag-codex-app-server-trip-script, 4c6bd8a69473254f
-// round 2). All of these surface as an exited/signalled standing with no verdict and are caught here.
-// Whether the request-pending exit should instead WAIT like a worker does (operator direction 2026-10-27
-// "wait indefinitely", gunbc.harness.harness_transport_retry_policy) is a SEPARATE follow-up; for now it
-// is counted as an environment end so the criteria it stranded can be re-run.
 fn standing_ended_without_verdict(s: CriterionStanding) -> Bool {
   match s {
     CriterionReviewerExitedWithoutVerdict { key: _, exit_code: _ } => true
@@ -317,22 +602,6 @@ fn standing_ended_without_verdict(s: CriterionStanding) -> Bool {
   }
 }
 
-// THE REFUSED REVIEW'S CAUSE CLASS, decided EXACTLY as the verification refusal's is -- an
-// environment failure earns a re-run; a refusal that spoke about the candidate does not. The class is
-// Infrastructure when there is at least one criterion, AT LEAST ONE criterion ended without a verdict,
-// and NO criterion produced a substantive objection. "Ended without a verdict" (standing_ended_without_verdict)
-// is the environment signature -- an OOM-kill or any signal, a reviewer that exited without writing its
-// verdict file, or the reviewer's request-pending exit when the model-pool front answered 429/502/503
-// (capacity, never the candidate). An APPROVAL is not an objection: a review where every criterion either
-// approved or died in its environment, and NONE requested changes / could not judge on the candidate's
-// merits, said nothing about the work -- so the re-run is owed and the recorded approvals carry forward
-// (see belt_review_carried_approval: the re-run re-launches only the criteria that have no verdict).
-// This is the #16401 follow-up: #16401 required EVERY criterion to have died, so an attempt with 2
-// approvals and 15 OOM-kills (srv1 v1-interpreter-primitive-dispatch-authority, 1c7eac6839e69d42 r1) read
-// as "refused about the candidate" and was joined forever though nothing objected. fail_closed: any
-// criterion that produced a substantive non-approve verdict, is still running/awaiting, is unobserved, or
-// whose verdict bytes could not be read keeps the operator's disposition -- exactly a candidate refusal.
-// Reuses the verification RefusalCauseClass -- no parallel taxonomy is minted.
 fn review_refusal_cause_class(standings: List<CriterionStanding>) -> RefusalCauseClass {
   if count(standings) > 0 && any(standings, s => standing_ended_without_verdict(s: s)) && count(review_refusal_withholding(standings: standings)) == 0 {
     RefusalCauseInfrastructure
@@ -341,9 +610,6 @@ fn review_refusal_cause_class(standings: List<CriterionStanding>) -> RefusalCaus
   }
 }
 
-// THE STANDINGS THAT WITHHOLD THE ENVIRONMENT CLASS: every criterion that neither approved nor ended
-// without a verdict. It is the one partition review_refusal_cause_class turns on, so the reason a re-run
-// is refused (review_rerun_refusal_reason) is read from the same set and cannot name a different cause.
 fn review_refusal_withholding(standings: List<CriterionStanding>) -> List<CriterionStanding> {
   filter(standings, s => !standing_is_approved(s: s) && !standing_ended_without_verdict(s: s))
 }
@@ -360,11 +626,6 @@ fn review_standings_listed(standings: List<CriterionStanding>) -> String {
   join(map(standings, s => criterion_standing_text(s: s)), " · ")
 }
 
-// WHY A REVIEW RE-RUN IS NOT OWED, NAMED FROM THE STANDINGS THAT WITHHOLD THE ENVIRONMENT CLASS -- never a
-// fixed sentence. A reviewer that spoke about the candidate, a verdict or reviewer that could not be read,
-// and a criterion that has not finished are three different facts with three different next actions (the
-// operator decides; the operator inspects; the belt keeps owing the review), and an operator told "a
-// reviewer produced a verdict" when the blocker is an unlaunched criterion is told something false.
 fn review_rerun_refusal_reason(standings: List<CriterionStanding>) -> String {
   let withholding = review_refusal_withholding(standings: standings)
   let spoke = filter(withholding, s => standing_spoke_about_the_candidate(s: s))
@@ -383,16 +644,6 @@ fn review_rerun_refusal_reason(standings: List<CriterionStanding>) -> String {
   }
 }
 
-// THE APPROVALS A RESUMED ROUND CARRIES FORWARD (demand_before_materialization, DESIGN.md). When the
-// environment killed some reviewers and none objected, the re-run re-launches ONLY the criteria that have
-// no verdict; a criterion whose approval is already recorded for this exact head, plan revision and
-// criterion must NOT be re-spent (a reviewer costs ~10 GiB on the standing review population, and the
-// approval is still a true statement about an unchanged candidate). These three pure functions read a
-// criterion's PRIOR-round receipts (newest first, as the belt scans them) and return the first decodable
-// APPROVAL to carry -- and ONLY an approval: a changes-requested, cannot-judge, undecodable or unreadable
-// earlier record is never carried (such a verdict makes the review candidate-refused, so its round never
-// advances in the first place). The wet belt side (belt_review_carried_approval) supplies the list; this
-// is the pure decision, so it is witness-testable without a filesystem.
 fn review_receipt_is_approval(text: String) -> Bool {
   match review_verdict_decode(text: text) {
     ReviewVerdictDecoded { verdict: ReviewApproved { summary: _ } } => true
@@ -412,9 +663,6 @@ fn review_carried_approval(prior_receipts: List<ReviewReceiptSource>) -> ReviewR
     Absent => ReviewReceiptAbsent
   }
 }
-// The round indices strictly BELOW the round being censused, oldest first -- the order does not matter
-// (at most one approval is ever recorded per criterion), only that every earlier round is offered. Bounded
-// by the refused-retry bound, so the recursion is shallow.
 fn review_round_indices_below(round: Int) -> List<Int> {
   if round <= 0 { [] } else { concat(review_round_indices_below(round: round - 1), [round - 1]) }
 }
@@ -424,12 +672,6 @@ type ReviewReconciliation {
   detail: String
 }
 
-// THE WORKER'S FEEDBACK IS THE SAME EVIDENCE RECOMPOSED FOR THE PERSON WHO HAS TO ACT ON IT. The belt
-// reads verdicts per criterion; a worker fixes files, so the findings are grouped by PATH, in the
-// criteria's own order within a path, with identical (criterion, path, reason) rows folded once. Two
-// criteria naming the same path is the recomposition's residual -- the split was not perfectly
-// exclusive there -- and it is counted rather than hidden. Criteria that could not judge are listed
-// so the worker knows what was NOT reviewed; approved criteria are listed by key only.
 type CriterionFinding {
   criterion: String
   reason: String
@@ -473,10 +715,6 @@ fn review_feedback(evidence: List<CriterionReviewEvidence>) -> WorkerFeedback {
   review_feedback_standings(standings: map(evidence, e => criterion_standing(e: e)))
 }
 
-// STREAMING, WITH THE INCOMPLETE SET STATED: feedback is emitted as soon as any criterion requests
-// changes, and it carries the calls that have not reached a terminal observation, so a worker cannot
-// mistake an early report for the complete one (review 5125854144: the first cut dropped running and
-// awaiting calls from the smoothed message).
 fn review_feedback_standings(standings: List<CriterionStanding>) -> WorkerFeedback {
   let must_fix = fold(standings, init: [], f: (acc, s) => match s {
     CriterionChangesRequested { key, reasons } => fold(reasons, init: acc, f: (acc2, r) => feedback_add(acc: acc2, criterion: key, r: r))
@@ -556,23 +794,6 @@ fn review_reconcile(evidence: List<CriterionReviewEvidence>) -> ReviewReconcilia
   review_reconcile_standings(standings: map(evidence, e => criterion_standing(e: e)))
 }
 
-// THE FOLD OVER STANDINGS. The denominator is whatever standings the caller hands in; the plan-bound
-// join in gunbc.roadmap.roadmap_review_function is what makes that denominator exactly the plan's calls
-// (missing calls arrive here as CriterionAwaitingReviewer, never dropped), so production reaches this
-// fold only through that join. The evidence form above is kept for the goal audit's roster of one.
-//
-// A REVIEWER THAT ENDED WITHOUT A VERDICT DOES NOT SETTLE A REVIEW WHOSE OTHER CRITERIA HAVE NOT YET ENDED.
-// Refused is a settled state: the review obligation stops (roadmap_belt_obligation belt_segment_unsettled),
-// so no later sweep launches the criteria the round's cohort admission left WAITING, and the refusal is
-// classified over standings that never finished. An environment end alone decides nothing about the
-// refusal's class -- whether the review is re-runnable (review_refusal_cause_class) turns on what the
-// remaining criteria do -- so while any criterion is still running or awaiting its reviewer, a review
-// whose only blocks are environment ends stays Active/Pending and the belt keeps owing it. A block that
-// is NOT an environment end (cannot-judge, an undecodable or unreadable verdict, an unobserved reviewer)
-// already decides the class, so it refuses at once as before. srv1 lab
-// roadmap-diagnostic-empty-text-naming-closing-contract a6759d6959e607a4, 2026-12-05: 12 of 19 criteria
-// admitted, 7 reviewers ended at a 504/429 provider front, 5 approved, 7 never launched -- the review
-// refused at the first death, the 7 were never launched, and neither CONTINUE nor review resume could act.
 fn review_reconcile_standings(standings: List<CriterionStanding>) -> ReviewReconciliation {
   let text = join(map(standings, s => criterion_standing_text(s: s)), " · ")
   if count(standings) == 0 {
@@ -598,16 +819,10 @@ fn review_all_approved(evidence: List<CriterionReviewEvidence>) -> Bool {
   count(evidence) > 0 && all(map(evidence, e => criterion_standing(e: e)), s => standing_is_approved(s: s))
 }
 
-// THE BRIEF CARRIES THE PER-CANDIDATE FACTS; THE ROLE'S STANDING FACTS ARE THE SYSTEM PROMPT
-// (gunbc.harness.harness_review_guidance). Goal, boundary and non-goals come from the node; the
-// acceptance command from its execution contract; base and head from the belt's diff window; the
-// verification detail from the belt's receipt for this head; the verdict path from the attempt state.
 fn review_brief(
   criterion: ReviewCriterion,
   node_id: String,
-  headline: String,
   boundary: String,
-  out_of_scope: String,
   red_control: String,
   acceptance_command: String,
   base_sha: String,
@@ -617,9 +832,7 @@ fn review_brief(
   join([
     "Review of node ", node_id, ", on one criterion.\n",
     review_criterion_brief_text(c: criterion),
-    "Goal: ", headline, "\n",
-    "Boundary: ", boundary, "\n",
-    "Out of scope: ", out_of_scope, "\n",
+    "Brief the worker was given (context, not the goal you judge): ", boundary, "\n",
     "What should go red if the change is wrong: ", red_control, "\n",
     "Acceptance command: ", acceptance_command, "\n",
     "Change under review: git diff ", base_sha, "..", head_sha, " (the worktree is at ", head_sha, ")\n",
@@ -628,11 +841,6 @@ fn review_brief(
   ], "")
 }
 
-// THE CONFORMANCE ANSWER, MAPPED TO THE VERDICT WORDS (gunbc.design_argument::conformance). Three answers, two verdict
-// words: a divergence whose reason the change states is ADMITTED and carries the reason as the
-// summary, so only the unstated divergence requests changes. This mapping is the one place the
-// three-valued question meets the two-word verdict; the reviewer's instruction below is rendered
-// from it rather than written beside it.
 type ConformanceAnswer
   = Conforms { summary: String }
   | DivergesStated { reason: String }
@@ -653,8 +861,6 @@ fn review_answer_instruction(a: ReviewAnswerAlgebra) -> String {
   }
 }
 
-// WHERE TO WRITE THE VERDICT IS THE ACTUATION'S FACT, appended by the realization that mints the path,
-// so the semantic call (gunbc.roadmap.roadmap_review_function ReviewCall) carries no path.
 fn review_verdict_instruction(verdict_path: String) -> String {
   join(["Write your verdict to ", verdict_path, " in the shape given in your instructions.\n"], "")
 }

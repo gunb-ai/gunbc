@@ -2,6 +2,7 @@ module test.claim.approval_apns_publish_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, NonEmptyStr, String, Int, List }
+import std.delivery { Answered, settled_by_answer }
 import std.algebra { length }
 import std.optional { Absent, Present }
 import extdeps.tools.openssl { openssl_signature_of, OpensslSigned, OpensslSignRefused }
@@ -21,18 +22,11 @@ import gunbc.auth.approval_device_redemption { push_outcome_of_apns, PushRegistr
 import gunbc.auth.approval_apns_publish {
   approval_apns_provider, CachedProviderToken, cached_provider_token_text, parse_cached_provider_token, provider_token_reusable,
   approval_push_request, approval_request_push_notice, new_device_push_notice, ApprovalPushRequestReady, ApprovalPushRequestRefused, apns_curl_config, apns_rest_result_of,
-  DeviceNotificationAttempted, DevicePushSent, DevicePushNotSent, device_notification_sentence,
+  DeviceNotificationAttempted, DevicePushDelivered, DevicePushPreconditionRefused, device_notification_sentence,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// ── ES256: openssl's DER read to the JWS R || S ──────────────────────────────────────────────
-// THE FIXTURE IS A REAL PRODUCER'S OUTPUT: `printf x7 | openssl dgst -sha256 -sign <P-256 key> -hex`
-// under OpenSSL 3.5.7, exactly the argv extdeps.tools.openssl SignSha256Hex runs, label and all. It
-// is the inhabitance pairing for the supplied signature below: openssl prints this shape, and the
-// conversion reads THIS shape. Its r has a 31-octet magnitude (DER 0x00 0x94 ...: the 0x00 is the
-// sign byte) and its s a 32-octet one behind a sign byte, so both a left pad and a sign-byte strip
-// are exercised; dropping either goes red. The expected R || S was computed outside this tree.
 data openssl_ec_stdout: String = "SHA2-256(stdin)= 3045022000940176ac9a1806dc894b1ac246bb282a18ca7428061479fd20e00c6807b4ec022100e4d1302f56bf2f33280ca10a4c82dcfbba5e17d6da3e9e52f137efc371944ba2"
 
 data openssl_ec_der: List<Int> = [48, 69, 2, 32, 0, 148, 1, 118, 172, 154, 24, 6, 220, 137, 75, 26, 194, 70, 187, 40, 42, 24, 202, 116, 40, 6, 20, 121, 253, 32, 224, 12, 104, 7, 180, 236, 2, 33, 0, 228, 209, 48, 47, 86, 191, 47, 51, 40, 12, 161, 10, 76, 130, 220, 251, 186, 94, 23, 214, 218, 62, 158, 82, 241, 55, 239, 195, 113, 148, 75, 162]
@@ -51,17 +45,11 @@ test fn openssl_prints_the_ec_signature_as_der_and_es256_reads_it_to_r_s() -> Bo
   }
 }
 
-// RS256 passes openssl's octets through untouched; ES256 refuses octets that are not a DER
-// ECDSA-Sig-Value -- an RSA key filed under ES256 lands here, by name.
 test fn rs256_passes_through_and_es256_refuses_what_is_not_der() -> Bool {
   match jws_signature_of_openssl(alg: JwsRs256, octets: [1, 2, 3]) { JwsSigned { signature: s } => s == [1, 2, 3]  JwsSignRefused { detail: _ } => false }
     && match jws_signature_of_openssl(alg: JwsEs256, octets: [1, 2, 3]) { JwsSignRefused { detail: d } => contains(d, "not a DER ECDSA-Sig-Value")  JwsSigned { signature: _ } => false }
 }
 
-// ── The provider token ───────────────────────────────────────────────────────────────────────
-// Goldens are base64url of {"alg":"ES256","kid":"FTXPF2UJ65","typ":"JWT"} and {"alg":"RS256","typ":"JWT"},
-// computed outside this tree. The RS256 one is the header the GitHub App mint has always printed:
-// generalizing the header must not move it.
 data es256_header_b64url: String = "eyJhbGciOiJFUzI1NiIsImtpZCI6IkZUWFBGMlVKNjUiLCJ0eXAiOiJKV1QifQ"
 data rs256_header_b64url: String = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9"
 
@@ -88,8 +76,6 @@ fn token_at(issued_at: Int, key_id: String) -> CachedProviderToken {
   }
 }
 
-// THE WINDOW IS 3600 - 1200 = 2400 SECONDS (Apple's two rows): reused at 2399, re-minted at 2400; a
-// token from the future (a clock stepped back) or from another key is never reused.
 test fn a_cached_token_is_reused_inside_the_window_and_only_for_its_own_key() -> Bool {
   let now = 1761379200
   provider_token_reusable(t: token_at(issued_at: now, key_id: "FTXPF2UJ65"), provider: approval_apns_provider, now: now)
@@ -109,11 +95,8 @@ test fn the_cached_token_record_round_trips_and_refuses_a_foreign_record() -> Bo
     && match parse_cached_provider_token(text: "gunbc.apns-provider-token.v1\n-5\nk\ni\nj") { Absent => true  Present { value: _ } => false }
 }
 
-// ── The request ──────────────────────────────────────────────────────────────────────────────
 data dev_registration_token: String = "a1b2c3d4"
 
-// The approval request rings and is time-sensitive (operator ruling 2026-11-14): a silent, active push
-// was being missed while a run waited on its tap.
 test fn the_payload_is_the_generic_alert_and_the_escalation_locator() -> Bool {
   match approval_push_request(registration: ApnsRegistration { environment: ApnsDevelopment, topic: "ai.gunb.approve", token: "a1b2c3d4" }, notice: approval_request_push_notice(escalation_id: "esc-1")) {
     ApprovalPushRequestRefused { detail: _ } => false
@@ -122,17 +105,11 @@ test fn the_payload_is_the_generic_alert_and_the_escalation_locator() -> Bool {
   }
 }
 
-// A topic other than this app's bundle and an FCM registration are each refused before anything is
-// sent.
 test fn a_foreign_topic_and_an_fcm_registration_are_refused() -> Bool {
   match approval_push_request(registration: ApnsRegistration { environment: ApnsProduction, topic: "ai.gunb.other", token: "t" }, notice: approval_request_push_notice(escalation_id: "esc-1")) { ApprovalPushRequestRefused { detail: d } => contains(d as String, "not this app's bundle")  ApprovalPushRequestReady { request: _ } => false }
     && match approval_push_request(registration: FcmRegistration { project: "p" as FcmProjectId, token: "t" as FcmRegistrationToken }, notice: approval_request_push_notice(escalation_id: "esc-1")) { ApprovalPushRequestRefused { detail: d } => contains(d as String, "FCM")  ApprovalPushRequestReady { request: _ } => false }
 }
 
-// A LOCATOR LONGER THAN APPLE'S COLLAPSE-ID CAP IS STILL SENT. The printer hold-release request of
-// 2026-11-05 (85 bytes) was refused here before the collapse id became the locator's digest, so the
-// phone never heard of it and it expired unseen. Its collapse id is the 64-hex SHA-256 of the
-// locator, within the cap, and the custom key still carries the whole locator the app looks up.
 test fn an_escalation_id_longer_than_the_collapse_cap_is_sent_under_its_digest() -> Bool {
   let id = "printer-hold-release-1da7537d1755441a3bc0397a08aa31925c05c171df4d5eaad6dc9b4b09d215a2"
   match approval_push_request(registration: ApnsRegistration { environment: ApnsDevelopment, topic: "ai.gunb.approve", token: "a1b2c3d4" }, notice: approval_request_push_notice(escalation_id: id as NonEmptyStr)) {
@@ -144,8 +121,6 @@ test fn an_escalation_id_longer_than_the_collapse_cap_is_sent_under_its_digest()
   }
 }
 
-// APPLE'S CAP IS JUDGED IN ONE PLACE (extdeps.apple.apns apns_collapse_id): 64 bytes fits, 65 has no
-// collapse id.
 test fn the_collapse_id_constructor_admits_64_bytes_and_refuses_65() -> Bool {
   let at_cap = "0123456789012345678901234567890123456789012345678901234567890123"
   let over = "01234567890123456789012345678901234567890123456789012345678901234"
@@ -153,8 +128,6 @@ test fn the_collapse_id_constructor_admits_64_bytes_and_refuses_65() -> Bool {
     && match apns_collapse_id(value: over as NonEmptyStr) { Absent => true  Present { value: _ } => false }
 }
 
-// THE CONFIG ON STDIN: the sandbox host for a development token, HTTP/2, the bearer as a header line
-// (never argv), and a body whose quotes are escaped so curl reads the JSON back unchanged.
 test fn the_curl_config_carries_the_host_the_bearer_and_the_escaped_body() -> Bool {
   match approval_push_request(registration: ApnsRegistration { environment: ApnsDevelopment, topic: "ai.gunb.approve", token: "a1b2c3d4" }, notice: approval_request_push_notice(escalation_id: "esc-1")) {
     ApprovalPushRequestRefused { detail: _ } => false
@@ -170,10 +143,6 @@ test fn the_curl_config_carries_the_host_the_bearer_and_the_escaped_body() -> Bo
   }
 }
 
-// ── The answer ───────────────────────────────────────────────────────────────────────────────
-// curl's dumped head, body and trailing status line, as `--dump-header - --write-out "\n%{http_code}"`
-// prints them, folded through extdeps.apple.apns apns_send_outcome_of. A 410 is the registration fact
-// (the token is dead), not a retryable refusal; a 200 with no apns-id is undecodable, never accepted.
 test fn curls_answer_folds_to_apples_outcomes() -> Bool {
   let accepted = apns_send_outcome_of(rest: apns_rest_result_of(exit_code: 0, stdout: "HTTP/2 200\napns-id: 7d2b0c1e-0000-4000-8000-000000000001\n\n\n200", stderr: ""))
   let no_id = apns_send_outcome_of(rest: apns_rest_result_of(exit_code: 0, stdout: "HTTP/2 200\n\n\n200", stderr: ""))
@@ -182,16 +151,15 @@ test fn curls_answer_folds_to_apples_outcomes() -> Bool {
   match accepted { ApnsAccepted { apns_id: i } => (i as String) == "7d2b0c1e-0000-4000-8000-000000000001"  _ => false }
     && match no_id { ApnsUndecodable { status: s, cause: c } => s == 200 && contains(c, "no apns-id header")  _ => false }
     && match gone { ApnsRefused { status: s, class: ApnsTokenUnregistered, reason: r } => s == 410 && r == "Unregistered"  _ => false }
-    && match push_outcome_of_apns(o: gone) { PushRegistrationInvalid { provider: ProviderApns, detail: d } => d == "Unregistered"  _ => false }
+    && match push_outcome_of_apns(o: gone) { Answered { answer: PushRegistrationInvalid { provider: ProviderApns, detail: d }, running: _ } => d == "Unregistered"  _ => false }
     && match unreached { ApnsUnreached { cause: c } => contains(c, "curl exit 6")  _ => false }
 }
 
-// A PARTIAL DELIVERY IS SAID TO BE PARTIAL.
 test fn the_sentence_counts_accepted_devices_out_of_attempted() -> Bool {
   let n = DeviceNotificationAttempted {
     outcomes: [
-      DevicePushSent { enrollment_id: "genr-a", outcome: PushProviderAccepted { provider: ProviderApns, receipt: "id-a" } },
-      DevicePushSent { enrollment_id: "genr-b", outcome: PushProviderRefused { provider: ProviderApns, status: 403, detail: "InvalidProviderToken", retryable: false } },
+      DevicePushDelivered { enrollment_id: "genr-a", delivery: settled_by_answer(answer: PushProviderAccepted { provider: ProviderApns, receipt: "id-a" }) },
+      DevicePushDelivered { enrollment_id: "genr-b", delivery: settled_by_answer(answer: PushProviderRefused { provider: ProviderApns, status: 403, detail: "InvalidProviderToken", retryable: false }) },
     ],
     unregistered: ["genr-c" as NonEmptyStr],
     unreadable: [],
@@ -200,8 +168,6 @@ test fn the_sentence_counts_accepted_devices_out_of_attempted() -> Bool {
   contains(s, "1/2 accepted") && contains(s, "genr-b: refused 403 InvalidProviderToken") && contains(s, "1 enrolled device(s) without a registration")
 }
 
-// THE NEW-DEVICE NOTICE IS GENERIC TOO: Apple sees every alert, so it names neither the account nor
-// the key; its locator is the new enrolment, whose digest is its collapse id.
 test fn the_new_device_notice_is_generic_and_keyed_by_the_enrolment() -> Bool {
   match approval_push_request(registration: ApnsRegistration { environment: ApnsDevelopment, topic: "ai.gunb.approve", token: "a1b2c3d4" }, notice: new_device_push_notice(enrollment_id: "genr-new")) {
     ApprovalPushRequestRefused { detail: _ } => false
@@ -213,8 +179,6 @@ test fn the_new_device_notice_is_generic_and_keyed_by_the_enrolment() -> Bool {
   }
 }
 
-// ABSENT AND EMPTY ARE TWO WIRE FACTS (review 86055): an Absent subtitle or category sends no key,
-// and a Present one sends exactly its value. The golden above is the Absent half; this is the other.
 test fn a_present_subtitle_and_category_are_sent_and_absent_ones_are_not() -> Bool {
   let present = ApnsRequest {
     environment: ApnsDevelopment,

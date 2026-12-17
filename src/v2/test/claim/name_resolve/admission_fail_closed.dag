@@ -75,15 +75,6 @@ fn fc_qn(seg: Symbol) -> QualifiedName {
   Cons { head: seg, tail: Empty }
 }
 
-// These fixtures pass module roots to validate_module_roots / resolve_with_admission, which since
-// BL-1 take FreeMonoid<NormalizedTree>. They therefore admit each synthetic root through the real
-// door rather than casting past it -- a fixture that reached the sealed carrier without admission
-// would be the wrapper-payload conflation the receipt in
-// docs/plans/hollow-alias-construction-wall.md section 8.2 records, planted in the witness
-// population. Admission is threaded as an Outcome and its refusal arm FAILS the witness: a fixture
-// that cannot be admitted is a broken fixture, and reporting that as a passing verdict is the
-// fabrication these witnesses exist to catch.
-
 fn fc_with_roots(
   o: Outcome<FreeMonoid<NormalizedTree>>,
   f: fn(FreeMonoid<NormalizedTree>) -> Bool
@@ -407,9 +398,6 @@ test fn shared_context_malformed_root_refusal_preserves_every_diagnostic_for_eac
   })
 }
 
-// The export-provider fixtures contain an unbound service marker under the empty
-// prelude. They are valid import targets, not independently resolvable subjects.
-// Both subjects below resolve the provider's exported binding through admission.
 fn fc_shared_subject_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
   bind_outcome(o: fc_admitted(n: fc_dual_import_subject_root(
     seg: ^fc_subject_a_seg,
@@ -475,11 +463,6 @@ test fn shared_context_resolves_two_subjects_and_preserves_missing_subject_locat
   })
 }
 
-// ── THE MODULE NAMESPACE PROVIDER: at most once per context, refusals stored, no silent reuse ──
-// (v2.compiler.name_resolve ResolutionContext namespaces; docs/plans/declaration-body-resolution-provider.md
-// P1, control C5). Every claim threads the context a resolution returns into the next one, which is
-// the discipline the native loops follow.
-
 fn fc_provider_context(roots: FreeMonoid<NormalizedTree>) -> Outcome<ResolutionContext> {
   resolution_context(
     lm: dag_language_model_surface_empty_prelude(),
@@ -504,10 +487,6 @@ fn fc_namespaces_built(context: Outcome<ResolutionContext>) -> Int {
   }
 }
 
-// AT MOST ONCE: subject a, then a again, then b, over one threaded context, builds two namespaces --
-// the second demand for a is served the stored value. RED if a demand for a module already in the
-// provider builds again (three), which is the rebuild this provider exists to remove; and the served
-// resolution is the same tree the first one produced.
 test fn namespace_provider_builds_each_module_at_most_once_per_context() -> Bool {
   fc_with_roots(o: fc_shared_subject_roots(), f: fn(roots) {
     let first = resolve_in_context(context: fc_provider_context(roots: roots), admission: fc_provider_admission(seg: ^fc_subject_a_seg))
@@ -527,9 +506,6 @@ test fn namespace_provider_builds_each_module_at_most_once_per_context() -> Bool
   })
 }
 
-// A DEMAND UNDER A DIFFERENT ADMISSION REFUSES, located at the subject, and neither serves nor
-// overwrites the stored namespace: the same subject asked with no imports after being produced with
-// one import is a different input, so the provider's key would be incomplete if it answered.
 test fn namespace_provider_refuses_a_demand_whose_admission_differs() -> Bool {
   fc_with_roots(o: fc_shared_subject_roots(), f: fn(roots) {
     let first = resolve_in_context(context: fc_provider_context(roots: roots), admission: fc_provider_admission(seg: ^fc_subject_a_seg))
@@ -545,8 +521,6 @@ test fn namespace_provider_refuses_a_demand_whose_admission_differs() -> Bool {
   })
 }
 
-// A MODULE OUTSIDE THE INGEST REFUSES AT THE PROVIDER, and the refusal is stored like any other
-// production: a second demand is served it without a second build.
 test fn namespace_provider_refuses_a_module_outside_the_ingest_once() -> Bool {
   fc_with_roots(o: fc_shared_subject_roots(), f: fn(roots) {
     let missing = Admission { subject: ResolutionSubject { name: fc_qn(seg: ^fc_missing_seg) }, imports: Empty }
@@ -560,8 +534,6 @@ test fn namespace_provider_refuses_a_module_outside_the_ingest_once() -> Bool {
   })
 }
 
-// The validated index must return the same normalized tree and missing-name diagnostics
-// as the general scan. Duplicate populations remain refused before that index exists.
 test fn validated_subject_index_matches_general_lookup() -> Bool {
   fc_with_roots(o: fc_shared_subject_roots(), f: fn(roots) {
     match validate_module_roots(roots: roots) {
@@ -591,17 +563,10 @@ test fn validated_subject_index_matches_general_lookup() -> Bool {
   })
 }
 
-// THE SUBJECT REACHES THE SEMANTIC GRAPH WITH ITS OCCURRENCES INTACT. NormalizedTree.root is a value,
-// so `==` over the roots compares structure; whether validation handed back the SAME authored roots is
-// the occurrence question, asked explicitly.
 fn fc_roots_same_occurrence(a: FreeMonoid<NormalizedTree>, b: FreeMonoid<NormalizedTree>) -> Bool {
   zip_eq(a: a, b: b, eq: fn(x, y) { node_same_occurrence(a: x.root, b: y.root) })
 }
 
-// RED for the occurrence assertion. The shared fixture's roots are synthetic, so on them the occurrence
-// question degrades to structure and cannot discriminate; this one mints its root. Validation must hand
-// back that same occurrence, and a structurally equal root minted separately must fail the assertion that
-// a rebuilt-with-fresh-provenance validator would otherwise pass structurally.
 test fn rebuilt_structurally_equal_root_refuses_the_occurrence_assertion() -> Bool {
   let shape = fc_dual_import_subject_root(seg: ^fc_subject_a_seg, use_sym: ^fc_use_a_sym, imported_decl: ^fc_export_a_sym)
   let authored = Node { kind: shape.kind, children: shape.children, occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 41 } } }
@@ -623,8 +588,6 @@ test fn rebuilt_structurally_equal_root_refuses_the_occurrence_assertion() -> Bo
   }
 }
 
-// Duplicate roots refuse before a validated index can be consumed; the general
-// unvalidated lookup retains its ambiguity refusal for the same requested name.
 test fn keyed_validation_preserves_general_ambiguity_diagnostic() -> Bool {
   fc_with_roots(o: fc_duplicate_roots(), f: fn(roots) {
     match module_root_find(roots: roots, name: fc_qn(seg: ^fc_dup_seg)) {
@@ -650,8 +613,6 @@ fn fc_validation_order_roots(malformed_first: Bool, unequal: Bool) -> Outcome<Fr
   })
 }
 
-// The trailing malformed root must never replace the first duplicate refusal, even
-// when both duplicates contain exactly the same tree.
 test fn keyed_validation_equal_duplicate_precedes_malformed() -> Bool {
   fc_with_roots(o: fc_validation_order_roots(malformed_first: false, unequal: false), f: fn(roots) {
     match validate_module_roots(roots: roots) {
@@ -679,8 +640,6 @@ test fn keyed_validation_malformed_precedes_duplicate() -> Bool {
   })
 }
 
-// AN IMPORT IS A DEPENDENCY EVEN WHEN NOTHING FROM IT IS USED. NamespaceOnlyY used to check only
-// captured alias rows, so a missing module with an empty (or unused) import block was Accepted.
 fn fc_unused_missing_import_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
   bind_outcome(
     o: fc_admitted_importing(
@@ -752,14 +711,6 @@ test fn unused_existing_import_accepts_under_namespace_only() -> Bool {
   })
 }
 
-// ADMISSION READS THE VALIDATED MAP, NEVER THE ROOT LIST. validate_module_roots derives each root's
-// name once; admission must consume that map rather than rescanning every root per import, which
-// re-derived every root's name for every import of every module and made the whole-tree census
-// modules x imports x modules (perf at main 2f87f93d8f: ~90% of the run in module_root_lookup). The
-// fixture discriminates the two readings: its root LIST holds two roots named `found`, so a rescan
-// refuses as a duplicate, while its validated MAP names one root, so a map read admits. Both import
-// paths are held: the ImportScoped export merge (admit_import_entry) and the NamespaceOnlyY existence
-// check (admit_imported_modules).
 test fn admission_reads_the_validated_map_not_the_root_list() -> Bool {
   fc_with_validated(o: bind_outcome(o: fc_admitted(n: fc_module_root(seg: ^fc_found_seg)), f: fn(first) {
     bind_outcome(o: fc_admitted(n: fc_module_root(seg: ^fc_found_seg)), f: fn(second) {
@@ -809,16 +760,6 @@ fn fc_with_validated(o: Outcome<ValidatedModuleRoots>, f: fn(ValidatedModuleRoot
   }
 }
 
-// AN IMPORT REFUSED AT ADMISSION IS LOCATED AT ITS OWN IMPORT LINE. The cross-tree gate's refusals
-// (denied, ambiguous) are minted where the subject's captured import target is in hand, and that
-// target carries the import declaration's authored span; so the refusal names the import, exactly as
-// the module-not-found arm above does, rather than the resolve port's invariant. RED on main: the
-// denial's `at` was invariant_port_locus(resolve_diagnostic_port, resolve_cross_tree_import_denied),
-// which a census reports as FileRefusalAtInvariant though the import's line was known. The subject is
-// a dag-tree module importing a v2-tree one while only the dag tree is active, so the gate's root-set
-// denial is the one refusal reachable (v2.std.cross_tree.resolution cross_tree_edge_decision keeps only the
-// active-root denials; membership is decided at the storage lookup, ruling
-// gunbc.design_ruling cross_tree_admission_is_namespace_membership).
 fn fc_cross_tree_index(subject: SourceRootRef, target: FreeMonoid<SourceRootRef>) -> SourceRootIndex {
   fold_list(
     xs: target,
@@ -877,8 +818,6 @@ test fn cross_tree_ambiguous_import_is_located_at_its_import_line() -> Bool {
   })
 }
 
-// THE POSITIVE CONTROL ON THE SAME FIXTURE: the same dag-to-v2 edge with both trees active is admitted, so the
-// RED above is the gate's root-set verdict and not a fixture that refuses on every route.
 test fn cross_tree_admitted_import_is_accepted_on_the_same_fixture() -> Bool {
   fc_with_roots(o: fc_single_found_root(), f: fn(roots) {
     match fc_cross_tree_admission(roots: roots, index: fc_cross_tree_index(subject: DagTree, target: Cons { head: V2Tree, tail: Empty }), active_roots: fc_both_trees()) {

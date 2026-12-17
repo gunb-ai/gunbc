@@ -44,7 +44,6 @@
 )]
 
 use super::*;
-use im::HashMap;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::io::Write;
@@ -113,29 +112,11 @@ pub(crate) fn witness_exclusion_rows_from_module_source(
 ) -> Vec<WitnessExclusionRowRaw> {
     use crate::v1_std_core::{ExprData, LiteralValue};
 
-    let filename = module_rel_path.to_string();
-    let tokens = crate::v1_compiler_tokenize::tokenize(
-        content.to_string(),
-        filename.clone(),
-        crate::extdeps_languages_dag_syntax::dag_parse_environment(),
-    );
-    let source_index =
-        crate::v1_std_core::build_newline_index(filename.clone(), content.to_string());
-    let mut source_indices = HashMap::new();
-    source_indices.insert(filename.clone(), source_index);
-    let source_indices = std::rc::Rc::new(source_indices);
-    let result = crate::v1_compiler_parse::parse(tokens, source_indices.clone());
-    if let Some(err) = result.error.as_ref() {
-        panic!(
-            "exclusion frontier reader: parse error in {module_rel_path}: {}",
-            crate::v1_std_core::diagnostic_to_message(err.diagnostic.clone())
-        );
-    }
-    let module = result.module.as_ref().unwrap_or_else(|| {
-        panic!("exclusion frontier reader: {module_rel_path} parsed to no module")
-    });
+    let parsed = parse_data_module("exclusion frontier reader", module_rel_path, content)
+        .unwrap_or_else(|message| panic!("{message}"));
+    let source_indices = parsed.source_indices;
     let data_name = WITNESS_EXCLUSION_FRONTIER_DATA_NAME;
-    for item in module.children.iter() {
+    for item in parsed.items.iter() {
         if item.name != data_name
             || item.module_item_kind
                 != crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue
@@ -282,7 +263,6 @@ pub(crate) fn witness_cost_nanosecond_value(
         ctx,
         "nanosecond",
         &[(Some("count".to_string()), v1_interpreter::Value::Int(count))],
-        false,
     )
     .map_err(|e| format!("[witness-row-cost] REFUSED: nanosecond constructor failed: {e}"))
 }
@@ -314,7 +294,6 @@ pub(crate) fn witness_cost_eval_durations(
             (Some("cpu".to_string()), cpu),
             (Some("wall".to_string()), wall),
         ],
-        false,
     )
     .map_err(|e| format!("[witness-row-cost] REFUSED: eval duration constructor failed: {e}"))
 }
@@ -344,18 +323,13 @@ pub(crate) fn witness_cost_string_field(
 /// `std.observation.observation_duration_of`, the same projection every `.dag` consumer uses,
 /// rather than walking the list here. A local walk would be a second copy of the lookup,
 /// including its ambiguity refusal, and the two would drift.
-///
-/// Returns `None` for a clock the producer did not sample, distinguished from a clock it
-/// sampled as zero. `MeasuredUnavailable` carries its cause and this returns `None` rather
-/// than `0`, which is the same `observation_measured_note` discipline the TSV's `unmeasured`
-/// cell keeps: a number that does not exist must not render as a small one.
 pub(crate) fn witness_cost_clock_nanos(
     ctx: &v1_interpreter::InterpContext,
     durations: &v1_interpreter::Value,
     basis_constructor: &str,
 ) -> Result<Option<u128>, String> {
     use v1_interpreter::Value;
-    let basis = v1_interpreter::run_in_context_with_args(ctx, basis_constructor, &[], false)
+    let basis = v1_interpreter::run_in_context_with_args(ctx, basis_constructor, &[])
         .map_err(|e| format!("[witness-row-cost] REFUSED: {basis_constructor} failed: {e}"))?;
     let measured = v1_interpreter::run_in_context_with_args(
         ctx,
@@ -364,7 +338,6 @@ pub(crate) fn witness_cost_clock_nanos(
             (Some("durations".to_string()), durations.clone()),
             (Some("basis".to_string()), basis),
         ],
-        false,
     )
     .map_err(|e| {
         format!(
@@ -406,7 +379,6 @@ pub(crate) fn witness_cost_nanosecond_count(
         ctx,
         "nanosecond_count",
         &[(Some("n".to_string()), value)],
-        false,
     ) {
         Ok(v1_interpreter::Value::Int(n)) if n >= 0 => Ok(n as u128),
         Ok(other) => Err(format!(
@@ -673,6 +645,7 @@ pub(crate) fn witness_execution_outcome_label(outcome: &ClaimOutcome) -> &'stati
         ClaimOutcome::CompletedOverBudget { .. } => "completed_over_budget",
         ClaimOutcome::HostToolUnresolved { .. } => "host_tool_unresolved",
         ClaimOutcome::HostEffectRefused { .. } => "host_effect_refused",
+        ClaimOutcome::CacheNamespaceUnobserved { .. } => "cache_namespace_unobserved",
         // Its own token, not `host_effect_refused`: this is the fixture-row route refusing to
         // compile a fixture, and a receipt that says "the host effect was refused" about a claim
         // that never reached a host effect would be a false specific on the ledger.

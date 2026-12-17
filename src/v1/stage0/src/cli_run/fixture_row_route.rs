@@ -73,6 +73,13 @@ enum ParsedExpectation {
         includes: Vec<String>,
         excludes: Vec<String>,
     },
+    /// THE PRESENCE CONTROL. A clean compile that did NOT emit every named path is a `DidNotHold`
+    /// (the compile answered and the row is wrong), NOT the harness's `ReadPathNotEmitted` refusal
+    /// that `Text` raises on the same absence. This is the arm a claim whose WHOLE obligation is
+    /// "the route renders this body" writes: an unobserved leg counts on neither side and so can
+    /// never be the discriminating red, whereas a dropped render must be a disagreement. The
+    /// emitted-file list is read from the SAME single route compile `Text` uses (no second compile).
+    Paths { paths: Vec<String> },
     /// The compile's blocking diagnostic set is EXACTLY these `(class, subject)` pairs, over the
     /// compile that renders `rendered_path`.
     Refusal {
@@ -114,14 +121,46 @@ enum ParsedExpectation {
     /// `HermeticRenderedManifest` operand, whose fold the runner already reads once in `observe`; the
     /// facts come from that SAME host outcome (no second compile, no re-derived digest — the digests
     /// are plain `String` in the outcome and nonempty by their fixed-width-hex producers). A `Single`
-    /// (measure-armed, render-nothing) operand asked
-    /// for this is refused by name: rendering nothing cannot evidence an emission.
+    /// (measure-armed, render-nothing) operand asked for this is refused by name: rendering nothing
+    /// cannot evidence an emission.
     CompletedEmission,
     /// THE MODULE COUNT, PINNED, over the hermetic host fold: the host's `module_count` compared with
     /// `k` by `cmp` (`Eq` pins "== k" — that the compile processed exactly k modules; `AtLeast` pins
     /// ">= k"). Read from the SAME hermetic host outcome `CompletedEmission` reads, never a second
     /// compile. A `Single` (measure-armed) operand reports no module count and is refused by name.
     ModuleCount { cmp: CensusCmp, k: i64 },
+    /// THE STRUCTURED REGISTRY PROJECTION over the hermetic host fold: the resolved-registry
+    /// signature for `(owner_module, declaration_name)`, compared by `compare`. The exact form pins
+    /// `ordered_parameter_names` for ORDERED EQUALITY; the containment forms pin only whether one
+    /// named parameter is a MEMBER (present / absent) of that list — the faithful port of a witness
+    /// that asserted `resolved_rust_fn_has_parameter` / its negation, which tests membership of one
+    /// parameter and must NOT flip on an incidental parameter added or reordered by an unrelated
+    /// emitter change. This is the one check inexpressible as emitted text: the emitted Rust folds
+    /// params into a rendering (emit_ident/resource transforms), so a text `includes` on the emitted
+    /// file cannot pin the ORDER and MEMBERSHIP of the authored parameter names at registry grain —
+    /// only the registry projection can. It reads `resolved_rust_functions` from the SAME hermetic
+    /// host outcome `CompletedEmission` reads (no second compile). A `Single` (measure-armed) operand
+    /// builds no such projection and is refused by name. When the named `(owner, declaration)` is
+    /// absent that is the harness's, not the subject's: a typed refusal (`ProjectionDeclarationAbsent`),
+    /// never a did-not-hold that would let a mistyped name pass as discriminating — including for the
+    /// `Lacks` form, where an absent row must not green a "lacks parameter" red. A present signature
+    /// whose comparison fails is `DidNotHold` (the subject differs).
+    Projection {
+        owner_module: String,
+        declaration_name: String,
+        compare: ProjectionCompare,
+    },
+}
+
+/// HOW the resolved-registry signature's ordered parameter names are compared, as a CLOSED set: the
+/// exact whole list, or containment of one named parameter (present / absent). Exact is the whole-list
+/// obligation; Contains/Lacks are the faithful `has_parameter` / `!has_parameter` oracles, which pin
+/// only membership of the named parameter so an incidental parameter change cannot flip them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectionCompare {
+    Exact(Vec<String>),
+    Contains(String),
+    Lacks(String),
 }
 
 /// THE CLOSED RELATION between two censuses. Exactly the three the deleted accessors spelled -- no
@@ -152,6 +191,7 @@ enum CensusPairRelation {
         selector: CensusSelector,
         cmp: CensusDeltaCmp,
         k: i64,
+        measure: CensusMeasure,
     },
 }
 
@@ -180,7 +220,27 @@ enum CensusPredicate {
         selector: CensusSelector,
         cmp: CensusCmp,
         k: i64,
+        measure: CensusMeasure,
     },
+    /// `count(sel_a)` compared to `count(sel_b)` over ONE fixture, both selectors summed over the SAME
+    /// observed rows (never a second compile, unlike `row_census_pair`'s double fold). Reuses
+    /// `census_count_sum` and the existing `CensusCmp` (`Eq | AtLeast`); no new comparator. A census
+    /// that could not be taken is the runner's typed `CensusNotRunnable` (gated at the top of
+    /// `run_census_check`), so the row is never satisfied at `0 == 0` when the compile was unrunnable.
+    SelectorCountsEq {
+        sel_a: CensusSelector,
+        cmp: CensusCmp,
+        sel_b: CensusSelector,
+    },
+    /// THE PRIMARY-BLOCKING-CLASS test. The runner's selectors only SUM counts and have no notion of
+    /// row ORDER, so this is the one predicate that reads the census's FIRST blocking row: it holds iff
+    /// the first blocking row (in census order) has `diagnostic_class == expected_class`. It mirrors
+    /// `guarantee_probe_corpus::observation_is_blocking_refusal`, which is `census_primary_observation`
+    /// (first blocking row -> `RefusedTyped`) compared by class -- count is ignored and any number of
+    /// other classes may follow the primary. No blocking row at all -> `DidNotHold` (the seed reads that
+    /// as `AcceptedClean`, which is not a blocking refusal); an unrunnable census is the typed
+    /// `CensusNotRunnable` refused at the top of `run_census_check`.
+    PrimaryBlockingClass { expected_class: String },
 }
 
 /// THE SEVERITY filter a `Count` selector applies, closed: blocking rows only, advisory rows only, or
@@ -212,6 +272,45 @@ enum CensusSelector {
         subject: String,
         severity: Severity,
     },
+    /// COMPLEMENT of `Located`: every row at `severity` whose `(class, subject)` is NOT the given key.
+    /// Combined with `Located { class, subject, severity } >= 1` this expresses "exactly the blocking
+    /// rows are at this key", which needs no cross-selector equality and no literal count.
+    NotLocated {
+        class: String,
+        subject: String,
+        severity: Severity,
+    },
+    /// THE ONE GENERALIZED SELECTION: an independent class filter x an independent subject filter, at a
+    /// severity. Every "count rows by class and/or subject" question the corpus asks is one setting of
+    /// these two axes, so they are not separate variants: `Located` is `Is(c) x Is(s)`, the class-scoped
+    /// complement is `Is(c) x IsNot(s)`, a subject-only blocking wall is `Any x Is(s)`, and a class
+    /// counted anywhere is `Is(c) x Any`. `NotLocated` stays its own variant because it excludes a
+    /// `(class, subject)` PAIR, which is not a conjunction of per-axis filters.
+    Filtered {
+        class_filter: ClassFilter,
+        subject_filter: SubjectFilter,
+        severity: Severity,
+    },
+}
+
+/// THE CLASS AXIS of `CensusSelector::Filtered`: no class filter, or rows of one class.
+#[derive(Clone, Debug, PartialEq)]
+enum ClassFilter {
+    Any,
+    Is(String),
+}
+
+/// THE SUBJECT AXIS of `CensusSelector::Filtered`: no subject filter, rows at one subject, rows at
+/// any subject OTHER than one (the complement form, which is what makes "a row of this class sits
+/// somewhere else" expressible without a second selector or a literal count), or rows whose subject
+/// CONTAINS a phrase. `Contains` matches the census row's SUBJECT field only and never cause text —
+/// the row type carries no cause field, so a phrase cannot leak from a diagnostic message here.
+#[derive(Clone, Debug, PartialEq)]
+enum SubjectFilter {
+    Any,
+    Is(String),
+    IsNot(String),
+    Contains(String),
 }
 
 /// THE COMPARATORS the single-census `Count` uses. Observed sums are non-negative, so the corpus's
@@ -220,6 +319,19 @@ enum CensusSelector {
 enum CensusCmp {
     Eq,
     AtLeast,
+}
+
+/// WHAT A COUNT IS TAKEN OVER: the sum of the selected rows' OCCURRENCE counts (`Occurrences`, the
+/// census fold's `count` field, which groups occurrences per `(class, subject)` row), or the NUMBER OF
+/// SELECTED ROWS (`Rows`). The seed route counted both: a fold summing row counts and a filtered-row
+/// cardinality `count(census_blocking_rows(...))`. The two measures agree at `Eq 0` and `AtLeast 1` but
+/// diverge at `Eq k` (k >= 1), at deltas and at cross-fixture row equality, so the axis is spelled
+/// explicitly at every `row_count`/`CountDelta` call site in the corpus -- there is no silent default,
+/// and a missing measure is a parse refusal, never a widening.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum CensusMeasure {
+    Occurrences,
+    Rows,
 }
 
 struct ParsedCheck {
@@ -342,7 +454,12 @@ fn parse_census_pair_relation(
                     }
                     None => return Err("field `k` is absent".to_string()),
                 };
-                Ok(CensusPairRelation::CountDelta { selector, cmp, k })
+                Ok(CensusPairRelation::CountDelta {
+                    selector,
+                    cmp,
+                    k,
+                    measure: parse_census_measure(ctx, relation_fields)?,
+                })
             }
             other => Err(format!(
                 "`CensusPairRelation` variant `{other}` is not one the runner realizes"
@@ -421,7 +538,28 @@ fn parse_census_predicate(
                     }
                     None => return Err("field `k` is absent".to_string()),
                 };
-                Ok(CensusPredicate::Count { selector, cmp, k })
+                Ok(CensusPredicate::Count {
+                    selector,
+                    cmp,
+                    k,
+                    measure: parse_census_measure(ctx, fields)?,
+                })
+            }
+            "SelectorCountsEq" => {
+                let sel_a_value = ctx
+                    .field(fields, "selector_a")
+                    .ok_or_else(|| "`selector_a` is absent".to_string())?;
+                let sel_a = parse_census_selector(ctx, sel_a_value)?;
+                let cmp = parse_census_cmp(ctx, fields)?;
+                let sel_b_value = ctx
+                    .field(fields, "selector_b")
+                    .ok_or_else(|| "`selector_b` is absent".to_string())?;
+                let sel_b = parse_census_selector(ctx, sel_b_value)?;
+                Ok(CensusPredicate::SelectorCountsEq { sel_a, cmp, sel_b })
+            }
+            "PrimaryBlockingClass" => {
+                let expected_class = str_field(ctx, fields, "expected_class")?;
+                Ok(CensusPredicate::PrimaryBlockingClass { expected_class })
             }
             other => Err(format!(
                 "`CensusPredicate` variant `{other}` is not one the runner realizes"
@@ -450,6 +588,16 @@ fn parse_census_selector(ctx: &InterpContext, selector: &Value) -> Result<Census
             "Located" => Ok(CensusSelector::Located {
                 class: str_field(ctx, fields, "diagnostic_class")?,
                 subject: str_field(ctx, fields, "subject_name")?,
+                severity: parse_census_severity(ctx, fields)?,
+            }),
+            "NotLocated" => Ok(CensusSelector::NotLocated {
+                class: str_field(ctx, fields, "diagnostic_class")?,
+                subject: str_field(ctx, fields, "subject_name")?,
+                severity: parse_census_severity(ctx, fields)?,
+            }),
+            "Filtered" => Ok(CensusSelector::Filtered {
+                class_filter: parse_class_filter(ctx, fields)?,
+                subject_filter: parse_subject_filter(ctx, fields)?,
                 severity: parse_census_severity(ctx, fields)?,
             }),
             other => Err(format!(
@@ -481,6 +629,97 @@ fn parse_census_severity(
             ctx.format_value(other)
         )),
         None => Err("`severity` is absent".to_string()),
+    }
+}
+
+/// THE CLASS AXIS of `CensusSelector::Filtered`, read from a `ClassFilter` value: `ClassAny`, or
+/// `ClassIs { diagnostic_class }`. An axis that cannot be parsed is a REFUSAL naming the axis -- never
+/// a silent `Any`, because a filter that quietly vanished would report a WIDER census than the claim
+/// asked for and could turn a did-not-hold into a held.
+fn parse_class_filter(
+    ctx: &InterpContext,
+    fields: &[(crate::v1_interpreter::Symbol, Value)],
+) -> Result<ClassFilter, String> {
+    match ctx.field(fields, "class_filter") {
+        Some(Value::Variant {
+            variant_name,
+            fields: inner,
+            ..
+        }) => match ctx.resolve(*variant_name).as_str() {
+            "ClassAny" => Ok(ClassFilter::Any),
+            "ClassIs" => Ok(ClassFilter::Is(str_field(ctx, inner, "diagnostic_class")?)),
+            other => Err(format!(
+                "`ClassFilter` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        Some(other) => Err(format!(
+            "`class_filter` is `{}`, expected a ClassFilter",
+            ctx.format_value(other)
+        )),
+        None => Err("`class_filter` is absent".to_string()),
+    }
+}
+
+/// THE SUBJECT AXIS of `CensusSelector::Filtered`, read from a `SubjectFilter` value: `SubjectAny`,
+/// `SubjectContains { subject_substring }`, `SubjectIs { subject_name }`, or
+/// `SubjectIsNot { subject_name }`. Refuses rather than defaulting,
+/// for the same reason as the class axis.
+fn parse_subject_filter(
+    ctx: &InterpContext,
+    fields: &[(crate::v1_interpreter::Symbol, Value)],
+) -> Result<SubjectFilter, String> {
+    match ctx.field(fields, "subject_filter") {
+        Some(Value::Variant {
+            variant_name,
+            fields: inner,
+            ..
+        }) => match ctx.resolve(*variant_name).as_str() {
+            "SubjectAny" => Ok(SubjectFilter::Any),
+            "SubjectContains" => {
+                let needle = str_field(ctx, inner, "subject_substring")?;
+                if needle.is_empty() {
+                    return Err(
+                        "`SubjectContains` requires a non-empty `subject_substring`: an empty needle matches every subject and silently behaves like `SubjectAny`"
+                            .to_string(),
+                    );
+                }
+                Ok(SubjectFilter::Contains(needle))
+            }
+            "SubjectIs" => Ok(SubjectFilter::Is(str_field(ctx, inner, "subject_name")?)),
+            "SubjectIsNot" => Ok(SubjectFilter::IsNot(str_field(ctx, inner, "subject_name")?)),
+            other => Err(format!(
+                "`SubjectFilter` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        Some(other) => Err(format!(
+            "`subject_filter` is `{}`, expected a SubjectFilter",
+            ctx.format_value(other)
+        )),
+        None => Err("`subject_filter` is absent".to_string()),
+    }
+}
+
+/// THE MEASURE AXIS, required at every `Count`/`CountDelta` parse. There is no default: a row that
+/// omits the measure is refused at the parse boundary, because silently choosing `Occurrences` would
+/// let a rows-counting original port as an occurrence sum and read HELD on a fixture where the two
+/// measures differ.
+fn parse_census_measure(
+    ctx: &InterpContext,
+    fields: &[(crate::v1_interpreter::Symbol, Value)],
+) -> Result<CensusMeasure, String> {
+    match ctx.field(fields, "measure") {
+        Some(Value::Variant { variant_name, .. }) => match ctx.resolve(*variant_name).as_str() {
+            "MeasureOccurrences" => Ok(CensusMeasure::Occurrences),
+            "MeasureRows" => Ok(CensusMeasure::Rows),
+            other => Err(format!(
+                "`CensusMeasure` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        Some(other) => Err(format!(
+            "`measure` is `{}`, expected a CensusMeasure",
+            ctx.format_value(other)
+        )),
+        None => Err("`measure` is absent: the measure is spelled at every call (MeasureOccurrences or MeasureRows), never defaulted".to_string()),
     }
 }
 
@@ -630,6 +869,24 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
                     includes: str_list_field(ctx, expectation_fields, "includes")?,
                     excludes: str_list_field(ctx, expectation_fields, "excludes")?,
                 },
+                "EmittedPathsPresentExpected" => {
+                    let paths = str_list_field(ctx, expectation_fields, "paths")?;
+                    // AN EMPTY PRESENCE SET REFUSES AT PARSE, IT DOES NOT HOLD. `EmittedPathsPresentExpected
+                    // { paths: [] }` asserts "every one of nothing was emitted": it is vacuously `Held` on
+                    // ANY clean compile, so a fixture author who drops the last path (or leaves the list
+                    // empty) gets a green row that observes nothing -- the empty-observation narrow (the
+                    // same reason `run_required_v2_emission` refuses an empty roster). A presence obligation
+                    // must name at least one body, or there is no subject for the row.
+                    if paths.is_empty() {
+                        return Err(
+                            "`EmittedPathsPresentExpected.paths` is empty: a presence obligation that \
+                             names no path holds on any clean compile and observes nothing; name at least \
+                             one emitted path"
+                                .to_string(),
+                        );
+                    }
+                    ParsedExpectation::Paths { paths }
+                }
                 "RefusalExpected" => {
                     let rendered_path = str_field(ctx, expectation_fields, "rendered_path")?;
                     let rows_value = ctx
@@ -670,6 +927,33 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
                     ParsedExpectation::CensusPair { source_b, relation }
                 }
                 "CompletedEmissionExpected" => ParsedExpectation::CompletedEmission,
+                "ResolvedRustFnsExpected" => ParsedExpectation::Projection {
+                    owner_module: str_field(ctx, expectation_fields, "owner_module")?,
+                    declaration_name: str_field(ctx, expectation_fields, "declaration_name")?,
+                    compare: ProjectionCompare::Exact(str_list_field(
+                        ctx,
+                        expectation_fields,
+                        "ordered_parameter_names",
+                    )?),
+                },
+                "ResolvedRustFnContainsExpected" => ParsedExpectation::Projection {
+                    owner_module: str_field(ctx, expectation_fields, "owner_module")?,
+                    declaration_name: str_field(ctx, expectation_fields, "declaration_name")?,
+                    compare: ProjectionCompare::Contains(str_field(
+                        ctx,
+                        expectation_fields,
+                        "parameter_name",
+                    )?),
+                },
+                "ResolvedRustFnLacksExpected" => ParsedExpectation::Projection {
+                    owner_module: str_field(ctx, expectation_fields, "owner_module")?,
+                    declaration_name: str_field(ctx, expectation_fields, "declaration_name")?,
+                    compare: ProjectionCompare::Lacks(str_field(
+                        ctx,
+                        expectation_fields,
+                        "parameter_name",
+                    )?),
+                },
                 "ModuleCountExpected" => {
                     let cmp = parse_census_cmp(ctx, expectation_fields)?;
                     let k = match ctx.field(expectation_fields, "k") {
@@ -936,6 +1220,14 @@ enum CheckPlan {
     /// Text/refusal arm: the readout compiles these fixture bytes itself (the layer-1 readout is not
     /// the census fold and is not memoized).
     Readout { source: String },
+    /// HERMETIC TEXT arm: the `(path, content)` list is `observations[slot].emission.emitted`, the
+    /// SAME host outcome the census and positive control read — the fold rendered every module, so no
+    /// second compile. Planned only for a `Manifest` operand whose text names a path the fold emitted.
+    ReadoutHermetic { slot: usize },
+    /// PROJECTION arm: the resolved-registry signatures are `observations[slot].emission
+    /// .resolved_rust_functions`, read from the SAME hermetic host outcome. Planned only for a
+    /// `Manifest` operand; the measure-armed fold builds no projection.
+    Projection { slot: usize },
 }
 
 /// Intern a census operand by its exact bytes: byte-identical operands get the same slot (one fold),
@@ -1031,6 +1323,13 @@ struct EmissionFacts {
     module_count: i64,
     /// How many files the host fold emitted.
     emitted_files: usize,
+    /// The emitted files as `(path, content)` pairs, in emit order — the SAME bytes the fold rendered
+    /// (`result.files`), retained so a hermetic text check reads them from THIS outcome (no second
+    /// compile). Empty for a refused compile (it emitted nothing).
+    emitted: Vec<(String, String)>,
+    /// The resolved-registry projection the fold built BEFORE emit, for the structured projection
+    /// check (ordered parameter names are inexpressible as emitted text). Empty for a refused compile.
+    resolved_rust_functions: Vec<super::ResolvedRustFnSignature>,
 }
 
 /// ONE OPERAND'S ACQUIRED OBSERVATION: the census (the representation both folds share) plus, for a
@@ -1071,6 +1370,8 @@ fn observe(operand: &FixtureOperand) -> Observation {
             super::MultiModuleCompileFixtureOutcome::CompileCompleted {
                 module_count,
                 emitted_files,
+                emitted_file_contents,
+                resolved_rust_functions,
                 diagnostics,
                 ..
             } => Observation {
@@ -1079,6 +1380,8 @@ fn observe(operand: &FixtureOperand) -> Observation {
                     completed: true,
                     module_count,
                     emitted_files: emitted_files.len(),
+                    emitted: emitted_file_contents,
+                    resolved_rust_functions,
                 }),
             },
             super::MultiModuleCompileFixtureOutcome::CompileRefused {
@@ -1091,6 +1394,8 @@ fn observe(operand: &FixtureOperand) -> Observation {
                     completed: false,
                     module_count,
                     emitted_files: 0,
+                    emitted: Vec::new(),
+                    resolved_rust_functions: Vec::new(),
                 }),
             },
             super::MultiModuleCompileFixtureOutcome::InstrumentRefused { cause } => Observation {
@@ -1160,14 +1465,22 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
                 ParsedExpectation::CompletedEmission => CheckPlan::CompletedEmission {
                     slot: intern_manifest(operands, &paths, &contents, &check.entry),
                 },
+                // HERMETIC MODULE COUNT: the host's module_count read from the SAME hermetic host
+                // outcome as CompletedEmission — no second compile.
                 ParsedExpectation::ModuleCount { .. } => CheckPlan::ModuleCount {
                     slot: intern_manifest(operands, &paths, &contents, &check.entry),
                 },
-                ParsedExpectation::Text { .. } => CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::ManifestArmUnsupported {
-                        module_count: check.modules.len(),
-                        arm: "emitted_text".to_string(),
-                    },
+                // HERMETIC TEXT: read the emitted (path, content) from the SAME host outcome the census
+                // and positive control read — the fold rendered every module, so this is the layer-1
+                // `Text` arm's comparison applied to the manifest's already-rendered bytes. A byte-
+                // identical manifest shares its interned operand with the census/emission arms.
+                ParsedExpectation::Text { .. } => CheckPlan::ReadoutHermetic {
+                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
+                },
+                // HERMETIC PROJECTION: read resolved_rust_functions from the SAME host outcome. Ordered
+                // parameter names are inexpressible as emitted text, which is why this arm exists.
+                ParsedExpectation::Projection { .. } => CheckPlan::Projection {
+                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
                 },
                 ParsedExpectation::Refusal { .. } => CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::ManifestArmUnsupported {
@@ -1185,6 +1498,17 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
                     refusal: FixtureCheckRefusal::ManifestArmUnsupported {
                         module_count: check.modules.len(),
                         arm: "census_pair".to_string(),
+                    },
+                },
+                // THE PRESENCE ARM is authorable on the measure-armed route (the route-compiled
+                // single-module fixture), not on the hermetic manifest fold. The hermetic fold reads
+                // its emission through the projection/completed-emission arms, each of which names
+                // its own obligation; presence is the measure-armed `Text` arm's sibling and is
+                // refused here by name rather than silently rerouted.
+                ParsedExpectation::Paths { .. } => CheckPlan::Refused {
+                    refusal: FixtureCheckRefusal::ManifestArmUnsupported {
+                        module_count: check.modules.len(),
+                        arm: "paths".to_string(),
                     },
                 },
             }
@@ -1236,8 +1560,14 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
                     slot_b: intern_single(operands, source_b),
                 },
                 // The measure-armed fold renders nothing; a completed/emitted/module-count control has
-                // no subject there. Refused by name, never answered from the empty render.
+                // no subject there. Refused by name, never answered from the empty render. The
+                // resolved-registry projection is built by the SAME rendering fold, so a projection over
+                // the non-rendering fold has no subject either — the same hermetic-only reason, named by
+                // the same refusal rather than a near-duplicate variant.
                 ParsedExpectation::CompletedEmission => CheckPlan::Refused {
+                    refusal: FixtureCheckRefusal::PositiveControlNotHermetic,
+                },
+                ParsedExpectation::Projection { .. } => CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::PositiveControlNotHermetic,
                 },
                 ParsedExpectation::ModuleCount { .. } => CheckPlan::Refused {
@@ -1275,6 +1605,27 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
                 "a completed-emission plan pairs with a completed-emission expectation"
             ),
         },
+        CheckPlan::ReadoutHermetic { slot } => match &check.expectation {
+            ParsedExpectation::Text {
+                emitted_file,
+                includes,
+                excludes,
+            } => run_readout_hermetic_check(emitted_file, includes, excludes, &observations[*slot]),
+            _ => unreachable!("a hermetic-readout plan pairs with a text expectation"),
+        },
+        CheckPlan::Projection { slot } => match &check.expectation {
+            ParsedExpectation::Projection {
+                owner_module,
+                declaration_name,
+                compare,
+            } => run_projection_check(
+                owner_module,
+                declaration_name,
+                compare,
+                &observations[*slot],
+            ),
+            _ => unreachable!("a projection plan pairs with a projection expectation"),
+        },
         CheckPlan::ModuleCount { slot } => match &check.expectation {
             ParsedExpectation::ModuleCount { cmp, k } => {
                 run_module_count_check(cmp, *k, &observations[*slot])
@@ -1302,7 +1653,9 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
                 ParsedExpectation::Census { .. }
                 | ParsedExpectation::CensusPair { .. }
                 | ParsedExpectation::CompletedEmission
-                | ParsedExpectation::ModuleCount { .. } => None,
+                | ParsedExpectation::ModuleCount { .. }
+                | ParsedExpectation::Projection { .. }
+                | ParsedExpectation::Paths { .. } => None,
             };
             // THE TEST-ONLY PANIC SEAM. The boundary above is worth nothing if nothing can make this
             // compile unwind, and there is no honest way to manufacture a compiler panic from a fixture -- a
@@ -1412,6 +1765,43 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
                 ),
             }
         }
+        // THE PRESENCE ARM: read the emitted-file list WHOLE from the SAME route compile, and ask
+        // only whether every named path was emitted. A clean compile that omitted one is a
+        // `DidNotHold` -- the compile answered and the row is wrong -- never the `ReadPathNotEmitted`
+        // refusal the text arm raises for a name that may simply be misspelled. A compile that
+        // refused is also `DidNotHold`: it rendered no body, so the obligation "the route renders
+        // this body" is not met; failing closed toward red is correct for a claim whose subject IS the
+        // render, and keeps an unobserved leg from counting on neither side.
+        (ParsedExpectation::Paths { paths }, FixtureCheckReadout::Compiled { files }) => {
+            let missing: Vec<&String> = paths
+                .iter()
+                .filter(|wanted| !files.iter().any(|(path, _)| path == *wanted))
+                .collect();
+            if missing.is_empty() {
+                CheckVerdict::Held {
+                    detail: format!(
+                        "arm=paths_present expected={paths:?} emitted={} file(s)",
+                        files.len()
+                    ),
+                }
+            } else {
+                CheckVerdict::DidNotHold {
+                    detail: format!(
+                        "arm=paths_present missing={missing:?} emitted={} file(s) observed={:?}",
+                        files.len(),
+                        files.iter().map(|(path, _)| path.clone()).collect::<Vec<String>>()
+                    ),
+                }
+            }
+        }
+        (ParsedExpectation::Paths { paths }, FixtureCheckReadout::Refused { rows }) => {
+            CheckVerdict::DidNotHold {
+                detail: format!(
+                    "arm=paths_present expected=clean_compile_emitting={paths:?} refused={:?}",
+                    located_rows(&rows)
+                ),
+            }
+        }
         // UNREACHABLE: the census and completed-emission arms returned via `run_census_check` /
         // `run_completed_emission_check` before the readout was taken (neither calls
         // `compile_fixture_check_readout`), so no `(Census|CensusPair|CompletedEmission, _)` pair reaches
@@ -1420,7 +1810,8 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
         (ParsedExpectation::Census { .. }, _)
         | (ParsedExpectation::CensusPair { .. }, _)
         | (ParsedExpectation::CompletedEmission, _)
-        | (ParsedExpectation::ModuleCount { .. }, _) => {
+        | (ParsedExpectation::ModuleCount { .. }, _)
+        | (ParsedExpectation::Projection { .. }, _) => {
             unreachable!("a census or completed-emission check takes its fold, never the fixture readout")
         }
     }
@@ -1475,7 +1866,12 @@ fn run_census_check(
                 }
             }
         }
-        CensusPredicate::Count { selector, cmp, k } => {
+        CensusPredicate::Count {
+            selector,
+            cmp,
+            k,
+            measure,
+        } => {
             let triples: Vec<CensusRowTriple> = observed_all
                 .iter()
                 .map(|r| {
@@ -1487,13 +1883,66 @@ fn run_census_check(
                     )
                 })
                 .collect();
-            let sum = census_count_sum(selector, &triples);
-            let detail =
-                format!("arm=census count sum={sum} selector={selector:?} cmp={cmp:?} k={k}");
+            let sum = census_count(selector, &triples, *measure);
+            let detail = format!(
+                "arm=census count measure={measure:?} sum={sum} selector={selector:?} cmp={cmp:?} k={k}"
+            );
             if census_count_holds(sum, cmp, *k) {
                 CheckVerdict::Held { detail }
             } else {
                 CheckVerdict::DidNotHold { detail }
+            }
+        }
+        CensusPredicate::SelectorCountsEq { sel_a, cmp, sel_b } => {
+            // Both sums come off the SAME observed rows: one fold, one fixture, two selectors. The
+            // comparator is the existing CensusCmp applied to (sum_a, sum_b) -- Eq means the two
+            // selector counts are equal, AtLeast means sel_a is at least sel_b. A NotRunnable census
+            // was already refused at the top of this fn, so this arm never sees an empty histogram.
+            let triples: Vec<CensusRowTriple> = observed_all
+                .iter()
+                .map(|r| {
+                    (
+                        r.diagnostic_class.clone(),
+                        r.subject_name.clone(),
+                        r.blocking,
+                        r.count,
+                    )
+                })
+                .collect();
+            let sum_a = census_count_sum(sel_a, &triples);
+            let sum_b = census_count_sum(sel_b, &triples);
+            let detail = format!(
+                "arm=census selector_counts_eq sum_a={sum_a} sel_a={sel_a:?} cmp={cmp:?} sum_b={sum_b} sel_b={sel_b:?}"
+            );
+            if census_count_holds(sum_a, cmp, sum_b) {
+                CheckVerdict::Held { detail }
+            } else {
+                CheckVerdict::DidNotHold { detail }
+            }
+        }
+        CensusPredicate::PrimaryBlockingClass { expected_class } => {
+            // The census is read in fold order; the primary is the first row that is blocking. This is
+            // the ONLY census predicate that depends on row order (the selectors only sum). A missing
+            // blocking row is the seed's AcceptedClean -> not a refusal -> DidNotHold; an unrunnable
+            // census was refused at the top of this fn, so we never reach here with no rows to trust.
+            match observed_all.iter().find(|r| r.blocking) {
+                None => CheckVerdict::DidNotHold {
+                    detail: format!(
+                        "arm=census primary_blocking_class expected={expected_class} observed=no_blocking_rows"
+                    ),
+                },
+                Some(first) => {
+                    let held = first.diagnostic_class == *expected_class;
+                    let detail = format!(
+                        "arm=census primary_blocking_class expected={expected_class} first_blocking_class={} subject={}",
+                        first.diagnostic_class, first.subject_name
+                    );
+                    if held {
+                        CheckVerdict::Held { detail }
+                    } else {
+                        CheckVerdict::DidNotHold { detail }
+                    }
+                }
             }
         }
     }
@@ -1531,6 +1980,133 @@ fn run_completed_emission_check(observed: &Observation) -> CheckVerdict {
         facts.completed, facts.module_count, facts.emitted_files
     );
     if facts.completed && blocking == 0 && facts.emitted_files > 0 && facts.module_count > 0 {
+        CheckVerdict::Held { detail }
+    } else {
+        CheckVerdict::DidNotHold { detail }
+    }
+}
+
+/// THE HERMETIC TEXT ARM: the emitted `(path, content)` read from the SAME hermetic host outcome the
+/// census and positive control read (the fold rendered every module), compared with the row's
+/// `includes`/`excludes` exactly as the single-source `Text` arm does — the SAME comparison, different
+/// acquisition. A clean compile whose emitted set lacks the named path is the typed `ReadPathNotEmitted`
+/// (a misspelled path must not pass as a discriminating red), and a measure-armed operand reaching here
+/// (which `plan_check` refuses by name) is the typed `PositiveControlNotHermetic`, never an empty render
+/// read as "the file emitted nothing."
+fn run_readout_hermetic_check(
+    emitted_file: &str,
+    includes: &[String],
+    excludes: &[String],
+    observed: &Observation,
+) -> CheckVerdict {
+    match &observed.census {
+        super::CompileDiagnosticCensus::Observed(_) => {}
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
+                cause: cause.clone(),
+            });
+        }
+    }
+    let Some(facts) = &observed.emission else {
+        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
+    };
+    let Some((_, content)) = facts.emitted.iter().find(|(path, _)| path == emitted_file) else {
+        return CheckVerdict::Refused(FixtureCheckRefusal::ReadPathNotEmitted {
+            read_path: emitted_file.to_string(),
+            emitted: facts.emitted.iter().map(|(p, _)| p.clone()).collect(),
+        });
+    };
+    if emitted_text_matches(content, includes, excludes) {
+        CheckVerdict::Held {
+            detail: String::new(),
+        }
+    } else {
+        let missing: Vec<&String> = includes
+            .iter()
+            .filter(|needle| !content.contains(needle.as_str()))
+            .collect();
+        let present: Vec<&String> = excludes
+            .iter()
+            .filter(|needle| content.contains(needle.as_str()))
+            .collect();
+        CheckVerdict::DidNotHold {
+            detail: format!(
+                "arm=hermetic_text emitted_file={emitted_file} missing_include={missing:?} \
+                 present_exclude={present:?}"
+            ),
+        }
+    }
+}
+
+/// THE STRUCTURED PROJECTION ARM: the resolved-registry signature for `(owner_module,
+/// declaration_name)` read from the SAME hermetic host outcome, its `ordered_parameter_names` compared
+/// for EXACT ORDERED EQUALITY against the row. Ordered parameter names are inexpressible as emitted
+/// text (the Rust emit folds params through `emit_ident`/resource transforms), which is why this arm
+/// reads the registry projection instead of the emitted bytes. An absent `(owner, declaration)` is the
+/// harness's error — the typed `ProjectionDeclarationAbsent` (a mistyped name must not pass as a
+/// discriminating red, the same rule as `ReadPathNotEmitted`); a present signature with different
+/// parameter names is `DidNotHold` (the subject differs from the claim). A measure-armed operand
+/// reaching here (`plan_check` refuses it by name) is `PositiveControlNotHermetic`.
+fn run_projection_check(
+    owner_module: &str,
+    declaration_name: &str,
+    compare: &ProjectionCompare,
+    observed: &Observation,
+) -> CheckVerdict {
+    match &observed.census {
+        super::CompileDiagnosticCensus::Observed(_) => {}
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
+                cause: cause.clone(),
+            });
+        }
+    }
+    let Some(facts) = &observed.emission else {
+        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
+    };
+    let Some(sig) = facts
+        .resolved_rust_functions
+        .iter()
+        .find(|s| s.owner_module == owner_module && s.declaration_name == declaration_name)
+    else {
+        return CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent {
+            owner_module: owner_module.to_string(),
+            declaration_name: declaration_name.to_string(),
+        });
+    };
+    // Fail-closed for ALL three forms is already discharged above: an absent (owner, declaration) is
+    // the typed ProjectionDeclarationAbsent, so `Lacks` never greens on a missing row. Only a PRESENT
+    // signature proceeds to the comparison, where the exact form demands the whole ordered list and
+    // the containment forms demand only membership of the one named parameter.
+    let (detail, holds) = match compare {
+        ProjectionCompare::Exact(expected) => (
+            format!(
+                "arm=projection exact owner={owner_module} declaration={declaration_name} \
+                 observed_params={:?} expected_params={:?}",
+                sig.ordered_parameter_names, expected
+            ),
+            &sig.ordered_parameter_names == expected,
+        ),
+        ProjectionCompare::Contains(parameter) => (
+            format!(
+                "arm=projection contains owner={owner_module} declaration={declaration_name} \
+                 parameter={parameter:?} observed_params={:?} observed_contains={}",
+                sig.ordered_parameter_names,
+                sig.ordered_parameter_names.contains(parameter)
+            ),
+            sig.ordered_parameter_names.contains(parameter),
+        ),
+        ProjectionCompare::Lacks(parameter) => (
+            format!(
+                "arm=projection lacks owner={owner_module} declaration={declaration_name} \
+                 parameter={parameter:?} observed_params={:?} observed_contains={}",
+                sig.ordered_parameter_names,
+                sig.ordered_parameter_names.contains(parameter)
+            ),
+            !sig.ordered_parameter_names.contains(parameter),
+        ),
+    };
+    if holds {
         CheckVerdict::Held { detail }
     } else {
         CheckVerdict::DidNotHold { detail }
@@ -1585,25 +2161,74 @@ fn module_count_holds(module_count: i64, cmp: &CensusCmp, k: i64) -> bool {
 /// `Classes`/`Located` decides whether non-blocking rows are counted.
 fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 {
     rows.iter()
-        .filter(|(class, subject, blocking, _)| match selector {
-            CensusSelector::AllBlocking => *blocking,
-            CensusSelector::AllRows => true,
-            CensusSelector::Classes { classes, severity } => {
-                severity_matches(severity, *blocking)
-                    && (classes.is_empty() || classes.iter().any(|c| c == class))
-            }
-            CensusSelector::Located {
-                class: want_class,
-                subject: want_subject,
-                severity,
-            } => {
-                severity_matches(severity, *blocking)
-                    && class == want_class
-                    && subject == want_subject
-            }
-        })
+        .filter(|row| census_row_selected(selector, row))
         .map(|(_, _, _, count)| *count)
         .sum()
+}
+
+/// THE MEASURE ARM of `Count`/`CountDelta`: `Occurrences` sums the selected rows' `count` field (one
+/// rule with `census_count_sum`, so the two measures can never disagree on the selected population);
+/// `Rows` counts the selected rows themselves -- the shape the seed route's
+/// `count(census_blocking_rows(...))` filtered-row cardinality spelled.
+fn census_count(
+    selector: &CensusSelector,
+    rows: &[CensusRowTriple],
+    measure: CensusMeasure,
+) -> i64 {
+    match measure {
+        CensusMeasure::Occurrences => census_count_sum(selector, rows),
+        CensusMeasure::Rows => rows
+            .iter()
+            .filter(|row| census_row_selected(selector, row))
+            .count() as i64,
+    }
+}
+
+/// THE ONE SELECTION RULE shared by both measures: a row is selected when its `(class, subject,
+/// blocking)` satisfy the selector's axes. Extracted so the `Rows` measure cannot drift from the
+/// `Occurrences` sum on which population is counted.
+fn census_row_selected(selector: &CensusSelector, row: &CensusRowTriple) -> bool {
+    let (class, subject, blocking, _) = row;
+    match selector {
+        CensusSelector::AllBlocking => *blocking,
+        CensusSelector::AllRows => true,
+        CensusSelector::Classes { classes, severity } => {
+            severity_matches(severity, *blocking)
+                && (classes.is_empty() || classes.iter().any(|c| c == class))
+        }
+        CensusSelector::Located {
+            class: want_class,
+            subject: want_subject,
+            severity,
+        } => {
+            severity_matches(severity, *blocking) && class == want_class && subject == want_subject
+        }
+        CensusSelector::NotLocated {
+            class: want_class,
+            subject: want_subject,
+            severity,
+        } => {
+            severity_matches(severity, *blocking)
+                && !(class == want_class && subject == want_subject)
+        }
+        CensusSelector::Filtered {
+            class_filter,
+            subject_filter,
+            severity,
+        } => {
+            let class_ok = match class_filter {
+                ClassFilter::Any => true,
+                ClassFilter::Is(want_class) => class == want_class,
+            };
+            let subject_ok = match subject_filter {
+                SubjectFilter::Any => true,
+                SubjectFilter::Contains(needle) => subject.contains(needle.as_str()),
+                SubjectFilter::Is(want_subject) => subject == want_subject,
+                SubjectFilter::IsNot(want_subject) => subject != want_subject,
+            };
+            severity_matches(severity, *blocking) && class_ok && subject_ok
+        }
+    }
 }
 
 /// Whether an observed row's severity is inside a `Severity` selector: Blocking counts only blocking
@@ -1710,8 +2335,13 @@ fn run_census_pair_check(
         CensusPairRelation::DifferByExactlyKey { class, subject } => {
             format!("differ_by_exactly_key(class={class}, subject={subject})")
         }
-        CensusPairRelation::CountDelta { selector, cmp, k } => {
-            format!("count_delta(selector={selector:?}, cmp={cmp:?}, k={k})")
+        CensusPairRelation::CountDelta {
+            selector,
+            cmp,
+            k,
+            measure,
+        } => {
+            format!("count_delta(selector={selector:?}, cmp={cmp:?}, k={k}, measure={measure:?})")
         }
     };
     if held {
@@ -1801,11 +2431,17 @@ fn census_pair_relation_holds(
                 }
             })
         }
-        CensusPairRelation::CountDelta { selector, cmp, k } => {
-            // THE SAME selected population summed on BOTH operands, then subtracted -- reusing the one
-            // `census_count_sum` so the delta cannot diverge from `Count`. Selecting the wrong population
-            // inverts the sign (the firmware SoleConstructorViolation case), so the selector is explicit.
-            let delta = census_count_sum(selector, a) - census_count_sum(selector, b);
+        CensusPairRelation::CountDelta {
+            selector,
+            cmp,
+            k,
+            measure,
+        } => {
+            // THE SAME selected population measured on BOTH operands, then subtracted -- reusing the one
+            // selection rule so the delta cannot diverge from `Count`, on the one measure spelled on the
+            // relation. Selecting the wrong population inverts the sign (the firmware
+            // SoleConstructorViolation case), so the selector is explicit.
+            let delta = census_count(selector, a, *measure) - census_count(selector, b, *measure);
             match cmp {
                 CensusDeltaCmp::Eq => delta == *k,
                 CensusDeltaCmp::AtLeast => delta >= *k,
@@ -2338,6 +2974,227 @@ mod tests {
     }
 
     #[test]
+    fn the_complement_selector_counts_only_blocking_rows_outside_the_pinned_key() {
+        // Discriminator for the NotLocated COMPLEMENT through the real comparator. A complement
+        // selector that wrongly returned 0 always (an off-by-always-zero impl) must FAIL this test,
+        // because here the population has two blocking rows OUTSIDE the pinned key.
+        //   (EqOnFnMember, Broken,  blocking)  -> EXCLUDED (this IS the pinned key)
+        //   (EqOnFnMember, Other,   blocking)  -> INCLUDED (blocking, subject != Broken)
+        //   (OtherClass,   Broken,  blocking)  -> INCLUDED (blocking, class != EqOnFnMember)
+        //   (OtherClass,   Other,   advisory)  -> EXCLUDED (not blocking)
+        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), s.to_string(), blk, n)
+        };
+        let rows = vec![
+            row("EqualityOnFunctionMember", "Broken", true, 1),
+            row("EqualityOnFunctionMember", "Other", true, 1),
+            row("OtherClass", "Broken", true, 1),
+            row("OtherClass", "Other", false, 1),
+        ];
+        // Located counts exactly the pinned key row.
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::Located {
+                    class: "EqualityOnFunctionMember".to_string(),
+                    subject: "Broken".to_string(),
+                    severity: Severity::Blocking,
+                },
+                &rows
+            ),
+            1
+        );
+        // NotLocated counts the two blocking rows OUTSIDE the key (not the key row, not the advisory).
+        // An always-zero complement would report 0 here and this assert would fail.
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::NotLocated {
+                    class: "EqualityOnFunctionMember".to_string(),
+                    subject: "Broken".to_string(),
+                    severity: Severity::Blocking,
+                },
+                &rows
+            ),
+            2
+        );
+        // The complement is NOT the whole blocking set: it excludes the pinned key, so it is strictly
+        // less than AllBlocking (3 blocking rows total).
+        assert_ne!(
+            census_count_sum(
+                &CensusSelector::NotLocated {
+                    class: "EqualityOnFunctionMember".to_string(),
+                    subject: "Broken".to_string(),
+                    severity: Severity::Blocking,
+                },
+                &rows
+            ),
+            census_count_sum(&CensusSelector::AllBlocking, &rows)
+        );
+    }
+
+    #[test]
+    fn the_filtered_selector_applies_the_class_and_subject_axes_independently() {
+        // ONE population, four settings of the two axes. Every assert is a number, so dropping either
+        // conjunct in the eval arm changes a sum and fails a line, rather than drifting silently.
+        //   (EqualityOnFunctionMember, Broken, blocking)
+        //   (EqualityOnFunctionMember, Other,  blocking)
+        //   (OtherClass,               Broken, blocking)
+        //   (OtherClass,               Other,  advisory)
+        let row = |c: &str, t: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), t.to_string(), blk, n)
+        };
+        let rows = vec![
+            row("EqualityOnFunctionMember", "Broken", true, 1),
+            row("EqualityOnFunctionMember", "Other", true, 1),
+            row("OtherClass", "Broken", true, 1),
+            row("OtherClass", "Other", false, 1),
+        ];
+        let filtered = |cf: ClassFilter, sf: SubjectFilter, sev: Severity| -> i64 {
+            census_count_sum(
+                &CensusSelector::Filtered {
+                    class_filter: cf,
+                    subject_filter: sf,
+                    severity: sev,
+                },
+                &rows,
+            )
+        };
+
+        // SHAPE 1 -- Is(class) x IsNot(subject), the class-scoped complement. Only the wanted class,
+        // only outside the key => 1. Drop the class conjunct and this reports 2 (the OtherClass@Other
+        // row joins); drop the subject conjunct and it reports 2 as well.
+        assert_eq!(
+            filtered(
+                ClassFilter::Is("EqualityOnFunctionMember".to_string()),
+                SubjectFilter::IsNot("Broken".to_string()),
+                Severity::Blocking,
+            ),
+            1
+        );
+        // And strictly less than the BROAD pair-complement, which also counts OtherClass@Broken.
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::NotLocated {
+                    class: "EqualityOnFunctionMember".to_string(),
+                    subject: "Broken".to_string(),
+                    severity: Severity::Blocking,
+                },
+                &rows
+            ),
+            2
+        );
+
+        // SHAPE 2 -- Any(class) x Is(subject): a SUBJECT-ONLY blocking wall, which no existing leaf
+        // expresses. TWO DIFFERENT classes sit at `Broken`, so the sum is 2; `Located` at the same
+        // subject could only ever report 1, and if the class conjunct were dropped from the eval arm
+        // this line would be the one that stayed green while shape 1 went wrong -- the pair is the guard.
+        assert_eq!(
+            filtered(
+                ClassFilter::Any,
+                SubjectFilter::Is("Broken".to_string()),
+                Severity::Blocking,
+            ),
+            2
+        );
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::Located {
+                    class: "EqualityOnFunctionMember".to_string(),
+                    subject: "Broken".to_string(),
+                    severity: Severity::Blocking,
+                },
+                &rows
+            ),
+            1
+        );
+
+        // SHAPE 3 -- Is(class) x Any(subject): a class counted anywhere agrees with the existing
+        // Classes leaf at both severities (blocking 1, either 2). Swap Is/IsNot on the subject axis and
+        // this reports 3 instead of 1.
+        assert_eq!(
+            filtered(
+                ClassFilter::Is("OtherClass".to_string()),
+                SubjectFilter::Any,
+                Severity::Blocking,
+            ),
+            1
+        );
+        assert_eq!(
+            filtered(
+                ClassFilter::Is("OtherClass".to_string()),
+                SubjectFilter::Any,
+                Severity::Either,
+            ),
+            2
+        );
+
+        // SHAPE 4 -- Contains on the subject axis: a phrase matched against the row's SUBJECT FIELD
+        // only. Two different classes at `Broken` both join the phrase "Broken" (2), and narrowing the
+        // class axis narrows the phrase count (1); a phrase no subject carries counts 0. Drop the
+        // contains test in the eval arm (treat it as always-true) and the absent-phrase line reports
+        // 3 instead of 0 -- the witness guard row flips the same way in the executed control.
+        assert_eq!(
+            filtered(
+                ClassFilter::Any,
+                SubjectFilter::Contains("Broken".to_string()),
+                Severity::Blocking,
+            ),
+            2
+        );
+        assert_eq!(
+            filtered(
+                ClassFilter::Is("OtherClass".to_string()),
+                SubjectFilter::Contains("Broken".to_string()),
+                Severity::Blocking,
+            ),
+            1
+        );
+        assert_eq!(
+            filtered(
+                ClassFilter::Is("EqualityOnFunctionMember".to_string()),
+                SubjectFilter::Contains("ther".to_string()),
+                Severity::Blocking,
+            ),
+            1
+        );
+        assert_eq!(
+            filtered(
+                ClassFilter::Any,
+                SubjectFilter::Contains("zz_absent_phrase".to_string()),
+                Severity::Blocking,
+            ),
+            0
+        );
+
+        // BOTH axes open is the whole census at that severity: Any x Any == AllRows.
+        assert_eq!(
+            filtered(ClassFilter::Any, SubjectFilter::Any, Severity::Either),
+            census_count_sum(&CensusSelector::AllRows, &rows)
+        );
+        assert_eq!(
+            filtered(ClassFilter::Any, SubjectFilter::Any, Severity::Blocking),
+            census_count_sum(&CensusSelector::AllBlocking, &rows)
+        );
+
+        // A wanted class that exists ONLY at the key contributes nothing to the complement: this is the
+        // list-element-only census that must read 0, not 1.
+        let only_at_key = vec![
+            row("EqualityOnFunctionMember", "Broken", true, 3),
+            row("OtherClass", "Other", true, 1),
+        ];
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::Filtered {
+                    class_filter: ClassFilter::Is("EqualityOnFunctionMember".to_string()),
+                    subject_filter: SubjectFilter::IsNot("Broken".to_string()),
+                    severity: Severity::Blocking,
+                },
+                &only_at_key
+            ),
+            0
+        );
+    }
+
+    #[test]
     fn a_census_count_predicate_holds_only_on_the_measured_sum_and_comparator() {
         let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
             (c.to_string(), s.to_string(), blk, n)
@@ -2429,12 +3286,60 @@ mod tests {
     }
 
     #[test]
+    fn rows_and_occurrences_diverge_exactly_where_the_measures_differ() {
+        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), s.to_string(), blk, n)
+        };
+        // ONE row carrying TWO occurrences vs TWO rows carrying one each. On occurrences the two
+        // fixtures are indistinguishable (2 == 2); on rows they are not (1 vs 2). This is exactly where
+        // the seed route's `count(census_blocking_rows(..))` originals and its row-count sums parted
+        // ways, so the axis must decide differently on the same selected population.
+        let one_row_count_two = vec![row("Wall", "subject", true, 2)];
+        let two_rows_count_one = vec![
+            row("Wall", "subject", true, 1),
+            row("Wall", "other", true, 1),
+        ];
+        let sel = CensusSelector::AllBlocking;
+        assert_eq!(
+            census_count(&sel, &one_row_count_two, CensusMeasure::Occurrences),
+            2
+        );
+        assert_eq!(
+            census_count(&sel, &two_rows_count_one, CensusMeasure::Occurrences),
+            2
+        );
+        assert_eq!(
+            census_count(&sel, &one_row_count_two, CensusMeasure::Rows),
+            1
+        );
+        assert_eq!(
+            census_count(&sel, &two_rows_count_one, CensusMeasure::Rows),
+            2
+        );
+        // The measures agree where the corpus agreed before the axis: Eq 0 and AtLeast 1 see the same
+        // population either way.
+        let none = Vec::new();
+        assert_eq!(census_count(&sel, &none, CensusMeasure::Occurrences), 0);
+        assert_eq!(census_count(&sel, &none, CensusMeasure::Rows), 0);
+        assert!(census_count_holds(
+            census_count(&sel, &one_row_count_two, CensusMeasure::Rows),
+            &CensusCmp::AtLeast,
+            1
+        ));
+    }
+
+    #[test]
     fn a_count_delta_holds_only_on_the_measured_selector_and_comparator() {
         let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
             (c.to_string(), s.to_string(), blk, n)
         };
         let delta = |selector: CensusSelector, cmp: CensusDeltaCmp, k: i64| {
-            CensusPairRelation::CountDelta { selector, cmp, k }
+            CensusPairRelation::CountDelta {
+                selector,
+                cmp,
+                k,
+                measure: CensusMeasure::Occurrences,
+            }
         };
         let all_blocking = CensusSelector::AllBlocking;
         let baseline = vec![row("TypeMismatch", "a", true, 2)];
@@ -2815,10 +3720,13 @@ mod tests {
         assert!(ops.is_empty(), "a refused manifest registers no operand");
     }
 
-    /// THE UNSUPPORTED MULTI-MODULE ARMS REFUSE THROUGH THE PLANNER WITHOUT REGISTERING A PARTIAL
-    /// OPERAND (executing the real planner). A readout, a census-pair, or a tree-file member over a
-    /// multi-module manifest is refused by name, and the operand list stays empty so a half-built subject
-    /// is never folded.
+    /// THE HERMETIC READOUT/PROJECTION ARMS ARE REALIZED AND THE UNSUPPORTED ARMS STILL REFUSE WITHOUT
+    /// REGISTERING A PARTIAL OPERAND (executing the real planner). After the readout route change a
+    /// hermetic `Text` (readout) and `Projection` arm fold through the host realization — they plan a
+    /// `ReadoutHermetic`/`Projection` over the interned manifest and register exactly the one complete
+    /// operand they read. The arms the host realization cannot answer — a `Refusal`/`UnnamedRefusal`
+    /// (needs the single-module render selection), a census-pair, or a tree-file member — are still
+    /// refused by name with the operand list left empty, so a half-built subject is never folded.
     #[test]
     fn unsupported_multi_module_arms_refuse_without_registering_a_partial_operand() {
         let two_inline = || -> Vec<ParsedModule> {
@@ -2833,7 +3741,10 @@ mod tests {
                 },
             ]
         };
-        // Readout (Text) arm over a manifest.
+        // HERMETIC TEXT arm over a manifest is REALIZED (this is the readout route change): it plans a
+        // ReadoutHermetic over the interned manifest operand and registers EXACTLY that one operand (the
+        // fold the emission/census/projection arms share) — never a refused arm and never a partial
+        // half-built subject. The emitted bytes come from the same host outcome, no second compile.
         let mut ops: Vec<FixtureOperand> = Vec::new();
         let text = ParsedCheck {
             modules: two_inline(),
@@ -2848,6 +3759,56 @@ mod tests {
         assert!(
             matches!(
                 plan_check(&text, &mut ops),
+                CheckPlan::ReadoutHermetic { slot: 0 }
+            ),
+            "a hermetic readout arm must be realized (ReadoutHermetic), not refused"
+        );
+        assert!(
+            ops.len() == 1,
+            "a realized hermetic text check registers exactly one (complete) operand, got {}",
+            ops.len()
+        );
+
+        // HERMETIC PROJECTION arm over a manifest is REALIZED: it plans a Projection over the interned
+        // operand and registers exactly one operand.
+        let mut ops: Vec<FixtureOperand> = Vec::new();
+        let proj = ParsedCheck {
+            modules: two_inline(),
+            entry: "m/entry.dag".to_string(),
+            acquisition: Acquisition::Manifest,
+            expectation: ParsedExpectation::Projection {
+                owner_module: "m.peer".to_string(),
+                declaration_name: "f".to_string(),
+                compare: ProjectionCompare::Exact(Vec::new()),
+            },
+        };
+        assert!(
+            matches!(
+                plan_check(&proj, &mut ops),
+                CheckPlan::Projection { slot: 0 }
+            ),
+            "a hermetic projection arm must be realized (Projection), not refused"
+        );
+        assert!(
+            ops.len() == 1,
+            "a realized hermetic projection check registers exactly one operand, got {}",
+            ops.len()
+        );
+
+        // REFUSAL arm over a manifest is STILL refused by name (it needs the single-module render
+        // selection the host fold does not provide).
+        let mut ops: Vec<FixtureOperand> = Vec::new();
+        let refusal = ParsedCheck {
+            modules: two_inline(),
+            entry: "m/entry.dag".to_string(),
+            acquisition: Acquisition::Manifest,
+            expectation: ParsedExpectation::UnnamedRefusal {
+                rendered_path: "m/entry.dag".to_string(),
+            },
+        };
+        assert!(
+            matches!(
+                plan_check(&refusal, &mut ops),
                 CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::ManifestArmUnsupported {
                         module_count: 2,
@@ -2855,11 +3816,11 @@ mod tests {
                     }
                 }
             ),
-            "a hermetic readout arm must be refused by name, not folded"
+            "a hermetic unnamed-refusal arm must be refused by name, not folded"
         );
         assert!(
             ops.is_empty(),
-            "a refused readout registers no partial operand"
+            "a refused refusal arm registers no partial operand"
         );
 
         // Census-pair arm over a manifest.
@@ -3005,9 +3966,24 @@ mod tests {
             selector: CensusSelector::AllBlocking,
             cmp: CensusCmp::AtLeast,
             k: 0,
+            measure: CensusMeasure::Occurrences,
         };
-        // Two different predicates over the SAME shared observation both refuse.
-        for predicate in [&pin, &sum] {
+        // The two order-agnostic new predicates must obey the SAME gate: a compile that never produced
+        // a histogram is the typed refusal, never a SelectorCountsEq read as `0 == 0` (Held) and never a
+        // PrimaryBlockingClass read as "no blocking rows" (DidNotHold) -- both must REFUSE.
+        let counts_eq = CensusPredicate::SelectorCountsEq {
+            sel_a: CensusSelector::AllBlocking,
+            cmp: CensusCmp::Eq,
+            sel_b: CensusSelector::Classes {
+                classes: vec!["MissingField".to_string()],
+                severity: Severity::Blocking,
+            },
+        };
+        let primary = CensusPredicate::PrimaryBlockingClass {
+            expected_class: "MissingField".to_string(),
+        };
+        // Predicates over the SAME shared observation all refuse -- including the 0==0 trap arm.
+        for predicate in [&pin, &sum, &counts_eq, &primary] {
             match run_census_check(predicate, &not_runnable) {
                 CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable { .. }) => {}
                 other => {
@@ -3041,6 +4017,8 @@ mod tests {
                 completed,
                 module_count,
                 emitted_files,
+                emitted: Vec::new(),
+                resolved_rust_functions: Vec::new(),
             }),
         };
         // The genuine positive control: completed, one emitted file, one module -> HELD.
@@ -3078,6 +4056,175 @@ mod tests {
         }
     }
 
+    /// HERMETIC TEXT READS THE RENDERED BYTES FROM THE SAME OUTCOME (P1 discriminator, executing the
+    /// real comparator). A hermetic text check must compare against the emitted `(path, content)` the
+    /// fold ALREADY rendered (retained in `emission.emitted`), never a second compile and never the
+    /// measure-armed render-nothing fold. A present needle HELD; an absent required needle is
+    /// DID-NOT-HOLD (the subject differs); a clean compile that did not emit the named path is the
+    /// TYPED `ReadPathNotEmitted` refusal — a misspelled path must not pass as a discriminating red,
+    /// the same rule the single-source `Text` arm records.
+    #[test]
+    fn hermetic_text_reads_the_rendered_bytes_from_the_same_outcome() {
+        let obs = |emitted: Vec<(String, String)>| Observation {
+            census: super::CompileDiagnosticCensus::Observed(Vec::new()),
+            emission: Some(EmissionFacts {
+                completed: true,
+                module_count: 1,
+                emitted_files: emitted.len(),
+                emitted,
+                resolved_rust_functions: Vec::new(),
+            }),
+        };
+        let o = obs(vec![(
+            "m/a.rs".to_string(),
+            "fn answer() -> i64 { 42 }".to_string(),
+        )]);
+        assert!(matches!(
+            run_readout_hermetic_check("m/a.rs", &["answer".to_string()], &[], &o),
+            CheckVerdict::Held { .. }
+        ));
+        match run_readout_hermetic_check("m/a.rs", &["missing".to_string()], &[], &o) {
+            CheckVerdict::DidNotHold { detail } => {
+                assert!(
+                    detail.contains("missing_include"),
+                    "the did-not-hold must name the missing include: {detail}"
+                );
+            }
+            other => panic!("an absent needle must be did-not-hold, got {other:?}"),
+        }
+        match run_readout_hermetic_check("m/absent.rs", &["x".to_string()], &[], &o) {
+            CheckVerdict::Refused(FixtureCheckRefusal::ReadPathNotEmitted { .. }) => {}
+            other => panic!(
+                "a clean compile that did not emit the read path must be the typed refusal, got {other:?}"
+            ),
+        }
+    }
+
+    /// THE PROJECTION PINS ORDERED PARAMETER NAMES AND REFUSES AN ABSENT DECLARATION (P1 discriminator,
+    /// executing the real comparator). This is the check inexpressible as emitted text: ordered
+    /// EXACTITY of the registry-grain parameter names. An exact ordered match HELD; a WRONG ORDER is
+    /// DID-NOT-HOLD (ordered equality is real, not set membership); a named `(owner, declaration)` the
+    /// projection never produced is the TYPED `ProjectionDeclarationAbsent` refusal — a mistyped name
+    /// must not pass as a discriminating red, the same rule as an unemitted read path.
+    #[test]
+    fn projection_pins_ordered_parameter_names_and_refuses_an_absent_declaration() {
+        let sig = super::ResolvedRustFnSignature {
+            owner_module: "m".to_string(),
+            declaration_name: "f".to_string(),
+            ordered_parameter_names: vec!["x".to_string(), "y".to_string()],
+        };
+        let obs = Observation {
+            census: super::CompileDiagnosticCensus::Observed(Vec::new()),
+            emission: Some(EmissionFacts {
+                completed: true,
+                module_count: 1,
+                emitted_files: 1,
+                emitted: Vec::new(),
+                resolved_rust_functions: vec![sig],
+            }),
+        };
+        assert!(matches!(
+            run_projection_check(
+                "m",
+                "f",
+                &ProjectionCompare::Exact(vec!["x".to_string(), "y".to_string()]),
+                &obs
+            ),
+            CheckVerdict::Held { .. }
+        ));
+        match run_projection_check(
+            "m",
+            "f",
+            &ProjectionCompare::Exact(vec!["y".to_string(), "x".to_string()]),
+            &obs,
+        ) {
+            CheckVerdict::DidNotHold { detail } => {
+                assert!(
+                    detail.contains("observed_params"),
+                    "the did-not-hold must print the observed vs expected order: {detail}"
+                );
+            }
+            other => panic!("a wrong parameter ORDER must be did-not-hold, got {other:?}"),
+        }
+        match run_projection_check("m", "absent", &ProjectionCompare::Exact(Vec::new()), &obs) {
+            CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
+            other => {
+                panic!("an absent (owner, declaration) must be the typed refusal, got {other:?}")
+            }
+        }
+        // THE OWNER IS LOAD-BEARING: a right declaration NAME under the WRONG OWNER must be the typed
+        // refusal, not a held match. The lookup keys on BOTH `owner_module` and `declaration_name`; a
+        // projection keyed only on the name would green this, letting a name collision across modules
+        // pass as the signature of the named owner. Only `(m, f)` exists, so `(not_m, f)` is absent.
+        match run_projection_check(
+            "not_m",
+            "f",
+            &ProjectionCompare::Exact(vec!["x".to_string(), "y".to_string()]),
+            &obs,
+        ) {
+            CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
+            other => {
+                panic!("a right name under a wrong owner must be the typed refusal, got {other:?}")
+            }
+        }
+        // CONTAINMENT is membership of the ONE named parameter, independent of the rest of the list:
+        // `Contains("x")` HELD (x is present) while `Contains("z")` is DID-NOT-HOLD (z is absent), and
+        // an incidental extra parameter would not flip `Contains("x")`. The `Lacks` form is its dual.
+        assert!(matches!(
+            run_projection_check(
+                "m",
+                "f",
+                &ProjectionCompare::Contains("x".to_string()),
+                &obs
+            ),
+            CheckVerdict::Held { .. }
+        ));
+        match run_projection_check(
+            "m",
+            "f",
+            &ProjectionCompare::Contains("z".to_string()),
+            &obs,
+        ) {
+            CheckVerdict::DidNotHold { detail } => {
+                assert!(
+                    detail.contains("observed_contains=false"),
+                    "the did-not-hold must record that the named parameter is absent: {detail}"
+                );
+            }
+            other => panic!("a contained-absent parameter must be did-not-hold, got {other:?}"),
+        }
+        assert!(matches!(
+            run_projection_check("m", "f", &ProjectionCompare::Lacks("z".to_string()), &obs),
+            CheckVerdict::Held { .. }
+        ));
+        match run_projection_check("m", "f", &ProjectionCompare::Lacks("x".to_string()), &obs) {
+            CheckVerdict::DidNotHold { .. } => {}
+            other => {
+                panic!("a parameter that is present must make lacks did-not-hold, got {other:?}")
+            }
+        }
+        // FAIL-CLOSED: the `Lacks` form on an ABSENT row is the typed refusal, never a did-not-hold and
+        // never held — a missing row must not green a "lacks parameter" red (the collision fail-open).
+        match run_projection_check(
+            "m",
+            "absent",
+            &ProjectionCompare::Lacks("anything".to_string()),
+            &obs,
+        ) {
+            CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
+            other => panic!("lacks on an absent row must be the typed refusal, got {other:?}"),
+        }
+        match run_projection_check(
+            "m",
+            "absent",
+            &ProjectionCompare::Contains("anything".to_string()),
+            &obs,
+        ) {
+            CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
+            other => panic!("contains on an absent row must be the typed refusal, got {other:?}"),
+        }
+    }
+
     /// A DROPPED MODULE MUST NOT PASS A MODULE-COUNT PIN (the manager's discriminator, executing the
     /// real comparator). A pin of `== 3` is an obligation that EVERY module of a 3-module manifest was
     /// compiled; a compiler that silently dropped one (reporting 2) must be DID-NOT-HOLD, not held — a
@@ -3093,6 +4240,10 @@ mod tests {
                 completed: true,
                 module_count,
                 emitted_files: 1,
+                // The module-count check reads only `module_count`; the emitted bytes and the registry
+                // projection are irrelevant to it, so both are empty here.
+                emitted: Vec::new(),
+                resolved_rust_functions: Vec::new(),
             }),
         };
         // The honest pin: 3 modules compiled, expected 3 -> HELD.

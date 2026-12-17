@@ -1,0 +1,110 @@
+module test.claim.long.host_identity_single_authoring_witness
+
+import std.algebra { Empty, fold_list, list_snoc_item }
+import std.optional { Absent, Optional, Present }
+import std.types { Bool, List }
+import v2.std.integer { Int }
+import v2.std.text { String }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value, module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node { Atom, Node, TypeNode, symbol_lexeme }
+import v2.std.node_query { arrow_constant_member_codomain }
+
+data physical_inventory_home: String = "gunbc.fleet.fleet_physical_inventory"
+
+data host_identity_authoring_home: String = "gunbc.fleet.fleet_host_identity"
+
+data host_identity_type: String = "HostIdentity"
+
+type DeclRow {
+  name: String
+  declared_type: String
+}
+
+fn host_identity_rows(rows: List<DeclRow>) -> List<DeclRow> {
+  filter(rows, r => r.declared_type == host_identity_type)
+}
+
+fn row_named(rows: List<DeclRow>, name: String, declared_type: String) -> Bool {
+  length(xs: filter(rows, r => r.name == name && r.declared_type == declared_type)) == 1
+}
+
+fn declared_type_lexeme(n: Node) -> String {
+  match n.kind {
+    TypeNode { connective: Atom { identity: s } } => symbol_lexeme(sym: s)
+    TypeNode { connective: _ } => "nonatom"
+    ComputationNode { behavior: _ } => "computation"
+  }
+}
+
+fn row_of_binding(b: ModuleRootBinding) -> Optional<DeclRow> {
+  if declaration_names_value(declaration: b.declaration) {
+    match arrow_constant_member_codomain(arrow: b.declaration) {
+      Present { value: t } => Present { value: DeclRow { name: b.name as String, declared_type: declared_type_lexeme(n: t) } }
+      Absent => Absent
+    }
+  } else {
+    Absent
+  }
+}
+
+fn rows_from(bindings: List<ModuleRootBinding>) -> List<DeclRow> {
+  fold_list(
+    xs: bindings,
+    empty: Empty,
+    cons: fn(acc, b) {
+      match row_of_binding(b: b) {
+        Present { value: r } => list_snoc_item(xs: acc, item: r)
+        Absent => acc
+      }
+    }
+  )
+}
+
+type HomeObservation {
+  admitted: Bool
+  rows: List<DeclRow>
+}
+
+fn observe_home(home: String) -> HomeObservation {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => HomeObservation { admitted: false, rows: Empty }
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: _, file: _, cause: _ } => HomeObservation { admitted: false, rows: Empty }
+        HomeModuleParsed { home: _, file: _, root: r, imported: _, bindings: _ } =>
+          HomeObservation { admitted: true, rows: rows_from(bindings: module_root_declaration_bindings(root: r)) }
+      }
+  }
+}
+
+test fn the_physical_inventory_authors_no_host_identity() -> Bool {
+  let o = observe_home(home: physical_inventory_home)
+  o.admitted
+    && host_identity_rows(rows: o.rows) == Empty
+    && row_named(rows: o.rows, name: "operator_site", declared_type: "SiteIdentity")
+    && row_named(rows: o.rows, name: "srv1_dimm_observation", declared_type: "HostDimmObservation")
+    && row_named(rows: o.rows, name: "gpu_board_01_asset", declared_type: "PhysicalAsset")
+}
+
+test fn the_authoring_home_still_declares_host_identity() -> Bool {
+  let o = observe_home(home: host_identity_authoring_home)
+  o.admitted && count(host_identity_rows(rows: o.rows)) >= 1
+}
+
+test fn a_host_identity_typed_row_is_counted_and_a_neighbouring_type_is_not() -> Bool {
+  let with_identity = [
+    DeclRow { name: "physical_inventory_host_identity", declared_type: "HostIdentity" },
+    DeclRow { name: "operator_site", declared_type: "SiteIdentity" },
+    DeclRow { name: "srv1_dimm_observation", declared_type: "HostDimmObservation" },
+  ]
+  let without_identity = [
+    DeclRow { name: "physical_inventory_host_identity", declared_type: "HostDimmExpectation" },
+    DeclRow { name: "operator_site", declared_type: "SiteIdentity" },
+    DeclRow { name: "srv1_dimm_observation", declared_type: "HostDimmObservation" },
+  ]
+  length(xs: host_identity_rows(rows: with_identity)) == 1
+    && host_identity_rows(rows: without_identity) == Empty
+}

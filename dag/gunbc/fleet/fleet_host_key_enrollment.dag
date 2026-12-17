@@ -1,7 +1,7 @@
 module gunbc.fleet.fleet_host_key_enrollment
 
 import std.types { String, Bool, List, NonEmptyStr }
-import gunbc.hostname_allocation { fleet_machine_srv1, fleet_machine_srv2, fleet_machine_srv3, fleet_machine_srv4, fleet_machine_ken, fleet_machine_butch }
+import gunbc.hostname_allocation { fleet_machine_srv1, fleet_machine_srv2, fleet_machine_srv3, fleet_machine_srv4, fleet_machine_ken, fleet_machine_butch, fleet_machine_dan, fleet_machine_sam, fleet_machine_bobo }
 import gunbc.fleet.fleet_tailnet { fleet_tailnet_name }
 import gunbc.host.host_name_resolution { fleet_lan_name }
 import gunbc.auth.fleet_convergence_federation { fleet_convergence_principal_set, fleet_convergence_provider_resource }
@@ -28,82 +28,17 @@ import product.host_identity { HostIdentity, host_identity_eq }
 import extdeps.network.mac { Eui48Address }
 import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for, fleet_reach_probe_targets }
 import gunbc.fleet.fleet_intent_network { host_lan_address }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_e2d4b7, operator_host_6ce85c, operator_host_33d28b, operator_host_srv15 }
 import extdeps.network.endpoint { SocketAddress, socket_address, host_by_name, host_by_ipv4, render_network_host, parse_network_host, NetworkHostParsed, NetworkHostRefused }
 import extdeps.network.ipv4 { ipv4_address }
 import extdeps.ssh.known_hosts { known_hosts_host_field, openssh_standard_port }
 import extdeps.dns.domain_name { DnsLabel, HostName, DomainName, PartiallyQualified }
 import gunbc.fleet.fleet_ssh_access { fleet_automation_ssh_key, fleet_automation_privkey_version_segment, fleet_automation_ssh_privkey_secret }
 
-// CONVERGE acceptance item 4 (operator directive C, 2026-08-09): the host-key
-// fingerprint ENROLLMENT registry. The executed reach probe landed every fleet host at
-// ProbeHostKeyUnenrolled — the transport refuses verification because the probing
-// account holds no known_hosts entry, so first-contact and changed-key are
-// indistinguishable and both P0 cells honestly read Inaccessible. This module is the
-// remedy the fold names: (a) a wet SCAN observes each host's public key from the same
-// LAN position every probe runs from (ssh-keyscan + ssh-keygen -lf, captured to a typed
-// receipt — an OBSERVATION, it repairs nothing, per the observe-never-silently-repair
-// ordering law); (b) the committed registry rows below are the single enrollment
-// authority (the Spark rows cross-check against bold-eagle-107's independent
-// measurement of distinct keys); (c) a separate wet ENROLL applies the registry to the
-// probing account's known_hosts with an independent ssh-keygen -F readback per host.
-// Once enrolled, a verification failure at probe time is a REAL ProbeHostKeyMismatch
-// (enrolled expectation contradicted) rather than Unenrolled — the constructor split's
-// second arm becomes reachable with a Present expectation.
-//
-// HostKeyEnrollmentProvenance names WHAT GROUNDS an enrolled host key, because a
-// fingerprint row is only as trustworthy as the fact behind it (host-key audit,
-// witty-raven-412 / bold-eagle-107 cross-check, 2026-08-10). A third arm, ConsolePerBoot, is a DIFFERENT
-// contract from both below: the key was printed by the booted image on an out-of-band channel (the BMC serial
-// console) authenticated by the channel's own credential, not scanned from the address under test (so not
-// trust-on-first-use) and not joined to an external fact (so not IndependentlyAnchored); it vouches for the
-// named boot only. Two arms, a genuine
-// fleet-wide distinction rather than one lane's state:
-//   - ScannedFirstContact: the key was captured by ssh-keyscan from the very address the
-//     probe is about to trust — trust-on-first-use, grounded in NOTHING but first
-//     contact. This is the measured, honest state for srv1..srv4: no cited router
-//     reservation, no procurement/serial record, no external key authority exists for
-//     those hosts (checked in fleet_physical_inventory and fleet_intent_network before
-//     concluding). scanned_from records the address+method so the TOFU is visible.
-//   - IndependentlyAnchored: the enrollment is corroborated by an externally-authored
-//     fact tying the address to a known unit (a cited CR1000A MAC reservation, ARP-
-//     confirmed, authored independently of anything the host says) — an identity join,
-//     not trust-on-first-use. authority is REQUIRED and NonEmptyStr, so a row cannot
-//     claim this arm without naming a non-empty authority: the "anchored but unnamed"
-//     state has no constructor (construction over validation, gunbc.design_argument::fail_closed — no witness restates
-//     what the carrier already forbids). The srv5/srv6 DGX Spark units are the intended
-//     inhabitant (gunbc.spark.dgx_procurement carries their cited CR1000A reservations,
-//     and the slot->box assignment IS decided — dgx_spark_router_binding_operator_allocation,
-//     SPARK-ALLOC-LAND-0 2026-08-07, ascending address order as it then stood; the units
-//     moved to their wireless interfaces on 2026-08-27 and the addresses are now
-//     srv5->192.168.1.226, srv6->192.168.1.225 — the join is to a box, not a number, so the
-//     allocation is unaffected). They stay ScannedFirstContact here NOT because the binding is
-//     open (it is not) but because the anchored-enrollment JOIN has not been PERFORMED: no
-//     one has yet enrolled a Spark host key, observed the MAC at that address, and matched
-//     it against the cited reservation row. IndependentlyAnchored would be a claim about
-//     work that has not happened — the same over-claim in a different place. The anchor is
-//     AVAILABLE but UNUSED; the arm is ready for bold-eagle to flip these two once that
-//     join executes, with no widening edit.
 type HostKeyEnrollmentProvenance
   = ScannedFirstContact { scanned_from: NonEmptyStr }
   | IndependentlyAnchored { authority: NonEmptyStr }
   | ConsolePerBoot { boot_id: NonEmptyStr, channel: NonEmptyStr }
-  // ProvisionedInstall (T2, gunbc.plans.host_trust_provisioned_key (deleted 2026-11-08)): the key was minted ON
-  // the install target during a named provisioning attempt and its public half was announced
-  // over that attempt's console; the row is enrolled from that install's record, so
-  // install_attempt names the attempt whose network_install_receipt row grounds the installed
-  // root, and authority cites the console capture and that receipt. install_client_mac is the
-  // identity of the MACHINE that installed: the client MAC of that install's boot, in the
-  // receipt's own currency. The receipt world has no HostIdentity (the bridge from
-  // install-subject to fleet identity is the persistence axis's, not the catalog's), so the
-  // pin carries machine identity directly and gunbc.host.anchored_host_transport refuses a
-  // record whose install-boot MAC differs -- an attempt id alone is unique across hosts only
-  // by convention, and the compare does not trust conventions. Both string fields are
-  // NonEmptyStr: an arm that cannot name its record has no constructor. The row vouches for
-  // THAT installed system only - anchored_host_transport also matches install_attempt against
-  // the host's current complete receipt and refuses a superseded one - and unlike
-  // ScannedFirstContact it is never a provisional state awaiting a flip: the enrollment IS
-  // the record. Minted per host AND per install; never baked into a reusable image.
   | ProvisionedInstall { install_client_mac: Eui48Address, install_attempt: NonEmptyStr, authority: NonEmptyStr }
 
 type KnownHostKeyRow {
@@ -115,9 +50,6 @@ type KnownHostKeyRow {
   provenance: HostKeyEnrollmentProvenance
 }
 
-// 🟡 dissolve-on: like the probe-receipt ledger, rows land here as the provenance-backed
-// transcription of an executed scan receipt; DISSOLVES WHEN scan-artifact ingestion
-// commits rows by machinery (same trigger as probe_receipt_ledger_transcription_scaffold).
 data host_key_enrollment_transcription_scaffold: Disposition = Scaffold {
   dissolves_to: SingleAuthority,
   bind: DeclarationRef {
@@ -127,11 +59,6 @@ data host_key_enrollment_transcription_scaffold: Disposition = Scaffold {
   }
 }
 
-// A REGISTRY ROW'S NAME, BUILT FROM ITS LABELS. The name a row is pinned under is a typed HostName
-// assembled from the labels the row states, never a HostIdentity string read back as a DNS name, at
-// sshd's standard port. This is the registry's own constructor and not a fleet address authority:
-// where a fleet host is REACHED is gunbc.fleet.fleet_reach_endpoint fleet_probe_endpoint_for, which
-// gunbc.endpoint_authority_replacement_cut retires in favour of the fleet attachment authority.
 fn fleet_name_at_ssh_port(labels: List<DnsLabel>) -> SocketAddress {
   socket_address(
     host: host_by_name(name: HostName { name: DomainName { labels: labels }, qualification: PartiallyQualified }),
@@ -139,13 +66,6 @@ fn fleet_name_at_ssh_port(labels: List<DnsLabel>) -> SocketAddress {
   )
 }
 
-// PROVENANCE: transcription of the executed fleet_host_key_scan_wet on GitHub Actions
-// run 31323244273 (scan_fleet_host_keys on srv1, 2026-08-09, all six hosts
-// outcome=observed, ED25519). The srv5/srv6 fingerprints CROSS-CHECK against
-// bold-eagle-107's independent measurement (SHA256:AnxYhYR+Cz5E… / SHA256:Y5wB4G/qZFXZ…
-// prefixes match exactly) — two independent observations from different positions agree,
-// which is what makes this TOFU scan an enrollment rather than a guess. Keys are
-// DISTINCT across all six hosts (the identical-factory-keys claim stays refuted).
 data fleet_host_key_enrollments: List<KnownHostKeyRow> = list_append(
   left: [
   KnownHostKeyRow {
@@ -196,40 +116,42 @@ data fleet_host_key_enrollments: List<KnownHostKeyRow> = list_append(
     sha256_fingerprint: "SHA256:rS86bHoHXcFgifCUhrKDi6+vmjgL8GVz+MhHkd/Pb0o",
     provenance: ScannedFirstContact { scanned_from: "fleet_host_key_scan run 44804781923 (mode fleet_host_key_scan, executor srv1, 2026-11-20): ssh-keyscan -t ed25519 of ken.tailecbe08.ts.net returned outcome=observed; no cited reservation, procurement, or external key authority exists" as NonEmptyStr },
   },
-  // BUTCH (SRV14), JOINED BY THE OPERATOR'S HAND 2026-11-21 and reached at its TAILNET NAME. The identity read is
-  // fleet_host_key_scan run 44955108058 (executor srv1, --ref main), which dialed butch.tailecbe08.ts.net and
-  // returned outcome=observed; its scanned key and fingerprint are BYTE-EQUAL to srv14_first_contact_key -- host keys
-  // are transport-independent and the operator re-verified this one at the 192.168.1.238 lease 2026-11-17T22:36Z
-  // (msg_0ac59f6c), exactly the case this row's provenance was written for. The key is therefore not typed from memory
-  // but read from the live tailnet endpoint and cross-checked against the model's own re-verified key (refuse if they
-  // had differed). The tag:ci the scan reached port 22 through is the operator's 2026-11-21 Machines-list read
-  // ('butch is now tagged tag:ci and shows that tag in the Machines list ... it's still online'); execution confirms
-  // it later -- the first pinned served compile (roster step) reaches butch only through the tag:ci-dispatch grant.
-  // This row is what anchored_ssh_target("srv14") now lands on, flipping the serving-subject split witness's srv14
-  // arm from SshTargetRefused to SshTargetResolved; the first-contact hop row above (srv14_first_contact_key) admits
-  // no subject -- an anchored host is reached by this row or not at all.
+  KnownHostKeyRow {
+    host: operator_host_6ce85c,
+    address: fleet_name_at_ssh_port(labels: fleet_tailnet_name(machine: fleet_machine_dan)),
+    key_type: "ssh-ed25519",
+    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIFpmyYOTpbQidiwXkQF1ThNabHhLaGFSfrnsTLWbPCvu",
+    sha256_fingerprint: "SHA256:LvQKeiSBufRQ9T/syVG7h+INuCzdGTnciHrMy1HXqDY",
+    provenance: ScannedFirstContact { scanned_from: "fleet_host_key_scan run 48928352910 (mode fleet_host_key_scan, executor srv1, --ref main at 95ded17a52d, 2026-12-12): ssh-keyscan -t ed25519 of dan.tailecbe08.ts.net returned outcome=observed, receipt artifact fleet-host-key-scan-receipt sha256:e851bb8a1ac76540c4fa87d04f74e08b3c8d8d005e9b30bc1770f697335a411c; the fingerprint equals the one strict-checked sessions to this host had already pinned before enrollment; no cited reservation, procurement, or external key authority exists" as NonEmptyStr },
+  },
   KnownHostKeyRow {
     host: operator_host_srv14,
     address: fleet_name_at_ssh_port(labels: fleet_tailnet_name(machine: fleet_machine_butch)),
-    // The key is NOT a second copy typed from memory: it DERIVES from srv14_first_contact_key -- the same
-    // host key the model already holds, re-verified at the lease. Host keys are transport-independent, so the
-    // tailnet endpoint presents the identical key; deriving (not restating) makes byte-equality structural, so
-    // the anchor and the first-contact read can never silently drift (single authority), and it is what keeps
-    // srv14_first_contact_key a live datum after the hop list empties. The scan run is the provenance BELOW.
     key_type: srv14_first_contact_key.key_type,
     public_key_base64: srv14_first_contact_key.public_key_base64,
     sha256_fingerprint: srv14_first_contact_key.sha256_fingerprint,
     provenance: ScannedFirstContact { scanned_from: "fleet_host_key_scan run 44955108058 (mode fleet_host_key_scan, executor srv1, --ref main, 2026-11-21): ssh-keyscan -t ed25519 of butch.tailecbe08.ts.net returned outcome=observed; the scanned key and fingerprint are byte-equal to srv14_first_contact_key (host keys are transport-independent; re-verified by the operator at the 192.168.1.238 lease 2026-11-17T22:36Z, msg_0ac59f6c); the tag:ci grant the scan reached port 22 through is the operator's 2026-11-21 Machines-list read ('butch is now tagged tag:ci and shows that tag in the Machines list; ... it's still online'); no cited reservation, procurement, or external key authority exists" as NonEmptyStr },
   },
+  KnownHostKeyRow {
+    host: operator_host_33d28b,
+    address: fleet_name_at_ssh_port(labels: fleet_tailnet_name(machine: fleet_machine_sam)),
+    key_type: "ssh-ed25519",
+    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIN8d+kaBiQC5WQaIZJjhBftdAvk4Fur7sPADD6mlN/uq",
+    sha256_fingerprint: "SHA256:Fnfof+Jzeho5GmsdBslj5PqEDE75cuSRqaD/sOR2Qd4",
+    provenance: IndependentlyAnchored { authority: "2026-12-16 sam (host-33d28b, board serial BR80S6102300017) first boot after its PXE autoinstall: cloud-init printed this ed25519 key and its fingerprint SHA256:Fnfof+Jzeho5GmsdBslj5PqEDE75cuSRqaD/sOR2Qd4 on the serial console, read through the BMC host console at 13:09Z, a channel independent of the network path the key is presented on; an ssh-keyscan of the installed system matched it byte-for-byte; the operator approved (2026-12-16, relayed) one read-only probe pinned to this key alone, which connected to sam.tailecbe08.ts.net with StrictHostKeyChecking=yes and HostKeyAlias=sam and was answered by hostname sam, tailnet DNSName sam.tailecbe08.ts.net, tag:ci; sam's tailnet host key equals its LAN host key. The install was rendered by hand from the model's seed renderers, not by the modeled install route, so this is not a ProvisionedInstall pin" as NonEmptyStr },
+  },
+  KnownHostKeyRow {
+    host: operator_host_srv15,
+    address: fleet_name_at_ssh_port(labels: fleet_tailnet_name(machine: fleet_machine_bobo)),
+    key_type: "ssh-ed25519",
+    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAINrYlt8Dik52mfyTKY3zGDs00W8T5nOvj5PxSuondVVD",
+    sha256_fingerprint: "SHA256:oej9SKH+v2AsEoWdEykkO54rEXMgLAd64APX7orPfkA",
+    provenance: IndependentlyAnchored { authority: "2026-12-16 bobo (srv15, board serial BR80S6102300049 read in-band) first boot after its PXE autoinstall (install #2 14:45-15:02Z, first disk boot 15:05Z): cloud-init printed this ed25519 key and its fingerprint SHA256:oej9SKH+v2AsEoWdEykkO54rEXMgLAd64APX7orPfkA on the serial console, read through the BMC host console, a channel independent of the network path the key is presented on; an ssh-keyscan of the installed system at its LAN lease 192.168.0.53, found by sweeping the /24 for that printed key, matched it; after the hand tailnet join (bobo.tailecbe08.ts.net, tag:ci) its tailnet host key equals its LAN host key; one read-only probe of 2026-12-16 at the tailnet name under StrictHostKeyChecking=yes with a known_hosts holding only this key connected and read bobo; the operator ruled (2026-12-16, relayed) that the console-verified keys of sam and bobo are approved. The install was rendered by hand from the model's seed renderers, not by the modeled install route, so this is not a ProvisionedInstall pin" as NonEmptyStr },
+  },
   ],
   right: lan_endpoint_host_key_rows(),
 )
 
-// A KEY READ AT A HOST'S MODELED LAN ENDPOINT. Its address is not restated here: the row's SocketAddress
-// is derived from the host's HostOperatingSystem endpoint in gunbc.fleet.fleet_intent_network
-// (host_lan_address), so a re-addressed host moves this row with it. Used for a host whose bare identity
-// does not resolve in DNS (srv14 does not; butch.mynetworksettings.com does), where
-// fleet_name_at_ssh_port would name an address nothing answers at.
 type LanEndpointHostKey {
   host: HostIdentity
   key_type: String
@@ -240,16 +162,6 @@ type LanEndpointHostKey {
 
 data lan_endpoint_host_keys: List<LanEndpointHostKey> = []
 
-// srv14's key LEFT this registry on 2026-11-17: hosts are REACHED BY THEIR TAILNET NAME (operator
-// ruling msg_0ac59f6c), so no lease address may ANCHOR an actuation. The key is kept -- unchanged
-// from #16276's scan, RE-VERIFIED by the operator's session at the .238 lease on 2026-11-17T22:36Z.
-// As of 2026-11-21 srv14/butch is JOINED and ANCHORED (the KnownHostKeyRow above derives this key), so it is
-// no longer a first-contact HOP subject -- the hop admits nothing for an anchored host (FirstContactHop-
-// SupersededByAnchor) and srv14 has left first_contact_lan_keys. This datum now survives for exactly two
-// reasons: it is the ONE authority the butch anchor row derives its key/fingerprint from (single authority --
-// byte-equality is structural, not asserted), and it is the re-verified first-contact observation the anchor's
-// provenance cites. The key itself is transport-independent: the same host key read at the lease is what the
-// tailnet endpoint presents, which the 2026-11-21 scan (run 44955108058) confirmed.
 data srv14_first_contact_key: LanEndpointHostKey = LanEndpointHostKey {
   host: operator_host_srv14,
   key_type: "ssh-ed25519",
@@ -258,29 +170,8 @@ data srv14_first_contact_key: LanEndpointHostKey = LanEndpointHostKey {
   provenance: ScannedFirstContact { scanned_from: "2026-11-10: `cat /etc/ssh/ssh_host_ed25519_key.pub` and `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on 192.168.1.205 over ssh opened with StrictHostKeyChecking=accept-new (key material + fingerprint reproduced by that command). The ssh session proved who WE are to the host (fleet-automation key), not WHICH machine we reached -- whatever answered at .205 was trusted on first contact, so reading its own file reports what that machine says about itself. DHCP lease, not reserved; no cited external key authority. 2026-11-17T22:36Z: the operator session re-verified this exact key at the MOVED lease 192.168.1.238 (msg_0ac59f6c) -- host keys are transport-independent; the tailnet row of the flip PR carries this same key." as NonEmptyStr },
 }
 
-// THE ENROLLED KEYS THE FIRST-CONTACT HOP MAY PRESENT, keyed by host. A row here is NOT an anchor:
-// anchored_host_key_row refuses to land on it (gunbc.fleet.fleet_known_hosts_anchor), which is what
-// makes runner converge REFUSE a not-yet-anchored host until its tailnet row exists. The address is never
-// restated -- it derives from the host's lease observation in gunbc.fleet.fleet_intent_network
-// (host_lan_address).
-//
-// EMPTY NOW, and that is the true state, not a dead model: NO host is pre-anchor right now. srv14/butch was
-// the last one and the operator joined it 2026-11-21 (its tailnet anchor row landed above), so it left this
-// list -- the hop admits nothing because there is no pre-anchor host, and srv14's key survives only as the
-// anchor's key authority (srv14_first_contact_key, derived by the anchor row). The hop MECHANISM stays
-// declared (first_contact_admission_for_hostname_mode / _for_tailscale_join_mode, first_contact_ssh_target,
-// the anchor-wins refusal) as a frontier whose NEXT consumer is the next unjoined host -- **bobo, after its
-// first boot** -- at which point a row for it is added here and the hop admits only the two join-making modes.
-// Retiring srv14's hop here is the model's own stated law (fleet_intent_network: the lease row's one consumer
-// was the hop "ONLY while srv14 has no tailnet anchor row"; this file: the hop dials "only until srv14's
-// tailnet anchor row lands"), cut at the root per replacement_migration. srv14's LAN lease row itself is NOT
-// dropped here -- that retirement belongs to gunbc.plans.fleet_machine_authority 2.3 (node out_of_scope).
 data first_contact_lan_keys: List<LanEndpointHostKey> = []
 
-// THE ROW AT THE HOST'S LAN ENDPOINT, or Absent when the host has no HostOperatingSystem LAN endpoint or
-// that endpoint's address does not parse. An absent row is never replaced by a fabricated address; the
-// witness every_lan_endpoint_key_derives_its_row holds that every observation in lan_endpoint_host_keys
-// derives one, so a topology edit that strands a key goes red there.
 fn lan_endpoint_host_key_row(observation: LanEndpointHostKey) -> KnownHostKeyRow? {
   match host_lan_address(host: observation.host) {
     Absent => none
@@ -318,10 +209,6 @@ fn enrolled_fingerprint_for(host: String) -> String? {
   })
 }
 
-// THE HOST FIELD A ROW IS PINNED UNDER, which is what ssh looks the key up by: the bare host at port 22
-// and [host]:port otherwise (extdeps.ssh.known_hosts known_hosts_host_field). Every reader that names a
-// row's endpoint reads this, so a row on a non-standard port cannot be written, matched or reported
-// under its bare host.
 fn known_host_row_field(k: KnownHostKeyRow) -> String {
   known_hosts_host_field(address: k.address) as String
 }
@@ -330,9 +217,6 @@ fn known_hosts_line(k: KnownHostKeyRow) -> String {
   join([known_host_row_field(k: k), " ", k.key_type, " ", k.public_key_base64], "")
 }
 
-// The honest provenance label carried into the enroll receipt so a reader sees WHAT
-// grounds each pinned key — trust-on-first-use vs an independent anchor — rather than
-// reading "found" and inferring verification the row does not claim.
 fn host_key_provenance_label(p: HostKeyEnrollmentProvenance) -> String {
   match p {
     ScannedFirstContact { scanned_from: _ } => "scanned-first-contact"
@@ -342,31 +226,6 @@ fn host_key_provenance_label(p: HostKeyEnrollmentProvenance) -> String {
   }
 }
 
-// T2 CATALOG RULE (gunbc.plans.host_trust_provisioned_key (deleted 2026-11-08)): a public half belongs to ONE
-// host identity; within that host, ONE install attempt may own it and ONE (address, record)
-// slot may state it. Legal: one host's one key recorded at several of its addresses, and
-// corroborated by several independent records. Refused: the same half under two host
-// identities -- the clone case, one private key minted once riding two machines -- two
-// install attempts of one host sharing one half (the key survived a reinstall; a reinstall
-// mints a new one and re-enrols), and the same slot stating one half twice, the verbatim
-// paste included, the most likely copy-paste mistake. This rule did not exist before T2: the
-// Spark rows' key-distinctness cross-check was manual prose. It compares the public half
-// itself, so provenance arms cannot dodge it. SCOPE, stated honestly: this form is SCOPED and
-// NARROWS the catalog-wide rule the note's approval (msg_34308ee8) named; the narrowing was
-// accepted by side-chat review at 7e4e926b (merry-fox-82, msg_548aac01).
-// RUNG, stated honestly (gunbc.design_argument::guarantee_ladder): this rule is evaluated when the claim
-// dag/test/claim/fleet/fleet_host_key_enrollment_witness is RUN, against the catalog itself.
-// That run is NOT on the required path - gunbc.design_document::ci_contract_blocks keeps witnesses off it, and
-// the claim lane was withdrawn from it (gunbc.rung_drop v1_required_lanes_withdrawn). So a
-// contradicting row enters the catalog unnoticed by the required gate and is caught when the
-// witness runs. Two closures exist for that gap and neither is built yet: the write-time gate,
-// the enrolment admission fold named in gunbc.plans.host_trust_provisioned_key (deleted 2026-11-08) (step ENROL: the
-// fold admits a ProvisionedInstall row under its duplicate and staleness rules), and any later
-// row putting this check onto a required gate. Until one lands, do not read this name as
-// construction-time or required-path enforcement.
-// Both scans are single passes (gunbc.design_argument::how_to_work cost-shape rule): std.list's fold-with-see-map over
-// the (half, host, address) slot, and a fold over the halves in std.algebra's string order
-// carrying each half-group's state -- its first host and its first recorded install attempt.
 type PublicHalfGroup {
   half: String?
   host: HostIdentity?
@@ -374,8 +233,6 @@ type PublicHalfGroup {
   broken: Bool
 }
 
-// The install attempt a provenance arm records, if any; scan and transcription arms record
-// no install and so own no attempt.
 fn public_half_provisioned_attempt(p: HostKeyEnrollmentProvenance) -> NonEmptyStr? {
   match p {
     ProvisionedInstall { install_client_mac: _, install_attempt: attempt, authority: _ } => Present { value: attempt }
@@ -425,23 +282,6 @@ fn fleet_host_key_public_halves_are_unique(rows: List<KnownHostKeyRow>) -> Bool 
 
 data fleet_host_key_scan_receipt_path: String = "target/fleet-host-key-scan-receipt.txt"
 
-// One host's scan: keyscan at the modeled endpoint (ed25519 — the key type both
-// bold-eagle measurements and OpenSSH defaults lead with), then fingerprint the scanned
-// line. Both captures ride the receipt VERBATIM with a per-host outcome label; a
-// refusing scan is a typed absent line, never an empty fabrication.
-// Post-apply verification. Hoisted out of the apply arms so both admitted arms share one route,
-// and matched rather than read: the old code did concat("outcome=", trim(verify.stdout)), so a
-// verify that REFUSED emitted the literal receipt line "outcome=" -- a fabricated plausible output
-// standing where the answer was unknown, written into a receipt someone would later read as fact.
-// THE AUTHORIZED-KEYS PRESENCE DECISION, PURE OVER A SUPPLIED READ. The shell asked
-// `grep -qxF "<key line>" "$H/.ssh/authorized_keys"`: fixed string (-F), whole line (-x), quiet
-// (-q). The read-then-decide form asks the same question of a captured file: the key line is
-// present iff some RAW line of the file EQUALS it -- no trimming on either side, exactly the
-// whole-line comparison grep -x makes, so a line padded with leading or trailing whitespace (or a
-// trailing CR from a file edited on Windows) is NOT the enrolled line. Substring containment (the
-// scan-side test) is deliberately not enough here, because a line that merely CONTAINS the key
-// material is not the enrolled line the registry wrote. A witness supplies both values; nothing
-// here runs a process.
 fn authorized_keys_admits_line(content: String, line: String) -> Bool {
   any(
     split(s: content, delimiter: "\n"),
@@ -449,13 +289,6 @@ fn authorized_keys_admits_line(content: String, line: String) -> Bool {
   )
 }
 
-// THE KEY LINE HAS ONE SOURCE. The staged target/fleet-authorized-key-line file was WRITTEN from
-// fleet_automation_authorized_keys_line(); the deleted script recovered the same text with
-// `cat ... | head -1` inside a substitution. Calling the source directly is not a new decision --
-// it is the same fact without the file round-trip that could silently drift from what was staged.
-// The verification consumes the passwd home the caller already established -- the deleted script
-// re-derived it here with a SECOND whoami/getent pair that could disagree with the first -- so the
-// passwd decision runs once per self-enroll and this fn only reads back and judges.
 fn verify_enrollment_outcome(ph: String) -> String
 {
   let line = fleet_automation_authorized_keys_line()
@@ -473,17 +306,6 @@ fn verify_enrollment_outcome(ph: String) -> String
     ProcessRefused { exit_code: _, stderr: e } => join(["outcome=UNKNOWN cause=verify refused: ", trim(s: e)], "")
   }
 }
-
-// ProcessOutputPresent already means admitted-and-non-empty, so the old
-// `scan.success && trim(scan.stdout) != ""` correlation is the variant itself rather than a
-// condition the caller must remember to write. ProcessOutputAbsent is now a NAMED outcome --
-// ssh-keyscan exiting 0 with no key is a different fact from ssh-keyscan failing, and the old
-// shape reported both as "refused" with an empty cause.
-
-// The old code fabricated a ShellCaptureResult here to stand in for a FILESYSTEM failure --
-// a process result for something that was never a process, with an invented success: false.
-// The coproduct makes that unwritable, which is the point: a write failure is not a process
-// outcome and now has to be said in its own words.
 
 fn scan_host_key_lines(host: String) -> String {
   let endpoint = fleet_probe_endpoint_for(host: host)
@@ -534,52 +356,6 @@ fn fleet_host_key_scan_wet() -> ProcessExit
 
 data fleet_host_key_enroll_receipt_path: String = "target/fleet-host-key-enroll-receipt.txt"
 
-// The ENROLL apply: registry rows -> a staged enrolled-ONLY known_hosts fragment -> a
-// SCOPED ssh config that PINS the probe to that fragment for the fleet endpoints ->
-// per-host independent readback (ssh-keygen -F against the fragment), which is the
-// success criterion — never the write's exit code. Refuses loudly when the registry is
-// empty: enrolling nothing must not read as enrolled.
-//
-// HOST-KEY ANCHOR PIN (host-key audit, witty-raven-412 / bold-eagle-107 cross-check,
-// 2026-08-10): the earlier form APPENDED the fragment to $HOME/.ssh/known_hosts with no
-// StrictHostKeyChecking, so ssh accepted a host key matching ANY line — including a
-// pre-existing AMBIENT entry of unaudited provenance (OOBE / prior manual TOFU). That
-// left every host-scoped observation anchored to whatever the runner account already
-// trusted rather than to this registry: observed_principal/observed_short_hostname were
-// genuine remote readbacks, but from a machine verified against something we do not
-// control. The pin closes it non-destructively: a scoped `Host <fleet endpoints>` block
-// sets UserKnownHostsFile to the enrolled-ONLY fragment and StrictHostKeyChecking yes, so
-// for fleet hosts ssh consults ONLY this registry and REFUSES an unknown or mismatched
-// key (a key change now trips ProbeHostKeyMismatch instead of silently passing). It is
-// scoped to the fleet endpoints so non-fleet ssh (e.g. git) is untouched even on a
-// durable HOME, and marker-guarded (`# gunbc-fleet-pin`) so a repeated run appends once.
-// The enrolled baseline itself is ScannedFirstContact for srv1..srv4 (see
-// HostKeyEnrollmentProvenance) — the pin lifts the anchor from ambient-unaudited to
-// this-registry, NOT to an externally-verified key; that ceiling is carried by the
-// provenance type, not hidden. The banked probe run 31346260819 PRE-DATES this pin and
-// rode ambient known_hosts; the enrolled-anchored re-observe lands post-merge (probe
-// jobs run on main/dispatch, skip on PR) in the same window as the host-receipt item.
-//
-// MEASURED CORRECTION (runs 31323572188): enrollment is NOT durable host state on a CI
-// runner — GitHub Actions overrides HOME to a per-job temp directory, so a separate
-// enroll job writes into an ephemeral HOME discarded at job end, and a probe job reads
-// its OWN temp HOME. The registry is therefore materialized into the CURRENT process's
-// HOME by fleet_host_key_enroll_apply, which the probe entry calls FIRST — enrollment
-// rides with every probe run instead of pretending to persist.
-// THE PIN, ONE DECLARED SEQUENCE OVER THE PROCESS'S OWN HOME. The deleted script ran a shell to do
-// five things -- mkdir -p, touch, grep for the marker, append four lines with $(pwd) inside a
-// substitution, chmod 600 -- and folded "config unreadable" into "config unpinned". Each step is
-// now its own declared carrier: the home is a PARAMETER of the apply (its production callers
-// resolve the process's own environment with shell.Env.Get and pass it in; a resolution that
-// yields no home refuses, where the shell would have built /.ssh at the filesystem root -- and the
-// parameter is what lets the real-path receipt run this route against a mktemp scratch home with
-// zero writes outside it), the working directory is
-// a captured pwd (so the fragment path stays absolute, which is why the substitution existed -- ssh
-// resolves UserKnownHostsFile against the user's home, not the invoking directory), touch is the
-// put-if-absent create whose occupied arm says "read what is there", the marker check is a content
-// question over the read, the append is a tee -a whose payload reaches tee on stdin -- the SAME
-// bytes `>>` would have added, and the mode is a typed chmod. The fragment path is built once, from one capture, so the
-// pinned line and the staged file cannot disagree about where the fragment lives.
 fn fleet_host_key_enroll_apply(home: String) -> String
 {
   if length(fleet_host_key_enrollments) == 0 {
@@ -627,10 +403,6 @@ fn fleet_host_key_enroll_apply(home: String) -> String
   }
 }
 
-// THE CONFIG'S PUT-IF-ABSENT PROCEED ARM. Created and TargetOccupied are the same next move --
-// read what is there and pin the four lines once -- which is the idempotence the shell's `touch`
-// provided. The staged-write refusal that follows the successful write is named above: the
-// fragment is staged but not pinned, and the receipt says so.
 fn fleet_host_key_enroll_apply_after_create(cfg: String, endpoints: String, fragment_path: String, staged: String) -> String
 {
   {
@@ -670,18 +442,6 @@ fn fleet_host_key_enroll_apply_after_create(cfg: String, endpoints: String, frag
   }
 }
 
-// THE PINNED-CONFIG DECISION, PURE OVER A SUPPLIED READ. The marker is a content question: does
-// the config already carry the fleet pin? Already-pinned answers PinConfigAlreadyPinned -- no
-// write happens, and the read's bytes are left exactly as they were. Otherwise the answer is the
-// APPEND PAYLOAD. The deleted shell began its block with `echo '# gunbc-fleet-pin' >> CFG` -- the
-// marker line directly, no leading blank line -- whose bytes are right whenever the config ends in
-// a newline (the normal case) or is empty, and wrong only when a config lacks the trailing
-// newline, where the pin would glue onto the last line. The payload reproduces the shell's bytes
-// in the right case and repairs exactly the wrong one: the separator before the marker is EMPTY
-// when the file is empty or newline-terminated, and ONE newline otherwise. That repair is ours,
-// not the shell's. The caller appends the payload (tee -a, O_APPEND), so the config's other lines
-// are never rewritten and a pin another process adds meanwhile survives. A witness supplies every
-// value; nothing here reads a file or runs a process.
 type PinnedConfigDecision
   = PinConfigAlreadyPinned
   | PinConfigNextContent { payload: String }
@@ -703,10 +463,6 @@ fn pinned_config_content(existing: String, endpoints: String, fragment_path: Str
   }
 }
 
-// THE CAPTURED CWD AS A PATH PREFIX, PURE OVER A SUPPLIED OUTCOME. pwd prints one line and nothing
-// else (coreutils pwd(1)); anything else is a refusal to build an absolute path from, and the
-// caller refuses rather than pin a relative UserKnownHostsFile ssh would resolve against the user's
-// home.
 fn cwd_capture_stdout(outcome: ProcessOutcome) -> String {
   match outcome {
     ProcessOutputPresent { text: t } => trim(s: t)
@@ -715,9 +471,6 @@ fn cwd_capture_stdout(outcome: ProcessOutcome) -> String {
   }
 }
 
-// THE READBACK, SHARED BY BOTH PIN ARMS. After the sequence converges (freshly written or already
-// pinned), each enrolled endpoint is read back out of the staged fragment with the same typed
-// ssh-keygen -F the entry point has always used: found means the pin really pinned it.
 fn pin_readback_block(staged: String) -> String {
   join(map(fleet_host_key_enrollments, k => {
     let f = run_shell_command_capture(
@@ -751,31 +504,12 @@ fn fleet_host_key_enroll_wet() -> ProcessExit
   }
 }
 
-// Ruling msg_43a8fd77 item 1: AUTHORIZED-KEY SELF-ENROLLMENT is self-service — a
-// dispatched job runs AS the runner account on its host, so writing the fleet PUBLIC
-// key into that account's ~/.ssh/authorized_keys needs no sudo and no secret access
-// (the same self-install pattern as the timer). Idempotent by exact-line presence
-// check (grep -qxF), never an appended duplicate; dir/file created 0700/0600 when
-// absent. Asymmetry stated honestly: this grants fleet-key holders login as the runner
-// account — the intended design (the fleet key IS fleet automation's credential), and
-// reversible by removing the line. The receipt carries whoami — which is also the
-// recorded EXISTENCE proof for the runner account on each host the job lands on.
 data fleet_authorized_key_enroll_receipt_path: String = "target/fleet-authorized-key-enroll-receipt.txt"
 
-// Re-grounded on the extdeps.ssh.keys.keys authority (review 51659): this join re-spelled the line
-// construction that module already owns, and hardcoded an algorithm token it already serializes.
 fn fleet_automation_authorized_keys_line() -> String {
   ssh_public_key_line(k: fleet_automation_ssh_key)
 }
 
-// THE PRESENCE VERDICT, PURE OVER A SUPPLIED READ. The deleted script's
-// `grep -qxF ... 2>/dev/null && echo present || echo absent` answered absent for a missing key
-// file -- grep's exit 2 folded into the same `||` -- and its apply branch then created it: a
-// fresh home enrolls. The typed read keeps that route (Absent applies) and refuses only what the
-// old script never distinguished: a file that exists but cannot be read, and a host error the
-// kind table does not know. The bytes the verdict judges are bound from the read itself -- the
-// fn takes no separate content, so it cannot inspect anything but what was actually read.
-// Witnesses pin each verdict; nothing here reads a file or runs a process.
 type SelfEnrollPresenceDecision
   = SelfEnrollAlreadyPresent
   | SelfEnrollApply
@@ -798,12 +532,6 @@ fn self_enroll_presence_decision(observed: FilesystemExactRead, line: String) ->
   }
 }
 
-// THE PRODUCTION INTEGRATION THE WET FN RUNS AND THE RECEIPT EXERCISES. Over an established home:
-// read the key file, take the presence verdict, and apply ONLY when the verdict says so — the
-// route the deleted pair of scripts ran as one substitution. The wet fn feeds it the passwd-probe
-// home; the real-execution receipt feeds it a scratch home, so what executes against a throwaway
-// directory is THIS route, not a bypass of it. Nothing here derives the home: that is the caller's
-// one probe, and one passwd decision serves everything downstream of it.
 fn fleet_authorized_key_enroll_route(ph: String, line: String) -> String
 {
   let ak_path = concat(ph, "/.ssh/authorized_keys")
@@ -818,18 +546,6 @@ fn fleet_authorized_key_enroll_route(ph: String, line: String) -> String
   }
 }
 
-// THE BOOTSTRAP APPLY, ONE DECLARED SEQUENCE OVER THE HOME THE CHECK ESTABLISHED. The deleted
-// script chained five steps with && and folded every failure into one string: mkdir -p the .ssh
-// directory, mode it 700, touch the key file into existence, mode it 600, append the key line.
-// Each step keeps its carrier and its own refusal: the directory steps are typed commands (the
-// builders the extdeps modules own), touch is the put-if-absent create whose occupied arm
-// PRESERVES keys already present (where the shell's touch did the same by being idempotent), the
-// mode is a typed chmod before any key byte lands, and the append is a tee -a
-// whose key line reaches tee on stdin -- the same bytes `>>` added, existing content first, the
-// key line last, newline-terminated.
-// The sequence runs only after the presence check refused to key an already-pinned home, so its
-// effect is the same idempotence the shell version had: enrolled stays enrolled, with the same
-// line, in the same place, under the same modes.
 fn self_enroll_apply(home: String, line: String) -> String {
   let ssh_dir = concat(home, "/.ssh")
   let ak_path = concat(ssh_dir, "/authorized_keys")
@@ -850,15 +566,6 @@ fn self_enroll_apply(home: String, line: String) -> String {
   }
 }
 
-// THE PUT-IF-ABSENT'S PROCEED ARM. Created and TargetOccupied are the same next move -- append
-// the key line once -- which is the create-or-append the shell's touch-then-`>>` did; a new key
-// file and an existing one reach this fn alike. THE APPEND IS tee(1) -a WITH THE KEY LINE ON
-// STDIN: the shell's `echo "$line" >> "$f"` carried the line through argv, and tee -a opens the
-// file for append (O_APPEND) so a key another process appends between our verdict and this write
-// is PRESERVED, not erased by a whole-file rewrite. The key line rides stdin, never argv. The
-// mode 600 is in force before the append, as the shell's chmod-before-echo order was. The
-// verification consumes the passwd home the wet fn already established: the probe ran once, in
-// the caller; no second whoami/getent pair re-derives it here.
 fn self_enroll_apply_after_create(ak_path: String, home: String, line: String) -> String
 {
   match run_shell_commands(
@@ -878,26 +585,6 @@ fn self_enroll_apply_after_create(ak_path: String, home: String, line: String) -
   }
 }
 
-// THE DEFECT THIS MIGRATION EXISTS FOR. The old test was `trim(check.stdout) == "present"`
-// with no consultation of success, so a probe that FAILED produced "" -- not "present" -- and
-// fell through to the else branch, which APPLIES. A refusal to read the file was therefore
-// indistinguishable from the key being absent, and the remedy for the two states is opposite:
-// absent means write it, unreadable means stop and say so. Matching the arms makes the third
-// state impossible to fall through: a refusal now refuses instead of mutating the file.
-
-// THE PRESENCE CHECK AND THE APPLY, OVER THE SAME ESTABLISHED HOME. The deleted pair of scripts
-// each re-derived H with `getent passwd "$(whoami)" | cut -d: -f6` inside a substitution -- two
-// independent pipelines that could disagree -- and recovered the key line by re-reading the file
-// this same fn had just staged. One passwd decision serves both: the probe runs here once
-// (passwd_probe_for_user) and its home feeds the decision, the apply, and the post-apply verify;
-// the key line is called from its source. The verdict is self_enroll_presence_decision, pure over
-// a supplied read: an admitted read whose lines admit the key answers already-present; an
-// admitted read without the key falls to the apply; a MISSING key file falls to the apply too --
-// the deleted grep folded not-found into its `|| echo absent` and the apply branch then created
-// it, so a fresh home enrolls here exactly as it did; only a file that exists but cannot be read,
-// or a host error the kind table does not know, REFUSES -- the state the old script never
-// distinguished from absent, where the remedy is opposite. Nothing is created before the verdict:
-// the check does not touch the file, so a refused check still means a byte-identical home.
 fn fleet_authorized_key_self_enroll_wet() -> ProcessExit
 {
   let user = run_shell_command_capture(command: whoami_command(), transport: LocalExec)
@@ -932,19 +619,6 @@ fn fleet_authorized_key_self_enroll_wet() -> ProcessExit
   }
 }
 
-// Ruling msg_43a8fd77 item 3 (A2), CROSSED by the operator 2026-08-09 (parent
-// msg_72e2dcee): the GCP side is PROVISIONED and these are the observed facts, not a
-// request. The service account is WIF-only (no keys exist and none may ever be minted);
-// its sole grant is secretmanager.secretAccessor on the one named secret. The secret
-// already held the fleet key as version 1 (ENABLED, created 2026-07-21T21:16:13Z;
-// payload fingerprint matches the enrolled public key's SHA256:mGT7qJsh36VsVb8OPh3m8b
-// r3oHedQHxRukRkW5P0CoQ) — version 1 is BLESSED as-is, nothing was minted, and
-// consumers PIN versions/1, never the moving `latest` alias (SECRET-VERSION-LIFECYCLE-0
-// wall: evidence must name a version). An OBSERVED PRIOR grant to
-// serviceAccount:fleet-automation@gunbai-secrets.iam.gserviceaccount.com (July-era)
-// exists on the same secret — recorded here, deliberately untouched. Rotation of the
-// key to a version 2 is a REGISTERED FOLLOW-UP through the rotation kernel, not this
-// lane. Closure evidence for A2 = the first dispatched probe run that authenticates.
 type ProbeIdentitySecretAccessRequirement {
   secret_project: String
   secret_name: String

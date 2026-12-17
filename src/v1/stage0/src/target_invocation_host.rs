@@ -273,6 +273,22 @@ pub enum TargetProducer {
     NativeServeProgram {
         entry: &'static str,
     },
+    /// `InterpretedServeProgramProducer { entry }`: the interpreted realization of a served program
+    /// -- `gunbc run` of the entry's own admit function, serving over the stored resolved program
+    /// (gunbc.interpreted_serve_parity_probe_plan). Generic over its entry on the same rule; the
+    /// reader module and the boot budget come from the binding row, never from a branch here.
+    InterpretedServeProgram {
+        entry: &'static str,
+    },
+    /// `InterpretedServeParityWitnessProducer { entry, fixture }`: the canned-byte witness beside the
+    /// instrument -- canned bytes of the two boots fed through the SAME reader judgment, so the
+    /// instrument's answer is shown to DISCRIMINATE. No door is spawned; the stem's canned arms and
+    /// the verdict that disagreement must earn live in
+    /// `test.claim.serving.demand_serve_program_image_parity_wet_witness`.
+    InterpretedServeParityWitness {
+        entry: &'static str,
+        fixture: &'static str,
+    },
     /// Generated from a CliWireProgramProducer declaration: wet interpreter eval of a CliWireResponse
     /// fold. Generic over entry and function so a second such instrument is a registry row.
     CliWireProgram {
@@ -537,6 +553,8 @@ fn instrument_subject_absence_refusal(
     let (field, path) = match producer {
         TargetProducer::NativeClaimProgram { entry, .. } => ("entry", entry),
         TargetProducer::NativeServeProgram { entry, .. } => ("entry", entry),
+        TargetProducer::InterpretedServeProgram { entry, .. } => ("entry", entry),
+        TargetProducer::InterpretedServeParityWitness { entry, .. } => ("entry", entry),
         TargetProducer::CliWireProgram { entry, .. } => ("entry", entry),
         _ => return None,
     };
@@ -572,6 +590,10 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
         TargetProducer::V2NativeFrontier => run_v2_native_frontier(&self_host_source_roots()),
         TargetProducer::NativeClaimProgram { entry } => run_native_claim_program(entry),
         TargetProducer::NativeServeProgram { entry } => run_native_serve_program(entry),
+        TargetProducer::InterpretedServeProgram { entry } => run_interpreted_serve_program(entry),
+        TargetProducer::InterpretedServeParityWitness { entry, fixture } => {
+            run_interpreted_serve_parity_witness(entry, fixture)
+        }
         TargetProducer::CliWireProgram { entry, function } => run_cli_wire_program(entry, function),
         TargetProducer::EmittedCrateWorkspace => {
             run_emitted_crate_workspace(&emitted_crate_workspace_source_roots())
@@ -622,6 +644,7 @@ fn run_cli_wire_census(
         entry,
         &[function],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(loaded) => loaded,
         Err(cause) => {
@@ -919,6 +942,7 @@ fn native_claim_child_deadline_from_binding(
         READER,
         &[DEADLINE],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => {
@@ -932,7 +956,6 @@ fn native_claim_child_deadline_from_binding(
             Some("entry".to_string()),
             crate::v1_interpreter::str_value(entry),
         )],
-        true,
     ) {
         Ok(value) => value,
         Err(cause) => {
@@ -1003,11 +1026,12 @@ fn run_cardinality_realization() -> InvocationOutcome {
         READER,
         &[PLAN, STANDING],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
     };
-    let plan_value = match crate::v1_interpreter::run_in_context_with_args(&ctx, PLAN, &[], true) {
+    let plan_value = match crate::v1_interpreter::run_in_context_with_args(&ctx, PLAN, &[]) {
         Ok(value) => value,
         Err(cause) => return unreached(format!("instrument_plan failed: {cause}")),
     };
@@ -1221,7 +1245,6 @@ fn run_cardinality_realization() -> InvocationOutcome {
         &ctx,
         STANDING,
         &[(Some("observations".to_string()), observations)],
-        true,
     ) {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
         Err(cause) => return unreached(format!("the standing failed: {cause}")),
@@ -1298,6 +1321,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
         READER,
         &[STANDING],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => {
@@ -1318,16 +1342,15 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
             crate::v1_interpreter::Value::Int(status),
         ),
     ];
-    let standing =
-        match crate::v1_interpreter::run_in_context_with_args(&ctx, STANDING, &args, true) {
-            Ok(value) => cli_run::classify_exit(&value, &ctx),
-            Err(cause) => {
-                return InvocationOutcome {
-                    termination: Termination::SubjectUnreached,
-                    message: format!("{label_name}: the report reader failed: {cause}"),
-                }
+    let standing = match crate::v1_interpreter::run_in_context_with_args(&ctx, STANDING, &args) {
+        Ok(value) => cli_run::classify_exit(&value, &ctx),
+        Err(cause) => {
+            return InvocationOutcome {
+                termination: Termination::SubjectUnreached,
+                message: format!("{label_name}: the report reader failed: {cause}"),
             }
-        };
+        }
+    };
     let (termination, verdict) = match standing {
         cli_run::ExitClass::Success => (Termination::ObservationHeld, "held".to_string()),
         cli_run::ExitClass::Failure { code: 1, reason } => (
@@ -1403,6 +1426,7 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
             UNIX_SOCKET,
         ],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     )
     .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
     let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
@@ -1413,7 +1437,6 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
                 Some("entry".to_string()),
                 crate::v1_interpreter::str_value(entry),
             )],
-            true,
         )
         .map_err(|cause| format!("{BINDINGS} {function} failed: {cause}"))
     };
@@ -1460,6 +1483,1921 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
         },
         declared,
     })
+}
+
+/// WHAT ONE INTERPRETED-SERVE PARITY BOOT OBSERVED: the door's own announcement line, the status and
+/// body of every request answered in order, and the arm's whole stderr (its receipt).
+struct InterpretedServeBoot {
+    announcement: String,
+    statuses: Vec<i64>,
+    bodies: Vec<String>,
+    receipt: String,
+}
+
+/// THE `Optional` A READER PROJECTION ANSWERS: the value a `Present` carries, or nothing. One
+/// shape-checked read, so a projection that answers `Absent` is indistinguishable from a projection
+/// that answers the wrong type -- both are the refusal the caller already spells.
+fn present_value<'a>(
+    ctx: &crate::v1_interpreter::InterpContext,
+    value: &'a crate::v1_interpreter::Value,
+) -> Option<&'a crate::v1_interpreter::Value> {
+    match value {
+        crate::v1_interpreter::Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } if ctx.sym_eq(*variant_name, "Present") => ctx.field(fields, "value"),
+        _ => None,
+    }
+}
+
+/// THE HOST READ POINT for the interpreted parity producer's binding row: the reader module and the
+/// boot budget are read from `gunbc.instrument_targets` exactly as `read_native_serve_binding` reads
+/// the emitted one, so this producer branches on no binding and holds no per-entry fact.
+fn read_interpreted_serve_binding(entry: &str) -> Result<(String, u64), String> {
+    const BINDINGS: &str = "dag/gunbc/instrument_targets.dag";
+    const READER: &str = "interpreted_serve_probe_reader_for_entry";
+    const DEADLINE: &str = "interpreted_serve_probe_admit_deadline_ms_for_entry";
+    let roots = cli_run::default_source_roots();
+    let (_, ctx) = cli_run::load_entry_for_functions(
+        &roots,
+        BINDINGS,
+        &[READER, DEADLINE],
+        crate::v1_interpreter::ExecutionMode::Wet,
+        None,
+    )
+    .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
+    let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
+        crate::v1_interpreter::run_in_context_with_args(
+            &ctx,
+            function,
+            &[(
+                Some("entry".to_string()),
+                crate::v1_interpreter::str_value(entry),
+            )],
+        )
+        .map_err(|cause| format!("{BINDINGS} {function} failed: {cause}"))
+    };
+
+    let reader_value = ask(READER)?;
+    let reader = match present_value(&ctx, &reader_value) {
+        Some(crate::v1_interpreter::Value::Str(s)) => s.to_string(),
+        _ => {
+            return Err(format!(
+                "no InterpretedServeProgramProducer binding names the entry {entry}"
+            ))
+        }
+    };
+    let deadline_value = ask(DEADLINE)?;
+    let admit_deadline_ms = match present_value(&ctx, &deadline_value) {
+        Some(crate::v1_interpreter::Value::Int(ms)) => *ms,
+        _ => return Err(format!("the binding names no boot budget for {entry}")),
+    };
+    if admit_deadline_ms <= 0 {
+        return Err(format!(
+            "the binding's boot budget for {entry} is not positive"
+        ));
+    }
+    Ok((reader, admit_deadline_ms as u64))
+}
+
+/// THE INTERPRETED SERVE PROGRAM PRODUCER: start the entry's OWN door -- `gunbc run` of its admit
+/// function, the handler and budgets the reader names, an OS-chosen loopback listener -- over one
+/// staged store directory, twice, and hand the bytes to that reader's judgment (the model is
+/// gunbc.interpreted_serve_parity_probe_plan; the reader is the binding row's). The host decides
+/// nothing: the reader module, budgets, roots, handler, requests, receipt lines and the announcement
+/// contract all come from the reader, and the answer-or-refusal is its `ProcessExit`, classified
+/// through the same classifier the claim and native producers use.
+///
+/// THE ARMS. The staged directory holds a copy of THIS binary and the modeled store beside it
+/// (`cli_run::resolved_program_store::store_root_beside`, no flag and no environment fact involved).
+/// The first boot finds the store empty, resolves, commits an entry, and answers; the second boots
+/// the same copy from the same store and must answer the same bytes while its receipt says it reused
+/// and paid neither resolve nor typing. Only the reader decides whether that is so; the host carries.
+///
+/// WHY A COPY AND A FRESH DIRECTORY. The store is keyed by closure content, seed build and scope, and
+/// located beside the binary -- so an instrument that reused the running binary's own neighbourhood
+/// would race every other run of this image, and an arm that accidentally inherited a committed entry
+/// would be judged on a store it never filled. A fresh directory per run is the only honest starting
+/// state for "the first start commits, the restart reuses".
+fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
+    let label_name = "interpreted-serve-parity";
+    // A READER PROJECTION THAT WILL NOT ANSWER IS A REFUSAL OF THIS RUN, located by the projection's
+    // own name: the host holds no default and guesses at no name, budget or request.
+    macro_rules! need {
+        ($result:expr) => {
+            match $result {
+                Ok(value) => value,
+                Err(cause) => {
+                    return InvocationOutcome {
+                        termination: Termination::Refused,
+                        message: format!("{label_name}: {cause}"),
+                    }
+                }
+            }
+        };
+    }
+    if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
+        return InvocationOutcome {
+            termination: Termination::Refused,
+            message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
+        };
+    }
+    let (reader, admit_deadline_ms) = match read_interpreted_serve_binding(entry) {
+        Ok(read) => read,
+        Err(cause) => {
+            return InvocationOutcome {
+                termination: Termination::Refused,
+                message: format!("{label_name}: the binding row is unreadable: {cause}"),
+            }
+        }
+    };
+    #[allow(non_snake_case)]
+    let READER: &str = reader.as_str();
+    const ADMIT: &str = "interpreted_serve_probe_admit_fn_for_entry";
+    const HANDLER: &str = "interpreted_serve_probe_handler_for_entry";
+    const HANDLER_MODULE: &str = "interpreted_serve_probe_handler_module_for_entry";
+    const ROOTS: &str = "interpreted_serve_probe_source_roots_for_entry";
+    const CPU: &str = "interpreted_serve_probe_cpu_limit_ms_for_entry";
+    const WALL: &str = "interpreted_serve_probe_wall_limit_ms_for_entry";
+    const REVISION: &str = "interpreted_serve_probe_release_revision";
+    const REQUESTS: &str = "interpreted_serve_probe_requests_for_entry";
+    const FRESH: &str = "interpreted_serve_probe_fresh_receipt_lines";
+    const REUSE: &str = "interpreted_serve_probe_reuse_receipt_lines";
+    const ANN_PREFIX: &str = "interpreted_serve_probe_announcement_prefix";
+    const ANN_SUFFIX: &str = "interpreted_serve_probe_announcement_suffix";
+    const JUDGE: &str = "interpreted_serve_parity_judge";
+    // WHAT THE READER OWES THE COVERAGE OF THE MOUNTED TABLE: the parameterised templates whose subject it
+    // binds, the source document each subject is read from, the bound path itself, the line that explains a
+    // subject that could not be read, one disposition row per mounted row, the summary sentence, and the
+    // sentence saying which door an arm's receipt came from.
+    const SUBJECT_TEMPLATES: &str = "interpreted_serve_probe_subject_templates_for_entry";
+    const SUBJECT_SOURCE: &str = "interpreted_serve_probe_subject_source_for_template";
+    const SUBJECT_OF: &str = "interpreted_serve_probe_subject_of";
+    const SUBJECT_REFUSAL: &str = "interpreted_serve_probe_subject_refusal";
+    const DISPOSITION_ROWS: &str = "interpreted_serve_probe_disposition_rows";
+    const COVERAGE: &str = "interpreted_serve_probe_coverage_summary";
+    const ARM_ATTRIBUTION: &str = "interpreted_serve_probe_receipt_attribution";
+    // WHAT THE INSTRUMENT SAYS ABOUT ONE CASE IT SENT, statuses and all: composed by the reader, because
+    // what a status means (a matched unauthenticated refusal is refusal-case coverage, not the ledger's
+    // answer) is the instrument's judgment and not the host's.
+    const CASE_ROW: &str = "interpreted_serve_probe_case_row";
+    // THE READER'S OWN ACCOUNT, loaded beside its judgment. The host prints what the reader accepted; a
+    // function the run did not load is not silence, it is a defect in the instrument, so `REPORT` is
+    // resolved here and a failure to answer is printed by `interpreted_serve_accepted_report` rather than
+    // passed off as "accepted nothing".
+    const REPORT: &str = "interpreted_serve_parity_report";
+    let roots = cli_run::default_source_roots();
+    let (_, ctx) = match cli_run::load_entry_for_functions(
+        &roots,
+        READER,
+        &[
+            ADMIT,
+            HANDLER,
+            HANDLER_MODULE,
+            ROOTS,
+            CPU,
+            WALL,
+            REVISION,
+            REQUESTS,
+            FRESH,
+            REUSE,
+            ANN_PREFIX,
+            ANN_SUFFIX,
+            JUDGE,
+            REPORT,
+            SUBJECT_TEMPLATES,
+            SUBJECT_SOURCE,
+            SUBJECT_OF,
+            SUBJECT_REFUSAL,
+            DISPOSITION_ROWS,
+            COVERAGE,
+            ARM_ATTRIBUTION,
+            CASE_ROW,
+        ],
+        crate::v1_interpreter::ExecutionMode::Wet,
+        None,
+    ) {
+        Ok(resolved) => resolved,
+        Err(cause) => {
+            return InvocationOutcome {
+                termination: Termination::SubjectUnreached,
+                message: format!("{label_name}: resolve failed for {READER}: {cause}"),
+            };
+        }
+    };
+    let text = |value: &crate::v1_interpreter::Value| -> Option<String> {
+        match value {
+            crate::v1_interpreter::Value::Str(s) => Some(s.to_string()),
+            _ => None,
+        }
+    };
+    let ask_entry = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
+        crate::v1_interpreter::run_in_context_with_args(
+            &ctx,
+            function,
+            &[(
+                Some("entry".to_string()),
+                crate::v1_interpreter::str_value(entry),
+            )],
+        )
+        .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
+    };
+    let ask_plain = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
+        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[])
+            .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
+    };
+    // A READER FUNCTION THAT TAKES ONE ARGUMENT, then three: the template a subject is bound for, and the
+    // door and store an arm's receipt came from. The argument NAMES are the reader's own -- the host passes
+    // bytes by the name the reader declares them under, as it does for every other reader call.
+    let ask_one_arg =
+        |function: &str, argument: &str| -> Result<crate::v1_interpreter::Value, String> {
+            crate::v1_interpreter::run_in_context_with_args(
+                &ctx,
+                function,
+                &[(
+                    Some("template".to_string()),
+                    crate::v1_interpreter::str_value(argument),
+                )],
+            )
+            .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
+        };
+    let ask_case_row = |request: &str, status1: i64, status2: i64| -> String {
+        match crate::v1_interpreter::run_in_context_with_args(
+            &ctx,
+            CASE_ROW,
+            &[
+                (
+                    Some("request".to_string()),
+                    crate::v1_interpreter::str_value(request),
+                ),
+                (
+                    Some("status1".to_string()),
+                    crate::v1_interpreter::Value::Int(status1),
+                ),
+                (
+                    Some("status2".to_string()),
+                    crate::v1_interpreter::Value::Int(status2),
+                ),
+            ],
+        ) {
+            Ok(value) => present_value(&ctx, &value)
+                .and_then(|v| text(v))
+                .unwrap_or_else(|| format!("case {request} -- (the reader gave no line)")),
+            Err(_) => format!("case {request} -- (the reader gave no line)"),
+        }
+    };
+    let ask_two = |function: &str,
+                   arm: &str,
+                   door: &str,
+                   store: &str|
+     -> Result<crate::v1_interpreter::Value, String> {
+        crate::v1_interpreter::run_in_context_with_args(
+            &ctx,
+            function,
+            &[
+                (
+                    Some("arm".to_string()),
+                    crate::v1_interpreter::str_value(arm),
+                ),
+                (
+                    Some("door".to_string()),
+                    crate::v1_interpreter::str_value(door),
+                ),
+                (
+                    Some("store".to_string()),
+                    crate::v1_interpreter::str_value(store),
+                ),
+            ],
+        )
+        .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
+    };
+    let one_string = |value: crate::v1_interpreter::Value, what: &str| -> Result<String, String> {
+        text(&value).ok_or(format!("{what} is not a String: {value:?}"))
+    };
+    let a_string_list =
+        |value: crate::v1_interpreter::Value, what: &str| -> Result<Vec<String>, String> {
+            match &value {
+                crate::v1_interpreter::Value::List(items) => items
+                    .iter()
+                    .map(|item| text(item).ok_or(format!("{what} carries a non-String: {item:?}")))
+                    .collect(),
+                other => Err(format!("{what} is not a List: {other:?}")),
+            }
+        };
+    let admit = need!(one_string(need!(ask_entry(ADMIT)), "the admit function"));
+    let handler = need!(one_string(need!(ask_entry(HANDLER)), "the handler"));
+    let handler_module = need!(one_string(
+        need!(ask_entry(HANDLER_MODULE)),
+        "the handler module"
+    ));
+    let serve_roots = need!(a_string_list(need!(ask_entry(ROOTS)), "the source roots"));
+    if serve_roots.is_empty() {
+        return InvocationOutcome {
+            termination: Termination::Refused,
+            message: format!("{label_name}: {READER} names no source root for {entry}"),
+        };
+    }
+    let cpu_limit_ms = match need!(ask_entry(CPU)) {
+        crate::v1_interpreter::Value::Int(n) => n,
+        other => {
+            return InvocationOutcome {
+                termination: Termination::Refused,
+                message: format!("{label_name}: the cpu budget is not an Int: {other:?}"),
+            }
+        }
+    };
+    let wall_limit_ms = match need!(ask_entry(WALL)) {
+        crate::v1_interpreter::Value::Int(n) => n,
+        other => {
+            return InvocationOutcome {
+                termination: Termination::Refused,
+                message: format!("{label_name}: the wall budget is not an Int: {other:?}"),
+            }
+        }
+    };
+    let release_revision = need!(one_string(
+        need!(ask_plain(REVISION)),
+        "the release revision"
+    ));
+    let requests = need!(a_string_list(need!(ask_entry(REQUESTS)), "the requests"));
+    if requests.is_empty() {
+        return InvocationOutcome {
+            termination: Termination::Refused,
+            message: format!("{label_name}: {READER} names no request for {entry}: parity between zero answers is not parity"),
+        };
+    }
+    let fresh_lines = need!(a_string_list(
+        need!(ask_plain(FRESH)),
+        "the fresh receipt lines"
+    ));
+    let reuse_lines = need!(a_string_list(
+        need!(ask_plain(REUSE)),
+        "the reuse receipt lines"
+    ));
+    let announce_prefix = need!(one_string(
+        need!(ask_plain(ANN_PREFIX)),
+        "the announcement prefix"
+    ));
+    let announce_suffix = match crate::v1_interpreter::run_in_context_with_args(
+        &ctx,
+        ANN_SUFFIX,
+        &[
+            (
+                Some("handler_module".to_string()),
+                crate::v1_interpreter::str_value(&handler_module),
+            ),
+            (
+                Some("handler".to_string()),
+                crate::v1_interpreter::str_value(&handler),
+            ),
+            (
+                Some("release_revision".to_string()),
+                crate::v1_interpreter::str_value(&release_revision),
+            ),
+            (
+                Some("cpu_limit_ms".to_string()),
+                crate::v1_interpreter::Value::Int(cpu_limit_ms),
+            ),
+            (
+                Some("wall_limit_ms".to_string()),
+                crate::v1_interpreter::Value::Int(wall_limit_ms),
+            ),
+        ],
+    ) {
+        Ok(value) => match one_string(value, "the announcement suffix") {
+            Ok(suffix) => suffix,
+            Err(cause) => {
+                return InvocationOutcome {
+                    termination: Termination::SubjectUnreached,
+                    message: format!("{label_name}: {READER} {ANN_SUFFIX} failed: {cause}"),
+                }
+            }
+        },
+        Err(cause) => {
+            return InvocationOutcome {
+                termination: Termination::SubjectUnreached,
+                message: format!("{label_name}: {READER} {ANN_SUFFIX} failed: {cause}"),
+            }
+        }
+    };
+
+    // THE STAGED ARM: this image's own bytes, copied, with the modeled store beside it. A copy, not
+    // the running binary itself: the store lives beside the binary, and the arms must not touch any
+    // store this image's neighbourhood happens to already hold.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let stage_dir = std::path::PathBuf::from(format!(
+        "/tmp/gunbc-interpreted-serve-parity-{}-{nanos}",
+        std::process::id()
+    ));
+    let refuse_stage = |cause: std::io::Error| InvocationOutcome {
+        termination: Termination::Refused,
+        message: format!(
+            "{label_name}: refused: could not stage the door at {}: {cause}",
+            stage_dir.display()
+        ),
+    };
+    // THE GUARD IS TAKEN BY AN EXCLUSIVE CREATE, so ownership is a fact and not a name: a refusal hands
+    // back no guard, and nothing from here on can reach a directory this invocation never acquired.
+    let stage = match InterpretedServeStage::take(stage_dir.clone()) {
+        Ok(stage) => stage,
+        Err(cause) => return refuse_stage(cause),
+    };
+    let staged_exe = match stage.stage_binary() {
+        Ok(staged) => staged,
+        Err(cause) => return refuse_stage(cause),
+    };
+
+    let mut argv: Vec<String> = vec!["run".to_string()];
+    for root in &serve_roots {
+        argv.push("--source-root".to_string());
+        argv.push(root.clone());
+    }
+    argv.extend(
+        [
+            "--entry".to_string(),
+            entry.to_string(),
+            "--function".to_string(),
+            admit.clone(),
+            "--arg".to_string(),
+            format!("handler={handler}"),
+            "--arg".to_string(),
+            "listener=tcp:127.0.0.1:0".to_string(),
+            "--arg".to_string(),
+            format!("release_revision={release_revision}"),
+            "--arg".to_string(),
+            format!("cpu_limit_ms={cpu_limit_ms}"),
+            "--arg".to_string(),
+            format!("wall_limit_ms={wall_limit_ms}"),
+        ]
+        .into_iter(),
+    );
+
+    // THE SUBJECTS, BOUND ONCE. The plain cases are asked of both arms as the mounted table orders them;
+    // then the FIRST arm's own answer to a subject's source document is handed to the reader, which decides
+    // what an existing subject is and what the bound path is. That one bound path -- never a per-boot choice
+    // -- goes to both arms. When the reader cannot read a subject from what the door served, nothing is
+    // invented: the template stays unrun, and the reader's own refusal line says which document it read, for
+    // which member, who owes it and what releases it.
+    let store_note = match cli_run::resolved_program_store::store_root_beside(&staged_exe) {
+        Some(store) => store.display().to_string(),
+        None => "(no parent directory beside the staged door)".to_string(),
+    };
+    let door_note = staged_exe.display().to_string();
+    let templates = need!(a_string_list(
+        need!(ask_entry(SUBJECT_TEMPLATES)),
+        "the parameterised templates"
+    ));
+    let attribution1 = need!(one_string(
+        need!(ask_two(
+            ARM_ATTRIBUTION,
+            "the fresh start",
+            &door_note,
+            &store_note
+        )),
+        "the first arm's receipt attribution"
+    ));
+    let mut door1 = match interpreted_serve_door_start(
+        &staged_exe,
+        &argv,
+        admit_deadline_ms,
+        &announce_prefix,
+        &announce_suffix,
+    ) {
+        Ok(door) => door,
+        Err(outcome) => {
+            return outcome;
+        }
+    };
+    if let Err(outcome) = door1.send(&requests) {
+        return outcome;
+    }
+    let mut bound: Vec<String> = Vec::new();
+    // ONE ROW PER TEMPLATE, handed to the reader with the disposition request: `{template}|{path}` when the
+    // subject was read from a document this arm fetched, `{template}|` when the served state carried no
+    // subject of the right kind. The reader's disposition row for a compared-subject case is written from
+    // THIS and nothing else, so the report cannot say a case was compared and also that it could not be
+    // bound -- which is what the two independent derivations did on srv1 on 2026-12-13.
+    let mut binding_rows: Vec<String> = Vec::new();
+    for template in &templates {
+        let source = match one_string(
+            need!(ask_one_arg(SUBJECT_SOURCE, template)),
+            "the subject's source route",
+        ) {
+            Ok(source) => source,
+            Err(cause) => {
+                return InvocationOutcome {
+                    termination: Termination::Refused,
+                    message: format!("{label_name}: {cause}"),
+                };
+            }
+        };
+        let body_at = requests.iter().position(|p| *p == source);
+        let answer = match body_at {
+            Some(index) => door1.bodies.get(index).cloned(),
+            None => None,
+        };
+        match answer {
+            None => binding_rows.push(format!("{template}|")),
+            Some(body) => {
+                let binding = crate::v1_interpreter::run_in_context_with_args(
+                    &ctx,
+                    SUBJECT_OF,
+                    &[
+                        (
+                            Some("template".to_string()),
+                            crate::v1_interpreter::str_value(template),
+                        ),
+                        (
+                            Some("body".to_string()),
+                            crate::v1_interpreter::str_value(&body),
+                        ),
+                    ],
+                );
+                match binding {
+                    Err(cause) => {
+                        return InvocationOutcome {
+                            termination: Termination::Refused,
+                            message: format!(
+                                "{label_name}: {READER} {SUBJECT_OF} failed for {template}: {cause}"
+                            ),
+                        };
+                    }
+                    Ok(value) => match present_value(&ctx, &value).and_then(|v| text(v)) {
+                        Some(path) => {
+                            bound.push(path.clone());
+                            binding_rows.push(format!("{template}|{path}"));
+                        }
+                        None => binding_rows.push(format!("{template}|")),
+                    },
+                }
+            }
+        }
+    }
+    if let Err(outcome) = door1.send(&bound) {
+        return outcome;
+    }
+    let boot1 = door1.finish();
+    let requests: Vec<String> = requests
+        .iter()
+        .cloned()
+        .chain(bound.iter().cloned())
+        .collect();
+    let attribution2 = need!(one_string(
+        need!(ask_two(
+            ARM_ATTRIBUTION,
+            "the stored product",
+            &door_note,
+            &store_note
+        )),
+        "the second arm's receipt attribution"
+    ));
+    let boot2 = match interpreted_serve_boot(
+        &staged_exe,
+        &argv,
+        admit_deadline_ms,
+        &announce_prefix,
+        &announce_suffix,
+        &requests,
+    ) {
+        Ok(boot) => boot,
+        Err(outcome) => {
+            return outcome;
+        }
+    };
+    // THE DISPOSITION ROWS, AND NOTHING ELSE, SAY WHAT EACH CASE WAS. The reader writes a compared-subject
+    // row from the host's own binding result (one `{template}|{path}` row per template, `{template}|` when no
+    // subject of the right kind was served), so a case is reported as compared exactly when a path was bound
+    // and sent to both arms, and as NOT RUN exactly when it was not -- the two independent derivations that
+    // contradicted each other on srv1 (2026-12-13) are gone with this argument.
+    let disposition_rows = need!(a_string_list(
+        need!(crate::v1_interpreter::run_in_context_with_args(
+            &ctx,
+            DISPOSITION_ROWS,
+            &[
+                (
+                    Some("entry".to_string()),
+                    crate::v1_interpreter::str_value(entry),
+                ),
+                (
+                    Some("bound".to_string()),
+                    crate::v1_interpreter::list_value(
+                        binding_rows
+                            .iter()
+                            .map(|r| crate::v1_interpreter::str_value(r))
+                            .collect::<Vec<_>>(),
+                    ),
+                ),
+            ],
+        )
+        .map_err(|cause| format!("{READER} {DISPOSITION_ROWS} failed: {cause}"))),
+        "the disposition rows"
+    ));
+    let coverage = need!(one_string(
+        need!(ask_entry(COVERAGE)),
+        "the coverage summary"
+    ));
+
+    // HAND THE BYTES TO THE READER. The host compares nothing: the reader's ProcessExit, classified
+    // through the same classifier as every other instrument, is the verdict.
+    let value_list =
+        |items: Vec<crate::v1_interpreter::Value>| crate::v1_interpreter::list_value(items);
+    let to_value = |boot: &InterpretedServeBoot| {
+        (
+            value_list(
+                boot.statuses
+                    .iter()
+                    .map(|n| crate::v1_interpreter::Value::Int(*n))
+                    .collect(),
+            ),
+            value_list(
+                boot.bodies
+                    .iter()
+                    .map(|b| crate::v1_interpreter::str_value(b))
+                    .collect(),
+            ),
+            crate::v1_interpreter::str_value(&boot.receipt),
+        )
+    };
+    let (boot1_statuses, boot1_bodies, boot1_receipt) = to_value(&boot1);
+    let (boot2_statuses, boot2_bodies, boot2_receipt) = to_value(&boot2);
+    let requests_value = value_list(
+        requests
+            .iter()
+            .map(|r| crate::v1_interpreter::str_value(r))
+            .collect(),
+    );
+    let lines_value = |lines: &[String]| {
+        value_list(
+            lines
+                .iter()
+                .map(|l| crate::v1_interpreter::str_value(l))
+                .collect(),
+        )
+    };
+    // WHAT EACH ARM RAN ON, in the host's own words: the one staged door both arms started and the
+    // one resolved-program store they share. These are the only files this instrument put in place, so
+    // anything else a route reads while answering -- an instance's receipts dir, an event-log snapshot
+    // -- is the model's state, shared by the two arms and not staged by this instrument. The reader
+    // carries the string into a disagreement's verdict and never compares it.
+    let arms = match cli_run::resolved_program_store::store_root_beside(&staged_exe) {
+        Some(store) => format!(
+            "both arms ran the staged door {} with the resolved-program store {} (the only state this instrument staged)",
+            staged_exe.display(),
+            store.display()
+        ),
+        None => format!(
+            "both arms ran the staged door {} (its store has no parent directory)",
+            staged_exe.display()
+        ),
+    };
+    let judgment = crate::v1_interpreter::run_in_context_with_args(
+        &ctx,
+        JUDGE,
+        &[
+            (
+                Some("entry".to_string()),
+                crate::v1_interpreter::str_value(entry),
+            ),
+            (Some("requests".to_string()), requests_value),
+            (Some("boot1_statuses".to_string()), boot1_statuses),
+            (Some("boot1_bodies".to_string()), boot1_bodies),
+            (Some("boot1_receipt".to_string()), boot1_receipt),
+            (Some("boot2_statuses".to_string()), boot2_statuses),
+            (Some("boot2_bodies".to_string()), boot2_bodies),
+            (Some("boot2_receipt".to_string()), boot2_receipt),
+            (Some("fresh_lines".to_string()), lines_value(&fresh_lines)),
+            (Some("reuse_lines".to_string()), lines_value(&reuse_lines)),
+            (
+                Some("arms".to_string()),
+                crate::v1_interpreter::str_value(&arms),
+            ),
+        ],
+    );
+    let standing = match judgment {
+        Ok(value) => cli_run::classify_exit(&value, &ctx),
+        Err(cause) => {
+            return InvocationOutcome {
+                termination: Termination::SubjectUnreached,
+                message: format!("{label_name}: the probe reader failed: {cause}"),
+            }
+        }
+    };
+    let (termination, verdict) = match standing {
+        cli_run::ExitClass::Success => (Termination::ObservationHeld, "held".to_string()),
+        cli_run::ExitClass::Failure { code: 1, reason } => (
+            Termination::ObservationDidNotHold,
+            reason.unwrap_or_else(|| "not held".to_string()),
+        ),
+        cli_run::ExitClass::Failure { reason, .. } => (
+            Termination::SubjectUnreached,
+            reason.unwrap_or_else(|| "no observation".to_string()),
+        ),
+        cli_run::ExitClass::NotProcessExit { type_name } => (
+            Termination::Refused,
+            format!("the probe reader returned `{type_name}`, not a ProcessExit"),
+        ),
+    };
+    let report = interpreted_serve_accepted_report(&ctx, &requests, &boot1, &boot2);
+    let report_note = if report.is_empty() {
+        String::new()
+    } else {
+        format!("\n  accepted by the reader: {report}")
+    };
+    // WHAT THE INSTRUMENT SAYS ABOUT ITS OWN COVERAGE, in the reader's words: the arm each receipt came from,
+    // one disposition row per row of the mounted table, the subjects that could not be bound and why, and the
+    // summary that says coverage is partial and where the deferred cases are named. These are printed whether
+    // the verdict held or not: a green that does not say what it did not ask is not evidence of coverage.
+    let mut coverage_lines: Vec<String> = Vec::new();
+    // ONE LINE PER CASE THE ARM SENT, with the status each arm answered: a green that only says "the arms
+    // agreed" does not show WHAT it asked, and a matched 401 would otherwise read as coverage of a route
+    // the arm never had a principal for.
+    for (index, path) in requests.iter().enumerate() {
+        if let (Some(status1), Some(status2)) = (
+            boot1.statuses.get(index).copied(),
+            boot2.statuses.get(index).copied(),
+        ) {
+            coverage_lines.push(ask_case_row(path, status1, status2));
+        }
+    }
+    coverage_lines.push(attribution1);
+    coverage_lines.push(attribution2);
+    coverage_lines.extend(disposition_rows.iter().cloned());
+    coverage_lines.push(coverage);
+    let coverage_note = coverage_lines
+        .iter()
+        .map(|line| format!("\n  {line}"))
+        .collect::<Vec<_>>()
+        .join("");
+    InvocationOutcome {
+        termination,
+        message: format!(
+            "{label_name}: entry={entry} reader={READER} arms=2 requests={} boot1=\"{}\" boot2=\"{}\" -- {verdict}{report_note}{coverage_note}",
+            requests.len(),
+            boot1.announcement,
+            boot2.announcement,
+        ),
+    }
+}
+
+/// THE READER'S OWN WORDS ON ANY EXCEPTION IT ACCEPTED. A verdict is a `ProcessExit`, and a held verdict
+/// carries no text -- only a failure does -- so the instrument asks the reader (the same module, the same
+/// predicate) what it accepted and prints the answer verbatim. The host decides nothing here: an empty
+/// string means the reader accepted nothing, and a failure to ask is printed as a failure rather than passed
+/// off as silence, because a missing sentence about an accepted exception is how a route difference would
+/// come to look like ordinary parity.
+fn interpreted_serve_accepted_report(
+    ctx: &crate::v1_interpreter::InterpContext,
+    requests: &[String],
+    boot1: &InterpretedServeBoot,
+    boot2: &InterpretedServeBoot,
+) -> String {
+    const REPORT: &str = "interpreted_serve_parity_report";
+    let value_list =
+        |items: Vec<crate::v1_interpreter::Value>| crate::v1_interpreter::list_value(items);
+    let statuses = |boot: &InterpretedServeBoot| {
+        value_list(
+            boot.statuses
+                .iter()
+                .map(|n| crate::v1_interpreter::Value::Int(*n))
+                .collect(),
+        )
+    };
+    let bodies = |boot: &InterpretedServeBoot| {
+        value_list(
+            boot.bodies
+                .iter()
+                .map(|b| crate::v1_interpreter::str_value(b))
+                .collect(),
+        )
+    };
+    match crate::v1_interpreter::run_in_context_with_args(
+        ctx,
+        REPORT,
+        &[
+            (
+                Some("requests".to_string()),
+                value_list(
+                    requests
+                        .iter()
+                        .map(|r| crate::v1_interpreter::str_value(r))
+                        .collect(),
+                ),
+            ),
+            (Some("boot1_statuses".to_string()), statuses(boot1)),
+            (Some("boot1_bodies".to_string()), bodies(boot1)),
+            (Some("boot2_statuses".to_string()), statuses(boot2)),
+            (Some("boot2_bodies".to_string()), bodies(boot2)),
+        ],
+    ) {
+        Ok(crate::v1_interpreter::Value::Str(ref text)) => text.to_string(),
+        Ok(_) => "<the reader's report answered something other than a String>".to_string(),
+        Err(cause) => format!("<the reader's report failed: {cause}>"),
+    }
+}
+
+/// THE CANNED-BYTE WITNESS FOR THE PARITY INSTRUMENT. The instrument's judgment is one reader
+/// function; a working instrument cannot show that its answer discriminates, so this host feeds THAT
+/// HOW A READER FUNCTION ANSWERS THE CANNED ARM, in words: a text as written, a list joined by ` | `, a
+/// `Present` by the value it carries and an `Absent` as "(absent)". The canned arm prints what the reader
+/// computed rather than merely proving it ran, so the canned message carries the same coverage rows, subject
+/// templates and case row the real arm prints -- and a reader function that cannot be evaluated is caught by
+/// a canned label, not only by the real route that used to be the only one to enter it.
+fn render_interpreted_serve_surface_value(
+    ctx: &crate::v1_interpreter::InterpContext,
+    value: &crate::v1_interpreter::Value,
+) -> String {
+    // GUARDED AT EVERY LEVEL: this walks a Value's own nesting, and an unguarded walker over value depth is
+    // the standing recurring failure mode (gunbc.recurring_failure_mode
+    // recursion_over_value_depth_uncounted_by_the_call_limit) -- the build gate refuses one that does not run
+    // under the depth guard, so the walk is entered through it exactly as the interpreter's own walkers are.
+    crate::v1_interpreter::value_depth_guarded(|| match value {
+        crate::v1_interpreter::Value::Str(text) => text.to_string(),
+        crate::v1_interpreter::Value::Int(n) => n.to_string(),
+        crate::v1_interpreter::Value::List(items) => items
+            .iter()
+            .map(|item| render_interpreted_serve_surface_value(ctx, item))
+            .collect::<Vec<_>>()
+            .join(" | "),
+        crate::v1_interpreter::Value::Variant { .. } => match present_value(ctx, value) {
+            Some(inner) => render_interpreted_serve_surface_value(ctx, inner),
+            None => "(absent)".to_string(),
+        },
+        other => format!("{other:?}"),
+    })
+}
+
+/// function canned bytes of the two boots -- the same shapes the real boots carry -- and reports held
+/// exactly when the judgment answers what the stem expects (`canned_arm_expectation`: 0 held, 1
+/// did-not-hold, 2 subject-unreached). No door, no socket, no store: only bytes and the model's rule.
+/// The names live in the witness module; the comparison lives only in the reader's judge.
+fn run_interpreted_serve_parity_witness(
+    entry: &'static str,
+    fixture: &'static str,
+) -> InvocationOutcome {
+    const LABEL_NAME: &str = "interpreted-serve-parity-witness";
+    const WITNESS: &str =
+        "dag/test/claim/serving/demand_serve_program_image_parity_wet_witness.dag";
+    const CANNED: &str = "canned_arm_lines";
+    const EXPECT: &str = "canned_arm_expectation";
+    const NOTE: &str = "canned_arm_note";
+    const JUDGE: &str = "interpreted_serve_parity_judge";
+    // WHAT THE READER OWES THE COVERAGE OF THE MOUNTED TABLE: the parameterised templates whose subject it
+    // binds, the source document each subject is read from, the bound path itself, the line that explains a
+    // subject that could not be read, one disposition row per mounted row, the summary sentence, and the
+    // sentence saying which door an arm's receipt came from.
+    const SUBJECT_TEMPLATES: &str = "interpreted_serve_probe_subject_templates_for_entry";
+    const SUBJECT_SOURCE: &str = "interpreted_serve_probe_subject_source_for_template";
+    const SUBJECT_OF: &str = "interpreted_serve_probe_subject_of";
+    const SUBJECT_REFUSAL: &str = "interpreted_serve_probe_subject_refusal";
+    const DISPOSITION_ROWS: &str = "interpreted_serve_probe_disposition_rows";
+    const COVERAGE: &str = "interpreted_serve_probe_coverage_summary";
+    const ARM_ATTRIBUTION: &str = "interpreted_serve_probe_receipt_attribution";
+    // WHAT THE INSTRUMENT SAYS ABOUT ONE CASE IT SENT, statuses and all: composed by the reader, because
+    // what a status means (a matched unauthenticated refusal is refusal-case coverage, not the ledger's
+    // answer) is the instrument's judgment and not the host's.
+    const CASE_ROW: &str = "interpreted_serve_probe_case_row";
+    const REPORT: &str = "interpreted_serve_parity_report";
+    let refuse = |cause: String| InvocationOutcome {
+        termination: Termination::Refused,
+        message: format!("{LABEL_NAME}: refused: {cause}"),
+    };
+    let unreached = |cause: String| InvocationOutcome {
+        termination: Termination::SubjectUnreached,
+        message: format!("{LABEL_NAME}: {cause}"),
+    };
+    let (reader, _) = match read_interpreted_serve_binding(entry) {
+        Ok(read) => read,
+        Err(cause) => return refuse(cause),
+    };
+    #[allow(non_snake_case)]
+    let READER: &str = reader.as_str();
+    let roots = cli_run::default_source_roots();
+    let (_, wctx) = match cli_run::load_entry_for_functions(
+        &roots,
+        WITNESS,
+        &[CANNED, EXPECT, NOTE],
+        crate::v1_interpreter::ExecutionMode::Wet,
+        None,
+    ) {
+        Ok(resolved) => resolved,
+        Err(cause) => return unreached(format!("resolve failed for {WITNESS}: {cause}")),
+    };
+    let (_, ctx) = match cli_run::load_entry_for_functions(
+        &roots,
+        READER,
+        &[
+            "interpreted_serve_probe_requests_for_entry",
+            "interpreted_serve_probe_fresh_receipt_lines",
+            "interpreted_serve_probe_reuse_receipt_lines",
+            JUDGE,
+            REPORT,
+            // THE SURFACE THE REAL ARM ENTERS, loaded here too. Resolve type-checks the closures the
+            // requested functions reach, so a canned label used to compile five reader functions while the
+            // roadmap arm compiles thirteen -- and srv1 found the difference: every canned label HELD at
+            // 3258ff52f9f while the roadmap arm died with "method 'case_subject_templates' not found",
+            // because that derivation is reached only through the subject templates. A reader branch that
+            // only the real route compiles is a hole in the canned coverage, so the canned arm compiles and
+            // calls the whole surface now, and a branch that does not compile refuses the canned labels too.
+            SUBJECT_TEMPLATES,
+            SUBJECT_SOURCE,
+            SUBJECT_OF,
+            SUBJECT_REFUSAL,
+            DISPOSITION_ROWS,
+            COVERAGE,
+            ARM_ATTRIBUTION,
+            CASE_ROW,
+        ],
+        crate::v1_interpreter::ExecutionMode::Wet,
+        None,
+    ) {
+        Ok(resolved) => resolved,
+        Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
+    };
+    let ask_witness = |function: &str, extra: Vec<(&str, crate::v1_interpreter::Value)>| {
+        let mut args = vec![
+            (
+                Some("entry".to_string()),
+                crate::v1_interpreter::str_value(entry),
+            ),
+            (
+                Some("fixture".to_string()),
+                crate::v1_interpreter::str_value(fixture),
+            ),
+        ];
+        args.extend(
+            extra
+                .into_iter()
+                .map(|(name, value)| (Some(name.to_string()), value)),
+        );
+        crate::v1_interpreter::run_in_context_with_args(&wctx, function, &args)
+    };
+    let expectation = match ask_witness(EXPECT, vec![]) {
+        Ok(crate::v1_interpreter::Value::Int(n)) => n,
+        Ok(other) => return refuse(format!("the stem's expectation is not an Int: {other:?}")),
+        Err(cause) => return unreached(format!("{WITNESS} {EXPECT} failed: {cause}")),
+    };
+    // A stem that expects the arms to agree outright names the sentence its reader must have
+    // printed; a stem that expects a disagreement names nothing, because which layer refuses
+    // first is not its point -- a canned 5xx is caught by the boot's own no-5xx rule before
+    // the parity reader sees it, and that is the same instrument refusing.
+    let required_note = match ask_witness(NOTE, vec![]) {
+        Ok(crate::v1_interpreter::Value::Str(ref text)) => text.trim().to_string(),
+        Ok(other) => {
+            return refuse(format!(
+                "the stem's required sentence is not a String: {other:?}"
+            ))
+        }
+        Err(cause) => return unreached(format!("{WITNESS} {NOTE} failed: {cause}")),
+    };
+    let required_note = if expectation == 0 {
+        required_note
+    } else {
+        String::new()
+    };
+    // WHAT THE ARM'S TRANSPORT REFUSED, if it refused: the one sentence the held message has to carry so a
+    // run that expected the truncation says WHY it refused and not merely that it did.
+    let transport: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+    let canned_boot = |arm: &str| -> Result<Option<InterpretedServeBoot>, InvocationOutcome> {
+        let canned = match ask_witness(CANNED, vec![("arm", crate::v1_interpreter::str_value(arm))])
+        {
+            Ok(value) => value,
+            Err(cause) => {
+                return Err(unreached(format!("{WITNESS} {CANNED} failed: {cause}")));
+            }
+        };
+        let items = match &canned {
+            crate::v1_interpreter::Value::List(items) => items.clone(),
+            other => return Err(refuse(format!("the canned arm is not a List: {other:?}"))),
+        };
+        let lines = items
+            .iter()
+            .map(|item| match item {
+                crate::v1_interpreter::Value::Str(line) => Ok(line.to_string()),
+                other => Err(refuse(format!("a canned line is not a String: {other:?}"))),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if lines.iter().any(|l| l == "X") {
+            return Ok(None);
+        }
+        let mut statuses = Vec::new();
+        let mut bodies = Vec::new();
+        let mut receipt_lines = Vec::new();
+        for line in lines {
+            if let Some(rest) = line.strip_prefix("S ") {
+                // THE CANNED RESPONSE GOES THROUGH THE SAME FRAMING ROUTE AS A REAL ONE. The line states
+                // what the canned door's head block declared -- its status and its content-length -- and the
+                // body that followed it, and `interpreted_serve_framed_response` decides what the arm
+                // answered: a declared count that is not the body's own octet count is the truncated-response
+                // case, and it is reported as an exchange that never completed -- no boot, nothing to compare --
+                // rather than handed to the reader as a body that might happen to compare equal. A stem that
+                // expects that refusal (red-transport-truncated) is judged like every other stem. One rule, one
+                // route, no second transport to drift.
+                let (head, body) = match rest.split_once('|') {
+                    Some((head, body)) => (head, body),
+                    None => {
+                        return Err(refuse(format!("a canned response carries no body: {line}")))
+                    }
+                };
+                let (code, declared) = match head.split_once(' ') {
+                    Some((code, declared)) => (code, declared),
+                    None => {
+                        return Err(refuse(format!(
+                            "a canned response declares no status and octet count: {line}"
+                        )))
+                    }
+                };
+                if declared.parse::<usize>().is_err() {
+                    return Err(refuse(format!(
+                        "a canned response declares an octet count that is not a count: {line}"
+                    )));
+                }
+                let raw = format!(
+                    "HTTP/1.1 {} OK\r\ncontent-length: {}\r\n\r\n{}",
+                    code, declared, body
+                );
+                match interpreted_serve_framed_response(raw.as_bytes(), "the canned arm's route") {
+                    Ok((status, framed)) => {
+                        statuses.push(status);
+                        bodies.push(framed);
+                    }
+                    Err(cause) => {
+                        // THE EXCHANGE NEVER COMPLETED, which is an OBSERVATION the stem can expect: the
+                        // instrument must refuse rather than compare, and a stem that expects exactly that
+                        // (red-transport-truncated) is judged like every other stem, not refused before its
+                        // expectation is read. The cause is kept so the held message says what the transport
+                        // refused, and the same disposition -- no boot -- is what the caller judges.
+                        *transport.borrow_mut() = Some(format!(
+                            "the canned arm's exchange did not complete: {cause}"
+                        ));
+                        return Ok(None);
+                    }
+                }
+            } else if let Some(rest) = line.strip_prefix("R ") {
+                receipt_lines.push(rest.to_string());
+            } else {
+                return Err(refuse(format!(
+                    "a canned line carries no shape tag: {line}"
+                )));
+            }
+        }
+        Ok(Some(InterpretedServeBoot {
+            announcement: String::new(),
+            statuses,
+            bodies,
+            receipt: receipt_lines.join("\n"),
+        }))
+    };
+    let boot1 = match canned_boot("1") {
+        Err(outcome) => return outcome,
+        Ok(Some(boot)) => boot,
+        Ok(None) => {
+            let why = transport
+                .borrow()
+                .clone()
+                .unwrap_or_else(|| "the door died before exchanging".to_string());
+            return if expectation == 2 {
+                InvocationOutcome {
+                    termination: Termination::ObservationHeld,
+                    message: format!("{LABEL_NAME}: entry={entry} fixture={fixture} -- held: {why}, and the instrument is required to refuse rather than compare"),
+                }
+            } else {
+                unreached(format!(
+                    "the canned arm produced no exchange ({why}), which the stem {fixture} does not expect"
+                ))
+            };
+        }
+    };
+    let boot2 = match canned_boot("2") {
+        Err(outcome) => return outcome,
+        Ok(Some(boot)) => boot,
+        Ok(None) => {
+            let why = transport
+                .borrow()
+                .clone()
+                .unwrap_or_else(|| "the door died before exchanging".to_string());
+            return if expectation == 2 {
+                InvocationOutcome {
+                    termination: Termination::ObservationHeld,
+                    message: format!("{LABEL_NAME}: entry={entry} fixture={fixture} -- held: {why}, and the instrument is required to refuse rather than compare"),
+                }
+            } else {
+                unreached(format!(
+                    "the canned arm produced no exchange ({why}), which the stem {fixture} does not expect"
+                ))
+            };
+        }
+    };
+    let ask_reader = |function: &str, entry_arg: bool| {
+        let args: Vec<(Option<String>, crate::v1_interpreter::Value)> = if entry_arg {
+            vec![(
+                Some("entry".to_string()),
+                crate::v1_interpreter::str_value(entry),
+            )]
+        } else {
+            vec![]
+        };
+        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &args)
+    };
+    let as_strings = |value: &crate::v1_interpreter::Value| -> Vec<String> {
+        match value {
+            crate::v1_interpreter::Value::List(items) => items
+                .iter()
+                .filter_map(|item| match item {
+                    crate::v1_interpreter::Value::Str(s) => Some(s.to_string()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    let requests = match ask_reader("interpreted_serve_probe_requests_for_entry", true) {
+        Ok(value) => as_strings(&value),
+        Err(cause) => return unreached(format!("{READER} requests failed: {cause}")),
+    };
+    let fresh_lines = match ask_reader("interpreted_serve_probe_fresh_receipt_lines", false) {
+        Ok(value) => as_strings(&value),
+        Err(cause) => return unreached(format!("{READER} fresh lines failed: {cause}")),
+    };
+    let reuse_lines = match ask_reader("interpreted_serve_probe_reuse_receipt_lines", false) {
+        Ok(value) => as_strings(&value),
+        Err(cause) => return unreached(format!("{READER} reuse lines failed: {cause}")),
+    };
+    let value_list =
+        |items: Vec<crate::v1_interpreter::Value>| crate::v1_interpreter::list_value(items);
+    // WHAT EACH ARM RAN ON, for a canned arm: nothing at all. This witness starts no door and stages
+    // no store -- the reader judged bytes the host supplied -- and the string says so, so a verdict
+    // that quotes its arms' state can never be mistaken for the real arm's account of a staged door.
+    let arms = String::from(
+        "canned arms: no door was started and no store was staged; the reader judged bytes the host \
+         supplied, and the bound-subject cases are exercised only by the real arm, which reads a subject \
+         from a document a live arm fetched",
+    );
+    let judgment = crate::v1_interpreter::run_in_context_with_args(
+        &ctx,
+        JUDGE,
+        &[
+            (
+                Some("entry".to_string()),
+                crate::v1_interpreter::str_value(entry),
+            ),
+            (
+                Some("requests".to_string()),
+                value_list(
+                    requests
+                        .iter()
+                        .map(|r| crate::v1_interpreter::str_value(r))
+                        .collect(),
+                ),
+            ),
+            (
+                Some("boot1_statuses".to_string()),
+                value_list(
+                    boot1
+                        .statuses
+                        .iter()
+                        .map(|n| crate::v1_interpreter::Value::Int(*n))
+                        .collect(),
+                ),
+            ),
+            (
+                Some("boot1_bodies".to_string()),
+                value_list(
+                    boot1
+                        .bodies
+                        .iter()
+                        .map(|b| crate::v1_interpreter::str_value(b))
+                        .collect(),
+                ),
+            ),
+            (
+                Some("boot1_receipt".to_string()),
+                crate::v1_interpreter::str_value(&boot1.receipt),
+            ),
+            (
+                Some("boot2_statuses".to_string()),
+                value_list(
+                    boot2
+                        .statuses
+                        .iter()
+                        .map(|n| crate::v1_interpreter::Value::Int(*n))
+                        .collect(),
+                ),
+            ),
+            (
+                Some("boot2_bodies".to_string()),
+                value_list(
+                    boot2
+                        .bodies
+                        .iter()
+                        .map(|b| crate::v1_interpreter::str_value(b))
+                        .collect(),
+                ),
+            ),
+            (
+                Some("boot2_receipt".to_string()),
+                crate::v1_interpreter::str_value(&boot2.receipt),
+            ),
+            (
+                Some("fresh_lines".to_string()),
+                value_list(
+                    fresh_lines
+                        .iter()
+                        .map(|l| crate::v1_interpreter::str_value(l))
+                        .collect(),
+                ),
+            ),
+            (
+                Some("reuse_lines".to_string()),
+                value_list(
+                    reuse_lines
+                        .iter()
+                        .map(|l| crate::v1_interpreter::str_value(l))
+                        .collect(),
+                ),
+            ),
+            (
+                Some("arms".to_string()),
+                crate::v1_interpreter::str_value(&arms),
+            ),
+        ],
+    );
+    let standing = match judgment {
+        Ok(value) => cli_run::classify_exit(&value, &ctx),
+        Err(cause) => return unreached(format!("the probe reader failed: {cause}")),
+    };
+    let actual: i64 = match standing {
+        cli_run::ExitClass::Success => 0,
+        cli_run::ExitClass::Failure { code: 1, .. } => 1,
+        cli_run::ExitClass::Failure { .. } => 2,
+        cli_run::ExitClass::NotProcessExit { type_name } => {
+            return refuse(format!(
+                "the probe reader returned `{type_name}`, not a ProcessExit"
+            ));
+        }
+    };
+    let reason = match &standing {
+        cli_run::ExitClass::Failure {
+            reason: Some(reason),
+            ..
+        } => reason.clone(),
+        _ => String::new(),
+    };
+    // The reader's accepted exceptions travel with the canned verdict too: a stem that passes BY ACCEPTING
+    // something must show what it accepted, or a green canned arm would be indistinguishable from one that
+    // silently ignored a status difference.
+    let report = interpreted_serve_accepted_report(&ctx, &requests, &boot1, &boot2);
+    let report_note = if report.is_empty() {
+        String::new()
+    } else {
+        format!("; accepted by the reader: {report}")
+    };
+    // WHAT THE STEM OWES THE READER IN WORDS, not only in a verdict. A stem that passes by ACCEPTING
+    // something is discriminating only if the instrument states what it accepted: without the sentence,
+    // a green arm that judged the difference and a green arm that never saw it are the same output, and
+    // the exception could widen in silence. A stem that expects outright agreement is held only when the
+    // reader says it accepted nothing. The sentence required is a phrase from the one the reader owns for
+    // that exception, so the check is on its content; the reader's words are checked, never written here.
+    // THE SURFACE CALLED, not only loaded. Every function the real arm asks the reader for is asked here as
+    // well, with the canned arm's own inputs, and its answer travels in the message -- so a canned green
+    // shows the coverage machinery ran over the same mounted table the real arm walks, and a reader function
+    // that fails to evaluate fails the canned labels as well. The bound subjects are the one thing a canned
+    // arm cannot do: a subject is read from a document a live arm fetched, and the arms' own sentence below
+    // says that no door was started and no store was staged.
+    let ask_surface = |function: &str,
+                       args: Vec<(&str, crate::v1_interpreter::Value)>|
+     -> Result<String, InvocationOutcome> {
+        let spelled: Vec<(Option<String>, crate::v1_interpreter::Value)> = args
+            .into_iter()
+            .map(|(name, value)| (Some(name.to_string()), value))
+            .collect();
+        match crate::v1_interpreter::run_in_context_with_args(&ctx, function, &spelled) {
+            Ok(value) => Ok(render_interpreted_serve_surface_value(&ctx, &value)),
+            Err(cause) => Err(unreached(format!(
+                "{READER} {function} failed on the canned arm: {cause}"
+            ))),
+        }
+    };
+    // THE SUBJECT TEMPLATES FIRST, because the binder, the source and the refusal line are all asked ABOUT
+    // one of them: the same derivation the real arm binds its subjects from, so a canned arm that could not
+    // compute them cannot reach the verdict either.
+    let templates = match ask_surface(
+        SUBJECT_TEMPLATES,
+        vec![("entry", crate::v1_interpreter::str_value(entry))],
+    ) {
+        Ok(text) => text,
+        Err(outcome) => return outcome,
+    };
+    let template = templates
+        .split(" | ")
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    // WHAT THE CANNED ARMS SAY ABOUT THE SUBJECT CASES. A canned arm starts no door, so it reads no subject
+    // from a served document: the row for every template carries the reader's own `canned_binding_marker`
+    // (gunbc.instruments.interpreted_serve_parity_probe, `canned_binding_marker`), and the reader's
+    // disposition row says so in its own words. A canned green therefore shows the subject cases reported as
+    // belonging to the real arm -- never as bound, and never as a fact about the served state.
+    let canned_binding_rows: Vec<crate::v1_interpreter::Value> = templates
+        .split(" | ")
+        .map(|t| t.trim())
+        .filter(|t| !t.is_empty())
+        .map(|t| crate::v1_interpreter::str_value(format!("{t}|canned")))
+        .collect();
+    let mut surface: Vec<String> = vec![
+        format!("{SUBJECT_TEMPLATES} = {templates}"),
+        match ask_surface(
+            SUBJECT_SOURCE,
+            vec![("template", crate::v1_interpreter::str_value(&template))],
+        ) {
+            Ok(text) => format!("{SUBJECT_SOURCE}({template}) = {text}"),
+            Err(outcome) => return outcome,
+        },
+        // THE BINDER OVER A CANNED BODY, which carries no subject: the honest answer is Absent and the
+        // refusal line is what the report says then. An invented subject would be the failure the side chat
+        // named -- two 404s on a made-up id standing in for evidence.
+        match ask_surface(
+            SUBJECT_OF,
+            vec![
+                ("template", crate::v1_interpreter::str_value(&template)),
+                (
+                    "body",
+                    crate::v1_interpreter::str_value(
+                        boot1.bodies.first().map(|b| b.as_str()).unwrap_or(""),
+                    ),
+                ),
+            ],
+        ) {
+            Ok(text) => format!("{SUBJECT_OF}({template}) = {text}"),
+            Err(outcome) => return outcome,
+        },
+        match ask_surface(
+            SUBJECT_REFUSAL,
+            vec![("template", crate::v1_interpreter::str_value(&template))],
+        ) {
+            Ok(text) => format!("{SUBJECT_REFUSAL}({template}) = {text}"),
+            Err(outcome) => return outcome,
+        },
+        match ask_surface(
+            DISPOSITION_ROWS,
+            vec![
+                ("entry", crate::v1_interpreter::str_value(entry)),
+                (
+                    "bound",
+                    crate::v1_interpreter::list_value(canned_binding_rows.clone()),
+                ),
+            ],
+        ) {
+            Ok(text) => format!("{DISPOSITION_ROWS} = {text}"),
+            Err(outcome) => return outcome,
+        },
+        match ask_surface(
+            COVERAGE,
+            vec![("entry", crate::v1_interpreter::str_value(entry))],
+        ) {
+            Ok(text) => format!("{COVERAGE} = {text}"),
+            Err(outcome) => return outcome,
+        },
+        match ask_surface(
+            ARM_ATTRIBUTION,
+            vec![
+                ("arm", crate::v1_interpreter::str_value("the fresh start")),
+                (
+                    "door",
+                    crate::v1_interpreter::str_value("(no door: a canned arm)"),
+                ),
+                (
+                    "store",
+                    crate::v1_interpreter::str_value("(no store: a canned arm)"),
+                ),
+            ],
+        ) {
+            Ok(text) => format!("{ARM_ATTRIBUTION} = {text}"),
+            Err(outcome) => return outcome,
+        },
+        match ask_surface(
+            CASE_ROW,
+            vec![
+                (
+                    "request",
+                    crate::v1_interpreter::str_value(
+                        requests.first().map(|r| r.as_str()).unwrap_or(""),
+                    ),
+                ),
+                ("status1", crate::v1_interpreter::Value::Int(200)),
+                ("status2", crate::v1_interpreter::Value::Int(200)),
+            ],
+        ) {
+            Ok(text) => format!("{CASE_ROW} = {text}"),
+            Err(outcome) => return outcome,
+        },
+    ];
+    let surface_note = format!(
+        "; the canned arm resolved and called the reader surface the real arm enters: {}",
+        surface.join(" ;; ")
+    );
+    const ACCEPTS_NOTHING: &str = "accepted no exception";
+    // The phrase is a fragment of the sentence the reader owns for that case (the probe's
+    // `interpreted_serve_parity_report`); it is checked for, never written here.
+    let missing_sentence = if required_note.is_empty() {
+        if report.contains(ACCEPTS_NOTHING) {
+            None
+        } else {
+            Some(format!(
+                "the stem expects the two arms to agree outright, yet the reader did not say it {ACCEPTS_NOTHING}: {report}"
+            ))
+        }
+    } else if report.contains(required_note.as_str()) {
+        None
+    } else {
+        Some(format!(
+            "the reader never said what it accepted: the stem requires its report to contain `{required_note}` -- {report}"
+        ))
+    };
+    if actual == expectation {
+        match missing_sentence {
+            None => InvocationOutcome {
+                termination: Termination::ObservationHeld,
+                message: format!(
+                    "{LABEL_NAME}: entry={entry} fixture={fixture} -- held: the judgment answered {actual}, which is what the stem expects, and the reader said what it accepted ({reason}){report_note}{surface_note}"
+                ),
+            },
+            Some(cause) => InvocationOutcome {
+                termination: Termination::ObservationDidNotHold,
+                message: format!(
+                    "{LABEL_NAME}: entry={entry} fixture={fixture} -- DID-NOT-HOLD: {cause}"
+                ),
+            },
+        }
+    } else {
+        InvocationOutcome {
+            termination: Termination::ObservationDidNotHold,
+            message: format!(
+                "{LABEL_NAME}: entry={entry} fixture={fixture} -- DID-NOT-HOLD: the judgment answered {actual}, the stem {fixture} expects {expectation} ({reason}){report_note}{surface_note}"
+            ),
+        }
+    }
+}
+
+/// ONE ARM: start the staged door, wait for its OWN announcement (the pinned line, port the only
+/// free part -- a listener armed differently is not this run's door), exchange every request over
+/// real TCP in order, and stop it. A door that exits or stalls before announcing, or that fails an
+/// exchange, answers `Err` with the located outcome: it is never a pair of equal failures compared
+/// as parity.
+/// ONE REQUEST, ONE RESPONSE, ONE CONNECTION, and the response is taken through the one framing route this
+/// instrument has (`interpreted_serve_framed_response`, which is also what a canned arm goes through, so
+/// there is no second transport rule to drift). The door's ingress caps what it reads from us
+/// (head_limit_bytes=16384, body_limit_bytes=1048576 on every arm); this sends no body, so those caps bound
+/// the door's read, not ours.
+fn interpreted_serve_http_exchange(port: u16, path: &str) -> Result<(i64, String), String> {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))
+        .map_err(|cause| format!("connecting to the door for {path}: {cause}"))?;
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(60)))
+        .map_err(|cause| format!("read timeout: {cause}"))?;
+    // THE REQUEST, with the host the door's own dispatch reads and `Connection: close` so the response's
+    // end is an EOF and not a timeout. The path is sent as the reader named it -- no percent-encoding, no
+    // query, no rewriting -- because the parity asked is of THAT path.
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUser-Agent: gunbc-interpreted-serve-parity\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|cause| format!("write: {cause}"))?;
+    stream.flush().map_err(|cause| format!("flush: {cause}"))?;
+    let mut raw = Vec::new();
+    stream
+        .read_to_end(&mut raw)
+        .map_err(|cause| format!("read: {cause}"))?;
+    interpreted_serve_framed_response(&raw, path)
+}
+
+/// THE ONE FRAMING ROUTE THIS INSTRUMENT HAS, shared by the door it starts and by a canned arm.
+///
+/// A side review (2026-12-12) found that the first form of this reader took everything after the head block
+/// as the body whatever the response said, and decoded it with `String::from_utf8_lossy`. Both were wrong in
+/// the same direction: they let an exchange that never completed be COMPARED. A door cut short mid-body, or
+/// a door whose bytes are not UTF-8, would have produced a body -- a truncated one, or one with U+FFFD where
+/// two different documents disagreed -- and the reader would have reported a parity difference, or worse a
+/// parity, where the transport had already failed. Framing is not presentation here: the leaf's evidence is
+/// that two boots answered THE SAME bytes, and "the same bytes" means nothing until the instrument knows
+/// where each response's bytes end. So this accepts one framing and nothing looser, and refuses everything
+/// else -- a refusal the caller reports as SUBJECT-UNREACHED, because it is a fact about the transport and no
+/// judgment about the program can be read from an exchange that never happened:
+///   * the head block must be completed (`\r\n\r\n`) before the connection closes;
+///   * `transfer-encoding:` is refused: this instrument reads a declared octet count, not chunked encoding;
+///   * exactly one `content-length:`, case-insensitive (the field the model's own emitter writes --
+///     gunbc.roadmap.roadmap_serve served_response_header_lines), a plain non-negative decimal;
+///   * the octets after the head must number EXACTLY that count: fewer is a premature EOF, more is a door
+///     that framed its own answer wrongly. Neither is trimmed or padded into agreement;
+///   * the body must be valid UTF-8. The comparison is of the octets the door wrote, and a lossy decode
+///     would have replaced undecodable bytes -- a normalisation of the answer that nobody asked for and the
+///     reader would never have been told about.
+fn interpreted_serve_framed_response(raw: &[u8], path: &str) -> Result<(i64, String), String> {
+    let head_end = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or(format!(
+            "the response to {path} carried no completed head/body separator"
+        ))?;
+    let head = String::from_utf8_lossy(&raw[..head_end]).to_string();
+    let status_line = head
+        .lines()
+        .next()
+        .ok_or(format!("the response to {path} carried no status line"))?;
+    let status = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse::<i64>().ok())
+        .ok_or(format!("unparsable status line: {status_line}"))?;
+    let declared = interpreted_serve_response_declared_octets(&head, path)?;
+    let written = &raw[head_end + 4..];
+    if written.len() != declared {
+        return Err(format!(
+            "the response to {path} declared {declared} octets and wrote {}: the exchange did not complete, \
+             so no parity between answers can be read from it",
+            written.len()
+        ));
+    }
+    let body = String::from_utf8(written.to_vec()).map_err(|_| {
+        format!(
+            "the body of the response to {path} is not UTF-8: this instrument compares the octets the door \
+             wrote, and a body it cannot decode is not a body it may judge equal to anything"
+        )
+    })?;
+    Ok((status, body))
+}
+
+/// THE FRAMING THIS INSTRUMENT ACCEPTS, read off the head block: one `content-length`, no
+/// `transfer-encoding`. Every refusal names the field it looked at, so a door that starts answering chunked
+/// reads as a framing refusal and never as an empty body.
+fn interpreted_serve_response_declared_octets(head: &str, path: &str) -> Result<usize, String> {
+    let mut declared: Option<usize> = None;
+    for line in head.lines().skip(1) {
+        if line.is_empty() {
+            continue;
+        }
+        let (name, value) = line.split_once(':').ok_or(format!(
+            "the response to {path} carries a head line with no colon: {line}"
+        ))?;
+        let field = name.trim().to_ascii_lowercase();
+        let value = value.trim();
+        if field == "transfer-encoding" {
+            return Err(format!(
+                "the response to {path} is framed by transfer-encoding ({value}): this instrument reads a \
+                 declared octet count or nothing, and a body it cannot frame is not a body it may compare"
+            ));
+        }
+        if field == "content-length" {
+            if declared.is_some() {
+                return Err(format!(
+                    "the response to {path} carries content-length more than once: the two disagree about how \
+                     many octets follow, and this instrument will not pick one"
+                ));
+            }
+            let parsed = value.parse::<usize>().map_err(|_| {
+                format!(
+                    "the response to {path} declares a content-length that is not a count of octets: {value}"
+                )
+            })?;
+            declared = Some(parsed);
+        }
+    }
+    declared.ok_or(format!(
+        "the response to {path} declares no content-length: everything after the head block is only a body \
+         when something says how long it is, and this instrument reads a declared count or nothing"
+    ))
+}
+
+/// THE STAGING TREE THIS INVOCATION CREATED, and nothing else.
+///
+/// The instrument stages one executable under a temporary name and starts both doors from it, so the tree
+/// belongs to this run and this run must remove it -- and it may remove ONLY what it made. The instrument
+/// used to create the directory inside one fallible block whose common error handler then removed the
+/// directory unconditionally: when the create refused because a directory of that name was already there,
+/// this invocation had never acquired the tree, and still deleted it. A pid-and-time name makes that
+/// collision unlikely, not impossible, and unlikelihood is not ownership.
+///
+/// So ownership is established by the only thing that can establish it -- an exclusive create that SUCCEEDED.
+/// `take` returns a guard, or it returns the refusal and hands back no guard, which is what makes the
+/// boundary structural: no path out of a failed creation can reach the directory at all. And cleanup is not a
+/// step to remember -- the tree goes when the guard goes, so a run that refuses part-way through binding its
+/// subjects leaves no staged executable behind without every early return having to carry a call. The doors
+/// are declared after this guard, so they are dropped (killed and reaped) before its files go.
+struct InterpretedServeStage {
+    dir: std::path::PathBuf,
+}
+
+impl InterpretedServeStage {
+    /// TAKE THE DIRECTORY BY CREATING IT EXCLUSIVELY. A name already in use is a refusal from a call that
+    /// acquired nothing, so the caller holds no claim on whatever that other directory contains.
+    fn take(dir: std::path::PathBuf) -> Result<Self, std::io::Error> {
+        std::fs::DirBuilder::new().create(&dir)?;
+        Ok(Self { dir })
+    }
+
+    /// COPY IN THE EXECUTABLE BOTH BOOTS RUN, and hand back the staged copy the doors are started from: the
+    /// same bytes for both arms, and the modelled store created beside it, so the reuse the instrument
+    /// measures happens beside the binary that is actually running.
+    fn stage_binary(&self) -> Result<std::path::PathBuf, std::io::Error> {
+        let exe = std::env::current_exe().map_err(std::io::Error::other)?;
+        let staged = self.dir.join("gunbc");
+        std::fs::copy(&exe, &staged)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
+        }
+        let store = cli_run::resolved_program_store::store_root_beside(&staged)
+            .ok_or_else(|| std::io::Error::other("the staged binary has no parent directory"))?;
+        let mut dirs = std::fs::DirBuilder::new();
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            dirs.mode(0o700);
+        }
+        dirs.create(&store)?;
+        Ok(staged)
+    }
+}
+
+impl Drop for InterpretedServeStage {
+    /// DISPOSE OF WHAT THIS INVOCATION CREATED, by whatever way out the run took.
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// A DOOR THIS INSTRUMENT HAS STARTED AND NOT YET CLOSED.
+///
+/// The instrument used to spawn a door, ask it every route and kill it in one breath. It cannot do that any
+/// more: a parameterised case has to be bound from a document the door has already served (the subject comes
+/// from the served state, never from an id this run made up), and the SAME bound path must then go to BOTH
+/// arms. So the door's life is in three parts, and the caller -- not the door -- decides when each batch of
+/// requests goes out:
+///   * `interpreted_serve_door_start` spawns the staged door and waits for the announcement that says it
+///     bound under the contract this run armed it with;
+///   * `send` puts one request per connection to the door and keeps the answers, in order, appending to what
+///     the arm has already answered -- so a second batch extends the same exchange rather than replacing it;
+///   * `finish` closes the door and takes its whole stderr as its receipt.
+/// The pipes are drained as they fill, not to end-of-stream: a door that has bound stays alive serving, so a
+/// reader that waited for EOF would see nothing until the door was killed, and the announcement -- the fact
+/// that the door bound under the contract this run armed -- arrives long before any close.
+struct InterpretedServeDoor {
+    /// THE CHILD THIS RUN STARTED AND STILL OWNS, until it has been killed and reaped -- by `finish`, or by
+    /// the `Drop` below when a refusal skips that. The option is what lets both be true at once: the door can
+    /// be dropped without being consumed (so an early return reaps what it started), and `finish` can still
+    /// take the answers out of it. `None` says the child is gone and there is nothing left to close.
+    child: Option<std::process::Child>,
+    /// THE TWO PIPE DRAINERS, while the door is alive. They end when the pipes close, which is after the
+    /// child is gone; `finish` takes them to join once it has reaped the child.
+    out_reader: Option<std::thread::JoinHandle<()>>,
+    err_reader: Option<std::thread::JoinHandle<()>>,
+    err: std::sync::Arc<std::sync::Mutex<String>>,
+    port: u16,
+    announce_prefix: String,
+    announce_suffix: String,
+    statuses: Vec<i64>,
+    bodies: Vec<String>,
+}
+
+impl Drop for InterpretedServeDoor {
+    /// A DOOR THIS INSTRUMENT STARTED AND DID NOT CLOSE STILL HAS TO BE CLOSED. The instrument's early
+    /// refusals between the first boot and the second -- a subject source that refused, a served document that
+    /// carried no subject -- used to return straight out of the run, dropping the child handle and leaving
+    /// the door listening on its port: the refusal the report carried was paid for by an orphan process this
+    /// run had started. Killing and reaping is therefore what DROPPING a door does, so it happens on every
+    /// way out, and no refusal path has to remember it. `finish` is still how a run closes a door it means to
+    /// read the receipt of; it kills the child first so the readers it joins reach their end.
+    fn drop(&mut self) {
+        self.reap();
+    }
+}
+
+impl InterpretedServeDoor {
+    /// ONE REQUEST PER CONNECTION, appended to what this arm has already answered. A transport failure is
+    /// SUBJECT-UNREACHED with the door killed: an exchange that did not complete is not a difference between
+    /// two answers, and nothing may be compared after it.
+    fn send(&mut self, paths: &[String]) -> Result<(), InvocationOutcome> {
+        for path in paths {
+            match interpreted_serve_http_exchange(self.port, path) {
+                Ok((status, body)) => {
+                    self.statuses.push(status);
+                    self.bodies.push(body);
+                }
+                Err(cause) => {
+                    // The door is dropped as this refusal unwinds, and dropping a door it started is what
+                    // kills and reaps it: a transport failure cannot leave a listener answering on the port.
+                    return Err(InvocationOutcome {
+                        termination: Termination::SubjectUnreached,
+                        message: format!(
+                            "interpreted-serve-parity: the request {path} failed: {cause}"
+                        ),
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// KILL AND REAP THE CHILD THIS DOOR OWNS, and give the ownership up so nothing reaches it twice. Every
+    /// way out of a started door comes through here: `finish` asks for it, and a run that returns without
+    /// asking gets it from `Drop`.
+    fn reap(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    /// CLOSE THE DOOR AND TAKE ITS RECEIPT. The whole stderr is the receipt the reader judges: the
+    /// announcement, the `[resolved-program]` lines the run verb wrote for THIS boot, and the `[pre-entry]`
+    /// phase rows that say what the boot spent before it answered.
+    fn finish(&mut self) -> InterpretedServeBoot {
+        self.reap();
+        if let Some(reader) = self.out_reader.take() {
+            let _ = reader.join();
+        }
+        if let Some(reader) = self.err_reader.take() {
+            let _ = reader.join();
+        }
+        let stderr = self.err.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let announcement = stderr
+            .lines()
+            .find(|line| {
+                line.starts_with(self.announce_prefix.as_str())
+                    && line.ends_with(self.announce_suffix.as_str())
+            })
+            .unwrap_or("")
+            .to_string();
+        InterpretedServeBoot {
+            announcement,
+            statuses: std::mem::take(&mut self.statuses),
+            bodies: std::mem::take(&mut self.bodies),
+            receipt: stderr,
+        }
+    }
+}
+
+/// SPAWN THE STAGED DOOR AND WAIT FOR IT TO ANNOUNCE THE LISTENER THIS RUN ARMED IT WITH. The announcement is
+/// matched on both ends -- the prefix the door's ingress writes and the suffix carrying the handler, the
+/// revision and the budgets -- because a listener that answers while armed differently is not this run's door.
+fn interpreted_serve_door_start(
+    binary: &std::path::Path,
+    argv: &[String],
+    admit_deadline_ms: u64,
+    announce_prefix: &str,
+    announce_suffix: &str,
+) -> Result<InterpretedServeDoor, InvocationOutcome> {
+    use std::io::Read;
+    let refuse = |termination: Termination, cause: String| {
+        Err(InvocationOutcome {
+            termination,
+            message: format!("interpreted-serve-parity: {cause}"),
+        })
+    };
+    let mut command = std::process::Command::new(binary);
+    command
+        .args(argv)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(cause) => {
+            return refuse(
+                Termination::SubjectUnreached,
+                format!("could not start the staged door: {cause}"),
+            )
+        }
+    };
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let out = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let err = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>,
+                 buf: std::sync::Arc<std::sync::Mutex<String>>| {
+        std::thread::spawn(move || {
+            if let Some(mut pipe) = pipe {
+                let mut chunk = [0u8; 8192];
+                loop {
+                    match pipe.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(read) => {
+                            let text = String::from_utf8_lossy(&chunk[..read]).to_string();
+                            let mut sink = buf.lock().unwrap_or_else(|p| p.into_inner());
+                            sink.push_str(&text);
+                        }
+                        Err(_) => break,
+                    }
+                }
+            }
+        })
+    };
+    let out_reader = drain(
+        stdout_pipe.map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
+        std::sync::Arc::clone(&out),
+    );
+    let err_reader = drain(
+        stderr_pipe.map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
+        std::sync::Arc::clone(&err),
+    );
+    let snapshot = |buf: &std::sync::Arc<std::sync::Mutex<String>>| {
+        buf.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(admit_deadline_ms);
+    let port = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return refuse(
+                    Termination::SubjectUnreached,
+                    format!(
+                        "the door exited ({status}) before announcing: {}",
+                        snapshot(&err).trim_end()
+                    ),
+                )
+            }
+            Ok(None) => {}
+            Err(cause) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return refuse(
+                    Termination::SubjectUnreached,
+                    format!("could not observe the door before it announced: {cause}"),
+                );
+            }
+        }
+        let stderr = snapshot(&err);
+        if let Some(line) = stderr
+            .lines()
+            .find(|line| line.starts_with(announce_prefix) && line.ends_with(announce_suffix))
+        {
+            let tail = &line[announce_prefix.len()..];
+            match tail
+                .split_whitespace()
+                .next()
+                .and_then(|p| p.parse::<u16>().ok())
+            {
+                Some(port) => break port,
+                None => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return refuse(
+                        Termination::Refused,
+                        format!("the door announced a port this run cannot read: {line}"),
+                    );
+                }
+            }
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return refuse(
+                Termination::SubjectUnreached,
+                format!(
+                    "the door did not announce within {admit_deadline_ms} ms: {}",
+                    snapshot(&err).trim_end()
+                ),
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let _ = out;
+    Ok(InterpretedServeDoor {
+        child: Some(child),
+        out_reader: Some(out_reader),
+        err_reader: Some(err_reader),
+        err,
+        port,
+        announce_prefix: announce_prefix.to_string(),
+        announce_suffix: announce_suffix.to_string(),
+        statuses: Vec::new(),
+        bodies: Vec::new(),
+    })
+}
+
+/// START A DOOR, ASK IT EVERY PATH NAMED AND CLOSE IT -- the one-batch form, for an arm whose cases need no
+/// binding. The two-batch flow the roadmap arm uses is the same three phases in the caller's own order.
+fn interpreted_serve_boot(
+    binary: &std::path::Path,
+    argv: &[String],
+    admit_deadline_ms: u64,
+    announce_prefix: &str,
+    announce_suffix: &str,
+    requests: &[String],
+) -> Result<InterpretedServeBoot, InvocationOutcome> {
+    let mut door = interpreted_serve_door_start(
+        binary,
+        argv,
+        admit_deadline_ms,
+        announce_prefix,
+        announce_suffix,
+    )?;
+    door.send(requests)?;
+    Ok(door.finish())
 }
 
 /// THE NATIVE SERVE PROGRAM PRODUCER: emit, build and start a `NativeIngressDriver` entry, exchange
@@ -1514,6 +3452,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         READER,
         &requested,
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => {
@@ -1524,7 +3463,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         }
     };
     let read = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[], true)
+        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[])
             .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
     };
     let text = |value: &crate::v1_interpreter::Value| -> Option<String> {
@@ -1547,7 +3486,6 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         &ctx,
         PHASES,
         &[(Some("declared".to_string()), declared_value)],
-        true,
     );
     match &refusals {
         Ok(crate::v1_interpreter::Value::List(items)) if items.is_empty() => {}
@@ -1589,7 +3527,6 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
                 Some("peer_port".to_string()),
                 crate::v1_interpreter::Value::Int(peer_port),
             )],
-            true,
         )
         .map_err(|cause| {
             format!("{label_name}: {READER} native_serve_probe_requests failed: {cause}")
@@ -1610,7 +3547,6 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
                 Some("silent_port".to_string()),
                 crate::v1_interpreter::Value::Int(silent_port),
             )],
-            true,
         )
         .map_err(|cause| {
             format!("{label_name}: {READER} native_serve_probe_deadline_requests failed: {cause}")
@@ -1681,7 +3617,6 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
                 Some("socket_path".to_string()),
                 crate::v1_interpreter::str_value(path),
             )],
-            true,
         )
         .map_err(|cause| {
             format!("{label_name}: {READER} native_serve_probe_unix_launch_argv failed: {cause}")
@@ -1839,16 +3774,15 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
             )),
         ),
     ];
-    let standing =
-        match crate::v1_interpreter::run_in_context_with_args(&ctx, STANDING, &args, true) {
-            Ok(value) => cli_run::classify_exit(&value, &ctx),
-            Err(cause) => {
-                return InvocationOutcome {
-                    termination: Termination::SubjectUnreached,
-                    message: format!("{label_name}: the probe reader failed: {cause}"),
-                }
+    let standing = match crate::v1_interpreter::run_in_context_with_args(&ctx, STANDING, &args) {
+        Ok(value) => cli_run::classify_exit(&value, &ctx),
+        Err(cause) => {
+            return InvocationOutcome {
+                termination: Termination::SubjectUnreached,
+                message: format!("{label_name}: the probe reader failed: {cause}"),
             }
-        };
+        }
+    };
     let (termination, verdict) = match standing {
         cli_run::ExitClass::Success => (Termination::ObservationHeld, "held".to_string()),
         cli_run::ExitClass::Failure { code: 1, reason } => (
@@ -2164,6 +4098,7 @@ fn evaluated_claim_verdict(outcome: &cli_run::ClaimOutcome) -> ClaimRouteVerdict
         | O::CompletedOverBudget { .. }
         | O::HostToolUnresolved { .. }
         | O::HostEffectRefused { .. }
+        | O::CacheNamespaceUnobserved { .. }
         | O::Panicked { .. }
         | O::NotAttempted { .. } => ClaimRouteVerdict::ClaimUnobserved,
     }
@@ -2306,6 +4241,9 @@ fn claim_route_fold(
                         // The runner's own refusal of a fixture row: its token is the closed arm
                         // name, so `cause=` is a key and `detail=` carries the located text.
                         O::FixtureCheckRefused { cause } => Some(cause.token().to_string()),
+                        O::CacheNamespaceUnobserved { cause, .. } => {
+                            Some(cause.token().to_string())
+                        }
                         // The cause token is the TYPED payload kind decided at the catch site, so a
                         // non-string panic renders `non_string_payload`, never `string_payload`.
                         O::Panicked { payload_kind, .. } => Some(payload_kind.token().to_string()),
@@ -2324,6 +4262,7 @@ fn claim_route_fold(
                         O::HostToolUnresolved { name, .. } => Some(name.clone()),
                         O::HostEffectRefused { operation, .. } => Some(operation.clone()),
                         O::FixtureCheckRefused { cause } => Some(cause.to_string()),
+                        O::CacheNamespaceUnobserved { detail, .. } => Some(detail.clone()),
                         _ => None,
                     };
                     (cli_run::claim_outcome_kind(o), cause, code, detail)
@@ -2619,13 +4558,8 @@ fn claim_eval_step_standing_of(
 ) -> Result<ClaimEvalStepStanding, String> {
     use crate::v1_interpreter::{run_in_context_with_args, str_value, Value};
     let call = |function: &str, args: &[(Option<String>, Value)]| {
-        run_in_context_with_args(
-            ctx,
-            &format!("v2.workflow.required_floor.{function}"),
-            args,
-            false,
-        )
-        .map_err(|e| format!("{function}: {e}"))
+        run_in_context_with_args(ctx, &format!("v2.workflow.required_floor.{function}"), args)
+            .map_err(|e| format!("{function}: {e}"))
     };
     let named = |name: &str, value: Value| (Some(name.to_string()), value);
     let budget = claim_eval_step_budget_of(ctx, identity, &call)?;
@@ -2720,6 +4654,8 @@ fn run_claim_selection(
     };
     let scopes = claim_selection_scopes(patterns);
     let (members, standings) = match acquisition.and_then(|acquisition| {
+        let store = cli_run::resolved_program_store_beside_running_binary()
+            .map_err(|refusal| refusal.to_string())?;
         let members = cli_run::run_claims(
             &acquisition,
             &scopes,
@@ -2727,6 +4663,7 @@ fn run_claim_selection(
             &claim_selected,
             execution_mode,
             fixture_store,
+            store.as_deref(),
         )?;
         let standings = if eval_step_standing {
             claim_eval_step_standings(&acquisition, &members)
@@ -2891,6 +4828,23 @@ pub fn binary_freshness_rendered(f: &BinaryFreshness) -> String {
 /// The effectful half: derive this checkout's build-slice identity, by the same function that
 /// stamped `carried`. A slice that cannot be read refuses. It is never a pass because the
 /// question could not be asked. `binary` names the running program in the message only.
+/// `gunbc build-slice-identity --checkout <dir>`: the two sides of the freshness equality
+/// `assess_binary_freshness` judges, printed for a caller that keys binaries on them (ctrl's
+/// interpreter store). `checkout` is the one derivation `observe_binary_provenance_of` runs;
+/// `carried` is this binary's stamp. Equality is the caller's question, not this verb's.
+pub fn build_slice_identity_report(checkout: &std::path::Path) -> Result<String, String> {
+    let derived =
+        cli_run::build_slice_identity::build_slice_identity(checkout).map_err(|cause| {
+            format!(
+                "the build slice of {} cannot be derived: {cause}",
+                checkout.display()
+            )
+        })?;
+    Ok(format!(
+        "checkout {derived}\ncarried {CARRIED_BUILD_SLICE_IDENTITY}\n"
+    ))
+}
+
 pub fn observe_binary_provenance_of(
     binary: &str,
     carried: &str,
@@ -4116,6 +6070,7 @@ fn typed_graph_exclusive_bytes_over(
         ENTRY,
         &[REPORT],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => {
@@ -4173,7 +6128,7 @@ fn typed_graph_exclusive_bytes_over(
         Some("readings".to_string()),
         crate::v1_interpreter::list_value(readings),
     )];
-    let report = match crate::v1_interpreter::run_in_context_with_args(&ctx, REPORT, &args, true) {
+    let report = match crate::v1_interpreter::run_in_context_with_args(&ctx, REPORT, &args) {
         Ok(v) => v,
         Err(cause) => {
             return InvocationOutcome {
@@ -5010,6 +6965,7 @@ mod claim_route_result_contract_tests {
             &|_, _| true,
             crate::v1_interpreter::ExecutionMode::Hermetic,
             None,
+            None,
         )
         .expect("the scratch corpus must resolve to a collection, not a route refusal")
     }
@@ -5026,6 +6982,7 @@ mod claim_route_result_contract_tests {
             module_selected,
             &|_, _| true,
             crate::v1_interpreter::ExecutionMode::Hermetic,
+            None,
             None,
         )
     }
@@ -5556,6 +7513,56 @@ mod binary_freshness_tests {
         );
     }
 
+    /// THE REAL PATH of `gunbc build-slice-identity`: over the checkout this test binary was built
+    /// from, the report's two lines are the same identity, the one `gunbc test` judges fresh.
+    #[test]
+    fn the_build_slice_identity_report_over_this_checkout_names_the_carried_identity_twice() {
+        let ws = cli_run::process_workspace_root();
+        assert_eq!(
+            build_slice_identity_report(&ws).expect("this checkout's slice derives"),
+            format!(
+                "checkout {CARRIED_BUILD_SLICE_IDENTITY}\ncarried {CARRIED_BUILD_SLICE_IDENTITY}\n"
+            )
+        );
+    }
+
+    /// THE DISCRIMINATING RED: the checkout line is derived from the named tree, never copied from
+    /// the stamp. A tree with its own slice reports its own identity beside the unchanged stamp,
+    /// and an edit to a member moves the checkout line only.
+    #[test]
+    fn the_build_slice_identity_report_derives_the_checkout_line_from_the_named_tree() {
+        let root = scratch("report");
+        fixture(&root);
+        let derived = build_slice_identity(&root).unwrap();
+        assert_ne!(
+            derived, CARRIED_BUILD_SLICE_IDENTITY,
+            "the fixture is not this checkout"
+        );
+        assert_eq!(
+            build_slice_identity_report(&root).unwrap(),
+            format!("checkout {derived}\ncarried {CARRIED_BUILD_SLICE_IDENTITY}\n")
+        );
+        std::fs::write(root.join("Cargo.lock"), "# edited").unwrap();
+        let edited = build_slice_identity_report(&root).unwrap();
+        let moved = build_slice_identity(&root).unwrap();
+        assert_ne!(moved, derived);
+        assert_eq!(
+            edited,
+            format!("checkout {moved}\ncarried {CARRIED_BUILD_SLICE_IDENTITY}\n")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A tree with no build slice refuses; the verb never prints a checkout line it did not derive.
+    #[test]
+    fn the_build_slice_identity_report_refuses_a_tree_with_no_slice() {
+        let empty = scratch("report-empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let refused = build_slice_identity_report(&empty).expect_err("no slice, no identity");
+        assert!(refused.contains("cannot be derived"), "{refused}");
+        let _ = std::fs::remove_dir_all(&empty);
+    }
+
     /// THE ROUTE: a stale verdict refuses with status 2 and never reaches the producer.
     #[test]
     fn a_stale_binary_is_refused_before_any_instrument_runs() {
@@ -5656,10 +7663,11 @@ mod registry_rows_identity_tests {
             reader.to_str().expect("utf8 path"),
             &["instrument_bindings".to_string()],
             crate::v1_interpreter::ExecutionMode::Wet,
+            None,
         )
         .expect("resolve instrument_bindings");
         let value =
-            crate::v1_interpreter::run_in_context_with_args(&ctx, "instrument_bindings", &[], true)
+            crate::v1_interpreter::run_in_context_with_args(&ctx, "instrument_bindings", &[])
                 .expect("instrument_bindings");
         let Value::List(bindings) = &value else {
             panic!("instrument_bindings is not a List")
@@ -6503,6 +8511,7 @@ mod test_batch_admission_controls {
             &claim_selected,
             crate::v1_interpreter::ExecutionMode::Hermetic,
             None,
+            None,
         ) {
             Ok(members) => members,
             Err(cause) => panic!("the scratch corpus must resolve, not refuse: {cause}"),
@@ -6537,6 +8546,167 @@ mod test_batch_admission_controls {
                 .any(|line| line.starts_with("//test/claim/zz_batch_scratch/a:zz_a1 HELD")),
             "the line is keyed on the full label: {:?}",
             fold.lines
+        );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod interpreted_serve_lifecycle_tests {
+    use super::*;
+
+    /// THE PARENT A CONTROL HAS ACQUIRED, AND ONLY THEN OWNS. The fixture used to `remove_dir_all` a
+    /// predictable name and then create it, so anything already sitting at that name -- a pid recycled onto
+    /// this path, or simply a directory somebody else made first -- was deleted before this invocation had
+    /// any claim on it. That is the ownership defect this head fixed in production, reproduced inside the
+    /// thing that tests it. A parent is now taken by an EXCLUSIVE create: a name already held is left
+    /// exactly as it was and another is tried, and only a parent whose acquisition this run recorded exists
+    /// for it to clean up. Nothing here remembers to ask for the cleanup; the guard is the cleanup.
+    struct ControlParent {
+        dir: std::path::PathBuf,
+    }
+
+    impl ControlParent {
+        fn acquire(name: &str) -> Self {
+            for attempt in 0u32..16 {
+                let parent = std::env::temp_dir().join(format!(
+                    "gunbc-interpreted-serve-lifecycle-control-{name}-{}-{attempt}",
+                    std::process::id()
+                ));
+                match std::fs::DirBuilder::new().create(&parent) {
+                    // THE NAME IS THIS INVOCATION'S NOW, and only now is it this invocation's to remove.
+                    Ok(()) => return Self { dir: parent },
+                    Err(cause) if cause.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(cause) => panic!(
+                        "the control could not acquire its own parent {}: {cause}",
+                        parent.display()
+                    ),
+                }
+            }
+            panic!(
+                "the control could not acquire a parent under {name}: every candidate name was already held"
+            )
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.dir
+        }
+    }
+
+    impl Drop for ControlParent {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// A CREATION REFUSAL MUST NOT COST ANYONE THEIR DIRECTORY. The instrument used to hand a collided name
+    /// to the same cleanup as a successful create: this invocation never had the tree, and deleted it anyway.
+    /// The guard can only be got by an exclusive create that succeeded, so this run asks for a name that is
+    /// already taken and checks that the thing inside it survives the refusal.
+    #[test]
+    fn staging_refuses_a_name_that_exists_and_leaves_the_other_directory_alone() {
+        let parent = ControlParent::acquire("unowned");
+        let dir = parent.path().join("staged");
+        std::fs::create_dir(&dir).expect("the control creates the directory in advance");
+        let sentinel = dir.join("a-file-this-run-did-not-write");
+        std::fs::write(&sentinel, b"somebody else's staged executable")
+            .expect("the control writes its sentinel");
+
+        let taken = InterpretedServeStage::take(dir.clone());
+        assert!(
+            taken.is_err(),
+            "taking a staging directory whose name is already in use must refuse, and it was granted"
+        );
+        drop(taken);
+        assert!(
+            sentinel.exists(),
+            "a refusal to create the staging directory deleted a directory this invocation never created: {}",
+            dir.display()
+        );
+    }
+
+    /// WHAT A RUN TOOK, A RUN LETS GO. The same guard that refuses an unowned name removes the tree it did
+    /// create, so no path out of a run -- held, refused, or returned early -- leaves a staged executable
+    /// behind, and no path has to remember to ask.
+    #[test]
+    fn staging_removes_the_directory_this_invocation_took_when_the_guard_goes() {
+        let parent = ControlParent::acquire("owned");
+        let dir = parent.path().join("staged");
+
+        let stage = InterpretedServeStage::take(dir.clone()).expect("a free name is taken");
+        assert!(dir.is_dir(), "taking the staging directory must create it");
+        assert!(
+            stage.stage_binary().is_ok(),
+            "the guard stages the executable both doors run beside the store"
+        );
+        assert!(
+            dir.join("gunbc").is_file(),
+            "the staged executable is there to boot"
+        );
+
+        let again = InterpretedServeStage::take(dir.clone());
+        assert!(
+            again.is_err(),
+            "a second invocation must not be handed the same staging tree"
+        );
+
+        drop(stage);
+        assert!(
+            !dir.exists(),
+            "the directory this invocation created outlived its guard: {}",
+            dir.display()
+        );
+    }
+
+    /// A STARTED DOOR THAT WAS NEVER FINISHED STILL HAS TO BE CLOSED. The instrument's refusals between the
+    /// first boot and the second used to return with the child handle dropped and the door still listening:
+    /// the refusal was paid for by an orphan this run started. So the control starts a door, lets go of it
+    /// the way an early refusal does -- without `finish` -- and requires the process to be gone.
+    ///
+    /// THE GATE IS NARROWER THAN THE MODULE'S. Whether a process is still there is read from `/proc/<pid>`,
+    /// which is Linux; the module is admitted on any unix, so this one control asks for the platform whose
+    /// process observation it actually uses. On a unix without `/proc` the two staging controls still run,
+    /// and this one is not silently dropped on the platform it was written for.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_door_dropped_before_it_is_finished_is_killed_and_reaped() {
+        let prefix = "[gunbc] interpreted-serve-parity: the door bound on ";
+        let suffix = " under the armed contract";
+        let script = format!(
+            "printf '{prefix}8099 handler=dispatch rev=control budgets=none{suffix}\\n' >&2; sleep 30"
+        );
+        let door = match interpreted_serve_door_start(
+            std::path::Path::new("/bin/sh"),
+            &["-c".to_string(), script],
+            10_000,
+            prefix,
+            suffix,
+        ) {
+            Ok(door) => door,
+            Err(cause) => panic!("the control's door did not start: {}", cause.message),
+        };
+        let pid = door
+            .child
+            .as_ref()
+            .expect("a started door owns its child")
+            .id();
+        let proc = format!("/proc/{pid}");
+        assert!(
+            std::path::Path::new(&proc).exists(),
+            "the control's door is not running, so it cannot show anything about closing one"
+        );
+
+        // THE WAY OUT AN EARLY REFUSAL TAKES: the handle is simply let go, with no `finish` anywhere near it.
+        drop(door);
+
+        // A bounded wait, because killing is asynchronous: the process is gone shortly after SIGKILL, and
+        // never comes back. No pid is reused inside these milliseconds by anything this test started.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::path::Path::new(&proc).exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(
+            !std::path::Path::new(&proc).exists(),
+            "the door this run started outlived the run that let go of it: pid {pid} is still there"
         );
     }
 }

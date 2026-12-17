@@ -1,6 +1,5 @@
 module v2.test.claim.self_host_contract.resolve_emitted_contract
 
-import std.logic { Bool }
 import std.algebra { Cons, Empty }
 import v2.compiler.normalized_tree { admit_unmarked_normalized_roots }
 import v2.compiler.resolve { resolve }
@@ -8,10 +7,6 @@ import v2.extdeps.languages.dag { dag_language_model }
 import v2.std.diagnostic { Accepted, Rejected, None }
 import v2.std.node { Node, Edge, Positional, ComputationNode, Value, node_synthetic, NotADeclaration }
 
-// THE 03_resolve ROW'S CONTRACT, STATED ONCE AND REALIZED TWICE. Read off the authority:
-// v2.compiler.resolve resolve accepts a well-formed normalized tree and refuses one whose root is
-// not well formed. The normalized tree is admitted through admit_unmarked_normalized_roots, the
-// carrier's own constructor, so the contract is about resolve and not about normalize.
 fn rsc_value_node() -> Node {
   node_synthetic(kind: ComputationNode { behavior: Value }, children: [])
 }
@@ -38,7 +33,6 @@ fn rsc_resolve(root: Node) -> RscReading {
   }
 }
 
-// The planted fault asserts ONLY the wrong acceptance: the malformed root resolving.
 fn resolve_emitted_contract_holds(inject_fault: Bool) -> Bool {
   if inject_fault {
     rsc_resolve(root: rsc_value_with_child()) == RscResolved

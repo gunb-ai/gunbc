@@ -1,5 +1,9 @@
 module test.claim.runner.runner_claim_set_receipt_witness
 
+import std.durable_exclusive_hold { hold_fence_of }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
+import std.durable_compare_and_set { cas_generation_first }
+
 import std.checked_arithmetic { checked_int_to_nat }
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.optional { Present, Absent }
@@ -19,9 +23,6 @@ import gunbc.runner.runner_claim_set_receipt {
   claim_set_receipt,
 }
 import test.claim.runner.runner_claim_set_results_witness { revision, commit_hex, tree_hex, padding }
-
-// THE RECEIPT IS A JOIN OF HOST READINGS, AND ANY READING MISSING IS NO RECEIPT. Supplied at the
-// receipt builder's interface: the drive text, the unit's two monotonic stamps, the clock.
 
 fn one_claim() -> FreeSemigroup<Label> {
   FreeSemigroup { head: self_host_label(), tail: [] }
@@ -44,6 +45,7 @@ fn build(text: String, runtime: UnitRuntimeReading) -> String {
     Empty {} => "no-revision"
     Cons { head: rev, tail: _ } => match claim_set_receipt(
       attempt: attempt(), lease: lease(),
+      acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
       decode: decode_claim_set_results(text: text, staged_bytes: text_bytes(text: text), observed_bytes: text_bytes(text: text)),
       claims: one_claim(), revision: rev, runtime: runtime, completed_at: "2026-10-15T00:00:00Z",
     ) {

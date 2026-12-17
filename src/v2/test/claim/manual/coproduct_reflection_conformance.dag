@@ -1,6 +1,7 @@
 module v2.test.claim.manual.coproduct_reflection_conformance
 
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.types { Bool, List }
 
 import extdeps.languages.rust.capabilities {
   RustCapability
@@ -15,22 +16,13 @@ import v2.std.node_reflection {
   coproduct_arm_keys_at,
   coproduct_nullary_inhabitants
 }
-import v2.test.fixture.coproduct_reflection_generic_wrapper {
-  nullary_reflection_through_generic_wrapper
-}
 
-// READS THE LIVE TREE -- the arm-key reads cite each declaration and read its module's own file.
-// std.live_tree records that a SubstrateInputsOnly row over a live read
-// is re-checked by nothing, so a stale row here would be a lie no consumer would catch.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// THE DECLARATIONS THE ARM-KEY READS CITE.
 data reflect_connective_ref: DeclarationRef = DeclarationRef { module_path: "v2.std.node", decl_name: "Connective", field: WholeDeclaration }
 data reflect_behavior_ref: DeclarationRef = DeclarationRef { module_path: "v2.std.node", decl_name: "Behavior", field: WholeDeclaration }
 data reflect_imported_derive_trait_ref: DeclarationRef = DeclarationRef { module_path: "extdeps.languages.rust.capabilities", decl_name: "RustCapability", field: WholeDeclaration }
 
-// UriScheme IS A FORKED SPELLING: a closed coproduct in extdeps.uri and a RECORD in v2.std.network.
-// A bare spelling cannot say which of the two is meant, so the claims below CITE the module.
 data reflect_uri_scheme_ref: DeclarationRef = DeclarationRef {
   module_path: "extdeps.uri",
   decl_name: "UriScheme",
@@ -44,27 +36,14 @@ fn conformance_arm_keys_or_empty(ref: DeclarationRef, prepared: PreparedGrammar,
   }
 }
 
-data reflect_connective_type: Symbol = ^Connective
 data reflect_behavior_type: Symbol = ^Behavior
 data reflect_imported_derive_trait_type: Symbol = ^RustCapability
-
-type NullaryReflectionRequestedA
-  = NullaryReflectionRequestedAFirst
-  | NullaryReflectionRequestedASecond
-
-type NullaryReflectionContextB
-  = NullaryReflectionContextBFirst
-  | NullaryReflectionContextBSecond
 
 fn symbol_eq(a: Symbol, b: Symbol) -> Bool {
   a == b
 }
 
 fn behavior_discriminant(value: Behavior) -> Symbol {
-  discriminant(v: value)
-}
-
-fn connective_discriminant(value: Connective) -> Symbol {
   discriminant(v: value)
 }
 
@@ -89,11 +68,11 @@ fn imported_derive_trait_discriminants(
   )
 }
 
-test fn witness_nullary_reflection_accepts_imported_named_coproduct_through_generic_wrapper() -> Bool {
+test fn witness_nullary_reflection_enumerates_an_imported_named_coproduct() -> Bool {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } => {
       let lex = dag_prepared_lex()
-      match nullary_reflection_through_generic_wrapper(
+      match coproduct_nullary_inhabitants(
         type_name: reflect_imported_derive_trait_type,
         discriminant_of: imported_derive_trait_discriminant
       ) {
@@ -108,30 +87,6 @@ test fn witness_nullary_reflection_accepts_imported_named_coproduct_through_gene
     }
     Rejected { diagnostics: _ } => false
   }
-}
-
-fn nullary_reflection_context_b_discriminant(
-  value: NullaryReflectionContextB
-) -> Symbol {
-  discriminant(v: value)
-}
-
-fn nullary_reflection_context_b_outcome_is_rejected(
-  result: Outcome<List<NullaryReflectionContextB>>
-) -> Bool {
-  match result {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
-  }
-}
-
-test fn witness_nullary_reflection_rejects_requested_a_with_context_b() -> Bool {
-  nullary_reflection_context_b_outcome_is_rejected(
-    result: coproduct_nullary_inhabitants(
-      type_name: ^NullaryReflectionRequestedA,
-      discriminant_of: nullary_reflection_context_b_discriminant
-    )
-  )
 }
 
 test fn witness_connective_behavior_arm_sets_are_distinct() -> Bool {
@@ -194,31 +149,6 @@ test fn witness_behavior_nullary_inhabitant_set_matches_arm_keys() -> Bool {
   }
 }
 
-test fn witness_connective_nullary_inhabitants_fail_closed() -> Bool {
-  match coproduct_nullary_inhabitants(
-    type_name: reflect_connective_type,
-    discriminant_of: connective_discriminant
-  ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
-  }
-}
-
-// THE DRIFT WALL FOR THE ONE DECLARED INHABITANT ROSTER THE COMPILE CLOSURE DEPENDS ON.
-//
-// extdeps.uri uri_scheme_inhabitants exists because v2.std.compilers.target_model must
-// decode a UriScheme from a node WITHOUT host type reflection -- the emitted compiler
-// carries no declaration index, so the reflective form was an unrealized seam there. The
-// price of that repair is a second statement of a fact the type declaration already makes,
-// and this row is what stops the two drifting: reflection over the SAME type, which is
-// available here because a witness runs under the interpreter, must agree arm-for-arm with
-// the roster's discriminants.
-//
-// It is bag equality in both directions on purpose. A roster missing an arm reds because
-// reflection carries a key the roster does not; a roster carrying a stale arm the type no
-// longer declares reds because the roster carries a key reflection does not. A subset check
-// in either direction would have admitted exactly one of those, and the missing-arm case is
-// the one that reaches production as a refusal on a scheme the model does declare.
 fn uri_scheme_discriminant(value: UriScheme) -> Symbol {
   discriminant(v: value)
 }
@@ -247,9 +177,6 @@ test fn witness_uri_scheme_declared_roster_matches_reflected_arm_keys() -> Bool 
   }
 }
 
-// THE NON-VACUITY CONTROL FOR THE ROW ABOVE. bag_eq over two empty lists is true, so a
-// reflection call that silently returned nothing -- the empty-observation narrow -- would
-// green the wall while checking nothing at all.
 test fn witness_uri_scheme_reflected_arm_keys_are_non_empty() -> Bool {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } => {

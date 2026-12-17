@@ -1,51 +1,18 @@
 module test.claim.roadmap.roadmap_claim_leaf_append_witness
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  THE APPEND-ADMISSION WITNESS for node://roadmap-claim-names-leaf. The parser and the guard already
-//  exist (gunbc.roadmap.roadmap_event_log roadmap_claim_grain_parse reads the leaf coordinates;
-//  gunbc.roadmap.roadmap_decomposition roadmap_claimed_grain_admissible consumes the carrier's own leaf
-//  authority, decomposition_has_leaf_path), and both Claimed producers -- gunbc.roadmap.roadmap_event_cli
-//  and gunbc.roadmap.roadmap_serve -- evaluate the guard BEFORE appending. What no claim executed was the
-//  append itself: one REAL decomposition leaf path admitted all the way into a committed log, and one
-//  PLANTED path the decomposition does not have refused AT APPEND with the log unchanged. This witness
-//  closes that residual by EXECUTION, over a scratch event carrier stood up and torn down by the shared
-//  fixture, through the producer-faithful pipeline: roadmap_claim_grain_parse ->
-//  roadmap_claimed_grain_admissible -> (only on Admitted) gunbc.roadmap.roadmap_issue_command
-//  issue_command_apply, the only writer. It re-spells NOTHING of the leaf check (red_control: the refusal
-//  must come from the carrier's existing claim, not a second copy of the rule here): the only leaf facts
-//  this file states are the coordinate STRINGS it feeds the parser and the typed verdict it asserts back.
-//
-//  THE DECOMPOSITION IT LEANS ON (dag/gunbc/roadmap/roadmap_decomposition.dag, node "emitter-produces-main-rs"):
-//    stage 0: [ leaf(...) ]            -> the decomposition's own spelling of its one leaf is 0/0/0
-//    stage 1: [ findings_family(...) ] -> a FindingsOf population carries no count until produced/read,
-//                                         so 1/0/0 is WELL-FORMED but names NO leaf -- the planted path
-//  DISCRIMINATING by construction: the admitted append and the planted append are the same command shape
-//  with the same principal, node and coordinate arity, differing only in the stage index -- so the ONLY
-//  thing that can tell them apart is the carrier's leaf claim. And the planted case runs against a log
-//  that already holds the accepted claim, so "unchanged" is measured against a non-empty log, byte for
-//  byte (event ids and wire text), not against an empty one.
-//
-//  RUN (wet, srv1; LIVE route, binary built in the tested checkout). ENROLLMENT: not enrolled in any
-//  CI floor lane -- these two rows run only through the manual wet recipe below (status stated as a
-//  comment, not as a String row no fold reads; gunbc.design_argument::consumption, source_annotations).
-//    gunbc test //test/claim/roadmap/roadmap_claim_leaf_append_witness:append_admits_real_decomposition_leaf_end_to_end --wet
-//    gunbc test //test/claim/roadmap/roadmap_claim_leaf_append_witness:append_refuses_planted_nonexistent_leaf_with_log_unchanged --wet
-//  The route's own tally must show SELECTED == DECLARED == 1 for each selector; a selector that selects
-//  nothing is VOID (a non-observation), never a pass.
-// ─────────────────────────────────────────────────────────────────────────────
-
 import std.types { Bool, Int, String, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
 import gunbc.principal_projection { PrincipalRef }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, AtPath, Pathless }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, AtPath, Pathless, ClaimGrain }
 import gunbc.roadmap.roadmap_event_log {
   RoadmapEvent, RoadmapEventEnvelope, RoadmapEventId, Claimed, EventPrincipal, EventPrincipalAuthenticated,
   Parsed, Malformed, roadmap_claim_grain_parse, roadmap_event_envelope, roadmap_event_wire_text,
 }
 import gunbc.roadmap.roadmap_decomposition {
-  roadmap_claimed_grain_admissible, ClaimedGrainVerdict, Admitted, Refused, ClaimedGrainRefusal,
+  roadmap_claimed_grain_admissible_in, WorkDecomposition, decomposition, leaf, findings_family,
+  ClaimedGrainVerdict, Admitted, Refused, ClaimedGrainRefusal,
   LeafPathUnknown, LeafWrongItem, PathlessOnDecomposed, DecompositionAmbiguous,
   roadmap_claimed_grain_refusal_text,
 }
@@ -62,15 +29,25 @@ import test.claim.roadmap.roadmap_event_carrier_fixture {
 }
 import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
 
-// The witness voice: a named assertion, checked by its own line. DECLARED here, in the module that
-// calls it, because the effect analysis refuses a call whose callee identity it cannot establish.
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
-// THE ITEM THE CLAIMS NAME: a real decomposition with exactly one stage-0 leaf and a stage-1
-// FindingsOf family, so 0/0/0 is the decomposition's own spelling of a leaf and 1/0/0 is well-formed
-// but names no leaf. Same facts roadmap_claim_grain_witness pins hermetically; this file runs them.
 fn item() -> RoadmapNodeId {
   "emitter-produces-main-rs" as NonEmptyStr as RoadmapNodeId
+}
+
+fn leaf_fixture_pieces() -> List<WorkDecomposition> {
+  [ decomposition(node: "emitter-produces-main-rs", waits_on: [], stages: [
+      [ leaf(label: "the emitted main.rs (fixture leaf)", days: 1) ],
+      [ findings_family(
+          label: "one host body behind an emitted boundary (fixture findings family)",
+          days: 3,
+          probe: "the stage-0 host-body probe report",
+          owner: "emitter-produces-main-rs") ],
+  ]) ]
+}
+
+fn leaf_guard(node: RoadmapNodeId, grain: ClaimGrain) -> ClaimedGrainVerdict {
+  roadmap_claimed_grain_admissible_in(pieces: leaf_fixture_pieces(), node: node, grain: grain)
 }
 
 fn witness_principal() -> EventPrincipal {
@@ -82,8 +59,6 @@ fn witness_principal() -> EventPrincipal {
 
 fn recorded_at() -> String { "2026-11-27T00:00:00Z" }
 
-// A refusal as the RULED name, never a bool a caller could invert. No wildcard arm: a new refusal
-// variant would fail to typecheck here before it could be ignored downstream.
 fn refusal_reason_tag(reason: ClaimedGrainRefusal) -> String {
   match reason {
     LeafPathUnknown { path: _ } => "leaf-path-unknown"
@@ -93,9 +68,6 @@ fn refusal_reason_tag(reason: ClaimedGrainRefusal) -> String {
   }
 }
 
-// WHAT ONE CLAIM RECORDING ROUTE ANSWERS WITH. The arms are the producer's decision points in order:
-// the parser, the guard, then -- only past an Admitted verdict -- the writer. A planted path that
-// reaches WriterAppended is the ticket's red: append admission not enforced.
 type ClaimRoute
   = GuardRefused { tag: String, reason_text: String }
   | ParserMalformed { field: String, why: String }
@@ -103,9 +75,6 @@ type ClaimRoute
   | WriterAlreadyPresent { id: RoadmapEventId, close_lines: List<String> }
   | WriterRefused { step: String, reason: String, close_lines: List<String> }
 
-// THE PRODUCER PIPELINE, composed exactly as both producers compose it (roadmap_event_cli's record
-// route and roadmap_serve's assignment route: parse, guard, append only on Admitted). The guard's
-// Refused arm never reaches the writer -- that is the AT-APPEND refusal, one block before any write.
 fn record_claimed_through_the_guard_route(
   layout: RoadmapEventCarrierLayout,
   node: RoadmapNodeId,
@@ -116,7 +85,7 @@ fn record_claimed_through_the_guard_route(
 ) -> ClaimRoute {
   match roadmap_claim_grain_parse(node: node, leaf_stage: leaf_stage, leaf_piece: leaf_piece, leaf_member: leaf_member) {
     Malformed { field, why } => ParserMalformed { field: field, why: why }
-    Parsed { grain } => match roadmap_claimed_grain_admissible(node: node, grain: grain) {
+    Parsed { grain } => match leaf_guard(node: node, grain: grain) {
       Refused { reason } => GuardRefused {
         tag: refusal_reason_tag(reason: reason),
         reason_text: roadmap_claimed_grain_refusal_text(reason: reason),
@@ -138,8 +107,6 @@ fn record_claimed_through_the_guard_route(
   }
 }
 
-// THE LOG, AS THE READER SEES IT: how many events, their ids, and the committed wire text -- the
-// bytes a later fold would read. Two snapshots being equal in all three IS "the log unchanged".
 type LogSnapshot
   = Observed { events: Int, ids_joined: String, wire_joined: String, envelopes: List<RoadmapEventEnvelope> }
   | Unreadable { step: String, reason: String }
@@ -162,8 +129,6 @@ type LedgerRun {
   swept: Bool
 }
 
-// Stand a ledger up, judge over it, and let the sweep's verdict count: a scenario left behind in /tmp
-// fails the claim, the way the provision witness does it.
 fn ledger_owned(fn_with: fn(RoadmapEventCarrierLayout) -> Bool) -> LedgerRun {
   match roadmap_event_carrier_run_scoped(
     template: "/tmp/gunbc_claim_leaf_append_witness.XXXXXX" as NonEmptyStr,
@@ -187,9 +152,6 @@ fn ledger_judgement(fn_with: fn(RoadmapEventCarrierLayout) -> Bool, scratch: Roa
   }
 }
 
-// The id the WRITER would mint for the planted claim, computed over the same event fields the writer
-// builds (same node, author, parent, recorded_at, and the planted grain). If this id ever appears in
-// the log, the planted claim was written -- the red the ticket forbids.
 fn planted_envelope_id() -> RoadmapEventId {
   roadmap_event_envelope(e: RoadmapEvent {
     node: item(), author: witness_principal(), parent: none,
@@ -198,11 +160,6 @@ fn planted_envelope_id() -> RoadmapEventId {
     recorded_at: recorded_at() }).id
 }
 
-// ── CLAIM 1: ONE REAL DECOMPOSITION PATH ADMITTED, end to end ──────────────────────────────────
-// The decomposition's own leaf spelling 0/0/0 travels parse -> guard -> writer and LANDS: the append
-// answers EventAppended with a clean snapshot close, the log grows from zero events to exactly one,
-// the committed wire carries the leaf object, and the envelope the reader decodes is a Claimed whose
-// grain names the leaf the claim named.
 test fn append_admits_real_decomposition_leaf_end_to_end() -> Bool {
   let run = ledger_owned(fn_with: fn(layout) { admitted_leaf_claims(layout: layout) })
   run.result && run.swept
@@ -258,13 +215,6 @@ fn admitted_leaf_claims(layout: RoadmapEventCarrierLayout) -> Bool {
   }
 }
 
-// ── CLAIM 2: ONE PLANTED NONEXISTENT PATH REFUSED AT APPEND, LOG UNCHANGED ─────────────────────
-// THE RED CONTROL. A log already holding the accepted real claim is offered the SAME command shape
-// with the stage index planted at 1 -- a well-formed path the decomposition does not have (a
-// FindingsOf family member with no declared count). It must refuse at the guard, by consuming the
-// carrier's existing leaf claim (typed leaf-path-unknown, the guard's rendered reason naming the
-// planted path), the writer must never be reached, and the log must be unchanged: same count, same
-// ids, same committed bytes, and the writer's own id for the planted event nowhere on the log.
 test fn append_refuses_planted_nonexistent_leaf_with_log_unchanged() -> Bool {
   let run = ledger_owned(fn_with: fn(layout) { planted_refusal_claims(layout: layout) })
   run.result && run.swept

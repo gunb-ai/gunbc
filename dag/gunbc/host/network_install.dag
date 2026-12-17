@@ -1,53 +1,3 @@
-// gunbc.host.network_install — one run, one unit, one disk, one install; then it withdraws itself.
-//
-// PXE 2c. The workflow the plan calls managed_host_network_install: stage the site PXE edge's install binding
-// for ONE client, boot that client ONCE over the network, let the installer erase and write ONE pinned disk,
-// read the install back, and REMOVE the binding — all in one run, on srv4. Everything that makes this safe to
-// hand to a machine is decided here, in pure functions, before any effect: the mode's wet entry reads the
-// clock, calls this, and acts only on what this returns.
-//
-// ONE INSTANT. `decided_at` is the run's own reading of gunbc.clock_read, taken once. It authorizes the disk
-// (gunbc.provisioning.install_target_disk admit_install_target_disk compares the reading's instant against
-// it) and it is printed in the receipt. There is no decided_at DATA row and there must never be one: review
-// 93312 removed exactly that, because a frozen instant makes the staleness check pass forever
-// (gunbc.design_argument::real_time_authority).
-//
-// ONE AUTHORIZATION. The only thing that permits an erase is an Admitted InstallTargetDisk, minted by
-// admit_install_target_disk over the PRODUCTION fleet row, this run's instant, and the request's window. The
-// same carrier that authorized the erase is the one whose pin the seed renders, so the disk that was
-// authorized and the disk the installer is told to wipe are one object rather than two readings that happen
-// to agree. gunbc.design_argument::install_authorization_pinpoints_one_target names the root.
-//
-// WHAT ELSE THIS DECIDES, and in this order, because the order is the safety property:
-//   0. THE COMPLETION JOURNAL FIRST, before any BMC write: a (unit, disk serial) already recorded complete
-//      refuses the dispatch with InstallAlreadyCompleted. The journal is durable compare-and-set state under
-//      gunbc.host_state_root host_state_tree on srv4, read as the run's first effect, so a second dispatch
-//      after a completed install refuses before it can touch anything.
-//   1. THE HOLD. A durable exclusive hold on the unit for the whole run (std.durable_exclusive_hold, the
-//      interlock the arrival door uses), so two concurrent dispatches cannot both read an empty journal and
-//      both boot the same machine.
-//   2. THE SUBJECT. gunbc.host.install_boot_subject admit_install_boot_subject — an admitted arrival subject
-//      with a bound, secured controller whose committed write controller admits the boot-device write. srv15
-//      is NOT a managed host and this route does not pretend otherwise.
-//   3. THE DISK. admit_install_target_disk, then its pin, then the CONTENTS PRECONDITION below.
-//   4. THE BINDING. The edge's install file for this client must be staged AND read back before any boot is
-//      attempted at all — a client with no binding gets no controller write, because there is nothing for it
-//      to boot into. The staged-and-read-back binding is the gate the dispatch reads.
-//   5. THE BOOT. ONE live route: gunbc.machine_intake.oob_boot_handoff, reached through
-//      gunbc.host.install_boot_subject install_boot_drive_handoff, which sends the boot-device override ONCE
-//      (pxe, EFI — pinned there, not by the caller), reads boot parameter 5 back, and issues the power action
-//      ONLY when its own verdict on THAT reading says the override is valid, one-shot, EFI and named. That
-//      verdict is the SOLE gate on the destructive step; 2c adds no second judgment over the same bytes, and
-//      the install continuation is withheld on every arm short of an issued control.
-//   6. THE READ-BACK, then THE WITHDRAWAL, then THE RECORD. Completion is recorded only after the install is
-//      read back AND the binding is verified gone; if the binding survives, the run fails and NO completion is
-//      written, so a retry is possible instead of a host left with a live installer binding and an
-//      "already installed" journal entry.
-//
-// WHAT THIS DELIBERATELY DOES NOT DO. It does not authorize itself (the per-write approval and the
-// approval-broker grant are outside the repo, and select_bmc_write_controller is the model's say-so); it does
-// not enroll the unit (PXE 4); and it does not read a credential from argv — the BMC credential travels by the
-// stdin/0600 route gunbc.auth.bmc_credential_source already models, which refuses to echo it.
 module gunbc.host.network_install
 
 import std.types {
@@ -59,6 +9,7 @@ import std.types {
   Milliseconds
 }
 import std.optional { Optional, Present, Absent }
+import std.durable_fence { Fence }
 import std.list { list_member, first_where }
 import product.host_identity {
   HostIdentity
@@ -137,43 +88,22 @@ import gunbc.provisioning.network_install_receipt {
 }
 import std.algebra { FreeSemigroup, non_empty_to_list }
 
-// THE CONTENTS PRECONDITION: what the committed capture says is ON the disk about to be erased.
-//
-// The install destroys exactly one thing — the target disk — so its precondition is scoped to that disk and
-// to nothing else (the unit's host-scoped prior life, such as the in-band BMC credential recovery and the
-// hand-edited Aptio setting recorded in artifacts/bmc/srv15-inband-recovery-2026-10-29/00_README.txt, belongs
-// to the arrival door's PriorLifeBoundary, not here). The admitting arm is named for WHAT WAS READ rather
-// than for a conclusion: the readers on srv15's capture were `lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTLABEL` and
-// `sfdisk -l`, which report no partition table and no filesystem. Neither sweeps 931.5 GiB, so the type does
-// not claim byte-emptiness, and a reader list is part of what was admitted rather than prose beside it.
 type DiskContentsReader = LsblkBlockDeviceReport | SfdiskPartitionTableReport
 
 type TargetDiskContents
-  // What the two readers reported on the named artifact at the named instant: no partition table, no
-  // filesystem on any partition, nothing the firmware offers as an OS on that disk. THE ONLY ADMITTING ARM.
   = NoPartitionTableOrFilesystemReported {
       captured_in: NonEmptyStr
       read_at: EpochMs
       readers: List<DiskContentsReader>
     }
-  // A partition table, or a partition reporting a filesystem. The disk has content; erasing it is a prior-life
-  // effect and this workflow does not perform it. Refusal.
   | PartitionTableOrFilesystemReported {
       captured_in: NonEmptyStr
       read_at: EpochMs
       readers: List<DiskContentsReader>
     }
-  // Nothing was read, or what was read cannot be attributed to both readers on a named artifact. Refusal:
-  // "nobody looked" is not evidence of "nothing there".
   | ContentsNotRead { reason: NonEmptyStr }
-  // THE CONTENTS WERE READ FROM A DIFFERENT ARTIFACT THAN THE ONE THAT GAVE THE SERIAL AND MODEL. Refusal: the
-  // erase is authorized by ONE capture, and a blank disk read out of some other file does not license erasing
-  // the disk this run pinned. This is what keeps "the disk was blank" from drifting onto a stale or borrowed
-  // reading as the fleet row is edited over the months.
   | ContentsEvidenceFromAnotherArtifact { reported: NonEmptyStr, identity: NonEmptyStr }
 
-// WHAT THE READERS REPORTED, before admission turns it into a permission. Raw optionals rather than tokens:
-// the only thing that turns a report into an admitted TargetDiskContents is admit_target_disk_contents.
 type DiskContentsReport {
   captured_in: NonEmptyStr
   read_at: EpochMs
@@ -186,9 +116,6 @@ type TargetDiskContentsAdmission
   = TargetDiskContentsAdmitted { contents: TargetDiskContents }
   | TargetDiskContentsRefused { contents: TargetDiskContents }
 
-// WHICH ARTIFACT AUTHORIZED THIS ERASE. The reading is the evidence 2a's admission was decided on, and its
-// captured_in is the only artifact whose "nothing is on that disk" can be trusted for this install. NotRead and
-// NoDiskReported name no artifact: they can never have admitted a disk, and the arm below refuses anyway.
 fn target_disk_reading_captured_in(reading: TargetDiskReading) -> Optional<NonEmptyStr> {
   match reading {
     DiskReported { captured_in: captured_in } => Present { value: captured_in }
@@ -205,12 +132,6 @@ fn disk_contents_report_has_reader(report: DiskContentsReport, reader: DiskConte
   list_member(xs: report.readers, x: reader, eq: disk_contents_reader_eq)
 }
 
-// THE ADMITTING ROUTE. Three things must hold, and each refuses with its own named cause. BOTH READERS must
-// be present: lsblk alone cannot rule out a partition table it did not enumerate, and sfdisk alone does not
-// report filesystems. The report must come from THE SAME ARTIFACT that reported the serial and model — the
-// artifact is passed in rather than trusted from the report's own header, because a report that vouches for
-// itself vouches for nothing. And nothing may have been seen: a partition table or any filesystem is content,
-// and this workflow does not erase content. Anything short of that is a refusal, and a refusal boots nothing.
 fn admit_target_disk_contents(
   report: DiskContentsReport, identity_captured_in: NonEmptyStr
 ) -> TargetDiskContentsAdmission {
@@ -255,41 +176,18 @@ fn admit_target_disk_contents(
   }
 }
 
-// ─────────────────────────────── THE COMPLETION JOURNAL ───────────────────────────────
-//
-// WHY A JOURNAL AT ALL. The dated disk admission cannot stop a SECOND install: after a successful install the
-// fleet row is still inside its window, so a second dispatch would authorize a second erase under the one
-// authorization that was issued for the first. "This run already completed" is a fact about the world that
-// only survives the run, so it is stored durably — through the compare-and-set store under
-// gunbc.host_state_root host_state_tree on srv4, which is the state plane this fleet already uses. It is read
-// as the run's FIRST effect, before the BMC is reachable, so a repeat dispatch refuses before any write.
-//
-// ONE RECORD PER (UNIT, DISK SERIAL), WHICH IS WHY THERE IS NO PARSER. The identity of a completion is in its
-// SLOT KEY, not in a payload that has to be decoded: a completion for a unit whose disk was later replaced is
-// a different key and does not block reinstalling onto the new disk (which is right — the new disk needs its
-// own fresh reading anyway). The payload carries only the completion instant, so the only parsing in this file
-// is "are these digits", using the same digits reader the CAS store itself uses.
 data network_install_journal_slot_prefix: NonEmptyStr = "network-install-completion/"
 
 fn network_install_journal_slot_key(host: HostIdentity, serial: NonEmptyStr) -> NonEmptyStr {
   concat(network_install_journal_slot_prefix, host as String, "/", serial)
 }
 
-// WHAT THE SLOT SAYS. Four readings, because "absent", "unreadable" and "not what we wrote" are three
-// different facts with three different answers: only Absent permits an install. Unreadable refuses (an
-// exclusive store that cannot be read is not evidence of exclusivity), and Malformed refuses rather than
-// guessing that a foreign payload means "not installed".
 type NetworkInstallJournalReading
   = JournalSlotAbsent
   | JournalSlotCompleted { completed_at: EpochMs }
   | JournalSlotUnreadable { detail: String }
   | JournalSlotMalformed { payload: String }
 
-// THE PURE READING OF A SLOT PAYLOAD. The wet entry reads the payload out of the CAS store and hands it here;
-// keeping the store's probe type out of this function is what lets the claim be driven without a live srv4.
-// The payload is the completion instant in DECIMAL and nothing else — the slot key already says which unit
-// and which disk this completion belongs to, so there is nothing else to parse, and the one reading used is
-// the same digits reader the CAS store itself uses to name a generation.
 fn network_install_journal_reading(payload: Optional<String>) -> NetworkInstallJournalReading {
   match payload {
     Absent => JournalSlotAbsent
@@ -300,10 +198,6 @@ fn network_install_journal_reading(payload: Optional<String>) -> NetworkInstallJ
   }
 }
 
-// THE COMPLETION RECORD, and the only route that mints it. It is minted from the two facts that must BOTH
-// hold — the install was read back, and the binding was verified gone — so a run that could not withdraw its
-// binding cannot record a completion, and the host stays retryable rather than being locked out by its own
-// half-finished install. There is no other constructor and no field is writable from outside.
 type NetworkInstallCompletion sole_constructor {
   host: HostIdentity
   serial: NonEmptyStr
@@ -314,10 +208,7 @@ type NetworkInstallCompletion sole_constructor {
 
 type NetworkInstallCompletionAdmission
   = NetworkInstallCompletionAdmitted { completion: NetworkInstallCompletion }
-  // A completion is not written when the install was not read back: nothing proves the erase landed.
   | NetworkInstallCompletionRefusedInstallUnread { host: HostIdentity }
-  // A completion is not written when the binding is still being served: the next PXE boot of that client
-  // would find an installer, which is the residue this workflow exists to remove.
   | NetworkInstallCompletionRefusedBindingNotWithdrawn { host: HostIdentity, path: NonEmptyStr }
 
 fn admit_network_install_completion(
@@ -346,9 +237,6 @@ fn admit_network_install_completion(
   }
 }
 
-// THE PAYLOAD A COMPLETION WRITES: the completion instant, decimal, and nothing else. The write is a
-// compare-and-set against the Absent the run read, so a dispatcher that recorded first wins and this one
-// loses the CAS instead of silently rewriting a completion it did not perform.
 fn network_install_journal_payload(completion: NetworkInstallCompletion) -> String {
   completion.completed_at as String
 }
@@ -365,57 +253,22 @@ fn network_install_completion_instant(completion: NetworkInstallCompletion) -> E
   completion.completed_at
 }
 
-// ───────────────────────────── THE DISPATCH ADMISSION ─────────────────────────────
-//
-// THE ONE QUESTION: may this run erase this disk on this unit, right now? Everything downstream — the edge
-// write, the Redfish PATCH, the reset — is admitted only by an answer of Admitted from here, and the answer is
-// computed from inputs alone so a witness can drive every refusal without a live BMC, a live edge, or a live
-// srv4. The wet entry reads the clock, reads the journal slot and the hold, and hands the results here; it
-// acts on nothing until this returns.
-//
-// THE ORDER IS THE SPECIFICATION. Each step's refusal short-circuits the rest, so an earlier refusal means
-// the later questions were never asked — which is what makes "refuses before any BMC write" a property of the
-// code rather than of a comment:
-//   JOURNAL  a completion for (unit, serial) already exists → InstallAlreadyCompleted, before anything.
-//   HOLD     someone else holds the unit, or the store cannot be read → refuse; exclusivity must be PROVEN.
-//   SUBJECT  the unit is not an admitted arrival with a bound, authorized controller → refuse, and no BMC
-//            endpoint is contacted for a wire that is not an admitted unit.
-//   DISK     the dated admission withholds → refuse carrying its typed cause; a pin naming no single disk, or
-//            a disk that is not the one this dispatch named → refuse.
-//   CONTENTS the capture does not report "no partition table, no filesystem" → refuse; erasing content that
-//            was never read is not this workflow's to do.
-//   BINDING  the client's install file is not staged AND read back on the edge → refuse. NO REDFISH PATCH IS
-//            PLANNED, because a client that boots into no binding gets a prompt, not an installer.
-//   OS       an installed OS is POSITIVELY observed on the unit → refuse (an absent observation is not a
-//            refusal: a unit being installed is precisely a unit that cannot answer SSH yet).
-//   BOOT     only now is the boot-once planned, through 2b's core, and even then it is STAGED: the reset still
-//            gates the power action on the OBSERVED read-back in its own boot_readback_verdict.
-//
-// WHY THE DISPATCH NAMES THE SERIAL. A network install is always for ONE named disk; there is no "install
-// onto whatever is in the bay". The journal key needs the serial before the disk is admitted, and the honest
-// way to satisfy that is to make the caller state which disk it means and then require the admitted reading
-// to agree — so a stale row pointing at a replaced disk refuses with TargetDiskIsNotTheDispatchedOne rather
-// than quietly installing onto the new disk under the old disk's authorization.
-
-// WHETHER THE UNIT IS ALREADY BEING INSTALLED BY ANOTHER DISPATCH. Read from the durable exclusive hold
-// (std.durable_exclusive_hold, the interlock the arrival door uses). Three readings, and only HoldFree — or a
-// hold owned by THIS dispatch, which is what re-entry after a crash looks like — permits the run.
 type NetworkInstallHoldReading
   = HoldFree
+  | HoldAcquired { fence: Fence }
   | HoldHeldBy { owner: NonEmptyStr }
   | HoldUnreadable { detail: String }
 
-// WHETHER THE CLIENT'S INSTALL BINDING IS BEING SERVED BY THE EDGE, and how that was established. A binding
-// that was written but never read back is not a binding: the run cannot know the installer the client will
-// fetch is the one it staged.
+type NetworkInstallReleaseAuthority
+  = ReleaseAgainstAcquisition { fence: Fence }
+  | ReleaseReattachToObservedHold
+
 type NetworkInstallBindingEvidence
   = BindingStagedAndReadBack { client: NonEmptyStr, path: NonEmptyStr }
   | BindingAbsent { client: NonEmptyStr }
   | BindingWriteFailed { client: NonEmptyStr, reason: NonEmptyStr }
   | BindingReadBackMismatch { client: NonEmptyStr, path: NonEmptyStr, reason: NonEmptyStr }
 
-// THE PATH THE EDGE HOLDS, if the read-back named one. "none" is the honest answer for a binding that never
-// landed: the receipt must still print a field, and it must not print a path that does not exist.
 fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> NonEmptyStr {
   match binding {
     BindingStagedAndReadBack { client: _, path: path } => path
@@ -425,54 +278,26 @@ fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> NonEm
   }
 }
 
-// WHETHER THE UNIT IS ALREADY RUNNING AN INSTALLED OS, as a POSITIVE observation only. The three readings are
-// deliberately not collapsed: "observed installed" is a fact that refuses, while "did not answer" is the
-// normal state of a machine about to be installed and must not refuse, or no install could ever run.
 type NetworkInstallOsObservation
   = InstalledOsObserved { host: HostIdentity, evidence: NonEmptyStr }
   | InstalledOsNotObserved
   | InstalledOsUnreadable { detail: String }
 
 type NetworkInstallDispatchRefusalCause
-  // JOURNAL. A completed install for this (unit, disk) exists; a second erase under the same authorization
-  // needs a fresh dispatch with a fresh reading, not a repeat of this one.
   = InstallAlreadyCompleted { host: HostIdentity, serial: NonEmptyStr, completed_at: EpochMs }
   | JournalUnreadable { host: HostIdentity, serial: NonEmptyStr, detail: String }
   | JournalPayloadMalformed { host: HostIdentity, serial: NonEmptyStr, payload: String }
-  // HOLD. Another dispatch owns the unit, or the store will not answer. Either way this run cannot prove it
-  // has the unit to itself, and two dispatches booting one machine is the failure the hold exists to prevent.
   | HostHeldByAnotherDispatch { host: HostIdentity, owner: NonEmptyStr }
   | HostHoldUnreadable { host: HostIdentity, detail: String }
-  // SUBJECT. Carries install_boot_subject's own typed cause verbatim — membership, binding, endpoint, or the
-  // write controller's refusal — so the receipt says which of the four facts failed.
   | BootSubjectRefused { cause: InstallBootSubjectRefusalCause }
-  // DISK. install_target_disk's own typed cause (NeverRead, NoDiskReported, IdentityUnusable,
-  // TargetDiskSerialNotReported, ReadingFromTheFuture, ReadingStale{deadline}) carried, never flattened.
   | DiskAdmissionWithheld { cause: InstallTargetDiskWithheldCause }
-  // A reading with no serial cannot name one disk to erase; this is the seed-selector refusal at the
-  // authorization layer, and it is separate from the disk admission's own causes because it is about the
-  // SHAPE of the pin rather than the freshness of the reading.
   | TargetNamesNoSingleDisk { host: HostIdentity }
-  // The admitted disk is a different disk from the one this dispatch named.
   | TargetDiskIsNotTheDispatchedOne { host: HostIdentity, expected: NonEmptyStr, reported: NonEmptyStr }
-  // The reading that authorized this erase names no artifact at all, so the contents evidence cannot be tied to
-  // it. Unreachable behind an admitted disk today; the arm exists because tying the two readings together is
-  // what makes the contents precondition mean anything.
   | TargetDiskReadingCarriesNoArtifact { host: HostIdentity }
-  // CONTENTS. The carrying value is the refused TargetDiskContents itself, which already says what was seen
-  // (a partition table, a filesystem) or what was missing (a reader, an artifact).
   | ContentsNotAdmitted { contents: TargetDiskContents }
-  // BINDING. Nothing was staged for this client, or it was not verified — so no PATCH is planned.
   | EdgeBindingNotStaged { host: HostIdentity, client: NonEmptyStr, reason: String }
-  // REQUEST. The unit has no install-client row, so no request can be derived and there is nothing to stage
-  // at the edge. Distinct from a refused dispatch: this unit is not an install target at all.
   | InstallClientUnknown { host: HostIdentity }
-  // CREDENTIAL. The run reached the boot with no credential path. Nothing at the controller was touched — this
-  // is the arm that proves a missing secret spends no lockout budget — but the staged binding is still residue
-  // and is withdrawn.
   | BootCredentialMissing { host: HostIdentity }
-  // OS. A positive observation of an installed OS on a unit this run means to install: almost certainly the
-  // wrong unit, or a unit whose completion was never journaled. Refuse and let a human look.
   | InstalledOsAlreadyObserved { host: HostIdentity, evidence: NonEmptyStr }
 
 type NetworkInstallDispatch
@@ -487,8 +312,6 @@ type NetworkInstallDispatch
     }
   | NetworkInstallDispatchRefused { cause: NetworkInstallDispatchRefusalCause }
 
-// THE ADMISSION. Named arguments all the way down; every one of these is a fact some effect read, not a
-// default this module could invent.
 fn network_install_dispatch_admission(
   population: List<ArrivalConvergePopulationRow>,
   managed: List<HostIdentity>,
@@ -525,11 +348,6 @@ fn network_install_dispatch_admission(
   }
 }
 
-// THE FIRST TWO GATES, SPEAKABLE ON THEIR OWN. The run must be able to ask "may I touch anything for this
-// unit?" BEFORE it stages a binding at the edge, because staging is an effect and a unit that is already
-// installed, or is being installed by another dispatch, must not have its client pinned to an installer even
-// briefly. This is the ONE statement of those two gates: the dispatch admission above calls it, so the early
-// question and the authoritative question cannot drift apart.
 fn network_install_journal_and_hold_gate(
   journal: NetworkInstallJournalReading,
   hold: NetworkInstallHoldReading,
@@ -553,12 +371,11 @@ fn network_install_journal_and_hold_gate(
         }
       HoldUnreadable { detail: detail } => Present { value: HostHoldUnreadable { host: host, detail: detail } }
       HoldFree => Absent
+      HoldAcquired { fence: _ } => Absent
     }
   }
 }
 
-// STEP 2 ONWARD. Split out only because the journal and hold gates above must be able to refuse without
-// evaluating anything about the BMC; the sequence after this point is the one written in the header.
 fn network_install_admit_subject(
   population: List<ArrivalConvergePopulationRow>,
   managed: List<HostIdentity>,
@@ -578,11 +395,6 @@ fn network_install_admit_subject(
   binding: NetworkInstallBindingEvidence,
   os_observation: NetworkInstallOsObservation
 ) -> NetworkInstallDispatch {
-  // THE BINDING IS ASKED BEFORE THE BMC. It is a precondition of the boot, not an authorization to erase, and
-  // it is the cheapest fact to read: a client the edge is not serving has nothing to boot into, so this run
-  // refuses without evaluating one piece of BMC evidence. The erase authorization is still required before any
-  // plan exists — moving this gate earlier cannot let an unauthorized disk through, because the plan below is
-  // only ever built from an Admitted disk.
   match binding {
     BindingAbsent { client: client } => NetworkInstallDispatchRefused {
       cause: EdgeBindingNotStaged {
@@ -619,13 +431,6 @@ fn network_install_admit_subject(
   }
 }
 
-// THE FOUR FACTS ABOUT THE DISK, in the order they are read, each refusing with a cause that names only what
-// it checked. THE PIN FIRST: what the disk was admitted WITH is what the seed will render, so "names no single
-// disk" and "is not the disk this dispatch named" are both decided against the pin and nothing else — a seed
-// that cannot name one disk never reaches a renderer, which is the last place a wipe can be stopped. THEN THE
-// ARTIFACT: the contents report must be the one this same capture wrote, because a blank-disk claim borrowed
-// from another file authorizes nothing. THEN THE CONTENTS. THEN THE OS, last because it is the only one of the
-// four that can be wrong about a machine which is simply not answering yet.
 fn network_install_check_pin(
   host: HostIdentity,
   subject: InstallBootSubject,
@@ -639,9 +444,6 @@ fn network_install_check_pin(
 ) -> NetworkInstallDispatch {
   let pin = install_target_disk_pin(disk: disk)
   let reported_serial = device_identification_token_text(token: autoinstall_disk_pin_serial(pin: pin))
-  // A pin whose serial is empty could name no disk. 2a's admission refuses that case itself today
-  // (TargetDiskSerialNotReported), and the branch stays because a rendering that names no disk must refuse
-  // even if the admission upstream is ever widened.
   if (reported_serial as String) == "" {
     NetworkInstallDispatchRefused { cause: TargetNamesNoSingleDisk { host: host } }
   } else if (reported_serial as String) != (expected_serial as String) {
@@ -659,8 +461,6 @@ fn network_install_check_pin(
         TargetDiskContentsRefused { contents: contents } =>
           NetworkInstallDispatchRefused { cause: ContentsNotAdmitted { contents: contents } }
         TargetDiskContentsAdmitted { contents: _ } =>
-          // Only a POSITIVE observation of an installed OS can still refuse here. An unreadable observation
-          // does not: a machine about to be installed is exactly one that cannot answer SSH.
           match os_observation {
             InstalledOsObserved { host: _, evidence: evidence } => NetworkInstallDispatchRefused {
               cause: InstalledOsAlreadyObserved { host: host, evidence: evidence },
@@ -677,13 +477,6 @@ fn network_install_check_pin(
   }
 }
 
-// STEP 7: THE BOOT STEP. Nothing is PLANNED here and no controller answer is judged here. The binding gate
-// above (BindingAbsent / BindingWriteFailed / BindingReadBackMismatch each refuse with a cause naming the
-// client) is what proves the edge is serving this client's install file; the boot then goes through the ONE
-// live route -- gunbc.machine_intake.oob_boot_handoff, reached through gunbc.host.install_boot_subject
-// install_boot_drive_handoff -- whose own verdict on the boot-parameter-5 reading IT took is the SOLE gate on
-// the power action. The device and mode are pinned inside that caller (pxe, once, EFI), so no caller of this
-// module can name a device, and 2c adds no second judgment over those bytes.
 fn network_install_admitted_dispatch(
   host: HostIdentity,
   subject: InstallBootSubject,
@@ -703,9 +496,6 @@ fn network_install_admitted_dispatch(
   }
 }
 
-// THE MODEL'S DISK MODEL STRING, carried into the receipt as Optional text: the seed renders match{serial,
-// model} when a model was reported, and the receipt must say which of the two the pin held. Absent is not an
-// error -- it is a serial-only pin, which is exactly the lever for a disk whose reported model drifts.
 fn network_install_pin_model_text(pin: AutoinstallDiskPin) -> Optional<NonEmptyStr> {
   match autoinstall_disk_pin_model(pin: pin) {
     Absent => Absent
@@ -713,12 +503,6 @@ fn network_install_pin_model_text(pin: AutoinstallDiskPin) -> Optional<NonEmptyS
   }
 }
 
-// THE ROUTE'S WORD, RE-NAMED FOR THE INSTALL. The power action was already gated by the route's own verdict;
-// this is not a second judgment over those bytes, it is the install decision that FOLLOWS: may this run go on
-// to expect an installer on the target disk, and what does the receipt say. Every arm short of an issued
-// control withholds the install -- the run then withdraws the edge binding and records a refused receipt, so a
-// boot that never happened cannot leave a client pinned to a menu. The controller's own words travel with the
-// withholding, because the thing an operator needs after a refusal is what the BMC actually answered.
 type NetworkInstallBootVerdict
   = InstallBootProceeds { selected: NonEmptyStr }
   | InstallBootWithheld { reason: String, readback: String }
@@ -772,22 +556,13 @@ fn network_install_boot_verdict(outcome: OobBootHandoffOutcome) -> NetworkInstal
   }
 }
 
-// THE RECEIPT. What a run leaves behind, and the reason the run is auditable after the fact rather than
-// reconstructed from the machine: the instant that authorized the erase, the disk that was authorized by
-// identity, whether a model was part of the pin, whether the override was read back before the reset, and
-// whether the binding was verified gone. `install_decided_at` is printed as decimal because the receipt is
-// read by a human as well as a parser, and the instant is the one the clock gave at actuation.
 type NetworkInstallRunReceipt {
   host: HostIdentity
   serial: NonEmptyStr
   model: Optional<NonEmptyStr>
   decided_at: EpochMs
   binding_path: NonEmptyStr
-  // WHETHER THE ROUTE ISSUED THE CONTROL. Not "this module admitted a reset": the route that owns the power
-  // action says whether it issued it, and this is what it said.
   boot_issued: Bool
-  // WHAT THE CONTROLLER ANSWERED ITS OWN READ-BACK WITH, verbatim, or the literal "no-readback" when the run
-  // stopped before a reading existed. A refusal that does not carry the controller's words is unauditable.
   boot_readback: String
   install_read_back: Bool
   install_evidence: String
@@ -818,9 +593,6 @@ fn network_install_receipt_lines(receipt: NetworkInstallRunReceipt) -> List<Stri
   ]
 }
 
-// A RECEIPT FOR A REFUSAL, so a withheld install still produces the artifact — the withheld cause is the
-// interesting part of a run that booted nothing, and it is the difference between "the workflow refused" and
-// "the workflow refused BECAUSE the reading went stale at read_at+window".
 fn network_install_refused_receipt(host: HostIdentity, serial: NonEmptyStr, decided_at: EpochMs, refusal: String) -> NetworkInstallRunReceipt {
   NetworkInstallRunReceipt {
     host: host,
@@ -839,22 +611,6 @@ fn network_install_refused_receipt(host: HostIdentity, serial: NonEmptyStr, deci
   }
 }
 
-// ─────────────────── THE REQUEST THIS RUN STAGES, DERIVED — NEVER DECLARED PER MACHINE ───────────────────
-//
-// THE BINDING THIS WORKFLOW STAGES IS NOT A ROW, IT IS A CONSEQUENCE. The 2026-11-11 ruling on this lane
-// (msg_40c346af) took the install requests out of gunbc.fleet.site_pxe_edge_converge's standing list — a
-// standing list re-renders what it serves, so a machine that had finished installing would have its installer
-// file put back by the next converge and could be wiped by a later PXE boot, a repeat path no journal of mine
-// can see. The alternative that ruling rejected was a named `srv15_network_install_request` datum, and the
-// reason to reject it is the reason this file exists at all: a datum per machine is a datum that can be wrong,
-// forgotten, or left behind after the machine is installed. So a request is BUILT here from the two facts that
-// already have owners — the unit's install-client NIC and its dated target-disk row — and the next unit is one
-// row in the table below plus its rows in those two tables, with no new named anything.
-//
-// THE TABLE IS A BINDING, NOT A REQUEST. It says which NIC a unit boots its installer from, which is a fact
-// about the machine, and nothing about whether an install is allowed. A host missing here has no install
-// client, and `network_install_request_for` answers Absent: the run refuses with EdgeBindingNotStaged, because
-// there is nothing at the edge to stage.
 type NetworkInstallClientRow {
   host: HostIdentity
   mac: NonEmptyStr
@@ -862,10 +618,6 @@ type NetworkInstallClientRow {
 }
 
 data network_install_client_bindings: List<NetworkInstallClientRow> = [
-  // bobo, the first unit this workflow installs. Its MAC is the one its 2026-10-29 in-band recovery capture
-  // reported for the NIC that is up — enp1s0, "link becomes ready" in that capture's journalctl -k — and the
-  // architecture is the one its firmware boots: the capture's efibootmgr shows UEFI entries only, and the BMC's
-  // Aptio BIOS has PXE Support enabled by hand over the serial console.
   NetworkInstallClientRow {
     host: operator_host_srv15,
     mac: srv15_host_nic_mac,
@@ -873,9 +625,6 @@ data network_install_client_bindings: List<NetworkInstallClientRow> = [
   },
 ]
 
-// A host bound to TWO NICs is a host whose install client is not known, not a host whose installer gets to pick
-// one: which NIC the DHCPDISCOVERY arrives on decides which file the edge serves, so an ambiguous binding is
-// refused rather than resolved by list order.
 fn network_install_client_for(host: HostIdentity) -> Optional<NetworkInstallClientRow> {
   match first_where(xs: network_install_client_bindings, keep: row => row.host == host) {
     Present { value: row } =>
@@ -888,11 +637,6 @@ fn network_install_client_for(host: HostIdentity) -> Optional<NetworkInstallClie
   }
 }
 
-// THE ONE REQUEST THIS RUN STAGES, or Absent when the unit cannot be staged at all: no client row, or a client
-// row whose MAC does not parse, means there is nothing to bind. The disk reading is NOT filtered here — it is
-// admitted once, by admit_install_target_disk, in the dispatch admission that also decides the boot. A request
-// whose reading has gone stale is still a well-formed request; what withholds it is the admission, and the
-// refusal has to come from there with its own typed cause rather than from a quiet Absent here.
 fn network_install_request_for(host: HostIdentity) -> Optional<SitePxeEdgeInstallRequest> {
   match network_install_client_for(host: host) {
     Absent => Absent
@@ -912,10 +656,6 @@ fn network_install_request_for(host: HostIdentity) -> Optional<SitePxeEdgeInstal
   }
 }
 
-// THE REQUEST LIST A CONVERGE RUN PUSHES AT THE EDGE, in the shape run_site_pxe_edge takes: the unit's one
-// request when it has one, and nothing when it does not. There is no second route to this list, in this module
-// or anywhere else — which is what makes the stage/withdraw pair in the wet entry honest, since both halves
-// address exactly the files this function can name.
 fn network_install_requests_for(host: HostIdentity) -> List<SitePxeEdgeInstallRequest> {
   match network_install_request_for(host: host) {
     Present { value: request } => [request]
@@ -923,40 +663,6 @@ fn network_install_requests_for(host: HostIdentity) -> List<SitePxeEdgeInstallRe
   }
 }
 
-// ───────────────────────────── THE ONE-SHOT RUN ─────────────────────────────
-//
-// THE SEQUENCE, IN CODE, ONCE. The plan item's whole safety case is an ORDER of effects, so the order lives in
-// one function rather than in a workflow YAML someone can reorder:
-//
-//   1. read the journal and the hold. If either refuses, STOP — nothing at the edge, no controller write. This
-//      is the same gate the dispatch admission applies (network_install_journal_and_hold_gate), asked early
-//      precisely because a unit that is already installed, or is mid-install by another dispatch, must not have
-//      its client pinned to an installer even briefly.
-//   2. take the durable exclusive hold for this dispatch, and re-apply the gate on what the take answered: a
-//      hold that cannot be read refuses (HostHoldUnreadable), and a hold owned by someone else refuses.
-//   3. derive the request from the admitted client binding and read the disk (the caller reads the row and the
-//      contents capture; both are observations, never literals).
-//   4. stage the binding at the edge and READ IT BACK — the port returns the evidence the run saw at the edge,
-//      not what it hoped to write.
-//   5. the dispatch admission, which re-checks journal and hold, admits the subject, admits the disk
-//      (admit_install_target_disk, dated at the instant this run's clock answered), admits the contents,
-//      refuses a pin that names no single disk or a different disk, refuses a positive observation of an
-//      installed OS, and only then admits the boot step on a proven binding.
-//   6. the boot, through the ONE live route (install_boot_drive_handoff). Its own verdict on its own
-//      boot-parameter-5 reading gates the power action; this run only maps the outcome arms.
-//   7. on any withheld boot: withdraw the binding and record a refused receipt. Nothing is journaled, so the
-//      unit stays retryable.
-//   8. read the install back. Not read back → withdraw, withheld receipt, nothing journaled.
-//   9. withdraw the binding and VERIFY it is gone — before completion, never after.
-//  10. admit the completion (which itself refuses unless the install was read back AND the withdrawal verified)
-//      and record it through the durable store's compare-and-set. A concurrent dispatcher that recorded first
-//      wins the CAS and this run reports the install as unjournaled rather than rewriting a completion.
-//  11. the receipt, always — including the refusal that stopped at step 1, carrying the controller's words if
-//      the run ever reached a controller.
-//
-// THE PORTS ARE THE EFFECTS, AND THEY ARE ALL REQUIRED. A run cannot be assembled without saying how each
-// effect happens, which is what keeps this function evaluable in a witness: the witness supplies ports whose
-// answers are the committed readings, and the ORDER below is what the claims then pin.
 type NetworkInstallJournalQuery {
   host: HostIdentity
   serial: NonEmptyStr
@@ -971,42 +677,29 @@ type NetworkInstallInstallQuery {
   host: HostIdentity
   serial: NonEmptyStr
   decided_at: EpochMs
-  // THE ATTEMPT THE READINGS ARE FOLDED AGAINST: the pinned chain and the staged binding, so a reading that
-  // describes some other machine's install cannot answer for this one.
   subject: NetworkInstallSubject
 }
 
 type NetworkInstallRunPorts {
-  // THE COMPLETION JOURNAL, as the durable compare-and-set store under the host-state root on srv4 answers it.
   read_journal: fn(NetworkInstallJournalQuery) -> NetworkInstallJournalReading
-  // THE DURABLE EXCLUSIVE HOLD, read and taken through std.durable_exclusive_hold's realization.
   read_hold: fn(HostIdentity) -> NetworkInstallHoldReading
   acquire_hold: fn(NetworkInstallHoldRequest) -> NetworkInstallHoldReading
-  // THE EDGE. stage takes the ONE request this run derived and reads the edge back; withdraw takes the empty
-  // request list (standing converge serves no install binding, so withdrawal is what a converge with nothing
-  // to render produces) and the run verifies the file is gone.
   stage_binding: fn(SitePxeEdgeInstallRequest) -> NetworkInstallBindingEvidence
   withdraw_binding: fn(HostIdentity) -> Bool
-  // THE READINGS THE COMPLETION FOLD IS FOLDED FROM: what the edge logged this attempt fetched, and what the
-  // unit answers about the disk it now boots. The fold below is what decides; this port only reports.
   observe_install: fn(NetworkInstallInstallQuery) -> NetworkInstallReadings
-  // THE COMPLETION, through the store's compare-and-set against the Absent this run read.
   commit_completion: fn(NetworkInstallCompletion) -> Bool
-  // THE RELEASE. The store re-reads the slot and releases only when the owner it reads NOW is the owner this
-  // run carries, so a hold that passed to another lane is never released by us, and a run that never took the
-  // hold has nothing to release. `network_install_run_and_release` is its only caller, and it is the only way
-  // to run a dispatch — a hold taken and never left is how a crashed run locks a unit out of its own window.
-  release_hold: fn(HostIdentity, NonEmptyStr) -> Bool
+  release_hold: fn(HostIdentity, NonEmptyStr, NetworkInstallReleaseAuthority) -> Bool
 }
 
 type NetworkInstallRunOutcome
-  // A gate refused before the unit was touched. Nothing at the edge, no controller write, nothing journaled.
   = NetworkInstallRunRefused { receipt: NetworkInstallRunReceipt }
-  // The unit was reached and something short of a verified install happened: the binding is withdrawn and the
-  // receipt says what the controller answered. Retryable — the journal is still Absent.
   | NetworkInstallRunWithheld { receipt: NetworkInstallRunReceipt }
-  // Install read back, binding verified gone, completion recorded.
   | NetworkInstallRunCompleted { receipt: NetworkInstallRunReceipt }
+
+type NetworkInstallRunCarried {
+  outcome: NetworkInstallRunOutcome,
+  acquired_fence: Fence?,
+}
 
 fn network_install_run_completed(outcome: NetworkInstallRunOutcome) -> Bool {
   match outcome {
@@ -1046,58 +739,80 @@ fn network_install_run(
   window: Milliseconds,
   contents_report: DiskContentsReport,
   os_observation: NetworkInstallOsObservation
-) -> NetworkInstallRunOutcome {
+) -> NetworkInstallRunCarried {
   let journal = ports.read_journal(query: NetworkInstallJournalQuery { host: host, serial: expected_serial })
   let hold = ports.read_hold(host: host)
   match network_install_journal_and_hold_gate(
     journal: journal, hold: hold, host: host, expected_serial: expected_serial, dispatch_owner: dispatch_owner
   ) {
-    Present { value: cause } => NetworkInstallRunRefused {
-      receipt: network_install_cause_refused_receipt(
-        host: host, serial: expected_serial, decided_at: decided_at, cause: cause
-      ),
+    Present { value: cause } => NetworkInstallRunCarried {
+      outcome: NetworkInstallRunRefused {
+        receipt: network_install_cause_refused_receipt(
+          host: host, serial: expected_serial, decided_at: decided_at, cause: cause
+        ),
+      },
+      acquired_fence: none,
     }
     Absent => match ports.acquire_hold(request: NetworkInstallHoldRequest { host: host, owner: dispatch_owner }) {
-      // The take is what matters, not the earlier read: two dispatches can both read an empty journal, and only
-      // one of them can hold the unit.
+      HoldAcquired { fence: fence } => NetworkInstallRunCarried {
+        outcome: network_install_run_staged(
+          ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
+          password_file_raw: password_file_raw, request: request, population: population, managed: managed,
+          intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+          route: route, capability_row: capability_row, qualification: qualification, reading: reading,
+          decided_at: decided_at, window: window, contents_report: contents_report,
+          os_observation: os_observation, journal: journal
+        ),
+        acquired_fence: Present { value: fence },
+      }
       HoldHeldBy { owner: owner } =>
         if owner == dispatch_owner {
-          network_install_run_staged(
-            ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
-            password_file_raw: password_file_raw, request: request, population: population, managed: managed,
-            intended_controller: intended_controller, observed: observed, secured: secured, board: board,
-            route: route, capability_row: capability_row, qualification: qualification, reading: reading,
-            decided_at: decided_at, window: window, contents_report: contents_report,
-            os_observation: os_observation, journal: journal
-          )
-        } else {
-          NetworkInstallRunRefused {
-            receipt: network_install_cause_refused_receipt(
-              host: host, serial: expected_serial, decided_at: decided_at,
-              cause: HostHeldByAnotherDispatch { host: host, owner: owner }
+          NetworkInstallRunCarried {
+            outcome: network_install_run_staged(
+              ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
+              password_file_raw: password_file_raw, request: request, population: population, managed: managed,
+              intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+              route: route, capability_row: capability_row, qualification: qualification, reading: reading,
+              decided_at: decided_at, window: window, contents_report: contents_report,
+              os_observation: os_observation, journal: journal
             ),
+            acquired_fence: none,
+          }
+        } else {
+          NetworkInstallRunCarried {
+            outcome: NetworkInstallRunRefused {
+              receipt: network_install_cause_refused_receipt(
+                host: host, serial: expected_serial, decided_at: decided_at,
+                cause: HostHeldByAnotherDispatch { host: host, owner: owner }
+              ),
+            },
+            acquired_fence: none,
           }
         }
-      HoldUnreadable { detail: detail } => NetworkInstallRunRefused {
-        receipt: network_install_cause_refused_receipt(
-          host: host, serial: expected_serial, decided_at: decided_at,
-          cause: HostHoldUnreadable { host: host, detail: detail }
-        ),
+      HoldUnreadable { detail: detail } => NetworkInstallRunCarried {
+        outcome: NetworkInstallRunRefused {
+          receipt: network_install_cause_refused_receipt(
+            host: host, serial: expected_serial, decided_at: decided_at,
+            cause: HostHoldUnreadable { host: host, detail: detail }
+          ),
+        },
+        acquired_fence: none,
       }
-      HoldFree => network_install_run_staged(
-        ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
-        password_file_raw: password_file_raw, request: request, population: population, managed: managed,
-        intended_controller: intended_controller, observed: observed, secured: secured, board: board,
-        route: route, capability_row: capability_row, qualification: qualification, reading: reading,
-        decided_at: decided_at, window: window, contents_report: contents_report,
-        os_observation: os_observation, journal: journal
-      )
+      HoldFree => NetworkInstallRunCarried {
+        outcome: network_install_run_staged(
+          ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
+          password_file_raw: password_file_raw, request: request, population: population, managed: managed,
+          intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+          route: route, capability_row: capability_row, qualification: qualification, reading: reading,
+          decided_at: decided_at, window: window, contents_report: contents_report,
+          os_observation: os_observation, journal: journal
+        ),
+        acquired_fence: none,
+      }
     }
   }
 }
 
-// STEPS 3-11, reached only with the unit held by this dispatch. A unit with no derived request (no install
-// client row, or no disk row) never reaches the edge at all: there is no binding to stage.
 fn network_install_run_staged(
   ports: NetworkInstallRunPorts,
   host: HostIdentity,
@@ -1150,9 +865,6 @@ fn network_install_run_staged(
   }
 }
 
-// THE BOOT AND WHAT FOLLOWS IT. The withheld arms all converge on the same two duties: withdraw the binding,
-// and write a receipt that says so — including when the credential was missing, which is the case where no
-// controller was touched at all and the binding is the only residue.
 fn network_install_after_binding(
   dispatch: NetworkInstallDispatch,
   ports: NetworkInstallRunPorts,
@@ -1202,9 +914,6 @@ fn network_install_after_binding(
   }
 }
 
-// THE INSTALL, THE WITHDRAWAL, THE JOURNAL — IN THAT ORDER. Completion is admitted only after the install was
-// read back AND the withdrawal was verified, and it is recorded through the compare-and-set; anything less
-// leaves the journal Absent so the next dispatch can try again.
 fn network_install_after_boot(
   ports: NetworkInstallRunPorts,
   host: HostIdentity,
@@ -1216,12 +925,6 @@ fn network_install_after_boot(
   selected: NonEmptyStr
 ) -> NetworkInstallRunOutcome {
   let binding_path = network_install_binding_path(binding: binding)
-  // THE COMPLETION FOLD IS NOT MINE TO INVENT. Whether this attempt installed anything is answered by
-  // gunbc.provisioning.network_install_receipt, which folds the readings against the pinned chain and the staged
-  // binding and mints a receipt ONLY when no typed gap remains: a client class matching the chain's architecture,
-  // every member of it delivered, the seed served, the installed root's MACs carrying the client, the root chain
-  // on a whole disk at the target serial, and an installer record completed inside the attempt's window. Nothing
-  // here re-decides any of that; completion is admitted on InstalledToDisk and on nothing else.
   let fold = network_install_receipt(
     subject: subject,
     readings: ports.observe_install(query: NetworkInstallInstallQuery {
@@ -1296,8 +999,6 @@ fn network_install_after_boot(
             refusal: "",
           },
         }
-        // The CAS was lost: someone else recorded a completion for this (unit, serial) while this run booted
-        // it. That is reported, never overwritten, and the run is not a completion.
         false => NetworkInstallRunWithheld {
           receipt: NetworkInstallRunReceipt {
             host: host,
@@ -1371,11 +1072,6 @@ fn network_install_withdrawn_boot_receipt(
   }
 }
 
-// ───────────────────────────── WHY NOTHING BOOTED, IN ONE LINE ─────────────────────────────
-//
-// The receipt carries a refusal string, and a refusal string that says "refused" is worth nothing at 3am. Every
-// arm names the fact that failed. TOTAL over the cause sum, so a new cause is a compile error here rather than a
-// receipt that prints an empty field.
 fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> String {
   match cause {
     InstallAlreadyCompleted { host: host, serial: serial, completed_at: completed_at } =>
@@ -1408,9 +1104,6 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
   }
 }
 
-// THE SUBJECT'S OWN REFUSALS, RENDERED. Which of the four facts failed -- membership, the bound and secured
-// route, the route naming a controller at all, or the write controller -- is the difference between "this unit
-// is not an install target" and "go bind its controller".
 fn network_install_boot_subject_cause_text(cause: InstallBootSubjectRefusalCause) -> String {
   match cause {
     ArrivalNotAdmitted { subject: subject, cause: _ } =>
@@ -1426,8 +1119,6 @@ fn network_install_boot_subject_cause_text(cause: InstallBootSubjectRefusalCause
   }
 }
 
-// THE DISK'S OWN REFUSALS, RENDERED, including the one the fleet sees most: a reading that reported a model and
-// no serial, which names a family of disks and so names none.
 fn network_install_disk_cause_text(cause: InstallTargetDiskWithheldCause) -> String {
   match cause {
     TargetDiskNeverRead { host: host, why: why } =>
@@ -1445,8 +1136,6 @@ fn network_install_disk_cause_text(cause: InstallTargetDiskWithheldCause) -> Str
   }
 }
 
-// THE CONTENTS' OWN REFUSALS, RENDERED. "A reader was missing" and "the blank came from another artifact" are
-// different operators' problems, and neither is "the disk has data on it".
 fn network_install_contents_cause_text(contents: TargetDiskContents) -> String {
   match contents {
     NoPartitionTableOrFilesystemReported { captured_in: captured_in, read_at: _, readers: _ } =>
@@ -1460,8 +1149,6 @@ fn network_install_contents_cause_text(contents: TargetDiskContents) -> String {
   }
 }
 
-// THE CAUSE IS THE TEXT. A dispatch that never reached the edge still gets a receipt, and that receipt carries the
-// typed cause exactly as this module renders it — one renderer, so the same refusal never reads two ways.
 fn network_install_cause_refused_receipt(
   host: HostIdentity,
   serial: NonEmptyStr,
@@ -1476,9 +1163,6 @@ fn network_install_cause_refused_receipt(
   )
 }
 
-// THE COMPLETION FOLD'S TWO PROJECTIONS. Whether this attempt installed anything is not this module's call — it is
-// what gunbc.provisioning.network_install_receipt says — so the run projects that fold into a boolean for the
-// journal and a sentence for the receipt, and never re-decides it.
 fn network_install_fold_established(fold: NetworkInstallReceipt) -> Bool {
   match fold {
     InstalledToDisk {
@@ -1516,24 +1200,11 @@ fn network_install_fold_evidence(fold: NetworkInstallReceipt) -> String {
   }
 }
 
-// ── The bracket: every run that took the unit's hold leaves it ──────────
-
-// THE OUTCOME OF A WHOLE DISPATCH, including what became of the exclusive hold. Three arms, because the two
-// ways there is nothing to release are different facts worth printing: nobody holds the slot (this run never
-// got past the gates, or another lane holds it and we refused before touching anything), versus the release
-// being asked for and the store not confirming it — which the operator has to see, because the unit stays
-// locked and the receipt names the owner sitting in the slot.
 type NetworkInstallRunRelease
   = RunHoldNotHeld { outcome: NetworkInstallRunOutcome }
   | RunHoldReleased { outcome: NetworkInstallRunOutcome }
   | RunHoldReleaseRefused { outcome: NetworkInstallRunOutcome }
 
-// THE ONLY WAY TO RUN A DISPATCH that may have taken the hold. The hold's owner is minted from this run's
-// dispatch id, so "the slot says it is held by MY owner" is exactly the condition for releasing it: the
-// release is asked of the store only when the read says this run holds the unit, and whatever the store
-// answers is what the arm reports. A run that never acquired reports that rather than pretending to have
-// unlocked a door it never locked — and a run whose release the store did not confirm says so, because the
-// next dispatch will refuse on that hold and its operator deserves the truth in this receipt.
 fn network_install_run_and_release(
   ports: NetworkInstallRunPorts,
   host: HostIdentity,
@@ -1557,7 +1228,7 @@ fn network_install_run_and_release(
   contents_report: DiskContentsReport,
   os_observation: NetworkInstallOsObservation
 ) -> NetworkInstallRunRelease {
-  let outcome = network_install_run(
+  let carried = network_install_run(
     ports: ports,
     host: host,
     install_subject: install_subject,
@@ -1580,17 +1251,26 @@ fn network_install_run_and_release(
     contents_report: contents_report,
     os_observation: os_observation,
   )
-  match ports.read_hold(host: host) {
-    HoldHeldBy { owner: owner } =>
-      if (owner as String) == (dispatch_owner as String) {
-        match ports.release_hold(host: host, owner: dispatch_owner) {
-          true => RunHoldReleased { outcome: outcome }
-          false => RunHoldReleaseRefused { outcome: outcome }
-        }
-      } else {
-        RunHoldNotHeld { outcome: outcome }
+  let outcome = carried.outcome
+  match carried.acquired_fence {
+    Present { value: fence } =>
+      match ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseAgainstAcquisition { fence: fence }) {
+        true => RunHoldReleased { outcome: outcome }
+        false => RunHoldReleaseRefused { outcome: outcome }
       }
-    HoldFree => RunHoldNotHeld { outcome: outcome }
-    HoldUnreadable { detail: _ } => RunHoldReleaseRefused { outcome: outcome }
+    Absent => match ports.read_hold(host: host) {
+      HoldHeldBy { owner: owner } =>
+        if (owner as String) == (dispatch_owner as String) {
+          match ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseReattachToObservedHold) {
+            true => RunHoldReleased { outcome: outcome }
+            false => RunHoldReleaseRefused { outcome: outcome }
+          }
+        } else {
+          RunHoldNotHeld { outcome: outcome }
+        }
+      HoldFree => RunHoldNotHeld { outcome: outcome }
+      HoldUnreadable { detail: _ } => RunHoldReleaseRefused { outcome: outcome }
+      HoldAcquired { fence: _ } => RunHoldNotHeld { outcome: outcome }
+    }
   }
 }

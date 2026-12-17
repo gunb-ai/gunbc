@@ -1,5 +1,6 @@
 module test.claim.roadmap.session_standing_one_stream_wet_witness
 
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { Bool, String, List, NonEmptyStr, Int, FilePath }
 import std.optional { Present, Absent }
 import extdeps.shell
@@ -32,28 +33,11 @@ import test.claim.roadmap.roadmap_belt_obligation_witness {
   standing_node, standing_key, standing_evidence, standing_evidence_with_process, lab_stream, lab_pending_line, malformed_pending_line, recovery_word, keys,
 }
 
-// A RE-DELIVERED ROUND THAT COMPLETED OWES ITS CAPTURE, AND THE CONTINUATION AGREES -- OVER THE REAL ROUTE.
-// srv1 lab, 2026-12-06: three workers took a 429 (turn.request_pending), were re-delivered, completed
-// (turn.completed), and then deadlocked: every attempt obligation recorded `steps: []` while CONTINUE refused
-// with "its submission capture is still owed". The two readers of "does this session still stand" read two
-// different inputs. The continuation reads the RAW event stream (belt_prior_attempt_recovery) and saw the
-// round answered; the workflow progress re-read the standing out of the jq PROJECTION
-// (codex_provider_event_projection_filter), which keeps only a lifecycle line's type, so every
-// turn.request_pending read malformed ("member round is absent"), the provider refused, and capture was never
-// owed. #17327's claims supplied raw text straight to both readers, so the projection never ran in any claim
-// and the deadlock stayed green -- DESIGN §3's pairing obligation, broken.
-//
-// These claims (wet: a temp attempt store and the instance's jq) run the production composition: the stream is written to the attempt store of an isolated
-// instance, belt_attempt_provider_stream (the evidence builder's own read) runs the real jq projection AND the
-// continuation's raw read, and workflow_attempt_progress plus belt_attempt_outstanding decide what is owed.
-// They assert the ROUTE as well as the answer: the projection really stripped the lifecycle members (so the
-// reader cannot have been handed them), and the provider state is the arm the standing produces -- not a
-// refusal that happens to owe nothing. They need jq on the host that runs them (the instance's toolchain jq,
-// /usr/bin/jq on srv1); without it the projection refuses and every claim here is red, never vacuously green.
 fn standing_instance(root: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: "session-standing-witness" as NonEmptyStr),
     instance_id: "session-standing-witness" as NonEmptyStr,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: root as FilePath,
     serve_function: "session_standing_witness_serve" as NonEmptyStr,
@@ -94,14 +78,10 @@ fn standing_route_read(text: String, exit_code: Int) -> StandingRouteReading {
   }
 }
 
-// THE ROUTE: the projection handed the provider reader only the lifecycle line's type.
 fn projection_stripped_the_pending_members(r: StandingRouteReading) -> Bool {
   r.projected.contains("{\"type\":\"turn.request_pending\"}") && !r.projected.contains("\"round\":50")
 }
 
-// RED at main 56fec37b3fc: the progress re-read the standing from the projection, so the provider read
-// ProviderEventsRefused ("session recovery record malformed") and capture was not owed, while the
-// continuation read no standing recovery and waited for that capture.
 test fn a_redelivered_round_that_completed_owes_its_capture_through_the_real_projection() -> Bool {
   let r = standing_route_read(text: lab_stream(pending: lab_pending_line(), completed: true), exit_code: 0)
   r.setup && projection_stripped_the_pending_members(r: r)
@@ -113,10 +93,6 @@ test fn a_redelivered_round_that_completed_owes_its_capture_through_the_real_pro
     && r.outstanding == "capture"
 }
 
-// THE CONTROL, ALSO OVER THE REAL ROUTE: the same stream without its completion still stands pending -- the
-// continuation re-delivers it -- and owes nothing at the worker's refusal exit. The provider must read the
-// standing (running, request pending at round 50), not a refusal: a refusal owes nothing too, which is how
-// this control stayed green at main by the wrong mechanism.
 test fn a_pending_round_without_a_completion_stands_open_through_the_real_projection() -> Bool {
   let r = standing_route_read(text: lab_stream(pending: lab_pending_line(), completed: false), exit_code: 1)
   r.setup && projection_stripped_the_pending_members(r: r)
@@ -131,8 +107,6 @@ test fn a_pending_round_without_a_completion_stands_open_through_the_real_projec
     && r.outstanding == ""
 }
 
-// A GENUINELY MALFORMED LIFECYCLE LINE STILL REFUSES, in both readers: reading the raw stream must not turn a
-// record the reader cannot read into "no recovery" (which would owe capture on an unknown standing).
 test fn a_malformed_lifecycle_line_refuses_in_both_readers_through_the_real_projection() -> Bool {
   let r = standing_route_read(text: lab_stream(pending: malformed_pending_line, completed: true), exit_code: 0)
   r.setup && recovery_word(r: r.continuation) == "malformed"
@@ -143,15 +117,6 @@ test fn a_malformed_lifecycle_line_refuses_in_both_readers_through_the_real_proj
     && r.outstanding == ""
 }
 
-// A WORKER THAT NEVER STARTED OWES NO CAPTURE, AND CONTINUE STARTS A WORKER -- OVER THE REAL ROUTE. The lab,
-// 2026-12-06: attempt a3b722c0019fd9e1's spawn was abandoned before its placement record was written, so its unit
-// never started. The attempt store holds the empty event stream the attempt state is published with; the real
-// projection and raw read run over it, the real progress fold reconciles it with the absent process (#17527 reads a
-// closed slot with no record as never started, which the process observer reports as WorkerProcessAbsent), the
-// obligation pass's own predicate owes nothing (its `steps: []`), and that same authority's standing is what the
-// continuation folds. The placement reading is supplied at its interface (one slot, never started); its real reader
-// is session_placement_wet_witness's subject. RED at fd6716e3124: the plan refused CaptureOwed -- a wait on a
-// capture this very route shows is never owed.
 type NeverStartedRouteReading {
   setup: Bool
   continuation: SessionRecovery
@@ -208,8 +173,6 @@ test fn a_never_started_worker_owes_no_capture_and_continue_starts_a_worker_thro
   let r = never_started_route_read()
   r.setup
     && recovery_word(r: r.continuation) == "none"
-    // THE ROUTE: the progress fold read no event and no process as the refused stream the lab showed, not as a
-    // terminal provider -- so the obligation pass owes nothing, exactly the lab's `steps: []`.
     && (match r.progress.provider {
       ProviderEventsRefused { activity, detail: _ } => activity == "provider process absent"
       _ => false

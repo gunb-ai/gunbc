@@ -1,6 +1,5 @@
 module test.claim.runner.runner_browser_toolchain_real_execution
 
-import std.logic { Bool }
 import std.types { NonEmptyStr, List }
 import std.algebra { trim, list_append, length }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -32,15 +31,6 @@ import extdeps.tools.chmod { chmod_set_mode_command, chmod_path_resolved_program
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE SHARED FETCH-VERIFY-INSTALL FOLD, RUN FOR REAL. Every fn here creates a temporary directory,
-// writes a fixture, FETCHES it with curl over a file:// URL (the same curl_download_command the
-// converge uses against the CDN, so the fetch leg is the production argv), verifies it with the
-// real sha256sum or sha512sum, and runs a real install command only when the verdict allows it. No
-// network, no remote host, no Cargo: the local-repo wet lane's subject. The full-toolchain
-// converge-then-readback, including headless Chromium rendering a local page, is the
-// RunnerBrowserToolchainConverge dispatch on a pool host; these are its discriminating controls
-// on the fold every archive goes through.
-
 data fixture_content: String = "gunbc-browser-toolchain-archive-fixture\n"
 
 data wrong_sha256: NonEmptyStr = "0000000000000000000000000000000000000000000000000000000000000000"
@@ -63,10 +53,6 @@ fn install_fixture(dir: String, pin: ArchiveDigestPin) -> Bool {
   match outcome { ArchiveInstalled => true  _ => false }
 }
 
-// CONVERGE THEN READ BACK, GREEN: the pin is an INDEPENDENT reading of the source bytes (sha256sum
-// over the source file, before any fetch), the fold installs, the install's product exists, and a
-// readback of the RETAINED archive verifies against the same pin -- the readback the converge's
-// standing is built from.
 test fn a_verified_archive_installs_and_its_retained_bytes_read_back_verified_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let d = dir.path as String
@@ -84,8 +70,6 @@ test fn a_verified_archive_installs_and_its_retained_bytes_read_back_verified_by
   dir.success && wrote.success && result
 }
 
-// A DIGEST MISMATCH REFUSES AND INSTALLS NOTHING. The fetch succeeds -- the archive is on disk --
-// and the install command is never run: its product does not exist afterwards.
 test fn a_sha256_mismatch_refuses_and_runs_no_install_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let d = dir.path as String
@@ -104,9 +88,6 @@ test fn a_sha256_mismatch_refuses_and_runs_no_install_by_real_execution() -> Boo
   dir.success && wrote.success && refused && fetched && installed == false
 }
 
-// THE NPM ARM: a well-formed SRI of OTHER bytes (Playwright's published integrity) against the
-// fixture is a MISMATCH, not unverifiable -- the decoder accepted the wire and sha512sum read the
-// file, so the answer is about the bytes. Nothing is installed.
 test fn an_npm_integrity_mismatch_refuses_and_runs_no_install_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let d = dir.path as String
@@ -124,8 +105,6 @@ test fn an_npm_integrity_mismatch_refuses_and_runs_no_install_by_real_execution(
   dir.success && wrote.success && refused && installed == false
 }
 
-// A RETAINED ARCHIVE WHOSE BYTES CHANGED AFTER IT VERIFIED READS BACK AS A MISMATCH -- the readback
-// hashes the bytes on disk now, it does not remember the check that passed.
 test fn a_retained_archive_altered_after_install_reads_back_mismatched_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let d = dir.path as String
@@ -144,9 +123,6 @@ test fn a_retained_archive_altered_after_install_reads_back_mismatched_by_real_e
   dir.success && wrote.success && result
 }
 
-// THE LIBRARY READBACK'S ROUTE: real ldd over a real dynamically linked binary on the runner reads
-// back resolved. The refusal arm, with its location, is discriminated on measured ldd output in
-// test.claim.runner.runner_browser_toolchain_witness.
 test fn the_library_readback_runs_ldd_and_reads_a_resolved_binary_by_real_execution() -> Bool {
   match library_readback_wet(binary: "/bin/sh", run_as: ldd_command(binary: "/bin/sh")) {
     HostLibrariesResolved { binary: b } => (b as String) == "/bin/sh"
@@ -154,13 +130,6 @@ test fn the_library_readback_runs_ldd_and_reads_a_resolved_binary_by_real_execut
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// THE INSTALLED TREE (side-chat review of gunbc#12500, finding 2)
-// ---------------------------------------------------------------------------------------------
-
-// A fixture tree in the toolchain layout under a temporary base: an "inert candidate" node that,
-// if ever executed, writes a marker file -- so whether readback executed anything is a fact on
-// disk, not an inference from its verdict.
 fn fixture_location(dir: String) -> RunnerBrowserToolchainLocation {
   runner_browser_toolchain_location_at(base: dir, recipe: "fixture-recipe")
 }
@@ -173,8 +142,6 @@ fn plant_fixture_tree(dir: String) -> Bool {
   plant_fixture_tree_with(dir: dir, candidate_body: "")
 }
 
-// The inert candidate records its environment OUTSIDE the tree; a candidate_body line may add a write
-// INSIDE it, which is the runtime-writer shape run 36469030109 found (Playwright's marker file).
 fn plant_fixture_tree_with(dir: String, candidate_body: String) -> Bool {
   let loc = fixture_location(dir: dir)
   let bin = concat(loc.root as String, "/node/bin")
@@ -196,10 +163,6 @@ fn fixture_digest(dir: String) -> String {
   if scratch.success { digest } else { "" }
 }
 
-// ALTERED OR DELETED EXTRACTED CODE CHANGES THE TREE DIGEST WHILE EVERY ARCHIVE IS UNTOUCHED -- the
-// reviewer's reproduction, now discriminated: the digest is a reading of the tree, so it moves with
-// the content and returns when the content is restored. A deleted file is the partial-extraction
-// shape: a tree missing any file cannot reproduce the pin.
 test fn altering_or_deleting_extracted_code_changes_the_tree_digest_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let d = dir.path as String
@@ -220,10 +183,6 @@ test fn altering_or_deleting_extracted_code_changes_the_tree_digest_by_real_exec
     && original != after_delete
 }
 
-// A TREE THAT IS NOT ADMITTED IS NEVER EXECUTED: readback over the fixture with a pin it does not
-// reproduce refuses with the observed digest and the inert candidate's marker does not exist. The
-// positive control is the same fixture under its own digest: admission holds and the candidate DOES
-// run (the marker appears) -- without it the red is satisfied by a readback that never executes.
 test fn a_tree_that_is_not_admitted_executes_no_candidate_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let d = dir.path as String
@@ -240,10 +199,6 @@ test fn a_tree_that_is_not_admitted_executes_no_candidate_by_real_execution() ->
   dir.success && planted && pin != "" && refused_ok && not_executed && admitted_ok && executed
 }
 
-// THE NO-OP REPEAT, AND A STAGED TREE THAT FAILS ADMISSION NEVER TOUCHES THE PUBLISHED ONE. Under
-// its own digest the published fixture is already admitted and placement does nothing. Under a pin
-// it does not reproduce, placement stages (here: nothing to stage), the staged tree is not admitted,
-// placement refuses -- and the published tree is still there, byte for byte.
 test fn an_admitted_tree_is_a_no_op_and_an_unadmitted_stage_never_replaces_it_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let d = dir.path as String
@@ -260,12 +215,6 @@ test fn an_admitted_tree_is_a_no_op_and_an_unadmitted_stage_never_replaces_it_by
   dir.success && planted && pin != "" && repeat_ok && refused_ok && intact
 }
 
-// EVERY CANDIDATE INVOCATION SEES ONLY THE DECLARED ENVIRONMENT, AND EACH ONE IS CHECKED (side-chat
-// review 5336109370): the fixture's inert node APPENDS the environment it was started with, one record
-// per invocation, so a later clean call cannot overwrite an earlier inherited one. Every record must
-// carry PATH equal to the declared system path, the declared HOME and PLAYWRIGHT_BROWSERS_PATH, and at
-// most a handful of lines -- this process's own environment runs to dozens -- and there must be one
-// record per node invocation the readback made (node --version and the two package-version reads).
 fn env_records_of(text: String) -> List<String> {
   fold(split(text, "--- end of invocation"), init: [], f: (acc, r) => if trim(s: r) == "" { acc } else { list_append(left: acc, right: [trim(s: r)]) })
 }
@@ -294,10 +243,6 @@ test fn every_candidate_invocation_starts_with_only_the_declared_environment_by_
     && fold(records, init: true, f: (acc, r) => acc && env_record_is_declared(record: r))
 }
 
-// OTHER RECIPES' TREES ARE OBSERVED AND RETAINED, NEVER REMOVED (side-chat review 5336109370): a
-// fixture base holding the current tree, the archives, another converge's stage, a pre-recipe tree
-// and an older recipe reports exactly the last two as superseded -- and afterwards every entry is
-// still there and the current tree's content is unchanged.
 test fn superseded_trees_are_reported_and_retained_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let d = dir.path as String
@@ -318,8 +263,6 @@ test fn superseded_trees_are_reported_and_retained_by_real_execution() -> Bool {
   dir.success && planted && others && pin != "" && reported && retained
 }
 
-// A CONTESTED TREE IS NOT REPLACED: with a tree at the recipe path whose content is not the pin,
-// placement refuses as ContestedTreeNotReplaced before staging anything, and the tree is untouched.
 test fn a_contested_tree_is_refused_not_replaced_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let d = dir.path as String
@@ -339,12 +282,6 @@ fn run_ok_local(command: ArgvCommand) -> Bool {
   process_outcome_admitted(outcome: run_shell_command_capture(command: command, transport: LocalExec))
 }
 
-// A CANDIDATE THAT WRITES INSIDE THE TREE IS CAUGHT ON THE RUN THAT WROTE (eager-owl-205, after run
-// 36469030109): the fixture's candidate also creates a file inside the admitted tree, the shape of
-// Playwright's DEPENDENCIES_VALIDATED marker. The tree is admitted before execution, and the
-// post-execution admission reads TreeContentMismatch, so the standing is not ready. The positive
-// control is the same readback over a candidate that writes only outside the tree: the tree is
-// admitted before AND after.
 test fn a_candidate_writing_inside_the_tree_fails_the_post_execution_admission_by_real_execution() -> Bool {
   let dir = shell.Mktemp.Dir()
   let d = dir.path as String
@@ -370,4 +307,3 @@ test fn a_tree_launched_from_outside_is_admitted_again_after_execution_by_real_e
   let cleaned = shell.Remove.RecursiveForce(path: dir.path)
   dir.success && planted && pin != "" && executed && both
 }
-

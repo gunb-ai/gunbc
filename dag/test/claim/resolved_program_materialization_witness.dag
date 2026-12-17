@@ -1,9 +1,10 @@
 module test.claim.resolved_program_materialization_witness
 
 import std.types { Bool, List, String }
+import std.measure { byte_size }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.content_hash { Sha256Digest, content_hash_atom }
-import std.cache_identity { resolved_graph_artifact_kind }
+import std.cache_identity { resolved_graph_artifact_kind, source_subject_artifact_kind }
 import std.realization { Memoize, Recompute }
 import std.materialization_ladder {
   Frame, SharedStateFrame, LadderVerdict, CacheProvider, provider_row, persistent_retention, CoversIdentities,
@@ -21,14 +22,12 @@ import extdeps.realization.materialization_store_local {
 import gunbc.persistent_instance_roots { MacbookLocal, Srv2Deploy, RestrictedCompileServing }
 import gunbc.materialization_store_budgets {
   materialization_store_durable_family_budgets, materialization_store_resolved_program_family_budget,
-  materialization_store_family_budgets_for,
+  materialization_store_resolved_program_budget_policy, materialization_store_family_budgets_for,
 }
 import gunbc.resolved_program_materialization { gunbc_run_invocations_frame, resolved_program_ladder_verdict }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Every claim here SUPPLIES the request: the subject is the ladder's verdict over the resolved-program
-// family's admission rows, not the resolve that will produce the digests.
 fn witness_request() -> ArtifactRequest {
   ResolveClosureRequest {
     closure_digest: Sha256Digest { hex: "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1" },
@@ -60,7 +59,6 @@ fn verdict_against(provider: CacheProvider) -> LadderVerdict {
   }
 }
 
-// POSITIVE: the store's own family row discharges the obligation, and the ladder prescribes memoization.
 test fn resolved_program_is_discharged_by_the_store_family_row() -> Bool {
   let v = resolved_program_ladder_verdict(budgets: with_resolved_program_row(), req: witness_request())
   let discharged_by_store = match v {
@@ -71,8 +69,6 @@ test fn resolved_program_is_discharged_by_the_store_family_row() -> Bool {
     _ => false }
 }
 
-// RED: a store whose catalog has no resolved-program row has no provider for it, so the ladder refuses --
-// the run must recompute and say so, never write the family into a store that did not declare it.
 test fn resolved_program_without_a_budget_row_is_refused() -> Bool {
   match resolved_program_ladder_verdict(budgets: materialization_store_durable_family_budgets, req: witness_request()) {
     RefusedNoProvider { identity: _, lca: _ } => true
@@ -80,7 +76,6 @@ test fn resolved_program_without_a_budget_row_is_refused() -> Bool {
   }
 }
 
-// RED: a provider that keys on existence rather than content cannot discharge a pure computation.
 test fn existence_keyed_provider_is_refused() -> Bool {
   let p = provider_row(
     id: "existence-keyed-resolved-program",
@@ -95,7 +90,6 @@ test fn existence_keyed_provider_is_refused() -> Bool {
   }
 }
 
-// RED: the same content-keyed row with no capacity bound is refused (the 2026-10-03 disk-fill lesson).
 test fn unbounded_provider_is_refused() -> Bool {
   let p = provider_row(
     id: "unbounded-resolved-program",
@@ -110,9 +104,6 @@ test fn unbounded_provider_is_refused() -> Bool {
   }
 }
 
-// DISCRIMINATOR FOR THE FRAME: the obligation comes from the invocations being unbounded siblings. The same
-// request demanded once inside one shared-state frame is a single recompute, which the ladder accepts and
-// does not memoize -- so a change that sited the demand per invocation would turn the positive red.
 test fn one_invocation_alone_is_a_single_recompute() -> Bool {
   let v = local_store_ladder_verdict(
     budgets: with_resolved_program_row(),
@@ -126,16 +117,28 @@ test fn one_invocation_alone_is_a_single_recompute() -> Bool {
   }
 }
 
-// The row is held out of every scope's catalog until the host-wiring change resets those stores; naming it
-// in a scope here is that reset, so it must arrive with its ruling, not by accident.
-test fn no_scope_catalog_holds_the_resolved_program_row_yet() -> Bool {
-  let roots = [
-    DurableHostVolume,
+test fn no_scope_catalog_admits_the_family_until_a_write_exists() -> Bool {
+  let every_root = [
     PersistentInstanceWorkspace { scope: MacbookLocal },
     PersistentInstanceWorkspace { scope: Srv2Deploy },
     PersistentInstanceWorkspace { scope: RestrictedCompileServing },
+    DurableHostVolume,
     FrameJobWorkspace { frame: 1 },
     WitnessScratchRoot { root: "/witness" },
   ]
-  all(roots, r => !any(materialization_store_family_budgets_for(root: r), b => b.family == resolved_graph_artifact_kind))
+  let admits_nowhere = all(every_root, r =>
+    !any(materialization_store_family_budgets_for(root: r), b => b.family == resolved_graph_artifact_kind))
+  let rc = materialization_store_family_budgets_for(root: PersistentInstanceWorkspace { scope: RestrictedCompileServing })
+  let unchanged_shape = any(rc, b => b.family == source_subject_artifact_kind)
+    && all(rc, b => b.family == source_subject_artifact_kind
+      || any(materialization_store_durable_family_budgets, d => d.family == b.family))
+  admits_nowhere && unchanged_shape
+}
+
+data resolved_program_entry_budget_bytes: Int = 4294967296
+
+test fn the_family_budget_is_one_declared_policy() -> Bool {
+  let budget = byte_size(count: resolved_program_entry_budget_bytes)
+  materialization_store_resolved_program_budget_policy == budget
+    && materialization_store_resolved_program_family_budget.budget == budget
 }

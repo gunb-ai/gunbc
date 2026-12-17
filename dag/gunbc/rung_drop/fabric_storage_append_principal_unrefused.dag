@@ -5,69 +5,6 @@ import std.algebra { FreeSemigroup }
 import gunbc.rung_drop { RungDrop, Retired, Enumerated, ReplacementStaged, RetiredTypedDeclaration }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 
-// DECLARED WITH THE CUTOVER THAT CAUSED IT (gunbc#11723, review 68598). Under git, an append to the
-// fabric event log was a push to ssh://<operator>@srv1/..., so a writer had to hold an ssh credential
-// accepted on srv1: a principal refusal the transport performed. The fabric DB endpoint that replaced
-// it binds loopback behind tailscale serve and consults the caller's identity for nothing, so the
-// refusal is erased -- any tailnet member that reaches srv1:10000 may put objects and advance any
-// partition head, which grants and releases capacity seats and quota.
-//
-// It is not restored in the same change because the principal a fleet writer PRESENTS through
-// tailscale serve is not yet observed: the Tailscale-User-Login header is set for user-owned devices
-// and absent for tagged ones, and which the fleet hosts are has not been read. A roster written
-// before that reading would either refuse every real writer or admit every one -- a guess standing
-// where an observation belongs. The reading is taken by gunbc.fabric.fabric_writer_identity_observe (the
-// served door's `identity` operation, one dispatch per fleet host).
-//
-// TWO WRITER REALIZATIONS, ONE OF WHICH THE SERVED DOOR NEVER SEES. A writer on any host but the
-// placed one reaches the store through fabric_storage_serve_handle (FabricStorageServed); a writer
-// ON the placed host (srv1: the dashboard's roadmap serve, the D0 door when it runs on the broker
-// host) is FabricStorageLocalFiles and runs the file store in process -- no request, no proxy, no
-// header. A roster at the served door restores outsider exclusion over the SERVED population only.
-// The placed host's local writers are the same drop's second population and need their own wall
-// (principal admission at the local-file binding, or every executor's writes routed through the
-// served door); the trigger below names both, and neither half retires the row alone.
-//
-// THE PRINCIPAL THE SERVED DOOR CAN ROSTER IS A TAILNET USER, NOT A NODE. Tailscale-User-Login is
-// the authenticated user behind the request (extdeps.tailscale.identity); two devices owned by one
-// user present one login, and a tagged device presents none. So the served roster admits "a
-// rostered user identity may write" -- the trust boundary this row's restoration adopts, stated so
-// it is chosen -- and an absent login is a deficit the reading establishes (that host needs another
-// principal), never an admitted principal. An exact node or tag boundary would need a node-aware
-// identity producer, which this row does not name.
-//
-// WIDENED BY THE CUT D D0 TRANSACTION (gunbc#11555): the pair-serving authority partitions, the
-// host-placement partition and the D0 operator-consent claim slot are written through the same
-// unrefused door, so a tailnet member could move a group's authority or take the consent slot
-// without passing gunbc.spark.pair_serving_d0's authorization. STATED PLAINLY, THE LOSS IS WIDER
-// THAN THIS ROW'S SUBJECT: the trigger below restores OUTSIDER exclusion only -- the served door
-// exports generic put/advance and carries no partition, action, D0 subject, grant or attempt to
-// the store, so once the roster lands every rostered fleet writer is trusted to mutate every head,
-// including the D0 facts, and per-operation D0 authorization at the store is a wall this row does
-// not declare restored. Until the operator rules on that trust boundary (gunbc#11555 escalation)
-// the wet D0 door consumes THIS ROW'S STANDING and refuses while it stands
-// (gunbc.spark.pair_serving_d0 d0_store_write_wall_standing), and refuses again while the
-// per-operation wall this row does not cover is missing (gunbc.spark.pair_serving_d0
-// d0_store_operation_wall, a missing construction rather than a drop: it never existed under git
-// either) -- so retiring this row alone does not open D0, and Cut 0 with the escalation ->
-// authorization producer cannot make D0 executable before both walls stand, by construction.
-//
-// THE SERVED HALF STANDS; THE ROW STILL DOES (2026-09-27). gunbc.fabric.fabric_storage_serve now refuses a
-// put or advance from any login outside gunbc.fabric.fabric_writer_roster's roster (an authored roster of recorded readings), including an absent
-// login, as FabricWriterRefused (discriminating reds over the real handler in
-// test.claim.fabric.fabric_storage_file_store_wet_witness). The roster is the fold of the recorded
-// readings, which today ground no login (srv1 unproxied; srv3, srv4 could not resolve the door), so
-// it is empty and the door refuses every served write. The row stands because the local half does
-// not: the placed host's in-process writers are walled only by the store directories' ownership
-// (operator owner, CI-runner group, no other-write -- test.claim.fabric.fabric_writer_roster_witness),
-// and the backend listens on TCP loopback, so ANY srv1 local account can reach the served door and
-// present a forged Tailscale-User-Login (extdeps.tailscale.identity: header trust is a deployment
-// property). Operator-ruled restoration (proud-deer-538, 2026-09-27): the backend moves to a
-// group-restricted unix socket behind tailscale serve and FabricStorageLocalFiles is retired, so the
-// placed host writes through the same door.
-//
-// RETIRED 2026-09-27 BY THAT CHANGE; READ THE ABOVE IN THE PAST TENSE. The row is kept, as every
-// retired drop is, and `standing` carries the receipt. The subject and trigger are unchanged.
 data fabric_storage_append_principal_unrefused: RungDrop = RungDrop {
   identity: "fabric_storage_append_principal_unrefused" as NonEmptyStr,
 

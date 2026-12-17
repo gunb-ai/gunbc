@@ -1,7 +1,6 @@
 module test.claim.approval_assertion_counter_wet_witness
 
 import extdeps.shell
-import std.logic { Bool }
 import std.types { String, NonEmptyStr, Int }
 import std.durable_compare_and_set { ExpectSlotGeneration, cas_attempt, CasPreconditionFailed, CasReadablePresent }
 import std.content_hash { content_hash_of_value }
@@ -18,29 +17,16 @@ import std.types { List }
 import std.optional { Present, Absent }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 
-// THE ASSERTION COUNTER STANDING, EXECUTED AGAINST A REAL FILESYSTEM through
-// gunbc.durable_cas_file_store: each claim owns a fresh host-state tree under a throwaway /tmp directory
-// (gunbc.host_state_root isolated_host_state_tree), mints the counter store from it the production way
-// (assertion_counter_store), and removes the tree before returning. Effects: shell.Mktemp.DirWithTemplate, the CAS store's Filesystem
-// reads and create-new writes, shell.Remove.RecursiveForce. The route wiring that hands
-// AuthenticAssertion.counter to this admission is not executed here: minting AssertionAuthentic
-// needs a real verification, which the device routes refuse to run on the interpreter
-// (gunbc.auth.approval_device_crypto_realization).
-
 fn fresh_counter_root() -> String {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_assertion_counter.XXXXXX").path
   let made = shell.Mkdir.Parents(path: slots_at(dir: dir))
   dir
 }
 
-// The counter store's own directory under the test's tree, derived by the store's declaration.
 fn slots_at(dir: String) -> NonEmptyStr {
   assertion_counter_slots_path(tree: isolated_host_state_tree(dir: dir as NonEmptyStr))
 }
 
-// THE MINT REFUSING IS ITS OWN ARM. A refused mint is not AssertionCounterStoreRefused (the business refusal the
-// store answers for an unreadable or refused slot): folding one into the other would let a claim that expects a
-// refusal green over a store that never minted (stern-ram-763, 2026-10-25).
 type CounterAt
   = CounterAnswered { admission: AssertionCounterAdmission }
   | CounterMintRefused { detail: String }
@@ -103,8 +89,6 @@ fn mint_refusal_detail(a: CounterAt) -> String {
   }
 }
 
-// A claim's verdict. Any reading whose mint refused fails the claim with that refusal's detail, before the
-// business assertion is consulted; otherwise the assertion decides, and a false one names the claim.
 fn counter_verdict(readings: List<CounterAt>, holds: Bool, claim: String) -> ProcessExit {
   let refused = filter(readings, r => mint_refused(a: r))
   match refused.first() {
@@ -113,8 +97,6 @@ fn counter_verdict(readings: List<CounterAt>, holds: Bool, claim: String) -> Pro
   }
 }
 
-// A REPLAY AT AN ALREADY-ADMITTED COUNTER IS REFUSED, and so is an older one; the positive control
-// at a higher counter is admitted after both refusals, so the refusals did not wedge the slot.
 test fn a_replayed_assertion_counter_is_refused_and_a_higher_one_admitted() -> ProcessExit {
   let root = fresh_counter_root()
   let first = admit_at(dir: root, enrollment_id: "enr-482913", observed: 5)
@@ -128,7 +110,6 @@ test fn a_replayed_assertion_counter_is_refused_and_a_higher_one_admitted() -> P
     claim: "a replayed or older counter was not refused as a replay, or the higher counter was not admitted")
 }
 
-// THE STANDING IS PER ENROLMENT: one enrolment's admitted counter does not refuse another's.
 test fn the_counter_standing_is_per_enrolment() -> ProcessExit {
   let root = fresh_counter_root()
   let a = admit_at(dir: root, enrollment_id: "enr-aaaa", observed: 9)
@@ -138,10 +119,6 @@ test fn the_counter_standing_is_per_enrolment() -> ProcessExit {
     claim: "one enrolment's admitted counter refused another enrolment's")
 }
 
-// A LOST COMPARE-AND-SET RACE IS REFUSED, NOT ADMITTED. Two requests that read the same standing
-// commit against the same generation; the second commit arrives after the first has advanced the
-// slot, so its expectation names a superseded generation and the store's exclusive create decides
-// against it. The positive control is the first commit itself.
 test fn a_lost_counter_race_is_refused_not_admitted() -> ProcessExit {
   let root = fresh_counter_root()
   let first = admit_at(dir: root, enrollment_id: "enr-race", observed: 5)
@@ -161,14 +138,6 @@ fn admit_sequentially(root: String, enrollment_id: NonEmptyStr, next: Int, last:
   }
 }
 
-// THE CLAIM THAT WOULD HAVE CAUGHT THE CLIFF, AT ONE INTERFACE (gunbc.design_argument::witness_one_interface). Its subject is
-// head discovery and the next admission past generation 4096 -- not 4200 admissions each run end to
-// end, which cost ~22 s and re-executed a path the claims above already execute for real. So the
-// history is SUPPLIED: 4200 contiguous generations are written into the slot through the store's own
-// slot-path authority (cas_file_slot_path), each holding the counter an admission would have written,
-// so the layout cannot drift from production. Then ONE real admission runs against it: the last counter
-// again and an older one are replays, and the next is admitted. Restoring the old 4096 bound or the
-// linear walk reds it.
 fn seed_contiguous_generations(root: NonEmptyStr, key: NonEmptyStr, next: Int, last: Int) -> Bool {
   if next > last { true }
   else {
@@ -189,19 +158,6 @@ test fn an_enrolment_keeps_admitting_past_four_thousand_ninety_six_assertions() 
     claim: "past generation 4096 a replay was not refused or the next counter was not admitted")
 }
 
-// AN APPEND THAT LANDS MID-SEARCH YIELDS A STALE HEAD, NEVER A FABRICATED ONE, AND A WRITER ACTING ON
-// THE STALE HEAD IS REFUSED BY THE EXCLUSIVE CREATE ITSELF. Five counters are admitted (generations
-// 1..5). The search's boundary is OBSERVED, not supplied: generation 4 is READ present and generation 6
-// is READ absent through the store's own classified read (cas_read_generation), which is the state a
-// real search holds after its gallop and one bisection step. Only THEN does a concurrent writer publish
-// generation 6, and the bisection resumes from exactly those two observed facts -- the absent bound it
-// carries was true when it was read and is stale when it is used, which is the interleaving. It must
-// report generation 5 holding counter 5, a generation that really was committed, one behind the real
-// head. A writer acting on that stale head then runs the store's own file_compare_and_set expecting
-// generation 5: the store observes generation 6, refuses before any create is attempted, and answers a
-// lost race naming generation 6 (generation 6 still holds counter 6). The create-level race is the
-// two-writer control in test.claim.durable_cas_file_store_wet_witness; the classification fold that used
-// to be called here directly is deleted (see test.claim.outcome_laundering_seal_witness).
 test fn an_append_landing_mid_search_yields_a_stale_real_head_and_the_stale_writer_is_refused_by_the_create() -> ProcessExit {
   let root = fresh_counter_root()
   let key: NonEmptyStr = "enr-interleave"

@@ -6,8 +6,6 @@ import std.types { String, List, NonEmptyStr }
 import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
 import std.optional { Present, Absent, Optional }
 import extdeps.exec.command { ArgvCommand, argv_command }
-import gunbc.compute.unit_bounds { gunbc_user_work_scope_command }
-import extdeps.systemd.systemd_run { SystemdRunCommandReading }
 import gunbc.cli_invoke {
   InvocationWord, LiteralWord,
   invocation_words_bare,
@@ -19,58 +17,10 @@ import gunbc.cli_invoke {
   release_bin_rel_path
 }
 
-// THE ARGV SHAPE OF AN INVOCATION OF OUR OWN `gunbc` BINARY, beside `gunbc.claim_executor_cli`
-// which does the same job for the other one. It is a module of its own for the reason that one is:
-// "where the release binary lives" and "what shape an invocation of it takes" are facts about THIS
-// repository's build output, and every call site that spells its own argv has taken both back.
-//
-// WHY NOT IN `gunbc.cli_invoke`, WHICH ALREADY OWNS THE `gunbc run` SHAPE. Two reasons, one of
-// design and one measured. The design one: that module's own dissolution row describes it as the
-// interim GHA SHELL-SPELLING surface, and its live product is `InvocationWord` lists for the
-// orchestration emitter -- an ArgvCommand builder is the `claim_executor_cli` shape, not that one.
-// THE MEASURED ONE is worth recording because it cost an afternoon and will cost the next author
-// the same: adding the single line `import extdeps.exec.command { ArgvCommand, argv_command }` to
-// `gunbc.cli_invoke`, WITH NO OTHER CHANGE, makes `gunbc.host.host_effect_realize` fail to resolve --
-// `dag/gunbc/host/host_effect_realize.dag:2779:51: error: no field 'verdict' on type 'U'`, a
-// module this edge does not touch and a lambda whose parameter was inferred before it. Bisected
-// against main at f5bd9b064a with the seed built from that tree: the import alone is necessary and
-// sufficient. That is a front-end defect -- an import edge in one module changing generic inference
-// in an unrelated one -- and it is NOT what this module exists to route around: the placement above
-// is the conforming one independently of it. It is recorded here because the next author to reach
-// for that import needs to know the edge is load-bearing on something invisible from the call site.
-
-// THE ONE `gunbc test` SHAPE. `gunbc test <label>` is the dedicated route for invoking a v2
-// measurement (gunbc.design_document::ci_contract_blocks), and the label is a POSITIONAL operand rather than an
-// option -- the subject is the instrument's own fact, so an invocation cannot quietly measure a
-// different corpus while reporting the same target's standing. There is nothing else for this
-// builder to decide, which is why it takes one argument and has no options parameter.
-//
-// THE LABEL IS NOT SPELLED BY CALLERS. Every instrument label is declared once in
-// `gunbc.instrument_targets` as a `Label` and rendered by `extdeps.bazel.label` `render_label`, so
-// a call site hands this function the RENDERED declaration rather than a string it typed. A caller
-// free to spell the label could name a target that does not exist and still look like a conforming
-// call -- and `gunbc test` refuses an unknown label with exit 2, which is the right refusal but a
-// late one, in a child process, after a runner has been paid for.
 fn gunbc_test_invocation_words(label: String) -> List<InvocationWord> {
   [LiteralWord { spelling: "test" }, LiteralWord { spelling: label }]
 }
 
-// THE ARGV REALIZATION. The path is relative because it names a build output inside the checkout
-// the job is standing in, not an installed program -- the same fact and the same reason as
-// `gunbc.claim_executor_cli` `claim_executor_program` -- and it is DERIVED from the two facts
-// `gunbc.cli_invoke` already owns, the bin name and the release directory, rather than respelled
-// as a third literal.
-//
-// WHY AN ArgvCommand AND NOT THE `gunbc run` STEP EMITTER, which is the neighbouring realization of
-// the neighbouring shape: `v2.workflow.gunbc_invoke_step_emit` renders UNQUOTED words and refuses
-// any word outside `orch_shell_unquoted_path_ok`'s alphabet, which does not contain `:`. Every
-// instrument label carries one (`//gunbc/instruments:self-host`), so rendering a label through it
-// would refuse every call. Widening that alphabet is not available -- it is the wall that keeps a
-// shell metacharacter out of an emitted step, and widening a wall to admit one's own input is the
-// move gunbc.design_argument::fail_closed names. So the label travels as a QUOTED argv word through
-// `shell_command_render`, the same transport the required lanes already use for `claim_executor`.
-// The two realizations differ in quoting, not in the invocation shape, which is why the shape above
-// is separate from either.
 fn gunbc_program() -> ProgramIdentity {
   uncataloged_program(invocation: release_bin_rel_path(bin_name: gunbc_bin_name) as NonEmptyStr)
 }
@@ -79,8 +29,6 @@ fn gunbc_stage0_command(operation: String, operands: List<String>) -> ArgvComman
   argv_command(program: gunbc_program(), arguments: append(["stage0", operation], items: operands))
 }
 
-// THE WRITE FORM OF A STAGE0 OPERATION: `--wet` precedes the operation, so it is the verb's option and
-// never read as one of the operation's paths. Only emit-partition-crates admits it.
 fn gunbc_stage0_wet_command(operation: String) -> ArgvCommand {
   argv_command(program: gunbc_program(), arguments: ["stage0", "--wet", operation])
 }
@@ -92,10 +40,6 @@ fn gunbc_test_command(label: String) -> ArgvCommand {
   )
 }
 
-// THE `gunbc run` ARGV REALIZATION over the repository's two source roots: one entry and the
-// functions to run, never a claim run. The shape is gunbc.cli_invoke's; this only binds it to the
-// release binary, as gunbc_test_command does for `test`.
-// Admitted named arguments ride along; a run with none is gunbc_run_command.
 fn gunbc_run_command_with_arguments(entry: String, functions: List<String>, arguments: List<NamedArgument>) -> ArgvCommand {
   argv_command(
     program: gunbc_program(),
@@ -112,12 +56,6 @@ fn gunbc_run_command(entry: String, functions: List<String>) -> ArgvCommand {
   gunbc_run_command_with_arguments(entry: entry, functions: functions, arguments: [])
 }
 
-// THE ADMISSION RULE LIFTED TO ITS POPULATION. The least general statement of named-argument
-// admission is over a LIST: fold the admission and refuse the WHOLE population at the first bad
-// name, because a command that silently carries one of two bindings is worse than no command.
-// Every builder that takes caller-supplied named arguments folds here; a per-arity copy of this
-// match is a second path (gunbc.design_argument::earliest_unjustified_boundary), which is what the one- and two-argument builders this fold
-// replaced were.
 fn admit_named_argument_requests(requests: List<NamedArgumentRequest>) -> Optional<List<NamedArgument>> {
   fold(requests, init: Present { value: [] as List<NamedArgument> }, f: (acc, r) => match acc {
     Absent => Absent
@@ -129,14 +67,6 @@ fn admit_named_argument_requests(requests: List<NamedArgumentRequest>) -> Option
   })
 }
 
-// THE INSTALLED BINARY'S `gunbc run` OF ONE FUNCTION WITH ITS NAMED ARGUMENTS, over source roots
-// the caller names absolutely. The program is the installed path the deploy placed, not the
-// checkout's release output, so the readback after an apply exercises the bytes the apply
-// installed. One admission refusal on ANY argument yields no command rather than a command silently
-// missing a binding -- the half-bound readback is exactly how store row S83469995 stayed green, so
-// the population is admitted whole or not at all, by one fold. It takes the arguments as a LIST for
-// the reason gunbc.design_argument::earliest_unjustified_boundary gives: a per-arity copy of this admission match is a second path, and a
-// third argument would have been a third copy.
 fn gunbc_installed_run_with_named_arguments_command(
   binary: NonEmptyStr,
   source_roots: List<String>,
@@ -163,47 +93,11 @@ fn gunbc_command_argv(cmd: ArgvCommand) -> List<String> {
   concat([cmd.program.invocation as String], cmd.arguments)
 }
 
-fn gunbc_test_user_work_scope_command(label: String) -> SystemdRunCommandReading {
-  gunbc_user_work_scope_command(
-    properties: [],
-    command_argv: gunbc_command_argv(cmd: gunbc_test_command(label: label)),
-  )
-}
-
-fn gunbc_run_user_work_scope_command(entry: String, functions: List<String>) -> SystemdRunCommandReading {
-  gunbc_user_work_scope_command(
-    properties: [],
-    command_argv: gunbc_command_argv(cmd: gunbc_run_command(entry: entry, functions: functions)),
-  )
-}
-
-// THE ONE `gunbc test` BATCH SHAPE: SEVERAL OPERANDS, ONE MODE, ONE CORPUS, ONE INVOCATION. This is the
-// caller contract the two legacy entrypoints are being folded into, and it is the durable part: whatever runs
-// claims after the native compiler arrives inherits these operands, these options and this exit-status meaning,
-// so it is spelled once here rather than at each call site (gunbc.design_argument::single_authority). A caller
-// that spells its own `--wet` could differ from a caller that spells `--record` about what the same roster
-// means; the two legacy entrypoints are exactly that fork, one harness with its own parser and one verb.
-//
-// WHY THE MODE CARRIES ITS OWN FIXTURE STORE IN THE ARM. `Record` writes fixtures, so a recorded batch with
-// nowhere to write them is not a request -- and the CLI on the other side of this boundary refuses precisely
-// that shape (`gunbc.target_invocation` `admit_test_execution_mode`, `RecordWithoutFixtureStore`). Making it
-// unspellable here rather than renderable-and-refused-later is what keeps a caller from paying for a runner,
-// a built binary and a child process to discover a typo. `HermeticBatch` adds NO flag: hermetic is the route's
-// default (`execution_mode_for(None, is_claim = true)`), so a flag for it would be a second spelling of the
-// default -- and the same reason the harness's own builder gives today.
-//
-// WHY THE MODE IS NOT AN `ExecutionMode` PARAMETER HERE. `std.execution_mode` `ExecutionMode` stays the single
-// authority on WHAT the batch runs as (`test_batch_execution_mode` below reads it out); this sum exists because
-// one arm of that axis needs an argument that the axis itself does not carry. It adds no judgment, and it is
-// total over the three arms, so a fourth arm in the authority is a compile error here rather than a silently
-// hermetic batch.
 type TestBatchMode
   = HermeticBatch
   | WetBatch
   | RecordBatch { fixture_store: String }
 
-// THE MODE, READ BACK OUT AS THE AUTHORITY'S OWN VALUE. A consumer that needs to ask "is this the wet lane"
-// asks `std.execution_mode`, not this module -- so the axis is never compared through a spelling.
 fn test_batch_execution_mode(mode: TestBatchMode) -> ExecutionMode {
   match mode {
     HermeticBatch => Hermetic
@@ -212,13 +106,6 @@ fn test_batch_execution_mode(mode: TestBatchMode) -> ExecutionMode {
   }
 }
 
-// THE WORD A CALLER ADDS WHEN IT SPELLS WHAT THE ROUTE WOULD GRANT ANYWAY. `gunbc test <label>` with no
-// mode flag is Hermetic -- the admission grants it, and that is the contributor's one-command interface,
-// so the request words above deliberately carry no word for it. A CALLER is a different surface: a
-// compute request's argv is read by a person debugging a worker and is pinned in both directions by
-// `dag/test/claim/compute/work_request_witness.dag` (`a_claim_run_names_its_mode_in_both_directions`),
-// which asks that the argv show the mode the key carries. This is that word, owned here so the spelling
-// has one home: an empty list for the modes whose words are already in the request.
 fn gunbc_test_batch_hermetic_spelling(mode: TestBatchMode) -> List<InvocationWord> {
   match mode {
     HermeticBatch => [LiteralWord { spelling: "--hermetic" }]
@@ -227,10 +114,6 @@ fn gunbc_test_batch_hermetic_spelling(mode: TestBatchMode) -> List<InvocationWor
   }
 }
 
-// THE WORD THAT ASKS THE ROUTE TO JUDGE EACH HELD CLAIM'S EVAL STEPS against the required floor's step standing for
-// its identity, and to print the standing on its line (gunbc.target_invocation ClaimRouteEvalStepStanding). Owned here
-// so the spelling has one home; the remote claim run is its caller (gunbc.compute.restricted_compile_units
-// restricted_compile_claim_command).
 fn gunbc_test_eval_step_standing_words() -> List<InvocationWord> {
   [LiteralWord { spelling: "--eval-step-standing" }]
 }
@@ -247,16 +130,6 @@ fn gunbc_test_batch_mode_words(mode: TestBatchMode) -> List<InvocationWord> {
   }
 }
 
-// THE WORDS, IN THE ORDER THE ROUTE READS THEM: corpus first, then the operands, then the mode. The corpus
-// words are `gunbc.cli_invoke`'s own `source_root_invocation_words`, the same ones `gunbc run` renders, so the
-// flag spelling has one home; the operands are POSITIONAL, which is what makes them operands rather than
-// options -- the batch's subject is the caller's fact, and an option that could name a different corpus while
-// reporting the same standing is the thing the single-label builder already refuses.
-//
-// AN EMPTY OPERAND LIST IS NOT REFUSED HERE, and that is deliberate rather than an oversight: the refusal lives
-// in the route's admission (`gunbc.target_invocation` `admit_test_operands` -> `TestOperandsEmpty`, and the CLI's
-// `names at least one target`), which is one place instead of a second copy at every builder. A builder that
-// refused too would be a second authority over the same request, and the two would drift.
 fn gunbc_test_batch_invocation_words(
   operands: List<String>,
   mode: TestBatchMode,
@@ -269,10 +142,6 @@ fn gunbc_test_batch_invocation_words(
   )
 }
 
-// THE ARGV REALIZATION, built the same way `gunbc_test_command` is: the release binary derived from
-// `gunbc.cli_invoke`'s two facts, and every word rendered quoted through `invocation_words_bare` for the same
-// reason given there -- an instrument or claim label carries a `:`, which the unquoted step emitter's alphabet
-// refuses, and widening that wall to admit one's own input is what gunbc.design_argument::fail_closed names.
 fn gunbc_test_batch_command(
   operands: List<String>,
   mode: TestBatchMode,
@@ -283,22 +152,5 @@ fn gunbc_test_batch_command(
     arguments: invocation_words_bare(
       words: gunbc_test_batch_invocation_words(operands: operands, mode: mode, source_roots: source_roots)
     ),
-  )
-}
-
-// THE POOLED RUN IN ITS OWN CHILD-PROCESS BOUNDARY. `gunbc test` re-execs itself into the user work slice when
-// it owes one (`target_invocation_host` `reexec_into_user_work_slice_if_owed`), and this is the spelling for a
-// caller that must place the whole batch in a scope of its own instead -- the pooled host-prelude request, whose
-// memory envelope the consolidation preserves rather than replaces.
-fn gunbc_test_batch_user_work_scope_command(
-  operands: List<String>,
-  mode: TestBatchMode,
-  source_roots: List<String>
-) -> SystemdRunCommandReading {
-  gunbc_user_work_scope_command(
-    properties: [],
-    command_argv: gunbc_command_argv(cmd: gunbc_test_batch_command(
-      operands: operands, mode: mode, source_roots: source_roots
-    )),
   )
 }

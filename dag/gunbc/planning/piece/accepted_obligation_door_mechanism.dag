@@ -1,0 +1,18 @@
+module gunbc.planning.piece.accepted_obligation_door_mechanism
+
+import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, seed_tests, owed_tests }
+import gunbc.planning.piece.ladder_claims_carrier { ladder_claims_carrier }
+
+data accepted_obligation_door_mechanism: Piece = Piece {
+  id: pid(s: "accepted-obligation-door-mechanism"),
+  identity: minted(s: "rn_6QXWDNSCBUAK6JWU7VSUWBXWMH"),
+  owner: CompilerGuaranteeOwner,
+  name: "The acceptance door audits every Required guarantee path without blocking",
+  produces: [creates(module_path: "test.claim.guarantee_acceptance_door_witness")],
+  delivers: [],
+  needs: [ladder_claims_carrier.id],
+  checks: [
+    owed_tests(module_path: "test.claim.guarantee_acceptance_door_witness"),
+    seed_tests(module_path: "test.claim.guarantee_disposition_witness", anchor: "a_class_with_no_evidence_is_unmeasured"),
+  ],
+}

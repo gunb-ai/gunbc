@@ -37,16 +37,8 @@ import std.euclidean_geometry {
   dot3, cross3, norm_squared3, norm3, distance3, distance_squared3, closer_than3, normalize3,
 }
 
-// TWO DISTINCT FRAMES, AS MINTED IDENTITIES THE VALUES CARRY. They were type-level tags, and the
-// witness said the cross-frame error was unwritable; measured on the production compile-and-run
-// path 2026-08-11, the cross-frame subtraction compiled clean and returned 9. std.coordinate_frame
-// records the full account. The room's origin is its southwest floor corner, the building's is
-// elsewhere, and a coordinate means nothing without saying which.
 fn room() -> CoordinateFrameIdentity { coordinate_frame_identity(occurrence: 1) }
 
-// THE METRIC OPERATIONS NOW ASK THE REGISTRY WHAT THE FRAME'S QUANTUM IS, because they are the
-// operations that put a millimetre label back on a unit-neutral component. This registry declares
-// the room in millimetres, which is what makes that label true here.
 fn mm_registry() -> SpatialFrameRegistry {
   match register_frame(r: empty_frame_registry(), identity: room(), length_scale: Milli) {
     FrameRegistered { frame: f } => registry_with(r: empty_frame_registry(), f: f)
@@ -57,8 +49,6 @@ fn building() -> CoordinateFrameIdentity { coordinate_frame_identity(occurrence:
 
 fn desk_a() -> Point3 { point3(frame: room(), x: 1200, y: 800, z: 0) }
 
-// Nothing physically negative about this desk: it is 300 mm on the negative side of the chosen
-// x-origin. That is the whole point of the affine layer.
 fn desk_b() -> Point3 { point3(frame: room(), x: 0 - 300, y: 2600, z: 0) }
 
 fn vector_equals(a: Vector3, b: Vector3) -> Bool {
@@ -73,9 +63,6 @@ fn point_equals(a: Point3, b: Point3) -> Bool {
     && signed_frame_component_count(c: a.z) == signed_frame_component_count(c: b.z)
 }
 
-// THE READY SIDE IS ASSERTED, NEVER ASSUMED. Every claim below that expects an ordinary
-// architectural value goes through one of these: a refusal makes the claim FALSE rather than being
-// silently skipped, so an implementation that started refusing everything could not read as green.
 fn ready_vector_equals(r: SpatialResult<Vector3>, b: Vector3) -> Bool {
   match r {
     SpatialArithmeticRefused { cause: _ } => false
@@ -108,7 +95,6 @@ fn ready_bool_is(r: SpatialResult<Bool>, expected: Bool) -> Bool {
   }
 }
 
-// Point - Point -> Vector, with signed components. desk_b - desk_a = (-1500, 1800, 0).
 fn witness_point_difference_is_signed_displacement() -> Bool {
   ready_vector_equals(
     r: displacement_between3(from: desk_a(), to: desk_b()),
@@ -116,7 +102,6 @@ fn witness_point_difference_is_signed_displacement() -> Bool {
   )
 }
 
-// Point + Vector -> Point, and it inverts the difference: a + (b - a) == b.
 fn witness_translate_inverts_difference() -> Bool {
   match displacement_between3(from: desk_a(), to: desk_b()) {
     SpatialArithmeticRefused { cause: _ } => false
@@ -127,7 +112,6 @@ fn witness_translate_inverts_difference() -> Bool {
     && ready_point_equals(r: translate_point3(point: desk_a(), by: zero_vector3(frame: room())), b: desk_a())
 }
 
-// Vector +/- Vector -> Vector, and negation is the additive inverse.
 fn witness_vectors_compose() -> Bool {
   let u = vector3(frame: room(), x: 100, y: 0 - 50, z: 25)
   let v = vector3(frame: room(), x: 0 - 30, y: 70, z: 0 - 5)
@@ -146,12 +130,6 @@ fn witness_vectors_compose() -> Bool {
     && ready_vector_equals(r: scale_vector3(v: u, factor: 2), b: vector3(frame: room(), x: 200, y: 0 - 100, z: 50))
 }
 
-// A quarter turn about +Z is exact: (x, y) -> (-y, x); four of them are the identity.
-//
-// BOTH x AND y ARE NONZERO ON PURPOSE. An earlier version used (1000, 0, 7), where a reflection
-// (x, y) -> (y, x) and a rotation (x, y) -> (-y, x) produce the SAME answer, so the claim passed
-// while the operation was a reflection. The defect was found by mutating the implementation and
-// watching this witness stay green; an asymmetric vector is what makes the sign observable.
 fn witness_quarter_turns_are_exact_and_close() -> Bool {
   let v = vector3(frame: room(), x: 1000, y: 300, z: 7)
   ready_vector_equals(r: rotate_quarter_turns_about_z(v: v, turns: OneQuarter), b: vector3(frame: room(), x: 0 - 300, y: 1000, z: 7))
@@ -166,8 +144,6 @@ fn witness_quarter_turns_are_exact_and_close() -> Bool {
        }
 }
 
-// Squared magnitudes are exact wherever they are representable, including the diagonal case norm3
-// must leave unresolved.
 fn witness_norm_squared_is_exact() -> Bool {
   norm_squared_is(v: vector3(frame: room(), x: 3, y: 4, z: 0), expected: 25)
     && norm_squared_is(v: vector3(frame: room(), x: 0 - 3, y: 0 - 4, z: 0), expected: 25)
@@ -180,8 +156,6 @@ fn witness_norm_squared_is_exact() -> Bool {
        }
 }
 
-// THE NUMERIC POLICY, made executable. Axis-aligned magnitudes are exact; a diagonal is UNRESOLVED
-// and carries the exact squared magnitude so a richer kernel can finish.
 fn witness_norm_exact_on_axis_unresolved_on_diagonal() -> Bool {
   match norm3(registry: mm_registry(), v: vector3(frame: room(), x: 0, y: 0 - 2500, z: 0)) {
     SpatialArithmeticRefused { cause: _ } => false
@@ -214,7 +188,6 @@ fn witness_norm_exact_on_axis_unresolved_on_diagonal() -> Bool {
        }
 }
 
-// Comparison needs no square root, and is exact where norm leaves the magnitude unresolved.
 fn witness_comparison_resolves_where_norm_does_not() -> Bool {
   ready_bool_is(
     r: closer_than3(registry: mm_registry(), a_from: point3(frame: room(), x: 0, y: 0, z: 0), a_to: point3(frame: room(), x: 3, y: 4, z: 0),
@@ -228,8 +201,6 @@ fn witness_comparison_resolves_where_norm_does_not() -> Bool {
        )
 }
 
-// Zero has magnitude but no direction: a DIFFERENT arm from "this kernel did not resolve it", and
-// both are different again from "the machine could not compute it".
 fn witness_normalize_separates_no_direction_from_unresolved() -> Bool {
   match normalize3(registry: mm_registry(), v: zero_vector3(frame: room())) {
     SpatialArithmeticRefused { cause: _ } => false
@@ -264,10 +235,6 @@ fn witness_normalize_separates_no_direction_from_unresolved() -> Bool {
        }
 }
 
-// dot and cross are exact AND dimensionally honest: a dot of two displacements is a signed AREA,
-// and a cross is an AREA VECTOR. Neither can be fed back into translate_point3, which takes a
-// displacement - that is a type error, not a runtime refusal, which is why there is no claim here
-// asserting it: the code expressing it does not compile.
 fn witness_dot_and_cross_are_exact_and_dimensioned() -> Bool {
   let u = vector3(frame: room(), x: 1000, y: 0, z: 0)
   let v = vector3(frame: room(), x: 0, y: 1000, z: 0)
@@ -310,9 +277,6 @@ fn is_negative_y(d: AxisDirection3) -> Bool {
   }
 }
 
-// A transform carries a room point into the building frame. It DECLARES both frames and apply
-// checks them; the result carries the destination identity, so a building-frame point cannot be
-// silently consumed by a room-frame operation - it is refused, not unwritable.
 fn room_to_building() -> ZQuarterTurnTransform3 {
   ZQuarterTurnTransform3 {
     from_frame: room(),
@@ -334,11 +298,6 @@ fn witness_transform_crosses_frames_exactly() -> Bool {
   }
 }
 
-// THE REGRESSION CONTROL FOR THE ENTIRE RECUT, and the one witness whose absence let a false claim
-// merge. Each arm below is a program that SPATIAL-2 asserted could not be written and that was
-// measured compiling clean and producing a plausible number. They must now refuse, and the refusal
-// must name which frame was expected and which arrived - a bare "false" would be a verdict on a
-// meaningless question rather than a refusal of it.
 fn frame_refusal_is(r: SpatialResult<Vector3>, left: CoordinateFrameIdentity, right: CoordinateFrameIdentity) -> Bool {
   match r {
     SpatialReady { value: _ } => false
@@ -393,8 +352,6 @@ fn witness_cross_frame_operations_refuse_and_name_both_frames() -> Bool {
     }
 }
 
-// THE POSITIVE SIBLING. Without it the witness above is satisfied by an operation that refuses
-// everything, which is the failure mode a refusal-only control cannot see.
 fn witness_same_frame_operations_still_answer() -> Bool {
   let a = point3(frame: room(), x: 1, y: 2, z: 3)
   let b = point3(frame: room(), x: 11, y: 22, z: 33)
@@ -409,9 +366,6 @@ fn witness_same_frame_operations_still_answer() -> Bool {
   }
 }
 
-// A FRAME MISMATCH IS NOT AN OVERFLOW, asserted in both directions so the two causes cannot be
-// collapsed into one "failed" arm later without this going red: operands that disagree on frame AND
-// would also overflow report the frame, because there is no question to overflow.
 fn witness_frame_and_overflow_are_distinct_causes() -> Bool {
   let big_room = vector3(frame: room(), x: int_inclusive_max(), y: 0, z: 0)
   let big_building = vector3(frame: building(), x: int_inclusive_max(), y: 0, z: 0)
@@ -423,13 +377,6 @@ fn witness_frame_and_overflow_are_distinct_causes() -> Bool {
     }
 }
 
-// THE BOUND IS REAL AND EACH OPERATION CROSSES IT ITS OWN WAY. One enormous value proves one path;
-// these prove that add, subtract, negate, multiply, the squaring inside a squared norm, and the
-// two-stage transform each refuse where they individually must, and that the refusal names the
-// operation that actually failed rather than a generic one.
-//
-// The identification matters more than the count: before this, every one of these produced a
-// wrapped i64 and the surrounding comment called the operation total and exact.
 fn refusal_names(r: SpatialResult<Vector3>, op: IntegerArithmeticOperation) -> Bool {
   match r {
     SpatialReady { value: _ } => false
@@ -486,8 +433,6 @@ fn witness_each_operation_refuses_at_its_own_bound() -> Bool {
        }
 }
 
-// THE OPERANDS TRAVEL WITH THE CAUSE. A refusal that named only the operation would tell a caller
-// that an addition failed somewhere in a three-component fold; this says which two numbers.
 fn witness_refusal_carries_its_operands() -> Bool {
   match add_vector3(a: max_vector(), b: vector3(frame: room(), x: 1, y: 0, z: 0)) {
     SpatialReady { value: _ } => false
@@ -509,9 +454,6 @@ fn witness_refusal_carries_its_operands() -> Bool {
        }
 }
 
-// THE POSITIVE CONTROL FOR THE BOUND ITSELF. Every refusal above would also be produced by an
-// implementation that refused everything, so the boundary must be shown to be exactly where it is:
-// the maximum is reachable, and one past it is not.
 fn witness_bound_is_reached_not_merely_approached() -> Bool {
   ready_vector_equals(
     r: add_vector3(a: vector3(frame: room(), x: int_inclusive_max() - 1, y: 0, z: 0), b: vector3(frame: room(), x: 1, y: 0, z: 0)),
@@ -523,17 +465,6 @@ fn witness_bound_is_reached_not_merely_approached() -> Bool {
                            b: vector3(frame: room(), x: (int_inclusive_max() / 2) * 2, y: 0, z: 0))
 }
 
-// THE LYING-PRODUCER CONTROL, and it is the reason the carried identity exists at all rather than
-// being a nicety beside the static wall. Producer-side return conformance is open
-// (feature:conformance-produced-type-identity), so a function may DECLARE a building-frame result
-// while handing back a value minted in the room frame. Nothing at a call boundary can catch that:
-// the consumer sees only the declared type, and the separate compiler repair judges ARGUMENTS.
-//
-// What this asserts is that the lie does not propagate. The value still carries room(), so the next
-// frame-sensitive operation refuses and names both frames - the guarantee survives a false
-// annotation precisely because it derives from the value rather than from what was written above it.
-// If this ever passes by the value actually being in building(), the carried identity has stopped
-// being the authority and the claim in std.coordinate_frame is false again.
 fn falsely_reframed_point() -> Point3 {
   point3(frame: room(), x: 5, y: 5, z: 5)
 }
@@ -548,9 +479,6 @@ fn witness_false_return_annotation_cannot_rewrite_carried_frame() -> Bool {
       right: room())
 }
 
-// THE TRANSFORM'S SECOND FRAME OBLIGATION, distinct from the first and invisible to it. A transform
-// whose translation is not expressed in its destination frame is a construction error the
-// source-frame check cannot see, so it carries its own relation and its own control.
 fn misframed_transform() -> ZQuarterTurnTransform3 {
   ZQuarterTurnTransform3 {
     from_frame: room(),
@@ -599,13 +527,6 @@ test fn affine_space_witnesses() -> Bool {
     && witness_bound_is_reached_not_merely_approached()
 }
 
-// A MICROMETRE FRAME REFUSES RATHER THAN ANSWERING IN MILLIMETRES. This is the wall, and the
-// number is chosen so the lie would be maximally plausible: a vector of a thousand micrometre
-// counts along one axis is a real board-scale displacement, and the unguarded arithmetic returned
-// millimeter(1000) for it - arithmetic that is right, a label that is wrong by a factor of a
-// thousand, and nothing about the result that looks suspicious. The millimetre frame is the
-// positive control on the same vector, so this asserts the frame decides the outcome rather than
-// the operation refusing everything.
 fn micro_registry() -> SpatialFrameRegistry {
   match register_frame(r: empty_frame_registry(), identity: room(), length_scale: Micro) {
     FrameRegistered { frame: f } => registry_with(r: empty_frame_registry(), f: f)
@@ -613,10 +534,6 @@ fn micro_registry() -> SpatialFrameRegistry {
   }
 }
 
-// AND AN UNREGISTERED FRAME REFUSES TOO, because a frame with no declared quantum has no unit to
-// check the label against - assuming the default is the convention this layer exists to remove.
-// CROSS PRODUCT IS THE SAME WALL, censused rather than waited for: it labels THREE components
-// in square millimetres, so an unguarded micrometre frame mislabels a whole vector at once.
 test fn w_metric_operations_refuse_a_frame_they_cannot_label() -> Bool {
   let v = vector3(frame: room(), x: 1000, y: 0, z: 0)
   let refused_in_micrometres = match norm3(registry: micro_registry(), v: v) {

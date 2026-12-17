@@ -1,19 +1,5 @@
 module test.claim.tailscale_fleet_auth_key_witness
 
-// THE WITNESSES FOR THE FLEET TAILNET JOIN (node adhoc-977efa46-965, 2026-11-15). What they hold the model
-// to: the secret is ONE pinned version of one named secret; the key is the operator's decided shape
-// (reusable, NO approval attribute -- the tailnet's device approval is off, recorded as the typed receipt
-// tailscale_fleet_device_approval_enabled -- exactly one tag, a 30-day
-// window ending 2026-12-19); the key material NEVER
-// appears in an argument vector; the custody row is root-only on disk; and each member this work ADDED to
-// a shared ledger is present EXACTLY ONCE. The ledgers are deliberately NOT asserted by number (smart-
-// crane-730, 2026-11-16): a count copied from the current tree is a change detector that goes red on any
-// sibling's add (tidy-swift-586's #16547 adds RunnerCiAppPemKey to the same custody ledger), and
-// gunbc.design_argument::fail_closed rejects counts-as-truth. Identity plus the existing roster-covers-
-// every-arm witness (host_credential_custody_converge_witness::w_roster_covers_every_credential, which
-// fails the compile the moment an arm lacks a row) is the load-bearing pair.
-
-import std.logic { Bool }
 import std.algebra { string_contains }
 import std.optional { Optional }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
@@ -110,8 +96,6 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import product.host_identity { HostIdentity, host_identity_eq }
 import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
 
-// ── THE SECRET: one named secret, one PINNED version, the fleet's own project ────────────────────────
-
 test fn w_secret_is_the_named_pinned_version() -> Bool {
   (tailscale_fleet_auth_key_secret_ref.secret as String)
     == (tailscale_fleet_auth_key_secret_id as String)
@@ -121,18 +105,10 @@ test fn w_secret_is_the_named_pinned_version() -> Bool {
       == (tailscale_fleet_auth_key_expected_project as String)
 }
 
-// The pin is not "latest": a rotating ref would let the fleet's enrollment credential change underneath a
-// converge run, which is what the APNs precedent (approval_apns_auth_key_secret_ref) refuses for the same
-// reason.
 test fn w_pin_is_not_latest() -> Bool {
   (tailscale_fleet_auth_key_secret_ref.version as String) != "latest"
 }
 
-// ── THE KEY: the operator's decided shape, exactly ───────────────────────────────────────────────────
-
-// The absent approval is JUSTIFIED BY the typed tailnet fact, and the two are asserted TOGETHER so they
-// cannot drift: if tailscale_fleet_device_approval_enabled ever reads true, this claim refuses until the
-// key's requires_approval is re-observed and the approval field filled in.
 test fn w_key_is_reusable_approval_absent_single_tag_30_days() -> Bool {
   tailscale_fleet_device_approval_enabled == false
     && match tailscale_fleet_auth_key_policy {
@@ -173,22 +149,11 @@ test fn w_key_wires_are_the_upstream_words() -> Bool {
     && tailscale_auth_key_approval_wire(approval: AuthKeyApprovalRequired) == "approval-required"
 }
 
-// ── THE EXPIRY: ONE DERIVED FACT, PINNED TO THE POLICY AND TO THE CONSOLE OBSERVATION ────────────────
-// Review 95888: the lifetime was three independent literals checked only against a hard-coded 90 -- a
-// fork under gunbc.design_argument::single_authority, and a literal oracle under fail_closed ("compare
-// a live population to a numeric literal only when the literal is grounded"). The model now records the
-// mint day and the policy window and DERIVES the expiry; this witness is where the three statements are
-// tied together, with the POLICY -- the authority available to ground it -- as the oracle, never 90.
-
 test fn w_expiry_window_is_derived_and_agrees_with_console() -> Bool {
   let policy_seconds = second_count(tailscale_fleet_auth_key_policy.expires_after)
   let policy_days = tailscale_fleet_auth_key_expiry_days()
-  // The whole-days division is exact against the policy's own Second count -- grounded on the policy,
-  // and this is what keeps tailscale_fleet_auth_key_expiry_days' integer division faithful.
   policy_days * seconds_per_day() == policy_seconds
     && match tailscale_fleet_auth_key_generated_on {
-      // The checked constructor: an Absent mint day would be an unreadable record, and the join refuses
-      // on it -- this witness pins that the recorded mint day IS the console's reading.
       Absent => false
       Present { value: generated } =>
         generated.year == 2026
@@ -197,14 +162,9 @@ test fn w_expiry_window_is_derived_and_agrees_with_console() -> Bool {
           && match tailscale_fleet_auth_key_expires_on() {
             Absent => false
             Present { value: expires } =>
-              // DERIVATION IDENTITY on the calendar authority's own day-count round-trip: the expiry is
-              // mint day + policy window, nothing else. Red if it ever becomes an independent literal.
               iso8601_days_from_civil(y: expires.year, m: expires.month, d: expires.day) -
                 iso8601_days_from_civil(y: generated.year, m: generated.month, d: generated.day) ==
                 policy_days
-                // CROSS-CHECK against the operator's console observation: a key re-minted with a
-                // different lifetime makes derived and observed disagree, and THAT is what turns this
-                // red -- not a number copied from the tree.
                 && match tailscale_fleet_auth_key_console_observed_expiry {
                   Absent => false
                   Present { value: observed } =>
@@ -216,18 +176,6 @@ test fn w_expiry_window_is_derived_and_agrees_with_console() -> Bool {
     }
 }
 
-// THE EXPIRY DECISION IS A FUNCTION OF A SUPPLIED 'today' AND THE SUPPLIED EXPIRY, AND THIS STATES THE
-// BOUNDARY OVER SUPPLIED DATES ALONE. The seam is production's own —
-// gunbc.extdeps.tailscale.join tailscale_auth_key_expiry_verdict(expires_on, today), which
-// gunbc.tailscale_fleet_auth_key tailscale_fleet_auth_key_usable_on consults at the production boundary;
-// there is no test-only copy of the comparison to diverge from. Both dates here are SUPPLIED BY THE
-// WITNESS: the expiry it asks about is deliberately NOT the minted key's expiry, so a verdict that read
-// the pin instead of its argument could not answer this, and the two days around it are the calendar
-// authority's own day-count round trip (one day, then half a year past), so nothing transcribes a
-// neighbour of a date the calendar moves — which is what aged this control when the key was re-minted.
-// The day itself still joins (the expiry day is the LAST valid day); the day after refuses, naming the
-// expiry it expired on. This is the arm the join consults before it puts a key in front of `up`, so a
-// stale pin fails as a refusal naming the date rather than as a hang.
 test fn w_expiry_boundary_is_inclusive_then_refusing() -> Bool {
   let expiry_day_count = iso8601_days_from_civil(y: 2026, m: 12, d: 31)
   let expiry = iso8601_civil_from_days(days: expiry_day_count)
@@ -252,19 +200,8 @@ test fn w_expiry_boundary_is_inclusive_then_refusing() -> Bool {
   }
 }
 
-// ONE INHABITANCE CONTROL TIES THAT BOUNDARY TO THE REAL ROUTE: the boundary above is arithmetic on
-// supplied dates, so a control is still owed that the route the join walks reads THE EXPIRY THE MODULE
-// ACTUALLY DERIVES. gunbc.tailscale_fleet_auth_key tailscale_fleet_auth_key_usable_on is what
-// tailscale_up_command consults before it writes a key file, and it must join on the derived expiry day
-// and refuse on its successor — the successor READ FROM THE ROSTER OF DAYS (the calendar authority's
-// day count plus one), not a date transcribed from a console, so a re-mint moves the boundary here too
-// instead of ageing the claim. And with no 'today' supplied at all it must refuse: that is the proof the
-// seam takes its date as INPUT and never reads a wall clock, which is the whole reason a re-mint or a
-// long-running belt can no longer turn this red.
 test fn w_the_real_route_reads_the_real_expiry() -> Bool {
   let expires = tailscale_fleet_auth_key_expires_on()
-  // The successor day is READ FROM THE ROSTER OF DAYS, not transcribed: the calendar authority's day
-  // count plus one, so a re-mint moves the boundary this control checks instead of ageing the claim.
   let expires_successor = match expires {
     Present { value: day } => Present {
       value: iso8601_civil_from_days(days: iso8601_days_from_civil(y: day.year, m: day.month, d: day.day) + 1),
@@ -284,12 +221,6 @@ test fn w_the_real_route_reads_the_real_expiry() -> Bool {
   }
 }
 
-// THE RUNG THE JOIN ACTUALLY STANDS ON (review 95863): Iso8601CivilDate is not sole_constructor -- the
-// corpus has raw record literals of it today (dag/test/claim/gpu_market_listing_witness.dag writes one
-// -- so a month-13 date CAN reach the expiry comparison. The guarantee is therefore a CHECK, not
-// unwritability, and this test exercises exactly the path a checked constructor cannot guard: a raw
-// literal handed to the verdict. It must answer Unverifiable, never the plausible AuthKeyStillValid, and
-// the fleet module's usable_on must refuse it. Real dates still answer the ordinary way.
 test fn w_raw_literal_date_verifies_unverifiable_never_valid() -> Bool {
   let bogus_expires = Iso8601CivilDate { year: 2026, month: 13, day: 40 }
   let bogus_today = Iso8601CivilDate { year: 2026, month: 2, day: 30 }
@@ -299,14 +230,12 @@ test fn w_raw_literal_date_verifies_unverifiable_never_valid() -> Bool {
   }
   let good_today = iso8601_civil_date(year: 2026, month: 11, day: 16)
   let bad_matches = match good_today {
-    // Bogus expiry, real today -> Unverifiable.
     Present { value: t } =>
       match tailscale_auth_key_expiry_verdict(expires_on: bogus_expires, today: t) {
         AuthKeyExpiryUnverifiable { detail: _ } => true
         AuthKeyStillValid => false
         AuthKeyExpiredOn { on: _ } => false
       }
-      // Real expiry, bogus today -> Unverifiable.
       && match tailscale_auth_key_expiry_verdict(expires_on: good_expires, today: bogus_today) {
         AuthKeyExpiryUnverifiable { detail: _ } => true
         AuthKeyStillValid => false
@@ -315,7 +244,6 @@ test fn w_raw_literal_date_verifies_unverifiable_never_valid() -> Bool {
     Absent => false
   }
   let good_matches = match good_today {
-    // The checked constructor's own dates still take the ordinary path.
     Present { value: t } =>
       match tailscale_auth_key_expiry_verdict(expires_on: good_expires, today: t) {
         AuthKeyStillValid => true
@@ -325,19 +253,11 @@ test fn w_raw_literal_date_verifies_unverifiable_never_valid() -> Bool {
     Absent => false
   }
   bad_matches && good_matches
-    // usable_on fails closed on a raw-literal today, not just a missing one.
     && !tailscale_fleet_auth_key_usable_on(today: Present { value: bogus_today })
 }
 
-// ── THE KEY NEVER TRAVELS IN ARGV ────────────────────────────────────────────────────────────────────
-
-// The file argument is the `file:` form and nothing else -- and its path is the custody row's own path,
-// so there is one spelling of where the key sits on a host.
 test fn w_key_reaches_up_only_as_a_file_reference() -> Bool {
   match tailscale_fleet_auth_key_file {
-    // Absent would mean the checked constructor refused the custody row's own path -- and then the join
-    // command must refuse rather than emit an uncredentialed argv (the population claim below pins that
-    // every rostered host's command is Built, which is only possible while this is Present).
     Absent => false
     Present { value: file } =>
       tailscale_auth_key_file_argument(file: file)
@@ -347,10 +267,6 @@ test fn w_key_reaches_up_only_as_a_file_reference() -> Bool {
       == concat(tailscale_fleet_auth_key_host_directory, "/fleet-auth.key")
 }
 
-// EVERY emitted join argv, for EVERY enrolled host that has a hostname, carries no word with the
-// upstream key prefix, is the five-word `up` form, and is never REFUSED for a rostered host. This is the
-// universal form: a host added to the enrolment roster tomorrow is covered by this claim without
-// touching this file.
 test fn w_no_join_argv_carries_key_material() -> Bool {
   fold(
     tailscale_join_population(),
@@ -373,8 +289,6 @@ test fn w_no_join_argv_carries_key_material() -> Bool {
     }
   )
 }
-
-// ── THE CUSTODY ROW: root-only bytes, the pinned secret, the host's own path ─────────────────────────
 
 test fn w_custody_row_is_root_only_and_names_the_pinned_secret() -> Bool {
   match host_credential_custody_row(c: TailscaleFleetAuthKey) {
@@ -401,14 +315,6 @@ test fn w_custody_row_is_root_only_and_names_the_pinned_secret() -> Bool {
   }
 }
 
-// ── THE SHARED LEDGERS: every member this work added is present EXACTLY ONCE ─────────────────────────
-// (smart-crane-730, 2026-11-16: identity, not numbers. The numbers 16/22/313 would go red on tidy-
-// swift-586's #16547 adding RunnerCiAppPemKey to the same custody ledger, and a change detector is not
-// a witness. The coverage half is already load-bearing: host_credential_custody_converge_witness::
-// w_roster_covers_every_credential ties the roster to the sum's arms and the EXISTING
-// admit_callers_roster_integrity_witness ties authored entries to admitted ones.)
-
-// The custody credential is rostered exactly once -- no silent duplicate row, no lost arm.
 test fn w_new_custody_credential_is_rostered_exactly_once() -> Bool {
   fold(
     host_custody_credential_roster,
@@ -422,10 +328,6 @@ test fn w_new_custody_credential_is_rostered_exactly_once() -> Bool {
   ) == 1
 }
 
-// The accessor grant is rostered exactly once: exactly one row reads this secret, it IS this module's
-// row (value equality, so a sibling restating the same grant collides here rather than widening
-// silently), and its target carries the PINNED version -- least privilege as modeled is one secret,
-// one version, read only.
 test fn w_new_accessor_row_is_rostered_exactly_once() -> Bool {
   fold(
     fleet_accessor_grant_roster,
@@ -438,9 +340,6 @@ test fn w_new_accessor_row_is_rostered_exactly_once() -> Bool {
       }
     }
   ) == 1
-    // The one row reading this secret IS this module's row, field by field (value equality is taken
-    // field-wise, so a sibling restating the same grant collides in the count above rather than
-    // widening silently).
     && fold(
       fleet_accessor_grant_roster,
       init: 0,
@@ -460,10 +359,6 @@ test fn w_new_accessor_row_is_rostered_exactly_once() -> Bool {
     && (tailscale_fleet_auth_key_accessor_row.target.version as String) == "2"
 }
 
-// The three argv admissions this work asked for are ALIVE: the sealed argv_command refuses any program
-// whose census does not admit it, so each Built command below is proof its decl_ref sits in
-// extdeps/exec/command.dag's roster -- an identity claim the compiler enforces, not a number copied
-// from the tree. The ping and getent forms additionally carry no key material.
 test fn w_new_argv_admissions_are_alive() -> Bool {
   match tailscale_ping_command(spec: tailscale_ping_spec_of(
     destination: "host.example" as NonEmptyStr,
@@ -494,11 +389,6 @@ test fn w_new_argv_admissions_are_alive() -> Bool {
   }
 }
 
-// ── THE CONVERGE'S OWN INVARIANTS ────────────────────────────────────────────────────────────────────
-
-// THE PLACED COPY'S LIFE IS THE JOIN'S LIFE -- enforced, not asserted (review 95817): the removal argv is
-// coreutils' idempotent force removal (absent is success), three words, and it names exactly ONE path:
-// the custody row's own. No wildcard, no directory, nothing the converge did not place.
 test fn w_removal_leg_targets_only_the_copied_key() -> Bool {
   let words = coreutils_rm_force_argv(paths: [tailscale_fleet_auth_key_host_path as String])
   words.count() == 3
@@ -519,16 +409,6 @@ test fn w_removal_leg_targets_only_the_copied_key() -> Bool {
     }
 }
 
-// Every host the join converge claims as its population is a member of the enrolment roster, every host
-// with a hostname advertises exactly the fleet tag (the tag the ACL will address), and every emitted join
-// waits with a bounded timeout -- upstream's own default blocks FOREVER, which a converge must never do.
-// ── THE WET ENTRY: admissions and refusals on SUPPLIED inputs (review 95837's fix, executed by
-// tailscale_join_converge_ci_wet -- the consumer review demanded; these are its decisions with the
-// environment handed in). ──────────────────────────────────────────────────────────────────────
-
-// SELECTION admits exactly the enrolled population and nothing else: every rostered host selects itself
-// (identity, not count), a stranger is refused with its own name echoed, and the population is the sole
-// source of admission.
 test fn w_wet_entry_selection_admits_only_the_population() -> Bool {
   fold(
     tailscale_join_population(),
@@ -546,8 +426,6 @@ test fn w_wet_entry_selection_admits_only_the_population() -> Bool {
     }
 }
 
-// THE CLOCK decides the expiry gate, and a malformed stamp is Absent, not a guessed date: the one shape
-// gunbc.clock_read prints parses; anything else refuses; an unreadable clock refuses.
 test fn w_wet_entry_clock_today_parses_or_refuses() -> Bool {
   match tailscale_join_today_from_clock(reading: Present { value: "2026-11-16T06:37:28Z" as NonEmptyStr }) {
     Present { value: d } => d.year == 2026 && d.month == 11 && d.day == 16
@@ -567,8 +445,6 @@ test fn w_wet_entry_clock_today_parses_or_refuses() -> Bool {
     }
 }
 
-// THE REFUSAL IS LOUD: it names REFUSED, carries the key's expiry date in the line, states the recovery,
-// and never carries key material; the unreadable-clock variant blames the clock, not the key.
 test fn w_wet_entry_expiry_refusal_is_loud_and_key_free() -> Bool {
   match first(tailscale_join_population()) {
     Absent => false
@@ -589,9 +465,6 @@ test fn w_wet_entry_expiry_refusal_is_loud_and_key_free() -> Bool {
   }
 }
 
-// THE OUTCOME RECEIPT tells the truth per arm: a converged host whose key copy survived removal failure
-// shows key_removed=false WITH its cause (never a silent success), the noop says the key was never read,
-// the refusal carries its cause, run_settled separates done from not-done, and no arm can print the key.
 test fn w_wet_entry_outcome_receipts_tell_the_truth() -> Bool {
   match first(tailscale_join_population()) {
     Absent => false
@@ -632,31 +505,12 @@ test fn w_population_and_tags_are_consistent() -> Bool {
     && second_count(tailscale_join_up_timeout) > 0
 }
 
-// ── LAYER-0 REPAIR (gunbc.plans.interpreter_back_doors,
-//    node://layer-zero-bounded-checks-are-ported-to-the-keyed-read) ───────────────────────────────
-// `w_wet_entry_target_resolves_to_the_real_wet_function` was deleted by #17517 (squash 3839fd3e9b7)
-// because it reached its answer through `resolve_declaration_ref_live(pool_roots: witness_layer_roots)`
-// -- a pool-root walk, the population #17517 exists to remove. What it OBSERVED was bounded: the
-// identity the fleet-converge workflow dispatches is the wet entry that the ONE home
-// `gunbc.tailscale_join_converge` DECLARES, and the step's invoke script carries that name. A
-// DeclarationRef names a module and a declaration, so every answer that walk gave was an answer about
-// that one file; the rest of the pool could only ever be ignored. Restored here on the keyed read of
-// that one file -- which since #17623 (squash c341ca8b2de) additionally REFUSES a file whose header
-// names another module, an answer the pool-root resolver never gave. No host reader and no pool walk
-// comes back: the deleted `v2.std.decl_ref_resolution_host` import stays deleted.
-//
-// SHAPE (gunbc.design_argument::witness_one_interface): ONE claim, `w_wet_entry_target_resolves_to_the_real_wet_function`,
-// performs the read; every other claim in this section is decided by the same
-// `tfak_wet_entry_route` over SUPPLIED inputs shaped like its output.
-
 data tfak_converge_home: String = "gunbc.tailscale_join_converge"
 
 data tfak_converge_home_file: String = "dag/gunbc/tailscale_join_converge.dag"
 
 data tfak_wet_entry: String = "tailscale_join_converge_ci_wet"
 
-// THE READ TYPED: the home either answered with the names it declares, or it REFUSED with its cause.
-// Never an empty list standing in for a failure.
 type TfakWetEntryRoute
   = TfakWetEntryRead { home: String, file: String, entries: List<String> }
   | TfakWetEntryUnread { cause: String }
@@ -668,10 +522,6 @@ fn tfak_wet_entry_unread_cause(home: String, file: Optional<String>, cause: Stri
   }
 }
 
-// THE ONE ACQUISITION, bound once by the inhabitance claim below. A module-level value is named exactly
-// when its declaration is an Arrow (v2.compiler.lexical_scope declaration_names_value), which is the
-// shape `gunbc run --function` dispatches -- so the population read is the population the dispatch can
-// actually land on, not every binding in the file.
 fn tfak_wet_entry_read() -> TfakWetEntryRoute {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } =>
@@ -693,11 +543,6 @@ fn tfak_wet_entry_read() -> TfakWetEntryRoute {
   }
 }
 
-// THE ONE VERDICT every claim in this section is decided by. An unread home REFUSES; an empty
-// population REFUSES (a home that declares no value at all cannot be what the workflow dispatches --
-// the vacuity the keyed read exists to remove); and then all three halves of the deleted row must hold
-// together: the home DECLARES the entry, the step's target NAMES that home and that entry, and the
-// emitted script CARRIES it.
 fn tfak_wet_entry_route(
   read: TfakWetEntryRoute,
   target: GunbcRunStepTarget,
@@ -735,26 +580,6 @@ fn tfak_faithful_invoke() -> Optional<String> {
   }
 }
 
-// THE INHABITANCE CLAIM (gunbc.design_argument::witness_one_interface): the ONE claim that reads the
-// real home through the keyed read. This is the observation the deleted row made with a pool walk,
-// ported -- the workflow's dispatched identity is a declaration the read ADMITS, not a string that
-// happens to look right.
-//
-// THE SCRIPT ARGUMENT IS SUPPLIED HERE, AND THAT IS A DECLARED FRONTIER, NOT A RETIREMENT. The deleted
-// row also called `gunbc_ci_tailscale_join_invoke()` -- the production script door -- and asserted the
-// emitted script carries the entry name. That door cannot be reached from a claim closure today: a
-// temporary claim whose body only calls it, run at commit 6efbf00af4d (fresh main c341ca8b2de plus this
-// branch's first commit; the witness file itself otherwise unmodified), came back
-// `UNOBSERVED outcome=ClosureDiagnostics detail="src/v2/compiler/emit_orchestration.dag:194:5: error:
-// variant 'std.algebra.Empty' not found in type 'String' ... :195:5 ... Cons ... :719:5 ... Empty ...
-// :720:5 ... Cons"` -- four diagnostics in the workflow-emit machinery the door drags in, PRE-EXISTING
-// on main and independent of this port (with the same imports but no claim reaching the door, the
-// module's own `w_wet_entry_clock_today_parses_or_refuses` still came back HELD, 842 steps / 24 cpu_ms,
-// at the same commit). The deleted row was the only claim that ever reached that closure, which is why
-// nobody had seen it fail to typecheck. The script conjunct therefore stays in the shared verdict and
-// is JUDGED by the controls below over a supplied script; restoring the live call is outstanding until
-// `v2.compiler.emit_orchestration` typechecks in a claim closure, and this row is reported with that
-// cause rather than retired.
 test fn w_wet_entry_target_resolves_to_the_real_wet_function() -> Bool {
   tfak_wet_entry_route(
     read: tfak_wet_entry_read(),
@@ -763,10 +588,6 @@ test fn w_wet_entry_target_resolves_to_the_real_wet_function() -> Bool {
   )
 }
 
-// CONTROL: the inhabitance half is judged. Remove the entry from a population shaped exactly like the
-// read's output and the verdict goes false; leave it in and it stands. A verdict that ignored `entries`
-// -- answering from the target and the script alone, which is all a string check could see -- would sit
-// green through this deletion.
 test fn w_wet_entry_route_rejects_a_home_that_does_not_declare_the_dispatched_entry() -> Bool {
   let without_entry = TfakWetEntryRead {
     home: tfak_converge_home,
@@ -795,16 +616,7 @@ test fn w_wet_entry_route_rejects_a_home_that_does_not_declare_the_dispatched_en
     ) == false
 }
 
-// CONTROL: the dispatch half is judged, and a refused read and a missing script refuse. A target that
-// names another function of the same home is the mis-dispatch the row existed to catch; an unread home
-// is never survived as "nothing said otherwise".
 test fn w_wet_entry_route_refuses_a_mis_dispatched_target_an_unread_home_and_a_missing_script() -> Bool {
-  // A REAL other declaration of the same home -- the module's population helper -- not an invented
-  // name: a marked reference has to resolve on the live roots (the v2-native marked-reference census
-  // refuses one that does not), and a mis-dispatch that names a function nobody declares is not the
-  // mis-dispatch production can actually make. Both arguments are written as string literals for the
-  // same reason: the census refuses RunStepTargetArgumentNotLiteral on a module: argument that is a
-  // name rather than a literal, even a module-level `data` that evaluates to the same string.
   let elsewhere = gunbc_run_step_target(
     module: "gunbc.tailscale_join_converge",
     function: "tailscale_join_population"

@@ -1,6 +1,5 @@
 module test.claim.fleet.organization_runner_roster_read_witness
 
-import std.logic { Bool }
 import std.types { String, NonEmptyStr, Int, List }
 import std.page_fold { ContinuationClosed, ContinuationNext, LinkNext }
 import extdeps.uri { uri_from_wire }
@@ -64,10 +63,6 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// EVERY INPUT BELOW IS A SUPPLIED `gh api --include` STDOUT, shaped as gh printed it on 2026-09-19
-// (status line, headers, blank line, body). These claims discriminate at the response boundary;
-// the network route is exercised by the fleet-converge mode org_runner_roster_observe.
-
 data runner_one_json: String = "\{\"id\":11,\"name\":\"srv3-01\",\"os\":\"Linux\",\"status\":\"online\",\"busy\":false,\"ephemeral\":true,\"labels\":[\{\"name\":\"self-hosted\"}]}"
 data runner_two_json: String = "\{\"id\":12,\"name\":\"srv3-02\",\"os\":\"Linux\",\"status\":\"offline\",\"busy\":false,\"labels\":[\{\"name\":\"self-hosted\"}]}"
 
@@ -128,8 +123,6 @@ test fn output_without_a_status_line_observed_no_response() -> Bool {
   }
 }
 
-// OR-1: A CONTINUATION IS ADMITTED ONLY AS THIS ORGANIZATION'S RUNNERS LISTING.
-
 fn listing_of(scope: OrganizationRunnerScope) -> OrganizationRunnerListing {
   OrganizationRunnerListing { scope: scope, page_size: github_max_page_size }
 }
@@ -161,8 +154,6 @@ test fn another_organization_or_resource_is_refused() -> Bool {
   !admitted(scope: scope_with_id, url: other_org_url) && !admitted(scope: scope_with_id, url: repo_runners_url)
 }
 
-// THE WALK, DRIVEN THROUGH THE REAL PUMP: admission, framing, decode and std.page_fold, over
-// responses supplied per request target.
 fn respond_from(pages: List<ScriptedPage>) -> fn(NonEmptyStr) -> RosterTransportResponse {
   fn(t) {
     fold(pages, init: RosterTransportAnswered { stdout: "no scripted response", stderr: "" }, f: fn(acc, p) {
@@ -171,8 +162,6 @@ fn respond_from(pages: List<ScriptedPage>) -> fn(NonEmptyStr) -> RosterTransport
   }
 }
 
-// A scripted request answers as its transport would: a gh that ran (its stdout), or a gh that
-// could not be spawned for that request (the arm the walk receives from ShellSpawnRefused).
 type ScriptedPage {
   target: String
   response: RosterTransportResponse
@@ -209,8 +198,6 @@ test fn a_two_page_listing_that_closes_is_observed() -> Bool {
   }
 }
 
-// PAGES THAT DISAGREE ON total_count DID NOT OBSERVE ONE POPULATION, even when the distinct ids meet the
-// first page's total: the roster is Partial, never Observed.
 test fn pages_disagreeing_on_total_count_are_partial_not_observed() -> Bool {
   match walk_evidence(scope: scope_with_id, pages: [
     ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link, total: 2, runners: [runner_one_json])) },
@@ -221,8 +208,6 @@ test fn pages_disagreeing_on_total_count_are_partial_not_observed() -> Bool {
   }
 }
 
-// OR-1 AT THE WALK: another organization's page cannot complete this roster, although its rows would
-// make totals and distinct ids agree.
 test fn a_continuation_into_another_organization_contributes_no_members() -> Bool {
   match walk_evidence(scope: scope_with_id, pages: [
     ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link_to(url: other_org_url), total: 2, runners: [runner_one_json])) },
@@ -233,8 +218,6 @@ test fn a_continuation_into_another_organization_contributes_no_members() -> Boo
   }
 }
 
-// OR-3: one id read twice across a real two-page progression with DISAGREEING payloads. Distinct ids
-// (2) still meet the total (2); the disagreement must make the id disputed, not first-wins.
 test fn a_disagreeing_repeat_across_pages_is_disputed_not_first_wins() -> Bool {
   let report = walk_evidence(scope: scope_with_id, pages: [
     ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link, total: 2, runners: [runner_one_offline_json])) },
@@ -258,7 +241,6 @@ test fn an_agreeing_repeat_across_pages_deduplicates() -> Bool {
   }
 }
 
-// A REPEATED ROW IS NOT COVERAGE: two rows, one distinct id, against a total of two.
 test fn a_repeated_runner_id_does_not_count_toward_completeness() -> Bool {
   match walk_evidence(scope: scope_with_id, pages: [
     ScriptedPage { target: first_target, response: answered(stdout: ok(link: "", total: 2, runners: [runner_one_json, runner_one_json])) },
@@ -268,7 +250,6 @@ test fn a_repeated_runner_id_does_not_count_toward_completeness() -> Bool {
   }
 }
 
-// A LATER PAGE FAILING KEEPS THE EARLIER MEMBERS AS PARTIAL -- never a population-wide absence.
 test fn a_failed_later_page_keeps_earlier_members_as_partial() -> Bool {
   match walk_evidence(scope: scope_with_id, pages: [
     ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link, total: 2, runners: [runner_one_json])) },
@@ -290,11 +271,6 @@ test fn a_failed_first_page_is_unavailable() -> Bool {
 
 data spawn_refusal_prefix: String = "gh could not be spawned: 'gh'"
 
-// gh DISAPPEARING MID-WALK IS A PAGE FAILURE, NOT AN ABORTED READ. The first page was answered; the
-// second request's gh could not be spawned (the transport's ShellSpawnRefused arm). Before the
-// operations declared ShellOutcome the evaluation unwound here and no receipt was written; now the
-// earlier page is kept, the roster is Partial, and the note names the spawn. The red: an
-// evaluation that aborts, or a Partial whose members or note lost the page that was read.
 test fn gh_vanishing_before_a_later_page_keeps_earlier_members_as_partial() -> Bool {
   let report = walk_evidence(scope: scope_with_id, pages: [
     ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link, total: 2, runners: [runner_one_json])) },
@@ -307,8 +283,6 @@ test fn gh_vanishing_before_a_later_page_keeps_earlier_members_as_partial() -> B
   }
 }
 
-// gh ABSENT AT THE FIRST PAGE IS UNAVAILABLE, with the spawn as its reason -- no page, no
-// population, no fabricated empty roster.
 test fn gh_absent_at_the_first_page_is_unavailable_naming_the_spawn() -> Bool {
   let report = walk_evidence(scope: scope_with_id, pages: [
     ScriptedPage { target: first_target, response: gh_vanished },
@@ -319,9 +293,6 @@ test fn gh_absent_at_the_first_page_is_unavailable_naming_the_spawn() -> Bool {
   }
 }
 
-// THE ORGANIZATION READ: a gh that answered forms the scope (with the id when a 200 carried one);
-// a gh that could not be spawned forms no scope, and the roster read reports unavailable on it
-// rather than walking with a login-only scope as if the organization had been read.
 test fn an_answered_organization_read_forms_the_scope_with_its_id() -> Bool {
   match organization_runner_scope_from(org: gunb_ai, response: answered(stdout: included(status_line: "HTTP/2.0 200 OK", link: "", body: "\{\"login\":\"gunb-ai\",\"id\":244123794}"))) {
     OrganizationScopeFormed { scope } => (scope.login as String) == "gunb-ai" && match scope.id { Present { value: id } => id == 244123794, Absent => false }
@@ -335,8 +306,6 @@ test fn gh_absent_for_the_organization_read_forms_no_scope() -> Bool {
     OrganizationScopeFormed { scope: _ } => false
   }
 }
-
-// PER-ID: 404 IS ABSENCE ONLY WHERE THE SAME ORGANIZATION WAS SHOWN LISTABLE UNDER THE ADMITTED ROUTE.
 
 data not_found: String = "HTTP/2.0 404 Not Found\nContent-Type: application/json\n\n\{\"message\":\"Not Found\"}"
 data gunb_ai: NonEmptyStr = "gunb-ai"
@@ -355,7 +324,6 @@ test fn a_404_without_an_established_listing_is_unobserved() -> Bool {
   }
 }
 
-// OR-2: visibility established for ANOTHER organization cannot make this one's 404 an absence.
 test fn visibility_for_another_organization_cannot_establish_absence() -> Bool {
   match runner_id_observation_from_included(org: gunb_ai, visibility: RunnersVisible { org: "other-org" as NonEmptyStr, route: GhTokenFromOrgAdminPrelude {} }, runner_id: 11, stdout: not_found, stderr: "gh: Not Found (HTTP 404)") {
     RunnerIdUnobserved { org: o, runner_id: _, reason: _ } => (o as String) == "gunb-ai"
@@ -370,9 +338,6 @@ test fn a_200_for_the_requested_id_is_present_in_its_org() -> Bool {
   }
 }
 
-// PER-ID UNDER ESTABLISHED VISIBILITY: a gh that could not be spawned is Unobserved with the spawn
-// as its reason. The discriminating wrong answer is Absent -- visibility IS established here, so
-// only the transport arm keeps this from discharging a removal obligation on no reading at all.
 test fn gh_absent_for_a_per_id_read_is_unobserved_not_absent() -> Bool {
   match runner_id_observation_from_transport(org: gunb_ai, visibility: RunnersVisible { org: gunb_ai, route: GhTokenFromOrgAdminPrelude {} }, runner_id: 11, response: gh_vanished) {
     RunnerIdUnobserved { org: o, runner_id: id, reason } => (o as String) == "gunb-ai" && id == 11 && string_contains(s: reason as String, pattern: spawn_refusal_prefix)
@@ -380,8 +345,6 @@ test fn gh_absent_for_a_per_id_read_is_unobserved_not_absent() -> Bool {
   }
 }
 
-// POSITIVE CONTROL for the transport seam: an answered 200 through the same seam is Present, so the
-// Unobserved above is caused by the refused arm and not by the seam.
 test fn an_answered_per_id_read_through_the_transport_seam_is_present() -> Bool {
   match runner_id_observation_from_transport(org: gunb_ai, visibility: RunnersVisible { org: gunb_ai, route: GhTokenFromOrgAdminPrelude {} }, runner_id: 11, response: answered(stdout: included(status_line: "HTTP/2.0 200 OK", link: "", body: runner_one_json))) {
     RunnerIdPresent { org: o, registration: r } => (o as String) == "gunb-ai" && (r.name as String) == "srv3-01"
@@ -396,7 +359,6 @@ test fn a_200_for_a_different_id_is_unobserved() -> Bool {
   }
 }
 
-// A MALFORMED PROBE ID REFUSES; IT IS NEVER DROPPED.
 test fn a_malformed_runner_id_token_refuses_rather_than_vanishing() -> Bool {
   match parse_runner_id_probes(raw: "11, 1x2") {
     RunnerIdProbesUnparsable { tokens } => tokens == ["1x2"]
@@ -411,7 +373,6 @@ test fn well_formed_runner_id_tokens_parse_in_order() -> Bool {
   }
 }
 
-// VISIBILITY COMES FROM THE ROSTER READ: a delivered page establishes it for that org; none does not.
 test fn visibility_follows_the_roster_reads_first_page() -> Bool {
   let read = walk_evidence(scope: scope_with_id, pages: [
     ScriptedPage { target: first_target, response: answered(stdout: ok(link: "", total: 1, runners: [runner_one_json])) },
@@ -430,7 +391,6 @@ test fn visibility_follows_the_roster_reads_first_page() -> Bool {
   seen && unseen
 }
 
-// OR-2: THE ROUTE REQUIRES ONE CREDENTIAL BOUND TWICE, NOT TWO PRESENT VALUES.
 test fn the_same_credential_bound_twice_admits_the_route() -> Bool {
   match org_runner_route_from_bindings(admin_token: Present { value: "token-a" }, gh_token: Present { value: "token-a" }) {
     OrgRunnerRouteAdmitted { route: _ } => true
@@ -457,9 +417,6 @@ test fn a_missing_binding_refuses_the_route() -> Bool {
   no_gh && no_admin
 }
 
-// OR-2b: gh IS AN EXECUTOR PREREQUISITE. An executor without gh refuses the route before any read,
-// naming the binary, even when the credential bindings would admit it; an executor holding gh
-// passes the bindings' own verdict through unchanged (positive control).
 test fn an_executor_without_gh_refuses_the_route_naming_the_prerequisite() -> Bool {
   let admitted = org_runner_route_from_bindings(admin_token: Present { value: "token-a" }, gh_token: Present { value: "token-a" })
   let refused = match org_runner_route_on_executor(gh_absence: Present { value: HostCliDependencyAbsence { tool: "gh", hint: "apt install gh" } }, bindings: admitted) {
@@ -473,8 +430,6 @@ test fn an_executor_without_gh_refuses_the_route_naming_the_prerequisite() -> Bo
   refused && held
 }
 
-// OR-2c: LEAST ACCESS. The fleet key step's condition is derived from the per-mode demand, so the
-// two API-only modes never materialize host SSH authority while a host mode still does (control).
 test fn api_only_org_modes_do_not_materialize_the_fleet_key() -> Bool {
   let c = fleet_converge_fleet_ssh_key_step_if
   !string_contains(s: c, pattern: "'org_runner_roster_observe'")
@@ -482,7 +437,6 @@ test fn api_only_org_modes_do_not_materialize_the_fleet_key() -> Bool {
     && string_contains(s: c, pattern: "'apply'")
 }
 
-// OR-3: READINGS THAT A JOINED RENDERING WOULD CONFUSE ARE COMPARED AS TYPED VALUES.
 data runner_one_label_joined_json: String = "\{\"id\":11,\"name\":\"srv3-01\",\"os\":\"Linux\",\"status\":\"online\",\"busy\":false,\"ephemeral\":true,\"labels\":[\{\"name\":\"blue,green\"}]}"
 data runner_one_labels_split_json: String = "\{\"id\":11,\"name\":\"srv3-01\",\"os\":\"Linux\",\"status\":\"online\",\"busy\":false,\"ephemeral\":true,\"labels\":[\{\"name\":\"blue\"},\{\"name\":\"green\"}]}"
 data runner_one_version_absent_json: String = "\{\"id\":11,\"name\":\"srv3-01\",\"os\":\"Linux\",\"status\":\"online\",\"busy\":false,\"ephemeral\":true,\"labels\":[\{\"name\":\"self-hosted\"}]}"
@@ -508,7 +462,6 @@ test fn an_absent_version_and_a_sentinel_spelled_version_are_a_dispute() -> Bool
   disputed_across_two_pages(first: runner_one_version_absent_json, second: runner_one_version_sentinel_json)
 }
 
-// OR-4: THE COMMAND IS GREEN ONLY WHEN EVERY REQUESTED PROBE HAS A CONCRETE ANSWER.
 data complete_roster: OrganizationRunnerRosterEvidence = RosterObserved { observed_on: "2026-09-19" as NonEmptyStr, registrations: [] }
 
 test fn no_probes_requested_on_a_complete_roster_is_complete() -> Bool {
@@ -549,7 +502,6 @@ test fn no_probe_input_requests_no_probes() -> Bool {
   }
 }
 
-// PAGE SIZE: a smaller supported size is admitted; one above the authority's maximum refuses.
 test fn a_smaller_page_size_is_admitted_and_an_oversized_one_refuses() -> Bool {
   let fifty = match roster_page_size_from(raw: Present { value: "50" }) {
     RosterPageSizeRequested { size } => size.count == 50
@@ -566,9 +518,6 @@ test fn a_smaller_page_size_is_admitted_and_an_oversized_one_refuses() -> Bool {
   fifty && too_big && default_max
 }
 
-// THE ROSTER STEP OUTLASTS ITS OWN STARTUP AND A FULL WALK. The measured startup is run 41655364699's
-// closure resolve on srv3 (resolve_entry_graph_inclusive=285166 ms), which the flat aux budget did not
-// cover: the step was killed twelve pages in. RED: put the step back on gunbc_ci_aux_step_timeout_minutes.
 data roster_step_measured_resolve: Second = second(count: 286)
 
 test fn the_roster_step_outlasts_its_measured_resolve_and_a_full_page_walk() -> Bool {
@@ -577,10 +526,6 @@ test fn the_roster_step_outlasts_its_measured_resolve_and_a_full_page_walk() -> 
     && fleet_converge_org_runner_roster_step_timeout_minutes() > gunbc_ci_aux_step_timeout_minutes
 }
 
-// THE RECEIPT A TIMEOUT LEAVES IS A TYPED UNAVAILABLE, in the same header shape as a finished read, so
-// a reader of an interrupted run's artifact gets the arm and the reason rather than a missing file.
-// What this claim does not reach is the ORDER (the interrupted receipt written before the first
-// request): that is exercised by the fleet-converge mode org_runner_roster_observe, not here.
 test fn an_interrupted_read_leaves_a_typed_unavailable_receipt() -> Bool {
   let header = roster_receipt_header(
     org: gunb_ai,
@@ -594,7 +539,6 @@ test fn an_interrupted_read_leaves_a_typed_unavailable_receipt() -> Bool {
     && string_contains(s: header, pattern: "organization=gunb-ai page_size=100 ")
 }
 
-// THE FINISHED HEADER IS THE SAME RENDERER: a Partial reads as partial with both counts.
 test fn a_finished_partial_read_renders_its_counts_in_the_same_header() -> Bool {
   let header = roster_receipt_header(
     org: gunb_ai,

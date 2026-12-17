@@ -1,0 +1,46 @@
+module test.claim.gate_wrapper_refusal_reason_witness
+
+import gunbc.ci.ci_gate { DagCompileCleanGate }
+import gunbc.instruments.ci_gates { run_spec_gate }
+import gunbc.instruments.floor_effect_gate_witness { dag_compile_clean_gate_passes }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import std.types { Bool, Int, String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn exit_is_success(e: ProcessExit) -> Bool {
+  match e {
+    ExitSuccess => true
+    ExitFailure { code: _, reason: _ } => false
+  }
+}
+
+fn exit_reason(e: ProcessExit) -> String {
+  match e {
+    ExitSuccess => ""
+    ExitFailure { code: _, reason: reason } => reason
+  }
+}
+
+fn exit_code(e: ProcessExit) -> Int {
+  match e {
+    ExitSuccess => 0
+    ExitFailure { code: code, reason: _ } => code
+  }
+}
+
+test fn wrapper_refusal_carries_the_gate_reason() -> Bool {
+  let wrapper_exit = dag_compile_clean_gate_passes()
+  let gate_exit = run_spec_gate(g: DagCompileCleanGate)
+  !exit_is_success(e: wrapper_exit)
+    && exit_reason(e: wrapper_exit) != ""
+    && exit_reason(e: wrapper_exit) == exit_reason(e: gate_exit)
+}
+
+test fn wrapper_refusal_carries_the_exit_code() -> Bool {
+  let wrapper_exit = dag_compile_clean_gate_passes()
+  let gate_exit = run_spec_gate(g: DagCompileCleanGate)
+  exit_code(e: wrapper_exit) != 0
+    && exit_code(e: wrapper_exit) == exit_code(e: gate_exit)
+}

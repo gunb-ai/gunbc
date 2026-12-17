@@ -1,35 +1,5 @@
 module gunbc.roadmap.attempt_system_unit_launch
 
-// SYSTEM-MANAGER TRANSIENT ATTEMPT UNITS, via a narrow privileged launcher. srv1's user manager
-// drops ProtectSystem/ProtectHome/ReadWritePaths (apparmor_restrict_unprivileged_userns=1). PID 1
-// enforces them. The privileged effect is: start ONE transient system unit named
-// gunbc-attempt-<node>-<key>.service, User= the instance service user, properties from the same
-// typed confinement fold, ExecStart the request's argv on the instance binary. Which authorization pattern performs
-// that effect is gunbc.auth.authorization_pattern_selection, not a call-site choice.
-//
-// THE ROOT SIDE RUNS WHEN A REQUEST LANDS, NOT WHEN A REQUESTER WAITS. The requester (belt tick or
-// serve handler) writes a request into the spool and reads answers/<entry> once; a system `.path`
-// unit (DirectoryNotEmpty on requests/) starts a system oneshot service whose ExecStart is the
-// `gunbc run` of attempt_system_unit_launch_cli with --arg instance_root pinned. No requester holds
-// a sudo grant for it, and no requester waits on a child it cannot signal. gunbc.design_argument::single_authority replacement:
-// no --user dual path.
-//
-// THE REQUEST NAMES AN ATTEMPT; ROOT DERIVES EVERYTHING PRIVILEGED (review 80324). Each request is
-// one create-only directory named from (node id, attempt key), staged then renamed into `requests/`.
-// It carries only the attempt's identity, the memory grant and the worker argv. User=, the working
-// directory, the writable worktree and log paths and the ExecStopPost exit hook are derived here
-// from the instance and that identity, with the same functions the belt plans with. A request cannot
-// name a `+`-prefixed exit hook (which systemd runs with full privileges) or widen ReadWritePaths:
-// those fields do not exist in it. The launcher claims by rename into `claimed/` (requester cannot
-// write that directory) and writes `answers/<entry>`. Two overlapping requests cannot share one
-// body; a second write for the same attempt refuses (review 80347).
-//
-// THE BYTES ROOT RUNS ARE A ROOT-OWNED RELEASE, not the instance checkout. The service names
-// /opt/gunbc/attempt-system-unit-helpers/<instance_id>/<sha>/{gunbc,dag,src/v2}, installed by that
-// instance's deploy the same way approval-broker-helpers are: root-owned, not group- or
-// world-writable, sha-addressed, with the service ExecStart pinned to that path. The requester can
-// edit instance.serve_binary and the checkout; those paths are not what root runs.
-
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptWorkerLog, attempt_log_member_text }
 import gunbc.roadmap.dispatch_worker_unit_confinement { DispatchWorkerUnitPlan, GunbcHarnessProvider, dispatch_pane_working_directory, dispatch_worker_unit_properties_for_plan, dispatch_worktree_path_for_instance, session_process_bounds, dispatch_worker_git_trust_environment }
 import std.types { String, NonEmptyStr, Bool, Int, List, FilePath, CommitSha, path_segment_is_safe }
@@ -99,8 +69,9 @@ import gunbc.cli_invoke {
 import gunbc.executor_privileged_operation {
   gunbc_entry_run_argv,
 }
+import gunbc.host.user_session_runtime { user_session_unit_setenv, user_session_runtime_dir }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  dashboard_instance_worker_user,
+  dashboard_instance_worker_user, dashboard_instance_spawn_mode, srv1_dashboard_lab_id,
   HostDashboardInstance, srv1_live_dashboard_instance,
   dashboard_instance_for_instance_root,
   DashboardInstanceForInstanceRoot, DashboardInstanceInstanceRootUnknown,
@@ -142,14 +113,6 @@ fn attempt_system_unit_launcher_dir(instance: HostDashboardInstance, revision: R
   helper_locus_dir(locus: attempt_system_unit_launcher_locus(instance: instance), revision: revision)
 }
 
-// THE DRAIN'S READ-OF-RECORD, exported from the drain's own module (the artifact closure consumes
-// this; it never re-spells the path). The attempt-unit drain service's ExecStart is pinned to its
-// helper snapshot — the revision-bound launcher dir — so that dir is BOTH what the unit reads AND
-// what the attempt-unit-drain helper-snapshot install leg writes (its spine is this same locus).
-// One authority (attempt_system_unit_launcher_dir) is the source of both the read and the owned
-// artifact, so the deploy intent owning the drain's read and the drain's read of itself cannot
-// disagree — a re-spelled list beside the unit could (single_authority; build on this authority,
-// not a second inventory of the drain's helper closure).
 fn attempt_unit_drain_read_paths(instance: HostDashboardInstance, revision: ReleaseRevisionBinding) -> List<String> {
   [attempt_system_unit_launcher_dir(instance: instance, revision: revision)]
 }
@@ -176,13 +139,6 @@ fn attempt_system_unit_privileged_effect() -> PrivilegedEffect {
   }
 }
 
-// THE ENTRY NAME IS THE NODE ID AND THE ATTEMPT KEY JOINED BY THE ATTEMPT-EXIT SEPARATOR, and for a RESUMED
-// invocation the resumed-worker ROLE TOKEN (roadmap_attempt_exit_spool attempt_unit_role_token, #16376's one
-// naming rule) appended to the KEY field with "-". Appending to the key field rather than adding a separator
-// field keeps it a two-field attempt-unit spool key (spool_queue SpoolAttemptUnit key_part_count 2, separator
-// "+"), and the role token carries no "+", so it stays one path-safe segment. Ordinal 0 (the first run) is
-// byte-for-byte what it has always been, so a first run's staging, pending, claimed and answer paths are
-// unchanged and an in-flight record an OLD build wrote is still read and claimed.
 fn attempt_system_unit_request_entry_name(node_id: String, attempt_key: String, ordinal: Int) -> String {
   if ordinal <= 0 {
     join([node_id, attempt_exit_entry_separator, attempt_key], "")
@@ -220,12 +176,6 @@ type AttemptSystemUnitStartFacts {
   inner_argv: List<String>
 }
 
-// WHAT CROSSES FROM THE REQUESTER. Everything else a start needs is derived by
-// attempt_system_unit_start_facts_for_request.
-//
-// `nonce` NAMES THIS REQUEST INSTANCE. The answer echoes the request body it answers, so a request is
-// answered only by an answer to this body; two requests for one (node, attempt key) are told apart by
-// their nonce (the belt passes the slot generation of the launch it just admitted).
 type AttemptSystemUnitStartRequest {
   node_id: String
   attempt_key: String
@@ -239,16 +189,6 @@ type AttemptSystemUnitStartDerivation
   = AttemptSystemUnitStartDerived { facts: AttemptSystemUnitStartFacts }
   | AttemptSystemUnitStartUnderivable { reason: String }
 
-// The node id and attempt key become path segments (worktree, attempt state, exit record) and the unit
-// name, so each must be one safe segment (std.types path_segment_is_safe) and then inhabit
-// SystemdUnitName before anything is derived. Path-safe
-// still admits characters systemd.unit(5) refuses (space, `@`); those refuse here as underivable.
-// THE UNIT IS NAMED BY THE ONE ORDINAL THE REQUEST CARRIES (roadmap_session_placement session_unit, #16376's
-// one naming rule): ordinal 0 is the first run's byte-identical base name, a resume (ordinal >= 1) that run's
-// ordinal-bearing name, so the drain starts the SAME unit its placement record references. The stop hook's role
-// comes from that same ordinal (roadmap_attempt_exit_spool attempt_worker_role_of), so a resume records its end
-// under its own role. An ordinal no worker invocation has (below 0) refuses.
-// The worker is the harness provider's: its working directory is that provider's pane directory.
 fn attempt_system_unit_start_facts_for_request(instance: HostDashboardInstance, request: AttemptSystemUnitStartRequest) -> AttemptSystemUnitStartDerivation {
   if !path_segment_is_safe(raw: request.node_id) || !path_segment_is_safe(raw: request.attempt_key) {
     AttemptSystemUnitStartUnderivable { reason: "node id or attempt key is not one safe path segment" }
@@ -299,12 +239,6 @@ fn attempt_system_unit_start_facts_for_request(instance: HostDashboardInstance, 
   }
 }
 
-// THE START REQUEST'S ORDINAL COMES FROM THE PLAN'S OWN UNIT, read back with the placement authority's
-// round-trip (roadmap_session_placement session_reference_ordinal, #16376's one naming rule). The plan's unit
-// is built by the exit authority (roadmap_dispatch_actuator attempt_exit_unit_for_role), so it is always a
-// member of THIS attempt's name family and reads back its ordinal; a unit that does not round-trip is foreign
-// and is refused fail-closed rather than clamped to the base name (a clamp would silently rename a resume to
-// the first run -- the very defect this closes).
 type AttemptSystemUnitStartRequestDerivation
   = AttemptSystemUnitStartRequestReady { request: AttemptSystemUnitStartRequest }
   | AttemptSystemUnitStartRequestForeignUnit { detail: String }
@@ -353,12 +287,6 @@ fn attempt_system_unit_user_property(user: NonEmptyStr) -> SystemdRunProperty {
   NamedUnitSetting { property: User, value: user }
 }
 
-// SLICE PLACEMENT IS THIS ROW, not a wrap-prefix default. The user-manager start prepended
-// Slice=gunbc-user-work.slice inside user_work_run_properties; system-manager units cannot join
-// a user slice, and putting them in gunbc-roadmap.slice is a budget decision still with the
-// operator. This row is the one place that decision lands. MemorySwapMax comes from the
-// deployment-wide swap-zero (gunbc.live_deploy.slice_bounds live_deploy_slice_memory_swap_max),
-// not a literal 0 and not the user-work wrap's copy of the same zero.
 type AttemptWorkerSlice {
   unit: NonEmptyStr
 }
@@ -389,14 +317,6 @@ fn attempt_system_unit_properties(instance: HostDashboardInstance, plan: Dispatc
   )
 }
 
-// REVIEWER AND OBLIGATION UNITS SPELL PROPERTIES AS `-p NAME=VALUE` (two argv words), and the launcher
-// rebuilds this property from plan.exit_hook in the same form. The 2026-10-14 lab artifact (bright-moth-475;
-// same class as 2026-10-13) -- ExecStopPost stored as `$${INVOCATION_ID}`, an inbox directory still
-// spelling `${` -- was read then as the single-word `--property=` spelling escaping `$`. The doubled `$` is
-// the manager's own serialization of every transient unit (/run/systemd/transient), under either spelling,
-// and what turned it into a literal name was a daemon-reload while the unit ran (reproduced 2026-12-04;
-// extdeps.systemd.service_exec exec_stop_operand_command_line_full_privileges). The hook no longer asks the
-// manager to substitute anything, so neither spelling can produce that name now.
 fn attempt_system_unit_systemd_run_command(instance: HostDashboardInstance, plan: DispatchWorkerUnitPlan, granted: Kibibyte, user: NonEmptyStr) -> SystemdRunCommandReading {
   attempt_system_unit_systemd_run_command_of(
     unit: plan.unit,
@@ -407,23 +327,23 @@ fn attempt_system_unit_systemd_run_command(instance: HostDashboardInstance, plan
   )
 }
 
-// WHICH MANAGER THIS LAUNCHER RUNS ITS UNITS ON, in the vocabulary a placement record carries
-// (gunbc.roadmap.roadmap_attempt_occurrence UnitLaunchManagerRoute). It is read from this module rather than
-// asserted beside the record: the command rendered above is systemd-run WITHOUT `--user`
-// (attempt_system_unit_systemd_run_command_of), and this module's own refusal carrier spells it --
-// "systemd-run system transient refused". The belt records THIS row on the placement record before the
-// launch (gunbc.roadmap.roadmap_belt_actuate -> gunbc.roadmap.roadmap_session_placement
-// session_placement_record_write), so the record cannot drift from how the unit is actually launched.
-// RETIRE THIS ROW when the launch answer itself carries the route it ran on: the record would then copy the
-// fact out of the launch rather than beside it, which is the same move as recording the InvocationID and
-// boot id after the launch (roadmap_session_placement, follow-up).
 data attempt_system_unit_launch_manager_route: UnitLaunchManagerRoute = UnitRunOnSystemManager
 
-// THE WORKER'S ENVIRONMENT, derived here like every other privileged fact: its git trust in its own worktree
-// (gunbc.roadmap.dispatch_worker_unit_confinement dispatch_worker_git_trust_environment). Each setting is one
-// --setenv.
 fn attempt_system_unit_worker_environment(instance: HostDashboardInstance, plan: DispatchWorkerUnitPlan) -> List<SystemdSetenvBinding> {
-  map(dispatch_worker_git_trust_environment(instance: instance, attempt_worktree: plan.attempt_worktree), g => SystemdSetenvBinding { name: g.name, value: g.value })
+  concat(
+    map(dispatch_worker_git_trust_environment(instance: instance, attempt_worktree: plan.attempt_worktree), g => SystemdSetenvBinding { name: g.name, value: g.value }),
+    attempt_system_unit_lab_worker_session_environment(instance: instance),
+  )
+}
+
+data attempt_system_unit_lab_worker_uid: Int = 1000
+
+fn attempt_system_unit_lab_worker_session_environment(instance: HostDashboardInstance) -> List<SystemdSetenvBinding> {
+  if (instance.instance_id as String) == (srv1_dashboard_lab_id as String) {
+    user_session_unit_setenv(runtime_dir: user_session_runtime_dir(uid: attempt_system_unit_lab_worker_uid))
+  } else {
+    []
+  }
 }
 
 fn attempt_system_unit_systemd_run_command_of(
@@ -444,9 +364,6 @@ fn attempt_system_unit_systemd_run_command_of(
   )
 }
 
-// THE START VERB IS A CLOSED TYPE, not a free string compared at root. Each arm has one wire
-// spelling; encode matches the arm, decode parses the spelling, and an unknown tag is a typed
-// refusal (review 80394).
 type AttemptSystemUnitStartVerb
   = StartDetached
   | StartAndWait
@@ -497,9 +414,6 @@ fn attempt_system_unit_argv_unencodable(argv: List<String>) -> AttemptSystemUnit
   }
 }
 
-// THE ARGV FIELD IS ONE LINE OF JSON: an array of strings. The body is one field per line, so a word may not
-// carry a raw newline; JSON escapes every control character, so any word (a multi-line brief included) survives
-// encode then decode exactly, and no word is a refusal.
 fn attempt_system_unit_argv_field_encode(argv: List<String>) -> String {
   serialize_json(v: json_array(elements: map(argv, w => json_string(s: w))))
 }
@@ -543,10 +457,6 @@ type AttemptSystemUnitOrdinalField
   = AttemptSystemUnitOrdinalFieldOk { ordinal: Int }
   | AttemptSystemUnitOrdinalFieldMalformed { reason: String }
 
-// THE SEVENTH FIELD: the resume ordinal, #16376's one ordinal routed on the wire. Absent (a first-run body,
-// whose seventh line this and every older build never emitted) and the empty line both read as ordinal 0 --
-// byte-for-byte the first run, so an in-flight record an old build wrote still decodes. A present, non-empty
-// line must be a non-negative integer; anything else is malformed, never clamped.
 fn attempt_system_unit_ordinal_field_decode(line: String?) -> AttemptSystemUnitOrdinalField {
   match line {
     Absent => AttemptSystemUnitOrdinalFieldOk { ordinal: 0 }
@@ -574,11 +484,6 @@ fn attempt_system_unit_encode_start(verb: AttemptSystemUnitStartVerb, request: A
       if !path_segment_is_safe(raw: request.nonce) {
         AttemptSystemUnitStartUnencodable { cause: AttemptSystemUnitNonceUnsafe }
       } else {
-      // THE RESUME ORDINAL IS A SEVENTH FIELD, EMITTED ONLY WHEN NON-ZERO, so a first-run body (ordinal 0)
-      // stays BYTE-IDENTICAL to what every old build wrote -- its entry, claimed and answer records still
-      // read, and a body an old requester wrote still decodes (an absent seventh line reads as ordinal 0).
-      // A resume carries its ordinal here so the drain can derive BOTH the ordinal-bearing entry name it was
-      // claimed under AND the ordinal-bearing unit to start, from one field.
       let fields = [
         attempt_system_unit_start_verb_wire(verb: verb),
         request.node_id,
@@ -602,8 +507,6 @@ type AttemptSystemUnitStartRequestDecode
   | AttemptSystemUnitStartRequestMalformed { reason: String }
   | AttemptSystemUnitStartVerbUnknown { tag: String }
 
-// EXACTLY the request's fields, in order, after the verb line. A body with any further non-empty line
-// (the earlier wide format carried user, paths and an exit hook) is malformed, never partly read.
 fn attempt_system_unit_start_request_decode(lines: List<String>) -> AttemptSystemUnitStartRequestDecode {
   match lines.first() {
     Absent => AttemptSystemUnitStartRequestMalformed { reason: "pending request is empty" }
@@ -683,8 +586,6 @@ fn attempt_system_unit_launch_named_argument(instance_root: String) -> NamedArgu
   }
 }
 
-// THE LAUNCHER ARGV IS A TYPED READING (review 80423). A refused named argument used to collapse
-// to [] then `/usr/bin/false`, so every future empty path was the same untyped degradation.
 type AttemptSystemUnitLaunchArgv
   = AttemptSystemUnitLaunchArgvReady { argv: List<String> }
   | AttemptSystemUnitLaunchArgvRefused { cause: NamedArgumentAdmission }
@@ -876,12 +777,6 @@ fn attempt_system_unit_claimed_kind_is_directory(path: String) -> Bool {
   }
 }
 
-// AN ENTRY LEAVES requests/ ON EVERY OUTCOME OF THE CLAIM BUT TWO, and those two are the stall arms (the
-// `.path` unit is a level on requests/, so an entry the drain leaves there starts it again at once). Moved
-// (symlink, not a directory, directory): the request is out, and what is wrong with it is answered.
-// Rename failed with the source ABSENT: another pass already took it (AlreadyClaimed), also out. Rename failed
-// with the source still PRESENT, or its presence unestablishable: Unmovable, which the drain's verdict counts.
-// The name guard refuses only names a directory listing cannot return, and reports them unmovable too.
 fn attempt_system_unit_claim_entry(instance_root: String, entry: String) -> AttemptSystemUnitClaim {
   let store = spool_open(kind: SpoolAttemptUnit, instance_root: instance_root)
   match spool_entry_key_of_name(kind: SpoolAttemptUnit, name: entry) {
@@ -913,11 +808,6 @@ fn attempt_system_unit_claimed_entry(store: SpoolStore, key: SpoolEntryKey, entr
   }
 }
 
-// AN ANSWER IS BOUND TO THE REQUEST IT ANSWERS: it opens with the request body the root side read, then U+001E,
-// then the verdict. answers/<entry> is keyed by node and attempt key only and root-owned, so it outlives the
-// request; without the echo a later request for the same key reads the earlier run's answer. An answer written
-// before any body was read (a claim that failed, an unreadable body) echoes nothing and so matches no request:
-// the requester sees it as not yet answered, never as this request's outcome.
 data attempt_system_unit_answer_body_separator: String = "\u{1e}"
 
 fn attempt_system_unit_encode_answer(body: String, answer: AttemptSystemUnitAnswer) -> String {
@@ -992,10 +882,6 @@ fn attempt_system_unit_read_answer(instance_root: String, entry: String, request
   )
 }
 
-// ONE READ OF answers/<entry>, no wait: the root side answers when the spool's path unit starts it,
-// on its own clock. An answer present at this read is the outcome; a missing answer is neither a
-// failure nor a start, it is a request that is written and not yet answered (Pending), resolved by
-// the answer channel and the settlement pass. Nothing here mints Started.
 fn attempt_system_unit_harness_start_from_observation(
   entry: String,
   reading: AttemptSystemUnitAnswerRead,
@@ -1028,9 +914,6 @@ fn attempt_system_unit_instance_for_root(instance_root: String) -> HostDashboard
   }
 }
 
-// THE IN-FLIGHT OBSERVATION: every active/activating gunbc-attempt-* system transient on the HOST (all instances
-// share the slice), each with the MemoryMax systemd reports for it. An unreadable or unlimited cap is
-// InFlightCapUnknown, which the decision refuses on.
 fn attempt_system_unit_in_flight_caps() -> List<InFlightAttemptCap> {
   let listed = systemd.Systemctl.ListUnits(pattern: "gunbc-attempt-*.service" as NonEmptyStr, unit_type: "service", state: "active,activating,deactivating,reloading")
   if !listed.success {
@@ -1134,9 +1017,6 @@ fn attempt_system_unit_run_admitted_start(
   }
 }
 
-// A REFUSED REQUEST IS AN ANSWERED REQUEST. The drain's job is that every request leaves requests/ with an
-// answer; a refusal (malformed body, unknown verb, a start that failed) is that job done, so it must not turn the
-// drain unit red. Only a request whose answer could not be written is the drain failing at its job.
 type AttemptUnitHandled
   = AttemptUnitAnswered { refusal: String? }
   | AttemptUnitAnswerUnwritten { reason: String }
@@ -1173,9 +1053,6 @@ fn attempt_system_unit_process_claimed(instance: HostDashboardInstance, entry: S
         if attempt_system_unit_request_entry_name(node_id: request.node_id, attempt_key: request.attempt_key, ordinal: request.ordinal) != entry {
           attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: content, why: "request body identity does not match the entry name")
         } else {
-          // P5, THE WORK GATE AT THE START, asked after the claim and the identity check and before anything is
-          // started. The entry is already in the claimed stage, so a withheld request is answered refused and can
-          // never start later. Under Paused only the order's attempt, ordinal 0, with the order unexpired passes.
           match work_gate_for_instance(instance: instance, work: WorkerUnitStart { node_id: request.node_id as NonEmptyStr, attempt_key: request.attempt_key as NonEmptyStr, ordinal: request.ordinal }) {
             WorkWithheldBy { withheld } =>
               attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: content, why: work_withheld_text(w: withheld))
@@ -1212,16 +1089,6 @@ fn attempt_system_unit_handle_claimed(
   }
 }
 
-// THE DRAIN PASS AND ITS LINE STOP (gunbc.design_argument::fail_closed; the record is gunbc.roadmap.spool_stall's, shared with the
-// exit spool). A pass that retired nothing from requests/ and left at least one entry it could not move stalls:
-// it writes the stall record into `stalled/`, and the drain service is skipped by
-// `ConditionDirectoryNotEmpty=!stalled` until attempt_unit_stall_release_cli clears it. A pass that retired
-// something and left another behind does not stall; it exits failed, and the next pass (the level re-fires)
-// either retires the rest or stalls on exactly them.
-//
-// NO drain.lock: two passes never overlap because systemd never runs one service unit twice at once (a
-// path-triggered activation while the oneshot is active waits for it). That is the whole exclusion; the
-// claim-by-rename is what makes a repeated pass harmless, not what serialises passes.
 type AttemptUnitDrainPass {
   exit: ProcessExit
   retired: Int
@@ -1237,9 +1104,6 @@ fn attempt_unit_stall_verdict(pass: AttemptUnitDrainPass) -> AttemptUnitStallVer
   if pass.retired == 0 && count(pass.unmovable) > 0 { AttemptUnitStalled { unmovable: pass.unmovable } } else { AttemptUnitNotStalled }
 }
 
-// THE PASS IS DERIVED FROM ONE OUTCOME PER ENTRY, never accumulated: each spool entry is mapped to what became
-// of it, and the counts, the first failure and the unmovable list are read off that list in one pass each, so
-// no step copies a growing list (gunbc.design_argument::how_to_work, a copied accumulator is always fixed).
 type AttemptUnitEntryOutcome
   = AttemptUnitEntrySkipped
   | AttemptUnitEntryWaiting { entry: String }
@@ -1308,8 +1172,6 @@ fn attempt_unit_outcome_unmovable(outcome: AttemptUnitEntryOutcome) -> List<Spoo
   }
 }
 
-// `refused` counts the retired requests whose answer is a refusal: reported, never an exit failure. The exit is
-// the FIRST failure in entry order, kept past later refusals.
 fn attempt_unit_pass_of(outcomes: List<AttemptUnitEntryOutcome>) -> AttemptUnitDrainPass {
   AttemptUnitDrainPass {
     exit: attempt_unit_first_failure(failures: flat_map(outcomes, o => attempt_unit_outcome_failure(outcome: o))),
@@ -1319,12 +1181,6 @@ fn attempt_unit_pass_of(outcomes: List<AttemptUnitEntryOutcome>) -> AttemptUnitD
   }
 }
 
-// A REQUEST THE SLICE'S BYTE BOUND CANNOT ADMIT YET WAITS UNCLAIMED in requests/: not a failure, not unmovable, not
-// retired, never launched (gunbc.roadmap.attempt_worker_byte_admission). Only a bound that says Waits defers; an
-// unreadable in-flight cap falls through to the claim, where attempt_system_unit_cli_start refuses it fail-closed.
-//
-// P4: UNDER THE HOLD NOTHING WAITS. A paused instance never defers: every request is claimed and reaches the gate
-// at P5, so one that does not fit is refused then, not started later when memory frees with nobody deciding.
 fn attempt_unit_entry_outcome(instance_root: String, instance: HostDashboardInstance?, entry: String) -> AttemptUnitEntryOutcome {
   if attempt_system_unit_instance_is_paused(instance: instance) {
     attempt_unit_entry_outcome_claimed(instance_root: instance_root, instance: instance, entry: entry)
@@ -1335,10 +1191,6 @@ fn attempt_unit_entry_outcome(instance_root: String, instance: HostDashboardInst
   }
 }
 
-// DEFER = MOVE OUT OF THE WATCHED pending stage into the queue's parked stage (RoleDeferred), the same no-replace
-// rename as the claim (gunbc.spool_queue spool_queue_defer). A move that fails with the entry still pending is
-// Unmovable, the stall arm: the entry would re-fire the path unit. An entry the queue no longer finds pending was
-// taken by another pass, so there is nothing left to wait for.
 fn attempt_system_unit_defer_entry(instance_root: String, entry: String) -> AttemptUnitEntryOutcome {
   match spool_entry_key_of_name(kind: SpoolAttemptUnit, name: entry) {
     SpoolKeyRefused { detail: _ } => AttemptUnitEntryUnmovable { entry: entry, step: SpoolStallClaim, cause: "request entry name is not a spool entry key of the attempt-unit spool" }
@@ -1354,11 +1206,6 @@ fn attempt_system_unit_defer_entry(instance_root: String, entry: String) -> Atte
   }
 }
 
-// REQUEUE AT THE START OF EVERY PASS, in the sorted listing order (the order the drain itself processes the pending
-// stage in): parked entries are moved back one by one in that order (gunbc.spool_queue spool_queue_undefer), so defer
-// and requeue preserve it. The admission decision then runs again on each, so one that still does not fit is
-// deferred again. An entry that cannot be moved back, and a parked listing that cannot be read, are both outcomes
-// of the pass, never an empty list.
 fn attempt_system_unit_requeue_deferred(instance_root: String) -> List<AttemptUnitEntryOutcome> {
   let store = spool_open(kind: SpoolAttemptUnit, instance_root: instance_root)
   match spool_queue_list(store: store, role: RoleDeferred) {
@@ -1398,13 +1245,11 @@ fn attempt_unit_entry_outcome_claimed(instance_root: String, instance: HostDashb
   }
 }
 
-// THE HOLD AS ROOT READS IT: the instance's compiled spawn mode. An instance root that names no declared instance
-// is not paused here; its requests are refused by name at the claim (attempt_system_unit_handle_claimed).
 fn attempt_system_unit_instance_is_paused(instance: HostDashboardInstance?) -> Bool {
   match instance {
     Absent => false
     Present { value: inst } =>
-      match inst.belt_spawn_mode {
+      match dashboard_instance_spawn_mode(instance: inst) {
         Paused => true
         ManualReady => false
         AutomaticReady => false
@@ -1412,8 +1257,6 @@ fn attempt_system_unit_instance_is_paused(instance: HostDashboardInstance?) -> B
   }
 }
 
-// P4, BEFORE THE REQUEUE: under the hold a deferred request stays in its unwatched parked stage. Moving it back to the
-// watched stage would put it in front of the gate as if newly asked; it waits for a separate reviewed disposition.
 fn attempt_system_unit_drain_pass(instance_root: String) -> AttemptUnitDrainPass {
   let instance = attempt_system_unit_instance_for_root(instance_root: instance_root)
   let still_deferred = if attempt_system_unit_instance_is_paused(instance: instance) { [] as List<AttemptUnitEntryOutcome> } else { attempt_system_unit_requeue_deferred(instance_root: instance_root) }
@@ -1428,8 +1271,6 @@ fn attempt_system_unit_drain_pass(instance_root: String) -> AttemptUnitDrainPass
   }
 }
 
-// A stall record that cannot be written is its own failure: the line cannot be stopped, so the loop is not
-// contained and the operator must be told.
 fn attempt_unit_stall_failure(instance_root: String, pass: AttemptUnitDrainPass) -> ProcessExit {
   match attempt_unit_stall_verdict(pass: pass) {
     AttemptUnitNotStalled => pass.exit

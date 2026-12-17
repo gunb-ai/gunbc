@@ -21,25 +21,6 @@ import extdeps.languages.json.parse {
   JsonString,
 }
 
-// THE EXACT WORK CONTRACT, FIRST SLICE (roadmap row compute-exact-work-contract). A request names
-// the exact tree it applies to, the operation, and the toolchain that will serve it; the answer is
-// one of five endings and never a sixth. This module is pure: it decides identity and shape. The
-// provider that runs work lives beside it (gunbc.compute.work_provider_local) and is one of N.
-//
-// WHY THIS EXISTS NOW: a roadmap worker's only tool is `timeout N /bin/sh -c` in its worktree, so
-// every worker that wants to check its work runs its own cargo build and its own gunbc compile into
-// its own target directory, and verify runs them again. One identity per (tree, operation,
-// toolchain) is what lets two callers share one build and lets a host cap how many cold builds it
-// carries; the identity is content, so a branch name or a working directory can never be a subject.
-
-// A SUBJECT IS THE SHA-256 OF AN EXACT SOURCE CONTENT MANIFEST, never a commit, branch, path or git
-// tree oid. It is a typed digest, not text, so the materialization store's digest rule applies to it
-// (std.materialization_provider identity_component_persistent_standing). A clean git tree and a dirty
-// worker worktree are two ADAPTERS that capture the same manifest from a directory
-// (gunbc.compute.work_provider_local compute_source_digest), so equal
-// bytes under equal declared roots are the same work however they were held. WHERE the bytes came
-// from is provenance: kept beside the identity for the outcome document and the belt's readers, and
-// never read by the key (compute_work_subject_component reads `manifest` only).
 type SourceProvenance
   = GitTreeProvenance { tree: GitObjectId }
   | WorktreeProvenance { path: String }
@@ -49,11 +30,6 @@ type WorkSubject {
   provenance: SourceProvenance
 }
 
-// THE DECLARED TOOLCHAIN REQUIREMENT is what the request ASKS for; the WorkToolchainIdentity below is
-// what a host OBSERVED. They are two facts. Observation never rewrites the request: the only way to
-// hold both in one request is AdmittedToolchain, whose sole constructor refuses a mismatch. The two
-// fixture mints in admit_callers are test-only: they build fixtures whose requirement is stated beside
-// their observation, not requests; no production caller is admitted.
 type WorkToolchainRequirement {
   target_triple: NonEmptyStr
   rustc_release_prefix: NonEmptyStr
@@ -97,13 +73,6 @@ fn work_toolchain_admitted(requirement: WorkToolchainRequirement, observed: Work
   ]
   = AdmittedToolchain { requirement: requirement, observed: observed }
 
-// THE BUILD SLICE: which paths of a tree the seed's binaries are a function of. It is DERIVED from
-// gunbc.seed_build_inputs seed_build_input_members -- the one declaration of what builds the seed, which the
-// seed's own build-slice identity (GUNBC_BUILD_SLICE_IDENTITY) mirrors -- and never re-spelled here. A
-// directory member is a declared root and a file member a declared file; a probe member is admitted as a
-// file, which digests its bytes as well as its presence (a superset of what a probe reads, never less).
-// A BuildGunbcBinaries request is keyed on the manifest of THIS composition, not of work_declared_source: the
-// binary does not read dag/, so a dag-only change is the same build and attaches to it.
 fn work_build_slice_directory(m: ReadSetMember) -> List<NonEmptyStr> {
   match m {
     ReadSetDir { path } => [path as NonEmptyStr]
@@ -125,13 +94,6 @@ data work_build_slice_source: SourceComposition = DeclaredRootsComposition {
   file_paths: flat_map(seed_build_input_members, m => work_build_slice_file(m: m)),
 }
 
-// THE DECLARED SOURCE: which paths of a tree are the work's subject. A ROW, not a literal in either
-// adapter, so the clean-tree adapter and the dirty-worktree adapter cannot disagree about it and a
-// declared root is a fact of the identity (the roots are in the manifest body). It is dag/ and src/ PLUS
-// the whole build slice, so the build slice is a sub-composition of it: a dependent operation's key may
-// omit its build's key only because that build is a function of the operation's own subject
-// (compute_provide_dependent), and a slice member outside the declared source -- .cargo and rust-toolchain
-// were, before this derivation -- would be an input of the build the dependent's key does not name.
 data work_declared_source_roots: List<NonEmptyStr> = ["dag" as NonEmptyStr, "src" as NonEmptyStr]
 
 fn work_root_covers(root: NonEmptyStr, path: NonEmptyStr) -> Bool {
@@ -147,12 +109,6 @@ data work_declared_source: SourceComposition = DeclaredRootsComposition {
   file_paths: flat_map(seed_build_input_members, m => work_build_slice_file(m: m)),
 }
 
-// WHERE THE WORK IS DECLARED TO RUN. The target is a fact of the REQUEST, never a global: the fleet is
-// mixed (aarch64 and x86_64 hosts), so a constant target would refuse every request from the other
-// architecture. It is stated at every call site: a named triple (spelled through
-// extdeps.rust.target_triple by the caller that parses it), or TargetIsExecutingHost when the caller runs
-// the work on the host that is observing the toolchain (the target is then that host's own triple, and
-// only the release is a check). No arm is a default; a caller that states neither does not compile.
 type WorkTarget
   = TargetDeclared { triple: NonEmptyStr }
   | TargetIsExecutingHost
@@ -164,9 +120,6 @@ fn work_target_triple(target: WorkTarget, observed: WorkToolchainIdentity) -> No
   }
 }
 
-// `channel = "1.93.0"` in the subject's rust-toolchain.toml. A file absent from the subject, naming no
-// channel, or in a form the reader does not cover, yields a typed refusal CAUSE; it never defaults.
-// One function answers both, so the cause is carried from the one reading rather than re-derived.
 type WorkToolchainRequired
   = ToolchainRequired { requirement: WorkToolchainRequirement }
   | ToolchainRequirementRefused { cause: String }
@@ -192,27 +145,8 @@ fn cargo_profile_wire(p: CargoProfile) -> String {
   }
 }
 
-// THE BINARIES A COMPUTE BUILD MAY PRODUCE ARE A CLOSED SET. Each is a declared output of the build's
-// record with its own output id (std.materialization_provider compute_work_binary_output), so which
-// part is which binary is a variant, never a name recovered from a string; and a bin name that is not
-// one of these has no constructor, so it cannot reach a command line or a key.
-//
-// The claim-execution cutover (gunbc.plans.claim_execution_consolidation) deleted the `claim_batch`
-// binary: claims execute through the `gunbc test` route, which the compiler driver itself carries,
-// so the closed set is the driver alone.
-//
-// THE EMPTY PAYLOAD `{}` IS NOT OPTIONAL. A `type T = Foo` with a bare RHS and no `|`/payload is an
-// ALIAS (v1.compiler cli_run module_self_declared_names: "a coproduct alternates (`|`) or carries a
-// record payload (`{`); an alias does neither", and its corpus census found ZERO single-alternative
-// coproducts spelled bare). When #16872 narrowed this set from `GunbcDriver | ClaimBatchRunner` to the
-// driver alone, dropping the `|` silently turned it into an alias with no constructor behind it, so a
-// `match` on it reduced to nothing at RUNTIME (PatternMatchFailure) while still typechecking. The empty
-// record payload keeps it a real one-constructor coproduct, which is the shape the interpreter reduces
-// and the shape every other single-member closed set on main uses (cf. extdeps version types).
 type GunbcBinary = GunbcDriver {}
 
-// The single constructor as a member the families above can import. The `{}` builds the empty-payload
-// constructor value; the match arms below key on the bare constructor name `GunbcDriver`.
 data GunbcDriver: GunbcBinary = GunbcDriver {}
 
 fn gunbc_binary_name(b: GunbcBinary) -> NonEmptyStr {
@@ -221,35 +155,16 @@ fn gunbc_binary_name(b: GunbcBinary) -> NonEmptyStr {
   }
 }
 
-// THE CARGO PACKAGE THAT BUILDS EACH BINARY — the ONE authority for `-p <package>`, read by every site
-// that asks cargo to build a gunbc binary (the worker's build route in gunbc.compute.work_provider_local,
-// and the serving converge's native BuildServeBinary). It lives beside gunbc_binary_name because a binary
-// and the package that owns it are one fact about the same closed set: the `-p`/`--bin` pair a build
-// carries must agree, and two literals that must agree is exactly what drifted when the native build
-// named package "gunbc" (a package that does not exist) while the worker named "v1-compiler", so cargo
-// answered `package ID specification gunbc did not match any packages` (exit 101) on ken's serve build.
-// The package is a property of the binary, keyed on the SAME closed set, so a future binary may live in
-// another package without any call site restating a name.
 fn gunbc_cargo_package(b: GunbcBinary) -> NonEmptyStr {
   match b {
     GunbcDriver => "v1-compiler" as NonEmptyStr
   }
 }
 
-// Where cargo writes one binary under the target root for one profile.
 fn work_binary_declared_path(profile: CargoProfile, b: GunbcBinary) -> String {
   join([cargo_profile_wire(p: profile), "/", gunbc_binary_name(b: b) as String], "")
 }
 
-// The operations a worker may ask for. Each declares its outputs; a run whose declared output
-// is absent is WorkOutputMismatch, not success (compute-artifact-return-and-materialization's red).
-//
-// THE GATE SUBJECT IS AN OPERATION, NOT A SIDE DOOR. The required CI gate's subject step runs
-// `gunbc test <label>` for one row of gunbc.emitted_subject_build_gate::emitted_subject_build_rows;
-// naming it as an arm is what puts it under the SAME identity, grant, reservation, unit bound and
-// receipt as every other operation. Which labels exist is NOT decided here -- the gate module is the
-// authority and the remote adapter refuses anything it does not carry -- so this arm carries a typed
-// Label rather than a String the provider would have to re-adjudicate.
 type WorkOperation
   = BuildGunbcBinaries { profile: CargoProfile, bins: List<GunbcBinary> }
   | CompileEntry { entry: FilePath }
@@ -265,18 +180,11 @@ fn work_operation_kind(op: WorkOperation) -> String {
   }
 }
 
-// THE AFFECTED-SET WINDOW A CLAIM RUN READS. A claim that reads GUNBC_DIFF_WINDOW_PATH answers
-// relative to that window -- the same tree under a different target generation is a different
-// question -- so the window is a DECLARED INPUT of the run: its identity (the window's own derived
-// window_identity, gunbc.git_diff_change_window GitExactDiffWindow) is in the canonical text, and its
-// path is only where the unit finds the file, a location that keys nothing.
 type ClaimDiffWindow {
   identity: Fnv1a64Structural
   path: FilePath
 }
 
-// Canonical text of an operation: the identity's payload, so any argument that changes what runs
-// changes the identity, and nothing else does.
 fn work_operation_canonical(op: WorkOperation) -> String {
   match op {
     BuildGunbcBinaries { profile, bins } =>
@@ -289,22 +197,12 @@ fn work_operation_canonical(op: WorkOperation) -> String {
   }
 }
 
-// The binaries the default build produces: the compiler driver, which the compile and the claims
-// operations of the SAME subject consume (claims via its `gunbc test` route --
-// gunbc.plans.claim_execution_consolidation).
 data work_default_bins: List<GunbcBinary> = [GunbcDriver]
 
 fn work_default_build() -> WorkOperation {
   BuildGunbcBinaries { profile: CargoRelease, bins: work_default_bins }
 }
 
-// The outputs an operation declares, each relative to a named root: cargo writes binaries under the
-// TARGET root (cargo --target-dir), not under the checkout -- the first wet run declared them under the
-// checkout and reported a mismatch on a build that had succeeded, which is the mismatch arm doing its
-// job and the declaration being wrong. The provider now gives each IDENTITY its own target root
-// (under that identity's work_dir, not a host-wide shared one), so an identity's declared TargetRoot
-// outputs are bytes only that identity's build wrote. Checking operations declare none: their
-// result is the verdict.
 type WorkOutputRoot = CheckoutRoot | TargetRoot
 
 type DeclaredOutput {
@@ -318,34 +216,10 @@ fn work_declared_outputs(op: WorkOperation) -> List<DeclaredOutput> {
       map(bins, b => DeclaredOutput { root: TargetRoot, path: work_binary_declared_path(profile: profile, b: b) })
     CompileEntry { entry: _ } => []
     RunClaims { entry: _, functions: _, hermetic: _, window: _ } => []
-    // The gate subject declares NO output: the verdict is the run's exit and its memory receipt, not
-    // a file. A declared output that does not exist is WorkOutputMismatch, and there is no file whose
-    // absence should ever fake a gate failure.
     TestGateSubject { label: _ } => []
   }
 }
 
-// THE EXECUTION HALF OF THE IDENTITY: everything that can change what the same tree and operation
-// produce on a host, OBSERVED rather than spelled. Hidden fleet uniformity is not an identity axis
-// (ruling on gunbc#13072, item 4): two hosts with the same rustc release line can still target
-// different triples, run a different cargo, or interpret the operation through a different provider.
-//   rustc_verbose     -- `rustc -vV` whole: release, commit hash, LLVM version and host triple
-//   target_triple     -- the `host:` line of that output, the platform every built binary targets
-//   cargo_version     -- `cargo --version` of the cargo the build actually runs
-//   cache             -- the compiler cache that wraps rustc: the sccache release a provider observed, or
-//                        the explicit statement that no compiler cache wraps it (WorkCompilerCache)
-//   provider_revision -- the git tree of the compute provider's own source in the repository the
-//                        provider runs from, which decides how an operation becomes a command without
-//                        changing the subject tree: dag/gunbc/compute on a shared host, the whole
-//                        service tree on the restricted compile route (gunbc.compute.restricted_compile_serve)
-//   environment       -- the restricted compile route's build environment digest (unit files, bundle
-//                        manifest, service program, package versions, kernel and running systemd), and
-//                        absent on every other route, so adding it moved no other host's key
-//
-// THE PROVENANCE WALL. sole_constructor and admit_callers are enforced on the native route
-// (v2.compiler.infer infer_sole_constructor_diags and infer_caller_admission_diags) and on the
-// seed for the forms the seed covers. The provider's observation fold is the mint's production
-// caller. Seed residual: coproduct variants (f13) and parameter defaults (f19).
 type WorkToolchainIdentity sole_constructor {
   rustc_verbose: NonEmptyStr
   target_triple: NonEmptyStr
@@ -355,10 +229,6 @@ type WorkToolchainIdentity sole_constructor {
   environment: Sha256Digest?
 }
 
-// THE COMPILER CACHE IS A FACT WITH TWO ARMS, NEVER A MADE-UP VERSION. A route that runs rustc with no
-// cache wrapper says so as its own arm, and the key encodes the two arms under two different declared
-// input refs (std.materialization_provider compute_work_judgment_contract), so no sccache version text can
-// ever spell "no cache" and a no-cache result never attaches to a cached request.
 type WorkCompilerCache
   = CompilerCacheRelease { version: NonEmptyStr }
   | NoCompilerCache
@@ -385,9 +255,6 @@ fn work_toolchain_observed(
     environment: none,
   }
 
-// THE RESTRICTED COMPILE ROUTE'S MINT: no compiler cache, the whole service tree as the provider revision,
-// and the build environment digest read before the build. Its production caller is the route's own
-// toolchain decision; the witness mints a fixture through the same function.
 fn work_toolchain_observed_restricted(
   rustc_verbose: NonEmptyStr,
   target_triple: NonEmptyStr,
@@ -408,7 +275,6 @@ fn work_toolchain_observed_restricted(
     environment: Present { value: environment },
   }
 
-// The host triple a `rustc -vV` reports, read from its one `host: ` line; absent is a refusal.
 fn rustc_verbose_host_triple(verbose: String) -> String? {
   match verbose.split(sep: "\n") |> filter(l => starts_with(s: l, prefix: "host: ")) |> first() {
     Present { value: l } => Present { value: trim(s: l.replace(from: "host: ", to: "")) }
@@ -416,40 +282,17 @@ fn rustc_verbose_host_triple(verbose: String) -> String? {
   }
 }
 
-// THERE IS NO work_identity HERE ANY MORE. It was a second key for one computation -- a private
-// tagged hash beside std.materialization_provider's request_key -- and the identity of a compute
-// request is now that provider's derived key over the ComputeWorkRequest family
-// (gunbc.compute.work_provider_local compute_work_identity). This module keeps the work VOCABULARY;
-// the materialization contract owns the key.
-
-// One returned output: the declared path and the blob identity of its bytes (git's blob object id, a
-// content hash the same authority every subject already uses). WHERE the bytes are held is not a
-// field: it is a fact of one realization (the store's verified reading), and a location inside the
-// committed record would make the record differ by where it was stored.
 type WorkOutput {
   declared: String
   blob: String
 }
 
-// THE FIVE ENDINGS, and only five (compute-exact-work-contract's red control: a machine that killed
-// the work cannot render as the work having failed). Every arm carries the identity so a caller can
-// never attach a verdict to a different request.
-// A CANCELLATION CARRIES WHY, and the arm was a bare identity until a real run made the gap
-// visible. The only producer of this arm is a launch refused by the attempt gate -- somebody else
-// ended this attempt before it spawned -- and an ending of "cancelled" with no cause cannot be
-// told apart from any other cancellation by the caller who reads the document. The detail is in
-// the durable outcome for the same reason every other arm's is: the next reader of this identity
-// gets the same account the first caller got.
 type WorkOutcome
   = WorkSucceeded { identity: String, outputs: List<WorkOutput>, log_path: String }
   | WorkFailed { identity: String, exit_code: Int, log_path: String }
   | WorkRefusedByInfrastructure { identity: String, cause: WorkInfrastructureRefusal }
   | WorkCancelled { identity: String, detail: String }
   | WorkOutputMismatch { identity: String, detail: String }
-  // THE SEAT'S LEASE RAN OUT, which is not the command failing. A compute seat is a termed lease (gunbc.design_ruling
-  // compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29), and the term ends the work wherever it has got to:
-  // before the unit was submitted, at the unit's own start check, or by the manager stopping a running unit at its
-  // RuntimeMaxSec=. Each is its own stage, because a caller retrying the request needs to know whether any work ran.
   | WorkLeaseExpired { identity: String, stage: WorkLeaseExpiryStage, detail: String }
 
 type WorkLeaseExpiryStage
@@ -465,32 +308,6 @@ fn work_lease_expiry_stage_wire(s: WorkLeaseExpiryStage) -> String {
   }
 }
 
-// Infrastructure refusals are typed and counted, never a widen: a producer already holds the lease
-// (the caller attaches later, it does not start a second build), the host cannot back the memory
-// this class reserves, the checkout or the store could not be prepared, or a dependency of this
-// operation (the build the compile consumes) did not succeed.
-//
-// THE MEMORY ARMS CARRY Kibibyte, NOT Int FIELDS NAMED _kib. A unit in a field NAME on a bare Int
-// is the unit modeled twice -- once in the name and once in the " KiB" this module then renders --
-// and modeled nowhere the compiler can see. The producer already had it right
-// (gunbc.compute.host_capacity ComputeHostBelowFloor carries Kibibyte) and the provider was calling
-// kibibyte_count to STRIP the carrier on the way in, which is the tell (review 69624). The deleted
-// arm this replaced, HostAtColdBuildCap { in_flight, cap }, was a dimensionless COUNT, so Int was
-// right there and is not right here.
-//
-// THREE CAPACITY ARMS WHERE THERE USED TO BE ONE COUNT. HostAtColdBuildCap { in_flight, cap } is
-// DELETED, and its disposition is that the fact it reported -- this host is already carrying as
-// much as it may -- is now HostComputeCapacityFull, measured in the memory the pool actually
-// appropriates rather than in producers. The other two are facts the count could not express at
-// all and that a caller must not confuse with it: the machine's LIVE availability being below what
-// this class needs is somebody else's memory, not this pool's commitments, and an unreadable
-// ledger is a store repair. One arm for three remedies is the conflation gunbc.design_argument::fail_closed forbids.
-// A UNIT KILLED FOR MEMORY IS THE MACHINE ENDING THE WORK, NOT THE WORK FAILING, and it has its
-// own arm for the reason this vocabulary has five endings rather than one: rendering an OOM kill as
-// WorkFailed { exit_code: 137 } tells the caller to fix its code when the remedy is a larger
-// reservation. The arm is reached only when no larger reservation remains -- a grant below the
-// ceiling that is exceeded retries at the ceiling first (gunbc.compute.work_provider_local
-// compute_run_opened), and that retry is counted per class.
 type WorkInfrastructureRefusal
   = ProducerInFlight { lease_path: String }
   | HostComputeCapacityFull { wire: String }
@@ -502,47 +319,18 @@ type WorkInfrastructureRefusal
   | ToolchainUnobserved { detail: String }
   | DependencyNotSucceeded { dependency_identity: String, ending: String }
   | SubjectUnresolved { detail: String }
-  // A CLAIM REQUEST WHOSE SUBJECT THE ONE ROUTE CANNOT NAME. `gunbc test` admits an operand by
-  // `claim_identity_operand`; a work request whose module path or function name does not denote a claim of
-  // the claim universe is not a run with a smaller subject, it is a request that never denoted a claim at
-  // all. The refusal is reported HERE, where the request is, with the row and the reason -- the alternative
-  // was to let the child decide, which turned "we did not run what the key said" into an exit code.
   | ClaimRequestSubjectUnnameable { entry: String, function: String, reason: String }
   | ToolchainMismatchRefused { field: String, declared: String, observed: String }
   | UnitMemoryGrantExceeded { class: String, granted: Kibibyte, peak_upper: Kibibyte?, grant_was_ceiling: Bool }
   | UnitEndingUnclassifiable { exit_code: Int, cause: String }
-  // THE UNIT'S MANAGER SAID HOW IT ENDED, AND IT IS NOT AN ENDING THE ROUTE READS A RESULT FROM (a timeout, a signal, a
-  // wrapper's own failure). Both facts are the manager's -- its result word (systemd.exec(5) $SERVICE_RESULT) and the main
-  // process's end as an exit WITH its status or a signal -- so a killed process is never reported as an exit it did not have.
   | UnitEndedWithoutResult { result: String, process_end: String }
-  // A CLAIM MODULE THAT NEVER STARTED, because the module run before it in the same unit was killed at the unit's memory
-  // limit and that kill stopped the unit (gunbc.compute.restricted_compile_serve restricted_claim_run_outcomes). It names
-  // the killed module. It is not a verdict about this module: the module was never run, and a caller may ask again.
   | ClaimModuleNotRun { killed_entry: String }
   | UnitLaunchRefused { cause: SystemdRunOptionWordsRefusedCause }
-  // THE SEAT WAS NOT STARTED BECAUSE ITS OWN END COULD NOT BE MADE OBSERVABLE. The stop-hook arm of the
-  // unit's properties could not be rendered, and a seat started without one is a seat whose end no reading
-  // can ever show -- so the refusal is reported as itself, not folded into a systemd-run argument refusal
-  // that did not happen.
   | SeatStopObservationUnrenderable { detail: String }
-  // The seat's lease bound -- its start check, start and stop timeouts and runtime -- could not be rendered as unit
-  // settings, and a leased seat started without them is one the ledger may hand to another while it still runs.
   | SeatLeaseUnrenderable { detail: String }
-  // THE REQUEST NAMES ISOLATION NO REALIZATION OF THIS PROVIDER GIVES FOR ITS OPERATION. Refused before any lease or
-  // seat, and never produced under a weaker profile: `missing` is the guarantees the nearest realization lacks, and
-  // `reason` says why the realization that would give them does not serve this operation.
   | IsolationUnrealized { missing: String, reason: String }
-  // THE REQUEST'S ISOLATION PROFILE LISTS ONE GUARANTEE TWICE. A profile is a set carried as a list, so the repeat is an
-  // authoring defect rather than a second requirement; it is refused before any key is derived, never collapsed onto
-  // the profile that lists it once (product.fabric.isolation isolation_profile_canonicity).
   | IsolationRequirementDuplicated { guarantee: String }
-  // THE DEDICATED KERNEL WAS SELECTED AND DID NOT RUN THE WORK: its inputs could not be staged, the VMM could not open
-  // the kvm device or failed, or the guest wrote no result. It is the realization's failure, never the work's, so it
-  // is not WorkFailed; `readback` is the VM's own word (gunbc.compute.vm vm_readback_word, or `not-staged`).
   | DedicatedKernelRefused { readback: String, detail: String }
-  // THIS HOST SERVES ONLY THE RESTRICTED COMPILE ROUTE. Its general provider is closed: the build runs only through
-  // the root-owned unit (gunbc.compute.restricted_compile_serve), so a direct caller of the provider on such a host
-  // is refused before any checkout, lease, seat or store is touched.
   | ProviderClosedOnRestrictedHost { host: String }
 
 fn work_outcome_identity(o: WorkOutcome) -> String {
@@ -556,10 +344,6 @@ fn work_outcome_identity(o: WorkOutcome) -> String {
   }
 }
 
-// HOW A WORK OUTCOME ENDED, WITH ITS PAYLOAD DROPPED. It is the closed set the ending words were
-// always drawn from, typed once so a reader that stores an ending (the attempt slot's terminal
-// generation) decodes against the set rather than accepting any word. work_outcome_ending is its
-// spelling, and work_ending_decode is the inverse of that one spelling, not a second vocabulary.
 type WorkEnding
   = WorkEndedSucceeded
   | WorkEndedFailed
@@ -604,9 +388,6 @@ fn work_outcome_ending(o: WorkOutcome) -> String {
   work_ending_wire(e: work_outcome_ending_of(o: o))
 }
 
-// WHICH REFUSAL IT IS, AS ONE WORD ON THE OUTCOME DOCUMENT, so a reader can tell refusals apart without reading the
-// prose of work_refusal_detail. One word per variant; the out-of-memory word is named data because a reader
-// (gunbc.compute.remote_build_client remote_test_module_answer) compares it.
 data work_refusal_memory_grant_exceeded_word: NonEmptyStr = "memory-grant-exceeded"
 data work_refusal_claim_module_not_run_word: NonEmptyStr = "claim-module-not-run"
 
@@ -689,28 +470,38 @@ fn work_output_json(o: WorkOutput) -> JsonValue {
   ])
 }
 
-// The durable outcome document: what the store keeps beside the outputs and what the CLI prints.
 fn work_outcome_json(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> JsonValue {
+  work_outcome_json_with(o: o, subject_members: work_outcome_subject_members(subject: subject), op: op)
+}
+
+fn work_outcome_subject_members(subject: WorkSubject) -> List<JsonKeyValue> {
   let provenance = match subject.provenance {
     GitTreeProvenance { tree } => [json_kv(key: "subject_tree", value: json_string(s: git_object_id_wire_hex(oid: tree) as String))]
     WorktreeProvenance { path } => [json_kv(key: "subject_worktree", value: json_string(s: path))]
   }
-  work_outcome_json_with(o: o, subject_members: concat([json_kv(key: "subject_manifest", value: json_string(s: sha256_digest_wire_form(digest: subject.manifest) as String))], provenance), op: op)
+  concat([json_kv(key: "subject_manifest", value: json_string(s: sha256_digest_wire_form(digest: subject.manifest) as String))], provenance)
 }
 
-// A REFUSAL BEFORE ANY SUBJECT EXISTS has a document with no subject members: absence is stated by
-// absence, never by a placeholder manifest that could be mistaken for one.
 fn work_outcome_json_unresolved(o: WorkOutcome, op: WorkOperation) -> JsonValue {
   work_outcome_json_with(o: o, subject_members: [], op: op)
 }
 
 fn work_outcome_json_with(o: WorkOutcome, subject_members: List<JsonKeyValue>, op: WorkOperation) -> JsonValue {
+  work_outcome_json_with_extra(o: o, subject_members: subject_members, extra: [], op: op)
+}
+
+fn work_outcome_json_with_extra(
+  o: WorkOutcome,
+  subject_members: List<JsonKeyValue>,
+  extra: List<JsonKeyValue>,
+  op: WorkOperation,
+) -> JsonValue {
   let base = concat([
     json_kv(key: "ending", value: json_string(s: work_outcome_ending(o: o))),
     json_kv(key: "identity", value: json_string(s: work_outcome_identity(o: o))),
     json_kv(key: "operation", value: json_string(s: work_operation_canonical(op: op))),
   ], subject_members)
-  json_object(members: concat(base, match o {
+  json_object(members: concat(base, concat(extra, match o {
     WorkSucceeded { identity: _, outputs, log_path } => [
       json_kv(key: "outputs", value: json_array(elements: map(outputs, x => work_output_json(o: x)))),
       json_kv(key: "log_path", value: json_string(s: log_path)),
@@ -733,7 +524,7 @@ fn work_outcome_json_with(o: WorkOutcome, subject_members: List<JsonKeyValue>, o
       json_kv(key: "stage", value: json_string(s: work_lease_expiry_stage_wire(s: stage))),
       json_kv(key: "detail", value: json_string(s: detail)),
     ]
-  }))
+  })))
 }
 
 fn work_outcome_wire(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> String {
@@ -744,8 +535,6 @@ fn work_outcome_wire_unresolved(o: WorkOutcome, op: WorkOperation) -> String {
   serialize_json(v: work_outcome_json_unresolved(o: o, op: op))
 }
 
-// Reading a stored outcome back: what an attaching caller needs is the ending and the identity, and
-// a document that does not carry both is unreadable, never "no outcome".
 type StoredOutcomeRead
   = StoredOutcomeFound { ending: String, identity: String, document: String }
   | StoredOutcomeUnreadable { reason: String }
@@ -774,6 +563,232 @@ fn stored_outcome_decode(text: String) -> StoredOutcomeRead {
   }
 }
 
+type ProviderRefusalInvocationStanding
+  = RefusalEstablishesNeverInvoked
+  | RefusalReportsWorkRan { ended_as: String }
+  | RefusalLeavesInvocationUnestablished { reason: String }
+
+data work_refusal_never_invoked_words: List<String> = [
+  "producer-in-flight",
+  "checkout-unavailable",
+  "materialization-store-undeclared",
+  "toolchain-unobserved",
+  "dependency-not-succeeded",
+  "subject-unresolved",
+  "claim-subject-unnameable",
+  "toolchain-mismatch",
+  "unit-launch-refused",
+  "seat-stop-observation-unrenderable",
+  "seat-lease-unrenderable",
+  "isolation-unrealized",
+  "isolation-requirement-duplicated",
+  "provider-closed-on-restricted-host",
+]
+
+data work_refusal_ambiguous_invocation_words: List<String> = [
+  "host-capacity-full",
+  "host-below-memory-floor",
+  "capacity-ledger-unavailable",
+  "dedicated-kernel-refused",
+]
+
+fn work_refusal_establishes_never_invoked(word: String) -> Bool {
+  count(filter(work_refusal_never_invoked_words, w => w == word)) > 0
+    || word == work_refusal_claim_module_not_run_word as String
+}
+
+fn work_refusal_ambiguously_follows_execution(word: String) -> Bool {
+  count(filter(work_refusal_ambiguous_invocation_words, w => w == word)) > 0
+}
+
+data work_invocation_phase_member_key: String = "invocation_phase"
+data work_invocation_phase_ran_word: String = "attempt-ran"
+data work_invocation_phase_before_word: String = "before-invocation"
+data work_attempt_ended_as_member_key: String = "attempt_ended_as"
+
+type WorkInvocationPhase
+  = PhaseNotStated
+  | PhaseBeforeInvocation
+  | PhaseAttemptRan { ended_as: String }
+  | PhaseUnreadable { reason: String }
+
+fn work_invocation_phase_decode(doc: JsonValue) -> WorkInvocationPhase {
+  match json_object_unique_member(v: doc, key: work_invocation_phase_member_key) {
+    JsonMemberAbsent => PhaseNotStated
+    JsonMemberDuplicated =>
+      PhaseUnreadable { reason: "the outcome document carries its `invocation_phase` member more than once" }
+    JsonMemberNotAnObject => PhaseUnreadable { reason: "the outcome document is not a JSON object" }
+    JsonMemberFound { value } =>
+      match value {
+        JsonString { value: word } =>
+          if word == work_invocation_phase_before_word {
+            PhaseBeforeInvocation
+          } else if word == work_invocation_phase_ran_word {
+            match json_object_unique_member(v: doc, key: work_attempt_ended_as_member_key) {
+              JsonMemberFound { value: ended } =>
+                match ended {
+                  JsonString { value: text } =>
+                    if text == "" {
+                      PhaseUnreadable { reason: "the outcome document says the attempt ran but names an empty `attempt_ended_as`" }
+                    } else {
+                      PhaseAttemptRan { ended_as: text }
+                    }
+                  _ => PhaseUnreadable { reason: "the outcome document says the attempt ran but its `attempt_ended_as` is not a string" }
+                }
+              JsonMemberAbsent =>
+                PhaseUnreadable { reason: "the outcome document says the attempt ran but carries no `attempt_ended_as`" }
+              JsonMemberDuplicated =>
+                PhaseUnreadable { reason: "the outcome document says the attempt ran with `attempt_ended_as` duplicated" }
+              JsonMemberNotAnObject => PhaseUnreadable { reason: "the outcome document is not a JSON object" }
+            }
+          } else {
+            PhaseUnreadable { reason: join(["the outcome document names invocation phase ", word, ", which this vocabulary does not read"], "") }
+          }
+        _ => PhaseUnreadable { reason: "the outcome document's `invocation_phase` member is not a string" }
+      }
+  }
+}
+
+fn work_refusal_invocation_standing(word: String, phase: WorkInvocationPhase) -> ProviderRefusalInvocationStanding {
+  match phase {
+    PhaseAttemptRan { ended_as } => RefusalReportsWorkRan { ended_as: ended_as }
+    PhaseBeforeInvocation => RefusalEstablishesNeverInvoked
+    PhaseNotStated =>
+      if work_refusal_establishes_never_invoked(word: word) {
+        RefusalEstablishesNeverInvoked
+      } else if work_refusal_ambiguously_follows_execution(word: word) {
+        RefusalLeavesInvocationUnestablished {
+          reason: join([word, " is a refusal the provider emits both before and after execution, and this outcome states no invocation phase"], ""),
+        }
+      } else {
+        RefusalLeavesInvocationUnestablished {
+          reason: join(["the refusal kind ", word, " is not one this vocabulary reads as preceding the operation's turn"], ""),
+        }
+      }
+    PhaseUnreadable { reason } => RefusalLeavesInvocationUnestablished { reason: reason }
+  }
+}
+
+type ProviderRefusalObservation
+  = ProviderRefusalReported { kind: String, detail: String, standing: ProviderRefusalInvocationStanding }
+  | ProviderRefusalNotReported
+  | ProviderRefusalUnreadable { reason: String }
+
+fn provider_refusal_observation(document: String) -> ProviderRefusalObservation {
+  match parse_json_document(s: document) {
+    JsonDocumentUnreadable { gap } =>
+      ProviderRefusalUnreadable { reason: join(["the outcome document is not readable as JSON: ", json_document_gap_text(gap: gap)], "") }
+    JsonDocumentParsed { value: doc } =>
+      match json_object_unique_member(v: doc, key: "refusal") {
+        JsonMemberAbsent => ProviderRefusalNotReported
+        JsonMemberDuplicated => ProviderRefusalUnreadable { reason: "the outcome document carries its `refusal` member more than once" }
+        JsonMemberNotAnObject => ProviderRefusalUnreadable { reason: "the outcome document is not a JSON object" }
+        JsonMemberFound { value } =>
+          match value {
+            JsonString { value: kind } =>
+              if kind == "" {
+                ProviderRefusalUnreadable { reason: "the outcome document names an empty refusal kind" }
+              } else {
+                match json_object_unique_member(v: doc, key: "cause") {
+                  JsonMemberFound { value: cause } =>
+                    match cause {
+                      JsonString { value: detail } =>
+                        ProviderRefusalReported {
+                          kind: kind,
+                          detail: detail,
+                          standing: work_refusal_invocation_standing(word: kind, phase: work_invocation_phase_decode(doc: doc)),
+                        }
+                      _ => ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " but its `cause` is not a string"], "") }
+                    }
+                  JsonMemberAbsent =>
+                    ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " but carries no `cause`"], "") }
+                  JsonMemberDuplicated =>
+                    ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " with its `cause` member duplicated"], "") }
+                  JsonMemberNotAnObject => ProviderRefusalUnreadable { reason: "the outcome document is not a JSON object" }
+                }
+              }
+            _ => ProviderRefusalUnreadable { reason: "the outcome document's `refusal` member is not a string" }
+          }
+      }
+  }
+}
+
+fn provider_refusal_establishes_never_invoked(observation: ProviderRefusalObservation) -> Bool {
+  match observation {
+    ProviderRefusalReported { kind: _, detail: _, standing } =>
+      match standing {
+        RefusalEstablishesNeverInvoked => true
+        RefusalReportsWorkRan { ended_as: _ } => false
+        RefusalLeavesInvocationUnestablished { reason: _ } => false
+      }
+    ProviderRefusalNotReported => false
+    ProviderRefusalUnreadable { reason: _ } => false
+  }
+}
+
+fn provider_refusal_reports_work_ran(observation: ProviderRefusalObservation) -> String? {
+  match observation {
+    ProviderRefusalReported { kind: _, detail: _, standing } =>
+      match standing {
+        RefusalReportsWorkRan { ended_as } => Present { value: ended_as }
+        RefusalEstablishesNeverInvoked => none
+        RefusalLeavesInvocationUnestablished { reason: _ } => none
+      }
+    ProviderRefusalNotReported => none
+    ProviderRefusalUnreadable { reason: _ } => none
+  }
+}
+
+fn work_outcome_json_refused_after_run(
+  o: WorkOutcome,
+  subject: WorkSubject,
+  op: WorkOperation,
+  ended_as: String,
+  log_path: String,
+) -> JsonValue {
+  work_outcome_json_with_extra(
+    o: o,
+    subject_members: work_outcome_subject_members(subject: subject),
+    extra: concat([
+      json_kv(key: work_invocation_phase_member_key, value: json_string(s: work_invocation_phase_ran_word)),
+      json_kv(key: work_attempt_ended_as_member_key, value: json_string(s: ended_as)),
+    ], if log_path == "" { [] } else { [json_kv(key: "log_path", value: json_string(s: log_path))] }),
+    op: op,
+  )
+}
+
+fn work_outcome_wire_refused_after_run(
+  o: WorkOutcome,
+  subject: WorkSubject,
+  op: WorkOperation,
+  ended_as: String,
+  log_path: String,
+) -> String {
+  serialize_json(v: work_outcome_json_refused_after_run(o: o, subject: subject, op: op, ended_as: ended_as, log_path: log_path))
+}
+
+fn work_outcome_ended_after_execution(o: WorkOutcome) -> Bool {
+  match o {
+    WorkSucceeded { identity: _, outputs: _, log_path: _ } => true
+    WorkFailed { identity: _, exit_code: _, log_path: _ } => true
+    WorkOutputMismatch { identity: _, detail: _ } => true
+    WorkLeaseExpired { identity: _, stage, detail: _ } => match stage {
+      ExpiredWhileRunning => true
+      _ => false
+    }
+    WorkRefusedByInfrastructure { identity: _, cause: _ } => false
+    WorkCancelled { identity: _, detail: _ } => false
+  }
+}
+
+fn work_outcome_ended_log(o: WorkOutcome) -> String {
+  match o {
+    WorkSucceeded { identity: _, outputs: _, log_path } => log_path
+    WorkFailed { identity: _, exit_code: _, log_path } => log_path
+    _ => ""
+  }
+}
+
 fn stored_outcome_is_success(r: StoredOutcomeRead) -> Bool {
   match r {
     StoredOutcomeFound { ending, identity: _, document: _ } => ending == "succeeded"
@@ -781,8 +796,6 @@ fn stored_outcome_is_success(r: StoredOutcomeRead) -> Bool {
   }
 }
 
-// The exact tree a stored outcome document names. A verification receipt cites it, so the verified
-// head and the compute subject are joined by the document the work itself wrote, not restated.
 fn stored_outcome_subject_tree(document: String) -> String? {
   match parse_json_document(s: document) {
     JsonDocumentUnreadable { gap: _ } => none

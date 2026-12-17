@@ -16,6 +16,7 @@ import product.fabric.demand { BudgetAccountId }
 import product.fabric.execution { ReservationRef }
 import gunbc.serving.caller_backlog {
   LogicalWorkId,
+  caller_backlog_basis_refs,
   CallerBacklogSnapshot,
   CallerWorkRecord,
   RecoveryEvent,
@@ -127,10 +128,12 @@ import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, inline_fixture_module, single_module_fixture,
   rows_all, row_count, row_located_blocking_eq, row_census_pair,
   selector_located, selector_all_blocking, severity_blocking, cmp_at_least,
-  census_relation_count_delta, delta_cmp_at_most,
+  census_relation_count_delta, delta_cmp_at_most, measure_occurrences,
 }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.lexical_scope { module_root_declaration_bindings }
+import std.algebra { fold_list }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
 import v2.std.node { symbol_lexeme }
 import gunbc.serving.caller_retry_contract {
@@ -167,19 +170,11 @@ fn fenced_account(generation: Int) -> MoneyAccount {
   }
 }
 
-// The compute-cell money fence the replica presents: the held head is generation 2 and the
-// replica presents `n`. The presented side is a carried Fence over the money scope (the account
-// and reservation are the resource), read by caller_backlog against the held head -- no Int.
 fn money_commit_fence(n: Int) -> AttemptFence {
   let a = fenced_account(generation: 2)
   ComputeCellFence { account: a, fence: money_fence_of(account: a.account, reference: reservation_a, generation: witness_cas_generation(n: n)) }
 }
 
-// A presented fence that matches the held money head on resource AND generation, but carries a
-// different counter_scope. It is built from money_fence_of's own resource so the ONLY difference
-// from a legitimate money fence is the scope -- which is exactly what the counter_scope guard in
-// fence_identity_verdict must catch. This is where two scopes meet in one consumer (the money arm),
-// so it is the witness that proves the scope guard is needed on its own, independent of the resource guard.
 fn money_foreign_scope_fence(n: Int) -> AttemptFence {
   let a = fenced_account(generation: 2)
   let money_res = money_fence_of(account: a.account, reference: reservation_a, generation: witness_cas_generation(n: n)).resource
@@ -189,11 +184,6 @@ fn money_foreign_scope_fence(n: Int) -> AttemptFence {
   }
 }
 
-// A money attempt cannot be admitted by a fence from a foreign counter_scope even when its resource
-// and generation match the held head. Same-scope positive: the legitimate money fence at the held
-// generation commits. Foreign-scope negative: the same resource and generation under another scope is
-// refused. Only the counter_scope guard separates them, so this claim fails the moment that guard is
-// broken -- independent of the resource guard (which the capacity red does not isolate).
 test fn money_fence_from_a_foreign_counter_scope_cannot_commit() -> Bool {
   let waiting = persisted_waiting()
   let same_scope = commit_attempt(snapshot: waiting, fence: money_commit_fence(n: 2), work: work_a)
@@ -202,11 +192,6 @@ test fn money_fence_from_a_foreign_counter_scope_cannot_commit() -> Bool {
     && (match foreign { AttemptFenceRefused => true  AttemptCommitted { record: _ } => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
 }
 
-// The money fence resource must be INJECTIVE over (account, reservation). Both are NonEmptyStr with
-// no "|" exclusion, so a bare join would collide: account "a|b" with reservation "c", and account "a"
-// with reservation "b|c", both fold to "a|b|c". The length framing keeps them distinct, and a fence
-// presented for one pair is refused as a FOREIGN RESOURCE against the other's head -- same scope, same
-// generation, only the (account, reservation) pair differs.
 test fn the_money_fence_resource_is_injective_over_account_and_reservation() -> Bool {
   let gen = cas_generation_first()
   let r1 = money_fence_of(account: "a|b" as BudgetAccountId, reference: "c" as ReservationRef, generation: gen)
@@ -243,8 +228,6 @@ fn is_waiting(s: CallerBacklogSnapshot) -> Bool {
   }
 }
 
-// Persist-before-offer: an unpersisted turn cannot be offered; after persist, the same logical
-// identity is offered. A second persist of waiting work is idempotent, not a second record.
 test fn w_persist_before_offer_and_duplicate_persist_is_one_waiting_record() -> Bool {
   (match offer_persisted(snapshot: empty_caller_backlog, work: work_a) { OfferRefusedUnpersisted => true  OfferedAfterPersist { record: _ } => false  OfferRefusedPhase { phase: _ } => false  OfferRefusedDuplicate => false })
     && (match persist_waiting(snapshot: empty_caller_backlog, work: work_a, seat: seat_a) {
@@ -267,8 +250,6 @@ test fn w_persist_before_offer_and_duplicate_persist_is_one_waiting_record() -> 
     })
 }
 
-// Ready supply 2 -> 0 -> 1 -> 2 across a controller restart: memory is empty, durable still
-// holds the same logical work, resume does not persist again (no synthetic nudge).
 test fn w_waiting_survives_ready_supply_drop_and_controller_restart_without_nudge() -> Bool {
   let durable = persisted_waiting()
   let supplies = [2, 0, 1, 2] as List<Nat>
@@ -297,8 +278,6 @@ test fn w_waiting_survives_ready_supply_drop_and_controller_restart_without_nudg
     && (match resume_after_restart(view: view, work: work_a) { ResumedWaiting { record: r } => (r.work as String) == (work_a as String)  ResumedTerminal { phase: _ } => false  ResumeUnknownWork => false  ResumeDuplicateWork => false })
 }
 
-// A stale attempt from a resumed old replica (generation 1 while the grant holds 2) cannot commit.
-// The current generation completes once; a second commit does not execute again.
 test fn w_stale_replica_generation_cannot_commit_and_completion_is_not_rerun() -> Bool {
   let waiting = persisted_waiting()
   let stale = commit_attempt(snapshot: waiting, fence: money_commit_fence(n: 1), work: work_a)
@@ -310,8 +289,6 @@ test fn w_stale_replica_generation_cannot_commit_and_completion_is_not_rerun() -
     && (match again { AttemptNotWaiting { phase: p } => match p { WorkCompleted => true  WorkWaiting => false  WorkCancelled => false  WorkRecoveryBoundExceeded { deficit: _ } => false }  AttemptCommitted { record: _ } => false  AttemptFenceRefused => false  AttemptUnknownWork => false  AttemptDuplicate => false })
 }
 
-// Probe succeeds, real requests fail: the bound spans the whole recovery history (probe included)
-// and the deficit is surfaced. Probe success does not reset the count.
 test fn w_probe_success_does_not_reset_request_failures_past_the_bound() -> Bool {
   let bound = 3
   let after_probe = snapshot_after_recovery(
@@ -358,7 +335,6 @@ test fn w_probe_success_does_not_reset_request_failures_past_the_bound() -> Bool
     })
 }
 
-// Cancellation is terminal: resume stays cancelled, persist refuses, retry disposition is terminal.
 test fn w_cancellation_is_terminal() -> Bool {
   let cancelled = snapshot_after_cancel(
     snapshot: persisted_waiting(),
@@ -395,8 +371,6 @@ test fn w_cancellation_is_terminal() -> Bool {
     })
 }
 
-// Production rows are established against the executing bases; standing is DurableCallerBacklog.
-// A router-local queue remains forbidden — that is not the backlog.
 fn established_basis(p: DurableRetryProperty) -> String {
   match filter(modeled_caller_retry_rows, r => durable_retry_property_eq(a: r.property, b: p)).first() {
     Absent => ""
@@ -570,31 +544,14 @@ data waiting_store_bypass_source: String = "module test.probe.caller_backlog_wai
 
 data waiting_idempotent_bypass_source: String = "module test.probe.caller_backlog_waiting_idempotent_bypass\nimport std.types { NonEmptyStr }\nimport gunbc.serving.caller_backlog { CallerWorkRecord, DurablePersistStanding, persist_waiting_idempotent_on_store }\nfn forge(root: NonEmptyStr, record: CallerWorkRecord) -> DurablePersistStanding {\n  persist_waiting_idempotent_on_store(root: root, record: record)\n}\n"
 
-// THE ADMITTED PUBLICATION PATH. Restored at the request of the layer-2 work item (it and its census
-// seed call were deleted by layer 0, gunbc #17517 squash 3839fd3e9b7). This is the one caller form of
-// `persist_waiting_durable` that is NOT a bypass: it routes a waiting persist through the admitted
-// durable-persist path, so its compile carries no `ConstructorCallAdmissionRefused`. The census half of
-// the restored claim reads this source; the keyed-read premise below reads the home module.
 data admitted_waiting_persist_source: String = "module test.probe.caller_backlog_admitted_waiting_persist\nimport std.types { NonEmptyStr }\nimport gunbc.serving.caller_backlog { LogicalWorkId, CallerBacklogSnapshot, DurablePersistStanding, persist_waiting_durable }\nfn go(root: NonEmptyStr, snap: CallerBacklogSnapshot, work: LogicalWorkId) -> DurablePersistStanding {\n  persist_waiting_durable(root: root, snapshot: snap, work: work, seat: none)\n}\n"
 
-// THE BASELINE FOR THE WHOLE-POPULATION DELTA. The IDENTICAL import list to the admitted source -- same
-// std.types members, same gunbc.serving.caller_backlog members -- and a body that touches none of the
-// sealed publication path. This is the RFM stand-in operand (gunbc.recurring_failure_mode::a_census_measurement_
-// mode_changes_whether_emit_runs): the absolute "total blocking == 0" wall is unsatisfiable under the
-// measure-armed census, because the import closure (Int -> std.measure.BitWidth, std.integer.Signedness via
-// std.machine_width_range) emits two TypeRefMeasureBindingDisagreement rows in BOTH operands and cancels in
-// the delta. Admitted pays exactly that closure; the baseline pays the same closure and nothing else, so
-// "admitted adds no blocking over a same-closure baseline" is the honest reading of the old zero -- a
-// differential, not a re-pin.
 data baseline_waiting_persist_source: String = "module test.probe.caller_backlog_admitted_waiting_persist\nimport std.types { NonEmptyStr, Int }\nimport gunbc.serving.caller_backlog { LogicalWorkId, CallerBacklogSnapshot, DurablePersistStanding, persist_waiting_durable }\nfn go(snap: CallerBacklogSnapshot) -> CallerBacklogSnapshot {\n  snap\n}\n"
 
 data rebind_bypass_source: String = "module test.probe.caller_backlog_rebind_bypass\nimport std.types { NonEmptyStr }\nimport gunbc.serving.caller_backlog { LogicalWorkId, SeatRef, DurableRebindStanding, rebind_reservation_durable }\nfn forge(root: NonEmptyStr, work: LogicalWorkId, next: SeatRef) -> DurableRebindStanding {\n  rebind_reservation_durable(root: root, work: work, expected: none, next: next)\n}\n"
 
 data rebind_pure_control_source: String = "module test.probe.caller_backlog_rebind_pure_control\nimport gunbc.serving.caller_backlog { LogicalWorkId, SeatRef, CallerBacklogSnapshot, RebindStanding, rebind_reservation }\nfn pure(snapshot: CallerBacklogSnapshot, work: LogicalWorkId, next: SeatRef) -> RebindStanding {\n  rebind_reservation(snapshot: snapshot, work: work, expected: none, next: next)\n}\n"
 
-// THE REBIND IS SEALED TO THE CLAIM (review 5519204231): rebind_reservation_durable names its predecessor by a value
-// the caller supplies, so an arbitrary caller could rebind a live seat. Only harness_claim_seat, which reads the
-// predecessor's retirement from the seat authority first, is admitted.
 test fn w_an_arbitrary_module_cannot_rebind_a_live_predecessor() -> ProcessExit {
   census_verdict_all(verdicts: [
     census_verdict(census: blocking_subject_census(
@@ -638,94 +595,46 @@ test fn w_foreign_module_cannot_publish_an_initial_record() -> ProcessExit {
   ])
 }
 
-// THE RESTORED CLAIM (layer-2 handback of the census half deleted by layer 0, gunbc #17517 squash
-// 3839fd3e9b7). It was a `test fn -> ProcessExit` chaining `census_verdict_all` over three verdicts, two
-// of them compile-diagnostic census folds and one a decl_facts_at lookup premise. `census_verdict_all` is
-// a fold over the seed call; the ruling gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both
-// removes the seed, and a runner row can carry only what the runner compiles -- so the claim is restored
-// in its TWO honest halves, not one bundled `test fn`:
-//
-//   (1) THE CENSUS HALF, on the runner route, UNDER THE ORIGINAL IDENTITY. The two census verdicts were
-//       "the admitted publication path's compile has no blocking diagnostic" (total_blocking == 0) and
-//       "no ConstructorCallAdmissionRefused fires at persist_waiting_on_store on that source"
-//       (blocking_subject == 0). Both read the SAME thing -- the blocking histogram of one source is
-//       empty -- so they are one census row with `rows: []`, the runner compiling the fixture on the
-//       identical census fold (measure-armed, rendering nothing) the deleted seed call drove.
-//   (2) THE LOOKUP PREMISE, ported to the keyed read (its own claim, name suffixed -- see the fn below).
-//
-// The split into two claim identities is disclosed: the runner route recognizes a value whose type is
-// `CompileFixtureRow` and nothing else, so a Bool lookup premise cannot ride inside the same row, and a
-// second `test fn` is the honest place for it rather than re-introducing a fold over a deleted seed.
 test data w_typed_waiting_persist_is_the_admitted_publication_path: CompileFixtureRow =
   rows_all([
-    // (i) THE CLAIM'S SUBJECT, located: no ConstructorCallAdmissionRefused fires at the admitted
-    // publication path persist_waiting_on_store on the admitted source. The located selector keys on
-    // (class, subject) and so is blind to the TypeRefMeasureBindingDisagreement rows the import closure
-    // emits -- that is why the located form reads zero where the whole-histogram wall could not.
     row_located_blocking_eq(
       fixture: single_module_fixture(source: inline_fixture_module(content: admitted_waiting_persist_source)),
       diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "persist_waiting_on_store", k: 0),
-    // (i) THE READABILITY CONTROL. The SAME located key on the non-admitted bypass source fires exactly
-    // one refusal, so the zero above is a real absence and not a census that never saw the class
-    // (the RFM recognition rule: a census zero over an importing fixture is readable only beside a
-    // planted refusal of the same key that goes red).
     row_count(
       fixture: single_module_fixture(source: inline_fixture_module(content: waiting_store_bypass_source)),
       selector: selector_located(
         diagnostic_class: "ConstructorCallAdmissionRefused",
         subject_name: "persist_waiting_on_store",
         severity: severity_blocking()),
-      cmp: cmp_at_least(), k: 1),
-    // (ii) THE WHOLE-POPULATION CHECK, in its differential form: the admitted source's total blocking is
-    // no greater than a baseline with the IDENTICAL import list (AtMost 0 delta), so the two
-    // TypeRefMeasureBindingDisagreement rows the shared closure emits cancel and the obligation is
-    // "the admitted path adds no blocking", not the unsatisfiable "nothing anywhere blocks".
+      cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
     row_census_pair(
       fixture: single_module_fixture(source: inline_fixture_module(content: admitted_waiting_persist_source)),
       source_b: baseline_waiting_persist_source,
-      relation: census_relation_count_delta(selector_all_blocking(), delta_cmp_at_most(), 0))
+      relation: census_relation_count_delta(selector_all_blocking(), delta_cmp_at_most(), 0, measure: measure_occurrences()))
   ])
 
-// THE PORTED PREMISE. The original was `census_premise("the pool holds no decl fact for
-// persist_record_cas", length(decl_facts_at(pool_roots:["dag"],
-// qualified_names:["gunbc.serving.caller_backlog.persist_record_cas"], type_names:[])) == 0)` -- a POOL-WIDE
-// absence (no module under `dag/` declares a binding that qualified name). `decl_facts_at` is deleted on
-// main (layer 0); the keyed read is its successor. This ports it as a read of the module the qualified
-// name NAMES AS ITS OWNER -- `gunbc.serving.caller_backlog`, read at its derived path through
-// v2.compiler.module_file_read home_module_read -- and asserts that home binds no `persist_record_cas`.
-//
-// THE NARROWING, STATED. A keyed read establishes absence IN THE READ FILE, not pool-wide: a home-module
-// absence is strictly weaker than the pool-wide absence the old premise stated. That narrowing is sound
-// HERE because of WHICH name is absent. The old premise's qualified name carried its owning module in
-// the name itself (`gunbc.serving.caller_backlog.persist_record_cas`); a fact under that name could only
-// be declared by that module, since a binding declared elsewhere is a DIFFERENT qualified name. So the
-// one home that could ever have carried the fact is `gunbc.serving.caller_backlog`, and reading that home
-// is the right place to look -- no pool scan is needed, and none is done. A fact `persist_record_cas` under
-// some OTHER module would not be the fact the premise named, so it is correctly outside the claim.
-//
-// FAIL CLOSED. A `HomeModuleUnread` (unreadable file, no derived file, refused grammar, tokenizer/parser
-// refusal, header disagreement) is NEVER read as absence: the arm returns `false` -- the claim does not
-// hold -- rather than counting a refused read as "the binding is not there" (gunbc.design_argument::fail_closed;
-// this is exactly the trap the public reader `home_module_bindings_named` does NOT avoid, answering `[]`
-// on the Unread arm, so the premise matches on `HomeModuleRead` directly instead of calling it).
 test fn w_typed_waiting_persist_home_binds_no_record_cas() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(
-        home: "gunbc.serving.caller_backlog",
-        prepared: prepared,
-        lex: dag_prepared_lex()
-      ) {
-        HomeModuleParsed { bindings: bs } =>
-          count(filter(xs: bs, predicate: fn(b) { symbol_lexeme(sym: b.name) == "persist_record_cas" })) == 0
-        HomeModuleUnread { home: _, file: _, cause: _ } => false
-      }
-    Rejected { diagnostics: _ } => false
-  }
+  let clean = [CallerHomeFound {
+    home: caller_backlog_census_home,
+    observations: [
+      CallerBindingObservation { home: caller_backlog_census_home, decl_name: "persist_waiting_durable" },
+      CallerBindingObservation { home: caller_backlog_census_home, decl_name: "commit_attempt_durable" },
+    ],
+  }]
+  let planted = [CallerHomeFound {
+    home: caller_backlog_census_home,
+    observations: [
+      CallerBindingObservation { home: caller_backlog_census_home, decl_name: "persist_waiting_durable" },
+      CallerBindingObservation { home: caller_backlog_census_home, decl_name: "persist_record_cas" },
+    ],
+  }]
+  the_census_home_binds_no_record_cas(reads: clean)
+    && !the_census_home_binds_no_record_cas(reads: planted)
+    && !the_census_home_binds_no_record_cas(reads: [
+         CallerHomeUnread { home: caller_backlog_census_home, cause: "unreadable" },
+       ])
 }
 
-// A serving seat is fenced on its LeaseGrant generation, not a money account. Stale generation
-// refuses; the live one completes. Same fold as the compute-cell arm.
 fn seat_grant_gen2() -> LeaseGrant {
   LeaseGrant {
     reference: "grant-work-a" as NonEmptyStr,
@@ -755,8 +664,19 @@ test fn w_seat_lease_stale_generation_cannot_commit() -> Bool {
     && (match live { AttemptCommitted { record: _ } => true  AttemptFenceRefused => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
 }
 
-// The same (dispatch node, ordinal) key from two process attempts is one id; a different ordinal
-// or dispatch node is a different id.
+fn seat_foreign_scope_holder(generation: CasGeneration, grant: String) -> Fence {
+  Fence { counter_scope: "product.fabric.budget" as FenceScope, resource: grant as FenceResource, generation: generation }
+}
+
+test fn w_seat_lease_foreign_counter_scope_cannot_commit() -> Bool {
+  let waiting = persisted_waiting()
+  let grant = seat_grant_gen2()
+  let live = commit_attempt(snapshot: waiting, fence: SeatLeaseFence { grant: grant, holder: seat_holder(generation: witness_cas_generation(n: 2), grant: "evt-1"), at: 10 }, work: work_a)
+  let foreign_scope = commit_attempt(snapshot: waiting, fence: SeatLeaseFence { grant: grant, holder: seat_foreign_scope_holder(generation: witness_cas_generation(n: 2), grant: "evt-1"), at: 10 }, work: work_a)
+  (match live { AttemptCommitted { record: _ } => true  AttemptFenceRefused => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
+    && (match foreign_scope { AttemptFenceRefused => true  AttemptCommitted { record: _ } => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
+}
+
 fn derived_id_text(key: DispatchTurnKey) -> String {
   match logical_work_id_of(key: key) {
     WorkIdDerived { work: w } => w as String
@@ -764,8 +684,6 @@ fn derived_id_text(key: DispatchTurnKey) -> String {
   }
 }
 
-// The same (dispatch node, ordinal) key from two process attempts is one id; a different ordinal
-// or dispatch node is a different id; a slash-bearing node id still yields a slot-addressable id.
 test fn w_work_key_is_stable_across_process_attempts_and_ordinals_differ() -> Bool {
   let k1 = DispatchTurnKey { dispatch_node: "node://session-7" as NonEmptyStr, ordinal: 1 }
   let k1_again = DispatchTurnKey { dispatch_node: "node://session-7" as NonEmptyStr, ordinal: 1 }
@@ -777,12 +695,6 @@ test fn w_work_key_is_stable_across_process_attempts_and_ordinals_differ() -> Bo
     && derived_id_text(key: k1) != derived_id_text(key: other)
     && !derived_id_text(key: k1).contains("/")
 }
-
-// ── THE HARNESS SEAT'S DURABLE CONSUMPTION (flex item 7) ──────────────────────────────────────────────
-//
-// Controls for the seat wiring. Each discriminates a wrong fold from the right one: the supplied chain
-// holds TWO acquisitions of the same work's seat, the old one released, so a fold that fenced against
-// the binding's own (or the first) grant would admit the old holder.
 
 fn rebind_phase_is_terminal(s: RebindStanding) -> Bool {
   match s {
@@ -822,7 +734,6 @@ fn seat_event(id: String, at: EpochSecs, payload: PoolEvent) -> ChainEnvelope<Po
   }
 }
 
-// Position 1: seat-1 acquired. Position 2: seat-1 released. Position 3: seat-2 acquired (the re-placement).
 data seat_chain: List<ChainEnvelope<PoolEvent>> = [
   seat_event(id: "evt-a", at: 0, payload: PoolAcquired { reference: "seat-1" as NonEmptyStr, amount: 1, term_seconds: 60 }),
   seat_event(id: "evt-r", at: 5, payload: PoolReleased { reference: "seat-1" as NonEmptyStr, reason: "done" as NonEmptyStr }),
@@ -888,8 +799,6 @@ test fn w_completion_time_is_observed_not_copied_from_acquisition() -> Bool {
     && fence_refused(s: fence_commit(current: current, presented: live_holder, at: Present { value: 70 }))
 }
 
-// A seat the authority has already released, settled or lapsed is not a current grant, so a completion
-// presenting it has no fence to be admitted by: seat-1 was released at position 2, seat-2 lapses after.
 test fn w_a_released_or_lapsed_grant_is_not_current() -> Bool {
   let lapsed_chain = list_append(seat_chain, [seat_event(id: "evt-l", at: 20, payload: PoolLapsed)])
   (match harness_current_grant_in(oldest_first: seat_chain, reference: "seat-1" as NonEmptyStr) { Present { value: _ } => false  Absent => true })
@@ -904,8 +813,6 @@ test fn w_harness_caller_turn_refuses_empty_node_root_and_negative_ordinal() -> 
     && (match harness_caller_turn(dispatch_node: "node://n", turn_ordinal: -1, state_root: "/r") { Present { value: _ } => false  Absent => true })
 }
 
-// A REBIND NAMES THE PREDECESSOR IT REPLACES (review 5516084074): the second of two retries finds the first
-// one's reservation and is refused with it, rather than binding a second seat over the same waiting work.
 test fn w_a_rebind_naming_a_stale_predecessor_refuses_with_the_held_reservation() -> Bool {
   match rebind_reservation(snapshot: seat_rebound_to(reference: "seat-1"), work: work_a, expected: unplaced_seat(), next: SeatRef { partition: "part-a" as PartitionId, reservation: "seat-2" as ReservationRef }) {
     RebindPredecessorMismatch { held: h } => seat_reservation_text(seat: h) == "seat-1" && seat_partition_text(seat: h) == "part-a"
@@ -922,9 +829,6 @@ test fn w_a_seat_is_retired_only_once_acquired_and_no_longer_current() -> Bool {
     && !harness_grant_retired_in(oldest_first: seat_chain, reference: "seat-never" as NonEmptyStr)
 }
 
-// THE BELT-SPAWNED WORKER FAILS CLOSED ON A MALFORMED TURN BEFORE ANY WORK IS OFFERED (review 5516084074):
-// crossed at the real worker entry, so a worker that fell back to the non-durable path would reach placement
-// (and fail or succeed elsewhere) instead of refusing here with exit 2.
 fn worker_with_turn(dispatch_node: String, turn_ordinal: Int, state_root: String) -> ProcessExit {
   harness_durable_worker_cli(
     worktree: "/nonexistent/worktree", brief: "b", timeout_program: "timeout", request_scratch_path: "/nonexistent/req",
@@ -946,9 +850,6 @@ test fn w_the_worker_entry_refuses_a_malformed_belt_turn_before_offering_work() 
     && worker_refused_unoffered(e: worker_with_turn(dispatch_node: "node", turn_ordinal: 1, state_root: ""))
 }
 
-// THE BELT WORKER'S PLACEMENT IS THE OPERATOR ENDPOINT, WHICH TAKES NO SEAT (review 79937): a durable turn there has no
-// grant a completion could be fenced against, so the bind refuses it before any work is offered instead of running
-// the turn and failing the exit. Crossed at the real belt bind (BatchQualityTolerant, AnyAdmittedModel).
 test fn w_a_durable_turn_placed_on_the_operator_endpoint_is_refused_before_work_is_offered() -> Bool {
   match harness_caller_turn(dispatch_node: "node", turn_ordinal: 1, state_root: "/tmp/r") {
     none => false
@@ -960,8 +861,6 @@ test fn w_a_durable_turn_placed_on_the_operator_endpoint_is_refused_before_work_
   }
 }
 
-// THE PREDECESSOR IS A SEAT IN A PARTITION (review 5518160079): the same reservation named under another partition is
-// not the predecessor the record holds, so a retry cannot claim a record by proving retirement in the wrong card's partition.
 test fn w_a_rebind_naming_the_right_reservation_in_the_wrong_partition_refuses() -> Bool {
   match rebind_reservation(
     snapshot: seat_rebound_to(reference: "seat-1"),
@@ -989,9 +888,6 @@ test fn w_a_rebind_naming_the_right_reservation_in_the_wrong_partition_refuses()
     })
 }
 
-// PRESENCE IS NOT A STRING (review 79968): a work with no seat holds no seat, and the claim must name that. A record
-// with no seat is claimed only by a rebind that expects none; a record that holds a seat refuses a rebind that
-// expects none; a record with no seat refuses one that expects a seat it never held.
 test fn w_an_unplaced_record_is_claimed_only_by_a_rebind_expecting_no_seat() -> Bool {
   let unplaced = CallerBacklogSnapshot { records: [CallerWorkRecord { work: work_a, seat: none, phase: WorkWaiting, recovery: [] as List<RecoveryEvent> }] }
   let next = SeatRef { partition: "part-a" as PartitionId, reservation: "seat-1" as ReservationRef }
@@ -1030,23 +926,6 @@ test fn w_a_commit_against_an_unplaced_record_refuses_at_the_fence() -> Bool {
 }
 
 
-// THE CALLER RECORD CARRIES NO GENERATION. The old CallerWorkRecord.generation mixed a 0-based
-// money epoch with a 1-based seat generation and the stored bytes never said which, so any reading
-// of it invented provenance the history cannot establish. Nothing reads it to decide anything
-// (admission runs over the presented fence vs the held head), so the field is gone from the type and
-// from new writes. The controls below ship the ORIGINAL canonical bytes for the two pre-change shapes
-// (waiting, and completed/seated), decode them, and check the re-encode reproduces those bytes exactly
-// (a fidelity check against an external reference, not an encode-twice); a legacy "generation" key is
-// shown tolerated on read and dropped on write. The genuine negative-generation refusals live in the
-// money-epoch and cell decoders (real CAS generations), not here.
-
-// A pre-change offer record stored a "generation" key. The record no longer carries a generation:
-// the old field mixed a 0-based money epoch with a 1-based seat generation and the bytes never said
-// which, so reading it invented provenance. The decoder now ignores that key. This control ships the
-// ORIGINAL canonical bytes a genuine (waiting, seated) record encodes to, decodes them, and checks the
-// re-encode reproduces those bytes exactly (a real fidelity check against an external reference, not an
-// encode-twice). It then decodes a LEGACY payload that still carries "generation": 0 and checks it is
-// tolerated on read and dropped on write (re-encode equals the same reference bytes).
 test fn a_pre_change_offer_record_roundtrips_and_ignores_the_legacy_generation_key() -> Bool {
   let reference = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"phase\": {\"kind\": \"waiting\"}, \"recovery\": []}" as NonEmptyStr
   let legacy = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"generation\": 0, \"phase\": {\"kind\": \"waiting\"}, \"recovery\": []}" as NonEmptyStr
@@ -1068,10 +947,6 @@ test fn a_pre_change_offer_record_roundtrips_and_ignores_the_legacy_generation_k
     }
 }
 
-// The committed control, on a GENUINE completed record (not a waiting record mislabelled as committed).
-// Ships the original canonical bytes for a completed, seated record; decode -> re-encode must reproduce
-// them. A legacy "generation": 2 payload is tolerated on read and dropped on write, re-encoding to the
-// same completed bytes.
 test fn a_pre_change_committed_record_roundtrips_and_ignores_the_legacy_generation_key() -> Bool {
   let reference = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"phase\": {\"kind\": \"completed\"}, \"recovery\": []}" as NonEmptyStr
   let legacy = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"generation\": 2, \"phase\": {\"kind\": \"completed\"}, \"recovery\": []}" as NonEmptyStr
@@ -1093,13 +968,139 @@ test fn a_pre_change_committed_record_roundtrips_and_ignores_the_legacy_generati
     }
 }
 
-// Because the caller record no longer models a generation, a stored "generation" key -- even a negative
-// one, which the old decoder refused -- is now simply ignored and the record still decodes. The genuine
-// negative-generation refusals live in the money-epoch and cell decoders (real CAS generations), not here.
 test fn a_legacy_negative_generation_key_is_tolerated_by_the_decoder() -> Bool {
   let legacy = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"generation\": -1, \"phase\": {\"kind\": \"waiting\"}, \"recovery\": []}" as NonEmptyStr
   match decode_waiting(payload: legacy) {
     Absent => false
     Present { value: _ } => true
   }
+}
+
+data caller_backlog_census_home: String = "gunbc.serving.caller_backlog"
+
+data harness_seat_census_home: String = "gunbc.harness.harness_seat"
+
+data caller_backlog_census_homes: List<String> = [
+  caller_backlog_census_home,
+  harness_seat_census_home,
+]
+
+type CallerBindingObservation {
+  home: String
+  decl_name: String
+}
+
+type CallerHomeRead
+  = CallerHomeFound { home: String, observations: List<CallerBindingObservation> }
+  | CallerHomeUnread { home: String, cause: String }
+
+data caller_no_observations: List<CallerBindingObservation> = []
+
+data caller_no_home_reads: List<CallerHomeRead> = []
+
+fn caller_backlog_census_reads() -> List<CallerHomeRead> {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => map(
+      caller_backlog_census_homes,
+      home => match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } => CallerHomeFound {
+          home: h,
+          observations: map(
+            module_root_declaration_bindings(root: root),
+            binding => CallerBindingObservation { home: h, decl_name: symbol_lexeme(sym: binding.name) }
+          ),
+        }
+        HomeModuleUnread { home: h, file: _, cause: cause } => CallerHomeUnread { home: h, cause: cause }
+      }
+    )
+    Rejected { diagnostics: _ } => caller_no_home_reads
+  }
+}
+
+fn caller_home_read_matches(read: CallerHomeRead, home: String) -> Bool {
+  match read {
+    CallerHomeFound { home: h, observations: _ } => h == home
+    CallerHomeUnread { home: h, cause: _ } => h == home
+  }
+}
+
+fn caller_home_read_of(reads: List<CallerHomeRead>, home: String) -> CallerHomeRead {
+  fold_list(
+    xs: reads,
+    empty: CallerHomeUnread { home: home, cause: "the witness never read this home" },
+    cons: fn(acc, read) { if caller_home_read_matches(read: read, home: home) { read } else { acc } }
+  )
+}
+
+fn caller_home_read_is_found(read: CallerHomeRead) -> Bool {
+  match read {
+    CallerHomeFound { home: _, observations: _ } => true
+    CallerHomeUnread { home: _, cause: _ } => false
+  }
+}
+
+fn every_basis_names_a_live_declaration(reads: List<CallerHomeRead>) -> Bool {
+  all(caller_backlog_basis_refs, ref => match caller_home_read_of(reads: reads, home: ref.module_path) {
+    CallerHomeFound { observations: observations } => any(observations, o => o.decl_name == ref.decl_name)
+    CallerHomeUnread { home: _, cause: _ } => false
+  })
+}
+
+fn the_census_home_binds_no_record_cas(reads: List<CallerHomeRead>) -> Bool {
+  match caller_home_read_of(reads: reads, home: caller_backlog_census_home) {
+    CallerHomeFound { observations: observations } => !any(observations, o => o.decl_name == "persist_record_cas")
+    CallerHomeUnread { home: _, cause: _ } => false
+  }
+}
+
+test fn w_caller_backlog_census_homes_are_read_and_both_verdicts_agree() -> Bool {
+  let reads = caller_backlog_census_reads()
+  let both_homes_answered = all(
+    caller_backlog_census_homes,
+    home => caller_home_read_is_found(read: caller_home_read_of(reads: reads, home: home))
+  )
+  both_homes_answered && every_basis_names_a_live_declaration(reads: reads) && the_census_home_binds_no_record_cas(reads: reads)
+}
+
+test fn w_caller_backlog_bases_name_live_declarations() -> Bool {
+  let backlog_observations = [
+    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "persist_waiting_durable" },
+    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "caller_retry_disposition" },
+    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "resume_waiting_durable" },
+    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "apply_ready_supply_law" },
+    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "cancel_work_durable" },
+    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "commit_attempt_durable" },
+    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "persist_waiting" },
+    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "commit_attempt" },
+  ]
+  let seat_observations = [
+    CallerBindingObservation { home: harness_seat_census_home, decl_name: "harness_claim_seat" },
+    CallerBindingObservation { home: harness_seat_census_home, decl_name: "harness_seat_release" },
+  ]
+  let census = [
+    CallerHomeFound { home: caller_backlog_census_home, observations: backlog_observations },
+    CallerHomeFound { home: harness_seat_census_home, observations: seat_observations },
+  ]
+  let all_named = every_basis_names_a_live_declaration(reads: census)
+  let withheld = [
+    CallerHomeFound {
+      home: caller_backlog_census_home,
+      observations: filter(backlog_observations, o => o.decl_name != "commit_attempt_durable"),
+    },
+    CallerHomeFound { home: harness_seat_census_home, observations: seat_observations },
+  ]
+  let withheld_red = !every_basis_names_a_live_declaration(reads: withheld)
+  let seat_thinned = [
+    CallerHomeFound { home: caller_backlog_census_home, observations: backlog_observations },
+    CallerHomeFound {
+      home: harness_seat_census_home,
+      observations: filter(seat_observations, o => o.decl_name != "harness_claim_seat"),
+    },
+  ]
+  let seat_thinned_red = !every_basis_names_a_live_declaration(reads: seat_thinned)
+  let unread_red = !every_basis_names_a_live_declaration(reads: [
+    CallerHomeUnread { home: caller_backlog_census_home, cause: "unreadable" },
+    CallerHomeUnread { home: harness_seat_census_home, cause: "unreadable" },
+  ])
+  all_named && withheld_red && seat_thinned_red && unread_red
 }

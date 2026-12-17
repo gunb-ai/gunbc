@@ -4,47 +4,12 @@ import std.types { List, String, Bool, Int }
 import std.decl_ref { DeclarationRef, decl_ref }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-// THE MODEL FOR REPLACING PER-SCOPE MAP MATERIALIZATION WITH A RESOLVED VIEW, LANDED BEFORE ANY
-// READER MOVES. Design: docs/plans/scope-rank-view-design.md.
-//
-// SUBJECT. `cli_run` `claim_scope_for` computes a scope's module `order` and then folds a set of
-// name-keyed maps over it, once per scope. gunbc#9809 removed the module-local half of that
-// derivation; what survives is the fold that applies the scope's precedence. Every entry it writes
-// is the answer to one question -- of the modules declaring this key, which one does THIS scope rank
-// first -- and that answer is a function of two things the process already holds: the corpus-wide
-// declarer population, and the scope's own ordering of modules. Storing it once per scope is
-// gunbc.design_argument::minimize_redundancy redundancy and gunbc.design_argument::single_authority's second authority, because from that point a reader
-// consults the map rather than the order.
-//
-// WHAT THIS CARRIER IS NOT. It measures nothing. Every number about this subject comes from the
-// required floor's own lines, named here and never transcribed, per gunbc.design_argument::how_to_work. No reader is
-// migrated by this module and no map is deleted by it; the sequencing is deliberate, because a view
-// landed ahead of the polarity roster below would cut over six slots under one slot's rule.
-
-// HOW A SCOPE DECIDES A KEY TWO OF ITS MODULES CLAIM.
-//
-// This is the axis the lane exists to get right, and the reason the model precedes the code: the
-// slots being replaced DO NOT AGREE on it. The brief names the rule as minimum rank, which is
-// correct for the bare function slot and for the item registry and is the opposite of what the
-// service-operation slot does today.
-//
-// LowestRankWins is the or_insert / first-write-wins shape under a precedence order. HighestRankWins
-// is the unconditional insert, where the last module in order overwrites every earlier one.
-// RankIndependent is the slot whose key cannot be claimed by two ranked modules at all, so no order
-// discriminates it -- a real arm, not an absence, and it must name why the key is module-local
-// rather than assert that it is. ExactlyOneDeclarerByConstruction is the qualified slot: the key
-// carries its own declaring module, so selection is not a contest -- which makes ADMISSION, not
-// precedence, the whole question for it.
 type SlotPolarity
   = LowestRankWins { seed_expression: String, what_a_flip_would_do: String }
   | HighestRankWins { seed_expression: String, what_a_flip_would_do: String }
   | RankIndependent { why_the_key_is_module_local: String, what_would_discriminate_it: String }
   | ExactlyOneDeclarerByConstruction { key_shape: String, admission_is_the_question: String }
 
-// ONE MATERIALIZED PER-SCOPE SLOT. `built_by` is the fold that writes it today; `resolved_by` is the
-// sentence the view must implement to answer identically. `discriminating_case` is the input that
-// separates this slot's polarity from the others -- a row that cannot name one is a row whose
-// polarity nobody can check, which is exactly the state that lets a uniform cutover pass review.
 type MaterializedSlot {
   slot_name: String
   built_by: DeclarationRef
@@ -72,7 +37,7 @@ data scope_rank_view_slots: List<MaterializedSlot> = [
     key_shape: "the bare leaf name of a declaration, as each module's own registry keys it",
     polarity: LowestRankWins {
       seed_expression: "the winner_of guard -- insert only when the name has no winner yet, walking order",
-      what_a_flip_would_do: "a module's own declaration would lose its own bare name to a later transitively-reached homonym, and build_initial_env would bind the wrong value",
+      what_a_flip_would_do: "a module's own declaration would lose its own bare name to a later transitively-reached homonym",
     },
     resolved_by: "the same minimum-rank selection as the bare function slot, over the declarers the registry knows",
     discriminating_case: "the authored-region boundary: a name first claimed inside the authored prefix is ordinary shadowing, the same name first claimed outside it is the ambiguous population the floor counts",
@@ -123,21 +88,6 @@ data scope_rank_view_slots: List<MaterializedSlot> = [
   },
 ]
 
-// WHAT A READER ASKS OF THE SCOPE MAPS. The lookup arms are what the view makes approximately
-// free; the enumeration arms are what it does not, and separating them is the point of the column.
-//
-// ProvenanceTest is the arm the per-site sweep added and the one a cutover most needs marked. These
-// readers do not want the declaration -- they want the WINNER'S DECLARING MODULE, and they decide a
-// builtin dispatch from it. A polarity or admission error does not surface at these sites as a
-// missing name; it surfaces as a DIFFERENT FUNCTION EXECUTING, which is why they cut over first and
-// why the discriminating RED is exercised against them rather than against a point lookup.
-//
-// UnconsumedConstruction is the site that looked like the hardest and is not: it hands out a whole
-// ResolvedGraph built from the scope map, which would force materialization to survive the cut for
-// any consumer of it, and it has none. Filed as a row rather than silently deleted, because "the
-// blocker is not real" is precisely the claim a reader wants to check.
-// A design that reported the scope-entry saving without the enumeration column would be reporting
-// half a ledger -- the cost is not removed there, it is moved from entry to the ask.
 type ReaderDemand
   = PointLookup { key_source: String }
   | MembershipTest { key_source: String }
@@ -171,12 +121,6 @@ data scope_rank_view_readers: List<ScopeMapReader> = [
     reads: "fn_nodes, qualified key only",
     demand: PointLookup { key_source: "a fully qualified name assembled by the caller" },
     after_cutover: "the admission-gated read of gunbc.design_argument::closed_grounded_substrate -- the one reader where the corpus index could answer for an unadmitted module",
-  },
-  {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "bare_name_is_ambiguous"),
-    reads: "ambiguous_bare_function_names",
-    demand: MembershipTest { key_source: "a bare spelling" },
-    after_cutover: "true when the key has two or more ranked declarers, counted at item grain rather than module grain, because the seed counts items",
   },
   {
     reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "try_witness_evaluation_dispatch"),
@@ -226,9 +170,6 @@ data scope_rank_view_readers: List<ScopeMapReader> = [
     demand: MembershipTest { key_source: "a floor skip-predicate name, a literal -- one such gate each in call_floor_row_would_skip and this one" },
     after_cutover: "same shape; these are the sites whose refusal text must survive the cut unchanged, because a missing predicate is an error rather than a skip",
   },
-  // rerun_frontier_nodes_for_entry was enumerated here as a scope-map reader until
-  // gunbc.plans.read_set_convergence D1 deleted it with its changed-witness subject; the
-  // census now lists only surviving readers.
   {
     reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "eval_var"),
     reads: "the scope item_registry on the slow path, after the environment misses",
@@ -251,12 +192,6 @@ data scope_rank_view_readers: List<ScopeMapReader> = [
     after_cutover: "deleted",
   },
   {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_initial_env"),
-    reads: "the scope item_registry, iterated whole",
-    demand: KindFilteredEnumeration { kind: "DataItem, skipping every ambiguous bare name", called_per: "claim" },
-    after_cutover: "iterates the corpus data-item name list filtered by rank membership, which is a fraction of the corpus rather than all of a scope",
-  },
-  {
     reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "eval_data_initializer_values"),
     reads: "the scope item_registry, iterated whole",
     demand: KindFilteredEnumeration { kind: "DataItem", called_per: "call" },
@@ -276,16 +211,6 @@ data scope_rank_view_readers: List<ScopeMapReader> = [
   },
 ]
 
-// THE HARD CONSTRAINT, AS A RUNG RATHER THAN A SENTENCE. On record for this lane: a scope's
-// qualified fn_nodes must never resolve a name outside the scope's admitting closure.
-//
-// The point the model exists to make is that this guarantee is currently INCIDENTAL. It holds
-// because the map is materialized from the scope's own members, so an unadmitted declaration has no
-// key. A corpus-wide index deletes that construction. The migration's obligation is therefore not to
-// add a filter but to re-establish the guarantee structurally: no arm of resolution may yield a
-// declaration without having consulted the rank map, so an unadmitted answer has no constructor.
-// gunbc.design_argument::single_authority states the general form -- the minimum replacement is not the smallest thing that
-// executes the happy path, it must preserve every required refusal.
 type ClosureAdmission
   = AdmittedByMaterialization { why_it_holds_today: String }
   | AdmittedByRankMembership { how_it_is_constructed: String, what_makes_the_bad_state_unwritable: String }
@@ -312,13 +237,6 @@ data scope_rank_view_admission: AdmissionStanding = {
   positive_control: "the same reference from an entry whose closure DOES admit the module must resolve, so the refusal is not a resolver that answers nothing",
 }
 
-// THE SCOPE POPULATION, RECONCILED WITHOUT PICKING A NUMBER.
-//
-// The brief carries two figures for the distinct-scope count and asks which is right. Both are
-// readings of ONE instrument at two revisions, so neither is a rival measurement and the delta is
-// not decidable from the figures. The reconciliation is the instrument, re-derived on the current
-// tree by the before half of the acceptance pair -- which is gunbc.design_argument::how_to_work applied to the
-// reconciliation itself rather than only to the design's own claims.
 type ScopeCountReading
   = ReadFromInstrument { instrument_line: String, produced_by: DeclarationRef, revision: String }
   | TranscribedIntoProse { carrier: DeclarationRef, why_it_misleads: String }
@@ -346,10 +264,6 @@ data scope_rank_view_scope_counts: List<ScopeCountRow> = [
   },
 ]
 
-// THE ACCEPTANCE ORACLE IS A PAIRED RUN, NEVER A LITERAL. gunbc.design_argument::fail_closed: a measurement copied
-// from the same tree is not an oracle. The figures relayed into this lane for the ambiguity line
-// were taken on a pre-9809 corpus, so they are carried as what they are -- a prior reading awaiting
-// re-baseline -- and no check is keyed on them.
 type AcceptanceOracle
   = PairedRunByteIdentity { line_marker: String, moves_if_and_only_if: String }
   | PairedRunFieldIdentity { field_compared: String, moves_if_and_only_if: String }

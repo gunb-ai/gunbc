@@ -1,27 +1,5 @@
 module gunbc.durable_exclusive_hold_file_store
 
-// THE HOLD PROTOCOL REALIZED OVER THE FILE-BACKED COMPARE-AND-SET.
-//
-// std.durable_exclusive_hold owns the transitions; gunbc.durable_cas_file_store
-// owns the conditional write. This module is the join: it renders a hold state
-// into the file store's NonEmptyStr payload, reads one back, and turns an
-// eligible assessment into exactly one admitted CAS attempt. It is the ONE
-// place the held|/free| spelling exists. Two consumers that each carried their
-// own rendering would be two authorities for one wire, free to disagree, and a
-// slot written by one and read by the other would decode as garbage -- or,
-// worse, as free.
-//
-// THE TAGS ARE A MATERIALIZATION OF THE HOLD PROTOCOL INTO THIS STORE'S
-// PAYLOAD, NOT FACTS ABOUT CAS. durable_cas_file_store is not edited by this
-// module and knows nothing of holders; it is consumed through its public mint
-// and write, the same way any other CAS consumer reaches it.
-//
-// THE BYTES ARE THE ONES gunbc.fabric.fabric_control_plane WROTE BEFORE THIS MODULE
-// EXISTED -- "held|" followed by the owner, "free|" followed by the release
-// reference -- because slots already on disk under /var/lib/gunbc/fabric were
-// written in that spelling and must decode unchanged. A compatibility witness
-// pins the specimens byte-for-byte.
-
 import std.types { NonEmptyStr, String }
 import std.decl_ref { decl_ref }
 import std.roster_frontier { FrontierRow, frontier_row_decl }
@@ -47,8 +25,10 @@ import std.durable_exclusive_hold {
   HoldRecoveryNothingHeld, HoldRecoveryHolderLive, HoldRecoveryHolderUnobservable,
   HoldRecoverySlotUndecodable, HoldRecoveryObservationUnavailable,
   durable_hold_recovery_assess,
+  Fence,
   DurableHoldNonHolderRelease, DurableHoldNonHolderReleaseRefusal, DurableHoldNonHolderReleaseBasis,
   NonHolderReleaseEligible, NonHolderReleaseRefused, durable_hold_nonholder_release_assess, DurableHoldRef,
+  hold_fence_of,
 }
 import gunbc.durable_cas_file_store { KeepAllGenerations, KeepGenerationWindow, CasSlotRetention,
   CasGenerationWindow, DefaultAccessCreateOnly, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable,
@@ -57,14 +37,6 @@ import gunbc.durable_cas_file_store { KeepAllGenerations, KeepGenerationWindow, 
   cas_verify_named_window_head, CasNamedWindowVerify, NamedWindowHeadCurrent, NamedWindowHeadMoved,
 }
 
-// THE TAGS ARE NAMED ONCE AND THE BODY IS DERIVED FROM THE TAG THAT MATCHED.
-//
-// An earlier cut of this codec (in the fabric module) spelled each tag twice
-// and sliced the body at the length of the HELD tag for both arms, which
-// worked only because the two tags happen to be the same length. A third tag
-// of any other length would have decoded to a body cut at the wrong offset,
-// silently, with the round trip still green for the two that existed. So the
-// body is always sliced at the length of the tag that matched.
 data hold_held_tag: String = "held|"
 
 data hold_free_tag: String = "free|"
@@ -80,14 +52,6 @@ fn hold_slot_payload(state: DurableHoldState) -> NonEmptyStr {
   }
 }
 
-// A DECODE THAT REFUSES RATHER THAN GUESSES. An unrecognised payload is not a
-// free slot and not a held one: it is a slot this module cannot interpret, and
-// it gets its own arm so a caller stops rather than proceeds on a guess.
-//
-// The parse is the render read backwards over the same two tags, not a second
-// grammar. It splits once on the tag so an owner containing the separator
-// survives the round trip -- a fabric reservation reference is itself a demand
-// and an offer joined by that character.
 type HoldPayloadDecode
   = HoldPayloadDecoded { state: DurableHoldState }
   | HoldPayloadUndecodable { detail: NonEmptyStr }
@@ -107,12 +71,6 @@ fn decode_hold_slot_payload(payload: NonEmptyStr) -> HoldPayloadDecode {
   }
 }
 
-// A TAG WITH NOTHING AFTER IT IS UNDECODABLE, NOT A HOLDER OR A RELEASE WITH AN
-// EMPTY NAME. The branded values are NonEmptyStr and the cast from a String does
-// not enforce that at this position (the refinement is deferred), so the body is
-// checked for emptiness BEFORE either branded value is constructed. The free arm
-// is the dangerous one: a bare "free|" read as a free slot would be
-// acquisition-eligible, and a corrupted or truncated slot would be taken over.
 fn hold_decode_held_body(text: String, body: String) -> HoldPayloadDecode {
   if body == "" {
     HoldPayloadUndecodable { detail: concat("slot payload carries the held tag with no owner: ", text) as NonEmptyStr }
@@ -129,9 +87,6 @@ fn hold_decode_free_body(text: String, body: String) -> HoldPayloadDecode {
   }
 }
 
-// From what the CAS store observed to what the hold protocol decides over. Pure,
-// so a witness can supply the store's observation and exercise every arm of the
-// protocol without a filesystem; the live form below is this over a real read.
 fn hold_observation_of_cas(observed: CasSlotObservation<NonEmptyStr>) -> DurableHoldObservation {
   match observed {
     CasObservedUnreadable { cause: c } => HoldObservationUnavailable { cause: c }
@@ -145,10 +100,6 @@ fn hold_observation_of_cas(observed: CasSlotObservation<NonEmptyStr>) -> Durable
   }
 }
 
-// RETENTION IS THE SLOT'S DECLARATION, passed by its consumer (gunbc.durable_cas_file_store
-// CasSlotRetention): a hold whose history is an audit trail keeps every generation; a hold taken and
-// released on every commit of a bounded store keeps a window, or its own bookkeeping would grow
-// without bound. Read, plan and commit carry the same declaration.
 fn observe_file_hold_retained(root: NonEmptyStr, key: NonEmptyStr, retention: CasSlotRetention) -> DurableHoldObservation
   admit_callers: [
     decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "observe_file_hold"),
@@ -164,9 +115,6 @@ fn observe_file_hold(root: NonEmptyStr, key: NonEmptyStr) -> DurableHoldObservat
   observe_file_hold_retained(root: root, key: key, retention: KeepAllGenerations)
 }
 
-// Named-window head movement is a file/window realization outcome, not a
-// protocol refusal. Keep-all consumers of DurableHoldReleaseAssessment never
-// see it; only windowed named verify mints these arms.
 type WindowedHoldReleaseFromVerify
   = WindowedHoldReleaseProtocol { assessment: DurableHoldReleaseAssessment }
   | WindowedHoldReleaseNamedHeadMoved { named: CasGeneration }
@@ -177,8 +125,9 @@ type WindowedHoldRecoveryFromVerify
 
 fn windowed_hold_release_from_verify(
   verify: CasNamedWindowVerify,
+  hold: DurableHoldRef,
   owner: DurableHoldOwnerRef,
-  acquired_generation: CasGeneration,
+  presented: Fence,
 ) -> WindowedHoldReleaseFromVerify
   admit_callers: [
     decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_release_assess_windowed_at"),
@@ -190,13 +139,14 @@ fn windowed_hold_release_from_verify(
       WindowedHoldReleaseNamedHeadMoved { named: n }
     NamedWindowHeadCurrent { observation: o } =>
       WindowedHoldReleaseProtocol {
-        assessment: durable_hold_release_assess(observed: hold_observation_of_cas(observed: o), owner: owner, acquired_generation: acquired_generation),
+        assessment: durable_hold_release_assess(observed: hold_observation_of_cas(observed: o), hold: hold, owner: owner, presented: presented),
       }
   }
 }
 
 fn windowed_hold_recovery_from_verify(
   verify: CasNamedWindowVerify,
+  hold: DurableHoldRef,
   report: DurableHoldHolderReport,
 ) -> WindowedHoldRecoveryFromVerify
   admit_callers: [
@@ -209,31 +159,11 @@ fn windowed_hold_recovery_from_verify(
       WindowedHoldRecoveryNamedHeadMoved { named: n }
     NamedWindowHeadCurrent { observation: o } =>
       WindowedHoldRecoveryProtocol {
-        assessment: durable_hold_recovery_assess(observed: hold_observation_of_cas(observed: o), report: report),
+        assessment: durable_hold_recovery_assess(observed: hold_observation_of_cas(observed: o), hold: hold, report: report),
       }
   }
 }
 
-// EVERY EFFECTFUL HOLD WRITE IS LIVE READ -> SEALED PLAN -> CAS COMMIT, AND NO
-// WRITER ACCEPTS AN OBSERVATION FROM ITS CALLER.
-//
-// An earlier cut of this module exposed the write half over a caller-supplied
-// CasSlotObservation, so that a witness could hand two contenders one
-// observation. That reopened the exact path the first amendment closed, one
-// layer down: a caller holding a synthetic "free at N" for a slot that is really
-// HELD at N would have derived ExpectSlotGeneration(N) and overwritten the live
-// hold (side-chat review on gunbc#11661). So the plan is minted ONLY by a
-// function that performs the read itself, the plan is sole_constructor and
-// carries the root and key it was read from, and the commit takes nothing but
-// the plan. On the source-to-.dag acceptance path there is therefore no route by
-// which a caller-authored observation reaches a write: the forgeries have no
-// constructor here, rather than being refused. The emitted-Rust path is not
-// claimed, for the reason durable_cas_file_store states on VerifiedCasAttempt.
-//
-// The split is still a split -- prepare, then commit -- because a consumer may
-// have work between the two (the fabric settles money), and because a race is
-// exercised honestly as ONE live read minting ONE plan that two contenders then
-// commit: the store admits exactly one.
 type FileHoldAcquirePlan sole_constructor {
   root: NonEmptyStr
   slot_key: NonEmptyStr
@@ -247,8 +177,6 @@ type FileHoldAcquirePreparation
   = FileHoldAcquirePlanned { plan: FileHoldAcquirePlan }
   | FileHoldAcquireNotEligible { slot_key: NonEmptyStr, refusal: DurableHoldAcquireRefusal }
 
-// The live read and the protocol's judgement of it. Only an absent or a free
-// slot yields a plan; the expectation on the plan is derived from what was read.
 fn file_hold_acquire_prepare_retained(
   root: NonEmptyStr,
   slot_key: NonEmptyStr,
@@ -280,11 +208,6 @@ fn file_hold_acquire_prepare(root: NonEmptyStr, slot_key: NonEmptyStr, requested
   file_hold_acquire_prepare_retained(root: root, slot_key: slot_key, requested_owner: requested_owner, retention: KeepAllGenerations)
 }
 
-// THE GENERATION THIS PLAN'S COMMIT LANDS ON, read off the expectation the live read derived.
-// A commit either lands exactly here or does not land (the store refuses any other generation), so
-// a consumer that must write a fact keyed by the landing generation INTO the same payload can name
-// it before the write rather than after it. That is what makes the write one transition instead of
-// a hold followed by a second record a crash could separate from it.
 fn file_hold_acquire_plan_landing(plan: FileHoldAcquirePlan) -> CasGenerationSuccessor {
   match plan.expected {
     ExpectSlotAbsent => CasSuccessorGeneration { generation: cas_generation_first() }
@@ -292,10 +215,6 @@ fn file_hold_acquire_plan_landing(plan: FileHoldAcquirePlan) -> CasGenerationSuc
   }
 }
 
-// THE SAME PLAN UNDER ANOTHER OWNER. The expectation is kept -- it is still the one the live read
-// derived, so occupancy is judged exactly as before and no caller-supplied generation enters -- and
-// the payload is re-derived from the new owner by this module's own codec. Confined to the one
-// consumer whose owner depends on the landing generation.
 fn file_hold_acquire_plan_for_owner(plan: FileHoldAcquirePlan, owner: DurableHoldOwnerRef) -> FileHoldAcquirePlan
   admit_callers: [decl_ref(module_path: "gunbc.fabric.fabric_cell_grant", decl_name: "grant_selected_cell_under_exclusion")]
 {
@@ -309,44 +228,32 @@ fn file_hold_acquire_plan_for_owner(plan: FileHoldAcquirePlan, owner: DurableHol
   }
 }
 
-// EVERY WAY AN ACQUIRE ENDS, TYPED AND SEPARATE, because the remedies differ.
-// Occupied is the protocol's answer and retrying will not change it until the
-// holder releases; Lost is a race after this caller's own read and the remedy
-// is to re-observe; StoreUnavailable says nothing about the slot; an
-// undecodable slot needs an operator; an unaddressable key is the caller's
-// defect. Collapsing store refusal into a lost race is the class rostered as
-// store_refusal_reported_as_contention, and it is kept apart here by
-// construction of the outcome, not by a comment.
 type FileHoldAcquireOutcome
-  = FileHoldAcquired { slot_key: NonEmptyStr, owner: DurableHoldOwnerRef, generation: CasGeneration }
+  = FileHoldAcquired { slot_key: NonEmptyStr, owner: DurableHoldOwnerRef, generation: CasGeneration, acquisition_fence: Fence }
   | FileHoldOccupied { slot_key: NonEmptyStr, holder: DurableHoldOwnerRef, generation: CasGeneration }
   | FileHoldAcquireLost { slot_key: NonEmptyStr }
   | FileHoldAcquireStoreUnavailable { slot_key: NonEmptyStr, cause: CasStoreFailure }
   | FileHoldSlotUndecodable { slot_key: NonEmptyStr, generation: CasGeneration, detail: NonEmptyStr }
   | FileHoldKeyNotSlotAddressable { slot_key: NonEmptyStr }
 
-// admit_cas_attempt_for_derived_payload rather than admit_cas_attempt: the
-// payload on the plan was derived from the state by this module, so there is no
-// caller digest that could legitimately disagree, and the only refusal that
-// remains reachable is a key that does not address a slot.
 fn file_hold_acquire_commit(plan: FileHoldAcquirePlan) -> FileHoldAcquireOutcome {
   match admit_cas_attempt_for_derived_payload(key: plan.slot_key, expected: plan.expected, proposed: plan.held_payload) {
     DerivedPayloadKeyNotSlotAddressable { key: _ } => FileHoldKeyNotSlotAddressable { slot_key: plan.slot_key }
     DerivedPayloadAdmitted { verified: v } =>
       match file_compare_and_set_retained(root: plan.root, publication: DefaultAccessCreateOnly, retention: plan.retention, verified: v).outcome {
         CasCommitted { committed: c } =>
-          FileHoldAcquired { slot_key: plan.slot_key, owner: plan.owner, generation: c.generation }
+          FileHoldAcquired {
+            slot_key: plan.slot_key,
+            owner: plan.owner,
+            generation: c.generation,
+            acquisition_fence: hold_fence_of(hold: file_hold_ref(root: plan.root, slot_key: plan.slot_key), generation: c.generation),
+          }
         CasPreconditionFailed { expected: _, observed: _ } => FileHoldAcquireLost { slot_key: plan.slot_key }
         CasStoreRefused { cause: c } => FileHoldAcquireStoreUnavailable { slot_key: plan.slot_key, cause: c }
       }
   }
 }
 
-// THE PRODUCTION ACQUIRE: prepare, then commit, in one call. It takes no
-// CasExpectation and no observation: it reads the slot, admits only absent or
-// free, derives the expectation from that read, and writes. A caller cannot
-// present a generation, so it cannot overwrite a hold whose generation it
-// happens to know.
 fn file_hold_acquire_retained(
   root: NonEmptyStr,
   slot_key: NonEmptyStr,
@@ -387,13 +294,6 @@ fn file_hold_acquire_windowed(root: NonEmptyStr, slot_key: NonEmptyStr, requeste
   file_hold_acquire_retained(root: root, slot_key: slot_key, requested_owner: requested_owner, retention: KeepGenerationWindow { window: window })
 }
 
-// RELEASE IS ASSESS-THEN-COMMIT, NOT ONE INDIVISIBLE FREE, because a consumer
-// has settlement to do between the two: the fabric releases or settles money
-// and frees the cell only if the ledger advanced. So the assessment produces a
-// PLAN and the commit consumes it. The plan is minted here and nowhere else --
-// sole_constructor -- so a caller cannot author "release generation 7 for
-// owner A" from its own bookkeeping; every field is copied from the live read
-// the assessment itself performs.
 type FileHoldReleasePlan sole_constructor {
   root: NonEmptyStr
   slot_key: NonEmptyStr
@@ -412,16 +312,11 @@ type FileHoldWindowedReleaseAssessment
   | FileHoldWindowedReleaseNotEligible { slot_key: NonEmptyStr, refusal: DurableHoldReleaseRefusal }
   | FileHoldWindowedReleaseNamedHeadMoved { slot_key: NonEmptyStr, named: CasGeneration }
 
-// THE ONLY MINT OF A RELEASE PLAN READS THE SLOT ITSELF. There is deliberately
-// no variant over a supplied observation: a synthetic "held by A at N" handed to
-// such a mint would produce a plan that frees a real hold of B's at N, and the
-// plan being sole_constructor would then protect nothing. Every field on the
-// plan is copied from this live read.
 fn file_hold_release_assess_retained(
   root: NonEmptyStr,
   slot_key: NonEmptyStr,
   owner: DurableHoldOwnerRef,
-  acquired_generation: CasGeneration,
+  presented: Fence,
   released_by: DurableHoldReleaseRef,
   retention: CasSlotRetention,
 ) -> FileHoldReleaseAssessment
@@ -431,8 +326,9 @@ fn file_hold_release_assess_retained(
 {
   match durable_hold_release_assess(
     observed: observe_file_hold_retained(root: root, key: slot_key, retention: retention),
+    hold: file_hold_ref(root: root, slot_key: slot_key),
     owner: owner,
-    acquired_generation: acquired_generation,
+    presented: presented,
   ) {
     HoldReleaseRefused { refusal: r } => FileHoldReleaseNotEligible { slot_key: slot_key, refusal: r }
     HoldReleaseEligible { generation: g } =>
@@ -449,11 +345,11 @@ fn file_hold_release_assess_retained(
   }
 }
 
-fn file_hold_release_assess(root: NonEmptyStr, slot_key: NonEmptyStr, owner: DurableHoldOwnerRef, acquired_generation: CasGeneration, released_by: DurableHoldReleaseRef) -> FileHoldReleaseAssessment {
-  file_hold_release_assess_retained(root: root, slot_key: slot_key, owner: owner, acquired_generation: acquired_generation, released_by: released_by, retention: KeepAllGenerations)
+fn file_hold_release_assess(root: NonEmptyStr, slot_key: NonEmptyStr, owner: DurableHoldOwnerRef, presented: Fence, released_by: DurableHoldReleaseRef) -> FileHoldReleaseAssessment {
+  file_hold_release_assess_retained(root: root, slot_key: slot_key, owner: owner, presented: presented, released_by: released_by, retention: KeepAllGenerations)
 }
 
-fn file_hold_release_assess_windowed_at(root: NonEmptyStr, slot_key: NonEmptyStr, owner: DurableHoldOwnerRef, acquired_generation: CasGeneration, released_by: DurableHoldReleaseRef, window: CasGenerationWindow) -> FileHoldWindowedReleaseAssessment
+fn file_hold_release_assess_windowed_at(root: NonEmptyStr, slot_key: NonEmptyStr, owner: DurableHoldOwnerRef, presented: Fence, released_by: DurableHoldReleaseRef, window: CasGenerationWindow) -> FileHoldWindowedReleaseAssessment
   admit_callers: [
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_release_family_hold"),
     decl_ref(module_path: "v2.workflow.roster_import_sweep", decl_name: "roster_lock_release"),
@@ -461,9 +357,10 @@ fn file_hold_release_assess_windowed_at(root: NonEmptyStr, slot_key: NonEmptyStr
   ]
 {
   match windowed_hold_release_from_verify(
-    verify: cas_verify_named_window_head(root: root, key: slot_key, generation: acquired_generation),
+    verify: cas_verify_named_window_head(root: root, key: slot_key, generation: presented.generation),
+    hold: file_hold_ref(root: root, slot_key: slot_key),
     owner: owner,
-    acquired_generation: acquired_generation,
+    presented: presented,
   ) {
     WindowedHoldReleaseNamedHeadMoved { named: n } =>
       FileHoldWindowedReleaseNamedHeadMoved { slot_key: slot_key, named: n }
@@ -485,11 +382,6 @@ fn file_hold_release_assess_windowed_at(root: NonEmptyStr, slot_key: NonEmptyStr
   }
 }
 
-// The commit still tells a lost race from an unavailable store. A release
-// assessed at generation N and committed after the slot moved is
-// FileHoldReleaseLost -- the hold this plan described no longer exists -- and
-// a caller that has already settled against the plan needs to know that its
-// settlement and the slot have come apart, which a store fault would not tell it.
 type FileHoldReleaseOutcome
   = FileHoldReleased { slot_key: NonEmptyStr, generation: CasGeneration }
   | FileHoldReleaseLost { slot_key: NonEmptyStr }
@@ -512,16 +404,6 @@ fn file_hold_release_commit(plan: FileHoldReleasePlan) -> FileHoldReleaseOutcome
   }
 }
 
-// RECOVERING A DEAD HOLDER'S HOLD FREES IT THROUGH THE SAME PLAN AND COMMIT AS A RELEASE: the write
-// is identical -- held at N becomes free at N+1 -- and only the eligibility differs (the holder was
-// observed dead rather than presenting itself). So the plan is minted here from THIS live read, bound
-// to the report's holder and generation, and committed by file_hold_release_commit, which still tells
-// a slot that moved after this read (Lost) from a store fault. The released_by carries the dead holder
-// and the evidence, so the freed slot says why it was freed.
-//
-// The report is a verdict about the world that only the observing consumer can take, so this mint
-// admits its callers by name: a caller that could hand it an authored HolderObservedDead would be the
-// forged-release path the release plan's sole_constructor exists to close.
 type FileHoldRecoveryAssessment
   = FileHoldRecoveryPlanned { plan: FileHoldReleasePlan, dead_holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
   | FileHoldRecoveryNotEligible { slot_key: NonEmptyStr, refusal: DurableHoldRecoveryRefusal }
@@ -542,7 +424,7 @@ fn file_hold_recovery_assess_retained(
     decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_recovery_assess"),
   ]
 {
-  match durable_hold_recovery_assess(observed: observe_file_hold_retained(root: root, key: slot_key, retention: retention), report: report) {
+  match durable_hold_recovery_assess(observed: observe_file_hold_retained(root: root, key: slot_key, retention: retention), hold: file_hold_ref(root: root, slot_key: slot_key), report: report) {
     HoldRecoveryRefused { refusal: r } => FileHoldRecoveryNotEligible { slot_key: slot_key, refusal: r }
     HoldRecoveryEligible { generation: g, dead_holder: h, evidence: e } =>
       FileHoldRecoveryPlanned {
@@ -569,41 +451,12 @@ fn file_hold_recovery_assess(root: NonEmptyStr, slot_key: NonEmptyStr, report: D
   file_hold_recovery_assess_retained(root: root, slot_key: slot_key, report: report, released_by: released_by, retention: KeepAllGenerations)
 }
 
-// THE ONE DEAD-HOLDER RECOVERY, written once for every root. A consumer that found its slot
-// occupied owes three things and no more: observe WHO holds it, prove THAT holder dead, and take
-// the slot with a release naming who did the proving. Only the first differs between roots -- a
-// managed host unit names a systemd unit, the fleet printer controller names an authorization plus
-// a process -- so it arrives as a function and the other two steps stay HERE, where the report
-// mint, the eligibility check and the CAS commit each already have their own admission. This is
-// the arm the two earlier consumers each hand-carried and a third root skipped: a root that never
-// admitted the recovery ends in a slot nothing can release.
-//
-// Refusing typed is the point. A holder observed LIVE is refused as live and an unobservable one as
-// unobservable, because the thing that makes recovery sound -- a death someone actually saw -- is
-// exactly what neither of those two arms has. A caller cannot pass a dead-looking verdict in as
-// data: report lives in std.durable_exclusive_hold's closed set, and DurableHoldHolderReport has
-// no declaration outside the mint.
-// Each arm says why the slot is STILL held, in one of the store's own words, so a consumer maps its
-// typed refusal without re-telling the story: a live holder means wait, an unobservable one means go
-// look, a lost commit means the slot moved under us and a retry must re-observe from scratch.
 type FileHoldDeadHolderRecovery
   = FileHoldDeadHolderRecovered { dead_holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
   | FileHoldDeadHolderHolderLive { holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
   | FileHoldDeadHolderHolderUnobservable { holder: DurableHoldOwnerRef, cause: NonEmptyStr }
   | FileHoldDeadHolderNotEligible { refusal: DurableHoldRecoveryRefusal }
   | FileHoldDeadHolderReleaseLost
-  // THE CAUSE IS THE FAILURE THE STORE REPORTED, NOT A RENDERING OF IT. Declared NonEmptyStr while its only
-  // producer -- the FileHoldReleaseStoreUnavailable arm of
-  // #gunbc.durable_exclusive_hold_file_store::file_hold_recover_dead_holder, which forwards that
-  // variant's cause verbatim out of #gunbc.durable_exclusive_hold_file_store::FileHoldReleaseOutcome --
-  // hands it a #std.durable_compare_and_set::CasStoreFailure, and its only reader
-  // (#gunbc.host.managed_host_unit_hold::unit_hold_recover_dead_holder, on
-  // #gunbc.durable_exclusive_hold_file_store::FileHoldDeadHolderRecovery) discards the field -- so the
-  // scalar spelling was never a claim anyone honoured, only a declaration no value inhabited. The sibling
-  // propagations of the same failure already declare the carrier:
-  // #extdeps.realization.materialization_store_local::LocalStoreHoldStoreUnavailable and
-  // #extdeps.realization.materialization_store_local::LocalStoreHoldReleaseStoreUnavailable. Rendering
-  // it is a reader's business, and the one rendering is std.durable_compare_and_set cas_store_failure_detail.
   | FileHoldDeadHolderReleaseStoreUnavailable { cause: CasStoreFailure }
   | FileHoldDeadHolderReleaseKeyNotAddressable
 
@@ -617,19 +470,12 @@ fn file_hold_recover_dead_holder(
 ) -> FileHoldDeadHolderRecovery
   admit_callers: [
     decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "unit_hold_recover_dead_holder"),
-    // THE ARRIVAL ROOT ADMITS ITSELF HERE, AND THAT IS THE WHOLE OF THE ADMISSION: an arrival that finds
-    // its slot occupied reaches the ONE dead-holder recovery through the model, so a run that died holding
-    // it is recovered by the next arrival rather than stranded forever -- with the release naming who did
-    // the proving, on the durable ledger. See
-    // gunbc.machine_intake.arrival_interlock::arrival_archive_slot_recover_dead_holder for what it
-    // observes (a holder that names a workflow run, whose status arrived through the declared GET, in a
-    // file this root did not write) and for what each refusal says.
     decl_ref(module_path: "gunbc.machine_intake.arrival_interlock", decl_name: "arrival_archive_slot_recover_dead_holder"),
   ]
 {
   match live_owner(holder) {
     HolderObservedDead { evidence: e } =>
-      match file_hold_recovery_assess(root: root, slot_key: slot_key, report: DurableHoldHolderReport { holder: holder, generation: generation, liveness: HolderObservedDead { evidence: e } }, released_by: released_by) {
+      match file_hold_recovery_assess(root: root, slot_key: slot_key, report: DurableHoldHolderReport { hold: file_hold_ref(root: root, slot_key: slot_key), holder: holder, generation: generation, liveness: HolderObservedDead { evidence: e } }, released_by: released_by) {
         FileHoldRecoveryPlanned { plan: p, dead_holder: d, evidence: ev } =>
           match file_hold_release_commit(plan: p) {
             FileHoldReleased { slot_key: _, generation: _ } => FileHoldDeadHolderRecovered { dead_holder: d, evidence: ev }
@@ -652,6 +498,7 @@ fn file_hold_recovery_assess_windowed(root: NonEmptyStr, slot_key: NonEmptyStr, 
 {
   match windowed_hold_recovery_from_verify(
     verify: cas_verify_named_window_head(root: root, key: slot_key, generation: report.generation),
+    hold: file_hold_ref(root: root, slot_key: slot_key),
     report: report,
   ) {
     WindowedHoldRecoveryNamedHeadMoved { named: n } =>
@@ -676,15 +523,6 @@ fn file_hold_recovery_assess_windowed(root: NonEmptyStr, slot_key: NonEmptyStr, 
   }
 }
 
-// THE ONE WINDOWED DEAD-HOLDER RECOVERY: file_hold_recover_dead_holder's sequence over a head-only slot. It landed with
-// the third windowed hold consumer (gunbc.fleet.flex_aws_pass, the AWS loop's apply hold), the trigger the two earlier
-// consumers named when each carried this flow as its own leaf (v2.workflow.roster_import_sweep roster_hold_occupied,
-// extdeps.realization.materialization_store_local local_store_hold_occupied), and both now call it. The same three
-// steps as the keep-all form -- observe WHO holds it through the consumer's own liveness function, prove THAT holder
-// dead, free the slot at the generation the refused acquire saw with a release naming who did the proving -- plus the
-// one refusal only a window has: the named head moved between the acquire and the recovery. The release reference is
-// a function of the dead holder and the evidence, because a consumer may record both in the freed slot. The retry
-// acquire is the consumer's: each bounds it, and each maps these outcomes into its own refusals.
 type FileHoldWindowedDeadHolderRecovery
   = FileHoldWindowedDeadHolderRecovered { dead_holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
   | FileHoldWindowedDeadHolderHolderLive { holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
@@ -713,7 +551,7 @@ fn file_hold_recover_dead_holder_windowed(
   let liveness = live_owner(holder)
   match liveness {
     HolderObservedDead { evidence: e } =>
-      match file_hold_recovery_assess_windowed(root: root, slot_key: slot_key, report: DurableHoldHolderReport { holder: holder, generation: generation, liveness: liveness }, released_by: released_by(holder, e), window: window) {
+      match file_hold_recovery_assess_windowed(root: root, slot_key: slot_key, report: DurableHoldHolderReport { hold: file_hold_ref(root: root, slot_key: slot_key), holder: holder, generation: generation, liveness: liveness }, released_by: released_by(holder, e), window: window) {
         FileHoldWindowedRecoveryNotEligible { slot_key: _, refusal: r } => FileHoldWindowedDeadHolderNotEligible { refusal: r }
         FileHoldWindowedRecoveryNamedHeadMoved { slot_key: _, named: n } => FileHoldWindowedDeadHolderNamedHeadMoved { named: n }
         FileHoldWindowedRecoveryPlanned { plan: pl, dead_holder: d, evidence: ev } =>
@@ -729,29 +567,6 @@ fn file_hold_recover_dead_holder_windowed(
   }
 }
 
-// A NON-HOLDER RELEASE FREES THROUGH THE SAME PLAN AND COMMIT AS A RELEASE AND A RECOVERY. The write is
-// identical -- held at N becomes free at N+1, compare-and-set on the generation THIS live read observed --
-// and only the eligibility differs: the protected section was observed complete, or an operator
-// authorized it. So the plan is minted here from this module's own read, bound to the subject the
-// evidence or the grant names, and committed by file_hold_release_commit, which still tells a slot that
-// moved after this read (Lost) from a store fault. The released_by is the consumer's, as on recovery.
-//
-// The evidence is a verdict about the world that only the observing consumer can take, so this mint
-// admits its callers by name, as recovery's does: a caller free to hand it an authored
-// SectionObservedComplete would be the forged-release path the plan's sole_constructor exists to close.
-// THE ROSTER IS FROZEN (ruling stern-ram-763, 2026-10-25): it landed with gunb-ai/gunbc#15061 although
-// the operator rejected caller rosters as architecture, and it is not deleted, because the function is
-// generic in Observation and its caller chooses that type, so no seal on any one consumer's observation
-// replaces it. No member is added. The class, its trigger and this roster's place on the
-// allowlist-cleanup list are gunbc.recurring_failure_mode
-// a_generic_release_assess_accepts_evidence_its_caller_authored. Keep-all only: no windowed consumer exists.
-// A FILE HOLD'S IDENTITY IS ITS STORE AND ITS SLOT, joined the way this store joins them on disk. The key
-// is slot-addressable only without a "/" (gunbc.durable_cas_file_store cas_key_is_slot_addressable), so
-// the join splits uniquely at its last separator and two distinct (root, key) pairs never mint one ref.
-// It is the only mint of a DurableHoldRef for a file hold, used both by a caller naming the hold it
-// wants released and by the assessment naming the slot it read, so the two agree exactly when they
-// name the same store and slot. Spelling the same store two ways (a trailing separator, a relative
-// root) mints two refs and refuses as another hold: fail-closed, never a cross-slot release.
 fn file_hold_ref(root: NonEmptyStr, slot_key: NonEmptyStr) -> DurableHoldRef {
   concat(concat(root as String, "/"), slot_key as String) as DurableHoldRef
 }
@@ -788,13 +603,6 @@ fn file_hold_nonholder_release_assess<Observation>(
   }
 }
 
-// THE NON-HOLDER RELEASE'S PRODUCTION CONSUMER IS A DECLARED FRONTIER (gunbc.design_argument::consumption); the
-// roster fold that read it was retired. The consumer this row first named -- gunbc.deploy_transition's transition
-// lease, triggered by its exclusive-create outcome type LeaseCreateOutcome retiring -- did not materialize:
-// the lease moved onto this hold library for acquire and the holder's release, LeaseCreateOutcome is
-// deleted, and the lease refuses a non-holder release instead of consuming this one (ruling stern-ram-763,
-// 2026-10-25). So the row is re-pointed at the CAPABILITY whose absence keeps every consumer out, and it is
-// unbound because that capability has no declaration yet to name.
 data durable_hold_nonholder_release_consumer_frontier_rows: List<FrontierRow> = [
   frontier_row_decl(
     ref: decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_nonholder_release_assess"),

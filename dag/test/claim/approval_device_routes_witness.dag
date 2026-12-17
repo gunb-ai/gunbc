@@ -1,6 +1,5 @@
 module test.claim.approval_device_routes_witness
 
-import std.logic { Bool }
 import std.types { String, NonEmptyStr, Timestamp, List, Int }
 import gunbc.auth.approval_writer_authority { ApprovalServingProcess, BrokerProcess, RoadmapProcess, ApprovalWriteAdmitted, ApprovalWriteRefused, approval_write_admission }
 import gunbc.auth.approval_device_routes {
@@ -36,16 +35,6 @@ import gunbc.auth.approval_device_crypto_realization {
 import gunbc.roadmap.roadmap_serve { roadmap_mounts_during_cutover }
 import gunbc.auth.approval_broker_serve { DeviceEnrolHandler, DeviceRedeemHandler, DevicePendingHandler, DeviceRequestHandler, DeviceEnrollmentReadbackHandler, DevicePushUpdateHandler }
 
-// THE ROUTE FOLDS AT A SUPPLIED INSTANT, on the arms that decide before any store or verifier is
-// reached: wire refusals, the writer gate, the segment rule, the enrolment-identity check, and the
-// verifier's unconfigured refusal. Every arm past those needs the operator's App ID prefix
-// (gunbc.auth.approval_app_attest_config) and a live store; they are the declared frontier the
-// configuration row names, and a claim that greened them from designed bytes would assert a
-// route nothing can reach.
-
-// An unavailable realization: the route's gate refuses before any decode beyond the wire's, store read or verifier call.
-// The production row is Bound (the gate opens and the sidecar answers); its claims live in
-// test.claim.approval_device_crypto_client_witness.
 data fx_unbound: DeviceCryptoRealization = NativeDeviceCryptoUnavailable { cause: "fixture: no native handler bound" }
 
 fn fx_bound(covered: List<DeviceCryptoObligation>) -> DeviceCryptoRealization {
@@ -67,8 +56,6 @@ fn device_route_refused_with(r: DeviceRouteResponse, status: Int, fragment: Stri
   r.status == status && string_contains(s: r.body, pattern: "\"refused\":") && string_contains(s: r.body, pattern: fragment)
 }
 
-// A body that is not the wire's shape refuses 400 naming where, on every one of the six routes; the
-// three mutating routes are asked by the writer, since the writer gate precedes decoding.
 fn writer_process() -> ApprovalServingProcess {
   if non_writer() { RoadmapProcess } else { BrokerProcess }
 }
@@ -82,22 +69,15 @@ test fn malformed_bodies_refuse_400_on_every_route() -> Bool {
     && device_route_refused_with(r: device_push_update_response_at(realization: fx_unbound, body: "{\"auth\":{}}", process: writer_process(), observed_at: fx_now), status: 400, fragment: "push update refused at")
 }
 
-// A malformed or non-canonical path segment refuses 400 before the body is read.
 test fn a_bad_segment_refuses_400() -> Bool {
   device_route_refused_with(r: device_request_response_at(realization: fx_unbound, body: "", segment: "esc-1", observed_at: fx_now), status: 400, fragment: "request path")
     && device_route_refused_with(r: device_enrollment_readback_response_at(realization: fx_unbound, body: "", segment: "id-", observed_at: fx_now), status: 400, fragment: "enrollment path")
 }
 
-// A readback whose body speaks for another enrolment than the path names refuses 403 before any
-// verification.
 test fn a_readback_for_another_enrolment_refuses_403() -> Bool {
   device_route_refused_with(r: device_enrollment_readback_response_at(realization: fx_unbound, body: read_authentication_json(a: fx_auth), segment: path_segment(s: "enr-other") as String, observed_at: fx_now), status: 403, fragment: "another enrolment")
 }
 
-// THE WRITER GATE IS THE FIRST THING THE THREE MUTATING ROUTES ASK: from the process that does not
-// hold writer authority, the route refuses 503 with the writer reason before the body is decoded, so
-// the body is irrelevant to this subject and is supplied as a bare object. (Which process holds it is
-// the cutover posture's fact; the claim names the non-holder by asking the gate.)
 test fn the_non_writer_process_is_refused_on_the_mutating_routes() -> Bool {
   let asker = if non_writer() { BrokerProcess } else { RoadmapProcess }
   device_route_refused_with(r: device_push_update_response_at(realization: fx_unbound, body: "{}", process: asker, observed_at: fx_now), status: 503, fragment: "writer authority")
@@ -105,11 +85,6 @@ test fn the_non_writer_process_is_refused_on_the_mutating_routes() -> Bool {
     && device_route_refused_with(r: device_redeem_response_at(realization: fx_unbound, body: "{}", process: asker, observed_at: fx_now), status: 503, fragment: "writer authority")
 }
 
-// THE VERIFIER ROW DECIDES WHETHER READS PROCEED, and this claim reads the row's own arm so it
-// flips with the row: while the row awaits the operator every authenticated read refuses 503
-// naming what is missing; once configured (the operator's Team ID 72HGYAMBVQ, 2026-09-22) the row
-// derives the App ID the verifier expects -- prefix.bundle -- and the read route reaches the store,
-// which the hermetic route cannot follow, so the configured arm asserts the derived expectation.
 test fn reads_refuse_unconfigured_until_the_operator_supplies_the_prefix() -> Bool {
   match approval_app_attest_verifier {
     AppAttestVerifierAwaitingOperator { missing: _ } =>
@@ -123,13 +98,6 @@ test fn reads_refuse_unconfigured_until_the_operator_supplies_the_prefix() -> Bo
   }
 }
 
-// A REQUEST-SUPPLIED IDENTITY NEVER BECOMES NAVIGATION (review 69793 of gunbc#12000): the observers the
-// device routes hand a body or path-segment identity to answer Unreadable with the store's fixed
-// slot-addressability detail for a separator-carrying key -- the store refuses before any read, so no
-// path outside the root is probed and the detail names no host state. The escalation observer is driven
-// here; the enrolment observer takes the sealed device store, which is minted only from a listed
-// directory, so its half runs over a real one (test.claim.approval_google_enrolment_wet_witness
-// a_traversal_enrolment_id_is_refused_by_the_store_before_any_read).
 test fn a_traversal_identity_is_refused_by_the_store_before_any_read() -> Bool {
   match observe_escalation(root: approval_decision_store_root, escalation_id: "../../../etc/shadow") {
     EscalationUnreadable { detail: d } => string_contains(s: d as String, pattern: "not slot-addressable")
@@ -137,10 +105,6 @@ test fn a_traversal_identity_is_refused_by_the_store_before_any_read() -> Bool {
   }
 }
 
-// The skew window is closed below and open above: 60 s before is inside, 61 s before is not; 59 s
-// after is inside, 60 s after is not; a non-canonical claimed time is never inside. The bounds are a
-// pure seconds comparison (gunbc.auth.approval_capability utc_instant_seconds_after), so the claim is
-// hermetic; an observed instant that is not canonical is outside the window too.
 test fn the_read_skew_window_brackets_sixty_seconds() -> Bool {
   requested_at_within_skew(requested_at: "2026-09-21T11:59:00Z", observed_at: fx_now)
     && !requested_at_within_skew(requested_at: "2026-09-21T11:58:59Z", observed_at: fx_now)
@@ -152,9 +116,6 @@ test fn the_read_skew_window_brackets_sixty_seconds() -> Bool {
     && !requested_at_within_skew(requested_at: "2023-12-31T23:59:59Z", observed_at: "2024-01-01T00:01:00Z")
 }
 
-// The redemption outcome's status map, exhaustive over the closed outcome: the arms the app
-// branches on, plus the two that answer neither 403 nor a store status (a malformed tag is the
-// caller's 400; an unrealized platform is 501).
 test fn redemption_outcomes_map_to_their_statuses() -> Bool {
   redemption_status(o: DeviceLostTheRace) == 409
     && redemption_status(o: DeviceEnrollmentUnknown) == 404
@@ -164,19 +125,12 @@ test fn redemption_outcomes_map_to_their_statuses() -> Bool {
     && redemption_status(o: DevicePlatformUnrealized) == 501
 }
 
-// THE ROADMAP NEVER MOUNTS A DEVICE ROUTE, during the cutover or after: the total match in
-// gunbc.roadmap.roadmap_serve classifies all six as the broker's alone.
 test fn the_roadmap_mounts_no_device_route() -> Bool {
   !roadmap_mounts_during_cutover(h: DeviceEnrolHandler) && !roadmap_mounts_during_cutover(h: DeviceRedeemHandler)
     && !roadmap_mounts_during_cutover(h: DevicePendingHandler) && !roadmap_mounts_during_cutover(h: DeviceRequestHandler)
     && !roadmap_mounts_during_cutover(h: DeviceEnrollmentReadbackHandler) && !roadmap_mounts_during_cutover(h: DevicePushUpdateHandler)
 }
 
-// THE VERIFIER-DEPENDENT ROUTES REFUSE 503 ON THE UNBOUND REALIZATION BEFORE ANY CRYPTO RUNS. Every
-// body here is well formed and reaches past the wire and writer gates, the verifier row is
-// configured, and each assertion/attestation/signature is bytes that would be handed to a verifier
-// -- yet all six answer the realization's own reason. The route asks device_crypto_gate before
-// it reads the enrolment store or calls a verifier, so no crypto can have started.
 data fx_unrealized: String = "native device-crypto realization is unavailable"
 
 test fn the_three_reads_refuse_503_before_any_crypto_while_the_native_handler_is_unbound() -> Bool {
@@ -198,11 +152,6 @@ test fn the_enrolment_refuses_503_before_any_crypto_while_the_native_handler_is_
   writer_route_refused_unrealized(name: "enrolment_request", route: fn(body) { device_enrol_response_at(realization: fx_unbound, body: body, process: fx_writer(), observed_at: fx_now, epoch: fx_epoch) })
 }
 
-// THE REDEMPTION BODY IS SUPPLIED, NOT DERIVED (gunbc.design_argument::single_authority, a witness discriminates at one
-// interface). The envelope vector's signing input is built from the redemption vectors, which mint
-// real capability tags through interpreted hashing; this claim is about the gate, and needs only a
-// body the wire decodes. The real vector's decode is the inhabitance claim in
-// test.claim.approval_device_wire_witness, so supplying it here removes no execution of the real path.
 data fx_signed_redemption: String = signed_redemption_json(r: SignedRedemption {
   signing_input: DeviceRedemptionSigningInput {
     audience: "gunbc-approval", enrollment_id: "enr-482913",
@@ -218,9 +167,6 @@ test fn the_redemption_refuses_503_before_any_crypto_while_the_native_handler_is
   device_route_refused_with(r: device_redeem_response_at(realization: fx_unbound, body: fx_signed_redemption, process: fx_writer(), observed_at: fx_now), status: 503, fragment: fx_unrealized)
 }
 
-// The discriminating control for the claims above -- the same read under a bound realization --
-// reaches the store and so runs on the wet lane: test.claim.approval_device_routes_wet_witness.
-
 fn writer_route_refused_unrealized(name: String, route: fn(String) -> DeviceRouteResponse) -> Bool {
   match envelope_vector_body(name: name) {
     Absent => false
@@ -228,9 +174,6 @@ fn writer_route_refused_unrealized(name: String, route: fn(String) -> DeviceRout
   }
 }
 
-// THE RECEIPT MUST COVER THE NAMED POPULATION, THE P-256 ORDER FACT INCLUDED: a bound handler whose
-// receipt covers every verifier but not the base-point order is refused 503 naming that witness and
-// its (n-1)*G control; the full receipt is admitted with its identity and revision.
 test fn a_bound_requirement_without_the_base_point_order_fact_is_refused() -> Bool {
   (match device_crypto_gate(r: fx_bound(covered: [P256SignatureVerification, AppAttestAttestationVerification, AppAttestAssertionVerification])) {
     DeviceCryptoGateRefused { status: s, reason: why } => s == 503 && string_contains(s: why, pattern: "the_base_point_has_order_n") && string_contains(s: why, pattern: "(n-1)*G != infinity")
@@ -242,11 +185,6 @@ test fn a_bound_requirement_without_the_base_point_order_fact_is_refused() -> Bo
     })
 }
 
-// THE TYPED ENROLMENT REFUSAL, one claim per arm, through the route's own refusal fold
-// (google_enrolment_refused, the arm device_enrol_admit takes for every model refusal). The app
-// leaves SubmissionUnknown on the label alone, so each arm owes its status and its wire label.
-// The selection of the arm by the real fold is the inhabitance claim in
-// test.claim.approval_google_enrolment_witness; this asserts the map the route calls.
 fn google_refusal_answers(r: GoogleEnrolmentRefusal, status: Int, label: String) -> Bool {
   device_route_refused_with(r: google_enrolment_refused(r: r), status: status, fragment: concat(concat("\"", label), "\""))
 }
@@ -267,9 +205,6 @@ test fn each_google_enrolment_refusal_arm_answers_its_status_and_wire_label() ->
     && google_refusal_answers(r: GoogleEnrolmentStoreUnreadable { detail: "slot unreadable" }, status: 503, label: "store_unreadable")
 }
 
-// THE ENROLMENT PAST THE CRYPTO GATE: the same well-formed request the unbound realization refuses
-// 503 reaches the token decode under the bound realization (a malformed ID token answers 400 from the
-// decode, before the JWKS or any store), so it is the gate that decided the unbound claim above.
 test fn a_bound_realization_passes_the_enrolment_past_the_gate() -> Bool {
   let covered = [P256SignatureVerification, AppAttestAttestationVerification, AppAttestAssertionVerification, P256BasePointOrder]
   let body = google_enrolment_request_json(r: GoogleEnrolmentRequest {
@@ -281,10 +216,6 @@ test fn a_bound_realization_passes_the_enrolment_past_the_gate() -> Bool {
   !string_contains(s: r.body, pattern: fx_unrealized) && r.status == 400 && string_contains(s: r.body, pattern: "did not decode")
 }
 
-// THE LIST AND REVOKE ROUTES REFUSE UNTIL THE OPERATOR IDENTITY IS ATTRIBUTED (the claim reads the
-// trust row's own arm, so it flips with the row): not-established or unattributed answers 503 naming
-// that; once established, an identity that is not the operator answers 403. Nothing is listed or
-// revoked in either case.
 test fn the_list_and_revoke_routes_refuse_an_unattributed_or_foreign_identity() -> Bool {
   let foreign = TailnetUser { login: "someone-else@example.com" }
   let list = device_list_response(presented: foreign)

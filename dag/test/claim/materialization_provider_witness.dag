@@ -47,7 +47,7 @@ import std.materialization_provider {
   ParseModuleRequest, ParseVerdictRequest, TypecheckModuleRequest, ResolveClosureRequest,
   NativeCompilerArtifactRequest, UniverseArtifactRequest, NativeModuleVerdictBundleRequest,
   NativeModuleVerdictBundleSubject,
-  request_key, request_kind, request_required_outputs, request_declared_inputs,
+  request_key, request_kind, request_required_outputs, request_declared_inputs, canonical_preimage_sha256,
   request_judgment_contract, SemanticOnly, Scoped,
   DemandIdentity, EvaluationIdentity, ResultContentIdentity, EvaluationResultBinding,
   EvaluationResultConsistent, EvaluationContentConflict, EvaluationResultHashFamilyIncomparable,
@@ -92,7 +92,7 @@ import gunbc.materialization_provider_targets {
   materialization_provider_targets_contain,
   materialization_provider_targets_all_bound,
 }
-import v2.compiler.self_host.generation { PreMaterializationIdentity }
+import v2.compiler.self_host.generation { PreMaterializationIdentity, sha256_digest_text }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -128,25 +128,6 @@ fn lookup_is_refused_unqualified_persisted_format(l: ProviderLookup) -> Bool {
     unqualified_persisted_format: k => true
   )
 }
-
-// Model-scoped witnesses for the std.materialization_provider contract (parent mandate 6B + rework
-// blockers, PR 7385): every outcome arm exercised by execution on BOTH doors. RED directions
-// covered: wrong-content refusal (poisoned payload must refuse, never hit/admit), declared-input
-// miss (a changed declared input keys apart, and a stale artifact a sloppy backend returns anyway
-// refuses as wrong-artifact — on serve AND on admit), kind-mismatch refusal on both doors (blocker
-// 2 — a matching key with a mismatched kind is a malformed pre-contract artifact), identity DERIVED
-// not asserted (blocker 3 plus review 44265 — the doors take no ComputationIdentity parameter at
-// all, so a caller cannot assert a grade; the served grade comes from the binding, and every non-Ok
-// binding derives IdentityUnknown with a located cause), and admission-weakening (blocker 1 —
-// provider_admit derives required outputs from the request; the v1-shape incomplete artifact cannot
-// be admitted against ResolveClosureRequest). Post-44175 the request is a coproduct, so the
-// witnesses construct request VARIANTS and read kind/outputs through the derivations — an
-// under-specified obligation roster is unrepresentable, which is why no witness can even express
-// the weakened-roster attack any more; the chained-eviction witness folds the first admission
-// instead of projecting a store from its refusal arms (the deleted admission_store). The v1-shape
-// incomplete artifact (graph+source_indices, no compile-clean diagnostic union) is the modeled form
-// of the v1 resolved-graph disk-hit refuse arm, which was the contract's first named consumer target
-// until that disk tier was deleted on 2026-10-03.
 
 fn witness_compiler() -> DeclaredInput {
   compiler_identity_input(digest: content_hash_atom(value: "compiler-identity-1"))
@@ -288,9 +269,6 @@ test fn request_kinds_ground_on_cache_identity_rows() -> Bool {
     && (request_kind(req: witness_closure_request()) == resolved_graph_artifact_kind)
 }
 
-// THE VERDICT REQUEST IS THE PARSE REQUEST PROJECTED, NOT A SECOND IDENTITY: subject and declared inputs are
-// read from the parse contract, so they cannot disagree; only the kind and the required parts differ, so
-// the two keys are apart (a verdict is never served as a tree) and the verdict carries no tree part.
 fn witness_parse_tree_request() -> ArtifactRequest {
   ParseModuleRequest { source_digest: content_hash_atom(value: "module-source-1"), compiler: witness_compiler() }
 }
@@ -344,9 +322,6 @@ test fn request_kind_is_in_the_key() -> Bool {
   (request_key(req: parse_req) == request_key(req: verdict_req)) == false
 }
 
-// The resolved program's identity is complete only with all three axes (gunbc.design_ruling
-// resolved_program_reuse_operator_ruled_2026_12_05): each test moves exactly one axis and requires a
-// different key, so dropping any axis from resolve_closure_judgment_contract turns one of them red.
 test fn resolve_closure_scope_is_in_the_key() -> Bool {
   let other_scope = ResolveClosureRequest { closure_digest: witness_closure_digest_1, scope: witness_scope_digest_2, compiler: witness_compiler() }
   (request_key(req: witness_closure_request()) == request_key(req: other_scope)) == false
@@ -366,7 +341,6 @@ test fn resolve_closure_compiler_is_in_the_key() -> Bool {
   (request_key(req: witness_closure_request()) == request_key(req: other_compiler)) == false
 }
 
-// Positive control for the three above: the same three axes give the same key.
 test fn resolve_closure_same_axes_same_key() -> Bool {
   let same = ResolveClosureRequest { closure_digest: witness_closure_digest_1, scope: witness_scope_digest_1, compiler: witness_compiler() }
   request_key(req: witness_closure_request()) == request_key(req: same)
@@ -644,17 +618,6 @@ test fn red_admission_wrong_content_is_refused() -> Bool {
   admission_is_refused_wrong_content_write(a: a) && (admission_is_admitted(a: a) == false)
 }
 
-// The attack codex review 44278 named, now closed by construction and exercised on BOTH doors: the
-// bytes at the key are the v1 shape (graph + source_indices, NO compile-clean diagnostic union), so
-// the realization's read-back is witness_v1_shape_digest. The caller submits an artifact whose
-// carried roster claims all three outputs — under the old label-beside-digest shape that roster
-// satisfied artifact_completeness and the door answered BindingOk, admitting bytes that could green
-// a red. Because the content digest is now DERIVED from the carried parts, claiming a part the
-// bytes do not hold changes the derivation, so the forgery is no longer self-consistent and lands
-// on the wrong-content refusal instead. The paired positive control below (same artifact, its OWN
-// derived digest) shows the refusal is discriminating rather than a blanket red: the honest
-// complete artifact still serves and still admits.
-
 test fn red_forged_output_roster_refuses_as_wrong_content_on_serve() -> Bool {
   let forged = provider_serve(
     req: witness_closure_request(),
@@ -681,16 +644,6 @@ test fn carried_roster_is_the_content_digest_preimage() -> Bool {
   (witness_closure_digest() == witness_v1_shape_digest()) == false
     && (witness_closure_digest() == artifact_content_digest(artifact: witness_complete_closure_artifact()))
 }
-
-// codex review 44300, and it is a distinct attack from the one below: keep every part DIGEST
-// identical and understate only the BYTE COUNTS. Under the earlier preimage — (id, digest) per part
-// — the derived content digest was unchanged, so the read-back still matched, BindingOk was
-// returned, and the understated size was trusted by the budget check and handed to store_put. The
-// earlier witness did not reach this: it varied the parts themselves, so it exercised a different
-// path. These vary bytes ALONE, holding every digest fixed, which is the discriminating input the
-// previous test set lacked. With bytes inside the preimage the understated artifact is refused
-// wrong-content; the honest one at the same budget is admitted, so the pair discriminates rather
-// than going blanket red.
 
 fn witness_size_understated_closure_artifact() -> MaterializedArtifact {
   ResolvedGraphArtifact {
@@ -743,7 +696,6 @@ test fn red_understated_bytes_alone_are_refused_wrong_content_not_admitted() -> 
     && admission_is_admitted(a: honest_at_the_same_budget)
 }
 
-// The fourth instance of the one defect (parent finding, after reviews 44175 / 44265 / 44278): artifact_bytes was a caller-authored field that request_artifact_binding never verified and structurally COULD not verify, while provider_admit_bound branched the budget check on it and handed the same number to store_put as the stored size. So the 7406 construction wall — store_put refuses when the artifact exceeds the budget — was a wall against an honest caller only: an understated size walked past ProviderBudgetExhausted, was admitted, and then corrupted store_bytes_used for every subsequent eviction decision. The size is now folded over the carried parts, exactly parallel to the digest, so the roster is the preimage of both. The witnesses below show what that buys: the size IS the parts fold, and the only way to derive a smaller size is to shrink the parts — which changes the digest and is caught by the read-back comparison the door already runs. Understating the size is therefore not a bypass, it is the wrong-content refusal.
 test fn artifact_size_is_the_carried_parts_fold() -> Bool {
   (measure_count(m: artifact_bytes(artifact: witness_complete_closure_artifact())) == 100)
     && (measure_count(m: artifact_bytes(artifact: witness_v1_shape_closure_artifact())) == 85)
@@ -768,7 +720,6 @@ test fn red_understating_the_size_lands_on_wrong_content_not_a_budget_bypass() -
     && (admission_is_admitted(a: understated) == false)
 }
 
-// Blocker 1 (operator review): the typecheck key must BE the existing std.interface_summary authority, not a second definition of typed-module identity. These execute the equivalence rather than asserting it — the contract's derived key is compared against typed_module_key(module_key(...)) computed independently here from the same ingredients, and the RED shows a changed direct-import interface hash moves BOTH in step, which is what makes them one authority rather than two that happen to agree on one input.
 test fn typecheck_request_key_is_the_existing_typed_module_key_authority() -> Bool {
   let independently = typed_module_key(
     interface_key: module_key(
@@ -791,15 +742,6 @@ test fn red_typecheck_key_tracks_the_authority_when_an_import_changes() -> Bool 
   (request_key(req: witness_typecheck_request_changed_input()) == as_content_hash_structural(structural: independently_changed))
     && ((request_key(req: witness_typecheck_request()) == as_content_hash_structural(structural: independently_changed)) == false)
 }
-
-// Blocker 2 (operator review): omission, not forgery. The digest-preimage work made lying
-// impossible; these show omitting is now impossible too. A complete resolved-graph artifact reaches
-// its union through a REQUIRED field, so the v1 shape can no longer be spelled as a
-// ResolvedGraphArtifact at all — it is only expressible as the named LegacyIncompleteArtifact
-// variant, which is exactly the v1 resolved-graph disk-hit refuse arm (its disk tier deleted on
-// 2026-10-03). The completeness check is therefore still LIVE rather
-// than inert: it is what measures that legacy variant, and the refusal below is reached by
-// execution.
 
 test fn complete_artifact_reaches_its_union_through_a_required_field() -> Bool {
   let ids = artifact_carried_outputs(artifact: witness_complete_closure_artifact()) |> map(o => o.id)
@@ -862,12 +804,12 @@ test fn incomplete_artifact_derives_unknown_identity() -> Bool {
 fn witness_native_compiler_request() -> ArtifactRequest {
   NativeCompilerArtifactRequest {
     generation: PreMaterializationIdentity {
-      producer_compiler: content_hash_atom(value: "tree-1"),
-      source_closure: content_hash_atom(value: "closure-1"),
-      target_model: content_hash_atom(value: "rust"),
-      toolchain: content_hash_atom(value: "rustc-1.93.0"),
-      build_configuration: content_hash_atom(value: "release"),
-      required_lens_contract: content_hash_atom(value: "lens-contract-1")
+      producer_compiler: sha256_digest_text(text: "tree-1"),
+      source_closure: sha256_digest_text(text: "closure-1"),
+      target_model: sha256_digest_text(text: "rust"),
+      toolchain: sha256_digest_text(text: "rustc-1.93.0"),
+      build_configuration: sha256_digest_text(text: "release"),
+      required_lens_contract: sha256_digest_text(text: "lens-contract-1")
     }
   }
 }
@@ -910,11 +852,6 @@ fn witness_six_artifact_request_families() -> List<ArtifactRequest> {
   ]
 }
 
-// PAIR: six_judgment_contracts_join_the_cache_identity_kinds (specimen: contract kind and
-// occurrence grain against std.cache_identity / OccurrencePersistenceContract, not against the
-// request_* aliases) with provider_serve_completeness_reads_the_judgment_contract (inhabitance).
-// Bypass of the inhabitance: provider_serve that does not use the contract roster greens a
-// v1-shape resolve artifact. A family omitted from request_judgment_contract fails to typecheck.
 test fn six_judgment_contracts_join_the_cache_identity_kinds() -> Bool {
   let reqs = witness_six_artifact_request_families()
   let expected = [
@@ -986,12 +923,6 @@ fn refused_is_fingerprint(xs: List<RefusedIdentityComponent>, wanted: NonEmptySt
   })
 }
 
-// THE STRICT RULE, AT THE FAMILIES THAT STILL CARRY FINGERPRINTS, READ OFF THE REFUSAL ITSELF. A parse
-// request's subject and its compiler input are structural fingerprints, so the persistent scope
-// refuses the request an address -- and the value evaluation_store_address RETURNS carries both
-// components with the standing that refused each. The in-process scope, where a collision costs a
-// preimage comparison, refuses neither: a rule that refused every scope would pass the first half
-// alone.
 test fn a_structural_fingerprint_component_is_refused_a_persistent_address_by_name() -> Bool {
   let in_process = evaluation_store_refused_components(req: witness_parse_request(), scope: InProcessIndexScope)
   let cross_run = evaluation_store_refused_components(req: witness_parse_request(), scope: CrossRunScope)
@@ -1023,12 +954,6 @@ fn standing_tag(row: EvaluationIdentityComponentRow, git_rows: List<EvaluationId
   }
 }
 
-// WHICH COMPONENTS A PERSISTENT SCOPE ADMITS, ONE NAMED MEMBER PER ARM -- AND A LABEL IS NOT PROVENANCE.
-// Text and a SHA-256 digest are admitted. A bare SHA-1 digest is not. A git object identity is
-// admitted ONLY when the typed request lists that same component under that same ref: the list here
-// is what request_git_object_rows derives from a request's GitObjectId fields. The same SHA-1
-// wearing git's relation name but absent from that list -- a relabelled digest -- is refused; so is
-// one listed under a different ref. A fingerprint is refused whatever it is wearing.
 test fn persistent_component_standing_is_decided_by_the_typed_request_and_the_family() -> Bool {
   let sha1 = match sha1_hex_digest(hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
     Present { value: d } => as_content_hash_sha1(digest: d)
@@ -1070,15 +995,6 @@ fn independent_bundle_request(module_hex: String) -> ArtifactRequest {
   })
 }
 
-// THE REAL DERIVATION AGAINST A DIGEST ESTABLISHED OUTSIDE THIS CORPUS. This is the pairing claim for
-// every witness that supplies its address digest (addressed_request_with_supplied_digest): it runs
-// evaluation_store_address itself, SHA-256 included, and compares the result with a literal that was
-// produced by writing the canonical preimage out by hand from the encoding's definition and hashing
-// it with an independent SHA-256. So it holds only if the encoder, the component order and the
-// digest all agree with that outside derivation; comparing two paths through this corpus's own
-// derivation could not show that. The red: one changed digit in one component is a different
-// address. The same program is a case of gunbc.instruments native_materialization_store_closure,
-// which will execute it as emitted code once that instrument's closure builds.
 test fn the_store_address_is_the_independently_derived_sha256_of_the_canonical_preimage() -> Bool {
   let expected = "sha256:3f3d732486089ae8bb1e1a22f3e2a7dc81a94dad93087c0f58d3b7c1adcb0a01"
   let address_wire = store_address_wire(req: independent_bundle_request(module_hex: "2222222222222222222222222222222222222222222222222222222222222222"))
@@ -1091,6 +1007,20 @@ fn store_address_wire(req: ArtifactRequest) -> String {
     Admitted { address: a } => serialize_content_hash(hash: evaluation_store_address_digest(address: a)) as String
     IdentityComponentsRefused { components: _, scope: _ } => "refused"
   }
+}
+
+fn preimage_digest_hex(preimage: String) -> String {
+  canonical_preimage_sha256(preimage: preimage as NonEmptyStr).hex as String
+}
+
+test fn the_store_address_digest_of_an_ascii_request_preimage_is_its_utf8_sha256() -> Bool {
+  preimage_digest_hex(preimage: "10#evaluation6#demand12#compute_work6#digest6#sha25671#sha256:55555555555555555555555555555555555555555555555555555555555555552#1022#compute_work.operation4#text26#5#build7#release1#15#gunbc40#compute_work.operation.claim_diff_window4#text9#no-window38#compute_work.requirement.target_triple4#text14#fixture-triple45#compute_work.requirement.rustc_release_prefix4#text4#fixt36#compute_work.execution.rustc_verbose4#text13#rustc fixture36#compute_work.execution.target_triple4#text14#fixture-triple36#compute_work.execution.cargo_version4#text13#cargo fixture36#compute_work.execution.cache_release4#text15#sccache fixture40#compute_work.execution.provider_revision8#upstream13#git.object_id4#sha140#222222222222222222222222222222222222222234#compute_work.requirement.isolation4#text29#isolation:fresh-writable-root") == "7b78cc4408d4ae3e76cd6be84400c662e87f316fe51a29cc79410645c4eec97c"
+}
+
+test fn the_store_address_digest_of_a_multibyte_request_preimage_is_its_utf8_sha256() -> Bool {
+  let digest = preimage_digest_hex(preimage: "10#evaluation6#demand12#compute_work6#digest6#sha25671#sha256:55555555555555555555555555555555555555555555555555555555555555552#1022#compute_work.operation4#text26#5#build7#release1#15#gunbc40#compute_work.operation.claim_diff_window4#text9#no-window38#compute_work.requirement.target_triple4#text14#fixture-triple45#compute_work.requirement.rustc_release_prefix4#text4#fixt36#compute_work.execution.rustc_verbose4#text17#rustc \u{e9}\u{20ac}\u{1f600} fixture36#compute_work.execution.target_triple4#text14#fixture-triple36#compute_work.execution.cargo_version4#text13#cargo fixture36#compute_work.execution.cache_release4#text15#sccache fixture40#compute_work.execution.provider_revision8#upstream13#git.object_id4#sha140#222222222222222222222222222222222222222234#compute_work.requirement.isolation4#text29#isolation:fresh-writable-root")
+  digest == "8600b97e1fa6057b71702b97bcffa6535b637c0354192b9b6bb5b08322a502c4"
+    && digest != "95c8b02374e9565ab1feecfda7efeb65f6be6f8973a629fbbbe208b29505bf81"
 }
 
 fn component_arm_canonical(c: IdentityComponent) -> String {
@@ -1108,9 +1038,6 @@ fn demand_canonical_round_trips(encoded: String) -> Bool {
   }
 }
 
-// THE THREE ARMS ENCODE APART AND DECODE BACK. The same sixty-four hex digits as text, as a SHA-256
-// digest and as a git object identity are three different components, so their encodings differ
-// pairwise; and each decodes to an identity whose re-encoding is the text it was read from.
 test fn identity_component_arms_encode_apart_and_round_trip() -> Bool {
   let hex = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   let sha256 = match sha256_hex_digest(hex: hex) {

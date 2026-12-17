@@ -1,6 +1,5 @@
 module test.claim.cose_rfc9052_witness
 
-import std.logic { Bool }
 import std.types { Int, List }
 import std.measure { byte_size_count }
 import extdeps.standards.rfc_8949 { CborValue, CborUnsigned, CborNegative, CborByteString, CborMap, CborArray, CborEntry }
@@ -9,10 +8,6 @@ import extdeps.standards.rfc_9052 {
   CoseKeyTypeUnexpected, CoseKeyCurveUnexpected, CoseKeyAlgorithmUnexpected, CoseKeyCoordinateMalformed, CoseKeyCoordinateNotAByteString, CoseKeyLabelRefused, CoseKeyLabelNotAnInteger,
   CoseLabelAbsent, CoseLabelDuplicated, CoseKeyNotAMap,
 }
-
-// DESIGNED COSE_Key maps, each one label away from the EC2 P-256 ES256 shape the reader admits.
-// The real-producer inhabitance is test.claim.app_attest_sample_decode_witness
-// the_sample_credential_key_hashes_to_the_key_id, over Apple's bytes.
 
 fn coordinate(n: Int, fill: Int, acc: List<Int>) -> List<Int> {
   if n <= 0 { acc } else { coordinate(n: n - 1, fill: fill, acc: acc |> list_push(fill)) }
@@ -40,7 +35,6 @@ fn cose_well_formed() -> CborValue {
   ec2_key(kty: 2, alg: 0 - 7, crv: 1, x: coordinate(n: 32, fill: 1, acc: []), y: coordinate(n: 32, fill: 2, acc: []))
 }
 
-// The admitted shape renders 0x04 || x || y, 65 octets, x first.
 test fn a_well_formed_ec2_p256_key_renders_the_sec1_point() -> Bool {
   match cose_ec2_p256_key(key: cose_well_formed()) {
     CoseEc2P256KeyRefused { cause: _ } => false
@@ -61,8 +55,6 @@ test fn a_well_formed_ec2_p256_key_renders_the_sec1_point() -> Bool {
   }
 }
 
-// kty 1 (OKP) is not EC2; crv 2 (P-384) is not P-256; alg -35 (ES384) is not ES256. Each refusal
-// names the value it saw, and the checks fire in that order.
 test fn a_wrong_type_curve_or_algorithm_refuses_by_name() -> Bool {
   let x = coordinate(n: 32, fill: 1, acc: [])
   let y = coordinate(n: 32, fill: 2, acc: [])
@@ -80,8 +72,6 @@ test fn a_wrong_type_curve_or_algorithm_refuses_by_name() -> Bool {
   }
 }
 
-// A 31-octet x refuses naming label -2, 31 declared against the 32 the signature suite owns; a y
-// that is not a byte string refuses as exactly that -- not as a coordinate of length zero.
 test fn a_malformed_coordinate_refuses_with_its_label() -> Bool {
   match cose_ec2_p256_key(key: ec2_key(kty: 2, alg: 0 - 7, crv: 1, x: coordinate(n: 31, fill: 1, acc: []), y: coordinate(n: 32, fill: 2, acc: []))) {
     CoseEc2P256KeyRefused { cause: CoseKeyCoordinateMalformed { label: lx, declared: dx, expected: ex } } =>
@@ -97,7 +87,6 @@ test fn a_malformed_coordinate_refuses_with_its_label() -> Bool {
   }
 }
 
-// A missing kty, a kty given twice, a kty that is a byte string, and a key that is an array.
 test fn label_lookup_refusals_are_carried() -> Bool {
   let x = CborByteString { octets: coordinate(n: 32, fill: 1, acc: []) }
   let missing = CborMap { entries: [cose_entry(k: 3, v: label(n: 0 - 7)), cose_entry(k: 0 - 1, v: label(n: 1)), cose_entry(k: 0 - 2, v: x), cose_entry(k: 0 - 3, v: x)] }

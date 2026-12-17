@@ -1,15 +1,11 @@
 module extdeps.ssh.openssh_server_commands
 
 import std.types { List, NonEmptyStr, String }
+import std.optional { Present, Absent }
+import std.algebra { trim }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 
-// THE OpenSSH SERVER'S OWN CONFIGURATION CHECKS, by sshd(8)'s flags. -t: "Test mode. Only check the
-// validity of the configuration file and sanity of the keys. This is useful for updating sshd reliably
-// as configuration options may change." -T: "Extended test mode. Check the validity of the configuration
-// file, output the effective configuration to stdout and then exit." -o: "Can be used to give options
-// in the format used in the configuration file." sshd "rereads its configuration file when it receives a
-// hangup signal, SIGHUP", so a changed file is not live until that reload.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -21,7 +17,6 @@ fn sshd_test_config_argv() -> List<String> {
   ["sshd", "-t"]
 }
 
-// The candidate option checked against the live configuration before any file carrying it exists.
 fn sshd_test_config_with_option_argv(option: NonEmptyStr) -> List<String> {
   ["sshd", "-t", "-o", option as String]
 }
@@ -30,9 +25,59 @@ fn sshd_effective_config_argv() -> List<String> {
   ["sshd", "-T"]
 }
 
-// sshd -T prints one "keyword value" line per setting, keywords lowercased; the value of one keyword,
-// exactly as printed, or none when the keyword is not printed.
 fn sshd_effective_config_value(text: String, keyword: NonEmptyStr) -> String? {
   let prefix = concat(keyword as String, " ")
   map(filter(text.split(delimiter: "\n"), l => l.starts_with(prefix)), l => l.substring(start: prefix.length(), end: l.length())).first()
+}
+
+type SshdConnectionSpec {
+  user: NonEmptyStr
+  host: NonEmptyStr
+  addr: NonEmptyStr
+  laddr: NonEmptyStr
+  lport: NonEmptyStr
+}
+
+fn sshd_effective_config_for_connection_argv(spec: SshdConnectionSpec) -> List<String> {
+  ["sshd", "-T", "-C", join([
+    "user=", spec.user as String, ",host=", spec.host as String, ",addr=", spec.addr as String,
+    ",laddr=", spec.laddr as String, ",lport=", spec.lport as String,
+  ], "")]
+}
+
+type SshConnectionEnvironment {
+  client_address: NonEmptyStr
+  client_port: NonEmptyStr
+  server_address: NonEmptyStr
+  server_port: NonEmptyStr
+}
+
+fn ssh_connection_environment_of(text: String) -> SshConnectionEnvironment? {
+  let words: List<String> = filter(split(s: trim(text), delimiter: " "), w => w != "")
+  match words.skip(n: 4).first() {
+    Present { value: _ } => none
+    Absent =>
+      match words.first() {
+        Absent => none
+        Present { value: client } =>
+          match words.skip(n: 1).first() {
+            Absent => none
+            Present { value: client_port } =>
+              match words.skip(n: 2).first() {
+                Absent => none
+                Present { value: server } =>
+                  match words.skip(n: 3).first() {
+                    Absent => none
+                    Present { value: server_port } =>
+                      Present { value: SshConnectionEnvironment {
+                        client_address: client as NonEmptyStr,
+                        client_port: client_port as NonEmptyStr,
+                        server_address: server as NonEmptyStr,
+                        server_port: server_port as NonEmptyStr,
+                      } }
+                  }
+              }
+          }
+      }
+  }
 }

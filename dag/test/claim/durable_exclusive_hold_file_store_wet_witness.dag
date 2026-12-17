@@ -11,7 +11,7 @@ import std.durable_exclusive_hold {
   DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldReleaseRefusal, DurableHoldHolderLiveness,
   HolderObservedDead, HolderObservedLive,
   HoldReleaseSlotAbsent, HoldReleaseAlreadyFree, HoldReleaseHeldByAnotherOwner,
-  HoldReleaseAgainstAnotherGeneration, HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable,
+  HoldReleaseAgainstAnotherGeneration, HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable, hold_fence_of, DurableHoldRef,
 }
 import gunbc.durable_cas_file_store { cas_file_slot_path }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
@@ -28,28 +28,17 @@ import gunbc.durable_exclusive_hold_file_store {
   FileHoldReleasePlan, FileHoldReleaseAssessment, FileHoldReleasePlanned, FileHoldReleaseNotEligible,
   FileHoldReleaseOutcome, FileHoldReleased, FileHoldReleaseLost, FileHoldReleaseStoreUnavailable,
   FileHoldReleaseKeyNotSlotAddressable,
-  file_hold_release_assess, file_hold_release_commit,
+  file_hold_release_assess, file_hold_release_commit, file_hold_ref,
 }
-
-// WET CONTROLS FOR THE HOLD PROTOCOL OVER THE REAL FILE STORE. The pure walls
-// are test.claim.durable_exclusive_hold_witness; this file reaches the host,
-// because the facts here -- a hold LANDS, a second contender LOSES, a release
-// COMMITS, a store fault is NOT contention -- are only establishable by running
-// the compare-and-set against a filesystem. Enrolled on the local-repo wet lane
-// (throwaway temp directory, no network), beside the CAS store's own wet rows.
 
 fn wh_owner(text: String) -> DurableHoldOwnerRef {
   text as DurableHoldOwnerRef
 }
 
-// A holder the arrival shape-gate WILL decode: arrival/<host>/<run>, the exact form arrival_run mints.
 fn wh_arrival_owner(host: String, run: String) -> DurableHoldOwnerRef {
   concat_separated(fields: ["arrival/", host, "/", run], separator: "") as DurableHoldOwnerRef
 }
 
-// The acquire REQUIRES an explicit liveness reader (no default). On the fresh / self-holder / shape-gate rows
-// it is never invoked -- those arms are decided before the store's recovery. On the Recovered / Live rows it
-// is exactly what decides whether the held run is dead. It is passed explicitly by every caller.
 fn wh_reader_unseen(_run: String) -> DurableHoldHolderLiveness { HolderObservedLive { evidence: "unseen" as NonEmptyStr } }
 fn wh_reader_dead(_run: String) -> DurableHoldHolderLiveness { HolderObservedDead { evidence: "injected-dead" as NonEmptyStr } }
 fn wh_reader_live(_run: String) -> DurableHoldHolderLiveness { HolderObservedLive { evidence: "injected-live" as NonEmptyStr } }
@@ -137,7 +126,7 @@ fn wh_slot_generation_absent(root: NonEmptyStr, generation: Int) -> Bool {
 fn wh_assess(root: NonEmptyStr, owner: String, acquired: Int, reason: String) -> FileHoldReleaseAssessment {
   file_hold_release_assess(
     root: root, slot_key: "cell",
-    owner: wh_owner(text: owner), acquired_generation: acquired, released_by: wh_release(text: reason),
+    owner: wh_owner(text: owner), presented: hold_fence_of(hold: file_hold_ref(root: root, slot_key: "cell" as NonEmptyStr), generation: acquired), released_by: wh_release(text: reason),
   )
 }
 
@@ -176,10 +165,6 @@ fn wh_commit(p: FileHoldReleasePlan?) -> FileHoldReleaseOutcome? {
   }
 }
 
-// AN ABSENT SLOT ACQUIRES AT GENERATION 1, AND THE BYTES ON DISK ARE THE
-// SHARED SPELLING: the held tag followed by exactly the owner. Read back through
-// the filesystem rather than through the store, so the row establishes what was
-// WRITTEN and not what the codec says it would write.
 test fn an_absent_slot_acquires_at_generation_one_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as NonEmptyStr
@@ -189,10 +174,6 @@ test fn an_absent_slot_acquires_at_generation_one_by_real_execution() -> Bool {
   wh_acquired_at(o: first, generation: 1) && bytes == "held|demand-7|offer-1" && removed.success
 }
 
-// A HELD SLOT REFUSES WITHOUT WRITING -- to another owner AND to its own owner's
-// spelling. The generation-2 file must not exist after either attempt: an
-// occupied answer that had nonetheless advanced the slot would be the
-// overwrite the protocol exists to forbid, wearing a refusal's name.
 test fn a_held_slot_refuses_another_owner_without_writing_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as NonEmptyStr
@@ -221,10 +202,6 @@ test fn a_held_slot_refuses_its_own_owners_spelling_without_writing_by_real_exec
     && removed.success
 }
 
-// THE FULL CYCLE: held at 1, released to free at 2 with the free bytes on
-// disk, reacquired at 3. The reacquire is the row that proves a released slot is
-// not a dead slot, and that the acquire derives generation 2 from its own read
-// rather than from anything the caller said.
 test fn a_released_slot_is_free_at_n_plus_one_and_reacquires_at_n_plus_two_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as NonEmptyStr
@@ -242,12 +219,6 @@ test fn a_released_slot_is_free_at_n_plus_one_and_reacquires_at_n_plus_two_by_re
     && removed.success
 }
 
-// TWO CONTENDERS, ONE LIVE READ, ONE WINNER. The slot is free at 2; ONE
-// prepare performs the live read and mints ONE sealed plan; two commits of that
-// same plan race to the store. Exactly one is admitted; the other is a lost race
-// AFTER the read -- not Occupied, which would say it was never eligible, and not
-// a store fault. This is the case the protocol exists for, and it is staged
-// without any caller-supplied observation: the plan is the only thing shared.
 test fn one_live_plan_committed_by_two_contenders_gives_one_commit_and_one_lost_race_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as NonEmptyStr
@@ -268,10 +239,6 @@ test fn one_live_plan_committed_by_two_contenders_gives_one_commit_and_one_lost_
     && removed.success
 }
 
-// A STORE REFUSAL IS NOT CONTENTION. The root is a regular file, so the store
-// cannot observe or publish; that must surface as unavailable and never as a
-// lost race or an occupied slot, or a caller would wait forever for a holder
-// that does not exist (recurring_failure_mode store_refusal_reported_as_contention).
 test fn a_store_refusal_is_reported_as_unavailable_not_as_a_lost_race_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
   let blocker = concat(root_path, "/not-a-directory")
@@ -281,15 +248,6 @@ test fn a_store_refusal_is_reported_as_unavailable_not_as_a_lost_race_by_real_ex
   planted.success && wh_acquire_store_unavailable(o: outcome) && !wh_acquire_lost(o: outcome) && removed.success
 }
 
-// THE SAME DISTINCTION AT THE WRITE, NOT ONLY AT THE READ. The row above
-// reaches the store fault while READING (the root is a file, so nothing can be
-// read), and a mutation that collapsed only the commit's CasStoreRefused arm
-// into a lost race passed it -- measured on this PR's mutation table. So this
-// row prepares a real plan against a real empty root, then mutates THAT store
-// between prepare and commit: the directory is removed and a regular file is put
-// in its place. The commit's own publication is refused by the store, and that
-// must surface as unavailable, not as a race lost after the read. The plan is
-// bound to the root it was read from; nothing is rebound.
 test fn a_write_time_store_refusal_is_reported_as_unavailable_not_as_a_lost_race_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as NonEmptyStr
@@ -305,10 +263,6 @@ test fn a_write_time_store_refusal_is_reported_as_unavailable_not_as_a_lost_race
     && removed.success
 }
 
-// THE RELEASE PLAN IS MINTED FROM THE LIVE READ AND CARRIES THE FREE BYTES IN
-// THE SHARED SPELLING. The generation on the plan is the store's, and the payload
-// the commit will write is the free tag followed by exactly the release
-// reference -- the bytes the fabric's release wrote before the extraction.
 test fn a_live_release_plan_carries_the_observed_generation_and_the_free_bytes_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as NonEmptyStr
@@ -326,10 +280,6 @@ test fn a_live_release_plan_carries_the_observed_generation_and_the_free_bytes_b
   wh_acquired_at(o: first, generation: 1) && plan_ok && removed.success
 }
 
-// FOUR RELEASE REFUSALS, AND NONE OF THEM FREES. Each refusal is checked
-// against the disk as well as the outcome: the next generation must not exist
-// afterwards. Absent, already free, another owner's hold, and the right owner at
-// the wrong generation.
 test fn refused_releases_do_not_free_the_slot_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as NonEmptyStr
@@ -354,11 +304,6 @@ test fn refused_releases_do_not_free_the_slot_by_real_execution() -> Bool {
     && removed.success
 }
 
-// A RACE BETWEEN ASSESS AND COMMIT IS RELEASE-LOST, NOT SUCCESS. The plan was
-// minted against the slot held at 1; before it commits, the slot moves (here,
-// the same plan is committed once, which frees it). The second commit of that
-// plan must lose rather than write free over free -- a caller that had settled
-// against the plan learns its settlement and the slot have come apart.
 test fn a_release_committed_after_the_slot_moved_is_lost_not_successful_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as NonEmptyStr
@@ -446,11 +391,6 @@ test fn w_refused_acquire_body_writes_a_marker_when_called_directly() -> Bool {
   }
 }
 
-// A SELF-HOLDER is REFUSED, not recovered. The slot is held by a run id that IS this run's own id; GitHub
-// keeps a run id across re-run attempts, so a re-run of a run that died holding the slot must be told "that
-// is you -- dispatch a fresh run to take the slot", never treated as another arrival, and never recovered by
-// its own re-run. Decided before any read, so it runs with no network. Discriminating: if the self-holder
-// were dropped into the generic occupied path it would try to recover (and read) instead of naming the run.
 test fn w_self_holder_is_refused_not_recovered() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as NonEmptyStr
@@ -476,9 +416,6 @@ test fn w_self_holder_is_refused_not_recovered() -> Bool {
   }
 }
 
-// A HOLDER THAT IS NOT THE arrival/<host>/<run_id> SHAPE REFUSES BEFORE THE STORE IS TOUCHED AND BEFORE ANY
-// READ: absence of evidence is not evidence of death. Discriminating: if the shape-gate were removed, the
-// unshaped holder would fall through to the recovery (and its declared read) instead of this refusal.
 test fn w_unshaped_holder_refuses_before_the_read() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as NonEmptyStr
@@ -504,10 +441,6 @@ test fn w_unshaped_holder_refuses_before_the_read() -> Bool {
   }
 }
 
-// THE DEAD-HOLDER RECOVERY, driven by the injected liveness reader (the seam), with no network. A slot is
-// held by a shaped arrival owner; a newcomer acquires. When the injected reader reports the held run DEAD,
-// the recovery frees the slot and the re-acquire LANDS. Discriminating: if recovery were removed the
-// re-acquire would refuse; if absence were treated as dead the Live row below would wrongly land here.
 test fn w_dead_holder_is_recovered_and_reacquired() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as NonEmptyStr
@@ -529,8 +462,6 @@ test fn w_dead_holder_is_recovered_and_reacquired() -> Bool {
   }
 }
 
-// A LIVE holder is NOT recovered: the injected reader says the held run is live, so recovery refuses and the
-// acquire refuses -- the slot stays held, controller untouched. Discriminating the dead/live split.
 test fn w_live_holder_is_not_recovered() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as NonEmptyStr
@@ -555,12 +486,6 @@ test fn w_live_holder_is_not_recovered() -> Bool {
   }
 }
 
-// THE PRODUCTION READER IS THE DECLARED GET. Passing arrival_holder_run_liveness -- exactly what
-// gunbc.machine_intake.arrival_run wires at its call site -- through the seam makes an occupied acquire
-// UNOBSERVABLE (a made-up run id cannot be read as a completed run), so the acquire refuses rather than
-// recovering. This PINS that production's injected reader is the declared github fetch: a live/dead stub would
-// have recovered or said "the holder is live", not this. Discriminating: swap the reader for wh_reader_dead and
-// this row goes red (it would Acquire).
 test fn w_production_reader_is_the_declared_get_and_unobservable() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as NonEmptyStr
@@ -582,5 +507,60 @@ test fn w_production_reader_is_the_declared_get_and_unobservable() -> Bool {
         _ => shell.Remove.RecursiveForce(path: root_path).success && false
       }
     _ => shell.Remove.RecursiveForce(path: root_path).success && false
+  }
+}
+
+test fn a_release_presented_with_another_holds_acquisition_fence_is_refused_and_leaves_both_holds_by_real_execution() -> Bool {
+  let root_path = wh_fresh_root()
+  let root = root_path as NonEmptyStr
+  match file_hold_acquire(root: root, slot_key: "a" as NonEmptyStr, requested_owner: wh_owner(text: "holder-a")) {
+    FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence_a } =>
+      match file_hold_acquire(root: root, slot_key: "b" as NonEmptyStr, requested_owner: wh_owner(text: "holder-b")) {
+        FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence_b } =>
+          (match file_hold_release_assess(root: root, slot_key: "b" as NonEmptyStr, owner: wh_owner(text: "holder-b"), presented: fence_a, released_by: wh_release(text: "foreign")) {
+            FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => true
+            FileHoldReleasePlanned { plan: _ } => false
+          })
+          && (match file_hold_release_assess(root: root, slot_key: "b" as NonEmptyStr, owner: wh_owner(text: "holder-b"), presented: fence_b, released_by: wh_release(text: "done-b")) {
+            FileHoldReleasePlanned { plan: p } => match file_hold_release_commit(plan: p) {
+              FileHoldReleased { slot_key: _, generation: _ } => true
+              _ => false
+            }
+            _ => false
+          })
+          && (match file_hold_release_assess(root: root, slot_key: "a" as NonEmptyStr, owner: wh_owner(text: "holder-a"), presented: fence_a, released_by: wh_release(text: "done-a")) {
+            FileHoldReleasePlanned { plan: p } => match file_hold_release_commit(plan: p) {
+              FileHoldReleased { slot_key: _, generation: _ } => true
+              _ => false
+            }
+            _ => false
+          })
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn the_same_slot_key_in_another_store_refuses_a_cross_store_release_by_real_execution() -> Bool {
+  let r1 = wh_fresh_root() as NonEmptyStr
+  let r2 = wh_fresh_root() as NonEmptyStr
+  match file_hold_acquire(root: r1, slot_key: "x" as NonEmptyStr, requested_owner: wh_owner(text: "holder-x")) {
+    FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence_x1 } =>
+      match file_hold_acquire(root: r2, slot_key: "x" as NonEmptyStr, requested_owner: wh_owner(text: "holder-x")) {
+        FileHoldAcquired { slot_key: _, owner: o2, generation: _, acquisition_fence: fence_x2 } =>
+          (match file_hold_release_assess(root: r2, slot_key: "x" as NonEmptyStr, owner: o2, presented: fence_x1, released_by: wh_release(text: "cross-store")) {
+            FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => true
+            FileHoldReleasePlanned { plan: _ } => false
+          })
+          && (match file_hold_release_assess(root: r2, slot_key: "x" as NonEmptyStr, owner: o2, presented: fence_x2, released_by: wh_release(text: "done-x")) {
+            FileHoldReleasePlanned { plan: p } => match file_hold_release_commit(plan: p) {
+              FileHoldReleased { slot_key: _, generation: _ } => true
+              _ => false
+            }
+            _ => false
+          })
+        _ => false
+      }
+    _ => false
   }
 }

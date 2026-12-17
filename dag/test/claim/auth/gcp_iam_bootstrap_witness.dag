@@ -19,16 +19,16 @@ import gunbc.auth.gcp_iam_converge {
   gcp_iam_converge_grant_set_secrets, iam_converge_service_account, iam_observe_service_account,
   ConvergeSecretPolicyRole, ConvergeCreateRole, iam_converge_role_id, gcp_iam_observe_dedicated_federation,
 }
-import gunbc.auth.gcp_iam_bootstrap_journal { JournalBareSecretCreate, JournalMark, JournalElection, JournalClosure, JournalRefusal, JournalDisposal, journal_object_name }
+import gunbc.auth.gcp_iam_bootstrap_journal { JournalBareSecretCreate, JournalMark, JournalElection, JournalClosure, JournalRefusal, JournalDisposal, JournalNotSent, journal_object_name }
+import gunbc.secret_provision_actuator { SecretContainerCreateRejected, SecretContainerCreated }
+import std.delivery { settled_by_answer, proven_not_sent, uncertain }
 import gunbc.auth.gcp_iam_bootstrap {
   iam_bootstrap_quota_wait_plan, QuotaPlanRetryNow, QuotaPlanSleep, QuotaPlanRefused,
-  custody_container_step, custody_after_create, custody_journal_of, custody_records_of,
+  custody_container_step, custody_journal_of, custody_records_of, custody_create_projection,
   CustodyOperationRecords, CustodyJournalRead, CustodyJournalUnreadable,
-  CustodyCreateJournal, CustodyContainerStep, CustodyAfterCreate,
+  CustodyCreateJournal, CustodyContainerStep, CustodyCreateProjection,
   CustodyObservedPresent, CustodyObservedAbsent, CustodyObservationRefused,
-  CustodyCreated, CustodyCreateRefused, CustodyCreateOutcomeUnknown,
   CustodyContainerLeave, CustodyContainerSettle, CustodyContainerCreateBare, CustodyContainerRefuse,
-  CustodyReadBack, CustodyCreateRefusedDefinitely, CustodyCreateStops,
   iam_bootstrap_service_enabled, iam_bootstrap_probe_cell, iam_bootstrap_pool_seedable, iam_bootstrap_pool_initialized, iam_bootstrap_pool_initial_cells, iam_bootstrap_pool_policy_reading, iam_bootstrap_stage_admitted, BootstrapServices, BootstrapIdentities, BootstrapRoles, BootstrapDeny,
   BootstrapCapabilities, BootstrapProbeAuthority, BootstrapProbeCleanup, BootstrapPrivilegeReadback, BootstrapWorkflowTrust, BootstrapAuthorityCleanup,
 }
@@ -190,10 +190,6 @@ test fn empty_pool_policy_does_not_authorize_unconditional_publication() -> Bool
 }
 
 
-// THE INITIALIZER SEEDS ROOT POOLS ONLY (gunbc#14360 side chat: the ceremony binds root cells only), so
-// its fixture is iam-observe's own pool; a target pool such as the heal publisher's has no ceremony
-// initial cells, and its first, unfenced policy publication is an open question put to the reviewer
-// rather than a ceremony write of delta cells (the delta refuses an etag-less pool read, typed).
 test fn pool_initialization_rejects_existing_unfenced_bindings() -> Bool {
   let cells = iam_bootstrap_pool_initial_cells(pool: gcp_iam_observe_dedicated_federation().pool_id)
   count(cells) > 0
@@ -244,10 +240,6 @@ fn binding_present(bs: List<IamBootstrapBinding>, b: IamBootstrapBinding) -> Boo
   any(bs, x => iam_bootstrap_resource_key(resource: x.resource) == iam_bootstrap_resource_key(resource: b.resource) && x.cell.role == b.cell.role && x.cell.member == b.cell.member)
 }
 
-// EVERY GRANT-SET SECRET IS BOUND PER SECRET, AND NOTHING ABOUT IT IS PROJECT-LEVEL (operator
-// decision B', 2026-10-04): iam-converge's secret policy role and iam-observe's secret reader are each
-// in that secret's own policy, and the only project binding iam-converge holds is still the create
-// role whose permissions name no secret. The RED is the custody population bound on the project.
 test fn grant_set_secrets_are_bound_per_secret_never_on_the_project() -> Bool {
   let bs = iam_bootstrap_capability_bindings()
   gcp_iam_converge_grant_set_secrets().length() > 0
@@ -262,8 +254,6 @@ test fn grant_set_secrets_are_bound_per_secret_never_on_the_project() -> Bool {
 
 data custody_x: NonEmptyStr = "cloudflare-r2-workspace-read-token"
 
-// A JOURNAL AS LISTED: the object names a durable bootstrap journal holds for custody_x. The checkout is
-// not an input at all, which is the control for "an empty checkout cannot reissue".
 fn mark(op: String, m: JournalMark) -> String {
   journal_object_name(subject: JournalBareSecretCreate, resource_key: iam_bootstrap_resource_key(resource: BootstrapSecret { secret: custody_x }), consent: op, mark: m) as String
 }
@@ -280,30 +270,23 @@ fn refuses(st: CustodyContainerStep) -> Bool {
   match st { CustodyContainerRefuse { reason: _ } => true  CustodyContainerCreateBare => false  CustodyContainerLeave => false  CustodyContainerSettle { operations: _ } => false  CustodyContainerRunCeremonyFirst { ceremony: _ } => true }
 }
 
-fn stops_unresolved(a: CustodyAfterCreate) -> Bool {
-  match a { CustodyCreateStops { reason: _ } => true  CustodyReadBack => false  CustodyCreateRefusedDefinitely { reason: _ } => false }
+fn stops_unresolved(p: CustodyCreateProjection) -> Bool {
+  match p { LeaveTheElectionUnresolved { reason: _ } => true  MarkTheElection { mark: _, outcome_if_written: _ } => false }
 }
 
 fn absent_step(names: List<String>) -> CustodyContainerStep {
   custody_container_step(secret: custody_x, o: CustodyObservedAbsent, journal: journal_with(names: names))
 }
 
-// THE CROSS-INVOCATION CONTROL. Run 1 reads an empty journal, observes the container absent, elects
-// and issues the create, and the outcome is unknown: the step stops and records nothing beyond its
-// election. Run 2, in ANOTHER WORKSPACE with an empty checkout, lists that election from the durable
-// journal and again observes absent -- and must refuse, never reaching the create. The REDs are a
-// run-2 step that ignores the journal, and an unknown outcome treated as a definite refusal.
 test fn an_ambiguous_create_blocks_every_later_automatic_create() -> Bool {
   let run1_step = absent_step(names: [])
-  let run1_after = custody_after_create(secret: custody_x, c: CustodyCreateOutcomeUnknown { cause: "timeout" })
+  let run1_after = custody_create_projection(secret: custody_x, delivery: uncertain(cause: "timeout" as NonEmptyStr), availability: CustodyObservedPresent)
   let run2_step = absent_step(names: [mark(op: "op1", m: JournalElection)])
   let run2_new_digest = absent_step(names: [mark(op: "op1", m: JournalElection)])
-  creates(st: run1_step) && stops_unresolved(a: run1_after) && count(custody_records_of(secret: custody_x, names: [mark(op: "op1", m: JournalElection)])) == 1
+  creates(st: run1_step) && stops_unresolved(p: run1_after) && count(custody_records_of(secret: custody_x, names: [mark(op: "op1", m: JournalElection)])) == 1
     && refuses(st: run2_step) && !creates(st: run2_step) && refuses(st: run2_new_digest)
 }
 
-// SETTLE BY OBSERVED PRESENT: an unresolved election whose container is now observed present is
-// closed, never re-created. The RED is a present observation that ignores the unresolved election.
 test fn an_unresolved_create_is_settled_by_observing_the_container() -> Bool {
   match custody_container_step(secret: custody_x, o: CustodyObservedPresent, journal: journal_with(names: [mark(op: "op1", m: JournalElection)])) {
     CustodyContainerSettle { operations: settled } => count(settled) == 1 && all(settled, o => o == "op1")
@@ -314,10 +297,6 @@ test fn an_unresolved_create_is_settled_by_observing_the_container() -> Bool {
   }
 }
 
-// A TERMINAL MARK SETTLES NOTHING WITHOUT ITS ELECTION, and an election with no terminal mark under ANY
-// earlier operation blocks a new operation's create: a closure, refusal or disposal with no election,
-// or an operation that is not a safe identity, makes the journal unreadable, which refuses. Positive
-// control: a disposal of the earlier election releases a new operation.
 test fn a_terminal_mark_settles_only_its_own_election() -> Bool {
   refuses(st: absent_step(names: [mark(op: "op1", m: JournalDisposal)]))
     && refuses(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op2", m: JournalDisposal)]))
@@ -325,15 +304,9 @@ test fn a_terminal_mark_settles_only_its_own_election() -> Bool {
     && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalDisposal)]))
 }
 
-// POSITIVE CONTROLS: an empty journal and an absent container create; a definite refusal journaled
-// with its exact wire releases a new operation; a present container with no election is left alone;
-// an unreadable journal or an unobservable container refuses; and candidate discovery never takes
-// another secret's marks as this one's (the '.' around the id).
 test fn resolved_journals_admit_a_new_create_and_unreadable_ones_refuse() -> Bool {
   let other = journal_object_name(subject: JournalBareSecretCreate, resource_key: iam_bootstrap_resource_key(resource: BootstrapSecret { secret: "cloudflare-r2-workspace-read-token-old" as NonEmptyStr }), consent: "op9", mark: JournalElection) as String
   creates(st: absent_step(names: []))
-    && (match custody_after_create(secret: custody_x, c: CustodyCreateRefused { cause: "409" }) { CustodyCreateRefusedDefinitely { reason: _ } => true  CustodyReadBack => false  CustodyCreateStops { reason: _ } => false })
-    && (match custody_after_create(secret: custody_x, c: CustodyCreated) { CustodyReadBack => true  CustodyCreateRefusedDefinitely { reason: _ } => false  CustodyCreateStops { reason: _ } => false })
     && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalRefusal)]))
     && count(custody_records_of(secret: custody_x, names: [other])) == 0
     && (match custody_container_step(secret: custody_x, o: CustodyObservedPresent, journal: journal_with(names: [])) { CustodyContainerLeave => true  CustodyContainerSettle { operations: _ } => false  CustodyContainerCreateBare => false  CustodyContainerRefuse { reason: _ } => false  CustodyContainerRunCeremonyFirst { ceremony: _ } => false })
@@ -348,22 +321,18 @@ fn with_inputs(f: DedicatedFederation, pool_id: NonEmptyStr, display_name: NonEm
     service_account_member: f.service_account_member, secret_grants: f.secret_grants }
 }
 
-// Every constrained input supplied, so each control below varies exactly one and none reads production.
 data fixture_pool_id: NonEmptyStr = "gh-fixture-pool"
 
 data fixture_display_name: NonEmptyStr = "Fixture pool"
 
 data fixture_provider_id: NonEmptyStr = "gh-fixture-provider-oidc"
 
-// The identities stage folds iam_bootstrap_identity_population, and the plan and the apply refuse over
-// the same rows before any token, so this reads the population that creates.
 test fn every_federation_the_bootstrap_creates_fits_the_upstream_input_caps() -> Bool {
   let federations = iam_bootstrap_identity_federations()
   count(federations) > 0
     && count(dedicated_federation_input_refusals(federations: federations)) == 0
 }
 
-// The 2026-10-14 specimen: 37 characters, refused live at the identities stage after services ran.
 test fn an_over_long_pool_display_name_refuses_naming_its_federation() -> Bool {
   let f = hetzner_cloud_control_federation()
   let refused = dedicated_federation_input_refusals(federations: [
@@ -376,7 +345,6 @@ test fn an_over_long_pool_display_name_refuses_naming_its_federation() -> Bool {
     && !workload_identity_pool_display_name_admitted(name: "Fleet converge (approved branchs)" as NonEmptyStr)
 }
 
-// The 2026-10-15 specimen: 35 characters, refused live by gcp iam converge's provider create.
 test fn an_over_long_provider_id_refuses_naming_its_federation() -> Bool {
   let f = hetzner_cloud_control_federation()
   let refused = dedicated_federation_input_refusals(federations: [
@@ -387,7 +355,6 @@ test fn an_over_long_provider_id_refuses_naming_its_federation() -> Bool {
     && all(refused, r => r == "hetzner cloud control (approved branch runs): provider id \"github-fleet-converge-dispatch-oidc\" is 35 characters; CreateWorkloadIdentityPoolProvider admits 4 to 32 characters of [a-z0-9-], not beginning gcp-")
 }
 
-// A pool id carries the same syntax, the reserved prefix included; the refusal names the pool operation.
 test fn a_reserved_pool_id_refuses_naming_its_federation() -> Bool {
   let f = hetzner_cloud_control_federation()
   let refused = dedicated_federation_input_refusals(federations: [
@@ -409,11 +376,6 @@ test fn the_resource_id_syntax_holds_at_its_boundaries() -> Bool {
     && workload_identity_resource_id_admitted(id: "xgcp-example" as NonEmptyStr)
 }
 
-// The capabilities stage binds a role on every one of these, so the identities stage creates each
-// bare when absent. It binds ROOT cells only (gunbc#14360 side chat): a grant-set or target secret is
-// a delta subject, created bare by the delta apply (gunbc.auth.gcp_iam_bootstrap_delta_route
-// settle_existence), so it is not the ceremony's to create. The two named secrets (absent on
-// 2026-10-14) are therefore delta secrets now.
 test fn every_secret_the_capabilities_stage_binds_is_created_bare() -> Bool {
   let bare = map(iam_bootstrap_bound_secrets(), s => s as String)
   all(iam_bootstrap_root_ceremony_bindings(), b => match b.resource {
@@ -429,9 +391,6 @@ test fn every_secret_the_capabilities_stage_binds_is_created_bare() -> Bool {
     && any(iam_bootstrap_delta_bindings(), d => match d.resource { BootstrapSecret { secret } => (secret as String) == "bmc-mtjade1-gunbc"  BootstrapProject => false  BootstrapPool { pool: _ } => false  BootstrapAccount { account: _ } => false  BootstrapBucket { bucket: _ } => false })
 }
 
-// THE QUOTA WAIT'S DECISION AT ITS BOUNDARY: the refusal, the clock's reading and the instant reduction are
-// SUPPLIED ("T0" is epoch 1000, quota 1/min). Sleep carries exactly window_start+window-now; a rolled window
-// retries now; every missing fact (no ErrorInfo, no clock, a window beyond the allowance) refuses typed.
 data quota_429_body: String = "{\"error\":{\"code\":429,\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"RATE_LIMIT_EXCEEDED\",\"domain\":\"googleapis.com\",\"metadata\":{\"quota_limit_value\":\"10\",\"quota_unit\":\"1/min\",\"window_start_time\":\"T0\"}}]}}"
 data quota_429_daily_body: String = "{\"error\":{\"code\":429,\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"RATE_LIMIT_EXCEEDED\",\"domain\":\"googleapis.com\",\"metadata\":{\"quota_limit_value\":\"10\",\"quota_unit\":\"1/d\",\"window_start_time\":\"T0\"}}]}}"
 
@@ -445,4 +404,28 @@ test fn the_quota_wait_plan_sleeps_the_derived_wait_and_refuses_each_missing_fac
     && (match iam_bootstrap_quota_wait_plan(refusal: RestStatusRefused { status: 429, body: "slow down" }, clock: ClockUnixMillisObserved { millis: 1010000 }, to_epoch_secs: quota_fake_epoch) { QuotaPlanRefused { text } => string_contains(s: text, pattern: "without a derivable wait")  _ => false })
     && (match iam_bootstrap_quota_wait_plan(refusal: RestStatusRefused { status: 429, body: quota_429_daily_body }, clock: ClockUnixMillisObserved { millis: 1010000 }, to_epoch_secs: quota_fake_epoch) { QuotaPlanRefused { text } => string_contains(s: text, pattern: "actuation allowance")  _ => false })
     && (match iam_bootstrap_quota_wait_plan(refusal: RestTransportRefused { cause: "x" }, clock: ClockUnixMillisObserved { millis: 1010000 }, to_epoch_secs: quota_fake_epoch) { QuotaPlanRefused { text } => string_contains(s: text, pattern: "no body")  _ => false })
+}
+
+test fn the_create_projection_is_the_journals_view_of_the_carrier() -> Bool {
+  let refused = settled_by_answer(answer: SecretContainerCreateRejected { cause: "409" as NonEmptyStr })
+  let not_sent = proven_not_sent(cause: "connect refused" as NonEmptyStr)
+  let unknown = uncertain(cause: "timeout" as NonEmptyStr)
+  (match custody_create_projection(secret: custody_x, delivery: refused, availability: CustodyObservedPresent) { MarkTheElection { mark: JournalRefusal, outcome_if_written: _ } => true  _ => false })
+    && (match custody_create_projection(secret: custody_x, delivery: not_sent, availability: CustodyObservedPresent) { MarkTheElection { mark: JournalNotSent, outcome_if_written: _ } => true  _ => false })
+    && stops_unresolved(p: custody_create_projection(secret: custody_x, delivery: unknown, availability: CustodyObservedPresent))
+    && (match custody_create_projection(secret: custody_x, delivery: settled_by_answer(answer: SecretContainerCreated { container: "projects/p/secrets/s" as NonEmptyStr }), availability: CustodyObservedPresent) { MarkTheElection { mark: JournalClosure, outcome_if_written: _ } => true  _ => false })
+    && stops_unresolved(p: custody_create_projection(secret: custody_x, delivery: settled_by_answer(answer: SecretContainerCreated { container: "projects/p/secrets/s" as NonEmptyStr }), availability: CustodyObservedAbsent))
+    && stops_unresolved(p: custody_create_projection(secret: custody_x, delivery: settled_by_answer(answer: SecretContainerCreated { container: "projects/p/secrets/s" as NonEmptyStr }), availability: CustodyObservationRefused { cause: "readback 500" }))
+    && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalNotSent)]))
+    && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalRefusal)]))
+    && refuses(st: absent_step(names: [mark(op: "op1", m: JournalElection)]))
+    && count(custody_records_of(secret: custody_x, names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalNotSent)])) == 1
+}
+
+test fn a_journal_written_before_not_sent_reads_exactly_as_before() -> Bool {
+  creates(st: absent_step(names: []))
+    && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalClosure)]))
+    && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalRefusal)]))
+    && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalDisposal)]))
+    && refuses(st: absent_step(names: [mark(op: "op1", m: JournalElection)]))
 }

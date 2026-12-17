@@ -16,7 +16,6 @@ import extdeps.languages.json.parse {
   JsonMemberDuplicated,
   JsonMemberNotAnObject
 }
-import std.logic { Bool }
 import std.types { CommitSha, String }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
@@ -26,11 +25,6 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
     locator: "docs.github.com/en/webhooks/webhook-events-and-payloads#merge_group"
   }
 }
-
-// The merge_group (checks_requested) webhook payload's `merge_group.base_sha` member: the SHA of
-// the merge group's PARENT commit -- the base branch tip when the group is first in the queue, and
-// otherwise the head of the group queued ahead of it. extdeps owns the wire shape;
-// gunbc.diff_baseline owns the policy that maps it to an affected-set baseline.
 
 data merge_group_event_object_member: String = "merge_group"
 data merge_group_event_base_sha_member: String = "base_sha"
@@ -47,14 +41,6 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [extdeps.github.merge_group_event.merge_queue_authority_anchor]
 }
 
-// THE QUEUE GUARANTEE that makes the group's parent a sound base, as GitHub documents it for the
-// merge queue: a group's temporary branch is the base branch's latest changes PLUS the changes of
-// the pull requests already queued ahead of it PLUS its own, so its parent is the head of the group
-// ahead; that group runs its own required checks; and when a group fails, the pull requests after
-// it are removed from that composition and their groups are rebuilt on the new parent. So a change
-// queued ahead was judged by ITS OWN group, whose head is this group's base, and a group never
-// lands on a parent whose own group failed. The one consumer is gunbc.diff_baseline
-// resolve_merge_group_base, which admits MergeGroupBase only while this holds.
 data merge_queue_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -62,10 +48,6 @@ data merge_queue_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// parent_is_preceding_group_head: the group's parent is the head of the group queued ahead (or
-// the base branch tip). each_group_runs_required_checks: each group runs the required checks on
-// its own composed head. successors_rebuilt_when_a_group_fails: a failed group's successors are
-// recomposed on a new parent, never landed on the failed one.
 type MergeQueueGroupComposition {
   parent_is_preceding_group_head: Bool
   each_group_runs_required_checks: Bool

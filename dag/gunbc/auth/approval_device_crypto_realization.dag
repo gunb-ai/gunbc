@@ -1,31 +1,10 @@
 module gunbc.auth.approval_device_crypto_realization
 
 import std.types { NonEmptyStr, String, List, HttpStatus }
-import std.logic { Bool }
 import std.decl_ref { DeclarationRef, decl_ref, WholeDeclaration }
 import std.compiler_entry { NativeIngressProgram, NativeIngressStartup }
 import gunbc.native_serve { native_serve_startup_deadline }
 import std.native_realization_proof { NativeRealizationProof, native_realization_proof }
-
-// ── WHICH REALIZATION RUNS THE DEVICE VERIFIERS IS PART OF ROUTE ADMISSION ───────────────────
-// extdeps.crypto.signature verify_signature and extdeps.apple.app_attest verify_attestation /
-// verify_assertion are authored .dag folds. Called from an interpreted broker they ARE the
-// interpreter -- the cost gunbc.auth.approval_device_redemption ecdsa_verification_realization_frontier
-// names, per request, on the approval broker -- so a route that invoked them with nothing in front
-// would realize that frontier as the evaluator. That frontier is therefore not an annotation beside
-// the routes: every verifier-dependent route in gunbc.auth.approval_device_routes asks
-// device_crypto_gate FIRST and refuses 503 with the typed cause before any decode, store read
-// or verifier call when the native handler is not bound (gunbc.design_argument::fail_closed: a frontier that is only
-// an annotation is not a wall).
-//
-// Selecting the realization is itself realization (gunbc.design_argument::single_authority), so this module sits beside
-// the routes, never inside the verifier interface.
-//
-// THE RECEIPT COVERS A NAMED POPULATION, NOT "THE VERIFIER RUNS NATIVELY". A bound handler is
-// admitted only when its receipt lists every obligation below, and the P-256 base-point ORDER is its
-// own obligation: a passing signature vector does not establish that the published base point has
-// the declared order, so a receipt that covered only verification would admit the routes while the
-// order fact the frontier names stayed dead.
 
 type DeviceCryptoObligation
   = P256SignatureVerification
@@ -33,12 +12,10 @@ type DeviceCryptoObligation
   | AppAttestAssertionVerification
   | P256BasePointOrder
 
-// The full population a bound handler must cover.
 data device_crypto_obligations: List<DeviceCryptoObligation> = [
   P256SignatureVerification, AppAttestAttestationVerification, AppAttestAssertionVerification, P256BasePointOrder,
 ]
 
-// What executing evidence discharges each obligation on the natively emitted route.
 fn device_crypto_obligation_evidence(o: DeviceCryptoObligation) -> NonEmptyStr {
   match o {
     P256SignatureVerification => "extdeps.crypto.signature verify_signature (EcdsaP256Sha256) executing on the natively emitted handler"
@@ -48,11 +25,6 @@ fn device_crypto_obligation_evidence(o: DeviceCryptoObligation) -> NonEmptyStr {
   }
 }
 
-// THE NATIVE PROGRAM OF THE VERIFIER SIDECAR (std.compiler_entry NativeIngressProgram): the exact binding constructor
-// the natively emitted binary calls, the exact handler it serves, and its startup self-check with that self-check's
-// bound. It lives here, with the receipt type, so the sidecar that mints a receipt, the broker that joins an echo to it,
-// and the emitter that renders the sidecar's main all read one fact; it names those declarations by reference and
-// imports none of their modules, so no import cycle arises (gunbc.plans.converged_ingress (deleted 2026-11-08) M2a).
 data device_crypto_native_ingress: NativeIngressProgram = NativeIngressProgram {
   binding: DeclarationRef { module_path: "gunbc.auth.approval_device_crypto_ingress", decl_name: "approval_device_crypto_ingress", field: WholeDeclaration },
   handler: DeclarationRef { module_path: "gunbc.auth.approval_device_crypto_serve", decl_name: "approval_device_crypto_handle", field: WholeDeclaration },
@@ -62,13 +34,10 @@ data device_crypto_native_ingress: NativeIngressProgram = NativeIngressProgram {
   } },
 }
 
-// A declaration's identity as a receipt names it: its module and its name.
 fn device_crypto_declaration_identity(d: DeclarationRef) -> NonEmptyStr {
   concat(d.module_path as String, concat(" ", d.decl_name as String)) as NonEmptyStr
 }
 
-// The one handler a bound receipt may name: the program descriptor's handler, rendered through one function, so the
-// identity a receipt carries cannot drift from the handler the emitted sidecar actually serves.
 data device_crypto_handler_identity: NonEmptyStr = device_crypto_declaration_identity(d: device_crypto_native_ingress.handler)
 
 type DeviceCryptoHandlerReceipt {
@@ -77,10 +46,6 @@ type DeviceCryptoHandlerReceipt {
   covered: List<DeviceCryptoObligation>
 }
 
-// WHAT THE ROW DECLARES IS AN EXPECTATION, NOT A RECEIPT. A static row cannot name the sha256 of the binary that contains
-// it, so a Bound row carries only the handler it was built to be and the coverage it requires; the revision a proof names
-// comes from the echoed receipt after it has joined the digest the deploy provisioned (device_crypto_echo_join), never
-// from the row.
 type DeviceCryptoRequirement {
   handler_identity: NonEmptyStr
   required: List<DeviceCryptoObligation>
@@ -90,22 +55,14 @@ type DeviceCryptoRealization
   = NativeDeviceCryptoBound { requirement: DeviceCryptoRequirement }
   | NativeDeviceCryptoUnavailable { cause: NonEmptyStr }
 
-// THE PRODUCTION BINDING: the natively emitted verifier sidecar (gunbc.auth.approval_device_crypto_serve), deployed by
-// gunbc.live_deploy beside the broker, over the whole obligation population. Binding the row admits no route by
-// itself: a route proceeds to ask the sidecar, and the answer is trusted only after its echoed receipt joins the
-// provisioned deployed digest. A dead sidecar, an unprovisioned digest or a different binary answers the typed 503.
 data approval_device_crypto_realization: DeviceCryptoRealization = NativeDeviceCryptoBound {
   requirement: DeviceCryptoRequirement { handler_identity: device_crypto_handler_identity, required: device_crypto_obligations },
 }
 
-// THE ROUTE'S GATE, ASKED BEFORE ANY DECODE, STORE READ OR VERIFIER CALL. It carries the requirement a call will be joined
-// to; it is not an admission and mints no proof.
 type DeviceCryptoGate
   = DeviceCryptoGateOpen { requirement: DeviceCryptoRequirement }
   | DeviceCryptoGateRefused { status: HttpStatus, reason: String }
 
-// WHAT A JOINED ECHO ADMITS, minted only from a receipt (device_crypto_receipt_admission) and so only by the sidecar's
-// own startup fold or by the echo join.
 type DeviceCryptoAdmission
   = DeviceCryptoAdmitted { handler_identity: NonEmptyStr, exact_revision: NonEmptyStr }
   | DeviceCryptoRefused { status: HttpStatus, reason: String }
@@ -130,8 +87,6 @@ fn device_crypto_gate(r: DeviceCryptoRealization) -> DeviceCryptoGate {
   }
 }
 
-// A RECEIPT'S ADMISSION: the one place DeviceCryptoAdmitted is built. Its callers are the sidecar's startup fold, which
-// holds the receipt it just minted for itself, and the echo join below; no path builds it from the realization row.
 fn device_crypto_receipt_admission(receipt: DeviceCryptoHandlerReceipt, required: List<DeviceCryptoObligation>) -> DeviceCryptoAdmission
   admit_callers: [
     decl_ref(module_path: "gunbc.auth.approval_device_crypto_receipt", decl_name: "device_crypto_receipt_startup"),
@@ -150,12 +105,6 @@ fn device_crypto_receipt_admission(receipt: DeviceCryptoHandlerReceipt, required
   }
 }
 
-// THE RUNTIME JOIN OF AN ANSWER'S ECHOED RECEIPT TO WHAT THE DEPLOY PROVISIONED. The receipt a sidecar echoes on each
-// answer (gunbc.auth.approval_device_crypto_wire device_crypto_echoed_answer_json) is compared, per answer, to the
-// expectation: the handler and coverage the row requires and the sha256 live_deploy installed
-// (gunbc.live_deploy.emit). An echo from another binary, another handler, or one that does not cover the requirement is
-// refused, and the client turns a refusal into a typed 503 before any mint. The admission a join yields names the
-// echoed revision, which equals the deployed digest only because the join held.
 type DeviceCryptoExpectation {
   requirement: DeviceCryptoRequirement
   deployed_digest: NonEmptyStr
@@ -177,9 +126,6 @@ fn device_crypto_echo_join(expectation: DeviceCryptoExpectation, echo: DeviceCry
   }
 }
 
-// THE STD PROOF, DERIVED ONLY FROM AN ADMISSION. The upstream interface modules mint their sole-constructed evidence
-// from a decoded native answer only when handed std.native_realization_proof NativeRealizationProof for their own fold;
-// this is the one function that yields it, and only from DeviceCryptoAdmitted, so a refused admission yields none.
 fn device_crypto_proof_of(admission: DeviceCryptoAdmission, fold: DeclarationRef) -> NativeRealizationProof?
   admit_callers: [
     decl_ref(module_path: "gunbc.auth.approval_device_crypto_client", decl_name: "proof_for"),
@@ -192,7 +138,4 @@ fn device_crypto_proof_of(admission: DeviceCryptoAdmission, fold: DeclarationRef
   }
 }
 
-// WHAT THE DEPLOY PROVISIONS (PR 4b adds the route), read as given: gunbc.live_deploy.emit will write the sha256 of the executable it installed
-// to the EnvironmentFile of the broker's unit under this name, so the broker holds the digest of the artifact that was
-// installed and not one it computed or was told by the sidecar. An unbound or empty value expects nothing: the call refuses.
 data approval_device_crypto_deployed_digest_env_name: NonEmptyStr = "GUNBC_DEVICE_CRYPTO_DEPLOYED_DIGEST"

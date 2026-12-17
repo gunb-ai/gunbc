@@ -1,21 +1,5 @@
 module gunbc.integration_concern.cp_probe_labels_are_built_from_an_unbound_subject
 
-// THE FCI-1 INSTRUMENT STILL BUILDS LABELS FROM AN UNBOUND SUBJECT. The 2026-11-09 review of the
-// srv3/srv4 fabric-slot ruling found that gunbc.instruments.fabric_control_plane_live_probe::cp_probe_slot()
-// was a TOTAL function over the refusal arms of its own subject gate, and ~29 call sites used it to build
-// allocation keys, /opt/fabric-cells paths and systemctl unit names -- so "the caller checked the gate
-// first" was the only thing between a refusal and an effect. That is what gunbc.design_argument::fail_closed
-// forbids ("a failure arm refuses, never widens"; "making it unwritable" beats catching the wrong state).
-// The effect surface is closed: the legs that mutate -- market reservation, the CAS attempt, the release
-// commit, the host preconditions, the live cell observation, the systemctl read -- now take
-// cp_probe_authorized_slot and act only on the identity BOUND by the roster's Selected arm, and a refusal
-// projects a marker that names no host and no committed index, so it cannot name a cell.
-// What remains is the label half: about twenty key/path/report builders still read the projection. Under a
-// refusal they build marker-shaped labels, which is safe today only because the effects no longer consume
-// them -- a fact about the callers, not about the types. Carrying the bound identity down those builders and
-// deleting the total projection is the rung; it was not taken here because it changes the signature of
-// nearly every observation helper in a ~4,000-line instrument whose wet paths cannot be exercised hermetically.
-
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.optional { Absent }

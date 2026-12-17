@@ -1,0 +1,372 @@
+module test.claim.serving.demand_serve_program_image_wet_witness
+
+import std.types { Bool, Int, String, List, FilePath }
+import std.optional { Present, Absent }
+import std.algebra { string_contains, skip, trim }
+import extdeps.gunbc
+import extdeps.git.inspect
+import extdeps.rust.cargo { cargo_default_release_dir }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.cli_dispatch_surface { gunbc_cli_subcommands, CliSubcommandRow, CliOptionRow }
+import gunbc.design_ruling { design_rulings }
+import gunbc.resolved_program_store_root { resolved_program_store_leaf, resolved_program_store_root }
+
+fn w_expected_code(qty: Int) -> Int { 2 + qty }
+
+fn w_probe_text(qty: Int) -> String {
+  concat(
+    "module demand_serve_probe.serve\n\n",
+    "import std.process { ProcessExit, ExitFailure }\n\n",
+    "type Item {\n  name: String\n  qty: Int\n}\n\n",
+    "type Basket {\n  items: List<Item>\n  label: String\n}\n\n",
+    "fn basket() -> Basket {\n  Basket { items: [Item { name: \"a\", qty: 2 }, Item { name: \"b\", qty: ",
+    to_string(value: qty),
+    " }], label: \"srv\" }\n}\n\n",
+    "fn serve() -> ProcessExit {\n  let b = basket()\n  let total = b.items |> fold(init: 0, f: (acc, i) => acc + i.qty)\n",
+    "  ExitFailure { code: total, reason: concat(b.label, \"=\", to_string(value: total)) }\n}\n"
+  )
+}
+
+type WChild {
+  code: Int
+  stdout: String
+  stderr: String
+}
+
+fn w_child(dir: String, bin: String, qty: Int) -> WChild {
+  let entry = concat(dir, "/serve.dag")
+  let wrote = Filesystem.Write(path: entry, content: w_probe_text(qty: qty))
+  if !wrote.success {
+    WChild { code: -1, stdout: "", stderr: "witness could not stage the probe program" }
+  } else {
+    w_run(bin: bin, args: [
+      "run", "--source-root", "src/v1", "--source-root", "dag", "--source-root", dir,
+      "--entry", entry, "--function", "serve",
+    ])
+  }
+}
+
+fn w_run(bin: String, args: List<String>) -> WChild {
+  let result = gunbc.WitnessBin.Run(workdir: git.Inspect.Toplevel().path, bin_path: bin as FilePath, args: args)
+  WChild { code: result.exit_code, stdout: result.stdout, stderr: result.stderr }
+}
+
+fn w_built_binary() -> String {
+  concat(cargo_default_release_dir(build_root: git.Inspect.Toplevel().path), "/gunbc")
+}
+
+fn w_bin(dir: String, store: Bool) -> String {
+  let bin = concat(dir, "/gunbc")
+  let linked = shell.Link.Hard(source: w_built_binary() as FilePath, destination: bin as FilePath).success
+  let stored = if store { shell.Mkdir.NewOwnerOnly(path: resolved_program_store_root(serve_binary: bin as FilePath)).success } else { true }
+  if linked && stored { bin } else { "" }
+}
+
+fn w_stage(label: String) -> String {
+  shell.Mktemp.DirWithTemplate(template: concat("target/demand-serve-probe.", label, ".XXXXXX") as FilePath).path as String
+}
+
+fn w_bin_dir(label: String) -> String {
+  shell.Mktemp.DirWithTemplate(template: concat("target/demand-serve-bin.", label, ".XXXXXX") as FilePath).path as String
+}
+
+fn w_cleanup(dirs: List<String>) -> Bool {
+  dirs |> all(d => shell.Remove.RecursiveForce(path: d as FilePath).success)
+}
+
+fn w_committed_path(stderr: String) -> String {
+  let lines = stderr.split(sep: "\n")
+  let named = lines |> filter(l => string_contains(s: l, pattern: "[resolved-program] committed entry key="))
+  match named |> first {
+    Present { value: line } =>
+      match line.split(sep: " path=") |> last {
+        Present { value: tail } => tail
+        Absent => ""
+      }
+    Absent => ""
+  }
+}
+
+fn w_reused(stderr: String) -> Bool {
+  string_contains(s: stderr, pattern: "[resolved-program] reuse key=")
+    && string_contains(s: stderr, pattern: "resolve 0 modules, typing 0 functions")
+}
+
+fn w_paid_resolve(stderr: String) -> Bool {
+  string_contains(s: stderr, pattern: "phase=resolve_entry_graph_inclusive")
+}
+
+fn w_paid_typing(stderr: String) -> Bool {
+  string_contains(s: stderr, pattern: "phase=closure_typecheck")
+}
+
+fn w_line_value(stderr: String, marker: String, field: String) -> String {
+  let named = stderr.split(sep: "\n") |> filter(l => string_contains(s: l, pattern: marker))
+  match named |> first {
+    Present { value: line } =>
+      match line.split(sep: concat(" ", concat(field, "="))) |> skip(n: 1) |> first {
+        Present { value: tail } => match tail.split(sep: " ") |> first { Present { value: v } => v  Absent => "" }
+        Absent => ""
+      }
+    Absent => ""
+  }
+}
+
+test fn restart_with_unchanged_closure_starts_the_stored_product_without_resolve() -> Bool {
+  let dir = w_stage(label: "restart")
+  let bins = w_bin_dir(label: "restart")
+  let bin = w_bin(dir: bins, store: true)
+  let first = w_child(dir: dir, bin: bin, qty: 40)
+  let again = w_child(dir: dir, bin: bin, qty: 40)
+  let kept =
+    bin != ""
+      && first.code == w_expected_code(qty: 40)
+      && string_contains(s: first.stderr, pattern: "[resolved-program] committed entry key=")
+      && w_paid_resolve(stderr: first.stderr)
+      && w_paid_typing(stderr: first.stderr)
+      && again.code == w_expected_code(qty: 40)
+      && w_reused(stderr: again.stderr)
+      && !w_paid_resolve(stderr: again.stderr)
+      && !w_paid_typing(stderr: again.stderr)
+  let removed = w_cleanup(dirs: [dir, bins])
+  kept && removed
+}
+
+test fn the_reuse_boot_reports_its_pre_entry_receipt() -> Bool {
+  let dir = w_stage(label: "reuse-receipt")
+  let bins = w_bin_dir(label: "reuse-receipt")
+  let bin = w_bin(dir: bins, store: true)
+  let first = w_child(dir: dir, bin: bin, qty: 40)
+  let again = w_child(dir: dir, bin: bin, qty: 40)
+  let kept =
+    bin != ""
+      && first.code == w_expected_code(qty: 40)
+      && string_contains(s: first.stderr, pattern: "[resolved-program] committed entry key=")
+      && again.code == w_expected_code(qty: 40)
+      && w_reused(stderr: again.stderr)
+      && string_contains(s: again.stderr, pattern: "[pre-entry] phase=stored_program_lookup")
+      && string_contains(s: again.stderr, pattern: "[pre-entry] phase=stored_program_load")
+      && string_contains(s: again.stderr, pattern: "[pre-entry] population")
+      && w_line_value(stderr: again.stderr, marker: "[pre-entry] process_cpu", field: "max_rss_kib") != ""
+      && !w_paid_resolve(stderr: again.stderr)
+      && !w_paid_typing(stderr: again.stderr)
+  let removed = w_cleanup(dirs: [dir, bins])
+  kept && removed
+}
+
+test fn reuse_answers_exactly_as_a_resolve_does() -> Bool {
+  let dir = w_stage(label: "same")
+  let bare_dir = w_bin_dir(label: "same-bare")
+  let bins = w_bin_dir(label: "same")
+  let bare = w_bin(dir: bare_dir, store: false)
+  let bin = w_bin(dir: bins, store: true)
+  let without = w_child(dir: dir, bin: bare, qty: 40)
+  let filled = w_child(dir: dir, bin: bin, qty: 40)
+  let reused = w_child(dir: dir, bin: bin, qty: 40)
+  let kept =
+    bare != "" && bin != ""
+      && without.code == w_expected_code(qty: 40)
+      && string_contains(s: without.stderr, pattern: "[resolved-program] no store: ")
+      && string_contains(s: without.stderr, pattern: concat(resolved_program_store_root(serve_binary: bare as FilePath) as String, " does not exist"))
+      && !string_contains(s: without.stderr, pattern: "[resolved-program] committed")
+      && filled.code == w_expected_code(qty: 40)
+      && reused.code == w_expected_code(qty: 40)
+      && w_reused(stderr: reused.stderr)
+  let removed = w_cleanup(dirs: [dir, bare_dir, bins])
+  kept && removed
+}
+
+test fn a_changed_closure_rebuilds_and_never_serves_stale() -> Bool {
+  let dir = w_stage(label: "closure")
+  let bins = w_bin_dir(label: "closure")
+  let bin = w_bin(dir: bins, store: true)
+  let stored = w_child(dir: dir, bin: bin, qty: 40)
+  let changed = w_child(dir: dir, bin: bin, qty: 41)
+  let kept =
+    bin != ""
+      && stored.code == w_expected_code(qty: 40)
+      && changed.code == w_expected_code(qty: 41)
+      && !w_reused(stderr: changed.stderr)
+      && w_paid_resolve(stderr: changed.stderr)
+      && string_contains(s: changed.stderr, pattern: "[resolved-program] committed entry key=")
+  let removed = w_cleanup(dirs: [dir, bins])
+  kept && removed
+}
+
+test fn a_file_the_resolve_did_not_read_changed_still_hits() -> Bool {
+  let dir = w_stage(label: "outside")
+  let bins = w_bin_dir(label: "outside")
+  let bin = w_bin(dir: bins, store: true)
+  let other = concat(dir, "/notes.txt")
+  let before = Filesystem.Write(path: other, content: "first\n").success
+  let stored = w_child(dir: dir, bin: bin, qty: 40)
+  let edited = Filesystem.Write(path: other, content: "second\n").success
+  let again = w_child(dir: dir, bin: bin, qty: 40)
+  let kept =
+    bin != "" && before && edited
+      && stored.code == w_expected_code(qty: 40)
+      && string_contains(s: stored.stderr, pattern: "[resolved-program] committed entry key=")
+      && again.code == w_expected_code(qty: 40)
+      && w_reused(stderr: again.stderr)
+      && !w_paid_resolve(stderr: again.stderr)
+  let removed = w_cleanup(dirs: [dir, bins])
+  kept && removed
+}
+
+test fn a_corrupted_product_is_refused_typed_and_never_resolved_past() -> Bool {
+  let dir = w_stage(label: "corrupt")
+  let bins = w_bin_dir(label: "corrupt")
+  let bin = w_bin(dir: bins, store: true)
+  let stored = w_child(dir: dir, bin: bin, qty: 40)
+  let entry = w_committed_path(stderr: stored.stderr)
+  let garbage = "corrupted by witness\n"
+  let corrupted = if entry == "" { false } else { Filesystem.Write(path: entry, content: garbage).success }
+  let after = w_child(dir: dir, bin: bin, qty: 40)
+  let left = if entry == "" { "" } else { Filesystem.Read(path: entry).content }
+  let kept =
+    bin != ""
+      && stored.code == w_expected_code(qty: 40)
+      && corrupted
+      && after.code == 2
+      && string_contains(s: after.stderr, pattern: concat("refusing the stored entry ", entry))
+      && !w_reused(stderr: after.stderr)
+      && !w_paid_resolve(stderr: after.stderr)
+      && left == garbage
+  let removed = w_cleanup(dirs: [dir, bins])
+  kept && removed
+}
+
+test fn a_store_this_account_may_not_read_refuses_as_a_wrong_account_never_as_corrupt() -> Bool {
+  let dir = w_stage(label: "denied")
+  let bins = w_bin_dir(label: "denied")
+  let bin = w_bin(dir: bins, store: true)
+  let store = resolved_program_store_root(serve_binary: bin as FilePath) as String
+  let uid = trim(s: shell.Id.UserId().stdout)
+  let stored = w_child(dir: dir, bin: bin, qty: 40)
+  let closed = shell.Chmod.NotSearchableDirectory(path: store as FilePath).success
+  let denied = w_child(dir: dir, bin: bin, qty: 40)
+  let reopened = shell.Chmod.OwnerOnlyDirectory(path: store as FilePath).success
+  let after = w_child(dir: dir, bin: bin, qty: 40)
+  let kept =
+    bin != ""
+      && uid != ""
+      && uid != "0"
+      && stored.code == w_expected_code(qty: 40)
+      && closed
+      && denied.code == 2
+      && string_contains(s: denied.stderr, pattern: "resolved-program store: wrong account or mode")
+      && string_contains(s: denied.stderr, pattern: concat("the running uid ", uid, " was denied "))
+      && string_contains(s: denied.stderr, pattern: concat(store, " is owned by uid ", uid, " with mode 0000"))
+      && !string_contains(s: denied.stderr, pattern: "refusing the stored entry")
+      && !string_contains(s: denied.stderr, pattern: "remove that file")
+      && !w_reused(stderr: denied.stderr)
+      && !w_paid_resolve(stderr: denied.stderr)
+      && reopened
+      && after.code == w_expected_code(qty: 40)
+      && w_reused(stderr: after.stderr)
+  let removed = w_cleanup(dirs: [dir, bins])
+  kept && removed
+}
+
+test fn a_store_this_account_may_read_but_not_write_answers_and_names_the_account() -> Bool {
+  let dir = w_stage(label: "readonly")
+  let bins = w_bin_dir(label: "readonly")
+  let bin = w_bin(dir: bins, store: true)
+  let store = resolved_program_store_root(serve_binary: bin as FilePath) as String
+  let uid = trim(s: shell.Id.UserId().stdout)
+  let closed = shell.Chmod.RecursiveReadOnly(path: store as FilePath).success
+  let run = w_child(dir: dir, bin: bin, qty: 40)
+  let reopened = shell.Chmod.OwnerOnlyDirectory(path: store as FilePath).success
+  let kept =
+    bin != ""
+      && uid != ""
+      && uid != "0"
+      && closed
+      && run.code == w_expected_code(qty: 40)
+      && w_paid_resolve(stderr: run.stderr)
+      && string_contains(s: run.stderr, pattern: "[resolved-program] commit refused: wrong account or mode")
+      && string_contains(s: run.stderr, pattern: concat("the running uid ", uid, " was denied creating "))
+      && string_contains(s: run.stderr, pattern: concat(store, " is owned by uid ", uid, " with mode 0500"))
+      && string_contains(s: run.stderr, pattern: "the run proceeds with its own resolve")
+      && !string_contains(s: run.stderr, pattern: "[resolved-program] committed entry")
+      && reopened
+  let removed = w_cleanup(dirs: [dir, bins])
+  kept && removed
+}
+
+test fn a_store_nested_in_a_source_root_is_refused_by_name() -> Bool {
+  let dir = w_stage(label: "nested")
+  let bin = w_bin(dir: dir, store: true)
+  let nested = w_child(dir: dir, bin: bin, qty: 40)
+  let kept =
+    bin != ""
+      && nested.code == 2
+      && string_contains(s: nested.stderr, pattern: "the store root")
+      && string_contains(s: nested.stderr, pattern: "must sit outside")
+      && !w_reused(stderr: nested.stderr)
+  let removed = w_cleanup(dirs: [dir])
+  kept && removed
+}
+
+test fn the_compiler_part_of_the_key_is_the_causal_identity_not_the_commit_stamp() -> Bool {
+  let dir = w_stage(label: "compiler")
+  let bins = w_bin_dir(label: "compiler")
+  let other = w_bin_dir(label: "compiler-other")
+  let bin = w_bin(dir: bins, store: true)
+  let twin = w_bin(dir: other, store: true)
+  let version = w_run(bin: bin, args: ["--version"])
+  let run = w_child(dir: dir, bin: bin, qty: 40)
+  let twin_run = w_child(dir: dir, bin: twin, qty: 40)
+  let keyed = w_line_value(stderr: run.stderr, marker: "[resolved-program] miss ", field: "compiler")
+  let stamp = trim(s: version.stdout)
+  let commit = match stamp.split(sep: " ") |> last { Present { value: c } => c  Absent => "" }
+  let kept =
+    bin != ""
+      && twin != ""
+      && version.code == 0
+      && starts_with(s: keyed, prefix: "sha256:")
+      && string_length(s: keyed) == 71
+      && !string_contains(s: stamp, pattern: keyed)
+      && commit != ""
+      && !string_contains(s: keyed, pattern: commit)
+      && w_line_value(stderr: twin_run.stderr, marker: "[resolved-program] miss ", field: "compiler") == keyed
+  let removed = w_cleanup(dirs: [dir, bins, other])
+  kept && removed
+}
+
+test fn the_run_verb_declares_no_store_root_option() -> Bool {
+  let run_sub = gunbc_cli_subcommands() |> filter(s => s.verb == "run")
+  match run_sub |> first {
+    Present { value: sub } =>
+      !(sub.options |> any(o => string_contains(s: o.field, pattern: "store") || string_contains(s: o.long, pattern: "store")))
+    Absent => false
+  }
+}
+
+test fn the_lift_is_recorded_as_a_ruling_row_and_rules_only_the_lift() -> Bool {
+  design_rulings()
+    |> any(r =>
+      string_contains(s: r.reference.decl_name as String, pattern: "resolved_program_store_host_wiring_hold_lifted_2026_12_09")
+        && string_contains(s: r.provenance, pattern: "yes its lifted")
+        && string_contains(s: r.provenance, pattern: "NOTHING ELSE IS RULED HERE")
+        && !string_contains(s: r.provenance, pattern: "--materialization-store-root")
+        && !string_contains(s: r.provenance, pattern: "Srv2Deploy")
+    )
+}
+
+test fn the_store_location_is_a_recorded_ruling() -> Bool {
+  design_rulings()
+    |> any(r =>
+      string_contains(s: r.reference.decl_name as String, pattern: "resolved_program_store_beside_the_binary_operator_ruled_2026_12_10")
+        && string_contains(s: r.provenance, pattern: "Next to the binary")
+        && string_contains(s: r.provenance, pattern: "--materialization-store-root` was offered and not chosen")
+    )
+}
+
+test fn the_seed_store_leaf_is_the_modeled_leaf() -> Bool {
+  let source = Filesystem.Read(path: "src/v1/stage0/src/cli_run/resolved_program_store.rs")
+  source.success
+    && string_contains(s: source.content, pattern: concat(concat("const STORE_LEAF: &str = \"", resolved_program_store_leaf as String), "\";"))
+    && (resolved_program_store_root(serve_binary: "/srv/instance/bin/gunbc") as String) == "/srv/instance/bin/resolved-programs"
+}

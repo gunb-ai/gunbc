@@ -24,16 +24,6 @@ import extdeps.vllm.kv_group_metadata {
   kv_group_layout_from_emission,
 }
 
-// ── THE KV_LAYOUT TRIGGER, TYPED: WHAT THE ENGINE'S PER-GROUP EMISSION CARRIES ───────────────────
-//
-// These claims pin the emission surface extdeps.vllm.kv_group_metadata models, read at the pinned
-// revision: the shape binds to the modeled revision; the pinned emission -- kind, block size and
-// window, no layer count, no page bytes -- refuses layout construction naming exactly the two
-// fields it does not vouch for; a complete emission constructs; and the guards (revision, kind,
-// window, zero walls) refuse their malformed rows. The positive arms execute against designed
-// emissions of the modeled shape; no claim here asserts that a real capture exists -- the
-// bounded-experiment observer's capture leg is the executing consumer, gated on the owner's go.
-
 fn w_foreign_revision() -> VllmSourceRevision {
   vllm_source_revision(
     repository: "github.com/vllm-project/vllm" as NonEmptyStr,
@@ -59,12 +49,6 @@ fn fx_emission(
   }
 }
 
-// THE PINNED REVISION'S SHAPE: layer count and page size are what the emission does not carry,
-// so they stay absent exactly as a real capture at this revision would leave them. THE PIN IS
-// THIS MODULE'S OWN — kv_group_metadata_modeled_revision — and not the corpus-wide
-// vllm_source_revision_read: the corpus pin advanced to the patched 8d09804 source on 2026-09-25,
-// and this surface (the lazy get_kv_cache_group_metadata query) was read at 1967a5627 and not
-// re-read at the patched tree, so its modeled revision stays where the reading happened.
 fn fx_pinned_emission(kind: VllmKvCacheSpecKind, window: TokenCount?) -> VllmKvGroupMetadata {
   fx_emission(
     revision: kv_group_metadata_modeled_revision,
@@ -216,4 +200,3 @@ test fn w_zero_walls_refuse_the_same_group() -> Bool {
       KvGroupLayoutFromEmissionReady { layout: _ } => false
     })
 }
-

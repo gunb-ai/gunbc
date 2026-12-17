@@ -1,0 +1,16 @@
+module gunbc.planning.piece.fabric_worker_event_log
+
+import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, creates, seed_tests, owed_tests }
+import gunbc.planning.piece.factory_attempt_execution_on_fabric_lease { factory_attempt_execution_on_fabric_lease }
+import gunbc.planning.piece.factory_dogfood_route { factory_dogfood_route }
+
+data fabric_worker_event_log: Piece = Piece {
+  id: pid(s: "fabric-worker-event-log"),
+  identity: minted(s: "rn_TCZ82BX9PRSBAW1Z4WVSFQT023"),
+  owner: HarnessOwner,
+  name: "Each attempt's worker events are readable from the fabric event log",
+  produces: [creates(module_path: "test.claim.fabric.fabric_worker_event_log_witness")],
+  delivers: [],
+  needs: [factory_attempt_execution_on_fabric_lease.id, factory_dogfood_route.id],
+  checks: [seed_tests(module_path: "test.claim.fabric.fabric_event_log_wet_witness", anchor: "three_chained_appends_read_back_whole_oldest_first_by_real_execution"), owed_tests(module_path: "test.claim.fabric.fabric_worker_event_log_witness")],
+}

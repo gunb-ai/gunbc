@@ -1,0 +1,166 @@
+module test.claim.native_route_driver_class_witness
+
+import std.types { String, NonEmptyStr, Bool, List }
+import std.algebra { list_push }
+import gunbc.instrument_targets { v2_native_cli_entry, self_host_entry }
+import gunbc.roadmap.native_route_driver_class {
+  driver_class_paths,
+  driver_class_entry_paths,
+  stage0_producer_paths,
+  driver_class_digest_matches,
+  stage0_producer_digest_matches,
+  driver_class_count_matches,
+  driver_class_screen_union_count_is_pinned,
+  is_driver_class_screen_path,
+  falsified_step_paths_are_members,
+  producer_seeds_are_members,
+  named_residual_is_excluded,
+  all_members_are_dag_sources,
+  has_no_duplicates,
+  list_length,
+  stage0_producer_extras,
+  entry_paths_equal,
+  per_arm_value_is_sealable,
+  is_sealable_arm,
+  has_no_screen_class_mover,
+  mover_spellings_are_screen_classes,
+  is_screen_class_spelling,
+  per_arm_mover_classes,
+  mover_case_empty,
+  mover_case_driver,
+  mover_case_r,
+  mover_case_s,
+  mover_case_bogus,
+}
+
+fn authority_entry_paths() -> List<String> {
+  list_push(xs: [v2_native_cli_entry()], item: self_host_entry())
+}
+
+test fn witness_driver_class_digest_is_recomputed_and_pinned() -> Bool {
+  driver_class_digest_matches()
+}
+
+test fn witness_stage0_producer_digest_is_recomputed_and_pinned() -> Bool {
+  stage0_producer_digest_matches()
+}
+
+test fn witness_roster_counts_and_screen_union_are_pinned() -> Bool {
+  match driver_class_count_matches(name: "DRIVER_CLASS", actual: list_length(xs: driver_class_paths)) {
+    false => false
+    true => match driver_class_count_matches(name: "STAGE0_PRODUCER", actual: list_length(xs: stage0_producer_paths)) {
+      false => false
+      true => driver_class_screen_union_count_is_pinned(actual: list_length(xs: driver_class_paths) + stage0_producer_extras())
+    }
+  }
+}
+
+test fn witness_rosters_are_duplicate_free_dag_sources() -> Bool {
+  match has_no_duplicates(xs: driver_class_paths) {
+    false => false
+    true => match has_no_duplicates(xs: stage0_producer_paths) {
+      false => false
+      true => match all_members_are_dag_sources(xs: driver_class_paths) {
+        false => false
+        true => all_members_are_dag_sources(xs: stage0_producer_paths)
+      }
+    }
+  }
+}
+
+test fn witness_entries_are_the_authority_named_entries() -> Bool {
+  entry_paths_equal(a: driver_class_entry_paths, b: authority_entry_paths())
+}
+
+test fn witness_falsified_step_paths_are_members() -> Bool {
+  falsified_step_paths_are_members()
+}
+
+test fn witness_stage0_producer_seeds_are_members() -> Bool {
+  producer_seeds_are_members()
+}
+
+test fn witness_accepted_residuals_are_named_and_excluded() -> Bool {
+  match named_residual_is_excluded(p: "src/v2/workflow/native_route_member_termination.dag" as NonEmptyStr) {
+    false => false
+    true => named_residual_is_excluded(p: "src/v1/05_emit_rust.dag" as NonEmptyStr)
+  }
+}
+
+test fn witness_screen_membership_accepts_writers_and_rejects_others() -> Bool {
+  match is_driver_class_screen_path(p: "src/v2/compiler/native_test_vocabulary.dag" as NonEmptyStr) {
+    false => false
+    true => match is_driver_class_screen_path(p: "dag/extdeps/languages/json/emit.dag" as NonEmptyStr) {
+      false => false
+      true => match is_driver_class_screen_path(p: "src/v2/workflow/native_route_member_termination.dag" as NonEmptyStr) {
+        true => false
+        false => match is_driver_class_screen_path(p: "src/v1/stage0/src/main.rs" as NonEmptyStr) { true => false, false => true }
+      }
+    }
+  }
+}
+
+test fn witness_per_arm_sealing_refuses_any_screen_class_mover() -> Bool {
+  match per_arm_value_is_sealable(arm: "baseline" as NonEmptyStr, mover_classes: mover_case_empty) {
+    false => false
+    true => match per_arm_value_is_sealable(arm: "after" as NonEmptyStr, mover_classes: mover_case_empty) {
+      false => false
+      true => match per_arm_value_is_sealable(arm: "baseline" as NonEmptyStr, mover_classes: mover_case_driver) {
+        true => false
+        false => match per_arm_value_is_sealable(arm: "after" as NonEmptyStr, mover_classes: mover_case_driver) {
+          true => false
+          false => match per_arm_value_is_sealable(arm: "baseline" as NonEmptyStr, mover_classes: mover_case_r) {
+            true => false
+            false => match per_arm_value_is_sealable(arm: "after" as NonEmptyStr, mover_classes: mover_case_s) {
+              true => false
+              false => match per_arm_value_is_sealable(arm: "seal" as NonEmptyStr, mover_classes: mover_case_empty) {
+                true => false
+                false => match per_arm_value_is_sealable(arm: "seal" as NonEmptyStr, mover_classes: mover_case_r) {
+                  true => false
+                  false => is_sealable_arm(arm: "baseline" as NonEmptyStr)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+test fn witness_per_arm_mover_classes_are_the_three_screen_classes() -> Bool {
+  match has_no_screen_class_mover(mover_classes: mover_case_empty) {
+    false => false
+    true => match has_no_screen_class_mover(mover_classes: mover_case_driver) {
+      true => false
+      false => match has_no_screen_class_mover(mover_classes: mover_case_r) {
+        true => false
+        false => match has_no_screen_class_mover(mover_classes: mover_case_s) {
+          true => false
+          false => match has_no_screen_class_mover(mover_classes: mover_case_bogus) {
+            true => false
+            false => match mover_spellings_are_screen_classes(mover_classes: mover_case_bogus) {
+              true => false
+              false => match mover_spellings_are_screen_classes(mover_classes: mover_case_driver) {
+                false => false
+                true => match is_screen_class_spelling(c: "DRIVER" as NonEmptyStr) {
+                  false => false
+                  true => match is_screen_class_spelling(c: "R" as NonEmptyStr) {
+                    false => false
+                    true => match is_screen_class_spelling(c: "S" as NonEmptyStr) {
+                      false => false
+                      true => match list_length(xs: per_arm_mover_classes) == 3 {
+                        false => false
+                        true => has_no_duplicates(xs: per_arm_mover_classes)
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

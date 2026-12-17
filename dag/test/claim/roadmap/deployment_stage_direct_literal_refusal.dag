@@ -1,0 +1,84 @@
+module test.claim.roadmap.deployment_stage_direct_literal_refusal
+
+import std.types { Bool, NonEmptyStr, FilePath }
+import gunbc.deployment_risk { srv1_daily_workspace_deployment }
+import gunbc.host.host_layout {
+  srv1_gunbc_repo_root, srv1_gunbc_serve_binary, srv1_dispatch_worktree_root,
+  srv1_dispatch_attempt_state_root, srv1_roadmap_codex_home, srv1_codex_bundled_executable,
+}
+import gunbc.provider_account {
+  admitted_single_session_binding, codex_roadmap_account_selection, codex_roadmap_account_evidence,
+}
+import gunbc.roadmap.roadmap_spawn_mode { roadmap_belt_production_spawn_mode }
+import gunbc.roadmap.roadmap_deployment_stage {
+  InheritStageWorker, InheritStageAcceptanceSource,
+}
+import gunbc.roadmap.roadmap_dashboard_instance {
+  DeclaredStore,
+  HostDashboardInstance,
+  DispatchStateHostShared,
+  DashboardExistingProviderState,
+  DefaultTmuxServer,
+  DashboardActuating,
+  DashboardExistingRepo,
+  srv1_linux_toolchain,
+  srv1_dashboard_live_id,
+  dispatch_worker_memory_ceiling,
+  compute_build_memory_ceiling_default,
+  belt_obligation_memory_max_default,
+  belt_reviewer_memory_max_default,
+  belt_max_concurrent_default,
+  linux_service_directory_owner,
+  DurableHostVolume,
+  dashboard_execution_environment,
+}
+
+test fn control_direct_literal_missing_stage() -> Bool {
+  let inst = HostDashboardInstance {
+    deployment: srv1_daily_workspace_deployment,
+    instance_id: srv1_dashboard_live_id,
+    host_identity: "srv1" as NonEmptyStr,
+    provision_parent_root: "/opt/gunbc" as FilePath,
+    instance_root: "/opt/gunbc" as FilePath,
+    local_origin_root: srv1_gunbc_repo_root,
+    local_origin_publish_ref: "refs/heads/main" as NonEmptyStr,
+    repo_root: srv1_gunbc_repo_root,
+    dispatch_base_ref: "origin/main" as NonEmptyStr,
+    publication_base_branch: "main" as NonEmptyStr,
+    dispatch_state_scope: DispatchStateHostShared {
+      worktree_root: srv1_dispatch_worktree_root,
+      attempt_state_root: srv1_dispatch_attempt_state_root,
+    },
+    execution_environment: dashboard_execution_environment(
+      serve_binary: srv1_gunbc_serve_binary,
+    ),
+    provider_state: DashboardExistingProviderState {
+      root: srv1_roadmap_codex_home,
+      executable: srv1_codex_bundled_executable(),
+      binding: admitted_single_session_binding(
+        selection: codex_roadmap_account_selection(),
+        evidence: codex_roadmap_account_evidence,
+      ),
+    },
+    serve_binary: srv1_gunbc_serve_binary,
+    serve_function: "roadmap_serve_handle" as NonEmptyStr,
+    listen_host: "127.0.0.1" as NonEmptyStr,
+    listen_port: 8080,
+    tmux_server: DefaultTmuxServer,
+    actuation: DashboardActuating,
+    actuator_host: "macbook" as NonEmptyStr,
+    source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
+    admitted_revision: InheritStageAcceptanceSource,
+    toolchain: srv1_linux_toolchain,
+    dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
+    compute_build_memory_ceiling: compute_build_memory_ceiling_default,
+    belt_obligation_memory_max: belt_obligation_memory_max_default,
+    belt_reviewer_memory_max: belt_reviewer_memory_max_default,
+    belt_max_concurrent: belt_max_concurrent_default,
+    belt_spawn_mode_override: Present { value: roadmap_belt_production_spawn_mode },
+    directory_owner: linux_service_directory_owner(),
+    worker: InheritStageWorker,
+    materialization_store_root: DeclaredStore { root: Present { value: DurableHostVolume } },
+  }
+  inst.listen_port == 8080
+}

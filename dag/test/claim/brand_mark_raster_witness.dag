@@ -1,7 +1,6 @@
 module test.claim.brand_mark_raster_witness
 
 import std.types { Int, List }
-import std.logic { Bool }
 import std.optional { Absent, Present }
 import extdeps.color.srgb { Srgb8 }
 import extdeps.w3c.png { PngIndexedImage, PngRelativeColorimetric, PngEncoded, PngRefused, png_encode }
@@ -17,12 +16,10 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 data raster_witness_ink: Srgb8 = Srgb8 { r: 15, g: 15, b: 15 }
 data raster_witness_stone: Srgb8 = Srgb8 { r: 244, g: 241, b: 236 }
 
-// The mark's frame filling a 120-unit canvas edge to edge, on a clear ground.
 fn raster_witness_clear(pixels: Int) -> BrandRasterSpec {
   BrandRasterSpec { pixels: pixels, canvas: 120, ground: BrandClearGround, placement: BrandRasterPlacement { x: 0, y: 0, extent: 120 }, ink: raster_witness_ink, intent: PngRelativeColorimetric }
 }
 
-// The favicon's composition: the face at (10, 12), 108 across, on a 128 badge with corner 28.
 fn raster_witness_favicon(pixels: Int) -> BrandRasterSpec {
   BrandRasterSpec { pixels: pixels, canvas: 128, ground: BrandBadgeGround { paint: raster_witness_stone, corner: 28 }, placement: BrandRasterPlacement { x: 10, y: 12, extent: 108 }, ink: raster_witness_ink, intent: PngRelativeColorimetric }
 }
@@ -48,18 +45,12 @@ fn raster_witness_mirrored(rows: List<List<Int>>) -> Bool {
   count(rows) > 0 && count(filter(rows, r => r != reverse(r))) == 0
 }
 
-// The mark is symmetric about the frame's vertical centre, and so is every row of its raster.
 test fn the_raster_is_left_right_symmetric() -> Bool {
   raster_witness_mirrored(rows: raster_witness_rows(spec: raster_witness_clear(pixels: 24), robot: false))
     && raster_witness_mirrored(rows: raster_witness_rows(spec: raster_witness_clear(pixels: 24), robot: true))
     && raster_witness_mirrored(rows: raster_witness_rows(spec: raster_witness_favicon(pixels: 16), robot: false))
 }
 
-// At 12 pixels across a 120-unit frame each pixel is 100 frame tenths. Pixel (1, 7) spans frame
-// x 100..200, y 700..800: wholly inside the shell (x 0..1200, y 120..1080, corner 360 does not reach
-// it) and clear of every feature -- full ink, entry (16, 16). Pixel (3, 4) spans x 300..400,
-// y 400..500, inside the left eye's disc (centre (300, 456), radius 96) for most of its samples, so it
-// is mostly clear. Pixel (0, 0) is outside the shell: fully clear, entry (0, 0).
 test fn shell_eye_and_outside_pixels_take_their_coverage() -> Bool {
   let rows = raster_witness_rows(spec: raster_witness_clear(pixels: 12), robot: false)
   raster_witness_at(rows: rows, x: 1, y: 7) == brand_raster_index(a: 16, m: 16)
@@ -67,8 +58,6 @@ test fn shell_eye_and_outside_pixels_take_their_coverage() -> Bool {
     && raster_witness_at(rows: rows, x: 3, y: 4) < brand_raster_index(a: 8, m: 8)
 }
 
-// On the badge the corner pixel is partly outside the rounded corner, so it is partly transparent,
-// while a pixel on the badge's edge midway down is fully opaque stone.
 test fn the_badge_corner_is_antialiased_and_its_edge_opaque() -> Bool {
   let rows = raster_witness_rows(spec: raster_witness_favicon(pixels: 16), robot: false)
   raster_witness_at(rows: rows, x: 0, y: 0) < brand_raster_index(a: 16, m: 0)
@@ -105,8 +94,6 @@ fn raster_witness_refused_extent() -> Bool {
   }
 }
 
-// The mark shifted 20 units left of a badge with corner 60: at canvas (5, 20) the shell's ink is
-// outside the badge's corner circle (centre (60, 60), radius 60), so ink lands off its ground.
 fn raster_witness_refused_escape() -> Bool {
   match brand_mark_raster(mark: brand_mark(kind: FaceMark), spec: BrandRasterSpec { pixels: 8, canvas: 120, ground: BrandBadgeGround { paint: raster_witness_stone, corner: 60 }, placement: BrandRasterPlacement { x: -20, y: 0, extent: 120 }, ink: raster_witness_ink, intent: PngRelativeColorimetric }) {
     BrandRasterRefused { cause } => match cause {
@@ -117,10 +104,6 @@ fn raster_witness_refused_escape() -> Bool {
   }
 }
 
-// THE PER-SAMPLE RED (side-chat review of gunbc#14131 at 04fa70cad2). The face 30 units left of a
-// badge with corner 24, eight pixels: pixel (0, 0) has eight ground samples and four ink samples, one
-// of them outside the corner circle. Its totals say ink <= ground, so a check over totals admits it;
-// the escaped sample refuses it, at that pixel.
 fn raster_witness_refused_escape_beside_ground() -> Bool {
   match brand_mark_raster(mark: brand_mark(kind: FaceMark), spec: BrandRasterSpec { pixels: 8, canvas: 128, ground: BrandBadgeGround { paint: raster_witness_stone, corner: 24 }, placement: BrandRasterPlacement { x: -30, y: 0, extent: 120 }, ink: raster_witness_ink, intent: PngRelativeColorimetric }) {
     BrandRasterRefused { cause } => match cause {

@@ -1,0 +1,120 @@
+module test.fixture.compiled_shell_leg_deadline_fixture
+
+import std.types { Bool, Int, List, String, Unit }
+import std.measure { Second, second }
+import std.optional { Optional, Absent, Present }
+import std.render_repeat_string_bootstrap { repeat_string }
+
+service compiled.shell.leg.deadline.fixture {
+  operation ExecOverrunProbe {
+    requires opaque
+    input { client_args: List<String>, wall_deadline: Optional<Second> }
+    output {
+      exit_code: Int from "exit_code"
+      success: Bool from "exit_success"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+      overran: Bool from "overran"
+    }
+    transport shell {
+      argv: ["sleep", client_args]
+      wall_deadline: wall_deadline
+    }
+    exit {
+      0 => Unit
+      nonzero => String "compiled shell leg deadline probe failed"
+    }
+  }
+
+  operation ExecBackgroundedPipe {
+    requires opaque
+    input { wall_deadline: Optional<Second> }
+    output {
+      exit_code: Int from "exit_code"
+      success: Bool from "exit_success"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+      overran: Bool from "overran"
+    }
+    transport shell {
+      argv: ["/bin/sh", "-c", "sleep 3 &"]
+      wall_deadline: wall_deadline
+    }
+    exit {
+      0 => Unit
+      nonzero => String "compiled shell leg backgrounded-pipe probe failed"
+    }
+  }
+
+  operation ExecBlockedStdin {
+    requires opaque
+    input { stdin_payload: String, wall_deadline: Optional<Second> }
+    output {
+      exit_code: Int from "exit_code"
+      success: Bool from "exit_success"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+      overran: Bool from "overran"
+    }
+    transport shell {
+      argv: ["/bin/sleep", "3"]
+      stdin: stdin_payload
+      wall_deadline: wall_deadline
+    }
+    exit {
+      0 => Unit
+      nonzero => String "compiled shell leg blocked-stdin probe failed"
+    }
+  }
+
+  operation ExecHeldStdin {
+    requires opaque
+    input { stdin_payload: String, wall_deadline: Optional<Second> }
+    output {
+      exit_code: Int from "exit_code"
+      success: Bool from "exit_success"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+      overran: Bool from "overran"
+    }
+    transport shell {
+      argv: ["/bin/sh", "-c", "exec 3<&0; sleep 3 <&3 >/dev/null 2>&1 &"]
+      stdin: stdin_payload
+      wall_deadline: wall_deadline
+    }
+    exit {
+      0 => Unit
+      nonzero => String "compiled shell leg held-stdin probe failed"
+    }
+  }
+}
+
+test fn ceiling_overrun_kills_the_leg_and_reports_the_ceiling() -> Bool {
+  let r = compiled.shell.leg.deadline.fixture.ExecOverrunProbe(
+    client_args: ["5"], wall_deadline: Present { value: second(count: 1) })
+  r.overran && r.exit_code == -1 && !r.success
+}
+
+test fn no_ceiling_keeps_the_pre_field_behaviour() -> Bool {
+  let r = compiled.shell.leg.deadline.fixture.ExecOverrunProbe(
+    client_args: ["0"], wall_deadline: Absent)
+  !r.overran && r.success && r.exit_code == 0
+}
+
+test fn backgrounded_pipe_holder_is_killed_at_the_ceiling() -> Bool {
+  let r = compiled.shell.leg.deadline.fixture.ExecBackgroundedPipe(
+    wall_deadline: Present { value: second(count: 1) })
+  r.overran && r.exit_code == -1 && !r.success
+}
+
+test fn blocked_stdin_overrun_reports_overran_not_epipe() -> Bool {
+  let r = compiled.shell.leg.deadline.fixture.ExecBlockedStdin(
+    stdin_payload: "x", wall_deadline: Present { value: second(count: 1) })
+  r.overran && r.exit_code == -1 && !r.success
+}
+
+test fn held_stdin_holder_is_killed_at_the_ceiling() -> Bool {
+  let r = compiled.shell.leg.deadline.fixture.ExecHeldStdin(
+    stdin_payload: repeat_string("x", 100000), wall_deadline: Present { value: second(count: 1) })
+  r.overran && r.exit_code == -1 && !r.success
+}

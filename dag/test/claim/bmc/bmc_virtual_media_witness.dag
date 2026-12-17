@@ -1,6 +1,5 @@
 module test.claim.bmc.bmc_virtual_media_witness
 
-import std.logic { Bool }
 import std.types { Int }
 import std.algebra { list_append, length }
 import extdeps.linux.usb_gadget {
@@ -40,17 +39,6 @@ import gunbc.bmc.bmc_virtual_media {
 import gunbc.fleet.fleet_intent_network { srv1_host_lan_endpoint }
 import extdeps.bmc.webui.nbd_proxy_serve { srv3_nbd_proxy_local_port }
 
-// THE TOOL-REALIZATION SIDE of the witness split (review on a28daf4844, recommended next slice).
-// The domain gates over the typed staging and its refusals live in
-// dag/test/claim/shell/shell_typed_invocation_witness.dag; THIS module owns the fixture and
-// the realization boundary: which builder each prepared op lowers to, and what the lowered argv
-// carries. Every assertion here reads ARGV FIELDS -- the program against the builder's own
-// declared name row, the argument count, word membership, and the directory argument's
-// directory-spelled form -- and NONE of them call shell_command_render or search a rendered
-// string: rendering is narration, and searching it for meaning is the scraped-shell anti-pattern
-// this node exists to delete. The nbd lane below is the pre-existing CLI-authority surface and is
-// untouched by this control.
-
 fn configfs_write_value_for(ops: List<ConfigfsOp>, path_suffix: String) -> String {
   fold(ops, init: "", f: (acc, op) => match op {
     ConfigfsWriteAttr { path: p, value: v } =>
@@ -62,10 +50,6 @@ fn configfs_write_value_for(ops: List<ConfigfsOp>, path_suffix: String) -> Strin
   })
 }
 
-// The staged form's value reader: reads the PREPARED ops (validated, still semantic), not the ops
-// as authored -- so a value the staging would refuse never reaches these assertions. The ops are
-// the sealed staged value (review at 51c4ca9e3e, blocker 1): the variant pattern reads the
-// disposition out of the wrapper.
 fn configfs_prepared_write_value_for(ops: List<ConfigfsPreparedOp>, path_suffix: String) -> String {
   fold(ops, init: "", f: (acc, op) => match op.disposition {
     ConfigfsPreparedWriteAttr { path: p, value: v } =>
@@ -91,9 +75,6 @@ fn is_argv_cmd(cmd: ConfigfsOpCommand) -> Bool {
   }
 }
 
-// THE UNION DOES NOT PROJECT: a realized command is one variant or the other, and its fields are
-// read by matching, once, here -- so no assertion below pattern-matches and no assertion indexes
-// into an argv position.
 fn argv_program(cmd: ConfigfsOpCommand) -> String {
   match cmd {
     ConfigfsOpRunsArgv { command: c } => c.program.invocation as String
@@ -127,9 +108,6 @@ fn realized_names_gadget(cmd: ConfigfsOpCommand, gd: String) -> Bool {
     || is_argv_cmd(cmd: cmd) && any(argv_arguments(cmd: cmd), w => string_contains(s: w, pattern: gd))
 }
 
-// THE DETACH IS THE TEARDOWN'S FIRST REALIZED ACT: the UDC attribute written EMPTY unregisters the
-// gadget before anything under its tree is removed. The position is found by a fold that counts
-// past non-writes -- no argument or command indexing.
 type FoldPos {
   pos: Int
   found: Int
@@ -150,8 +128,6 @@ fn staging_ready_ops(staging: ConfigfsStaging) -> List<ConfigfsPreparedOp> {
   }
 }
 
-// The realization boundary, applied per prepared op. Order is preserved: the realized list is the
-// staged list in the same order.
 fn realized_commands(ops: List<ConfigfsPreparedOp>) -> List<ConfigfsOpCommand> {
   fold(ops, init: [], f: (acc, op) =>
     list_append(left: acc, right: [configfs_prepared_realization(op: op)]))
@@ -178,10 +154,6 @@ test fn srv4_nbd_client_attaches_named_export() -> Bool {
   )
 }
 
-// MIGRATED TO THE STAGED FORM (was: substrings of the assembled shell script, then of the rendered
-// commands). The same facts, read off the PREPARED staging: the gadget root is ensured, the
-// attribute writes carry the values the srv4 fixture states, and the whole staging is ready -- a
-// refusal here mints nothing, so every value read below would be the empty string.
 test fn srv4_gadget_is_readonly_cdrom_on_nbd0() -> Bool {
   let ops = staging_ready_ops(staging: srv4_vm_gadget_setup_staging())
   configfs_prepared_write_value_for(ops: ops, path_suffix: "/lun.0/file") == "/dev/nbd0"
@@ -200,16 +172,6 @@ test fn srv4_gadget_ops_are_typed_not_scraped_from_shell() -> Bool {
     && length(xs: ops) == 16
 }
 
-// THE SETUP'S REALIZATION (review on a28daf4844, recommended next slice): each prepared op lowers
-// to its builder's command, and the lowered argv is asserted FIELD BY FIELD against the builder's
-// own declared rows -- the program word against the minted invocation ('mkdir' / 'ln' / 'rm' /
-// 'rmdir'; ProgramIdentity carries the invocation since argv_command moved to ProgramIdentity),
-// the ln flags against the coreutils row, the link TARGET the derived functions endpoint, the link
-// DESTINATION the derived configuration directory in its directory-spelled form (exactly one
-// argument ends with "/", and it is that directory). The old probe matched the rendered spelling
-// `"'ln' '-sf' '/dev/nbd0'"` -- a rendered-string search that also blessed a target (`/dev/nbd0`)
-// which cannot be the configfs operation's meaning; the destination is now derived, and the
-// assertion reads the field.
 test fn srv4_gadget_setup_realization_lowers_prepared_ops_to_builder_commands() -> Bool {
   let g = srv4_vm_gadget()
   let gd = usb_gadget_dir(gadget: g) as String
@@ -243,13 +205,6 @@ test fn srv4_gadget_setup_realization_lowers_prepared_ops_to_builder_commands() 
     && count(filter(argvs, c => argv_program(cmd: c) == "rmdir")) == 0
 }
 
-// THE TEARDOWN'S REALIZATION (review 38602, findings 1 and 3; carried through the rework): seven
-// realized commands in the staged order -- the FIRST the empty UDC write (position found by the
-// fold, not by reading the display's first line), then the mass-storage link unlinked by the rm
-// builder with the force flag row, then the five rmdir builder commands, one per teardown path
-// down to the gadget root itself. The rmdir absence frontier names the host-effect lane as the
-// consumer that will model an already-removed directory as done; until that lands this realization
-// is the described teardown and nothing suppresses its failures.
 test fn srv4_gadget_teardown_realization_detaches_first_then_unlinks_and_rmdirs() -> Bool {
   let g = srv4_vm_gadget()
   let gd = usb_gadget_dir(gadget: g) as String

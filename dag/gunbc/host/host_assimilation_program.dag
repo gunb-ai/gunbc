@@ -56,6 +56,7 @@ import gunbc.fleet.fleet_enrollment {
   CiRunnerParticipation,
   InferenceServingParticipation,
   InteractiveSessionParticipation,
+  RemoteBuildServingParticipation,
   HostEnrollmentIntent,
   fleet_participation_label,
   participation_list_contains,
@@ -63,43 +64,8 @@ import gunbc.fleet.fleet_enrollment {
 }
 import std.algebra { fold_list }
 
-// WHY THIS EXISTS: host_standup_spine is ONE universal list, and gunbc.host.host_phase_status crossed
-// every enrolled host with all of it. That was correct while every enrolled host was the same kind
-// of thing -- srv1 through srv4 are Ampere Altra CI runner hosts, provisioned through BMC and
-// virtual media, hosting GitHub Actions runner slots and a build cache. It stops being correct the
-// moment a host of a DIFFERENT KIND is enrolled: two NVIDIA DGX Spark inference appliances (srv5,
-// srv6) have no BMC to converge, no virtual-media OS install, no runner user, no Actions slots and
-// no build cache, so crossing them with the universal spine would manufacture obligations that can
-// never be satisfied and can never honestly be marked converged. A fleet-completeness number
-// computed over invented obligations is worse than no number. THE CORRECTION IS PROGRAM SCOPING,
-// NOT AN APPLICABILITY VERDICT: an Applicable-or-NotApplicable arm on the cell would keep the false
-// cells and label them, which is the parallel-representation shape (gunbc.design_argument::single_authority) and leaves
-// every consumer to remember to filter. A host's participation instead SELECTS which obligations
-// exist at all, so an obligation that does not apply is not a cell with a label -- it is not a
-// cell.
-
-// The one place a standup phase is bound to what requires it -- an assimilation phase to the
-// participations that need it, a prefix phase to the provisioning that owes it -- kept HERE rather
-// than as a field on HostStandupStep on purpose. Adding the field would reshape fourteen rows in
-// host_standup.dag, which is load-bearing, and that module's own gap-ledger note has already ruled
-// that its row-reshaping change stays separable from its status-axis change so the two are
-// reviewable apart -- this is the third change in that neighbourhood and it obeys the same ruling.
-// The match below is EXHAUSTIVE over both closed phase enums, so a newly added phase does not
-// silently default into or out of any program: the compiler refuses until its participations are
-// stated. That is the construction half (gunbc.design_argument::fail_closed) -- there is no unclassified phase to
-// detect after the fact, because an unclassified phase does not compile.
-
-// A PREFIX STEP IS PROVISIONING, AND PROVISIONING FOLLOWS FROM BACKING, NOT FROM ROLE. The four
-// Altra steps -- BMC credential convergence, the virtual-media install's mechanism and actuation, and
-// the converge policy derived for that install path -- are owed by a host whose OS arrives over BMC
-// virtual media, whatever it is enrolled to do. A provider guest owes its adoption instead. An
-// appliance that provisions itself through first boot owes no prefix step here: its arrival
-// obligations are its own and are authored where that arrival is modeled. The match is exhaustive
-// over both enums, so a new phase or a new provisioning path does not compile until it is placed.
 fn prefix_phase_applies(p: HostStandupPrefixPhase, backing: HostBacking) -> Bool {
   match backing {
-    // The pair is read through its own accessors, one fact at a time -- which is the point of the pair
-    // having two (gunbc.fleet.fleet_host_backing), and the seal is what stops a consumer pairing them.
     OwnedMachine { provisioning: provisioning, unit: _ } => match p {
       BmcCredentialConverge => match owned_provisioning_control(provisioning: provisioning) {
         Bmc => true
@@ -120,39 +86,14 @@ fn prefix_phase_applies(p: HostStandupPrefixPhase, backing: HostBacking) -> Bool
   }
 }
 
-// WHICH DELIVERIES OWES THE INSTALL STEPS AND A CONVERGE POLICY. An OS installed over virtual media and an
-// OS installed over a one-shot network boot both have a mechanism to resolve and an actuation to run, and
-// both leave a disk a converge re-reads. An appliance image arrives through the appliance's own first boot
-// and a RAM image is booted rather than installed, so neither has a mechanism to resolve or an actuation to
-// run. A RAM-image host carries no mutable converged state either: its slots and knobs are inputs to the
-// image, owed by the image-baked arm of gunbc.host.host_converge fleet_converge_policy_from rather than
-// applied by a converge.
 fn delivery_owes_install(d: OwnedOsDelivery) -> Bool {
-  // ONE HOME: this reads the same selector the standup spine's install phases name as their authority
-  // (gunbc.host.host_standup::host_standup_install_route), so "does this medium owe the install steps" and
-  // "which route satisfies them" are answered by one total match over OwnedOsDelivery. A medium added without
-  // a route is a compile error there, which is what keeps this from being able to green a host on the wrong
-  // route: an arm cannot say "owed" here and name no authorities there.
   host_standup_install_phase_owed(delivery: d)
 }
 
-// HostIdentityConverge and ReachSecretsNetwork are shared: every enrolled host needs a converged
-// identity and an admitted reach path whatever it does for the fleet. ComputeFabricEnroll is shared
-// because both kinds offer capacity, though of different shapes -- hardware threads for a runner,
-// an inference envelope for an appliance -- and that is the fit-predicate work downstream, not a
-// reason to fork the phase. StandupAssimilationComplete is shared because every program needs a
-// terminal obligation. RunnerDeploySlot, BuildCacheProvision, CodexRuntimeProvision,
-// GreenPlaceReadiness and SessionPlacementEnrollment are CI-runner only: Actions runner slots, an
-// sccache build cache, a pinned Codex provider-runtime bundle, dashboard green-place pinning and
-// session placement are all facts about executing CI work, and an inference appliance that acquired
-// them would be competing with its own serving. InferenceServingProvision is the converse: installing and
-// starting the serving engine is owed by an inference-serving host, whether rented or owned, and by no CI
-// runner, so a CI-only program stays byte-identical.
-
 fn assimilation_phase_participations(p: HostStandupAssimilationPhase) -> List<FleetParticipation> {
   match p {
-    HostIdentityConverge => [CiRunnerParticipation, InferenceServingParticipation]
-    ReachSecretsNetwork => [CiRunnerParticipation, InferenceServingParticipation]
+    HostIdentityConverge => [CiRunnerParticipation, InferenceServingParticipation, RemoteBuildServingParticipation]
+    ReachSecretsNetwork => [CiRunnerParticipation, InferenceServingParticipation, RemoteBuildServingParticipation]
     RunnerDeploySlot => [CiRunnerParticipation]
     BuildCacheProvision => [CiRunnerParticipation]
     CodexRuntimeProvision => [CiRunnerParticipation]
@@ -160,7 +101,7 @@ fn assimilation_phase_participations(p: HostStandupAssimilationPhase) -> List<Fl
     GreenPlaceReadiness => [CiRunnerParticipation]
     SessionPlacementEnrollment => [InteractiveSessionParticipation]
     InferenceServingProvision => [InferenceServingParticipation]
-    StandupAssimilationComplete => [CiRunnerParticipation, InferenceServingParticipation]
+    StandupAssimilationComplete => [CiRunnerParticipation, InferenceServingParticipation, RemoteBuildServingParticipation]
   }
 }
 
@@ -179,8 +120,6 @@ fn step_serves_any(step: HostStandupStep, wanted: List<FleetParticipation>) -> B
   )
 }
 
-// A step is in a host's program when its provisioning owes it (a prefix step) or one of its
-// participations does (an assimilation step).
 fn step_in_program(step: HostStandupStep, intent: HostEnrollmentIntent) -> Bool {
   match step.phase {
     Prefix { phase: p } => prefix_phase_applies(p: p, backing: intent.backing)
@@ -188,16 +127,6 @@ fn step_in_program(step: HostStandupStep, intent: HostEnrollmentIntent) -> Bool 
   }
 }
 
-// Phases whose participation is modeled but that no REAL fleet enrollment carries yet. This is the
-// set the spine-claimed claim keys on (by phase, never by label or count); its frontier row below is
-// the declaration that admits them, and deleting the row's phase from this list is how it dissolves.
-//
-// DISSOLVED 2026-11-16, the way this row says it dissolves. The phase it awaited -- InferenceServingProvision
-// -- is owed by a real enrollment now: the third Supermicro H11SSL-i (host-e2d4b7) carries
-// CiRunnerParticipation and InferenceServingParticipation in gunbc.fleet.fleet_enrollment. The type and its
-// reader stay, because a frontier is a ledger that can refill whenever a phase is modeled before any host
-// owes it; what is gone is the claim's reliance on the live population being incomplete, which is restated
-// against a population the claim supplies.
 data phases_awaiting_a_real_enrollment: List<HostStandupAssimilationPhase> = []
 
 fn step_phase_awaits_a_real_enrollment(step: HostStandupStep, awaiting: List<HostStandupAssimilationPhase>) -> Bool {
@@ -212,14 +141,6 @@ type HostAssimilationProgram {
   steps: List<HostStandupStep>
 }
 
-// The program is DERIVED from the spine by participation, never a second hand-authored step list. A
-// hand-authored inference program would be a parallel representation of the spine and would drift
-// the first time a phase changed, which is the defect the host_standup gap ledger already records
-// against itself. Deriving also gives the refactor its identity guarantee for free: a host enrolled
-// for CI participation alone selects every step in the spine, because every phase in the spine
-// today exists to serve runner hosts, so srv1 through srv4 keep byte-identical cells rather than
-// merely similar ones. That identity is asserted by an executing witness rather than argued here.
-
 fn assimilation_program_for(intent: HostEnrollmentIntent) -> HostAssimilationProgram {
   HostAssimilationProgram {
     identity: host_enrollment_program_identity(intent: intent),
@@ -227,31 +148,11 @@ fn assimilation_program_for(intent: HostEnrollmentIntent) -> HostAssimilationPro
   }
 }
 
-// Enrollment participation is authored as a non-empty list at every fleet enrollment site today. An
-// empty list would yield an empty program identity (invalid NonEmptyStr) and zero completion
-// obligations; a NonEmptyList carrier on HostEnrollmentIntent is deferred until enrollment
-// validation walls land.
-
-// Participation has SET semantics but is carried as a List, and identity must not be able to tell
-// the two apart. Step selection already reads the list as membership -- step_serves_any asks only
-// whether SOME participation claims the step -- so order and repetition are invisible to which
-// obligations exist. Deriving the identity from the raw list did let them through: [CiRunner,
-// InferenceServing] and [InferenceServing, CiRunner] and [CiRunner, CiRunner, InferenceServing]
-// select exactly the same steps while producing three different identity strings, which is a second
-// representation of one program (gunbc.design_argument::single_authority) and would fork any consumer that keys on
-// identity. The correction projects through a FIXED roster instead of reading the caller's list
-// order: filtering the roster by membership yields at most one occurrence of each participation, in
-// one order, whatever the caller wrote. That is the construction half -- a duplicate or a
-// reordering cannot reach the identity, so there is no post-hoc canonicalization check to remember
-// to call. The roster's own completeness is the residue this cannot construct away, and it is
-// walled by an EXHAUSTIVE match in fleet_participation_in_canonical_roster: a newly added
-// participation does not compile until it is stated there, and its witness reds if it is stated but
-// left out of the roster.
-
 data fleet_participation_canonical_roster: List<FleetParticipation> = [
   CiRunnerParticipation,
   InferenceServingParticipation,
   InteractiveSessionParticipation,
+  RemoteBuildServingParticipation,
 ]
 
 fn fleet_participation_in_canonical_roster(p: FleetParticipation) -> Bool {
@@ -262,6 +163,8 @@ fn fleet_participation_in_canonical_roster(p: FleetParticipation) -> Bool {
       participation_list_contains(ps: fleet_participation_canonical_roster, wanted: InferenceServingParticipation)
     InteractiveSessionParticipation =>
       participation_list_contains(ps: fleet_participation_canonical_roster, wanted: InteractiveSessionParticipation)
+    RemoteBuildServingParticipation =>
+      participation_list_contains(ps: fleet_participation_canonical_roster, wanted: RemoteBuildServingParticipation)
   }
 }
 
@@ -279,11 +182,6 @@ fn host_enrollment_program_identity(intent: HostEnrollmentIntent) -> NonEmptyStr
 fn program_step_count(program: HostAssimilationProgram) -> Int {
   program.steps.length()
 }
-
-// Completion inputs derive as the union over enrolled participations, deduplicated by
-// AssimilationCompleteInput identity, not as a priority chain over participation kinds. A host
-// enrolled for both CI and inference must carry every obligation either role requires; ordering in
-// the participation list must not drop CI-only inputs when inference is listed first.
 
 fn assimilation_completion_input_list_contains(
   inputs: List<AssimilationCompleteInput>,
@@ -326,17 +224,6 @@ fn assimilation_completion_inputs_union(
   )
 }
 
-// Completion obligations are derived from participation beside the phase classification tables
-// above, not as fixed fields on AssimilationCompleteGate. CiRunnerParticipation requires all four
-// AssimilationCompleteInput arms because a CI runner host must be node-registered,
-// resources-present, green-place coherent via the gunbc gate (not merely P3 modeled), and
-// runner-slot healthy. InferenceServingParticipation requires only NodeRegistered and
-// ResourcesPresent: an inference appliance has no GitHub Actions runner slot to health-check and no
-// dashboard green-place pin to coherence-check, so those inputs are not obligations and cannot be
-// supplied without fabricating evidence. GreenPlacePinCoherent and RunnerSlotHealthy are CI-only
-// because they gate facts about executing CI work (dashboard pin coherence, Actions slot
-// enforcement), not generic host readiness.
-
 data shared_completion_inputs: List<AssimilationCompleteInput> = [
   NodeRegistered,
   ResourcesPresent,
@@ -354,6 +241,8 @@ fn assimilation_completion_inputs_for_one(p: FleetParticipation) -> List<Assimil
     InferenceServingParticipation =>
       shared_completion_inputs
     InteractiveSessionParticipation =>
+      shared_completion_inputs
+    RemoteBuildServingParticipation =>
       shared_completion_inputs
   }
 }

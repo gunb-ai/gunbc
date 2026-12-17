@@ -10,7 +10,6 @@ import extdeps.gpu.nvidia {
 import extdeps.gpu.types { cuda_compute_capabilities_authority, PcieAddInBoard, SxmModule, gpu_board_admission_facts }
 import extdeps.gpu.apple { apple_m5_gpu_catalog }
 import extdeps.storage.types { PcieLink, PcieGeneration, pcie_link_bandwidth }
-import std.logic { Bool }
 import std.nat { Nat }
 import std.measure { bandwidth_count, byte_size_count }
 import std.algebra { length }
@@ -22,7 +21,6 @@ data rtx_5090_pcie_lane_count: Nat = 16
 data rtx_5090_sm_shared_memory_bytes: Nat = 102400
 data rtx_5090_sm_register_file_bytes: Nat = 262144
 
-// The link is the BOARD's attachment: an add-in board's PCIe endpoint, read off the 5090's board row.
 test fn w_rtx_5090_interconnect_is_the_shared_pcie_authority() -> Bool {
   let link: PcieLink? = match gpu_board_admission_facts(admission: nvidia_rtx_5090_board_catalog).attachment {
     PcieAddInBoard { link: l } => l
@@ -59,13 +57,9 @@ test fn w_rtx_5090_sm_cache_citations_cover_both_fields() -> Bool {
        }
 }
 
-// An SoC's GPU is a device row with no board, and a device row has no link field at all, so the M5 GPU
-// cannot be handed a PCIe endpoint: that half of this claim is now carried by the type. The SM cache
-// geometry Apple does not publish stays Absent.
 test fn w_apple_m5_gpu_leaves_unified_soc_facts_unfabricated() -> Bool {
   match apple_m5_gpu_catalog.sm_cache {
       Absent => true
       Present { value: _ } => false
     }
 }
-
