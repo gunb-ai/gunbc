@@ -191,20 +191,18 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
                 str_value(source.content.clone()),
             ),
         ];
-        let outcome =
-            v1_interpreter::run_in_context_with_args(frame, DISCOVER_SOURCE, &args, false)
-                .map_err(|e| FloorDiscoveryFoldRefusal::Unevaluable {
-                    source: Some(repo_path),
-                    function: "discover_floor_rows_for_source",
-                    error: e.to_string(),
-                })?;
+        let outcome = v1_interpreter::run_in_context_with_args(frame, DISCOVER_SOURCE, &args)
+            .map_err(|e| FloorDiscoveryFoldRefusal::Unevaluable {
+                source: Some(repo_path),
+                function: "discover_floor_rows_for_source",
+                error: e.to_string(),
+            })?;
         outcomes.push(outcome);
     }
     let finalized = v1_interpreter::run_in_context_with_args(
         frame,
         FINALIZE_DISCOVERY,
         &[(Some("outcomes".to_string()), list_value_from_vec(outcomes))],
-        false,
     )
     .map_err(|e| FloorDiscoveryFoldRefusal::Unevaluable {
         source: None,
@@ -231,7 +229,7 @@ pub(crate) fn floor_diff_comparison_readout() -> Result<FreezeBaselineComparison
     use v1_interpreter::Value;
     let ctx = floor_diff_context()?;
     let result =
-        v1_interpreter::run_in_context(&ctx, "floor_observe_diff_comparison_readout_for_ci", false)
+        v1_interpreter::run_in_context(&ctx, "floor_observe_diff_comparison_readout_for_ci")
             .map_err(|e| format!("floor_observe_diff_comparison_readout_for_ci: {e}"))?;
     let str_field = |fields: &_, name: &str| -> Result<String, String> {
         match ctx.field(fields, name) {
@@ -306,9 +304,8 @@ pub(crate) fn floor_diff_comparison_readout() -> Result<FreezeBaselineComparison
 pub(crate) fn floor_diff_baseline_readout() -> Result<(String, String), String> {
     use v1_interpreter::Value;
     let ctx = floor_diff_context()?;
-    let result =
-        v1_interpreter::run_in_context(&ctx, "floor_observe_diff_baseline_readout_for_ci", false)
-            .map_err(|e| format!("floor_observe_diff_baseline_readout_for_ci: {e}"))?;
+    let result = v1_interpreter::run_in_context(&ctx, "floor_observe_diff_baseline_readout_for_ci")
+        .map_err(|e| format!("floor_observe_diff_baseline_readout_for_ci: {e}"))?;
     match &result {
         Value::Variant {
             variant_name,
@@ -371,7 +368,6 @@ fn local_repo_wet_schedule(
     let value = v1_interpreter::run_in_context(
         hermetic,
         "v2.workflow.local_repo_wet_terminal.local_repo_wet_schedule",
-        false,
     )
     .map_err(|e| format!("local_repo_wet_schedule: {e}"))?;
     let items = floor_decode_list(hermetic, Some(&value))
@@ -514,7 +510,6 @@ fn local_repo_wet_join_premises(
     let value = v1_interpreter::run_in_context(
         hermetic,
         "v2.workflow.local_repo_wet_terminal.local_repo_wet_premise_roster",
-        false,
     )
     .map_err(|e| format!("local_repo_wet_premise_roster: {e}"))?;
     let items = floor_decode_list(hermetic, Some(&value))
@@ -875,7 +870,7 @@ pub(crate) fn floor_decode_module_prefix_roster(
     hermetic: &v1_interpreter::InterpContext,
     qualified_name: &str,
 ) -> Result<Vec<String>, String> {
-    let value = v1_interpreter::run_in_context(hermetic, qualified_name, false)
+    let value = v1_interpreter::run_in_context(hermetic, qualified_name)
         .map_err(|e| format!("{qualified_name}: {e}"))?;
     let items = floor_decode_list(hermetic, Some(&value))
         .map_err(|why| format!("{qualified_name} decode: {why}"))?;
