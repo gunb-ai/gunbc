@@ -9157,10 +9157,7 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
     let kw = rust_items().func_keyword
     return concat(rust_visibility_prefix(), kw, " ", emit_ident(name: name, target: Rust), type_params_str, "(", params_str, ")", ret_str, " {\n",
       make_indent(level: 1),
-      "panic!(\"unrealized host seam '", name, "' in ", scope.module_name,
-      ": this declaration's whole body is a self-call, so it has no behaviour on this target. ",
-      "It compiles as a refusal rather than as recursion. Give it a row in ",
-      "std.primitive_projection projecting it, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers.\")\n}")
+      rust_host_seam_definition_refusal(reason: extdeps.languages.rust.emit.rust_host_seam_unrealized_definition_refusal_message(declaration: decl_ref(module_path: scope.module_name, decl_name: name))), "\n}")
   }
   if realized_seam && (value_params |> count) == 0 {
     let kw = rust_items().func_keyword
@@ -12256,14 +12253,15 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
         render_rust_type(n: ret_type, shared_types: shared_types, source_indices: si, emit_info: emit_info)
       _ => "_"
     }
+    let seam_refusal_message = match call_target_projected_declaration(target: call_target) {
+      Present { value: carried } => rust_host_seam_call_refusal_reason(selection: rust_host_seam_bridge_selection(declaration: decl_ref(module_path: carried.owner_module_path, decl_name: carried.decl_name)))
+      Absent => concat("primitive ", call_target_unrealized_primitive_name(target: call_target), " has no v1_rt realization and no declaration to emit: give it a row in std.primitive_projection, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers")
+    }
     concat(
       "v1_rt::unrealized_host_seam::<",
       seam_type,
       ">(\"",
-      escape_string_literal_body(s: concat(
-        concat("primitive ", call_target_unrealized_primitive_name(target: call_target)),
-        " has no v1_rt realization and no declaration to emit: give it a row in std.primitive_projection, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers"
-      )),
+      escape_string_literal_body(s: seam_refusal_message),
       "\")"
     )
   } else {
