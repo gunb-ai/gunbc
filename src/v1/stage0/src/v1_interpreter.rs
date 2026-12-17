@@ -7476,11 +7476,12 @@ fn demand_share_site(ctx: &InterpContext, node: &Rc<Node>) -> Option<DemandShare
     share.by_call.entry(ptr).or_insert(None).clone()
 }
 
-/// One root of evaluation: a claim. Entering resets the demand share's per-root counts; leaving,
-/// on success, refusal or unwind, releases every value the share and the eval-frame memo stored.
+/// One root of evaluation: a claim. Entering with no root open resets the per-root counts and
+/// leaving releases them; entering inside an open root joins it, resetting and releasing neither.
 pub struct DemandShareRoot<'a> {
     ctx: &'a InterpContext,
     label: String,
+    joined: bool,
 }
 
 impl<'a> DemandShareRoot<'a> {
@@ -7492,6 +7493,13 @@ impl<'a> DemandShareRoot<'a> {
     /// Enter a root whose producer `traced` (`owner.decl`) has its body entries counted.
     fn enter_tracing(ctx: &'a InterpContext, label: &str, traced: Option<&str>) -> Self {
         let mut share = ctx.demand_share.borrow_mut();
+        if share.root_open {
+            return DemandShareRoot {
+                ctx,
+                label: label.to_string(),
+                joined: true,
+            };
+        }
         share.root_open = true;
         share.values.clear();
         share.producers.clear();
@@ -7505,12 +7513,16 @@ impl<'a> DemandShareRoot<'a> {
         DemandShareRoot {
             ctx,
             label: label.to_string(),
+            joined: false,
         }
     }
 }
 
 impl Drop for DemandShareRoot<'_> {
     fn drop(&mut self) {
+        if self.joined {
+            return;
+        }
         let Ok(mut share) = self.ctx.demand_share.try_borrow_mut() else {
             return;
         };
@@ -35835,6 +35847,60 @@ mod demand_share_tests {
                     "one production and two served demands of roster in each root"
                 );
             }
+        });
+    }
+
+    #[test]
+    fn a_nested_enter_joins_the_open_root_and_keeps_the_outer_table() {
+        with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
+            ctx.eval_call_memo.borrow_mut().enabled = false;
+            let outer = DemandShareRoot::enter(ctx, "outer_root");
+            run_in_context_with_args(ctx, "share_fix.all_have", &[]).expect("outer runs");
+            let after_outer = demand_share_producer_counts(ctx, "share_fix.roster");
+            assert_eq!(
+                after_outer,
+                DemandShareProducerCounts {
+                    produced: 1,
+                    served: 2,
+                    observed: 0
+                },
+                "the outer root produces roster once and serves the other two demands"
+            );
+            let inner = DemandShareRoot::enter(ctx, "inner_root");
+            run_in_context_with_args(ctx, "share_fix.all_have", &[]).expect("inner runs");
+            assert_eq!(
+                demand_share_producer_counts(ctx, "share_fix.roster"),
+                DemandShareProducerCounts {
+                    produced: 1,
+                    served: 4,
+                    observed: 0
+                },
+                "the nested enter joins the open root instead of resetting the outer table"
+            );
+            drop(inner);
+            run_in_context_with_args(ctx, "share_fix.all_have", &[]).expect("outer runs again");
+            assert_eq!(
+                demand_share_producer_counts(ctx, "share_fix.roster"),
+                DemandShareProducerCounts {
+                    produced: 1,
+                    served: 6,
+                    observed: 0
+                },
+                "the nested drop released nothing the outer root had stored"
+            );
+            drop(outer);
+            let next = DemandShareRoot::enter(ctx, "next_root");
+            run_in_context_with_args(ctx, "share_fix.all_have", &[]).expect("next root runs");
+            drop(next);
+            assert_eq!(
+                demand_share_producer_counts(ctx, "share_fix.roster"),
+                DemandShareProducerCounts {
+                    produced: 1,
+                    served: 2,
+                    observed: 0
+                },
+                "an independent root still opens a fresh table"
+            );
         });
     }
 
