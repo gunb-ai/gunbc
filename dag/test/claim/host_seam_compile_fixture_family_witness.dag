@@ -112,11 +112,21 @@ test fn the_emission_refusal_names_the_seam_and_the_missing_bridge_row() -> Bool
       wanted: "claim_scope_dag_multi_module_fixture")
 }
 
-test fn no_bridge_shape_exists_for_either_compile_fixture_seam() -> Bool {
-  identity_has_no_bridge_row(primitive: std.primitive_projection.primitive_compile_dag_multi_module_fixture)
-    && bridge_absent_for_declaration(declaration: fixture_seam(decl_name: "compile_dag_multi_module_fixture"))
-    && identity_has_no_bridge_row(primitive: std.primitive_projection.primitive_claim_scope_dag_multi_module_fixture)
-    && bridge_absent_for_declaration(declaration: fixture_seam(decl_name: "claim_scope_dag_multi_module_fixture"))
+fn selection_refuses_for_missing_realization(declaration: std.decl_ref.DeclarationRef) -> Bool {
+  match extdeps.languages.rust.emit.rust_host_seam_bridge_selection(declaration: declaration) {
+    extdeps.languages.rust.emit.HostSeamRealizationAbsent { declaration: refused, primitive: missing } =>
+      std.decl_ref.declaration_ref_eq(a: refused, b: declaration)
+        && std.primitive_projection.primitive_identity_runtime_name(identity: missing) != ""
+        && extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(declaration: declaration) == ""
+    _ => false
+  }
+}
+
+test fn the_selection_refuses_for_missing_realization_not_ambiguity() -> Bool {
+  selection_refuses_for_missing_realization(
+    declaration: fixture_seam(decl_name: "compile_dag_multi_module_fixture"))
+    && selection_refuses_for_missing_realization(
+      declaration: fixture_seam(decl_name: "claim_scope_dag_multi_module_fixture"))
 }
 
 test fn a_planted_bridge_identity_flips_the_same_declaration_to_seam_realized() -> Bool {
