@@ -2489,6 +2489,132 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    /// CONTROL FOR `gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once`: provider
+    /// expansion acquires a file whose bytes nobody changed ONCE PER RUN. Two successive rounds of
+    /// `DemandAcquisition::settle_with` over the same unchanged entry source must hand the resolve
+    /// closure the SAME `SourceFile` allocation for every path the run already acquired, so the
+    /// second run cannot be paying for bytes it already holds. Allocation identity is the structural
+    /// form of "once per run": `DemandAcquisition::read` answers a hit by cloning the row it retained
+    /// in `self.reads`, which is allocation-identical, while a miss calls `read_layout_module` and
+    /// returns a fresh allocation. No clock and no counter of wall time appears in this control.
+    ///
+    /// The control also fixes WHO acquires: round one of a run compiles against the entry alone and
+    /// owes the provider, so the provider's file enters the run only through provider expansion --
+    /// `DemandAcquisition::build_demand_acquired_index` -- and never as a seed.
+    ///
+    /// RED (branch `red-control/18187-snapshot-cache-bypassed-in-expansion`, executed): clearing the
+    /// retained rows in `DemandAcquisition::build_demand_acquired_index`, the acquisition site
+    /// provider expansion uses, before the rebuild hands the second run a fresh allocation for bytes
+    /// nobody changed, and this control is the assertion that fails.
+    #[test]
+    fn successive_settle_rounds_over_unchanged_bytes_reuse_the_acquired_snapshot() {
+        use crate::cli_run::provider_acquire::tests::supplied;
+        let dir = fixture_dir();
+        for (module, body) in [
+            ("probe", "type Cell { value: Int }\ndata late: Cell = Cell { value: 7 }\nfn pick() -> Int { late.value }"),
+            ("first", "fn first_route() -> Int { 11 }"),
+        ] {
+            fs::write(dir.join(format!("{module}.dag")), format!("module {module}\n{body}\n")).unwrap();
+        }
+        let roots = [dir.to_string_lossy().into_owned()];
+        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        let source = session.read("probe").unwrap().unwrap();
+        let options = v1_compiler_compile::default_compile_pipeline_options();
+        let rounds: std::cell::RefCell<Vec<Vec<Rc<SourceFile>>>> =
+            std::cell::RefCell::new(Vec::new());
+        let run = || {
+            session
+                .settle_with(
+                    "probe",
+                    &source,
+                    &options,
+                    |_| {},
+                    |files, options| {
+                        rounds.borrow_mut().push(files.to_vec());
+                        let names: Vec<_> = files
+                            .iter()
+                            .map(|f| super::extract_module_path(&f.content).unwrap())
+                            .collect();
+                        let resolved = session.frontend.borrow_mut().compile(files, options);
+                        let owed = if names.iter().any(|n| n == "first") {
+                            Rc::new(im::Vector::new())
+                        } else {
+                            supplied("first", "first_route")
+                        };
+                        Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+                            provider_demands: owed,
+                            ..(*resolved).clone()
+                        })
+                    },
+                )
+                .expect("the provider loop must settle")
+        };
+        let first_run = run();
+        let second_run = run();
+        let observed = rounds.borrow();
+        assert_eq!(
+            observed
+                .iter()
+                .map(|round| round.len())
+                .collect::<Vec<_>>()
+                .as_slice(),
+            [1, 2, 1, 2].as_slice(),
+            "each run must owe the provider in its first round and compile against it in its second"
+        );
+        let holds = |files: &[Rc<SourceFile>], suffix: &str| -> Option<Rc<SourceFile>> {
+            files.iter().find(|f| f.path.ends_with(suffix)).cloned()
+        };
+        // Provider expansion, not a seed, is what brought the provider's file into the run.
+        assert!(
+            holds(&observed[0], "first.dag").is_none()
+                && holds(&observed[1], "first.dag").is_some(),
+            "the provider's file must enter the run through provider expansion"
+        );
+        // One acquisition of unchanged bytes per run: across both runs every path keeps ONE
+        // allocation, so the second run reused the snapshot instead of acquiring again.
+        let mut acquired: std::collections::HashMap<String, Rc<SourceFile>> =
+            std::collections::HashMap::new();
+        for round in observed.iter() {
+            for file in round {
+                match acquired.get(&file.path) {
+                    Some(held) => assert!(
+                        Rc::ptr_eq(held, file),
+                        "provider expansion acquired the unchanged file {} a second time: a round                          compiled against a fresh reading of bytes nobody changed",
+                        file.path
+                    ),
+                    None => {
+                        acquired.insert(file.path.clone(), file.clone());
+                    }
+                }
+            }
+        }
+        // The second run reached the same population, from the retained snapshot.
+        assert_eq!(second_run.0.len(), first_run.0.len());
+        for file in &second_run.0 {
+            let held = first_run
+                .0
+                .iter()
+                .find(|f| f.path == file.path)
+                .cloned()
+                .unwrap_or_else(|| {
+                    panic!(
+                        "the second run compiled against a file the first run never acquired: {}",
+                        file.path
+                    )
+                });
+            assert!(
+                Rc::ptr_eq(&held, file),
+                "the second run re-acquired the unchanged file {}",
+                file.path
+            );
+        }
+        assert!(
+            acquired.keys().any(|path| path.ends_with("first.dag")),
+            "the provider's file must be among the acquired paths"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     /// CONTROL FOR THE COMPILE PROVIDER LOOP: `host_text_crossing_entry_witness` imports only
     /// `v2.std.text`, so its authored closure lacks the coercion route its text crossing demands;
     /// only the provider loop acquires it. RED: the unseeded authored closure (what the entry
