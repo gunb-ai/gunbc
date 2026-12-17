@@ -8,6 +8,7 @@ import gunbc.cli_dispatch_surface {
   admitted_bootstrap_operation_declaration, GunbcRemoteBuildOperation,
   gunbc_remote_build_operation_ref, gunbc_remote_build_operation_binding,
   CliSubcommandRow, CliBootstrapDagOperationBinding,
+  CliBootstrapSourceOrigin, CallerWorktreeSources, RunningBinarySources,
   CliArmRealization, CliInvokesBootstrapDagOperation, CliInvokesBoundTargetProducer,
   CliDelegatesToHostFn, CliRetainedHostKernel, CliRefusesUnwired, CliKnownOperationNoRealization,
 }
@@ -54,6 +55,24 @@ test fn the_remote_binding_supplies_the_entry_parameters_by_name() -> Bool {
   supplied == ["operation", "target", "identity_file", "host", "isolation", "wait_bound"]
     && b.receipt.parameter == "receipt_path"
     && b.receipt.path == ".gunbc-remote-receipts"
+}
+
+fn bootstrap_origin_of(verb: String) -> List<CliBootstrapSourceOrigin> {
+  gunbc_cli_subcommands()
+    |> filter(sub => sub.verb == verb)
+    |> flat_map(sub => match sub.realization {
+      CliInvokesBootstrapDagOperation { binding: b } => [b.source_origin]
+      CliInvokesBoundTargetProducer => []
+      CliDelegatesToHostFn { symbol: _ } => []
+      CliRetainedHostKernel => []
+      CliRefusesUnwired { successor: _ } => []
+      CliKnownOperationNoRealization { operation: _ } => []
+    })
+}
+
+test fn the_remote_client_runs_from_the_running_binarys_sources_while_build_runs_from_the_callers() -> Bool {
+  bootstrap_origin_of(verb: "remote") == [RunningBinarySources {}]
+    && bootstrap_origin_of(verb: "build") == [CallerWorktreeSources {}]
 }
 
 fn operand_doc(verb: String, field: String) -> String {

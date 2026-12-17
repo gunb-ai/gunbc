@@ -133,10 +133,58 @@ test data w_container_pair_dotted_emits_the_same_lowering: gunbc.instruments.mul
 
 data aliashom_consumer_source: String = "module fx_aliashom_consumer\nimport std.integer \{ PositiveInt, NonNegativeInt \}\nimport v2.std.refinement \{ make_positive_int \}\nimport std.types \{ Int, List \}\nimport v2.std.diagnostic \{ Locus \}\n\ntype Consumer \{\n  count: PositiveInt\n  plain: NonNegativeInt\n\}\n\nfn use_alias(c: Consumer, n: NonNegativeInt) -> List<PositiveInt> \{ [] \}\n"
 
-test fn w_aliashom_alias_beside_record_is_accepted() -> Bool {
-  let census = gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(aliashom_consumer_source)
-  (blocking_rows_at(census, "SharedTypeSharingDisagreement", "PositiveInt") |> count) == 0
-    && (blocking_rows_at(census, "SharedTypeSharingDisagreement", "NonNegativeInt") |> count) == 0
+data aliashom_alias_owner_source: String = "module fx_aliashom_alias_owner\n\nimport std.types \{ Int \}\n\ntype AliashomCarrier = Int\n"
+
+data aliashom_alias_twin_source: String = "module fx_aliashom_alias_twin\n\nimport std.types \{ Int \}\n\ntype AliashomCarrier = Int\n"
+
+data aliashom_record_owner_source: String = "module fx_aliashom_record_owner\n\nimport std.types \{ Int \}\n\ntype AliashomCarrier \{ n: Int \}\n"
+
+data aliashom_read_source: String = "module fx_aliashom_read\n\nimport std.types \{ Int \}\nimport fx_aliashom_alias_owner \{ AliashomCarrier \}\n\nfn carrier_as_int(c: AliashomCarrier) -> Int \{\n  c\n\}\n"
+
+fn aliashom_paths(second_owner: String) -> List<String> {
+  ["fx/aliashom/alias_owner.dag", second_owner, "fx/aliashom/read.dag"]
+}
+
+fn aliashom_contents(second_owner_source: String) -> List<String> {
+  [aliashom_alias_owner_source, second_owner_source, aliashom_read_source]
+}
+
+fn aliashom_sharing_disagreements(rows: List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>) -> Int {
+  gunbc.compile_diagnostic_census.census_blocking_rows_of_class_at_subject(
+    rows: rows,
+    wanted_class: "SharedTypeSharingDisagreement",
+    wanted_subject: "AliashomCarrier"
+  ) |> count
+}
+
+test fn w_aliashom_declarers_agreeing_on_sharing_complete_without_the_guard() -> Bool {
+  match gunbc.instruments.multi_module_compile_fixture.compile_dag_multi_module_fixture(
+    aliashom_paths("fx/aliashom/alias_twin.dag"),
+    aliashom_contents(aliashom_alias_twin_source),
+    "fx/aliashom/read.dag"
+  ) {
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: d, source_digest: _, compiler_digest: _ } =>
+      aliashom_sharing_disagreements(rows: d) == 0
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } =>
+      false
+    gunbc.instruments.multi_module_compile_fixture.FixtureInstrumentRefused { cause: _ } =>
+      false
+  }
+}
+
+test fn w_aliashom_declarers_disagreeing_on_sharing_are_blocked_by_name() -> Bool {
+  match gunbc.instruments.multi_module_compile_fixture.compile_dag_multi_module_fixture(
+    aliashom_paths("fx/aliashom/record_owner.dag"),
+    aliashom_contents(aliashom_record_owner_source),
+    "fx/aliashom/read.dag"
+  ) {
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileRefused { module_count: _, diagnostics: d, source_digest: _, compiler_digest: _ } =>
+      aliashom_sharing_disagreements(rows: d) >= 1
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: d, source_digest: _, compiler_digest: _ } =>
+      aliashom_sharing_disagreements(rows: d) >= 1
+    gunbc.instruments.multi_module_compile_fixture.FixtureInstrumentRefused { cause: _ } =>
+      false
+  }
 }
 
 test data w_aliashom_alias_sites_render_target_answer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =

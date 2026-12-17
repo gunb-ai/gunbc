@@ -106,11 +106,11 @@ data exact_one_int_validation: Validation<Int> = Validation {
   admits: exact_one_int_admits
 }
 
-type PositiveInt {
+type AtLeastOneInt {
   refined: Refined<Int>
 }
 
-type NonNegativeInt {
+type AtLeastZeroInt {
   refined: Refined<Int>
 }
 
@@ -126,11 +126,11 @@ type ExactOneInt {
   refined: Refined<Int>
 }
 
-fn positive_int_value(p: PositiveInt) -> Int {
+fn positive_int_value(p: AtLeastOneInt) -> Int {
   refined_base(r: p.refined)
 }
 
-fn non_negative_int_value(p: NonNegativeInt) -> Int {
+fn non_negative_int_value(p: AtLeastZeroInt) -> Int {
   refined_base(r: p.refined)
 }
 
@@ -146,22 +146,22 @@ fn exact_one_int_value(p: ExactOneInt) -> Int {
   refined_base(r: p.refined)
 }
 
-fn make_positive_int(value: Int, at: Locus) -> Outcome<PositiveInt> {
+fn make_positive_int(value: Int, at: Locus) -> Outcome<AtLeastOneInt> {
   match refine(base: value, by: positive_int_validation, at: at) {
     Accepted { value: refined, diagnostics: diagnostics } =>
       Accepted {
-        value: PositiveInt { refined: refined },
+        value: AtLeastOneInt { refined: refined },
         diagnostics: diagnostics
       }
     Rejected { diagnostics } => Rejected { diagnostics: diagnostics }
   }
 }
 
-fn make_non_negative_int(value: Int, at: Locus) -> Outcome<NonNegativeInt> {
+fn make_non_negative_int(value: Int, at: Locus) -> Outcome<AtLeastZeroInt> {
   match refine(base: value, by: non_negative_int_validation, at: at) {
     Accepted { value: refined, diagnostics: diagnostics } =>
       Accepted {
-        value: NonNegativeInt { refined: refined },
+        value: AtLeastZeroInt { refined: refined },
         diagnostics: diagnostics
       }
     Rejected { diagnostics } => Rejected { diagnostics: diagnostics }
@@ -201,11 +201,11 @@ fn make_exact_one_int(value: Int, at: Locus) -> Outcome<ExactOneInt> {
   }
 }
 
-fn make_positive_int_at_authoritative(value: Int) -> Outcome<PositiveInt> {
+fn make_positive_int_at_authoritative(value: Int) -> Outcome<AtLeastOneInt> {
   make_positive_int(value: value, at: refinement_authoritative_locus())
 }
 
-fn make_non_negative_int_at_authoritative(value: Int) -> Outcome<NonNegativeInt> {
+fn make_non_negative_int_at_authoritative(value: Int) -> Outcome<AtLeastZeroInt> {
   make_non_negative_int(value: value, at: refinement_authoritative_locus())
 }
 
@@ -221,11 +221,11 @@ fn make_exact_one_int_at_authoritative(value: Int) -> Outcome<ExactOneInt> {
   make_exact_one_int(value: value, at: refinement_authoritative_locus())
 }
 
-fn positive_int_authoritative_literal(value: Int) -> Outcome<PositiveInt> {
+fn positive_int_authoritative_literal(value: Int) -> Outcome<AtLeastOneInt> {
   make_positive_int_at_authoritative(value: value)
 }
 
-fn non_negative_int_authoritative_literal(value: Int) -> Outcome<NonNegativeInt> {
+fn non_negative_int_authoritative_literal(value: Int) -> Outcome<AtLeastZeroInt> {
   make_non_negative_int_at_authoritative(value: value)
 }
 

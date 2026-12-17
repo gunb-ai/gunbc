@@ -1578,6 +1578,73 @@ mod compiler_tests {
     }
 
     #[test]
+    fn callable_components_check_product_owners_after_substitution() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::CompilerDiagnostic;
+        use std::rc::Rc;
+        let common = "module p\ntype Key { v: Int }\ntype Other { v: Int }\ntype Alias = Key\nfn key(x: Int) -> Key { Key { v: x } }\nfn identity<T>(x: T) -> T { x }\n";
+        for (result, expression, valid) in [
+            ("Int", "key(x: x)", false),
+            ("Key", "1", false),
+            ("Other", "key(x: x)", false),
+            ("Int", "identity(x: key(x: x))", false),
+            ("Key", "identity(x: key(x: x))", true),
+            ("Alias", "key(x: x)", true),
+            ("Key", "key(x: x)", true),
+            ("Int", "x", true),
+        ] {
+            for signature in [
+                format!("fn test(x: Int) -> {result} {{ {expression} }}"),
+                format!("fn test() -> fn(Int) -> {result} {{ x => {expression} }}"),
+            ] {
+                let file = SourceFile {
+                    path: "p.dag".into(),
+                    content: format!("{common}{signature}\n"),
+                };
+                let checked = compile_to_resolved(Rc::new(im::vector![Rc::new(file)]));
+                if valid {
+                    assert!(
+                        checked.diagnostics.is_empty(),
+                        "{signature} {:?}",
+                        checked.diagnostics
+                    );
+                } else {
+                    assert!(
+                        checked.diagnostics.iter().any(|d| matches!(
+                            d.diagnostic.as_ref(),
+                            CompilerDiagnostic::TypeMismatch { .. }
+                                | CompilerDiagnostic::DeclaredTypeNotInhabited { .. }
+                        )),
+                        "{signature} {:?}",
+                        checked.diagnostics
+                    );
+                }
+            }
+        }
+        for actual in ["Key", "Int", "Other"] {
+            let content = format!("{common}fn take(x: {actual}) -> Int {{ 1 }}\nfn test() -> fn(Key) -> Int {{ take }}\n");
+            let file = SourceFile {
+                path: "p.dag".into(),
+                content,
+            };
+            let checked = compile_to_resolved(Rc::new(im::vector![Rc::new(file)]));
+            if actual == "Key" {
+                assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+            } else {
+                assert!(
+                    checked.diagnostics.iter().any(|d| matches!(
+                        d.diagnostic.as_ref(),
+                        CompilerDiagnostic::TypeMismatch { .. }
+                            | CompilerDiagnostic::DeclaredTypeNotInhabited { .. }
+                    )),
+                    "{actual} {:?}",
+                    checked.diagnostics
+                );
+            }
+        }
+    }
+
+    #[test]
     fn applied_argument_identity_is_strict_where_compatibility_is_permissive() {
         let result = std::thread::Builder::new()
             .stack_size(16 * 1024 * 1024)
@@ -2828,9 +2895,9 @@ mod compiler_tests {
                     resolved.source_indices.clone(),
                     crate::v1_interpreter::ExecutionMode::Wet,
                 );
-                let correct = crate::v1_interpreter::run_in_context(&ctx, "correct_order", false)
+                let correct = crate::v1_interpreter::run_in_context(&ctx, "correct_order")
                     .expect("correct_order should run");
-                let swapped = crate::v1_interpreter::run_in_context(&ctx, "swapped_order", false)
+                let swapped = crate::v1_interpreter::run_in_context(&ctx, "swapped_order")
                     .expect("swapped_order should run");
                 assert!(
                     matches!(correct, crate::v1_interpreter::Value::Bool(true)),

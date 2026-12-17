@@ -117,7 +117,7 @@ fn companion_from_authority(projection: &str, function: &str) -> FailureReceiptC
         Some("function".to_string()),
         str_value(function.to_string()),
     )];
-    let result = match v1_interpreter::run_in_context_with_args(&ctx, projection, &args, false) {
+    let result = match v1_interpreter::run_in_context_with_args(&ctx, projection, &args) {
         Ok(value) => value,
         Err(detail) => {
             return FailureReceiptCompanionLookup::AuthorityRefused {
@@ -184,13 +184,9 @@ pub(crate) fn expand_explicit_entries(
         Some("inputs".to_string()),
         v1_interpreter::list_value(inputs),
     )];
-    let result = v1_interpreter::run_in_context_with_args(
-        &ctx,
-        "expand_explicit_pairs_or_refuse",
-        &args,
-        false,
-    )
-    .map_err(|e| format!("expand_explicit_pairs_or_refuse: {e}"))?;
+    let result =
+        v1_interpreter::run_in_context_with_args(&ctx, "expand_explicit_pairs_or_refuse", &args)
+            .map_err(|e| format!("expand_explicit_pairs_or_refuse: {e}"))?;
     match &result {
         Value::Variant {
             type_name,
