@@ -1,0 +1,33 @@
+module gunbc.rung_drop.srv1_restricted_pool_overcommits_its_tenants_caps
+
+import std.types { NonEmptyStr }
+import std.algebra { FreeSemigroup }
+import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, ReplacementStaged }
+import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
+
+data srv1_restricted_pool_overcommits_its_tenants_caps: RungDrop = RungDrop {
+  identity: "srv1_restricted_pool_overcommits_its_tenants_caps" as NonEmptyStr,
+
+  subject: "srv1's restricted compile pool (gunbc.runner.runner_slot_desired ruled_build_pool_reservations, 7 seats, gunbc.design_ruling remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16) is sized from the host's current memory usage, not from the caps of the tenants it shares the host with, so the host's memory is no longer admitted as the sum of every tenant's bound: the pool plus the tenants' caps exceed the host's RAM, and a coincident growth of the tenants toward their caps can drive the host into a global out-of-memory kill instead of a refusal",
+
+  declared: "2026-12-16",
+
+  standing: Standing {
+    declaration: TypedDeclaration {
+      previous: MechanicallyPreventable,
+      temporary: Mitigatable,
+      reason: ReplacementStaged { replacement: "a host memory envelope that charges every resident tenant of srv1 at its declared bound -- the inference containers (no gunbc.serving.serving_reservation serving_host_reservations row exists for srv1), the operator user manager's user-work slice, and the unbounded gunbc slices -- and sizes the restricted pool from what that envelope leaves, with the pool's harm contained meanwhile by the build and request units being the first global out-of-memory victims (OOMScoreAdjust=1000) and by the front door's concurrency bound" },
+      population: Enumerated { members: FreeSemigroup {
+        head: "the srv1 inference containers, reserved at their current use rather than at their MemoryMax, with the inference slice's own MemoryMax above the containers' caps unreserved",
+        tail: [
+          "the operator account's user-manager user-work slice on srv1, whose MemoryMax drop-in is not modeled and is unreserved",
+          "the gunbc slices on srv1 without a MemoryMax (the lab instance, the attempt worker, the approval broker), reserved at their peak since boot rather than at a bound",
+          "srv1's two kept GitHub Actions runner slots (the deploy slot and the transitional slot), reserved at their current use rather than at their slot MemoryMax; under the ruled CI width the transitional slot takes the fleet slot row instead of an envelope remainder, since the envelope no longer sizes it",
+          "the sessions slice, reserved at its MemoryMax: listed because its headroom is the largest single term of the basis",
+          "the restricted account's own user-work slice on srv1, raised by hand at runtime from the rendered 70842538359 B to 76.8e9 B because the observed per-seat door-and-child pair (about 9.6e9 B) and probe door (about 2.2e9 B) exceed the setup's per-seat footprint; the raise is uncharged in the ruled pool and lapses at the next setup apply or user-manager restart",
+        ],
+      } },
+      restoration_trigger: "srv1's memory admission is again a sum of declared bounds: every resident tenant listed in this row carries a modeled bound charged in srv1's envelope, and srv1's ruled restricted seat count fits what that envelope leaves -- either the bounds are lowered or the seat count is re-ruled down until it fits, so no seat depends on a tenant staying below its cap",
+    },
+  },
+}
