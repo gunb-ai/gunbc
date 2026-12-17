@@ -480,6 +480,33 @@ fn empty_hierarchy() -> IssueHierarchyView {
   }
 }
 
+fn detail_parts_supplied(
+  rn: RoadmapNode,
+  events: List<RoadmapEventEnvelope>, standings: RoadmapStandings,
+  launch: LaunchHostStanding, standing: RoadmapIssueAcceptanceStanding) -> DetailParts {
+  let doc = doc_carrying(rn: rn)
+  let nodes = doc_all_nodes(doc: doc)
+  let edges = doc_all_edges(doc: doc)
+  let ctx = page_launch_context(
+    doc: doc, merged: authored_merged_prs(), launch: launch,
+    accepted: [rn.node], withheld: [], receipt_mismatched: [])
+  let obs = RowObservations {
+    graph: row_graph(nodes: nodes, edges: edges, accepted: [rn.node], withheld: [], receipt_mismatched: []),
+    merged: authored_merged_prs(), attempts: [], attempts_refused: none,
+    standings: standings, launch: ctx, stale_nodes: [], profiles: [] }
+  let admitted = issue_current_row_standing(standing: standing, events: events)
+  let view = observed_row_view(rn: rn, obs: obs, admitted: admitted)
+  let rail = serialize_fragment(issue_metadata_rail_node(
+    view: view, hierarchy: empty_hierarchy(), attempts: [], events: events,
+    viewer: "", recents: [],
+    expected_revision: issue_chain_head_id(envs: events),
+    admitted: admitted))
+  let history = fold(issue_history_tab_nodes(events: events, profiles: []), init: "", f: (acc, n) => join([acc, serialize_fragment(n)], ""))
+  let section = serialize_fragment(acceptance_standing_markup(standing: standing))
+  DetailParts { rail: rail, history: history, section: section, not_found_page: "" }
+}
+
+
 fn detail_parts(
   proj: RoadmapAuthorityProjection, node_id: String,
   events: List<RoadmapEventEnvelope>, standings: RoadmapStandings,
