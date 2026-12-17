@@ -1,0 +1,209 @@
+module test.claim.module_location_probe_diagnostic
+
+import std.types { Bool, List, String }
+import std.algebra { empty_map }
+import std.optional { Absent, Optional, Present }
+import v2.compiler.module_acquisition {
+  AcquisitionAdvanced,
+  AcquisitionEnv,
+  AcquisitionEnvReady,
+  AcquisitionEnvUnprepared,
+  AcquisitionRequest,
+  AcquisitionState,
+  AcquisitionStep,
+  AcquisitionStepRefused,
+  AcquireImportedModule,
+  HeldSourceAbsent,
+  HeldSourcePresent,
+  HeldSourceRead,
+  HeldSourceRefused,
+  SourceRootBinding,
+  acquisition_env,
+  acquisition_read_source,
+  acquisition_step,
+  acquisition_with_held
+}
+import v2.cli.repository_layout { repository_storage_layout, repository_tree_directory }
+import v2.compiler.source_authority {
+  ModuleFileDerived,
+  ModuleFileRef,
+  ModuleNameUnderivable,
+  module_file,
+  module_file_key
+}
+import v2.std.cross_tree.import_model { DagTree }
+
+data asked_module: String = "std.coercion"
+data asking_module: String = "test.claim.module_location_probe_diagnostic"
+data copy_host_directory: String = "fixtures/module_location_single_authority/dag"
+data copy_relative_path: String = "std/coercion_copy.dag"
+data copy_marker: String = "copy_marker_probe"
+
+fn acquisition_environment(host_directory: String) -> Optional<AcquisitionEnv> {
+  match acquisition_env(
+    layout: repository_storage_layout(),
+    bindings: [ SourceRootBinding { tree: DagTree {}, host_directory: host_directory } ]
+  ) {
+    AcquisitionEnvReady { env: env } => Present { value: env }
+    AcquisitionEnvUnprepared { diagnostics: _ } => Absent
+  }
+}
+
+fn probe_position() -> Optional<ModuleFileRef> {
+  match module_file(layout: repository_storage_layout(), name: asked_module) {
+    ModuleFileDerived { file: file } => Present { value: file }
+    ModuleNameUnderivable { name: _, cause: _ } => Absent
+  }
+}
+
+fn probe_pooled() -> Optional<HeldSourceRead> {
+  match acquisition_read_source(
+    host_directory: copy_host_directory,
+    file: ModuleFileRef { tree: DagTree {}, relative_path: copy_relative_path }
+  ) {
+    HeldSourcePresent { read: read } => Present { value: read }
+    HeldSourceAbsent { file: _ } => Absent
+    HeldSourceRefused { file: _, cause: _ } => Absent
+  }
+}
+
+fn probe_request() -> AcquisitionRequest {
+  AcquisitionRequest {
+    from_module: asking_module,
+    from_tree: DagTree {},
+    spelling: asked_module,
+    kind: AcquireImportedModule {}
+  }
+}
+
+fn idle_state() -> AcquisitionState {
+  AcquisitionState {
+    pending: [],
+    modules: [],
+    known: empty_map(),
+    absent: empty_map(),
+    absent_probes: 0,
+    reads: [],
+    held: empty_map()
+  }
+}
+
+fn probe_step_with_copy_held() -> Optional<AcquisitionState> {
+  match acquisition_environment(host_directory: repository_tree_directory(tree: DagTree {})) {
+    Absent => Absent
+    Present { value: env } => match probe_pooled() {
+      Absent => Absent
+      Present { value: pooled } => match acquisition_step(
+        env: env,
+        state: acquisition_with_held(state: idle_state(), read: pooled),
+        request: probe_request()
+      ) {
+        AcquisitionAdvanced { state: state } => Present { value: state }
+        AcquisitionStepRefused { refusal: _, state: _ } => Absent
+      }
+    }
+  }
+}
+
+test fn probe_the_copy_fixture_is_readable() -> Bool {
+  match probe_pooled() {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+test fn probe_the_copy_key_differs_from_the_layout_position() -> Bool {
+  match probe_pooled() {
+    Absent => false
+    Present { value: pooled } => match probe_position() {
+      Absent => false
+      Present { value: position } => module_file_key(file: pooled.file) != module_file_key(file: position)
+    }
+  }
+}
+
+test fn probe_the_copy_bytes_carry_the_marker_and_the_header() -> Bool {
+  match probe_pooled() {
+    Absent => false
+    Present { value: pooled } => contains(pooled.content, copy_marker) && contains(pooled.content, "module std.coercion")
+  }
+}
+
+test fn probe_the_step_advances_with_the_copy_held() -> Bool {
+  match probe_step_with_copy_held() {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+test fn probe_the_step_admits_one_module_with_the_copy_held() -> Bool {
+  match probe_step_with_copy_held() {
+    Present { value: state } => count(state.modules) == 1
+    Absent => false
+  }
+}
+
+test fn probe_the_step_reads_exactly_once_with_the_copy_held() -> Bool {
+  match probe_step_with_copy_held() {
+    Present { value: state } => count(state.reads) == 1
+    Absent => false
+  }
+}
+
+test fn probe_the_step_reads_twice_with_the_copy_held() -> Bool {
+  match probe_step_with_copy_held() {
+    Present { value: state } => count(state.reads) == 2
+    Absent => false
+  }
+}
+
+test fn probe_the_first_read_is_the_layout_position() -> Bool {
+  match probe_step_with_copy_held() {
+    Absent => false
+    Present { value: state } => match state.reads.first() {
+      Absent => false
+      Present { value: key } => match probe_position() {
+        Absent => false
+        Present { value: position } => key == module_file_key(file: position)
+      }
+    }
+  }
+}
+
+test fn probe_the_first_read_is_not_the_copy() -> Bool {
+  match probe_step_with_copy_held() {
+    Absent => false
+    Present { value: state } => match state.reads.first() {
+      Absent => false
+      Present { value: key } => match probe_pooled() {
+        Absent => false
+        Present { value: pooled } => key != module_file_key(file: pooled.file)
+      }
+    }
+  }
+}
+
+test fn probe_the_admitted_file_is_the_layout_position() -> Bool {
+  match probe_step_with_copy_held() {
+    Absent => false
+    Present { value: state } => match state.modules.first() {
+      Absent => false
+      Present { value: acquired } => match probe_position() {
+        Absent => false
+        Present { value: position } =>
+          acquired.name == asked_module && module_file_key(file: acquired.file) == module_file_key(file: position)
+      }
+    }
+  }
+}
+
+test fn probe_the_admitted_bytes_lack_the_copy_marker() -> Bool {
+  match probe_step_with_copy_held() {
+    Absent => false
+    Present { value: state } => match state.modules.first() {
+      Absent => false
+      Present { value: acquired } =>
+        !contains(acquired.content, copy_marker) && contains(acquired.content, "module std.coercion")
+    }
+  }
+}
