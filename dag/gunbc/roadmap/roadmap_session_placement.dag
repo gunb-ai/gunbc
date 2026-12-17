@@ -207,7 +207,7 @@ fn session_worker_ordinals_step(
       AttemptSlotUnreadable { detail } =>
         match legacy_attempt_record_at(store: stores.slots.slots, reference: key) {
           LegacySlotHeld { legacy: legacy, generation: _ } =>
-            session_ordinals_fold_by_keys(acc: acc, node_id: node_id, attempt_key: attempt_key, reference: attempt_legacy_reference(r: legacy), identity: attempt_legacy_identity(r: legacy))
+            session_ordinals_fold_by_keys(acc: acc, node_id: node_id, attempt_key: attempt_key, reference: attempt_legacy_reference(r: legacy), identity: session_attempt_identity(node_id: node_id, attempt_key: attempt_key))
           LegacySlotAbsent => acc
           LegacySlotNotLegacy { detail: _ } =>
             SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", key as String, " could not be read: ", detail], ""), ordinals: acc.ordinals }
