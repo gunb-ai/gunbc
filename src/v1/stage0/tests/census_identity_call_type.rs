@@ -65,6 +65,11 @@ fn identity_resolved_scope(name: String, node: Rc<Node>) -> Rc<InferScope> {
         alias_rhs: None,
     });
     let mut env = (*empty_type_env()).clone();
+    // #15247 floor: global_bare_lookup only serves a UniqueBinding whose declarer
+    // is in scope (04_env.dag global_bare_declarer_in_scope: the declarer's module
+    // path must be the env's own module path or its prefix). The env must name the
+    // owner module, or the reference under test never reaches the census at all.
+    env.module_path = "kmfx.ident_probe".to_string();
     env.str_bindings = Rc::new((*env.str_bindings).update(name.clone(), binding.clone()));
     let mut index = (*env.symbol_index).clone();
     index.global_bare = Rc::new((*index.global_bare).update(
