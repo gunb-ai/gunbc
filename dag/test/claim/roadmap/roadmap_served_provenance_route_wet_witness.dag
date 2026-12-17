@@ -4,6 +4,7 @@ import extdeps.shell
 import std.types { String, NonEmptyStr, FilePath }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.host.host_layout { srv1_host_layout, instance_receipts_dir }
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, isolated_dashboard_instance, DashboardActuating,
 }
@@ -42,6 +43,7 @@ fn wet_instance(root: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
     deployment: deployment_id(name: wet_instance_id as NonEmptyStr),
     instance_id: wet_instance_id as NonEmptyStr,
+    stage: Dev,
     layout: srv1_host_layout(),
     root: root as FilePath,
     serve_function: "roadmap_serve_handle_over" as NonEmptyStr,
@@ -60,6 +62,9 @@ fn wet_snapshot() -> ServedObservationSnapshot {
       release_identity: fixture_release_identity,
       acceptance_log_head: fixture_acceptance_log_head,
       acceptance_log_refusal: "",
+      release_record_standing: "matched",
+      release_record_source: fixture_source_head,
+      release_record_artifact: fixture_release_identity,
     },
     surfaces: [
       ServedObservationSurface { kind: StandingsJson, status: 200, body: "{\"schema\":\"roadmap-standings/v3\",\"rows\":[]}" },
