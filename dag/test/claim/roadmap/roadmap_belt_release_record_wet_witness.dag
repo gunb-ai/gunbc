@@ -90,7 +90,11 @@ fn belt_decoy_digest() -> String {
 }
 
 test fn the_belt_reads_the_serve_binary_sibling_not_the_exec_writers_location() -> Bool {
-  let scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-belt-release-record.XXXXXX").path
+  let made_scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-belt-release-record.XXXXXX")
+  if !made_scratch.success || (made_scratch.path as String) == "" {
+    false
+  } else {
+  let scratch = made_scratch.path as String
   let instance = belt_instance(scratch: scratch)
   let sibling = belt_sibling_receipt_path(instance: instance)
   let decoy = belt_decoy_receipt_path(instance: instance, revision: belt_decoy_revision())
@@ -110,10 +114,15 @@ test fn the_belt_reads_the_serve_binary_sibling_not_the_exec_writers_location() 
     ReleaseRecordMalformed { cause: _ } => false
     ReleaseRecordUnreadable { cause: _ } => false
   }
+  }
 }
 
 test fn the_belt_reports_unreadable_when_the_declared_sibling_is_absent_though_the_other_location_holds_a_receipt() -> Bool {
-  let scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-belt-release-record-absent.XXXXXX").path
+  let made_scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-belt-release-record-absent.XXXXXX")
+  if !made_scratch.success || (made_scratch.path as String) == "" {
+    false
+  } else {
+  let scratch = made_scratch.path as String
   let instance = belt_instance(scratch: scratch)
   let decoy = belt_decoy_receipt_path(instance: instance, revision: belt_decoy_revision())
   let made_decoy_dir = shell.Mkdir.Parents(path: join([release_locus_dir(root: instance.instance_root as String, revision: RevisionBoundAtEmission { revision: belt_sha(belt_decoy_revision()) })], "") as FilePath)
@@ -129,10 +138,15 @@ test fn the_belt_reports_unreadable_when_the_declared_sibling_is_absent_though_t
     ReleaseRecordMatched { source_revision: _, artifact_digest: _ } => false
     ReleaseRecordMalformed { cause: _ } => false
   }
+  }
 }
 
 test fn the_belt_reports_malformed_at_the_declared_sibling_rather_than_guessing_from_the_other_location() -> Bool {
-  let scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-belt-release-record-malformed.XXXXXX").path
+  let made_scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-belt-release-record-malformed.XXXXXX")
+  if !made_scratch.success || (made_scratch.path as String) == "" {
+    false
+  } else {
+  let scratch = made_scratch.path as String
   let instance = belt_instance(scratch: scratch)
   let sibling = belt_sibling_receipt_path(instance: instance)
   let decoy = belt_decoy_receipt_path(instance: instance, revision: belt_decoy_revision())
@@ -147,6 +161,7 @@ test fn the_belt_reports_malformed_at_the_declared_sibling_rather_than_guessing_
       made_sibling_dir.success && made_decoy_dir.success && wrote_junk.success && wrote_decoy.success && removed.success
     ReleaseRecordMatched { source_revision: _, artifact_digest: _ } => false
     ReleaseRecordUnreadable { cause: _ } => false
+  }
   }
 }
 
