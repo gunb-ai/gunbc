@@ -44,7 +44,7 @@ import test.claim.roadmap.roadmap_serve_standing_fixture {
   empty_document, plan_projected, plan_refused, plan_with, acceptance_of, retired_none,
   doc_carrying, plan_active_operator, real_row, row_with_digest, row_pinning_other_criteria,
   digest_text_of, claimed_then_accepted, accepted_row_standings, standing_of_accepted,
-  detail_launch_html, rail_body,
+  detail_launch_html, detail_parts, DetailParts,
 }
 
 fn standing_html(s: RoadmapIssueAcceptanceStanding) -> String {
@@ -75,16 +75,16 @@ fn occurrences(haystack: String, needle: String) -> Int {
 fn yes_no(b: Bool) -> String { if b { "yes" } else { "no" } }
 
 
-fn voided_page_report(s: RoadmapIssueAcceptanceStanding, html: String, receipt_a: RoadmapAcceptanceReceipt, declared_digest: String) -> String {
+fn voided_page_report(s: RoadmapIssueAcceptanceStanding, parts: DetailParts, receipt_a: RoadmapAcceptanceReceipt, declared_digest: String) -> String {
   join(["word=", roadmap_issue_acceptance_standing_word(s: s),
     "; sentence=", roadmap_issue_acceptance_standing_sentence(s: s),
-    "; voided-class=", yes_no(occurrences(haystack: html, needle: "acceptance-standing-answer voided") == 1),
-    "; recorded-digest-present=", yes_no(string_contains(s: html, pattern: digest_text_of(r: receipt_a))),
-    "; declared-digest-present=", yes_no(string_contains(s: html, pattern: declared_digest)),
-    "; history-acceptance-line=", yes_no(string_contains(s: html, pattern: "accepted the closing check on ")),
-    "; rail-done=", yes_no(string_contains(s: rail_body(html: html), pattern: ">Done<")),
-    "; accepted-arm=", yes_no(string_contains(s: html, pattern: "acceptance-standing-answer accepted")),
-    "; not-found-page=", yes_no(string_contains(s: html, pattern: "issue-not-found"))], "")
+    "; voided-class=", yes_no(occurrences(haystack: parts.section, needle: "acceptance-standing-answer voided") == 1),
+    "; recorded-digest-present=", yes_no(string_contains(s: parts.body, pattern: digest_text_of(r: receipt_a))),
+    "; declared-digest-present=", yes_no(string_contains(s: parts.body, pattern: declared_digest)),
+    "; history-acceptance-line=", yes_no(string_contains(s: parts.body, pattern: "accepted the closing check on ")),
+    "; rail-done=", yes_no(string_contains(s: parts.rail, pattern: ">Done<")),
+    "; accepted-arm=", yes_no(string_contains(s: parts.section, pattern: "acceptance-standing-answer accepted")),
+    "; not-found-page=", yes_no(string_contains(s: parts.body, pattern: "issue-not-found"))], "")
 }
 
 
@@ -156,7 +156,7 @@ test fn the_voided_page_never_claims_completion_and_keeps_the_acceptance_in_hist
       let receipt_a = row_pinning_other_criteria(rn: rn)
       let declared_digest = declared_digest_of(rn: rn)
       let s = voided_law(rn: rn, receipt: receipt_a)
-      let html = detail_launch_html(
+      let parts = detail_parts(
         proj: RoadmapAuthorityProjected {
           doc: doc_carrying(rn: rn), accepted: [], withheld: [], receipt_mismatched: [rn.node],
         },
@@ -165,14 +165,14 @@ test fn the_voided_page_never_claims_completion_and_keeps_the_acceptance_in_hist
         standings: accepted_row_standings(rn: rn, receipt: receipt_a),
         launch: launch_host_unobserved_static_render(),
         standing: s)
-      let report = voided_page_report(s: s, html: html, receipt_a: receipt_a, declared_digest: declared_digest)
+      let report = voided_page_report(s: s, parts: parts, receipt_a: receipt_a, declared_digest: declared_digest)
       let ok = roadmap_issue_acceptance_standing_word(s: s) == "voided"
-        && occurrences(haystack: html, needle: "acceptance-standing-answer voided") == 1
-        && string_contains(s: html, pattern: digest_text_of(r: receipt_a))
-        && string_contains(s: html, pattern: declared_digest)
-        && string_contains(s: html, pattern: "accepted the closing check on ")
-        && !string_contains(s: rail_body(html: html), pattern: ">Done<")
-        && !string_contains(s: html, pattern: "acceptance-standing-answer accepted")
+        && occurrences(haystack: parts.section, needle: "acceptance-standing-answer voided") == 1
+        && string_contains(s: parts.body, pattern: digest_text_of(r: receipt_a))
+        && string_contains(s: parts.body, pattern: declared_digest)
+        && string_contains(s: parts.body, pattern: "accepted the closing check on ")
+        && !string_contains(s: parts.rail, pattern: ">Done<")
+        && !string_contains(s: parts.section, pattern: "acceptance-standing-answer accepted")
       if ok { ExitSuccess } else { exit_failure(reason: report) }
     }
   }
@@ -192,7 +192,7 @@ test fn the_accepted_page_shows_the_completion_the_law_admits_and_the_history_ag
         acceptance: acceptance_of([receipt]),
         retired: retired_none(),
         node_id: rn.node as String)
-      let html = detail_launch_html(
+      let parts = detail_parts(
         proj: RoadmapAuthorityProjected {
           doc: empty_document(), accepted: [rn.node], withheld: [], receipt_mismatched: [],
         },
@@ -202,15 +202,15 @@ test fn the_accepted_page_shows_the_completion_the_law_admits_and_the_history_ag
         launch: launch_host_unobserved_static_render(),
         standing: s)
       let ok = roadmap_issue_acceptance_standing_word(s: s) == "accepted"
-        && string_contains(s: html, pattern: "acceptance-standing-answer accepted")
-        && string_contains(s: rail_body(html: html), pattern: ">Done<")
-        && string_contains(s: html, pattern: fixture_accepted_by)
-        && string_contains(s: html, pattern: digest_text_of(r: receipt))
+        && string_contains(s: parts.section, pattern: "acceptance-standing-answer accepted")
+        && string_contains(s: parts.rail, pattern: ">Done<")
+        && string_contains(s: parts.body, pattern: fixture_accepted_by)
+        && string_contains(s: parts.body, pattern: digest_text_of(r: receipt))
       let report = join(["word=", roadmap_issue_acceptance_standing_word(s: s),
-        "; accepted-arm=", yes_no(occurrences(haystack: html, needle: "acceptance-standing-answer accepted") == 1),
-        "; rail-done=", yes_no(string_contains(s: rail_body(html: html), pattern: ">Done<")),
-        "; voice=", yes_no(string_contains(s: html, pattern: fixture_accepted_by)),
-        "; digest=", yes_no(string_contains(s: html, pattern: digest_text_of(r: receipt)))], "")
+        "; accepted-arm=", yes_no(occurrences(haystack: parts.section, needle: "acceptance-standing-answer accepted") == 1),
+        "; rail-done=", yes_no(string_contains(s: parts.rail, pattern: ">Done<")),
+        "; voice=", yes_no(string_contains(s: parts.body, pattern: fixture_accepted_by)),
+        "; digest=", yes_no(string_contains(s: parts.body, pattern: digest_text_of(r: receipt)))], "")
       if ok { ExitSuccess } else { exit_failure(reason: report) }
     }
   }
