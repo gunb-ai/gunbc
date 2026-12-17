@@ -668,7 +668,6 @@ fn mint_introduction_reference(ctx: &InterpContext, dotted: &str) -> Option<Valu
         ctx,
         "v2.std.qualified_name.qualified_name_from_dotted_string",
         &[(Some("dotted".to_string()), dotted_value)],
-        false,
     )
     .ok()?;
     // The parser answers Optional<QualifiedName>: take the Present witness, refuse Absent.
@@ -690,7 +689,6 @@ fn mint_introduction_reference(ctx: &InterpContext, dotted: &str) -> Option<Valu
         ctx,
         "v2.std.qualified_name.canonical_introduction_reference",
         &[(Some("t".to_string()), qn)],
-        false,
     )
     .ok()
 }

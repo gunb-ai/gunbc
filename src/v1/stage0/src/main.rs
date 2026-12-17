@@ -12,6 +12,8 @@ use v1_compiler::v1_std_core::{
     byte_to_line_col, diagnostic_to_message, diagnostic_to_span, source_line_at, NewlineIndex,
 };
 
+mod gunbc_cli_dispatch_host_generated;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DependencyPoolIndex {
     Strict,
@@ -488,14 +490,12 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         source_roots: Vec<String>,
         wet: bool,
     ) -> ! {
-        stage0_command::finish(stage0_command::stage0(
-            self.dry_run,
-            stage0_command::Stage0Request {
-                operation_and_paths,
-                source_roots,
-                wet,
-            },
-        ))
+        gunbc_cli_dispatch_host_generated::stage0_verb_host_body(
+            self,
+            operation_and_paths,
+            source_roots,
+            wet,
+        )
     }
 
     // `gunbc compiler-identity` (remote-compile-reuses-the-compiler-build L2a). Prints the whole-source-

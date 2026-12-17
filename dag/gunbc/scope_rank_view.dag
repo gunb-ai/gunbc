@@ -37,7 +37,7 @@ data scope_rank_view_slots: List<MaterializedSlot> = [
     key_shape: "the bare leaf name of a declaration, as each module's own registry keys it",
     polarity: LowestRankWins {
       seed_expression: "the winner_of guard -- insert only when the name has no winner yet, walking order",
-      what_a_flip_would_do: "a module's own declaration would lose its own bare name to a later transitively-reached homonym, and build_initial_env would bind the wrong value",
+      what_a_flip_would_do: "a module's own declaration would lose its own bare name to a later transitively-reached homonym",
     },
     resolved_by: "the same minimum-rank selection as the bare function slot, over the declarers the registry knows",
     discriminating_case: "the authored-region boundary: a name first claimed inside the authored prefix is ordinary shadowing, the same name first claimed outside it is the ambiguous population the floor counts",
@@ -123,12 +123,6 @@ data scope_rank_view_readers: List<ScopeMapReader> = [
     after_cutover: "the admission-gated read of gunbc.design_argument::closed_grounded_substrate -- the one reader where the corpus index could answer for an unadmitted module",
   },
   {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "bare_name_is_ambiguous"),
-    reads: "ambiguous_bare_function_names",
-    demand: MembershipTest { key_source: "a bare spelling" },
-    after_cutover: "true when the key has two or more ranked declarers, counted at item grain rather than module grain, because the seed counts items",
-  },
-  {
     reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "try_witness_evaluation_dispatch"),
     reads: "the scope item_registry, for the entry's module_name",
     demand: ProvenanceTest {
@@ -196,12 +190,6 @@ data scope_rank_view_readers: List<ScopeMapReader> = [
       proof_of_no_consumer: "no call site in src/ -- the pub fn is reachable by nobody, so it is deleted with the maps rather than being the reason to keep them",
     },
     after_cutover: "deleted",
-  },
-  {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_initial_env"),
-    reads: "the scope item_registry, iterated whole",
-    demand: KindFilteredEnumeration { kind: "DataItem, skipping every ambiguous bare name", called_per: "claim" },
-    after_cutover: "iterates the corpus data-item name list filtered by rank membership, which is a fraction of the corpus rather than all of a scope",
   },
   {
     reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "eval_data_initializer_values"),

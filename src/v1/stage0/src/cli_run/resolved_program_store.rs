@@ -106,17 +106,20 @@ const FAMILY_BUDGET_BYTES: u64 = 4_294_967_296;
 pub struct ResolvedProgramRecord {
     pub graph: Rc<ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    pub subject: crate::v1_rt::Hash,
 }
 
 impl SharedCodec for ResolvedProgramRecord {
     fn encode(&self, enc: &mut Encoder) {
         self.graph.encode(enc);
         self.source_indices.encode(enc);
+        self.subject.encode(enc);
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         Ok(ResolvedProgramRecord {
             graph: SharedCodec::decode(dec)?,
             source_indices: SharedCodec::decode(dec)?,
+            subject: SharedCodec::decode(dec)?,
         })
     }
 }
@@ -288,6 +291,7 @@ pub(super) fn program_scope(
     store_root: &Path,
     workspace_root: &Path,
     source_roots: &[String],
+    admission: &str,
     entry_file: &str,
     functions: &[String],
 ) -> Result<ProgramScope, String> {
@@ -314,6 +318,7 @@ pub(super) fn program_scope(
     for root in source_roots {
         field(&mut h, root.as_bytes());
     }
+    field(&mut h, admission.as_bytes());
     field(&mut h, entry_file.as_bytes());
     h.update((functions.len() as u64).to_le_bytes());
     for f in functions {
@@ -440,6 +445,30 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
     }
 }
 
+/// What a directory fact observes now, for an acquisition to keep beside the fact it records.
+pub(super) fn observe_directory(workspace_root: &Path, path: &str) -> String {
+    observe(workspace_root, "dir", path).unwrap_or_else(|cause| format!("unobserved:{cause}"))
+}
+
+/// What a file fact observes for an acquisition to keep: a link keeps its link observation, and a
+/// file whose bytes were consumed keeps their digest, otherwise its content now.
+pub(super) fn file_observation(
+    workspace_root: &Path,
+    path: &str,
+    consumed: Option<&str>,
+) -> String {
+    match consumed {
+        Some(content)
+            if !std::fs::symlink_metadata(anchored(workspace_root, path))
+                .is_ok_and(|m| m.file_type().is_symlink()) =>
+        {
+            format!("sha256:{}", hex(content.as_bytes()))
+        }
+        _ => observe(workspace_root, "file", path)
+            .unwrap_or_else(|cause| format!("unobserved:{cause}")),
+    }
+}
+
 fn is_absent(e: &std::io::Error) -> bool {
     matches!(
         e.kind(),
@@ -523,11 +552,11 @@ fn parse_manifest(text: &str, scope: &ProgramScope) -> Result<Vec<ObservedFact>,
 /// read, so such a resolve commits nothing.
 pub(super) fn observe_read_set(
     workspace_root: &Path,
-    recorded: &BTreeSet<(String, String)>,
+    recorded: &super::demand_acquire::AcquiredReads,
     source_indices: &HashMap<String, Rc<NewlineIndex>>,
 ) -> Result<Vec<ObservedFact>, String> {
-    let mut facts = Vec::with_capacity(recorded.len());
-    for (kind, path) in recorded {
+    let mut facts = Vec::with_capacity(recorded.facts.len());
+    for (kind, path) in &recorded.facts {
         if path.contains('\n') {
             return Err(format!("the read-set path {path:?} cannot be recorded"));
         }
@@ -546,6 +575,15 @@ pub(super) fn observe_read_set(
                     ));
                 }
             }
+        }
+        let held = recorded.observed(kind, path);
+        if (kind == "dir" && held != Some(observation.as_str()))
+            || (kind == "file" && held.is_some_and(|held| held != observation))
+        {
+            return Err(format!(
+                "{path} changed after it was read; this resolve's program is not keyed by what is \
+                 on disk now"
+            ));
         }
         if kind == "probe" && observation == "file" {
             return Err(format!(
@@ -582,7 +620,7 @@ pub(super) enum Lookup {
         record: ResolvedProgramRecord,
         key: String,
         closure: String,
-        facts: usize,
+        facts: Vec<ObservedFact>,
     },
     /// No manifest under this scope holds for the tree as it is now, or the one that holds has no
     /// program (it was removed for the budget). The run resolves and commits.
@@ -665,49 +703,55 @@ pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -
             Ok(true) => {}
             Err(cause) => return corrupt(format!("a recorded fact cannot be observed: {cause}")),
         }
-        let key = program_key(scope, &closure);
-        let program = program_path(root, &key);
-        // The program is decoded as it is read, never held whole: a load costs the program it
-        // rebuilds, not the file besides (shared_codec::open_root_from).
-        let opened = std::fs::File::open(&program).and_then(|f| f.metadata().map(|m| (f, m.len())));
-        let (mut file, size) = match opened {
-            Ok(opened) => opened,
-            Err(e) if is_absent(&e) => return Lookup::Miss,
-            Err(e) => return unreadable(root, "reading", &program, e),
-        };
-        let corrupt_program = |cause: String| Lookup::Corrupt {
-            entry: program.clone(),
-            cause,
-        };
-        if size > FAMILY_BUDGET_BYTES {
-            return corrupt_program(format!(
-                "{size} bytes exceed the family budget of {FAMILY_BUDGET_BYTES}"
-            ));
-        }
-        let key32 = match key_bytes(&key) {
-            Ok(k) => k,
-            Err(cause) => return corrupt_program(cause),
-        };
-        return match shared_codec::open_root_from::<ResolvedProgramRecord>(&key32, &mut file, size)
-        {
-            Ok(record) => {
-                // Recency for the budget's least-recently-used order. A program whose time cannot be
-                // refreshed is still the verified program; only its place in the eviction order is stale.
-                let _ = std::fs::File::options()
-                    .write(true)
-                    .open(&program)
-                    .and_then(|f| f.set_modified(std::time::SystemTime::now()));
-                Lookup::Hit {
-                    record,
-                    key,
-                    closure,
-                    facts: facts.len(),
-                }
-            }
-            Err(e) => corrupt_program(e.to_string()),
-        };
+        return read_program(root, &program_key(scope, &closure), &closure, facts);
     }
     Lookup::Miss
+}
+
+/// Read, verify and decode the program stored under `key`: [`Lookup::Hit`] carrying `closure` and
+/// `facts` for the receipt, [`Lookup::Miss`] when no program is there, and the typed refusals for a
+/// program that cannot be read, verified or decoded. Shared by the manifest lookup and the addressed
+/// lookup, so a program is served through one envelope check whichever axis completed its key.
+fn read_program(root: &Path, key: &str, closure: &str, facts: Vec<ObservedFact>) -> Lookup {
+    let program = program_path(root, key);
+    // The program is decoded as it is read, never held whole: a load costs the program it
+    // rebuilds, not the file besides (shared_codec::open_root_from).
+    let opened = std::fs::File::open(&program).and_then(|f| f.metadata().map(|m| (f, m.len())));
+    let (mut file, size) = match opened {
+        Ok(opened) => opened,
+        Err(e) if is_absent(&e) => return Lookup::Miss,
+        Err(e) => return unreadable(root, "reading", &program, e),
+    };
+    let corrupt_program = |cause: String| Lookup::Corrupt {
+        entry: program.clone(),
+        cause,
+    };
+    if size > FAMILY_BUDGET_BYTES {
+        return corrupt_program(format!(
+            "{size} bytes exceed the family budget of {FAMILY_BUDGET_BYTES}"
+        ));
+    }
+    let key32 = match key_bytes(key) {
+        Ok(k) => k,
+        Err(cause) => return corrupt_program(cause),
+    };
+    match shared_codec::open_root_from::<ResolvedProgramRecord>(&key32, &mut file, size) {
+        Ok(record) => {
+            // Recency for the budget's least-recently-used order. A program whose time cannot be
+            // refreshed is still the verified program; only its place in the eviction order is stale.
+            let _ = std::fs::File::options()
+                .write(true)
+                .open(&program)
+                .and_then(|f| f.set_modified(std::time::SystemTime::now()));
+            Lookup::Hit {
+                record,
+                key: key.to_string(),
+                closure: closure.to_string(),
+                facts,
+            }
+        }
+        Err(e) => corrupt_program(e.to_string()),
+    }
 }
 
 // ── COMMIT ───────────────────────────────────────────────────────────────────────────────────────────
@@ -758,70 +802,31 @@ pub(super) fn commit(
     root: &Path,
     workspace_root: &Path,
     scope: &ProgramScope,
-    recorded: Option<BTreeSet<(String, String)>>,
-    graph: &Rc<ResolvedGraph>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
+    recorded: Option<super::demand_acquire::AcquiredReads>,
+    record: &ResolvedProgramRecord,
 ) -> Commit {
     let Some(recorded) = recorded else {
         return Commit::Refused {
             cause: "the resolve's read set was not collected".to_string(),
         };
     };
-    if recorded.is_empty() {
+    if recorded.facts.is_empty() {
         return Commit::Refused {
             cause: "the resolve recorded no read set".to_string(),
         };
     }
-    let facts = match observe_read_set(workspace_root, &recorded, source_indices) {
+    let facts = match observe_read_set(workspace_root, &recorded, &record.source_indices) {
         Ok(f) => f,
         Err(cause) => return Commit::Refused { cause },
     };
     let closure = closure_digest(&facts);
     let key = program_key(scope, &closure);
-    let key32 = match key_bytes(&key) {
-        Ok(k) => k,
-        Err(cause) => return Commit::Refused { cause },
-    };
-    for dir in [layout(root).join(PROGRAMS_DIR), scope_dir(root, scope)] {
-        if let Err(e) = std::fs::create_dir_all(&dir) {
-            return fault(root, "creating", &dir, e).into();
-        }
+    if let Err(e) = std::fs::create_dir_all(scope_dir(root, scope)) {
+        return fault(root, "creating", &scope_dir(root, scope), e).into();
     }
-    let record = ResolvedProgramRecord {
-        graph: graph.clone(),
-        source_indices: source_indices.clone(),
-    };
-    // The program is encoded straight into its private staging file and sealed there, never held
-    // whole (shared_codec::seal_root_to), then linked into place create-new.
-    let program = program_path(root, &key);
-    let staging = staging_path(&program);
-    let sealed = std::fs::File::options()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&staging)
-        .and_then(|file| shared_codec::seal_root_to(&key32, &record, file));
-    let size = match sealed {
-        Ok((_, size)) => size,
-        Err(e) => {
-            let _ = std::fs::remove_file(&staging);
-            return fault(root, "writing", &staging, e).into();
-        }
-    };
-    if size > FAMILY_BUDGET_BYTES {
-        let _ = std::fs::remove_file(&staging);
-        return Commit::Refused {
-            cause: format!(
-                "the program is {size} bytes, over the family budget of {FAMILY_BUDGET_BYTES}"
-            ),
-        };
-    }
-    let linked = std::fs::hard_link(&staging, &program);
-    let _ = std::fs::remove_file(&staging);
-    let occupied = match linked {
-        Ok(()) => false,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => true,
-        Err(e) => return fault(root, "publishing", &program, e).into(),
+    let (size, occupied) = match seal_program(root, &key, record) {
+        Ok(sealed) => sealed,
+        Err(refused) => return refused,
     };
     // The manifest is published AFTER the program, so a manifest names a program that was complete
     // when it appeared. An existing manifest for these facts is the same text.
@@ -834,6 +839,12 @@ pub(super) fn commit(
     if occupied {
         return Commit::Occupied { key };
     }
+    stored_within_budget(root, key, size, facts.len())
+}
+
+/// The commit's last step, after a program of `size` bytes was linked under `key`: hold the family
+/// budget, never evicting `key`, and answer [`Commit::Stored`].
+fn stored_within_budget(root: &Path, key: String, size: u64, facts: usize) -> Commit {
     let evicted = match bound_to_budget(root, &key, FAMILY_BUDGET_BYTES) {
         Ok(n) => n,
         Err(Fault::Denied(m)) => return Commit::Denied(m),
@@ -846,8 +857,56 @@ pub(super) fn commit(
     Commit::Stored {
         key,
         bytes: size as usize,
-        facts: facts.len(),
+        facts,
         evicted,
+    }
+}
+
+/// Seal the resolve's product into a private staging file under `key` and link it into place
+/// create-new. `Ok((size, occupied))`: `occupied` when another writer published this program first,
+/// whose entry then stands. Shared by the manifest commit and the addressed commit, so a program is
+/// published through one create-new path whichever axis completed its key.
+fn seal_program(
+    root: &Path,
+    key: &str,
+    record: &ResolvedProgramRecord,
+) -> Result<(u64, bool), Commit> {
+    let key32 = key_bytes(key).map_err(|cause| Commit::Refused { cause })?;
+    let programs = layout(root).join(PROGRAMS_DIR);
+    if let Err(e) = std::fs::create_dir_all(&programs) {
+        return Err(fault(root, "creating", &programs, e).into());
+    }
+    // The program is encoded straight into its private staging file and sealed there, never held
+    // whole (shared_codec::seal_root_to), then linked into place create-new.
+    let program = program_path(root, key);
+    let staging = staging_path(&program);
+    let sealed = std::fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&staging)
+        .and_then(|file| shared_codec::seal_root_to(&key32, record, file));
+    let size = match sealed {
+        Ok((_, size)) => size,
+        Err(e) => {
+            let _ = std::fs::remove_file(&staging);
+            return Err(fault(root, "writing", &staging, e).into());
+        }
+    };
+    if size > FAMILY_BUDGET_BYTES {
+        let _ = std::fs::remove_file(&staging);
+        return Err(Commit::Refused {
+            cause: format!(
+                "the program is {size} bytes, over the family budget of {FAMILY_BUDGET_BYTES}"
+            ),
+        });
+    }
+    let linked = std::fs::hard_link(&staging, &program);
+    let _ = std::fs::remove_file(&staging);
+    match linked {
+        Ok(()) => Ok((size, false)),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok((size, true)),
+        Err(e) => Err(fault(root, "publishing", &program, e).into()),
     }
 }
 
@@ -937,6 +996,512 @@ fn remove_orphan_manifests(root: &Path) -> Result<(), Fault> {
     Ok(())
 }
 
+// ── THE RUNNING BINARY'S SOURCE SLICE ───────────────────────────────────────────────────────────────
+//
+// A bootstrap operation whose CLI row declares `RunningBinarySources`
+// (gunbc.cli_dispatch_surface CliBootstrapSourceOrigin) runs a program that is a TOOL of the binary,
+// not a function of the caller's worktree: the remote-build client ships the worktree as its payload,
+// so resolving the client FROM that payload made every request pay the client's whole resolve and
+// made a sender whose branch broke any module of the client's closure unable to send at all. Its
+// sources are therefore the source roots AT THE REVISION THE BINARY WAS BUILT FROM, read out of the
+// checkout's object store, and its program is keyed by them.
+//
+// THE KEY, READ THROUGH std.materialization_ladder. The demand recurs once per process, unavoidably;
+// the provider is this store, whose retention is the family budget
+// (gunbc.resolved_program_materialization resolved_program_ladder_verdict discharges a
+// ResolveClosureRequest by it). The request's three axes are the ruling's: COMPILER is the carried
+// compiler identity, as for every program here; CLOSURE is the slice -- each source root's tree object
+// at the binary's revision, a content address of every file the resolve can read under it -- so it
+// is known BEFORE a resolve, needs no manifest and no re-observation of a read set, and a hit loads
+// the program with no source tree on disk at all; SCOPE is the roots, entry and functions, and not
+// the workspace root, because nothing in the caller's worktree is an input of this program. The key
+// is complete only if the resolve read nothing outside the slice, so the commit refuses a resolve
+// whose read set leaves it.
+
+/// The revision a build identity names (`GUNBC_BUILD_IDENTITY`, as `build.rs` stamps it): a commit,
+/// a commit built beside uncommitted edits, or the tree of a materialized source snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum BinarySourceRevision {
+    Commit { commit: String },
+    CommitBuiltDirty { commit: String },
+    MaterializedTree { tree: String },
+}
+
+/// The object a slice is read from.
+pub(super) fn binary_source_object(revision: &BinarySourceRevision) -> &str {
+    match revision {
+        BinarySourceRevision::Commit { commit }
+        | BinarySourceRevision::CommitBuiltDirty { commit } => commit,
+        BinarySourceRevision::MaterializedTree { tree } => tree,
+    }
+}
+
+fn is_lower_hex(text: &str, len: usize) -> bool {
+    text.len() == len
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Parse a build identity into the revision it names. Anything else REFUSES: a binary whose identity
+/// names no revision has no source slice, and guessing one would run a client the binary never named.
+pub(super) fn binary_source_revision(identity: &str) -> Result<BinarySourceRevision, String> {
+    if let Some(commit) = identity.strip_suffix("-dirty") {
+        if is_lower_hex(commit, 40) {
+            return Ok(BinarySourceRevision::CommitBuiltDirty {
+                commit: commit.to_string(),
+            });
+        }
+    }
+    if is_lower_hex(identity, 40) {
+        return Ok(BinarySourceRevision::Commit {
+            commit: identity.to_string(),
+        });
+    }
+    for (prefix, len) in [("tree:sha1:", 40), ("tree:sha256:", 64)] {
+        if let Some(tree) = identity.strip_prefix(prefix) {
+            if is_lower_hex(tree, len) {
+                return Ok(BinarySourceRevision::MaterializedTree {
+                    tree: tree.to_string(),
+                });
+            }
+        }
+    }
+    Err(format!(
+        "the running binary's build identity `{identity}` names no source revision (a 40-hex commit, \
+         a commit with -dirty, or tree:sha1:/tree:sha256:)"
+    ))
+}
+
+/// The client's sources as the running binary names them: each source root's tree object at the
+/// binary's revision, and the closure axis they fold to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct BinarySourceSlice {
+    pub revision: BinarySourceRevision,
+    /// `(source root, tree object id)` in the binding's root order.
+    pub roots: Vec<(String, String)>,
+    /// The closure axis: the slice's digest.
+    pub closure: String,
+}
+
+/// The closure axis of a slice: its roots and their tree objects, in order, under the key tag.
+pub(super) fn binary_slice_closure(roots: &[(String, String)]) -> String {
+    let mut h = Sha256::new();
+    field(&mut h, KEY_TAG);
+    field(&mut h, b"binary-slice");
+    h.update((roots.len() as u64).to_le_bytes());
+    for (root, tree) in roots {
+        field(&mut h, root.as_bytes());
+        field(&mut h, tree.as_bytes());
+    }
+    format!("{:x}", h.finalize())
+}
+
+fn git_in(repo: &Path, args: &[&str]) -> Result<std::process::Output, String> {
+    std::process::Command::new("git")
+        .current_dir(repo)
+        .arg("--no-optional-locks")
+        .args(args)
+        .output()
+        .map_err(|e| {
+            format!(
+                "git {} could not be run in {}: {e}",
+                args.join(" "),
+                repo.display()
+            )
+        })
+}
+
+/// Read the slice out of the object store of the checkout at `repo`. REFUSES when the revision is not
+/// held there or a root has no tree at it: the slice is the binary's, and a checkout that cannot
+/// produce it cannot stand in for it.
+pub(super) fn observe_binary_source_slice(
+    repo: &Path,
+    revision: BinarySourceRevision,
+    source_roots: &[String],
+) -> Result<BinarySourceSlice, String> {
+    let object = binary_source_object(&revision).to_string();
+    let held = git_in(repo, &["cat-file", "-e", &format!("{object}^{{tree}}")])?;
+    if !held.status.success() {
+        return Err(format!(
+            "the running binary was built from {object}, which the object store of the checkout at \
+             {} does not hold. Fetch that revision, or run a binary built from one this checkout \
+             holds; the client's sources are the binary's, never the worktree's",
+            repo.display()
+        ));
+    }
+    let mut roots = Vec::with_capacity(source_roots.len());
+    for root in source_roots {
+        let spec = format!("{object}:{root}");
+        let out = git_in(repo, &["rev-parse", "--verify", "--quiet", &spec])?;
+        let tree = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let is_tree = out.status.success()
+            && (is_lower_hex(&tree, 40) || is_lower_hex(&tree, 64))
+            && git_in(repo, &["cat-file", "-t", &tree]).map(|t| {
+                t.status.success() && String::from_utf8_lossy(&t.stdout).trim() == "tree"
+            })?;
+        if !is_tree {
+            return Err(format!(
+                "the running binary's revision {object} has no tree at the source root {root}"
+            ));
+        }
+        roots.push((root.clone(), tree));
+    }
+    let closure = binary_slice_closure(&roots);
+    Ok(BinarySourceSlice {
+        revision,
+        roots,
+        closure,
+    })
+}
+
+/// The scope axis of a program keyed by a slice: what argv makes of the run, without the workspace
+/// root, under its own tag so it can never equal a worktree scope.
+pub(super) fn binary_slice_scope(
+    compiler: &str,
+    source_roots: &[String],
+    admission: &str,
+    entry_file: &str,
+    functions: &[String],
+) -> ProgramScope {
+    let mut h = Sha256::new();
+    field(&mut h, KEY_TAG);
+    field(&mut h, b"binary-slice-scope");
+    h.update((source_roots.len() as u64).to_le_bytes());
+    for root in source_roots {
+        field(&mut h, root.as_bytes());
+    }
+    field(&mut h, admission.as_bytes());
+    field(&mut h, entry_file.as_bytes());
+    h.update((functions.len() as u64).to_le_bytes());
+    for f in functions {
+        field(&mut h, f.as_bytes());
+    }
+    let scope = format!("{:x}", h.finalize());
+    let mut s = Sha256::new();
+    field(&mut s, KEY_TAG);
+    field(&mut s, b"slot");
+    field(&mut s, compiler.as_bytes());
+    field(&mut s, scope.as_bytes());
+    ProgramScope {
+        compiler: compiler.to_string(),
+        scope,
+        slot: format!("{:x}", s.finalize()),
+    }
+}
+
+/// The addressed lookup: the slice completes the key before any resolve, so the program is read
+/// straight from its address. A program stored for another compiler or another slice has another
+/// address and is never read; a file at this address that was sealed under another key is refused by
+/// the envelope as corrupt, never served.
+pub(super) fn lookup_addressed(root: &Path, scope: &ProgramScope, closure: &str) -> Lookup {
+    read_program(root, &program_key(scope, closure), closure, Vec::new())
+}
+
+/// Whether a workspace-relative read-set path lies inside one of the slice's source roots.
+fn inside_a_source_root(path: &str, source_roots: &[String]) -> bool {
+    let spelled = Path::new(path);
+    !spelled.is_absolute()
+        && spelled
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        && source_roots
+            .iter()
+            .any(|root| spelled == Path::new(root) || spelled.starts_with(root))
+}
+
+/// Commit a program keyed by a slice. The resolve's read set is observed against the exported slice
+/// as for any commit -- a file that moved under the resolve keys nothing -- and every fact must lie
+/// inside a source root: a fact outside the slice is an input the slice does not address, so such a
+/// resolve commits nothing.
+pub(super) fn commit_addressed(
+    root: &Path,
+    slice_root: &Path,
+    scope: &ProgramScope,
+    slice: &BinarySourceSlice,
+    recorded: Option<super::demand_acquire::AcquiredReads>,
+    record: &ResolvedProgramRecord,
+) -> Commit {
+    let Some(recorded) = recorded else {
+        return Commit::Refused {
+            cause: "the resolve's read set was not collected".to_string(),
+        };
+    };
+    if recorded.facts.is_empty() {
+        return Commit::Refused {
+            cause: "the resolve recorded no read set".to_string(),
+        };
+    }
+    let source_roots: Vec<String> = slice.roots.iter().map(|(r, _)| r.clone()).collect();
+    if let Some((kind, path)) = recorded
+        .facts
+        .iter()
+        .find(|(_, path)| !inside_a_source_root(path, &source_roots))
+    {
+        return Commit::Refused {
+            cause: format!(
+                "the resolve consulted {kind} {path}, outside the binary's source slice, so the \
+                 slice does not address this program"
+            ),
+        };
+    }
+    let facts = match observe_read_set(slice_root, &recorded, &record.source_indices) {
+        Ok(f) => f,
+        Err(cause) => return Commit::Refused { cause },
+    };
+    let key = program_key(scope, &slice.closure);
+    let (size, occupied) = match seal_program(root, &key, record) {
+        Ok(sealed) => sealed,
+        Err(refused) => return refused,
+    };
+    if occupied {
+        return Commit::Occupied { key };
+    }
+    stored_within_budget(root, key, size, facts.len())
+}
+
+/// The directory prefix of a slice exported for one resolve.
+const SLICE_EXPORT_PREFIX: &str = "gunbc-binary-slice-";
+
+/// Remove a slice exported for one resolve. Removal is best effort: a slice left behind by a failed
+/// removal, or by a process killed mid-resolve, is removed by the next export
+/// (`remove_orphan_exports`).
+pub(super) fn remove_exported_slice(dir: &Path) {
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn process_is_gone(pid: i32) -> bool {
+    // SAFETY: kill with signal 0 sends nothing; it only reports whether the pid can be signalled.
+    let answer = unsafe { libc::kill(pid, 0) };
+    answer != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
+fn remove_orphan_exports(parent: &Path) {
+    let Ok(listing) = std::fs::read_dir(parent) else {
+        return;
+    };
+    for entry in listing.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(rest) = name.strip_prefix(SLICE_EXPORT_PREFIX) else {
+            continue;
+        };
+        let pid = rest.split('-').next().and_then(|p| p.parse::<i32>().ok());
+        if pid.is_some_and(process_is_gone) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Export the slice's source roots at the binary's revision into a fresh directory, materialized from
+/// the roots' tree objects themselves ([`unpack_binary_source_slice`]). REFUSES on any failure,
+/// naming it.
+pub(super) fn export_binary_source_slice(
+    repo: &Path,
+    slice: &BinarySourceSlice,
+) -> Result<PathBuf, String> {
+    static EXPORT_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let parent = std::env::temp_dir();
+    remove_orphan_exports(&parent);
+    let sequence = EXPORT_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = parent.join(format!(
+        "{SLICE_EXPORT_PREFIX}{}-{sequence}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("creating the slice directory {}: {e}", dir.display()))?;
+    let unpacked = unpack_binary_source_slice(repo, slice, &dir);
+    if unpacked.is_err() {
+        remove_exported_slice(&dir);
+    }
+    unpacked.map(|()| dir)
+}
+
+/// One file of a root's tree, as `git ls-tree -r -z` lists it.
+struct SliceBlob {
+    mode: String,
+    oid: String,
+    path: String,
+}
+
+/// List every file of `tree` with its mode and object id. A gitlink (a submodule commit) has no
+/// bytes in this object store, and a path that is not a plain relative path would land outside the
+/// export, so either REFUSES rather than being skipped.
+fn slice_tree_blobs(repo: &Path, root: &str, tree: &str) -> Result<Vec<SliceBlob>, String> {
+    let listed = git_in(repo, &["ls-tree", "-r", "-z", "--full-tree", tree])?;
+    if !listed.status.success() {
+        return Err(format!(
+            "git ls-tree of {root}'s tree {tree} failed ({}): {}",
+            listed.status,
+            String::from_utf8_lossy(&listed.stderr).trim()
+        ));
+    }
+    let mut blobs = Vec::new();
+    for record in listed.stdout.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+        let record = std::str::from_utf8(record)
+            .map_err(|_| format!("{root}'s tree {tree} lists a path that is not UTF-8"))?;
+        let (meta, path) = record
+            .split_once('\t')
+            .ok_or_else(|| format!("{root}'s tree {tree} lists a malformed entry {record:?}"))?;
+        let mut fields = meta.split(' ');
+        let (Some(mode), Some(kind), Some(oid), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return Err(format!(
+                "{root}'s tree {tree} lists a malformed entry {record:?}"
+            ));
+        };
+        if kind != "blob" {
+            return Err(format!(
+                "{root}/{path} is a {kind} in the binary's tree, which has no bytes to export"
+            ));
+        }
+        if !Path::new(path)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err(format!(
+                "{root}'s tree {tree} lists a path {path:?} outside it"
+            ));
+        }
+        blobs.push(SliceBlob {
+            mode: mode.to_string(),
+            oid: oid.to_string(),
+            path: path.to_string(),
+        });
+    }
+    Ok(blobs)
+}
+
+/// Materialize the slice's roots into `dir` from their TREE OBJECTS: every blob each root's tree
+/// names, with its bytes read raw by `git cat-file --batch` and its mode applied. Nothing between
+/// the object store and the export reads attributes -- no `export-ignore`, `export-subst`, filter or
+/// end-of-line conversion from the checkout's `.git/info/attributes` or the tree's own
+/// `.gitattributes` -- so the export is exactly the bytes the closure axis (the tree object ids)
+/// addresses, whatever the checkout it is read from has configured.
+fn unpack_binary_source_slice(
+    repo: &Path,
+    slice: &BinarySourceSlice,
+    dir: &Path,
+) -> Result<(), String> {
+    use std::io::{BufRead, Read, Write};
+    use std::process::{Command, Stdio};
+    let mut files: Vec<(PathBuf, SliceBlob)> = Vec::new();
+    for (root, tree) in &slice.roots {
+        let base = dir.join(root);
+        std::fs::create_dir_all(&base)
+            .map_err(|e| format!("creating {} for the slice: {e}", base.display()))?;
+        for blob in slice_tree_blobs(repo, root, tree)? {
+            files.push((base.join(&blob.path), blob));
+        }
+    }
+    let mut batch = Command::new("git")
+        .current_dir(repo)
+        .args(["--no-optional-locks", "cat-file", "--batch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| {
+            format!(
+                "git cat-file could not be started in {}: {e}",
+                repo.display()
+            )
+        })?;
+    let (Some(mut requests), Some(answers)) = (batch.stdin.take(), batch.stdout.take()) else {
+        let _ = batch.kill();
+        let _ = batch.wait();
+        return Err("git cat-file gave no request or answer stream".to_string());
+    };
+    let oids: Vec<String> = files.iter().map(|(_, blob)| blob.oid.clone()).collect();
+    let writer = std::thread::spawn(move || -> std::io::Result<()> {
+        for oid in oids {
+            writeln!(requests, "{oid}")?;
+        }
+        Ok(())
+    });
+    let mut answers = std::io::BufReader::new(answers);
+    let written = (|| -> Result<(), String> {
+        for (at, blob) in &files {
+            let mut header = String::new();
+            answers
+                .read_line(&mut header)
+                .map_err(|e| format!("reading git cat-file's answer for {}: {e}", blob.oid))?;
+            let fields: Vec<&str> = header.trim_end().split(' ').collect();
+            let size = match fields.as_slice() {
+                [oid, "blob", size] if *oid == blob.oid => size
+                    .parse::<usize>()
+                    .map_err(|_| format!("git cat-file answered {header:?} for {}", blob.oid))?,
+                _ => {
+                    return Err(format!(
+                        "git cat-file answered {:?} for the blob {} of {}",
+                        header.trim_end(),
+                        blob.oid,
+                        at.display()
+                    ))
+                }
+            };
+            let mut bytes = vec![0u8; size + 1];
+            answers
+                .read_exact(&mut bytes)
+                .map_err(|e| format!("reading the blob {} of {}: {e}", blob.oid, at.display()))?;
+            if bytes.pop() != Some(b'\n') {
+                return Err(format!(
+                    "git cat-file's answer for {} did not end its record",
+                    blob.oid
+                ));
+            }
+            if let Some(parent) = at.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("creating {}: {e}", parent.display()))?;
+            }
+            match blob.mode.as_str() {
+                "100644" | "100755" => {
+                    std::fs::write(at, &bytes)
+                        .map_err(|e| format!("writing {}: {e}", at.display()))?;
+                    if blob.mode == "100755" {
+                        use std::os::unix::fs::PermissionsExt;
+                        std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755))
+                            .map_err(|e| format!("setting the mode of {}: {e}", at.display()))?;
+                    }
+                }
+                "120000" => {
+                    let target = String::from_utf8(bytes)
+                        .map_err(|_| format!("the link target of {} is not UTF-8", at.display()))?;
+                    std::os::unix::fs::symlink(&target, at)
+                        .map_err(|e| format!("linking {}: {e}", at.display()))?;
+                }
+                other => {
+                    return Err(format!(
+                        "{} has the mode {other}, which names no file this export writes",
+                        at.display()
+                    ))
+                }
+            }
+        }
+        Ok(())
+    })();
+    if written.is_err() {
+        let _ = batch.kill();
+    }
+    let requested = writer
+        .join()
+        .map_err(|_| "the git cat-file request writer panicked".to_string())?;
+    let finished = batch
+        .wait_with_output()
+        .map_err(|e| format!("git cat-file could not be waited on: {e}"))?;
+    written?;
+    requested.map_err(|e| format!("writing requests to git cat-file: {e}"))?;
+    if !finished.status.success() {
+        return Err(format!(
+            "git cat-file failed ({}): {}",
+            finished.status,
+            String::from_utf8_lossy(&finished.stderr).trim()
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod key_algebra_tests {
     use super::*;
@@ -973,6 +1538,7 @@ mod key_algebra_tests {
             &ws.join("bin").join(STORE_LEAF),
             ws,
             &["dag".to_string()],
+            "Modules/Refuse",
             "dag/probe/serve.dag",
             &functions.iter().map(|f| f.to_string()).collect::<Vec<_>>(),
         )
@@ -987,7 +1553,15 @@ mod key_algebra_tests {
     }
 
     fn facts(ws: &Path, recorded: &BTreeSet<(String, String)>) -> Vec<ObservedFact> {
-        observe_read_set(ws, recorded, &HashMap::new()).expect("observed")
+        let acquired = super::super::demand_acquire::AcquiredReads {
+            facts: recorded.clone(),
+            observed: recorded
+                .iter()
+                .filter(|(kind, _)| kind == "dir")
+                .map(|(kind, path)| ((kind.clone(), path.clone()), observe_directory(ws, path)))
+                .collect(),
+        };
+        observe_read_set(ws, &acquired, &HashMap::new()).expect("observed")
     }
 
     /// THE COMPILER AXIS IS THE CAUSAL FOLD: a build slice differing anywhere, or the same slice under
@@ -1138,6 +1712,7 @@ mod key_algebra_tests {
             &s.0.join("dag").join(STORE_LEAF),
             &s.0,
             &["dag".to_string()],
+            "Modules/Refuse",
             "dag/probe/serve.dag",
             &["serve".to_string()],
         )
@@ -1183,5 +1758,414 @@ mod key_algebra_tests {
             !manifest_path(&root, &sc, "old").exists(),
             "the orphan manifest is removed"
         );
+    }
+}
+
+#[cfg(test)]
+mod binary_slice_tests {
+    use super::*;
+    use im::vector as im_vec;
+    use std::process::Command;
+
+    /// A private git repository per case, removed at the end of it.
+    struct Repo(PathBuf);
+    impl Repo {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "gunbc-binary-slice-test-{name}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("repo dir");
+            let repo = Self(dir);
+            repo.git(&["init", "-q"]);
+            repo
+        }
+        fn git(&self, args: &[&str]) -> String {
+            let out = Command::new("git")
+                .current_dir(&self.0)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .output()
+                .expect("git runs");
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        }
+        fn write(&self, rel: &str, content: &str) {
+            let path = self.0.join(rel);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("parent");
+            std::fs::write(path, content).expect("write");
+        }
+        fn commit(&self) -> String {
+            self.git(&["add", "-A"]);
+            self.git(&["commit", "-q", "-m", "c"]);
+            self.git(&["rev-parse", "HEAD"])
+        }
+    }
+    impl Drop for Repo {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn roots() -> Vec<String> {
+        vec!["dag".to_string(), "src/v2".to_string()]
+    }
+
+    fn two_root_repo(name: &str) -> (Repo, String) {
+        let r = Repo::new(name);
+        r.write(
+            "dag/probe/entry.dag",
+            "module probe.entry\nfn main() -> Int { 1 }\n",
+        );
+        r.write("src/v2/std/x.dag", "module v2.std.x\nfn x() -> Int { 2 }\n");
+        r.write("README", "outside every root\n");
+        let c = r.commit();
+        (r, c)
+    }
+
+    fn empty_graph() -> Rc<ResolvedGraph> {
+        Rc::new(ResolvedGraph {
+            modules: Rc::new(im_vec![]),
+            item_registry: Rc::new(HashMap::new()),
+            item_leaf_owner_modules: Rc::new(HashMap::new()),
+            diagnostics: Rc::new(im_vec![]),
+        })
+    }
+
+    fn empty_record() -> ResolvedProgramRecord {
+        ResolvedProgramRecord {
+            graph: empty_graph(),
+            source_indices: Rc::new(HashMap::new()),
+            subject: "subject".to_string(),
+        }
+    }
+
+    /// The reads an acquisition over `ws` would hand the commit: each directory fact keeps the listing
+    /// it held when it was read, as `demand_acquire` records it.
+    fn read_set(
+        ws: &Path,
+        entries: &[(&str, &str)],
+    ) -> Option<super::super::demand_acquire::AcquiredReads> {
+        let facts: BTreeSet<(String, String)> = entries
+            .iter()
+            .map(|(k, p)| (k.to_string(), p.to_string()))
+            .collect();
+        let observed = facts
+            .iter()
+            .filter(|(kind, _)| kind == "dir")
+            .map(|(kind, path)| ((kind.clone(), path.clone()), observe_directory(ws, path)))
+            .collect();
+        Some(super::super::demand_acquire::AcquiredReads { facts, observed })
+    }
+
+    /// A build identity names its revision in exactly the three spellings build.rs stamps; anything
+    /// else names none and refuses rather than being guessed at.
+    #[test]
+    fn a_build_identity_names_its_revision_or_refuses() {
+        let c = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(
+            binary_source_revision(c),
+            Ok(BinarySourceRevision::Commit {
+                commit: c.to_string()
+            })
+        );
+        assert_eq!(
+            binary_source_revision(&format!("{c}-dirty")),
+            Ok(BinarySourceRevision::CommitBuiltDirty {
+                commit: c.to_string()
+            })
+        );
+        assert_eq!(
+            binary_source_revision(&format!("tree:sha1:{c}")),
+            Ok(BinarySourceRevision::MaterializedTree {
+                tree: c.to_string()
+            })
+        );
+        for refused in [
+            "",
+            "main",
+            "0123",
+            &c.to_uppercase(),
+            &format!("{c}-clean"),
+            "tree:sha1:00",
+        ] {
+            assert!(
+                binary_source_revision(refused).is_err(),
+                "{refused:?} names no revision"
+            );
+        }
+    }
+
+    /// THE ROUTE DOES NOT DEPEND ON THE PAYLOAD. The slice is read from the binary's revision, so an
+    /// uncommitted edit in the worktree -- here one that breaks a module of the closure -- moves
+    /// neither its trees nor its closure axis, and the exported slice carries the committed bytes.
+    /// The red: a slice read from the worktree's files would carry the broken module.
+    #[test]
+    fn an_edit_in_the_worktree_is_neither_in_the_key_nor_in_the_exported_slice() {
+        let (r, c) = two_root_repo("worktree-edit");
+        let before = observe_binary_source_slice(
+            &r.0,
+            BinarySourceRevision::Commit { commit: c.clone() },
+            &roots(),
+        )
+        .expect("slice");
+        r.write(
+            "dag/probe/entry.dag",
+            "module probe.entry\nfn main( -> Int {\n",
+        );
+        let after = observe_binary_source_slice(
+            &r.0,
+            BinarySourceRevision::Commit { commit: c.clone() },
+            &roots(),
+        )
+        .expect("slice");
+        assert_eq!(before, after, "the worktree is not an input of the slice");
+        let exported = export_binary_source_slice(&r.0, &after).expect("exported");
+        assert_eq!(
+            std::fs::read_to_string(exported.join("dag/probe/entry.dag")).expect("read"),
+            "module probe.entry\nfn main() -> Int { 1 }\n"
+        );
+        assert!(
+            !exported.join("README").exists(),
+            "only the source roots are exported"
+        );
+        remove_exported_slice(&exported);
+        assert!(!exported.exists(), "the export is removed");
+    }
+
+    /// THE EXPORT IS THE TREE OBJECTS' BYTES, WHATEVER THE CHECKOUT'S ATTRIBUTES SAY. A rule in the
+    /// reading checkout's `.git/info/attributes` moves no object id, so it moves neither the key nor
+    /// the export: an `export-ignore`d entry is still exported, and an end-of-line conversion rewrites
+    /// nothing. The red: `git archive` honours both while archiving any tree, so it drops the entry
+    /// and the warm hit and the cold resolve under one key would read different sources.
+    #[test]
+    fn a_checkout_attribute_neither_drops_nor_rewrites_an_exported_file() {
+        let (r, c) = two_root_repo("export-attributes");
+        let info = r.0.join(".git").join("info");
+        std::fs::create_dir_all(&info).expect("info");
+        std::fs::write(
+            info.join("attributes"),
+            "dag/probe/entry.dag export-ignore\n*.dag text eol=crlf\n",
+        )
+        .expect("attributes");
+        let slice =
+            observe_binary_source_slice(&r.0, BinarySourceRevision::Commit { commit: c }, &roots())
+                .expect("slice");
+        let exported = export_binary_source_slice(&r.0, &slice).expect("exported");
+        assert_eq!(
+            std::fs::read(exported.join("dag/probe/entry.dag")).ok(),
+            Some(b"module probe.entry\nfn main() -> Int { 1 }\n".to_vec()),
+            "the export-ignored entry is exported, byte for byte"
+        );
+        assert_eq!(
+            std::fs::read(exported.join("src/v2/std/x.dag")).ok(),
+            Some(b"module v2.std.x\nfn x() -> Int { 2 }\n".to_vec()),
+            "no end-of-line conversion is applied"
+        );
+        remove_exported_slice(&exported);
+    }
+
+    /// THE CLOSURE AXIS MOVES WITH A ROOT'S TREE AND WITH NOTHING ELSE: a commit that changes a file
+    /// under a source root is another slice; a commit that changes only a file outside every root is
+    /// the same slice, so the binaries of both share one program.
+    #[test]
+    fn the_closure_axis_moves_with_a_source_root_and_nothing_else() {
+        let (r, c1) = two_root_repo("closure-axis");
+        let slice = |c: &str| {
+            observe_binary_source_slice(
+                &r.0,
+                BinarySourceRevision::Commit {
+                    commit: c.to_string(),
+                },
+                &roots(),
+            )
+            .expect("slice")
+            .closure
+        };
+        r.write("README", "still outside every root\n");
+        let c2 = r.commit();
+        assert_eq!(slice(&c1), slice(&c2));
+        r.write("src/v2/std/x.dag", "module v2.std.x\nfn x() -> Int { 3 }\n");
+        let c3 = r.commit();
+        assert_ne!(slice(&c2), slice(&c3));
+    }
+
+    /// A revision the checkout's object store does not hold, or a root with no tree at it, refuses.
+    #[test]
+    fn a_revision_the_checkout_does_not_hold_refuses() {
+        let (r, _) = two_root_repo("absent-revision");
+        let absent = BinarySourceRevision::Commit {
+            commit: "1111111111111111111111111111111111111111".to_string(),
+        };
+        let refused = observe_binary_source_slice(&r.0, absent, &roots()).expect_err("refused");
+        assert!(refused.contains("does not hold"), "{refused}");
+        let c = r.git(&["rev-parse", "HEAD"]);
+        let missing_root = observe_binary_source_slice(
+            &r.0,
+            BinarySourceRevision::Commit { commit: c },
+            &["dag".to_string(), "nowhere".to_string()],
+        )
+        .expect_err("refused");
+        assert!(
+            missing_root.contains("no tree at the source root nowhere"),
+            "{missing_root}"
+        );
+    }
+
+    /// A SECOND CALL HITS: a program committed under a slice is read back by the addressed lookup,
+    /// with no source tree on disk, from any working directory (the scope has no workspace axis).
+    #[test]
+    fn a_committed_program_is_read_back_by_its_slice() {
+        let (r, c) = two_root_repo("round-trip");
+        let store = r.0.join("bin").join(STORE_LEAF);
+        let slice =
+            observe_binary_source_slice(&r.0, BinarySourceRevision::Commit { commit: c }, &roots())
+                .expect("slice");
+        let scope = binary_slice_scope(
+            "sha256:compiler-a",
+            &roots(),
+            "Modules/Refuse",
+            "dag/probe/entry.dag",
+            &["main".to_string()],
+        );
+        assert!(matches!(
+            lookup_addressed(&store, &scope, &slice.closure),
+            Lookup::Miss
+        ));
+        let exported = export_binary_source_slice(&r.0, &slice).expect("exported");
+        let committed = commit_addressed(
+            &store,
+            &exported,
+            &scope,
+            &slice,
+            read_set(
+                &exported,
+                &[("file", "dag/probe/entry.dag"), ("dir", "src/v2")],
+            ),
+            &empty_record(),
+        );
+        assert!(matches!(committed, Commit::Stored { .. }), "stored");
+        remove_exported_slice(&exported);
+        assert!(matches!(
+            lookup_addressed(&store, &scope, &slice.closure),
+            Lookup::Hit { .. }
+        ));
+        let other_admission = binary_slice_scope(
+            "sha256:compiler-a",
+            &roots(),
+            "Modules/Admit",
+            "dag/probe/entry.dag",
+            &["main".to_string()],
+        );
+        assert!(
+            matches!(
+                lookup_addressed(&store, &other_admission, &slice.closure),
+                Lookup::Miss
+            ),
+            "a program stored under one custom-root admission is not served to another"
+        );
+    }
+
+    /// A STALE ENTRY OF ANOTHER BINARY IS NEVER USED. A program of another compiler identity lives at
+    /// another address, so this binary's lookup misses; and that program's bytes placed at THIS
+    /// binary's address are refused as corrupt by the envelope, which names the key it was sealed
+    /// under. The red: a lookup that served whatever file sat at the address would answer Hit.
+    #[test]
+    fn a_program_of_another_binary_is_missed_or_refused_never_served() {
+        let (r, c) = two_root_repo("stale-identity");
+        let store = r.0.join("bin").join(STORE_LEAF);
+        let slice =
+            observe_binary_source_slice(&r.0, BinarySourceRevision::Commit { commit: c }, &roots())
+                .expect("slice");
+        let scope_of = |compiler: &str| {
+            binary_slice_scope(
+                compiler,
+                &roots(),
+                "Modules/Refuse",
+                "dag/probe/entry.dag",
+                &["main".to_string()],
+            )
+        };
+        let exported = export_binary_source_slice(&r.0, &slice).expect("exported");
+        let other = scope_of("sha256:another-binary");
+        assert!(matches!(
+            commit_addressed(
+                &store,
+                &exported,
+                &other,
+                &slice,
+                read_set(&exported, &[("file", "dag/probe/entry.dag")]),
+                &empty_record(),
+            ),
+            Commit::Stored { .. }
+        ));
+        let this = scope_of("sha256:this-binary");
+        assert!(matches!(
+            lookup_addressed(&store, &this, &slice.closure),
+            Lookup::Miss
+        ));
+        std::fs::copy(
+            program_path(&store, &program_key(&other, &slice.closure)),
+            program_path(&store, &program_key(&this, &slice.closure)),
+        )
+        .expect("planted");
+        assert!(matches!(
+            lookup_addressed(&store, &this, &slice.closure),
+            Lookup::Corrupt { .. }
+        ));
+        remove_exported_slice(&exported);
+    }
+
+    /// THE KEY IS COMPLETE ONLY OVER THE SLICE: a resolve that consulted anything outside the source
+    /// roots commits nothing, because the slice does not address that input.
+    #[test]
+    fn a_read_set_outside_the_slice_commits_nothing() {
+        let (r, c) = two_root_repo("outside-read");
+        let store = r.0.join("bin").join(STORE_LEAF);
+        let slice =
+            observe_binary_source_slice(&r.0, BinarySourceRevision::Commit { commit: c }, &roots())
+                .expect("slice");
+        let scope = binary_slice_scope(
+            "sha256:compiler-a",
+            &roots(),
+            "Modules/Refuse",
+            "dag/probe/entry.dag",
+            &["main".to_string()],
+        );
+        let exported = export_binary_source_slice(&r.0, &slice).expect("exported");
+        for outside in ["README", "/etc/hostname", "dag/../README", "dagger/x.dag"] {
+            let refused = commit_addressed(
+                &store,
+                &exported,
+                &scope,
+                &slice,
+                read_set(
+                    &exported,
+                    &[("file", "dag/probe/entry.dag"), ("probe", outside)],
+                ),
+                &empty_record(),
+            );
+            assert!(
+                matches!(&refused, Commit::Refused { cause } if cause.contains("outside the binary's source slice")),
+                "{outside} must refuse the commit"
+            );
+        }
+        assert!(matches!(
+            lookup_addressed(&store, &scope, &slice.closure),
+            Lookup::Miss
+        ));
+        remove_exported_slice(&exported);
     }
 }

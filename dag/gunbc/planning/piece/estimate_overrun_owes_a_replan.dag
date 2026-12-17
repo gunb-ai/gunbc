@@ -1,12 +1,15 @@
 module gunbc.planning.piece.estimate_overrun_owes_a_replan
 
-import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, changes, seed_tests }
 import gunbc.planning.piece.escalations_route_to_the_replan { escalations_route_to_the_replan }
 
 data estimate_overrun_owes_a_replan: Piece = Piece {
   id: pid(s: "estimate-overrun-owes-a-replan"),
+  identity: minted(s: "rn_2HIPB3PDXLJBL6IQCMU3ECLTH8"),
+  owner: PlanningOwner,
   name: "A node that overruns its estimate by the policy factor owes a replan",
   produces: [changes(module_path: "gunbc.roadmap.roadmap_effort_estimate", decl_name: "estimate_overrun_policy")],
+  delivers: [],
   needs: [escalations_route_to_the_replan.id],
   checks: [seed_tests(module_path: "test.claim.roadmap.roadmap_estimate_overrun_witness", anchor: "a_node_with_no_estimate_is_unestimated_never_within")],
 }
