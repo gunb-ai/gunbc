@@ -46,7 +46,7 @@ import extdeps.github.workflow_runs { GitHubWorkflowRunId, github_workflow_run_i
 import gunbc.auth.approval_gate {
   approval_refusal_text, GateAdmitted, GateRefused, approval_gate_from_poll,
   approval_instant_now, approval_expires_at, approval_poll_ticks, PollObservedAt, PollBudgetExhausted, PollClockUnreadable,
-  approval_file_stored_request, ApprovalFiled, ApprovalFilingRefused, approval_request_window,
+  approval_file_stored_request, ApprovalFiled, ApprovalFilingRefused, approval_request_window, approval_submit_timeout,
   approval_poll_tick_budget, approval_poll_step_timeout_minutes,
   approval_poll_overrun_ticks, approval_poll_no_post_decision_work,
 }
@@ -289,7 +289,7 @@ fn branch_run_grant_request_wet() -> ProcessExit {
           Absent => exit_failure(reason: "branch run grant: clock unreadable; the request cannot be filed")
           Present { value: issued } => {
             let expires = approval_expires_at(issued: issued, window: branch_run_grant_file_window())
-            match approval_file_stored_request(stored: stored_request_from_authorization(request: q, issued_at: issued, expires_at: expires), body_file_name: "branch-run-grant-submit.json", submit_timeout: second(count: 30)) {
+            match approval_file_stored_request(stored: stored_request_from_authorization(request: q, issued_at: issued, expires_at: expires), body_file_name: "branch-run-grant-submit.json", submit_timeout: approval_submit_timeout) {
               ApprovalFilingRefused { reason: r } => exit_failure(reason: concat("branch run grant: filing refused: ", r))
               ApprovalFiled => match approval_poll_ticks(remaining: branch_run_grant_poll_tick_budget(), cadence: branch_run_grant_poll_cadence, escalation_id: q.escalation_id, expires_at: expires) {
                 PollClockUnreadable => exit_failure(reason: "branch run grant: clock unreadable while waiting for the decision")
