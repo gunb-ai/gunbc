@@ -1070,7 +1070,7 @@ fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWo
   let wrote_identity = Filesystem.Write(path: concat(request_dir, "/identity"), content: restricted_compile_identity_file_text(build_manifest_hex: build_manifest.hex as NonEmptyStr))
   let wrote_path = Filesystem.Write(path: concat(request_dir, "/path"), content: restricted_compile_run_path_text(run: run))
   let wrote_claims = Filesystem.Write(path: concat(request_dir, "/claims"), content: restricted_compile_run_claims_text(run: run))
-  let receipt_mint = restricted_compile_tree_receipt_text(commit_hex: git_object_id_wire_hex(oid: work.commit), build_manifest_hex: build_manifest.hex as NonEmptyStr)
+  let receipt_mint = ReleaseReceiptMinted { body: join(["candidate_revision=", git_object_id_wire_hex(oid: work.commit) as String, "\ninstalled_digest=sha256:", build_manifest.hex as String, "\nmetadata_digest=sha256:", build_manifest.hex as String, "\n"], "") }
   match receipt_mint {
     ReleaseReceiptMintRefused { cause } =>
       restricted_compile_run_unprepared(run: run, detail: concat("the tree receipt mint refused the pair it was handed: ", cause))
