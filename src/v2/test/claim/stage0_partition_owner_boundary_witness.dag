@@ -1,0 +1,89 @@
+module v2.test.claim.stage0_partition_owner_boundary_witness
+
+import std.types { Bool, List, String }
+import std.algebra { length, string_contains }
+import gunbc.stage0.stage0_crate_partition_generated {
+  GeneratedFoundationCrate,
+  GeneratedLayeredCoreCrate,
+  GeneratedPartitionCrateKind,
+  GeneratedPartitionCrateRow
+}
+import gunbc.rust_crate_package_ident { PackageIdentBinding }
+import v1.compiler.stage0_crates {
+  Stage0CrateBoundaryEmitModuleOwnerAmbiguous,
+  Stage0EmitShellReexportsOk,
+  Stage0EmitShellReexportsRefused,
+  Stage0ModuleOwnerAmbiguous,
+  stage0_crate_boundary_emit_refusal_message,
+  stage0_emit_shell_module_reexports_outcome
+}
+
+fn row(package: String, kind: GeneratedPartitionCrateKind, modules: List<String>) -> GeneratedPartitionCrateRow {
+  GeneratedPartitionCrateRow {
+    package_name: package,
+    crate_dir: concat("src/fixture/", package),
+    kind: kind,
+    modules: modules,
+    reexport_packages: [],
+    carries_non_empty_wrappers: false
+  }
+}
+
+fn single_owner_rows() -> List<GeneratedPartitionCrateRow> {
+  [
+    row(package: "alpha", kind: GeneratedLayeredCoreCrate, modules: ["alpha_module", "probe_module"]),
+    row(package: "beta", kind: GeneratedLayeredCoreCrate, modules: ["beta_module"])
+  ]
+}
+
+fn two_owner_rows() -> List<GeneratedPartitionCrateRow> {
+  [
+    row(package: "alpha", kind: GeneratedLayeredCoreCrate, modules: ["alpha_module", "probe_module"]),
+    row(package: "beta", kind: GeneratedFoundationCrate, modules: ["beta_module", "probe_module"])
+  ]
+}
+
+test fn shell_reexports_embed_the_relation_owner() -> Bool {
+  match stage0_emit_shell_module_reexports_outcome(
+    modules: ["probe_module"],
+    package_idents: [PackageIdentBinding { package_name: "alpha", ident: "alpha" }],
+    rows: single_owner_rows()
+  ) {
+    Stage0EmitShellReexportsOk { lines: lines } =>
+      length(xs: lines) == 1
+        && has(lines, "pub mod probe_module {\n    pub use alpha::probe_module::*;\n}")
+    _ => false
+  }
+}
+
+test fn shell_reexports_refuse_an_ambiguous_owner() -> Bool {
+  match stage0_emit_shell_module_reexports_outcome(
+    modules: ["probe_module"],
+    package_idents: [
+      PackageIdentBinding { package_name: "alpha", ident: "alpha" },
+      PackageIdentBinding { package_name: "beta", ident: "beta" }
+    ],
+    rows: two_owner_rows()
+  ) {
+    Stage0EmitShellReexportsRefused { cause: cause } =>
+      match cause {
+        Stage0ModuleOwnerAmbiguous { module_basename: named, packages: packages } =>
+          named == "probe_module" && length(xs: packages) == 2 && has(packages, "alpha") && has(packages, "beta")
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn the_boundary_refusal_message_names_the_module_and_both_packages() -> Bool {
+  let message = stage0_crate_boundary_emit_refusal_message(
+    cause: Stage0CrateBoundaryEmitModuleOwnerAmbiguous { module_basename: "probe_module", packages: ["alpha", "beta"] }
+  )
+  string_contains(s: message, pattern: "probe_module")
+    && string_contains(s: message, pattern: "alpha")
+    && string_contains(s: message, pattern: "beta")
+}
+
+fn has(xs: List<String>, wanted: String) -> Bool {
+  any(xs: xs, predicate: fn(x) { x == wanted })
+}
