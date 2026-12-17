@@ -51,7 +51,6 @@ pub fn reach_planned_for_event(source_roots: &[String], event_name: &str) -> Res
             Some("event_name".to_string()),
             v1_interpreter::str_value(event_name),
         )],
-        false,
     ) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
         other => Err(format!(
@@ -345,7 +344,6 @@ mod tests {
                 (Some("base".to_string()), v1_interpreter::str_value(base)),
                 (Some("head".to_string()), v1_interpreter::str_value(head)),
             ],
-            false,
         )
         .expect("verdict");
         match &v {
