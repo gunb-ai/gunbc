@@ -42,24 +42,24 @@ fn bind_emit_facts_lookup(key: Node) -> Optional<InferredFacts> {
   bind_round_trip_inferred_facts_for(node: key)
 }
 
-fn bind_emit_producer_tree() -> Outcome<InferredTree> {
+fn bind_emit_producer_tree() -> Outcome<CheckedProgram> {
   match table_fixture_bind_arrow_with_body() {
     Accepted { value: root, diagnostics: d } =>
-      Accepted {
-        value: bind_emit_inferred_tree_for(root: root),
-        diagnostics: d
-      }
+      bind_outcome(
+        o: infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: root)),
+        f: fn(program) { Accepted { value: program, diagnostics: d } }
+      )
     Rejected { diagnostics: r } => Rejected { diagnostics: r }
   }
 }
 
-fn bind_emit_wrong_value_producer_tree() -> Outcome<InferredTree> {
+fn bind_emit_wrong_value_producer_tree() -> Outcome<CheckedProgram> {
   match table_fixture_bind_wrong_value_arrow_with_body() {
     Accepted { value: root, diagnostics: d } =>
-      Accepted {
-        value: bind_emit_inferred_tree_for(root: root),
-        diagnostics: d
-      }
+      bind_outcome(
+        o: infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: root)),
+        f: fn(program) { Accepted { value: program, diagnostics: d } }
+      )
     Rejected { diagnostics: r } => Rejected { diagnostics: r }
   }
 }

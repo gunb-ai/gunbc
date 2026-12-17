@@ -40,20 +40,10 @@ fn rust_logic_complement_emit_facts_miss(key: Node) -> Optional<InferredFacts> {
   optional_absent()
 }
 
-fn rust_logic_complement_emit_inferred_tree_for(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: rust_logic_complement_emit_facts_miss }
-  }
-}
-
-data rust_logic_complement_emit_inferred_tree: InferredTree = rust_logic_complement_emit_inferred_tree_for(root: dag_complement_arrow_with_body_fixture)
-
-data rust_logic_complement_emit_swapped_inferred_tree: InferredTree = rust_logic_complement_emit_inferred_tree_for(root: dag_complement_arrow_with_body_swapped_arms_fixture)
 
 test fn rust_logic_complement_emit_accepts() -> Bool {
-  match emit(
-    tree: rust_logic_complement_emit_inferred_tree,
+  match emit_from_fixture_root(
+    root: dag_complement_arrow_with_body_fixture,
     target: rust_logic_complement_target_model_staging()
   ) {
     Accepted { value: source, diagnostics: d } =>
@@ -64,8 +54,8 @@ test fn rust_logic_complement_emit_accepts() -> Bool {
 }
 
 test fn rust_logic_complement_emit_swapped_discriminates() -> Bool {
-  match emit(
-    tree: rust_logic_complement_emit_swapped_inferred_tree,
+  match emit_from_fixture_root(
+    root: dag_complement_arrow_with_body_swapped_arms_fixture,
     target: rust_logic_complement_target_model_staging()
   ) {
     Accepted { value: source, diagnostics: d } =>

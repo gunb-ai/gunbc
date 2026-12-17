@@ -79,3 +79,24 @@ fn claim_checked_program(fixture: ClaimSourceFixture) -> Outcome<CheckedProgram>
     }
   )
 }
+
+fn emit_from_fixture_root(root: node_mod.Node, target: target_model_mod.TargetModel) -> Outcome<Medium<String>> {
+  bind_outcome(
+    o: infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: root)),
+    f: fn(program) { emit(program: program, target: target) }
+  )
+}
+
+fn eval_from_fixture_root(root: node_mod.Node) -> Outcome<Medium<Value>> {
+  bind_outcome(
+    o: infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: root)),
+    f: fn(program) { eval(program: program) }
+  )
+}
+
+fn translate_from_fixture_root(root: node_mod.Node, target: target_model_mod.TargetModel) -> Outcome<String> {
+  bind_outcome(
+    o: infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: root)),
+    f: fn(program) { translate(program: program, target: target) }
+  )
+}
