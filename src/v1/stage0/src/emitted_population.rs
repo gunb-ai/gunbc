@@ -110,7 +110,6 @@
 // src/std_workspace_artifact.rs
 // src/v1_compiler_annotation_bind.rs
 // src/v1_compiler_artifact.rs
-// src/v1_compiler_closure_stub_v2_std_integer_rust.rs
 // src/v1_compiler_closure_stub_v2_std_text_rust.rs
 // src/v1_compiler_coercion.rs
 // src/v1_compiler_compile.rs
