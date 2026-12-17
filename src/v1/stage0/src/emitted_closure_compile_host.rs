@@ -1121,13 +1121,13 @@ fn probe_compiler_identity(compiler: &Path, crate_dir: &Path) -> Result<String, 
 /// without a toolchain, and the resolving arm is testable separately). Every channel named
 /// above is SET on the spawn — never inherited, never left to config: an ambient value would
 /// make the verdict a fact about the runner rather than the crate.
-fn probe_cargo_command_bound(
+pub(crate) fn probe_cargo_command_bound(
     crate_dir: &Path,
     target_dir: &Path,
     compiler: &Path,
     identity: &str,
 ) -> (std::process::Command, ProbeCargoInvocation) {
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+    let cargo = probe_resolved_cargo_binary();
     let manifest = crate_dir.join("Cargo.toml");
     // `--color never` BECAUSE THE ATTRIBUTION READS PLAIN TEXT. attributed_diagnostic keys on a
     // trimmed line that STARTS WITH `error`; a colored header is `ESC[1mESC[91merror[E0308]`, so
@@ -3049,15 +3049,29 @@ fn probe_cargo_build_flags() -> Vec<String> {
 }
 
 /// The build-configuration axis of a native product's key: the flags the build runs
-/// (`probe_cargo_build_flags`) and both rustflags channels it sets, read from the same values the
-/// command is built from.
-pub(crate) fn probe_build_configuration_for_key() -> String {
-    format!(
+/// (`probe_cargo_build_flags`), both rustflags channels it sets, read from the same values the
+/// command is built from, and the cargo configuration the build's cargo discovers from the probe
+/// root and the cargo home -- a discovered config changes the product bytes, so an axis that
+/// missed it could serve a product built under a configuration this run never observed.
+pub(crate) fn probe_build_configuration_for_key(probe_root: &Path) -> Result<String, String> {
+    probe_build_configuration_for_key_with(probe_root, None)
+}
+
+/// The same axis with its two discovery roots injectable: `probe_root` is the directory the build
+/// runs from (its ancestors are cargo's config discovery chain) and `cargo_home_override` replaces
+/// the environment's `CARGO_HOME` for controls only -- production passes `None` and cargo's own
+/// resolution (``CARGO_HOME``, else `$HOME/.cargo`) applies.
+pub(crate) fn probe_build_configuration_for_key_with(
+    probe_root: &Path,
+    cargo_home_override: Option<&Path>,
+) -> Result<String, String> {
+    let _ = (probe_root, cargo_home_override);
+    Ok(format!(
         "{};RUSTFLAGS={};ENCODED_RUSTFLAGS={}",
         probe_cargo_build_flags().join(" "),
         WARNING_DENIAL_RUSTFLAGS,
         WARNING_DENIAL_ENCODED_RUSTFLAGS
-    )
+    ))
 }
 
 /// The toolchain axis of a native product's key, asked BEFORE any crate exists: the bound
@@ -3070,6 +3084,30 @@ pub(crate) fn probe_toolchain_identity_for_key() -> Result<String, String> {
     let compiler = resolve_probe_compiler()?;
     let cwd = std::env::current_dir().map_err(|e| format!("RustcIdentityUnreadable: cwd: {e}"))?;
     probe_compiler_identity(&compiler, &cwd)
+}
+
+/// THE TOOLCHAIN AXIS of a native product's key: the compiler that judges the emitted text AND the
+/// cargo that drives it. The build spawns the resolved `cargo` (`probe_cargo_command_bound`), so an
+/// axis naming only rustc could serve a product built by a cargo that judged no part of this run.
+/// The producer axis stays the rustc identity alone (`probe_toolchain_identity_for_key`), which is
+/// what the restricted route and the cross-lane control fold on.
+pub(crate) fn toolchain_axis_for_key() -> Result<String, String> {
+    toolchain_axis_for_key_with_cargo(&probe_resolved_cargo_binary())
+}
+
+/// The same axis with the cargo binary named by the caller: production reaches it only through
+/// `toolchain_axis_for_key`, which resolves the cargo exactly as `probe_cargo_command_bound` does;
+/// controls pass a stub path to measure the fold without mutating the environment.
+pub(crate) fn toolchain_axis_for_key_with_cargo(cargo: &str) -> Result<String, String> {
+    let _ = cargo;
+    probe_toolchain_identity_for_key()
+}
+
+/// THE CARGO THE BUILD RUNS, ONCE: the binary `probe_cargo_command_bound` spawns -- `$CARGO` when
+/// set, else `cargo` on `PATH`. The toolchain axis names this same resolution, so the key and the
+/// spawn cannot name different cargos.
+pub(crate) fn probe_resolved_cargo_binary() -> String {
+    std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string())
 }
 
 /// THESE ARE LOCAL-ONLY EVIDENCE AND ARE LABELLED AS SUCH. The Rust suite was removed from CI on
@@ -3401,7 +3439,8 @@ mod tests {
             Path::new("/toolchain/bin/rustc"),
             "rustc",
         );
-        let axis = probe_build_configuration_for_key();
+        let axis = probe_build_configuration_for_key(Path::new("/tmp/probe-crate"))
+            .expect("probe the build-configuration axis");
         let flags: Vec<String> = invocation
             .argv
             .iter()

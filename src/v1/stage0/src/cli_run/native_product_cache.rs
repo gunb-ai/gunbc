@@ -184,16 +184,19 @@ pub(super) fn derive_key(
     workspace: &Path,
 ) -> Result<ProductKey, String> {
     let source_closure = sources_axis(sources);
-    let toolchain = super::emitted_closure_compile_host::probe_toolchain_identity_for_key()?;
-    let build_configuration =
-        hex(super::emitted_closure_compile_host::probe_build_configuration_for_key().as_bytes());
+    let rustc_identity = super::emitted_closure_compile_host::probe_toolchain_identity_for_key()?;
+    let toolchain = super::emitted_closure_compile_host::toolchain_axis_for_key()?;
+    let build_configuration = hex(
+        super::emitted_closure_compile_host::probe_build_configuration_for_key(workspace)?
+            .as_bytes(),
+    );
     // THE ONE FOLD (remote-compile-reuses-the-compiler-build L2, ruling A'; side-chat P1-1): the fast
     // lane CONSUMES the shared derivation directly -- it does not recompose the observation and the
     // compiler-identity fold itself. One composition, one home (`derive_producer_identity_for_subject`),
     // which is what makes the cross-lane control a real control: a mutation to only the fast lane's
     // producer derivation now moves `derive_key`'s producer axis and flips that control. The fast-lane
     // key moves (a one-time cold miss per committed artifact, authorized); it stays the same KEY LAW.
-    let producer_compiler = derive_producer_identity_for_subject(workspace, &toolchain)?;
+    let producer_compiler = derive_producer_identity_for_subject(workspace, &rustc_identity)?;
     Ok(assemble_key(AxisInputs {
         producer_compiler,
         source_closure,
@@ -725,6 +728,102 @@ mod tests {
             assert_ne!(k0, assemble_key(v).digest);
         }
         assert_eq!(assemble_key(base()).axes.len(), 6);
+    }
+
+    // The toolchain axis names the compiler that judges the emitted text AND the cargo that drives
+    // it: the build spawns the resolved `cargo`, so an identity that missed a changed cargo could
+    // serve a product built by a cargo that judged no part of this run. The axis and the spawn
+    // share one cargo resolution, so the control also pins that the bound spawn's argv names the
+    // same binary the axis names.
+    #[test]
+    fn the_toolchain_axis_carries_the_resolved_cargo_identity() {
+        use std::os::unix::fs::PermissionsExt;
+        let baseline =
+            crate::cli_run::emitted_closure_compile_host::toolchain_axis_for_key_with_cargo(
+                "cargo",
+            )
+            .expect("probe the toolchain axis");
+        assert!(
+            baseline.contains("rustc") && baseline.contains("cargo"),
+            "the toolchain axis must name both the bound rustc and the resolved cargo: {baseline}"
+        );
+        let dir = scratch("cargo-stub");
+        let stub = dir.join("cargo");
+        std::fs::write(
+            &stub,
+            "#!/bin/sh\nprintf 'cargo 9.9.9-faultkey (aaaaaaaa 2026-12-17)\\nrelease: 9.9.9\\nhost: testhost\\n'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let stubbed =
+            crate::cli_run::emitted_closure_compile_host::toolchain_axis_for_key_with_cargo(
+                &stub.display().to_string(),
+            )
+            .expect("probe the toolchain axis with the stub cargo");
+        assert!(
+            stubbed.contains("9.9.9-faultkey") && stubbed != baseline,
+            "the resolved cargo's identity must reach the toolchain axis: {stubbed}"
+        );
+        let (_, invocation) =
+            crate::cli_run::emitted_closure_compile_host::probe_cargo_command_bound(
+                &dir,
+                &dir,
+                std::path::Path::new("/toolchain/bin/rustc"),
+                "rustc",
+            );
+        assert_eq!(
+            invocation.argv.first().map(String::as_str),
+            Some(
+                crate::cli_run::emitted_closure_compile_host::probe_resolved_cargo_binary()
+                    .as_str()
+            ),
+            "the axis and the spawn must name the same resolved cargo"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The build-configuration axis names the cargo config the build's cargo discovers: a discovered
+    // `[profile.release]` changes the product bytes, so an axis that missed it could serve a
+    // product built under a configuration this run never observed. The discovery roots are
+    // injected, so this control mutates no environment the concurrent controls measure under.
+    #[test]
+    fn the_build_configuration_axis_names_the_discovered_cargo_config() {
+        let home = scratch("cargo-home");
+        let probe_root = scratch("cargo-config-probe-root");
+        let before =
+            crate::cli_run::emitted_closure_compile_host::probe_build_configuration_for_key_with(
+                &probe_root,
+                Some(&home),
+            )
+            .expect("probe the build-configuration axis");
+        std::fs::write(
+            home.join("config.toml"),
+            "[profile.release]\nopt-level = 1\n",
+        )
+        .unwrap();
+        let after =
+            crate::cli_run::emitted_closure_compile_host::probe_build_configuration_for_key_with(
+                &probe_root,
+                Some(&home),
+            )
+            .expect("probe the build-configuration axis with the discovered config");
+        assert_ne!(
+            before, after,
+            "a discovered cargo config must move the build-configuration axis"
+        );
+        std::fs::remove_file(home.join("config.toml")).unwrap();
+        let restored =
+            crate::cli_run::emitted_closure_compile_host::probe_build_configuration_for_key_with(
+                &probe_root,
+                Some(&home),
+            )
+            .expect("probe the build-configuration axis after removing the config");
+        assert_eq!(
+            before, restored,
+            "removing the discovered config must restore the baseline axis"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+        let _ = std::fs::remove_dir_all(&probe_root);
     }
 
     // A subject tree on disk, for the whole-source-subject observation controls.

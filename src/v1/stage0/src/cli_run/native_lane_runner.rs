@@ -1207,7 +1207,9 @@ fn prepare_emitted_compiler_for_entry(
             .unwrap_or_else(|| "unset(GITHUB_SHA absent: an operator-local run)".to_string());
         let toolchain = super::emitted_closure_compile_host::probe_toolchain_identity_for_key()?;
         let build_configuration =
-            super::emitted_closure_compile_host::probe_build_configuration_for_key();
+            super::emitted_closure_compile_host::probe_build_configuration_for_key(
+                &probe_root.target_dir(),
+            )?;
         eprintln!(
             "v2-native-route: FRESH PRODUCT RECEIPT entry={entry} realization=fresh \
              source_tree={source_tree} closure_identity={closure_identity} \
