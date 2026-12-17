@@ -286,6 +286,10 @@ fn main() {
     // invocation rows on its return path (see `cli_run::pre_entry_phase`).
     v1_compiler::cli_run::pre_entry_phase::record_invocation_start();
     v1_compiler::cli_run::bind_seed_build_identity(GUNBC_BUILD_IDENTITY);
+    if let Err(why) = v1_compiler::cli_run::install_output_policy_from_environment() {
+        eprintln!("error: {why}");
+        std::process::exit(2);
+    }
     let cli = parse_cli();
     let host = RetainedCliHost {
         dry_run: cli.dry_run,
@@ -1038,8 +1042,16 @@ fn render_diagnostics(result: &PipelineResult) {
         .map(|idx| (idx.file.clone(), idx.clone()))
         .collect();
 
+    // An advisory is written only where the installed output policy lets its channel through;
+    // a blocking diagnostic always is. The counts below still cover the whole population, so a
+    // suppressed advisory is counted, never silent.
+    let advisories_written = v1_compiler::v1_interpreter::output_decision(
+        v1_compiler::v1_interpreter::OutputChannel::AdvisoryDiagnostic,
+    ) != v1_compiler::v1_interpreter::OutputDecision::Suppressed;
     for d in result.diagnostics.iter() {
-        render_one_diagnostic(d, &index_map, "");
+        if advisories_written || matches!(classify_diagnostic(d), DiagnosticSeverity::Blocking) {
+            render_one_diagnostic(d, &index_map, "");
+        }
     }
 
     let hard = blocking_diagnostic_count(result.diagnostics.as_ref());
@@ -1048,7 +1060,12 @@ fn render_diagnostics(result: &PipelineResult) {
     let advisory = result.diagnostics.len() - hard;
     if advisory > 0 {
         eprintln!(
-            "\n{hard} blocking error(s), {advisory} advisory diagnostic(s) (policy: gunbc.compile_clean_diagnostic_policy)"
+            "\n{hard} blocking error(s), {advisory} advisory diagnostic(s) (policy: gunbc.compile_clean_diagnostic_policy){}",
+            if advisories_written {
+                ""
+            } else {
+                "; the advisories were not written: the installed output policy suppresses advisory diagnostics"
+            }
         );
     } else {
         eprintln!("\n{hard} error(s)");

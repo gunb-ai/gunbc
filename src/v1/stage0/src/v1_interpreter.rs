@@ -20965,17 +20965,31 @@ pub fn cli_verbosity() -> Verbosity {
 
 /// The output channels of `gunbc.output_policy.OutputChannel`, as a carrier so host-effect
 /// trace sites can name their channel. The *decision* per channel is NOT computed here — the
-/// entry binary evaluates it from the .dag authority (`channel_decision` via
-/// `resolve_channel_policy`) and installs it with `set_output_policy`. Order matches the
-/// policy array index below.
+/// process's launcher derives it in .dag (`channel_decision_for_reader`), carries it in
+/// `GUNBC_OUTPUT_POLICY`, and gunbc's `main` installs it with `set_output_policy` through
+/// `cli_run::install_output_policy_from_environment`. Order matches the policy array index
+/// below.
 #[derive(Clone, Copy, PartialEq)]
 pub enum OutputChannel {
     Diagnostic = 0,
-    ClaimResult = 1,
-    Progress = 2,
-    ShellTrace = 3,
-    Instrumentation = 4,
+    AdvisoryDiagnostic = 1,
+    ClaimResult = 2,
+    Progress = 3,
+    ShellTrace = 4,
+    Instrumentation = 5,
 }
+
+/// The channels in `gunbc.output_policy` `output_channels` order, each with the word
+/// `output_channel_word` renders for it. An installed policy names every one of these exactly
+/// once; the decode in `cli_run::install_output_policy_from_environment` refuses anything else.
+pub const OUTPUT_CHANNEL_WORDS: [(OutputChannel, &str); 6] = [
+    (OutputChannel::Diagnostic, "diagnostic"),
+    (OutputChannel::AdvisoryDiagnostic, "advisory_diagnostic"),
+    (OutputChannel::ClaimResult, "claim_result"),
+    (OutputChannel::Progress, "progress"),
+    (OutputChannel::ShellTrace, "shell_trace"),
+    (OutputChannel::Instrumentation, "instrumentation"),
+];
 
 /// Carrier for `gunbc.output_policy.OutputDecision`. The mapping from a channel +
 /// verbosity to one of these lives entirely in the .dag authority; this enum only
@@ -20987,12 +21001,12 @@ pub enum OutputDecision {
     Full,
 }
 
-static OUTPUT_POLICY: std::sync::OnceLock<[OutputDecision; 5]> = std::sync::OnceLock::new();
+static OUTPUT_POLICY: std::sync::OnceLock<[OutputDecision; 6]> = std::sync::OnceLock::new();
 
 /// Install the per-channel decisions the entry binary evaluated from
 /// `gunbc.output_policy.resolve_channel_policy`. Set once at startup (before discovery threads
 /// spawn), read process-wide. Idempotent: the first install wins.
-pub fn set_output_policy(decisions: [OutputDecision; 5]) {
+pub fn set_output_policy(decisions: [OutputDecision; 6]) {
     let _ = OUTPUT_POLICY.set(decisions);
 }
 

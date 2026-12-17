@@ -1,0 +1,39 @@
+module gunbc.recurring_failure_mode.an_output_policy_nothing_installs_writes_every_channel
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, decl_ref }
+import gunbc.recurring_failure_mode { RecurringFailureMode, BelowCeiling, FoundBelowTheLadder, FoundOnRung, RungRead }
+import gunbc.guarantee_rung { MechanicallyPreventable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data an_output_policy_nothing_installs_writes_every_channel: RecurringFailureMode = RecurringFailureMode {
+  identity: "an_output_policy_nothing_installs_writes_every_channel" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundBelowTheLadder,
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: MechanicallyPreventable },
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "an entry declaration that names the output consumer it writes for, from which the seed derives and installs the channel decisions before the first write, sufficient that a gunbc process with no declared consumer is refused at its entry rather than writing every channel at the Full fallback",
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: gunbc.output_policy decides which output channels a process writes, and the seed realizes the decision only after an entry installs it with set_output_policy. When nothing installs it, output_decision answers Full for every channel, and that is indistinguishable from a policy that chose Full. The authority is still modeled, its witnesses still pass, and no process reads it.",
+
+    "HOW IT HAPPENED, WHICH IS THE PART WORTH CARRYING: the installer was not removed as a decision. gunbc#16872 deleted claim_batch, the installer's last caller. gunbc#17420 then removed install_output_policy as unused code, which was true by then. Each change was correct about its own subject. Together they turned the policy off for every gunbc process, and no claim could notice, because the claims exercise channel_decision over its arguments and never the installed decision of a running process.",
+
+    "HARM, MEASURED: a remote build answer carries the build unit's whole stderr back under an output bound. With the policy uninstalled, a compile of gunbc.compute.restricted_compile_serve wrote 12,751,465 bytes, 12,749,300 of them advisory diagnostics that no consumer of the answer reads, and claim runs carried every shell-trace begin and done line. An answer larger than the bound cut the transfer at its file-size limit (the seat-stranding receipt in remote_build_admission_counts_seats_it_does_not_take).",
+
+    "THE TELL: a seed function whose doc names the .dag authority it realizes and whose fallback is the behaviour the authority exists to change, with no caller that installs it. A grep for the setter's call sites settles it without a build.",
+
+    "THIS CHANGE: the remote build unit declares what its answer's reader reads (restricted_compile_answer_read_channels), the decisions are derived from that in .dag (channel_decision_for_reader) and carried in the unit's environment, and gunbc's main installs them before argv decode, refusing a value that omits, repeats or invents a channel. Advisory diagnostics are split into their own channel so a reader that needs refusals does not also receive advisories. The operator path still installs nothing and is still at the Full fallback: that residue is this row's open population, and the trigger above names the capability that closes it.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "gunbc.output_policy", decl_name: "channel_decision_for_reader"),
+    decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_answer_read_channels"),
+    decl_ref(module_path: "test.claim.compute.restricted_compile_answer_channels_witness", decl_name: "the_build_unit_declares_the_policy_its_answer_reader_derives"),
+  ],
+}
