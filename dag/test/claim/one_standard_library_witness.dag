@@ -308,3 +308,530 @@ test fn the_integer_multiplication_inside_the_carrier_is_ready_with_the_exact_pr
     _ => false
   }
 }
+
+data at_least_zero_int_spelling: String = "AtLeastZeroInt"
+data at_least_one_int_spelling: String = "AtLeastOneInt"
+data std_non_negative_int_spelling: String = "NonNegativeInt"
+data std_positive_int_spelling: String = "PositiveInt"
+data v2_refinement_home: String = "v2.std.refinement"
+data std_integer_home: String = "std.integer"
+data planted_second_at_least_zero_int_home: String = "test.fixture.one_standard_library.planted_second_at_least_zero_int"
+data planted_second_at_least_one_int_home: String = "test.fixture.one_standard_library.planted_second_at_least_one_int"
+
+data termination_proof_spelling: String = "TerminationProof"
+data lexicographic_descent_spelling: String = "LexicographicDescent"
+data std_termination_home: String = "std.termination"
+data v2_cardinality_home: String = "v2.std.cardinality"
+data planted_second_termination_proof_home: String = "test.fixture.one_standard_library.planted_second_termination_proof"
+data planted_second_lexicographic_descent_home: String = "test.fixture.one_standard_library.planted_second_lexicographic_descent"
+data osl_descent_early_component: v2.std.node.Symbol = ^osl_descent_component_early
+data osl_descent_late_component: v2.std.node.Symbol = ^osl_descent_component_late
+data osl_descent_bound_component: v2.std.node.Symbol = ^osl_descent_component_bound
+
+data max_int_spelling: String = "max_int"
+data min_int_spelling: String = "min_int"
+data int_max_spelling: String = "int_max"
+data int_min_spelling: String = "int_min"
+data std_realization_width_home: String = "std.realization_width"
+data std_orthogonal_geometry_home: String = "std.orthogonal_geometry"
+data floor_cost_distribution_home: String = "gunbc.floor_cost_distribution"
+data mtcollins_power_on_account_home: String = "gunbc.machine_intake.mtcollins1_power_on_account"
+data source_reference_repoint_home: String = "v2.workflow.source_reference_repoint"
+data planted_second_max_int_home: String = "test.fixture.one_standard_library.planted_second_max_int"
+data planted_second_min_int_home: String = "test.fixture.one_standard_library.planted_second_min_int"
+data max_int_folded_homes: List<String> = [
+  std_orthogonal_geometry_home,
+  floor_cost_distribution_home,
+  mtcollins_power_on_account_home,
+  source_reference_repoint_home
+]
+data min_int_folded_homes: List<String> = [std_orthogonal_geometry_home]
+
+fn osl_component(sym: v2.std.node.Symbol) -> v2.std.cardinality.RankingComponent {
+  v2.std.cardinality.RankingComponent { measured: sym }
+}
+
+fn osl_descent(
+  non_increasing: List<v2.std.cardinality.RankingComponent>,
+  strictly_decreasing: v2.std.cardinality.RankingComponent
+) -> v2.std.cardinality.LexicographicDescent {
+  v2.std.cardinality.LexicographicDescent {
+    non_increasing: non_increasing,
+    strictly_decreasing: strictly_decreasing
+  }
+}
+
+fn osl_descent_digest(proof: v2.std.cardinality.LexicographicDescent) -> v2.std.node.Hash {
+  v2.compiler.eval.termination_proof_digest(proof: proof)
+}
+
+fn osl_sample_descent() -> v2.std.cardinality.LexicographicDescent {
+  osl_descent(
+    non_increasing: [
+      osl_component(sym: osl_descent_early_component),
+      osl_component(sym: osl_descent_late_component)
+    ],
+    strictly_decreasing: osl_component(sym: osl_descent_bound_component)
+  )
+}
+
+fn osl_clamp(
+  value: std.integer.Int,
+  low: std.integer.Int,
+  high: std.integer.Int
+) -> std.integer.Int {
+  std.realization_width.int_max(a: low, b: std.realization_width.int_min(a: value, b: high))
+}
+
+fn osl_widest_of(left: std.integer.Int, right: std.integer.Int) -> std.integer.Int {
+  std.realization_width.int_max(a: left, b: right)
+}
+
+fn osl_narrowest_of(left: std.integer.Int, right: std.integer.Int) -> std.integer.Int {
+  std.realization_width.int_min(a: left, b: right)
+}
+
+fn osl_pair_orders_distinctly(left: std.integer.Int, right: std.integer.Int) -> Bool {
+  std.realization_width.int_max(a: left, b: right) != std.realization_width.int_min(a: left, b: right)
+}
+
+test fn the_termination_proof_spelling_declares_one_home_at_the_std_termination_home_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  match osl_concept_verdict(
+    homes: [std_termination_home, v2_cardinality_home],
+    name: termination_proof_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasOneHome { home: h, declaration: _ } => h == std_termination_home
+    _ => false
+  }
+}
+
+test fn the_lexicographic_descent_spelling_declares_one_home_at_the_v2_cardinality_home_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  match osl_concept_verdict(
+    homes: [v2_cardinality_home, std_termination_home],
+    name: lexicographic_descent_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasOneHome { home: h, declaration: _ } => h == v2_cardinality_home
+    _ => false
+  }
+}
+
+test fn the_v2_cardinality_home_declares_no_termination_proof_the_std_home_declares_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  match osl_home_evidence(
+    home: v2_cardinality_home,
+    name: termination_proof_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslNoDeclaration { home: _ } =>
+      match osl_home_evidence(
+        home: std_termination_home,
+        name: termination_proof_spelling,
+        prepared: prepared,
+        lex: lex
+      ) {
+        OslOneDeclaration { home: h, file: _, declaration: _ } => h == std_termination_home
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_planted_second_termination_proof_is_refused_at_its_own_declaration_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  let retained_alone = osl_concept_verdict(
+    homes: [std_termination_home],
+    name: termination_proof_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  let planted_with_retained = osl_concept_verdict(
+    homes: [std_termination_home, planted_second_termination_proof_home],
+    name: termination_proof_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  match retained_alone {
+    OslConceptHasOneHome { home: h, declaration: only } =>
+      h == std_termination_home
+        && match planted_with_retained {
+          OslConceptHasSecondHome { homes: seen, site: _, second: s } =>
+            osl_contains_name(names: seen, wanted: planted_second_termination_proof_home)
+              && node_same_occurrence(a: s, b: only) == false
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn a_planted_second_lexicographic_descent_is_refused_at_its_own_declaration_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  let retained_alone = osl_concept_verdict(
+    homes: [v2_cardinality_home],
+    name: lexicographic_descent_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  let planted_with_retained = osl_concept_verdict(
+    homes: [v2_cardinality_home, planted_second_lexicographic_descent_home],
+    name: lexicographic_descent_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  match retained_alone {
+    OslConceptHasOneHome { home: h, declaration: only } =>
+      h == v2_cardinality_home
+        && match planted_with_retained {
+          OslConceptHasSecondHome { homes: seen, site: _, second: s } =>
+            osl_contains_name(names: seen, wanted: planted_second_lexicographic_descent_home)
+              && node_same_occurrence(a: s, b: only) == false
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn the_descent_carrier_digest_reads_both_components_and_their_order_holds() -> Bool {
+  let forward = osl_sample_descent()
+  let reversed = osl_descent(
+    non_increasing: [
+      osl_component(sym: osl_descent_late_component),
+      osl_component(sym: osl_descent_early_component)
+    ],
+    strictly_decreasing: osl_component(sym: osl_descent_bound_component)
+  )
+  let strict_changed = osl_descent(
+    non_increasing: [
+      osl_component(sym: osl_descent_early_component),
+      osl_component(sym: osl_descent_late_component)
+    ],
+    strictly_decreasing: osl_component(sym: osl_descent_early_component)
+  )
+  let shortened = osl_descent(
+    non_increasing: [osl_component(sym: osl_descent_early_component)],
+    strictly_decreasing: osl_component(sym: osl_descent_bound_component)
+  )
+  osl_descent_digest(proof: forward) != osl_descent_digest(proof: reversed)
+    && osl_descent_digest(proof: forward) != osl_descent_digest(proof: strict_changed)
+    && osl_descent_digest(proof: forward) != osl_descent_digest(proof: shortened)
+    && osl_descent_digest(proof: forward)
+      == osl_descent_digest(
+        proof: osl_descent(
+          non_increasing: forward.non_increasing,
+          strictly_decreasing: forward.strictly_decreasing
+        )
+      )
+}
+
+test fn the_descent_witness_arms_digest_their_own_carriers_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  match osl_concept_verdict(
+    homes: [std_termination_home],
+    name: termination_proof_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasOneHome { home: _, declaration: only } =>
+      let refused: v2.std.witness.Witness<v2.std.cardinality.LexicographicDescent> =
+        v2.std.witness.Violates {
+          diagnostic: v2.std.cardinality.loop_bound_undeclared_diagnostic(n: only)
+        }
+      let accepted: v2.std.witness.Witness<v2.std.cardinality.LexicographicDescent> =
+        v2.std.witness.Holds { value: osl_sample_descent() }
+      v2.compiler.eval.descent_witness_digest(d: accepted)
+        == v2.compiler.eval.witness_cache_holds_digest(
+          payload: osl_descent_digest(proof: osl_sample_descent())
+        )
+        && v2.compiler.eval.descent_witness_digest(d: refused)
+          == v2.compiler.eval.witness_cache_violates_digest(
+            diag: v2.std.cardinality.loop_bound_undeclared_diagnostic(n: only)
+          )
+        && v2.compiler.eval.descent_witness_digest(d: accepted)
+          != v2.compiler.eval.descent_witness_digest(d: refused)
+    _ => false
+  }
+}
+
+test fn the_at_least_zero_int_spelling_declares_one_home_at_the_v2_refinement_home_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  match osl_concept_verdict(
+    homes: [v2_refinement_home, std_integer_home],
+    name: at_least_zero_int_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasOneHome { home: h, declaration: _ } => h == v2_refinement_home
+    _ => false
+  }
+}
+
+test fn the_at_least_one_int_spelling_declares_one_home_at_the_v2_refinement_home_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  match osl_concept_verdict(
+    homes: [v2_refinement_home, std_integer_home],
+    name: at_least_one_int_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasOneHome { home: h, declaration: _ } => h == v2_refinement_home
+    _ => false
+  }
+}
+
+test fn the_std_bound_spellings_declare_one_home_each_at_the_std_integer_home_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  match osl_concept_verdict(
+    homes: [std_integer_home, v2_refinement_home],
+    name: std_non_negative_int_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasOneHome { home: zero_home, declaration: zero_declaration } =>
+      zero_home == std_integer_home
+        && match osl_concept_verdict(
+          homes: [std_integer_home, v2_refinement_home],
+          name: std_positive_int_spelling,
+          prepared: prepared,
+          lex: lex
+        ) {
+          OslConceptHasOneHome { home: one_home, declaration: one_declaration } =>
+            one_home == std_integer_home
+              && node_same_occurrence(a: zero_declaration, b: one_declaration) == false
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn the_four_refinement_spellings_are_four_distinct_declarations_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  match osl_concept_verdict(
+    homes: [v2_refinement_home],
+    name: at_least_zero_int_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasOneHome { home: _, declaration: v2_zero } =>
+      match osl_concept_verdict(
+        homes: [v2_refinement_home],
+        name: at_least_one_int_spelling,
+        prepared: prepared,
+        lex: lex
+      ) {
+        OslConceptHasOneHome { home: _, declaration: v2_one } =>
+          match osl_concept_verdict(
+            homes: [std_integer_home],
+            name: std_non_negative_int_spelling,
+            prepared: prepared,
+            lex: lex
+          ) {
+            OslConceptHasOneHome { home: _, declaration: std_zero } =>
+              match osl_concept_verdict(
+                homes: [std_integer_home],
+                name: std_positive_int_spelling,
+                prepared: prepared,
+                lex: lex
+              ) {
+                OslConceptHasOneHome { home: _, declaration: std_one } =>
+                  node_same_occurrence(a: v2_zero, b: v2_one) == false
+                    && node_same_occurrence(a: v2_zero, b: std_zero) == false
+                    && node_same_occurrence(a: v2_one, b: std_one) == false
+                    && node_same_occurrence(a: std_zero, b: std_one) == false
+                _ => false
+              }
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_planted_second_at_least_zero_int_is_refused_at_its_own_declaration_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  let retained_alone = osl_concept_verdict(
+    homes: [v2_refinement_home],
+    name: at_least_zero_int_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  let planted_with_retained = osl_concept_verdict(
+    homes: [v2_refinement_home, planted_second_at_least_zero_int_home],
+    name: at_least_zero_int_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  match retained_alone {
+    OslConceptHasOneHome { home: h, declaration: only } =>
+      h == v2_refinement_home
+        && match planted_with_retained {
+          OslConceptHasSecondHome { homes: seen, site: _, second: s } =>
+            osl_contains_name(names: seen, wanted: planted_second_at_least_zero_int_home)
+              && node_same_occurrence(a: s, b: only) == false
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn a_planted_second_at_least_one_int_is_refused_at_its_own_declaration_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  let retained_alone = osl_concept_verdict(
+    homes: [v2_refinement_home],
+    name: at_least_one_int_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  let planted_with_retained = osl_concept_verdict(
+    homes: [v2_refinement_home, planted_second_at_least_one_int_home],
+    name: at_least_one_int_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  match retained_alone {
+    OslConceptHasOneHome { home: h, declaration: only } =>
+      h == v2_refinement_home
+        && match planted_with_retained {
+          OslConceptHasSecondHome { homes: seen, site: _, second: s } =>
+            osl_contains_name(names: seen, wanted: planted_second_at_least_one_int_home)
+              && node_same_occurrence(a: s, b: only) == false
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn the_folded_max_int_spelling_declares_no_home_in_the_tree_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  match osl_concept_verdict(
+    homes: max_int_folded_homes,
+    name: max_int_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasNoHome => true
+    _ => false
+  }
+}
+
+test fn a_planted_max_int_declaration_is_reported_at_the_planted_home_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  let planted = osl_concept_verdict(
+    homes: list_snoc_item(xs: max_int_folded_homes, item: planted_second_max_int_home),
+    name: max_int_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  match osl_concept_verdict(
+    homes: [std_realization_width_home],
+    name: int_max_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasOneHome { home: std_home, declaration: std_declaration } =>
+      std_home == std_realization_width_home
+        && match planted {
+          OslConceptHasOneHome { home: h, declaration: planted_declaration } =>
+            h == planted_second_max_int_home
+              && node_same_occurrence(a: planted_declaration, b: std_declaration) == false
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn the_folded_min_int_spelling_declares_no_home_in_the_tree_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  match osl_concept_verdict(
+    homes: min_int_folded_homes,
+    name: min_int_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasNoHome => true
+    _ => false
+  }
+}
+
+test fn a_planted_min_int_declaration_is_reported_at_the_planted_home_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  let planted = osl_concept_verdict(
+    homes: list_snoc_item(xs: min_int_folded_homes, item: planted_second_min_int_home),
+    name: min_int_spelling,
+    prepared: prepared,
+    lex: lex
+  )
+  match osl_concept_verdict(
+    homes: [std_realization_width_home],
+    name: int_min_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasOneHome { home: std_home, declaration: std_declaration } =>
+      std_home == std_realization_width_home
+        && match planted {
+          OslConceptHasOneHome { home: h, declaration: planted_declaration } =>
+            h == planted_second_min_int_home
+              && node_same_occurrence(a: planted_declaration, b: std_declaration) == false
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn the_std_realization_width_pair_declares_each_spelling_once_holds() -> Bool {
+  let prepared = dag_prepared_grammar()
+  let lex = dag_prepared_lex()
+  match osl_concept_verdict(
+    homes: [std_realization_width_home],
+    name: int_max_spelling,
+    prepared: prepared,
+    lex: lex
+  ) {
+    OslConceptHasOneHome { home: max_home, declaration: max_declaration } =>
+      max_home == std_realization_width_home
+        && match osl_concept_verdict(
+          homes: [std_realization_width_home],
+          name: int_min_spelling,
+          prepared: prepared,
+          lex: lex
+        ) {
+          OslConceptHasOneHome { home: min_home, declaration: min_declaration } =>
+            min_home == std_realization_width_home
+              && node_same_occurrence(a: max_declaration, b: min_declaration) == false
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn the_moved_sites_bind_and_evaluate_through_the_std_realization_width_pair_holds() -> Bool {
+  osl_clamp(value: 5, low: 0, high: 3) == 3
+    && osl_clamp(value: 5, low: 0, high: 10) == 5
+    && osl_clamp(value: -2, low: 0, high: 10) == 0
+    && osl_widest_of(left: 3, right: 7) == 7
+    && osl_narrowest_of(left: 3, right: 7) == 3
+    && osl_pair_orders_distinctly(left: 3, right: 7)
+}
