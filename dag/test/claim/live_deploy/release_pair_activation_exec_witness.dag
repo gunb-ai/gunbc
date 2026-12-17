@@ -2182,7 +2182,7 @@ fn w_lease_adopt_dir(claim: String) -> String {
 fn w_lease_adopt_setup(claim: String) -> Bool {
   w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
-    arguments: ["-c", "rm -rf \"$1\" && mkdir -p \"$1\" && chmod 0755 \"$1\"", "sh", w_lease_adopt_dir(claim: claim)],
+    arguments: ["-c", "rm -rf \"$1\" && mkdir -p \"$1\" && chmod 0755 \"$1\" && rm -rf \"$2\" \"$2\".stage.*", "sh", w_lease_adopt_dir(claim: claim), w_lease_adopt_lock(claim: claim) as String],
   ))
 }
 
@@ -2344,7 +2344,9 @@ test fn witness_lease_adoption_real_elevated_publish_creates_on_established_abse
       program: w_uncataloged(name: "cat"),
       arguments: [w_lease_adopt_stub_log(claim: "elevated-publish")],
     ))
-    let e1 = concat("-n install -d -m 0700 -o ", user)
+    let e0 = concat("-n mkdir -- ", stage_dir)
+    let e0b = concat(e0, "\n-n install -d -m 0700 -o ")
+    let e1 = concat(e0b, user)
     let e2 = concat(concat(e1, " -g "), group)
     let e3 = concat(concat(e2, " -- "), stage_dir)
     let e4 = concat(concat(e3, "\n-n install -m 0644 -o "), user)
@@ -2519,11 +2521,9 @@ test fn witness_lease_adoption_real_install_dir_failure_publishes_nothing() -> B
         program: w_uncataloged(name: "cat"),
         arguments: [w_lease_adopt_stub_log(claim: "installdir-fail")],
       ))
-      let user = w_lease_adopt_principal_user()
-      let group = w_lease_adopt_principal_group()
-      let expected = concat(concat(concat(concat(concat("-n install -d -m 0700 -o ", user), " -g "), group), " -- "), stage_dir)
+      let expected = concat("-n mkdir -- ", stage_dir)
       (match refused {
-        BindRefused { cause: why } => string_contains(s: why as String, pattern: "install -d")
+        BindRefused { cause: why } => string_contains(s: why as String, pattern: "not exclusively established")
         LeaseBound {} => false
       }) &&
         recorded == expected &&
