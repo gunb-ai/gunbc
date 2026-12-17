@@ -8364,8 +8364,8 @@ fn v1_fn_map_key_bound_table(
   )
   let outcome = v1_fn_bound_fixpoint(names: names, fn_decl_items: fn_decl_items, fn_leaf_identity: fn_leaf_identity, forwarding: forwarding, source_indices: source_indices, table: seed, fuel: names |> count)
   match outcome {
-    BoundFixpointSettled { table: settled_table, recomputations: _, visits: _ } => BoundTableBuild { table: settled_table, refusals: [] }
-    BoundFixpointUnsettled { table: partial_table, dirty_callers: unsettled, recomputations: _, visits: _ } =>
+    BoundFixpointSettled { table: settled_table, recomputations: _, traversals: _, visits: _ } => BoundTableBuild { table: settled_table, refusals: [] }
+    BoundFixpointUnsettled { table: partial_table, dirty_callers: unsettled, recomputations: _, traversals: _, visits: _ } =>
       BoundTableBuild { table: partial_table, refusals: [bound_fixpoint_exhaustion_refusal(kind_label: "map-key", fn_leaf_identity: fn_leaf_identity, dirty_callers: unsettled)] }
   }
 }
@@ -8392,8 +8392,8 @@ fn v1_fn_equality_bound_table(
   )
   let outcome = v1_fn_bound_fixpoint(names: names, fn_decl_items: fn_decl_items, fn_leaf_identity: fn_leaf_identity, forwarding: forwarding, source_indices: source_indices, table: seed, fuel: names |> count)
   match outcome {
-    BoundFixpointSettled { table: settled_table, recomputations: _, visits: _ } => BoundTableBuild { table: settled_table, refusals: [] }
-    BoundFixpointUnsettled { table: partial_table, dirty_callers: unsettled, recomputations: _, visits: _ } =>
+    BoundFixpointSettled { table: settled_table, recomputations: _, traversals: _, visits: _ } => BoundTableBuild { table: settled_table, refusals: [] }
+    BoundFixpointUnsettled { table: partial_table, dirty_callers: unsettled, recomputations: _, traversals: _, visits: _ } =>
       BoundTableBuild { table: partial_table, refusals: [bound_fixpoint_exhaustion_refusal(kind_label: "equality", fn_leaf_identity: fn_leaf_identity, dirty_callers: unsettled)] }
   }
 }
@@ -8901,20 +8901,22 @@ type BoundFixpointCaller {
 
 type BoundFixpointSweep {
   table: Map<String, List<String>>
-  dirty: Map<String, Bool>
-  next: Map<String, Bool>
+  current: List<String>
+  next: List<String>
   recomputations: Int
+  traversals: Int
   visits: Map<String, Int>
 }
 
 type BoundFixpointOutcome
-  = BoundFixpointSettled { table: Map<String, List<String>>, recomputations: Int, visits: Map<String, Int> }
-  | BoundFixpointUnsettled { table: Map<String, List<String>>, dirty_callers: List<String>, recomputations: Int, visits: Map<String, Int> }
+  = BoundFixpointSettled { table: Map<String, List<String>>, recomputations: Int, traversals: Int, visits: Map<String, Int> }
+  | BoundFixpointUnsettled { table: Map<String, List<String>>, dirty_callers: List<String>, recomputations: Int, traversals: Int, visits: Map<String, Int> }
 
 type BoundFixpointStats {
   table: Map<String, List<String>>
   recomputations: Int
   naive_recomputations: Int
+  traversals: Int
   settled: Bool
   dirty_callers: List<String>
   visits: Map<String, Int>
@@ -8925,19 +8927,36 @@ type BoundTableBuild {
   refusals: List<String>
 }
 
+fn bound_fixpoint_last_dot_index(s: String, pos: Int, found: Int) -> Int {
+  if pos >= string_length(s: s) {
+    found
+  } else {
+    let next_found = if substring(s: s, start: pos, end: pos + 1) == "." { pos } else { found }
+    bound_fixpoint_last_dot_index(s: s, pos: pos + 1, found: next_found)
+  }
+}
+
+fn bound_fixpoint_identity_module(identity: String) -> String {
+  let last_dot = bound_fixpoint_last_dot_index(s: identity, pos: 0, found: 0 - 1)
+  if last_dot < 0 { "" } else { substring(s: identity, start: 0, end: last_dot) }
+}
+
+fn bound_fixpoint_owner_tag(fn_leaf_identity: Map<String, String>, d: String) -> String {
+  let identity = match map_get(fn_leaf_identity, d) {
+    Present { value: identity } => identity
+    Absent => d
+  }
+  concat("[module=", concat(bound_fixpoint_identity_module(identity: identity), concat("] [owner=", concat(identity, "]"))))
+}
+
 fn bound_fixpoint_exhaustion_refusal(kind_label: String, fn_leaf_identity: Map<String, String>, dirty_callers: List<String>) -> String {
-  let owner_tags = dirty_callers |> map(d =>
-    match map_get(fn_leaf_identity, d) {
-      Present { value: identity } => concat("[", concat(identity, "]"))
-      Absent => concat("[", concat(d, "]"))
-    }
-  ) |> join(separator: " ")
-  concat("bound fixpoint: ", concat(kind_label, concat(" dependency-driven fixpoint exhausted its fuel with unsettled callers still queued: ", concat(owner_tags, ". Each bracketed owner is a <module>.<name> declaration identity whose bound was still changing when the fuel ran out."))))
+  let owner_tags = dirty_callers |> map(d => bound_fixpoint_owner_tag(fn_leaf_identity: fn_leaf_identity, d: d)) |> join(separator: " ")
+  concat("bound fixpoint: ", concat(kind_label, concat(" dependency-driven fixpoint exhausted its fuel with unsettled callers still queued: ", concat(owner_tags, ". Each [module=..] token is the exact owning module and each [owner=..] token is a <module>.<name> declaration identity whose bound was still changing when the fuel ran out."))))
 }
 
 fn v1_emit_bound_fixpoint_refusal_lines(module_authored_name: String, refusals: List<String>) -> List<String> {
-  let module_marker = concat("[", concat(module_authored_name, "."))
-  refusals |> filter(r => starts_with(s: r, prefix: "bound fixpoint: ") && string_contains(s: r, pattern: module_marker)) |> map(r => concat("compile_error!(\"", concat(r, "\");")))
+  let module_token = concat("[module=", concat(module_authored_name, "]"))
+  refusals |> filter(r => starts_with(s: r, prefix: "bound fixpoint: ") && string_contains(s: r, pattern: module_token)) |> map(r => concat("compile_error!(\"", concat(r, "\");")))
 }
 
 fn v1_fn_bound_forwarding_sites_for(
@@ -8993,16 +9012,44 @@ fn bound_param_reverse_key(callee_name: String, callee_param: String) -> String 
   concat(callee_name, concat(".", callee_param))
 }
 
+fn bound_fixpoint_actual_is_caller_generic(caller_generic_param_names: List<String>, actual: String) -> Bool {
+  caller_generic_param_names |> any(g => g == actual)
+}
+
+fn bound_fixpoint_positional_dependent_slots(callee_slots: List<String>, actual_slots: List<String>, caller_generic_param_names: List<String>) -> List<String> {
+  callee_slots |> enumerate |> flat_map(pair =>
+    match actual_slots |> skip(pair.first) |> first {
+      Present { value: actual_slot } =>
+        if bound_fixpoint_actual_is_caller_generic(caller_generic_param_names: caller_generic_param_names, actual: actual_slot) {
+          [pair.second]
+        } else {
+          []
+        }
+      Absent => []
+    }
+  )
+}
+
 fn v1_fn_bound_site_dependent_callee_params(site: CallForwardingSite, caller_generic_param_names: List<String>) -> List<String> {
   site.pairings |> flat_map(p =>
-    let actual_side_carries_caller_generic =
-      concat(concat([p.arg_type_name], p.arg_type_arg_names), p.arg_arrow_names)
-        |> any(a => caller_generic_param_names |> any(g => g == a))
-    if actual_side_carries_caller_generic {
-      concat([p.callee_param_type_name], concat(p.callee_param_type_arg_names, p.callee_arrow_names))
+    let top = if bound_fixpoint_actual_is_caller_generic(caller_generic_param_names: caller_generic_param_names, actual: p.arg_type_name) {
+      [p.callee_param_type_name]
     } else {
       []
     }
+    let type_args =
+      if (p.callee_param_type_arg_names |> count) > 0 && (p.callee_param_type_arg_names |> count) == (p.arg_type_arg_names |> count) {
+        bound_fixpoint_positional_dependent_slots(callee_slots: p.callee_param_type_arg_names, actual_slots: p.arg_type_arg_names, caller_generic_param_names: caller_generic_param_names)
+      } else {
+        []
+      }
+    let arrows =
+      if p.has_actual {
+        bound_fixpoint_positional_dependent_slots(callee_slots: p.callee_arrow_names, actual_slots: p.arg_arrow_names, caller_generic_param_names: caller_generic_param_names)
+      } else {
+        []
+      }
+    concat(top, concat(type_args, arrows))
   )
 }
 
@@ -9029,66 +9076,169 @@ fn bound_fixpoint_initial_dirty(order: List<String>) -> Map<String, Bool> {
   order |> fold(init: empty_map(), f: (acc, n) => map_insert(acc, n, true))
 }
 
-fn v1_fn_bound_enqueue(state: BoundFixpointSweep, name: String) -> BoundFixpointSweep {
-  match map_get(state.next, name) {
-    Present { value: _ } => state
-    Absent => BoundFixpointSweep {
+fn bound_fixpoint_ranks_go(rest: List<String>, index: Int, acc: Map<String, Int>) -> Map<String, Int> {
+  match rest |> first {
+    Absent => acc
+    Present { value: head } => bound_fixpoint_ranks_go(rest: rest |> skip(1), index: index + 1, acc: map_insert(acc, head, index))
+  }
+}
+
+fn bound_fixpoint_ranks(order: List<String>) -> Map<String, Int> {
+  bound_fixpoint_ranks_go(rest: order, index: 0, acc: empty_map())
+}
+
+fn bound_fixpoint_rank(ranks: Map<String, Int>, name: String) -> Int {
+  match map_get(ranks, name) {
+    Present { value: r } => r
+    Absent => 0
+  }
+}
+
+fn bound_fixpoint_insert_sorted_go(ranks: Map<String, Int>, rank: Int, list: List<String>, name: String) -> List<String> {
+  match list |> first {
+    Absent => [name]
+    Present { value: head } =>
+      let head_rank = bound_fixpoint_rank(ranks: ranks, name: head)
+      if head_rank == rank {
+        list
+      } else {
+        if head_rank > rank { concat([name], list) } else { concat([head], bound_fixpoint_insert_sorted_go(ranks: ranks, rank: rank, list: list |> skip(1), name: name)) }
+      }
+  }
+}
+
+fn bound_fixpoint_insert_sorted(ranks: Map<String, Int>, list: List<String>, name: String) -> List<String> {
+  bound_fixpoint_insert_sorted_go(ranks: ranks, rank: bound_fixpoint_rank(ranks: ranks, name: name), list: list, name: name)
+}
+
+fn bound_fixpoint_schedule(ranks: Map<String, Int>, state: BoundFixpointSweep, cursor: String, dependent: String) -> BoundFixpointSweep {
+  if bound_fixpoint_rank(ranks: ranks, name: dependent) > bound_fixpoint_rank(ranks: ranks, name: cursor) {
+    BoundFixpointSweep {
       table: state.table,
-      dirty: state.dirty,
-      next: map_insert(state.next, name, true),
+      current: bound_fixpoint_insert_sorted(ranks: ranks, list: state.current, name: dependent),
+      next: state.next,
       recomputations: state.recomputations,
+      traversals: state.traversals,
+      visits: state.visits
+    }
+  } else {
+    BoundFixpointSweep {
+      table: state.table,
+      current: state.current,
+      next: bound_fixpoint_insert_sorted(ranks: ranks, list: state.next, name: dependent),
+      recomputations: state.recomputations,
+      traversals: state.traversals,
       visits: state.visits
     }
   }
 }
 
+fn bound_fixpoint_union_sorted(left: List<String>, right: List<String>) -> List<String> {
+  let seeded = left |> fold(init: empty_map(), f: (acc, n) => map_insert(acc, n, true))
+  let merged = right |> fold(init: seeded, f: (acc, n) => map_insert(acc, n, true))
+  sorted_map_keys(merged)
+}
+
 fn v1_fn_bound_sweep_round(
   callers: Map<String, BoundFixpointCaller>,
   consumers: Map<String, List<String>>,
-  order: List<String>,
+  ranks: Map<String, Int>,
   state: BoundFixpointSweep
 ) -> BoundFixpointSweep {
-  order |> fold(init: BoundFixpointSweep { table: state.table, dirty: state.dirty, next: empty_map(), recomputations: 0, visits: state.visits }, f: (acc, n) =>
-    let should_visit = match map_get(acc.dirty, n) {
-      Present { value: _ } => true
-      Absent => match map_get(acc.next, n) {
-        Present { value: _ } => true
-        Absent => false
+  match state.current |> first {
+    Absent => state
+    Present { value: head } =>
+      let stepped = BoundFixpointSweep {
+        table: state.table,
+        current: state.current |> skip(1),
+        next: state.next,
+        recomputations: state.recomputations,
+        traversals: state.traversals + 1,
+        visits: state.visits
       }
-    }
-    if should_visit == false {
-      acc
-    } else {
-      match map_get(callers, n) {
-        Absent => acc
+      match map_get(callers, head) {
+        Absent => v1_fn_bound_sweep_round(callers: callers, consumers: consumers, ranks: ranks, state: stepped)
         Present { value: caller } =>
-          let prior_visits = match map_get(acc.visits, n) {
+          let prior_visits = match map_get(stepped.visits, head) {
             Present { value: v } => v
             Absent => 0
           }
-          let visited = BoundFixpointSweep { table: acc.table, dirty: acc.dirty, next: acc.next, recomputations: acc.recomputations + 1, visits: map_insert(acc.visits, n, prior_visits + 1) }
+          let visited = BoundFixpointSweep {
+            table: stepped.table,
+            current: stepped.current,
+            next: stepped.next,
+            recomputations: stepped.recomputations + 1,
+            traversals: stepped.traversals,
+            visits: map_insert(stepped.visits, head, prior_visits + 1)
+          }
           let forwarded = v1_fn_bound_forwarded_for_caller(caller: caller, callee_bounds: visited.table)
-          let existing = match map_get(visited.table, n) {
+          let existing = match map_get(visited.table, head) {
             Present { value: e } => e
             Absent => []
           }
           let merged = v1_union_bound_param_names(base: existing, extra: forwarded)
           if (merged |> count) == (existing |> count) {
-            visited
+            v1_fn_bound_sweep_round(callers: callers, consumers: consumers, ranks: ranks, state: visited)
           } else {
-            let grew = BoundFixpointSweep { table: map_insert(visited.table, n, merged), dirty: visited.dirty, next: visited.next, recomputations: visited.recomputations, visits: visited.visits }
+            let grew = BoundFixpointSweep {
+              table: map_insert(visited.table, head, merged),
+              current: visited.current,
+              next: visited.next,
+              recomputations: visited.recomputations,
+              traversals: visited.traversals,
+              visits: visited.visits
+            }
             let added = merged |> filter(m => !(existing |> any(e => e == m)))
-            added |> fold(init: grew, f: (a2, param) =>
-              let key = bound_param_reverse_key(callee_name: n, callee_param: param)
+            let scheduled = added |> fold(init: grew, f: (a2, param) =>
+              let key = bound_param_reverse_key(callee_name: head, callee_param: param)
               let dependents = match map_get(consumers, key) {
                 Present { value: c } => c
                 Absent => []
               }
-              dependents |> fold(init: a2, f: (a3, dep) => v1_fn_bound_enqueue(state: a3, name: dep))
+              dependents |> fold(init: a2, f: (a3, dep) => bound_fixpoint_schedule(ranks: ranks, state: a3, cursor: head, dependent: dep))
             )
+            v1_fn_bound_sweep_round(callers: callers, consumers: consumers, ranks: ranks, state: scheduled)
           }
       }
+  }
+}
+
+fn v1_fn_bound_sweep_loop(
+  callers: Map<String, BoundFixpointCaller>,
+  consumers: Map<String, List<String>>,
+  ranks: Map<String, Int>,
+  state: BoundFixpointSweep,
+  fuel: Int
+) -> BoundFixpointOutcome {
+  if (state.current |> count) == 0 {
+    if (state.next |> count) == 0 {
+      return BoundFixpointSettled { table: state.table, recomputations: state.recomputations, traversals: state.traversals, visits: state.visits }
     }
+    return v1_fn_bound_sweep_loop(
+      callers: callers,
+      consumers: consumers,
+      ranks: ranks,
+      state: BoundFixpointSweep {
+        table: state.table,
+        current: state.next,
+        next: [],
+        recomputations: state.recomputations,
+        traversals: state.traversals,
+        visits: state.visits
+      },
+      fuel: fuel
+    )
+  }
+  if fuel <= 0 {
+    return BoundFixpointUnsettled { table: state.table, dirty_callers: bound_fixpoint_union_sorted(left: state.current, right: state.next), recomputations: state.recomputations, traversals: state.traversals, visits: state.visits }
+  }
+  let swept = v1_fn_bound_sweep_round(callers: callers, consumers: consumers, ranks: ranks, state: state)
+  v1_fn_bound_sweep_loop(
+    callers: callers,
+    consumers: consumers,
+    ranks: ranks,
+    state: swept,
+    fuel: fuel - 1
   )
 }
 
@@ -9102,22 +9252,24 @@ fn v1_fn_bound_sweep(
   fuel: Int,
   recomputations: Int
 ) -> BoundFixpointOutcome {
-  if (sorted_map_keys(dirty) |> count) == 0 {
-    return BoundFixpointSettled { table: table, recomputations: recomputations, visits: visits }
-  }
-  if fuel <= 0 {
-    return BoundFixpointUnsettled { table: table, dirty_callers: sorted_map_keys(dirty), recomputations: recomputations, visits: visits }
-  }
-  let swept = v1_fn_bound_sweep_round(callers: callers, consumers: consumers, order: order, state: BoundFixpointSweep { table: table, dirty: dirty, next: empty_map(), recomputations: 0, visits: visits })
-  v1_fn_bound_sweep(
+  let ranks = bound_fixpoint_ranks(order: order)
+  let initial_current = order |> filter(n => match map_get(dirty, n) {
+    Present { value: _ } => true
+    Absent => false
+  })
+  v1_fn_bound_sweep_loop(
     callers: callers,
     consumers: consumers,
-    order: order,
-    dirty: swept.next,
-    table: swept.table,
-    visits: swept.visits,
-    fuel: fuel - 1,
-    recomputations: recomputations + swept.recomputations
+    ranks: ranks,
+    state: BoundFixpointSweep {
+      table: table,
+      current: initial_current,
+      next: [],
+      recomputations: recomputations,
+      traversals: 0,
+      visits: visits
+    },
+    fuel: fuel
   )
 }
 
@@ -9129,7 +9281,7 @@ fn v1_fn_bound_fold_reference(
   recomputations: Int
 ) -> BoundFixpointStats {
   if fuel <= 0 {
-    return BoundFixpointStats { table: table, recomputations: 0, naive_recomputations: recomputations, settled: false, dirty_callers: [], visits: empty_map() }
+    return BoundFixpointStats { table: table, recomputations: 0, naive_recomputations: recomputations, traversals: 0, settled: false, dirty_callers: [], visits: empty_map() }
   }
   let next = order |> fold(init: table, f: (acc, n) =>
     match map_get(callers, n) {
@@ -9145,7 +9297,7 @@ fn v1_fn_bound_fold_reference(
     }
   )
   if v1_fn_bound_total(table: next) == v1_fn_bound_total(table: table) {
-    BoundFixpointStats { table: next, recomputations: 0, naive_recomputations: recomputations + (order |> count), settled: true, dirty_callers: [], visits: empty_map() }
+    BoundFixpointStats { table: next, recomputations: 0, naive_recomputations: recomputations + (order |> count), traversals: 0, settled: true, dirty_callers: [], visits: empty_map() }
   } else {
     v1_fn_bound_fold_reference(order: order, callers: callers, table: next, fuel: fuel - 1, recomputations: recomputations + (order |> count))
   }
@@ -9161,10 +9313,10 @@ fn v1_fn_bound_fixpoint_recomputation_stats(
   let outcome = v1_fn_bound_sweep(callers: callers, consumers: consumers, order: order, dirty: bound_fixpoint_initial_dirty(order), table: seed, visits: empty_map(), fuel: fuel, recomputations: 0)
   let naive = v1_fn_bound_fold_reference(order: order, callers: callers, table: seed, fuel: fuel, recomputations: 0)
   match outcome {
-    BoundFixpointSettled { table: settled_table, recomputations: settled_recomputations, visits: settled_visits } =>
-      BoundFixpointStats { table: settled_table, recomputations: settled_recomputations, naive_recomputations: naive.naive_recomputations, settled: true, dirty_callers: [], visits: settled_visits }
-    BoundFixpointUnsettled { table: partial_table, dirty_callers: unsettled_callers, recomputations: unsettled_recomputations, visits: unsettled_visits } =>
-      BoundFixpointStats { table: partial_table, recomputations: unsettled_recomputations, naive_recomputations: naive.naive_recomputations, settled: false, dirty_callers: unsettled_callers, visits: unsettled_visits }
+    BoundFixpointSettled { table: settled_table, recomputations: settled_recomputations, traversals: settled_traversals, visits: settled_visits } =>
+      BoundFixpointStats { table: settled_table, recomputations: settled_recomputations, naive_recomputations: naive.naive_recomputations, traversals: settled_traversals, settled: true, dirty_callers: [], visits: settled_visits }
+    BoundFixpointUnsettled { table: partial_table, dirty_callers: unsettled_callers, recomputations: unsettled_recomputations, traversals: unsettled_traversals, visits: unsettled_visits } =>
+      BoundFixpointStats { table: partial_table, recomputations: unsettled_recomputations, naive_recomputations: naive.naive_recomputations, traversals: unsettled_traversals, settled: false, dirty_callers: unsettled_callers, visits: unsettled_visits }
   }
 }
 
@@ -9204,9 +9356,9 @@ fn v1_fn_bound_seed_correction_probe(
   let naive = v1_fn_bound_fold_reference(order: order, callers: callers, table: seed, fuel: fuel, recomputations: 0)
   let swept = v1_fn_bound_sweep(callers: callers, consumers: consumers, order: order, dirty: bound_fixpoint_initial_dirty(order), table: seed, visits: empty_map(), fuel: bumped, recomputations: 0)
   match swept {
-    BoundFixpointSettled { table: settled_table, recomputations: _, visits: _ } =>
+    BoundFixpointSettled { table: settled_table, recomputations: _, traversals: _, visits: _ } =>
       BoundSeedCorrectionProbe { fold_table: naive.table, fold_recomputations: naive.naive_recomputations, sweep_table: settled_table, sweep_settled: true }
-    BoundFixpointUnsettled { table: partial_table, dirty_callers: _, recomputations: _, visits: _ } =>
+    BoundFixpointUnsettled { table: partial_table, dirty_callers: _, recomputations: _, traversals: _, visits: _ } =>
       BoundSeedCorrectionProbe { fold_table: naive.table, fold_recomputations: naive.naive_recomputations, sweep_table: partial_table, sweep_settled: false }
   }
 }
@@ -9304,6 +9456,23 @@ fn unrealized_seam_emission_refusal(scope_module: String, primitive_name: String
   )
 }
 
+type BoundForwardingRows {
+  equality_forwarding_param_names: List<String>
+  map_key_forwarding_param_names: List<String>
+}
+
+fn v1_fn_signature_bound_forwarding_rows(
+  generic_param_names: List<String>,
+  sites: List<CallForwardingSite>,
+  fn_equality_bounds: Map<String, List<String>>,
+  fn_map_key_bounds: Map<String, List<String>>
+) -> BoundForwardingRows {
+  BoundForwardingRows {
+    equality_forwarding_param_names: v1_call_forwarding_bound_param_names_from_relation(generic_param_names: generic_param_names, sites: sites, callee_bounds: fn_equality_bounds),
+    map_key_forwarding_param_names: v1_call_forwarding_bound_param_names_from_relation(generic_param_names: generic_param_names, sites: sites, callee_bounds: fn_map_key_bounds)
+  }
+}
+
 fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
   let host_text_op = rust_host_string_op_fn_emit(name: name, module_path: scope.module_name)
@@ -9384,14 +9553,15 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
     generic_param_names: generic_param_names,
     source_indices: si
   )
-  let call_forwarding_eq_param_names = v1_call_forwarding_bound_param_names_from_relation(
+  let bound_forwarding_rows = v1_fn_signature_bound_forwarding_rows(
     generic_param_names: generic_param_names,
     sites: call_forwarding_sites,
-    callee_bounds: emit_info.fn_equality_bounds
+    fn_equality_bounds: emit_info.fn_equality_bounds,
+    fn_map_key_bounds: emit_info.fn_map_key_bounds
   )
   let eq_param_names = v1_union_bound_param_names(
     base: self_eq_param_names,
-    extra: call_forwarding_eq_param_names
+    extra: bound_forwarding_rows.equality_forwarding_param_names
   )
   let constructor_tag_param_names = emit_info.fn_constructor_tag_params
   let map_key_param_names = v1_union_bound_param_names(
@@ -9403,11 +9573,7 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
       type_bounds: emit_info.map_key_bounded_type_params,
       source_indices: si
     ),
-    extra: v1_call_forwarding_bound_param_names_from_relation(
-      generic_param_names: generic_param_names,
-      sites: call_forwarding_sites,
-      callee_bounds: emit_info.fn_map_key_bounds
-    )
+    extra: bound_forwarding_rows.map_key_forwarding_param_names
   )
   let set_element_param_names = v1_fn_signature_set_element_param_names(
     signature_type_exprs: list_push(value_params |> map(p => param_node_type_expr(n: p)), inferred),
