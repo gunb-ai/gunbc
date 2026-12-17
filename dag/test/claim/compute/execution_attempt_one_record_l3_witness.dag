@@ -60,19 +60,20 @@ fn eaor_l3_w1_body(root: String) -> Bool {
     WorkPersisted { wire } => match host_request_submit(root: join([root, "/accepted"], "") as NonEmptyStr,
       identity: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "request-one" as DemandKey }, payload: wire) {
       HostRequestAccepted { request } => {
-        let proposed = attempt_record_initial(
-          principal: work.id.principal, work_key: work.id.key as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr,
-          unit: "unit-one", granted: kibibyte(count: 1024), opened_at: 1800, launch_deadline: 2000,
-          state: AttemptReserved, owner: DirectInvocation { why: "eaor-l3" })
+        let proposed = compute_attempt_record(
+          principal: "gunbc" as NonEmptyStr, work_key: work.id.key as NonEmptyStr, attempt_key: "reservation-one" as NonEmptyStr,
+          lineage: compute_initial_lineage(principal: "gunbc" as NonEmptyStr, work_key: work.id.key),
+          granted: kibibyte(count: 1024), now: 1800, owner: DirectInvocation { why: "eaor-l3" })
         match controller_delegate(store: controller_store(root: join([root, "/controller"], "") as NonEmptyStr, principal: "gunbc" as NonEmptyStr), request: request, proposed: proposed) {
           ControllerDelegated { delegation } => match controller_attempt_open(delegation: delegation) {
             ControllerAttemptOpened { generation: _ } => match controller_attempt_read(delegation: delegation) {
               AttemptPayloadHeld { record, generation: _ } => {
                 let rec = record.record
-                (attempt_record_reference(r: rec) == (fabric_identity_key(id: rec.attempt.id) as String))
+                (attempt_record_reference(r: rec) == "reservation-one")
                   && (attempt_record_identity(r: rec) == (fabric_identity_key(id: work.id) as String))
-                  && ((fabric_identity_principal(id: rec.attempt.work) as String) == (work.id.principal as String))
-                  && provider_builds_identity_from_the_accepted_work(work: work)
+                  && ((fabric_identity_key(id: rec.attempt.id) as String) == "reservation-one")
+                  && ((fabric_identity_principal(id: rec.attempt.work) as String) == "gunbc")
+                  && ((fabric_identity_key(id: rec.attempt.work) as String) == (fabric_identity_key(id: work.id) as String))
               }
               _ => false
             }
@@ -92,14 +93,7 @@ test fn a_committed_attempt_record_on_the_real_route_carries_fabric_identity_end
   with_eaor_l3_root(body: eaor_l3_w1_body)
 }
 
-fn provider_builds_identity_from_the_accepted_work(work: Work<NonEmptyStr>) -> Bool {
-  let built = compute_attempt_record(
-    principal: work.id.principal, work_key: work.id.key as NonEmptyStr, attempt_key: "l3-provider-attempt" as NonEmptyStr,
-    lineage: compute_initial_lineage(principal: work.id.principal, work_key: work.id.key),
-    granted: kibibyte(count: 1024), now: 1800, owner: DirectInvocation { why: "l3-provider" })
-  (attempt_record_identity(r: built) == (fabric_identity_key(id: work.id) as String))
-    && (attempt_record_reference(r: built) == "l3-provider-attempt")
-}
+
 
 
 test fn carry_identity_matching_never_admits_a_legacy_key_against_a_foreign_one() -> Bool {

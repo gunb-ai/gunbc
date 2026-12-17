@@ -24,8 +24,8 @@ import extdeps.languages.json.emit { json_object, json_kv, json_string, json_int
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-fn only_zero(ordinals: List<Int>) -> Bool {
-  count(ordinals) == 1 && (match first(ordinals) { Present { value: o } => o == 0  Absent => false })
+fn only_one(ordinals: List<Int>, expected: Int) -> Bool {
+  count(ordinals) == 1 && (match first(ordinals) { Present { value: o } => o == expected  Absent => false })
 }
 
 fn eaor_l3_instance(dir: String) -> HostDashboardInstance {
@@ -83,13 +83,16 @@ fn eaor_l3_la_body(root: String) -> Bool {
   match eaor_l3_stores(dir: root) {
     Absent => false
     Present { value: stores } => {
-      match eaor_l3_unit(node_id: "l3node", attempt_key: "l3key") {
+      match eaor_l3_unit(node_id: "l3node", attempt_key: "l3key", ordinal: 3) {
         Absent => false
         Present { value: unit } => {
       let rec = session_attempt_record(node_id: "l3node", attempt_key: "l3key", unit: unit, granted: kibibyte(count: 8388608), now: 1000)
       match attempt_open(store: stores.slots.slots, record: rec) {
         AttemptAdvanced { state: _, generation: _ } => match session_worker_ordinals_in_store(stores: stores, node_id: "l3node", attempt_key: "l3key") {
-          SessionWorkerOrdinals { ordinals } => only_zero(ordinals: ordinals)
+          SessionWorkerOrdinals { ordinals } => only_one(ordinals: ordinals, expected: 3) && (match session_worker_ordinals_in_store(stores: stores, node_id: "l3node", attempt_key: "l3foreignkey") {
+            SessionWorkerOrdinals { ordinals: foreign } => count(foreign) == 0
+            SessionWorkerOrdinalsUnobservable { detail: _ } => false
+          })
           SessionWorkerOrdinalsUnobservable { detail: _ } => false
         }
         _ => false
@@ -100,8 +103,8 @@ fn eaor_l3_la_body(root: String) -> Bool {
   }
 }
 
-fn eaor_l3_unit(node_id: String, attempt_key: String) -> NonEmptyStr? {
-  match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
+fn eaor_l3_unit(node_id: String, attempt_key: String, ordinal: Int) -> NonEmptyStr? {
+  match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Present { value: u } => Present { value: u as NonEmptyStr }
     Absent => none
   }
@@ -127,14 +130,17 @@ fn eaor_l3_lb_body(root: String) -> Bool {
   match eaor_l3_stores(dir: root) {
     Absent => false
     Present { value: stores } => {
-      match eaor_l3_unit(node_id: "l3legacy", attempt_key: "l3oldkey") {
+      match eaor_l3_unit(node_id: "l3legacy", attempt_key: "l3oldkey", ordinal: 3) {
         Absent => false
         Present { value: unit } => {
       let payload = legacy_slot_bytes(reference: unit as String, identity: session_attempt_identity(node_id: "l3legacy", attempt_key: "l3oldkey"))
       match admit_cas_attempt_for_derived_payload(key: unit, expected: ExpectSlotAbsent, proposed: payload as NonEmptyStr) {
         DerivedPayloadAdmitted { verified: v } => match slot_commit(store: stores.slots.slots, publication: DefaultAccessCreateOnly, verified: v) {
           CasCommitted { committed: _ } => match session_worker_ordinals_in_store(stores: stores, node_id: "l3legacy", attempt_key: "l3oldkey") {
-            SessionWorkerOrdinals { ordinals } => only_zero(ordinals: ordinals)
+            SessionWorkerOrdinals { ordinals } => only_one(ordinals: ordinals, expected: 3) && (match session_worker_ordinals_in_store(stores: stores, node_id: "l3legacy", attempt_key: "l3foreignkey") {
+              SessionWorkerOrdinals { ordinals: foreign } => count(foreign) == 0
+              SessionWorkerOrdinalsUnobservable { detail: _ } => false
+            })
             SessionWorkerOrdinalsUnobservable { detail: _ } => false
           }
           _ => false
