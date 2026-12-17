@@ -209,16 +209,18 @@ test fn the_literal_authors_the_definition_for_a_body_that_carries_no_program() 
   native_emitter_definition_body_allowed(kind: BareSelfCall)
     && native_emitter_definition_body_allowed(kind: DeclaredUnreachableMarker)
     && !(native_emitter_definition_body_allowed(kind: CarriesProgram))
+    && native_emitter_definition_for_declaration(declaration: decl_ref(module_path: "std.host_text", decl_name: "trim")) != none
+    && native_emitter_definition_for_declaration(declaration: decl_ref(module_path: "planted.not.host_text", decl_name: "trim")) == none
 }
 
 test fn the_emitted_text_definitions_never_carry_the_never_elimination_body() -> Bool {
   !(string_contains(s: mirror_text(path: host_text_mirror_path), pattern: never_elimination_body))
     && !(string_contains(s: mirror_text(path: algebra_mirror_path), pattern: never_elimination_body))
-    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "pub fn string_length(")
-    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "pub fn substring(")
-    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "pub fn char_at(")
-    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "pub fn concat_separated(")
-    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "pub fn text_concat(")
-    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "pub fn trim(")
-    && string_contains(s: mirror_text(path: algebra_mirror_path), pattern: "pub fn string_contains(")
+    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "v1_rt::string_length(")
+    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "v1_rt::substring(")
+    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "v1_rt::char_at_optional(")
+    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "v1_rt::concat_separated(")
+    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "v1_rt::concat(")
+    && string_contains(s: mirror_text(path: host_text_mirror_path), pattern: "v1_rt::trim(")
+    && string_contains(s: mirror_text(path: algebra_mirror_path), pattern: "v1_rt::string_contains(")
 }

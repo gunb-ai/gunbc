@@ -8997,15 +8997,19 @@ fn unrealized_seam_emission_refusal(scope_module: String, primitive_name: String
   )
 }
 
-fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> String {
-  let si = scope.type_env.source_indices
-  let emitter_literal_definition = if native_emitter_definition_body_allowed(kind: rust_body_kind(name: name, body: body, source_indices: si)) {
+fn emitter_literal_definition(name: String, body: Node, scope: InferScope) -> String? {
+  if native_emitter_definition_body_allowed(kind: rust_body_kind(name: name, body: body, source_indices: scope.type_env.source_indices)) {
     native_emitter_definition_for_declaration(declaration: decl_ref(module_path: scope.module_name, decl_name: name))
   } else {
     none
   }
-  if emitter_literal_definition != none {
-    return match emitter_literal_definition {
+}
+
+fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> String {
+  let si = scope.type_env.source_indices
+  let literal_definition = emitter_literal_definition(name: name, body: body, scope: scope)
+  if literal_definition != none {
+    return match literal_definition {
       Present { value: op_fn } => op_fn
       Absent => ""
     }
@@ -9351,6 +9355,13 @@ fn emit_func_def(
 
   if function_type_params(params: params) |> count > 0 {
     return concat("compile_error!(\"emit_func_def saw type params in `", name, "` — func/pattern/interface don't route through the generic-fn split today; the parser invariant at parse_block_body_from_prefix has changed. Plumb type_params through this path or dissolve via ParamKind/params-slot partition.\");\n")
+  }
+  let literal_definition = emitter_literal_definition(name: name, body: body, scope: scope)
+  if literal_definition != none {
+    return match literal_definition {
+      Present { value: op_fn } => op_fn
+      Absent => ""
+    }
   }
   let depth = 0
   let service_names = match lookup_item_by_identity(registry: registry, id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }) {
