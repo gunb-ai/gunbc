@@ -1292,13 +1292,13 @@ fn remove_orphan_exports(parent: &Path) {
     }
 }
 
-/// Export the slice's source roots at the binary's revision into a fresh directory: `git archive` of
-/// the revision's roots, unpacked by `tar`. REFUSES on any failure of either, naming it.
+/// Export the slice's source roots at the binary's revision into a fresh directory, materialized from
+/// the roots' tree objects themselves ([`unpack_binary_source_slice`]). REFUSES on any failure,
+/// naming it.
 pub(super) fn export_binary_source_slice(
     repo: &Path,
     slice: &BinarySourceSlice,
 ) -> Result<PathBuf, String> {
-    use std::process::{Command, Stdio};
     static EXPORT_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let parent = std::env::temp_dir();
     remove_orphan_exports(&parent);
@@ -1317,67 +1317,187 @@ pub(super) fn export_binary_source_slice(
     unpacked.map(|()| dir)
 }
 
-/// `git archive` of the slice's roots at its revision, unpacked by `tar` into `dir`.
+/// One file of a root's tree, as `git ls-tree -r -z` lists it.
+struct SliceBlob {
+    mode: String,
+    oid: String,
+    path: String,
+}
+
+/// List every file of `tree` with its mode and object id. A gitlink (a submodule commit) has no
+/// bytes in this object store, and a path that is not a plain relative path would land outside the
+/// export, so either REFUSES rather than being skipped.
+fn slice_tree_blobs(repo: &Path, root: &str, tree: &str) -> Result<Vec<SliceBlob>, String> {
+    let listed = git_in(repo, &["ls-tree", "-r", "-z", "--full-tree", tree])?;
+    if !listed.status.success() {
+        return Err(format!(
+            "git ls-tree of {root}'s tree {tree} failed ({}): {}",
+            listed.status,
+            String::from_utf8_lossy(&listed.stderr).trim()
+        ));
+    }
+    let mut blobs = Vec::new();
+    for record in listed.stdout.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+        let record = std::str::from_utf8(record)
+            .map_err(|_| format!("{root}'s tree {tree} lists a path that is not UTF-8"))?;
+        let (meta, path) = record
+            .split_once('\t')
+            .ok_or_else(|| format!("{root}'s tree {tree} lists a malformed entry {record:?}"))?;
+        let mut fields = meta.split(' ');
+        let (Some(mode), Some(kind), Some(oid), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return Err(format!(
+                "{root}'s tree {tree} lists a malformed entry {record:?}"
+            ));
+        };
+        if kind != "blob" {
+            return Err(format!(
+                "{root}/{path} is a {kind} in the binary's tree, which has no bytes to export"
+            ));
+        }
+        if !Path::new(path)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err(format!(
+                "{root}'s tree {tree} lists a path {path:?} outside it"
+            ));
+        }
+        blobs.push(SliceBlob {
+            mode: mode.to_string(),
+            oid: oid.to_string(),
+            path: path.to_string(),
+        });
+    }
+    Ok(blobs)
+}
+
+/// Materialize the slice's roots into `dir` from their TREE OBJECTS: every blob each root's tree
+/// names, with its bytes read raw by `git cat-file --batch` and its mode applied. Nothing between
+/// the object store and the export reads attributes -- no `export-ignore`, `export-subst`, filter or
+/// end-of-line conversion from the checkout's `.git/info/attributes` or the tree's own
+/// `.gitattributes` -- so the export is exactly the bytes the closure axis (the tree object ids)
+/// addresses, whatever the checkout it is read from has configured.
 fn unpack_binary_source_slice(
     repo: &Path,
     slice: &BinarySourceSlice,
     dir: &Path,
 ) -> Result<(), String> {
+    use std::io::{BufRead, Read, Write};
     use std::process::{Command, Stdio};
-    let mut archive = Command::new("git")
+    let mut files: Vec<(PathBuf, SliceBlob)> = Vec::new();
+    for (root, tree) in &slice.roots {
+        let base = dir.join(root);
+        std::fs::create_dir_all(&base)
+            .map_err(|e| format!("creating {} for the slice: {e}", base.display()))?;
+        for blob in slice_tree_blobs(repo, root, tree)? {
+            files.push((base.join(&blob.path), blob));
+        }
+    }
+    let mut batch = Command::new("git")
         .current_dir(repo)
-        .args(["--no-optional-locks", "archive", "--format=tar"])
-        .arg(binary_source_object(&slice.revision))
-        .arg("--")
-        .args(slice.roots.iter().map(|(root, _)| root.as_str()))
+        .args(["--no-optional-locks", "cat-file", "--batch"])
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| {
             format!(
-                "git archive could not be started in {}: {e}",
+                "git cat-file could not be started in {}: {e}",
                 repo.display()
             )
         })?;
-    let Some(tar_input) = archive.stdout.take() else {
-        let _ = archive.kill();
-        let _ = archive.wait();
-        return Err("git archive gave no output stream".to_string());
+    let (Some(mut requests), Some(answers)) = (batch.stdin.take(), batch.stdout.take()) else {
+        let _ = batch.kill();
+        let _ = batch.wait();
+        return Err("git cat-file gave no request or answer stream".to_string());
     };
-    let unpacked = Command::new("tar")
-        .args(["-x", "-f", "-", "-C"])
-        .arg(dir)
-        .stdin(Stdio::from(tar_input))
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output();
-    let archived = archive
-        .wait_with_output()
-        .map_err(|e| format!("git archive could not be waited on: {e}"))?;
-    if !archived.status.success() {
-        return Err(format!(
-            "git archive of {} failed ({}): {}",
-            binary_source_object(&slice.revision),
-            archived.status,
-            String::from_utf8_lossy(&archived.stderr).trim()
-        ));
-    }
-    let unpacked = unpacked.map_err(|e| format!("tar could not be run: {e}"))?;
-    if !unpacked.status.success() {
-        return Err(format!(
-            "unpacking the slice into {} failed ({}): {}",
-            dir.display(),
-            unpacked.status,
-            String::from_utf8_lossy(&unpacked.stderr).trim()
-        ));
-    }
-    for (root, _) in &slice.roots {
-        if !dir.join(root).is_dir() {
-            return Err(format!(
-                "the exported slice has no directory {root} under {}",
-                dir.display()
-            ));
+    let oids: Vec<String> = files.iter().map(|(_, blob)| blob.oid.clone()).collect();
+    let writer = std::thread::spawn(move || -> std::io::Result<()> {
+        for oid in oids {
+            writeln!(requests, "{oid}")?;
         }
+        Ok(())
+    });
+    let mut answers = std::io::BufReader::new(answers);
+    let written = (|| -> Result<(), String> {
+        for (at, blob) in &files {
+            let mut header = String::new();
+            answers
+                .read_line(&mut header)
+                .map_err(|e| format!("reading git cat-file's answer for {}: {e}", blob.oid))?;
+            let fields: Vec<&str> = header.trim_end().split(' ').collect();
+            let size = match fields.as_slice() {
+                [oid, "blob", size] if *oid == blob.oid => size
+                    .parse::<usize>()
+                    .map_err(|_| format!("git cat-file answered {header:?} for {}", blob.oid))?,
+                _ => {
+                    return Err(format!(
+                        "git cat-file answered {:?} for the blob {} of {}",
+                        header.trim_end(),
+                        blob.oid,
+                        at.display()
+                    ))
+                }
+            };
+            let mut bytes = vec![0u8; size + 1];
+            answers
+                .read_exact(&mut bytes)
+                .map_err(|e| format!("reading the blob {} of {}: {e}", blob.oid, at.display()))?;
+            if bytes.pop() != Some(b'\n') {
+                return Err(format!(
+                    "git cat-file's answer for {} did not end its record",
+                    blob.oid
+                ));
+            }
+            if let Some(parent) = at.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("creating {}: {e}", parent.display()))?;
+            }
+            match blob.mode.as_str() {
+                "100644" | "100755" => {
+                    std::fs::write(at, &bytes)
+                        .map_err(|e| format!("writing {}: {e}", at.display()))?;
+                    if blob.mode == "100755" {
+                        use std::os::unix::fs::PermissionsExt;
+                        std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755))
+                            .map_err(|e| format!("setting the mode of {}: {e}", at.display()))?;
+                    }
+                }
+                "120000" => {
+                    let target = String::from_utf8(bytes)
+                        .map_err(|_| format!("the link target of {} is not UTF-8", at.display()))?;
+                    std::os::unix::fs::symlink(&target, at)
+                        .map_err(|e| format!("linking {}: {e}", at.display()))?;
+                }
+                other => {
+                    return Err(format!(
+                        "{} has the mode {other}, which names no file this export writes",
+                        at.display()
+                    ))
+                }
+            }
+        }
+        Ok(())
+    })();
+    if written.is_err() {
+        let _ = batch.kill();
+    }
+    let requested = writer
+        .join()
+        .map_err(|_| "the git cat-file request writer panicked".to_string())?;
+    let finished = batch
+        .wait_with_output()
+        .map_err(|e| format!("git cat-file could not be waited on: {e}"))?;
+    written?;
+    requested.map_err(|e| format!("writing requests to git cat-file: {e}"))?;
+    if !finished.status.success() {
+        return Err(format!(
+            "git cat-file failed ({}): {}",
+            finished.status,
+            String::from_utf8_lossy(&finished.stderr).trim()
+        ));
     }
     Ok(())
 }
@@ -1823,6 +1943,38 @@ mod binary_slice_tests {
         );
         remove_exported_slice(&exported);
         assert!(!exported.exists(), "the export is removed");
+    }
+
+    /// THE EXPORT IS THE TREE OBJECTS' BYTES, WHATEVER THE CHECKOUT'S ATTRIBUTES SAY. A rule in the
+    /// reading checkout's `.git/info/attributes` moves no object id, so it moves neither the key nor
+    /// the export: an `export-ignore`d entry is still exported, and an end-of-line conversion rewrites
+    /// nothing. The red: `git archive` honours both while archiving any tree, so it drops the entry
+    /// and the warm hit and the cold resolve under one key would read different sources.
+    #[test]
+    fn a_checkout_attribute_neither_drops_nor_rewrites_an_exported_file() {
+        let (r, c) = two_root_repo("export-attributes");
+        let info = r.0.join(".git").join("info");
+        std::fs::create_dir_all(&info).expect("info");
+        std::fs::write(
+            info.join("attributes"),
+            "dag/probe/entry.dag export-ignore\n*.dag text eol=crlf\n",
+        )
+        .expect("attributes");
+        let slice =
+            observe_binary_source_slice(&r.0, BinarySourceRevision::Commit { commit: c }, &roots())
+                .expect("slice");
+        let exported = export_binary_source_slice(&r.0, &slice).expect("exported");
+        assert_eq!(
+            std::fs::read(exported.join("dag/probe/entry.dag")).ok(),
+            Some(b"module probe.entry\nfn main() -> Int { 1 }\n".to_vec()),
+            "the export-ignored entry is exported, byte for byte"
+        );
+        assert_eq!(
+            std::fs::read(exported.join("src/v2/std/x.dag")).ok(),
+            Some(b"module v2.std.x\nfn x() -> Int { 2 }\n".to_vec()),
+            "no end-of-line conversion is applied"
+        );
+        remove_exported_slice(&exported);
     }
 
     /// THE CLOSURE AXIS MOVES WITH A ROOT'S TREE AND WITH NOTHING ELSE: a commit that changes a file
