@@ -14518,15 +14518,17 @@ pub fn resolved_program_store_beside_running_binary(
 /// interpreter-blocking diagnostic in the settled graph, so no second gate follows it.
 #[allow(clippy::type_complexity)]
 pub fn load_entry_for_functions(
-    source_roots: &[String],
-    entry_file: &str,
+    session: &EntrySession<'_>,
+    entry: ProgramEntry<'_>,
     functions: &[impl AsRef<str>],
     execution_mode: v1_interpreter::ExecutionMode,
     resolved_program_store_root: Option<&std::path::Path>,
+    fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> Result<
     (
         Rc<v1_compiler_compile::ResolvedGraph>,
         v1_interpreter::InterpContext,
+        crate::v1_rt::Hash,
     ),
     LoadEntryRefusal,
 > {
@@ -14536,10 +14538,11 @@ pub fn load_entry_for_functions(
     // entry or root in another tree otherwise reached the module-graph keying panic. For
     // `gunbc run` the root half is already decided by the bind and answers `None` here.
     let workspace = process_workspace_root();
+    let source_roots = session.source_roots;
     if let Some(refusal) = source_roots
         .iter()
         .find_map(|root| absolute_argument_outside_workspace(&workspace, "--source-root", root))
-        .or_else(|| absolute_argument_outside_workspace(&workspace, "--entry", entry_file))
+        .or_else(|| absolute_argument_outside_workspace(&workspace, "--entry", entry.spelling()))
     {
         return Err(LoadEntryRefusal::Resolve(
             EntryResolveRefusal::ResolveInfrastructure { message: refusal },
@@ -14549,14 +14552,8 @@ pub fn load_entry_for_functions(
         .iter()
         .map(|function| function.as_ref().to_owned())
         .collect();
-    let session = EntrySession::per_entry(source_roots);
     let load_started = std::time::Instant::now();
-    let loaded = match load_program(
-        &session,
-        ProgramEntry::Path(entry_file),
-        &requested,
-        resolved_program_store_root,
-    ) {
+    let loaded = match load_program(session, entry, &requested, resolved_program_store_root) {
         Ok(loaded) => loaded,
         Err(refusal @ LoadEntryRefusal::Resolve(_)) => {
             report_pre_entry_phases(load_started.elapsed(), source_roots, None);
@@ -14564,7 +14561,9 @@ pub fn load_entry_for_functions(
         }
         Err(refusal) => return Err(refusal),
     };
-    Ok(enter_loaded_program(loaded, source_roots, execution_mode))
+    let subject = loaded.subject;
+    let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode);
+    Ok((graph, ctx, subject))
 }
 
 /// Hand a loaded program to the evaluator and print its pre-entry receipt: the reuse phases for a
@@ -14579,10 +14578,11 @@ fn enter_loaded_program(
     v1_interpreter::InterpContext,
 ) {
     let started = std::time::Instant::now();
-    let ctx = make_eval_context(
-        loaded.graph.as_ref(),
+    let ctx = make_eval_context_with_fixture_store(
+        &loaded.graph,
         loaded.source_indices.clone(),
         execution_mode,
+        fixture_store,
     );
     match loaded.route {
         LoadRoute::Stored { lookup } => report_reuse_pre_entry_phases(
@@ -14600,14 +14600,14 @@ fn enter_loaded_program(
 
 /// The demand-acquisition session a load resolves through: one a caller holds across several
 /// entries, or one built for a single entry when its program is not found in the store.
-pub(crate) struct EntrySession<'a> {
+pub struct EntrySession<'a> {
     source_roots: &'a [String],
     held: Option<&'a DemandAcquisition>,
     built: std::cell::OnceCell<DemandAcquisition>,
 }
 
 impl<'a> EntrySession<'a> {
-    pub(crate) fn per_entry(source_roots: &'a [String]) -> Self {
+    pub fn per_entry(source_roots: &'a [String]) -> Self {
         EntrySession {
             source_roots,
             held: None,
@@ -14649,7 +14649,7 @@ impl<'a> EntrySession<'a> {
 }
 
 /// The entry a load resolves: a path the caller names, or a source a selection already read.
-pub(crate) enum ProgramEntry<'a> {
+pub enum ProgramEntry<'a> {
     Path(&'a str),
     Read {
         module: &'a str,
@@ -17362,14 +17362,6 @@ struct WorkspaceRootRelativeEntry(&'static str);
 const FLOOR_DISCOVERY_PRODUCER_ENTRY: WorkspaceRootRelativeEntry =
     WorkspaceRootRelativeEntry("src/v2/workflow/floor_discovery_source_authority.dag");
 
-fn resolve_workspace_entry(
-    acquisition: &DemandAcquisition,
-    entry: WorkspaceRootRelativeEntry,
-) -> Result<demand_acquire::ResolvedEntry, EntryResolveRefusal> {
-    let anchored = process_workspace_root().join(entry.0);
-    acquisition.resolve_path(&anchored.to_string_lossy(), &FLOOR_DISCOVERY_FUNCTIONS)
-}
-
 fn parse_reads_live_tree_disposition(
     ctx: &v1_interpreter::InterpContext,
     val: &v1_interpreter::Value,
@@ -17713,22 +17705,35 @@ fn run_claims(
         .iter()
         .map(|(module, source)| (source.path.replace('\\', "/"), (module, source)))
         .collect();
+    let session = EntrySession::shared(acquisition);
     let rows = {
-        let discovery = resolve_workspace_entry(acquisition, FLOOR_DISCOVERY_PRODUCER_ENTRY)
-            .map_err(|e| {
-                format!(
-                    "floor discovery authority resolve: {}: {}",
-                    e.kind(),
-                    e.message()
-                )
-            })?;
-        let frame = make_eval_context(
-            &discovery.graph,
-            discovery.source_indices,
+        let anchored = process_workspace_root()
+            .join(FLOOR_DISCOVERY_PRODUCER_ENTRY.0)
+            .to_string_lossy()
+            .to_string();
+        let discovery = load_entry_for_functions(
+            &session,
+            ProgramEntry::Path(&anchored),
+            &FLOOR_DISCOVERY_FUNCTIONS,
             v1_interpreter::ExecutionMode::Wet,
-        );
-        floor_discovery_rows_over_sources(&frame, acquisition, selected.iter().map(|(_, sf)| sf))
-            .map_err(|refusal| refusal.rendered())?
+            None,
+            None,
+        )
+        .map_err(|refusal| {
+            let cause = match &refusal {
+                LoadEntryRefusal::Resolve(cause) => {
+                    format!("{}: {}", cause.kind(), cause.message())
+                }
+                other => other.to_string(),
+            };
+            format!("floor discovery authority resolve: {cause}")
+        })?;
+        floor_discovery_rows_over_sources(
+            &discovery.ctx,
+            acquisition,
+            selected.iter().map(|(_, sf)| sf),
+        )
+        .map_err(|refusal| refusal.rendered())?
     };
     let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> = Vec::new();
     // THE ONE FOLD IS THE SINGLE AUTHORITY OVER IDENTITY UNIQUENESS -- the producer does NOT dedup.
@@ -17754,7 +17759,6 @@ fn run_claims(
             _ => groups.push((module, source, vec![row.function])),
         }
     }
-    let session = EntrySession::shared(acquisition);
     let mut members = Vec::new();
     for (module_path, entry_source, functions) in groups {
         // Resolve this entry's reference closure ONCE, with the refusal kept TYPED. A resolve
@@ -17767,14 +17771,16 @@ fn run_claims(
         // `outcome=`). A resolve finding is not a claim that evaluated and did not hold. Only a source
         // that cannot be enumerated AT ALL still refuses the whole route (above) -- never an unobserved
         // row for a claim we cannot name.
-        let loaded = load_program(
+        let loaded = load_entry_for_functions(
             &session,
             ProgramEntry::Read {
                 module: module_path,
                 source: entry_source,
             },
             &functions,
+            execution_mode,
             resolved_program_store_root,
+            fixture_store.clone(),
         );
         match loaded {
             Err(refusal) => {
@@ -17796,21 +17802,9 @@ fn run_claims(
                     });
                 }
             }
-            Ok(loaded) => {
-                // THE ONE EXECUTION MODE THE BATCH ASKED FOR. The hard-coded Hermetic here was the
-                // route's whole story: it could not run a wet or recorded claim, which is why
-                // `claim_batch` had to exist for those. The mode now arrives from the invocation
-                // through `cli_run::execution_mode_for` (whose default for a claim is still Hermetic,
-                // so an unspelled batch behaves exactly as before); a mode this route could not honour
-                // is refused at admission and never reaches here.
-                let ctx = make_eval_context_with_fixture_store(
-                    &loaded.graph,
-                    loaded.source_indices,
-                    execution_mode,
-                    fixture_store.clone(),
-                );
+            Ok((_, ctx, subject)) => {
                 for function in functions {
-                    let (outcome, receipt) = run_claim_measured(&ctx, &loaded.subject, &function);
+                    let (outcome, receipt) = run_claim_measured(&ctx, &subject, &function);
                     members.push(ClaimRouteMember {
                         module_path: module_path.clone(),
                         function,

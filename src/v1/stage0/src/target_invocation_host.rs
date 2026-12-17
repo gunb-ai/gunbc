@@ -640,13 +640,14 @@ fn run_cli_wire_census(
     }
     let roots = cli_run::default_source_roots();
     let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        entry,
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(entry),
         &[function],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
+        None,
     ) {
-        Ok(loaded) => loaded,
+        Ok(loaded) => (loaded.graph, loaded.ctx),
         Err(cause) => {
             return InvocationOutcome {
                 termination: Termination::SubjectUnreached,
@@ -938,13 +939,14 @@ fn native_claim_child_deadline_from_binding(
     const DEADLINE: &str = "native_claim_child_deadline_count";
     let roots = cli_run::default_source_roots();
     let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(READER),
         &[DEADLINE],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
+        None,
     ) {
-        Ok(resolved) => resolved,
+        Ok(resolved) => (resolved.graph, resolved.ctx),
         Err(cause) => {
             return Err(ungrounded(format!("resolve failed for {READER}: {cause}")));
         }
@@ -1022,13 +1024,14 @@ fn run_cardinality_realization() -> InvocationOutcome {
     const STANDING: &str = "cardinality_realization_standing";
     let roots = v2_native_cli_source_roots();
     let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(READER),
         &[PLAN, STANDING],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
+        None,
     ) {
-        Ok(resolved) => resolved,
+        Ok(resolved) => (resolved.graph, resolved.ctx),
         Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
     };
     let plan_value = match crate::v1_interpreter::run_in_context_with_args(&ctx, PLAN, &[]) {
@@ -1317,13 +1320,14 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
     const STANDING: &str = "native_claim_program_standing";
     let roots = cli_run::default_source_roots();
     let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(READER),
         &[STANDING],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
+        None,
     ) {
-        Ok(resolved) => resolved,
+        Ok(resolved) => (resolved.graph, resolved.ctx),
         Err(cause) => {
             return InvocationOutcome {
                 termination: Termination::SubjectUnreached,
@@ -1415,8 +1419,8 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
     const UNIX_SOCKET: &str = "native_serve_probe_runs_unix_socket";
     let roots = cli_run::default_source_roots();
     let (_, ctx) = cli_run::load_entry_for_functions(
-        &roots,
-        BINDINGS,
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(BINDINGS),
         &[
             READER,
             DECLARED,
@@ -1427,7 +1431,9 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
         ],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
+        None,
     )
+    .map(|loaded| (loaded.graph, loaded.ctx))
     .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
     let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
         crate::v1_interpreter::run_in_context_with_args(
@@ -1520,12 +1526,14 @@ fn read_interpreted_serve_binding(entry: &str) -> Result<(String, u64), String> 
     const DEADLINE: &str = "interpreted_serve_probe_admit_deadline_ms_for_entry";
     let roots = cli_run::default_source_roots();
     let (_, ctx) = cli_run::load_entry_for_functions(
-        &roots,
-        BINDINGS,
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(BINDINGS),
         &[READER, DEADLINE],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
+        None,
     )
+    .map(|loaded| (loaded.graph, loaded.ctx))
     .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
     let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
         crate::v1_interpreter::run_in_context_with_args(
@@ -1649,8 +1657,8 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     const REPORT: &str = "interpreted_serve_parity_report";
     let roots = cli_run::default_source_roots();
     let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(READER),
         &[
             ADMIT,
             HANDLER,
@@ -1677,8 +1685,9 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         ],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
+        None,
     ) {
-        Ok(resolved) => resolved,
+        Ok(resolved) => (resolved.graph, resolved.ctx),
         Err(cause) => {
             return InvocationOutcome {
                 termination: Termination::SubjectUnreached,
@@ -2377,18 +2386,19 @@ fn run_interpreted_serve_parity_witness(
     let READER: &str = reader.as_str();
     let roots = cli_run::default_source_roots();
     let (_, wctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        WITNESS,
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(WITNESS),
         &[CANNED, EXPECT, NOTE],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
+        None,
     ) {
-        Ok(resolved) => resolved,
+        Ok(resolved) => (resolved.graph, resolved.ctx),
         Err(cause) => return unreached(format!("resolve failed for {WITNESS}: {cause}")),
     };
     let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(READER),
         &[
             "interpreted_serve_probe_requests_for_entry",
             "interpreted_serve_probe_fresh_receipt_lines",
@@ -2413,8 +2423,9 @@ fn run_interpreted_serve_parity_witness(
         ],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
+        None,
     ) {
-        Ok(resolved) => resolved,
+        Ok(resolved) => (resolved.graph, resolved.ctx),
         Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
     };
     let ask_witness = |function: &str, extra: Vec<(&str, crate::v1_interpreter::Value)>| {
@@ -3448,13 +3459,14 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     }
     let roots = cli_run::default_source_roots();
     let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        READER,
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(READER),
         &requested,
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
+        None,
     ) {
-        Ok(resolved) => resolved,
+        Ok(resolved) => (resolved.graph, resolved.ctx),
         Err(cause) => {
             return InvocationOutcome {
                 termination: Termination::SubjectUnreached,
@@ -6066,13 +6078,14 @@ fn typed_graph_exclusive_bytes_over(
     const REPORT: &str = "typed_graph_exclusive_report";
     let roots = vec!["dag".to_string(), "src/v2".to_string()];
     let (_, ctx) = match cli_run::load_entry_for_functions(
-        &roots,
-        ENTRY,
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(ENTRY),
         &[REPORT],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
+        None,
     ) {
-        Ok(resolved) => resolved,
+        Ok(resolved) => (resolved.graph, resolved.ctx),
         Err(cause) => {
             return InvocationOutcome {
                 termination: Termination::SubjectUnreached,
@@ -7659,12 +7672,14 @@ mod registry_rows_identity_tests {
         let reader = cli_run::workspace_root().join("dag/gunbc/instrument_targets.dag");
         let roots = cli_run::default_source_roots();
         let (_, ctx) = cli_run::load_entry_for_functions(
-            &roots,
-            reader.to_str().expect("utf8 path"),
+            &cli_run::EntrySession::per_entry(&roots),
+            cli_run::ProgramEntry::Path(reader.to_str().expect("utf8 path")),
             &["instrument_bindings".to_string()],
             crate::v1_interpreter::ExecutionMode::Wet,
             None,
+            None,
         )
+        .map(|loaded| (loaded.graph, loaded.ctx))
         .expect("resolve instrument_bindings");
         let value =
             crate::v1_interpreter::run_in_context_with_args(&ctx, "instrument_bindings", &[])
