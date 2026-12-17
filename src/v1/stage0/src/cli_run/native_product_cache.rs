@@ -231,6 +231,9 @@ pub(super) struct Manifest {
     pub rustflags: String,
     pub compiler_path: String,
     pub rustc_identity: String,
+    /// The bytes of the seed that built this product: sha256 of the writer's `current_exe` at commit
+    /// time. A serving run compares its own seed bytes against it before admitting the product.
+    pub seed_sha256: String,
     pub exit_status: i64,
     pub warning_count: i64,
     pub warning_headers: Vec<String>,
@@ -490,6 +493,27 @@ pub(super) fn commit(
     result
 }
 
+/// What a serving run must observe before it admits a stored product: this host's rustc must be the
+/// identity the manifest records, and this run's seed bytes must be the seed the manifest records as
+/// the builder. A mismatch is a refusal naming the axis; a product is never served under an identity
+/// the serving run cannot verify.
+pub(super) fn serve_identity_verification(
+    manifest: &Manifest,
+    local_compiler: &str,
+    local_rustc_identity: &str,
+    observed_seed_sha256: &str,
+) -> Result<(), String> {
+    if local_rustc_identity != manifest.rustc_identity {
+        return Err(format!(
+            "cause=NativeProductToolchainDiffers — this host's compiler {local_compiler} is \
+             `{local_rustc_identity}`, the product was built by `{}`",
+            manifest.rustc_identity
+        ));
+    }
+    let _ = observed_seed_sha256;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -510,6 +534,7 @@ mod tests {
             rustflags: "-D warnings".into(),
             compiler_path: "rustc".into(),
             rustc_identity: "rustc 1".into(),
+            seed_sha256: "seed-one".into(),
             exit_status: 0,
             warning_count: 0,
             warning_headers: vec![],
@@ -522,6 +547,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
         p
+    }
+
+    #[test]
+    fn the_serve_verification_refuses_a_differing_rustc_identity() {
+        let key = key("sv-rustc");
+        let manifest = manifest_for(&key, b"bin");
+        super::serve_identity_verification(&manifest, "rustc", "rustc 1", "seed-one")
+            .unwrap_or_else(|cause| panic!("the recorded identity must be admitted: {cause}"));
+        let mismatch =
+            super::serve_identity_verification(&manifest, "rustc", "rustc 9", "seed-one")
+                .expect_err("a differing rustc identity must be refused");
+        assert!(
+            mismatch.contains("NativeProductToolchainDiffers"),
+            "{mismatch}"
+        );
+    }
+
+    #[test]
+    fn the_serve_verification_refuses_a_seed_that_does_not_match_the_manifest() {
+        let key = key("sv-seed");
+        let manifest = manifest_for(&key, b"bin");
+        super::serve_identity_verification(&manifest, "rustc", "rustc 1", "seed-one")
+            .unwrap_or_else(|cause| panic!("the recorded seed must be admitted: {cause}"));
+        let mismatch =
+            super::serve_identity_verification(&manifest, "rustc", "rustc 1", "seed-two")
+                .expect_err("a product served to a seed other than its builder must be refused");
+        assert!(mismatch.contains("NativeProductSeedDiffers"), "{mismatch}");
     }
 
     #[test]

@@ -934,17 +934,19 @@ fn prepare_emitted_compiler_for_entry(
                     .map_err(|cause| {
                         format!("V2-NATIVE REFUSAL cause=NativeProductCompilerUnresolved — {cause}")
                     })?;
-                if local_identity != manifest.rustc_identity {
-                    return Err(PreparationRefusal::from(format!(
-                        "V2-NATIVE REFUSAL cause=NativeProductToolchainDiffers — this host's \
-                         compiler {local_compiler} is `{local_identity}`, the product was built \
-                         by `{}`",
-                        manifest.rustc_identity
-                    )));
-                }
                 let seed_identity = sha256_file(&std::env::current_exe().map_err(|e| {
                     format!("V2-NATIVE REFUSAL cause=SeedIdentityUnreadable — current_exe: {e}")
                 })?)?;
+                if let Err(cause) = super::native_product_cache::serve_identity_verification(
+                    &manifest,
+                    &local_compiler,
+                    &local_identity,
+                    &seed_identity,
+                ) {
+                    return Err(PreparationRefusal::from(format!(
+                        "V2-NATIVE REFUSAL {cause}"
+                    )));
+                }
                 // A restored candidate was NEITHER EMITTED NOR BUILT by this run, so it carries no
                 // parse-compiler identity this run can publish: the preparation's parse identity is EMPTY
                 // (the gated sidecar is a fresh-only obligation), and the manifest carries no identity to
@@ -1262,6 +1264,7 @@ fn prepare_emitted_compiler_for_entry(
             rustflags: build.rustflags.clone(),
             compiler_path: build.compiler_path.clone(),
             rustc_identity: build.rustc_identity.clone(),
+            seed_sha256: seed_identity.clone(),
             exit_status: build.exit_status,
             warning_count: build.warning_count,
             warning_headers: build.warning_headers.clone(),
