@@ -6,8 +6,17 @@ import gunbc.roadmap.roadmap_authority {
   RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
   RoadmapAcceptanceReceiptsProjection, RoadmapAcceptanceReceiptsProjected,
   RoadmapAcceptanceReceiptsProjectionRefused,
-  nid, roadmap_node, carrier, ticket, declared_roadmap_nodes,
+  nid, roadmap_node, carrier, ticket, declared_roadmap_nodes, authored_merged_prs,
 }
+import gunbc.roadmap.roadmap_spawner { doc_all_nodes, doc_all_edges }
+import gunbc.roadmap.roadmap_page {
+  RowObservations, issue_detail_nodes, issue_detail_not_found_page,
+  issue_detail_page_launch, issue_detail_hierarchy_for, issue_current_row_standing,
+  issue_chain_head_id, observed_row_view, page_launch_context,
+}
+import gunbc.roadmap.roadmap_presentation { row_graph, observation_impact_view }
+import gunbc.roadmap.roadmap_launch_admission { LaunchHostStanding }
+import extdeps.languages.html { try_serialize_html_source, EmitOk, EmitRejected }
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
 import gunbc.roadmap.roadmap_model {
   RoadmapNode, RoadmapNodeId, RoadmapAcceptanceReceipt, node_criteria_digest,
@@ -362,5 +371,62 @@ fn operator_active_node() -> RoadmapNode {
 fn plan_active_operator() -> RoadmapAuthorityProjection {
   RoadmapAuthorityProjected {
     doc: doc_carrying(rn: operator_active_node()), accepted: [], withheld: [], receipt_mismatched: [],
+  }
+}
+
+
+fn rail_body(html: String) -> String {
+  match (html.split("issue-rail")).first() {
+    Absent => ""
+    Present { value: head_tail } =>
+      match (head_tail.split("</aside>")).first() {
+        Absent => ""
+        Present { value: segment } => segment
+      }
+  }
+}
+
+
+fn detail_launch_html(
+  proj: RoadmapAuthorityProjection, node_id: String,
+  events: List<RoadmapEventEnvelope>, standings: RoadmapStandings,
+  launch: LaunchHostStanding, standing: RoadmapIssueAcceptanceStanding) -> String {
+  let node = match proj {
+    RoadmapAuthorityProjectionRefused { detail: _ } =>
+      issue_detail_not_found_page(node_id: node_id, viewer: "")
+    RoadmapAuthorityProjected { doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
+      let nodes = doc_all_nodes(doc: doc)
+      let edges = doc_all_edges(doc: doc)
+      let ctx = page_launch_context(
+        doc: doc, merged: authored_merged_prs(), launch: launch,
+        accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
+      let observation = observation_impact_view(workflow_refused: none)
+      let obs = RowObservations {
+        graph: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
+        merged: authored_merged_prs(), attempts: [], attempts_refused: none,
+        standings: standings, launch: ctx, stale_nodes: [], profiles: [] }
+      match (filter(issue_detail_nodes(proj: proj), n => (n.node as String) == node_id)).first() {
+        Absent => issue_detail_not_found_page(node_id: node_id, viewer: "")
+        Present { value: rn } =>
+          issue_detail_page_launch(
+            view: observed_row_view(rn: rn, obs: obs,
+              admitted: issue_current_row_standing(standing: standing, events: events)),
+            hierarchy: issue_detail_hierarchy_for(
+              rn: rn, plan: nodes, declared: declared_roadmap_nodes(), edges: edges,
+              obs: obs, accepted: accepted, withheld: withheld),
+            observation: observation,
+            attempts: [],
+            events: events,
+            viewer: "",
+            recents: [],
+            expected_revision: issue_chain_head_id(envs: events),
+            profiles: [],
+            standing: standing,
+            admitted: issue_current_row_standing(standing: standing, events: events))
+      }
+  }
+  match try_serialize_html_source(node: node) {
+    EmitOk { html: out } => out
+    EmitRejected { reason: _ } => ""
   }
 }
