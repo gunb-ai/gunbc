@@ -1,7 +1,10 @@
 module v2.test.claim.execution.rust_emit_host_call_equals_eval
 
 
-import std.types { List, Map }
+import std.types {
+  List,
+  Map
+}
 import v2.compiler.emit_host {
   emit_host_octets_byte_string,
   run_test_claim_emit_vs_eval
@@ -16,7 +19,7 @@ import v2.compiler.eval {
   eval_test_claim_subject,
   inputs_root_only
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
+import v2.compiler.infer { InferredFacts }
 import v2.extdeps.languages.rust { rust_emit_host_runtime_primitive_type_node }
 import v2.extdeps.languages.rust_fixtures { rust_call_target_model_staging }
 import v2.test.claim.emit.rust_call_emit {
@@ -46,8 +49,13 @@ import v2.std.diagnostic {
   node_locus,
   outcome_accepted
 }
-import v2.std.node { Node, Symbol }
-import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual,
+import v2.std.node {
+  Node,
+  Symbol
+}
+import v2.std.runtime {
+  runtime_value_equality,
+  RuntimeValuesEqual,
   BindInterpreter,
   BranchInterpreter,
   ControlTransfer,
@@ -64,7 +72,10 @@ import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual,
   MatchInterpreter,
   runtime_reject_match_arm
 }
-import v2.std.verdict { verdict_establishes_divergence, verdict_establishes_equivalence }
+import v2.std.verdict {
+  verdict_establishes_divergence,
+  verdict_establishes_equivalence
+}
 import v2.std.verification {
   EqualsClaim,
   Integration,
@@ -74,8 +85,14 @@ import v2.std.verification {
   Tier3,
   manual_claim_anchor
 }
-import v2.std.witness { Holds, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.witness {
+  Holds,
+  Witness
+}
+import std.live_tree {
+  LiveTreeDisposition,
+  SubstrateInputsOnly
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -212,11 +229,8 @@ fn emit_call_eval_composed_facts(key: Node) -> Optional<InferredFacts> {
   }
 }
 
-fn emit_call_eval_producer_program() -> InferredTree {
-  InferredTree {
-    root: rust_call_helper_arrow(),
-    facts: PartialFunction { lookup: emit_call_eval_composed_facts }
-  }
+fn emit_call_eval_producer_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: rust_call_helper_arrow())
 }
 
 fn emit_call_eval_claim(rhs_result_node: Node) -> TestClaim {

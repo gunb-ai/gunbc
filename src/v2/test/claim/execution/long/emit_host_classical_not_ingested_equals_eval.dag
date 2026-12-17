@@ -127,7 +127,7 @@ fn ingested_arrow_from_source(source: String) -> Outcome<ResolvedTree> {
     }
   )
 }
-fn ingested_canonical_inferred_tree_from_arrow(arrow: Outcome<ResolvedTree>) -> Outcome<InferredTree> {
+fn ingested_canonical_checked_program_from_arrow(arrow: Outcome<ResolvedTree>) -> Outcome<CheckedProgram> {
   bind_outcome(
     o: arrow,
     f: fn(a) {
@@ -136,73 +136,9 @@ fn ingested_canonical_inferred_tree_from_arrow(arrow: Outcome<ResolvedTree>) -> 
   )
 }
 
-fn ingested_staging_inferred_tree_from_arrow(arrow: Outcome<ResolvedTree>) -> Outcome<InferredTree> {
-  bind_outcome(
-    o: arrow,
-    f: fn(a) {
-      bind_outcome(
-        o: infer_and_discharge(tree: a),
-        f: fn(inferred) {
-          outcome_accepted(
-            value: InferredTree {
-              root: inferred.root,
-              facts: PartialFunction {
-                lookup: fn(key) {
-                  ingested_classical_not_staging_facts_lookup(canonical: inferred, key: key)
-                }
-              }
-            }
-          )
-        }
-      )
-    }
-  )
-}
 
-fn ingested_staging_inferred_tree_from_source(source: String) -> Outcome<InferredTree> {
-  ingested_staging_inferred_tree_from_arrow(arrow: ingested_arrow_from_source(source: source))
-}
 
-fn ingested_emit_shape_frontier_tree_from_arrow(arrow: Outcome<ResolvedTree>) -> Outcome<InferredTree> {
-  bind_outcome(
-    o: arrow,
-    f: fn(arrow) {
-      outcome_accepted(
-        value: InferredTree {
-          root: arrow.root,
-          facts: PartialFunction {
-            lookup: fn(_key) {
-              Absent
-            }
-          }
-        }
-      )
-    }
-  )
-}
 
-fn ingested_wet_emit_eval_composed_tree_from_source(source: String) -> Outcome<InferredTree> {
-  bind_outcome(
-    o: ingested_arrow_from_source(source: source),
-    f: fn(arrow) {
-      bind_outcome(
-        o: infer_and_discharge(tree: arrow),
-        f: fn(inferred) {
-          outcome_accepted(
-            value: InferredTree {
-              root: inferred.root,
-              facts: PartialFunction {
-                lookup: fn(key) {
-                  Present { value: ingested_classical_not_composed_facts(key: key) }
-                }
-              }
-            }
-          )
-        }
-      )
-    }
-  )
-}
 
 fn ingested_classical_not_arrow_with_body() -> Outcome<ResolvedTree> {
   ingested_arrow_from_source(source: ingested_classical_not_source)
@@ -212,8 +148,13 @@ fn ingested_classical_not_swapped_arrow_with_body() -> Outcome<ResolvedTree> {
   ingested_arrow_from_source(source: ingested_classical_not_swapped_source)
 }
 
-fn ingested_inferred_tree_from_source(source: String) -> Outcome<InferredTree> {
-  ingested_staging_inferred_tree_from_source(source: source)
+fn ingested_checked_program_from_source(source: String) -> Outcome<CheckedProgram> {
+  bind_outcome(
+    o: ingested_arrow_from_source(source: source),
+    f: fn(arrow) {
+      infer_and_discharge(tree: arrow)
+    }
+  )
 }
 
 fn ingested_classical_not_eval_subgraph_canonical() -> Node {
@@ -253,22 +194,7 @@ fn ingested_arrow_has_match_body(arrow: Outcome<ResolvedTree>) -> Bool {
   }
 }
 
-fn ingested_classical_not_generic_facts(node: Node) -> InferredFacts {
-  claim_inferred_facts_from_nodes(
-    resolved: node,
-    algebra: rust_emit_host_runtime_primitive_type_node(),
-    descent: Holds {
-      value: v2.std.cardinality.LexicographicDescent {
-        non_increasing: [],
-        strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^ingested_classical_not_generic_descent }
-      }
-    }
-  )
-}
 
-fn ingested_classical_not_composed_facts(key: Node) -> InferredFacts {
-  ingested_classical_not_generic_facts(node: key)
-}
 
 fn ingested_classical_not_octet_value(n: Int) -> RuntimeValue {
   RuntimePrimitive {
@@ -427,18 +353,18 @@ fn ingested_classical_not_claim(rhs_result_node: Node) -> TestClaim {
   }
 }
 
-fn ingested_classical_not_subject(tree: InferredTree, subgraph: Node) -> TestClaimEvalSubject<Node> {
+fn ingested_classical_not_subject(program: CheckedProgram, subgraph: Node) -> TestClaimEvalSubject<Node> {
   eval_test_claim_subject(
     claim: ingested_classical_not_claim(rhs_result_node: subgraph),
     context: ingested_classical_not_context(),
-    tree: tree,
+    admitted: outcome_accepted(value: program),
     evaluator_pin: ^ingested_classical_not_evaluator_pin
   )
 }
 
-fn ingested_classical_not_run(tree: InferredTree, subgraph: Node) -> TestClaimRun<Node, RuntimeValue> {
+fn ingested_classical_not_run(program: CheckedProgram, subgraph: Node) -> TestClaimRun<Node, RuntimeValue> {
   run_test_claim_emit_vs_eval(
-    subject: ingested_classical_not_subject(tree: tree, subgraph: subgraph),
+    subject: ingested_classical_not_subject(program: program, subgraph: subgraph),
     target: rust_classical_not_ingested_target_model_staging()
   )
 }
@@ -452,10 +378,10 @@ fn ingested_classical_not_verdict_is_semantic_mismatch(run: TestClaimRun<Node, R
 }
 
 test fn ingested_classical_not_eval_subgraph_canonical_octet_zero_holds() -> Bool {
-  match ingested_inferred_tree_from_source(source: ingested_classical_not_source) {
-    Accepted { value: tree, diagnostics: _ } =>
+  match ingested_checked_program_from_source(source: ingested_classical_not_source) {
+    Accepted { value: program, diagnostics: _ } =>
       match eval(
-        tree: tree,
+        program: program,
         interpretation: ingested_classical_not_interpretation(),
         inputs: inputs_root_only(root: ingested_classical_not_eval_subgraph_canonical())
       ) {
@@ -468,9 +394,9 @@ test fn ingested_classical_not_eval_subgraph_canonical_octet_zero_holds() -> Boo
 }
 
 test fn ingested_classical_not_emit_octet_bridge_shape_holds() -> Bool {
-  match ingested_emit_shape_frontier_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
-    Accepted { value: tree, diagnostics: _ } =>
-      match emit(program: tree, target: rust_classical_not_ingested_target_model_staging()) {
+  match ingested_canonical_checked_program_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
+    Accepted { value: program, diagnostics: _ } =>
+      match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
           string_contains(s: source, pattern: "!= ")
             && string_contains(s: source, pattern: "true => 0")
@@ -482,9 +408,9 @@ test fn ingested_classical_not_emit_octet_bridge_shape_holds() -> Bool {
 }
 
 test fn ingested_classical_not_emit_source_arm_shape_holds() -> Bool {
-  match ingested_emit_shape_frontier_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
-    Accepted { value: tree, diagnostics: _ } =>
-      match emit(program: tree, target: rust_classical_not_ingested_target_model_staging()) {
+  match ingested_canonical_checked_program_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
+    Accepted { value: program, diagnostics: _ } =>
+      match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
           string_contains(s: source, pattern: "pub fn classical_not(x")
             || string_contains(s: source, pattern: "fn classical_not(x")
@@ -495,7 +421,7 @@ test fn ingested_classical_not_emit_source_arm_shape_holds() -> Bool {
 }
 
 test fn ingested_classical_not_canonical_emit_accepts_holds() -> Bool {
-  match ingested_canonical_inferred_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
+  match ingested_canonical_checked_program_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
     Accepted { value: program, diagnostics: _ } =>
       match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
@@ -525,7 +451,7 @@ test fn ingested_classical_not_arrow_has_match_rejected_producer_refuses_holds()
 }
 
 fn ingested_classical_not_staging_emit_accepts_arrow(arrow: Outcome<ResolvedTree>) -> Bool {
-  match ingested_staging_inferred_tree_from_arrow(arrow: arrow) {
+  match ingested_canonical_checked_program_from_arrow(arrow: arrow) {
     Accepted { value: program, diagnostics: _ } =>
       match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: Medium { carried: emitted, fidelity: _ }, diagnostics: _ } =>
@@ -546,11 +472,11 @@ test fn ingested_classical_not_staging_swapped_emit_accepts_holds() -> Bool {
 }
 
 test fn emit_host_classical_not_ingested_equals_eval_holds() -> Bool {
-  match ingested_wet_emit_eval_composed_tree_from_source(source: ingested_classical_not_source) {
-    Accepted { value: tree, diagnostics: _ } =>
+  match ingested_checked_program_from_source(source: ingested_classical_not_source) {
+    Accepted { value: program, diagnostics: _ } =>
       ingested_classical_not_verdict_is_pass(
         run: ingested_classical_not_run(
-          tree: tree,
+          program: program,
           subgraph: ingested_classical_not_eval_subgraph_canonical()
         )
       )
@@ -559,11 +485,11 @@ test fn emit_host_classical_not_ingested_equals_eval_holds() -> Bool {
 }
 
 test fn emit_host_classical_not_ingested_swapped_refuses_holds() -> Bool {
-  match ingested_wet_emit_eval_composed_tree_from_source(source: ingested_classical_not_swapped_source) {
-    Accepted { value: tree, diagnostics: _ } =>
+  match ingested_checked_program_from_source(source: ingested_classical_not_swapped_source) {
+    Accepted { value: program, diagnostics: _ } =>
       ingested_classical_not_verdict_is_semantic_mismatch(
         run: ingested_classical_not_run(
-          tree: tree,
+          program: program,
           subgraph: ingested_classical_not_eval_subgraph_canonical()
         )
       )
@@ -572,9 +498,9 @@ test fn emit_host_classical_not_ingested_swapped_refuses_holds() -> Bool {
 }
 
 test fn ingested_classical_not_emit_accepts_holds() -> Bool {
-  match ingested_emit_shape_frontier_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
-    Accepted { value: tree, diagnostics: _ } =>
-      match emit(program: tree, target: rust_classical_not_ingested_target_model_staging()) {
+  match ingested_canonical_checked_program_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
+    Accepted { value: program, diagnostics: _ } =>
+      match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: _, diagnostics: _ } => true
         Rejected { diagnostics: _ } => false
       }

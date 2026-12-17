@@ -1,7 +1,10 @@
 module v2.test.claim.execution.rust_record_construct_emit_host_equals_eval
 
 
-import std.types { List, Map }
+import std.types {
+  List,
+  Map
+}
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.compiler.emit_host {
   emit_host_octets_byte_string,
@@ -14,7 +17,7 @@ import v2.compiler.eval {
   eval_context_with_semantics,
   eval_test_claim_subject
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
+import v2.compiler.infer { InferredFacts }
 import v2.extdeps.languages.dag {
   dag_arrow_with_body_node,
   dag_pick_arrow_domain_conj_node,
@@ -28,7 +31,10 @@ import v2.extdeps.languages.rust_fixtures {
 }
 import extdeps.communication.medium { Medium }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
-import std.algebra { length, list_at_optional }
+import std.algebra {
+  length,
+  list_at_optional
+}
 import v2.std.cardinality { RankingComponent }
 
 import std.optional {
@@ -51,7 +57,8 @@ import v2.std.diagnostic {
   outcome_accepted,
   outcome_rejected
 }
-import v2.std.node { positional_child_target_nodes,
+import v2.std.node {
+  positional_child_target_nodes,
   Atom,
   ComputationNode,
   Conj,
@@ -79,7 +86,10 @@ import v2.std.runtime {
   TransformInterpreter,
   ValueInterpreter
 }
-import v2.std.verdict { verdict_establishes_divergence, verdict_establishes_equivalence }
+import v2.std.verdict {
+  verdict_establishes_divergence,
+  verdict_establishes_equivalence
+}
 import v2.std.verification {
   EqualsClaim,
   Integration,
@@ -89,8 +99,14 @@ import v2.std.verification {
   Tier3,
   manual_claim_anchor
 }
-import v2.std.witness { Holds, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.witness {
+  Holds,
+  Witness
+}
+import std.live_tree {
+  LiveTreeDisposition,
+  SubstrateInputsOnly
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -145,11 +161,8 @@ fn rust_rec_nine_eval_composed_facts(key: Node) -> Optional<InferredFacts> {
   optional_present(value: rust_rec_nine_eval_generic_facts(node: key))
 }
 
-fn rust_rec_nine_eval_admitted_program() -> InferredTree {
-  InferredTree {
-    root: rust_rec_nine_arrow_node(),
-    facts: PartialFunction { lookup: rust_rec_nine_eval_composed_facts }
-  }
+fn rust_rec_nine_eval_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: rust_rec_nine_arrow_node())
 }
 
 fn rust_rec_nine_eval_octet_value(n: Int) -> RuntimeValue {
@@ -368,7 +381,7 @@ fn rust_rec_nine_eval_verdict_is_semantic_mismatch(run: TestClaimRun<Node, Runti
 test fn rust_record_construct_emit_host_equals_eval_holds() -> Bool {
   rust_rec_nine_eval_verdict_is_pass(
     run: rust_rec_nine_eval_run(
-      admitted: rust_rec_nine_eval_admitted_program(),
+      admitted: rust_rec_nine_eval_program(),
       target: rust_rec_nine_target_model_staging()
     )
   )
@@ -377,7 +390,7 @@ test fn rust_record_construct_emit_host_equals_eval_holds() -> Bool {
 test fn rust_record_construct_emit_host_wrong_field_refuses_holds() -> Bool {
   rust_rec_nine_eval_verdict_is_semantic_mismatch(
     run: rust_rec_nine_eval_run(
-      admitted: rust_rec_nine_eval_admitted_program(),
+      admitted: rust_rec_nine_eval_program(),
       target: rust_rec_nine_wrong_field_target_model_staging()
     )
   )

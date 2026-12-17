@@ -27,7 +27,6 @@ import v2.extdeps.formats.sql_create_table_fold {
   sql_fold_tasks_two_col_table,
   sql_fold_column_list_uses_recursive_list_production_witness
 }
-import v2.compiler.emit { emit }
 import v2.compiler.target_serialize { target_serialize_source_from_model }
 import v2.std.compilers.target_model { TargetModel }
 import std.optional {
@@ -38,6 +37,9 @@ import std.optional {
   optional_absent
 }
 import v2.std.diagnostic {
+  import v2.test.lens_common.checked_program_fixture { checked_program_from_root,
+  emit_program
+}
   Accepted,
   Diagnostic,
   ExternalContractUnknown,
@@ -58,11 +60,7 @@ fn sql_fold_fold_serialize(
 ) -> Outcome<String> {
   match sql_fold_operation_emitted_witness(op: op) {
     Holds { value: emitted } =>
-      let tree = InferredTree {
-        root: emitted,
-        facts: PartialFunction { lookup: sql_fold_facts_lookup }
-      }
-      match emit(program: program, target: target) {
+      match emit_program(program: checked_program_from_root(root: emitted), target: target) {
         Accepted { value: source, diagnostics: d } =>
           match d {
             None => Accepted { value: source.carried, diagnostics: None }

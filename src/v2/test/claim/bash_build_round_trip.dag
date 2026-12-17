@@ -1,7 +1,6 @@
 module v2.test.claim.bash_build_round_trip
 
 
-import v2.compiler.emit { emit }
 import v2.compiler.target_serialize { target_serialize_source_from_model }
 import v2.extdeps.languages.bash_build {
   bash_build_and_then,
@@ -25,6 +24,9 @@ import std.optional {
 }
 import v2.std.compilers.target_model { TargetModel }
 import v2.std.diagnostic {
+  import v2.test.lens_common.checked_program_fixture { checked_program_from_root,
+  emit_program
+}
   Accepted,
   Diagnostic,
   ExternalContractUnknown,
@@ -59,11 +61,7 @@ fn bash_build_round_trip_via_emit_matches_golden(
   target: TargetModel,
   golden: String
 ) -> Bool {
-  let tree = InferredTree {
-    root: emitted,
-    facts: PartialFunction { lookup: bash_build_round_trip_facts_lookup }
-  }
-  match emit(program: program, target: target) {
+  match emit_program(program: checked_program_from_root(root: emitted), target: target) {
     Accepted { value: source, diagnostics: d } =>
       match d {
         None => source.carried == golden

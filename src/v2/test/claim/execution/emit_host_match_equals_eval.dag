@@ -22,9 +22,7 @@ import v2.compiler.eval {
   eval_test_claim_subject,
   inputs_root_only
 }
-import v2.extdeps.languages.dag {
-  dag_match_if_body_fixture
-}
+import v2.extdeps.languages.dag { dag_match_if_body_fixture }
 import v2.extdeps.languages.rust { rust_emit_host_runtime_primitive_type_node }
 import v2.extdeps.languages.rust_execution {
   rust_execution_match_target,
@@ -36,7 +34,6 @@ import std.optional {
   Optional,
   Present,
   Absent,
-  optional_present,
   optional_absent
 }
 import v2.std.diagnostic {
@@ -59,7 +56,7 @@ import v2.std.node {
   Node,
   Symbol,
   TypeNode,
-  MatchArmBodyEdge,
+  MatchArmBodyEdge
 }
 import v2.std.verification {
   EqualsClaim,
@@ -88,34 +85,23 @@ fn emit_match_eval_generic_facts(node: Node) -> InferredFacts {
   )
 }
 
-fn emit_match_eval_composed_facts(key: Node) -> Optional<InferredFacts> {
-  optional_present(value: emit_match_eval_generic_facts(node: key))
+
+fn emit_match_eval_producer_program() -> Outcome<CheckedProgram> {
+  bind_outcome(
+    o: table_fixture_match_arrow_with_body(),
+    f: fn(root) {
+      checked_program_from_root(root: root)
+    }
+  )
 }
 
-fn emit_match_eval_producer_tree() -> Outcome<InferredTree> {
-  match table_fixture_match_arrow_with_body() {
-    Accepted { value: root, diagnostics: _ } =>
-      outcome_accepted(
-        value: InferredTree {
-          root: root,
-          facts: PartialFunction { lookup: emit_match_eval_composed_facts }
-        }
-      )
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-  }
-}
-
-fn emit_match_eval_swapped_producer_tree() -> Outcome<InferredTree> {
-  match table_fixture_match_arrow_with_body_swapped_arms() {
-    Accepted { value: root, diagnostics: _ } =>
-      outcome_accepted(
-        value: InferredTree {
-          root: root,
-          facts: PartialFunction { lookup: emit_match_eval_composed_facts }
-        }
-      )
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-  }
+fn emit_match_eval_swapped_producer_program() -> Outcome<CheckedProgram> {
+  bind_outcome(
+    o: table_fixture_match_arrow_with_body_swapped_arms(),
+    f: fn(root) {
+      checked_program_from_root(root: root)
+    }
+  )
 }
 
 fn emit_match_eval_octet_value(n: Int) -> RuntimeValue {
@@ -289,18 +275,18 @@ fn emit_match_eval_claim(rhs_result_node: Node) -> TestClaim {
   }
 }
 
-fn emit_match_eval_subject(tree: InferredTree) -> TestClaimEvalSubject<Node> {
+fn emit_match_eval_subject(admitted: Outcome<CheckedProgram>) -> TestClaimEvalSubject<Node> {
   eval_test_claim_subject(
     claim: emit_match_eval_claim(rhs_result_node: emit_match_eval_subgraph_node),
     context: emit_match_eval_context(),
-    tree: tree,
+    admitted: admitted,
     evaluator_pin: ^emit_match_eval_evaluator_pin
   )
 }
 
-fn emit_match_eval_run(tree: InferredTree) -> TestClaimRun<Node, RuntimeValue> {
+fn emit_match_eval_run(admitted: Outcome<CheckedProgram>) -> TestClaimRun<Node, RuntimeValue> {
   run_test_claim_emit_vs_eval(
-    subject: emit_match_eval_subject(tree: tree),
+    subject: emit_match_eval_subject(admitted: admitted),
     target: rust_execution_match_target()
   )
 }
@@ -319,9 +305,9 @@ fn emit_match_eval_verdict_reached_semantics(run: TestClaimRun<Node, RuntimeValu
 
 data emit_match_eval_unbuildable_source_text: String = "fn main() { this is not rust"
 
-fn emit_match_eval_unbuildable_run(tree: InferredTree) -> TestClaimRun<Node, RuntimeValue> {
+fn emit_match_eval_unbuildable_run(admitted: Outcome<CheckedProgram>) -> TestClaimRun<Node, RuntimeValue> {
   run_test_claim_from_source_emit_vs_eval(
-    subject: emit_match_eval_subject(tree: tree),
+    subject: emit_match_eval_subject(admitted: admitted),
     source_outcome: outcome_accepted(
       value: Medium { carried: emit_match_eval_unbuildable_source_text, fidelity: Lossless }
     ),
@@ -330,44 +316,32 @@ fn emit_match_eval_unbuildable_run(tree: InferredTree) -> TestClaimRun<Node, Run
 }
 
 test fn emit_host_match_run_reaches_semantics_holds() -> Bool {
-  match emit_match_eval_producer_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
-      emit_match_eval_verdict_reached_semantics(run: emit_match_eval_run(tree: tree))
-    Rejected { diagnostics: _ } => false
-  }
+  emit_match_eval_verdict_reached_semantics(
+    run: emit_match_eval_run(admitted: emit_match_eval_producer_program())
+  )
 }
 
 test fn emit_host_match_unbuildable_source_does_not_reach_semantics_holds() -> Bool {
-  match emit_match_eval_producer_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
-      emit_match_eval_verdict_reached_semantics(
-        run: emit_match_eval_unbuildable_run(tree: tree)
-      ) == false
-    Rejected { diagnostics: _ } => false
-  }
+  emit_match_eval_verdict_reached_semantics(
+    run: emit_match_eval_unbuildable_run(admitted: emit_match_eval_producer_program())
+  ) == false
 }
 
 test fn emit_host_match_equals_eval_holds() -> Bool {
-  match emit_match_eval_producer_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
-      emit_match_eval_verdict_is_pass(run: emit_match_eval_run(tree: tree))
-    Rejected { diagnostics: _ } => false
-  }
+  emit_match_eval_verdict_is_pass(run: emit_match_eval_run(admitted: emit_match_eval_producer_program()))
 }
 
 test fn emit_host_match_wrong_fixture_refuses_holds() -> Bool {
-  match emit_match_eval_swapped_producer_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
-      emit_match_eval_verdict_is_semantic_mismatch(run: emit_match_eval_run(tree: tree))
-    Rejected { diagnostics: _ } => false
-  }
+  emit_match_eval_verdict_is_semantic_mismatch(
+    run: emit_match_eval_run(admitted: emit_match_eval_swapped_producer_program())
+  )
 }
 
 test fn emit_host_match_eval_only_accepts() -> Bool {
-  match emit_match_eval_producer_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
+  match emit_match_eval_producer_program() {
+    Accepted { value: program, diagnostics: _ } =>
       match eval(
-        tree: tree,
+        program: program,
         interpretation: emit_match_eval_interpretation(),
         inputs: inputs_root_only(root: emit_match_eval_subgraph_node)
       ) {
@@ -379,12 +353,11 @@ test fn emit_host_match_eval_only_accepts() -> Bool {
 }
 
 test fn emit_host_match_emit_only_accepts() -> Bool {
-  match emit_match_eval_producer_tree() {
-    Accepted { value: program, diagnostics: _ } =>
-      match emit(program: program, target: rust_execution_match_target()) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
-      }
+  match emit_program(
+    program: emit_match_eval_producer_program(),
+    target: rust_execution_match_target()
+  ) {
+    Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
   }
 }

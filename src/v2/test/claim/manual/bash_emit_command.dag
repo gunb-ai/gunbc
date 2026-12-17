@@ -61,6 +61,7 @@ import std.optional {
 import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
 import v2.std.diagnostic {
 import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root, emit_program }
 import v2.compiler.refinement_discharge { infer_and_discharge }
 import v2.compiler.checked_program { CheckedProgram }
   Accepted,
@@ -210,11 +211,7 @@ fn bash_emit_slice4_holds(
   source_text: String,
   target: TargetModel
 ) -> Bool {
-  let tree = InferredTree {
-    root: emitted,
-    facts: PartialFunction { lookup: bash_facts_lookup }
-  }
-  match emit(program: program, target: target) {
+  match emit_program(program: checked_program_from_root(root: emitted), target: target) {
     Accepted { value: source, diagnostics: d } => (source.carried == source_text) && (d == None)
     Rejected { diagnostics: _ } => false
   }
@@ -313,11 +310,10 @@ test fn bash_emit_pipe_and_or_flat_wrong_model_holds() -> Bool {
 }
 
 fn bash_emit_pipe_brace_grouped_wrong_flat_model_rejects() -> Bool {
-  let tree = InferredTree {
-    root: bash_pipe_and_or_brace_grouped_emitted,
-    facts: PartialFunction { lookup: bash_facts_lookup }
-  }
-  match emit(program: program, target: bash_pipe_and_or_flat_wrong_target_model()) {
+  match emit_program(
+    program: checked_program_from_root(root: bash_pipe_and_or_brace_grouped_emitted),
+    target: bash_pipe_and_or_flat_wrong_target_model()
+  ) {
     Accepted { value: source, diagnostics: d } =>
       (source.carried != bash_pipe_and_or_brace_grouped_source_text) && (d == None)
     Rejected { diagnostics: _ } => true
