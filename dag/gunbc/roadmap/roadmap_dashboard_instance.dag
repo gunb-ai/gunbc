@@ -35,7 +35,7 @@ import gunbc.roadmap.roadmap_deployment_stage {
   DashboardWorkerAccountSelection, InheritStageWorker, DeclaredWorkerAccount,
   DashboardAdmittedRevisionSource, DashboardAcceptanceSourceSelection,
   InheritStageAcceptanceSource, DeclaredAcceptanceSource, fleet_admitted_revision_source,
-  deployment_stage_spawn_mode, deployment_stage_dispatch_admitted,
+  deployment_stage_spawn_mode, deployment_stage_dispatch_admitted, deployment_stage_dispatch_start_requires_operator_session,
   deployment_stage_materialization_store_root, deployment_stage_worker_account,
   deployment_stage_acceptance_source,
 }
@@ -234,6 +234,10 @@ fn dashboard_instance_spawn_mode(instance: HostDashboardInstance) -> SpawnMode {
 
 fn dashboard_instance_dispatch_admitted(instance: HostDashboardInstance) -> Bool {
   deployment_stage_dispatch_admitted(instance.stage)
+}
+
+fn dashboard_instance_dispatch_start_requires_operator_session(instance: HostDashboardInstance) -> Bool {
+  deployment_stage_dispatch_start_requires_operator_session(instance.stage)
 }
 
 fn dashboard_instance_store_root(instance: HostDashboardInstance) -> MaterializationStoreRoot? {
@@ -1129,7 +1133,7 @@ fn srv1_lab_dashboard_instance() -> HostDashboardInstance {
     worker: InheritStageWorker,
     provision_parent_root: srv1_dashboard_lab_provision_parent,
     belt_max_concurrent: srv1_lab_belt_max_concurrent,
-    belt_spawn_mode_override: none,
+    belt_spawn_mode_override: Present { value: ManualReady },
     materialization_store_root: DeclaredStore { root: Present { value: PersistentInstanceWorkspace { scope: Srv1Lab } } },
     dispatch_worker_memory_max: srv1_lab_dispatch_worker_memory_max,
   )
