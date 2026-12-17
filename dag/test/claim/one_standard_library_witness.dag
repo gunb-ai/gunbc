@@ -67,11 +67,18 @@ fn osl_declares_name(binding: ModuleRootBinding, wanted: String) -> Bool {
 fn osl_declarations_named(bindings: List<ModuleRootBinding>, wanted: String) -> List<Node> {
   fold_list(xs: bindings, empty: [], cons: fn(acc, binding) {
     if osl_declares_name(binding: binding, wanted: wanted) {
-      Cons { head: binding.declaration, tail: acc }
+      list_snoc_item(xs: acc, item: binding.declaration)
     } else {
       acc
     }
   })
+}
+
+fn osl_with_grammar(assertion: fn(prepared: PreparedGrammar, lex: PreparedLexRules) -> Bool) -> Bool {
+  match dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => assertion(prepared, dag_prepared_lex())
+  }
 }
 
 fn osl_home_evidence(home: String, name: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> OslHomeEvidence {
@@ -129,7 +136,7 @@ fn osl_declaration_names(home: String, prepared: PreparedGrammar, lex: PreparedL
     HomeModuleUnread { home: _, file: _, cause: _ } => []
     HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: bindings } =>
       fold_list(xs: bindings, empty: [], cons: fn(acc, binding) {
-        Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
+        list_snoc_item(xs: acc, item: symbol_lexeme(sym: binding.name))
       })
   }
 }
@@ -146,18 +153,17 @@ test fn the_int_kernel_spelling_declares_one_home_at_the_retained_integer_home_h
 }
 
 test fn the_collapsed_integer_home_declares_no_integer_concept_the_retained_home_declares_holds() -> Bool {
-  let prepared = dag_prepared_grammar()
-  let lex = dag_prepared_lex()
+  osl_with_grammar(assertion: fn(prepared, lex) {
   let retained_names = osl_declaration_names(home: retained_integer_home, prepared: prepared, lex: lex)
   let collapsed_names = osl_declaration_names(home: collapsed_integer_home, prepared: prepared, lex: lex)
   for_all(xs: retained_integer_carrier_names, predicate: fn(name) { osl_contains_name(names: retained_names, wanted: name) })
     && !is_empty(xs: collapsed_names)
     && for_all(xs: collapsed_names, predicate: fn(name) { !osl_contains_name(names: retained_names, wanted: name) })
+  })
 }
 
 test fn a_planted_second_int_declaration_is_refused_at_its_own_declaration_holds() -> Bool {
-  let prepared = dag_prepared_grammar()
-  let lex = dag_prepared_lex()
+  osl_with_grammar(assertion: fn(prepared, lex) {
   let retained_alone = osl_concept_verdict(homes: [retained_integer_home], name: int_spelling, prepared: prepared, lex: lex)
   let planted_with_retained = osl_concept_verdict(
     homes: [retained_integer_home, planted_second_int_home],
@@ -176,6 +182,7 @@ test fn a_planted_second_int_declaration_is_refused_at_its_own_declaration_holds
         }
     _ => false
   }
+  })
 }
 
 test fn the_int_algebra_inhabitance_witness_names_the_retained_ordered_ring_holds() -> Bool {
