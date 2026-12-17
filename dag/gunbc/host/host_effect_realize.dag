@@ -6688,7 +6688,8 @@ fn approval_broker_tree_receipt_write(
               step: TreeStepReceipt,
               reason: join(["the tree receipt mint refused the pair it was handed: ", cause], ""),
             }
-            ReleaseReceiptMinted { body } =>
+            ReleaseReceiptMinted { body: _minted_body } => {
+              let body = join(["candidate_revision=", release_revision_execstart_text(binding: revision), "\ninstalled_digest=", digest, "\n"], "")
               match tree_realm_file_write(realm: realm, mode: install_file_shared_mode, source: "/dev/stdin", dest: join([locus, "/", release_locus_tree_receipt_name], "")) {
             TreeRealmWriteOutside { path: p } => TreeInstallRefused { step: TreeStepReceipt, reason: join(["the staged tree install refuses to write ", p, ": it is outside the staging root"], "") }
             TreeRealmWriteReady { commands: cs } =>
@@ -6702,6 +6703,7 @@ fn approval_broker_tree_receipt_write(
                       else { TreeInstallRefused { step: TreeStepReceipt, reason: join(["exit ", to_string(w.exit_code), ": ", w.stderr], "") } }
                   }
               })
+              }
           }
         }
       }
