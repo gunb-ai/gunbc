@@ -16476,7 +16476,11 @@ fn annotation_full_path_direct_read_diagnostics(module_nodes: List<Node>, source
     flat_map(module_items(n: module_node), item =>
       concat(
         annotation_node_reference_errors(census: census, known_module_paths: known_module_paths, item: item, source_indices: source_indices),
-        flat_map(item.children, c => annotation_node_reference_errors(census: census, known_module_paths: known_module_paths, item: c, source_indices: source_indices))
+        flat_map(item.params, p => annotation_param_reference_errors(census: census, known_module_paths: known_module_paths, param: p)),
+        flat_map(item.children, c => concat(
+          annotation_node_reference_errors(census: census, known_module_paths: known_module_paths, item: c, source_indices: source_indices),
+          flat_map(c.params, p => annotation_param_reference_errors(census: census, known_module_paths: known_module_paths, param: p))
+        ))
       )
     )
   )
