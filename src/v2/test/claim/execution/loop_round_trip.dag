@@ -17,7 +17,6 @@ import v2.extdeps.languages.dag {
 }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
 import v2.std.cardinality {
-  TerminationProof,
   termination_proof_witness_for_node
 }
 import std.types { Map }
@@ -142,7 +141,7 @@ fn loop_canonical_grounding_for(node: Node) -> Witness<CanonicalGrounding> {
   }
 }
 
-fn loop_descent_witness_for(node: Node) -> Witness<v2.std.cardinality.TerminationProof> {
+fn loop_descent_witness_for(node: Node) -> Witness<v2.std.cardinality.LexicographicDescent> {
   termination_proof_witness_for_node(n: node)
 }
 
@@ -204,7 +203,7 @@ test fn loop_emit_matches_serialize_holds() -> Bool {
 test fn loop_ingest_via_coerce_matches_canonical() -> Bool {
   match coerce_grounded_node(
     source: loop_emitted_root,
-    tree: loop_inferred_tree,
+    node_facts: loop_inferred_tree.facts,
     target: loop_target_model
   ) {
     Accepted { value: result, diagnostics: d } =>
