@@ -4,7 +4,7 @@ import std.types { String, NonEmptyStr, Bool, EpochSecs }
 import std.algebra { FreeSemigroup }
 import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey, fabric_identity_eq }
 import product.fabric.execution {
-  ExecutionGrant, Receipt, ReceiptAdmission, ReceiptAdmissible, admit_receipt_for_grant, ExecutionReceipt,
+  Attempt, ExecutionGrant, Receipt, ReceiptAdmission, ReceiptAdmissible, admit_receipt_for_grant, ExecutionReceipt,
 }
 import std.optional { Optional, Present, Absent }
 import std.content_hash { content_hash_of_value, serialize_content_hash }
@@ -80,6 +80,10 @@ fn controller_attempt_wire(r: ControllerAttempt) -> String {
   ]))
 }
 
+fn attempt_record_with_identity(rec: AttemptRecord, principal: NonEmptyStr, key: ExecutionAttemptKey) -> AttemptRecord {
+  AttemptRecord { attempt: Attempt { id: FabricIdentity { principal: principal, key: key }, work: rec.attempt.work, lineage: rec.attempt.lineage, created_at: rec.attempt.created_at }, unit: rec.unit, granted: rec.granted, opened_at: rec.opened_at, launch_deadline: rec.launch_deadline, state: rec.state, owner: rec.owner }
+}
+
 fn controller_work_binding_broken(work_id: FabricIdentity<NonEmptyStr, WorkKey>, attempt_work: FabricIdentity<NonEmptyStr, WorkKey>) -> Bool {
   !fabric_identity_eq(left: work_id, right: attempt_work)
 }
@@ -135,14 +139,14 @@ fn controller_attempt_wire_read(text: String, principal: NonEmptyStr) -> Control
           WorkRestoreRefused { cause: _ } => undecodable
           WorkRestored { work } => match attempt_record_decode(text: attempt) {
             Absent => undecodable
-            Present { value: record } =>
-              if controller_work_binding_broken(work_id: work.id, attempt_work: record.attempt.work) { undecodable } else
+            Present { value: record0 } =>
+              if controller_work_binding_broken(work_id: work.id, attempt_work: record0.attempt.work) { undecodable } else
               if kind == "free" && hold == "" && owner == "" && epoch == 0 {
-                controller_attempt_readable(r: ControllerAttempt { request: request as NonEmptyStr, work_wire: wire as NonEmptyStr, record: record, waiting: waiting, cancellation: if cancellation == "" { no_cancellation } else { Present { value: cancellation as NonEmptyStr } }, claim: none })
+                controller_attempt_readable(r: ControllerAttempt { request: request as NonEmptyStr, work_wire: wire as NonEmptyStr, record: attempt_record_with_identity(rec: record0, principal: principal, key: request as ExecutionAttemptKey), waiting: waiting, cancellation: if cancellation == "" { no_cancellation } else { Present { value: cancellation as NonEmptyStr } }, claim: none })
               } else if kind == "held" && hold != "" && owner != "" {
                 match cas_generation(n: epoch) {
                   Absent => undecodable
-                  Present { value: generation } => controller_attempt_readable(r: ControllerAttempt { request: request as NonEmptyStr, work_wire: wire as NonEmptyStr, record: record, waiting: waiting, cancellation: if cancellation == "" { no_cancellation } else { Present { value: cancellation as NonEmptyStr } },
+                  Present { value: generation } => controller_attempt_readable(r: ControllerAttempt { request: request as NonEmptyStr, work_wire: wire as NonEmptyStr, record: attempt_record_with_identity(rec: record0, principal: principal, key: request as ExecutionAttemptKey), waiting: waiting, cancellation: if cancellation == "" { no_cancellation } else { Present { value: cancellation as NonEmptyStr } },
                     claim: Present { value: DurableHoldSubject { hold: hold as DurableHoldRef, holder: owner as DurableHoldOwnerRef, generation: generation } } })
                 }
               } else { undecodable }
