@@ -11,10 +11,18 @@ import gunbc.roadmap.roadmap_authority {
 import gunbc.roadmap.roadmap_spawner { doc_all_nodes, doc_all_edges }
 import gunbc.roadmap.roadmap_page {
   RowObservations, issue_detail_nodes, issue_detail_not_found_page,
-  issue_detail_page_launch, issue_detail_page, acceptance_standing_markup,
+  issue_detail_page_launch, acceptance_standing_markup,
+  issue_metadata_rail_node, issue_history_tab_nodes,
   issue_detail_hierarchy_for, issue_current_row_standing,
   issue_chain_head_id, observed_row_view, page_launch_context,
 }
+import gunbc.roadmap.roadmap_hierarchy_view {
+  IssueHierarchyView, NodeChainRooted, NodePresentation, NodeRelation,
+  MembershipView, DependencyView, RelationParent, RelationSubIssues,
+  RelationBlockedBy, RelationBlocking, node_status_derived,
+}
+import gunbc.roadmap.roadmap_issue_status { DisplayReady }
+import gunbc.roadmap.roadmap_priority { DerivedPriority, PriorityP2 }
 import gunbc.roadmap.roadmap_presentation { row_graph, observation_impact_view }
 import gunbc.roadmap.roadmap_launch_admission { LaunchHostStanding }
 import extdeps.languages.html { try_serialize_html_source, EmitOk, EmitRejected }
@@ -376,18 +384,6 @@ fn plan_active_operator() -> RoadmapAuthorityProjection {
 }
 
 
-fn rail_body(html: String) -> String {
-  match (html.split("issue-rail")).last() {
-    Absent => ""
-    Present { value: head_tail } =>
-      match (head_tail.split("</aside>")).first() {
-        Absent => ""
-        Present { value: segment } => segment
-      }
-  }
-}
-
-
 fn detail_launch_html(
   proj: RoadmapAuthorityProjection, node_id: String,
   events: List<RoadmapEventEnvelope>, standings: RoadmapStandings,
@@ -433,51 +429,72 @@ fn detail_launch_html(
 }
 
 
-type DetailParts = DetailParts { body: String, rail: String, section: String }
+type DetailParts = DetailParts { rail: String, history: String, section: String, not_found_page: String }
+
+fn serialize_fragment(f: Fragment) -> String {
+  match try_serialize_html_source(node: f) {
+    EmitOk { html: out } => out
+    EmitRejected { reason: _ } => ""
+  }
+}
+
+fn empty_hierarchy() -> IssueHierarchyView {
+  IssueHierarchyView {
+    chain: NodeChainRooted { ancestors: [], self_node: NodePresentation {
+      slug: "standing-fixture-self",
+      title: "standing fixture row",
+      status: node_status_derived(status: DisplayReady),
+      priority: DerivedPriority { priority: PriorityP2, source: "fixture", reason: "not read by the asserted facts" },
+      route: "",
+    } },
+    membership: MembershipView {
+      parent: NodeRelation { kind: RelationParent, rows: [], undeclared: [] },
+      sub_issues: NodeRelation { kind: RelationSubIssues, rows: [], undeclared: [] },
+    },
+    dependency: DependencyView {
+      blocked_by: NodeRelation { kind: RelationBlockedBy, rows: [], undeclared: [] },
+      blocking: NodeRelation { kind: RelationBlocking, rows: [], undeclared: [] },
+      cycle: false,
+    },
+  }
+}
 
 fn detail_parts(
   proj: RoadmapAuthorityProjection, node_id: String,
   events: List<RoadmapEventEnvelope>, standings: RoadmapStandings,
   launch: LaunchHostStanding, standing: RoadmapIssueAcceptanceStanding) -> DetailParts {
-  let page = match proj {
-    RoadmapAuthorityProjectionRefused { detail: _ } =>
-      issue_detail_not_found_page(node_id: node_id, viewer: "")
+  let built = match proj {
+    RoadmapAuthorityProjectionRefused { detail: _ } => none
     RoadmapAuthorityProjected { doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
       let nodes = doc_all_nodes(doc: doc)
       let edges = doc_all_edges(doc: doc)
       let ctx = page_launch_context(
         doc: doc, merged: authored_merged_prs(), launch: launch,
         accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
-      let observation = observation_impact_view(workflow_refused: none)
       let obs = RowObservations {
         graph: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
         merged: authored_merged_prs(), attempts: [], attempts_refused: none,
         standings: standings, launch: ctx, stale_nodes: [], profiles: [] }
       match (filter(issue_detail_nodes(proj: proj), n => (n.node as String) == node_id)).first() {
-        Absent => issue_detail_not_found_page(node_id: node_id, viewer: "")
+        Absent => none
         Present { value: rn } =>
-          issue_detail_page(
-            view: observed_row_view(rn: rn, obs: obs,
-              admitted: issue_current_row_standing(standing: standing, events: events)),
-            hierarchy: issue_detail_hierarchy_for(
-              rn: rn, plan: nodes, declared: declared_roadmap_nodes(), edges: edges,
-              obs: obs, accepted: accepted, withheld: withheld),
-            observation: observation,
-            attempts: [],
-            events: events,
-            viewer: "",
-            recents: [],
+          let admitted = issue_current_row_standing(standing: standing, events: events)
+          let view = observed_row_view(rn: rn, obs: obs, admitted: admitted)
+          let rail = serialize_fragment(issue_metadata_rail_node(
+            view: view, hierarchy: empty_hierarchy(), attempts: [], events: events,
+            viewer: "", recents: [],
             expected_revision: issue_chain_head_id(envs: events),
-            admitted: issue_current_row_standing(standing: standing, events: events))
+            admitted: admitted))
+          let history = fold(issue_history_tab_nodes(events: events, profiles: []), init: "", f: (acc, n) => join([acc, serialize_fragment(n)], ""))
+          let section = serialize_fragment(acceptance_standing_markup(standing: standing))
+          Present { value: DetailParts { rail: rail, history: history, section: section, not_found_page: "" } }
       }
   }
-  let body = match try_serialize_html_source(node: page) {
-    EmitOk { html: out } => out
-    EmitRejected { reason: _ } => ""
+  match built {
+    Absent => DetailParts {
+      rail: "", history: "", section: "",
+      not_found_page: serialize_fragment(issue_detail_not_found_page(node_id: node_id, viewer: "")),
+    }
+    Present { value: p } => p
   }
-  let section = match try_serialize_html_source(node: acceptance_standing_markup(standing: standing)) {
-    EmitOk { html: out } => out
-    EmitRejected { reason: _ } => ""
-  }
-  DetailParts { body: body, rail: rail_body(html: body), section: section }
 }
