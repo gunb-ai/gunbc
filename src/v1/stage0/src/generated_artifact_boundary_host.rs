@@ -76,7 +76,7 @@ pub fn run_docs_projection_agreement(source_roots: &[String]) -> DocsProjectionA
         indices,
         crate::v1_interpreter::ExecutionMode::Hermetic,
     );
-    let out = match crate::v1_interpreter::run_in_context_with_args(&ctx, "main", &[], false) {
+    let out = match crate::v1_interpreter::run_in_context_with_args(&ctx, "main", &[]) {
         Ok(v) => v,
         Err(e) => {
             return DocsProjectionAgreement::Refused {
@@ -163,7 +163,6 @@ pub fn generated_artifact_body_for_path(
             Some("path".to_string()),
             Value::Str(repo_rel_path.to_string().into()),
         )],
-        false,
     )
     .map_err(|e| format!("generated_artifact_body_for_path({repo_rel_path}): {e:?}"))?;
     let Value::Variant {
@@ -213,7 +212,6 @@ fn committed_generated_artifact_paths(ctx: &InterpContext) -> Result<Vec<String>
         ctx,
         "committed_generated_artifact_paths",
         &[],
-        false,
     )
     .map_err(|e| format!("committed_generated_artifact_paths: {e:?}"))?;
     let Value::List(items) = &out else {

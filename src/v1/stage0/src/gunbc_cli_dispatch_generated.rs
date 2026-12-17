@@ -4,7 +4,10 @@
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "gunbc", about = "A causal compiler: write .dag, get Rust/Python/Go.")]
+#[command(
+    name = "gunbc",
+    about = "A causal compiler: write .dag, get Rust/Python/Go."
+)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Commands,
@@ -15,7 +18,7 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Commands {
-/// Compile .dag source files to a target language
+    /// Compile .dag source files to a target language
     Compile {
         /// Source root directories (searched recursively for .dag files).
         /// Module imports are resolved transitively from these roots.
@@ -44,7 +47,7 @@ pub enum Commands {
         #[arg(long)]
         measured_root_demands: Option<String>,
     },
-/// Execute a .dag program directly (interpreter)
+    /// Execute a .dag program directly (interpreter)
     Run {
         /// Source root directories (searched recursively for .dag files)
         #[arg(long = "source-root")]
@@ -63,7 +66,7 @@ pub enum Commands {
         #[arg(long = "arg")]
         args: Vec<String>,
     },
-/// Print the whole-source-subject compiler identity for a submitted tree and an observed toolchain.
+    /// Print the whole-source-subject compiler identity for a submitted tree and an observed toolchain.
     /// The single derivation remote-compile-reuses-the-compiler-build keys NativeCompilerArtifactRequest on;
     /// its body is the one shared fold. derive-never-pass-in: it takes only the tree to observe and the
     /// observed toolchain, never a caller-chosen identity.
@@ -75,7 +78,7 @@ pub enum Commands {
         #[arg(long)]
         toolchain: String,
     },
-/// Print the build-slice identity of a checkout, and the one this binary carries.
+    /// Print the build-slice identity of a checkout, and the one this binary carries.
     /// Two lines: `checkout <identity>` derived over the checkout's seed build inputs, and
     /// `carried <identity>` stamped into this executable at build. They are the two sides of
     /// the freshness equality `gunbc test` judges, from the one derivation that equality uses,
@@ -85,7 +88,7 @@ pub enum Commands {
         #[arg(long)]
         checkout: String,
     },
-/// Run a seed build or verification operation.
+    /// Run a seed build or verification operation.
     Stage0 {
         /// Operation followed by its path operands.
         #[arg(value_name = "OPERATION_OR_PATH", num_args = 1..)]
@@ -97,13 +100,13 @@ pub enum Commands {
         #[arg(long)]
         wet: bool,
     },
-/// Build one exact executable for a named program
+    /// Build one exact executable for a named program
     Build {
         /// Program name from the offered program roster
         #[arg(value_name = "PROGRAM")]
         program: String,
     },
-/// Plan or apply fleet convergence for the host this process runs on, through the same
+    /// Plan or apply fleet convergence for the host this process runs on, through the same
     /// plan -> hashed bundle -> lease -> apply -> receipt spine the fleet-converge workflow runs,
     /// under an operator-local run binding. `--mode plan` writes the per-run artifact directory (GUNBC_FLEET_CONVERGE_PLAN_ARTIFACT_DIR) and
     /// prints the plan receipt; `--mode apply` takes that plan's run id and bundle hash;
@@ -132,7 +135,7 @@ pub enum Commands {
         #[arg(long, default_value = "")]
         candidate_branch: String,
     },
-/// Compile one .dag entry, or run hermetic claims, on a remote-build serving host instead of this one:
+    /// Compile one .dag entry, or run hermetic claims, on a remote-build serving host instead of this one:
     /// `gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.
     /// The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it. A
     /// host that answers full is asked again after its own retry allowance while the wait fits --wait-bound (else
@@ -165,7 +168,7 @@ pub enum Commands {
         #[arg(long, default_value = "")]
         wait_bound: String,
     },
-/// Run a target named by an absolute label or a bazel-style target PATTERN, and
+    /// Run a target named by an absolute label or a bazel-style target PATTERN, and
     /// report the standing its own producer answers in. An exact label routes to
     /// its bound producer. Under `//test/claim` patterns mean what they mean in
     /// bazel: `//pkg:all` runs one module's claims and `//pkg/...` runs it and every
@@ -222,22 +225,104 @@ pub enum Commands {
 }
 
 pub trait CliDispatchHost {
-    fn retained_host_kernel(&self, source_roots: Vec<String>, source_dir: Option<String>, output_dir: String, target: String, dependency_pool_index: String, entry: Option<String>, repository: Option<String>, measured_root_demands: Option<String>) -> !;
-    fn run_verb(&self, source_roots: Vec<String>, functions: Vec<String>, entry: Option<String>, args: Vec<String>) -> !;
+    fn retained_host_kernel(
+        &self,
+        source_roots: Vec<String>,
+        source_dir: Option<String>,
+        output_dir: String,
+        target: String,
+        dependency_pool_index: String,
+        entry: Option<String>,
+        repository: Option<String>,
+        measured_root_demands: Option<String>,
+    ) -> !;
+    fn run_verb(
+        &self,
+        source_roots: Vec<String>,
+        functions: Vec<String>,
+        entry: Option<String>,
+        args: Vec<String>,
+    ) -> !;
     fn compiler_identity_verb(&self, subject_root: String, toolchain: String) -> !;
     fn build_slice_identity_verb(&self, checkout: String) -> !;
-    fn stage0_verb(&self, operation_and_paths: Vec<String>, source_roots: Vec<String>, wet: bool) -> !;
-    fn invoke_bound_target_producer(&self, operands: Vec<String>, hermetic: bool, wet: bool, record: bool, fixture_store: Option<String>, source_roots: Vec<String>, eval_step_standing: bool, local: bool) -> !;
+    fn stage0_verb(
+        &self,
+        operation_and_paths: Vec<String>,
+        source_roots: Vec<String>,
+        wet: bool,
+    ) -> !;
+    fn invoke_bound_target_producer(
+        &self,
+        operands: Vec<String>,
+        hermetic: bool,
+        wet: bool,
+        record: bool,
+        fixture_store: Option<String>,
+        source_roots: Vec<String>,
+        eval_step_standing: bool,
+        local: bool,
+    ) -> !;
 }
 
-pub fn dispatch<H: CliDispatchHost>(command: Commands, dry_run: bool, __gunbc_dispatch_executor_0: &H) -> ! {
+pub fn dispatch<H: CliDispatchHost>(
+    command: Commands,
+    dry_run: bool,
+    __gunbc_dispatch_executor_0: &H,
+) -> ! {
     match (command, dry_run) {
-        (Commands::Compile { source_roots, source_dir, output_dir, target, dependency_pool_index, entry, repository, measured_root_demands }, _) => __gunbc_dispatch_executor_0.retained_host_kernel(source_roots, source_dir, output_dir, target, dependency_pool_index, entry, repository, measured_root_demands),
-        (Commands::Run { source_roots, functions, entry, args }, _) => __gunbc_dispatch_executor_0.run_verb(source_roots, functions, entry, args),
-        (Commands::CompilerIdentity { subject_root, toolchain }, _) => __gunbc_dispatch_executor_0.compiler_identity_verb(subject_root, toolchain),
-        (Commands::BuildSliceIdentity { checkout }, _) => __gunbc_dispatch_executor_0.build_slice_identity_verb(checkout),
-        (Commands::Stage0 { operation_and_paths, source_roots, wet }, _) => __gunbc_dispatch_executor_0.stage0_verb(operation_and_paths, source_roots, wet),
-(Commands::Build { .. }, true) => { eprintln!("REFUSED: --dry-run cannot execute a bootstrap successor operation"); std::process::exit(2); },
+        (
+            Commands::Compile {
+                source_roots,
+                source_dir,
+                output_dir,
+                target,
+                dependency_pool_index,
+                entry,
+                repository,
+                measured_root_demands,
+            },
+            _,
+        ) => __gunbc_dispatch_executor_0.retained_host_kernel(
+            source_roots,
+            source_dir,
+            output_dir,
+            target,
+            dependency_pool_index,
+            entry,
+            repository,
+            measured_root_demands,
+        ),
+        (
+            Commands::Run {
+                source_roots,
+                functions,
+                entry,
+                args,
+            },
+            _,
+        ) => __gunbc_dispatch_executor_0.run_verb(source_roots, functions, entry, args),
+        (
+            Commands::CompilerIdentity {
+                subject_root,
+                toolchain,
+            },
+            _,
+        ) => __gunbc_dispatch_executor_0.compiler_identity_verb(subject_root, toolchain),
+        (Commands::BuildSliceIdentity { checkout }, _) => {
+            __gunbc_dispatch_executor_0.build_slice_identity_verb(checkout)
+        }
+        (
+            Commands::Stage0 {
+                operation_and_paths,
+                source_roots,
+                wet,
+            },
+            _,
+        ) => __gunbc_dispatch_executor_0.stage0_verb(operation_and_paths, source_roots, wet),
+        (Commands::Build { .. }, true) => {
+            eprintln!("REFUSED: --dry-run cannot execute a bootstrap successor operation");
+            std::process::exit(2);
+        }
         (Commands::Build { program }, false) => crate::cli_run::run_bootstrap_dag_operation(
             &["dag".to_string(), "src/v2".to_string()],
             &crate::cli_run::bootstrap_declaration_entry("gunbc.devboot.build"),
@@ -247,26 +332,89 @@ pub fn dispatch<H: CliDispatchHost>(command: Commands, dry_run: bool, __gunbc_di
             "receipt_path",
             ".gunbc-build-receipts",
         ),
-(Commands::Converge { .. }, true) => { eprintln!("REFUSED: --dry-run cannot execute a bootstrap successor operation"); std::process::exit(2); },
-        (Commands::Converge { host, mode, scope, plan_run_id, plan_hash, target, candidate_branch }, false) => crate::cli_run::run_bootstrap_dag_operation(
+        (Commands::Converge { .. }, true) => {
+            eprintln!("REFUSED: --dry-run cannot execute a bootstrap successor operation");
+            std::process::exit(2);
+        }
+        (
+            Commands::Converge {
+                host,
+                mode,
+                scope,
+                plan_run_id,
+                plan_hash,
+                target,
+                candidate_branch,
+            },
+            false,
+        ) => crate::cli_run::run_bootstrap_dag_operation(
             &["dag".to_string(), "src/v2".to_string()],
             &crate::cli_run::bootstrap_declaration_entry("gunbc.fleet.fleet_converge_plan_cli"),
             "gunbc.fleet.fleet_converge_plan_cli",
             "fleet_converge_operator_cli_entry",
-            vec![("host".to_string(), host), ("mode".to_string(), mode), ("scope".to_string(), scope), ("plan_run_id".to_string(), plan_run_id), ("plan_hash".to_string(), plan_hash), ("target".to_string(), target), ("candidate_branch".to_string(), candidate_branch)],
+            vec![
+                ("host".to_string(), host),
+                ("mode".to_string(), mode),
+                ("scope".to_string(), scope),
+                ("plan_run_id".to_string(), plan_run_id),
+                ("plan_hash".to_string(), plan_hash),
+                ("target".to_string(), target),
+                ("candidate_branch".to_string(), candidate_branch),
+            ],
             "receipt_path",
             ".gunbc-converge-receipts",
         ),
-(Commands::Remote { .. }, true) => { eprintln!("REFUSED: --dry-run cannot execute a bootstrap successor operation"); std::process::exit(2); },
-        (Commands::Remote { operation, target, identity_file, host, isolation, wait_bound }, false) => crate::cli_run::run_bootstrap_dag_operation(
+        (Commands::Remote { .. }, true) => {
+            eprintln!("REFUSED: --dry-run cannot execute a bootstrap successor operation");
+            std::process::exit(2);
+        }
+        (
+            Commands::Remote {
+                operation,
+                target,
+                identity_file,
+                host,
+                isolation,
+                wait_bound,
+            },
+            false,
+        ) => crate::cli_run::run_bootstrap_dag_operation_from_running_binary(
             &["dag".to_string(), "src/v2".to_string()],
             &crate::cli_run::bootstrap_declaration_entry("gunbc.compute.remote_build_client"),
             "gunbc.compute.remote_build_client",
             "remote_build_operator_cli_entry",
-            vec![("operation".to_string(), operation), ("target".to_string(), target), ("identity_file".to_string(), identity_file), ("host".to_string(), host), ("isolation".to_string(), isolation), ("wait_bound".to_string(), wait_bound)],
+            vec![
+                ("operation".to_string(), operation),
+                ("target".to_string(), target),
+                ("identity_file".to_string(), identity_file),
+                ("host".to_string(), host),
+                ("isolation".to_string(), isolation),
+                ("wait_bound".to_string(), wait_bound),
+            ],
             "receipt_path",
             ".gunbc-remote-receipts",
         ),
-        (Commands::Test { operands, hermetic, wet, record, fixture_store, source_roots, eval_step_standing, local }, _) => __gunbc_dispatch_executor_0.invoke_bound_target_producer(operands, hermetic, wet, record, fixture_store, source_roots, eval_step_standing, local),
+        (
+            Commands::Test {
+                operands,
+                hermetic,
+                wet,
+                record,
+                fixture_store,
+                source_roots,
+                eval_step_standing,
+                local,
+            },
+            _,
+        ) => __gunbc_dispatch_executor_0.invoke_bound_target_producer(
+            operands,
+            hermetic,
+            wet,
+            record,
+            fixture_store,
+            source_roots,
+            eval_step_standing,
+            local,
+        ),
     }
 }
