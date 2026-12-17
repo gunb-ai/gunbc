@@ -58,7 +58,7 @@ import gunbc.compute.remote_build_serve_principal { remote_build_serve_principal
 import gunbc.compute.work_request {
   WorkSubject, GitTreeProvenance, WorkOperation, CompileEntry, WorkToolchainIdentity, AdmittedToolchain, work_toolchain_observed_restricted,
   work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, rustc_verbose_host_triple,
-  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitEndedWithoutResult, UnitAnswerOverOutputBound, ClaimModuleNotRun, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
+  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitEndedWithoutResult, UnitAnswerOverOutputBound, BuildServiceUnreachable, ClaimModuleNotRun, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   work_outcome_wire,
 }
 import gunbc.compute.work_provider_local {
@@ -408,13 +408,53 @@ fn restricted_compile_toolchain_decide(rustc: ComputeExec, cargo: ComputeExec, s
 
 type RestrictedCompileBuildEnd
   = RestrictedCompileBuildOver
+  | RestrictedCompileBuildNeverRan { reason: String }
   | RestrictedCompileBuildRunning { reason: String }
   | RestrictedCompileBuildUnconfirmed { reason: String }
 
-fn restricted_compile_build_end_decide(transfer_returned: Bool, unit: NonEmptyStr?, instances: ComputeExec, unit_events: String?) -> RestrictedCompileBuildEnd {
-  if !transfer_returned {
-    RestrictedCompileBuildUnconfirmed { reason: "the transfer unit did not return" }
-  } else if unit == none {
+type RestrictedCompileTransfer
+  = TransferNeverLaunched
+  | TransferNeverConnected { exit_code: Int }
+  | TransferReturned
+
+data restricted_compile_transfer_connect_failure_exit: Int = 1
+
+fn restricted_compile_transfer_of(exit_code: Int, answer_size: Int?) -> RestrictedCompileTransfer {
+  match answer_size {
+    Present { value: size } =>
+      if exit_code == restricted_compile_transfer_connect_failure_exit && size == 0 { TransferNeverConnected { exit_code: exit_code } } else { TransferReturned }
+    Absent => TransferReturned
+  }
+}
+
+fn restricted_compile_build_end_reason(end: RestrictedCompileBuildEnd) -> String {
+  match end {
+    RestrictedCompileBuildOver => "the build unit's own end was observed"
+    RestrictedCompileBuildNeverRan { reason } => reason
+    RestrictedCompileBuildRunning { reason } => reason
+    RestrictedCompileBuildUnconfirmed { reason } => reason
+  }
+}
+
+fn restricted_compile_build_end_releases(end: RestrictedCompileBuildEnd) -> Bool {
+  match end {
+    RestrictedCompileBuildOver => true
+    RestrictedCompileBuildNeverRan { reason: _ } => true
+    RestrictedCompileBuildRunning { reason: _ } => false
+    RestrictedCompileBuildUnconfirmed { reason: _ } => false
+  }
+}
+
+fn restricted_compile_build_end_decide(transfer: RestrictedCompileTransfer, unit: NonEmptyStr?, instances: ComputeExec, unit_events: String?) -> RestrictedCompileBuildEnd {
+  match transfer {
+    TransferNeverLaunched => RestrictedCompileBuildNeverRan { reason: "the transfer was never launched, so no build unit ran" }
+    TransferNeverConnected { exit_code } => RestrictedCompileBuildNeverRan { reason: join(["the transfer exited ", to_string(value: exit_code), " with an empty answer: it could not connect to the build socket, so no build unit ran"], "") }
+    TransferReturned => restricted_compile_build_end_after_transfer(unit: unit, instances: instances, unit_events: unit_events)
+  }
+}
+
+fn restricted_compile_build_end_after_transfer(unit: NonEmptyStr?, instances: ComputeExec, unit_events: String?) -> RestrictedCompileBuildEnd {
+  if unit == none {
     RestrictedCompileBuildUnconfirmed { reason: "the answer did not name its build unit" }
   } else {
     match instances {
@@ -440,12 +480,12 @@ fn restricted_compile_unit_events(unit: NonEmptyStr) -> String? {
   if r.success { Present { value: r.content } } else if r.error_kind == "not_found" { none } else { Present { value: "unreadable" } }
 }
 
-fn restricted_compile_build_end(workdir: String, transfer_returned: Bool, unit: NonEmptyStr?) -> RestrictedCompileBuildEnd {
+fn restricted_compile_build_end(workdir: String, transfer: RestrictedCompileTransfer, unit: NonEmptyStr?) -> RestrictedCompileBuildEnd {
   match unit {
-    Absent => restricted_compile_build_end_decide(transfer_returned: transfer_returned, unit: none, instances: ComputeExecFailed { exit_code: 1, stdout: "", stderr: "" }, unit_events: none)
+    Absent => restricted_compile_build_end_decide(transfer: transfer, unit: none, instances: ComputeExecFailed { exit_code: 1, stdout: "", stderr: "" }, unit_events: none)
     Present { value: u } =>
       restricted_compile_build_end_decide(
-        transfer_returned: transfer_returned,
+        transfer: transfer,
         unit: unit,
         instances: compute_exec(program: "/usr/bin/systemctl", workdir: workdir, args: ["list-units", "--no-legend", "--plain", "--state=active,activating,deactivating", u as String]),
         unit_events: restricted_compile_unit_events(unit: u),
@@ -465,6 +505,7 @@ fn restricted_compile_build_end_rounds(limits: RestrictedCompileLimits, command_
 fn restricted_compile_build_end_wait(observe: fn(Nat) -> RestrictedCompileBuildEnd, pause: fn(Nat) -> Bool, round: Nat, remaining: Nat) -> RestrictedCompileBuildEnd {
   match observe(round) {
     RestrictedCompileBuildOver => RestrictedCompileBuildOver
+    RestrictedCompileBuildNeverRan { reason } => RestrictedCompileBuildNeverRan { reason: reason }
     RestrictedCompileBuildUnconfirmed { reason } => RestrictedCompileBuildUnconfirmed { reason: reason }
     RestrictedCompileBuildRunning { reason } =>
       if remaining == 0 {
@@ -477,9 +518,9 @@ fn restricted_compile_build_end_wait(observe: fn(Nat) -> RestrictedCompileBuildE
   }
 }
 
-fn restricted_compile_build_end_awaited(workdir: String, transfer_returned: Bool, unit: NonEmptyStr?, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileBuildEnd {
+fn restricted_compile_build_end_awaited(workdir: String, transfer: RestrictedCompileTransfer, unit: NonEmptyStr?, limits: RestrictedCompileLimits, command_seconds: Int) -> RestrictedCompileBuildEnd {
   restricted_compile_build_end_wait(
-    observe: _ => restricted_compile_build_end(workdir: workdir, transfer_returned: transfer_returned, unit: unit),
+    observe: _ => restricted_compile_build_end(workdir: workdir, transfer: transfer, unit: unit),
     pause: _ => sleep_delay_seconds_second_carrier_projection(duration: second(count: restricted_compile_build_end_poll_seconds)),
     round: 0,
     remaining: restricted_compile_build_end_rounds(limits: limits, command_seconds: command_seconds),
@@ -871,17 +912,16 @@ fn restricted_compile_seated(instance: HostDashboardInstance, attempt: Restricte
       remote_build_serve_answer(ending: ServeHostFull, text: join(["restricted-compile: the free disk at ", path, " (", to_string(value: byte_size_count(b: available)), " bytes) is below the floor of ", to_string(value: byte_size_count(b: disk_floor)), " bytes for ", to_string(value: slots), " builds at once"], ""))
     RestrictedCompileDiskAdmitted => {
       let built = build(true)
-      let end = restricted_compile_build_end_awaited(workdir: scratch, transfer_returned: built.transfer_returned, unit: built.unit, limits: limits, command_seconds: command_seconds)
-      let released = match end {
-        RestrictedCompileBuildUnconfirmed { reason } => concat("; capacity kept until its term: ", reason)
-        RestrictedCompileBuildRunning { reason } => concat("; capacity kept until its term: ", reason)
-        RestrictedCompileBuildOver =>
-          match restricted_request_attempt_release(instance: instance, attempt: attempt, reason: "restricted compile ended" as NonEmptyStr) {
-            ComputeReleased { partition: _, reference: _, reason: _ } => ""
-            ComputeNothingToRelease { detail } => concat("; nothing to release: ", detail)
-            ComputeReleaseContended { attempts: _, detail } => concat("; capacity release contended: ", detail)
-            ComputeReleaseRefused { detail } => concat("; capacity release refused: ", detail)
-          }
+      let end = restricted_compile_build_end_awaited(workdir: scratch, transfer: built.transfer, unit: built.unit, limits: limits, command_seconds: command_seconds)
+      let released = if !restricted_compile_build_end_releases(end: end) {
+        concat("; capacity kept until its term: ", restricted_compile_build_end_reason(end: end))
+      } else {
+        match restricted_request_attempt_release(instance: instance, attempt: attempt, reason: concat("restricted compile ended: ", restricted_compile_build_end_reason(end: end)) as NonEmptyStr) {
+          ComputeReleased { partition: _, reference: _, reason: _ } => ""
+          ComputeNothingToRelease { detail } => concat("; nothing to release: ", detail)
+          ComputeReleaseContended { attempts: _, detail } => concat("; capacity release contended: ", detail)
+          ComputeReleaseRefused { detail } => concat("; capacity release refused: ", detail)
+        }
       }
       let recorded = match restricted_compile_consumption_write(root: restricted_compile_records_root(instance: instance) as NonEmptyStr, identity: attempt.key, content: concat(built.consumption, released) as NonEmptyStr) {
         RestrictedCompileRecordWritten { generation: _ } => ""
@@ -969,15 +1009,15 @@ type RestrictedCompileBuildEnding
   | RestrictedCompileBuildRefusedAtStart { step: String, detail: String }
 
 type RestrictedCompileBuilt {
-  transfer_returned: Bool
+  transfer: RestrictedCompileTransfer
   unit: NonEmptyStr?
   ending: RestrictedCompileBuildEnding
   consumption: String
 }
 
-fn restricted_compile_infrastructure(identity: String, subject: WorkSubject, op: WorkOperation, transfer_returned: Bool, unit: NonEmptyStr?, cause: WorkInfrastructureRefusal, detail: String) -> RestrictedCompileBuilt {
+fn restricted_compile_infrastructure(identity: String, subject: WorkSubject, op: WorkOperation, transfer: RestrictedCompileTransfer, unit: NonEmptyStr?, cause: WorkInfrastructureRefusal, detail: String) -> RestrictedCompileBuilt {
   let outcome = WorkRefusedByInfrastructure { identity: identity, cause: cause }
-  RestrictedCompileBuilt { transfer_returned: transfer_returned, unit: unit, ending: RestrictedCompileBuildSettled { result: ProvideFresh { outcome: outcome, document: work_outcome_wire(o: outcome, subject: subject, op: op), host_record: HostRecordWritten } }, consumption: concat("no result: ", detail) }
+  RestrictedCompileBuilt { transfer: transfer, unit: unit, ending: RestrictedCompileBuildSettled { result: ProvideFresh { outcome: outcome, document: work_outcome_wire(o: outcome, subject: subject, op: op), host_record: HostRecordWritten } }, consumption: concat("no result: ", detail) }
 }
 
 type RestrictedCompileRun
@@ -1002,13 +1042,13 @@ fn restricted_claim_members_claims_text(members: List<RestrictedClaimRunMember>)
   join(map(members, m => concat(join(m.labels, " "), "\n")), "")
 }
 
-fn restricted_compile_run_infrastructure(run: RestrictedCompileRun, transfer_returned: Bool, unit: NonEmptyStr?, cause: fn(WorkOperation) -> WorkInfrastructureRefusal, detail: String, output: String = "") -> RestrictedCompileBuilt {
+fn restricted_compile_run_infrastructure(run: RestrictedCompileRun, transfer: RestrictedCompileTransfer, unit: NonEmptyStr?, cause: fn(WorkOperation) -> WorkInfrastructureRefusal, detail: String, output: String = "") -> RestrictedCompileBuilt {
   match run {
     RestrictedCompileEntryRun { entry: _, subject, op, identity, request: _ } =>
-      restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: transfer_returned, unit: unit, cause: cause(op), detail: detail)
+      restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer: transfer, unit: unit, cause: cause(op), detail: detail)
     RestrictedClaimRunSet { subject, toolchain: _, identity: _, members, attached } => {
       let refused = map(members, m => restricted_claim_module_refused(subject: subject, member: m, cause: cause(m.op)))
-      RestrictedCompileBuilt { transfer_returned: transfer_returned, unit: unit, ending: RestrictedClaimsSettled { modules: concat(attached, refused), output: output }, consumption: concat("no result: ", detail) }
+      RestrictedCompileBuilt { transfer: transfer, unit: unit, ending: RestrictedClaimsSettled { modules: concat(attached, refused), output: output }, consumption: concat("no result: ", detail) }
     }
   }
 }
@@ -1019,11 +1059,11 @@ fn restricted_claim_module_refused(subject: WorkSubject, member: RestrictedClaim
 }
 
 fn restricted_compile_run_unprepared(run: RestrictedCompileRun, detail: String) -> RestrictedCompileBuilt {
-  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: none, cause: _ => CheckoutUnavailable { detail: detail }, detail: detail)
+  restricted_compile_run_infrastructure(run: run, transfer: TransferNeverLaunched, unit: none, cause: _ => CheckoutUnavailable { detail: detail }, detail: detail)
 }
 
 fn restricted_compile_run_ended_without_result(run: RestrictedCompileRun, unit: NonEmptyStr?, ending: RestrictedUnitEnding, limits: RestrictedCompileLimits) -> RestrictedCompileBuilt {
-  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: unit, cause: op => restricted_unit_ending_refusal(ending: ending, op: op, limits: limits), detail: concat("the unit ended ", restricted_unit_ending_wire(ending: ending)))
+  restricted_compile_run_infrastructure(run: run, transfer: TransferReturned, unit: unit, cause: op => restricted_unit_ending_refusal(ending: ending, op: op, limits: limits), detail: concat("the unit ended ", restricted_unit_ending_wire(ending: ending)))
 }
 
 data restricted_compile_environment_moved_text: String = "the build environment changed or could not be read again, so the result's key is not the one it was built under"
@@ -1086,7 +1126,7 @@ fn restricted_compile_answer_read(answer: String, size: Int?, limits: Restricted
 fn restricted_compile_transfer(instance: HostDashboardInstance, attempt: RestrictedRequestAttemptHeld, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, before: Sha256Digest, store: ComputeStore, archive: String, answer: String) -> RestrictedCompileBuilt {
   let unit = restricted_request_attempt_transfer_unit(attempt: attempt)
   match restricted_compile_transfer_command(unit: unit, archive: archive as NonEmptyStr, answer: answer as NonEmptyStr, limits: limits, command_seconds: command_seconds) {
-    SystemdRunCommandRefused { cause } => restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: none, cause: _ => UnitLaunchRefused { cause: cause }, detail: "the transfer command could not be rendered")
+    SystemdRunCommandRefused { cause } => restricted_compile_run_infrastructure(run: run, transfer: TransferNeverLaunched, unit: none, cause: _ => UnitLaunchRefused { cause: cause }, detail: "the transfer command could not be rendered")
     SystemdRunCommandReady { command } => {
       let words = argv_words(command: command)
       let ran = compute_exec(program: match words |> first { Present { value: p } => p  Absent => "" }, workdir: scratch, args: words |> skip(n: 1))
@@ -1096,53 +1136,59 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, attempt: Restric
       let size = if sized.success { parse_int(s: trim(s: sized.size_text)) } else { none }
       let answered = restricted_compile_answer_read(answer: answer, size: size, limits: limits)
       let reading = answered.reading
+      let transfer = restricted_compile_transfer_of(exit_code: compute_exec_exit_code(e: ran), answer_size: size)
       let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance))
       let unchanged = match after { RestrictedCompileEnvironmentRead { digest } => digest.hex == before.hex  RestrictedCompileEnvironmentUnread { reason: _ } => false }
-      match reading {
-        RestrictedCompileNoResult { reason } => restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: compute_exec_exit_code(e: ran), cause: concat("the transfer returned no ending of the build unit: ", reason) }, detail: reason)
-        RestrictedCompileAnswerOverBound { bound, reached } =>
-          restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitAnswerOverOutputBound { bound: bound, reached: reached }, detail: join(["the answer reached its output bound of ", to_string(value: bound), " bytes at ", to_string(value: reached), " bytes"], ""))
-        RestrictedCompileStartRefused { step, detail } =>
-          RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildRefusedAtStart { step: step, detail: detail }, consumption: concat("no result: the unit stopped at start step ", step) }
-        RestrictedCompileAnswered { invocation, body, ending } => {
-          let consumption = join(["invocation ", invocation, " ended ", restricted_unit_ending_wire(ending: ending)], "")
-          match run {
-            RestrictedCompileEntryRun { entry: _, subject, op, identity, request } =>
-              if restricted_unit_over_memory_grant(ending: ending) {
-                restricted_compile_run_ended_without_result(run: run, unit: build_unit, ending: ending, limits: limits)
-              } else if !restricted_unit_succeeded(ending: ending) {
-                let outcome = WorkFailed { identity: identity, exit_code: 1, log_path: restricted_compile_failed_log_locator }
-                RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildFailed { document: work_outcome_wire(o: outcome, subject: subject, op: op), output: body }, consumption: consumption }
-              } else {
-                let outcome = WorkSucceeded { identity: identity, outputs: [], log_path: restricted_compile_stored_log_locator }
-                let document = work_outcome_wire(o: outcome, subject: subject, op: op)
-                let stored = if !unchanged { RestrictedCompileNotStored { detail: restricted_compile_environment_moved_text } } else { restricted_compile_store_commit(store: store, request: request, document: document, log: answered.content) }
-                RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildSettled { result: restricted_compile_stored_result(identity: identity, subject: subject, op: op, outcome: outcome, document: document, stored: stored) }, consumption: concat(consumption, restricted_compile_stored_consumption(stored: stored)) }
+      match transfer {
+        TransferNeverConnected { exit_code } =>
+          restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: none, cause: _ => BuildServiceUnreachable { exit_code: exit_code }, detail: join(["the transfer exited ", to_string(value: exit_code), " with an empty answer: the build service accepted no connection"], ""))
+        _ =>
+          match reading {
+            RestrictedCompileNoResult { reason } => restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: compute_exec_exit_code(e: ran), cause: concat("the transfer returned no ending of the build unit: ", reason) }, detail: reason)
+            RestrictedCompileAnswerOverBound { bound, reached } =>
+              restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => UnitAnswerOverOutputBound { bound: bound, reached: reached }, detail: join(["the answer reached its output bound of ", to_string(value: bound), " bytes at ", to_string(value: reached), " bytes"], ""))
+            RestrictedCompileStartRefused { step, detail } =>
+              RestrictedCompileBuilt { transfer: transfer, unit: build_unit, ending: RestrictedCompileBuildRefusedAtStart { step: step, detail: detail }, consumption: concat("no result: the unit stopped at start step ", step) }
+            RestrictedCompileAnswered { invocation, body, ending } => {
+              let consumption = join(["invocation ", invocation, " ended ", restricted_unit_ending_wire(ending: ending)], "")
+              match run {
+                RestrictedCompileEntryRun { entry: _, subject, op, identity, request } =>
+                  if restricted_unit_over_memory_grant(ending: ending) {
+                    restricted_compile_run_ended_without_result(run: run, unit: build_unit, ending: ending, limits: limits)
+                  } else if !restricted_unit_succeeded(ending: ending) {
+                    let outcome = WorkFailed { identity: identity, exit_code: 1, log_path: restricted_compile_failed_log_locator }
+                    RestrictedCompileBuilt { transfer: transfer, unit: build_unit, ending: RestrictedCompileBuildFailed { document: work_outcome_wire(o: outcome, subject: subject, op: op), output: body }, consumption: consumption }
+                  } else {
+                    let outcome = WorkSucceeded { identity: identity, outputs: [], log_path: restricted_compile_stored_log_locator }
+                    let document = work_outcome_wire(o: outcome, subject: subject, op: op)
+                    let stored = if !unchanged { RestrictedCompileNotStored { detail: restricted_compile_environment_moved_text } } else { restricted_compile_store_commit(store: store, request: request, document: document, log: answered.content) }
+                    RestrictedCompileBuilt { transfer: transfer, unit: build_unit, ending: RestrictedCompileBuildSettled { result: restricted_compile_stored_result(identity: identity, subject: subject, op: op, outcome: outcome, document: document, stored: stored) }, consumption: concat(consumption, restricted_compile_stored_consumption(stored: stored)) }
+                  }
+                RestrictedClaimRunSet { subject, toolchain, identity: _, members, attached } =>
+                  match restricted_claim_run_outcomes(members: members, body: body, ending: ending) {
+                    RestrictedClaimRunEndedWithoutAnswer { ending: e } => restricted_compile_run_ended_without_result(run: run, unit: build_unit, ending: e, limits: limits)
+                    RestrictedClaimRunNoResult { exit_status, reason } =>
+                      restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: exit_status, cause: reason }, detail: reason, output: body)
+                    RestrictedClaimRunDecided { modules } => {
+                      let results = map(modules, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m))
+                      RestrictedCompileBuilt { transfer: transfer, unit: build_unit, ending: RestrictedClaimsSettled { modules: concat(attached, results), output: body }, consumption: concat(consumption, join(map(results, r => r.consumption), "")) }
+                    }
+                    RestrictedClaimRunCutShortUnread { ending: e, reason } =>
+                      restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => restricted_unit_ended_without_result(ending: e), detail: reason, output: body)
+                    RestrictedClaimRunCutShort { finished, killed, not_run } => {
+                      let results = concat(
+                        map(finished, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m)),
+                        concat(
+                          [restricted_claim_module_refused(subject: subject, member: killed, cause: restricted_unit_ending_refusal(ending: ending, op: killed.op, limits: limits))],
+                          map(not_run, m => restricted_claim_module_refused(subject: subject, member: m, cause: ClaimModuleNotRun { killed_entry: killed.entry })),
+                        ),
+                      )
+                      RestrictedCompileBuilt { transfer: transfer, unit: build_unit, ending: RestrictedClaimsSettled { modules: concat(attached, results), output: body }, consumption: join([consumption, "; killed at the memory limit while running ", killed.entry, join(map(results, r => r.consumption), "")], "") }
+                    }
+                  }
               }
-            RestrictedClaimRunSet { subject, toolchain, identity: _, members, attached } =>
-              match restricted_claim_run_outcomes(members: members, body: body, ending: ending) {
-                RestrictedClaimRunEndedWithoutAnswer { ending: e } => restricted_compile_run_ended_without_result(run: run, unit: build_unit, ending: e, limits: limits)
-                RestrictedClaimRunNoResult { exit_status, reason } =>
-                  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: exit_status, cause: reason }, detail: reason, output: body)
-                RestrictedClaimRunDecided { modules } => {
-                  let results = map(modules, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m))
-                  RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedClaimsSettled { modules: concat(attached, results), output: body }, consumption: concat(consumption, join(map(results, r => r.consumption), "")) }
-                }
-                RestrictedClaimRunCutShortUnread { ending: e, reason } =>
-                  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => restricted_unit_ended_without_result(ending: e), detail: reason, output: body)
-                RestrictedClaimRunCutShort { finished, killed, not_run } => {
-                  let results = concat(
-                    map(finished, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m)),
-                    concat(
-                      [restricted_claim_module_refused(subject: subject, member: killed, cause: restricted_unit_ending_refusal(ending: ending, op: killed.op, limits: limits))],
-                      map(not_run, m => restricted_claim_module_refused(subject: subject, member: m, cause: ClaimModuleNotRun { killed_entry: killed.entry })),
-                    ),
-                  )
-                  RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedClaimsSettled { modules: concat(attached, results), output: body }, consumption: join([consumption, "; killed at the memory limit while running ", killed.entry, join(map(results, r => r.consumption), "")], "") }
-                }
-              }
+            }
           }
-        }
       }
     }
   }

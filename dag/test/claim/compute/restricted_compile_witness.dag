@@ -67,6 +67,7 @@ import gunbc.compute.restricted_compile_serve {
   restricted_compile_failed_answer_text, restricted_compile_start_refusal_text,
   restricted_compile_stored_result, restricted_compile_stored_consumption, RestrictedCompileStored, RestrictedCompileNotStored, RestrictedCompileStoreCommit,
   restricted_compile_build_end_decide, RestrictedCompileBuildOver, RestrictedCompileBuildUnconfirmed, RestrictedCompileBuildRunning,
+  RestrictedCompileBuildNeverRan, TransferNeverConnected, TransferReturned,
   restricted_compile_answer_unit, restricted_compile_disk_floor_for,
   restricted_compile_serving_program, RestrictedCompileServingProgramRead, RestrictedCompileServingProgramUnread,
   restricted_compile_environment_preimage,
@@ -650,14 +651,14 @@ test fn a_failed_builds_output_travels_in_the_answer() -> Bool {
 test fn release_needs_all_four_conditions() -> Bool {
   let none_listed = ComputeExecOk { stdout: "", stderr: "" }
   let unit = Present { value: w_unit_name as NonEmptyStr }
-  (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: none_listed, unit_events: Absent) { RestrictedCompileBuildOver => true  _ => false })
-    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: none_listed, unit_events: Present { value: "populated 0\nfrozen 0\n" }) { RestrictedCompileBuildOver => true  _ => false })
-    && (match restricted_compile_build_end_decide(transfer_returned: false, unit: unit, instances: none_listed, unit_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
-    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: Absent, instances: none_listed, unit_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
-    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: ComputeExecOk { stdout: concat(w_unit_name, " loaded active running"), stderr: "" }, unit_events: Absent) { RestrictedCompileBuildRunning { reason: _ } => true  _ => false })
-    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: ComputeExecFailed { exit_code: 1, stdout: "", stderr: "x" }, unit_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
-    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: none_listed, unit_events: Present { value: "populated 1\n" }) { RestrictedCompileBuildRunning { reason: _ } => true  _ => false })
-    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: none_listed, unit_events: Present { value: "unreadable" }) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+  (match restricted_compile_build_end_decide(transfer: TransferReturned, unit: unit, instances: none_listed, unit_events: Absent) { RestrictedCompileBuildOver => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer: TransferReturned, unit: unit, instances: none_listed, unit_events: Present { value: "populated 0\nfrozen 0\n" }) { RestrictedCompileBuildOver => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer: TransferNeverConnected { exit_code: 1 }, unit: unit, instances: none_listed, unit_events: Absent) { RestrictedCompileBuildNeverRan { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer: TransferReturned, unit: Absent, instances: none_listed, unit_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer: TransferReturned, unit: unit, instances: ComputeExecOk { stdout: concat(w_unit_name, " loaded active running"), stderr: "" }, unit_events: Absent) { RestrictedCompileBuildRunning { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer: TransferReturned, unit: unit, instances: ComputeExecFailed { exit_code: 1, stdout: "", stderr: "x" }, unit_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer: TransferReturned, unit: unit, instances: none_listed, unit_events: Present { value: "populated 1\n" }) { RestrictedCompileBuildRunning { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer: TransferReturned, unit: unit, instances: none_listed, unit_events: Present { value: "unreadable" }) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
 }
 
 test fn the_answer_names_its_own_build_unit() -> Bool {
