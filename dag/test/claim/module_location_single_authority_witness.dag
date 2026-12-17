@@ -12,7 +12,17 @@ import v2.compiler.module_acquisition {
   AcquisitionState,
   AcquisitionStep,
   AcquisitionStepRefused,
+  AcquisitionRefusal,
+  AcquisitionGrammarUnprepared,
+  AcquisitionEntryUnderivable,
+  AcquisitionEntryNamespaceUndeclared,
+  AcquisitionTreeUnbound,
+  AcquisitionUnknownModule,
   AcquisitionLookupRefused,
+  AcquisitionMemberRefused,
+  AcquisitionMemberSitesUnreadable,
+  AcquisitionMemberIdentityDisagrees,
+  AcquisitionDerivedRosterRefused,
   AcquireImportedModule,
   HeldSourceAbsent,
   HeldSourcePresent,
@@ -359,12 +369,17 @@ fn read_into_the_pool(host_directory: String, relative_path: String) -> Optional
   }
 }
 
-fn supplied_read(relative_path: String, content: String) -> HeldSourceRead {
-  HeldSourceRead { file: ModuleFileRef { tree: DagTree {}, relative_path: relative_path }, content: content }
+fn copy_elsewhere_read() -> Optional<HeldSourceRead> {
+  Present {
+    value: HeldSourceRead {
+      file: ModuleFileRef { tree: DagTree {}, relative_path: copy_relative_path },
+      content: copy_bytes
+    }
+  }
 }
 
-fn copy_elsewhere_read() -> HeldSourceRead {
-  supplied_read(relative_path: copy_relative_path, content: copy_bytes)
+fn bytes_at_position_declaring_another_module(position: ModuleFileRef) -> Optional<HeldSourceRead> {
+  Present { value: HeldSourceRead { file: position, content: bytes_declaring_another } }
 }
 
 fn step_admits_no_module(step: AcquisitionStep) -> Bool {
@@ -403,9 +418,10 @@ test fn a_copy_of_the_bytes_held_under_another_path_supplies_neither_position_no
     Present { value: env } =>
       match rule_position_of(name: asked_module) {
         Absent => false
-        Present { value: position } => {
-          let copy = copy_elsewhere_read()
-          module_file_key(file: copy.file) != module_file_key(file: position)
+        Present { value: position } => match copy_elsewhere_read() {
+          Absent => false
+          Present { value: copy } =>
+            module_file_key(file: copy.file) != module_file_key(file: position)
             && contains(copy.content, copy_marker)
             && contains(copy.content, "module std.coercion")
             && match acquisition_step(
@@ -434,20 +450,23 @@ test fn the_step_that_ignores_the_copy_reads_the_module_once_from_its_own_positi
     Present { value: env } =>
       match rule_position_of(name: asked_module) {
         Absent => false
-        Present { value: position } => match acquisition_step(
-          env: env,
-          state: acquisition_with_held(state: idle_acquisition_state(), read: copy_elsewhere_read()),
-          request: request_for(spelling: asked_module)
-        ) {
-          AcquisitionAdvanced { state: state } =>
-            count(state.reads) == 1
-              && match state.reads.first() {
-                Present { value: key } =>
-                  key == module_file_key(file: position)
-                    && key != module_file_key(file: copy_elsewhere_read().file)
-                Absent => false
-              }
-          AcquisitionStepRefused { refusal: _, state: _ } => false
+        Present { value: position } => match copy_elsewhere_read() {
+          Absent => false
+          Present { value: copy } => match acquisition_step(
+            env: env,
+            state: acquisition_with_held(state: idle_acquisition_state(), read: copy),
+            request: request_for(spelling: asked_module)
+          ) {
+            AcquisitionAdvanced { state: state } =>
+              count(state.reads) == 1
+                && match state.reads.first() {
+                  Present { value: key } =>
+                    key == module_file_key(file: position)
+                      && key != module_file_key(file: copy.file)
+                  Absent => false
+                }
+            AcquisitionStepRefused { refusal: _, state: _ } => false
+          }
         }
       }
   }
@@ -494,14 +513,13 @@ test fn bytes_held_at_a_position_that_declare_another_module_are_refused_and_not
         Absent => false
         Present { value: position } => match rule_position_of(name: disagreeing_module) {
           Absent => false
-          Present { value: other } => match acquisition_step(
-            env: env,
-            state: acquisition_with_held(
-              state: idle_acquisition_state(),
-              read: supplied_read(relative_path: position.relative_path, content: bytes_declaring_another)
-            ),
-            request: request_for(spelling: asked_module)
-          ) {
+          Present { value: other } => match bytes_at_position_declaring_another_module(position: position) {
+            Absent => false
+            Present { value: held } => match acquisition_step(
+              env: env,
+              state: acquisition_with_held(state: idle_acquisition_state(), read: held),
+              request: request_for(spelling: asked_module)
+            ) {
             AcquisitionAdvanced { state: state } => false
             AcquisitionStepRefused { refusal: refusal, state: settled } =>
               count(settled.modules) == 0
@@ -519,8 +537,17 @@ test fn bytes_held_at_a_position_that_declare_another_module_are_refused_and_not
                     ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
                     ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
                   }
-                  _ => false
-                }
+                    AcquisitionGrammarUnprepared { diagnostics: _ } => false
+                    AcquisitionEntryUnderivable { entry: _, cause: _ } => false
+                    AcquisitionEntryNamespaceUndeclared { entry: _, namespace: _ } => false
+                    AcquisitionTreeUnbound { tree: _, request: _ } => false
+                    AcquisitionUnknownModule { request: _ } => false
+                    AcquisitionMemberRefused { module: _, file: _, diagnostics: _ } => false
+                    AcquisitionMemberSitesUnreadable { module: _, file: _ } => false
+                    AcquisitionMemberIdentityDisagrees { module: _, file: _, declared: _ } => false
+                    AcquisitionDerivedRosterRefused { module: _, refusal: _ } => false
+                  }
+            }
           }
         }
       }
