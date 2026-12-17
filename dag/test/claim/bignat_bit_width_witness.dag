@@ -1,27 +1,43 @@
 module test.claim.bignat_bit_width_witness
 
 import std.types { Int, List }
+import std.measure { BitWidth, bit_width }
 import std.bignat {
   BigNat, MontgomeryModulus,
   bignat_small, bignat_compare, bignat_lowest, bignat_to_octets, bignat_fit_octets, bignat_pad,
-  montgomery_modulus, montgomery_to, montgomery_from,
+  montgomery_field_modulus, montgomery_to, montgomery_from,
+  BignatOctetOutcome, BignatOctetsRead, BignatOctetsRefused,
+  BignatWidthNotInWholeOctets, BignatValueExceedsOctetWidth,
 }
 
 fn octet_value(octets: List<Int>) -> Int {
   fold(octets, init: 0, f: (acc, o) => acc * 256 + o)
 }
 
-fn read_as(outcome: List<Int>?, count_expected: Int, value_expected: Int) -> Bool {
+fn read_as(outcome: BignatOctetOutcome, count_expected: Int, value_expected: Int) -> Bool {
   match outcome {
-    Present { value: o } => count(o) == count_expected && octet_value(octets: o) == value_expected
-    Absent => false
+    BignatOctetsRead { octets: o } => count(o) == count_expected && octet_value(octets: o) == value_expected
+    BignatOctetsRefused { cause: _ } => false
   }
 }
 
-fn refused(outcome: List<Int>?) -> Bool {
+fn refused_at(site: String, outcome: BignatOctetOutcome, bits: Int, octets: Int) -> Bool {
   match outcome {
-    Present { value: _ } => false
-    Absent => true
+    BignatOctetsRead { octets: _ } => false
+    BignatOctetsRefused { cause: r } => match r.cause {
+      BignatWidthNotInWholeOctets { bits: b, octets: o } => r.site == site && b == bits && o == octets
+      BignatValueExceedsOctetWidth { value_bits: _, bits: _ } => false
+    }
+  }
+}
+
+fn refused_as_too_wide(site: String, outcome: BignatOctetOutcome, value_bits: Int, bits: Int) -> Bool {
+  match outcome {
+    BignatOctetsRead { octets: _ } => false
+    BignatOctetsRefused { cause: r } => match r.cause {
+      BignatWidthNotInWholeOctets { bits: _, octets: _ } => false
+      BignatValueExceedsOctetWidth { value_bits: v, bits: b } => r.site == site && v == value_bits && b == bits
+    }
   }
 }
 
@@ -39,63 +55,63 @@ fn modulus_round_trips(ctx: MontgomeryModulus, n: Int) -> Bool {
   }
 }
 
-fn with_field_modulus(limb_count: Int, f: fn(MontgomeryModulus) -> Bool) -> Bool {
+fn with_field_modulus(bits: BitWidth, f: fn(MontgomeryModulus) -> Bool) -> Bool {
   match bignat_small(n: 97) {
     Absent => false
-    Present { value: m } => f(montgomery_modulus(m: m, width: limb_count))
+    Present { value: m } => f(montgomery_field_modulus(m: m, bits: bits))
   }
 }
 
 test fn a_whole_octet_width_renders_the_value() -> Bool {
   with_value(n: 5, f: fn(a) {
-    read_as(outcome: bignat_to_octets(a: a, width: 3), count_expected: 3, value_expected: 5)
+    read_as(outcome: bignat_to_octets(a: a, width: bit_width(count: 24)), count_expected: 3, value_expected: 5)
   })
 }
 
 test fn a_limb_count_at_an_octet_width_refuses() -> Bool {
   with_value(n: 5, f: fn(a) {
-    refused(outcome: bignat_to_octets(a: a, width: 3))
+    refused_at(site: "bignat_to_octets", outcome: bignat_to_octets(a: a, width: bit_width(count: 3)), bits: 3, octets: 0)
   })
 }
 
 test fn a_partial_octet_width_refuses() -> Bool {
   with_value(n: 5, f: fn(a) {
-    refused(outcome: bignat_to_octets(a: a, width: 20))
+    refused_at(site: "bignat_to_octets", outcome: bignat_to_octets(a: a, width: bit_width(count: 20)), bits: 20, octets: 2)
   })
 }
 
 test fn a_zero_octet_width_refuses() -> Bool {
   with_value(n: 0, f: fn(a) {
-    refused(outcome: bignat_to_octets(a: a, width: 0))
+    refused_at(site: "bignat_to_octets", outcome: bignat_to_octets(a: a, width: bit_width(count: 0)), bits: 0, octets: 0)
   })
 }
 
 test fn a_value_wider_than_its_width_refuses() -> Bool {
   with_value(n: 256, f: fn(a) {
-    refused(outcome: bignat_to_octets(a: a, width: 1))
+    refused_as_too_wide(site: "bignat_to_octets", outcome: bignat_to_octets(a: a, width: bit_width(count: 8)), value_bits: 16, bits: 8)
   })
 }
 
 test fn fit_octets_pads_and_strips_leading_zero_octets() -> Bool {
-  read_as(outcome: bignat_fit_octets(octets: [0, 0, 0, 5], width: 3), count_expected: 3, value_expected: 5)
-    && read_as(outcome: bignat_fit_octets(octets: [1], width: 2), count_expected: 2, value_expected: 1)
+  read_as(outcome: bignat_fit_octets(octets: [0, 0, 0, 5], width: bit_width(count: 24)), count_expected: 3, value_expected: 5)
+    && read_as(outcome: bignat_fit_octets(octets: [1], width: bit_width(count: 16)), count_expected: 2, value_expected: 1)
 }
 
 test fn fit_octets_names_itself_when_it_refuses() -> Bool {
-  refused(outcome: bignat_fit_octets(octets: [1], width: 12))
+  refused_at(site: "bignat_fit_octets", outcome: bignat_fit_octets(octets: [1], width: bit_width(count: 12)), bits: 12, octets: 1)
 }
 
 test fn pad_widens_a_bit_width_to_whole_limbs() -> Bool {
-  let wide = bignat_pad(limbs: [5], width: 3)
-  let narrow = bignat_pad(limbs: [5], width: 2)
+  let wide = bignat_pad(limbs: [5], width: bit_width(count: 72))
+  let narrow = bignat_pad(limbs: [5], width: bit_width(count: 28))
   count(wide) == 3 && bignat_lowest(limbs: wide) == 5
     && count(narrow) == 2 && bignat_lowest(limbs: narrow) == 5
 }
 
 test fn the_field_modulus_round_trips_a_residue() -> Bool {
-  with_field_modulus(limb_count: 3, f: fn(ctx) { modulus_round_trips(ctx: ctx, n: 5) })
+  with_field_modulus(bits: bit_width(count: 72), f: fn(ctx) { modulus_round_trips(ctx: ctx, n: 5) })
 }
 
 test fn a_wide_field_carries_its_value_in_whole_limbs() -> Bool {
-  with_field_modulus(limb_count: 11, f: fn(ctx) { modulus_round_trips(ctx: ctx, n: 5) })
+  with_field_modulus(bits: bit_width(count: 256), f: fn(ctx) { modulus_round_trips(ctx: ctx, n: 5) })
 }
