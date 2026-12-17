@@ -331,6 +331,43 @@ test fn an_arrow_actual_with_the_caller_parameter_is_indexed() -> Bool {
     && consumers_has_key(consumers, "cc.R") == false
 }
 
+fn arrow_cc_site(callee_arrow: String, caller_arrow: String) -> CallForwardingSite {
+  CallForwardingSite {
+    callee_name: "cc",
+    callee_generic_param_names: [callee_arrow],
+    pairings: [CallForwardingPairing {
+      has_actual: true,
+      callee_param_type_name: "Fn",
+      callee_param_type_arg_names: [],
+      arg_type_name: "Fn",
+      arg_type_arg_names: [],
+      callee_arrow_names: [callee_arrow],
+      arg_arrow_names: [caller_arrow]
+    }]
+  }
+}
+
+fn arrow_solver_callers() -> Map<String, BoundFixpointCaller> {
+  empty_map()
+    |> map_insert("arrow_concrete", BoundFixpointCaller { generic_param_names: ["U"], sites: [arrow_cc_site(callee_arrow: "P", caller_arrow: "Int")] })
+    |> map_insert("arrow_forward", BoundFixpointCaller { generic_param_names: ["T"], sites: [arrow_cc_site(callee_arrow: "P", caller_arrow: "T")] })
+    |> map_insert("cc", one_site_caller(generics: ["P"], callee_name: "p_seed", callee_generic: "Q", callee_arg: "Q", caller_arg: "P"))
+}
+
+fn arrow_solver_seed() -> Map<String, List<String>> {
+  map_insert(empty_map(), "p_seed", ["Q"])
+}
+
+test fn arrow_forwarding_propagates_through_the_solver_reenqueues_only_the_forwarding_caller() -> Bool {
+  let stats = v1_fn_bound_fixpoint_recomputation_stats(callers: arrow_solver_callers(), seed: arrow_solver_seed(), fuel: 8)
+  stats.settled
+    && row_spine(row_of(stats.table, "arrow_forward")) == "|T|"
+    && visit_count(stats.visits, "arrow_forward") == 2
+    && table_has_key(stats.table, "arrow_concrete") == false
+    && visit_count(stats.visits, "arrow_concrete") == 1
+    && row_spine(row_of(stats.table, "cc")) == "|P|"
+}
+
 fn pair_int_q_callers() -> Map<String, BoundFixpointCaller> {
   empty_map()
     |> map_insert("pair_caller", BoundFixpointCaller { generic_param_names: ["Q"], sites: [
