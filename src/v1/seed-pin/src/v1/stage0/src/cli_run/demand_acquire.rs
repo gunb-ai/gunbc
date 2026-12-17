@@ -212,7 +212,7 @@ pub fn resolve_entry_graph_demand_acquired_scoped(
     let acquisition = DemandAcquisition::for_entry(source_roots, CustomRootDuplicate::Refuse)?;
     let entry = acquisition
         .resolve_path(entry_file, requested)
-        .map_err(|e| e.message().to_string())?;
+        .map_err(|e| format!("resolve entry {entry_file}: {}", e.message()))?;
     Ok((entry.graph, entry.source_indices))
 }
 
@@ -316,7 +316,7 @@ pub(crate) fn demand_acquired_entry_resolved(
     String,
 > {
     let acquisition = DemandAcquisition::for_entry(source_roots, duplicates)?;
-    let (module, source) = read_entry(entry_file).map_err(|e| e.message().to_string())?;
+    let (module, source) = read_entry(entry_file).map_err(|e| format!("read entry {entry_file}: {}", e.message()))?;
     acquisition
         .settle(&module, &source, options)
         .map_err(ResolveFailure::into_message)
