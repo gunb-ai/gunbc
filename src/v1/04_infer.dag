@@ -4708,17 +4708,45 @@ fn declared_realizes_as_kernel_numeric(
   }
 }
 
+fn settled_product_declaration(n: Node, env: TypeEnv) -> DeclarationRef? {
+  if n.declaration == none && n.connective != Conj { return none }
+  match settled_type(n: n, source_indices: env.source_indices, env: env, fuel: 16) {
+    Present { value: settled } =>
+      let head = settled.head
+      match symbol_index_lookup(index: env.symbol_index, qualified_name: concat(head.module_path as String, ".", head.decl_name as String)) {
+        Present { value: decl } =>
+          if is_product_type(n: decl) && !is_where_refinement_type(ty: decl) { Present { value: head } } else { none }
+        Absent => none
+      }
+    Absent => none
+  }
+}
+
+fn product_declarations_agree(declared: Node, produced: Node, env: TypeEnv) -> Bool? {
+  match settled_product_declaration(n: declared, env: env) {
+    Present { value: expected } =>
+      match settled_product_declaration(n: produced, env: env) {
+        Present { value: actual } => Present { value: declaration_ref_eq(a: expected, b: actual) }
+        Absent => none
+      }
+    Absent => none
+  }
+}
+
 fn nominal_product_inhabitance_refusal(
   declared: Node,
   produced: Node,
   scope: InferScope
 ) -> InhabitanceRefusalReason? {
-  let declared_head = nominal_product_head_name(n: declared, scope: scope)
-  let produced_head = nominal_product_head_name(n: produced, scope: scope)
-  if declared_head == "" || produced_head == "" {
-    none
-  } else if nominal_product_heads_agree(
-      declared: declared, produced: produced, declared_name: declared_head, produced_name: produced_head, scope: scope) == false {
+  let heads_agree = match product_declarations_agree(declared: declared, produced: produced, env: scope.type_env) {
+    Present { value: agreed } => agreed
+    Absent =>
+      let declared_head = nominal_product_head_name(n: declared, scope: scope)
+      let produced_head = nominal_product_head_name(n: produced, scope: scope)
+      if declared_head == "" || produced_head == "" { return none }
+      nominal_product_heads_agree(declared: declared, produced: produced, declared_name: declared_head, produced_name: produced_head, scope: scope)
+  }
+  if !heads_agree {
     Present { value: RefusedDistinctProductConstructor }
   } else if applied_type_arguments_conflict(
       declared: declared, produced: produced, scope: scope) {
@@ -4892,6 +4920,7 @@ fn applied_type_arguments_conflict(
   produced: Node,
   scope: InferScope
 ) -> Bool {
+  if declared.connective != NoConnective || produced.connective != NoConnective { return false }
   let declared_args = declared.children
   let produced_args = produced.children
   if (declared_args |> count) == 0 || (declared_args |> count) != (produced_args |> count) {
@@ -7216,11 +7245,12 @@ fn annotate_pattern_parent_enums(pattern: MatchPattern, scrutinee_subject: Patte
       let parent_reading = match resolved_scrut {
         PatternResolved { node: resolved_scrut_node } =>
           let scrutinee_name = authored_name_at(source_indices: scope.type_env.source_indices, node: resolved_scrut_node)
-          let optional_cardinality_subject = resolved_scrut_node.return_cardinality == CardOptional && scrutinee_name != "Optional"
-          let optional_coproduct_subject = (scrutinee_name == "Optional" || v1.compiler.infer_patterns.scrutinee_is_std_optional_identity(n: resolved_scrut_node, env: scope.type_env)) && (variant_name == "Present" || variant_name == "Absent")
-          let witness_container_subject = is_witness_type_name(name: scrutinee_name) && (variant_name == "Holds" || variant_name == "Violates")
+          let optional_cardinality_subject = resolved_scrut_node.return_cardinality == CardOptional
+          let bare_optional_arm = (variant_name == "Present" || variant_name == "Absent")
+            && (optional_cardinality_subject || v1.compiler.infer_patterns.scrutinee_is_std_optional_identity(n: resolved_scrut_node, env: scope.type_env))
           let qualified_optional_constructor = optional_cardinality_subject && qualified_constructor_is_std_optional(variant_name: variant_name, env: scope.type_env)
-          if ((optional_cardinality_subject || optional_coproduct_subject) && (variant_name == "Present" || variant_name == "Absent")) || qualified_optional_constructor {
+          let witness_container_subject = is_witness_type_name(name: scrutinee_name) && (variant_name == "Holds" || variant_name == "Violates")
+          if bare_optional_arm || qualified_optional_constructor {
             PatternParentReading { parent_enum: Present { value: "Optional" }, identity: kernel_mint_parent_identity(minted_name: kernel_optional_mint_name) }
           } else if witness_container_subject {
             PatternParentReading { parent_enum: Present { value: "Witness" }, identity: VariantParentUnrecovered { cause: "the arm belongs to the witness wrapper, not to the scrutinee's declared coproduct" as NonEmptyStr } }
@@ -11162,6 +11192,17 @@ fn record_field_type_diags(expected_node: Node, owner_for_params: Node?, fi_name
         position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_value, span: ar_typed.span
       },
       scope: scope)
+  } else if nominal_product_inhabitance_refusal(
+      declared: with_required_cardinality(n: expected_node), produced: got_node, scope: scope) != none {
+    [make_error_node(
+      diagnostic: DeclaredTypeNotInhabited {
+        position: declared_type_position_label(position: PositionRecordLiteralField, subject: fi_name),
+        expected: obligation_type_shape(n: expected_node, source_indices: scope.type_env.source_indices),
+        got: obligation_type_shape(n: got_node, source_indices: scope.type_env.source_indices),
+        span: ar_typed.span
+      },
+      module_name: scope.module_name
+    )]
   } else if node_type_compatible(
     left: expected_node, right: got_node, source_indices: scope.type_env.source_indices, text: TextJudgedIn { env: scope.type_env }) {
     []
@@ -11201,17 +11242,6 @@ fn record_field_type_diags(expected_node: Node, owner_for_params: Node?, fi_name
         expected: node_type_shape(n: formal_peeled, source_indices: scope.type_env.source_indices),
         got: node_type_shape(n: actual_peeled, source_indices: scope.type_env.source_indices),
         span: ar_typed.span,
-        module_name: scope.module_name
-      )]
-    } else if nominal_product_inhabitance_refusal(
-        declared: with_required_cardinality(n: expected_node), produced: got_node, scope: scope) != none {
-      [make_error_node(
-        diagnostic: DeclaredTypeNotInhabited {
-          position: declared_type_position_label(position: PositionRecordLiteralField, subject: fi_name),
-          expected: obligation_type_shape(n: expected_node, source_indices: scope.type_env.source_indices),
-          got: obligation_type_shape(n: got_node, source_indices: scope.type_env.source_indices),
-          span: ar_typed.span
-        },
         module_name: scope.module_name
       )]
     } else if expected_node.return_cardinality != CardOptional

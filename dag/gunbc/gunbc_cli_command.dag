@@ -6,8 +6,6 @@ import std.types { String, List, NonEmptyStr }
 import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
 import std.optional { Present, Absent, Optional }
 import extdeps.exec.command { ArgvCommand, argv_command }
-import gunbc.compute.unit_bounds { gunbc_user_work_scope_command }
-import extdeps.systemd.systemd_run { SystemdRunCommandReading }
 import gunbc.cli_invoke {
   InvocationWord, LiteralWord,
   invocation_words_bare,
@@ -95,20 +93,6 @@ fn gunbc_command_argv(cmd: ArgvCommand) -> List<String> {
   concat([cmd.program.invocation as String], cmd.arguments)
 }
 
-fn gunbc_test_user_work_scope_command(label: String) -> SystemdRunCommandReading {
-  gunbc_user_work_scope_command(
-    properties: [],
-    command_argv: gunbc_command_argv(cmd: gunbc_test_command(label: label)),
-  )
-}
-
-fn gunbc_run_user_work_scope_command(entry: String, functions: List<String>) -> SystemdRunCommandReading {
-  gunbc_user_work_scope_command(
-    properties: [],
-    command_argv: gunbc_command_argv(cmd: gunbc_run_command(entry: entry, functions: functions)),
-  )
-}
-
 type TestBatchMode
   = HermeticBatch
   | WetBatch
@@ -168,18 +152,5 @@ fn gunbc_test_batch_command(
     arguments: invocation_words_bare(
       words: gunbc_test_batch_invocation_words(operands: operands, mode: mode, source_roots: source_roots)
     ),
-  )
-}
-
-fn gunbc_test_batch_user_work_scope_command(
-  operands: List<String>,
-  mode: TestBatchMode,
-  source_roots: List<String>
-) -> SystemdRunCommandReading {
-  gunbc_user_work_scope_command(
-    properties: [],
-    command_argv: gunbc_command_argv(cmd: gunbc_test_batch_command(
-      operands: operands, mode: mode, source_roots: source_roots
-    )),
   )
 }
