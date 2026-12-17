@@ -3,13 +3,19 @@ module v2.test.compiler.pipeline.lower_stage
 import v2.compiler.translate { translate }
 import v2.extdeps.languages.rust_emit_small { rust_emit_small_add_translate_target }
 import v2.std.node { well_formed }
+import v2.std.outcome { bind_outcome }
 import v2.test.claim.manual.rust_add_emit_translate { rust_add_inferred_tree }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 test fn pipeline_lower_add_fixture_relationship_green() -> Bool {
-  match translate(program: rust_add_inferred_tree, target: rust_emit_small_add_translate_target()) {
-    Accepted { value: emitted, diagnostics: _ } => well_formed(n: emitted)
-    Rejected { diagnostics: _ } => false
-  }
+  bind_outcome(
+    o: rust_add_inferred_tree(),
+    f: fn(program) {
+      match translate(program: program, target: rust_emit_small_add_translate_target()) {
+        Accepted { value: emitted, diagnostics: _ } => well_formed(n: emitted)
+        Rejected { diagnostics: _ } => false
+      }
+    }
+  )
 }
