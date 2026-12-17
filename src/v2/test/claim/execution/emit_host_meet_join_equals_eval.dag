@@ -1,7 +1,10 @@
 module v2.test.claim.execution.emit_host_meet_join_equals_eval
 
 
-import std.types { List, Map }
+import std.types {
+  List,
+  Map
+}
 import v2.std.node_query { find_core_child }
 
 import v2.compiler.emit_host {
@@ -15,7 +18,7 @@ import v2.compiler.eval {
   eval_context_with_semantics,
   eval_test_claim_subject
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
+import v2.compiler.infer { InferredFacts }
 import v2.extdeps.languages.dag {
   dag_meet_arrow_with_body_fixture,
   dag_meet_arrow_with_body_swapped_arms_fixture,
@@ -39,9 +42,7 @@ import std.optional {
   optional_present,
   optional_absent
 }
-import v2.std.compilers.target_model {
-  TargetModel,
-}
+import v2.std.compilers.target_model { TargetModel }
 import v2.std.diagnostic {
   Accepted,
   Diagnostic,
@@ -61,9 +62,11 @@ import v2.std.node {
   Node,
   Symbol,
   TypeNode,
-  MatchArmBodyEdge,
+  MatchArmBodyEdge
 }
-import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual,
+import v2.std.runtime {
+  runtime_value_equality,
+  RuntimeValuesEqual,
   BindInterpreter,
   BranchInterpreter,
   ControlTransfer,
@@ -79,7 +82,10 @@ import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual,
   TransformInterpreter,
   ValueInterpreter
 }
-import v2.std.verdict { verdict_establishes_divergence, verdict_establishes_equivalence }
+import v2.std.verdict {
+  verdict_establishes_divergence,
+  verdict_establishes_equivalence
+}
 import v2.std.verification {
   EqualsClaim,
   Integration,
@@ -89,8 +95,14 @@ import v2.std.verification {
   Tier3,
   manual_claim_anchor
 }
-import v2.std.witness { Holds, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.witness {
+  Holds,
+  Witness
+}
+import std.live_tree {
+  LiveTreeDisposition,
+  SubstrateInputsOnly
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -111,11 +123,8 @@ fn meet_join_eval_composed_facts(key: Node) -> Optional<InferredFacts> {
   optional_present(value: meet_join_eval_generic_facts(node: key))
 }
 
-fn meet_join_eval_tree_for(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: meet_join_eval_composed_facts }
-  }
+fn meet_join_eval_program_for(root: Node) -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: root)
 }
 
 fn meet_join_eval_octet_value(n: Int) -> RuntimeValue {
@@ -283,11 +292,11 @@ fn meet_join_eval_claim(rhs_result_node: Node) -> TestClaim {
   }
 }
 
-fn meet_join_eval_subject(tree: InferredTree, subgraph: Node) -> TestClaimEvalSubject<Node> {
+fn meet_join_eval_subject(admitted: Outcome<CheckedProgram>, subgraph: Node) -> TestClaimEvalSubject<Node> {
   eval_test_claim_subject(
     claim: meet_join_eval_claim(rhs_result_node: subgraph),
     context: meet_join_eval_context(),
-    tree: tree,
+    admitted: admitted,
     evaluator_pin: ^meet_join_eval_evaluator_pin
   )
 }
@@ -298,7 +307,7 @@ fn meet_join_eval_run(
   subgraph: Node
 ) -> TestClaimRun<Node, RuntimeValue> {
   run_test_claim_emit_vs_eval(
-    subject: meet_join_eval_subject(tree: meet_join_eval_tree_for(root: root), subgraph: subgraph),
+    subject: meet_join_eval_subject(admitted: meet_join_eval_program_for(root: root), subgraph: subgraph),
     target: target
   )
 }

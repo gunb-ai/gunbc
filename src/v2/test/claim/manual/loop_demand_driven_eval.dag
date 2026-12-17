@@ -1,8 +1,12 @@
 module v2.test.claim.manual.loop_demand_driven_eval
 
-import std.types { List, Map }
+import std.types {
+  List,
+  Map
+}
 import v2.std.arrow_signature { declared_signature }
 import std.occurrence_identity { OccurrenceSynthetic }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root }
 import v2.compiler.eval {
   EvalContext,
   TestClaimEvalSubject,
@@ -12,26 +16,17 @@ import v2.compiler.eval {
   test_claim_run_verdict,
   test_claim_typed_input_node
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
 import v2.extdeps.languages.dag {
   dag_int_literal_magnitude_int_from_node,
   dag_int_literal_node_from_lexeme,
   dag_node_is_int_literal_atom
 }
-import v2.std.cardinality {
-  RankingComponent,
-  structural_node_size_termination_proof
-}
-
 import std.optional {
   Optional,
   Present,
   Absent,
-  optional_present,
   optional_absent
 }
-import v2.std.witness { Holds, Witness }
 import v2.std.diagnostic {
   Accepted,
   Diagnostic,
@@ -45,7 +40,8 @@ import v2.std.diagnostic {
   outcome_rejected
 }
 import v2.std.machine { Byte }
-import v2.std.node { node_same_occurrence,
+import v2.std.node {
+  node_same_occurrence,
   Atom,
   Arrow,
   ComputationNode,
@@ -92,7 +88,10 @@ import v2.std.verification {
   Unit,
   manual_claim_anchor
 }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.live_tree {
+  LiveTreeDisposition,
+  SubstrateInputsOnly
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -231,40 +230,6 @@ fn loop_eval_context() -> EvalContext {
   )
 }
 
-fn loop_eval_loop_termination_proof() -> v2.std.cardinality.LexicographicDescent {
-  v2.std.cardinality.LexicographicDescent {
-    non_increasing: [],
-    strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^loop_eval_measure_sym }
-  }
-}
-
-fn loop_eval_node_is_loop(node: Node) -> Bool {
-  match node.kind {
-    ComputationNode { behavior: Loop } => true
-    _ => false
-  }
-}
-
-fn loop_eval_bounded_descent() -> Witness<v2.std.cardinality.LexicographicDescent> {
-  Holds { value: structural_node_size_termination_proof() }
-}
-
-fn loop_eval_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  if loop_eval_node_is_loop(node: key) {
-    optional_present(value: claim_inferred_facts_from_nodes(
-        resolved: key,
-        algebra: loop_eval_i64(),
-        descent: Holds { value: loop_eval_loop_termination_proof() }
-      ))
-  } else {
-    optional_present(value: claim_inferred_facts_from_nodes(
-        resolved: key,
-        algebra: loop_eval_i64(),
-        descent: loop_eval_bounded_descent()
-      ))
-  }
-}
-
 fn loop_eval_loop_node(body: Node) -> Node {
   Node {
     kind: ComputationNode { behavior: Loop },
@@ -310,36 +275,33 @@ fn loop_eval_tree_root(call: Node, expected: Node) -> Node {
   }
 }
 
-fn loop_eval_admitted_tree(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: loop_eval_facts_lookup }
-  }
-}
-
 fn loop_eval_run(body: Node, expected: Node) -> Outcome<TestClaimRun<Node, RuntimeValue>> {
   let arrow = loop_eval_arrow_with_body(body: body)
   let call = loop_eval_pick_call(callee: arrow)
   let root = loop_eval_tree_root(call: call, expected: expected)
-  let tree = loop_eval_admitted_tree(root: root)
-  outcome_accepted(
-    value: run_test_claim(
-      subject: TestClaimEvalSubject {
-        claim: CompilesClaim {
-          label: "manual/loop_demand_driven_eval: demand-driven Loop eval acceptance",
-          anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
-          input: call,
-          expected_value: expected,
-          classification: TestClassification { tier: Tier1, layer: Unit }
-        },
-        context: loop_eval_context(),
-        tree: tree,
-        input: test_claim_typed_input_node(
-          evaluator_input: call,
-          evaluator_pin: ^loop_eval_pick_call_pin
+  bind_outcome(
+    o: checked_program_from_root(root: root),
+    f: fn(program) {
+      outcome_accepted(
+        value: run_test_claim(
+          subject: TestClaimEvalSubject {
+            claim: CompilesClaim {
+              label: "manual/loop_demand_driven_eval: demand-driven Loop eval acceptance",
+              anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
+              input: call,
+              expected_value: expected,
+              classification: TestClassification { tier: Tier1, layer: Unit }
+            },
+            context: loop_eval_context(),
+            admitted: outcome_accepted(value: program),
+            input: test_claim_typed_input_node(
+              evaluator_input: call,
+              evaluator_pin: ^loop_eval_pick_call_pin
+            )
+          }
         )
-      }
-    )
+      )
+    }
   )
 }
 

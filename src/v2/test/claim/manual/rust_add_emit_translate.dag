@@ -327,9 +327,9 @@ fn anchor_rust_add_emit_accepts() -> Outcome<Medium<String>> {
 }
 
 fn anchor_rust_add_compile_inferred_accepts() -> Outcome<CompileOutput> {
-  compile_inferred(
-    inferred: rust_add_program(),
-    mode: TranslateTo { target: rust_add_poisoned_authority_target_model }
+  bind_outcome(
+    o: rust_add_program(),
+    f: fn(program) { compile_inferred(program: program, mode: TranslateTo { target: rust_add_poisoned_authority_target_model }) }
   )
 }
 
@@ -352,9 +352,6 @@ test fn rust_add_compile_inferred_receipt_holds() -> Bool {
   }
 }
 
-fn rust_add_program() -> Outcome<CheckedProgram> {
-  checked_program_from_root(root: rust_add_emitted_root)
-}
 
 fn rust_add_checked_program() -> Outcome<CheckedProgram> {
   checked_program_from_root(root: rust_add_emitted_root)

@@ -145,7 +145,7 @@ fn rust_rec_nine_eval_composed_facts(key: Node) -> Optional<InferredFacts> {
   optional_present(value: rust_rec_nine_eval_generic_facts(node: key))
 }
 
-fn rust_rec_nine_eval_inferred_tree() -> InferredTree {
+fn rust_rec_nine_eval_admitted_program() -> InferredTree {
   InferredTree {
     root: rust_rec_nine_arrow_node(),
     facts: PartialFunction { lookup: rust_rec_nine_eval_composed_facts }
@@ -339,21 +339,20 @@ fn rust_rec_nine_eval_claim(rhs_result_node: Node) -> TestClaim {
   }
 }
 
-fn rust_rec_nine_eval_subject(tree: InferredTree) -> TestClaimEvalSubject<Node> {
+fn rust_rec_nine_eval_subject(admitted: Outcome<CheckedProgram>) -> TestClaimEvalSubject<Node> {
   eval_test_claim_subject(
     claim: rust_rec_nine_eval_claim(rhs_result_node: rust_rec_nine_eval_subgraph_node),
     context: rust_rec_nine_eval_context(),
-    tree: tree,
+    admitted: admitted,
     evaluator_pin: ^rust_rec_nine_eval_evaluator_pin
   )
 }
 
-fn rust_rec_nine_eval_run(
-  tree: InferredTree,
+fn rust_rec_nine_eval_run(admitted: Outcome<CheckedProgram>,
   target: TargetModel
 ) -> TestClaimRun<Node, RuntimeValue> {
   run_test_claim_emit_vs_eval(
-    subject: rust_rec_nine_eval_subject(tree: tree),
+    subject: rust_rec_nine_eval_subject(admitted: admitted),
     target: target
   )
 }
@@ -369,7 +368,7 @@ fn rust_rec_nine_eval_verdict_is_semantic_mismatch(run: TestClaimRun<Node, Runti
 test fn rust_record_construct_emit_host_equals_eval_holds() -> Bool {
   rust_rec_nine_eval_verdict_is_pass(
     run: rust_rec_nine_eval_run(
-      tree: rust_rec_nine_eval_inferred_tree(),
+      admitted: rust_rec_nine_eval_admitted_program(),
       target: rust_rec_nine_target_model_staging()
     )
   )
@@ -378,7 +377,7 @@ test fn rust_record_construct_emit_host_equals_eval_holds() -> Bool {
 test fn rust_record_construct_emit_host_wrong_field_refuses_holds() -> Bool {
   rust_rec_nine_eval_verdict_is_semantic_mismatch(
     run: rust_rec_nine_eval_run(
-      tree: rust_rec_nine_eval_inferred_tree(),
+      admitted: rust_rec_nine_eval_admitted_program(),
       target: rust_rec_nine_wrong_field_target_model_staging()
     )
   )

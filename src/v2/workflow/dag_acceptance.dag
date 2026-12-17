@@ -703,11 +703,11 @@ fn eval_execution(state: AcceptanceRunState, claim: EvalClaim) -> AcceptanceRunS
             state: state,
             row: StageNotRun {
               obligation: EvalStage { claim: claim },
-              reason: ExecutorUnavailable { cause: "infer passed but no inferred tree was carried" }
+              reason: ExecutorUnavailable { cause: "infer passed but no checked program was carried" }
             }
           )
-        Present { value: inferred } =>
-          match compile_inferred(inferred: inferred, mode: Eval { runtime: claim.runtime }) {
+        Present { value: checked } =>
+          match compile_inferred(program: checked, mode: Eval { runtime: claim.runtime }) {
             Rejected { diagnostics: d } =>
               state_with_row(
                 state: state,
@@ -753,11 +753,11 @@ fn translate_execution(state: AcceptanceRunState, claim: TranslationClaim) -> Ac
         state: state,
         row: StageNotRun {
           obligation: TranslateStage { claim: claim },
-          reason: ExecutorUnavailable { cause: "infer passed but no inferred tree was carried" }
+          reason: ExecutorUnavailable { cause: "infer passed but no checked program was carried" }
         }
       )
-    Present { value: inferred } =>
-      match compile_inferred(inferred: inferred, mode: TranslateTo { target: claim.target }) {
+    Present { value: checked } =>
+      match compile_inferred(program: checked, mode: TranslateTo { target: claim.target }) {
         Rejected { diagnostics: d } =>
           state_with_row(
             state: state,

@@ -1,7 +1,10 @@
 module v2.test.claim.execution.emit_host_fold_closure_equals_eval
 
 
-import std.types { List, Map }
+import std.types {
+  List,
+  Map
+}
 import v2.compiler.emit_host {
   emit_host_octets_byte_string,
   run_test_claim_emit_vs_eval
@@ -13,7 +16,7 @@ import v2.compiler.eval {
   eval_context_with_semantics,
   eval_test_claim_subject
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
+import v2.compiler.infer { InferredFacts }
 import v2.extdeps.languages.rust { rust_emit_host_runtime_primitive_type_node }
 import v2.extdeps.languages.rust_fixtures { rust_fold_call_target_model_staging }
 import v2.test.claim.emit.fold_call_closure_fixture {
@@ -76,7 +79,10 @@ import v2.std.runtime {
   TransformInterpreter,
   ValueInterpreter
 }
-import v2.std.verdict { verdict_establishes_divergence, verdict_establishes_equivalence }
+import v2.std.verdict {
+  verdict_establishes_divergence,
+  verdict_establishes_equivalence
+}
 import v2.std.verification {
   EqualsClaim,
   Integration,
@@ -86,8 +92,16 @@ import v2.std.verification {
   Tier3,
   manual_claim_anchor
 }
-import v2.std.witness { Holds, Violates, Witness, list_nth }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.witness {
+  Holds,
+  Violates,
+  Witness,
+  list_nth
+}
+import std.live_tree {
+  LiveTreeDisposition,
+  SubstrateInputsOnly
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -110,11 +124,8 @@ fn emit_fold_eval_composed_facts(key: Node) -> Optional<InferredFacts> {
   optional_present(value: emit_fold_eval_generic_facts(node: key))
 }
 
-fn emit_fold_eval_tree_for(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: emit_fold_eval_composed_facts }
-  }
+fn emit_fold_eval_program_for(root: Node) -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: root)
 }
 
 fn emit_fold_eval_octet_value(n: Int) -> RuntimeValue {
@@ -319,7 +330,7 @@ fn emit_fold_eval_subject(root: Node) -> TestClaimEvalSubject<Node> {
   eval_test_claim_subject(
     claim: emit_fold_eval_claim(rhs_result_node: emit_fold_eval_subgraph_node),
     context: emit_fold_eval_context(),
-    tree: emit_fold_eval_tree_for(root: root),
+    admitted: emit_fold_eval_program_for(root: root),
     evaluator_pin: ^emit_fold_eval_evaluator_pin
   )
 }

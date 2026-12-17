@@ -10,11 +10,15 @@ import v2.compiler.eval {
   eval_test_claim_subject,
   run_test_claim
 }
-import v2.std.verdict { Verdict, Deferred, Pass, SemanticMismatch, BuildFailed, RunFailed }
-import v2.compiler.infer {
-  InferredFacts,
-  InferredTree
+import v2.std.verdict {
+  Verdict,
+  Deferred,
+  Pass,
+  SemanticMismatch,
+  BuildFailed,
+  RunFailed
 }
+import v2.compiler.infer { InferredFacts }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
 import v2.lens.subsumption {
   DiffId,
@@ -85,7 +89,10 @@ import v2.std.verification {
   Integration,
   manual_claim_anchor
 }
-import v2.std.witness { Holds, Witness }
+import v2.std.witness {
+  Holds,
+  Witness
+}
 type MechanicalReverificationReportAuthority
   = LensCiTestClaimRunner
   | ReportAuthorityUnavailable
@@ -402,13 +409,8 @@ fn subsumption_fact_lookup(node: Node) -> Optional<InferredFacts> {
   optional_present(value: subsumption_facts(node: node))
 }
 
-fn subsumption_inferred_tree(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: subsumption_fact_lookup
-    }
-  }
+fn subsumption_admitted_program(root: Node) -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: root)
 }
 
 fn subsumption_interpretation_structure_witness() -> InterpretationStructureWitness {
@@ -441,7 +443,7 @@ data claim_rust_language_model_emit_mechanical_reverification: TestClaim = Struc
 data subject_rust_language_model_emit_mechanical_reverification_claim: TestClaimEvalSubject<Node> = eval_test_claim_subject(
   claim: claim_rust_language_model_emit_mechanical_reverification,
   context: subsumption_context(),
-  tree: subsumption_inferred_tree(
+  admitted: subsumption_admitted_program(
     root: subsumption_receipt_node(row: rust_language_model_emit_subsumption)
   ),
   evaluator_pin: ^subsumption_evaluator_pin
@@ -498,7 +500,7 @@ data claim_rust_language_model_emit_subsumption_reverifies: TestClaim = Structur
 data subject_rust_language_model_emit_subsumption_reverifies: TestClaimEvalSubject<Node> = eval_test_claim_subject(
   claim: claim_rust_language_model_emit_subsumption_reverifies,
   context: subsumption_context(),
-  tree: subsumption_inferred_tree(
+  admitted: subsumption_admitted_program(
     root: mechanical_reverification_verdict_node(v: verdict_rust_language_model_emit_subsumption)
   ),
   evaluator_pin: ^subsumption_evaluator_pin

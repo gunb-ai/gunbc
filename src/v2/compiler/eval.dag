@@ -23,7 +23,7 @@ import v2.std.verdict { Verdict, verdict_fail, verdict_fold, verdict_run_failed 
 import v2.std.runtime { EnvironmentBindingKey, Continue, EvaluationEnvironment, EvaluationFrame, BindInterpreter, BranchInterpreter, InterpretationAlgebra, InterpretationStructureWitness, LoopInterpreter, MatchInterpreter, Raise, TransformInterpreter, ValueInterpreter, Return, RuntimeAggregate, RuntimeAggregateValue, RuntimeFieldFound, RuntimeFieldValue, RuntimeFieldMissing, runtime_aggregate_field_selection, RuntimeClosure, RuntimeClosureValue, RuntimePrimitive, RuntimePrimitiveValue, RuntimeReference, RuntimeUnit, RuntimeValueNodeProjected, RuntimeValueNodeUnrepresentable, RuntimeBehaviorInterpreter, ValueRuntimeInterpreter, TransformRuntimeInterpreter, BranchRuntimeInterpreter, LoopRuntimeInterpreter, BindRuntimeInterpreter, MatchRuntimeInterpreter, Suspend, ControlTransfer, RuntimeValue, EffectHandler, EffectHandlerBinding, EffectReceipt, EffectReceiptLog, OperationCall, OperationCallKind, ReadResource, WriteResource, effect_handler_for_kind, environment_binding_key_for_symbol, interpretation_behavior_dispatch, runtime_value_node_projection, runtime_value_resolved_type, interpretation_algebra_slot_identities_equal, runtime_value_equality }
 import v2.std.node { node_equal_ignoring_provenance, BranchConditionSlot, branch_slot_target, MatchScrutineeSlot, bind_slot_target, match_slot_target, positional_child_target_nodes, symbol_intern_lexeme, symbol_lexeme, StructuralLabel, positional_edges, ArrowBodyForm, Behavior, Bind, Branch, ComputationNode, Edge, Hash, Loop, Authored, Node, NodeFold, Positional, Symbol, Transform, TypeNode, Value, Arrow, Atom, Conj, Disj, Instantiation, Match, DirectAtomBody, FunctionValueBody, ComputationBody, RecordConstructBody, DeclarationReferenceBody, ParameterReferenceBody, LexicalReferenceBody, UnsupportedArrowBody, arrow_body_admits_eval_entry, bag_hash_digest, classify_arrow_body_form, combine_hash, content_hash, ByteOffsetCacheEligible, ByteOffsetCacheIneligible, ByteOffsetCacheKey, byte_offset_cache_key, fold_node, is_positional, locally_well_formed, node_for_structural_equality, well_formed, NotADeclaration }
 import v2.std.node_query { arrow_constant_member_codomain, FieldProjection, field_projection_edge_base_optional, field_projection_optional, find_arrow_body_child, binder_node_parts }
-import v2.std.diagnostic { outcome_accepted, AmbiguousIntent, ByteRange, Correction, DeclarationLocus, Diagnostic, Extent, Locus, NodeLocus, NoCorrectionReason, NonEmptyDiagnostics, InvariantPortLocus, SourcePortLocus, Textual, WholeFile, node_locus, Outcome, Unavailable, Accepted, None, Rejected, ShortCircuit, Suggested, StageDiagnosticPolicy, UserInputBoundary, ExternalContractUnknown, DeclarerRefused, absorb_outcome_diagnostics, append_outcome_value, bind_outcome, diagnostics_eq, diagnostics_singleton, non_empty_diagnostics_eq, outcome_eq, outcome_node_eq, outcome_rejected, sequence_outcome }
+import v2.std.diagnostic { outcome_accepted, diagnostics_fatal_reason, AmbiguousIntent, ByteRange, Correction, DeclarationLocus, Diagnostic, Extent, Locus, NodeLocus, NoCorrectionReason, NonEmptyDiagnostics, InvariantPortLocus, SourcePortLocus, Textual, WholeFile, node_locus, Outcome, Unavailable, Accepted, None, Rejected, ShortCircuit, Suggested, StageDiagnosticPolicy, UserInputBoundary, ExternalContractUnknown, DeclarerRefused, absorb_outcome_diagnostics, append_outcome_value, bind_outcome, diagnostics_eq, diagnostics_singleton, non_empty_diagnostics_eq, outcome_eq, outcome_node_eq, outcome_rejected, sequence_outcome }
 import v2.std.verification { CompilesClaim, DiagnosticClaim, EqualsClaim, RoundTripClaim, StructuralEqualsClaim, TestClaim, TestClaimCompilesClaimVariant, TestClaimDiagnosticClaimVariant, TestClaimEqualsClaimVariant, TestClaimStructuralEqualsClaimVariant, TestClaimRoundTripClaimVariant, test_claim_coproduct_variant, test_claim_evaluation_nodes, test_claim_input }
 import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness, witness_from_optional, list_nth }
 import v2.extdeps.languages.dag { dag_round_trip_authorities_ready, qualified_name_from_module_node }
@@ -343,7 +343,7 @@ type TestClaimTypedInput<T> {
 type TestClaimEvalSubject<T> {
   claim: TestClaim
   context: EvalContext
-  program: CheckedProgram
+  admitted: Outcome<CheckedProgram>
   input: TestClaimTypedInput<T>
 }
 
@@ -814,9 +814,18 @@ fn test_claim_evaluator_digest_node(input: TestClaimTypedInput<Node>) -> Hash {
   )
 }
 
+fn test_claim_admitted_program_digest(admitted: Outcome<CheckedProgram>) -> Hash {
+  match admitted {
+    Accepted { value: program, diagnostics: _ } =>
+      inferred_tree_digest(tree: checked_program_carrier(program: program))
+    Rejected { diagnostics: ds } =>
+      test_claim_symbol_digest(sym: diagnostics_fatal_reason(d: ds))
+  }
+}
+
 fn test_claim_cache_interpretation_hash_node(subject: TestClaimEvalSubject<Node>) -> Hash {
   combine_hash(
-    a: inferred_tree_digest(tree: checked_program_carrier(program: subject.program)),
+    a: test_claim_admitted_program_digest(admitted: subject.admitted),
     b: combine_hash(
       a: test_claim_interpretation_cache_digest(context: subject.context),
       b: test_claim_evaluator_digest_node(input: subject.input)
@@ -4016,8 +4025,27 @@ fn run_test_claim_runtime_evaluated(
   subject: TestClaimEvalSubject<Node>,
   at: Node
 ) -> TestClaimRun<Node, RuntimeValue> {
+  match subject.admitted {
+    Rejected { diagnostics: ds } =>
+      TestClaimRun {
+        claim: subject.claim,
+        verdict: verdict_fail(actual: Rejected { diagnostics: ds })
+      }
+    Accepted { value: program, diagnostics: _ } => run_test_claim_admitted(
+      subject: subject,
+      program: program,
+      at: at
+    )
+  }
+}
+
+fn run_test_claim_admitted(
+  subject: TestClaimEvalSubject<Node>,
+  program: CheckedProgram,
+  at: Node
+) -> TestClaimRun<Node, RuntimeValue> {
   let actual = eval_with_context(
-    program: subject.program,
+    program: program,
     context: subject.context,
     inputs: inputs_root_only(root: subject.input.evaluator_input)
   )
@@ -4027,7 +4055,7 @@ fn run_test_claim_runtime_evaluated(
       rs: [
         run_test_claim_runtime_assert(
           claim: subject.claim,
-          program: subject.program,
+          program: program,
           interpretation: eval_context_interpretation(context: subject.context),
           actual: actual,
           at: at
@@ -4074,14 +4102,14 @@ fn run_test_claim(
 fn eval_test_claim_subject(
   claim: TestClaim,
   context: EvalContext,
-  program: CheckedProgram,
+  admitted: Outcome<CheckedProgram>,
   evaluator_pin: Symbol
 ) -> TestClaimEvalSubject<Node> {
   let input = test_claim_input(c: claim)
   TestClaimEvalSubject {
     claim: claim,
     context: context,
-    program: program,
+    admitted: admitted,
     input: test_claim_typed_input_node(
       evaluator_input: input,
       evaluator_pin: evaluator_pin

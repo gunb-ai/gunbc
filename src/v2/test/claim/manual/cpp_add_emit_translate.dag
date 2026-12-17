@@ -1,8 +1,5 @@
 module v2.test.claim.manual.cpp_add_emit_translate
 
-import v2.test.lens_common.checked_program_fixture {
-  checked_program_from_root
-}
 
 
 import std.occurrence_identity { OccurrenceSynthetic }
@@ -38,11 +35,13 @@ import v2.extdeps.languages.cpp {
   cpp_signed_integer_spelling_node,
   cpp_lex
 }
-import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
-  ProducedDeclUnwired, TargetModel, target_model_emit_transforms_empty }
-import v2.test.claim.manual.infer_ground_add {
-  infer_receipt_context
+import v2.std.compilers.target_model {
+  PrimitiveRealizationsUnwired,
+  ProducedDeclUnwired,
+  TargetModel,
+  target_model_emit_transforms_empty
 }
+import v2.test.claim.manual.infer_ground_add { infer_receipt_context }
 import std.algebra { empty_map }
 import std.optional {
   Optional,
@@ -66,8 +65,10 @@ import v2.std.diagnostic {
   diagnostics_singleton,
   node_locus
 }
-import v2.std.node { node_same_occurrence,
-import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.std.node {
+  node_same_occurrence,
+  import v2.compiler.refinement_discharge { infer_and_discharge
+}
 import v2.compiler.checked_program { CheckedProgram }
   Arrow,
   Atom,
@@ -304,9 +305,9 @@ fn anchor_cpp_add_emit_accepts() -> Outcome<Medium<String>> {
 }
 
 fn anchor_cpp_add_compile_inferred_accepts() -> Outcome<CompileOutput> {
-  compile_inferred(
-    inferred: cpp_add_program(),
-    mode: TranslateTo { target: cpp_add_poisoned_authority_target_model }
+  bind_outcome(
+    o: cpp_add_program(),
+    f: fn(program) { compile_inferred(program: program, mode: TranslateTo { target: cpp_add_poisoned_authority_target_model }) }
   )
 }
 
@@ -328,6 +329,3 @@ test fn cpp_add_compile_inferred_receipt_holds() -> Bool {
   }
 }
 
-fn cpp_add_program() -> Outcome<CheckedProgram> {
-  checked_program_from_root(root: cpp_add_emitted_root)
-}

@@ -470,7 +470,7 @@ test fn ingested_classical_not_eval_subgraph_canonical_octet_zero_holds() -> Boo
 test fn ingested_classical_not_emit_octet_bridge_shape_holds() -> Bool {
   match ingested_emit_shape_frontier_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
     Accepted { value: tree, diagnostics: _ } =>
-      match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
+      match emit(program: tree, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
           string_contains(s: source, pattern: "!= ")
             && string_contains(s: source, pattern: "true => 0")
@@ -484,7 +484,7 @@ test fn ingested_classical_not_emit_octet_bridge_shape_holds() -> Bool {
 test fn ingested_classical_not_emit_source_arm_shape_holds() -> Bool {
   match ingested_emit_shape_frontier_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
     Accepted { value: tree, diagnostics: _ } =>
-      match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
+      match emit(program: tree, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
           string_contains(s: source, pattern: "pub fn classical_not(x")
             || string_contains(s: source, pattern: "fn classical_not(x")
@@ -496,7 +496,7 @@ test fn ingested_classical_not_emit_source_arm_shape_holds() -> Bool {
 
 test fn ingested_classical_not_canonical_emit_accepts_holds() -> Bool {
   match ingested_canonical_inferred_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
-    Accepted { value: tree, diagnostics: _ } =>
+    Accepted { value: program, diagnostics: _ } =>
       match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: Medium { carried: source, fidelity: _ }, diagnostics: _ } =>
           string_contains(s: source, pattern: "fn classical_not(x")
@@ -526,7 +526,7 @@ test fn ingested_classical_not_arrow_has_match_rejected_producer_refuses_holds()
 
 fn ingested_classical_not_staging_emit_accepts_arrow(arrow: Outcome<ResolvedTree>) -> Bool {
   match ingested_staging_inferred_tree_from_arrow(arrow: arrow) {
-    Accepted { value: tree, diagnostics: _ } =>
+    Accepted { value: program, diagnostics: _ } =>
       match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: Medium { carried: emitted, fidelity: _ }, diagnostics: _ } =>
           string_contains(s: emitted, pattern: "fn classical_not(x")
@@ -574,7 +574,7 @@ test fn emit_host_classical_not_ingested_swapped_refuses_holds() -> Bool {
 test fn ingested_classical_not_emit_accepts_holds() -> Bool {
   match ingested_emit_shape_frontier_tree_from_arrow(arrow: ingested_classical_not_arrow_with_body()) {
     Accepted { value: tree, diagnostics: _ } =>
-      match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
+      match emit(program: tree, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: _, diagnostics: _ } => true
         Rejected { diagnostics: _ } => false
       }

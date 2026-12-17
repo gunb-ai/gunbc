@@ -212,7 +212,7 @@ fn emit_call_eval_composed_facts(key: Node) -> Optional<InferredFacts> {
   }
 }
 
-fn emit_call_eval_producer_tree() -> InferredTree {
+fn emit_call_eval_producer_program() -> InferredTree {
   InferredTree {
     root: rust_call_helper_arrow(),
     facts: PartialFunction { lookup: emit_call_eval_composed_facts }
@@ -236,7 +236,7 @@ fn emit_call_eval_subject(
   eval_test_claim_subject(
     claim: emit_call_eval_claim(rhs_result_node: rust_call_helper_eval_subgraph),
     context: emit_call_eval_context(call_primitive: call_primitive, call_primitive_identity: call_primitive_identity),
-    tree: emit_call_eval_producer_tree(),
+    admitted: emit_call_eval_producer_program(),
     evaluator_pin: ^emit_call_eval_evaluator_pin
   )
 }
@@ -261,7 +261,7 @@ fn emit_call_eval_verdict_is_semantic_mismatch(run: TestClaimRun<Node, RuntimeVa
 
 test fn rust_emit_host_call_eval_subgraph_holds() -> Bool {
   match eval(
-    tree: emit_call_eval_producer_tree(),
+    admitted: emit_call_eval_producer_program(),
     interpretation: emit_call_eval_interpretation(
       call_primitive: emit_call_eval_call_primitive_seven,
       call_primitive_identity: ^emit_call_eval_call_primitive_seven

@@ -1,8 +1,5 @@
 module v2.test.claim.manual.typescript_pr3_typed_fn_translate
 
-import v2.test.lens_common.checked_program_fixture {
-  checked_program_from_root
-}
 
 
 import v2.compiler.emit { emit }
@@ -149,9 +146,9 @@ fn anchor_typescript_pr3_emit_accepts() -> Outcome<Medium<String>> {
 fn anchor_typescript_pr3_compile_inferred_accepts() -> Outcome<CompileOutput> {
   match typescript_pr3_target_model_for_emit() {
     Holds { value: target } =>
-      compile_inferred(
-        inferred: typescript_pr3_program(),
-        mode: TranslateTo { target: target }
+      bind_outcome(
+        o: typescript_pr3_program(),
+        f: fn(program) { compile_inferred(program: program, mode: TranslateTo { target: target }) }
       )
     Violates { diagnostic: d } =>
       Rejected { diagnostics: diagnostics_singleton(d: d) }
@@ -174,6 +171,3 @@ test fn typescript_pr3_compile_inferred_receipt_decided() -> Bool {
   }
 }
 
-fn typescript_pr3_program() -> Outcome<CheckedProgram> {
-  checked_program_from_root(root: typescript_pr3_emitted_root)
-}

@@ -1,7 +1,10 @@
 module v2.test.claim.execution.emit_host_complement_equals_eval
 
 
-import std.types { List, Map }
+import std.types {
+  List,
+  Map
+}
 import v2.std.node_query { find_core_child }
 
 import v2.compiler.emit_host {
@@ -15,7 +18,7 @@ import v2.compiler.eval {
   eval_context_with_semantics,
   eval_test_claim_subject
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
+import v2.compiler.infer { InferredFacts }
 import v2.extdeps.languages.dag {
   dag_complement_arrow_with_body_fixture,
   dag_complement_arrow_with_body_swapped_arms_fixture,
@@ -52,9 +55,11 @@ import v2.std.node {
   Node,
   Symbol,
   TypeNode,
-  MatchArmBodyEdge,
+  MatchArmBodyEdge
 }
-import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual,
+import v2.std.runtime {
+  runtime_value_equality,
+  RuntimeValuesEqual,
   BindInterpreter,
   BranchInterpreter,
   ControlTransfer,
@@ -70,7 +75,10 @@ import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual,
   TransformInterpreter,
   ValueInterpreter
 }
-import v2.std.verdict { verdict_establishes_divergence, verdict_establishes_equivalence }
+import v2.std.verdict {
+  verdict_establishes_divergence,
+  verdict_establishes_equivalence
+}
 import v2.std.verification {
   EqualsClaim,
   Integration,
@@ -80,8 +88,14 @@ import v2.std.verification {
   Tier3,
   manual_claim_anchor
 }
-import v2.std.witness { Holds, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.witness {
+  Holds,
+  Witness
+}
+import std.live_tree {
+  LiveTreeDisposition,
+  SubstrateInputsOnly
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -104,11 +118,8 @@ fn emit_complement_eval_composed_facts(key: Node) -> Optional<InferredFacts> {
   optional_present(value: emit_complement_eval_generic_facts(node: key))
 }
 
-fn emit_complement_eval_tree_for(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: emit_complement_eval_composed_facts }
-  }
+fn emit_complement_eval_program_for(root: Node) -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: root)
 }
 
 fn emit_complement_eval_octet_value(n: Int) -> RuntimeValue {
@@ -276,18 +287,18 @@ fn emit_complement_eval_claim(rhs_result_node: Node) -> TestClaim {
   }
 }
 
-fn emit_complement_eval_subject(tree: InferredTree) -> TestClaimEvalSubject<Node> {
+fn emit_complement_eval_subject(admitted: Outcome<CheckedProgram>) -> TestClaimEvalSubject<Node> {
   eval_test_claim_subject(
     claim: emit_complement_eval_claim(rhs_result_node: emit_complement_eval_subgraph_node),
     context: emit_complement_eval_context(),
-    tree: tree,
+    admitted: admitted,
     evaluator_pin: ^emit_complement_eval_evaluator_pin
   )
 }
 
-fn emit_complement_eval_run(tree: InferredTree) -> TestClaimRun<Node, RuntimeValue> {
+fn emit_complement_eval_run(admitted: Outcome<CheckedProgram>) -> TestClaimRun<Node, RuntimeValue> {
   run_test_claim_emit_vs_eval(
-    subject: emit_complement_eval_subject(tree: tree),
+    subject: emit_complement_eval_subject(admitted: admitted),
     target: rust_logic_complement_target_model_staging()
   )
 }
@@ -302,17 +313,13 @@ fn emit_complement_eval_verdict_is_semantic_mismatch(run: TestClaimRun<Node, Run
 
 test fn emit_host_complement_equals_eval_holds() -> Bool {
   emit_complement_eval_verdict_is_pass(
-    run: emit_complement_eval_run(
-      tree: emit_complement_eval_tree_for(root: dag_complement_arrow_with_body_fixture)
-    )
+    run: emit_complement_eval_run(admitted: emit_complement_eval_program_for(root: dag_complement_arrow_with_body_fixture))
   )
 }
 
 test fn emit_host_complement_wrong_fixture_refuses_holds() -> Bool {
   emit_complement_eval_verdict_is_semantic_mismatch(
-    run: emit_complement_eval_run(
-      tree: emit_complement_eval_tree_for(root: dag_complement_arrow_with_body_swapped_arms_fixture)
-    )
+    run: emit_complement_eval_run(admitted: emit_complement_eval_program_for(root: dag_complement_arrow_with_body_swapped_arms_fixture))
   )
 }
 

@@ -84,7 +84,7 @@ fn native_only_stdout_matches(stdout: HostRunStdout, expected_octet: Int) -> Boo
 fn native_only_matches_expected(source: String, expected_octet: Int) -> Bool {
   match ingested_wet_emit_eval_composed_tree_from_source(source: source) {
     Accepted { value: tree, diagnostics: _ } =>
-      match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
+      match emit(program: tree, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: emitted, diagnostics: _ } =>
           let workspace = native_cache_workspace_root(
             cache_root: classical_not_family_cache_root_for(test_id: "native_one_build"),
@@ -221,7 +221,7 @@ test fn emit_host_native_only_join_wrong_octet_mismatch_detected_holds() -> Bool
 fn field_access_native_only_matches_expected(expected_octet: Int) -> Bool {
   match emit_field_eval_producer_tree() {
     Accepted { value: tree, diagnostics: _ } =>
-      match emit(program: program, target: rust_field_access_target_model_staging()) {
+      match emit(program: tree, target: rust_field_access_target_model_staging()) {
         Accepted { value: emitted, diagnostics: _ } =>
           match run_emit_host_cached(
             workspace_dir: native_cache_workspace_root(

@@ -316,7 +316,7 @@ fn eval_fact_lookup(node: Node) -> Optional<InferredFacts> {
   }
 }
 
-fn eval_inferred_tree() -> InferredTree {
+fn eval_admitted_program() -> InferredTree {
   InferredTree {
     root: eval_add_subgraph(),
     facts: PartialFunction {
@@ -327,7 +327,7 @@ fn eval_inferred_tree() -> InferredTree {
 
 fn eval_actual() -> Outcome<RuntimeValue> {
   eval(
-    tree: eval_inferred_tree(),
+    admitted: eval_admitted_program(),
     interpretation: eval_interpretation_algebra(),
     inputs: inputs_root_only(root: eval_add_subgraph())
   )
@@ -385,7 +385,7 @@ data claim_eval_test_claim_route: TestClaim = EqualsClaim {
 data subject_eval_test_claim_route: TestClaimEvalSubject<Node> = eval_test_claim_subject(
   claim: claim_eval_test_claim_route,
   context: eval_context(),
-  tree: eval_inferred_tree(),
+  admitted: eval_admitted_program(),
   evaluator_pin: ^eval_evaluator_pin
 )
 

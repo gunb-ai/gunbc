@@ -107,16 +107,13 @@ fn emit_variant_construct_eval_composed_facts(key: Node) -> Optional<InferredFac
   optional_present(value: emit_variant_construct_eval_generic_facts(node: key))
 }
 
-fn emit_variant_construct_eval_tree_for(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: emit_variant_construct_eval_composed_facts }
-  }
+fn emit_variant_construct_eval_program_for(root: Node) -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: root)
 }
 
-data emit_variant_construct_eval_tree: InferredTree = emit_variant_construct_eval_tree_for(root: dag_variant_construct_arrow_with_body_fixture)
+data emit_variant_construct_eval_tree: InferredTree = emit_variant_construct_eval_program_for(root: dag_variant_construct_arrow_with_body_fixture)
 
-data emit_variant_construct_eval_wrong_value_tree: InferredTree = emit_variant_construct_eval_tree_for(root: dag_variant_construct_arrow_with_body_wrong_value_fixture)
+data emit_variant_construct_eval_wrong_value_tree: InferredTree = emit_variant_construct_eval_program_for(root: dag_variant_construct_arrow_with_body_wrong_value_fixture)
 
 fn emit_variant_construct_eval_octet_value(n: Int) -> RuntimeValue {
   RuntimePrimitive {
@@ -336,18 +333,18 @@ fn emit_variant_construct_eval_claim(rhs_result_node: Node) -> TestClaim {
   }
 }
 
-fn emit_variant_construct_eval_subject(tree: InferredTree) -> TestClaimEvalSubject<Node> {
+fn emit_variant_construct_eval_subject(admitted: Outcome<CheckedProgram>) -> TestClaimEvalSubject<Node> {
   eval_test_claim_subject(
     claim: emit_variant_construct_eval_claim(rhs_result_node: emit_variant_construct_eval_subgraph_node),
     context: emit_variant_construct_eval_context(),
-    tree: tree,
+    admitted: admitted,
     evaluator_pin: ^emit_variant_construct_eval_evaluator_pin
   )
 }
 
-fn emit_variant_construct_eval_run(tree: InferredTree) -> TestClaimRun<Node, RuntimeValue> {
+fn emit_variant_construct_eval_run(admitted: Outcome<CheckedProgram>) -> TestClaimRun<Node, RuntimeValue> {
   run_test_claim_emit_vs_eval(
-    subject: emit_variant_construct_eval_subject(tree: tree),
+    subject: emit_variant_construct_eval_subject(admitted: admitted),
     target: rust_variant_construct_target_model_staging()
   )
 }

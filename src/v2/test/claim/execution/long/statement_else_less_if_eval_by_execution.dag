@@ -35,7 +35,7 @@ import v2.test.claim.execution.long.bind_eval_by_execution {
   bind_allocate_literal,
   bind_bind_value,
   bind_call_primitive,
-  bind_inferred_run_tree,
+  bind_run_program,
   bind_pick_call,
   bind_runtime_int_is_one,
   bind_step_loop
@@ -104,8 +104,8 @@ fn sei_arrow(body: Node) -> Node {
 
 fn sei_eval(arrow: Node) -> Outcome<RuntimeValue> {
   let input = bind_pick_call(callee: arrow)
-  match bind_inferred_run_tree(callee: arrow, expected: dag_int_literal_fixture_one()) {
-    Accepted { value: tree, diagnostics: _ } =>
+  match bind_run_program(callee: arrow, expected: dag_int_literal_fixture_one()) {
+    Accepted { value: program, diagnostics: _ } =>
       eval(program: program, interpretation: sei_interpretation(), inputs: inputs_root_only(root: input))
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
   }

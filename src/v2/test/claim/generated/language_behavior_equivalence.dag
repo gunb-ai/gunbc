@@ -7,21 +7,18 @@ import v2.compiler.eval {
   TestClaimEvalSubject,
   TestClaimRun,
   eval_context_with_semantics,
-  eval_diagnostic,
   run_test_claim,
   run_test_claim_assert,
   test_claim_typed_input_node
 }
 import std.optional { Absent }
 import v2.std.verdict { Verdict, Deferred, Pass, SemanticMismatch, BuildFailed, RunFailed }
-import v2.compiler.infer {
-  InferredFacts,
-  InferredTree
-}
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
 import std.algebra { length }
 import std.types { Map }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root }
 import v2.std.diagnostic {
+  bind_outcome,
+  outcome_accepted,
   Accepted,
   AmbiguousIntent,
   Diagnostic,
@@ -50,7 +47,7 @@ import v2.std.runtime {
   runtime_reject_match_arm
 }
 
-import v2.std.witness { Holds, Violates }
+import v2.std.witness { Holds }
 
 import v2.lens.testgen {
   LanguageBehaviorIoMock,
@@ -133,28 +130,6 @@ fn lbe_bind_value(
   Accepted { value: env, diagnostics: None }
 }
 
-fn lbe_inferred_facts(resolved: Node) -> InferredFacts {
-  claim_inferred_facts_from_nodes(
-    resolved: resolved,
-    algebra: resolved,
-    descent: Violates {
-      diagnostic: eval_diagnostic(reason: ^eval_rejected_lbe_projection_deferred, node: resolved)
-    }
-  )
-}
-
-fn lbe_inferred_tree(root: Node) -> InferredTree {
-  let facts = lbe_inferred_facts(resolved: root)
-  InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: fn(_) {
-        Present { value: facts }
-      }
-    }
-  }
-}
-
 fn lbe_interpretation_structure_witness() -> InterpretationStructureWitness {
   InterpretationStructureWitness {
     allocate_literal: ^lbe_allocate_literal,
@@ -207,21 +182,35 @@ fn lbe_claim_from_testgen_emit(
   testgen_emit_language_behavior_equivalence_claim(anchor: anchor, label: label, mock: mock)
 }
 
-fn lbe_subject_from_claim(claim: TestClaim) -> TestClaimEvalSubject<Node> {
+fn lbe_subject_from_claim(claim: TestClaim) -> Outcome<TestClaimEvalSubject<Node>> {
   let input = test_claim_input(c: claim)
-  TestClaimEvalSubject {
-    claim: claim,
-    context: lbe_eval_context(),
-    tree: lbe_inferred_tree(root: input),
-    input: test_claim_typed_input_node(
-      evaluator_input: input,
-      evaluator_pin: ^lbe_evaluator_pin
-    )
-  }
+  bind_outcome(
+    o: checked_program_from_root(root: input),
+    f: fn(program) {
+      outcome_accepted(
+        value: TestClaimEvalSubject {
+          claim: claim,
+          context: lbe_eval_context(),
+          admitted: outcome_accepted(value: program),
+          input: test_claim_typed_input_node(
+            evaluator_input: input,
+            evaluator_pin: ^lbe_evaluator_pin
+          )
+        }
+      )
+    }
+  )
 }
 
 fn lbe_run_via_test_claim(claim: TestClaim) -> TestClaimRun<Node, RuntimeValue> {
-  run_test_claim(subject: lbe_subject_from_claim(claim: claim))
+  match lbe_subject_from_claim(claim: claim) {
+    Accepted { value: subject, diagnostics: _ } => run_test_claim(subject: subject)
+    Rejected { diagnostics: d } =>
+      TestClaimRun {
+        claim: claim,
+        verdict: SemanticMismatch { actual: Rejected { diagnostics: d }, falsification: Absent }
+      }
+  }
 }
 
 fn lbe_emit_rejection_sentinel_claim(

@@ -13,7 +13,10 @@ import v2.extdeps.languages.dag { dag_language_model }
 import v2.std.artifact { Artifact, SourceFile }
 import v2.std.cross_tree.import_model { V2Tree }
 import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import v2.std.node { Symbol }
+import v2.compiler.emit { emit }
+import v2.std.compilers.target_model { TargetModel }
+import v2.std.node { Node, Symbol }
+import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
 import v2.std.text { String }
 
 type ClaimSourceFixture {
@@ -80,23 +83,26 @@ fn claim_checked_program(fixture: ClaimSourceFixture) -> Outcome<CheckedProgram>
   )
 }
 
-fn emit_from_fixture_root(root: node_mod.Node, target: target_model_mod.TargetModel) -> Outcome<Medium<String>> {
+fn checked_program_from_root(root: Node) -> Outcome<CheckedProgram> {
+  infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: root))
+}
+
+fn checked_program_from_resolved(resolved: Outcome<ResolvedTree>) -> Outcome<CheckedProgram> {
   bind_outcome(
-    o: infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: root)),
-    f: fn(program) { emit(program: program, target: target) }
+    o: resolved,
+    f: fn(tree) {
+      infer_and_discharge(tree: tree)
+    }
   )
 }
 
-fn eval_from_fixture_root(root: node_mod.Node) -> Outcome<Medium<Value>> {
+fn emit_program(program: Outcome<CheckedProgram>, target: TargetModel) -> Outcome<Medium<String>> {
   bind_outcome(
-    o: infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: root)),
-    f: fn(program) { eval(program: program) }
+    o: program,
+    f: fn(carrier) { emit(program: carrier, target: target) }
   )
 }
 
-fn translate_from_fixture_root(root: node_mod.Node, target: target_model_mod.TargetModel) -> Outcome<String> {
-  bind_outcome(
-    o: infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: root)),
-    f: fn(program) { translate(program: program, target: target) }
-  )
+fn emit_from_fixture_root(root: Node, target: TargetModel) -> Outcome<Medium<String>> {
+  emit_program(program: checked_program_from_root(root: root), target: target)
 }
