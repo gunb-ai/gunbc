@@ -1,12 +1,15 @@
 module gunbc.planning.piece.replan_criterion_and_decision_modeled
 
-import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, seed_tests, owed_tests }
 import gunbc.planning.piece.roadmap_typed_handback { roadmap_typed_handback }
 
 data replan_criterion_and_decision_modeled: Piece = Piece {
   id: pid(s: "replan-criterion-and-decision-modeled"),
+  identity: minted(s: "rn_IS4MBYSCRT5GM58P6WU53OFFK9"),
+  owner: PlanningOwner,
   name: "One classifier decides which escalations owe a typed replan decision",
   produces: [creates(module_path: "test.claim.roadmap.replan_decision_witness")],
+  delivers: [],
   needs: [roadmap_typed_handback.id],
   checks: [seed_tests(module_path: "test.claim.roadmap.replan_classifier_witness", anchor: "only_the_typed_plan_defect_and_the_goal_audit_finding_meet"), owed_tests(module_path: "test.claim.roadmap.replan_decision_witness")],
 }

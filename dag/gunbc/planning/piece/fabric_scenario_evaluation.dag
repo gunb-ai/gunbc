@@ -1,13 +1,16 @@
 module gunbc.planning.piece.fabric_scenario_evaluation
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests }
 import gunbc.planning.piece.fabric_consequence_standing { fabric_consequence_standing }
 import gunbc.planning.piece.fabric_dimension_extension_law { fabric_dimension_extension_law }
 
 data fabric_scenario_evaluation: Piece = Piece {
   id: pid(s: "fabric-scenario-evaluation"),
+  identity: minted(s: "rn_FABRIC0SCENARIO0EVALUATE0A"),
+  owner: FleetOwner,
   name: "A model revision does no worse than its predecessor over seeded joint scenarios",
   produces: [creates(module_path: "test.claim.fabric.fabric_scenario_evaluation_witness")],
+  delivers: [],
   needs: [fabric_consequence_standing.id, fabric_dimension_extension_law.id],
   checks: [
     owed_tests(module_path: "test.claim.fabric.fabric_scenario_evaluation_witness"),

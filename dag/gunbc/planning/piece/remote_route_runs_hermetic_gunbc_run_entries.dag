@@ -1,13 +1,16 @@
 module gunbc.planning.piece.remote_route_runs_hermetic_gunbc_run_entries
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests }
 import gunbc.planning.piece.remote_route_builds_the_seed { remote_route_builds_the_seed }
 import gunbc.planning.piece.claims_run_on_the_remote_compile_route { claims_run_on_the_remote_compile_route }
 
 data remote_route_runs_hermetic_gunbc_run_entries: Piece = Piece {
   id: pid(s: "remote-route-runs-hermetic-gunbc-run-entries"),
+  identity: minted(s: "rn_CR6HZVQZA2BEENP89WB5XF0ZY5"),
+  owner: FleetOwner,
   name: "The restricted route runs resource-free run entries, refusing any other",
   produces: [creates(module_path: "test.claim.compute.restricted_compile_run_entry_witness")],
+  delivers: [],
   needs: [remote_route_builds_the_seed.id, claims_run_on_the_remote_compile_route.id],
   checks: [owed_tests(module_path: "test.claim.compute.restricted_compile_run_entry_witness")],
 }
