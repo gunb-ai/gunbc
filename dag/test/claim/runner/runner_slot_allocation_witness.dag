@@ -74,32 +74,36 @@ fn standing_host(standing: HostRunnerSlotAllocationStanding) -> String {
   }
 }
 
-fn standing_count_for(host: HostIdentity) -> Int {
+fn standing_count_for(standings: List<HostRunnerSlotAllocationStanding>, host: HostIdentity) -> Int {
   fold(
-    gunbc_committed_runner_slot_allocation_standings(),
+    standings,
     init: 0,
     f: (n, a) => if standing_host(standing: a) == (host as String) { n + 1 } else { n }
   )
 }
 
-fn admitted_has(host: HostIdentity) -> Bool {
-  any(gunbc_admitted_runner_slot_allocations(), a => (a.host as String) == (host as String))
+fn admitted_has(standings: List<HostRunnerSlotAllocationStanding>, host: HostIdentity) -> Bool {
+  any(standings, a => match a {
+    HostSlotAllocationAdmitted { allocation: x } => (x.host as String) == (host as String)
+    HostSlotAllocationWidthUnresolved { host: _, cause: _ } => false
+  })
 }
 
 test fn runner_slot_allocation_committed_hosts_cover_the_fleet_exactly_once() -> Bool {
-  standing_count_for(host: operator_host_srv1) == 1
-    && standing_count_for(host: operator_host_srv2) == 1
-    && standing_count_for(host: operator_host_srv3) == 1
-    && standing_count_for(host: operator_host_srv4) == 1
-    && standing_count_for(host: operator_host_srv14) == 1
-    && standing_count_for(host: operator_host_e2d4b7) == 0
-    && standing_count_for(host: "srv-does-not-exist") == 0
-    && admitted_has(host: operator_host_srv1)
-    && admitted_has(host: operator_host_srv3)
-    && admitted_has(host: operator_host_srv4)
-    && admitted_has(host: operator_host_srv2)
-    && admitted_has(host: operator_host_srv14)
-    && !admitted_has(host: operator_host_e2d4b7)
+  let standings = gunbc_committed_runner_slot_allocation_standings()
+  standing_count_for(standings: standings, host: operator_host_srv1) == 1
+    && standing_count_for(standings: standings, host: operator_host_srv2) == 1
+    && standing_count_for(standings: standings, host: operator_host_srv3) == 1
+    && standing_count_for(standings: standings, host: operator_host_srv4) == 1
+    && standing_count_for(standings: standings, host: operator_host_srv14) == 1
+    && standing_count_for(standings: standings, host: operator_host_e2d4b7) == 0
+    && standing_count_for(standings: standings, host: "srv-does-not-exist") == 0
+    && admitted_has(standings: standings, host: operator_host_srv1)
+    && admitted_has(standings: standings, host: operator_host_srv3)
+    && admitted_has(standings: standings, host: operator_host_srv4)
+    && admitted_has(standings: standings, host: operator_host_srv2)
+    && admitted_has(standings: standings, host: operator_host_srv14)
+    && !admitted_has(standings: standings, host: operator_host_e2d4b7)
 }
 
 test fn runner_slot_allocation_memory_admissions_differ_by_host_class() -> Bool {
