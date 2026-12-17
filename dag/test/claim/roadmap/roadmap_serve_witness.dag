@@ -189,6 +189,23 @@ test fn unauthenticated_dispatch_refuses_before_actuation() -> Bool {
   r.status == 403 && string_contains(s: r.body, pattern: "google-oidc-session")
 }
 
+test fn unauthenticated_dispatch_on_the_test_stage_reaches_the_declaration_guard() -> Bool {
+  let r = serve_dispatch_handler_response_over(
+    instance: srv1_lab_dashboard_instance(),
+    plan: fn() { roadmap_plan_projection() },
+    params: fixture_dispatch_params(),
+    executor_word: "",
+    request: ServeHttpRequest {
+      method: POST,
+      path: "/dispatch/some-node",
+      body: "leaf_stage=not-a-number",
+      security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: AuthAbsent },
+    },
+    observed_at: fn() { "2026-12-14T12:00:00Z" },
+  )
+  r.status == 400 && string_contains(s: r.body, pattern: "leaf index") && !string_contains(s: r.body, pattern: "google-oidc-session")
+}
+
 fn fixture_live_session() -> AuthenticatedSession {
   AuthenticatedSession {
     session_id: "session-live" as NonEmptyStr,

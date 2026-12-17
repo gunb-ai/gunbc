@@ -102,6 +102,7 @@ pub mod stage0_command;
 pub use claim_execution::*;
 pub mod fixture_row_route;
 pub mod http_ingress_host;
+mod native_cache_namespace;
 mod required_floor_runner;
 pub(super) mod resolved_program_store;
 pub mod rostered_row_join;
@@ -170,6 +171,8 @@ mod test_marker;
 // and a second acquisition of the corpus to answer a second question is the cost-shape defect
 // gunbc.design_argument::how_to_work names.
 mod demand_acquire;
+#[cfg(test)]
+mod load_route_tests;
 use demand_acquire::DemandAcquisition;
 pub(crate) mod keyed_module_lookup;
 #[path = "namespace_baseline.rs"]
@@ -3154,8 +3157,8 @@ mod cli_run_arg_channel_tests {
         let bound =
             bind_run_args_for_entry(&ctx, "bind_probe", &[("n".to_string(), "2".to_string())])
                 .expect("kernel Int --arg n=2 must bind");
-        let got = run_in_context_with_args(&ctx, "bind_probe", &bound, false)
-            .expect("bound Int 2 must execute");
+        let got =
+            run_in_context_with_args(&ctx, "bind_probe", &bound).expect("bound Int 2 must execute");
         assert!(
             matches!(got, Value::Int(2)),
             "specimen: execute bind_probe after --arg n=2 must yield Int 2, got {got:?}"
@@ -8779,6 +8782,25 @@ impl PanicPayloadKind {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CacheNamespaceRefusal {
+    NoBaseRoot,
+    CreateFailed,
+    AlreadyExists,
+    NotEmpty,
+}
+
+impl CacheNamespaceRefusal {
+    pub fn token(&self) -> &'static str {
+        match self {
+            Self::NoBaseRoot => "runner_cache_namespace_no_base_root",
+            Self::CreateFailed => "runner_cache_namespace_create_failed",
+            Self::AlreadyExists => "runner_cache_namespace_already_exists",
+            Self::NotEmpty => "runner_cache_namespace_not_empty",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClaimOutcome {
     Pass,
@@ -8858,6 +8880,11 @@ pub enum ClaimOutcome {
     HostEffectRefused {
         operation: String,
         ground: v1_interpreter::EffectRefusalGround,
+    },
+    CacheNamespaceUnobserved {
+        cause: CacheNamespaceRefusal,
+        detail: String,
+        path: String,
     },
     /// THE RUNNER COULD NOT COMPILE THE FIXTURE. The identity is a fixture row
     /// (`gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow`) and the runner -- which
@@ -12521,6 +12548,7 @@ impl CiWitnessVerdict {
             // subject to report. `Failed` here would let an expected-red enrollment agree with a
             // broken harness -- which is the red control this item exists to make unreachable.
             ClaimOutcome::FixtureCheckRefused { .. } => CiWitnessVerdict::RouteGap,
+            ClaimOutcome::CacheNamespaceUnobserved { .. } => CiWitnessVerdict::RouteGap,
             // ENROLLMENT CANNOT DRESS THESE AS KNOWN-RED EITHER: the short-circuit above fires
             // only on `ExpectedRedArm::Held`, and neither of these reaches that arm.
             ClaimOutcome::Panicked { .. } => CiWitnessVerdict::Panicked,
@@ -13283,7 +13311,7 @@ pub fn run_witness_verdict_diagnostic(
     ctx: &v1_interpreter::InterpContext,
     function: &str,
 ) -> String {
-    match v1_interpreter::run_in_context(ctx, function, false) {
+    match v1_interpreter::run_in_context(ctx, function) {
         Ok(Value::Str(ref s)) => s.to_string(),
         Ok(other) => format!(
             "witness_verdict_diagnostic_refused: {function} returned {}, expected String",
@@ -13602,6 +13630,7 @@ fn expected_red_arm(outcome: &ClaimOutcome) -> ExpectedRedArm {
         // enrolled claim with no readable answer is. A runner that could not compile the fixture
         // has not agreed with the roster, and must not be able to.
         ClaimOutcome::FixtureCheckRefused { .. } => ExpectedRedArm::ObservationUnreadable,
+        ClaimOutcome::CacheNamespaceUnobserved { .. } => ExpectedRedArm::ObservationUnreadable,
         ClaimOutcome::Panicked { .. } | ClaimOutcome::NotAttempted { .. } => {
             ExpectedRedArm::Aborted
         }
@@ -14010,7 +14039,7 @@ pub fn run_value(
     ctx: &v1_interpreter::InterpContext,
     function: &str,
 ) -> Result<v1_interpreter::Value, String> {
-    v1_interpreter::run_in_context(ctx, function, false).map_err(|e| format!("{}", e))
+    v1_interpreter::run_in_context(ctx, function).map_err(|e| format!("{}", e))
 }
 
 /// adhoc-c328b166-bca residual-hunt instrumentation dump: printed periodically
@@ -14397,7 +14426,7 @@ pub fn bind_seed_build_identity(identity: &'static str) {
 #[derive(Debug)]
 pub enum LoadEntryRefusal {
     /// The closure did not resolve; the resolve's own located cause.
-    Resolve(String),
+    Resolve(EntryResolveRefusal),
     /// The resolved-program store refused: a corrupt or unreadable entry, an unreadable store, or a
     /// store whose key cannot be completed. Nothing was resolved.
     Store(String),
@@ -14420,7 +14449,7 @@ impl LoadEntryRefusal {
 impl std::fmt::Display for LoadEntryRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            LoadEntryRefusal::Resolve(cause) => f.write_str(cause),
+            LoadEntryRefusal::Resolve(cause) => f.write_str(cause.message()),
             LoadEntryRefusal::Store(cause) => write!(f, "resolved-program store: {cause}"),
             LoadEntryRefusal::WrongAccount(mismatch) => write!(
                 f,
@@ -14433,7 +14462,7 @@ impl std::fmt::Display for LoadEntryRefusal {
 
 /// The resolved-program store a run uses: the provisioned directory beside the running binary
 /// (`resolved_program_store::store_beside_running_binary`). The run verb and the bootstrap operations
-/// pass this; the instrument readers of `gunbc test` pass `None`.
+/// pass this, and so does the claim route of `gunbc test`; its instrument readers pass `None`.
 pub fn resolved_program_store_beside_running_binary(
 ) -> Result<Option<std::path::PathBuf>, LoadEntryRefusal> {
     resolved_program_store::store_beside_running_binary()
@@ -14479,13 +14508,149 @@ pub fn load_entry_for_functions(
         .find_map(|root| absolute_argument_outside_workspace(&workspace, "--source-root", root))
         .or_else(|| absolute_argument_outside_workspace(&workspace, "--entry", entry_file))
     {
-        return Err(LoadEntryRefusal::Resolve(refusal));
+        return Err(LoadEntryRefusal::Resolve(
+            EntryResolveRefusal::ResolveInfrastructure { message: refusal },
+        ));
     }
-    let resolve_started = std::time::Instant::now();
     let requested: Vec<_> = functions
         .iter()
         .map(|function| function.as_ref().to_owned())
         .collect();
+    let session = EntrySession::per_entry(source_roots);
+    let load_started = std::time::Instant::now();
+    let loaded = match load_program(
+        &session,
+        ProgramEntry::Path(entry_file),
+        &requested,
+        resolved_program_store_root,
+    ) {
+        Ok(loaded) => loaded,
+        Err(refusal @ LoadEntryRefusal::Resolve(_)) => {
+            report_pre_entry_phases(load_started.elapsed(), source_roots, None);
+            return Err(refusal);
+        }
+        Err(refusal) => return Err(refusal),
+    };
+    let started = std::time::Instant::now();
+    let ctx = make_eval_context(
+        loaded.graph.as_ref(),
+        loaded.source_indices.clone(),
+        execution_mode,
+    );
+    match loaded.route {
+        LoadRoute::Stored { lookup } => report_reuse_pre_entry_phases(
+            lookup,
+            started.elapsed(),
+            source_roots,
+            Some(loaded.source_indices.len()),
+        ),
+        LoadRoute::Resolved { resolve } => {
+            report_pre_entry_phases(resolve, source_roots, Some(loaded.source_indices.len()))
+        }
+    }
+    Ok((loaded.graph, ctx))
+}
+
+/// The demand-acquisition session a load resolves through: one a caller holds across several
+/// entries, or one built for a single entry when its program is not found in the store.
+pub(crate) struct EntrySession<'a> {
+    source_roots: &'a [String],
+    held: Option<&'a DemandAcquisition>,
+    built: std::cell::OnceCell<DemandAcquisition>,
+}
+
+impl<'a> EntrySession<'a> {
+    pub(crate) fn per_entry(source_roots: &'a [String]) -> Self {
+        EntrySession {
+            source_roots,
+            held: None,
+            built: std::cell::OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn shared(acquisition: &'a DemandAcquisition) -> Self {
+        EntrySession {
+            source_roots: acquisition.source_roots(),
+            held: Some(acquisition),
+            built: std::cell::OnceCell::new(),
+        }
+    }
+
+    fn admission_identity(&self) -> String {
+        match self.held {
+            Some(acquisition) => acquisition.admission_identity(),
+            None => DemandAcquisition::entry_admission_identity(
+                demand_acquire::CustomRootDuplicate::Refuse,
+            ),
+        }
+    }
+
+    fn acquisition(&self) -> Result<&DemandAcquisition, EntryResolveRefusal> {
+        if let Some(acquisition) = self.held {
+            return Ok(acquisition);
+        }
+        if self.built.get().is_none() {
+            let built = DemandAcquisition::for_entry(
+                self.source_roots,
+                demand_acquire::CustomRootDuplicate::Refuse,
+            )
+            .map_err(|message| EntryResolveRefusal::ResolveInfrastructure { message })?;
+            let _ = self.built.set(built);
+        }
+        Ok(self.built.get().expect("built above"))
+    }
+}
+
+/// The entry a load resolves: a path the caller names, or a source a selection already read.
+pub(crate) enum ProgramEntry<'a> {
+    Path(&'a str),
+    Read {
+        module: &'a str,
+        source: &'a Rc<v1_compiler_compile::SourceFile>,
+    },
+}
+
+impl ProgramEntry<'_> {
+    fn spelling(&self) -> &str {
+        match self {
+            ProgramEntry::Path(path) => path,
+            ProgramEntry::Read { source, .. } => &source.path,
+        }
+    }
+}
+
+pub(crate) enum LoadRoute {
+    Stored { lookup: std::time::Duration },
+    Resolved { resolve: std::time::Duration },
+}
+
+pub(crate) struct LoadedProgram {
+    pub graph: Rc<v1_compiler_compile::ResolvedGraph>,
+    pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    pub subject: crate::v1_rt::Hash,
+    pub route: LoadRoute,
+}
+
+/// THE ONE LOAD OF A NAMED ENTRY, for `gunbc run`, every bootstrap operation row and every entry a
+/// `gunbc test` selection holds: the resolved-program store first, then the demand-acquired resolve
+/// SCOPED to the requested functions, which the store then holds.
+///
+/// `functions` are the designations the caller will execute, bare (`main`) or qualified
+/// (`a.b.entry`). The typecheck's `ReachableFrom` scope seeds on AUTHORED declaration names
+/// (`v1.compiler.infer` `realization_names`), so the scope is seeded with each designation's
+/// last segment -- the same reading `realization_includes` gives a qualified name. Seeding with
+/// the qualified spelling would match no declaration and realize nothing the function demands.
+///
+/// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
+/// refuses with the resolve's own located cause. The resolve already refuses every
+/// interpreter-blocking diagnostic in the settled graph, so no second gate follows it.
+pub(crate) fn load_program(
+    session: &EntrySession<'_>,
+    entry: ProgramEntry<'_>,
+    functions: &[String],
+    resolved_program_store_root: Option<&std::path::Path>,
+) -> Result<LoadedProgram, LoadEntryRefusal> {
+    let resolve_started = std::time::Instant::now();
     // THE RESOLVED-PROGRAM STORE LOOKUP (gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05;
     // hold lifted by resolved_program_store_host_wiring_hold_lifted_2026_12_09). The resolve
     // below is this store's MISS PATH. A run with a store starts the
@@ -14503,14 +14668,14 @@ pub fn load_entry_for_functions(
             crate::closure_identity::carried_compiler_identity(),
             root,
             &workspace_root,
-            source_roots,
-            entry_file,
-            &requested,
+            session.source_roots,
+            &session.admission_identity(),
+            entry.spelling(),
+            functions,
         ) {
             Ok(scope) => Some((root, scope)),
             Err(cause) => return Err(LoadEntryRefusal::Store(cause)),
         },
-        // No store beside the binary: every run resolves.
         None => None,
     };
     if let Some((root, scope)) = store_slot.as_ref() {
@@ -14523,35 +14688,32 @@ pub fn load_entry_for_functions(
             } => {
                 eprintln!(
                     "[resolved-program] reuse key={key} compiler={} closure={closure} scope={} \
-                     read_set_facts={facts} path={}",
+                     read_set_facts={} path={}",
                     scope.compiler,
                     scope.scope,
+                    facts.len(),
                     resolved_program_store::program_path(root, &key).display()
                 );
+                let mut held = demand_acquire::AcquiredReads::default();
+                for fact in facts {
+                    if fact.kind == "dir" || fact.kind == "file" {
+                        held.observed
+                            .insert((fact.kind.clone(), fact.path.clone()), fact.observation);
+                    }
+                    held.facts.insert((fact.kind, fact.path));
+                }
+                demand_acquire::read_set_replay(&held);
                 eprintln!(
                     "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
                 );
-                // TWO PHASES, TIMED FROM THE TOP. `stored_program_lookup` runs from `resolve_started`
-                // -- the same origin the miss path's inclusive resolve row is measured from -- so it
-                // carries everything the reuse actually paid to find its product: the scope fold, the
-                // read-set check (which RE-READS every file the recorded resolve read, recomputing
-                // each content digest), and the read and decode of the stored product itself.
-                // `stored_program_load` then covers handing that graph to the evaluator. Neither
-                // borrows a resolve name, and no zeroed closure_* row stands in for work that did not
-                // happen; the two names a claim reads for "it resolved anyway" stay absent by
-                // construction, which is the fact the receipt is asked to show.
-                let lookup_inclusive = resolve_started.elapsed();
-                let load_started = std::time::Instant::now();
-                let closure_files = record.source_indices.len();
-                let ctx =
-                    make_eval_context(record.graph.as_ref(), record.source_indices, execution_mode);
-                report_reuse_pre_entry_phases(
-                    lookup_inclusive,
-                    load_started.elapsed(),
-                    source_roots,
-                    Some(closure_files),
-                );
-                return Ok((record.graph, ctx));
+                return Ok(LoadedProgram {
+                    graph: record.graph,
+                    source_indices: record.source_indices,
+                    subject: record.subject,
+                    route: LoadRoute::Stored {
+                        lookup: resolve_started.elapsed(),
+                    },
+                });
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
                 return Err(LoadEntryRefusal::Store(format!(
@@ -14574,30 +14736,36 @@ pub fn load_entry_for_functions(
             }
         }
     }
-    let resolved = resolve_entry_graph_demand_acquired_scoped(source_roots, entry_file, &requested);
+    let resolved = session.acquisition().and_then(|acquisition| {
+        acquisition.replay_admission_facts();
+        match entry {
+            ProgramEntry::Path(path) => acquisition.resolve_path(path, functions),
+            ProgramEntry::Read { module, source } => {
+                demand_acquire::read_set_record(
+                    "file",
+                    &workspace_relative_entry_path(&source.path),
+                );
+                acquisition.resolve(module, source, functions)
+            }
+        }
+    });
     let recorded = if store_slot.is_some() {
         demand_acquire::read_set_collect_take()
     } else {
         None
     };
-    report_pre_entry_phases(
-        resolve_started.elapsed(),
-        source_roots,
-        resolved.as_ref().ok().map(|(_, si)| si.len()),
-    );
-    let (graph, source_indices) = resolved.map_err(LoadEntryRefusal::Resolve)?;
+    let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
+    let record = resolved_program_store::ResolvedProgramRecord {
+        subject: subject_digest_for_closure(&resolved.sources),
+        graph: resolved.graph,
+        source_indices: resolved.source_indices,
+    };
+    let resolve = resolve_started.elapsed();
     // THE STORE COMMIT (miss path only): the program is keyed by the read set this resolve recorded,
     // published create-new, then its manifest, then the family budget is held. A commit that cannot
     // complete is named and the run proceeds -- the run resolved correctly.
     if let Some((root, scope)) = store_slot.as_ref() {
-        match resolved_program_store::commit(
-            root,
-            &workspace_root,
-            scope,
-            recorded,
-            &graph,
-            &source_indices,
-        ) {
+        match resolved_program_store::commit(root, &workspace_root, scope, recorded, &record) {
             resolved_program_store::Commit::Stored {
                 key,
                 bytes,
@@ -14619,8 +14787,12 @@ pub fn load_entry_for_functions(
             ),
         }
     }
-    let ctx = make_eval_context(graph.as_ref(), source_indices, execution_mode);
-    Ok((graph, ctx))
+    Ok(LoadedProgram {
+        graph: record.graph,
+        source_indices: record.source_indices,
+        subject: record.subject,
+        route: LoadRoute::Resolved { resolve },
+    })
 }
 
 /// Why a named function loaded by [`load_entry_for_functions`] produced no value. Three causes,
@@ -14647,7 +14819,7 @@ pub fn run_named_function(
     }
     let bound = bind_run_args_for_entry(ctx, function, text_args)
         .map_err(NamedFunctionRefusal::ArgumentRefused)?;
-    v1_interpreter::run_in_context_with_args(ctx, function, &bound, true)
+    v1_interpreter::evaluate_entry(ctx, function, &bound)
         .map_err(NamedFunctionRefusal::EvaluationFailed)
 }
 
@@ -16956,6 +17128,7 @@ pub fn claim_outcome_kind(outcome: &ClaimOutcome) -> &'static str {
         ClaimOutcome::HostToolUnresolved { .. } => "HostToolUnresolved",
         ClaimOutcome::HostEffectRefused { .. } => "HostEffectRefused",
         ClaimOutcome::FixtureCheckRefused { .. } => "FixtureCheckRefused",
+        ClaimOutcome::CacheNamespaceUnobserved { .. } => "CacheNamespaceUnobserved",
         ClaimOutcome::Panicked { .. } => "Panicked",
         ClaimOutcome::NotAttempted { .. } => "NotAttempted",
         ClaimOutcome::ExitFailure { .. } => "ExitFailure",
@@ -17109,6 +17282,7 @@ pub fn run_claim_route(
     claim_selected: &dyn Fn(&str, &str) -> bool,
     execution_mode: v1_interpreter::ExecutionMode,
     fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
+    resolved_program_store_root: Option<&std::path::Path>,
 ) -> Result<Vec<ClaimRouteMember>, String> {
     run_claims(
         &DemandAcquisition::for_claims(source_roots)?,
@@ -17117,6 +17291,7 @@ pub fn run_claim_route(
         claim_selected,
         execution_mode,
         fixture_store,
+        resolved_program_store_root,
     )
 }
 
@@ -17127,6 +17302,7 @@ fn run_claims(
     claim_selected: &dyn Fn(&str, &str) -> bool,
     execution_mode: v1_interpreter::ExecutionMode,
     fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
+    resolved_program_store_root: Option<&std::path::Path>,
 ) -> Result<Vec<ClaimRouteMember>, String> {
     let selected = acquisition.select(scopes, module_selected)?;
     if selected.is_empty() {
@@ -17177,6 +17353,7 @@ fn run_claims(
             _ => groups.push((module, source, vec![row.function])),
         }
     }
+    let session = EntrySession::shared(acquisition);
     let mut members = Vec::new();
     for (module_path, entry_source, functions) in groups {
         // Resolve this entry's reference closure ONCE, with the refusal kept TYPED. A resolve
@@ -17189,8 +17366,25 @@ fn run_claims(
         // `outcome=`). A resolve finding is not a claim that evaluated and did not hold. Only a source
         // that cannot be enumerated AT ALL still refuses the whole route (above) -- never an unobserved
         // row for a claim we cannot name.
-        match acquisition.resolve(module_path, entry_source, &functions) {
+        let loaded = load_program(
+            &session,
+            ProgramEntry::Read {
+                module: module_path,
+                source: entry_source,
+            },
+            &functions,
+            resolved_program_store_root,
+        );
+        match loaded {
             Err(refusal) => {
+                let refusal = match refusal {
+                    LoadEntryRefusal::Resolve(refusal) => refusal,
+                    store @ (LoadEntryRefusal::Store(_) | LoadEntryRefusal::WrongAccount(_)) => {
+                        EntryResolveRefusal::ResolveInfrastructure {
+                            message: store.to_string(),
+                        }
+                    }
+                };
                 for function in functions {
                     members.push(ClaimRouteMember {
                         module_path: module_path.clone(),
@@ -17201,8 +17395,7 @@ fn run_claims(
                     });
                 }
             }
-            Ok(resolved) => {
-                let closure_subject = subject_digest_for_closure(&resolved.sources);
+            Ok(loaded) => {
                 // THE ONE EXECUTION MODE THE BATCH ASKED FOR. The hard-coded Hermetic here was the
                 // route's whole story: it could not run a wet or recorded claim, which is why
                 // `claim_batch` had to exist for those. The mode now arrives from the invocation
@@ -17210,13 +17403,13 @@ fn run_claims(
                 // so an unspelled batch behaves exactly as before); a mode this route could not honour
                 // is refused at admission and never reaches here.
                 let ctx = make_eval_context_with_fixture_store(
-                    &resolved.graph,
-                    resolved.source_indices,
+                    &loaded.graph,
+                    loaded.source_indices,
                     execution_mode,
                     fixture_store.clone(),
                 );
                 for function in functions {
-                    let (outcome, receipt) = run_claim_measured(&ctx, &closure_subject, &function);
+                    let (outcome, receipt) = run_claim_measured(&ctx, &loaded.subject, &function);
                     members.push(ClaimRouteMember {
                         module_path: module_path.clone(),
                         function,
@@ -17562,7 +17755,7 @@ fn call_test_claim_fn_bool(
         (Some(claim_param.to_string()), claim.clone()),
         (Some("frontier".to_string()), frontier.clone()),
     ];
-    match v1_interpreter::run_in_context_with_args(ctx, fn_name, &args, false) {
+    match v1_interpreter::run_in_context_with_args(ctx, fn_name, &args) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(Some(b)),
         Ok(other) => Err(format!(
             "{} returned `{}`, expected Bool",
@@ -17657,7 +17850,7 @@ fn call_floor_row_would_skip(
             v1_interpreter::Value::Bool(runtime_data_dependency_touched),
         ),
     ];
-    match v1_interpreter::run_in_context_with_args(ctx, "floor_row_would_skip", &args, false) {
+    match v1_interpreter::run_in_context_with_args(ctx, "floor_row_would_skip", &args) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
         Ok(other) => Err(format!(
             "floor_row_would_skip returned `{}`, expected Bool",
@@ -17712,12 +17905,7 @@ fn call_floor_row_precompute_would_skip(
             v1_interpreter::Value::Int(touched_runtime_dependency_entry_count as i64),
         ),
     ];
-    match v1_interpreter::run_in_context_with_args(
-        ctx,
-        "floor_row_precompute_would_skip",
-        &args,
-        false,
-    ) {
+    match v1_interpreter::run_in_context_with_args(ctx, "floor_row_precompute_would_skip", &args) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
         Ok(other) => Err(format!(
             "floor_row_precompute_would_skip returned `{}`, expected Bool",
@@ -25898,7 +26086,7 @@ fn claim_scope_for_with_memos(
     // `module_name` is not the module-path spelling the inventory carries, so the predicate
     // matched nothing and every data declaration was dropped. Functions still worked — they
     // come from `fn_nodes` — so a function-only control would have passed while
-    // `build_initial_env` bound nothing at all. Each module's own registry needs no name
+    // the eager data pass (since deleted) bound nothing at all. Each module's own registry needs no name
     // comparison to be correct, which is why it is the projection used. `fn_nodes` is built
     // through the same precedence-ordered first-write-wins walk (see
     // `build_scope_indexes_with_module_order` below) so bare calls and data bindings agree.
@@ -26444,7 +26632,8 @@ fn witness_eval_verdict_from_claim_outcome(
         // is right: an uncompiled fixture is not an expected red that held.
         ClaimOutcome::Panicked { .. }
         | ClaimOutcome::NotAttempted { .. }
-        | ClaimOutcome::FixtureCheckRefused { .. } => return None,
+        | ClaimOutcome::FixtureCheckRefused { .. }
+        | ClaimOutcome::CacheNamespaceUnobserved { .. } => return None,
     })
 }
 
