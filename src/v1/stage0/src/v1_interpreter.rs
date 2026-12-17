@@ -16842,6 +16842,10 @@ pub fn eval_call_memo_counters(ctx: &InterpContext) -> (u64, u64, u64) {
     let m = ctx.eval_call_memo.borrow();
     (m.hits, m.misses, m.overflow)
 }
+pub fn eval_call_memo_entries(ctx: &InterpContext) -> usize {
+    ctx.eval_call_memo.borrow().map.len()
+}
+
 /// The key and its liveness witnesses come from ONE derivation: the address that keys a
 /// position and the Weak that validates it are taken from the same carrier in the same arm,
 /// so no entry can ever be keyed on an address its witnesses do not cover.

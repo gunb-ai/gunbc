@@ -1566,6 +1566,7 @@ fn interpreted_serve_judge_args(
     fresh_lines: &[String],
     reuse_lines: &[String],
     arms: &str,
+    memo_retained: i64,
 ) -> Vec<(Option<String>, crate::v1_interpreter::Value)> {
     let strings = |items: &[String]| {
         crate::v1_interpreter::list_value(
@@ -1630,6 +1631,10 @@ fn interpreted_serve_judge_args(
     ] {
         args.push((Some(name.to_string()), value));
     }
+    args.push((
+        Some("interp_memo_retained".to_string()),
+        crate::v1_interpreter::Value::Int(memo_retained),
+    ));
     args
 }
 
@@ -2397,6 +2402,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             staged_exe.display()
         ),
     };
+    let interp_memo_retained = interpreted_serve_reader_frame_exit(&ctx, "judge-entry");
     let judgment = crate::v1_interpreter::run_in_context_with_args(
         &ctx,
         judge_name,
@@ -2410,6 +2416,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             &fresh_lines,
             &reuse_lines,
             &arms,
+            interp_memo_retained,
         ),
     );
     let standing = match judgment {
@@ -2436,6 +2443,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             format!("the probe reader returned `{type_name}`, not a ProcessExit"),
         ),
     };
+    let _ = interpreted_serve_reader_frame_exit(&ctx, "after-judgment");
     let report = interpreted_serve_accepted_report(
         &ctx,
         report_name,
@@ -2450,6 +2458,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
     } else {
         format!("\n  accepted by the reader: {report}")
     };
+    let _ = interpreted_serve_reader_frame_exit(&ctx, "after-report");
     // WHAT THE INSTRUMENT SAYS ABOUT ITS OWN COVERAGE, in the reader's words: the arm each receipt came from,
     // one disposition row per row of the mounted table, the subjects that could not be bound and why, and the
     // summary that says coverage is partial and where the deferred cases are named. These are printed whether
@@ -2472,6 +2481,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             }
         }
     }
+    let _ = interpreted_serve_reader_frame_exit(&ctx, "after-case-rows");
     if !row_refusals.is_empty() {
         return InvocationOutcome {
             termination: Termination::SubjectUnreached,
@@ -2509,6 +2519,19 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
 /// string means the reader accepted nothing, and a failure to ask is printed as a failure rather than passed
 /// off as silence, because a missing sentence about an accepted exception is how a route difference would
 /// come to look like ordinary parity.
+fn interpreted_serve_reader_frame_exit(
+    ctx: &crate::v1_interpreter::InterpContext,
+    frame: &str,
+) -> i64 {
+    let (hits, misses, overflow) = crate::v1_interpreter::eval_call_memo_counters(ctx);
+    crate::v1_interpreter::eval_call_memo_frame_exit(ctx);
+    let retained = crate::v1_interpreter::eval_call_memo_entries(ctx) as i64;
+    eprintln!(
+        "interp_memo frame={frame} hits={hits} misses={misses} overflow={overflow} interp_memo_retained={retained}"
+    );
+    retained
+}
+
 fn interpreted_serve_accepted_report(
     ctx: &crate::v1_interpreter::InterpContext,
     report_name: &str,
@@ -2917,6 +2940,7 @@ fn run_interpreted_serve_parity_witness(
          supplied, and the bound-subject cases are exercised only by the real arm, which reads a subject \
          from a document a live arm fetched",
     );
+    let interp_memo_retained = interpreted_serve_reader_frame_exit(&ctx, "judge-entry");
     let judgment = crate::v1_interpreter::run_in_context_with_args(
         &ctx,
         judge_name,
@@ -2930,6 +2954,7 @@ fn run_interpreted_serve_parity_witness(
             &fresh_lines,
             &reuse_lines,
             &arms,
+            interp_memo_retained,
         ),
     );
     let standing = match judgment {
@@ -2956,6 +2981,7 @@ fn run_interpreted_serve_parity_witness(
     // The reader's accepted exceptions travel with the canned verdict too: a stem that passes BY ACCEPTING
     // something must show what it accepted, or a green canned arm would be indistinguishable from one that
     // silently ignored a status difference.
+    let _ = interpreted_serve_reader_frame_exit(&ctx, "after-judgment");
     let report = interpreted_serve_accepted_report(
         &ctx,
         report_name,
@@ -2970,6 +2996,7 @@ fn run_interpreted_serve_parity_witness(
     } else {
         format!("; accepted by the reader: {report}")
     };
+    let _ = interpreted_serve_reader_frame_exit(&ctx, "after-report");
     // WHAT THE STEM OWES THE READER IN WORDS, not only in a verdict. A stem that passes by ACCEPTING
     // something is discriminating only if the instrument states what it accepted: without the sentence,
     // a green arm that judged the difference and a green arm that never saw it are the same output, and
@@ -3122,6 +3149,7 @@ fn run_interpreted_serve_parity_witness(
             Err(outcome) => return outcome,
         },
     ];
+    let _ = interpreted_serve_reader_frame_exit(&ctx, "after-surface");
     let surface_note = format!(
         "; the canned arm resolved and called the reader surface the real arm enters: {}",
         surface.join(" ;; ")

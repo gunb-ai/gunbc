@@ -142,6 +142,48 @@ fn interpreted_serve_restart_cost_judge(
   fresh_lines: List<String>,
   reuse_lines: List<String>,
   arms: String,
+  interp_memo_retained: Int,
+) -> ProcessExit {
+  match gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_memo_frame_fault(
+    prefix: "interpreted-serve-restart-cost",
+    retained: interp_memo_retained,
+  ) {
+    Present { value: cause } => ExitFailure { code: 1, reason: cause }
+    Absent =>
+      interpreted_serve_restart_cost_judge_over(
+      entry: entry,
+      requests: requests,
+      boot1_statuses: boot1_statuses,
+      boot1_bodies: boot1_bodies,
+      boot1_receipt: boot1_receipt,
+      boot1_measurements: boot1_measurements,
+      boot2_statuses: boot2_statuses,
+      boot2_bodies: boot2_bodies,
+      boot2_receipt: boot2_receipt,
+      boot2_measurements: boot2_measurements,
+      case: case,
+      fresh_lines: fresh_lines,
+      reuse_lines: reuse_lines,
+      arms: arms,
+    )
+  }
+}
+
+fn interpreted_serve_restart_cost_judge_over(
+  entry: String,
+  requests: List<String>,
+  boot1_statuses: List<Int>,
+  boot1_bodies: List<String>,
+  boot1_receipt: String,
+  boot1_measurements: List<String>,
+  boot2_statuses: List<Int>,
+  boot2_bodies: List<String>,
+  boot2_receipt: String,
+  boot2_measurements: List<String>,
+  case: String,
+  fresh_lines: List<String>,
+  reuse_lines: List<String>,
+  arms: String,
 ) -> ProcessExit {
   match case_of(case: case) {
     Absent => ExitFailure {

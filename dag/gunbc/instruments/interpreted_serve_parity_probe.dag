@@ -1,9 +1,9 @@
 module gunbc.instruments.interpreted_serve_parity_probe
 
-import std.types { String, Int, Bool, List, char_eq }
+import std.types { String, Int, Bool, List, Char, char_eq }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.optional { Optional, Present, Absent, optional_present, optional_absent }
-import std.algebra { Cons, Empty, string_contains, length, list_at_optional }
+import std.algebra { Cons, Empty, string_contains, length, list_at_optional, list_head, list_tail }
 import std.host_text { chars, replace, starts_with, string_split_on, substring }
 import std.bytes { bytes_octets, utf8_encode_bytes }
 import std.checked_arithmetic { checked_int_to_nat }
@@ -741,6 +741,66 @@ fn interpreted_serve_parity_judge(
   boot2_statuses: List<Int>,
   boot2_bodies: List<String>,
   boot2_receipt: String,
+  fresh_lines: List<String>,
+  reuse_lines: List<String>,
+  arms: String,
+  interp_memo_retained: Int,
+) -> ProcessExit {
+  match interpreted_serve_probe_memo_frame_fault(
+    prefix: "interpreted-serve-parity",
+    retained: interp_memo_retained,
+  ) {
+    Present { value: cause } => ExitFailure { code: 1, reason: cause }
+    Absent =>
+      interpreted_serve_parity_judge_over(
+      entry: entry,
+      requests: requests,
+      boot1_statuses: boot1_statuses,
+      boot1_bodies: boot1_bodies,
+      boot1_receipt: boot1_receipt,
+      boot2_statuses: boot2_statuses,
+      boot2_bodies: boot2_bodies,
+      boot2_receipt: boot2_receipt,
+      fresh_lines: fresh_lines,
+      reuse_lines: reuse_lines,
+      arms: arms,
+    )
+  }
+}
+
+fn interpreted_serve_probe_memo_frame_fault(prefix: String, retained: Int) -> Optional<String> {
+  if retained == 0 {
+    optional_absent()
+  } else {
+    optional_present(
+      value: join(
+        [
+          prefix,
+          ": DID-NOT-HOLD the reader's frame exited holding ",
+          to_string(value: retained),
+          " eval-memo entries. The memo's eviction scope is the reader's own frame, so entries still",
+          " held at the frame boundary are values that outlive the frame which derived them, and a verdict",
+          " taken over a retained map is not evidence about the run that produced it.",
+        ],
+        "",
+      ),
+    )
+  }
+}
+
+fn interpreted_serve_parity_judge_over(
+  entry: String,
+  requests: List<String>,
+  boot1_statuses: List<Int>,
+  boot1_bodies: List<String>,
+  boot1_receipt: String,
+  boot2_statuses: List<Int>,
+  boot2_bodies: List<String>,
+  boot2_receipt: String,
+  fresh_lines: List<String>,
+  reuse_lines: List<String>,
+  arms: String,
+) -> ProcessExit {
   fresh_lines: List<String>,
   reuse_lines: List<String>,
   arms: String,
