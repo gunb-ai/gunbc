@@ -47,13 +47,8 @@ fn declared_kernel_homes_answer_true() {
         "std.float".into(),
         "Float".into()
     ));
-    // Unit has two declared homes; both answer true.
     assert!(kernel_spelling_holds_home(
         "std.types".into(),
-        "Unit".into()
-    ));
-    assert!(kernel_spelling_holds_home(
-        "v2.std.cardinality".into(),
         "Unit".into()
     ));
 }
@@ -72,6 +67,12 @@ fn kernel_spelled_lookalikes_are_not_kernel_homes() {
     assert!(!kernel_spelling_holds_home(
         "v2.std.integer".into(),
         "Int".into()
+    ));
+    // The collapsed cardinality home: one-standard-library deleted v2.std.cardinality's
+    // declaration of Unit, so that (module, decl) answers as a lookalike does.
+    assert!(!kernel_spelling_holds_home(
+        "v2.std.cardinality".into(),
+        "Unit".into()
     ));
     // The foreign String alias: leaf spells the kernel String, but it binds FreeMonoid<Char>, so its
     // (module, decl) is not a kernel home.

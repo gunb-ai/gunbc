@@ -29,7 +29,6 @@ data rust_source_type_binding_rows: List<SourceTypeTargetBinding<RustRepresentat
   rust_source_binding(module_path: "std.float", decl_name: "Float", representation: RustF64),
   rust_source_binding(module_path: "std.types", decl_name: "Bool", representation: RustBool),
   rust_source_binding(module_path: "std.types", decl_name: "Unit", representation: RustUnit),
-  rust_source_binding(module_path: "v2.std.cardinality", decl_name: "Unit", representation: RustUnit),
   rust_source_binding(module_path: "std.types", decl_name: "Bytes", representation: RustVecU8),
   rust_source_binding(module_path: "std.types", decl_name: "Json", representation: RustSerdeJsonValue)
 ]
@@ -97,7 +96,7 @@ fn checkpoint_row_migration_rows() -> List<CheckpointRowMigration> {
     CheckpointRowMigration {
       dag_name: "Unit" as NonEmptyStr,
       disposition: ProvenUniqueKernelBinding {
-        proof: "Both declarations of Unit (std.types, v2.std.cardinality) have exact rows (RustUnit); what remains is the kernel unit_type mint for empty-conj values, and `()` is a primitive token no use-line can shadow." as NonEmptyStr
+        proof: "std.types Unit has an exact row (RustUnit) and is Unit's ONE home row in std.kernel_spelling, which is the authority this binding keys on: kernel_spelling_holds_home grants (std.types, Unit) and refuses every other declaration of the spelling, so uniqueness is the home roster's fact, not an absence count (the Unit de-fork under one-standard-library deleted v2.std.cardinality's second declaration of Unit, which had no reference anywhere and whose exact binding row went with it); what remains is the kernel unit_type mint for empty-conj values, and `()` is a primitive token no use-line can shadow." as NonEmptyStr
       }
     },
     CheckpointRowMigration {
