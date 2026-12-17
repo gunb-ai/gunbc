@@ -3130,19 +3130,33 @@ fn discovered_cargo_config_digest(
 
 /// One admitted config file: `Ok(None)` when cargo would find nothing there (absent), `Err` with
 /// a typed cause when it exists but cannot be named (unreadable, or not a file).
+/// Cargo's own home rules: an empty `CARGO_HOME` behaves as unset (the home is `$HOME/.cargo`), a
+/// relative `CARGO_HOME` resolves against the working directory the build runs from, an absolute
+/// one is used as given. With neither variable set there is no home config to discover.
 pub(crate) fn resolve_cargo_home(
     cargo_home: Option<std::ffi::OsString>,
     home: Option<std::ffi::OsString>,
-    _build_location: &Path,
+    build_location: &Path,
 ) -> Option<PathBuf> {
-    cargo_home
+    let home_dir = cargo_home
+        .filter(|h| !h.is_empty())
         .map(PathBuf::from)
-        .or_else(|| home.map(|h| PathBuf::from(h).join(".cargo")))
+        .or_else(|| home.map(|h| PathBuf::from(h).join(".cargo")))?;
+    Some(if home_dir.is_relative() {
+        build_location.join(home_dir)
+    } else {
+        home_dir
+    })
 }
 
 fn read_discovered_cargo_config(path: &Path, kind: &str) -> Result<Option<String>, String> {
     match std::fs::metadata(path) {
-        Err(_) => Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!(
+            "CargoConfigUnreadable: {} at {}: {e}",
+            kind,
+            path.display()
+        )),
         Ok(meta) if !meta.is_file() => Err(format!(
             "CargoConfigInadmissible: {} at {}: not a regular file",
             kind,
@@ -3154,16 +3168,17 @@ fn read_discovered_cargo_config(path: &Path, kind: &str) -> Result<Option<String
     }
 }
 
-/// The toolchain axis of a native product's key, asked BEFORE any crate exists: the bound
-/// compiler's keyed `--version --verbose` identity, resolved by the same `resolve_probe_compiler`
-/// the build is bound to, so the key and the build cannot name different compilers. The crate
-/// directory the build probes from is not yet written at key time, so the probe runs from the
-/// current directory; a toolchain pinned per directory by the crate itself would not be seen here,
-/// and the emitted crate carries no such pin (`write_probe_crate` writes none).
-pub(crate) fn probe_toolchain_identity_for_key() -> Result<String, String> {
+pub(crate) fn probe_toolchain_identity_at(build_location: &Path) -> Result<String, String> {
     let compiler = resolve_probe_compiler()?;
-    let cwd = std::env::current_dir().map_err(|e| format!("RustcIdentityUnreadable: cwd: {e}"))?;
-    probe_compiler_identity(&compiler, &cwd)
+    probe_compiler_identity(&compiler, build_location)
+}
+
+/// The toolchain identity observed where the native lane's build runs: the caller names the
+/// directory the build will run from, so a toolchain routed per working directory (a rustup shim's
+/// directory pin) is described exactly as the build sees it. The directory must exist; the lane
+/// creates it before minting the key.
+pub(crate) fn probe_toolchain_identity_for_key(build_location: &Path) -> Result<String, String> {
+    probe_toolchain_identity_at(build_location)
 }
 
 /// THE TOOLCHAIN AXIS of a native product's key: the compiler that judges the emitted text AND the
@@ -3180,10 +3195,10 @@ pub(crate) fn toolchain_axis_for_key(build_location: &Path) -> Result<String, St
 /// controls pass a stub path to measure the fold without mutating the environment.
 pub(crate) fn toolchain_axis_for_key_with_cargo(
     cargo: &str,
-    _build_location: &Path,
+    build_location: &Path,
 ) -> Result<String, String> {
-    let rustc_identity = probe_toolchain_identity_for_key()?;
-    let cargo_identity = probe_cargo_identity(cargo)?;
+    let rustc_identity = probe_toolchain_identity_at(build_location)?;
+    let cargo_identity = probe_cargo_identity(cargo, build_location)?;
     Ok(format!("{rustc_identity}; cargo {cargo_identity}"))
 }
 
@@ -3191,10 +3206,11 @@ pub(crate) fn toolchain_axis_for_key_with_cargo(
 /// `probe_cargo_command_bound` spawns. A different cargo can resolve, lay out and codegen the
 /// same crate differently, so an identity naming only rustc is incomplete. Its failure is a
 /// typed refusal -- the key may not be minted over a cargo this run could not name.
-fn probe_cargo_identity(cargo: &str) -> Result<String, String> {
+fn probe_cargo_identity(cargo: &str, build_location: &Path) -> Result<String, String> {
     let output = std::process::Command::new(cargo)
         .arg("--version")
         .arg("--verbose")
+        .current_dir(build_location)
         .output()
         .map_err(|e| format!("CargoIdentityUnreadable: {cargo} --version --verbose: {e}"))?;
     if !output.status.success() {

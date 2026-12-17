@@ -185,10 +185,11 @@ pub(super) fn derive_key(
     build_location: &Path,
 ) -> Result<ProductKey, String> {
     let source_closure = sources_axis(sources);
-    let rustc_identity = super::emitted_closure_compile_host::probe_toolchain_identity_for_key()?;
+    let rustc_identity =
+        super::emitted_closure_compile_host::probe_toolchain_identity_for_key(build_location)?;
     let toolchain = super::emitted_closure_compile_host::toolchain_axis_for_key(build_location)?;
     let build_configuration = hex(
-        super::emitted_closure_compile_host::probe_build_configuration_for_key(workspace)?
+        super::emitted_closure_compile_host::probe_build_configuration_for_key(build_location)?
             .as_bytes(),
     );
     // THE ONE FOLD (remote-compile-reuses-the-compiler-build L2, ruling A'; side-chat P1-1): the fast
@@ -979,8 +980,10 @@ mod tests {
         // axis is produced only by the shared `derive_producer_identity_for_subject` (side-chat P1-1),
         // so this control fails if the fast lane ever diverges from the one composition.
         let toolchain =
-            crate::cli_run::emitted_closure_compile_host::probe_toolchain_identity_for_key()
-                .expect("probe the observed toolchain the fast lane folds on");
+            crate::cli_run::emitted_closure_compile_host::probe_toolchain_identity_for_key(
+                &build_at("lanes-build"),
+            )
+            .expect("probe the observed toolchain the fast lane folds on");
         let fast_key = derive_key(&[], "dag/e", &tree, &build_at("lanes-build"))
             .expect("derive the fast-lane key");
         let fast_producer = &fast_key.axes[0];
