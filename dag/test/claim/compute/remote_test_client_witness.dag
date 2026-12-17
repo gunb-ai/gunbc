@@ -28,12 +28,12 @@ import product.host_identity { HostIdentity }
 import extdeps.languages.json.emit { serialize_json }
 import gunbc.compute.restricted_compile_serve {
   RestrictedClaimRunMember, RestrictedClaimRunNoResult, RestrictedClaimRunDecided, RestrictedClaimRunEndedWithoutAnswer, RestrictedClaimModuleResult,
-  RestrictedClaimRunCutShort, RestrictedClaimRunCutShortUnread, RestrictedClaimModuleDecided, RestrictedUnitEnding,
+  RestrictedClaimRunCutShortUnread, RestrictedClaimModuleDecided, RestrictedUnitEnding,
   RestrictedUnitEndingRead, RestrictedUnitEndingUnread, restricted_unit_ending_of_markers,
   restricted_claim_run_outcomes, restricted_claim_module_labels, restricted_compile_claims_document, restricted_compile_claims_ending, restricted_compile_failed_answer_text,
-  restricted_unit_ending_refusal, RestrictedUnitTimeGrant,
+  restricted_unit_ending_refusal, RestrictedUnitTimeGrant, restricted_claim_module_decided, restricted_claim_located_verdicts,
 }
-import gunbc.compute.work_request { WorkRefusedByInfrastructure, WorkInfrastructureRefusal, ClaimModuleNotRun, work_outcome_wire_unresolved }
+import gunbc.compute.work_request { WorkRefusedByInfrastructure, WorkInfrastructureRefusal, ClaimModuleNotRun, ClaimModuleMadeNoObservation, work_outcome_wire_unresolved }
 import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximums, restricted_compile_claim_trace_line, restricted_compile_claim_recorded_line }
 import std.algebra { string_contains, skip, take_prefix }
 import std.process { ExitSuccess, ExitFailure }
@@ -209,15 +209,24 @@ fn w_serve_stopped(asked: List<RemoteClaimModule>, kill: String?, kill_result: S
   }
   match ending {
     Absent => none
-    Present { value: e } => match restricted_claim_run_outcomes(members: members, body: body, ending: e) {
-      RestrictedClaimRunDecided { modules } => w_answer_of(results: map(modules, d => w_decided(d: d)), body: body)
-      RestrictedClaimRunCutShort { finished, killed, not_run } => w_answer_of(
-        results: concat(map(finished, d => w_decided(d: d)), concat([w_refused(m: killed, cause: restricted_unit_ending_refusal(ending: e, op: killed.op, limits: restricted_compile_limit_maximums(), time: RestrictedUnitTimeGrant { per_command_seconds: 932, elapsed_upper_seconds: Present { value: 1292 } }))], map(not_run, m => w_refused(m: m, cause: ClaimModuleNotRun { killed_entry: killed.entry })))),
+    Present { value: e } => match members |> filter(m => m.entry == killed_entry) |> first {
+      Absent => match restricted_claim_run_outcomes(members: members, body: body, ending: e) {
+        RestrictedClaimRunDecided { modules } => w_answer_of(results: map(modules, d => w_decided(d: d)), body: body)
+        _ => none
+      }
+      Present { value: killed } => w_answer_of(
+        results: concat(
+          map(ran |> filter(m => m.entry != killed_entry), m => w_held_as_the_host_decides(m: m, failed: failed, unobserved: unobserved, over_budget: over_budget, unjudged: unjudged)),
+          concat([w_refused(m: killed, cause: restricted_unit_ending_refusal(ending: e, op: killed.op, limits: restricted_compile_limit_maximums(), time: RestrictedUnitTimeGrant { per_command_seconds: 932, elapsed_upper_seconds: Present { value: 1292 } }))],
+            map(members |> filter(m => !any(ran, r => r.entry == m.entry)), m => w_refused(m: m, cause: ClaimModuleNotRun { killed_entry: killed.entry })))),
         body: body,
       )
-      _ => none
     }
   }
+}
+
+fn w_held_as_the_host_decides(m: RestrictedClaimRunMember, failed: List<String>, unobserved: List<String>, over_budget: List<String>, unjudged: List<String>) -> RestrictedClaimModuleResult {
+  w_decided(d: restricted_claim_module_decided(member: m, located: restricted_claim_located_verdicts(body: join(w_module_lines(m: m, failed: failed, unobserved: unobserved, over_budget: over_budget, unjudged: unjudged), "\n"))))
 }
 
 fn w_result_of(op: RemoteBuildOperation, answer: RemoteBuildHostAnswer?) -> List<RemoteBuildRequestResult> {
@@ -434,28 +443,18 @@ test fn a_module_stopped_at_the_time_grant_reads_as_over_the_builds_time_grant()
     }
 }
 
-fn w_serve_lines(asked: List<RemoteClaimModule>, lines: List<String>) -> RemoteBuildHostAnswer? {
-  let members = flat_map(asked, m => w_member_of(m: m))
-  let body = join(concat(["   Compiling v1-compiler v0.1.0"], lines), "\n")
-  match w_ending(service_result: "exit-code", exit_code: "exited", exit_status: "123") {
-    Absent => none
-    Present { value: e } => match restricted_claim_run_outcomes(members: members, body: body, ending: e) {
-      RestrictedClaimRunDecided { modules } => w_answer_of(results: map(modules, d => w_decided(d: d)), body: body)
-      _ => none
-    }
-  }
+fn w_terminations_output() -> String {
+  "gunbc test: //test/claim/c_witness:k refused: dag/test/claim/c_witness.dag:2:1: name 'k_input' not found in scope"
 }
 
-fn w_terminations_lines(asked: List<RemoteClaimModule>) -> List<String> {
-  flat_map(flat_map(asked, m => w_member_of(m: m)), m =>
-    concat([restricted_compile_claim_trace_line(labels: m.labels)],
-      if m.entry == "dag/test/claim/a_witness.dag" { append(w_module_lines(m: m, failed: [], unobserved: [], over_budget: [], unjudged: []), items: [w_recorded(labels: m.labels, status: 0)]) }
-      else if m.entry == "dag/test/claim/b_witness.dag" { append(w_module_lines(m: m, failed: ["//test/claim/b_witness:h"], unobserved: [], over_budget: [], unjudged: []), items: [w_recorded(labels: m.labels, status: 1)]) }
-      else { ["gunbc test: //test/claim/c_witness:k refused: dag/test/claim/c_witness.dag:2:1: name 'k_input' not found in scope", w_recorded(labels: m.labels, status: 2)] }))
+fn w_terminations_result(m: RestrictedClaimRunMember) -> RestrictedClaimModuleResult {
+  if m.entry == "dag/test/claim/a_witness.dag" { w_held_as_the_host_decides(m: m, failed: [], unobserved: [], over_budget: [], unjudged: []) }
+  else if m.entry == "dag/test/claim/b_witness.dag" { w_held_as_the_host_decides(m: m, failed: ["//test/claim/b_witness:h"], unobserved: [], over_budget: [], unjudged: []) }
+  else { w_refused(m: m, cause: ClaimModuleMadeNoObservation { entry: m.entry, exit_status: 2, output: w_terminations_output() }) }
 }
 
 fn w_terminations_run(selections: List<ClaimModuleMatch>) -> RemoteTestRounds {
-  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve_lines(asked: w_op_modules(op: op), lines: w_terminations_lines(asked: w_op_modules(op: op)))))))
+  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_answer_of(results: map(flat_map(w_op_modules(op: op), m => w_member_of(m: m)), m => w_terminations_result(m: m)), body: w_terminations_output())))))
 }
 
 test fn the_three_terminations_of_gunbc_test_arrive_at_the_client_distinctly() -> Bool {
