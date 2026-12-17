@@ -16,6 +16,7 @@ import extdeps.rust.cargo_config { cargo_config_target_linker_env_name }
 import extdeps.gcc.linux_dynamic_linker { glibc_dynamic_linker_for }
 import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command, cargo_build_jobs_flag }
 import extdeps.tools.tar { tar_extract_stdin_unowned_arguments }
+import extdeps.tools.gnu_time { gnu_time_program, gnu_time_verbose_arguments, gnu_time_command_being_timed_line }
 import extdeps.tools.findutils { xargs_nul_items_appended_unless_empty_arguments, xargs_each_nul_item_replaced_arguments, xargs_replace_token, xargs_traced_line_records_unless_empty_arguments, xargs_trace_line }
 import gunbc.gunbc_cli_command { HermeticBatch, gunbc_test_batch_invocation_words, gunbc_test_batch_hermetic_spelling, gunbc_test_eval_step_standing_words }
 import gunbc.cli_invoke { invocation_words_bare }
@@ -391,24 +392,54 @@ fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: Res
     concat([restricted_compile_printenv_program as String], printenv_arguments(names: [restricted_compile_start_marker_variable])),
     concat([restricted_compile_xargs_program as String], xargs_each_nul_item_replaced_arguments(
       items_file: restricted_compile_identity_file(),
-      command: concat([restricted_compile_env_program as String, xargs_replace_token], restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits)),
+      command: restricted_compile_recorded(command: concat([restricted_compile_env_program as String, xargs_replace_token], restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits))),
     )),
     concat([restricted_compile_xargs_program as String], xargs_nul_items_appended_unless_empty_arguments(
       items_file: restricted_compile_path_file(),
       items_per_run: 1,
-      command: [
-        restricted_compile_built_gunbc(), "compile",
-        "--source-root", "dag", "--source-root", "src/v2",
-        "--output-dir", restricted_compile_output_dir(),
-        "--target", "dag",
-        "--entry",
-      ],
+      command: restricted_compile_recorded(command: restricted_compile_entry_command()),
     )),
     concat([restricted_compile_xargs_program as String], xargs_traced_line_records_unless_empty_arguments(
       items_file: restricted_compile_claims_file(),
-      command: restricted_compile_claim_command(),
+      command: restricted_compile_recorded(command: restricted_compile_claim_command()),
     )),
   ]
+}
+
+fn restricted_compile_recorded(command: List<String>) -> List<String> {
+  concat([gnu_time_program().invocation as String], gnu_time_verbose_arguments(command: command))
+}
+
+data restricted_compile_true_program: NonEmptyStr = "/usr/bin/true"
+
+fn restricted_compile_status_recorder_probe() -> List<String> {
+  restricted_compile_recorded(command: [restricted_compile_true_program as String])
+}
+
+fn restricted_compile_entry_command() -> List<String> {
+  [
+    restricted_compile_built_gunbc(), "compile",
+    "--source-root", "dag", "--source-root", "src/v2",
+    "--output-dir", restricted_compile_output_dir(),
+    "--target", "dag",
+    "--entry",
+  ]
+}
+
+fn restricted_compile_entry_recorded_command(entry: String) -> String {
+  join(concat(restricted_compile_entry_command(), [entry]), " ")
+}
+
+fn restricted_compile_claim_recorded_command(labels: List<String>) -> String {
+  join(concat(restricted_compile_claim_command(), labels), " ")
+}
+
+fn restricted_compile_claim_recorded_line(labels: List<String>) -> String {
+  gnu_time_command_being_timed_line(command: concat(restricted_compile_claim_command(), labels))
+}
+
+fn restricted_compile_recorded_command_is_build(command_line: String) -> Bool {
+  starts_with(s: command_line, prefix: concat(restricted_compile_env_program as String, " "))
 }
 
 fn restricted_compile_claim_command() -> List<String> {
@@ -425,7 +456,7 @@ fn restricted_compile_claim_command() -> List<String> {
 }
 
 fn restricted_compile_claim_trace_line(labels: List<String>) -> String {
-  xargs_trace_line(command: restricted_compile_claim_command(), words: labels)
+  xargs_trace_line(command: restricted_compile_recorded(command: restricted_compile_claim_command()), words: labels)
 }
 
 fn restricted_compile_end_command() -> List<String> {

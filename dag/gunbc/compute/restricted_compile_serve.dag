@@ -54,7 +54,7 @@ import gunbc.compute.remote_build_serve_principal { remote_build_serve_principal
 import gunbc.compute.work_request {
   WorkSubject, GitTreeProvenance, WorkOperation, CompileEntry, WorkToolchainIdentity, AdmittedToolchain, work_toolchain_observed_restricted,
   work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, rustc_verbose_host_triple,
-  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitTimeGrantExceeded, UnitEndedWithoutResult, ClaimModuleNotRun, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
+  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitTimeGrantExceeded, UnitEndedWithoutResult, ClaimModuleNotRun, UnitCommandEndedWithoutVerdict, UnitCommandKilledBySignal, UnitCommandRunnerEnded, ClaimModuleMadeNoObservation, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   work_outcome_wire,
 }
 import gunbc.compute.work_provider_local {
@@ -73,7 +73,7 @@ import extdeps.systemd.service_exec {
 import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptProcessEnd, AttemptProcessExitedWith, AttemptProcessSignaled, attempt_process_end_of, AttemptProcessEndOf, AttemptProcessEndRefused }
 import gunbc.target_invocation {
   ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_located_line,
-  claim_route_termination, invocation_exit_status, claim_route_verdict_word,
+  claim_route_termination, invocation_exit_status, claim_route_verdict_word, InvocationRefused,
   ClaimRouteEvalStepStanding, ClaimEvalStepsUnjudged,
   claim_route_eval_step_standing_of_line,
   ClaimRouteJudgement, claim_route_judgement, claim_route_finding, claim_route_finding_termination,
@@ -89,7 +89,11 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_start_step_label, restricted_compile_start_step_names, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
   restricted_compile_standing_for, RestrictedCompileStanding, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_claim_trace_line,
   restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir,
+  restricted_compile_entry_recorded_command, restricted_compile_claim_recorded_command, restricted_compile_claim_recorded_line, restricted_compile_recorded_command_is_build,
 }
+import extdeps.tools.findutils { XargsExitStatus, XargsEveryCommandSucceeded, XargsACommandExitedOneTo125, xargs_exit_status_of, xargs_exit_status_code, xargs_exit_status_meaning }
+import extdeps.tools.gnu_time { GnuTimeVerboseReport, gnu_time_verbose_reports, gnu_time_report_ended_unsuccessfully }
+import gunbc.emit_diagnostic_observation { emit_compile_stated_its_verdict }
 import gunbc.fabric.fabric_executor_class { executor_host_architecture, HostArchitectureKnown, HostArchitectureUnclassified }
 import extdeps.rust.target_triple { render_rust_target_triple, parse_rust_target_triple }
 import extdeps.toolchain.types { TargetTriple }
@@ -153,7 +157,7 @@ fn restricted_unit_exited_with(ending: RestrictedUnitEnding, status: Int) -> Boo
 
 type RestrictedUnitEndingClass
   = RestrictedUnitAnsweredWhole
-  | RestrictedUnitCommandFailed
+  | RestrictedUnitCommandFailed { runner: XargsExitStatus }
   | RestrictedUnitOverMemoryGrant
   | RestrictedUnitOverTimeGrant
   | RestrictedUnitStoppedOtherwise
@@ -162,7 +166,7 @@ fn restricted_unit_ending_class(ending: RestrictedUnitEnding) -> RestrictedUnitE
   match ending.result {
     ServiceResultSuccess => if restricted_unit_exited_with(ending: ending, status: 0) { RestrictedUnitAnsweredWhole } else { RestrictedUnitStoppedOtherwise }
     ServiceResultExitCode => match ending.end {
-      AttemptProcessExitedWith { status: _ } => RestrictedUnitCommandFailed
+      AttemptProcessExitedWith { status } => RestrictedUnitCommandFailed { runner: xargs_exit_status_of(status: status) }
       AttemptProcessSignaled { signal: _ } => RestrictedUnitStoppedOtherwise
     }
     ServiceResultOomKill => RestrictedUnitOverMemoryGrant
@@ -226,7 +230,7 @@ fn restricted_unit_ending_refusal(ending: RestrictedUnitEnding, op: WorkOperatio
       elapsed_upper_seconds: time.elapsed_upper_seconds,
     }
     RestrictedUnitAnsweredWhole => restricted_unit_ended_without_result(ending: ending)
-    RestrictedUnitCommandFailed => restricted_unit_ended_without_result(ending: ending)
+    RestrictedUnitCommandFailed { runner: _ } => restricted_unit_ended_without_result(ending: ending)
     RestrictedUnitStoppedOtherwise => restricted_unit_ended_without_result(ending: ending)
   }
 }
@@ -1119,17 +1123,60 @@ fn restricted_compile_run_ended_without_result(run: RestrictedCompileRun, unit: 
   restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: unit, cause: op => restricted_unit_ending_refusal(ending: ending, op: op, limits: limits, time: time), detail: concat("the unit ended ", restricted_unit_ending_wire(ending: ending)))
 }
 
-fn restricted_compile_entry_unanswered(identity: String, subject: WorkSubject, op: WorkOperation, unit: NonEmptyStr?, ending: RestrictedUnitEnding, limits: RestrictedCompileLimits, time: RestrictedUnitTimeGrant, body: String, consumption: String) -> RestrictedCompileBuilt? {
+fn restricted_compile_entry_unanswered(identity: String, subject: WorkSubject, op: WorkOperation, entry: String, unit: NonEmptyStr?, ending: RestrictedUnitEnding, limits: RestrictedCompileLimits, time: RestrictedUnitTimeGrant, body: String, consumption: String) -> RestrictedCompileBuilt? {
   match restricted_unit_ending_class(ending: ending) {
     RestrictedUnitAnsweredWhole => none
-    RestrictedUnitCommandFailed => {
-      let outcome = WorkFailed { identity: identity, exit_code: 1, log_path: restricted_compile_failed_log_locator }
+    RestrictedUnitCommandFailed { runner } => {
+      let outcome = match restricted_compile_entry_failure(entry: entry, runner: runner, body: body) {
+        RestrictedCompileEntryFailed { exit_status } => WorkFailed { identity: identity, exit_code: exit_status, log_path: restricted_compile_failed_log_locator }
+        RestrictedCompileEntryRefused { cause } => WorkRefusedByInfrastructure { identity: identity, cause: cause }
+      }
       Present { value: RestrictedCompileBuilt { transfer_returned: true, unit: unit, ending: RestrictedCompileBuildFailed { document: work_outcome_wire(o: outcome, subject: subject, op: op), output: body }, consumption: consumption } }
     }
     RestrictedUnitOverMemoryGrant => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, body: body, consumption: consumption) }
     RestrictedUnitOverTimeGrant => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, body: body, consumption: consumption) }
     RestrictedUnitStoppedOtherwise => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, body: body, consumption: consumption) }
   }
+}
+
+type RestrictedCompileEntryFailure
+  = RestrictedCompileEntryFailed { exit_status: Int }
+  | RestrictedCompileEntryRefused { cause: WorkInfrastructureRefusal }
+
+fn restricted_compile_entry_failure(entry: String, runner: XargsExitStatus, body: String) -> RestrictedCompileEntryFailure {
+  match runner {
+    XargsACommandExitedOneTo125 =>
+      match gnu_time_verbose_reports(text: body) |> filter(r => gnu_time_report_ended_unsuccessfully(r: r)) |> first {
+        Absent => RestrictedCompileEntryRefused { cause: UnitEndingUnclassifiable {
+          exit_code: xargs_exit_status_code(s: runner),
+          cause: "xargs reported that a command it ran exited with a status from 1 to 125, and no command's ending as GNU time recorded it is unsuccessful",
+        } }
+        Present { value: r } =>
+          match r.terminating_signal {
+            Present { value: signal } => RestrictedCompileEntryRefused { cause: UnitCommandKilledBySignal { command: r.command_line, signal: signal, max_rss_kib: r.max_rss_kib } }
+            Absent =>
+              if r.command_line == restricted_compile_entry_recorded_command(entry: entry) {
+                if emit_compile_stated_its_verdict(text: body) {
+                  RestrictedCompileEntryFailed { exit_status: r.exit_status }
+                } else {
+                  RestrictedCompileEntryRefused { cause: UnitCommandEndedWithoutVerdict { command: r.command_line, exit_status: r.exit_status, max_rss_kib: r.max_rss_kib } }
+                }
+              } else if restricted_compile_recorded_command_is_build(command_line: r.command_line) {
+                RestrictedCompileEntryFailed { exit_status: r.exit_status }
+              } else {
+                RestrictedCompileEntryRefused { cause: UnitEndingUnclassifiable {
+                  exit_code: xargs_exit_status_code(s: runner),
+                  cause: concat("the command GNU time recorded as unsuccessful is neither the build of gunbc nor the compile of the entry: ", r.command_line),
+                } }
+              }
+          }
+      }
+    _ => RestrictedCompileEntryRefused { cause: restricted_compile_runner_ended(runner: runner) }
+  }
+}
+
+fn restricted_compile_runner_ended(runner: XargsExitStatus) -> WorkInfrastructureRefusal {
+  UnitCommandRunnerEnded { runner_status: xargs_exit_status_code(s: runner), meaning: xargs_exit_status_meaning(s: runner) }
 }
 
 fn restricted_compile_entry_unit_stopped(identity: String, subject: WorkSubject, op: WorkOperation, unit: NonEmptyStr?, ending: RestrictedUnitEnding, limits: RestrictedCompileLimits, time: RestrictedUnitTimeGrant, body: String, consumption: String) -> RestrictedCompileBuilt {
@@ -1194,8 +1241,8 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedC
         RestrictedCompileAnswered { invocation, body, ending } => {
           let consumption = join(["invocation ", invocation, " ended ", restricted_unit_ending_wire(ending: ending)], "")
           match run {
-            RestrictedCompileEntryRun { entry: _, subject, op, identity, request } =>
-              match restricted_compile_entry_unanswered(identity: identity, subject: subject, op: op, unit: build_unit, ending: ending, limits: limits, time: time, body: body, consumption: consumption) {
+            RestrictedCompileEntryRun { entry, subject, op, identity, request } =>
+              match restricted_compile_entry_unanswered(identity: identity, subject: subject, op: op, entry: entry as String, unit: build_unit, ending: ending, limits: limits, time: time, body: body, consumption: consumption) {
                 Present { value: unanswered } => unanswered
                 Absent => {
                   let outcome = WorkSucceeded { identity: identity, outputs: [], log_path: restricted_compile_stored_log_locator }
@@ -1215,6 +1262,8 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedC
                 }
                 RestrictedClaimRunCutShortUnread { ending: e, reason } =>
                   restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => restricted_unit_ended_without_result(ending: e), detail: reason, output: body)
+                RestrictedClaimRunRunnerEnded { runner } =>
+                  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => restricted_compile_runner_ended(runner: runner), detail: xargs_exit_status_meaning(s: runner), output: body)
                 RestrictedClaimRunCutShort { finished, killed, not_run } => {
                   let results = concat(
                     map(finished, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m)),
@@ -1311,6 +1360,7 @@ type RestrictedClaimRunOutcomes
   | RestrictedClaimRunDecided { modules: List<RestrictedClaimModuleDecided> }
   | RestrictedClaimRunCutShort { finished: List<RestrictedClaimModuleDecided>, killed: RestrictedClaimRunMember, not_run: List<RestrictedClaimRunMember> }
   | RestrictedClaimRunCutShortUnread { ending: RestrictedUnitEnding, reason: String }
+  | RestrictedClaimRunRunnerEnded { runner: XargsExitStatus }
 
 type RestrictedClaimModuleResult {
   entry: String
@@ -1319,15 +1369,14 @@ type RestrictedClaimModuleResult {
   consumption: String
 }
 
-data restricted_claim_run_xargs_command_failed_status: Int = 123
-
 fn restricted_claim_run_ended_with_an_answer(ending: RestrictedUnitEnding) -> Int? {
-  if restricted_unit_succeeded(ending: ending) {
-    Present { value: 0 }
-  } else if (match ending.result { ServiceResultExitCode => true  _ => false }) && restricted_unit_exited_with(ending: ending, status: restricted_claim_run_xargs_command_failed_status) {
-    Present { value: restricted_claim_run_xargs_command_failed_status }
-  } else {
-    none
+  match restricted_unit_ending_class(ending: ending) {
+    RestrictedUnitAnsweredWhole => Present { value: xargs_exit_status_code(s: XargsEveryCommandSucceeded) }
+    RestrictedUnitCommandFailed { runner } => match runner {
+      XargsACommandExitedOneTo125 => Present { value: xargs_exit_status_code(s: runner) }
+      _ => none
+    }
+    _ => none
   }
 }
 
@@ -1360,24 +1409,101 @@ fn restricted_claim_run_outcomes(members: List<RestrictedClaimRunMember>, body: 
   let labels = flat_map(members, m => m.labels)
   let located = restricted_claim_located_verdicts(body: body)
   match restricted_claim_run_ended_with_an_answer(ending: ending) {
-    Absent => if restricted_unit_over_a_grant(ending: ending) { restricted_claim_run_cut_short(members: members, body: body, ending: ending) } else { RestrictedClaimRunEndedWithoutAnswer { ending: ending } }
+    Absent => if restricted_unit_over_a_grant(ending: ending) { restricted_claim_run_cut_short(members: members, body: body, ending: ending) } else {
+      match restricted_unit_ending_class(ending: ending) {
+        RestrictedUnitCommandFailed { runner } => RestrictedClaimRunRunnerEnded { runner: runner }
+        _ => RestrictedClaimRunEndedWithoutAnswer { ending: ending }
+      }
+    }
     Present { value: exit_status } =>
     match located |> filter(v => !any(labels, w => w == v.label)) |> first {
       Present { value: stray } => RestrictedClaimRunNoResult { exit_status: exit_status, reason: concat("a located line answers a label the request did not derive: ", stray.label) }
-      Absent =>
-        match labels |> filter(w => count(located |> filter(v => v.label == w)) != 1) |> first {
-          Present { value: w } => RestrictedClaimRunNoResult { exit_status: exit_status, reason: concat("a requested label is not answered by exactly one located line: ", w) }
+      Absent => {
+        let lines = split(s: body, delimiter: "\n")
+        let reports = gnu_time_verbose_reports(text: body)
+        let readings = map(members, m => restricted_claim_module_reading(member: m, located: located, reports: reports, lines: lines))
+        match restricted_claim_module_unread_reasons(readings: readings) |> first {
+          Present { value: reason } => RestrictedClaimRunNoResult { exit_status: exit_status, reason: reason }
           Absent => {
-            let all_held = invocation_exit_status(t: claim_route_termination(verdicts: restricted_claim_verdicts_of(verdicts: located))) == 0
-            if all_held != (exit_status == 0) {
-              RestrictedClaimRunNoResult { exit_status: exit_status, reason: join(["the unit's exit ", to_string(value: exit_status), " and the claim lines disagree about whether every claim held"], "") }
+            let modules = restricted_claim_module_read_decisions(readings: readings)
+            if all(readings, r => match r { RestrictedClaimModuleRead { decided: _, exited_zero } => exited_zero  RestrictedClaimModuleUnread { reason: _ } => false }) != (exit_status == 0) {
+              RestrictedClaimRunNoResult { exit_status: exit_status, reason: join(["xargs exited ", to_string(value: exit_status), ", and the modules' own endings as GNU time recorded them disagree about whether every module exited 0"], "") }
             } else {
-              RestrictedClaimRunDecided { modules: map(members, m => restricted_claim_module_decided(member: m, located: located)) }
+              RestrictedClaimRunDecided { modules: modules }
             }
           }
         }
+      }
     }
   }
+}
+
+type RestrictedClaimModuleReading
+  = RestrictedClaimModuleRead { decided: RestrictedClaimModuleDecided, exited_zero: Bool }
+  | RestrictedClaimModuleUnread { reason: String }
+
+fn restricted_claim_module_reading(member: RestrictedClaimRunMember, located: List<RestrictedClaimVerdict>, reports: List<GnuTimeVerboseReport>, lines: List<String>) -> RestrictedClaimModuleReading {
+  let command = restricted_compile_claim_recorded_command(labels: member.labels)
+  let recorded = reports |> filter(r => r.command_line == command)
+  let verdicts = located |> filter(v => any(member.labels, w => w == v.label))
+  match (if count(recorded) == 1 { recorded |> first } else { none }) {
+    Absent => RestrictedClaimModuleUnread { reason: join(["module ", member.entry, " has ", to_string(value: count(recorded)), " endings recorded by GNU time, not one"], "") }
+    Present { value: r } =>
+      match r.terminating_signal {
+        Present { value: signal } => restricted_claim_module_refused_reading(member: member, exited_zero: false, cause: UnitCommandKilledBySignal { command: r.command_line, signal: signal, max_rss_kib: r.max_rss_kib })
+        Absent =>
+          if count(verdicts) == 0 {
+            if r.exit_status == invocation_exit_status(t: InvocationRefused) {
+              restricted_claim_module_refused_reading(member: member, exited_zero: false, cause: ClaimModuleMadeNoObservation { entry: member.entry, exit_status: r.exit_status, output: restricted_claim_module_output(member: member, lines: lines) })
+            } else {
+              restricted_claim_module_refused_reading(member: member, exited_zero: r.exit_status == 0, cause: UnitCommandEndedWithoutVerdict { command: r.command_line, exit_status: r.exit_status, max_rss_kib: r.max_rss_kib })
+            }
+          } else {
+            match member.labels |> filter(w => count(verdicts |> filter(v => v.label == w)) != 1) |> first {
+              Present { value: w } => RestrictedClaimModuleUnread { reason: concat("a requested label is not answered by exactly one located line: ", w) }
+              Absent => {
+                let decided = restricted_claim_module_decided(member: member, located: located)
+                let derived = invocation_exit_status(t: claim_route_termination(verdicts: restricted_claim_verdicts_of(verdicts: verdicts)))
+                if derived != r.exit_status {
+                  RestrictedClaimModuleUnread { reason: join(["module ", member.entry, " exited ", to_string(value: r.exit_status), " as GNU time recorded it, and its claim lines say it should have exited ", to_string(value: derived)], "") }
+                } else {
+                  RestrictedClaimModuleRead { decided: decided, exited_zero: r.exit_status == 0 }
+                }
+              }
+            }
+          }
+      }
+  }
+}
+
+fn restricted_claim_module_unread_reasons(readings: List<RestrictedClaimModuleReading>) -> List<String> {
+  flat_map(readings, r => match r { RestrictedClaimModuleUnread { reason } => [reason]  RestrictedClaimModuleRead { decided: _, exited_zero: _ } => [] as List<String> })
+}
+
+fn restricted_claim_module_read_decisions(readings: List<RestrictedClaimModuleReading>) -> List<RestrictedClaimModuleDecided> {
+  flat_map(readings, r => match r { RestrictedClaimModuleRead { decided, exited_zero: _ } => [decided]  RestrictedClaimModuleUnread { reason: _ } => [] as List<RestrictedClaimModuleDecided> })
+}
+
+fn restricted_claim_module_refused_reading(member: RestrictedClaimRunMember, exited_zero: Bool, cause: WorkInfrastructureRefusal) -> RestrictedClaimModuleReading {
+  RestrictedClaimModuleRead { decided: RestrictedClaimModuleDecided { member: member, outcome: WorkRefusedByInfrastructure { identity: member.identity, cause: cause }, verdicts: [] }, exited_zero: exited_zero }
+}
+
+type RestrictedClaimModuleOutputScan {
+  inside: Bool
+  done: Bool
+  lines: List<String>
+}
+
+fn restricted_claim_module_output(member: RestrictedClaimRunMember, lines: List<String>) -> String {
+  let trace = restricted_compile_claim_trace_line(labels: member.labels)
+  let recorded = restricted_compile_claim_recorded_line(labels: member.labels)
+  let none_yet: List<String> = []
+  join(fold(lines, init: RestrictedClaimModuleOutputScan { inside: false, done: false, lines: none_yet }, f: (acc, l) =>
+    if acc.done { acc }
+    else if !acc.inside { RestrictedClaimModuleOutputScan { inside: l == trace, done: false, lines: acc.lines } }
+    else if l == recorded { RestrictedClaimModuleOutputScan { inside: false, done: true, lines: acc.lines } }
+    else { RestrictedClaimModuleOutputScan { inside: true, done: false, lines: append(acc.lines, items: [l]) } }
+  ).lines, "\n")
 }
 
 fn restricted_claim_run_cut_short(members: List<RestrictedClaimRunMember>, body: String, ending: RestrictedUnitEnding) -> RestrictedClaimRunOutcomes {
@@ -1394,19 +1520,20 @@ fn restricted_claim_run_cut_short(members: List<RestrictedClaimRunMember>, body:
     let finished = take_prefix(members, started - 1)
     let rest = skip(xs: members, n: started - 1)
     let after = skip(xs: members, n: started)
+    let finished_readings = map(finished, m => restricted_claim_module_reading(member: m, located: located, reports: gnu_time_verbose_reports(text: body), lines: lines))
     match located |> filter(v => !any(labels, w => w == v.label)) |> first {
       Present { value: stray } => RestrictedClaimRunCutShortUnread { ending: ending, reason: concat("a located line answers a label the request did not derive: ", stray.label) }
       Absent =>
         match located |> filter(v => any(after, m => any(m.labels, w => w == v.label))) |> first {
           Present { value: early } => RestrictedClaimRunCutShortUnread { ending: ending, reason: concat("a located line answers a module that never started: ", early.label) }
           Absent =>
-            match flat_map(finished, m => m.labels) |> filter(w => count(located |> filter(v => v.label == w)) != 1) |> first {
-              Present { value: w } => RestrictedClaimRunCutShortUnread { ending: ending, reason: concat("a module that ran to its end did not answer each of its labels once: ", w) }
+            match restricted_claim_module_unread_reasons(readings: finished_readings) |> first {
+              Present { value: reason } => RestrictedClaimRunCutShortUnread { ending: ending, reason: concat("a module that ran to its end is not read: ", reason) }
               Absent =>
                 match rest |> first {
                   Absent => RestrictedClaimRunCutShortUnread { ending: ending, reason: "no module was running when the unit was killed" }
                   Present { value: killed } => RestrictedClaimRunCutShort {
-                    finished: map(finished, m => restricted_claim_module_decided(member: m, located: located)),
+                    finished: restricted_claim_module_read_decisions(readings: finished_readings),
                     killed: killed,
                     not_run: after,
                   }

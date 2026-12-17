@@ -7,7 +7,9 @@ import std.content_hash { sha256_hex_digest }
 import extdeps.git.object_store { git_object_id_from_untagged_hex }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import gunbc.compute.work_request { WorkSubject, GitTreeProvenance, CompileEntry, stored_outcome_decode, StoredOutcomeFound, StoredOutcomeUnreadable }
-import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximums }
+import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximums, restricted_compile_entry_recorded_command }
+import extdeps.tools.findutils { xargs_exit_status_word }
+import extdeps.tools.gnu_time { gnu_time_command_being_timed_line }
 import gunbc.compute.restricted_compile_serve {
   RestrictedUnitEnding, RestrictedUnitEndingRead, RestrictedUnitEndingUnread, restricted_unit_ending_of_markers,
   RestrictedUnitAnsweredWhole, RestrictedUnitCommandFailed, RestrictedUnitOverMemoryGrant, RestrictedUnitOverTimeGrant, RestrictedUnitStoppedOtherwise,
@@ -15,6 +17,8 @@ import gunbc.compute.restricted_compile_serve {
   restricted_compile_entry_unanswered, RestrictedCompileBuildFailed, restricted_compile_failed_answer_text,
 }
 import gunbc.compute.remote_build_client { remote_build_work_refusal_word }
+import gunbc.compute.restricted_compile_setup { restricted_compile_status_recorder_finding }
+import gunbc.compute.work_provider_local { ComputeExecOk, ComputeExecFailed }
 
 fn w_ending(service_result: String, exit_code: String, exit_status: String) -> RestrictedUnitEnding? {
   match restricted_unit_ending_of_markers(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
@@ -28,7 +32,7 @@ fn w_class(service_result: String, exit_code: String, exit_status: String) -> St
     Absent => "unread"
     Present { value: e } => match restricted_unit_ending_class(ending: e) {
       RestrictedUnitAnsweredWhole => "answered"
-      RestrictedUnitCommandFailed => "command-failed"
+      RestrictedUnitCommandFailed { runner } => concat("command-failed:", xargs_exit_status_word(s: runner))
       RestrictedUnitOverMemoryGrant => "over-memory"
       RestrictedUnitOverTimeGrant => "over-time"
       RestrictedUnitStoppedOtherwise => "stopped-otherwise"
@@ -38,7 +42,13 @@ fn w_class(service_result: String, exit_code: String, exit_status: String) -> St
 
 test fn each_ending_of_the_build_unit_is_one_class() -> Bool {
   w_class(service_result: "success", exit_code: "exited", exit_status: "0") == "answered"
-    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "123") == "command-failed"
+    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "123") == "command-failed:command-exited-1-to-125"
+    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "124") == "command-failed:command-exited-255"
+    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "125") == "command-failed:command-killed-by-signal"
+    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "126") == "command-failed:command-cannot-run"
+    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "127") == "command-failed:command-not-found"
+    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "1") == "command-failed:xargs-failed"
+    && w_class(service_result: "exit-code", exit_code: "exited", exit_status: "7") == "command-failed:undocumented-7"
     && w_class(service_result: "oom-kill", exit_code: "killed", exit_status: "KILL") == "over-memory"
     && w_class(service_result: "timeout", exit_code: "killed", exit_status: "TERM") == "over-time"
     && w_class(service_result: "signal", exit_code: "killed", exit_status: "TERM") == "stopped-otherwise"
@@ -64,13 +74,19 @@ fn w_subject() -> WorkSubject? {
   }
 }
 
+data w_entry: String = "dag/gunbc/roadmap/roadmap_belt_tick_cli.dag"
+
 fn w_entry_receipt(service_result: String, exit_code: String, exit_status: String) -> String {
+  w_entry_receipt_of(service_result: service_result, exit_code: exit_code, exit_status: exit_status, body: w_body)
+}
+
+fn w_entry_receipt_of(service_result: String, exit_code: String, exit_status: String, body: String) -> String {
   match w_subject() {
     Absent => "fixture-unread"
     Present { value: subject } => match w_ending(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
       Absent => "fixture-unread"
       Present { value: e } =>
-        match restricted_compile_entry_unanswered(identity: "w-identity", subject: subject, op: CompileEntry { entry: "dag/gunbc/roadmap/roadmap_belt_tick_cli.dag" }, unit: none, ending: e, limits: restricted_compile_limit_maximums(), time: w_time(), body: w_body, consumption: "invocation w") {
+        match restricted_compile_entry_unanswered(identity: "w-identity", subject: subject, op: CompileEntry { entry: w_entry }, entry: w_entry, unit: none, ending: e, limits: restricted_compile_limit_maximums(), time: w_time(), body: body, consumption: "invocation w") {
           Absent => "answered-whole"
           Present { value: built } => match built.ending {
             RestrictedCompileBuildFailed { document, output } => restricted_compile_failed_answer_text(document: document, output: output)
@@ -97,7 +113,7 @@ fn w_work_ending(receipt: String) -> String {
 
 test fn a_build_stopped_at_its_time_grant_is_answered_as_the_time_grant_exceeded_and_keeps_its_output() -> Bool {
   let timed = w_entry_receipt(service_result: "timeout", exit_code: "killed", exit_status: "TERM")
-  let refused = w_entry_receipt(service_result: "exit-code", exit_code: "exited", exit_status: "123")
+  let refused = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_compile_refusal], status: 1))
   let oom = w_entry_receipt(service_result: "oom-kill", exit_code: "killed", exit_status: "KILL")
   let signalled = w_entry_receipt(service_result: "signal", exit_code: "killed", exit_status: "TERM")
   w_work_ending(receipt: timed) == "refused_by_infrastructure" && w_refusal(receipt: timed) == "time-grant-exceeded"
@@ -119,4 +135,62 @@ test fn the_elapsed_time_is_two_clock_readings_rounded_up_or_unobserved() -> Boo
     && w_elapsed(launched: ClockUnixMillisObserved { millis: 2001 }, answered: ClockUnixMillisObserved { millis: 1000 }) == "none"
     && w_elapsed(launched: ClockUnixMillisRefused { detail: "no clock" }, answered: ClockUnixMillisObserved { millis: 1000 }) == "none"
     && w_elapsed(launched: ClockUnixMillisObserved { millis: 1000 }, answered: ClockUnixMillisRefused { detail: "no clock" }) == "none"
+}
+
+fn w_recorded(command: String, prefix: List<String>, status: Int, rss_kib: Int) -> String {
+  join(concat(prefix, [gnu_time_command_being_timed_line(command: [command]), concat("\tMaximum resident set size (kbytes): ", to_string(value: rss_kib)), concat("\tExit status: ", to_string(value: status))]), "\n")
+}
+
+fn w_exited(status: Int) -> List<String> {
+  if status == 0 { [] } else { [concat("Command exited with non-zero status ", to_string(value: status))] }
+}
+
+fn w_compiled(lines: List<String>, status: Int) -> String {
+  join(concat(concat([w_body], lines), [w_recorded(command: restricted_compile_entry_recorded_command(entry: w_entry), prefix: w_exited(status: status), status: status, rss_kib: 5242880)]), "\n")
+}
+
+data w_compile_refusal: String = "gunbc compile: refused at emit: compile of dag/gunbc/roadmap/roadmap_belt_tick_cli.dag [dag] produced 1 hard diagnostic(s):\nerror[dag/gunbc/roadmap/roadmap_belt_tick_cli.dag:4:3]: function 'tick' not found in scope"
+
+fn w_built_cargo(status: Int) -> String {
+  join([w_body, w_recorded(command: "/usr/bin/env f1e4dfdd /opt/bundle/rust/bin/cargo build --release --offline", prefix: w_exited(status: status), status: status, rss_kib: 900000)], "\n")
+}
+
+fn w_exit_code_of(receipt: String) -> String {
+  match split(s: receipt, delimiter: "\n") |> first {
+    Absent => "none"
+    Present { value: line } => if string_contains(s: line, pattern: "\"exit_code\": 101") { "101" }
+      else if string_contains(s: line, pattern: "\"exit_code\": 123") { "123" }
+      else if string_contains(s: line, pattern: "\"exit_code\": 1,") || string_contains(s: line, pattern: "\"exit_code\": 1}") { "1" }
+      else { "other" }
+  }
+}
+
+test fn a_compile_that_exits_is_answered_by_its_own_status_and_its_own_verdict() -> Bool {
+  let refused = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_compile_refusal], status: 1))
+  let silent = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [], status: 1))
+  let killed = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: join([w_body, w_recorded(command: restricted_compile_entry_recorded_command(entry: w_entry), prefix: ["Command terminated by signal 6"], status: 0, rss_kib: 5300000)], "\n"))
+  let unbuilt = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_built_cargo(status: 101))
+  let unrecorded = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_body)
+  let stopped = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "124", body: w_compiled(lines: [], status: 255))
+  let unrunnable = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "127", body: w_body)
+  w_work_ending(receipt: refused) == "failed" && w_refusal(receipt: refused) == "none" && w_exit_code_of(receipt: refused) == "1"
+    && string_contains(s: refused, pattern: "function 'tick' not found in scope")
+    && w_work_ending(receipt: silent) == "refused_by_infrastructure" && w_refusal(receipt: silent) == "command-ended-without-verdict"
+    && string_contains(s: silent, pattern: "exited 1 without stating a verdict of its own") && string_contains(s: silent, pattern: "5242880 KiB")
+    && w_refusal(receipt: killed) == "command-killed-by-signal" && string_contains(s: killed, pattern: "killed by signal 6") && string_contains(s: killed, pattern: "5300000 KiB")
+    && w_work_ending(receipt: unbuilt) == "failed" && w_exit_code_of(receipt: unbuilt) == "101"
+    && w_refusal(receipt: unrecorded) == "unit-ending-unclassifiable"
+    && w_refusal(receipt: stopped) == "command-runner-ended" && string_contains(s: stopped, pattern: "exited 124: a command it ran exited with status 255")
+    && w_refusal(receipt: unrunnable) == "command-runner-ended" && string_contains(s: unrunnable, pattern: "the command was not found")
+}
+
+test fn the_check_refuses_a_host_whose_status_recorder_does_not_run_or_report() -> Bool {
+  let report = join(["\tCommand being timed: \"/usr/bin/true\"", "\tMaximum resident set size (kbytes): 1024", "\tExit status: 0"], "\n")
+  let present = restricted_compile_status_recorder_finding(ran: ComputeExecOk { stdout: "", stderr: report })
+  let absent = restricted_compile_status_recorder_finding(ran: ComputeExecFailed { exit_code: 127, stdout: "", stderr: "/usr/bin/env: '/usr/bin/time': No such file or directory" })
+  let silent = restricted_compile_status_recorder_finding(ran: ComputeExecOk { stdout: "", stderr: "0.00user 0.00system 0:00.00elapsed" })
+  let other = restricted_compile_status_recorder_finding(ran: ComputeExecOk { stdout: "", stderr: join(["Command exited with non-zero status 1", "\tCommand being timed: \"/usr/bin/true\"", "\tExit status: 1"], "\n") })
+  present.holds && present.subject == "command status recorder /usr/bin/time"
+    && !absent.holds && string_contains(s: absent.detail, pattern: "No such file or directory")
+    && !silent.holds && !other.holds && string_contains(s: other.detail, pattern: "exit status 1")
 }

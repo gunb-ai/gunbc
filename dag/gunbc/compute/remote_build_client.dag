@@ -1576,6 +1576,7 @@ type RemoteTestReading
   | RemoteTestTooBigForMemory { entry: String, cause: String }
   | RemoteTestOverTimeGrant { entry: String, cause: String }
   | RemoteTestNotRun { entry: String, killed: String }
+  | RemoteTestModuleRefusedByTheHost { entry: String, refusal: String, cause: String }
   | RemoteTestNoReading { detail: String }
 
 fn remote_test_field_string(obj: JsonValue, key: String) -> String? {
@@ -1609,7 +1610,12 @@ type RemoteTestModuleRead
   | RemoteTestModuleOverMemory { entry: String, cause: String }
   | RemoteTestModuleOverTime { entry: String, cause: String }
   | RemoteTestModuleNotRun { entry: String }
+  | RemoteTestModuleRefused { entry: String, refusal: String, cause: String }
   | RemoteTestModuleUnread
+
+fn remote_test_outcome_refused(outcome: JsonValue?) -> Bool {
+  match outcome { Present { value: o } => remote_test_field_is(obj: o, key: "ending", text: work_ending_wire(e: WorkEndedRefusedByInfrastructure))  Absent => false }
+}
 
 fn remote_test_outcome_refusal_is(outcome: JsonValue?, word: String) -> Bool {
   match outcome { Present { value: o } => remote_test_field_is(obj: o, key: "refusal", text: word)  Absent => false }
@@ -1625,6 +1631,8 @@ fn remote_test_module_answer(asked: RemoteClaimModule, answered: JsonValue) -> R
     RemoteTestModuleOverTime { entry: asked.entry as String, cause: cause }
   } else if this_module && remote_test_outcome_refusal_is(outcome: outcome, word: work_refusal_claim_module_not_run_word as String) {
     RemoteTestModuleNotRun { entry: asked.entry as String }
+  } else if this_module && remote_test_outcome_refused(outcome: outcome) {
+    RemoteTestModuleRefused { entry: asked.entry as String, refusal: match outcome { Present { value: o } => match remote_test_field_string(obj: o, key: "refusal") { Present { value: w } => w  Absent => "" }  Absent => "" }, cause: cause }
   } else {
     match remote_test_module_claims(asked: asked, answered: answered) {
       Present { value: claims } => RemoteTestModuleClaimsRead { claims: claims }
@@ -1743,6 +1751,7 @@ fn remote_test_answered_readings(asked: List<RemoteClaimModule>, was_served: Boo
             Present { value: k } => RemoteTestNotRun { entry: entry, killed: k }
             Absent => RemoteTestNoReading { detail: "the module is named as never started, but its request holds no single module stopped at a grant of the unit" }
           }
+          RemoteTestModuleRefused { entry, refusal, cause } => RemoteTestModuleRefusedByTheHost { entry: entry, refusal: refusal, cause: cause }
           RemoteTestModuleUnread => RemoteTestNoReading { detail: "the module in the claims document is not the one asked, or does not answer each asked function once" }
         } })
       }
@@ -1831,6 +1840,7 @@ fn remote_test_reading_judgements(reading: RemoteTestReading) -> List<ClaimRoute
     RemoteTestTooBigForMemory { entry: _, cause: _ } => [ClaimJudgedUnobserved]
     RemoteTestOverTimeGrant { entry: _, cause: _ } => [ClaimJudgedUnobserved]
     RemoteTestNotRun { entry: _, killed: _ } => [ClaimJudgedUnobserved]
+    RemoteTestModuleRefusedByTheHost { entry: _, refusal: _, cause: _ } => [ClaimJudgedUnobserved]
     RemoteTestClaimsRead { claims } => if count(claims) == 0 { [ClaimJudgedUnobserved] } else { map(claims, c => remote_test_claim_judgement(c: c)) }
   }
 }
@@ -1913,6 +1923,7 @@ fn remote_test_module_reading_json(m: RemoteTestModuleReading) -> JsonValue {
       RemoteTestTooBigForMemory { entry: _, cause } => json_kv(key: "too_big_for_the_builds_memory", value: json_string(s: cause))
       RemoteTestOverTimeGrant { entry: _, cause } => json_kv(key: "over_the_builds_time_grant", value: json_string(s: cause))
       RemoteTestNotRun { entry: _, killed } => json_kv(key: "not_run_after", value: json_string(s: killed))
+      RemoteTestModuleRefusedByTheHost { entry: _, refusal, cause } => json_kv(key: "refused_by_the_host", value: json_object(members: [json_kv(key: "refusal", value: json_string(s: refusal)), json_kv(key: "cause", value: json_string(s: cause))]))
       RemoteTestNoReading { detail } => json_kv(key: "no_result", value: json_string(s: detail))
     },
   ])

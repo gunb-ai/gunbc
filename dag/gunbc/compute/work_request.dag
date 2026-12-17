@@ -324,6 +324,10 @@ type WorkInfrastructureRefusal
   | UnitMemoryGrantExceeded { class: String, granted: Kibibyte, peak_upper: Kibibyte?, grant_was_ceiling: Bool }
   | UnitTimeGrantExceeded { class: String, granted_seconds_per_command: Int, elapsed_upper_seconds: Int? }
   | UnitEndingUnclassifiable { exit_code: Int, cause: String }
+  | UnitCommandEndedWithoutVerdict { command: String, exit_status: Int, max_rss_kib: Int? }
+  | UnitCommandKilledBySignal { command: String, signal: Int, max_rss_kib: Int? }
+  | UnitCommandRunnerEnded { runner_status: Int, meaning: String }
+  | ClaimModuleMadeNoObservation { entry: String, exit_status: Int, output: String }
   | UnitEndedWithoutResult { result: String, process_end: String }
   | ClaimModuleNotRun { killed_entry: String }
   | UnitLaunchRefused { cause: SystemdRunOptionWordsRefusedCause }
@@ -392,6 +396,10 @@ fn work_outcome_ending(o: WorkOutcome) -> String {
 data work_refusal_memory_grant_exceeded_word: NonEmptyStr = "memory-grant-exceeded"
 data work_refusal_claim_module_not_run_word: NonEmptyStr = "claim-module-not-run"
 data work_refusal_time_grant_exceeded_word: NonEmptyStr = "time-grant-exceeded"
+data work_refusal_command_ended_without_verdict_word: NonEmptyStr = "command-ended-without-verdict"
+data work_refusal_command_killed_by_signal_word: NonEmptyStr = "command-killed-by-signal"
+data work_refusal_command_runner_ended_word: NonEmptyStr = "command-runner-ended"
+data work_refusal_claim_module_made_no_observation_word: NonEmptyStr = "claim-module-made-no-observation"
 
 fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
   match r {
@@ -410,6 +418,10 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => work_refusal_memory_grant_exceeded_word as String
     UnitTimeGrantExceeded { class: _, granted_seconds_per_command: _, elapsed_upper_seconds: _ } => work_refusal_time_grant_exceeded_word as String
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => "unit-ending-unclassifiable"
+    UnitCommandEndedWithoutVerdict { command: _, exit_status: _, max_rss_kib: _ } => work_refusal_command_ended_without_verdict_word as String
+    UnitCommandKilledBySignal { command: _, signal: _, max_rss_kib: _ } => work_refusal_command_killed_by_signal_word as String
+    UnitCommandRunnerEnded { runner_status: _, meaning: _ } => work_refusal_command_runner_ended_word as String
+    ClaimModuleMadeNoObservation { entry: _, exit_status: _, output: _ } => work_refusal_claim_module_made_no_observation_word as String
     UnitEndedWithoutResult { result: _, process_end: _ } => "unit-ended-without-result"
     ClaimModuleNotRun { killed_entry: _ } => work_refusal_claim_module_not_run_word as String
     UnitLaunchRefused { cause: _ } => "unit-launch-refused"
@@ -419,6 +431,13 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     IsolationRequirementDuplicated { guarantee: _ } => "isolation-requirement-duplicated"
     DedicatedKernelRefused { readback: _, detail: _ } => "dedicated-kernel-refused"
     ProviderClosedOnRestrictedHost { host: _ } => "provider-closed-on-restricted-host"
+  }
+}
+
+fn work_refusal_peak_text(max_rss_kib: Int?) -> String {
+  match max_rss_kib {
+    Present { value: k } => join(["Its peak resident set was ", to_string(value: k), " KiB, as GNU time recorded it."], "")
+    Absent => "GNU time recorded no peak resident set for it."
   }
 }
 
@@ -441,6 +460,16 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
     ToolchainMismatchRefused { field, declared, observed } => join(["the observed toolchain does not meet the declared requirement (", field, "): declared ", declared, ", observed ", observed], "")
     UnitEndingUnclassifiable { exit_code, cause } =>
       join(["the unit exited ", to_string(value: exit_code), " and its ending could not be classified, so it is neither reported as failed nor as grant-exceeded: ", cause], "")
+    UnitCommandEndedWithoutVerdict { command, exit_status, max_rss_kib } =>
+      join(["the unit's command exited ", to_string(value: exit_status), " without stating a verdict of its own, so this is not a refusal by the compiler: the process ended without saying why. ",
+        work_refusal_peak_text(max_rss_kib: max_rss_kib), " The command was: ", command], "")
+    UnitCommandKilledBySignal { command, signal, max_rss_kib } =>
+      join(["the unit's command was killed by signal ", to_string(value: signal), ", so it stated no verdict and this is not a refusal by the compiler. ",
+        work_refusal_peak_text(max_rss_kib: max_rss_kib), " The command was: ", command], "")
+    UnitCommandRunnerEnded { runner_status, meaning } =>
+      join(["xargs, which runs each of the unit's commands, exited ", to_string(value: runner_status), ": ", meaning, ". No command's own ending is read from that status, so the result is not reported as the work's failure"], "")
+    ClaimModuleMadeNoObservation { entry, exit_status, output } =>
+      join(["gunbc test exited ", to_string(value: exit_status), " for ", entry, ", which is its own statement that it made no observation, and printed no claim line; what it printed instead was:\n", output], "")
     UnitEndedWithoutResult { result, process_end } =>
       join(["the unit ended with result ", result, " and its main process ", process_end, ", which is not an ending this route reads a result from"], "")
     ClaimModuleNotRun { killed_entry } =>
