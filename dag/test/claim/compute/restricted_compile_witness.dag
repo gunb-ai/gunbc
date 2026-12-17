@@ -41,6 +41,7 @@ import gunbc.compute.restricted_compile_units {
 import gunbc.compute.restricted_compile_capacity {
   RestrictedCompileLimits, restricted_compile_concurrency_of, RestrictedCompileConcurrency, restricted_compile_slice_bounds, restricted_compile_cpu_budget_for,
   restricted_compile_request_footprint, restricted_compile_user_slice_memory, restricted_compile_approved_limits,
+  restricted_compile_approved_limits_for_host, restricted_compile_memory_grant_windows, restricted_compile_measuring_window_memory,
   RestrictedCompileMemoryLimit, restricted_compile_memory_bytes, restricted_compile_memory_granule_bytes,
   restricted_compile_memory_limit_for_peak, restricted_compile_measured_memory_peak,
 }
@@ -689,6 +690,15 @@ fn w_limits_6gib() -> RestrictedCompileLimits {
   RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 98304 }, cpu: hardware_thread_count(count: 8), tasks: 42, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) }
 }
 
+fn w_limits_window() -> RestrictedCompileLimits {
+  let a = w_approved()
+  RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 196608 }, cpu: a.cpu, tasks: a.tasks, stop_seconds: a.stop_seconds, output_bytes: a.output_bytes, free_disk_floor: a.free_disk_floor }
+}
+
+fn w_concurrency_window(pool: ByteSize, threads: Nat) -> RestrictedCompileConcurrency {
+  restricted_compile_concurrency_of(limits: w_limits_window(), pool: pool, serving_residency: w_serving_measured, cpu_budget: hardware_thread_count(count: threads))
+}
+
 test fn the_memory_limit_is_whole_granules_rounded_up() -> Bool {
   let approved = w_approved()
   let bytes = byte_size_count(b: restricted_compile_memory_bytes(memory: approved.memory))
@@ -735,17 +745,18 @@ test fn butchs_rows_reach_the_derivation() -> Bool {
   byte_size_count(b: host_build_pool_reservation(host: operator_host_srv14)) == byte_size_count(b: w_pool_192gib)
     && byte_size_count(b: serving_child_residency(host: operator_host_srv14)) == byte_size_count(b: w_serving_measured)
     && (match restricted_compile_cpu_budget_for(host: operator_host_srv14) { Present { value: t } => hardware_thread_count_value(t: t) == 72  Absent => false })
-    && restricted_compile_slots_for_host(host: operator_host_srv14) == w_concurrency(pool: w_pool_192gib, threads: 72).slots
+    && restricted_compile_slots_for_host(host: operator_host_srv14) == w_concurrency_window(pool: w_pool_192gib, threads: 72).slots
     && byte_size_count(b: w_concurrency(pool: w_pool_192gib, threads: 72).footprint) == 15774842880
     && w_concurrency(pool: w_pool_192gib, threads: 72).memory_fit == 13 && w_concurrency(pool: w_pool_192gib, threads: 72).cpu_fit == 8
     && w_concurrency(pool: w_pool_192gib, threads: 72).slots == 8
-    && w_host_derivation_is(host: operator_host_srv14, slots: 8, memory_fit: 13, cpu_fit: 8, footprint: 15774842880)
+    && w_host_derivation_is(host: operator_host_srv14, slots: 8, memory_fit: 8, cpu_fit: 8, footprint: 23353884672)
+    && w_concurrency_window(pool: w_pool_192gib, threads: 72).memory_fit == 8
     && build_pool_ruled_seat_count_for_host(host: operator_host_srv14) == Present { value: restricted_compile_slots_for_host(host: operator_host_srv14) }
 }
 
 data w_pool_srv4_kept_2026_12_04: ByteSize = byte_size(count: 30903699861)
 
-data w_pool_srv4_ruled: ByteSize = byte_size(count: 52585863578)
+data w_pool_srv4_ruled: ByteSize = byte_size(count: 75322988954)
 
 test fn the_concurrency_fold_prices_srv4s_kept_pool_at_one_build_at_either_child_bound() -> Bool {
   let c = w_concurrency(pool: w_pool_srv4_kept_2026_12_04, threads: 120)
@@ -761,33 +772,33 @@ test fn the_concurrency_fold_prices_srv4s_kept_pool_at_one_build_at_either_child
 }
 
 test fn srv4s_rows_reach_three_builds_at_once_in_its_ruled_pool() -> Bool {
-  let c = w_concurrency(pool: w_pool_srv4_ruled, threads: 120)
+  let c = w_concurrency_window(pool: w_pool_srv4_ruled, threads: 120)
   byte_size_count(b: host_build_pool_reservation(host: operator_host_srv4)) == byte_size_count(b: w_pool_srv4_ruled)
     && byte_size_count(b: serving_child_residency(host: operator_host_srv4)) == byte_size_count(b: w_serving_measured)
     && (match restricted_compile_cpu_budget_for(host: operator_host_srv4) { Present { value: t } => hardware_thread_count_value(t: t) == 120  Absent => false })
     && c.memory_fit == 3 && c.cpu_fit == 13 && c.slots == 3
     && restricted_compile_slots_for_host(host: operator_host_srv4) == 3
-    && w_host_derivation_is(host: operator_host_srv4, slots: 3, memory_fit: 3, cpu_fit: 13, footprint: 15774842880)
+    && w_host_derivation_is(host: operator_host_srv4, slots: 3, memory_fit: 3, cpu_fit: 13, footprint: 23353884672)
     && build_pool_ruled_seat_count_for_host(host: operator_host_srv4) == Present { value: 3 }
     && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv4)) == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: 3, probe_slots: remote_build_probe_slots_for_host(host: operator_host_srv4)))
-    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv4)) + byte_size_count(b: restricted_compile_slice_bounds(limits: w_approved(), slots: 3).memory) <= byte_size_count(b: w_pool_srv4_ruled)
+    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv4)) + byte_size_count(b: restricted_compile_slice_bounds(limits: w_limits_window(), slots: 3).memory) <= byte_size_count(b: w_pool_srv4_ruled)
 }
 
-data w_pool_srv3_ruled: ByteSize = byte_size(count: 84135549338)
+data w_pool_srv3_ruled: ByteSize = byte_size(count: 122030758298)
 
 test fn srv3s_rows_reach_five_builds_at_once_in_its_ruled_pool() -> Bool {
-  let c = w_concurrency(pool: w_pool_srv3_ruled, threads: 120)
-  let at_engine_bound = restricted_compile_concurrency_of(limits: w_approved(), pool: w_pool_srv3_ruled, serving_residency: byte_size(count: 6442450944), cpu_budget: hardware_thread_count(count: 120))
+  let c = w_concurrency_window(pool: w_pool_srv3_ruled, threads: 120)
+  let at_engine_bound = restricted_compile_concurrency_of(limits: w_limits_window(), pool: w_pool_srv3_ruled, serving_residency: byte_size(count: 6442450944), cpu_budget: hardware_thread_count(count: 120))
   byte_size_count(b: host_build_pool_reservation(host: operator_host_srv3)) == byte_size_count(b: w_pool_srv3_ruled)
     && byte_size_count(b: serving_child_residency(host: operator_host_srv3)) == byte_size_count(b: w_serving_measured)
     && (match restricted_compile_cpu_budget_for(host: operator_host_srv3) { Present { value: t } => hardware_thread_count_value(t: t) == 120  Absent => false })
     && c.memory_fit == 5 && c.cpu_fit == 13 && c.slots == 5
-    && w_host_derivation_is(host: operator_host_srv3, slots: 5, memory_fit: 5, cpu_fit: 13, footprint: 15774842880)
+    && w_host_derivation_is(host: operator_host_srv3, slots: 5, memory_fit: 5, cpu_fit: 13, footprint: 23353884672)
     && restricted_compile_slots_for_host(host: operator_host_srv3) == 5
     && build_pool_ruled_seat_count_for_host(host: operator_host_srv3) == Present { value: 5 }
     && at_engine_bound.slots == 5
     && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv3)) == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: 5, probe_slots: remote_build_probe_slots_for_host(host: operator_host_srv3)))
-    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv3)) + byte_size_count(b: restricted_compile_slice_bounds(limits: w_approved(), slots: 5).memory) <= byte_size_count(b: w_pool_srv3_ruled)
+    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv3)) + byte_size_count(b: restricted_compile_slice_bounds(limits: w_limits_window(), slots: 5).memory) <= byte_size_count(b: w_pool_srv3_ruled)
 }
 
 fn w_ledger_after(pool: Pool<Memory, Kibi>, amount: Kibibyte, n: Nat) -> Pool<Memory, Kibi>? {
@@ -1266,4 +1277,46 @@ test fn kens_setup_reads_back_the_slice_his_pool_renders() -> Bool {
           _ => false
         }
     }
+}
+
+fn w_grant_bytes_for(host: HostIdentity) -> Int {
+  match restricted_compile_approved_limits_for_host(host: host) {
+    Present { value: l } => byte_size_count(b: restricted_compile_memory_bytes(memory: l.memory)) as Int
+    Absent => 0
+  }
+}
+
+test fn the_measuring_window_grants_twelve_gib_on_every_serving_host_but_sam() -> Bool {
+  w_grant_bytes_for(host: operator_host_srv3) == 12884901888
+    && w_grant_bytes_for(host: operator_host_srv4) == 12884901888
+    && w_grant_bytes_for(host: operator_host_srv14) == 12884901888
+    && w_grant_bytes_for(host: operator_host_srv15) == 12884901888
+    && w_grant_bytes_for(host: operator_host_srv1) == 12884901888
+    && w_grant_bytes_for(host: operator_host_e2d4b7) == 12884901888
+    && w_grant_bytes_for(host: operator_host_33d28b) == 5305860096
+    && byte_size_count(b: restricted_compile_memory_bytes(memory: w_approved().memory)) == 5305860096
+    && count(restricted_compile_memory_grant_windows) == 6
+    && all(restricted_compile_memory_grant_windows, w => (w.ruling.decl_name as String) == "remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17" && (w.host as String) != (operator_host_33d28b as String))
+}
+
+fn w_rendered_service_for(host: HostIdentity) -> String {
+  match restricted_compile_standing_for_host(host: host) {
+    RestrictedCompileUnapproved { reason: _ } => ""
+    RestrictedCompileApproved { bundle, limits } =>
+      match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: w_command_seconds, slots: restricted_compile_slots_for_host(host: host)) {
+        RestrictedCompileUnitsRendered { units } => w_unit_text(units: units, name: restricted_compile_service_template_name)
+        RestrictedCompileUnitsRefused { reason: _ } => ""
+      }
+  }
+}
+
+test fn the_door_renders_the_window_grant_for_butch_and_the_standing_grant_for_sam() -> Bool {
+  let butch = w_rendered_service_for(host: operator_host_srv14)
+  let sam = w_rendered_service_for(host: operator_host_33d28b)
+  w_has_line(text: butch, line: "MemoryMax=12884901888")
+    && w_has_line(text: butch, line: "ExecStartPre=/usr/bin/grep -q -x -E 103079215104 /sys/fs/cgroup/gunbcbuild.slice/memory.max")
+    && !w_has_line(text: butch, line: "MemoryMax=5305860096")
+    && w_has_line(text: sam, line: "MemoryMax=5305860096")
+    && w_has_line(text: sam, line: "ExecStartPre=/usr/bin/grep -q -x -E 37141020672 /sys/fs/cgroup/gunbcbuild.slice/memory.max")
+    && !w_has_line(text: sam, line: "MemoryMax=12884901888")
 }

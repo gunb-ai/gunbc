@@ -67,7 +67,7 @@ import gunbc.design_ruling {
   remote_build_capacity_ruling_default_approved_2026_11_27,
 }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_serving_hosts, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended, remote_build_probe_slots_for_host }
-import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits, restricted_compile_request_footprint }
+import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits_for_host, restricted_compile_request_footprint }
 import gunbc.runner.runner_capacity_plan {
   parse_positive_width,
   desired_github_identities,
@@ -281,7 +281,7 @@ test fn every_ruled_build_pool_host_is_ruled_out_of_ci_and_carries_no_ledger() -
 }
 
 test fn ken_holds_his_two_seat_restricted_pool_on_the_cutover_row() -> Bool {
-  match restricted_compile_approved_limits {
+  match restricted_compile_approved_limits_for_host(host: operator_host_e2d4b7) {
     Absent => false
     Present { value: limits } => {
       let footprint = restricted_compile_request_footprint(limits: limits, serving_residency: serving_child_residency(host: operator_host_e2d4b7))
