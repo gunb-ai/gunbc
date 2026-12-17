@@ -333,7 +333,7 @@ test data the_reader_never_mints_the_shared_declaration_it_imports_twice: Compil
   row_with_emitted_text(
     fixture: reexport_owner_fixture(reader: reader_reexport_owner_order_a),
     emitted_file: "src/isx_owner_reader.rs",
-    includes: ["fn probe_shared"], excludes: ["fn isx_shared"])
+    includes: ["fn probe_shared", "crate::isx_fn_a::isx_shared("], excludes: ["fn isx_shared"])
 
 test data the_reversed_reexport_order_admits_no_blocking_diagnostic: CompileFixtureRow =
   row_count(
@@ -350,7 +350,7 @@ test data the_reversed_reexport_order_never_mints_the_shared_declaration_in_the_
   row_with_emitted_text(
     fixture: reexport_owner_fixture(reader: reader_reexport_owner_order_b),
     emitted_file: "src/isx_owner_reader.rs",
-    includes: ["fn probe_shared"], excludes: ["fn isx_shared"])
+    includes: ["fn probe_shared", "crate::isx_fn_a::isx_shared("], excludes: ["fn isx_shared"])
 
 test data the_two_path_reader_still_produces_its_own_declaration: CompileFixtureRow =
   row_resolved_rust_fn(
@@ -374,3 +374,48 @@ test fn the_shared_declaration_owner_answer_does_not_depend_on_import_order() ->
     left: owner_answer(reader_reexport_owner_order_a),
     right: owner_answer(reader_reexport_owner_order_b))
 }
+
+data chain_src_00: String = "module isx_chain_00\n\nimport isx_chain_01 { isx_homonym }\n"
+data chain_src_01: String = "module isx_chain_01\n\nimport isx_chain_02 { isx_homonym }\n"
+data chain_src_02: String = "module isx_chain_02\n\nimport isx_chain_03 { isx_homonym }\n"
+data chain_src_03: String = "module isx_chain_03\n\nimport isx_chain_04 { isx_homonym }\n"
+data chain_src_04: String = "module isx_chain_04\n\nimport isx_chain_05 { isx_homonym }\n"
+data chain_src_05: String = "module isx_chain_05\n\nimport isx_chain_06 { isx_homonym }\n"
+data chain_src_06: String = "module isx_chain_06\n\nimport isx_chain_07 { isx_homonym }\n"
+data chain_src_07: String = "module isx_chain_07\n\nimport isx_chain_08 { isx_homonym }\n"
+data chain_src_08: String = "module isx_chain_08\n\nimport isx_chain_09 { isx_homonym }\n"
+data chain_src_09: String = "module isx_chain_09\n\nimport isx_chain_10 { isx_homonym }\n"
+data chain_src_10: String = "module isx_chain_10\n\nimport isx_chain_11 { isx_homonym }\n"
+data chain_src_11: String = "module isx_chain_11\n\nimport isx_chain_12 { isx_homonym }\n"
+data chain_src_12: String = "module isx_chain_12\n\nimport isx_chain_13 { isx_homonym }\n"
+data chain_src_13: String = "module isx_chain_13\n\nimport isx_chain_14 { isx_homonym }\n"
+data chain_src_14: String = "module isx_chain_14\n\nimport isx_chain_15 { isx_homonym }\n"
+data chain_src_15: String = "module isx_chain_15\n\nimport isx_chain_16 { isx_homonym }\n"
+data chain_src_16: String = "module isx_chain_16\n\nimport isx_chain_17 { isx_homonym }\n"
+data chain_src_17: String = "module isx_chain_17\n\nimport isx_chain_18 { isx_homonym }\n"
+data chain_src_18: String = "module isx_chain_18\n\nimport isx_chain_19 { isx_homonym }\n"
+data chain_src_19: String = "module isx_chain_19\n\nimport isx_chain_20 { isx_homonym }\n"
+data chain_src_20: String = "module isx_chain_20\n\ndata isx_homonym: List<String> = [\"deep_row\"]\n"
+
+data reader_deep_order_a: String = "module isx_deep_reader\n\nimport isx_data { isx_homonym }\n\nimport isx_chain_00 { isx_homonym }\n\nfn probe_deep() -> Bool {\n  any(isx_homonym, p => p == \"row\")\n}\n"
+
+data reader_deep_order_b: String = "module isx_deep_reader\n\nimport isx_chain_00 { isx_homonym }\n\nimport isx_data { isx_homonym }\n\nfn probe_deep() -> Bool {\n  any(isx_homonym, p => p == \"row\")\n}\n"
+
+fn deep_chain_fixture(reader: String) -> RunnerFixtureManifest {
+  answer(
+    paths: ["isx_data.dag", "isx_chain_00.dag", "isx_chain_01.dag", "isx_chain_02.dag", "isx_chain_03.dag", "isx_chain_04.dag", "isx_chain_05.dag", "isx_chain_06.dag", "isx_chain_07.dag", "isx_chain_08.dag", "isx_chain_09.dag", "isx_chain_10.dag", "isx_chain_11.dag", "isx_chain_12.dag", "isx_chain_13.dag", "isx_chain_14.dag", "isx_chain_15.dag", "isx_chain_16.dag", "isx_chain_17.dag", "isx_chain_18.dag", "isx_chain_19.dag", "isx_chain_20.dag", "isx_deep_reader.dag"],
+    contents: [provider_data_value, chain_src_00, chain_src_01, chain_src_02, chain_src_03, chain_src_04, chain_src_05, chain_src_06, chain_src_07, chain_src_08, chain_src_09, chain_src_10, chain_src_11, chain_src_12, chain_src_13, chain_src_14, chain_src_15, chain_src_16, chain_src_17, chain_src_18, chain_src_19, chain_src_20, reader],
+    entry: "isx_deep_reader.dag")
+}
+
+test data two_explicit_providers_one_reached_past_the_walk_are_ambiguous: CompileFixtureRow =
+  row_count(
+    fixture: deep_chain_fixture(reader: reader_deep_order_a),
+    selector: selector_located(diagnostic_class: "AmbiguousReference", subject_name: "isx_homonym", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data the_deep_chain_ambiguity_survives_the_reversed_import_order: CompileFixtureRow =
+  row_count(
+    fixture: deep_chain_fixture(reader: reader_deep_order_b),
+    selector: selector_located(diagnostic_class: "AmbiguousReference", subject_name: "isx_homonym", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())

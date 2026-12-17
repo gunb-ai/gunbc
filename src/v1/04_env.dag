@@ -337,6 +337,11 @@ fn bare_occurrence_import_terminal(index: SymbolIndex, module_path: String, name
   }
 }
 
+type NamedImportProviderSet {
+  module_paths: List<String>
+  unresolved: Bool
+}
+
 type NamedImportCandidate {
   declaring_module: String
   declaration: Node
@@ -354,8 +359,13 @@ fn module_declares_name_in_index(index: SymbolIndex, module_path: String, name: 
   }
 }
 
-fn named_import_provider_modules(index: SymbolIndex, module_path: String, name: String, fuel: Int) -> List<String> {
-  if fuel <= 0 { [] }
+fn named_import_unresolved_contenders(paths: List<String>, module_path: String) -> List<String> {
+  if (paths |> count) > 0 { paths } else { [module_path] }
+}
+
+fn named_import_provider_set(index: SymbolIndex, module_path: String, name: String, visited: List<String>, fuel: Int) -> NamedImportProviderSet {
+  if fuel <= 0 { NamedImportProviderSet { module_paths: [], unresolved: true } }
+  else if visited |> any(seen => seen == module_path) { NamedImportProviderSet { module_paths: [], unresolved: false } }
   else {
     let from_selection = match symbol_index_named_import_source(index: index, module_path: module_path, name: name) {
       Absent => []
@@ -368,14 +378,24 @@ fn named_import_provider_modules(index: SymbolIndex, module_path: String, name: 
         rows |> filter(row => match map_get(row.names, name) { Present { value: _ } => true Absent => false })
           |> map(row => row.src_module)
     }
-    fold(concat(from_selection, from_import_rows), init: [], f: (acc, provider) =>
+    let next_visited = string_list_push_new(items: visited, item: module_path)
+    let empty_set = NamedImportProviderSet { module_paths: [], unresolved: false }
+    fold(concat(from_selection, from_import_rows), init: empty_set, f: (acc, provider) =>
       if module_declares_name_in_index(index: index, module_path: provider, name: name) {
-        string_list_push_new(items: acc, item: provider)
+        NamedImportProviderSet { module_paths: string_list_push_new(items: acc.module_paths, item: provider), unresolved: acc.unresolved }
       } else {
-        named_import_provider_modules(index: index, module_path: provider, name: name, fuel: fuel - 1)
-          |> fold(init: acc, f: (inner, deeper) => string_list_push_new(items: inner, item: deeper))
+        let deeper = named_import_provider_set(index: index, module_path: provider, name: name, visited: next_visited, fuel: fuel - 1)
+        NamedImportProviderSet {
+          module_paths: deeper.module_paths |> fold(init: acc.module_paths, f: (inner, more) => string_list_push_new(items: inner, item: more)),
+          unresolved: acc.unresolved || deeper.unresolved
+        }
       })
   }
+}
+
+fn named_import_provider_modules(index: SymbolIndex, module_path: String, name: String, fuel: Int) -> List<String> {
+  let provider_set = named_import_provider_set(index: index, module_path: module_path, name: name, visited: [], fuel: fuel)
+  provider_set.module_paths
 }
 
 fn named_import_candidate_from_provider(index: SymbolIndex, provider: String, name: String) -> List<NamedImportCandidate> {
@@ -417,14 +437,18 @@ fn named_import_distinct_declarations(candidates: List<NamedImportCandidate>) ->
     })
 }
 
-fn named_import_resolved_declarations(index: SymbolIndex, module_path: String, name: String) -> List<NamedImportCandidate> {
-  let providers = named_import_provider_modules(index: index, module_path: module_path, name: name, fuel: 16)
+fn named_import_candidates_from_providers(index: SymbolIndex, providers: List<String>, name: String) -> List<NamedImportCandidate> {
   let candidates = providers |> flat_map(provider => named_import_candidate_from_provider(index: index, provider: provider, name: name))
   named_import_distinct_declarations(candidates: candidates)
 }
 
-fn named_import_unique_declaration(index: SymbolIndex, module_path: String, name: String) -> NamedImportCandidate? {
-  let distinct = named_import_resolved_declarations(index: index, module_path: module_path, name: name)
+fn named_import_resolved_declarations(index: SymbolIndex, module_path: String, name: String) -> List<NamedImportCandidate> {
+  let provider_set = named_import_provider_set(index: index, module_path: module_path, name: name, visited: [], fuel: 16)
+  if provider_set.unresolved { [] } else { named_import_candidates_from_providers(index: index, providers: provider_set.module_paths, name: name) }
+}
+
+fn named_import_unique_from_providers(index: SymbolIndex, providers: List<String>, name: String) -> NamedImportCandidate? {
+  let distinct = named_import_candidates_from_providers(index: index, providers: providers, name: name)
   if (distinct |> count) == 1 {
     match distinct |> first {
       Present { value: only } => Present { value: only }
@@ -435,8 +459,13 @@ fn named_import_unique_declaration(index: SymbolIndex, module_path: String, name
   }
 }
 
-fn named_import_data_contention_providers(index: SymbolIndex, module_path: String, name: String) -> List<String> {
-  let distinct = named_import_resolved_declarations(index: index, module_path: module_path, name: name)
+fn named_import_unique_declaration(index: SymbolIndex, module_path: String, name: String) -> NamedImportCandidate? {
+  let provider_set = named_import_provider_set(index: index, module_path: module_path, name: name, visited: [], fuel: 16)
+  if provider_set.unresolved { none } else { named_import_unique_from_providers(index: index, providers: provider_set.module_paths, name: name) }
+}
+
+fn named_import_data_contention_from_providers(index: SymbolIndex, providers: List<String>, name: String) -> List<String> {
+  let distinct = named_import_candidates_from_providers(index: index, providers: providers, name: name)
   let distinct_data = distinct |> filter(candidate => candidate.is_data_value)
   if (distinct |> count) > 1 && (distinct_data |> count) > 0 {
     distinct |> map(candidate => candidate.declaring_module)
@@ -445,18 +474,29 @@ fn named_import_data_contention_providers(index: SymbolIndex, module_path: Strin
   }
 }
 
+fn named_import_data_contention_providers(index: SymbolIndex, module_path: String, name: String) -> List<String> {
+  let provider_set = named_import_provider_set(index: index, module_path: module_path, name: name, visited: [], fuel: 16)
+  if provider_set.unresolved {
+    named_import_unresolved_contenders(paths: provider_set.module_paths, module_path: module_path)
+  } else {
+    named_import_data_contention_from_providers(index: index, providers: provider_set.module_paths, name: name)
+  }
+}
+
 fn bare_occurrence_import_resolved(index: SymbolIndex, module_path: String, name: String) -> BareOccurrenceBinding {
-  match named_import_unique_declaration(index: index, module_path: module_path, name: name) {
-    Present { value: only } =>
-      BareOccurrenceImportedByName { module_path: only.declaring_module, declaration: only.declaration }
-    Absent =>
-      match named_import_resolved_declarations(index: index, module_path: module_path, name: name) |> first {
-        Present { value: _ } =>
-          BareOccurrenceImportContested {
-            module_paths: named_import_provider_modules(index: index, module_path: module_path, name: name, fuel: 16)
-          }
-        Absent => bare_occurrence_import_terminal(index: index, module_path: module_path, name: name, fuel: 16)
-      }
+  let provider_set = named_import_provider_set(index: index, module_path: module_path, name: name, visited: [], fuel: 16)
+  if provider_set.unresolved {
+    BareOccurrenceImportContested { module_paths: named_import_unresolved_contenders(paths: provider_set.module_paths, module_path: module_path) }
+  } else {
+    match named_import_unique_from_providers(index: index, providers: provider_set.module_paths, name: name) {
+      Present { value: only } =>
+        BareOccurrenceImportedByName { module_path: only.declaring_module, declaration: only.declaration }
+      Absent =>
+        match named_import_candidates_from_providers(index: index, providers: provider_set.module_paths, name: name) |> first {
+          Present { value: _ } => BareOccurrenceImportContested { module_paths: provider_set.module_paths }
+          Absent => bare_occurrence_import_terminal(index: index, module_path: module_path, name: name, fuel: 16)
+        }
+    }
   }
 }
 
@@ -1219,8 +1259,8 @@ fn global_bare_lookup(env: TypeEnv, name: String) -> TypeBinding? {
 }
 
 fn import_selection_reaches(env: TypeEnv, name: String, declarer: String) -> Bool {
-  named_import_provider_modules(index: env.symbol_index, module_path: env.module_path, name: name, fuel: 16)
-    |> any(provider => provider == declarer)
+  let provider_set = named_import_provider_set(index: env.symbol_index, module_path: env.module_path, name: name, visited: [], fuel: 16)
+  if provider_set.unresolved { false } else { provider_set.module_paths |> any(provider => provider == declarer) }
 }
 
 fn global_bare_declarer_in_scope(env: TypeEnv, name: String, declarer: String) -> Bool {
