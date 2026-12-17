@@ -3,16 +3,21 @@ module test.claim.emit.fragment_reference_facts_witness
 import std.types { Bool, Int, List, Map, String }
 import std.algebra { empty_map, map_insert }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v1.std.core { TextFile, divergent_type }
+import v1.std.core { TextFile, divergent_type, callable_identity, DeclaredCallableIdentity }
 import v1.compiler.emit_rust {
   emitted_fragment_crate_targets,
   fragment_crate_targets_for,
   inline_path_edges_from_targets,
   emitted_fragment_edges,
-  collect_item_emit_surface_names,
+  reference_derived_use_line_plan,
+  build_module_index,
+  ItemTypeSurfaceRow,
   ModuleEmission
 }
-import v1.compiler.infer_emit_info { empty_emit_graph_info }
+import v1.compiler.infer { build_emit_graph_info }
+import v1.compiler.infer_items { ItemInfo, OtherItem }
+import v1.compiler.infer_emit_info { empty_shared_types }
+import gunbc.namespace_cut.reference_derived_candidate { CandidateSurvived }
 import gunbc.rust_emitted_edge {
   EmittedEdge,
   emitted_edge_target_module,
@@ -77,11 +82,36 @@ test fn generated_files_keep_their_existing_order_behind_the_carried_edges() -> 
   edge_pairs(edges: edges) == ["fx_a->fx_b", "gen_one->fx_a", "gen_two->fx_b"]
 }
 
-test fn signature_surface_names_reach_the_collector_via_the_rows() -> Bool {
+test fn the_plan_candidate_survives_only_through_the_rows_names() -> Bool {
   let item = divergent_type()
-  let with_names = collect_item_emit_surface_names(item: item, source_indices: empty_map(), signature_names: ["fxsig_signature_only_marker"], emit_info: empty_emit_graph_info())
-  let without_names = collect_item_emit_surface_names(item: item, source_indices: empty_map(), signature_names: [], emit_info: empty_emit_graph_info())
-  with_names == ["fxsig_signature_only_marker"] && without_names == []
+  let empty_registry: Map<String, ItemInfo> = empty_map()
+  let registry = map_insert(m: empty_registry, key: callable_identity(id: DeclaredCallableIdentity { owner_module_path: "vendor.mod", decl_name: "Glimmerpax" }), value: ItemInfo { name: "Glimmerpax", module_name: "vendor.mod", kind: OtherItem, service_names: [], resource_requirements: [], params: [], is_self_recursive: false, has_non_tail_self_call: false })
+  let emit_info = build_emit_graph_info(modules: [], registry: registry)
+  let empty_exports: Map<String, Map<String, Bool>> = empty_map()
+  let vendor_exports: Map<String, Bool> = empty_map()
+  let export_sets = map_insert(m: empty_exports, key: "vendor.mod", value: map_insert(m: vendor_exports, key: "Glimmerpax", value: true))
+  let plan = reference_derived_use_line_plan(
+    items: [item],
+    item_type_surface_rows: [ItemTypeSurfaceRow { item: item, names: ["Glimmerpax"], occurrences: [] }],
+    unlisted_type_names: [],
+    this_module_name: "consumer.mod",
+    emit_info: emit_info,
+    registry: registry,
+    local_type_names: [],
+    already_imported_names: [],
+    export_sets: export_sets,
+    typed_modules: [],
+    source_indices: empty_map(),
+    module_index: build_module_index(modules: [], leaf_owner_modules: empty_map()),
+    shared_types: empty_shared_types(),
+    emitted_source: "fn take_it(x: Glimmerpax) -> Int {\n  0\n}\n",
+    applied_type_argument_names: [])
+  let survivors = plan.rows |> filter(r =>
+    r.name == "Glimmerpax" && match r.disposition {
+      CandidateSurvived { provider_module: p } => p == "vendor.mod"
+      _ => false
+    })
+  count(survivors) == 1
 }
 
 test fn the_plan_projection_points_at_this_witness() -> Bool {
