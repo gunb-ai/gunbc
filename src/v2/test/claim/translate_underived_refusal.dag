@@ -60,3 +60,29 @@ test fn translate_admits_a_door_program_holds() -> Bool {
 test fn translate_derived_emit_byte_identical_to_before_holds() -> Bool {
   translate_derived_emit_byte_identical_to_authority()
 }
+
+data tur_facts_free_subject_source: String = "module tur_facts_free_subject\n\nimport std.types { Int }\n\nfn tur_facts_free_go() -> Int {\n  7\n}\n"
+
+fn tur_facts_free_fixture() -> ClaimSourceFixture {
+  claim_source_fixture(
+    source_text: tur_facts_free_subject_source,
+    file_path: "src/v2/test/claim/translate_underived_refusal.dag",
+    compilation_unit: ^tur_facts_free_subject_cu,
+    subject_name: ^tur_facts_free_go
+  )
+}
+
+fn translate_admits_a_facts_free_body() -> Bool {
+  match claim_checked_program(fixture: tur_facts_free_fixture()) {
+    Accepted { value: program, diagnostics: _ } =>
+      match translate(program: program, target: rust_target_model()) {
+        Accepted { value: _, diagnostics: _ } => true
+        Rejected { diagnostics: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn translate_admits_a_facts_free_body_holds() -> Bool {
+  translate_admits_a_facts_free_body()
+}
