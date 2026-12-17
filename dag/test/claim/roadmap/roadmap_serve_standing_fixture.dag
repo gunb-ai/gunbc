@@ -29,15 +29,15 @@ import extdeps.languages.html { try_serialize_html_source, EmitOk, EmitRejected 
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
 import gunbc.roadmap.roadmap_model {
   RoadmapNode, RoadmapNodeId, RoadmapAcceptanceReceipt, node_criteria_digest,
-  Pathless, section_group,
+  Pathless, section_group, AcceptanceNodeReopensActiveFrontier,
 }
 import gunbc.roadmap.roadmap_event_log {
   RoadmapRetiredNodeIds, RetiredNodeIdsLoaded, RetiredNodeIdsRefused,
   RoadmapEvent, RoadmapEventEnvelope, RoadmapEventKind, RoadmapEventId,
-  Claimed, AcceptanceRecordedEvent,
-  NodeAccepted, RoadmapStandings, StandingsObserved, NodeStandingRow,
+  Claimed, AcceptanceRecordedEvent, AcceptanceRevokedEvent, Retired,
+  RoadmapStandings, StandingsObserved, NodeStandingRow,
   EventPrincipal, EventPrincipalAuthenticated, AcceptedOnPullRequestHead,
-  roadmap_assignment_empty,
+  roadmap_issue_state,
 }
 import gunbc.roadmap.roadmap_status {
   TicketFields, RedControlEvidence, RedControlExecuted, RedControlNotRun, HandbackEvidence, HandbackDelivered,
@@ -316,11 +316,15 @@ fn digest_text_of(r: RoadmapAcceptanceReceipt) -> String {
 }
 
 
-fn envelope_of(id: String, rn: RoadmapNode, kind: RoadmapEventKind) -> RoadmapEventEnvelope {
+fn envelope_of(id: String, parent: String, rn: RoadmapNode, kind: RoadmapEventKind) -> RoadmapEventEnvelope {
   RoadmapEventEnvelope {
     id: id as NonEmptyStr as RoadmapEventId,
     event: RoadmapEvent {
-      node: rn.node, author: witness_principal(), parent: none,
+      node: rn.node, author: witness_principal(),
+      parent: match parent {
+        "" => none
+        other => Present { value: other as NonEmptyStr as RoadmapEventId }
+      },
       kind: kind, recorded_at: "2026-12-08T04:00:00Z",
     },
   }
@@ -329,9 +333,9 @@ fn envelope_of(id: String, rn: RoadmapNode, kind: RoadmapEventKind) -> RoadmapEv
 
 fn claimed_then_accepted(rn: RoadmapNode, receipt: RoadmapAcceptanceReceipt) -> List<RoadmapEventEnvelope> {
   [
-    envelope_of(id: "evt-witness-claim-1", rn: rn, kind: Claimed {
+    envelope_of(id: "evt-witness-claim-1", parent: "", rn: rn, kind: Claimed {
       assignee: witness_principal(), return_to: witness_principal(), grain: Pathless }),
-    envelope_of(id: "evt-witness-accept-2", rn: rn, kind: AcceptanceRecordedEvent {
+    envelope_of(id: "evt-witness-accept-2", parent: "evt-witness-claim-1", rn: rn, kind: AcceptanceRecordedEvent {
       receipt: receipt,
       evidence: AcceptedOnPullRequestHead {
         pr_url: witness_pr_url as NonEmptyStr, head_sha: witness_pr_head as NonEmptyStr },
@@ -340,11 +344,28 @@ fn claimed_then_accepted(rn: RoadmapNode, receipt: RoadmapAcceptanceReceipt) -> 
 }
 
 
-fn accepted_row_standings(rn: RoadmapNode, receipt: RoadmapAcceptanceReceipt) -> RoadmapStandings {
+fn reopened_after_acceptance(rn: RoadmapNode, receipt: RoadmapAcceptanceReceipt) -> List<RoadmapEventEnvelope> {
+  concat(claimed_then_accepted(rn: rn, receipt: receipt), [
+    envelope_of(id: "evt-witness-revoke-3", parent: "evt-witness-accept-2", rn: rn, kind: AcceptanceRevokedEvent {
+      receipt: receipt, disposition: AcceptanceNodeReopensActiveFrontier {},
+      revoked_by: "roadmap-standing-witness" as NonEmptyStr, revoked_on: "2026-12-08T05:00:00Z" as NonEmptyStr,
+      reason: "the closing check reopened" as NonEmptyStr }),
+  ])
+}
+
+
+fn accepted_then_retired(rn: RoadmapNode, receipt: RoadmapAcceptanceReceipt) -> List<RoadmapEventEnvelope> {
+  concat(claimed_then_accepted(rn: rn, receipt: receipt), [
+    envelope_of(id: "evt-witness-retire-3", parent: "evt-witness-accept-2", rn: rn,
+      kind: Retired { reason: "retired by the witness" as NonEmptyStr }),
+  ])
+}
+
+
+fn route_shape_standings(node_id: String, events: List<RoadmapEventEnvelope>) -> RoadmapStandings {
+  let state = roadmap_issue_state(envs: events)
   StandingsObserved { rows: [NodeStandingRow {
-    node_id: rn.node as String,
-    standing: NodeAccepted { by: witness_principal(), receipt: receipt },
-    assignment: roadmap_assignment_empty(),
+    node_id: node_id, standing: state.standing, assignment: state.assignment,
   }] }
 }
 
