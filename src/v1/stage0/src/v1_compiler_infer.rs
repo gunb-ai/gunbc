@@ -45552,7 +45552,7 @@ pub fn closure_provider_module_fact(
         let mut __result = Vec::new();
         for m in modules.iter().cloned() {
             if (crate::v1_std_core::authored_name_at(source_indices.clone(), m.module.clone())
-                == module_path.clone())
+                == module_path.clone() && false)
             {
                 __result.push(m);
             }
