@@ -6090,10 +6090,11 @@ mod run_route_path_admission_tests {
 
     fn refusal_of(source_roots: &[String], entry: &str) -> String {
         match load_entry_for_functions(
-            source_roots,
-            entry,
+            &EntrySession::per_entry(source_roots),
+            ProgramEntry::Path(entry),
             &["probe"],
             v1_interpreter::ExecutionMode::Hermetic,
+            None,
             None,
         ) {
             Ok(_) => panic!("a path in another tree must not load"),
@@ -14915,6 +14916,7 @@ fn load_entry_from_binary_slice(
     (
         Rc<v1_compiler_compile::ResolvedGraph>,
         v1_interpreter::InterpContext,
+        crate::v1_rt::Hash,
     ),
     LoadEntryRefusal,
 > {
@@ -14953,7 +14955,9 @@ fn load_entry_from_binary_slice(
                         lookup: resolve_started.elapsed(),
                     },
                 };
-                return Ok(enter_loaded_program(loaded, source_roots, execution_mode));
+                let subject = loaded.subject;
+                let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode);
+                return Ok((graph, ctx, subject));
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
                 return Err(stored_entry_refusal(&entry, &cause));
@@ -14995,7 +14999,11 @@ fn load_entry_from_binary_slice(
     );
     resolved_program_store::remove_exported_slice(&exported);
     match resolved {
-        Ok(loaded) => Ok(enter_loaded_program(loaded, source_roots, execution_mode)),
+        Ok(loaded) => {
+            let subject = loaded.subject;
+            let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode);
+            Ok((graph, ctx, subject))
+        }
         Err(refusal @ LoadEntryRefusal::Resolve(_)) => {
             report_pre_entry_phases(resolve_started.elapsed(), source_roots, None);
             Err(refusal)
@@ -15383,11 +15391,12 @@ fn run_bootstrap_dag_operation_from(
     };
     let loaded = match origin {
         BootstrapSourceOrigin::CallerWorktree => load_entry_for_functions(
-            source_roots,
-            entry_path,
+            &EntrySession::per_entry(source_roots),
+            ProgramEntry::Path(entry_path),
             std::slice::from_ref(&qualified_declaration),
             v1_interpreter::ExecutionMode::Wet,
             store.as_deref(),
+            None,
         ),
         BootstrapSourceOrigin::RunningBinary => {
             let (repo, slice) = match running_binary_source_slice(seed_identity, source_roots) {
@@ -15413,7 +15422,7 @@ fn run_bootstrap_dag_operation_from(
         }
     };
     let ctx = match loaded {
-        Ok((_graph, ctx)) => ctx,
+        Ok((_graph, ctx, _subject)) => ctx,
         Err(cause) => {
             let what = match cause {
                 LoadEntryRefusal::Resolve(_) => "resolve failed",
@@ -19995,15 +20004,15 @@ mod workspace_entry_boundary_tests {
             ws.join("src/v2").to_string_lossy().into_owned(),
             ws.join("dag").to_string_lossy().into_owned(),
         ];
-        super::resolve_workspace_entry(
-            &super::DemandAcquisition::for_entry(
-                &source_roots,
-                super::demand_acquire::CustomRootDuplicate::Refuse,
-            )
-            .unwrap(),
-            super::FLOOR_DISCOVERY_PRODUCER_ENTRY,
+        super::load_entry_for_functions(
+            &super::EntrySession::per_entry(&source_roots),
+            super::ProgramEntry::Path(super::FLOOR_DISCOVERY_PRODUCER_ENTRY.0),
+            &super::FLOOR_DISCOVERY_FUNCTIONS,
+            super::v1_interpreter::ExecutionMode::Hermetic,
+            None,
+            None,
         )
-        .expect("typed workspace-relative entry must resolve independently of process cwd");
+        .expect("workspace-relative entry must resolve through the one route independently of process cwd");
     }
 }
 
