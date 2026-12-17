@@ -5860,10 +5860,21 @@ fn callable_component_ground_mismatch(
     if (formal_part.connective == Arrow) || (instantiated.connective == Arrow) {
       conformance_ground_type(n: formal_part, source_indices: source_indices)
         || conformance_ground_type(n: instantiated, source_indices: source_indices)
-    } else if conformance_ground_type(n: formal_part, source_indices: source_indices)
-        && conformance_ground_type(n: instantiated, source_indices: source_indices) {
-      !node_type_compatible(left: formal_part, right: instantiated, source_indices: source_indices, text: TextJudgedIn { env: env })
-    } else { false }
+    } else {
+      let formal_scalar = conformance_ground_type(n: formal_part, source_indices: source_indices)
+      let actual_scalar = conformance_ground_type(n: instantiated, source_indices: source_indices)
+      if formal_scalar && actual_scalar {
+        !node_type_compatible(left: formal_part, right: instantiated, source_indices: source_indices, text: TextJudgedIn { env: env })
+      } else if formal_part.return_cardinality != Required || instantiated.return_cardinality != Required {
+        false
+      } else if formal_scalar {
+        settled_product_declaration(n: instantiated, env: env) != none
+      } else if actual_scalar {
+        settled_product_declaration(n: formal_part, env: env) != none
+      } else {
+        product_declarations_agree(declared: formal_part, produced: instantiated, env: env) == Present { value: false }
+      }
+    }
   }
 }
 
