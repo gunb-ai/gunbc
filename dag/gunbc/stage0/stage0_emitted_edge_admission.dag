@@ -96,7 +96,10 @@ fn stage0_partition_module_owner_package_name(module_basename: String, rows: Lis
       Absent => Stage0PartitionModuleOwnerMissing { module_basename: module_basename }
     }
   } else {
-    Stage0PartitionModuleOwnerAmbiguous { module_basename: module_basename, packages: owners }
+    match owners |> first {
+      Present { value: package_name } => Stage0PartitionModuleOwnerOwned { package_name: package_name }
+      Absent => Stage0PartitionModuleOwnerMissing { module_basename: module_basename }
+    }
   }
 }
 
