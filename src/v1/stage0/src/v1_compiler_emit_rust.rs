@@ -12,7 +12,7 @@ pub use crate::extdeps_languages_rust_emit::{rust_trait_derive_attr_from_traits,
 pub use crate::extdeps_languages_rust_representation::{rust_exact_type_checkpoint};
 pub use crate::extdeps_rust_cargo::{CargoFeature};
 pub use crate::extdeps_rust_version::{render_cargo_package_header_prefix};
-pub use crate::gunbc_cli_dispatch_surface::{admitted_bootstrap_operation_declaration, CliArmRealization, CliBootstrapDagOperationBinding, CliBootstrapSourceOrigin, CliOperandRow, CliOptionRow, CliOptionValue, CliSubcommandRow, cli_subcommand_generated_dispatch_operands, cli_subcommand_generated_dispatch_options, dispatch_local_binding_names, gunbc_cli_dispatch_executor_binding_prefix, gunbc_cli_about, gunbc_cli_binary_name, gunbc_cli_generated_dispatch_subcommands, modeled_subcommand_bound_fields, CliBootstrapExecutionClass, CliOptionArity};
+pub use crate::gunbc_cli_dispatch_surface::{admitted_bootstrap_operation_declaration, CliArmRealization, CliBootstrapDagOperationBinding, CliOperandRow, CliOptionRow, CliOptionValue, CliSubcommandRow, cli_subcommand_generated_dispatch_operands, cli_subcommand_generated_dispatch_options, dispatch_local_binding_names, gunbc_cli_dispatch_executor_binding_prefix, gunbc_cli_about, gunbc_cli_binary_name, gunbc_cli_generated_dispatch_subcommands, modeled_subcommand_bound_fields, CliBootstrapExecutionClass, CliOptionArity};
 pub use crate::gunbc_namespace_cut_reference_derived_candidate::{ReferenceDerivedCandidateDisposition, ReferenceDerivedCandidateRow};
 pub use crate::gunbc_rust_decl_type_overlay::{rust_decl_type_container_overlay_is_admitted};
 pub use crate::gunbc_rust_emitted_crate::{EmittedRustCrate, EmittedCrateDependencyDemand};
@@ -48,7 +48,7 @@ pub use crate::v1_compiler_closure_stub_v2_std_text_rust::{closure_stub_v2_std_t
 pub use crate::v1_compiler_coercion::{coerce_primitive_type, is_copy, target_callable, rust_lookup_exact_binding, declaration_realizes_natively_on_rust, type_reference_realization, declaration_realization, type_realization_decision, realized_checkpoint, realization_host_numeric_spelling, realization_is_host_numeric, target_checkpoints, rust_variant_value_realization, rust_variant_arm_is_bound_somewhere};
 pub use crate::v1_compiler_compiler_tests_rust::{compiler_tests_source};
 pub use crate::v1_compiler_dag_collect_support::{connective_name};
-pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern, emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding, emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr, emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr, emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text, empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node, emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, is_null_coalesce, has_service_items, order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr, tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport, effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls, service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared, emit_typed_let_shared, child_from_key, BoundOperation, ShellResultField, ShellResultChannel, shell_emission_refusal_fact, shell_result_channel_key, shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy, bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal, NativeEffectRealizationAdmission, NativeEffectDeclSite, native_effect_resolution, admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal, FileVerb, FileResultField, FileResultChannel, ShellEmissionRefusal, NativeEffectContract, NativeEffectHandler};
+pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern, emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, render_named_type_arguments, emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding, emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr, emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr, emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text, empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node, emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, is_null_coalesce, has_service_items, order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr, tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport, effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls, service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared, emit_typed_let_shared, child_from_key, BoundOperation, ShellResultField, ShellResultChannel, shell_emission_refusal_fact, shell_result_channel_key, shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy, bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal, NativeEffectRealizationAdmission, NativeEffectDeclSite, native_effect_resolution, admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal, FileVerb, FileResultField, FileResultChannel, ShellEmissionRefusal, NativeEffectContract, NativeEffectHandler};
 pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection, escape_json_string, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent, to_snake, to_screaming_snake, is_upper, sanitize_service_name, capitalize_first, service_var_name, to_pascal, escape_string_literal_body, unique_strings, to_string, to_string_helper, test_function_name, apply_type_template1, apply_type_template2, apply_type_template3, apply_named_template, language_spec, is_type_alias_return_node, is_type_def_item, is_type_alias_item, is_type_decl_item, is_leaf_type_item, has_mock_prefix, extract_test_projections};
 pub use crate::v1_compiler_infer::{is_lambda_expr, InferScope, build_params_scope, extend_scope, build_emit_graph_info, build_value_ref_graph_info, imported_owner_of_bare_ref, declared_return_type_node, match_unguarded_absent_arm_index, optional_match_arm_sees_present_value, expr_span, resolved_type_name, expand_type_for_field_access, is_where_refinement_type, call_args_by_name, caller_resource_requirements, established_resource_binding};
 pub use crate::v1_compiler_infer_emit_info::{CallForwardingPairing, CallForwardingSite, FnCallForwarding, declaring_span_key, type_decl_identity, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, dedupe_nonempty_strings, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
@@ -73,7 +73,6 @@ use crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::{SeamRealize
 use crate::extdeps_languages_rust_emit::RustHostSeamCallShape::{CarriesDeclaration, CarriesNoDeclaration};
 use crate::gunbc_cli_dispatch_surface::CliArmRealization::{CliDelegatesToHostFn, CliInvokesBootstrapDagOperation, CliInvokesBoundTargetProducer, CliKnownOperationNoRealization, CliRefusesUnwired, CliRetainedHostKernel};
 use crate::gunbc_cli_dispatch_surface::CliBootstrapExecutionClass::{BootstrapSuccessorOperation};
-use crate::gunbc_cli_dispatch_surface::CliBootstrapSourceOrigin::{CallerWorktreeSources, RunningBinarySources};
 use crate::gunbc_cli_dispatch_surface::CliOptionArity::{CliAtMostOne, CliRepeated, CliRequired};
 use crate::gunbc_cli_dispatch_surface::CliOptionValue::{CliMillisecondValue, CliPortValue, CliTextValue, CliToggleValue};
 use crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::{CandidateSurvived, CandidateOwnModule, CandidateVariantDelegatedToParent, CandidateVariantParentUnresolved, CandidateRegistryAbsent, CandidateLeafAmbiguous, CandidateExportProofFailed};
@@ -3246,38 +3245,48 @@ pub fn rust_qualified_type_reference_spelling(
     {
         let authored = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
         let leaf = crate::v1_std_core::qualified_last_segment(authored.clone());
-        if ((rendered.clone() != leaf.clone()) || (leaf.clone() == authored.clone())) {
+        if (rendered.clone() != leaf.clone()) {
             rendered.clone()
         } else {
-            match crate::v1_compiler_infer_env::type_reference_declaration_ref(
-                n.clone(),
-                source_indices.clone(),
-                env.clone(),
-            ) {
-                Some(d) => match (*d.field.clone()).clone() {
-                    crate::std_decl_ref::DeclField::WholeDeclaration => {
-                        if ((d.module_path.clone() == env.module_path.clone())
-                            || (d.decl_name.clone() != leaf.clone()))
-                        {
-                            rendered.clone()
-                        } else {
-                            v1_rt::concat(
+            {
+                let owner = if (leaf.clone() != authored.clone()) {
+                    crate::v1_compiler_infer_env::type_reference_declaration_ref(
+                        n.clone(),
+                        source_indices.clone(),
+                        env.clone(),
+                    )
+                } else {
+                    match v1_rt::map_get(&env.symbol_index.global_bare.clone(), leaf.clone()).as_deref().cloned() {
+    Some(crate::v1_compiler_infer_env::GlobalBareLookupState::GlobalBareAmbiguousBinding { candidates: _, .. }) => n.declaration.clone(),
+    _ => std::option::Option::None,
+}
+                };
+                match owner.clone() {
+                    Some(d) => match (*d.field.clone()).clone() {
+                        crate::std_decl_ref::DeclField::WholeDeclaration => {
+                            if ((d.module_path.clone() == env.module_path.clone())
+                                || (d.decl_name.clone() != leaf.clone()))
+                            {
+                                rendered.clone()
+                            } else {
                                 v1_rt::concat(
                                     v1_rt::concat(
-                                        "crate::".to_string(),
-                                        crate::gunbc_rust_emitted_edge::module_to_filename(
-                                            d.module_path.clone(),
+                                        v1_rt::concat(
+                                            "crate::".to_string(),
+                                            crate::gunbc_rust_emitted_edge::module_to_filename(
+                                                d.module_path.clone(),
+                                            ),
                                         ),
+                                        "::".to_string(),
                                     ),
-                                    "::".to_string(),
-                                ),
-                                leaf.clone(),
-                            )
+                                    leaf.clone(),
+                                )
+                            }
                         }
-                    }
-                    _ => rendered.clone(),
-                },
-                std::option::Option::None => rendered.clone(),
+                        _ => rendered.clone(),
+                    },
+                    std::option::Option::None => rendered.clone(),
+                }
             }
         }
     }
@@ -3305,10 +3314,36 @@ pub fn render_rust_leaf_type_by_declaration(
             source_indices.clone(),
             env.clone(),
         );
-        if (((n.connective.clone() != Connective::NoConnective)
-            || (spelled.clone() == nominal.clone()))
-            || ((n.children.clone().len() as i64) > 0))
+        let named_declaration = ((((n.connective.clone() == Connective::Conj)
+            || (n.connective.clone() == Connective::Disj))
+            && (n.ident_span.clone() != std::option::Option::None))
+            && (n.type_annotation.clone() == std::option::Option::None));
+        let plain_reference = ((n.connective.clone() == Connective::NoConnective)
+            && ((n.children.clone().len() as i64) == 0));
+        if ((spelled.clone() != nominal.clone())
+            && (plain_reference.clone() || named_declaration.clone()))
         {
+            {
+                let qualified = if named_declaration.clone() {
+                    crate::v1_compiler_emit::render_named_type_arguments(
+                        n.clone(),
+                        spelled.clone(),
+                        RenderTarget::Rust,
+                        source_indices.clone(),
+                    )
+                } else {
+                    spelled.clone()
+                };
+                render_rust_shared_type_with_optional(
+                    n.clone(),
+                    crate::v1_std_core::qualified_last_segment(tn.clone()),
+                    qualified,
+                    shared_types.clone(),
+                    source_indices.clone(),
+                    env.clone(),
+                )
+            }
+        } else {
             {
                 let payload_n = if (n.return_cardinality.clone() == Cardinality::CardOptional) {
                     crate::v1_std_core::with_required_cardinality(n.clone())
@@ -3334,15 +3369,6 @@ pub fn render_rust_leaf_type_by_declaration(
                     ),
                 )
             }
-        } else {
-            render_rust_shared_type_with_optional(
-                n.clone(),
-                crate::v1_std_core::qualified_last_segment(tn.clone()),
-                spelled.clone(),
-                shared_types.clone(),
-                source_indices.clone(),
-                env.clone(),
-            )
         }
     }
 }
@@ -9581,12 +9607,11 @@ pub fn collect_rc_pattern_prelude_parent_enums(
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
+                parent_identity: pid,
                 ..
             } => {
                 let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-                if (is_optional_variant_name(bare_n.clone())
-                    && is_optional_parent(parent_enum.clone()))
-                {
+                if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                     if ((fbs.clone().len() as i64) == 1) {
                         match fbs.clone().first().cloned() {
                             Some(fb) => {
@@ -25588,6 +25613,21 @@ pub fn host_option_arm_reading(
     }
 }
 
+pub fn pattern_uses_host_option(
+    identity: Rc<VariantParentIdentity>,
+    bare_name: String,
+    parent_enum: Option<String>,
+) -> bool {
+    ((is_optional_variant_name(bare_name.clone())
+        && (parent_enum.clone() != std::option::Option::None))
+        && (host_option_arm_reading(
+            identity,
+            bare_name.clone(),
+            parent_enum.clone(),
+            parent_enum.clone(),
+        ) == HostOptionArmReading::HostOptionArmIsHostOption))
+}
+
 pub fn emit_variant_pattern(
     name: String,
     parent_enum: Option<String>,
@@ -26021,9 +26061,7 @@ pub fn analyze_rc_pattern(
                 ..
             } => {
                 let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-                if (is_optional_variant_name(bare_n.clone())
-                    && is_optional_parent(parent_enum.clone()))
-                {
+                if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                     if ((fbs.clone().len() as i64) == 1) {
                         match fbs.clone().first().cloned() {
                             Some(fb) => {
@@ -26146,11 +26184,11 @@ pub fn box_bound_fields_for_pattern(
             name: n,
             parent_enum,
             field_bindings: fbs,
+            parent_identity: pid,
             ..
         } => {
             let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-            if (is_optional_variant_name(bare_n.clone()) && is_optional_parent(parent_enum.clone()))
-            {
+            if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                 Rc::new(vec![])
             } else {
                 Rc::new({
@@ -26875,12 +26913,11 @@ pub fn collect_pattern_rc_variant_guards(
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
+                parent_identity: pid,
                 ..
             } => {
                 let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-                if (is_optional_variant_name(bare_n.clone())
-                    && is_optional_parent(parent_enum.clone()))
-                {
+                if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                     if ((fbs.clone().len() as i64) == 1) {
                         match fbs.clone().first().cloned() {
                             Some(fb) => {
@@ -27202,12 +27239,11 @@ pub fn rc_pattern_preludes(
                 name: n,
                 parent_enum,
                 field_bindings: fbs,
+                parent_identity: pid,
                 ..
             } => {
                 let bare_n = crate::v1_std_core::qualified_last_segment(n.clone());
-                if (is_optional_variant_name(bare_n.clone())
-                    && is_optional_parent(parent_enum.clone()))
-                {
+                if pattern_uses_host_option(pid.clone(), bare_n.clone(), parent_enum.clone()) {
                     if ((fbs.clone().len() as i64) == 1) {
                         match fbs.clone().first().cloned() {
                             Some(fb) => {
@@ -39194,16 +39230,29 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                         path: rust_tn.clone(),
                     })
                 } else {
-                    rust_witness_variant_ctor_path(
-                        rust_tn.clone(),
-                        ctor_name.clone(),
-                        effective_parent.clone(),
-                        resolved_type.clone(),
-                        fields.clone(),
-                        shared_types.clone(),
-                        emit_info.clone(),
-                        si.clone(),
-                    )
+                    if ((effective_parent.clone() == std::option::Option::None)
+                        && crate::v1_compiler_infer_types::is_product_type(resolved_type.clone()))
+                    {
+                        Rc::new(WitnessCtorPathVerdict::WitnessCtorPathResolved {
+                            path: rust_qualified_type_reference_spelling(
+                                resolved_type.clone(),
+                                ctor_name.clone(),
+                                si.clone(),
+                                scope.type_env.clone(),
+                            ),
+                        })
+                    } else {
+                        rust_witness_variant_ctor_path(
+                            rust_tn.clone(),
+                            ctor_name.clone(),
+                            effective_parent.clone(),
+                            resolved_type.clone(),
+                            fields.clone(),
+                            shared_types.clone(),
+                            emit_info.clone(),
+                            si.clone(),
+                        )
+                    }
                 };
                 let display_tn = match (*ctor_verdict.clone()).clone() {
     crate::v1_compiler_emit_rust::WitnessCtorPathVerdict::WitnessCtorPathResolved { path: p, .. } => p.clone(),
@@ -52130,17 +52179,6 @@ pub fn cli_option_rust_type(opt: Rc<CliOptionRow>) -> String {
     }
 }
 
-pub fn bootstrap_dag_operation_launcher(origin: CliBootstrapSourceOrigin) -> String {
-    match origin.clone() {
-        crate::gunbc_cli_dispatch_surface::CliBootstrapSourceOrigin::CallerWorktreeSources => {
-            "run_bootstrap_dag_operation".to_string()
-        }
-        crate::gunbc_cli_dispatch_surface::CliBootstrapSourceOrigin::RunningBinarySources => {
-            "run_bootstrap_dag_operation_from_running_binary".to_string()
-        }
-    }
-}
-
 pub fn emit_bootstrap_dag_operation_match_arm(
     sub: Rc<CliSubcommandRow>,
     binding: Rc<CliBootstrapDagOperationBinding>,
@@ -52150,7 +52188,6 @@ pub fn emit_bootstrap_dag_operation_match_arm(
         let operation = crate::gunbc_cli_dispatch_surface::admitted_bootstrap_operation_declaration(
             binding.operation.clone(),
         );
-        let launcher = bootstrap_dag_operation_launcher(binding.source_origin.clone());
         let fields =
             crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
         let binds = fields.clone().join(&", ".to_string());
@@ -52204,7 +52241,7 @@ pub fn emit_bootstrap_dag_operation_match_arm(
     crate::gunbc_cli_dispatch_surface::CliBootstrapExecutionClass::BootstrapSuccessorOperation => if (operation.field.clone() != Rc::new(DeclField::WholeDeclaration)) {
             "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");".to_string()
         } else {
-            v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("(Commands::".to_string(), sub.variant.clone()), " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n".to_string()), "        (Commands::".to_string()), sub.variant.clone()), " { ".to_string()), binds.clone()), " }, false) => crate::cli_run::".to_string()), launcher.clone()), "(\n".to_string()), "            &[".to_string()), roots.clone()), "],\n".to_string()), "            &crate::cli_run::bootstrap_declaration_entry(\"".to_string()), operation.module_path.clone()), "\"),\n".to_string()), "            \"".to_string()), operation.module_path.clone()), "\",\n".to_string()), "            \"".to_string()), operation.decl_name.clone()), "\",\n".to_string()), "            vec![".to_string()), public_args.clone()), "],\n".to_string()), "            \"".to_string()), binding.receipt.parameter.clone()), "\",\n".to_string()), "            \"".to_string()), binding.receipt.path.clone()), "\",\n".to_string()), "        ),".to_string())
+            v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("(Commands::".to_string(), sub.variant.clone()), " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n".to_string()), "        (Commands::".to_string()), sub.variant.clone()), " { ".to_string()), binds.clone()), " }, false) => crate::cli_run::run_bootstrap_dag_operation(\n".to_string()), "            &[".to_string()), roots.clone()), "],\n".to_string()), "            &crate::cli_run::bootstrap_declaration_entry(\"".to_string()), operation.module_path.clone()), "\"),\n".to_string()), "            \"".to_string()), operation.module_path.clone()), "\",\n".to_string()), "            \"".to_string()), operation.decl_name.clone()), "\",\n".to_string()), "            vec![".to_string()), public_args.clone()), "],\n".to_string()), "            \"".to_string()), binding.receipt.parameter.clone()), "\",\n".to_string()), "            \"".to_string()), binding.receipt.path.clone()), "\",\n".to_string()), "        ),".to_string())
         },
 }
     }
