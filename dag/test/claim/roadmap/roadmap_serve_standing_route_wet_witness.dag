@@ -571,12 +571,12 @@ fn one_read_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarri
                         && claim("the accepted answer names the claim voice", string_contains(s: accepted_page.body, pattern: wet_accepted_by))
                         && claim("the accepted answer names the acceptance day", string_contains(s: accepted_page.body, pattern: wet_accepted_on))
                         && claim("the accepted answer shows the completion the law admits", string_contains(s: accepted_page.body, pattern: ">Done<"))
-                        && claim("the post-retirement answer is 200", after_page.status == 200)
-                        && claim("the post-retirement standing is the single-observation arm retired_with_live_receipt", occurrences(haystack: after_page.body, needle: "acceptance-standing-answer retired_with_live_receipt") == 1)
-                        && claim("the page never answers the accepted arm beside a retirement it read", !string_contains(s: after_page.body, pattern: "acceptance-standing-answer accepted"))
-                        && claim("the displayed row in the rail carries no completion verdict from the contradicted acceptance", !string_contains(s: wet_rail_body(html: after_page.body), pattern: ">Done<"))
-                        && claim("the standing sentence states the contradiction the log carries", string_contains(s: after_page.body, pattern: "retired this node and a live acceptance receipt still names it"))
-                        && claim("the post-retirement answer names the retirement reason", string_contains(s: after_page.body, pattern: one_read_retire_reason))
+                        && claim("the accepted page's rail carries the completion verdict", string_contains(s: wet_rail_body(html: accepted_page.body), pattern: ">Done<"))
+                        && claim("the post-retirement answer is the projection refusal, not a page", after_page.status == 503)
+                        && claim("the refusal names the node it cannot answer", string_contains(s: after_page.body, pattern: wet_row_id()))
+                        && claim("the refusal names the projection cause the single read carries", string_contains(s: after_page.body, pattern: "live-receipt-on-retired-node"))
+                        && claim("the refusal is not dressed as a standing or an absence", !string_contains(s: after_page.body, pattern: "acceptance-standing-answer"))
+                        && claim("the stale supplied plan changed nothing: no completion is answered after the retirement", !string_contains(s: after_page.body, pattern: ">Done<"))
                       if judged {
                         ExitSuccess
                       } else {
@@ -584,11 +584,12 @@ fn one_read_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarri
                           " (voice: ", yes_no(string_contains(s: accepted_page.body, pattern: wet_accepted_by)),
                           ", day: ", yes_no(string_contains(s: accepted_page.body, pattern: wet_accepted_on)),
                           ", Done: ", yes_no(string_contains(s: accepted_page.body, pattern: ">Done<")),
+                          ", rail-Done: ", yes_no(string_contains(s: wet_rail_body(html: accepted_page.body), pattern: ">Done<")),
                           "); the post-retirement drive answered status ", to_string(after_page.status),
-                          " (retired_with_live_receipt: ", yes_no(occurrences(haystack: after_page.body, needle: "acceptance-standing-answer retired_with_live_receipt") == 1),
-                          ", accepted arm: ", yes_no(string_contains(s: after_page.body, pattern: "acceptance-standing-answer accepted")),
-                          ", rail Done: ", yes_no(string_contains(s: wet_rail_body(html: after_page.body), pattern: ">Done<")),
-                          ", reason named: ", yes_no(string_contains(s: after_page.body, pattern: one_read_retire_reason)), ")", ], ""))
+                          " (names node: ", yes_no(string_contains(s: after_page.body, pattern: wet_row_id())),
+                          ", cause live-receipt-on-retired-node: ", yes_no(string_contains(s: after_page.body, pattern: "live-receipt-on-retired-node")),
+                          ", standing markup: ", yes_no(string_contains(s: after_page.body, pattern: "acceptance-standing-answer")),
+                          ", Done: ", yes_no(string_contains(s: after_page.body, pattern: ">Done<")), ")", ], ""))
                       }
                     }
                   }
