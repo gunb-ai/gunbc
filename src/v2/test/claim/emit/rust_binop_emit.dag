@@ -82,12 +82,6 @@ fn rust_binop_facts_miss(key: Node) -> Optional<InferredFacts> {
   optional_absent()
 }
 
-fn rust_binop_inferred_tree_for(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: rust_binop_facts_miss }
-  }
-}
 
 fn rust_binop_operator_atom(token: Symbol) -> Node {
   dag_type_atom_node(identity: token)
@@ -106,8 +100,9 @@ fn rust_binop_arrow_with_operator(operator_token: Symbol) -> Node {
 }
 
 fn rust_binop_producer_emit(operator_token: Symbol, target: TargetModel) -> Outcome<Medium<String>> {
-  emit(
-    tree: rust_binop_inferred_tree_for(root: rust_binop_arrow_with_operator(operator_token: operator_token)),
+  emit_program(
+
+    program: checked_program_from_root(root: rust_binop_arrow_with_operator(operator_token: operator_token)),
     target: target
   )
 }

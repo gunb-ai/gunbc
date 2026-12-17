@@ -1,5 +1,9 @@
 module v2.test.claim.manual.add_body_emit_typescript
 
+import v2.test.lens_common.checked_program_fixture {
+  checked_program_from_root
+}
+
 
 import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
 import v2.test.claim.complexity_gate.table_fixture_add_subject_producer {
@@ -397,13 +401,13 @@ fn add_body_ts_program() -> Outcome<CheckedProgram> {
 
 
 
-fn add_body_ts_producer_swapped_inferred_tree() -> Outcome<InferredTree> {
+fn add_body_ts_producer_swapped_inferred_tree() -> Outcome<CheckedProgram> {
   match table_fixture_add_arrow_with_body_swapped_operands() {
     Accepted { value: root, diagnostics: d } =>
-      Accepted {
-        value: add_body_ts_inferred_tree_for(root: root),
-        diagnostics: d
-      }
+      bind_outcome(
+        o: checked_program_from_root(root: root),
+        f: fn(program) { Accepted { value: program, diagnostics: d } }
+      )
     Rejected { diagnostics: r } => Rejected { diagnostics: r }
   }
 }
@@ -462,3 +466,13 @@ test fn add_body_ts_emit_missing_catalog_rejects() -> Bool {
     Accepted { value: _, diagnostics: _ } => false
   }
 }
+
+fn add_body_ts_producer_inferred_tree() -> Outcome<CheckedProgram> {
+  match table_fixture_add_arrow_with_body() {
+    Accepted { value: root, diagnostics: d } =>
+      bind_outcome(
+        o: checked_program_from_root(root: root),
+        f: fn(program) { Accepted { value: program, diagnostics: d } }
+      )
+    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+  }}

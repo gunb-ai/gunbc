@@ -1,5 +1,9 @@
 module v2.test.claim.manual.rust_add_emit_translate
 
+import v2.test.lens_common.checked_program_fixture {
+  checked_program_from_root
+}
+
 
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
@@ -324,7 +328,7 @@ fn anchor_rust_add_emit_accepts() -> Outcome<Medium<String>> {
 
 fn anchor_rust_add_compile_inferred_accepts() -> Outcome<CompileOutput> {
   compile_inferred(
-    inferred: rust_add_inferred_tree,
+    inferred: rust_add_program(),
     mode: TranslateTo { target: rust_add_poisoned_authority_target_model }
   )
 }
@@ -348,10 +352,6 @@ test fn rust_add_compile_inferred_receipt_holds() -> Bool {
   }
 }
 
-
-
-
-
-
-
-
+fn rust_add_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: rust_add_emitted_root)
+}

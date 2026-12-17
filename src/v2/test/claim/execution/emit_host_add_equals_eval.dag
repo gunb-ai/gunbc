@@ -21,7 +21,7 @@ import v2.extdeps.languages.rust {
 import v2.extdeps.languages.rust_fixtures {
   rust_add_target_model_staging
 }
-import v2.test.claim.manual.rust_add_emit_translate { rust_add_inferred_tree }
+import v2.test.claim.manual.rust_add_emit_translate { rust_add_program() }
 import v2.test.claim.manual.eval_runtime { eval_add_subgraph_node }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
 import v2.std.cardinality { RankingComponent }
@@ -210,7 +210,7 @@ fn emit_eval_generic_facts(node: Node) -> InferredFacts {
 }
 
 fn emit_eval_composed_facts(node: Node) -> Optional<InferredFacts> {
-  match rust_add_inferred_tree.facts.lookup(node) {
+  match @@COERCE@rust_add@@.lookup(node) {
     Present { value: f } => optional_present(value: f)
     Absent => optional_present(value: emit_eval_generic_facts(node: node))
   }

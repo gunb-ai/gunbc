@@ -1,5 +1,9 @@
 module v2.test.claim.manual.record_construct_emit
 
+import v2.test.lens_common.checked_program_fixture {
+  checked_program_from_root
+}
+
 
 import v2.compiler.emit { emit }
 import v2.compiler.translate { coerce_grounded_node }
@@ -136,7 +140,7 @@ test fn record_construct_emit_holds() -> Bool {
     emitted: record_construct_emitted_root
   ) {
     Accepted { value: authority, diagnostics: ad } =>
-      match emit(program: record_construct_inferred_tree, target: record_construct_target_model) {
+      match emit(program: record_construct_program(), target: record_construct_target_model) {
         Accepted { value: source, diagnostics: d } =>
           (source == authority) && (d == None) && (ad == None)
         Rejected { diagnostics: _ } => false
@@ -156,7 +160,7 @@ fn record_construct_coercion_quality_is_faithful(q: CoercionQuality) -> Bool {
 test fn record_construct_ingest_via_coerce_matches_canonical() -> Bool {
   match coerce_grounded_node(
     source: record_construct_emitted_root,
-    node_facts: record_construct_inferred_tree.facts,
+    node_facts: @@COERCE@record_construct@@,
     target: record_construct_target_model
   ) {
     Accepted { value: result, diagnostics: d } =>
@@ -167,3 +171,6 @@ test fn record_construct_ingest_via_coerce_matches_canonical() -> Bool {
   }
 }
 
+fn record_construct_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: record_construct_emitted_root)
+}

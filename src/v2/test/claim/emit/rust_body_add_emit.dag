@@ -1,5 +1,9 @@
 module v2.test.claim.emit.rust_body_add_emit
 
+import v2.test.lens_common.checked_program_fixture {
+  checked_program_from_root
+}
+
 
 import v2.test.claim.complexity_gate.table_fixture_add_subject_producer {
   table_fixture_add_arrow_with_body,
@@ -64,13 +68,13 @@ fn rust_body_add_program() -> Outcome<CheckedProgram> {
 
 
 
-fn rust_body_add_producer_swapped_inferred_tree() -> Outcome<InferredTree> {
+fn rust_body_add_producer_swapped_inferred_tree() -> Outcome<CheckedProgram> {
   match table_fixture_add_arrow_with_body_swapped_operands() {
     Accepted { value: root, diagnostics: d } =>
-      Accepted {
-        value: rust_body_add_inferred_tree_for(root: root),
-        diagnostics: d
-      }
+      bind_outcome(
+        o: checked_program_from_root(root: root),
+        f: fn(program) { Accepted { value: program, diagnostics: d } }
+      )
     Rejected { diagnostics: r } => Rejected { diagnostics: r }
   }
 }
@@ -156,3 +160,13 @@ test fn rust_body_add_emit_missing_catalog_rejects() -> Bool {
     Accepted { value: _, diagnostics: _ } => false
   }
 }
+
+fn rust_body_add_producer_inferred_tree() -> Outcome<CheckedProgram> {
+  match table_fixture_add_arrow_with_body() {
+    Accepted { value: root, diagnostics: d } =>
+      bind_outcome(
+        o: checked_program_from_root(root: root),
+        f: fn(program) { Accepted { value: program, diagnostics: d } }
+      )
+    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+  }}

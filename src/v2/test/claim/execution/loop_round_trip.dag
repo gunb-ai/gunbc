@@ -1,5 +1,9 @@
 module v2.test.claim.execution.loop_round_trip
 
+import v2.test.lens_common.checked_program_fixture {
+  checked_program_from_root
+}
+
 
 import v2.compiler.emit { emit }
 import v2.compiler.translate { coerce_grounded_node }
@@ -195,7 +199,7 @@ test fn loop_emit_matches_serialize_holds() -> Bool {
 test fn loop_ingest_via_coerce_matches_canonical() -> Bool {
   match coerce_grounded_node(
     source: loop_emitted_root,
-    node_facts: loop_inferred_tree.facts,
+    node_facts: @@COERCE@loop@@,
     target: loop_target_model
   ) {
     Accepted { value: result, diagnostics: d } =>
@@ -204,4 +208,8 @@ test fn loop_ingest_via_coerce_matches_canonical() -> Bool {
         && (d == None)
     Rejected { diagnostics: _ } => false
   }
+}
+
+fn loop_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: loop_emitted_root)
 }

@@ -1,5 +1,9 @@
 module v2.test.claim.manual.field_access_emit
 
+import v2.test.lens_common.checked_program_fixture {
+  checked_program_from_root
+}
+
 
 import v2.compiler.emit { emit }
 import v2.compiler.translate { coerce_grounded_node }
@@ -138,7 +142,7 @@ test fn field_access_emit_holds() -> Bool {
     emitted: field_access_emitted_root
   ) {
     Accepted { value: authority, diagnostics: ad } =>
-      match emit(program: field_access_inferred_tree, target: field_access_target_model) {
+      match emit(program: field_access_program(), target: field_access_target_model) {
         Accepted { value: source, diagnostics: d } =>
           (source == authority) && (d == None) && (ad == None)
         Rejected { diagnostics: _ } => false
@@ -158,7 +162,7 @@ fn field_access_coercion_quality_is_faithful(q: CoercionQuality) -> Bool {
 test fn field_access_ingest_via_coerce_matches_canonical() -> Bool {
   match coerce_grounded_node(
     source: field_access_emitted_root,
-    node_facts: field_access_inferred_tree.facts,
+    node_facts: @@COERCE@field_access@@,
     target: field_access_target_model
   ) {
     Accepted { value: result, diagnostics: d } =>
@@ -169,3 +173,6 @@ test fn field_access_ingest_via_coerce_matches_canonical() -> Bool {
   }
 }
 
+fn field_access_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: field_access_emitted_root)
+}

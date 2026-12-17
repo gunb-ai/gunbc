@@ -1,5 +1,9 @@
 module v2.test.claim.execution.dag_add_emit_round_trip
 
+import v2.test.lens_common.checked_program_fixture {
+  checked_program_from_root
+}
+
 
 import v2.compiler.emit { emit }
 import v2.compiler.target_serialize { target_serialize_source_from_model }
@@ -178,7 +182,7 @@ test fn dag_add_emit_matches_serialize_holds() -> Bool {
 test fn dag_add_ingest_via_coerce_matches_canonical() -> Bool {
   match coerce_grounded_node(
     source: dag_add_emitted_root,
-    node_facts: dag_add_inferred_tree.facts,
+    node_facts: @@COERCE@dag_add@@,
     target: dag_add_target_model
   ) {
     Accepted { value: result, diagnostics: d } =>
@@ -192,7 +196,7 @@ test fn dag_add_ingest_via_coerce_matches_canonical() -> Bool {
 test fn dag_add_domain_coerce_accepts_holds() -> Bool {
   match coerce_grounded_node(
     source: dag_arrow_domain_conj_node(),
-    node_facts: dag_add_inferred_tree.facts,
+    node_facts: @@COERCE@dag_add@@,
     target: dag_add_target_model
   ) {
     Accepted { value: _, diagnostics: d } => d == None
@@ -214,9 +218,12 @@ test fn dag_add_domain_translate_accepts_holds() -> Bool {
 }
 
 test fn dag_add_translate_accepts_holds() -> Bool {
-  match translate_emitted_node(tree: dag_add_inferred_tree, target: dag_add_target_model) {
+  match translate_emitted_node(tree: dag_add_program(), target: dag_add_target_model) {
     Accepted { value: _, diagnostics: d } => d == None
     Rejected { diagnostics: _ } => false
   }
 }
 
+fn dag_add_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: dag_add_emitted_root)
+}

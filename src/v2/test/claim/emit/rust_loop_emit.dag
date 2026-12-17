@@ -1,5 +1,9 @@
 module v2.test.claim.emit.rust_loop_emit
 
+import v2.test.lens_common.checked_program_fixture {
+  checked_program_from_root
+}
+
 
 import v2.test.claim.complexity_gate.table_fixture_loop_subject_producer {
   table_fixture_loop_arrow_with_body,
@@ -99,3 +103,22 @@ test fn rust_loop_emit_wrong_value_discriminates() -> Bool {
   }
 }
 
+fn rust_loop_emit_producer_inferred_tree() -> Outcome<CheckedProgram> {
+  match table_fixture_loop_arrow_with_body() {
+    Accepted { value: root, diagnostics: d } =>
+      bind_outcome(
+        o: checked_program_from_root(root: root),
+        f: fn(program) { Accepted { value: program, diagnostics: d } }
+      )
+    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+  }}
+
+fn rust_loop_emit_wrong_value_producer_inferred_tree() -> Outcome<CheckedProgram> {
+  match table_fixture_loop_wrong_value_arrow_with_body() {
+    Accepted { value: root, diagnostics: d } =>
+      bind_outcome(
+        o: checked_program_from_root(root: root),
+        f: fn(program) { Accepted { value: program, diagnostics: d } }
+      )
+    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+  }}

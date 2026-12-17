@@ -1,5 +1,9 @@
 module v2.test.claim.execution.bind_round_trip
 
+import v2.test.lens_common.checked_program_fixture {
+  checked_program_from_root
+}
+
 
 import v2.compiler.emit { emit }
 import v2.compiler.translate { coerce_grounded_node }
@@ -189,7 +193,7 @@ test fn bind_emit_matches_serialize_holds() -> Bool {
 test fn bind_ingest_via_coerce_matches_canonical() -> Bool {
   match coerce_grounded_node(
     source: bind_emitted_root,
-    node_facts: bind_inferred_tree.facts,
+    node_facts: @@COERCE@bind@@,
     target: bind_target_model
   ) {
     Accepted { value: result, diagnostics: d } =>
@@ -200,3 +204,6 @@ test fn bind_ingest_via_coerce_matches_canonical() -> Bool {
   }
 }
 
+fn bind_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: bind_emitted_root)
+}
