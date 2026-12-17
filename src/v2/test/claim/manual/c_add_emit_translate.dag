@@ -45,6 +45,10 @@ import v2.std.diagnostic {
 import v2.std.node { node_same_occurrence,
 import v2.compiler.refinement_discharge { infer_and_discharge }
 import v2.compiler.checked_program { CheckedProgram }
+import v2.test.lens_common.checked_program_fixture {
+  checked_program_from_root,
+  emit_program
+}
   Arrow,
   Conj,
   Edge,
@@ -181,11 +185,10 @@ test fn c_add_serialize_rejects_missing_translation_rules_holds() -> Bool {
 }
 
 test fn c_add_emit_wrong_node_refuses_holds() -> Bool {
-  let wrong_tree = InferredTree {
-    root: c_add_wrong_emitted_root,
-    facts: PartialFunction { lookup: c_add_facts_lookup }
-  }
-  match emit(program: wrong_tree, target: c_add_target_model) {
+  match emit_program(
+    program: checked_program_from_root(root: c_add_wrong_emitted_root),
+    target: c_add_target_model
+  ) {
     Accepted { value: source, diagnostics: d } =>
       (source.carried != c_source_text) && (d == None)
     Rejected { diagnostics: _ } => true

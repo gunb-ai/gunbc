@@ -6,7 +6,7 @@ import v2.compiler.name_resolve { Admission, ResolutionSubject }
 import v2.compiler.program_assembly { assemble_program_from_ingest }
 import v2.compiler.resolve { ResolvedTree }
 import v2.compiler.infer { infer_application_callee_use }
-import v2.compiler.inferred_tree { InferredTree }
+import v2.compiler.checked_program { CheckedProgram, checked_program_root }
 import v2.compiler.refinement_discharge { infer_and_discharge }
 import v2.compiler.eval { eval, inputs_root_only }
 import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
@@ -95,11 +95,15 @@ fn pipe_value(v: RuntimeValue) -> PipeVerdict {
   }
 }
 
-fn pipe_eval_outermost(tree: InferredTree) -> PipeVerdict {
-  match list_at_optional(xs: pipe_calls_into_pa(root: tree.root), index: 0) {
+fn pipe_eval_outermost(program: CheckedProgram) -> PipeVerdict {
+  match list_at_optional(xs: pipe_calls_into_pa(root: checked_program_root(program: program)), index: 0) {
     Absent => PipeUnevaluated
     Present { value: call } =>
-      match eval(program: tree, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: call)) {
+      match eval(
+        program: program,
+        interpretation: v2_evaluator_interpretation(),
+        inputs: inputs_root_only(root: call)
+      ) {
         Accepted { value: v, diagnostics: _ } => pipe_value(v: v)
         Rejected { diagnostics: d } => PipeRefused { reason: diagnostics_fatal_reason(d: d) }
       }
@@ -112,7 +116,7 @@ fn pipe_verdict_of(o: Outcome<ResolvedTree>) -> PipeVerdict {
     Accepted { value: resolved, diagnostics: _ } =>
       match infer_and_discharge(tree: resolved) {
         Rejected { diagnostics: d } => PipeRefused { reason: diagnostics_fatal_reason(d: d) }
-        Accepted { value: inferred, diagnostics: _ } => pipe_eval_outermost(tree: inferred)
+        Accepted { value: program, diagnostics: _ } => pipe_eval_outermost(program: program)
       }
   }
 }

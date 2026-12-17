@@ -1,19 +1,14 @@
 module v2.test.claim.emit.emitted_tree_spelling
 
-import v2.compiler.inferred_tree {
-  InferredFacts,
-  InferredTree,
-  LexicalReferenceUntyped,
-  no_inferred_facts
-}
+import v2.compiler.emit { emit_emitted_tree }
 import v2.extdeps.languages.bash_orch_if {
   bash_test_str_eq_emitted,
   bash_test_str_eq_target_model
 }
-import std.algebra { PartialFunction }
+import std.optional { Absent, Optional, Present }
 import v2.std.compilers.target_model { TargetModel }
-import v2.std.node { Node }
-import v2.std.diagnostic { bind_outcome }
+import v2.std.diagnostic { Accepted, None, Rejected, bind_outcome }
+import v2.std.text { String }
 import v2.test.lens_common.orchestration_emit_fixture { orch_fixture_emitted_root }
 
 fn emitted_tree_spelling_lhs() -> String {
@@ -33,32 +28,6 @@ fn emitted_tree_spelling_target() -> Optional<TargetModel> {
 
 fn emitted_tree_spelling_pinned_condition() -> String {
   "[ \"$1\" = ready ]"
-}
-
-fn emitted_tree_spelling_carrier(facts: PartialFunction<Node, InferredFacts>) -> InferredTree {
-  InferredTree {
-    root: bash_test_str_eq_emitted,
-    facts: facts
-  }
-}
-
-fn emitted_tree_spelling_all_not_derived(facts: InferredFacts) -> PartialFunction<Node, InferredFacts> {
-  PartialFunction {
-    lookup: fn(_) {
-      Present { value: facts }
-    }
-  }
-}
-
-fn emitted_tree_spelling_not_derived_facts() -> Optional<InferredFacts> {
-  match inferred_facts_not_derived(
-    site: LexicalReferenceUntyped,
-    node: bash_test_str_eq_emitted,
-    descent: infer_descent_witness_for_node(n: bash_test_str_eq_emitted)
-  ) {
-    Accepted { value: facts, diagnostics: _ } => Present { value: facts }
-    Rejected { diagnostics: _ } => Absent
-  }
 }
 
 fn emitted_tree_spelling_spelling() -> Optional<String> {
@@ -82,62 +51,9 @@ fn emitted_tree_spelling_spelling() -> Optional<String> {
   }
 }
 
-fn emitted_tree_spelling_carrier_spelling(facts: PartialFunction<Node, InferredFacts>) -> Optional<String> {
-  match emitted_tree_spelling_target() {
-    Present { value: target } =>
-      match emit(program: emitted_tree_spelling_carrier(facts: facts), target: target) {
-        Accepted { value: source, diagnostics: d } =>
-          if d == None {
-            Present { value: source.carried }
-          } else {
-            Absent
-          }
-        Rejected { diagnostics: _ } => Absent
-      }
-    Absent => Absent
-  }
-}
-
-fn emitted_tree_spelling_carrier_refusal() -> Optional<NonEmptyDiagnostics> {
-  match emitted_tree_spelling_target() {
-    Present { value: target } =>
-      match emitted_tree_spelling_not_derived_facts() {
-        Present { value: facts } =>
-          match emit(
-            tree: emitted_tree_spelling_carrier(facts: emitted_tree_spelling_all_not_derived(facts: facts)),
-            target: target
-          ) {
-            Accepted { value: _, diagnostics: _ } => Absent
-            Rejected { diagnostics: diagnostics } => Present { value: diagnostics }
-          }
-        Absent => Absent
-      }
-    Absent => Absent
-  }
-}
-
 test fn the_emitted_tree_spelling_renders_the_pinned_condition_bytes() -> Bool {
   match emitted_tree_spelling_spelling() {
     Present { value: carried } => carried == emitted_tree_spelling_pinned_condition()
-    Absent => false
-  }
-}
-
-test fn the_emitted_tree_spelling_agrees_with_the_facts_absent_carrier_spelling() -> Bool {
-  match emitted_tree_spelling_spelling() {
-    Present { value: emitted } =>
-      match emitted_tree_spelling_carrier_spelling(facts: no_inferred_facts()) {
-        Present { value: carrier } => carrier == emitted
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-test fn the_carrier_spelling_refuses_a_not_derived_grounding_row() -> Bool {
-  match emitted_tree_spelling_carrier_refusal() {
-    Present { value: diagnostics } =>
-      diagnostics_fatal_reason(d: diagnostics) == ^translate_rejected_grounding_not_derived
     Absent => false
   }
 }
