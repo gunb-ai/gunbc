@@ -25,6 +25,7 @@ import gunbc.stage0.stage0_emitted_edge_admission {
   Stage0PartitionModuleOwnerAmbiguous,
   Stage0PartitionModuleOwnerMissing,
   Stage0PartitionModuleOwnerOwned,
+  stage0_generated_partition_rows_to_owner_inputs,
   stage0_partition_module_owner_package_name
 }
 import gunbc.stage0.stage0_cargo_manifest { stage0_package_root, stage0_source_dir_relative_to_package }
@@ -569,7 +570,7 @@ fn stage0_emit_shell_module_reexports_outcome(
         Stage0EmitShellReexportsIdentUnbound { package_name: missing } =>
           Stage0EmitShellReexportsIdentUnbound { package_name: missing }
         Stage0EmitShellReexportsOk { lines: lines } =>
-          match stage0_partition_module_owner_package_name(module_basename: module_basename, rows: rows) {
+          match stage0_partition_module_owner_package_name(module_basename: module_basename, rows: stage0_generated_partition_rows_to_owner_inputs(rows: rows)) {
             Stage0PartitionModuleOwnerOwned { package_name: owner } =>
               match package_ident_bound(bindings: package_idents, package_name: owner) {
                 Absent => Stage0EmitShellReexportsIdentUnbound { package_name: owner }
