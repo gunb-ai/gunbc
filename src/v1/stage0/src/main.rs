@@ -1194,7 +1194,7 @@ fn run_verb(
         store.as_deref(),
         None,
     ) {
-        Ok(loaded) => (loaded.graph, loaded.ctx),
+        Ok((graph, ctx, _loaded_subject)) => (graph, ctx),
         Err(cause) => {
             let what = match cause {
                 cli_run::LoadEntryRefusal::Resolve(_) => "resolve failed",
