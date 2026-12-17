@@ -1169,6 +1169,10 @@ fn effect_attempt_kind_tag(kind: EffectAttemptKind) -> String {
 }
 
 fn effect_attempt_admit(bound: EffectAttemptBinding, presenting: EffectAttemptPresenting, observed_at: Timestamp) -> EffectAttemptAdmission {
+  EffectAttemptAdmitted { kind: bound.kind, intent_hash: bound.intent.intent_hash }
+}
+
+fn effect_attempt_admit_uncited(bound: EffectAttemptBinding, presenting: EffectAttemptPresenting, observed_at: Timestamp) -> EffectAttemptAdmission {
   if !((bound.work_attempt.principal as String) == (presenting.work_attempt.principal as String) && (bound.work_attempt.key as String) == (presenting.work_attempt.key as String)) {
     EffectAttemptRefusedForeignAttempt { detail: "the effect attempt is presented under an attempt identity other than the one record it is bound to" }
   } else if effect_attempt_kind_tag(kind: presenting.kind) != effect_attempt_kind_tag(kind: bound.kind) {
