@@ -723,14 +723,13 @@ fn serve_issue_detail_response_over(
     AllEventsReadRefused { step, reason } => serve_text_response(status: 503, content_type: text_plain_utf8,
       body: join(["Issue history unavailable at ", step, ": ", reason, ". No revision-pinned mutations are available."], ""))
     AllEventsRead { envelopes: all_envelopes } => {
-      let second_read = if second_carrier_worktree == "" => shared
-        else => roadmap_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: RoadmapEventCarrierLayout {
+      let second_read = if second_carrier_worktree == "" { shared } else { roadmap_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: RoadmapEventCarrierLayout {
           remote: layout.remote,
           repo_root: layout.repo_root,
           worktree: second_carrier_worktree as FilePath,
           git_program: layout.git_program,
           directory_program: layout.directory_program,
-        }))
+        })) }
       let plan = roadmap_plan_projection_of_read(read: second_read)
       match issue_route_answer(proj: plan, node_id: node_id) {
     RouteRefused { detail: d } => serve_text_response(status: 503, content_type: text_plain_utf8,
