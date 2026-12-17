@@ -367,17 +367,26 @@ test fn a_claims_standing_is_read_only_in_its_one_shape() -> Bool {
     && w_standing_read(document: "{\"eval_step_standing\":7}") == "malformed"
 }
 
+fn w_b_then_c() -> List<ClaimModuleMatch> {
+  [w_selected(path: "dag/test/claim/b_witness.dag", stem: "b_witness", planned: ["h"]), w_selected(path: "dag/test/claim/c_witness.dag", stem: "c_witness", planned: ["k"])]
+}
+
 test fn a_module_killed_at_the_memory_limit_reads_as_too_big_for_the_builds_memory() -> Bool {
-  let run = w_rounds(selections: w_three_modules(), kill: Present { value: "dag/test/claim/b_witness.dag" }, failed: [], unobserved: [])
-  let receipt = serialize_json(v: remote_test_receipt_json(run: run))
-  w_modules_words(run: run) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag too-big", "dag/test/claim/c_witness.dag claims:1"]
-    && w_round_entries(run: run) == [[["dag/test/claim/a_witness.dag", "dag/test/claim/b_witness.dag", "dag/test/claim/c_witness.dag"]], [["dag/test/claim/c_witness.dag"]]]
+  let run = w_rounds(selections: w_two_modules(), kill: Present { value: "dag/test/claim/b_witness.dag" }, failed: [], unobserved: [])
+  w_modules_words(run: run) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag too-big"]
     && remote_test_exit_status(run: run) == 2
-    && string_contains(s: receipt, pattern: "too_big_for_the_builds_memory") && string_contains(s: receipt, pattern: "not_run_after")
     && match run.modules |> skip(n: 1) |> first {
       Present { value: m } => match m.reading { RemoteTestTooBigForMemory { entry: _, cause } => string_contains(s: cause, pattern: "OOM-killed at its memory grant")  _ => false }
       Absent => false
     }
+}
+
+test fn the_module_after_one_killed_at_the_memory_limit_is_asked_again_and_the_receipt_names_both() -> Bool {
+  let run = w_rounds(selections: w_b_then_c(), kill: Present { value: "dag/test/claim/b_witness.dag" }, failed: [], unobserved: [])
+  let receipt = serialize_json(v: remote_test_receipt_json(run: run))
+  w_modules_words(run: run) == ["dag/test/claim/b_witness.dag too-big", "dag/test/claim/c_witness.dag claims:1"]
+    && w_round_entries(run: run) == [[["dag/test/claim/b_witness.dag", "dag/test/claim/c_witness.dag"]], [["dag/test/claim/c_witness.dag"]]]
+    && string_contains(s: receipt, pattern: "too_big_for_the_builds_memory") && string_contains(s: receipt, pattern: "not_run_after")
 }
 
 fn w_kill_first_rounds(selections: List<ClaimModuleMatch>) -> RemoteTestRounds {
@@ -430,13 +439,22 @@ test fn the_remote_verb_routes_test_to_the_remote_test() -> Bool {
   }
 }
 
-test fn a_module_stopped_at_the_time_grant_reads_as_over_the_builds_time_grant() -> Bool {
-  let run = remote_test_rounds(modules: remote_test_claim_modules(selections: w_three_modules()), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve_stopped(asked: w_op_modules(op: op), kill: Present { value: "dag/test/claim/b_witness.dag" }, kill_result: "timeout", failed: [], unobserved: [], over_budget: [], unjudged: [])))))
+fn w_time_rounds(selections: List<ClaimModuleMatch>) -> RemoteTestRounds {
+  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve_stopped(asked: w_op_modules(op: op), kill: Present { value: "dag/test/claim/b_witness.dag" }, kill_result: "timeout", failed: [], unobserved: [], over_budget: [], unjudged: [])))))
+}
+
+test fn the_module_after_one_stopped_at_the_time_grant_is_asked_again_and_the_receipt_names_the_grant() -> Bool {
+  let run = w_time_rounds(selections: w_b_then_c())
   let receipt = serialize_json(v: remote_test_receipt_json(run: run))
-  w_modules_words(run: run) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag over-time", "dag/test/claim/c_witness.dag claims:1"]
-    && w_round_entries(run: run) == [[["dag/test/claim/a_witness.dag", "dag/test/claim/b_witness.dag", "dag/test/claim/c_witness.dag"]], [["dag/test/claim/c_witness.dag"]]]
-    && remote_test_exit_status(run: run) == 2
+  w_modules_words(run: run) == ["dag/test/claim/b_witness.dag over-time", "dag/test/claim/c_witness.dag claims:1"]
+    && w_round_entries(run: run) == [[["dag/test/claim/b_witness.dag", "dag/test/claim/c_witness.dag"]], [["dag/test/claim/c_witness.dag"]]]
     && string_contains(s: receipt, pattern: "over_the_builds_time_grant") && !string_contains(s: receipt, pattern: "too_big_for_the_builds_memory") && string_contains(s: receipt, pattern: "not_run_after")
+}
+
+test fn a_module_stopped_at_the_time_grant_reads_as_over_the_builds_time_grant() -> Bool {
+  let run = w_time_rounds(selections: w_two_modules())
+  w_modules_words(run: run) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag over-time"]
+    && remote_test_exit_status(run: run) == 2
     && match run.modules |> skip(n: 1) |> first {
       Present { value: m } => match m.reading { RemoteTestOverTimeGrant { entry: _, cause } => string_contains(s: cause, pattern: "stopped at its time grant") && string_contains(s: cause, pattern: "932 s")  _ => false }
       Absent => false
