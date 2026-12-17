@@ -1,7 +1,24 @@
 module test.claim.module_location_single_authority_witness
 
-import std.types { Bool, String }
+import std.types { Bool, List, String }
+import std.algebra { empty_map }
 import std.optional { Absent, Optional, Present }
+import v2.compiler.module_acquisition {
+  AcquisitionAdvanced,
+  AcquisitionEnv,
+  AcquisitionEnvReady,
+  AcquisitionEnvUnprepared,
+  AcquisitionRequest,
+  AcquisitionState,
+  AcquisitionStep,
+  AcquisitionStepRefused,
+  AcquireImportedModule,
+  HeldSourceRead,
+  SourceRootBinding,
+  acquisition_env,
+  acquisition_step,
+  acquisition_with_held
+}
 import gunbc.source_layout {
   layout_default_tree,
   layout_derived_rosters,
@@ -127,6 +144,13 @@ test fn the_storage_layout_is_the_one_layout_projected_and_not_a_second_table() 
       count(filter(layout_derived_rosters(), stated =>
         stated.row_namespace == roster.row_namespace && stated.row_type == roster.row_type
       )) == 1)
+    && all(layout_derived_rosters(), stated =>
+      count(filter(layout.derived_rosters, roster =>
+        stated.row_namespace == roster.row_namespace && stated.row_type == roster.row_type
+      )) == 1)
+    && count(filter(layout_derived_rosters(), stated =>
+        stated.row_namespace == "gunbc.planning.piece" && stated.row_type == "Piece"
+      )) == 1
 }
 
 test fn a_copy_of_the_bytes_somewhere_else_supplies_no_position() -> Bool {
@@ -256,4 +280,161 @@ test fn a_position_the_layout_does_not_govern_answers_no_module() -> Bool {
     && answers_no_position(module: "std")
     && position_round_trips_to_its_module(module: asked_module)
     && position_round_trips_to_its_module(module: "v2.compiler.source_authority")
+}
+
+fn both_layout_projections_answer_nothing(module: String) -> Bool {
+  match layout_module_storage_path(module: module) {
+    Present { value: _ } => false
+    Absent => match module_file(layout: repository_storage_layout(), name: module) {
+      ModuleFileDerived { file: _ } => false
+      ModuleNameUnderivable { name: _, cause: _ } => true
+    }
+  }
+}
+
+test fn both_layout_projections_refuse_a_name_that_is_no_module() -> Bool {
+  both_layout_projections_answer_nothing(module: "std")
+    && both_layout_projections_answer_nothing(module: "gunbc")
+    && both_layout_projections_answer_nothing(module: "test")
+    && both_layout_projections_answer_nothing(module: "v2")
+    && both_layout_projections_answer_nothing(module: "")
+    && both_layout_projections_answer_nothing(module: "a..b")
+    && both_layout_projections_answer_nothing(module: "a-b.c")
+    && both_layout_projections_answer_nothing(module: "9a.b")
+    && both_layout_projections_answer_nothing(module: "a.b ")
+}
+
+fn acquisition_bindings() -> List<SourceRootBinding> {
+  [ SourceRootBinding { tree: DagTree {}, host_directory: repository_tree_directory(tree: DagTree {}) } ]
+}
+
+fn acquisition_environment() -> Optional<AcquisitionEnv> {
+  match acquisition_env(layout: repository_storage_layout(), bindings: acquisition_bindings()) {
+    AcquisitionEnvReady { env: env } => Present { value: env }
+    AcquisitionEnvUnprepared { diagnostics: _ } => Absent
+  }
+}
+
+fn idle_acquisition_state() -> AcquisitionState {
+  AcquisitionState {
+    pending: [],
+    modules: [],
+    known: empty_map(),
+    absent: empty_map(),
+    absent_probes: 0,
+    reads: [],
+    held: empty_map()
+  }
+}
+
+fn asked_module_request() -> AcquisitionRequest {
+  AcquisitionRequest {
+    from_module: asking_module,
+    from_tree: DagTree {},
+    spelling: asked_module,
+    kind: AcquireImportedModule {}
+  }
+}
+
+fn acquisition_admits_no_module(step: AcquisitionStep) -> Bool {
+  match step {
+    AcquisitionAdvanced { state: state } => count(state.modules) == 0
+    AcquisitionStepRefused { refusal: _, state: settled } => count(settled.modules) == 0
+  }
+}
+
+fn acquisition_holds(state: AcquisitionState, read: HeldSourceRead) -> AcquisitionState {
+  acquisition_with_held(state: state, read: read)
+}
+
+test fn the_acquisition_step_locates_the_module_where_the_layout_puts_it() -> Bool {
+  match acquisition_environment() {
+    Absent => false
+    Present { value: env } =>
+      match rule_position_of(name: asked_module) {
+        Absent => false
+        Present { value: position } =>
+          match acquisition_step(env: env, state: idle_acquisition_state(), request: asked_module_request()) {
+            AcquisitionAdvanced { state: state } => match state.modules.first() {
+              Present { value: acquired } =>
+                acquired.name == asked_module
+                  && module_file_key(file: acquired.file) == module_file_key(file: position)
+                  && acquired.host_directory == repository_tree_directory(tree: DagTree {})
+                  && contains(acquired.content, "module std.coercion")
+                  && count(state.modules) == 1
+              Absent => false
+            }
+            AcquisitionStepRefused { refusal: _, state: _ } => false
+          }
+      }
+  }
+}
+
+test fn a_copy_held_under_another_path_supplies_no_position_to_the_acquisition_step() -> Bool {
+  match acquisition_environment() {
+    Absent => false
+    Present { value: env } =>
+      match rule_position_of(name: asked_module) {
+        Absent => false
+        Present { value: position } =>
+          let pooled = acquisition_holds(
+            state: idle_acquisition_state(),
+            read: HeldSourceRead {
+              file: ModuleFileRef { tree: DagTree {}, relative_path: "somewhere/coercion_copy.dag" },
+              content: bytes_declaring_asked
+            }
+          )
+          match acquisition_step(env: env, state: pooled, request: asked_module_request()) {
+            AcquisitionAdvanced { state: state } => match state.modules.first() {
+              Present { value: acquired } =>
+                module_file_key(file: acquired.file) == module_file_key(file: position)
+                  && acquired.content != bytes_declaring_asked
+                  && contains(acquired.content, "module std.coercion")
+              Absent => false
+            }
+            AcquisitionStepRefused { refusal: _, state: _ } => false
+          }
+      }
+  }
+}
+
+test fn the_bytes_the_acquisition_step_admits_are_the_bytes_at_the_position_it_was_given() -> Bool {
+  match acquisition_environment() {
+    Absent => false
+    Present { value: env } =>
+      match rule_position_of(name: asked_module) {
+        Absent => false
+        Present { value: position } =>
+          let pooled = acquisition_holds(
+            state: idle_acquisition_state(),
+            read: HeldSourceRead { file: position, content: bytes_declaring_asked }
+          )
+          match acquisition_step(env: env, state: pooled, request: asked_module_request()) {
+            AcquisitionAdvanced { state: state } => match state.modules.first() {
+              Present { value: acquired } =>
+                acquired.name == asked_module
+                  && module_file_key(file: acquired.file) == module_file_key(file: position)
+                  && acquired.content == bytes_declaring_asked
+              Absent => false
+            }
+            AcquisitionStepRefused { refusal: _, state: _ } => false
+          }
+      }
+  }
+}
+
+test fn acquisition_refuses_bytes_that_declare_another_module_and_never_relocates() -> Bool {
+  match acquisition_environment() {
+    Absent => false
+    Present { value: env } =>
+      match rule_position_of(name: asked_module) {
+        Absent => false
+        Present { value: position } =>
+          let pooled = acquisition_holds(
+            state: idle_acquisition_state(),
+            read: HeldSourceRead { file: position, content: bytes_declaring_another }
+          )
+          acquisition_admits_no_module(step: acquisition_step(env: env, state: pooled, request: asked_module_request()))
+      }
+  }
 }

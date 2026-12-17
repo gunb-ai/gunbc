@@ -1,6 +1,7 @@
 module gunbc.source_layout
 
 import std.optional { Optional }
+import std.coercion { unicode_scalar_unfold }
 import std.types { Bool, List, String }
 import std.algebra { collection_concat_shape }
 
@@ -31,9 +32,30 @@ fn layout_namespace_roots() -> List<LayoutNamespaceRoot> {
   ]
 }
 
+fn layout_name_segment_is_identifier(segment: String) -> Bool {
+  let scalars = unicode_scalar_unfold(s: segment)
+  (scalars |> any(c => true))
+    && !(scalars |> any(c => !(((c >= 65) && (c <= 90)) || ((c >= 97) && (c <= 122)) || c == 95 || ((c >= 48) && (c <= 57)))))
+    && !starts_with(s: segment, prefix: "0")
+    && !starts_with(s: segment, prefix: "1")
+    && !starts_with(s: segment, prefix: "2")
+    && !starts_with(s: segment, prefix: "3")
+    && !starts_with(s: segment, prefix: "4")
+    && !starts_with(s: segment, prefix: "5")
+    && !starts_with(s: segment, prefix: "6")
+    && !starts_with(s: segment, prefix: "7")
+    && !starts_with(s: segment, prefix: "8")
+    && !starts_with(s: segment, prefix: "9")
+}
+
+fn layout_module_name_is_dotted_identifiers(name: String) -> Bool {
+  let segments = std.host_text.string_split_on(s: name, delimiter: ".")
+  (segments |> any(s => true)) && !(segments |> any(s => !layout_name_segment_is_identifier(segment: s)))
+}
+
 fn layout_module_storage_path(module: String) -> Optional<String> {
   let namespaces = layout_namespace_roots() |> map(r => r.namespace)
-  if !contains(module, ".") || namespaces |> any(n => n == module) {
+  if !contains(module, ".") || namespaces |> any(n => n == module) || !layout_module_name_is_dotted_identifiers(name: module) {
     Absent
   } else {
     let owning = filter(layout_namespace_roots(), r => starts_with(s: module, prefix: concat(r.namespace, ".")))
