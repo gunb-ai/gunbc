@@ -1238,8 +1238,9 @@ pub(super) mod tests {
     /// The provider here is authored with two declarations and is demanded at both of them.
     /// Outside the closure the model owes that one file once, and the builder answers the pool
     /// once for its path although two declarations were demanded; once the same bytes are inside
-    /// the closure the model reads its own closure fact and the pool is not asked again, so
-    /// unchanged bytes are never acquired a second time; and a declaration the authored file does
+    /// the closure the model reads its own closure fact, so that file is owed no acquisition even
+    /// when the builder answers that it lacks it, and the builder is answered once per module path
+    /// in that run; and a declaration the authored file does
     /// not carry still refuses `UnavailableDeclarationAbsent`, which is only true of a verdict
     /// that read the real bytes. Deleting the infer-side call to `provider_acquisition_step`,
     /// answering the pool per demand rather than per module path, or settling a module already in
@@ -1295,16 +1296,24 @@ pub(super) mod tests {
             "two demands on one file answered the pool more than once"
         );
         let inside = inside_of(&inside_entry, &provider);
-        let settled = judge(&demanded(&["alpha", "beta"]), &inside, &pool);
+        let inside_answers = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let lacking_builder = {
+            let consulted = Rc::clone(&inside_answers);
+            move |module_path: &str| {
+                consulted.borrow_mut().push(module_path.to_string());
+                PoolAnswer::Lacks
+            }
+        };
+        let settled = judge(&demanded(&["alpha", "beta"]), &inside, &lacking_builder);
         assert!(
             matches!(settled, ClosureProviderStep::Complete),
-            "the closure holding the bytes did not reach the fixed point: refused={:?}",
+            "bytes already inside the closure were owed an acquisition again: refused={:?}",
             refused_classes(&settled)
         );
         assert_eq!(
-            *consulted.borrow(),
+            *inside_answers.borrow(),
             vec!["fx.provider".to_string()],
-            "bytes already inside the closure were owed an acquisition again"
+            "one module path was answered by the builder more than once in one run"
         );
         let undeclared = judge(
             &demanded(&["alpha", "gamma"]),
