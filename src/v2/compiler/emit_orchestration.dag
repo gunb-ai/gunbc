@@ -2,11 +2,10 @@ module v2.compiler.emit_orchestration
 
 import std.types { List, Map }
 import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredFacts, InferredTree }
+import v2.compiler.emit { emit_emitted_tree }
 import extdeps.communication.medium { Medium }
 import v2.compiler.target_serialize { grammar_relation_row_for_emitted, target_bundle_child, target_serialize_source_from_selected_row, target_translation_rules_budget }
-import v2.compiler.translate { translate }
+import v2.compiler.translate { translate_emitted_tree }
 import v2.std.node_query { find_named_child }
 import v2.std.orchestration_emit { OrchEmitCarried, OrchEmitPrepared, OrchEmitPreparedRow, OrchestrationEmitMedium, OrchRunEmitPlan, orch_construct_run_rawline, orch_construct_retry, orch_construct_retry_1level, orch_construct_seq2, orch_construct_if, orch_construct_if_else, orch_construct_if_block, orch_construct_if_else_block, orch_construct_while, orch_construct_cmdsubst_assign, orch_construct_let_assign }
 import v2.extdeps.languages.bash { bash_cmdsubst_body_spelling, bash_stmt_negation_emitted, bash_stmt_negation_target_model, bash_stmt_andor_emitted, bash_stmt_andor_target_model, bash_stmt_with_redir_emitted, bash_stmt_with_redir_target_model, bash_stmt_exit_emitted, bash_stmt_exit_target_model, bash_redir_stdout_and_stderr_null_emitted, bash_redir_stdout_and_stderr_null_target_model, bash_redir_stderr_null_emitted, bash_redir_stderr_null_target_model, bash_redir_stdout_to_stderr_emitted, bash_redir_stdout_to_stderr_target_model, bash_redir_stdout_null_emitted, bash_redir_stdout_null_target_model, bash_redir_to_file_emitted, bash_redir_to_file_target_model, bash_redir_append_both_emitted, bash_redir_append_both_target_model }
@@ -23,11 +22,6 @@ import v2.std.node { Node, TypeNode, Conj, Atom, Symbol }
 import v2.std.text { String, string_all_chars_in, string_any_char_in }
 import std.roster_frontier { FrontierRow, PathSubject }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
-
-
-fn orch_emit_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  optional_absent()
-}
 
 data orch_emit_unsupported_step_anchor: Node = Node {
   kind: TypeNode { connective: Atom { identity: ^orch_emit_unsupported_step } },
@@ -59,13 +53,7 @@ fn orch_emit_prepare_row(
     o: orch_emit_registry_emitted_root(medium: medium, construct_tag: construct_tag),
     f: fn(emitted_root) {
       bind_outcome(
-        o: translate(
-          tree: InferredTree {
-            root: emitted_root,
-            facts: PartialFunction { lookup: orch_emit_facts_lookup }
-          },
-          target: target
-        ),
+        o: translate_emitted_tree(node: emitted_root, target: target),
         f: fn(translated) {
           bind_outcome(
             o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
@@ -149,13 +137,7 @@ fn orch_emit_carried_from_spelling(
 
 fn orch_emit_node_spelling(emitted_root: Node, target: TargetModel) -> Outcome<String> {
   bind_outcome(
-    o: emit(
-      tree: InferredTree {
-        root: emitted_root,
-        facts: PartialFunction { lookup: orch_emit_facts_lookup }
-      },
-      target: target
-    ),
+    o: emit_emitted_tree(node: emitted_root, target: target),
     f: fn(m) { outcome_accepted(m.carried) }
   )
 }

@@ -785,11 +785,11 @@ fn w_serve_cli_text(host: String) -> String {
 
 test fn a_measured_host_on_the_cutover_row_is_served_and_a_host_neither_rostered_nor_measuring_is_not() -> Bool {
   (match w_request_turn_on(host: "host-e2d4b7") { FrontDoorHandOffToChild { hand_off: _, attempt: _ } => true  _ => false })
-    && (match w_request_turn_on(host: "srv1") { FrontDoorAnswer { ending: ServeHostCannotServe, detail: d } => contains(haystack: d, needle: "srv1")  _ => false })
+    && (match w_request_turn_on(host: "srv2") { FrontDoorAnswer { ending: ServeHostCannotServe, detail: d } => contains(haystack: d, needle: "srv2")  _ => false })
     && (match remote_build_candidate_for_host(host: "host-e2d4b7") { Present { value: c } => c.host as String == "host-e2d4b7"  Absent => false })
-    && (match remote_build_candidate_for_host(host: "srv1") { Present { value: _ } => false  Absent => true })
+    && (match remote_build_candidate_for_host(host: "srv2") { Present { value: _ } => false  Absent => true })
     && !string_contains(s: w_serve_cli_text(host: "host-e2d4b7"), pattern: "host is not a restricted compile host")
-    && string_contains(s: w_serve_cli_text(host: "srv1"), pattern: "host is not a restricted compile host")
+    && string_contains(s: w_serve_cli_text(host: "srv2"), pattern: "host is not a restricted compile host")
 }
 
 fn w_door_subject_unresolved(admission: RemoteBuildDoorAdmission) -> Bool {
