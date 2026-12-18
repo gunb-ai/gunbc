@@ -239,6 +239,7 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
             current.pop();
             remaining = target.join(tail);
         } else {
+            read_set_record_followed_link(out.clone(), &super::module_index_path_key(&current));
             remaining = tail;
         }
     }
