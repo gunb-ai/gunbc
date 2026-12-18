@@ -3,7 +3,7 @@ module gunbc.runner.runner_slot_allocation
 import gunbc.fleet.fleet_enrollment { CiRunnerParticipation, hosts_enrolled_for }
 import std.types { Int, String, List, Bool }
 import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.design_ruling { srv1_transitional_ci_slot_is_kept_until_the_deploy_slot_serves, hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign, ken_build_pool_one_seat_default_approved_2026_11_26, srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13, remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16, remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16, remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16 }
+import gunbc.design_ruling { srv1_transitional_ci_slot_is_kept_until_the_deploy_slot_serves, hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign, ken_build_pool_one_seat_default_approved_2026_11_26, srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13, remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16, remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16, remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16, remote_build_john_tok_restricted_pool_seven_seats_operator_ruled_2026_12_17 }
 import std.algebra { take_prefix }
 import std.nat { Nat, nat_range_inclusive }
 import std.measure { ByteSize, byte_size, byte_size_count, measure_add, measure_sub, MeasureDifference, MeasureSubtrahendExceedsMinuend, measure_fit_count_floor, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value }
@@ -14,7 +14,7 @@ import product.host_identity { HostIdentity }
 import extdeps.github.actions { runner_labels_equivalent }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_identity_equal }
 import gunbc.whole_corpus_compile_admission { whole_corpus_compile_public_root_peak }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15, operator_host_c7692b }
 import gunbc.session_reservation_policy { SessionReservationBytesResolution, ReservationBytes, ReservationBytesNotApplicable, ReservationBytesUnestablished, session_reservation_bytes }
 import gunbc.host.host_memory_observation { gunbc_ci_host_memory_observation_for, oomd_actuation_floor }
 import gunbc.host.host_memory_carrier { HostUsableRam, HostFixedOverhead, HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured, HostFixedOverheadMeasured, HostFixedOverheadAllowance, HostFixedOverheadUnmeasured }
@@ -128,6 +128,11 @@ data ruled_ci_widths: List<RuledCiWidth> = [
     slots: 4,
     ruling: remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16.reference,
   },
+  RuledCiWidth {
+    host: operator_host_c7692b,
+    slots: 0,
+    ruling: remote_build_john_tok_restricted_pool_seven_seats_operator_ruled_2026_12_17.reference,
+  },
 ]
 
 fn host_ruled_ci_width(host: HostIdentity) -> Optional<Int> {
@@ -177,7 +182,10 @@ fn slot_is_microvm_shakedown_slot(slot: RunnerSlotIdentity) -> Bool {
 fn gunbc_runner_slot_desired_for(slot: RunnerSlotIdentity) -> RunnerSlotDesired {
   let base = gunbc_runner_slot_desired_base_for(slot: slot)
   if identity_in_list(identity: slot, members: host_transitional_ci_slot_identities(host: slot.host)) && !host_ci_width_is_ruled(host: slot.host) {
-    let remainder = transitional_ci_slot_memory_max(host: slot.host)
+    let remainder = match transitional_ci_slot_memory_max(host: slot.host) {
+      Present { value: r } => r
+      Absent => byte_size(0)
+    }
     RunnerSlotDesired {
       memory_max: remainder,
       memory_swap_max: byte_size(0),
@@ -372,34 +380,40 @@ fn envelope_final(usable: ByteSize, overhead: ByteSize, session: ByteSize, contr
   }
 }
 
-fn runner_memory_envelope_bytes_of(f: HostWidthFacts) -> Int {
-  match runner_memory_envelope_of(f: f) {
-    RunnerMemoryEnvelopeDerived { bytes: b } => byte_size_count(b: b)
-    RunnerMemoryEnvelopeUnestablished { cause: _ } => 0
-  }
+fn memory_envelope_refusal(f: HostWidthFacts, cause: String) -> RunnerWidthResolution {
+  RunnerWidthUnresolved { cause: WidthMemoryEnvelopeUnestablished { host: f.host, cause: cause as NonEmptyStr } }
 }
 
-fn host_memory_admitted_width(host: HostIdentity) -> Int {
+fn host_memory_admitted_width(host: HostIdentity) -> RunnerWidthResolution {
   memory_admitted_width_of(f: host_width_facts(host: host))
 }
 
-fn memory_admitted_total_width(host: HostIdentity) -> Int {
+fn memory_admitted_total_width(host: HostIdentity) -> RunnerWidthResolution {
   memory_admitted_total_width_over(f: host_width_facts(host: host), rows: microvm_slot_realization_rows)
 }
 
-fn memory_admitted_total_width_over(f: HostWidthFacts, rows: List<MicrovmSlotRealizationRow>) -> Int {
+fn memory_admitted_total_width_over(f: HostWidthFacts, rows: List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
+  match runner_memory_envelope_of(f: f) {
+    RunnerMemoryEnvelopeUnestablished { cause: c } => memory_envelope_refusal(f: f, cause: c)
+    RunnerMemoryEnvelopeDerived { bytes: envelope } =>
+      RunnerWidthDerived { slots: memory_admitted_total_width_of_envelope_over(f: f, envelope: envelope, rows: rows) }
+  }
+}
+
+fn memory_admitted_total_width_of_envelope_over(f: HostWidthFacts, envelope: ByteSize, rows: List<MicrovmSlotRealizationRow>) -> Int {
   memory_admitted_width_of_envelope_over(
-    envelope: byte_size(runner_memory_envelope_bytes_of(f: f)),
+    envelope: envelope,
     authored_slots: f.authored_slots,
     rows: rows,
   ) + host_transitional_ci_slot_count(host: f.host)
 }
 
-fn memory_admitted_width_of(f: HostWidthFacts) -> Int {
-  memory_admitted_width_of_envelope(
-    envelope: byte_size(runner_memory_envelope_bytes_of(f: f)),
-    authored_slots: f.authored_slots,
-  )
+fn memory_admitted_width_of(f: HostWidthFacts) -> RunnerWidthResolution {
+  match runner_memory_envelope_of(f: f) {
+    RunnerMemoryEnvelopeUnestablished { cause: c } => memory_envelope_refusal(f: f, cause: c)
+    RunnerMemoryEnvelopeDerived { bytes: envelope } =>
+      RunnerWidthDerived { slots: memory_admitted_width_of_envelope(envelope: envelope, authored_slots: f.authored_slots) }
+  }
 }
 
 type MicrovmSlotRealization
@@ -544,13 +558,19 @@ fn transitional_ci_slot_memory_max_of_envelope_over(envelope: ByteSize, authored
   }
 }
 
-fn transitional_ci_slot_memory_max(host: HostIdentity) -> ByteSize {
+fn transitional_ci_slot_memory_max(host: HostIdentity) -> ByteSize? {
   let f = host_width_facts(host: host)
-  transitional_ci_slot_memory_max_of_envelope(
-    envelope: byte_size(runner_memory_envelope_bytes_of(f: f)),
-    authored_slots: f.authored_slots,
-    transitional_count: host_transitional_ci_slot_count(host: host),
-  )
+  match runner_memory_envelope_of(f: f) {
+    RunnerMemoryEnvelopeUnestablished { cause: _ } => none
+    RunnerMemoryEnvelopeDerived { bytes: envelope } =>
+      Present {
+        value: transitional_ci_slot_memory_max_of_envelope(
+          envelope: envelope,
+          authored_slots: f.authored_slots,
+          transitional_count: host_transitional_ci_slot_count(host: host),
+        ),
+      }
+  }
 }
 
 type HostDiskWidthConstraint
@@ -645,9 +665,9 @@ fn host_width_axes(host: HostIdentity) -> List<WidthAxisStanding> {
 fn width_axes_of(f: HostWidthFacts) -> List<WidthAxisStanding> {
   let memory = match memory_denominator_of(f: f) {
     MemoryDenominatorEstablished =>
-      AxisAdmits {
-        axis: "memory" as NonEmptyStr,
-        slots: memory_admitted_width_of(f: f),
+      match memory_admitted_width_of(f: f) {
+        RunnerWidthDerived { slots: n } => AxisAdmits { axis: "memory" as NonEmptyStr, slots: n }
+        RunnerWidthUnresolved { cause: c } => AxisUnmeasured { axis: "memory" as NonEmptyStr, reason: runner_width_unresolved_cause_text(cause: c) as NonEmptyStr }
       }
     MemoryDenominatorUnestablished { cause: c } =>
       AxisUnmeasured {
@@ -752,6 +772,7 @@ fn runner_slot_shape_standing(d: RunnerSlotDesired) -> RunnerSlotShapeStanding {
 
 type RunnerWidthUnresolvedCause
   = WidthMemoryDenominatorUnestablished { host: HostIdentity, cause: NonEmptyStr }
+  | WidthMemoryEnvelopeUnestablished { host: HostIdentity, cause: NonEmptyStr }
   | WidthSlotShapeInadmissible { reason: NonEmptyStr }
   | WidthComputeOfferAbsent { host: HostIdentity }
   | WidthCpuCensusAbsent { host: HostIdentity }
@@ -768,6 +789,12 @@ fn runner_width_unresolved_cause_text(cause: RunnerWidthUnresolvedCause) -> Stri
       join([
         "the committed runner width of ", h as String,
         " is UNRESOLVED, not zero: its session reservation is unestablished, so the memory envelope has no subtraction to perform and no width is derivable for it. Cause on file at gunbc.session_reservation_policy: ",
+        c as String,
+      ], "")
+    WidthMemoryEnvelopeUnestablished { host: h, cause: c } =>
+      join([
+        "the committed runner width of ", h as String,
+        " is UNRESOLVED, not zero: its runner memory envelope is unestablished, so the memory axis has no capacity to divide and states no width. Cause: ",
         c as String,
       ], "")
     WidthSlotShapeInadmissible { reason: r } =>
@@ -847,32 +874,43 @@ fn committed_width_with_serving(f: HostWidthFacts, serving: Optional<ByteSize>, 
 }
 
 fn committed_width_by_envelope(f: HostWidthFacts, rows: List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
-  if host_transitional_ci_slot_count(host: f.host) > 0 && byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(envelope: byte_size(runner_memory_envelope_bytes_of(f: f)), authored_slots: f.authored_slots, transitional_count: host_transitional_ci_slot_count(host: f.host), rows: rows)) == 0 {
+  match f.cpu {
+    CpuWidthOfferAbsent { host: h } =>
+      RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: h } }
+    CpuWidthCensusAbsent { host: h } =>
+      RunnerWidthUnresolved { cause: WidthCpuCensusAbsent { host: h } }
+    CpuWidthOverCommitted { host: h, threads: t, withheld: w } =>
+      RunnerWidthUnresolved { cause: WidthCpuOverCommitted { host: h, threads: t, withheld: w } }
+    CpuWidthDerived { slots: by_cpu } =>
+      match runner_memory_envelope_of(f: f) {
+        RunnerMemoryEnvelopeUnestablished { cause: c } => memory_envelope_refusal(f: f, cause: c)
+        RunnerMemoryEnvelopeDerived { bytes: envelope } => committed_width_within_envelope(f: f, by_cpu: by_cpu, envelope: envelope, rows: rows)
+      }
+  }
+}
+
+fn committed_width_within_envelope(f: HostWidthFacts, by_cpu: Int, envelope: ByteSize, rows: List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
+  if host_transitional_ci_slot_count(host: f.host) > 0 && byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(envelope: envelope, authored_slots: f.authored_slots, transitional_count: host_transitional_ci_slot_count(host: f.host), rows: rows)) == 0 {
     RunnerWidthUnresolved {
       cause: WidthSlotShapeInadmissible {
         reason: "the host declares a transitional CI slot but its envelope leaves no remainder to grant it (the envelope cannot hold the authored charge, or the remainder after the whole fleet-width slots is zero), so the slot is refused rather than committed at MemoryMax zero" as NonEmptyStr,
       },
     }
   } else {
-    match f.cpu {
-      CpuWidthOfferAbsent { host: h } =>
-        RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: h } }
-      CpuWidthCensusAbsent { host: h } =>
-        RunnerWidthUnresolved { cause: WidthCpuCensusAbsent { host: h } }
-      CpuWidthOverCommitted { host: h, threads: t, withheld: w } =>
-        RunnerWidthUnresolved { cause: WidthCpuOverCommitted { host: h, threads: t, withheld: w } }
-      CpuWidthDerived { slots: by_cpu } =>
-        RunnerWidthDerived { slots: derived_runner_slots_of_over(f: f, by_cpu: by_cpu, rows: rows) }
-    }
+    RunnerWidthDerived { slots: derived_runner_slots_of_over(f: f, by_cpu: by_cpu, envelope: envelope, rows: rows) }
   }
 }
 
-fn derived_runner_slots_of(f: HostWidthFacts, by_cpu: Int) -> Int {
-  derived_runner_slots_of_over(f: f, by_cpu: by_cpu, rows: microvm_slot_realization_rows)
+fn derived_runner_slots_of(f: HostWidthFacts, by_cpu: Int) -> RunnerWidthResolution {
+  match runner_memory_envelope_of(f: f) {
+    RunnerMemoryEnvelopeUnestablished { cause: c } => memory_envelope_refusal(f: f, cause: c)
+    RunnerMemoryEnvelopeDerived { bytes: envelope } =>
+      RunnerWidthDerived { slots: derived_runner_slots_of_over(f: f, by_cpu: by_cpu, envelope: envelope, rows: microvm_slot_realization_rows) }
+  }
 }
 
-fn derived_runner_slots_of_over(f: HostWidthFacts, by_cpu: Int, rows: List<MicrovmSlotRealizationRow>) -> Int {
-  let by_memory_plus_transitional = memory_admitted_total_width_over(f: f, rows: rows)
+fn derived_runner_slots_of_over(f: HostWidthFacts, by_cpu: Int, envelope: ByteSize, rows: List<MicrovmSlotRealizationRow>) -> Int {
+  let by_memory_plus_transitional = memory_admitted_total_width_of_envelope_over(f: f, envelope: envelope, rows: rows)
   let by_mem_cpu = if by_cpu < by_memory_plus_transitional { by_cpu } else { by_memory_plus_transitional }
   match f.disk {
     DiskAdmitsWidth { slots: d, provenance: _ } => if d < by_mem_cpu { d } else { by_mem_cpu }
