@@ -4,7 +4,7 @@ import std.types { NonEmptyStr, String, Bool, Int, List }
 import std.disposition { Disposition, Terminal, Scaffold, SingleAuthority }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_mtcollins1 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_mtcollins1, operator_host_33d28b, operator_host_srv15 }
 import gunbc.fleet.fleet_enrollment { InteractiveSessionParticipation, hosts_enrolled_for, fleet_enrollments }
 import gunbc.fleet.fleet_shell_transport_observation {
   fleet_shell_transport_observation,
@@ -47,6 +47,14 @@ fn host_session_evidence(host: HostIdentity) -> SessionResidencyEvidence {
   } else if (host as String) == (operator_host_srv14 as String) {
     SessionsOperatorDeclaredAbsent {
       reason: "operator ruling (B3b brief, 2026-11-11): butch (srv14) is CI only — it joins the fleet as a CI runner host and carries no interactive sessions; its 2 Strata engines are charged against runner capacity, not exempted by sessions. NOT observed by the session that wrote this row: this follows from the ruling, not from a count of sessions.slice. DISSOLVES ON any session placement on srv14, which reopens this row as unobserved."
+    }
+  } else if (host as String) == (operator_host_33d28b as String) {
+    SessionsOperatorDeclaredAbsent {
+      reason: "operator ruling 2026-12-16 (gunbc.design_ruling remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16): sam is a remote build/test host only, and a host that answers other sessions' remote builds must not host agent sessions, so no interactive session is placed on it. The one read-only probe of 2026-12-16 found no docker, no sessions.slice and no account but ubuntu, which agrees, but this row follows from the ruling and not from a census. DISSOLVES ON any session placement on sam, which would break the ruling and reopen this row as unobserved."
+    }
+  } else if (host as String) == (operator_host_srv15 as String) {
+    SessionsOperatorDeclaredAbsent {
+      reason: "operator ruling 2026-12-16 (gunbc.design_ruling remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16): bobo is taken as a remote build host now, reversing for now its sessions-only ruling of the same day, and a host that answers other sessions' remote builds must not host agent sessions, so no interactive session is placed on it while it serves. The one read-only probe of 2026-12-16 found no docker, no sessions.slice and no account but ubuntu, which agrees, but this row follows from the ruling and not from a census. DISSOLVES ON bobo leaving the remote-build roster or any session placement on bobo, which reopens this row as unobserved."
     }
   } else {
     SessionsUnobserved {

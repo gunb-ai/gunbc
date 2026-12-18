@@ -1,13 +1,18 @@
 module gunbc.planning.piece.refusals_are_not_erased_into_answers
 
-import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, changes, owed_tests, NewModule, new_module }
+
+data refusals_not_erased_into_answers_witness_module: NewModule = new_module(path: "test.claim.refusals_not_erased_into_answers_witness")
 
 data refusals_are_not_erased_into_answers: Piece = Piece {
   id: pid(s: "refusals-are-not-erased-into-answers"),
+  identity: minted(s: "rn_RIC7KJVGYEL3OSNZQP7L44UGHM"),
+  owner: CompilerGuaranteeOwner,
   name: "A computed refusal reaching a fallback arm stays a typed, located refusal",
-  produces: [changes(module_path: "v1.compiler.coercion", decl_name: "coerce_primitive_type"), creates(module_path: "test.claim.refusals_not_erased_into_answers_witness")],
+  produces: [changes(module_path: "v1.compiler.coercion", decl_name: "coerce_primitive_type"), creates(module_path: refusals_not_erased_into_answers_witness_module)],
+  delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.refusals_not_erased_into_answers_witness"),
+    owed_tests(module_path: refusals_not_erased_into_answers_witness_module),
   ],
 }

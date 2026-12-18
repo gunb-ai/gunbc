@@ -1,12 +1,17 @@
 module gunbc.planning.piece.nonempty_str_becomes_a_checked_nominal
 
-import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, NominalTypingOwner, creates, changes, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.derived_type_argument_inhabitance_root { derived_type_argument_inhabitance_root }
+
+data nonempty_str_checked_constructor_witness_module: NewModule = new_module(path: "test.claim.nonempty_str_checked_constructor_witness")
 
 data nonempty_str_becomes_a_checked_nominal: Piece = Piece {
   id: pid(s: "nonempty-str-becomes-a-checked-nominal"),
+  identity: minted(s: "rn_KUYADI8UNNQF12O7TCOWBFG3L0"),
+  owner: NominalTypingOwner,
   name: "NonEmptyStr is reached only through a checked constructor or carried evidence",
-  produces: [creates(module_path: "test.claim.nonempty_str_checked_constructor_witness"), changes(module_path: "std.types", decl_name: "NonEmptyStr")],
+  produces: [creates(module_path: nonempty_str_checked_constructor_witness_module), changes(module_path: "std.types", decl_name: "NonEmptyStr")],
+  delivers: [],
   needs: [derived_type_argument_inhabitance_root.id],
-  checks: [owed_tests(module_path: "test.claim.nonempty_str_checked_constructor_witness")],
+  checks: [owed_tests(module_path: nonempty_str_checked_constructor_witness_module)],
 }

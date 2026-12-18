@@ -1,0 +1,275 @@
+module gunbc.compute.remote_build_placement
+
+import std.types { Bool, Int, List, NonEmptyStr, String }
+import std.optional { Present, Absent }
+import std.nat { Nat, nat_saturating_sub, nat_to_decimal_string }
+import std.integer { nat_to_int }
+import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
+import std.retry_law { retry_no_hint }
+import std.pareto { ParetoEntry, SelectionAxis, HigherIsBetter, LowerIsBetter, axis_point_reading }
+import std.decision {
+  ChoiceDomain, ConstraintSatisfied, CausalModelEstablished, ContextParameter,
+  DecisionAssessment, DecisionConstraint, DecisionRegion, DecisionSubject, DecisionVariable,
+  HardConstraint, NonMoneyConstraint, ObjectiveMeasure, ObjectiveTerm, ParameterBound,
+  PhysicalModelEstablished, RelationOtherwiseEstablished, VariesAlong, VendorDocumentedCoupling,
+  SelectionPolicy, UniqueSurvivorRequired, UniqueSurvivorElsePrefer,
+  RealizationSelectionResult, SelectedWithin, CandidateFieldUnestablished, NoFeasibleRealization,
+  SelectionNeedsEvidence, SelectionNeedsPolicy, RealizationSelectionRefused,
+  selection_evidence_need_cause, select_realization,
+}
+import extdeps.external_authority { CitedToAuthority }
+import extdeps.linux.cgroup_v2 { extdeps_external_authority_anchor }
+import gunbc.compute.remote_build_wire {
+  RemoteBuildSeatReading, SeatReadingRead, SeatReadingAbsent, SeatReadingMalformed,
+  remote_build_probe_seat_reading, remote_build_seat_reading_line, remote_build_seat_reading_word,
+  remote_build_split_answer, remote_build_probe_accepts_raw_payload,
+}
+import gunbc.compute.remote_build {
+  RemoteBuildCandidate, RemoteBuildAttempt, RemoteBuildHostAnswer, HostCapacityFull, HostCannotServe,
+  RemoteBuildStep, RemoteBuildNoHostAvailable, remote_build_next_step, remote_build_answer_moves_on,
+  remote_build_probe_from_exit, remote_build_probe_answer,
+}
+
+type RemoteBuildReadyHost {
+  candidate: RemoteBuildCandidate
+  reading: RemoteBuildSeatReading
+}
+
+type RemoteBuildSurveyed
+  = SurveyedReady { ready: RemoteBuildReadyHost }
+  | SurveyedAnswered { attempt: RemoteBuildAttempt }
+
+fn remote_build_survey_probe(candidate: RemoteBuildCandidate, exit_code: Int, stdout: String, stderr: String) -> RemoteBuildSurveyed {
+  match remote_build_probe_answer(p: remote_build_probe_from_exit(exit_code: exit_code, stdout: stdout, stderr: stderr)) {
+    Present { value: moved_on } => SurveyedAnswered { attempt: RemoteBuildAttempt { host: candidate.host, answer: moved_on } }
+    Absent => {
+      let body = remote_build_split_answer(stdout: stdout).body
+      if !remote_build_probe_accepts_raw_payload(body: body) {
+        remote_build_survey_cannot_serve(candidate: candidate, detail: "the ready probe does not advertise the raw byte envelope, the only one a serving host accepts")
+      } else {
+        match remote_build_probe_seat_reading(body: body) {
+          SeatReadingRead { reading } => SurveyedReady { ready: RemoteBuildReadyHost { candidate: candidate, reading: reading } }
+          SeatReadingAbsent => remote_build_survey_cannot_serve(candidate: candidate, detail: join(["the ready probe carries no '", remote_build_seat_reading_word as String, " <held> <seats>' line, so the host's own seat reading is unread and placement cannot weigh it"], ""))
+          SeatReadingMalformed { detail } => remote_build_survey_cannot_serve(candidate: candidate, detail: concat("the ready probe's seat reading is unreadable: ", detail))
+        }
+      }
+    }
+  }
+}
+
+fn remote_build_survey_cannot_serve(candidate: RemoteBuildCandidate, detail: String) -> RemoteBuildSurveyed {
+  SurveyedAnswered { attempt: RemoteBuildAttempt { host: candidate.host, answer: HostCannotServe { detail: detail } } }
+}
+
+fn remote_build_survey(
+  candidates: List<RemoteBuildCandidate>,
+  refuse: fn(RemoteBuildCandidate) -> RemoteBuildHostAnswer?,
+  probe: fn(RemoteBuildCandidate) -> RemoteBuildSurveyed,
+) -> List<RemoteBuildSurveyed> {
+  candidates |> map(c => match refuse(c) {
+    Present { value: refused } => SurveyedAnswered { attempt: RemoteBuildAttempt { host: c.host, answer: refused } }
+    Absent => probe(c)
+  })
+}
+
+data remote_build_placement_module: String = "gunbc.compute.remote_build_placement"
+
+fn remote_build_placement_ref(name: String) -> DeclarationRef {
+  decl_ref(module_path: remote_build_placement_module, decl_name: name)
+}
+
+data remote_build_placement_subject: DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_subject")
+data remote_build_placement_host_variable: DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_host_variable")
+data remote_build_placement_contention_term: DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_contention_term")
+data remote_build_placement_objective: DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_objective")
+data remote_build_placement_region: DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_region")
+data remote_build_placement_choice_domain: DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_choice_domain")
+data remote_build_placement_readings_parameter: DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_readings_parameter")
+data remote_build_placement_free_seat: DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_free_seat")
+data remote_build_placement_unique_policy: DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_unique_policy")
+data remote_build_placement_least_held_policy: DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_least_held_policy")
+
+data remote_build_placement_constraint_authority: DeclarationRef = decl_ref(module_path: "gunbc.compute.remote_build_serve_front_door", decl_name: "remote_build_door_admission_reading")
+
+data ax_remote_build_free_seats: DeclarationRef = remote_build_placement_ref(name: "ax_remote_build_free_seats")
+data ax_remote_build_held_seats: DeclarationRef = remote_build_placement_ref(name: "ax_remote_build_held_seats")
+
+data remote_build_placement_axes: List<SelectionAxis> = [
+  SelectionAxis { identity: ax_remote_build_free_seats, goal: HigherIsBetter },
+  SelectionAxis { identity: ax_remote_build_held_seats, goal: LowerIsBetter },
+]
+
+data remote_build_placement_seat_micro: Int = 1000000
+
+data remote_build_placement_constraints: List<HardConstraint> = [
+  HardConstraint { identity: remote_build_placement_free_seat, axis: ax_remote_build_free_seats, bound_micro: remote_build_placement_seat_micro, denomination: NonMoneyConstraint },
+]
+
+fn remote_build_free_seats(reading: RemoteBuildSeatReading) -> Nat {
+  nat_saturating_sub(a: reading.seats, b: reading.held)
+}
+
+fn remote_build_placement_host_identity(candidate: RemoteBuildCandidate) -> DeclarationRef {
+  remote_build_placement_ref(name: concat("host-", candidate.host as String))
+}
+
+fn remote_build_ready_reading_text(ready: RemoteBuildReadyHost) -> String {
+  join([ready.candidate.host as String, " ", remote_build_seat_reading_line(reading: ready.reading)], "")
+}
+
+fn remote_build_placement_entry(ready: RemoteBuildReadyHost) -> ParetoEntry {
+  ParetoEntry {
+    identity: remote_build_placement_host_identity(candidate: ready.candidate),
+    display_label: join([ready.candidate.host as String, " (", nat_to_decimal_string(value: ready.reading.held), " of ", nat_to_decimal_string(value: ready.reading.seats), " seats held)"], "") as NonEmptyStr,
+    readings: [
+      axis_point_reading(axis: ax_remote_build_free_seats, point_micro: nat_to_int(n: remote_build_free_seats(reading: ready.reading)) * remote_build_placement_seat_micro),
+      axis_point_reading(axis: ax_remote_build_held_seats, point_micro: nat_to_int(n: ready.reading.held) * remote_build_placement_seat_micro),
+    ],
+    missing_inputs: [],
+  }
+}
+
+fn remote_build_placement_assessment(ready: List<RemoteBuildReadyHost>) -> DecisionAssessment {
+  DecisionAssessment {
+    subject: DecisionSubject {
+      identity: remote_build_placement_subject,
+      question: "which admitted remote-build host takes this request, judged on each host's own seat reading" as NonEmptyStr,
+      parameters: [ContextParameter { identity: remote_build_placement_readings_parameter }],
+      constraints: [DecisionConstraint { identity: remote_build_placement_free_seat }],
+      objective: ObjectiveMeasure {
+        identity: remote_build_placement_objective,
+        goal: LowerIsBetter,
+        terms: [ObjectiveTerm { identity: remote_build_placement_contention_term, ground: CitedToAuthority { authority: extdeps_external_authority_anchor } }],
+      },
+      choice_domain: ChoiceDomain { identity: remote_build_placement_choice_domain, variables: [DecisionVariable { identity: remote_build_placement_host_variable }] },
+    },
+    sensitivities: [
+      VariesAlong {
+        term: remote_build_placement_contention_term,
+        variable: remote_build_placement_host_variable,
+        region: DecisionRegion { identity: remote_build_placement_region },
+        relation: RelationOtherwiseEstablished { note: "a request shares its host with the children already holding that host's seats, and cgroup v2 divides the CPU among active groups by weight, so the host with fewer seats held is the less contended one" as NonEmptyStr },
+        coupling: CitedToAuthority { authority: extdeps_external_authority_anchor },
+      },
+    ],
+    constraints: [
+      ConstraintSatisfied { constraint: remote_build_placement_free_seat, evidence: "a free seat is the door's own admission rule, applied to every host's probe reading before dominance" as NonEmptyStr },
+    ],
+    parameters: [
+      ParameterBound { parameter: remote_build_placement_readings_parameter, evidence: join(["the seat readings the hosts answered their probes with: ", join(ready |> map(r => remote_build_ready_reading_text(ready: r)), "; ")], "") as NonEmptyStr },
+    ],
+    selected_candidate: Absent,
+    term_drops: [],
+    physical_model: PhysicalModelEstablished { terms: [remote_build_placement_contention_term] },
+    causal_model: CausalModelEstablished {
+      couplings: [VendorDocumentedCoupling { authority: extdeps_external_authority_anchor, term: remote_build_placement_contention_term, variable: remote_build_placement_host_variable, subject: remote_build_placement_subject }],
+    },
+  }
+}
+
+fn remote_build_select_host(ready: List<RemoteBuildReadyHost>, policy: SelectionPolicy) -> RealizationSelectionResult<ParetoEntry> {
+  select_realization(
+    assessment: remote_build_placement_assessment(ready: ready),
+    candidate_field_identity: remote_build_placement_ref(name: concat("field-", join(ready |> map(r => r.candidate.host as String), "+"))),
+    field: ready |> map(r => remote_build_placement_entry(ready: r)),
+    axes: remote_build_placement_axes,
+    constraints: remote_build_placement_constraints,
+    constraint_authority: remote_build_placement_constraint_authority,
+    policy: policy,
+    evidence_snapshot: remote_build_placement_ref(name: concat("readings-", join(ready |> map(r => remote_build_ready_reading_text(ready: r)), "+"))),
+  )
+}
+
+fn remote_build_least_held_survivor(ready: List<RemoteBuildReadyHost>, survivors: List<DeclarationRef>) -> RemoteBuildReadyHost? {
+  let field = ready |> filter(r => survivors |> any(s => declaration_ref_eq(a: s, b: remote_build_placement_host_identity(candidate: r.candidate))))
+  match field |> first {
+    Absent => none
+    Present { value: head } => Present { value: fold(field, init: head, f: fn(best, r) { if r.reading.held < best.reading.held { r } else { best } }) }
+  }
+}
+
+fn remote_build_placement_pick(ready: List<RemoteBuildReadyHost>) -> RealizationSelectionResult<ParetoEntry> {
+  match remote_build_select_host(ready: ready, policy: UniqueSurvivorRequired { identity: remote_build_placement_unique_policy }) {
+    SelectionNeedsPolicy { survivors } =>
+      match remote_build_least_held_survivor(ready: ready, survivors: survivors) {
+        Absent => SelectionNeedsPolicy { survivors: survivors }
+        Present { value: least } =>
+          remote_build_select_host(ready: ready, policy: UniqueSurvivorElsePrefer { identity: remote_build_placement_least_held_policy, preferred: remote_build_placement_host_identity(candidate: least.candidate) })
+      }
+    settled => settled
+  }
+}
+
+fn remote_build_placement_refusal_text(result: RealizationSelectionResult<ParetoEntry>) -> String {
+  match result {
+    SelectedWithin { candidate: _, receipt: _ } => "the selection named a host that is not in its field"
+    CandidateFieldUnestablished { causes } => concat("the candidate field is not established: ", join(causes |> map(c => c as String), "; "))
+    NoFeasibleRealization { causes, scope: _ } => concat("no host has a free seat: ", join(causes |> map(c => c as String), "; "))
+    SelectionNeedsEvidence { needs } => concat("the selection needs evidence: ", join(needs |> map(n => selection_evidence_need_cause(n: n) as String), "; "))
+    SelectionNeedsPolicy { survivors } => join(["the selection left ", to_string(value: count(survivors)), " survivors and no policy chose among them"], "")
+    RealizationSelectionRefused { defects } => concat("the selection refused: ", join(defects |> map(d => d as String), "; "))
+  }
+}
+
+type RemoteBuildPlacementOrder {
+  order: List<RemoteBuildCandidate>
+  set_aside: List<RemoteBuildAttempt>
+}
+
+type RemoteBuildPlacementRound {
+  remaining: List<RemoteBuildReadyHost>
+  order: List<RemoteBuildCandidate>
+  set_aside: List<RemoteBuildAttempt>
+}
+
+fn remote_build_placement_set_aside(acc: RemoteBuildPlacementRound, answer: fn(RemoteBuildReadyHost) -> RemoteBuildHostAnswer) -> RemoteBuildPlacementRound {
+  RemoteBuildPlacementRound {
+    remaining: [],
+    order: acc.order,
+    set_aside: concat(acc.set_aside, acc.remaining |> map(r => RemoteBuildAttempt { host: r.candidate.host, answer: answer(r) })),
+  }
+}
+
+fn remote_build_placement_round(acc: RemoteBuildPlacementRound) -> RemoteBuildPlacementRound {
+  match acc.remaining |> first {
+    Absent => acc
+    Present { value: _ } => {
+      let picked = remote_build_placement_pick(ready: acc.remaining)
+      match picked {
+        SelectedWithin { candidate: entry, receipt: _ } =>
+          match acc.remaining |> filter(r => declaration_ref_eq(a: remote_build_placement_host_identity(candidate: r.candidate), b: entry.identity)) |> first {
+            Present { value: chosen } => RemoteBuildPlacementRound {
+              remaining: acc.remaining |> filter(r => !declaration_ref_eq(a: remote_build_placement_host_identity(candidate: r.candidate), b: entry.identity)),
+              order: concat(acc.order, [chosen.candidate]),
+              set_aside: acc.set_aside,
+            }
+            Absent => remote_build_placement_set_aside(acc: acc, answer: _ => HostCannotServe { detail: concat("remote-build placement: ", remote_build_placement_refusal_text(result: picked)) })
+          }
+        NoFeasibleRealization { causes: _, scope: _ } =>
+          remote_build_placement_set_aside(acc: acc, answer: r => HostCapacityFull { detail: concat("the probe answered ready with no free seat: ", remote_build_seat_reading_line(reading: r.reading)), retry: retry_no_hint() })
+        _ => remote_build_placement_set_aside(acc: acc, answer: _ => HostCannotServe { detail: concat("remote-build placement: ", remote_build_placement_refusal_text(result: picked)) })
+      }
+    }
+  }
+}
+
+fn remote_build_placement_order(surveyed: List<RemoteBuildSurveyed>) -> RemoteBuildPlacementOrder {
+  let ready = surveyed |> flat_map(s => match s { SurveyedReady { ready } => [ready]  SurveyedAnswered { attempt: _ } => [] })
+  let answered = surveyed |> flat_map(s => match s { SurveyedAnswered { attempt } => [attempt]  SurveyedReady { ready: _ } => [] })
+  let ranked = fold(ready, init: RemoteBuildPlacementRound { remaining: ready, order: [], set_aside: [] }, f: fn(acc, round) { remote_build_placement_round(acc: acc) })
+  RemoteBuildPlacementOrder { order: ranked.order, set_aside: concat(answered, ranked.set_aside) }
+}
+
+fn remote_build_placed_step(placement: RemoteBuildPlacementOrder, sends: List<RemoteBuildAttempt>) -> RemoteBuildStep {
+  match remote_build_next_step(candidates: placement.order, attempts: sends) {
+    RemoteBuildNoHostAvailable { attempts } => RemoteBuildNoHostAvailable { attempts: concat(placement.set_aside, attempts) }
+    other => other
+  }
+}
+
+fn remote_build_placed_passed(placement: RemoteBuildPlacementOrder, sends: List<RemoteBuildAttempt>) -> List<RemoteBuildAttempt> {
+  match remote_build_placed_step(placement: placement, sends: sends) {
+    RemoteBuildNoHostAvailable { attempts: _ } => []
+    _ => concat(placement.set_aside, sends |> filter(a => remote_build_answer_moves_on(a: a.answer)))
+  }
+}

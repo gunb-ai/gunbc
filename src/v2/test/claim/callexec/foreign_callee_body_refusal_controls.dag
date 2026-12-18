@@ -1,6 +1,7 @@
 module v2.test.claim.callexec.foreign_callee_body_refusal_controls
 
 import std.algebra { Cons, Empty, PartialFunction }
+import v2.compiler.inferred_tree { DerivedGrounding, InferredFacts, InferredTree }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceId, OccurrenceMinted }
 import std.process { ExitFailure, ExitSuccess, ProcessExit }
@@ -52,7 +53,7 @@ import v2.std.node {
 }
 import v2.std.qualified_name { QualifiedName, declaration_reference_node, qualified_name_last_segment }
 import v2.std.runtime { RuntimePrimitive, RuntimeValue }
-import v2.std.cardinality { RankingComponent, TerminationProof }
+import v2.std.cardinality { RankingComponent }
 import v2.std.witness { Holds, StructuralPropertyWitness }
 import v2.test.lens_common.infer_fixture {
   ClaimParam,
@@ -143,9 +144,9 @@ fn fc_facts_for(node: Node, reference: Node, declaration: Node) -> InferredFacts
       }
     },
     descent: Holds {
-      value: TerminationProof {
+      value: v2.std.cardinality.LexicographicDescent {
         non_increasing: [],
-        strict: RankingComponent { measured: ^fc_rank }
+        strictly_decreasing: RankingComponent { measured: ^fc_rank }
       }
     },
     denotation: if node_same_occurrence(a: node, b: reference) {
