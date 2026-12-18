@@ -198,18 +198,15 @@ fn krp_row_matches(expectation: KrpExpectation, rows: List<DeclFact>) -> Bool {
         && projection_named_child_is_unique_at(node: row.node, label: "parent_type")
         && projection_named_child_is_unique_at(node: row.node, label: expectation.field_a)
         && projection_named_child_is_unique_at(node: row.node, label: expectation.field_b)
-        && krp_lexeme_is_literal_field_value(
-          o: projection_unique_child_atom_lexeme(node: row.node, label: expectation.field_a)
+        && krp_is(
+          o: projection_unique_child_atom_lexeme(node: row.node, label: expectation.field_a),
+          want: "NotVariantValueProjection"
         )
-        && krp_lexeme_is_literal_field_value(
-          o: projection_unique_child_atom_lexeme(node: row.node, label: expectation.field_b)
+        && krp_is(
+          o: projection_unique_child_atom_lexeme(node: row.node, label: expectation.field_b),
+          want: "NotVariantValueProjection"
         )
   }
-}
-
-fn krp_lexeme_is_literal_field_value(o: Optional<String>) -> Bool {
-  krp_is(o: o, want: "NotVariantValueProjection")
-    || krp_is(o: o, want: "VariantValueResolutionMissingProjection")
 }
 
 
