@@ -66,6 +66,20 @@ fn sh_ok(script: String, arg: String) -> Bool {
   }
 }
 
+fn sh_positional2_script(script: String, first: String, second: String) -> String {
+  concat(concat("set -- '", concat(first, "' '")), concat(concat(second, "'; "), script))
+}
+
+fn sh2_ok(script: String, first: String, second: String) -> Bool {
+  match run_shell_command_capture(
+    command: posix_sh_program_command(script: sh_positional2_script(script: script, first: first, second: second)),
+    transport: LocalExec,
+  ) {
+    ProcessRefused { exit_code: _, stderr: _ } => false
+    _ => true
+  }
+}
+
 fn sh_text(script: String, arg: String) -> String {
   match run_shell_command_capture(
     command: posix_sh_program_command(script: sh_positional_script(script: script, arg: arg)),
@@ -85,7 +99,7 @@ fn readlink_of(path: String) -> String {
 }
 
 fn ln_force(target: String, link: String) -> Bool {
-  sh_ok(script: "mkdir -p \"$(dirname \"$2\")\" && ln -sfn \"$1\" \"$2\"", arg: join([target, "|", link], ""))
+  sh2_ok(script: "mkdir -p \"$(dirname \"$2\")\" && ln -sfn \"$1\" \"$2\"", first: target, second: link)
 }
 
 fn sibling_read(serve_binary: String) -> ReleaseTreeReceiptRead {
@@ -102,7 +116,7 @@ fn minted_body(revision: String, digest: String) -> String {
 }
 
 fn make_executable(path: String) -> Bool {
-  sh_ok(script: "printf '#!/bin/sh\\necho %s\\n' \"$1\" > \"$1\" && chmod +x \"$1\"", arg: path)
+  sh_ok(script: "mkdir -p \"$(dirname \"$1\")\" && printf '#!/bin/sh\\necho %s\\n' \"$1\" > \"$1\" && chmod +x \"$1\"", arg: path)
 }
 
 fn isolated_instance(root: String) -> HostDashboardInstance {
