@@ -144,6 +144,10 @@ fn tur_facts_all_underived(n: Node) -> Optional<InferredFacts> {
   Present { value: tur_underived_facts(n: n) }
 }
 
+fn tur_facts_all_derived(n: Node) -> Optional<InferredFacts> {
+  Present { value: tur_derived_facts(n: n) }
+}
+
 fn tur_facts_underived_specimen_else_derived(n: Node) -> Optional<InferredFacts> {
   if tur_is_specimen(n: n) {
     Present { value: tur_underived_facts(n: n) }
@@ -413,6 +417,19 @@ test fn translate_accepts_derived_corpus_module_holds() -> Bool {
 }
 
 test fn translate_accepts_derived_contract_payload_holds() -> Bool {
+  match tur_bodied_arrow_contract_root() {
+    Accepted { value: root, diagnostics: _ } =>
+      cpa_accepted(
+        o: cpa_grounded_from(
+          root: root,
+          facts: PartialFunction { lookup: tur_facts_all_derived }
+        )
+      )
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn translate_admits_an_underived_payload_behind_a_core_edge_holds() -> Bool {
   match tur_bodied_arrow_contract_root() {
     Accepted { value: root, diagnostics: _ } =>
       cpa_accepted(

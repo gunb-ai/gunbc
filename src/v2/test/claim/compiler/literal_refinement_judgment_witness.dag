@@ -11,9 +11,14 @@ import v2.compiler.checked_program {
   checked_program_discharge,
   discharge_complete_obligations
 }
+import v2.compiler.infer { infer }
+import v2.compiler.inferred_tree { ObligatedInferredTree }
+import v2.compiler.refinement_discharge { discharge_refinement_obligations }
+import v2.test.claim.checked_program_admission { cpa_grounded_from }
 import v2.test.lens_common.checked_program_fixture {
   ClaimSourceFixture,
   claim_checked_program,
+  claim_resolved,
   claim_source_fixture
 }
 
@@ -139,6 +144,40 @@ test fn lrj_violated_predicate_refuses_at_record_field_holds() -> Bool {
       )
     )
   ) == ^refinement_predicate_violated
+}
+
+fn lrj_dropping_the_obligations_admits(source: String, unit: Symbol, subject: Symbol) -> Bool {
+  match claim_resolved(fixture: lrj_fixture(source: source, unit: unit, subject: subject)) {
+    Accepted { value: resolved, diagnostics: _ } =>
+      match infer(tree: resolved) {
+        Accepted { value: obligated, diagnostics: _ } =>
+          match cpa_grounded_from(root: obligated.root, facts: obligated.facts) {
+            Accepted { value: grounded, diagnostics: _ } =>
+              match discharge_refinement_obligations(
+                t: ObligatedInferredTree {
+                  root: obligated.root,
+                  facts: obligated.facts,
+                  obligations: Empty
+                },
+                grounded: grounded
+              ) {
+                Accepted { value: _, diagnostics: _ } => true
+                _ => false
+              }
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn lrj_dropping_the_obligations_flips_the_violation_to_admitted_holds() -> Bool {
+  lrj_dropping_the_obligations_admits(
+    source: lrj_violated_source,
+    unit: ^lrj_violated_cu,
+    subject: ^lrj_arg
+  )
 }
 
 test fn lrj_non_literal_into_refinement_still_refuses_holds() -> Bool {
