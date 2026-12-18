@@ -7,6 +7,9 @@ import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   inline_fixture_module,
   row_with_emitted_text,
+  row_completed_emission,
+  row_refused_named,
+  expected_blocking_diagnostic,
   single_module_fixture
 }
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -21,11 +24,11 @@ data green_renamed_binding_caller_source: String = "module probe_resource_rename
 
 data green_no_requirement_source: String = "module probe_resource_no_requirement\nimport std.types { String }\nfn plain_reads(path: String) -> String {\n  path\n}\nfn plain(path: String) -> String {\n  plain_reads(path: path)\n}\n"
 
-test data a_plain_callers_emitted_call_is_a_located_refusal_not_the_callees_spelling: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(red_plain_caller_source)), "src/probe_resource_plain_caller.rs", ["compile_error!(", "requires resource fs that the calling declaration does not establish"], ["&fs)"])
+test data a_plain_callers_call_is_a_located_inference_refusal_not_the_callees_spelling: CompileFixtureRow =
+  row_refused_named(single_module_fixture(inline_fixture_module(red_plain_caller_source)), "src/probe_resource_plain_caller.rs", [expected_blocking_diagnostic(class: "CallerDoesNotEstablishCalleeResource", subject: "reads")])
 
-test data a_wrong_resource_callers_emitted_call_is_a_located_refusal_by_declaration_identity: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(red_wrong_resource_caller_source)), "src/probe_resource_wrong_caller.rs", ["compile_error!(", "requires resource fs that the calling declaration does not establish"], ["&fs)"])
+test data a_wrong_resource_callers_call_is_a_located_inference_refusal_by_declaration_identity: CompileFixtureRow =
+  row_refused_named(single_module_fixture(inline_fixture_module(red_wrong_resource_caller_source)), "src/probe_resource_wrong_caller.rs", [expected_blocking_diagnostic(class: "CallerDoesNotEstablishCalleeResource", subject: "reads")])
 
 test data the_emitted_call_passes_the_callers_binding_not_the_callees_spelling: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module(green_renamed_binding_caller_source)), "src/probe_resource_renamed_caller.rs", ["reads(path.clone(), &filesystem).await?", "filesystem: &Filesystem"], ["&fs)", "compile_error!("])
@@ -44,4 +47,16 @@ test data a_bare_caller_passes_its_binding_to_a_bare_callee: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module(green_bare_callee_bare_caller_source)), "src/probe_resource_bare_bare.rs", ["reads(path.clone(), &fs).await?"], ["compile_error!("])
 
 test data a_caller_of_a_different_resource_still_refuses_a_qualified_callee: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(red_qualified_callee_other_bare_resource_source)), "src/probe_resource_spelling_fork_wrong.rs", ["compile_error!(", "requires resource fs that the calling declaration does not establish"], ["&fs)"])
+  row_refused_named(single_module_fixture(inline_fixture_module(red_qualified_callee_other_bare_resource_source)), "src/probe_resource_spelling_fork_wrong.rs", [expected_blocking_diagnostic(class: "CallerDoesNotEstablishCalleeResource", subject: "reads")])
+
+test data the_renamed_binding_caller_builds: CompileFixtureRow =
+  row_completed_emission(single_module_fixture(inline_fixture_module(green_renamed_binding_caller_source)))
+
+test data the_no_requirement_caller_builds: CompileFixtureRow =
+  row_completed_emission(single_module_fixture(inline_fixture_module(green_no_requirement_source)))
+
+test data the_qualified_callee_bare_caller_builds: CompileFixtureRow =
+  row_completed_emission(single_module_fixture(inline_fixture_module(green_qualified_callee_bare_caller_source)))
+
+test data the_bare_callee_bare_caller_builds: CompileFixtureRow =
+  row_completed_emission(single_module_fixture(inline_fixture_module(green_bare_callee_bare_caller_source)))

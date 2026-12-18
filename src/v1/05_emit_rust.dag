@@ -2,6 +2,7 @@ module v1.compiler.emit_rust
 
 import v1.compiler.infer_emit_info { CallForwardingPairing, CallForwardingSite, FnCallForwarding, declaring_span_key, type_decl_identity, type_decl_occurrence_binding, type_decl_resolution_at_identity }
 import v1.std.core { expr_literal_string_optional, item_generic_param_names }
+import v1.std.core { CallerPosition, FunctionBody, Synthetic }
 import v1.compiler.infer_types { is_leaf_type }
 import v1.compiler.emit { render_target_name }
 import v1.compiler.rest_cause_text { rest_body_read_refused_cause_text, rest_body_uninhabited_declared_phrase, rest_body_uninhabited_located_withheld, rest_declared_cause_text }
@@ -9816,7 +9817,7 @@ fn emit_func_def(
   }
   let params_str = emit_func_params(params: params, uses: uses, service_names: service_names, shared_types: shared_types, source_indices: scope.type_env.source_indices, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
   let ret_str = emit_func_inferred(inferred: inferred, shared_types: shared_types, source_indices: scope.type_env.source_indices, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
-  let body_scope = build_params_scope(scope: with(scope, { caller_decl_name: name }), params: params)
+  let body_scope = build_params_scope(scope: with(scope, { caller_position: FunctionBody { name: name } }), params: params)
   let si = scope.type_env.source_indices
   let body_scope = fold(uses, init: body_scope, f: (s, u) =>
     extend_scope(scope: s, name: resource_use_name_at(n: u, source_indices: si), resolved: resource_use_resource(n: u), provenance: SubValueUnknown)
@@ -12673,12 +12674,12 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
       let has_effects = item_is_effectful_callee(info: info)
       if has_effects {
         let established = caller_resource_requirements(scope: scope)
-        let resource_args = info.resource_requirements |> map(rr =>
-          match established_resource_binding(scope: scope, required: rr, established: established) {
-            Present { value: binding_name } => concat("&", emit_ident(name: binding_name, target: Rust))
-            Absent => emit_rust_compile_error_expr(message: concat("call to ", func, " requires resource ", rr.binding_name, " that the calling declaration does not establish"))
-          }
-        )
+        let resource_args =
+          info.resource_requirements |> map(rr =>
+            match established_resource_binding(scope: scope, required: rr, established: established) {
+              Present { value: binding_name } => concat("&", emit_ident(name: binding_name, target: Rust))
+              Absent => ""
+            }) |> filter(s => s != "")
         let service_args = info.service_names |> map(sn => service_var_name(service_name: sn))
         concat(resource_args, service_args)
       } else { [] }
@@ -17110,7 +17111,7 @@ fn shell_argv_emit_scope(env: TypeEnv, registry: Map<String, ItemInfo>) -> Infer
     service_registry: empty.service_registry,
     item_registry: registry,
     lambda_param_provenance: empty.lambda_param_provenance,
-    caller_decl_name: empty.caller_decl_name,
+    caller_position: empty.caller_position,
     in_flight_lambda_param_names: empty.in_flight_lambda_param_names,
     enclosing_declared_type_param_names: empty.enclosing_declared_type_param_names
   }

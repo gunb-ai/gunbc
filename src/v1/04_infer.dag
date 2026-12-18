@@ -71,7 +71,7 @@ import v1.std.core { leaf_node_with_span, make_pattern_binder_declaration_node, 
   ErrorNode, make_error_node, is_error_diagnostic, is_interpreter_blocking_diagnostic, diagnostic_to_span,
   AlgebraApplicationEvidenceUnavailable,
   FrontierOccurrenceKey, diagnostic_frontier_occurrence_key,
-  InternalError, TypeMismatch, UnresolvedType, UnresolvedQualifiedReference, TypeParameterInValuePosition, TextRepresentationUnidentifiedAtBoundary, VariantCollision, SoleConstructorViolation, OptionalCastNotEliminated, BareNoneNotAdmittedByFieldType, ConstructorCallAdmissionRefused, UnresolvedType, FieldNotFound, MethodNotFound, MethodExistenceUndecided, MethodExistenceFrontierAdmitted, ReceiverTypeUnestablished, FrontierOccurrenceBudgetExceeded, MissingField, AmbiguousReference, ServiceConfigReferenceJudgmentDeferred, UnlistedVariantValueUse, TextCrossingHasNoImplicitRoute, KernelMintShapeMismatch, RefinementCastRefused,
+  InternalError, TypeMismatch, UnresolvedType, UnresolvedQualifiedReference, TypeParameterInValuePosition, TextRepresentationUnidentifiedAtBoundary, VariantCollision, SoleConstructorViolation, OptionalCastNotEliminated, BareNoneNotAdmittedByFieldType, ConstructorCallAdmissionRefused, UnresolvedType, FieldNotFound, MethodNotFound, MethodExistenceUndecided, MethodExistenceFrontierAdmitted, ReceiverTypeUnestablished, FrontierOccurrenceBudgetExceeded, MissingField, AmbiguousReference, ServiceConfigReferenceJudgmentDeferred, UnlistedVariantValueUse, TextCrossingHasNoImplicitRoute, KernelMintShapeMismatch, RefinementCastRefused, CallerDoesNotEstablishCalleeResource, CallerPosition, FunctionBody, DataInitializer, Synthetic,
   CallArgumentNameUnknown, CallPositionalSurplus, CallPositionalDeficit, CallNamedArgOnFunctionValue, CallArgumentDuplicate,
   EqualityOnFunctionMember, EqualityMemberUnjudgeable, EqualityOnInadmissibleType, EqualityOptionalityMismatch, EqualityInstantiationBlindGenericSite, CollectionKeyReachesEqualityRoute,
   TypeArgumentArityMismatch,
@@ -318,7 +318,7 @@ type InferScope {
   service_registry: Map<String, List<OpEntry>>
   item_registry: Map<String, ItemInfo>
   lambda_param_provenance: Map<String, SubValueRelation>
-  caller_decl_name: String
+  caller_position: CallerPosition
   in_flight_lambda_param_names: List<String>
   enclosing_declared_type_param_names: List<String>
 }
@@ -1082,15 +1082,16 @@ fn decl_ref_coords_equal(a: DeclRefCoords, b: DeclRefCoords) -> Bool {
 }
 
 fn caller_decl_coords(scope: InferScope) -> DeclRefCoords? {
-  if scope.caller_decl_name == "" {
-    none
-  } else {
-    Present {
-      value: DeclRefCoords {
-        module_path: scope.module_name,
-        decl_name: scope.caller_decl_name
+  match scope.caller_position {
+    FunctionBody { name: kn } =>
+      Present {
+        value: DeclRefCoords {
+          module_path: scope.module_name,
+          decl_name: kn
+        }
       }
-    }
+    DataInitializer { name: _ } => none
+    Synthetic => none
   }
 }
 
@@ -1238,10 +1239,69 @@ fn established_resource_binding(scope: InferScope, required: ResourceRequirement
   }
 }
 
+fn caller_position_name(cp: CallerPosition) -> String {
+  match cp {
+    FunctionBody { name: kn } => kn
+    DataInitializer { name: dn } => dn
+    Synthetic => ""
+  }
+}
+
 fn caller_resource_requirements(scope: InferScope) -> List<ResourceRequirement> {
-  match map_get(scope.item_registry, callable_identity(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: scope.caller_decl_name })) {
-    Present { value: info } => info.resource_requirements
+  match scope.caller_position {
+    FunctionBody { name: kn } =>
+      match map_get(scope.item_registry, callable_identity(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: kn })) {
+        Present { value: info } => info.resource_requirements
+        Absent => []
+      }
+    DataInitializer { name: _ } => []
+    Synthetic => []
+  }
+}
+
+fn callee_item_for_outcome(outcome: CallTargetOutcome, scope: InferScope) -> ItemInfo? {
+  match outcome {
+    DeclaredCallableResolved { sig: _, declared: declared } => map_get(scope.item_registry, callable_identity(id: declared))
+    DeclaredCallableIdentityResolved { declared: declared, borrowed_declaration: _ } => map_get(scope.item_registry, callable_identity(id: declared))
+    _ => none
+  }
+}
+
+fn caller_resource_establishment_diags_for_outcome(outcome: CallTargetOutcome, scope: InferScope, span: SourceSpan) -> List<ErrorNode> {
+  match callee_item_for_outcome(outcome: outcome, scope: scope) {
     Absent => []
+    Present { value: info } =>
+      if !item_is_effectful_callee(info: info) {
+        []
+      } else {
+        let established = caller_resource_requirements(scope: scope)
+        info.resource_requirements |> filter(rr => established_resource_binding(scope: scope, required: rr, established: established) == none) |> map(rr => make_error_node(
+          diagnostic: CallerDoesNotEstablishCalleeResource {
+            callee_module_path: info.module_name,
+            callee_decl_name: info.name,
+            resource_binding_name: rr.binding_name,
+            caller_module_path: scope.module_name,
+            caller_position: scope.caller_position,
+            span: span
+          },
+          module_name: scope.module_name
+        ))
+      }
+  }
+}
+
+fn caller_resource_establishment_for_outcome(outcome: CallTargetOutcome, scope: InferScope, span: SourceSpan) -> InferResult? {
+  let diags = caller_resource_establishment_diags_for_outcome(outcome: outcome, scope: scope, span: span)
+  match diags |> first {
+    Present { value: _ } =>
+      Present { value: InferResult {
+        typed: semantic_expr_error_node(
+          message: "caller does not establish a resource its effectful callee requires",
+          span: span
+        ),
+        emissions: infer_emissions_of_diagnostics(diagnostics: diags)
+      } }
+    Absent => Absent
   }
 }
 
@@ -3340,7 +3400,7 @@ fn equality_scope_with_params(scope: InferScope, rt: Node) -> InferScope {
       service_registry: scope.service_registry
       item_registry: scope.item_registry
       lambda_param_provenance: scope.lambda_param_provenance
-      caller_decl_name: scope.caller_decl_name
+      caller_position: scope.caller_position,
       in_flight_lambda_param_names: scope.in_flight_lambda_param_names
       enclosing_declared_type_param_names: concat(scope.enclosing_declared_type_param_names, names)
     }
@@ -3643,7 +3703,7 @@ fn equality_operand_is_type_variable(n: Node, scope: InferScope) -> Bool {
 }
 
 fn equality_census_declaration(scope: InferScope) -> String {
-  concat(scope.module_name, " ", scope.caller_decl_name)
+  concat(scope.module_name, " ", caller_position_name(cp: scope.caller_position))
 }
 
 fn equality_collection_key_rows(t: Node, decl: String, scope: InferScope, fuel: Int) -> List<ErrorNode> {
@@ -7345,7 +7405,7 @@ fn build_params_scope(scope: InferScope, params: List<Node>) -> InferScope {
     module_name: scope.module_name,
     service_registry: scope.service_registry,
     item_registry: scope.item_registry,
-    caller_decl_name: scope.caller_decl_name,
+    caller_position: scope.caller_position,
     lambda_param_provenance: empty_map(),
     in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
     enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
@@ -7415,7 +7475,7 @@ fn extend_scope(scope: InferScope, name: String, resolved: Node, provenance: Sub
     module_name: scope.module_name,
     service_registry: scope.service_registry,
     item_registry: scope.item_registry,
-    caller_decl_name: scope.caller_decl_name,
+    caller_position: scope.caller_position,
     lambda_param_provenance: scope.lambda_param_provenance,
     in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
     enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
@@ -7432,7 +7492,7 @@ fn extend_scope_match_bound(scope: InferScope, name: String, resolved: Node, pro
     module_name: scope.module_name,
     service_registry: scope.service_registry,
     item_registry: scope.item_registry,
-    caller_decl_name: scope.caller_decl_name,
+    caller_position: scope.caller_position,
     lambda_param_provenance: scope.lambda_param_provenance,
     in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
     enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
@@ -7455,7 +7515,7 @@ fn extend_scope_with_params(scope: InferScope, params: List<String>) -> InferSco
     module_name: scope.module_name,
     service_registry: scope.service_registry,
     item_registry: scope.item_registry,
-    caller_decl_name: scope.caller_decl_name,
+    caller_position: scope.caller_position,
     lambda_param_provenance: scope.lambda_param_provenance,
     in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
     enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
@@ -7634,7 +7694,7 @@ fn infer_method_args_with_fold(method_name: String?, method_args: List<Node>, fo
         module_name: scope.module_name,
         service_registry: scope.service_registry,
         item_registry: scope.item_registry,
-        caller_decl_name: scope.caller_decl_name,
+        caller_position: scope.caller_position,
         lambda_param_provenance: prov_map,
         in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
         enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
@@ -7659,7 +7719,7 @@ fn infer_method_args_with_fold(method_name: String?, method_args: List<Node>, fo
           module_name: scope.module_name,
           service_registry: scope.service_registry,
           item_registry: scope.item_registry,
-          caller_decl_name: scope.caller_decl_name,
+          caller_position: scope.caller_position,
           lambda_param_provenance: nf_prov_map,
           in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
           enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
@@ -8751,6 +8811,9 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       let call_args = texpr.children
 
       let call_target = call_target_for_direct_call(scope: scope, func_name: func_name)
+      match caller_resource_establishment_for_outcome(outcome: call_target, scope: scope, span: span) {
+        Present { value: refusal } => refusal
+        Absent =>
       match call_target {
       CallableAmbiguous { candidates: ambiguous_fn_candidates } =>
         ambiguous_reference_refusal(name: func_name, candidates: callable_candidate_labels(candidates: ambiguous_fn_candidates), span: span, scope: scope)
@@ -9333,6 +9396,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           }
         }
         }
+      }
       }
       }
       }
@@ -9947,7 +10011,7 @@ let bo_texpr = match eq_admission.derived {
         locals: lam_scope.locals, body_locals: lam_scope.body_locals,
         match_bound_names: lam_scope.match_bound_names,
         module_name: lam_scope.module_name, service_registry: lam_scope.service_registry,
-        item_registry: lam_scope.item_registry, caller_decl_name: lam_scope.caller_decl_name, lambda_param_provenance: empty_map(),
+        item_registry: lam_scope.item_registry, caller_position: lam_scope.caller_position, lambda_param_provenance: empty_map(),
         in_flight_lambda_param_names: concat(lam_scope.in_flight_lambda_param_names, lam_params),
         enclosing_declared_type_param_names: lam_scope.enclosing_declared_type_param_names
       }
@@ -10302,14 +10366,15 @@ fn is_unconstrained_type_variable_base(n: Node) -> Bool {
 }
 
 fn enclosing_fn_generic_names(scope: InferScope) -> List<String> {
-  if scope.caller_decl_name == "" {
-    []
-  } else {
-    match lookup_func_sig(func_env: scope.func_env, type_env: scope.type_env, name: scope.caller_decl_name) {
-      FuncSigResolved { sig: s, declared: _ } =>
-        split_sig_params(params: s.params, source_indices: scope.type_env.source_indices).generic_names
-      _ => []
-    }
+  match scope.caller_position {
+    FunctionBody { name: kn } =>
+      match lookup_func_sig(func_env: scope.func_env, type_env: scope.type_env, name: kn) {
+        FuncSigResolved { sig: s, declared: _ } =>
+          split_sig_params(params: s.params, source_indices: scope.type_env.source_indices).generic_names
+        _ => []
+      }
+    DataInitializer { name: _ } => []
+    Synthetic => []
   }
 }
 
@@ -14185,7 +14250,7 @@ fn infer_item(item: Node, scope: InferScope, data_values: List<Node>) -> TypedIt
       module_name: fn_scope.module_name,
       service_registry: fn_scope.service_registry,
       item_registry: fn_scope.item_registry,
-      caller_decl_name: fn_decl_name,
+      caller_position: FunctionBody { name: fn_decl_name },
       lambda_param_provenance: fn_scope.lambda_param_provenance,
       in_flight_lambda_param_names: [],
       enclosing_declared_type_param_names: fn_type_param_names(item: item, source_indices: scope.type_env.source_indices)
@@ -14222,7 +14287,22 @@ fn infer_item(item: Node, scope: InferScope, data_values: List<Node>) -> TypedIt
   }
   else if item.body != none && item.params |> count == 0 {
     let data_expected = if item.type_annotation != none { Present { value: item.type_annotation.value } } else { none }
-    let val_result = infer_expr(texpr: item.body.value, scope: scope, expected: data_expected)
+    let data_caller_name = authored_name_at(source_indices: scope.type_env.source_indices, node: item)
+    let data_scope = InferScope {
+      type_env: scope.type_env,
+      func_env: scope.func_env,
+      locals: scope.locals,
+      body_locals: scope.body_locals,
+      match_bound_names: scope.match_bound_names,
+      module_name: scope.module_name,
+      service_registry: scope.service_registry,
+      item_registry: scope.item_registry,
+      lambda_param_provenance: scope.lambda_param_provenance,
+      caller_position: DataInitializer { name: data_caller_name },
+      in_flight_lambda_param_names: [],
+      enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
+    }
+    let val_result = infer_expr(texpr: item.body.value, scope: data_scope, expected: data_expected)
     let val_typed = val_result.typed
     let val_emissions = if item.type_annotation != none { infer_emissions_concat(left: val_result.emissions, right: infer_emissions_of_diagnostics(diagnostics: declared_type_conformance_diags(position: PositionDataInitializer, subject: "", declared: item.type_annotation.value, produced: expression_value_type(e: val_typed), span: item.body.value.span, scope: scope))) } else { val_result.emissions }
     let inferred_ret = if item.type_annotation != none { Present { value: Resolved { node: item.type_annotation.value } } } else { val_typed.inferred }
@@ -18553,7 +18633,7 @@ fn shadow_scope(scope: InferScope, name: String) -> InferScope {
     service_registry: scope.service_registry,
     item_registry: scope.item_registry,
     lambda_param_provenance: scope.lambda_param_provenance,
-    caller_decl_name: scope.caller_decl_name,
+    caller_position: scope.caller_position,
     in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
     enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
   }
@@ -18953,7 +19033,7 @@ fn equality_synthesis_scope(env: TypeEnv, module_name: String) -> InferScope {
     service_registry: empty_map(),
     item_registry: empty_map(),
     lambda_param_provenance: empty_map(),
-    caller_decl_name: "",
+    caller_position: Synthetic,
     in_flight_lambda_param_names: [],
     enclosing_declared_type_param_names: []
   }
@@ -19206,7 +19286,7 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
     module_name: resolved_module_name,
     service_registry: ctx.svc_registry,
     item_registry: ctx.item_registry,
-    caller_decl_name: "",
+    caller_position: Synthetic,
     lambda_param_provenance: empty_map(),
     in_flight_lambda_param_names: [],
     enclosing_declared_type_param_names: []

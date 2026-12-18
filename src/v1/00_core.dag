@@ -231,6 +231,11 @@ type TextFile {
   content: String
 }
 
+type CallerPosition
+  = FunctionBody { name: String }
+  | DataInitializer { name: String }
+  | Synthetic
+
 type CompilerDiagnostic
   = UnresolvedImport   { module_path: String, importing_module: String, span: SourceSpan }
   | MissingExport      { name: String, module_path: String, importing_module: String, span: SourceSpan }
@@ -362,6 +367,14 @@ type CompilerDiagnostic
       declarations_realized: Int,
       gaps: Int,
       summary: String,
+      span: SourceSpan
+    }
+  | CallerDoesNotEstablishCalleeResource {
+      callee_module_path: String,
+      callee_decl_name: String,
+      resource_binding_name: String,
+      caller_module_path: String,
+      caller_position: CallerPosition,
       span: SourceSpan
     }
 
@@ -558,6 +571,7 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> SourceSpan {
     TypeNameCarriesNoRecordConstructor { type_name: _, declared_variants: _, span: s } => s
     DeclarationRealizationGap { reader: _, target_module: _, name: _, span: s } => s
     DeclarationRealizationProfile { grain: _, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: _, span: s } => s
+    CallerDoesNotEstablishCalleeResource { callee_module_path: _, callee_decl_name: _, resource_binding_name: _, caller_module_path: _, caller_position: _, span: s } => s
   }
 }
 
@@ -705,6 +719,12 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
       concat("read outside the realized set: reading check '", r, "' asked for the row of declaration '", n, "' in module '", m, "', which no demanded declaration names; realization refused instead of reporting it absent (declare the edge from '", r, "' to '", n, "' in v1.compiler.infer realization_edges, or the read is a silent miss)")
     DeclarationRealizationProfile { grain: g, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: s, span: _ } =>
       concat("declaration-grain realization [", g, "]: ", s)
+    CallerDoesNotEstablishCalleeResource { callee_module_path: cm, callee_decl_name: cn, resource_binding_name: rb, caller_module_path: km, caller_position: cp, span: _ } =>
+      match cp {
+        FunctionBody { name: kn } => concat("call to '", cm, ".", cn, "' requires resource '", rb, "' that the calling declaration '", km, ".", kn, "' does not establish; declare the resource on the caller with a `uses ` clause (e.g. `uses ", rb, ": <ResourceType>`) or call it from a declaration that establishes it")
+        DataInitializer { name: dn } => concat("the initializer of data '", dn, "' in '", km, "' establishes no resource; call to '", cm, ".", cn, "' requires resource '", rb, "'; a data initializer has no establishing context, so move the effectful call into a function that declares the resource with a `uses ` clause")
+        Synthetic => concat("a top-level expression in '", km, "' establishes no resource; call to '", cm, ".", cn, "' requires resource '", rb, "'; move the effectful call into a function that declares the resource with a `uses ` clause")
+      }
   }
 }
 
@@ -829,6 +849,7 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     TypeNameCarriesNoRecordConstructor { type_name: _, declared_variants: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     DeclarationRealizationGap { reader: _, target_module: _, name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     DeclarationRealizationProfile { grain: _, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
+    CallerDoesNotEstablishCalleeResource { callee_module_path: _, callee_decl_name: _, resource_binding_name: _, caller_module_path: _, caller_position: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
   }
 }
 
