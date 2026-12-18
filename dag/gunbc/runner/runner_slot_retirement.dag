@@ -1,7 +1,7 @@
 module gunbc.runner.runner_slot_retirement
 
 import std.types { Bool, List, String, NonEmptyStr }
-import std.algebra { trim, list_head, length }
+import std.algebra { trim, list_head, length, skip }
 import std.optional { Absent, Present }
 import gunbc.host.host_axis_caps { SurplusSlotObservation, SurplusSlotsObserved, SurplusSlotsUnobserved }
 import gunbc.runner.runner_slot_population_census { unit_is_owned_by_host, desired_unit_names_range }
@@ -26,6 +26,9 @@ import gunbc.host.host_operation_exec {
   SystemctlMaskNow,
   CgroupPathIsDirectory,
   CgroupReadEvents,
+  CgroupListChildren,
+  CgroupReadInterfaceFile,
+  ProcfsReadPidStat,
   HostOperationObserved,
   HostOperationRefused,
   HostOperationOutcome,
@@ -34,9 +37,20 @@ import gunbc.host.host_operation_exec {
 import extdeps.linux.cgroup_v2 {
   cgroup_v2_mount_point,
   cgroup_v2_events_path,
+  cgroup_v2_child_path,
+  cgroup_v2_procs_interface_file,
+  decode_cgroup_procs,
   CgroupEventsDecoded,
   CgroupEventsUnparseable,
   decode_cgroup_events_populated,
+}
+import extdeps.linux.proc_pid_stat { proc_pid_stat_comm }
+import gunbc.runner.runner_disk_reclaim {
+  SlotActivityObservation,
+  SlotHasLiveWorker,
+  SlotIdle,
+  SlotActivityUnobserved,
+  runner_job_process_comm,
 }
 import extdeps.systemd { SystemdUnitProperty, UnitFileState, ActiveState, ControlGroup, systemd_name_component_is_escaped }
 import gunbc.systemctl_show_read {
@@ -661,13 +675,104 @@ fn retirement_observation_unreadable(unit: NonEmptyStr, cause: String) -> Runner
   }
 }
 
-fn retirement_observation_is_occupied(o: RunnerRetirementObservation) -> Bool {
-  match o.occupancy {
-    CgroupObservedPopulated => true
-    CgroupObservedEmpty => false
-    CgroupAbsent => false
-    CgroupUnobserved { cause: _ } => false
+type RetireeJobReading {
+  unit: NonEmptyStr
+  job: SlotActivityObservation
+  admission_closed: Bool
+}
+
+fn proc_stat_runs_comm(stat: String, comm: String) -> Bool {
+  match proc_pid_stat_comm(content: stat) {
+    Present { value: c } => c == comm
+    Absent => false
   }
+}
+
+fn proc_stat_comm_unreadable(stat: String) -> Bool {
+  match proc_pid_stat_comm(content: stat) {
+    Present { value: _ } => false
+    Absent => true
+  }
+}
+
+fn slot_job_activity_of_stats(stats: List<String>) -> SlotActivityObservation {
+  if any(stats, st => proc_stat_comm_unreadable(stat: st)) {
+    SlotActivityUnobserved { cause: "a /proc/<pid>/stat read for a process in the slot cgroup carries no parseable comm, so whether a job runs there is unproven" as NonEmptyStr }
+  } else if any(stats, st => proc_stat_runs_comm(stat: st, comm: runner_job_process_comm)) {
+    SlotHasLiveWorker
+  } else {
+    SlotIdle
+  }
+}
+
+fn host_read_text_or_absent(outcome: HostOperationOutcome) -> String? {
+  match outcome {
+    HostOperationRefused { operation: _, reason: _ } => none
+    HostOperationObserved { stdout: out, success: ok, stderr: _ } => if ok { Present { value: out } } else { none }
+  }
+}
+
+fn slot_job_activity_of_pid_stats(reads: List<String?>) -> SlotActivityObservation {
+  let stats = flat_map(reads, r => match r { Present { value: t } => [t]  Absent => [] })
+  if length(xs: stats) != length(xs: reads) {
+    SlotActivityUnobserved { cause: "a process listed in the slot's cgroup.procs could not be read from /proc (it may have exited mid-read), so whether a job runs there is unproven" as NonEmptyStr }
+  } else {
+    slot_job_activity_of_stats(stats: stats)
+  }
+}
+
+fn observe_slot_job_activity_at(transport: HostEffectTransport, cgroup_path: NonEmptyStr) -> SlotActivityObservation {
+  match host_operation_exec(transport: transport, operation: CgroupListChildren { cgroup_path: cgroup_path }) {
+    HostOperationRefused { operation: _, reason: why } =>
+      SlotActivityUnobserved { cause: join(["the slot cgroup's children could not be listed: ", why], "") as NonEmptyStr }
+    HostOperationObserved { stdout: kids, success: ok, stderr: _ } =>
+      if !ok {
+        SlotActivityUnobserved { cause: "listing the slot cgroup's children exited unsuccessfully, so its process table is unread" as NonEmptyStr }
+      } else if trim(s: kids) != "" {
+        SlotActivityUnobserved { cause: "the slot cgroup has child cgroups, whose processes its cgroup.procs does not list, so a job there would be unseen" as NonEmptyStr }
+      } else {
+        match host_read_text_or_absent(outcome: host_operation_exec(
+          transport: transport,
+          operation: CgroupReadInterfaceFile { file_path: cgroup_v2_child_path(parent: cgroup_path, child: cgroup_v2_procs_interface_file) },
+        )) {
+          Absent => SlotActivityUnobserved { cause: "the slot cgroup's cgroup.procs could not be read, so its process table is unread" as NonEmptyStr }
+          Present { value: body } =>
+            slot_job_activity_of_pid_stats(
+              reads: decode_cgroup_procs(body: body)
+                |> map(pid => host_read_text_or_absent(outcome: host_operation_exec(transport: transport, operation: ProcfsReadPidStat { pid: to_string(pid) as NonEmptyStr }))),
+            )
+        }
+      }
+  }
+}
+
+fn observe_slot_job_activity(transport: HostEffectTransport, unit: NonEmptyStr) -> SlotActivityObservation {
+  match retirement_property_text(
+    capture: systemctl_show_property_read(transport: transport, unit: unit, property: ControlGroup),
+  ) {
+    RetirementPropertyUnreadable { cause: r } =>
+      SlotActivityUnobserved { cause: join(["the unit's ControlGroup property could not be read: ", r], "") as NonEmptyStr }
+    RetirementPropertyRead { value: rel } => {
+      let relative = trim(s: rel)
+      if control_group_property_means_cgroup_absent(value: relative) {
+        SlotIdle
+      } else {
+        observe_slot_job_activity_at(transport: transport, cgroup_path: join([cgroup_v2_mount_point as String, relative], "") as NonEmptyStr)
+      }
+    }
+  }
+}
+
+fn observe_retiree_job(transport: HostEffectTransport, o: RunnerRetirementObservation) -> RetireeJobReading {
+  RetireeJobReading {
+    unit: o.unit as NonEmptyStr,
+    job: observe_slot_job_activity(transport: transport, unit: o.unit as NonEmptyStr),
+    admission_closed: o.replacement_inhibited,
+  }
+}
+
+fn retiree_job_reading_for(jobs: List<RetireeJobReading>, unit: String) -> List<RetireeJobReading> {
+  jobs |> filter(j => (j.unit as String) == unit)
 }
 
 
@@ -677,12 +782,13 @@ type SlotRetirementEvidence
   | SlotRetirementEvidencePresent {
       authorization: InterruptionAuthorization,
       standings: List<RunnerRetirementStanding>,
-      occupied: List<NonEmptyStr>,
+      jobs: List<RetireeJobReading>,
     }
 
 type SlotRemovalRealization
   = RemovalRetirementRefused { unit: String, cause: String }
   | RemovalActuationRequired { unit: String }
+  | RemovalAdmissionCloseRequired { unit: String }
   | RemovalRetirementPending { unit: String, cause: String }
   | RemovalTeardownAuthorized { unit: String }
 
@@ -703,7 +809,7 @@ fn slot_removal_realization(
         unit: unit,
         cause: join(["no retirement evidence is bound to this convergence: ", c], ""),
       }
-    SlotRetirementEvidencePresent { authorization: auth, standings: ss, occupied: busy } =>
+    SlotRetirementEvidencePresent { authorization: auth, standings: ss, jobs: js } =>
       if !interruption_authorization_covers(auth: auth, unit: unit) {
         RemovalRetirementRefused {
           unit: unit,
@@ -711,23 +817,14 @@ fn slot_removal_realization(
         }
       } else {
         let mine = standing_for_unit(standings: ss, unit: unit)
-        let drain_first = interruption_authorization_requires_drain(auth: auth, unit: unit)
-        if length(xs: mine) == 0 && drain_first {
-          RemovalRetirementPending {
-            unit: unit,
-            cause: "this unit's grant permits retirement only once drained, and no readback of its slot is bound, so mask --now is withheld",
-          }
+        if interruption_authorization_requires_drain(auth: auth, unit: unit) {
+          drain_first_removal_realization(unit: unit, mine: mine, jobs: retiree_job_reading_for(jobs: js, unit: unit))
         } else if length(xs: mine) == 0 {
           RemovalActuationRequired { unit: unit }
         } else if any(mine, s => retirement_is_unobserved(s: s)) {
           RemovalRetirementPending {
             unit: unit,
             cause: "the retirement readback for this unit is unobserved, so neither mask nor deletion is authorized",
-          }
-        } else if drain_first && any(busy, u => (u as String) == unit) {
-          RemovalRetirementPending {
-            unit: unit,
-            cause: "this unit's grant permits retirement only once drained, and its slot cgroup still holds a job, so mask --now (which would stop that job) is withheld until the cgroup is empty",
           }
         } else if any(mine, s => !retirement_is_complete(s: s)) {
           RemovalActuationRequired { unit: unit }
@@ -737,6 +834,53 @@ fn slot_removal_realization(
       }
   }
 }
+
+fn drain_first_removal_realization(
+  unit: String,
+  mine: List<RunnerRetirementStanding>,
+  jobs: List<RetireeJobReading>,
+) -> SlotRemovalRealization {
+  if length(xs: mine) == 0 {
+    RemovalRetirementPending {
+      unit: unit,
+      cause: "this unit's grant permits retirement only once drained, and no readback of its slot is bound, so neither an admission close nor mask --now is emitted",
+    }
+  } else if any(mine, s => retirement_is_unobserved(s: s)) {
+    RemovalRetirementPending {
+      unit: unit,
+      cause: "the retirement readback for this unit is unobserved, so neither mask nor deletion is authorized",
+    }
+  } else if !any(mine, s => !retirement_is_complete(s: s)) {
+    RemovalTeardownAuthorized { unit: unit }
+  } else {
+    match list_head(xs: jobs) {
+      Absent =>
+        RemovalRetirementPending {
+          unit: unit,
+          cause: "this unit's grant permits retirement only once drained, and no job-activity reading of its slot is bound, so whether stopping it would interrupt a job is unknown",
+        }
+      Present { value: j } =>
+        match j.job {
+          SlotActivityUnobserved { cause: c } =>
+            RemovalRetirementPending {
+              unit: unit,
+              cause: join(["whether this drain-first retiree is running a job could not be read (", c as String, "), so it is neither stopped nor closed"], ""),
+            }
+          SlotHasLiveWorker =>
+            if j.admission_closed {
+              RemovalRetirementPending {
+                unit: unit,
+                cause: "admission is closed (the unit is masked) and its Runner.Worker is still running a job: the ephemeral runner exits when that job ends and, masked, is not restarted, so the slot retires on a later pass and mask --now is withheld",
+              }
+            } else {
+              RemovalAdmissionCloseRequired { unit: unit }
+            }
+          SlotIdle => RemovalActuationRequired { unit: unit }
+        }
+    }
+  }
+}
+
 type RetirementActuation
   = RetirementActuationAuthorized { unit: NonEmptyStr, operation: HostOperation }
   | RetirementActuationRefused { unit: String, cause: String }
@@ -770,13 +914,18 @@ fn observe_transition_retirement_evidence(
           " is not derivable, so there is no set of required retirees to observe standings for: ", c,
         ], ""),
       }
-    RetireesKnown { units: units } =>
+    RetireesKnown { units: units } => {
+      let observations = units |> map(u => observe_runner_retirement(transport: transport, unit: u))
       transition_retirement_admission_over_observed(
         host: host,
         auth: auth,
         required: units,
-        observations: units |> map(u => observe_runner_retirement(transport: transport, unit: u)),
+        observations: observations,
+        jobs: observations
+          |> filter(o => interruption_authorization_requires_drain(auth: auth, unit: o.unit))
+          |> map(o => observe_retiree_job(transport: transport, o: o)),
       )
+    }
   }
 }
 
@@ -796,13 +945,14 @@ fn transition_retirement_admission_over_observed(
   auth: InterruptionAuthorization,
   required: List<NonEmptyStr>,
   observations: List<RunnerRetirementObservation>,
+  jobs: List<RetireeJobReading>,
 ) -> SlotRetirementEvidence {
   transition_retirement_admission_over(
     host: host,
     auth: auth,
     required: required,
     standings: observations |> map(o => runner_retirement_standing(o: o)),
-    occupied: observations |> filter(o => retirement_observation_is_occupied(o: o)) |> map(o => o.unit as NonEmptyStr),
+    jobs: jobs,
   )
 }
 
@@ -811,7 +961,7 @@ fn transition_retirement_admission_over(
   auth: InterruptionAuthorization,
   required: List<NonEmptyStr>,
   standings: List<RunnerRetirementStanding>,
-  occupied: List<NonEmptyStr>,
+  jobs: List<RetireeJobReading>,
 ) -> SlotRetirementEvidence {
   match transition_interruption_coverage(
     auth: auth,
@@ -829,7 +979,7 @@ fn transition_retirement_admission_over(
         ),
       }
     TransitionFullyPermitted { units: _ } =>
-      SlotRetirementEvidencePresent { authorization: auth, standings: standings, occupied: occupied }
+      SlotRetirementEvidencePresent { authorization: auth, standings: standings, jobs: jobs }
   }
 }
 
@@ -878,18 +1028,101 @@ fn retirement_standing_admits_drift(planned: RunnerRetirementStanding, observed:
   }
 }
 
+fn slot_job_wire(j: SlotActivityObservation) -> String {
+  match j {
+    SlotIdle => "idle"
+    SlotHasLiveWorker => "worker"
+    SlotActivityUnobserved { cause: _ } => "unobserved"
+  }
+}
+
+fn slot_job_from_wire(wire: String) -> SlotActivityObservation? {
+  let candidates = [
+    SlotIdle,
+    SlotHasLiveWorker,
+    SlotActivityUnobserved { cause: "decoded from plan wire" as NonEmptyStr },
+  ]
+  list_head(xs: filter(candidates, c => slot_job_wire(j: c) == wire))
+}
+
+fn retirement_premise_wire(s: RunnerRetirementStanding, jobs: List<RetireeJobReading>) -> String {
+  match list_head(xs: retiree_job_reading_for(jobs: jobs, unit: retirement_unit(s: s))) {
+    Absent => retirement_standing_wire(s: s)
+    Present { value: j } => join([retirement_standing_wire(s: s), "+", slot_job_wire(j: j.job)], "")
+  }
+}
+
+type RetirementPremiseDecode
+  = RetirementPremiseDecoded { standing: RunnerRetirementStanding, job: SlotActivityObservation? }
+  | RetirementPremiseUndecodable { wire: String }
+
+fn retirement_premise_from_wire(unit: String, wire: String) -> RetirementPremiseDecode {
+  let parts = split(s: wire, delimiter: "+")
+  let standing_part = match list_head(xs: parts) { Present { value: p } => p  Absent => "" }
+  if length(xs: parts) > 2 {
+    RetirementPremiseUndecodable { wire: wire }
+  } else {
+    match retirement_standing_from_wire(unit: unit, wire: standing_part) {
+      RetirementWireUndecodable { unit: _, wire: _ } => RetirementPremiseUndecodable { wire: wire }
+      RetirementWireDecoded { standing: st } =>
+        if length(xs: parts) == 1 {
+          RetirementPremiseDecoded { standing: st, job: none }
+        } else {
+          match slot_job_from_wire(wire: match list_head(xs: skip(xs: parts, n: 1)) { Present { value: q } => q  Absent => "" }) {
+            Absent => RetirementPremiseUndecodable { wire: wire }
+            Present { value: jb } => RetirementPremiseDecoded { standing: st, job: Present { value: jb } }
+          }
+        }
+    }
+  }
+}
+
+fn retiree_job_admits_drift(planned: SlotActivityObservation?, observed: SlotActivityObservation?) -> Bool {
+  match planned {
+    Absent => match observed { Absent => true  Present { value: _ } => false }
+    Present { value: p } =>
+      match observed {
+        Absent => false
+        Present { value: q } =>
+          match p {
+            SlotIdle => match q { SlotIdle => true  SlotHasLiveWorker => false  SlotActivityUnobserved { cause: _ } => false }
+            SlotHasLiveWorker => true
+            SlotActivityUnobserved { cause: _ } => true
+          }
+      }
+  }
+}
+
+fn retirement_premise_drift(unit: String, planned_wire: String, observed_wire: String) -> String? {
+  match retirement_premise_from_wire(unit: unit, wire: planned_wire) {
+    RetirementPremiseUndecodable { wire: w } =>
+      Present { value: concat("retirement undecodable: ", unit, " has wire standing '", w, "' that no standing renders to") }
+    RetirementPremiseDecoded { standing: ps, job: pj } =>
+      match retirement_premise_from_wire(unit: unit, wire: observed_wire) {
+        RetirementPremiseUndecodable { wire: w } =>
+          Present { value: concat("retirement undecodable: ", unit, " has wire standing '", w, "' that no standing renders to") }
+        RetirementPremiseDecoded { standing: qs, job: qj } =>
+          if retirement_standing_admits_drift(planned: ps, observed: qs) && retiree_job_admits_drift(planned: pj, observed: qj) {
+            none
+          } else {
+            Present { value: concat("retirement drift: ", unit, " planned ", planned_wire, ", now ", observed_wire) }
+          }
+      }
+  }
+}
+
 fn retirement_baseline_header_rows(evidence: SlotRetirementEvidence) -> List<String> {
   match evidence {
     SlotRetirementEvidenceAbsent { cause: _ } => ["retirement:absent"]
-    SlotRetirementEvidencePresent { authorization: _, standings: _, occupied: _ } => ["retirement:observed"]
+    SlotRetirementEvidencePresent { authorization: _, standings: _, jobs: _ } => ["retirement:observed"]
   }
 }
 
 fn retirement_unit_standing_rows(evidence: SlotRetirementEvidence) -> List<String> {
   match evidence {
     SlotRetirementEvidenceAbsent { cause: _ } => []
-    SlotRetirementEvidencePresent { authorization: _, standings: ss, occupied: _ } =>
-      ss |> map(s => join(["retirement:", retirement_unit(s: s), "=", retirement_standing_wire(s: s)], ""))
+    SlotRetirementEvidencePresent { authorization: _, standings: ss, jobs: js } =>
+      ss |> map(s => join(["retirement:", retirement_unit(s: s), "=", retirement_premise_wire(s: s, jobs: js)], ""))
   }
 }
 

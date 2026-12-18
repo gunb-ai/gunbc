@@ -215,11 +215,8 @@ import gunbc.host.host_axis_caps {
 import gunbc.runner.runner_slot_retirement {
   SlotRetirementEvidence,
   SlotRetirementEvidenceAbsent,
-  RetirementWireDecoded,
-  RetirementWireUndecodable,
   retirement_baseline_header_rows,
-  retirement_standing_admits_drift,
-  retirement_standing_from_wire,
+  retirement_premise_drift,
   retirement_unit_standing_rows,
   transition_baseline_rows,
 }
@@ -714,14 +711,6 @@ fn retirement_undecodable_line(unit: String, wire: String) -> String? {
   Present { value: concat("retirement undecodable: ", unit, " has wire standing '", wire, "' that no standing renders to") }
 }
 
-fn retirement_decoded_drift_line(unit: String, planned: RunnerRetirementStanding, observed: RunnerRetirementStanding, planned_wire: String, observed_wire: String) -> String? {
-  if retirement_standing_admits_drift(planned: planned, observed: observed) {
-    Absent
-  } else {
-    Present { value: concat("retirement drift: ", unit, " planned ", planned_wire, ", now ", observed_wire) }
-  }
-}
-
 fn retirement_standing_drift_line(planned: String, observed: String?) -> String? {
   let unit = retirement_row_unit(row: planned)
   let planned_wire = retirement_row_standing(row: planned)
@@ -734,15 +723,7 @@ fn retirement_standing_drift_line(planned: String, observed: String?) -> String?
       } else if retirement_row_field_count(row: o) != 2 {
         retirement_undecodable_line(unit: unit, wire: observed_wire)
       } else {
-        match retirement_standing_from_wire(unit: unit, wire: planned_wire) {
-          RetirementWireUndecodable { unit: u, wire: w } => retirement_undecodable_line(unit: u, wire: w)
-          RetirementWireDecoded { standing: p } =>
-            match retirement_standing_from_wire(unit: unit, wire: observed_wire) {
-              RetirementWireUndecodable { unit: u, wire: w } => retirement_undecodable_line(unit: u, wire: w)
-              RetirementWireDecoded { standing: q } =>
-                retirement_decoded_drift_line(unit: unit, planned: p, observed: q, planned_wire: planned_wire, observed_wire: observed_wire)
-            }
-        }
+        retirement_premise_drift(unit: unit, planned_wire: planned_wire, observed_wire: observed_wire)
       }
     }
   }
