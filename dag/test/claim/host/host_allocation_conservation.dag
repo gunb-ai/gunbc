@@ -257,38 +257,53 @@ test fn an_unsized_host_yields_no_committed_width_verdict() -> Bool {
 test fn one_more_slot_than_memory_admits_refuses_on_every_host() -> Bool {
   all(
     gunbc_admitted_runner_slot_allocations(),
-    a => conserves_at_width(host: a.host, slots: memory_admitted_total_width(host: a.host))
-      && !conserves_at_width(host: a.host, slots: memory_admitted_total_width(host: a.host) + 1)
+    a => match memory_admitted_total_width(host: a.host) {
+      RunnerWidthUnresolved { cause: _ } => false
+      RunnerWidthDerived { slots: n } =>
+        conserves_at_width(host: a.host, slots: n) && !conserves_at_width(host: a.host, slots: n + 1)
+    }
   )
 }
 
 test fn srv3_and_srv4_wall_refuses_one_slot_past_the_build_pool_carve() -> Bool {
-  let t3 = memory_admitted_total_width(host: operator_host_srv3)
-  let t4 = memory_admitted_total_width(host: operator_host_srv4)
-  !conserves_at_width(host: operator_host_srv3, slots: t3 + 1)
-    && !conserves_at_width(host: operator_host_srv4, slots: t4 + 1)
+  match memory_admitted_total_width(host: operator_host_srv3) {
+    RunnerWidthUnresolved { cause: _ } => false
+    RunnerWidthDerived { slots: t3 } =>
+      match memory_admitted_total_width(host: operator_host_srv4) {
+        RunnerWidthUnresolved { cause: _ } => false
+        RunnerWidthDerived { slots: t4 } =>
+          !conserves_at_width(host: operator_host_srv3, slots: t3 + 1)
+            && !conserves_at_width(host: operator_host_srv4, slots: t4 + 1)
+      }
+  }
 }
 
 test fn srv1_authored_charge_inflation_refuses_at_the_admitted_total() -> Bool {
-  let total = memory_admitted_total_width(host: operator_host_srv1)
   let cp = host_fabric_control_plane_claim(host: operator_host_srv1)
-  conserves_at_width(host: operator_host_srv1, slots: total)
-    && !live_conservation_holds(
-         s: live_conservation_at_width_over(
-           host: operator_host_srv1,
-           slots: total,
-           rows: srv1_authored_slots_realized(),
-           control_plane: cp
-         )
-       )
+  match memory_admitted_total_width(host: operator_host_srv1) {
+    RunnerWidthUnresolved { cause: _ } => false
+    RunnerWidthDerived { slots: total } =>
+      conserves_at_width(host: operator_host_srv1, slots: total)
+        && !live_conservation_holds(
+             s: live_conservation_at_width_over(
+               host: operator_host_srv1,
+               slots: total,
+               rows: srv1_authored_slots_realized(),
+               control_plane: cp
+             )
+           )
+  }
 }
 
 test fn srv1_transitional_slot_is_charged_at_its_remainder_not_a_fleet_row_or_zero() -> Bool {
-  let total = memory_admitted_total_width(host: operator_host_srv1)
-  let real = byte_size_count(b: host_runner_pool_charge(host: operator_host_srv1, slots: total))
-  let all_fleet = byte_size_count(b: gunbc_runner_slice_cap_for_width(slots: total))
-  let one_fewer = byte_size_count(b: host_runner_pool_charge(host: operator_host_srv1, slots: total - 1))
-  real < all_fleet && real > one_fewer
+  match memory_admitted_total_width(host: operator_host_srv1) {
+    RunnerWidthUnresolved { cause: _ } => false
+    RunnerWidthDerived { slots: total } =>
+      byte_size_count(b: host_runner_pool_charge(host: operator_host_srv1, slots: total))
+        < byte_size_count(b: gunbc_runner_slice_cap_for_width(slots: total))
+        && byte_size_count(b: host_runner_pool_charge(host: operator_host_srv1, slots: total))
+          > byte_size_count(b: host_runner_pool_charge(host: operator_host_srv1, slots: total - 1))
+  }
 }
 
 test fn srv4_commits_memory_width_disk_gated_at_apply() -> Bool {
@@ -301,10 +316,14 @@ test fn srv4_commits_memory_width_disk_gated_at_apply() -> Bool {
 }
 
 test fn session_hosts_refuse_the_managed_width() -> Bool {
-  conserves_at_width(host: operator_host_srv3, slots: host_memory_admitted_width(host: operator_host_srv3))
-    && !conserves_at_width(host: operator_host_srv3, slots: host_memory_admitted_width(host: operator_host_srv3) + 1)
-    && !conserves_at_width(host: operator_host_srv1, slots: host_memory_admitted_width(host: operator_host_srv3))
-    && !conserves_at_width(host: operator_host_srv2, slots: host_memory_admitted_width(host: operator_host_srv3))
+  match host_memory_admitted_width(host: operator_host_srv3) {
+    RunnerWidthUnresolved { cause: _ } => false
+    RunnerWidthDerived { slots: w3 } =>
+      conserves_at_width(host: operator_host_srv3, slots: w3)
+        && !conserves_at_width(host: operator_host_srv3, slots: w3 + 1)
+        && !conserves_at_width(host: operator_host_srv1, slots: w3)
+        && !conserves_at_width(host: operator_host_srv2, slots: w3)
+  }
 }
 
 test fn allocation_unsound_when_runner_pool_overcommits() -> Bool {
@@ -610,7 +629,11 @@ test fn saturation_refuses_rather_than_reporting_the_ceiling() -> Bool {
   let roomy = match admitted_width_search_within(
     host: operator_host_srv1, control_plane: byte_size(0), range: width_search_range(), bound: width_search_bound
   ) {
-    WidthSearchFound { slots: n } => n == memory_admitted_total_width(host: operator_host_srv1)
+    WidthSearchFound { slots: n } =>
+      match memory_admitted_total_width(host: operator_host_srv1) {
+        RunnerWidthDerived { slots: t } => n == t
+        RunnerWidthUnresolved { cause: _ } => false
+      }
     WidthSearchSaturated { host: _, bound: _ } => false
     WidthSearchUnestablished { host: _, cause: _ } => false
   }

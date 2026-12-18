@@ -1,15 +1,17 @@
 module gunbc.planning.piece.primitives_are_one_emitter_literal
 
-import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, seed_tests, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.diagnostic_census_fixtures_are_compiled_by_the_test_runner { diagnostic_census_fixtures_are_compiled_by_the_test_runner }
+
+data primitive_emitter_literal_binding_witness_module: NewModule = new_module(path: "test.claim.primitive_emitter_literal_binding_witness")
 
 data primitives_are_one_emitter_literal: Piece = Piece {
   id: pid(s: "primitives-are-one-emitter-literal"),
   identity: minted(s: "rn_0DRRYPBP43RCSD6O9UIRBZQZE3"),
   owner: SelfHostOwner,
-  name: "A text or collection primitive is one emitter literal generating its dispatch",
-  produces: [],
+  name: "A text primitive is one emitter literal generating its dispatch",
+  produces: [creates(module_path: primitive_emitter_literal_binding_witness_module)],
   delivers: [],
   needs: [diagnostic_census_fixtures_are_compiled_by_the_test_runner.id],
-  checks: [seed_tests(module_path: "test.claim.host_text_char_at_interpreted_control", anchor: "char_at_labels_in_declared_order_answer_the_declared_read_holds"), seed_tests(module_path: "test.claim.primitive_runtime_body_witness", anchor: "declaration_without_body_does_not_realize_a_bridge")],
+  checks: [seed_tests(module_path: "test.claim.host_text_char_at_interpreted_control", anchor: "char_at_labels_in_declared_order_answer_the_declared_read_holds"), seed_tests(module_path: "test.claim.primitive_runtime_body_witness", anchor: "declaration_without_body_does_not_realize_a_bridge"), owed_tests(module_path: primitive_emitter_literal_binding_witness_module)],
 }
