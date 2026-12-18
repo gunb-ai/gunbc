@@ -335,19 +335,49 @@ fn row_selects_ledger(
         if refs.module_declared.contains(roster.row_type) {
             return Ok(false);
         }
-        // Selected binding, decided by the compiler's own direct-import precedence. An import
-        // makes the row type visible if it brings the ledger whole (`import_is_all`) or names the
-        // row type among its selections. Among the imports that make it visible, the LAST one in
-        // source order wins -- the compiler's import-order overlay (direct vs direct = later
-        // import wins, `src/v1/04_infer.dag` `direct_import_export_precedence_note`). We reuse that
-        // reading by folding `v1_std_core::module_imports` (the file's imports in source order, the
-        // same parse the reference census uses) and keeping the last visible import; the row enrolls
-        // only when that winning import brings the head FROM the ledger module. So an earlier ledger
-        // import shadowed by a later foreign import of the same name does NOT enroll -- the compiler
-        // resolves the bare head to the foreign binding, and a census that enrolled here would key a
-        // row on a name the compiler binds elsewhere. No second precedence rule: only the ordering
-        // the compiler already applies, over the selection the census already reads.
+        // A WHOLE-MODULE (wildcard) import of a FOREIGN module beside a bare head makes the head's
+        // binding UNDECIDABLE at census. `import foreign.mod` (no brace list) binds the bare head
+        // exactly when foreign.mod EXPORTS the row type -- that is the compiler overlay's own arm
+        // (`interface_env_for_import`...`map_get(export_surface.str_bindings, name)`, `Absent => acc`,
+        // `src/v1/stage0/src/v1_compiler_infer.rs`). But the seed reads only THIS file's bytes and
+        // cannot observe another module's export surface: the native reader needs a resolved
+        // `Rc<TypeEnv>` that does not exist before the census (`entry_resolve::parsed_file_references_in_tree`
+        // answers before any declaration index, and the per-directory census is handed no foreign
+        // source). Enrolling would over-claim a row the compiler may bind elsewhere (a silent widen);
+        // skipping is the silent drop this census exists to avoid. Neither is guessable, so the census
+        // REFUSES -- named and located -- instead of guessing. A whole-module import OF THE LEDGER is
+        // decidable (it brings the head from the ledger, which is the census premise) and is admitted
+        // by the fold below; braced imports decide by the selections read from this file's own text. No
+        // ledger row directory carries a foreign whole-module import today, so this refuses nothing now
+        // and stops visibly the day one lands. (A census-time module->declared-names map -- the
+        // capability filed on the integration_concern row -- is what would turn this refusal into a
+        // faithful decision.)
         let imports = crate::v1_std_core::module_imports(tree.clone());
+        for import in imports.iter() {
+            if crate::v1_std_core::import_is_all(import.clone()) && import.name != roster.row_module
+            {
+                return Err(format!(
+                    "{rel}: bare `{}` head sits beside a foreign whole-module `import {}`; the \
+                     census reads only this file and cannot observe that module's export surface, so \
+                     it cannot tell whether the import binds the head. Bracing the ledger import to \
+                     name `{}` (or reading a census-time module->declared-names map) decides it.",
+                    roster.row_type, import.name, roster.row_type
+                ));
+            }
+        }
+        // Selected binding, decided by the compiler's own direct-import precedence. An import makes
+        // the row type visible if it brings the LEDGER whole (`import_is_all`, the only whole-module
+        // import left -- a foreign one already refused above) or names the row type among its
+        // selections (a braced import). Among the visible imports the LAST in source order wins -- the
+        // compiler's import-order overlay (direct vs direct = later import wins, `src/v1/04_infer.dag`
+        // `direct_import_export_precedence_note`). We reuse that reading by folding
+        // `v1_std_core::module_imports` (the file's imports in source order, the same parse the
+        // reference census uses) and keeping the last visible import; the row enrolls only when that
+        // winning import brings the head FROM the ledger module. So an earlier ledger import shadowed
+        // by a later foreign braced import of the same name does NOT enroll -- the compiler resolves
+        // the bare head to the foreign binding, and a census that enrolled here would key a row on a
+        // name the compiler binds elsewhere. No second precedence rule: only the ordering the compiler
+        // already applies, over the selection the census already reads.
         let winning_import = imports
             .iter()
             .filter(|import| {
@@ -1055,6 +1085,71 @@ mod tests {
         assert!(
             body.contains("tp_row,"),
             "a type parameter named GuaranteeStall on an unrelated fn is bound only inside that fn, is not a top-level declaration, so it does not shadow the sibling row's ledger-bound bare head: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_ledger_whole_module_import_binds_the_bare_head_and_the_file_enrolls() {
+        let ws = gs_scratch("ledger_wildcard_enrolls");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/ledger_wild.dag",
+            "module gunbc.guarantee_stall.ledger_wild\n\
+             import gunbc.guarantee_stall\n\n\
+             data ledger_wild: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("ledger_wild,"),
+            "importing the ledger whole makes the bare head denote the ledger's own row type, so the file enrolls: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_foreign_whole_module_import_beside_a_bare_head_refuses_rather_than_guess() {
+        let ws = gs_scratch("foreign_wildcard_refuses");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/foreign_wild.dag",
+            "module gunbc.guarantee_stall.foreign_wild\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\
+             import foreign.ledger\n\n\
+             data foreign_wild: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let err = acquire_rfm_dir(&ws)
+            .expect_err("a foreign whole-module import beside a bare head refuses, not guesses");
+        assert!(
+            err.contains("foreign_wild.dag"),
+            "the refusal is located by the file: {err}"
+        );
+        assert!(
+            err.contains("foreign.ledger"),
+            "the refusal names the whole-module import whose export surface is unobservable: {err}"
+        );
+        assert!(
+            err.contains("export surface"),
+            "the refusal states the cause: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_foreign_braced_import_not_naming_the_head_leaves_the_ledger_bound_and_enrolls() {
+        let ws = gs_scratch("foreign_braced_other_enrolls");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/braced_other.dag",
+            "module gunbc.guarantee_stall.braced_other\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\
+             import gunbc.guarantee_rung { Mitigatable }\n\n\
+             data braced_other: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("braced_other,"),
+            "a foreign braced import that does not name the row type is not a candidate binding, so the bare head stays ledger-bound and the file enrolls: {body}"
         );
         let _ = std::fs::remove_dir_all(&ws);
     }
