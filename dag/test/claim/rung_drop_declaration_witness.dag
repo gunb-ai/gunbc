@@ -212,6 +212,84 @@ test fn the_regen_population_is_the_required_phases_that_regenerate() -> Bool {
     && regenerating_phase_names(phases: required_ci_phases) == ["generated-artifact"]
 }
 
+data census_route_expected_floor_claim_ids: List<NonEmptyStr> = [
+  "floor_record_completeness_missing_field_refuses_blocking",
+  "floor_record_completeness_green_control_is_clean",
+  "floor_record_completeness_receipt_joins_its_v1_compile_path",
+  "floor_generic_instantiation_type_argument_refuses",
+  "floor_generic_instantiation_green_control_is_clean",
+  "floor_generic_instantiation_monomorphic_control_refuses",
+  "floor_field_through_generics_type_variable_refuses",
+  "floor_field_through_generics_green_control_is_clean",
+  "floor_field_through_generics_declared_record_control_refuses",
+  "floor_parse_list_separator_omission_is_still_silent",
+  "floor_parse_list_separator_green_control_is_clean",
+  "floor_parse_list_separator_doubled_separator_control_refuses",
+  "floor_exhaustiveness_on_a_type_variable_scrutinee_is_still_silent",
+  "floor_cardinality_seam_field_projection_through_optional_is_still_silent",
+  "floor_cardinality_seam_green_control_is_clean",
+  "floor_cardinality_seam_call_argument_refuses_proving_harness_is_live",
+  "floor_cardinality_seam_hole_receipt_joins_its_v1_compile_path",
+  "floor_hole_receipt_records_acceptance_as_the_observation"
+]
+
+data census_route_expected_corpus_claim_ids: List<NonEmptyStr> = [
+  "bare_none_collection_red_refuses_blocking_field_admission",
+  "bare_none_generic_parameter_field_is_outside_the_wall_boundary",
+  "bare_none_green_control_has_zero_diagnostics",
+  "bare_none_scalar_red_refuses_blocking_field_admission",
+  "bare_none_red_does_not_satisfy_green_expectation",
+  "blocking_refusal_observation_is_a_verdict",
+  "call_deficit_red_refuses_blocking_call_positional_deficit",
+  "call_duplicate_green_control_has_zero_diagnostics",
+  "call_duplicate_mixed_positional_named_red_refuses_blocking_call_argument_duplicate",
+  "call_duplicate_named_then_positional_red_refuses_blocking_call_argument_duplicate",
+  "call_duplicate_red_does_not_satisfy_mislabel_or_surplus_expectation",
+  "call_duplicate_red_refuses_blocking_call_argument_duplicate",
+  "call_duplicate_two_anonymous_positional_params_never_collide",
+  "call_mislabel_red_refuses_blocking_call_argument_name_unknown",
+  "call_shape_green_control_has_zero_diagnostics",
+  "call_surplus_red_refuses_blocking_call_positional_surplus",
+  "conformance_green_control_has_zero_diagnostics",
+  "conformance_scalar_red_refuses_blocking_type_mismatch",
+  "formal_selection_declaration_order_named_args_compile_clean",
+  "formal_selection_named_then_positional_mixed_call_compile_clean",
+  "formal_selection_out_of_order_named_args_compile_clean",
+  "green_control_fails_blocking_refusal_expectation",
+  "green_control_observation_is_accepted_clean",
+  "method_green_control_has_zero_diagnostics",
+  "method_missing_red_refuses_blocking_method_not_found",
+  "migrated_receipt_joins_its_v1_compile_path",
+  "mislabel_red_does_not_satisfy_surplus_expectation",
+  "observation_fold_routes_blocking_refusal",
+  "receipt_probe_set_digest_matches_executed_probe_set",
+  "sole_constructor_admitted_caller_green_control_has_zero_diagnostics",
+  "sole_constructor_cross_module_cast_red_refuses",
+  "sole_constructor_forged_literal_red_refuses",
+  "sole_constructor_forged_red_does_not_satisfy_green_expectation",
+  "sole_constructor_mint_fn_hole_still_compile_clean",
+  "sole_constructor_sanctioned_mint_green_control_has_zero_diagnostics",
+  "sole_constructor_unadmitted_caller_red_refuses",
+  "surplus_red_does_not_satisfy_mislabel_expectation",
+  "the_zero_duplicate_claim_disagrees_on_a_source_with_a_duplicate",
+  "wrong_expectation_does_not_fabricate_clean_receipt"
+]
+
+data census_route_expected_compute_claim_ids: List<NonEmptyStr> = [
+  "the_direct_tail_call_is_realized",
+  "the_non_tail_effectful_recursion_is_refused_at_its_own_occurrence"
+]
+data census_route_expected_receipt_join_claim_ids: List<NonEmptyStr> = [
+  "floor_record_completeness_receipt_joins_its_v1_compile_path",
+  "floor_cardinality_seam_hole_receipt_joins_its_v1_compile_path",
+  "floor_hole_receipt_records_acceptance_as_the_observation",
+  "migrated_receipt_joins_its_v1_compile_path",
+  "wrong_expectation_does_not_fabricate_clean_receipt",
+  "receipt_probe_set_digest_matches_executed_probe_set",
+  "blocking_refusal_observation_is_a_verdict",
+  "green_control_observation_is_accepted_clean"
+]
+
 test fn census_route_removed_claim_roster_is_complete_unique_and_verdict_bound() -> Bool {
   let rows = removed_member_claim_restoration_obligations
   let floor_rows = filter(rows, r => (r.owner as String) == "test.claim.guarantee_floor_class_probe_witness")
@@ -227,8 +305,14 @@ test fn census_route_removed_claim_roster_is_complete_unique_and_verdict_bound()
   let all_capability_named = all(rows, r => string_contains(s: r.capability, pattern: "row_count/rows_all"))
   let claims_unique = all(rows, r => count(filter(rows, o => (o.claim as String) == (r.claim as String))) == 1)
   let compute_held = count(filter(compute_rows, r => starts_with(r.before, "HELD at pre-delete revision 7c64fc2ba68")))
+  let in_both_directions = all(census_route_expected_floor_claim_ids, c => count(filter(floor_rows, r => (r.claim as String) == (c as String))) == 1)
+    && all(floor_rows, r => count(filter(census_route_expected_floor_claim_ids, c => (c as String) == (r.claim as String))) == 1)
+    && all(census_route_expected_corpus_claim_ids, c => count(filter(corpus_rows, r => (r.claim as String) == (c as String))) == 1)
+    && all(corpus_rows, r => count(filter(census_route_expected_corpus_claim_ids, c => (c as String) == (r.claim as String))) == 1)
+    && all(census_route_expected_compute_claim_ids, c => count(filter(compute_rows, r => (r.claim as String) == (c as String))) == 1)
+    && all(compute_rows, r => count(filter(census_route_expected_compute_claim_ids, c => (c as String) == (r.claim as String))) == 1)
   count(rows) == 59 && count(floor_rows) == 18 && count(corpus_rows) == 39 && count(compute_rows) == 2
-    && no_other_owners && all_before_pinned && all_capability_named && claims_unique
+    && no_other_owners && all_before_pinned && all_capability_named && claims_unique && in_both_directions
     && floor_held == 15 && floor_unobs == 3
     && corpus_held == 30 && corpus_dnh == 4 && corpus_unobs == 5
     && compute_held == 2
@@ -244,6 +328,9 @@ test fn census_route_receipt_join_obligations_bind_eight_rostered_claims() -> Bo
   let every_capability_names_the_join = all(obligations, o =>
     string_contains(s: o.capability, pattern: "build_v1_compile_receipt") && string_contains(s: o.capability, pattern: "census_verdict"))
   let claims_unique = all(obligations, o => count(filter(obligations, x => (x.claim as String) == (o.claim as String))) == 1)
+  let join_exact = all(census_route_expected_receipt_join_claim_ids, c => count(filter(obligations, o => (o.claim as String) == (c as String))) == 1)
+    && all(obligations, o => count(filter(census_route_expected_receipt_join_claim_ids, c => (c as String) == (o.claim as String))) == 1)
   count(obligations) == 8 && count(floor_rows) == 3 && count(corpus_rows) == 5
     && every_obligation_binds_a_rostered_claim && every_capability_names_the_join && claims_unique
+    && join_exact
 }

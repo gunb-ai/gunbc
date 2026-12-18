@@ -20348,13 +20348,6 @@ fn namespace_structural_observation_admissions_value(
     )
 }
 
-/// Projects a host CLAIM SCOPE fixture outcome into the `gunbc.instruments.multi_module_compile_fixture`
-/// coproduct. Four arms, kept distinct for the reason the compile projection keeps three: a
-/// refusal about the HOST PROCESS (`ClaimScopeInstrumentRefused`) and one about the SUBJECT
-/// (`ClaimScopeRefused`) must not wear each other's verdict, and a manifest that never reached
-/// scope construction must arrive as `ClaimScopeCompileRefused` carrying its diagnostics rather
-/// than as a bare non-acceptance (gunbc.design_argument::fail_closed — could-not-measure conflated with a verdict).
-
 /// Projects a host multi-module fixture outcome into the `gunbc.instruments.multi_module_compile_fixture`
 /// coproduct. The three arms stay distinct to the substrate: a broken harness must never wear
 /// the compiler's verdict, and a compile that never ran must never arrive as
