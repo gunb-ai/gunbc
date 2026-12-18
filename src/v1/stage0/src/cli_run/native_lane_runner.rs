@@ -6844,3 +6844,200 @@ mod native_hit_evidence_tests {
         assert!(r.contains(NATIVE_HIT_MISSING_BINARY), "{r}");
     }
 }
+
+#[cfg(test)]
+/// Serve-time controls for committed products: the recorded builder seed is provenance recorded
+/// on the hit receipt, while admission is the manifest's recorded identity that this host can
+/// verify (gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01).
+mod native_served_restore_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    static SERVE_ENV: Mutex<()> = Mutex::new(());
+
+    fn temp_store(tag: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let id = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "native_served_restore_{}_{}_{}",
+            tag,
+            std::process::id(),
+            id
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create store dir");
+        dir
+    }
+
+    fn seed_product_store(
+        roots: &[String],
+        entry: &str,
+        forged_rustc: Option<&str>,
+        forged_seed: Option<&str>,
+    ) -> (
+        PathBuf,
+        PathBuf,
+        super::super::native_product_cache::ProductKey,
+    ) {
+        let store = temp_store(entry);
+        std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", &store);
+        let root = super::super::native_product_cache::store_root().expect("bound store root");
+        let workspace = super::super::process_workspace_root();
+        let request = super::super::CompileRequest::entry(
+            roots,
+            entry,
+            true,
+            crate::v1_compiler_artifact::RenderTarget::Rust,
+            crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
+        );
+        let mut prepared = match super::super::emission::prepare(
+            &request,
+            super::super::IndexResidency::SharedProcessPool,
+        ) {
+            Ok(prepared) => prepared,
+            Err(_) => panic!("seed preparation"),
+        };
+        let key =
+            super::super::native_product_cache::derive_key(&prepared.sources, entry, &workspace)
+                .expect("seed key");
+        let run = prepared.emit();
+        assert!(
+            matches!(
+                run.disposition,
+                super::super::CompileDisposition::Completed { .. }
+            ),
+            "seed emission completed"
+        );
+        drop(run);
+        let product_binary = store.join("producer-product-binary");
+        std::fs::write(&product_binary, b"seeded-product-bytes").expect("seed product binary");
+        let binary_sha256 = sha256_file(&product_binary).expect("seed product hash");
+        let (compiler_path, rustc_identity) =
+            super::super::emitted_closure_compile_host::resolve_local_compiler(&workspace)
+                .expect("seed compiler");
+        let rustc_identity = forged_rustc.unwrap_or(&rustc_identity).to_string();
+        let seed_sha256 = match forged_seed {
+            Some(forged) => forged.to_string(),
+            None => sha256_file(&std::env::current_exe().expect("seed exe")).expect("seed hash"),
+        };
+        let manifest = super::super::native_product_cache::Manifest {
+            key: key.digest.clone(),
+            binary_sha256,
+            closure_identity: "seeded-closure".into(),
+            cargo_argv: vec!["cargo".to_string(), "build".to_string()],
+            rustflags: String::new(),
+            compiler_path,
+            rustc_identity,
+            exit_status: 0,
+            warning_count: 0,
+            warning_headers: vec![],
+            discriminating_red_held: true,
+            seed_sha256,
+        };
+        super::super::native_product_cache::commit(&root, &key, &product_binary, &manifest)
+            .expect("seed commit");
+        (store, root, key)
+    }
+
+    fn receipt_lines(root: &Path) -> Vec<String> {
+        let mut lines = Vec::new();
+        for path in root
+            .parent()
+            .map(|p| p.join("receipt.jsonl"))
+            .into_iter()
+            .chain(std::iter::once(root.join("receipt.jsonl")))
+        {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                lines.extend(text.lines().map(|line| line.to_string()));
+            }
+        }
+        lines
+    }
+
+    #[test]
+    #[ignore = "full-subject serve: the recorded seed is provenance, not a compatibility axis"]
+    fn a_restore_admits_a_product_recorded_by_a_differing_seed() {
+        let _serial = SERVE_ENV
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
+        let forged_seed = "1".repeat(64);
+        let (_store, root, _key) =
+            seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, None, Some(&forged_seed));
+        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+        let prepared = outcome.expect(
+            "a product recorded by a differing seed is admitted: the seed is provenance, not a \
+             compatibility axis",
+        );
+        assert!(
+            prepared.restored,
+            "the preparation came from the store, not a cold build"
+        );
+        let lines = receipt_lines(&root);
+        let hits: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.contains("\"outcome\":\"hit\""))
+            .collect();
+        assert_eq!(hits.len(), 1, "exactly one hit is counted: {lines:?}");
+        assert!(
+            hits[0].contains(&format!("\"seed_sha256\":\"{forged_seed}\"")),
+            "the hit receipt records the producer's recorded seed as provenance: {}",
+            hits[0]
+        );
+    }
+
+    #[test]
+    #[ignore = "full-subject serve: an incompatible entry is counted once and falls to cold"]
+    fn a_restore_refuses_an_incompatible_product_counted_once_and_builds_cold() {
+        let _serial = SERVE_ENV
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
+        let (_store, root, key) =
+            seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, Some("9.9.9-faultserve"), None);
+        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+        let prepared = outcome.expect(
+            "an incompatible entry falls through to the cold-production path, not a refusal",
+        );
+        assert!(
+            !prepared.restored,
+            "the incompatible entry was not served; this run built the product itself"
+        );
+        let lines = receipt_lines(&root);
+        let for_key: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.contains(&format!("\"key\":\"{}\"", key.digest)))
+            .collect();
+        let refused: Vec<&String> = for_key
+            .iter()
+            .copied()
+            .filter(|line| {
+                line.contains("\"outcome\":\"refused\"")
+                    && line.contains("cause=NativeProductToolchainDiffers")
+            })
+            .collect();
+        assert_eq!(
+            refused.len(),
+            1,
+            "the incompatible entry is counted exactly once with its key and cause: {for_key:?}"
+        );
+        assert!(
+            !for_key
+                .iter()
+                .any(|line| line.contains("\"outcome\":\"hit\"")),
+            "no hit is counted for the incompatible entry: {for_key:?}"
+        );
+        // The reader does not DELETE what it cannot prove wrong: an entry that verifies
+        // structurally stands for every other host; the key, not deletion, is the answer.
+        assert!(
+            matches!(
+                super::super::native_product_cache::lookup(&root, &key),
+                super::super::native_product_cache::Lookup::Hit { .. }
+            ),
+            "the incompatible entry was counted, not deleted: the store stands untouched"
+        );
+    }
+}
