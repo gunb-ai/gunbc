@@ -1,0 +1,51 @@
+module gunbc.integration_concern.probe_target_cold_build_puts_full_subject_witnesses_outside_a_turn
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.optional { Absent }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementUnestablished, SuspectedCapabilityGap, Triaged }
+
+data probe_target_cold_build_puts_full_subject_witnesses_outside_a_turn: IntegrationConcern = IntegrationConcern {
+  identity: "probe_target_cold_build_puts_full_subject_witnesses_outside_a_turn",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v1_compiler.emitted_closure_compile_host", decl_name: "PrivateProbeRoot"),
+    requirement: "a witness that runs the cold production path builds the emitted closure compiler once per run at no path a peer can name from build through identity read and spawn, and that build still fits an ordinary heavy turn: a warm, ownership-checked target shared across runs replacing the per-run cargo target directory",
+    standing: RequirementUnestablished { decided_by: "the emitted_closure_compile_host owner with the operator" },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1_compiler.emitted_closure_compile_host", decl_name: "PrivateProbeRoot"),
+    tail: [
+      decl_ref(module_path: "v1_compiler.emitted_closure_compile_host", decl_name: "target_dir"),
+      decl_ref(module_path: "v1_compiler.emitted_closure_compile_host", decl_name: "probe_cargo_command"),
+      decl_ref(module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "prepare_emitted_compiler_for_entry"),
+    ],
+  },
+  question: "Who owes a warm probe target with an ownership check that keeps the no-peer-writable guarantee, so a full-subject witness of the cold production path costs one incremental build instead of a fresh --release build of the emitted workspace and its dependency graph every run?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "31554b77887865cb9324ab173a1950b05666c9cb",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.emitted_closure_compile_host", decl_name: "PrivateProbeRoot") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.emitted_closure_compile_host", decl_name: "target_dir") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.emitted_closure_compile_host", decl_name: "probe_cargo_command") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.native_lane_runner", decl_name: "prepare_emitted_compiler_for_entry") },
+        ],
+      },
+      account: "Measured 2026-12-18 on srv2 (boot 4c3519c4) while executing the native-artifact-reuse-through-request-key witnesses: one #[ignore] restore test, its test binary prebuilt into a warm private CARGO_TARGET_DIR, ran past a 4800-second inner cap on an uncontended slot (heavy-fifo ticket 0000000713) and was killed mid-test. No file of the session's warm target directory was written during the window: the cold path takes PrivateProbeRoot::target_dir, a cargo target inside the per-run private root, so the emitted workspace (named rebuilds: im, serde, the seed crate) builds --release from scratch on every run. The per-run target is deliberate, not an oversight: the uplifted executable is named by the package alone, so a shared target path let a peer replace the binary between the build, the identity read and the spawn (reviews 70338 and 69715, recorded in the declaration's doc). The price, also recorded there, is the probe dependency graph. Consequence accepted under a ruling: the end-to-end restore witnesses need est150m with an 8400-second inner cap, one per pull request, and every other full-subject witness of this kind sits outside an ordinary turn. Nobody builds the warm target now; this row records who owes it.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "v1_compiler.emitted_closure_compile_host", decl_name: "PrivateProbeRoot") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1_compiler.emitted_closure_compile_host", decl_name: "PrivateProbeRoot"),
+        control: Absent,
+        statement: "no peer can name the path from build through identity read to spawn: the executable a run builds, hashes and spawns lives under a root no other run can write, and any warm-target replacement must keep that guarantee by an ownership check, not by convention",
+      },
+    ],
+    next: climbs_when(capability: "a warm probe target with an ownership check gives the same no-peer-writable guarantee, and one cold-path full-subject witness completes inside an ordinary heavy turn with it"),
+  },
+}
