@@ -1,17 +1,20 @@
 module gunbc.planning.piece.v1_interpreter_delete
 
-import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.v1_emitter_delete { v1_emitter_delete }
 import gunbc.planning.piece.v1_interpreter_primitive_dispatch_authority { v1_interpreter_primitive_dispatch_authority }
 import gunbc.planning.piece.native_production_admission { native_production_admission }
+import gunbc.planning.piece.interpreter_back_doors { interpreter_back_doors }
+
+data v1_interpreter_absent_witness_module: NewModule = new_module(path: "test.claim.v1_interpreter_absent_witness")
 
 data v1_interpreter_delete: Piece = Piece {
   id: pid(s: "v1-interpreter-delete"),
   identity: minted(s: "rn_SSW55NRPT0931Q12PB8YQ3Q2BH"),
   owner: SelfHostOwner,
   name: "The old runner is deleted; products build, run cold, run warm without it",
-  produces: [creates(module_path: "test.claim.v1_interpreter_absent_witness")],
+  produces: [creates(module_path: v1_interpreter_absent_witness_module)],
   delivers: [],
-  needs: [v1_emitter_delete.id, v1_interpreter_primitive_dispatch_authority.id, native_production_admission.id],
-  checks: [owed_tests(module_path: "test.claim.v1_interpreter_absent_witness")],
+  needs: [v1_emitter_delete.id, v1_interpreter_primitive_dispatch_authority.id, native_production_admission.id, interpreter_back_doors.id],
+  checks: [owed_tests(module_path: v1_interpreter_absent_witness_module)],
 }
