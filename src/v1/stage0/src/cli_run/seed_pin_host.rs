@@ -1004,11 +1004,6 @@ fn rewrite_pinned_bin_section(manifest: &str) -> Result<String, String> {
     let mut kept: Vec<&str> = Vec::new();
     let dropped: std::collections::BTreeSet<usize> =
         drop.iter().flat_map(|(from, to)| *from..*to).collect();
-    for (from, to) in &drop {
-        for i in *from..*to {
-            dropped.insert(i);
-        }
-    }
     for (i, line) in lines.iter().enumerate() {
         if !dropped.contains(&i) {
             kept.push(line);
