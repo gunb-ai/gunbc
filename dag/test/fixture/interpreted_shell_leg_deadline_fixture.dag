@@ -1,0 +1,39 @@
+module test.fixture.interpreted_shell_leg_deadline_fixture
+
+import std.types { Bool, Int, String, Unit }
+import std.measure { Second, second, second_count }
+import std.optional { Optional, Absent, Present }
+
+service interpreted.shell.leg.deadline.fixture {
+  operation ExecDetachedStreamHolder {
+    requires opaque
+    input { wall_deadline: Optional<Second> }
+    output {
+      exit_code: Int from "exit_code"
+      success: Bool from "exit_success"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+      overran: Bool from "overran"
+      wall_deadline_seconds: Optional<Second> from "wall_deadline_seconds"
+    }
+    transport shell {
+      argv: ["/bin/sh", "-c", "setsid sh -c 'exec sleep 30' & sleep 30"]
+      wall_deadline: wall_deadline
+    }
+    exit {
+      0 => Unit
+      nonzero => String "interpreted shell leg detached-stream-holder probe failed"
+    }
+  }
+}
+
+test fn detached_stream_holder_over_its_ceiling_answers_the_typed_overrun() -> Bool {
+  let r = interpreted.shell.leg.deadline.fixture.ExecDetachedStreamHolder(
+    wall_deadline: Present { value: second(count: 1) })
+  r.overran
+    && !r.success
+    && match r.wall_deadline_seconds {
+      Present { value: s } => second_count(s: s) == 1
+      Absent => false
+    }
+}
