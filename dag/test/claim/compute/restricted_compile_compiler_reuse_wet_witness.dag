@@ -40,7 +40,7 @@ fn w_write(path: String, content: String) -> Bool {
 }
 
 test fn the_observed_store_route_serves_the_compilation_by_real_execution() -> Bool {
-  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-l2b-reuse.XXXXXX")
+  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_l2b_reuse.XXXXXX")
   if !made.success || (made.path as String) == "" {
     false
   } else {
@@ -66,6 +66,8 @@ fn w_wet_route(dir: FilePath) -> Bool {
   } else if !w_exec(program: "/bin/chmod", workdir: dir, args: ["755", rustc_path]) {
     false
   } else if !w_exec(program: "/bin/mkdir", workdir: dir, args: ["-p", roster_dir]) {
+    false
+  } else if !w_exec(program: "/bin/mkdir", workdir: dir, args: ["-p", concat(dir, "/store")]) {
     false
   } else if !w_write(path: concat(roster_dir, "/a.dag"), content: "module probe_a\n") {
     false
