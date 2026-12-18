@@ -503,23 +503,9 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
             ))
         }
     });
-    if regular.is_err() {
-        read_set_record("probe", rel);
-        regular?;
-    }
-    // ONE READ-THEN-RECORD ROUTE: the bytes are read first and the fact is recorded with them in
-    // hand, so digesting the file never opens it a second time. Recording before the read made the
-    // recorder observe the bytes from disk and then read them again for the caller.
-    match std::fs::read_to_string(path) {
-        Ok(content) => {
-            read_set_record_consumed(rel, &content);
-            Ok(Some(content))
-        }
-        Err(error) => {
-            read_set_record("file", rel);
-            Err(error)
-        }
-    }
+    read_set_record(if regular.is_ok() { "file" } else { "probe" }, rel);
+    regular?;
+    std::fs::read_to_string(path).map(Some)
 }
 
 fn read_entry(path: &str) -> Result<(String, Rc<SourceFile>), EntryResolveRefusal> {
