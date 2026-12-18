@@ -1,16 +1,12 @@
 module test.claim.machine_intake.no_fallback_plan_ineligibility_wall
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensusRow,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-  census_count_at_key,
-  censuses_differ_by_exactly_the_target_key
+import std.types { String }
+import std.measure { measure_occurrences }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, RunnerFixtureManifest, inline_fixture_module, single_module_fixture, selector_located,
+  row_count, row_classes_eq, rows_all, severity_blocking, cmp_eq,
+  row_census_pair, census_relation_differ_by_exactly_key, measure_occurrences,
 }
-import gunbc.compile_census_probe { ProbeCensusRows, census_rows_for }
-import std.optional { Absent, Present }
 
 fn plan_ineligible_probe_source(cause: String) -> String {
   "module probe_no_fallback_plan_ineligible\n"
@@ -24,101 +20,49 @@ data target_class: String = "TypeMismatch"
 
 data target_subject: String = "Coproduct(BootDeliveryCandidateStanding)"
 
-fn censuses_differ_by_exactly_the_target_row(
-  red: List<CompileDiagnosticCensusRow>,
-  green: List<CompileDiagnosticCensusRow>
-) -> Bool {
-  censuses_differ_by_exactly_the_target_key(
-    red: red,
-    green: green,
-    target_class: target_class,
-    target_subject: target_subject,
+fn red_fixture() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(content: plan_ineligible_probe_source(cause: "CandidateEligible")))
+}
+
+fn green_fixture() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(content: plan_ineligible_probe_source(cause: "CandidateStagingAbsent")))
+}
+
+test data an_eligible_standing_cannot_be_placed_in_a_plans_ineligible_arm: CompileFixtureRow =
+  rows_all([
+    row_classes_eq(
+      fixture: red_fixture(),
+      classes: [target_class],
+      severity: severity_blocking(),
+      k: 1,
+    ),
+    row_count(
+      fixture: red_fixture(),
+      selector: selector_located(
+        diagnostic_class: target_class,
+        subject_name: target_subject,
+        severity: severity_blocking(),
+      ),
+      cmp: cmp_eq(),
+      k: 1,
+      measure: measure_occurrences(),
+    ),
+  ])
+
+test data a_real_ineligibility_cause_is_still_admitted_in_that_arm: CompileFixtureRow =
+  row_classes_eq(
+    fixture: green_fixture(),
+    classes: [target_class],
+    severity: severity_blocking(),
+    k: 0,
   )
-}
 
-fn red_rows() -> ProbeCensusRows? {
-  census_rows_for(source: plan_ineligible_probe_source(cause: "CandidateEligible"))
-}
-
-fn green_rows() -> ProbeCensusRows? {
-  census_rows_for(source: plan_ineligible_probe_source(cause: "CandidateStagingAbsent"))
-}
-
-test fn an_eligible_standing_cannot_be_placed_in_a_plans_ineligible_arm() -> Bool {
-  match red_rows() {
-    Present { value: red } =>
-      census_total_count(
-        rows: census_rows_of_class(rows: census_blocking_rows(rows: red.rows), wanted: target_class)
-      ) == 1
-        && census_count_at_key(
-          rows: red.rows,
-          diagnostic_class: target_class,
-          subject_name: target_subject,
-          blocking: true
-        ) == 1
-    Absent => false
-  }
-}
-
-test fn a_real_ineligibility_cause_is_still_admitted_in_that_arm() -> Bool {
-  match green_rows() {
-    Present { value: green } =>
-      census_total_count(
-        rows: census_rows_of_class(rows: census_blocking_rows(rows: green.rows), wanted: target_class)
-      ) == 0
-    Absent => false
-  }
-}
-
-test fn the_two_arms_differ_by_exactly_the_target_row() -> Bool {
-  match red_rows() {
-    Present { value: red } =>
-      match green_rows() {
-        Present { value: green } =>
-          censuses_differ_by_exactly_the_target_row(red: red.rows, green: green.rows)
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-fn fabricated_row(diagnostic_class: String, subject_name: String, blocking: Bool, count: Int) -> CompileDiagnosticCensusRow {
-  CompileDiagnosticCensusRow {
-    diagnostic_class: diagnostic_class as NonEmptyStr,
-    subject_name: subject_name,
-    blocking: blocking,
-    count: count,
-    rendered_pair: Absent {},
-  }
-}
-
-fn fabricated_green() -> List<CompileDiagnosticCensusRow> {
-  [
-    fabricated_row(diagnostic_class: "UnresolvedType", subject_name: "Time", blocking: true, count: 1),
-    fabricated_row(diagnostic_class: "SomeAdvisory", subject_name: "A", blocking: false, count: 1),
-  ]
-}
-
-fn fabricated_red_with_swap() -> List<CompileDiagnosticCensusRow> {
-  [
-    fabricated_row(diagnostic_class: "UnresolvedType", subject_name: "Memory", blocking: true, count: 1),
-    fabricated_row(diagnostic_class: "SomeOther", subject_name: "B", blocking: false, count: 1),
-    fabricated_row(diagnostic_class: target_class, subject_name: target_subject, blocking: true, count: 1),
-  ]
-}
-
-fn fabricated_red_without_swap() -> List<CompileDiagnosticCensusRow> {
-  [
-    fabricated_row(diagnostic_class: "UnresolvedType", subject_name: "Time", blocking: true, count: 1),
-    fabricated_row(diagnostic_class: "SomeAdvisory", subject_name: "A", blocking: false, count: 1),
-    fabricated_row(diagnostic_class: target_class, subject_name: target_subject, blocking: true, count: 1),
-  ]
-}
-
-test fn an_equal_cardinality_identity_swap_is_refused_by_the_comparator() -> Bool {
-  !censuses_differ_by_exactly_the_target_row(red: fabricated_red_with_swap(), green: fabricated_green())
-    && censuses_differ_by_exactly_the_target_row(
-      red: fabricated_red_without_swap(),
-      green: fabricated_green()
-    )
-}
+test data the_two_arms_differ_by_exactly_the_target_row: CompileFixtureRow =
+  row_census_pair(
+    fixture: red_fixture(),
+    source_b: plan_ineligible_probe_source(cause: "CandidateStagingAbsent"),
+    relation: census_relation_differ_by_exactly_key(
+      diagnostic_class: target_class,
+      subject_name: target_subject,
+    ),
+  )

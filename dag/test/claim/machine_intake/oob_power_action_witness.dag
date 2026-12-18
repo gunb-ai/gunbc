@@ -1,7 +1,6 @@
 module test.claim.machine_intake.oob_power_action_witness
 
-import std.types { Bool, Int, List, String }
-import extdeps.filesystem.filesystem_io
+import std.types { Bool, List, String }
 import extdeps.bmc.ipmi_chassis_control {
   ChassisPowerObservation,
   ChassisUnreadable,
@@ -30,7 +29,10 @@ import gunbc.machine_intake.mtcollins1_platform_observation {
   SupplyUncabledOperatorReported,
   mtcollins1_psu2_ac_loss_cause,
 }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture,
+  row_classes_at_least, row_classes_eq, severity_blocking,
+}
 
 fn off() -> ChassisPowerObservation { chassis_observation(success: true, stdout: "System Power         : off\n") }
 
@@ -151,37 +153,39 @@ fn action_source(arg_import: String, arg: String) -> String {
   ], "\n")
 }
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
+fn not_inhabited_absent_row(source: String) -> CompileFixtureRow {
+  row_classes_eq(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    classes: ["DeclaredTypeNotInhabited"],
+    severity: severity_blocking(),
+    k: 0,
+  )
 }
 
-fn not_inhabited_count(source: String) -> Int {
-  match census_of(source: source) {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows |> filter(r => (r.diagnostic_class as String) == "DeclaredTypeNotInhabited" && r.blocking) |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
+fn not_inhabited_refused_row(source: String) -> CompileFixtureRow {
+  row_classes_at_least(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    classes: ["DeclaredTypeNotInhabited"],
+    severity: severity_blocking(),
+    k: 1,
+  )
 }
 
 fn chassis_action_source(action: String) -> String {
   action_source(arg_import: concat("import extdeps.bmc.ipmi_chassis_control { ", action, " }"), arg: action)
 }
 
-test fn the_modeled_power_action_compiles_clean() -> Bool {
-  not_inhabited_count(source: action_source(arg_import: "import gunbc.machine_intake.oob_boot_handoff { OobPowerCycle }", arg: "OobPowerCycle")) == 0
-}
+test data the_modeled_power_action_compiles_clean: CompileFixtureRow =
+  not_inhabited_absent_row(source: action_source(arg_import: "import gunbc.machine_intake.oob_boot_handoff { OobPowerCycle }", arg: "OobPowerCycle"))
 
-test fn power_down_cannot_reach_the_power_write() -> Bool {
-  not_inhabited_count(source: chassis_action_source(action: "IpmiChassisPowerDown")) >= 1
-}
+test data power_down_cannot_reach_the_power_write: CompileFixtureRow =
+  not_inhabited_refused_row(source: chassis_action_source(action: "IpmiChassisPowerDown"))
 
-test fn hard_reset_cannot_reach_the_power_write() -> Bool {
-  not_inhabited_count(source: chassis_action_source(action: "IpmiChassisHardReset")) >= 1
-}
+test data hard_reset_cannot_reach_the_power_write: CompileFixtureRow =
+  not_inhabited_refused_row(source: chassis_action_source(action: "IpmiChassisHardReset"))
 
-test fn a_broad_power_up_cannot_reach_the_power_write() -> Bool {
-  not_inhabited_count(source: chassis_action_source(action: "IpmiChassisPowerUp")) >= 1
-}
+test data a_broad_power_up_cannot_reach_the_power_write: CompileFixtureRow =
+  not_inhabited_refused_row(source: chassis_action_source(action: "IpmiChassisPowerUp"))
 
 test fn the_psu2_ac_loss_carries_the_operator_report() -> Bool {
   match mtcollins1_psu2_ac_loss_cause {
