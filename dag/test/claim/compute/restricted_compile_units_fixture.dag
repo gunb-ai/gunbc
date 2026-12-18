@@ -1,0 +1,44 @@
+module test.claim.compute.restricted_compile_units_fixture
+
+import std.types {Bool, Int, List, NonEmptyStr, String}
+import std.optional {Present}
+import extdeps.toolchain.types {Aarch64, Gnu, Linux, TargetTriple, UnknownVendor}
+import std.nat {Nat}
+import gunbc.compute.restricted_compile_units {
+  RestrictedCompileBundle, RestrictedCompileUnitText, RestrictedCompileUnitsRefused,
+  RestrictedCompileUnitsRendered, restricted_compile_unit_texts
+}
+import std.types {Int, List, String}
+import std.content_hash {Sha256Digest}
+import gunbc.compute.remote_build_wire {RemoteBuildRenderedTimes}
+import gunbc.compute.restricted_compile_capacity {RestrictedCompileLimits}
+
+fn line(name: String) -> String {
+  concat("-rw-r--r-- 0/0               2 1970-01-01 00:00:00 ", name)
+}
+
+
+data w_bundle: RestrictedCompileBundle = RestrictedCompileBundle {
+  version: "fixture-1",
+  lockfile_sha256: Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
+  triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+}
+
+
+data w_command_seconds: Int = 707
+
+data w_times: RemoteBuildRenderedTimes = RemoteBuildRenderedTimes { leg_ceiling: second(count: 2135), command_seconds: 707 }
+
+
+fn w_units(limits: RestrictedCompileLimits) -> List<RestrictedCompileUnitText> {
+  w_units_for(limits: limits, slots: 1)
+}
+
+
+fn w_units_for(limits: RestrictedCompileLimits, slots: Nat) -> List<RestrictedCompileUnitText> {
+  match restricted_compile_unit_texts(bundle: w_bundle, limits: limits, command_seconds: w_command_seconds, slots: slots) {
+    RestrictedCompileUnitsRendered { units } => units
+    RestrictedCompileUnitsRefused { reason: _ } => []
+  }
+}
+

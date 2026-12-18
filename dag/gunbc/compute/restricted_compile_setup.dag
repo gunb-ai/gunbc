@@ -88,83 +88,12 @@ import gunbc.resolved_program_store_root { resolved_program_store_root }
 import extdeps.tools.util_linux_setpriv { setpriv_reuid_regid_argv }
 import std.measure { second_count }
 import std.nat { nat_to_decimal_string }
-
-fn restricted_compile_start_privileged_effect() -> PrivilegedEffect {
-  PrivilegedEffect {
-    subject: restricted_compile_start_approved_rule.effect_subject,
-    frequency: EveryProvision,
-    reversibility: ReversibleByReapply,
-    surface: ApiSurface,
-    workload_identity: WorkloadIdentityUnbindable { cause: "a host-local start from the service account to a temporary account: no federated provider admits it" as NonEmptyStr },
-    minted_reach: MintsNoCredential,
-    billing: NoBillingConsequence,
-    witness_discharge: UnderApprovedRule { ruling: restricted_compile_hermetic_claims_operator_approved_2026_12_07.reference },
-  }
-}
-
-fn restricted_compile_start_authorization() -> AuthorizationPatternSelection {
-  select_authorization_pattern(e: restricted_compile_start_privileged_effect())
+import gunbc.compute.restricted_compile_setup_rendering {
+  RestrictedCompileApprovedCopy, RestrictedCompileFinding, RestrictedCompileServeBinaryProducer, RestrictedCompileSetupPlan, RestrictedCompileSetupStep, rcs_approved_copy_text, restricted_compile_group_line_has_member, restricted_compile_group_line_holds, restricted_compile_passwd_line_holds, restricted_compile_reload_findings, restricted_compile_reload_subject, restricted_compile_resolved_program_runs, restricted_compile_run_stored_a_program, restricted_compile_serve_binary_producer_in, restricted_compile_serve_binary_producers, restricted_compile_setup_step_line, restricted_compile_slice_memory_finding, restricted_compile_systemd_finding, serving_forced_command_line
 }
 
 data restricted_compile_unit_install_directory: String = "/etc/systemd/system"
 data restricted_compile_root_owner: PosixOwnerNames = PosixOwnerNames { user: "root", group: "root" }
-
-type RestrictedCompileApprovedCopy
-  = ApprovedKernelRelease
-  | ApprovedNetDev
-  | ApprovedSystemdVersion
-
-type RestrictedCompileSetupStep
-  = SetupGroup { name: NonEmptyStr, gid: Int }
-  | SetupServeBinaryCommit { address_text: String, store: ComputeStore, request: ArtifactRequest, executable_output_id: ArtifactOutputId, diagnostics_output_id: ArtifactOutputId, built: String }
-  | SetupAccount { user: PosixUser, shell: NonEmptyStr, home: String }
-  | SetupMembership { group: NonEmptyStr, member: NonEmptyStr }
-  | SetupDirectory { target: OwnedDirectoryTarget }
-  | SetupBundleInstalled { manifest: String }
-  | SetupFile { path: String, owner: PosixOwnerNames, mode: FileMode, content: String }
-  | SetupServeBinaryBuild { account: NonEmptyStr, bundle: NonEmptyStr, workdir: String, command: List<String>, built: String }
-  | SetupServeBinary { install_path: String, owner: PosixOwnerNames, mode: FileMode, repo_root: String, source: RestrictedCompileServeBinarySource }
-  | SetupApprovedFile { path: String, copy: RestrictedCompileApprovedCopy, mode: FileMode }
-  | SetupSystemReload
-  | SetupLinger { account: NonEmptyStr }
-  | SetupUserManager { uid: Int, slice_memory_max: ByteSize }
-  | SetupResolvedPrograms { account: PosixUser, home: String, workdir: String, store: String, runs: List<List<String>> }
-
-type RestrictedCompileSetupPlan
-  = RestrictedCompileSetupPlanned { steps: List<RestrictedCompileSetupStep> }
-  | RestrictedCompileSetupUnplannable { reason: String }
-
-type RestrictedCompileServeBinaryProducer
-  = ServeBinaryNamedAtApply
-  | ServeBinaryBuiltWithTheBundle
-
-type RestrictedCompileServeBinaryProducerRow {
-  architecture: Architecture
-  producer: RestrictedCompileServeBinaryProducer
-}
-
-data restricted_compile_serve_binary_producers: List<RestrictedCompileServeBinaryProducerRow> = [
-  RestrictedCompileServeBinaryProducerRow { architecture: Aarch64, producer: ServeBinaryNamedAtApply },
-  RestrictedCompileServeBinaryProducerRow { architecture: X86_64, producer: ServeBinaryBuiltWithTheBundle },
-]
-
-type RestrictedCompileServeBinaryProducerSelection
-  = ServeBinaryProducerSelected { producer: RestrictedCompileServeBinaryProducer }
-  | ServeBinaryProducerUndeclared { architecture: Architecture }
-  | ServeBinaryProducerAmbiguous { architecture: Architecture }
-
-fn restricted_compile_serve_binary_producer_in(table: List<RestrictedCompileServeBinaryProducerRow>, architecture: Architecture) -> RestrictedCompileServeBinaryProducerSelection {
-  let rows = table |> filter(r => r.architecture == architecture)
-  match rows |> first {
-    Absent => ServeBinaryProducerUndeclared { architecture: architecture }
-    Present { value: r } => if count(rows) > 1 { ServeBinaryProducerAmbiguous { architecture: architecture } } else { ServeBinaryProducerSelected { producer: r.producer } }
-  }
-}
-
-type RestrictedCompileServeBinarySource
-  = ServeBinaryFromApplyArgument
-  | ServeBinaryFromTheBuild { path: String }
-  | ServeBinaryFromTheStore { address_text: String, executable: String }
 
 type RestrictedCompileServeBinaryBuild
   = ServeBinaryNotBuiltHere
@@ -376,21 +305,6 @@ fn restricted_compile_bootstrap_build_for(checkout: String, stage: String, bundl
   }
 }
 
-fn restricted_compile_resolved_program_runs(host: HostIdentity, instance: HostDashboardInstance, times: RemoteBuildRenderedTimes) -> List<List<String>> {
-  let hand_off = remote_build_serve_hand_off(
-    serve_binary: instance.serve_binary as NonEmptyStr,
-    repo_root: instance.repo_root as NonEmptyStr,
-    host: host as String,
-    leg_ceiling: nat_to_decimal_string(value: second_count(s: times.leg_ceiling)) as NonEmptyStr,
-    command_seconds: nat_to_decimal_string(value: times.command_seconds) as NonEmptyStr,
-    accept_instant: "0",
-  )
-  [
-    map(remote_build_forced_command_words(candidate: RemoteBuildCandidate { host: host, instance: instance }, times: times), w => w as String),
-    concat([hand_off.program as String], hand_off.arguments),
-  ]
-}
-
 fn restricted_compile_setup_plan_of(account: RemoteBuildServingAccount, instance: HostDashboardInstance, ledger: List<OwnedDirectoryTarget>, keys: String?, slice: UserWorkSliceUnitFile, slice_memory_max: ByteSize, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>, resolved_program_runs: List<List<String>>, serve_binary_build: RestrictedCompileServeBinaryBuild) -> RestrictedCompileSetupPlan {
   match serve_binary_build {
     ServeBinaryBuildRefused { reason } => RestrictedCompileSetupUnplannable { reason: concat("the serve binary build: ", reason) }
@@ -471,44 +385,6 @@ fn restricted_compile_setup_plan_with(account: RemoteBuildServingAccount, instan
   }
 }
 
-fn rcs_approved_copy_text(c: RestrictedCompileApprovedCopy) -> String {
-  match c {
-    ApprovedKernelRelease => "the running kernel release (/proc/sys/kernel/osrelease)"
-    ApprovedNetDev => "/proc/net/dev as a transient unit with PrivateNetwork=yes and DynamicUser=yes reads it, written to a file by the manager"
-    ApprovedSystemdVersion => "the running systemd's `systemctl --version`"
-  }
-}
-
-fn rcs_serve_binary_source_text(source: RestrictedCompileServeBinarySource) -> String {
-  match source {
-    ServeBinaryFromApplyArgument => "the apply's serve_binary argument"
-    ServeBinaryFromTheBuild { path } => concat("the build's output ", path)
-    ServeBinaryFromTheStore { address_text, executable: _ } => concat("the private result store at address ", address_text)
-  }
-}
-
-fn restricted_compile_setup_step_line(step: RestrictedCompileSetupStep) -> String {
-  match step {
-    SetupGroup { name, gid } => join(["group ", name as String, " at gid ", to_string(value: gid), " (created if absent; another gid refuses)"], "")
-    SetupAccount { user, shell, home } => join(["account ", user.name as String, " uid ", to_string(value: user.uid), " gid ", to_string(value: user.gid), " home ", home, " shell ", shell as String, " (created if absent; other ids refuse); no sudo, forced-command login only"], "")
-    SetupMembership { group, member } => join(["membership ", member as String, " in ", group as String], "")
-    SetupDirectory { target } => match target {
-      OwnedDirectoryDeclared { member: _, path, owner, mode: _, group_adoption: _ } => join(["directory ", path as String, " owned by ", owner.user as String, ":", owner.group as String, " (another owner refuses)"], "")
-      _ => join(["directory ", owned_directory_path(t: target) as String], "")
-    }
-    SetupBundleInstalled { manifest } => join(["approved bundle present: ", manifest, " readable (root installs the bundle and checks every file against it first)"], "")
-    SetupFile { path, owner, mode, content: _ } => join(["file ", path, " owned by ", owner.user as String, ":", owner.group as String, " mode ", file_mode_octal(mode: mode)], "")
-    SetupServeBinaryBuild { account, bundle, workdir, command, built } => join(["serve binary built as ", account as String, " in ", workdir, " with the approved bundle ", bundle as String, " into ", built, ": ", join(command, " ")], "")
-    SetupServeBinary { install_path, owner, mode, repo_root, source } => join(["serve binary ", install_path, " owned by ", owner.user as String, " mode ", file_mode_octal(mode: mode), ", copied from ", rcs_serve_binary_source_text(source: source), ", and its identity file ", install_path, ".identity naming its sha256 and the revision ", repo_root, " is checked out at"], "")
-    SetupServeBinaryCommit { address_text, store: _, request: _, executable_output_id, diagnostics_output_id, built } => join(["built serve binary from ", built, " committed to the private result store as ", executable_output_id as String, " and ", diagnostics_output_id as String, " at address ", address_text], "")
-    SetupApprovedFile { path, copy, mode } => join(["approved copy ", path, " mode ", file_mode_octal(mode: mode), ": ", rcs_approved_copy_text(c: copy)], "")
-    SetupSystemReload => "systemctl daemon-reload (no unit is enabled or started)"
-    SetupLinger { account } => join(["linger for ", account as String, " (its user manager runs without a login)"], "")
-    SetupUserManager { uid, slice_memory_max } => join(["user manager user@", to_string(value: uid), ".service started, reloaded, and its ", user_work_slice_unit_name as String, " started, reading back MemoryMax=", to_string(value: byte_size_count(b: slice_memory_max))], "")
-    SetupResolvedPrograms { account, home: _, workdir: _, store, runs } => join(["resolved programs stored in ", store, " by ", to_string(value: count(runs)), " runs as ", account.name as String, " of the entries the forced command and its hand-off run, each with no request; each must report its program stored or reused"], "")
-  }
-}
-
 fn restricted_compile_concurrency_line(host: HostIdentity) -> String {
   match restricted_compile_concurrency_for_host(host: host) {
     Absent => "builds at once: none -- no limits are approved, or the fleet census has not read this host's CPU threads"
@@ -554,27 +430,6 @@ fn rcs_ran(what: String, e: ComputeExec, held: String) -> RestrictedCompileStepO
     ComputeExecOk { stdout: _, stderr: _ } => SetupStepHeld { detail: held }
     ComputeExecFailed { exit_code, stdout: _, stderr } => SetupStepFailed { detail: join([what, " exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") }
   }
-}
-
-fn rcs_field_at(parts: List<String>, i: Int) -> String {
-  match parts |> skip(n: i) |> first { Present { value: f } => f  Absent => "" }
-}
-
-fn rcs_field(line: String, i: Int) -> String {
-  rcs_field_at(parts: split(s: trim(s: line), delimiter: ":"), i: i)
-}
-
-fn restricted_compile_group_line_holds(line: String, gid: Int) -> Bool {
-  rcs_field(line: line, i: 2) == to_string(value: gid)
-}
-
-fn restricted_compile_passwd_line_holds(line: String, user: PosixUser, shell: NonEmptyStr, home: String) -> Bool {
-  rcs_field(line: line, i: 2) == to_string(value: user.uid) && rcs_field(line: line, i: 3) == to_string(value: user.gid)
-    && rcs_field(line: line, i: 5) == home && rcs_field(line: line, i: 6) == (shell as String)
-}
-
-fn restricted_compile_group_line_has_member(line: String, member: NonEmptyStr) -> Bool {
-  any(split(s: rcs_field(line: line, i: 3), delimiter: ","), m => m == (member as String))
 }
 
 fn rcs_group(name: NonEmptyStr, gid: Int) -> RestrictedCompileStepOutcome {
@@ -744,32 +599,6 @@ fn restricted_compile_slice_memory_max(uid: Int) -> SystemdCgroupMemoryLimit? {
         Present { value: raw } => Present { value: parse_systemd_memory_limit_show(raw: trim(s: raw)) }
       }
   }
-}
-
-fn restricted_compile_slice_memory_finding(expected: ByteSize, read: SystemdCgroupMemoryLimit?) -> RestrictedCompileFinding {
-  let subject = concat(user_work_slice_unit_name as String, " MemoryMax")
-  let want = to_string(value: byte_size_count(b: expected))
-  match read {
-    Absent => RestrictedCompileFinding { subject: subject, holds: false, detail: "MemoryMax could not be read from the account's manager" }
-    Present { value: limit } =>
-      match limit {
-        MemoryLimitUnbounded => RestrictedCompileFinding { subject: subject, holds: false, detail: concat("MemoryMax reads infinity; the rendered ceiling is ", want) }
-        MemoryLimitAbsent => RestrictedCompileFinding { subject: subject, holds: false, detail: concat("MemoryMax is empty or not a byte count; the rendered ceiling is ", want) }
-        MemoryLimitBytes { bytes } =>
-          if byte_size_count(b: bytes) == byte_size_count(b: expected) {
-            RestrictedCompileFinding { subject: subject, holds: true, detail: concat("MemoryMax reads the rendered ceiling ", want) }
-          } else {
-            RestrictedCompileFinding { subject: subject, holds: false, detail: join(["MemoryMax reads ", to_string(value: byte_size_count(b: bytes)), "; the rendered ceiling is ", want], "") }
-          }
-      }
-  }
-}
-
-fn restricted_compile_run_stored_a_program(stderr: String) -> Bool {
-  (string_contains(s: stderr, pattern: "[resolved-program] committed entry ")
-    || string_contains(s: stderr, pattern: "[resolved-program] reuse key=")
-    || string_contains(s: stderr, pattern: " published by another writer; its entry stands"))
-    && !string_contains(s: stderr, pattern: "[resolved-program] commit refused")
 }
 
 fn rcs_resolved_program_run(account: PosixUser, home: String, workdir: String, words: List<String>) -> RestrictedCompileStepOutcome {
@@ -991,12 +820,6 @@ fn restricted_compile_setup_standing(host: String, mode: String, serve_binary: S
   }
 }
 
-type RestrictedCompileFinding {
-  subject: String
-  holds: Bool
-  detail: String
-}
-
 fn restricted_compile_unit_findings(units: List<RestrictedCompileUnitText>, installed: List<String?>, dropins_present: List<Bool>) -> List<RestrictedCompileFinding> {
   concat(
     zip_map(a: units, b: installed, f: (u, i) => match i {
@@ -1005,24 +828,6 @@ fn restricted_compile_unit_findings(units: List<RestrictedCompileUnitText>, inst
     }),
     zip_map(a: units, b: dropins_present, f: (u, d) => RestrictedCompileFinding { subject: concat(u.name as String, ".d"), holds: !d, detail: if d { "a drop-in directory exists" } else { "no drop-in directory" } }),
   )
-}
-
-fn restricted_compile_reload_findings(units: List<RestrictedCompileUnitText>, need_reload: List<String?>) -> List<RestrictedCompileFinding> {
-  zip_map(a: units, b: need_reload, f: (u, n) => match n {
-    Absent => RestrictedCompileFinding { subject: concat(u.name as String, " reload"), holds: false, detail: "NeedDaemonReload could not be read" }
-    Present { value: v } => RestrictedCompileFinding { subject: concat(u.name as String, " reload"), holds: v == "no", detail: if v == "no" { "no reload pending" } else { concat("a reload is pending: NeedDaemonReload=", v) } }
-  })
-}
-
-fn restricted_compile_systemd_finding(running: String?, approved: String?) -> RestrictedCompileFinding {
-  match approved {
-    Absent => RestrictedCompileFinding { subject: "systemd version", holds: false, detail: "no approved systemd version was saved by setup" }
-    Present { value: a } =>
-      match running {
-        Absent => RestrictedCompileFinding { subject: "systemd version", holds: false, detail: "the running systemd's version could not be read" }
-        Present { value: r } => RestrictedCompileFinding { subject: "systemd version", holds: r == a, detail: if r == a { "the version setup saved" } else { "differs from the version setup saved" } }
-      }
-  }
 }
 
 fn restricted_compile_findings_text(findings: List<RestrictedCompileFinding>) -> String {
@@ -1037,15 +842,6 @@ fn restricted_compile_read_optional(path: String) -> String? {
 fn restricted_compile_dropin_present(path: String) -> Bool {
   let l = Filesystem.List(path: path)
   !(!l.success && l.error_kind == "not_found")
-}
-
-fn restricted_compile_reload_subject(name: NonEmptyStr) -> NonEmptyStr {
-  let parts = split(s: name as String, delimiter: "@.")
-  if count(parts) == 2 {
-    join([rcs_field_at(parts: parts, i: 0), "@setup-check.", rcs_field_at(parts: parts, i: 1)], "") as NonEmptyStr
-  } else {
-    name
-  }
 }
 
 fn restricted_compile_need_reload(unit: NonEmptyStr) -> String? {
@@ -1110,16 +906,6 @@ fn restricted_compile_check_standing(host: String, times: RemoteBuildRenderedTim
           }
         }
       }
-  }
-}
-
-fn serving_forced_command_line(host: HostIdentity, times: RemoteBuildRenderedTimes) -> String? {
-  match remote_build_host_is_serving_candidate(host: host) {
-    false => Absent
-    true => match remote_build_render_entry(candidate: RemoteBuildCandidate { host: host, instance: remote_build_serving_instance(host: host) }, times: times) {
-      RemoteBuildEntryRendered { entries } => Present { value: join(map(entries, e => authorized_key_entry_line(e: e)), "\n") }
-      _ => Absent
-    }
   }
 }
 

@@ -1,0 +1,336 @@
+module test.claim.compute.restricted_compile_setup_plan_witness
+
+import extdeps.access.posix {LoginShellUnobserved, PosixUser}
+import extdeps.posix.identity {PosixOwnerNames}
+import gunbc.compute.host_capacity {restricted_compile_slots_for_host}
+import gunbc.compute.remote_build_hosts {RemoteBuildServingAccount, remote_build_restricted_compile_hosts}
+import gunbc.compute.remote_build_serving_identity {remote_build_serving_instance}
+import gunbc.compute.restricted_compile_capacity {restricted_compile_user_slice_memory}
+import gunbc.compute.restricted_compile_compiler_identity {
+  CompilerObserved, RestrictedCompileCompilerStanding, RestrictedCompileServeBinaryReuse, ReuseMiss,
+  ReuseRefused, restricted_compile_compiler_observation_of, restricted_compile_serve_binary_commit_plan_of
+}
+import gunbc.compute.restricted_compile_serve {restricted_compile_standing_for_host}
+import gunbc.compute.restricted_compile_setup {
+  RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable, ServeBinaryNotBuiltHere,
+  SetupApprovedFile, SetupDirectory, SetupFile, SetupResolvedPrograms, SetupServeBinary, SetupUserManager,
+  restricted_compile_host_admitted, restricted_compile_setup_plan, restricted_compile_setup_plan_of
+}
+import gunbc.compute.restricted_compile_setup_rendering {
+  RestrictedCompileSetupStep, restricted_compile_resolved_program_runs, restricted_compile_setup_step_line
+}
+import gunbc.compute.restricted_compile_time_rule {RestrictedCompileTimesDerived, restricted_compile_times_for_host}
+import gunbc.compute.restricted_compile_units {
+  RestrictedCompileApproved, RestrictedCompileUnapproved, RestrictedCompileUnitText,
+  RestrictedCompileUnitsRefused, RestrictedCompileUnitsRendered, restricted_compile_empty_root,
+  restricted_compile_limit_maximums, restricted_compile_service_template_name, restricted_compile_unit_texts
+}
+import gunbc.fleet.fleet_host_identity {operator_host_e2d4b7, operator_host_srv14, operator_host_srv2, operator_host_srv3}
+import gunbc.fleet.fleet_posix_accounts {
+  fleet_posix_restricted_compile_home, fleet_posix_restricted_compile_supplementary_groups,
+  fleet_posix_restricted_compile_user
+}
+import gunbc.live_deploy.emit {user_work_slice_unit_file_for_host_ceiling}
+import gunbc.live_deploy.serving_child_observations {serving_child_residency}
+import gunbc.managed_directory {DirectoryOwnerAllEveryoneTraverse, DirectoryOwnerOnly}
+import gunbc.owned_directory {OwnedDirectoryDeclared}
+import gunbc.resolved_program_store_root {resolved_program_store_root}
+import product.host_identity {HostIdentity}
+import std.algebra {string_contains}
+import std.materialization_provider {
+  ArtifactRequest, NativeCompilerArtifactRequest, RequestAddressRefused, RequestAddressed, addressed_request,
+  output_native_compiler_build_diagnostics, output_native_compiler_executable
+}
+import std.measure {byte_size, byte_size_count}
+import std.optional {Absent, Present}
+import std.types {Bool, Int, List, NonEmptyStr, String}
+import test.claim.compute.restricted_compile_units_fixture {line, w_bundle, w_command_seconds, w_times, w_units, w_units_for}
+import v2.compiler.self_host.generation {PreMaterializationIdentity, sha256_digest_text}
+
+test fn setup_admits_an_intended_host_before_its_row() -> Bool {
+  restricted_compile_host_admitted(host: "srv14")
+    && restricted_compile_host_admitted(host: "srv4")
+    && restricted_compile_host_admitted(host: "srv3")
+    && restricted_compile_host_admitted(host: operator_host_e2d4b7 as String)
+    && !restricted_compile_host_admitted(host: operator_host_srv2 as String)
+    && (match restricted_compile_setup_plan(host: operator_host_srv2, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times, standing: w_compiler_standing(), reuse: w_compiler_reuse_miss()) {
+      RestrictedCompileSetupUnplannable { reason: _ } => true
+      RestrictedCompileSetupPlanned { steps: _ } => false
+    })
+    && match restricted_compile_setup_plan(host: operator_host_srv3, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times, standing: w_compiler_standing(), reuse: w_compiler_reuse_miss()) {
+      RestrictedCompileSetupUnplannable { reason: _ } => false
+      RestrictedCompileSetupPlanned { steps: _ } => true
+    }
+    && match restricted_compile_setup_plan(host: operator_host_e2d4b7, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times, standing: w_compiler_standing(), reuse: w_compiler_reuse_miss()) {
+      RestrictedCompileSetupUnplannable { reason: _ } => false
+      RestrictedCompileSetupPlanned { steps: _ } => true
+    }
+}
+
+
+test fn the_setup_creates_what_the_route_needs() -> Bool {
+  let lines = w_setup_plan(shell_declared: true, keys: Present { value: "restrict,command=\"x\" ssh-ed25519 AAAA fixture" })
+  let positions = map(["group ", "account ", "membership ", "directory ", "file /etc/systemd/system/", "serve binary ", "approved copy ", "linger ", "user manager ", "resolved programs "], p => w_position(lines: lines, prefix: p))
+  count(lines) > 0
+    && all(positions, i => i >= 0)
+    && w_ascending(xs: positions)
+    && any(lines, l => string_contains(s: l, pattern: "/restricted-compile-consumption owned by gunbc-compile:gunbc-compile"))
+    && any(lines, l => string_contains(s: l, pattern: "/restricted-compile-requests owned by gunbc-compile:gunbc-compile"))
+    && any(lines, l => string_contains(s: l, pattern: "/bin/resolved-programs owned by gunbc-compile:gunbc-compile"))
+    && any(lines, l => starts_with(s: l, prefix: concat(concat("file ", fleet_posix_restricted_compile_home()), "/.ssh/authorized_keys owned by gunbc-compile")))
+    && any(lines, l => starts_with(s: l, prefix: concat("directory ", restricted_compile_empty_root())))
+    && any(lines, l => starts_with(s: l, prefix: "file /etc/systemd/user/"))
+    && count(w_setup_plan(shell_declared: true, keys: Absent)) == 0
+    && count(w_setup_plan(shell_declared: false, keys: Present { value: "k" })) == 0
+    && match restricted_compile_setup_plan(host: operator_host_srv2, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: w_units(limits: restricted_compile_limit_maximums()), times: w_times, standing: w_compiler_standing(), reuse: w_compiler_reuse_miss()) {
+      RestrictedCompileSetupUnplannable { reason: _ } => true
+      RestrictedCompileSetupPlanned { steps: _ } => false
+    }
+}
+
+
+test fn kens_setup_reads_back_the_slice_his_pool_renders() -> Bool {
+  let slots = restricted_compile_slots_for_host(host: operator_host_e2d4b7)
+  let pool = byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: serving_child_residency(host: operator_host_e2d4b7), slots: 2))
+  slots == 2
+    && match restricted_compile_standing_for_host(host: operator_host_e2d4b7) {
+      RestrictedCompileUnapproved { reason: _ } => false
+      RestrictedCompileApproved { bundle, limits } =>
+        match restricted_compile_times_for_host(host: operator_host_e2d4b7) {
+          RestrictedCompileTimesDerived { times } =>
+            match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: slots) {
+              RestrictedCompileUnitsRefused { reason: _ } => false
+              RestrictedCompileUnitsRendered { units } =>
+                match restricted_compile_setup_plan(host: operator_host_e2d4b7, bundle: bundle, limits: limits, units: units, times: times, standing: w_compiler_standing(), reuse: w_compiler_reuse_miss()) {
+                  RestrictedCompileSetupUnplannable { reason: _ } => false
+                  RestrictedCompileSetupPlanned { steps } =>
+                    any(steps, st => match st {
+                      SetupUserManager { uid: _, slice_memory_max } => byte_size_count(b: slice_memory_max) == pool
+                      _ => false
+                    })
+                }
+            }
+          _ => false
+        }
+    }
+}
+
+
+test fn the_remote_build_store_is_written_only_by_the_forced_command_account() -> Bool {
+  let units = w_units(limits: restricted_compile_limit_maximums())
+  let hosts = remote_build_restricted_compile_hosts()
+  let instance = remote_build_serving_instance(host: operator_host_srv3)
+  let store = resolved_program_store_root(serve_binary: instance.serve_binary) as String
+  let steps = w_restricted_plan_steps(host: operator_host_srv3, units: units)
+  let owner = fleet_posix_restricted_compile_user.name as String
+  let with_bind = map(units, u => if u.name == restricted_compile_service_template_name { RestrictedCompileUnitText { name: u.name, text: concat(u.text, concat("\nBindPaths=", store)) } } else { u })
+  count(hosts) > 0
+    && all(hosts, h => w_store_has_one_writer(
+      steps: w_restricted_plan_steps(host: h, units: units),
+      units: units,
+      store: resolved_program_store_root(serve_binary: remote_build_serving_instance(host: h).serve_binary) as String,
+      serve_binary: remote_build_serving_instance(host: h).serve_binary as String,
+    ))
+    && !w_store_has_one_writer(steps: w_store_row_rewritten(steps: steps, store: store, owner: "root", owner_only: true), units: units, store: store, serve_binary: instance.serve_binary as String)
+    && !w_store_has_one_writer(steps: w_store_row_rewritten(steps: steps, store: store, owner: owner, owner_only: false), units: units, store: store, serve_binary: instance.serve_binary as String)
+    && !w_store_has_one_writer(steps: w_file_planted_in_store(steps: steps, store: store), units: units, store: store, serve_binary: instance.serve_binary as String)
+    && !w_store_has_one_writer(steps: steps, units: with_bind, store: store, serve_binary: instance.serve_binary as String)
+}
+
+
+fn w_writable_directive(line: String) -> Bool {
+  ["BindPaths=", "ReadWritePaths=", "StateDirectory=", "CacheDirectory=", "LogsDirectory=", "RuntimeDirectory=", "ConfigurationDirectory="]
+    |> any(prefix => starts_with(s: line, prefix: prefix))
+}
+
+
+fn w_setup_plan(shell_declared: Bool, keys: String?) -> List<String> {
+  match restricted_compile_setup_plan_of(
+    account: w_setup_account(shell_declared: shell_declared),
+    instance: remote_build_serving_instance(host: operator_host_srv14),
+    ledger: [],
+    keys: keys,
+    slice: user_work_slice_unit_file_for_host_ceiling(memory_max: byte_size(count: 8589934592)),
+    slice_memory_max: byte_size(count: 8589934592),
+    bundle: w_bundle,
+    units: w_units(limits: restricted_compile_limit_maximums()),
+    resolved_program_runs: restricted_compile_resolved_program_runs(host: operator_host_srv14, instance: remote_build_serving_instance(host: operator_host_srv14), times: w_times),
+    serve_binary_build: ServeBinaryNotBuiltHere,
+  ) {
+    RestrictedCompileSetupPlanned { steps } => map(steps, st => restricted_compile_setup_step_line(step: st))
+    RestrictedCompileSetupUnplannable { reason: _ } => []
+  }
+}
+
+
+fn w_setup_account(shell_declared: Bool) -> RemoteBuildServingAccount {
+  let u = fleet_posix_restricted_compile_user
+  RemoteBuildServingAccount {
+    user: if shell_declared { u } else { PosixUser { name: u.name, uid: u.uid, gid: u.gid, shell: LoginShellUnobserved } },
+    home: fleet_posix_restricted_compile_home(),
+    groups: fleet_posix_restricted_compile_supplementary_groups,
+  }
+}
+
+
+fn w_compiler_reuse_miss() -> RestrictedCompileServeBinaryReuse {
+  match addressed_request(req: NativeCompilerArtifactRequest { generation: w_compiler_generation() }) {
+    RequestAddressed { addressed: a } => ReuseMiss { plan: restricted_compile_serve_binary_commit_plan_of(addressed: a) }
+    RequestAddressRefused { components: _, scope: _ } => ReuseRefused { reason: "the fixture generation does not address a store object" }
+  }
+}
+
+
+fn w_compiler_generation() -> PreMaterializationIdentity {
+  PreMaterializationIdentity {
+    producer_compiler: sha256_digest_text(text: "l2b-manifest"),
+    source_closure: sha256_digest_text(text: "l2b-roster"),
+    target_model: sha256_digest_text(text: "x86_64-unknown-linux-gnu"),
+    toolchain: sha256_digest_text(text: "rustc l2b"),
+    build_configuration: sha256_digest_text(text: "release l2b"),
+    required_lens_contract: sha256_digest_text(text: "lens l2b"),
+  }
+}
+
+
+fn w_ascending(xs: List<Int>) -> Bool {
+  fold(xs, init: WAscendingScan { prev: -1, ok: true }, f: (acc, x) => WAscendingScan { prev: x, ok: acc.ok && x > acc.prev }).ok
+}
+
+
+type WAscendingScan {
+  prev: Int
+  ok: Bool
+}
+
+
+fn w_compiler_standing() -> RestrictedCompileCompilerStanding {
+  CompilerObserved { observation: restricted_compile_compiler_observation_of(
+    bundle_manifest_text: "manifest fixture",
+    source_closure_roster_text: "roster fixture",
+    toolchain_identity_text: "rustc fixture",
+  ) }
+}
+
+
+fn w_position(lines: List<String>, prefix: String) -> Int {
+  fold(lines, init: WPositionScan { at: 0, found: -1 }, f: (acc, l) =>
+    WPositionScan { at: acc.at + 1, found: if acc.found < 0 && starts_with(s: l, prefix: prefix) { acc.at } else { acc.found } }
+  ).found
+}
+
+
+type WPositionScan {
+  at: Int
+  found: Int
+}
+
+
+fn w_file_planted_in_store(steps: List<RestrictedCompileSetupStep>, store: String) -> List<RestrictedCompileSetupStep> {
+  flat_map(steps, st => match st {
+    SetupFile { path, owner: _, mode, content: _ } =>
+      if string_contains(s: path, pattern: "/.ssh/authorized_keys") {
+        [st, SetupFile { path: concat(store, "/v2/programs/planted.rp"), owner: PosixOwnerNames { user: "root", group: "root" }, mode: mode, content: "" }]
+      } else { [st] }
+    _ => [st]
+  })
+}
+
+
+fn w_store_row_rewritten(steps: List<RestrictedCompileSetupStep>, store: String, owner: String, owner_only: Bool) -> List<RestrictedCompileSetupStep> {
+  map(steps, st => match st {
+    SetupDirectory { target } => match target {
+      OwnedDirectoryDeclared { member, path, owner: o, mode: m, group_adoption } =>
+        if (path as String) == store {
+          SetupDirectory { target: OwnedDirectoryDeclared {
+            member: member,
+            path: path,
+            owner: PosixOwnerNames { user: owner as NonEmptyStr, group: owner as NonEmptyStr },
+            mode: if owner_only { m } else { DirectoryOwnerAllEveryoneTraverse },
+            group_adoption: group_adoption,
+          } }
+        } else { st }
+      _ => st
+    }
+    _ => st
+  })
+}
+
+
+fn w_restricted_plan_steps(host: HostIdentity, units: List<RestrictedCompileUnitText>) -> List<RestrictedCompileSetupStep> {
+  match restricted_compile_setup_plan(host: host, bundle: w_bundle, limits: restricted_compile_limit_maximums(), units: units, times: w_times, standing: w_compiler_standing(), reuse: w_compiler_reuse_miss()) {
+    RestrictedCompileSetupPlanned { steps } => steps
+    RestrictedCompileSetupUnplannable { reason: _ } => []
+  }
+}
+
+
+fn w_store_has_one_writer(steps: List<RestrictedCompileSetupStep>, units: List<RestrictedCompileUnitText>, store: String, serve_binary: String) -> Bool {
+  let keys = flat_map(steps, st => match st {
+    SetupFile { path, owner, mode: _, content } => if string_contains(s: path, pattern: "/.ssh/authorized_keys") { [WStoreKeys { owner: owner.user as String, content: content }] } else { [] }
+    _ => []
+  })
+  let store_rows = flat_map(steps, st => match st {
+    SetupDirectory { target } => match target {
+      OwnedDirectoryDeclared { member: _, path, owner, mode, group_adoption: _ } =>
+        if w_inside_store(path: path as String, store: store) { [WStoreRow { at: path as String, owner: owner.user as String, group: owner.group as String, owner_only: match mode { DirectoryOwnerOnly => true  _ => false } }] } else { [] }
+      _ => []
+    }
+    _ => []
+  })
+  let preflight = flat_map(steps, st => match st {
+    SetupResolvedPrograms { account, home: _, workdir: _, store: at, runs: _ } => [WStorePreflight { account: account.name as String, store: at }]
+    _ => []
+  })
+  let root_writes_inside = any(steps, st => match st {
+    SetupFile { path, owner: _, mode: _, content: _ } => w_inside_store(path: path, store: store)
+    SetupServeBinary { install_path, owner: _, mode: _, repo_root: _, source: _ } => w_inside_store(path: install_path, store: store) || w_inside_store(path: concat(install_path, ".identity"), store: store)
+    SetupApprovedFile { path, copy: _, mode: _ } => w_inside_store(path: path, store: store)
+    _ => false
+  })
+  match first(keys) {
+    Absent => false
+    Present { value: k } => match first(store_rows) {
+      Absent => false
+      Present { value: row } =>
+        count(keys) == 1
+          && count(store_rows) == 1
+          && row.at == store
+          && row.owner == k.owner
+          && row.group == k.owner
+          && row.owner_only
+          && string_contains(s: k.content, pattern: serve_binary)
+          && count(preflight) == 1
+          && all(preflight, f => f.account == k.owner && f.store == store)
+          && !root_writes_inside
+          && count(units) > 0
+          && all(units, u => !string_contains(s: u.text, pattern: store) && !any(split(s: u.text, delimiter: "\n"), l => w_writable_directive(line: l)))
+    }
+  }
+}
+
+
+type WStoreRow {
+  at: String
+  owner: String
+  group: String
+  owner_only: Bool
+}
+
+
+fn w_inside_store(path: String, store: String) -> Bool {
+  path == store || starts_with(s: path, prefix: concat(store, "/"))
+}
+
+
+type WStoreKeys {
+  owner: String
+  content: String
+}
+
+
+type WStorePreflight {
+  account: String
+  store: String
+}
+
