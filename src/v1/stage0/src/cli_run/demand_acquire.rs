@@ -272,7 +272,12 @@ fn read_set_record_followed_link(out: Option<String>, path: &str) {
 }
 
 fn read_set_record_observed(out: Option<String>, kind: &str, path: &str, consumed: Option<&str>) {
-    read_set_note_acquisition(kind, path);
+    // The count counts reads. A file fact recorded without bytes is the walk noting a link it
+    // followed and never read, so it is an observation of a path already acquired and raises no
+    // second acquisition of bytes nobody changed.
+    if !(kind == "file" && consumed.is_none()) {
+        read_set_note_acquisition(kind, path);
+    }
     let held = read_fact_frame_open() || read_set_collecting();
     let observation = match kind {
         "dir" if held => Some(super::resolved_program_store::observe_directory(
@@ -3031,40 +3036,84 @@ mod tests {
         let _ = std::fs::remove_file(&file);
     }
 
-    /// CONTROL FOR THE LINK EXCEPTION: a real symlink is acquired, so the walk of
-    /// `read_set_record_chain` is what follows it -- the only production route allowed to record a
-    /// file fact without the bytes behind it. The link itself is the fact whose digest legitimately
-    /// comes from disk (`disk_observed` names it), while the terminal referent keeps the digest of
-    /// the bytes the route consumed and is never counted there. An ordinary file recorded with the
-    /// bytes in hand lands in neither count.
+    /// CONTROL FOR THE LINK EXCEPTION: the one path-derived read of a layout module acquires a
+    /// governed file through `read_source_snapshot`, which records the fact with the bytes it
+    /// consumed. When the file standing at the layout path is a real symlink, the walk in
+    /// `read_set_record_chain` is what follows it, with `fs::read_link` and never a read behind it,
+    /// so the link is the one file fact whose digest legitimately comes from disk
+    /// (`disk_observed` names it). Its terminal referent is recorded with the bytes the route holds,
+    /// so its digest is of those bytes and it never enters that count, and each of the two is
+    /// acquired once however many arms record them. An ordinary governed module read through the
+    /// same route lands in neither count.
     ///
     /// REDS: making the followed-link branch record the terminal referent without its bytes moves
-    /// the referent into `disk_observed` and fails the third assertion; routing an ordinary read
-    /// through that branch fails the first.
+    /// the referent into `disk_observed` and drops its acquisition, failing the referent assertions;
+    /// routing an ordinary read through that branch does the same to the ordinary module, failing
+    /// the last two assertions.
     #[test]
     fn a_followed_link_is_the_only_file_fact_whose_digest_comes_from_disk() {
         let ws = crate::cli_run::process_workspace_root();
         let pid = std::process::id();
-        let referent_name = format!("pe_link_referent_{pid}.dag");
-        let referent_rel = format!("dag/test/fixture/{referent_name}");
-        let link_name = format!("pe_link_{pid}.dag");
-        let link_rel = format!("dag/test/fixture/{link_name}");
-        let referent = ws.join(&referent_rel);
+        let module = format!("test.fixture.pe_link_{pid}");
+        let link_rel = format!("dag/test/fixture/pe_link_{pid}.dag");
         let link = ws.join(&link_rel);
-        let content = format!("module test.fixture.pe_link_{pid}\nfn held() -> Int {{ 2 }}\n");
-        std::fs::write(&referent, &content).expect("the link's referent fixture");
-        std::os::unix::fs::symlink(&referent_name, &link)
-            .expect("a real symlink in the fixture root");
+        let plain_module = format!("test.fixture.pe_plain_{pid}");
+        let plain_rel = format!("dag/test/fixture/pe_plain_{pid}.dag");
+        let plain = ws.join(&plain_rel);
+        // The bytes behind the link live OUTSIDE the walked corpus: a second `.dag` beside the link
+        // would give the corpus two files declaring one module, which refuses every whole-corpus
+        // index build and would take the harness down with them.
+        let store = ws
+            .join("target")
+            .join(format!("gunbc-demand-acquire-link-{pid}"));
+        std::fs::create_dir_all(&store).expect("the link's store directory");
+        let store = store.canonicalize().expect("a canonical store directory");
+        let referent = store.join(format!("pe_link_referent_{pid}.dag.source"));
+        let body = "fn held() -> Int { 2 }\ndata twice: Int = 2\n";
+        let content = format!("module {module}\n{body}");
+        std::fs::write(&referent, &content).expect("the link's referent");
+        std::os::unix::fs::symlink(&referent, &link)
+            .expect("a real symlink at the module's layout path");
+        std::fs::write(&plain, format!("module {plain_module}\n{body}"))
+            .expect("the ordinary fixture");
+        struct LinkFixture {
+            link: std::path::PathBuf,
+            plain: std::path::PathBuf,
+            store: std::path::PathBuf,
+        }
+        impl Drop for LinkFixture {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.link);
+                let _ = std::fs::remove_file(&self.plain);
+                let _ = std::fs::remove_dir_all(&self.store);
+            }
+        }
+        let _fixture = LinkFixture {
+            link: link.clone(),
+            plain: plain.clone(),
+            store: store.clone(),
+        };
         assert!(
             std::fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink()),
             "the fixture must be a real link, not a regular file: {link_rel}"
         );
+        let roots = vec![
+            ws.join("dag").to_string_lossy().into_owned(),
+            ws.join("src/v2").to_string_lossy().into_owned(),
+        ];
 
-        let ((), facts) =
-            super::with_read_facts(|| super::read_set_record_consumed(&link_rel, &content));
+        // THE ROUTE: the one path-derived read of a layout module, over the governed roots.
+        let (linked, facts) =
+            super::with_read_facts(|| super::read_governed_layout_module(&roots, &module));
+        let source = linked
+            .expect("the governed layout read of the linked module")
+            .expect("the linked module stands at its layout path");
+        assert_eq!(
+            source.content, content,
+            "the read through the link did not return the referent's bytes"
+        );
         let link_key = super::module_index_path_key(&link);
         let referent_key = super::module_index_path_key(&referent);
-        // The walk saw the link and never read behind it: that is the one disk-taken digest.
         assert!(
             facts
                 .facts
@@ -3079,10 +3128,15 @@ mod tests {
         assert_eq!(
             facts.acquisitions("file", &link_key),
             1,
-            "the walk recorded the followed link {link_key} more than once"
+            "the route acquired the linked file {link_key} more than once"
         );
-        // The chain ends at a file whose bytes the route holds, so its digest is of those bytes and
-        // the route never opened it a second time to hash it.
+        assert!(
+            facts
+                .observed("file", &link_key)
+                .is_some_and(|o| o.starts_with("sha256:")),
+            "the followed link's fact must carry a digest, not {}",
+            facts.observed("file", &link_key).unwrap_or("nothing")
+        );
         assert!(
             facts
                 .facts
@@ -3101,20 +3155,31 @@ mod tests {
             "the referent's fact must carry the digest of the bytes consumed, not {}",
             facts.observed("file", &referent_key).unwrap_or("nothing")
         );
-        let ((), ordinary) =
-            super::with_read_facts(|| super::read_set_record_consumed(&referent_rel, &content));
         assert_eq!(
-            ordinary.disk_observed(&referent_key),
-            0,
-            "an ordinary read recorded with the bytes it consumed digested {referent_key} from disk"
-        );
-        assert_eq!(
-            ordinary.acquisitions("file", &referent_key),
+            facts.acquisitions("file", &referent_key),
             1,
-            "one read of {referent_key} recorded {ordinary:?} file facts"
+            "the route acquired the link's referent {referent_key} more than once"
         );
-        let _ = std::fs::remove_file(&link);
-        let _ = std::fs::remove_file(&referent);
+
+        // The contrast, on the same route: an ordinary governed module recorded with the bytes it
+        // consumed is digested from neither place and acquired once.
+        let (ordinary, ordinary_facts) =
+            super::with_read_facts(|| super::read_governed_layout_module(&roots, &plain_module));
+        ordinary
+            .expect("the governed layout read of the ordinary module")
+            .expect("the ordinary module stands at its layout path");
+        let plain_key = super::module_index_path_key(&plain);
+        assert_eq!(
+            ordinary_facts.disk_observed(&plain_key),
+            0,
+            "an ordinary read recorded with the bytes it consumed digested {plain_key} from disk"
+        );
+        assert_eq!(
+            ordinary_facts.acquisitions("file", &plain_key),
+            1,
+            "one read of {plain_key} acquired it {} times",
+            ordinary_facts.facts.len()
+        );
     }
 
     /// CONTROL FOR THE COMPILE PROVIDER LOOP: `host_text_crossing_entry_witness` imports only
