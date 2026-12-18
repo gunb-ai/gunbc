@@ -1,14 +1,18 @@
 module gunbc.planning.piece.source_workspace_manifest
 
-import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, owed_tests, NewModule, new_module }
+
+data source_workspace_manifest_module: NewModule = new_module(path: "gunbc.source_workspace_manifest")
+
+data source_workspace_manifest_witness_module: NewModule = new_module(path: "test.claim.source_workspace_manifest_witness")
 
 data source_workspace_manifest: Piece = Piece {
   id: pid(s: "source-workspace-manifest"),
   identity: minted(s: "rn_DZRM8ZD9MPKWMNFEQ36RS5QNPH"),
   owner: SelfHostOwner,
   name: "A workspace is one root manifest declaring its trees, found by walking up",
-  produces: [creates(module_path: "gunbc.source_workspace_manifest"), creates(module_path: "test.claim.source_workspace_manifest_witness")],
+  produces: [creates(module_path: source_workspace_manifest_module), creates(module_path: source_workspace_manifest_witness_module)],
   delivers: [],
   needs: [],
-  checks: [owed_tests(module_path: "test.claim.source_workspace_manifest_witness")],
+  checks: [owed_tests(module_path: source_workspace_manifest_witness_module)],
 }

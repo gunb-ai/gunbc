@@ -1,16 +1,18 @@
 module gunbc.planning.piece.acceptance_is_a_stage_of_every_dispatched_node
 
-import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, creates, changes, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.dispatched_claims_close_with_one_terminal_entry { dispatched_claims_close_with_one_terminal_entry }
 import gunbc.planning.piece.roadmap_return_to_principal_records_acceptance { roadmap_return_to_principal_records_acceptance }
+
+data roadmap_acceptance_review_witness_module: NewModule = new_module(path: "test.claim.roadmap.roadmap_acceptance_review_witness")
 
 data acceptance_is_a_stage_of_every_dispatched_node: Piece = Piece {
   id: pid(s: "acceptance-is-a-stage-of-every-dispatched-node"),
   identity: minted(s: "rn_EQ541PUU87YG6UNNKICF57IXK4"),
   owner: HarnessOwner,
   name: "A dispatched node is accepted only by an adversarial review of what it merged",
-  produces: [creates(module_path: "test.claim.roadmap.roadmap_acceptance_review_witness"), changes(module_path: "gunbc.roadmap.roadmap_goal_audit_role", decl_name: "goal_audit_approved")],
+  produces: [creates(module_path: roadmap_acceptance_review_witness_module), changes(module_path: "gunbc.roadmap.roadmap_goal_audit_role", decl_name: "goal_audit_approved")],
   delivers: [],
   needs: [dispatched_claims_close_with_one_terminal_entry.id, roadmap_return_to_principal_records_acceptance.id],
-  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_acceptance_review_witness")],
+  checks: [owed_tests(module_path: roadmap_acceptance_review_witness_module)],
 }
