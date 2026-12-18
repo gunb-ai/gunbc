@@ -638,6 +638,42 @@ fn install_restored_executable(verified_bytes: &[u8], binary_path: &Path) -> Res
     Ok(())
 }
 
+/// ADMIT AND INSTALL ONE VERIFIED SERVE: install first, and count the hit only once the
+/// executable is on disk and runnable — an entry whose install failed was never served, so
+/// counting it as a hit would credit the store with a product the run could not execute. An
+/// install failure is counted exactly once with the installer's own cause, leaving the entry
+/// standing for the writer. The production restore and the unit controls share this function
+/// (gunbc.design_argument::witness_one_interface).
+fn admit_restored_serve(
+    root: &Path,
+    entry: &str,
+    key: &super::super::native_product_cache::ProductKey,
+    manifest: &super::super::native_product_cache::Manifest,
+    verified_bytes: &[u8],
+    binary_path: &Path,
+) -> Result<(), String> {
+    if let Err(cause) = install_restored_executable(verified_bytes, binary_path) {
+        super::super::native_product_cache::record_outcome(
+            root,
+            entry,
+            key,
+            "refused",
+            Some(&cause),
+            None,
+        );
+        return Err(cause);
+    }
+    super::super::native_product_cache::record_outcome(
+        root,
+        entry,
+        key,
+        "hit",
+        None,
+        Some(&manifest.seed_sha256),
+    );
+    Ok(())
+}
+
 /// The emitted compiler's build as the receipt records it — mirror of
 /// `v2.workflow.v2_native_route` `NativeRouteEmittedBuild`. Every field is read from the
 /// spawn that ran or the toolchain that answered, never composed from what was intended.
@@ -1037,28 +1073,30 @@ fn prepare_emitted_compiler_for_entry(
                     } else {
                         String::new()
                     };
-                    // THE ONLY HIT COUNT: compatibility settled against this host AND the workspace
-                    // admitted under the recorded closure. The producer's recorded seed rides on the
+                    // INSTALL AND COUNT IN THAT ORDER: compatibility settled against this host AND
+                    // the workspace admitted under the recorded closure; then the executable lands,
+                    // and only then the hit is counted. The producer's recorded seed rides on the
                     // receipt as builder PROVENANCE; the reader is the hit-rate audit reading
-                    // `receipt.jsonl`, and the seed never gates admission.
+                    // `receipt.jsonl`, and the seed never gates admission. An install failure is
+                    // counted once with the installer's cause and this run falls to the cold path.
+                    // The bytes are exactly those `lookup` verified against `manifest.binary_sha256`;
+                    // nothing re-hashes, so the executed binary's content identity is that value.
+                    if admit_restored_serve(
+                        root,
+                        entry,
+                        key,
+                        &manifest,
+                        &verified_bytes,
+                        &binary_path,
+                    )
+                    .is_err()
+                    {
+                        break 'product;
+                    }
                     let seed_identity = std::env::current_exe()
                         .ok()
                         .and_then(|exe| sha256_file(&exe).ok())
                         .unwrap_or_else(|| "unobserved".to_string());
-                    super::native_product_cache::record_outcome(
-                        root,
-                        entry,
-                        key,
-                        "hit",
-                        None,
-                        Some(&manifest.seed_sha256),
-                    );
-                    // WRITE THE ALREADY-VERIFIED BYTES AND MAKE THEM EXECUTABLE: only after the
-                    // outcome is settled, so an incompatible entry is never installed. The bytes are
-                    // exactly those `lookup` verified against `manifest.binary_sha256`; nothing
-                    // re-hashes, so the executed binary's content identity is that value.
-                    install_restored_executable(&verified_bytes, &binary_path)
-                        .map_err(PreparationRefusal::from)?;
                     let binary_identity = manifest.binary_sha256.clone();
                     // THE SERVE CARRIES REAL EVIDENCE: the workspace this run wrote under the admitted
                     // closure identity, and the parse-compiler identity derived from those served emitted
@@ -7011,7 +7049,13 @@ mod native_served_restore_tests {
             ),
             "seed emission completed"
         );
+        let probe_root = super::super::lane_emit_compile_probe_root().expect("seed probe root");
+        let emitted =
+            super::super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
+                .expect("seed crate");
         drop(run);
+        let closure_identity = emitted_closure_identity(&emitted).expect("seed closure");
+        drop(probe_root);
         let product_binary = store.join("producer-product-binary");
         std::fs::write(&product_binary, b"seeded-product-bytes").expect("seed product binary");
         let binary_sha256 = sha256_file(&product_binary).expect("seed product hash");
@@ -7026,7 +7070,7 @@ mod native_served_restore_tests {
         let manifest = super::super::native_product_cache::Manifest {
             key: key.digest.clone(),
             binary_sha256,
-            closure_identity: "seeded-closure".into(),
+            closure_identity,
             cargo_argv: vec!["cargo".to_string(), "build".to_string()],
             rustflags: String::new(),
             compiler_path,
@@ -7142,6 +7186,119 @@ mod native_served_restore_tests {
             "the incompatible entry was counted, not deleted: the store stands untouched"
         );
     }
+
+    #[test]
+    fn an_install_failure_counts_no_hit_and_refuses_once() {
+        let store = temp_store("install-fail");
+        let root = store.join("native-products");
+        std::fs::create_dir_all(&root).expect("create store root");
+        let key = super::super::super::native_product_cache::ProductKey {
+            digest: "installfailure".to_string(),
+            axes: vec![],
+        };
+        let manifest = super::super::super::native_product_cache::Manifest {
+            key: key.digest.clone(),
+            binary_sha256: "0".repeat(64),
+            closure_identity: "install-fail-closure".to_string(),
+            cargo_argv: vec!["cargo".to_string(), "build".to_string()],
+            rustflags: String::new(),
+            compiler_path: "/bin/cargo".to_string(),
+            rustc_identity: "rustc-test".to_string(),
+            seed_sha256: "2".repeat(64),
+            exit_status: 0,
+            warning_count: 0,
+            warning_headers: vec![],
+            discriminating_red_held: true,
+        };
+        let blocker = store.join("blocked-binary");
+        std::fs::write(&blocker, b"not-a-directory").expect("blocker file");
+        let binary_path = blocker.join("release/gunbc");
+        let cause = admit_restored_serve(
+            &root,
+            V2_NATIVE_CLI_ENTRY,
+            &key,
+            &manifest,
+            b"verified-bytes",
+            &binary_path,
+        )
+        .expect_err("an unusable destination refuses the serve");
+        assert!(
+            cause.contains("cause=NativeProductNotRestored"),
+            "the installer's own cause reaches the refusal: {cause}"
+        );
+        let lines = receipt_lines(&root);
+        let refused: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"refused\""))
+            .collect();
+        assert_eq!(
+            refused.len(),
+            1,
+            "the failed install is counted exactly once with its cause: {lines:?}"
+        );
+        let hits: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"hit\""))
+            .collect();
+        assert!(
+            hits.is_empty(),
+            "an entry that was never installed is never a hit: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn an_admitted_install_counts_exactly_one_hit() {
+        let store = temp_store("install-ok");
+        let root = store.join("native-products");
+        std::fs::create_dir_all(&root).expect("create store root");
+        let key = super::super::super::native_product_cache::ProductKey {
+            digest: "admittedinstall".to_string(),
+            axes: vec![],
+        };
+        let manifest = super::super::super::native_product_cache::Manifest {
+            key: key.digest.clone(),
+            binary_sha256: "0".repeat(64),
+            closure_identity: "install-ok-closure".to_string(),
+            cargo_argv: vec!["cargo".to_string(), "build".to_string()],
+            rustflags: String::new(),
+            compiler_path: "/bin/cargo".to_string(),
+            rustc_identity: "rustc-test".to_string(),
+            seed_sha256: "3".repeat(64),
+            exit_status: 0,
+            warning_count: 0,
+            warning_headers: vec![],
+            discriminating_red_held: true,
+        };
+        let binary_path = store.join("okbin/release/gunbc");
+        admit_restored_serve(
+            &root,
+            V2_NATIVE_CLI_ENTRY,
+            &key,
+            &manifest,
+            b"verified-bytes",
+            &binary_path,
+        )
+        .expect("the serve installs and admits");
+        assert!(binary_path.exists(), "the restored executable is on disk");
+        let lines = receipt_lines(&root);
+        let hits: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"hit\""))
+            .collect();
+        assert_eq!(
+            hits.len(),
+            1,
+            "the admitted serve counts exactly one hit: {lines:?}"
+        );
+        let refused: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"refused\""))
+            .collect();
+        assert!(
+            refused.is_empty(),
+            "a successful serve is never counted as refused: {lines:?}"
+        );
+    }
 }
 
 /// Controls for the SERVED restore: a product admitted from the native product store must carry the
@@ -7201,6 +7358,7 @@ mod native_served_workspace_tests {
         PathBuf,
         PathBuf,
         super::super::native_product_cache::ProductKey,
+        String,
     ) {
         let store = temp_store(entry);
         std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", &store);
@@ -7236,17 +7394,23 @@ mod native_served_workspace_tests {
             super::super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
                 .expect("seed crate");
         drop(run);
-        drop(probe_root);
         let closure_identity = match forged_closure {
             Some(forged) => forged.to_string(),
             None => emitted_closure_identity(&emitted).expect("seed closure"),
         };
-        let product_binary = store.join("producer-product-binary");
-        std::fs::write(&product_binary, b"seeded-product-bytes").expect("seed product binary");
-        let binary_sha256 = sha256_file(&product_binary).expect("seed product hash");
         let (compiler_path, rustc_identity) =
             super::super::emitted_closure_compile_host::resolve_local_compiler(&workspace)
                 .expect("seed compiler");
+        let expected_parse_identity = if entry == V2_NATIVE_CLI_ENTRY {
+            parse_compiler_identity_digest(roots, &workspace, Some(&emitted), &rustc_identity)
+                .expect("seed parse identity")
+        } else {
+            String::new()
+        };
+        drop(probe_root);
+        let product_binary = store.join("producer-product-binary");
+        std::fs::write(&product_binary, b"seeded-product-bytes").expect("seed product binary");
+        let binary_sha256 = sha256_file(&product_binary).expect("seed product hash");
         let manifest = super::super::native_product_cache::Manifest {
             key: key.digest.clone(),
             binary_sha256,
@@ -7263,7 +7427,7 @@ mod native_served_workspace_tests {
         };
         super::super::native_product_cache::commit(&root, &key, &product_binary, &manifest)
             .expect("seed commit");
-        (store, root, key)
+        (store, root, key, expected_parse_identity)
     }
 
     #[test]
@@ -7273,7 +7437,8 @@ mod native_served_workspace_tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
-        let (_store, _root, _key) = seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, None);
+        let (_store, _root, _key, expected_parse_identity) =
+            seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, None);
         let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect("served restore");
@@ -7289,9 +7454,10 @@ mod native_served_workspace_tests {
             served.join("src").exists(),
             "the served workspace carries its sources"
         );
-        assert!(
-            !prepared.parse_compiler_identity.is_empty(),
-            "the served restore derives the parse identity from the served emitted inputs"
+        assert_eq!(
+            prepared.parse_compiler_identity, expected_parse_identity,
+            "the served restore derives the parse identity from the served emitted inputs — \
+             equal to the seeded workspace's own derivation, so a fabricated identity fails"
         );
         assert_eq!(
             cli_product_hit_refusal(&prepared),
@@ -7307,7 +7473,7 @@ mod native_served_workspace_tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let roots = crate::instrument_registry_generated::self_host_source_roots();
-        let (_store, _root, _key) = seed_product_store(&roots, NATIVE_COMPILE_ENTRY, None);
+        let (_store, _root, _key, _) = seed_product_store(&roots, NATIVE_COMPILE_ENTRY, None);
         let outcome = prepare_emitted_compiler(&roots);
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect("served restore");
@@ -7341,7 +7507,7 @@ mod native_served_workspace_tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
-        let (_store, root, key) = seed_product_store(
+        let (_store, root, key, _) = seed_product_store(
             &roots,
             V2_NATIVE_CLI_ENTRY,
             Some("closure-not-the-served-workspace"),
