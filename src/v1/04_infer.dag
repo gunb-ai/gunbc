@@ -4761,18 +4761,6 @@ fn nominal_product_inhabitance_refusal(
   }
 }
 
-// The class this arm disposes is recorded in
-// gunbc.recurring_failure_mode.an_argument_whose_inhabitance_is_unmodeled_is_accepted: before it, a pair that
-// no arm judged fell through to InhabitanceUnmodeled, whose disposition (src/v1/00_core.dag
-// fn diagnostic_disposition, GateAdvisoryTypecheck) is declined by fn is_interpreter_blocking_diagnostic -- so
-// the mistyped call argument was COUNTED, not refused, emitted, and rustc on the emitted crate became the judge.
-// This arm judges the pair the rest of the chain cannot reach: two RESOLVED, concrete declaration heads that
-// differ, with no declared relationship between them (no transparent reference, no optional layer, no admitted
-// implicit-safe conversion, no type parameter on either side). Application against nominal in both directions is
-// the instance the corpus reaches today; application against application with different non-collection heads, and
-// nominal against nominal, are covered by the same rule but have no observed specimen, so nothing here is priced
-// on them. Every case this arm cannot justify by NAMING both declarations is an abstention, because a refusal the
-// arm cannot justify is not a refusal -- the discipline the neighbour rows hold themselves to.
 fn distinct_concrete_declaration_inhabitance_refusal(
   declared: Node,
   produced: Node,
@@ -4793,19 +4781,9 @@ fn distinct_concrete_declaration_inhabitance_refusal(
   if inhabitance_arm_declared_transparent_reference(
     declared: declared, produced: produced,
     declared_ref: declared_ref, produced_ref: produced_ref, scope: scope) { return none }
-  // No leaf-name abstention here, deliberately. DESIGN forbids keying type compatibility on a leaf name
-  // ("type compatibility keys on the exact declaration a position resolves to, never its leaf name"), and two
-  // distinct declarations may be authored under the same final spelling: refs differ, so the pair is refused
-  // whatever the spelling. src/v1/tests/claim/inhabitance_concrete_versus_nominal.dag holds that with a row of
-  // its own. A same-spelled pair that reaches here because resolution MISTOOK it is a separate finding and must
-  // be named by its specimen, not hidden behind an abstention.
   Present { value: RefusedDistinctConcreteDeclarations }
 }
 
-// Judgeable means the arm can see a concrete declared type on this side: a non-empty authored name that is not
-// kernel, not optional, not callable, not a coproduct, with no type parameters, no type-variable inference, and
-// no child whose own name failed to resolve. Anything looser than that is the neighbour arms' business, or is
-// genuinely undecidable here, and must reach InhabitanceUnmodeled rather than be refused by this arm.
 fn inhabitance_arm_judgeable_concrete_nominal(n: Node, scope: InferScope) -> Bool {
   let source_indices = scope.type_env.source_indices
   let name = authored_name_at(source_indices: source_indices, node: n)
@@ -4814,11 +4792,6 @@ fn inhabitance_arm_judgeable_concrete_nominal(n: Node, scope: InferScope) -> Boo
   if type_node_is_callable(n: n) { return false }
   if is_kernel_type(name: name) { return false }
   if qualified_last_segment(name: name) == "Optional" { return false }
-  // Collections are not this arm's business either way. Whether two collection heads are interchangeable
-  // (FreeMonoid and List, say) is a modelled relation owned elsewhere, and an element or keyed collection also
-  // carries its element type in children rather than in a declaration of its own. The pre-existing head helper
-  // nominal_product_head_name below already refuses to name such a head; this arm abstains on the same test
-  // rather than inventing a second, stricter answer for the same shape.
   if node_is_element_collection(n: n, source_indices: source_indices) { return false }
   if node_is_keyed_collection(n: n, source_indices: source_indices) { return false }
   if n.connective == Disj { return false }
@@ -4830,11 +4803,6 @@ fn inhabitance_arm_judgeable_concrete_nominal(n: Node, scope: InferScope) -> Boo
   true
 }
 
-// A transparent reference is a declared alias that simply IS its target: `type Handle = Node` must stay
-// inhabited, so the arm asks whether either side's ALIAS EXPANSION resolves to the OTHER side's declaration.
-// The question is answered with DeclarationRefs, never with the authored strings -- a name comparison here would
-// put the leaf name back into the judgment DESIGN forbids, and would also let two same-spelled declarations in
-// different modules look related when they are not.
 fn inhabitance_arm_declared_transparent_reference(
   declared: Node,
   produced: Node,
