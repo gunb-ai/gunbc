@@ -103,6 +103,7 @@ import v2.std.verdict {
   Verdict,
   Pass,
   Deferred,
+  verdict_fail,
   verdict_build_failed,
   verdict_run_failed,
   verdict_semantic_mismatch
@@ -765,23 +766,40 @@ fn run_test_claim_emit_vs_eval_for_claim(
   claim_input_root: Node,
   expected_eval_root: Node
 ) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
+  match subject.admitted {
+    Rejected { diagnostics: ds } =>
+      verdict_fail(actual: Rejected { diagnostics: ds })
+    Accepted { value: program, diagnostics: _ } =>
+      run_test_claim_emit_vs_eval_for_claim_admitted(subject: subject, target: target, claim_input_root: claim_input_root, expected_eval_root: expected_eval_root, program: program)
+  }
+}
+
+fn run_test_claim_emit_vs_eval_for_claim_admitted(
+  subject: TestClaimEvalSubject<Node>,
+  target: TargetModel,
+  claim_input_root: Node,
+  expected_eval_root: Node,
+  program: CheckedProgram
+) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
+
   let at = test_claim_input(c: subject.claim)
   let interpretation = eval_context_interpretation(context: subject.context)
   let expected = eval(
-    program: subject.program,
+    program: program,
     interpretation: interpretation,
     inputs: inputs_root_only(root: expected_eval_root)
   )
   run_test_claim_emit_vs_eval_verdict_from_source(
     subject: subject,
     target: target,
-    source_outcome: emit(program: subject.program, target: target),
+    source_outcome: emit(program: program, target: target),
     claim_input_root: claim_input_root,
     expected_eval_root: expected_eval_root,
     expected: expected,
     at: at
   )
 }
+
 
 fn run_test_claim_from_source_emit_vs_eval_for_claim(
   subject: TestClaimEvalSubject<Node>,
@@ -790,10 +808,27 @@ fn run_test_claim_from_source_emit_vs_eval_for_claim(
   claim_input_root: Node,
   expected_eval_root: Node
 ) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
+  match subject.admitted {
+    Rejected { diagnostics: ds } =>
+      verdict_fail(actual: Rejected { diagnostics: ds })
+    Accepted { value: program, diagnostics: _ } =>
+      run_test_claim_from_source_emit_vs_eval_for_claim_admitted(subject: subject, source_outcome: source_outcome, target: target, claim_input_root: claim_input_root, expected_eval_root: expected_eval_root, program: program)
+  }
+}
+
+fn run_test_claim_from_source_emit_vs_eval_for_claim_admitted(
+  subject: TestClaimEvalSubject<Node>,
+  source_outcome: Outcome<Medium<String>>,
+  target: TargetModel,
+  claim_input_root: Node,
+  expected_eval_root: Node,
+  program: CheckedProgram
+) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
+
   let at = test_claim_input(c: subject.claim)
   let interpretation = eval_context_interpretation(context: subject.context)
   let expected = eval(
-    program: subject.program,
+    program: program,
     interpretation: interpretation,
     inputs: inputs_root_only(root: expected_eval_root)
   )
@@ -807,6 +842,7 @@ fn run_test_claim_from_source_emit_vs_eval_for_claim(
     at: at
   )
 }
+
 
 fn run_test_claim_emit_vs_eval_run(
   subject: TestClaimEvalSubject<Node>,
@@ -897,10 +933,29 @@ fn run_test_claim_from_source_emit_vs_eval_cached_for_claim(
   claim_input_root: Node,
   expected_eval_root: Node
 ) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
+  match subject.admitted {
+    Rejected { diagnostics: ds } =>
+      verdict_fail(actual: Rejected { diagnostics: ds })
+    Accepted { value: program, diagnostics: _ } =>
+      run_test_claim_from_source_emit_vs_eval_cached_for_claim_admitted(subject: subject, source_outcome: source_outcome, target: target, workspace_dir: workspace_dir, run_args: run_args, claim_input_root: claim_input_root, expected_eval_root: expected_eval_root, program: program)
+  }
+}
+
+fn run_test_claim_from_source_emit_vs_eval_cached_for_claim_admitted(
+  subject: TestClaimEvalSubject<Node>,
+  source_outcome: Outcome<Medium<String>>,
+  target: TargetModel,
+  workspace_dir: String,
+  run_args: List<String>,
+  claim_input_root: Node,
+  expected_eval_root: Node,
+  program: CheckedProgram
+) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
+
   let at = test_claim_input(c: subject.claim)
   let interpretation = eval_context_interpretation(context: subject.context)
   let expected = eval(
-    program: subject.program,
+    program: program,
     interpretation: interpretation,
     inputs: inputs_root_only(root: expected_eval_root)
   )
@@ -916,6 +971,7 @@ fn run_test_claim_from_source_emit_vs_eval_cached_for_claim(
     at: at
   )
 }
+
 
 fn run_test_claim_from_source_emit_vs_eval_cached(
   subject: TestClaimEvalSubject<Node>,
