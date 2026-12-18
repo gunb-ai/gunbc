@@ -5,7 +5,7 @@ import std.nat { Nat, Succ, Zero, nat_mul }
 import std.measure { ByteSize, byte_size, byte_size_count, measure_add }
 import std.optional { Present, Absent }
 import std.list { first_where }
-import std.decl_ref { DeclarationRef }
+import std.decl_ref { DeclarationRef, decl_ref }
 import product.host_identity { HostIdentity }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits, restricted_compile_request_footprint }
@@ -69,10 +69,19 @@ type RuledBuildPoolSize
   | RuledSeatsNamed { seats: Nat }
   | RuledRestrictedSeatsNamed { seats: Nat }
 
+type BuildPoolOvercommitDeclaration
+  = PoolWithinTenantCaps
+  | PoolOvercommitDeclared { drop: DeclarationRef }
+
+type BuildPoolOvercommitStanding
+  = NoBuildPoolOvercommitDeclared
+  | BuildPoolOvercommitDeclared { drop: DeclarationRef, pool: ByteSize }
+
 type RuledBuildPoolReservation {
   host: HostIdentity
   ruling: DeclarationRef
   size: RuledBuildPoolSize
+  overcommit: BuildPoolOvercommitDeclaration
 }
 
 data ruled_build_pool_reservations: List<RuledBuildPoolReservation> = [
@@ -80,36 +89,43 @@ data ruled_build_pool_reservations: List<RuledBuildPoolReservation> = [
     host: operator_host_srv14,
     ruling: srv14_serving_memory_charge_retirement_operator_approved_2026_11_24.reference,
     size: RuledPoolNamed { bytes: byte_size(206158430208) },
+    overcommit: PoolWithinTenantCaps,
   },
   RuledBuildPoolReservation {
     host: operator_host_srv3,
     ruling: remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16.reference,
     size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Zero } } } } } },
+    overcommit: PoolWithinTenantCaps,
   },
   RuledBuildPoolReservation {
     host: operator_host_srv4,
     ruling: remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16.reference,
     size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Succ { prev: Zero } } } },
+    overcommit: PoolWithinTenantCaps,
   },
   RuledBuildPoolReservation {
     host: operator_host_e2d4b7,
     ruling: remote_build_ken_restricted_pool_two_seats_operator_approved_2026_12_11.reference,
     size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Zero } } },
+    overcommit: PoolWithinTenantCaps,
   },
   RuledBuildPoolReservation {
     host: operator_host_33d28b,
     ruling: remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16.reference,
     size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Zero } } } } } } } },
+    overcommit: PoolWithinTenantCaps,
   },
   RuledBuildPoolReservation {
     host: operator_host_srv15,
     ruling: remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16.reference,
     size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Zero } } } } } } } } },
+    overcommit: PoolWithinTenantCaps,
   },
   RuledBuildPoolReservation {
     host: operator_host_srv1,
     ruling: remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16.reference,
     size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Zero } } } } } } } },
+    overcommit: PoolOvercommitDeclared { drop: decl_ref(module_path: "gunbc.rung_drop.srv1_restricted_pool_overcommits_its_tenants_caps", decl_name: "srv1_restricted_pool_overcommits_its_tenants_caps") },
   },
 ]
 
@@ -141,6 +157,16 @@ fn host_ruled_build_pool_reservation(host: HostIdentity) -> ByteSize? {
       RuledRestrictedSeatsNamed { seats } => Present { value: ruled_restricted_seats_pool(host: r.host, seats: seats) }
     }
     Absent => Absent
+  }
+}
+
+fn host_build_pool_overcommit(host: HostIdentity) -> BuildPoolOvercommitStanding {
+  match first_where(ruled_build_pool_reservations, r => (r.host as String) == (host as String)) {
+    Absent => NoBuildPoolOvercommitDeclared
+    Present { value: r } => match r.overcommit {
+      PoolWithinTenantCaps => NoBuildPoolOvercommitDeclared
+      PoolOvercommitDeclared { drop: d } => BuildPoolOvercommitDeclared { drop: d, pool: host_build_pool_reservation(host: host) }
+    }
   }
 }
 
