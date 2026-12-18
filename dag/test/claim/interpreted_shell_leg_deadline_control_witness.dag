@@ -1,12 +1,15 @@
-module test.fixture.interpreted_shell_leg_deadline_fixture
+module test.claim.interpreted_shell_leg_deadline_control_witness
 
 import std.types { Bool, Int, String, Unit }
 import std.measure { Second, second, second_count }
 import std.optional { Optional, Absent, Present }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-service interpreted.shell.leg.deadline.fixture {
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+service interpreted.shell.leg.deadline.control {
   operation ExecDetachedStreamHolder {
-    requires opaque
+    readonly
     input { wall_deadline: Optional<Second> }
     output {
       exit_code: Int from "exit_code"
@@ -28,7 +31,7 @@ service interpreted.shell.leg.deadline.fixture {
 }
 
 test fn detached_stream_holder_over_its_ceiling_answers_the_typed_overrun() -> Bool {
-  let r = interpreted.shell.leg.deadline.fixture.ExecDetachedStreamHolder(
+  let r = interpreted.shell.leg.deadline.control.ExecDetachedStreamHolder(
     wall_deadline: Present { value: second(count: 1) })
   r.overran
     && !r.success
