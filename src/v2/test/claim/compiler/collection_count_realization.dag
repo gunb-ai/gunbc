@@ -16,7 +16,7 @@ import std.algebra { Cons, Empty, list_at_optional }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data ccc_route_source: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { length_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Bool {\n  count(xs) == 0\n}\n\nfn g(xs: List<Pair>) -> Int {\n  count(xs)\n}\n"
+data ccc_route_source: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { count_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Bool {\n  count(xs) == 0\n}\n\nfn g(xs: List<Pair>) -> Int {\n  count(xs)\n}\n"
 
 type CccRouteReading {
   row_references: Int
@@ -30,7 +30,7 @@ fn ccc_route_reading() -> CccRouteReading {
       CccRouteReading {
         row_references: fold(node_subtree_nodes(root: tree.root), init: 0, f: fn(acc, n) {
           match declaration_reference_path_optional(node: n) {
-            Present { value: p } => if qualified_name_to_dotted_string(qn: p) == "std.algebra.length_roster_signature" { acc + 1 } else { acc }
+            Present { value: p } => if qualified_name_to_dotted_string(qn: p) == "std.algebra.count" { acc + 1 } else { acc }
             Absent => acc
           }
         }),

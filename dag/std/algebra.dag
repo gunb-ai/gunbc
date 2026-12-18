@@ -300,7 +300,7 @@ data concat_roster_signature: AlgebraFieldTemplate = {
   name: "concat", param_types: [ReceiverSelf, ReceiverSelf], return_type: ReceiverSelf, size_effect: none, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none
 }
 
-data length_roster_signature: AlgebraFieldTemplate = {
+data count_roster_signature: AlgebraFieldTemplate = {
   name: "count", param_types: [ReceiverSelf], return_type: NamedTemplate { name: "Int" }, size_effect: none, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none
 }
 
@@ -313,8 +313,8 @@ fn map<T, U>(xs: FreeMonoid<T>, f: fn(T) -> U) -> FreeMonoid<U> {
   list_map(xs: xs, f: f)
 }
 
-fn all<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> Bool {
-  for_all(xs: xs, predicate: predicate)
+fn all<T>(xs: FreeMonoid<T>, f: fn(T) -> Bool) -> Bool {
+  for_all(xs: xs, predicate: f)
 }
 
 fn any<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> Bool {
@@ -871,7 +871,7 @@ fn free_monoid_collection_templates() -> FreeMonoid<AlgebraFieldTemplate> {
     fold_roster_signature,
     any_roster_signature,
     all_roster_signature,
-    length_roster_signature,
+    count_roster_signature,
     collection_first_shape(),
     { name: "last", param_types: [ReceiverSelf], return_type: OptionalOf { inner: ReceiverElement }, size_effect: Present { value: ProjectionEffect }, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none },
     { name: "get", param_types: [ReceiverSelf, NamedTemplate { name: "Int" }], return_type: OptionalOf { inner: ReceiverElement }, size_effect: Present { value: ProjectionEffect }, cost_shape: Present { value: ShapeLinearScan }, callback_element_position: none },
@@ -1220,6 +1220,10 @@ fn non_empty<T>(xs: FreeMonoid<T>) -> Bool {
     true => false
     false => true
   }
+}
+
+fn count<T>(xs: FreeMonoid<T>) -> Int {
+  fold_list(xs: xs, empty: 0, cons: fn(acc, item) { acc + 1 })
 }
 
 fn length<T>(xs: FreeMonoid<T>) -> Int {
