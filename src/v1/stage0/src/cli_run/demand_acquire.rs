@@ -745,6 +745,9 @@ impl DemandAcquisition {
         source: &Rc<SourceFile>,
         providers: &[String],
     ) -> Result<Rc<MultiEntryIndex>, ResolveFailure> {
+        for provider in providers {
+            self.reads.borrow_mut().remove(provider);
+        }
         let mut seeds = vec![(module.to_string(), source.clone())];
         for provider in providers {
             if provider != module {
