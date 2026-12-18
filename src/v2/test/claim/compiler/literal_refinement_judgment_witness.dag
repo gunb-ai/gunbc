@@ -1,0 +1,228 @@
+module v2.test.claim.compiler.literal_refinement_judgment_witness
+
+import std.algebra { Cons, Empty, length }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.node { Symbol }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
+import v2.std.text { String }
+import std.types { Bool, Int }
+import v2.compiler.checked_program {
+  CheckedProgram,
+  checked_program_discharge,
+  discharge_complete_obligations
+}
+import v2.test.lens_common.checked_program_fixture {
+  ClaimSourceFixture,
+  claim_checked_program,
+  claim_source_fixture
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data lrj_holds_source: String = "module v2.test.lrj_holds\n\nfn lrj_p(s: String) -> Bool { true }\n\ntype LrjNe = String where lrj_p\n\ntype LrjBox { r: LrjNe }\n\nfn lrj_take(v: LrjNe) -> Bool { true }\n\ndata lrj_arg: Bool = lrj_take(\"x\")\n\ndata lrj_field: LrjBox = LrjBox { r: \"x\" }\n"
+
+data lrj_violated_source: String = "module v2.test.lrj_violated\n\nfn lrj_p(s: String) -> Bool { false }\n\ntype LrjNe = String where lrj_p\n\nfn lrj_take(v: LrjNe) -> Bool { true }\n\ndata lrj_arg: Bool = lrj_take(\"x\")\n"
+
+data lrj_violated_field_source: String = "module v2.test.lrj_violated_field\n\nfn lrj_p(s: String) -> Bool { false }\n\ntype LrjNe = String where lrj_p\n\ntype LrjBox { r: LrjNe }\n\ndata lrj_field: LrjBox = LrjBox { r: \"x\" }\n"
+
+data lrj_nonliteral_source: String = "module v2.test.lrj_nonliteral\n\nfn lrj_p(s: String) -> Bool { true }\n\ntype LrjNe = String where lrj_p\n\nfn lrj_take(v: LrjNe) -> Bool { true }\n\nfn lrj_pass(s: String) -> Bool { lrj_take(s) }\n"
+
+data lrj_wrong_type_source: String = "module v2.test.lrj_wrong_type\n\nfn lrj_p(s: String) -> Bool { true }\n\ntype LrjNe = String where lrj_p\n\nfn lrj_take(v: LrjNe) -> Bool { true }\n\ndata lrj_arg: Bool = lrj_take(1)\n"
+
+data lrj_one_arg_source: String = "module v2.test.lrj_one_arg\n\nfn lrj_p(s: String) -> Bool { true }\n\ntype LrjNe = String where lrj_p\n\nfn lrj_take(v: LrjNe) -> Bool { true }\n\ndata lrj_arg: Bool = lrj_take(\"x\")\n"
+
+data lrj_int_holds_source: String = "module v2.test.lrj_int_holds\n\nfn lrj_p(n: Int) -> Bool { true }\n\ntype LrjNi = Int where lrj_p\n\ntype LrjBoxI { r: LrjNi }\n\nfn lrj_take(v: LrjNi) -> Bool { true }\n\ndata lrj_arg: Bool = lrj_take(1)\n\ndata lrj_field: LrjBoxI = LrjBoxI { r: 1 }\n"
+
+data lrj_int_violated_source: String = "module v2.test.lrj_int_violated\n\nfn lrj_p(n: Int) -> Bool { false }\n\ntype LrjNi = Int where lrj_p\n\nfn lrj_take(v: LrjNi) -> Bool { true }\n\ndata lrj_arg: Bool = lrj_take(1)\n"
+
+data lrj_int_violated_field_source: String = "module v2.test.lrj_int_violated_field\n\nfn lrj_p(n: Int) -> Bool { false }\n\ntype LrjNi = Int where lrj_p\n\ntype LrjBoxI { r: LrjNi }\n\ndata lrj_field: LrjBoxI = LrjBoxI { r: 1 }\n"
+
+data lrj_plain_source: String = "module v2.test.lrj_plain\n\nfn lrj_take(v: String) -> Bool { true }\n\ndata lrj_arg: Bool = lrj_take(\"x\")\n"
+
+fn lrj_fixture(source: String, unit: Symbol, subject: Symbol) -> ClaimSourceFixture {
+  claim_source_fixture(
+    source_text: source,
+    file_path: "src/v2/test/claim/compiler/literal_refinement_judgment_witness.dag",
+    compilation_unit: unit,
+    subject_name: subject
+  )
+}
+
+fn lrj_reason(o: Outcome<CheckedProgram>) -> Symbol {
+  match o {
+    Accepted { value: _, diagnostics: _ } => ^accepted
+    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+  }
+}
+
+fn lrj_admits(o: Outcome<CheckedProgram>) -> Bool {
+  match o {
+    Accepted { value: _, diagnostics: _ } => true
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+fn lrj_verdict_code(o: Outcome<CheckedProgram>) -> Int {
+  match o {
+    Accepted { value: _, diagnostics: _ } => 2
+    Rejected { diagnostics: d } =>
+      if d.head.reason == ^refinement_obligation_undischargeable { 3 }
+      else if d.head.reason == ^refinement_predicate_violated { 4 }
+      else { 5 }
+  }
+}
+
+fn lrj_obligation_count(o: Outcome<CheckedProgram>) -> Int {
+  match o {
+    Rejected { diagnostics: _ } => -1
+    Accepted { value: program, diagnostics: _ } =>
+      length(xs: discharge_complete_obligations(complete: checked_program_discharge(program: program)))
+  }
+}
+
+fn lrj_int_holds_carriers() -> List<Outcome<CheckedProgram>> {
+  [
+    claim_checked_program(
+      fixture: lrj_fixture(
+        source: lrj_int_holds_source,
+        unit: ^lrj_int_holds_arg_cu,
+        subject: ^lrj_arg
+      )
+    ),
+    claim_checked_program(
+      fixture: lrj_fixture(
+        source: lrj_int_holds_source,
+        unit: ^lrj_int_holds_field_cu,
+        subject: ^lrj_field
+      )
+    )
+  ]
+}
+
+test fn lrj_holding_predicate_admits_literal_at_argument_and_field_holds() -> Bool {
+  match lrj_int_holds_carriers() {
+    Cons { head: argument, tail: Cons { head: field, tail: Empty } } =>
+      lrj_admits(o: argument) && lrj_admits(o: field)
+    _ => false
+  }
+}
+
+test fn lrj_each_refined_literal_records_one_obligation_holds() -> Bool {
+  match lrj_int_holds_carriers() {
+    Cons { head: argument, tail: Cons { head: field, tail: Empty } } =>
+      lrj_obligation_count(o: argument) == 1
+        && lrj_obligation_count(o: field) == 1
+        && lrj_obligation_count(o: argument) + lrj_obligation_count(o: field) == 2
+    _ => false
+  }
+}
+
+test fn lrj_violated_predicate_refuses_at_call_argument_holds() -> Bool {
+  lrj_reason(
+    o: claim_checked_program(
+      fixture: lrj_fixture(
+        source: lrj_int_violated_source,
+        unit: ^lrj_int_violated_cu,
+        subject: ^lrj_arg
+      )
+    )
+  ) == ^refinement_predicate_violated
+}
+
+test fn lrj_violated_predicate_refuses_at_record_field_holds() -> Bool {
+  lrj_reason(
+    o: claim_checked_program(
+      fixture: lrj_fixture(
+        source: lrj_int_violated_field_source,
+        unit: ^lrj_int_violated_field_cu,
+        subject: ^lrj_field
+      )
+    )
+  ) == ^refinement_predicate_violated
+}
+
+test fn lrj_non_literal_into_refinement_still_refuses_holds() -> Bool {
+  match claim_checked_program(
+    fixture: lrj_fixture(
+      source: lrj_nonliteral_source,
+      unit: ^lrj_nonliteral_cu,
+      subject: ^lrj_pass
+    )
+  ) {
+    Rejected { diagnostics: _ } => true
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+test fn lrj_literal_of_another_type_still_refuses_holds() -> Bool {
+  match claim_checked_program(
+    fixture: lrj_fixture(
+      source: lrj_wrong_type_source,
+      unit: ^lrj_wrong_type_cu,
+      subject: ^lrj_arg
+    )
+  ) {
+    Rejected { diagnostics: _ } => true
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+test fn lrj_literal_at_an_unrefined_carrier_records_no_obligation_holds() -> Bool {
+  match claim_checked_program(
+    fixture: lrj_fixture(source: lrj_plain_source, unit: ^lrj_plain_cu, subject: ^lrj_arg)
+  ) {
+    Accepted { value: program, diagnostics: _ } =>
+      discharge_complete_obligations(complete: checked_program_discharge(program: program)) == Empty
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn lrj_probe_simplest_refined_argument_records_one_obligation_holds() -> Bool {
+  lrj_obligation_count(
+    o: claim_checked_program(
+      fixture: lrj_fixture(source: lrj_one_arg_source, unit: ^lrj_one_arg_cu, subject: ^lrj_arg)
+    )
+  ) == 1
+}
+
+test fn lrj_string_holding_predicate_is_refused_undischargeable_never_admitted_holds() -> Bool {
+  match claim_checked_program(
+    fixture: lrj_fixture(source: lrj_holds_source, unit: ^lrj_holds_cu, subject: ^lrj_arg)
+  ) {
+    Rejected { diagnostics: d } => d.head.reason == ^refinement_obligation_undischargeable
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+test fn lrj_string_violated_predicate_is_refused_undischargeable_never_admitted_holds() -> Bool {
+  match claim_checked_program(
+    fixture: lrj_fixture(source: lrj_violated_source, unit: ^lrj_violated_cu, subject: ^lrj_arg)
+  ) {
+    Rejected { diagnostics: d } => d.head.reason == ^refinement_obligation_undischargeable
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+test fn lrj_probe_int_violated_code_is_4_holds() -> Bool {
+  lrj_verdict_code(
+    o: claim_checked_program(
+      fixture: lrj_fixture(
+        source: lrj_int_violated_source,
+        unit: ^lrj_int_violated_probe_cu,
+        subject: ^lrj_arg
+      )
+    )
+  ) == 4
+}
+
+test fn lrj_probe_int_violated_field_code_is_4_holds() -> Bool {
+  lrj_verdict_code(
+    o: claim_checked_program(
+      fixture: lrj_fixture(
+        source: lrj_int_violated_field_source,
+        unit: ^lrj_int_violated_field_probe_cu,
+        subject: ^lrj_field
+      )
+    )
+  ) == 4
+}

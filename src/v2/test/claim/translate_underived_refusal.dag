@@ -1,22 +1,72 @@
 module v2.test.claim.translate_underived_refusal
 
+import std.algebra { PartialFunction, list_snoc_item }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.occurrence_identity { OccurrenceSynthetic }
+import std.optional { Absent, Optional, Present }
 import std.types { Bool }
 import v2.compiler.checked_program { CheckedProgram }
 import v2.compiler.emit { emit }
+import v2.compiler.inferred_tree {
+  GroundingNotDerived,
+  InferredFacts,
+  LexicalReferenceUntyped
+}
 import v2.compiler.translate { translate }
-import v2.extdeps.languages.rust { rust_source_text, rust_target_model }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.extdeps.languages.python { python_emitted_add_fn_node }
+import v2.extdeps.languages.rust {
+  rust_inhabitant_atom,
+  rust_named_edge,
+  rust_selection_policy_node,
+  rust_source_text,
+  rust_target_model
+}
+import v2.std.cardinality { termination_proof_witness_for_node }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome, outcome_accepted }
+import v2.std.node {
+  ArrowEffectClaimsEdge,
+  Atom,
+  ComputationNode,
+  Conj,
+  Disj,
+  Edge,
+  Node,
+  NotADeclaration,
+  Positional,
+  Symbol,
+  TypeNode,
+  Value,
+  content_hash,
+  core_edge,
+  node_rebuild
+}
 import v2.std.text { String }
+import v2.test.claim.checked_program_admission { cpa_accepted, cpa_grounded_from, cpa_refused_with }
+import v2.test.claim.complexity_gate.table_fixture_add_subject_producer {
+  table_fixture_add_arrow_with_body
+}
+import v2.test.claim.manual.rust_add_emit_translate {
+  rust_add_emitted_root,
+  rust_add_inferred_facts_for
+}
 import v2.test.lens_common.checked_program_fixture {
   ClaimSourceFixture,
   claim_checked_program,
   claim_source_fixture
 }
+import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data tur_subject_source: String = "module tur_subject\n\nfn add(left: Int, right: Int) -> Int { left + right }\n"
+
+data tur_facts_free_subject_source: String = "module tur_facts_free_subject\n\nimport std.types { Int }\n\nfn tur_facts_free_go() -> Int {\n  7\n}\n"
+
+data tur_underived_value_specimen: Node = Node {
+  kind: ComputationNode { behavior: Value },
+  children: [],
+  occurrence_id: OccurrenceSynthetic
+}
 
 fn tur_fixture() -> ClaimSourceFixture {
   claim_source_fixture(
@@ -27,11 +77,188 @@ fn tur_fixture() -> ClaimSourceFixture {
   )
 }
 
+fn tur_facts_free_fixture() -> ClaimSourceFixture {
+  claim_source_fixture(
+    source_text: tur_facts_free_subject_source,
+    file_path: "src/v2/test/claim/translate_underived_refusal.dag",
+    compilation_unit: ^tur_facts_free_subject_cu,
+    subject_name: ^tur_facts_free_go
+  )
+}
+
 fn tur_program() -> Outcome<CheckedProgram> {
   claim_checked_program(fixture: tur_fixture())
 }
 
-fn translate_admits_a_door_program() -> Bool {
+fn tur_atom(identity: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: identity } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn tur_conj_node() -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn tur_disj_node() -> Node {
+  Node {
+    kind: TypeNode { connective: Disj },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn tur_value_node() -> Node {
+  tur_underived_value_specimen
+}
+
+fn tur_underived_facts(n: Node) -> InferredFacts {
+  InferredFacts {
+    grounding: GroundingNotDerived { node: n, site: LexicalReferenceUntyped, cause: Absent },
+    descent: termination_proof_witness_for_node(n: n),
+    denotation: Absent,
+    type_instances: [],
+    refinement_carrier: Absent
+  }
+}
+
+fn tur_derived_facts(n: Node) -> InferredFacts {
+  claim_inferred_facts_from_nodes(
+    resolved: tur_atom(identity: ^tur_probe_type),
+    algebra: tur_atom(identity: ^tur_probe_algebra),
+    descent: termination_proof_witness_for_node(n: n)
+  )
+}
+
+fn tur_is_specimen(n: Node) -> Bool {
+  content_hash(n: n) == content_hash(n: tur_underived_value_specimen)
+}
+
+fn tur_facts_all_underived(n: Node) -> Optional<InferredFacts> {
+  Present { value: tur_underived_facts(n: n) }
+}
+
+fn tur_facts_underived_specimen_else_derived(n: Node) -> Optional<InferredFacts> {
+  if tur_is_specimen(n: n) {
+    Present { value: tur_underived_facts(n: n) }
+  } else {
+    Present { value: tur_derived_facts(n: n) }
+  }
+}
+
+fn tur_facts_underived_specimen_else_absent(n: Node) -> Optional<InferredFacts> {
+  if tur_is_specimen(n: n) {
+    Present { value: tur_underived_facts(n: n) }
+  } else {
+    Absent
+  }
+}
+
+fn tur_facts_underived_specimen_else_rust_add(n: Node) -> Optional<InferredFacts> {
+  if tur_is_specimen(n: n) {
+    Present { value: tur_underived_facts(n: n) }
+  } else {
+    rust_add_inferred_facts_for(node: n)
+  }
+}
+
+fn tur_mixed_tree_root() -> Node {
+  node_rebuild(
+    n: rust_add_emitted_root,
+    children: list_snoc_item(
+      xs: rust_add_emitted_root.children,
+      item: Edge { label: Positional, target: tur_underived_value_specimen, declaration: NotADeclaration }
+    )
+  )
+}
+
+fn tur_bodyless_emission_root() -> Node {
+  node_rebuild(
+    n: python_emitted_add_fn_node(),
+    children: list_snoc_item(
+      xs: python_emitted_add_fn_node().children,
+      item: Edge { label: Positional, target: tur_underived_value_specimen, declaration: NotADeclaration }
+    )
+  )
+}
+
+fn tur_bodied_arrow_shortcut_root() -> Outcome<Node> {
+  bind_outcome(
+    o: table_fixture_add_arrow_with_body(),
+    f: fn(arrow) {
+      outcome_accepted(
+        value: node_rebuild(
+          n: arrow,
+          children: list_snoc_item(
+            xs: arrow.children,
+            item: Edge {
+              label: Positional,
+              target: tur_underived_value_specimen,
+              declaration: NotADeclaration
+            }
+          )
+        )
+      )
+    }
+  )
+}
+
+fn tur_bodied_arrow_contract_root() -> Outcome<Node> {
+  bind_outcome(
+    o: table_fixture_add_arrow_with_body(),
+    f: fn(arrow) {
+      outcome_accepted(
+        value: node_rebuild(
+          n: arrow,
+          children: list_snoc_item(
+            xs: arrow.children,
+            item: core_edge(marker: ArrowEffectClaimsEdge, target: tur_underived_value_specimen)
+          )
+        )
+      )
+    }
+  )
+}
+
+fn tur_projection_absent_fold_root() -> Outcome<Node> {
+  bind_outcome(
+    o: tur_bodied_arrow_shortcut_root(),
+    f: fn(arrow) {
+      outcome_accepted(
+        value: Node {
+          kind: TypeNode { connective: Conj },
+          children: [Edge { label: Positional, target: arrow, declaration: NotADeclaration }],
+          occurrence_id: OccurrenceSynthetic
+        }
+      )
+    }
+  )
+}
+
+fn tur_grammar_match_root() -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      rust_named_edge(
+        name: ^target_model_edge_translation_rules,
+        target: rust_inhabitant_atom(id: ^rust_surface_fn_item)
+      ),
+      rust_named_edge(
+        name: ^target_model_edge_selection_policy,
+        target: rust_selection_policy_node()
+      )
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn tur_admits_a_door_program() -> Bool {
   match tur_program() {
     Accepted { value: program, diagnostics: _ } =>
       match translate(program: program, target: rust_target_model()) {
@@ -42,7 +269,7 @@ fn translate_admits_a_door_program() -> Bool {
   }
 }
 
-fn translate_derived_emit_byte_identical_to_authority() -> Bool {
+fn tur_derived_emit_byte_identical_to_authority() -> Bool {
   match tur_program() {
     Accepted { value: program, diagnostics: _ } =>
       match emit(program: program, target: rust_target_model()) {
@@ -53,26 +280,7 @@ fn translate_derived_emit_byte_identical_to_authority() -> Bool {
   }
 }
 
-test fn translate_admits_a_door_program_holds() -> Bool {
-  translate_admits_a_door_program()
-}
-
-test fn translate_derived_emit_byte_identical_to_before_holds() -> Bool {
-  translate_derived_emit_byte_identical_to_authority()
-}
-
-data tur_facts_free_subject_source: String = "module tur_facts_free_subject\n\nimport std.types { Int }\n\nfn tur_facts_free_go() -> Int {\n  7\n}\n"
-
-fn tur_facts_free_fixture() -> ClaimSourceFixture {
-  claim_source_fixture(
-    source_text: tur_facts_free_subject_source,
-    file_path: "src/v2/test/claim/translate_underived_refusal.dag",
-    compilation_unit: ^tur_facts_free_subject_cu,
-    subject_name: ^tur_facts_free_go
-  )
-}
-
-fn translate_admits_a_facts_free_body() -> Bool {
+fn tur_admits_a_facts_free_body() -> Bool {
   match claim_checked_program(fixture: tur_facts_free_fixture()) {
     Accepted { value: program, diagnostics: _ } =>
       match translate(program: program, target: rust_target_model()) {
@@ -83,6 +291,148 @@ fn translate_admits_a_facts_free_body() -> Bool {
   }
 }
 
+test fn translate_refuses_underived_conj_holds() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: tur_conj_node(),
+      facts: PartialFunction { lookup: tur_facts_all_underived }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn translate_refuses_underived_disj_holds() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: tur_disj_node(),
+      facts: PartialFunction { lookup: tur_facts_all_underived }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn translate_refuses_underived_value_holds() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: tur_value_node(),
+      facts: PartialFunction { lookup: tur_facts_all_underived }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn translate_refuses_underived_bodied_arrow_holds() -> Bool {
+  match table_fixture_add_arrow_with_body() {
+    Accepted { value: root, diagnostics: _ } =>
+      cpa_refused_with(
+        o: cpa_grounded_from(
+          root: root,
+          facts: PartialFunction { lookup: tur_facts_all_underived }
+        ),
+        reason: ^grounded_program_grounding_not_derived
+      )
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn translate_refuses_underived_grammar_match_holds() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: tur_grammar_match_root(),
+      facts: PartialFunction { lookup: tur_facts_all_underived }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn translate_refuses_mixed_derived_root_underived_child_holds() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: tur_mixed_tree_root(),
+      facts: PartialFunction { lookup: tur_facts_underived_specimen_else_rust_add }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn translate_refuses_absent_parent_underived_child_holds() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: tur_mixed_tree_root(),
+      facts: PartialFunction { lookup: tur_facts_underived_specimen_else_absent }
+    ),
+    reason: ^grounded_program_facts_absent
+  )
+}
+
+test fn translate_refuses_bodyless_emission_root_with_poison_child_holds() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: tur_bodyless_emission_root(),
+      facts: PartialFunction { lookup: tur_facts_underived_specimen_else_derived }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn translate_refuses_bodied_arrow_shortcut_underived_descendant_holds() -> Bool {
+  match tur_bodied_arrow_shortcut_root() {
+    Accepted { value: root, diagnostics: _ } =>
+      cpa_refused_with(
+        o: cpa_grounded_from(
+          root: root,
+          facts: PartialFunction { lookup: tur_facts_underived_specimen_else_derived }
+        ),
+        reason: ^grounded_program_grounding_not_derived
+      )
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn translate_refuses_projection_absent_fold_bodied_arrow_underived_descendant_holds() -> Bool {
+  match tur_projection_absent_fold_root() {
+    Accepted { value: root, diagnostics: _ } =>
+      cpa_refused_with(
+        o: cpa_grounded_from(
+          root: root,
+          facts: PartialFunction { lookup: tur_facts_underived_specimen_else_absent }
+        ),
+        reason: ^grounded_program_facts_absent
+      )
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn translate_accepts_derived_corpus_module_holds() -> Bool {
+  cpa_accepted(
+    o: cpa_grounded_from(
+      root: rust_add_emitted_root,
+      facts: PartialFunction { lookup: rust_add_inferred_facts_for }
+    )
+  )
+}
+
+test fn translate_accepts_derived_contract_payload_holds() -> Bool {
+  match tur_bodied_arrow_contract_root() {
+    Accepted { value: root, diagnostics: _ } =>
+      cpa_accepted(
+        o: cpa_grounded_from(
+          root: root,
+          facts: PartialFunction { lookup: tur_facts_underived_specimen_else_derived }
+        )
+      )
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn translate_admits_a_door_program_holds() -> Bool {
+  tur_admits_a_door_program()
+}
+
+test fn translate_derived_emit_byte_identical_to_before_holds() -> Bool {
+  tur_derived_emit_byte_identical_to_authority()
+}
+
 test fn translate_admits_a_facts_free_body_holds() -> Bool {
-  translate_admits_a_facts_free_body()
+  tur_admits_a_facts_free_body()
 }

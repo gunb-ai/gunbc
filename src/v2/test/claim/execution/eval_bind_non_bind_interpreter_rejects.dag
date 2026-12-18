@@ -1,0 +1,29 @@
+module v2.test.claim.execution.eval_bind_non_bind_interpreter_rejects
+
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.types { Bool }
+import v2.std.text { String }
+import v2.test.claim.checked_program_admission { cpa_refusals }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data ebn_evaluated_program_record_source: String = "module ebn_forged_evaluated_program\nimport std.algebra { PartialFunction }\nimport v2.compiler.evaluated_program { EvaluatedProgram }\nimport v2.compiler.inferred_tree { InferredFacts, InferredTree }\nimport v2.std.node { Node }\nfn ebn_forge_evaluated(root: Node, facts: PartialFunction<Node, InferredFacts>) -> EvaluatedProgram = EvaluatedProgram { tree: InferredTree { root: root, facts: facts } }\n"
+
+data ebn_evaluated_program_mint_source: String = "module ebn_forged_evaluated_program_mint\nimport std.algebra { PartialFunction }\nimport v2.compiler.evaluated_program { EvaluatedProgram, admit_evaluated_program }\nimport v2.compiler.inferred_tree { InferredFacts, InferredTree }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn ebn_forge_evaluated_mint(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<EvaluatedProgram> = admit_evaluated_program(tree: InferredTree { root: root, facts: facts })\n"
+
+data ebn_benign_source: String = "module ebn_benign\n\nimport std.types { Int }\n\nfn ebn_add(left: Int, right: Int) -> Int { left + right }\n"
+
+test fn eval_bind_node_eval_rejects_value_interpreter_holds() -> Bool {
+  cpa_refusals(
+    source: ebn_evaluated_program_record_source,
+    wanted: "SoleConstructorViolation"
+  ) >= 1
+    && cpa_refusals(
+      source: ebn_evaluated_program_mint_source,
+      wanted: "ConstructorCallAdmissionRefused"
+    ) >= 1
+    && cpa_refusals(
+      source: ebn_benign_source,
+      wanted: "SoleConstructorViolation"
+    ) == 0
+}
