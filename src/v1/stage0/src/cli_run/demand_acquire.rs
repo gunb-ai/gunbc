@@ -544,6 +544,7 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
     // hand, so digesting the file never opens it a second time. Recording before the read made the
     // recorder observe the bytes from disk and then read them again for the caller. A file this route
     // could not read is not a file it consumed, so the failure records nothing.
+    read_set_record("file", rel);
     match std::fs::read_to_string(path) {
         Ok(content) => {
             read_set_record_consumed(rel, &content);
