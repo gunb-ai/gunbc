@@ -91,6 +91,7 @@ type RouterOsBridgeWire {
 }
 
 type RouterOsAddressWire {
+  id: String from ".id"
   address: String
   interface: String
 }
@@ -117,6 +118,7 @@ type RouterOsContainerConfigWire {
 }
 
 type RouterOsContainerEnvWire {
+  id: String from ".id"
   list: String
   key: String
   value: String?
@@ -167,6 +169,33 @@ type RouterOsDhcpClientWire {
 
 type RouterOsUpnpWire {
   enabled: String?
+}
+
+type RouterOsPoolWire {
+  id: String from ".id"
+  name: String
+  ranges: String
+}
+
+type RouterOsDhcpNetworkWire {
+  id: String from ".id"
+  address: String
+  gateway: String?
+  dns_server: String? from "dns-server"
+}
+
+type RouterOsDhcpServerWire {
+  id: String from ".id"
+  name: String
+  interface: String
+  address_pool: String? from "address-pool"
+}
+
+type RouterOsDhcpLeaseWire {
+  id: String from ".id"
+  address: String
+  mac_address: String? from "mac-address"
+  status: String?
 }
 
 service routeros.Rest {
@@ -1022,6 +1051,244 @@ service routeros.Rest {
       method: POST,
       path: "/rest/ip/upnp/set",
       body: { enabled: enabled },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListPools {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsPoolWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/ip/pool",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsPoolWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation AddPool {
+    requires Network
+    input { base: String, username: String, password: Secret, name: String, ranges: String }
+    output { id: String? from ".id" }
+    transport rest {
+      method: PUT,
+      path: "/rest/ip/pool",
+      body: { name: name, ranges: ranges },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsCreatedWire
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation RemovePool {
+    requires Network
+    input { base: String, username: String, password: Secret, id: String }
+    output { echoed: List<String> }
+    transport rest {
+      method: POST,
+      path: "/rest/ip/pool/remove",
+      body: { numbers: id },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListDhcpNetworks {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsDhcpNetworkWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/ip/dhcp-server/network",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsDhcpNetworkWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation AddDhcpNetwork {
+    requires Network
+    input { base: String, username: String, password: Secret, address: String, gateway: String, dns_server: String }
+    output { id: String? from ".id" }
+    transport rest {
+      method: PUT,
+      path: "/rest/ip/dhcp-server/network",
+      body: { address: address, gateway: gateway, "dns-server": dns_server },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsCreatedWire
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation RemoveDhcpNetwork {
+    requires Network
+    input { base: String, username: String, password: Secret, id: String }
+    output { echoed: List<String> }
+    transport rest {
+      method: POST,
+      path: "/rest/ip/dhcp-server/network/remove",
+      body: { numbers: id },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListDhcpServers {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsDhcpServerWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/ip/dhcp-server",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsDhcpServerWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation SetDhcpServerPool {
+    requires Network
+    input { base: String, username: String, password: Secret, id: String, address_pool: String }
+    output { echoed: List<String> }
+    idempotent
+    transport rest {
+      method: POST,
+      path: "/rest/ip/dhcp-server/set",
+      body: { numbers: id, "address-pool": address_pool },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListDhcpLeases {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsDhcpLeaseWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/ip/dhcp-server/lease",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsDhcpLeaseWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation RemoveAddress {
+    requires Network
+    input { base: String, username: String, password: Secret, id: String }
+    output { echoed: List<String> }
+    transport rest {
+      method: POST,
+      path: "/rest/ip/address/remove",
+      body: { numbers: id },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation SetContainerEnvValue {
+    requires Network
+    input { base: String, username: String, password: Secret, id: String, value: Secret }
+    output { echoed: List<String> }
+    idempotent
+    transport rest {
+      method: POST,
+      path: "/rest/container/envs/set",
+      body: { numbers: id, value: value },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation StopContainer {
+    requires Network
+    input { base: String, username: String, password: Secret, id: String }
+    output { echoed: List<String> }
+    transport rest {
+      method: POST,
+      path: "/rest/container/stop",
+      body: { numbers: id },
       auth_basic: { username: username, password: password }
     }
     response {

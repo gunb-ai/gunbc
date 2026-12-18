@@ -1318,15 +1318,13 @@ fn module_file(layout: SourceStorageLayout, name: String) -> ModuleFileDerivatio
   let segments = std.host_text.string_split_on(s: name, delimiter: ".")
   if name == "" || module_name_has_non_identifier_segment(segments: segments) {
     ModuleNameUnderivable { name: name, cause: "a module name is a nonempty dotted sequence of identifier segments (letters, digits and underscore, not starting with a digit)" }
+  } else if segment_count(segments: segments) == 1 {
+    ModuleNameUnderivable { name: name, cause: concat("the namespace ", concat(name, " is a directory of its tree and has no file of its own")) }
   } else {
     match storage_namespace_root_for(layout: layout, namespace: segment_or_empty(segments: segments, at: 0)) {
       Present { value: root } =>
         if root.elides_namespace {
-          if segment_count(segments: segments) == 1 {
-            ModuleNameUnderivable { name: name, cause: concat("the namespace ", concat(root.namespace, " is a directory of its tree and has no file of its own")) }
-          } else {
-            ModuleFileDerived { file: ModuleFileRef { tree: root.tree, relative_path: module_file_relative_path(segments: skip(xs: segments, n: 1)) } }
-          }
+          ModuleFileDerived { file: ModuleFileRef { tree: root.tree, relative_path: module_file_relative_path(segments: skip(xs: segments, n: 1)) } }
         } else {
           ModuleFileDerived { file: ModuleFileRef { tree: root.tree, relative_path: module_file_relative_path(segments: segments) } }
         }
