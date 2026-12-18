@@ -1,14 +1,17 @@
 module gunbc.planning.piece.v1_emitter_fixed_point
 
-import gunbc.planning.piece { Piece, pid, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, seed_tests }
 import gunbc.planning.piece.v2_emitter_native_bootstrap { v2_emitter_native_bootstrap }
 import gunbc.planning.piece.emitter_produces_main_rs { emitter_produces_main_rs }
 import gunbc.planning.piece.self_host_promotion_admission_witness_does_not_compile { self_host_promotion_admission_witness_does_not_compile }
 
 data v1_emitter_fixed_point: Piece = Piece {
   id: pid(s: "v1-emitter-fixed-point"),
+  identity: minted(s: "rn_C90239W2TBQX58KQHHPXE9S9VP"),
+  owner: SelfHostOwner,
   name: "A v2-built compiler is admitted as the successor of the seed",
   produces: [],
+  delivers: [],
   needs: [v2_emitter_native_bootstrap.id, emitter_produces_main_rs.id, self_host_promotion_admission_witness_does_not_compile.id],
   checks: [
     seed_tests(module_path: "test.claim.self_host_promotion_admission_witness", anchor: "source_different_but_behaviorally_equivalent_is_promoted"),

@@ -1,12 +1,15 @@
 module gunbc.planning.piece.dogfood_g5_isolated_execution_record
 
-import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, creates, seed_tests, owed_tests }
 import gunbc.planning.piece.factory_attempt_execution_on_fabric_lease { factory_attempt_execution_on_fabric_lease }
 
 data dogfood_g5_isolated_execution_record: Piece = Piece {
   id: pid(s: "dogfood-g5-isolated-execution-record"),
+  identity: minted(s: "rn_X05JQFPT0MQG81ASDVDNMXTXAF"),
+  owner: HarnessOwner,
   name: "A record binds the unit's observed start plus exit to its grant with its fence",
   produces: [creates(module_path: "test.claim.roadmap.dogfood_isolated_execution_record_witness")],
+  delivers: [],
   needs: [factory_attempt_execution_on_fabric_lease.id],
   checks: [seed_tests(module_path: "test.claim.roadmap.roadmap_dogfood_route_witness", anchor: "a_release_bound_to_the_recorded_grant_establishes_cleanup"), owed_tests(module_path: "test.claim.roadmap.dogfood_isolated_execution_record_witness")],
 }
