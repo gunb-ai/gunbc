@@ -6,9 +6,7 @@ import v2.compiler.infer { InferredTree }
 import v2.compiler.self_host.candidate_generation {
   generate_rust_module_emission_candidate
 }
-import v2.compiler.self_host.direct_rust_door_fixture {
-  direct_rust_door_specimen_resolved
-}
+import v2.test.fixture.add_probe_program { add_probe_resolved }
 import v2.compiler.self_host.stage0_production_target {
   stage0_production_target_model
 }
@@ -32,7 +30,7 @@ type Stage0BoundaryEmission
   | Stage0EmissionProduced { source: String }
 
 fn stage0_boundary_emitted_source_for(target: TargetModel) -> Stage0BoundaryEmission {
-  match direct_rust_door_specimen_resolved() {
+  match add_probe_resolved() {
     Rejected { diagnostics: _ } => Stage0EmissionRefused
     Accepted { value: resolved, diagnostics: _ } =>
       match infer_and_discharge(tree: resolved) {

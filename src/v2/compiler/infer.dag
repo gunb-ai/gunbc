@@ -164,17 +164,6 @@ fn inferred_facts_descent(facts: InferredFacts) -> Witness<v2.std.cardinality.Le
   facts.descent
 }
 
-fn infer_emit_shape_frontier_inferred_tree(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: fn(_key) {
-        Absent
-      }
-    }
-  }
-}
-
 type InferGatherFoldAcc {
   node: Node
   entries: Map<Node, List<InferredFacts>>
@@ -1541,8 +1530,12 @@ fn facts_partial_function_of_index(index: Map<Node, List<InferredFacts>>) -> std
   }
 }
 
+fn inferred_facts_at(facts: PartialFunction<Node, InferredFacts>, node: Node) -> Witness<InferredFacts> {
+  witness_from_optional(opt: facts.lookup(node), absent: infer_facts_lookup_miss_diagnostic(key: node))
+}
+
 fn inferred_facts_witness_for_node(tree: InferredTree, node: Node) -> Witness<InferredFacts> {
-  witness_from_optional(opt: tree.facts.lookup(node), absent: infer_facts_lookup_miss_diagnostic(key: node))
+  inferred_facts_at(facts: tree.facts, node: node)
 }
 
 fn infer_grounding_demanded_not_derived_diagnostic(at: Locus) -> Diagnostic {
@@ -1578,13 +1571,17 @@ fn canonical_grounding_from_inferred_facts(
   }
 }
 
-fn canonical_grounding_for_node(tree: InferredTree, node: Node) -> Outcome<CanonicalGrounding> {
-  match inferred_facts_witness_for_node(tree: tree, node: node) {
+fn canonical_grounding_at_facts(facts: PartialFunction<Node, InferredFacts>, node: Node) -> Outcome<CanonicalGrounding> {
+  match inferred_facts_at(facts: facts, node: node) {
     Holds { value: facts } =>
       canonical_grounding_from_inferred_facts(node: node, facts: facts)
     Violates { diagnostic: d } =>
       outcome_rejected(d)
   }
+}
+
+fn canonical_grounding_for_node(tree: InferredTree, node: Node) -> Outcome<CanonicalGrounding> {
+  canonical_grounding_at_facts(facts: tree.facts, node: node)
 }
 
 fn admitted_inferred_facts_entry(node: Node, facts: InferredFacts) -> Outcome<InferredFactsEntry> {

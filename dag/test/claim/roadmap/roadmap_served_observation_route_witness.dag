@@ -1,0 +1,32 @@
+module test.claim.roadmap.roadmap_served_observation_route_witness
+
+import std.types { Bool }
+import gunbc.roadmap.roadmap_served_observation { ProjectionJson, ServedObservationSurface, ServedObservationAccount, served_observation_projection_surface_for_instance }
+import gunbc.roadmap.roadmap_event_carrier { AllEventsReadRefused }
+import gunbc.roadmap.roadmap_event_log { StandingsUnobserved }
+import std.algebra { string_contains }
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
+import test.claim.roadmap.roadmap_served_observation_fixtures { fixture_source }
+
+test fn the_acquisition_refusal_serves_no_claim_report() -> Bool {
+  match served_observation_projection_surface_for_instance(
+    instance: srv1_live_dashboard_instance(),
+    observed_at: "2026-12-14T09:00:00Z",
+    account: ServedObservationAccount {
+      source: fixture_source(),
+      standings: StandingsUnobserved { reason: "the account under this fixture never reached a standing read" },
+      events: AllEventsReadRefused { step: "snapshot", reason: "the carrier refused the event snapshot" },
+    },
+  ) {
+    ServedObservationSurface { kind: kind, status: status, body: body } =>
+      kind == ProjectionJson
+      && status == 503
+      && string_contains(s: body, pattern: "roadmap-work-item-projection/v1")
+      && string_contains(s: body, pattern: "\"refused\"")
+      && string_contains(s: body, pattern: "\"snapshot\"")
+      && string_contains(s: body, pattern: "the carrier refused the event snapshot")
+      && !string_contains(s: body, pattern: "\"claims\"")
+      && !string_contains(s: body, pattern: "meets_replan_criterion")
+      && !string_contains(s: body, pattern: "\"rows\"")
+  }
+}
