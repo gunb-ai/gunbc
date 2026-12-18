@@ -6311,6 +6311,7 @@ fn belt_workflow_attempt_evidence_without_modeled_state(
     ),
     validation_summary: belt_validation_summary_for_node(
       instance: instance,
+      node_lookup: node_lookup,
       node_id: attempt.node_id,
     ),
     verification_subject: VerificationSubjectUnobserved {
@@ -10703,6 +10704,7 @@ type BeltOneAttemptProgress
 fn belt_progress_for_one_attempt(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltOneAttemptProgress {
   let progress = belt_workflow_progress_for_attempt_ref(
     instance: instance,
+    node_lookup: fn(lookup_node_id) { belt_lookup_node_for_instance(instance: instance, node_id: lookup_node_id) },
     panes: belt_attempt_panes_observe_for_instance(instance: instance),
     attempt: DispatchAttemptRef {
       node_id: node_id as NonEmptyStr,
@@ -10990,6 +10992,7 @@ fn belt_workflow_attempts_observe_scoped(
           |> filter(attempt => workflow_attempt_scope_admits(scope: scope, attempt: attempt))
           |> map(attempt => belt_workflow_progress_for_attempt_ref(
             instance: instance,
+            node_lookup: node_lookup,
             panes: panes,
             attempt: attempt,
           )),
@@ -13090,6 +13093,7 @@ type BeltVerificationDetail
 fn belt_review_verification_detail(instance: HostDashboardInstance, node_lookup: fn(String) -> BeltNodeLookup, node_id: String, attempt_key: String) -> BeltVerificationDetail {
   match belt_attempt_verification_evidence(
     instance: instance,
+    node_lookup: node_lookup,
     panes: belt_attempt_panes_observe_for_instance(instance: instance),
     node_id: node_id as RoadmapNodeId,
     attempt_key: attempt_key,
@@ -13187,6 +13191,7 @@ fn belt_review_comparison_arms(
       )
       match belt_review_computation_for_window_with_evidence(
         instance: instance,
+        node_lookup: fn(lookup_node_id) { belt_lookup_node_for_instance(instance: instance, node_id: lookup_node_id) },
         node_id: node_id,
         base_sha: base_sha,
         head_sha: head_sha,
@@ -13223,6 +13228,7 @@ fn belt_review_plan_from_window(
   belt_review_plan_of_computation(
     computation: belt_review_computation_for_window(
       instance: instance,
+      node_lookup: node_lookup,
       node_id: node_id,
       attempt_key: attempt_key,
       base_sha: base_sha,
@@ -13245,6 +13251,7 @@ fn belt_review_plan_for_head(
     ExecRefused { program: _, reason } => BeltReviewPlanRefused { reason: reason }
     ExecOk { stdout: base } => belt_review_plan_from_window(
       instance: instance,
+      node_lookup: node_lookup,
       node_id: node_id,
       attempt_key: attempt_key,
       base_sha: trim(base),
