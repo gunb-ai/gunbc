@@ -1675,7 +1675,10 @@ fn module_graph_facts_from_acquired(
 mod tests {
     // THE READ-SET RECEIPT records each fact once, in arrival order, as `<kind> <path>`; with no
     // destination it writes nothing (the control: no file appears). The destination is passed in, so
-    // this test never sets GUNBC_READ_SET_OUT and cannot race a sibling test's acquisition.
+    // this test never sets GUNBC_READ_SET_OUT and cannot race a sibling test's acquisition. A file
+    // fact carries the bytes its route consumed (see
+    // `a_file_fact_recorded_without_the_bytes_consumed_is_refused`), so the file records here hand
+    // their bytes over; `probe` and `dir` facts never have bytes to hand over.
     #[test]
     fn read_set_receipt_records_each_fact_once_and_only_when_asked() {
         let dir = std::env::temp_dir().join(format!("gunbc-read-set-{}", std::process::id()));
@@ -1683,12 +1686,17 @@ mod tests {
         let out = dir.join("read-set.txt");
         let _ = std::fs::remove_file(&out);
         let dest = Some(out.to_string_lossy().into_owned());
-        super::read_set_record_to(None, "file", "dag/never/recorded.dag", None);
-        super::read_set_record_to(Some(String::new()), "file", "dag/never/recorded.dag", None);
+        super::read_set_record_to(None, "file", "dag/never/recorded.dag", Some("never bytes"));
+        super::read_set_record_to(
+            Some(String::new()),
+            "file",
+            "dag/never/recorded.dag",
+            Some("never bytes"),
+        );
         assert!(!out.exists(), "no destination must write nothing");
-        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None);
+        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", Some("a bytes"));
         super::read_set_record_to(dest.clone(), "probe", "dag/b.dag", None);
-        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None);
+        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", Some("a bytes"));
         super::read_set_record_to(dest, "dir", "dag/gunbc/rung_drop", None);
         let text = std::fs::read_to_string(&out).expect("receipt written");
         assert_eq!(
