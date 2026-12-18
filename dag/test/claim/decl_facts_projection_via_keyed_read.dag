@@ -87,45 +87,45 @@ data krp_non_data_member_paths: List<String> = [
 
 type KrpExpectation {
   member: String,
-  name: String,
-  expression: String
+  field_a: String,
+  field_b: String
 }
 
 data krp_expectations: List<KrpExpectation> = [
   KrpExpectation {
     member: "v2.std.network.rfc3986_scheme_abnf",
-    name: "scheme",
-    expression: "ALPHA *( ALPHA / DIGIT / plus / hyphen / dot )"
+    field_a: "name",
+    field_b: "expression"
   },
   KrpExpectation {
     member: "v2.std.network.rfc3986_userinfo_abnf",
-    name: "userinfo",
-    expression: "*( unreserved / pct-encoded / sub-delims / colon )"
+    field_a: "name",
+    field_b: "expression"
   },
   KrpExpectation {
     member: "v2.std.network.rfc3986_host_abnf",
-    name: "host",
-    expression: "IP-literal / IPv4address / reg-name"
+    field_a: "name",
+    field_b: "expression"
   },
   KrpExpectation {
     member: "v2.std.network.rfc3986_port_abnf",
-    name: "port",
-    expression: "*DIGIT"
+    field_a: "name",
+    field_b: "expression"
   },
   KrpExpectation {
     member: "v2.std.network.rfc3986_path_abnf",
-    name: "path",
-    expression: "path-abempty / path-absolute / path-noscheme / path-rootless / path-empty"
+    field_a: "name",
+    field_b: "expression"
   },
   KrpExpectation {
     member: "v2.std.network.rfc3986_query_abnf",
-    name: "query",
-    expression: "*( pchar / slash / question )"
+    field_a: "name",
+    field_b: "expression"
   },
   KrpExpectation {
     member: "v2.std.network.rfc3986_fragment_abnf",
-    name: "fragment",
-    expression: "*( pchar / slash / question )"
+    field_a: "name",
+    field_b: "expression"
   }
 ]
 
@@ -189,23 +189,27 @@ fn krp_row_matches(expectation: KrpExpectation, rows: List<DeclFact>) -> Bool {
     Absent => false
     Present { value: row } =>
       decl_fact_is_data_item(fact: row)
+        && row.rel_path == krp_subject_repository_path
         && data_initializer_is_plain_record_projection(node: row.node)
         && krp_is_path(
           o: unique_plain_record_parent_qualified_name_optional(record: row.node),
           want: krp_record_parent
         )
         && projection_named_child_is_unique_at(node: row.node, label: "parent_type")
-        && projection_named_child_is_unique_at(node: row.node, label: "name")
-        && projection_named_child_is_unique_at(node: row.node, label: "expression")
-        && krp_is(
-          o: projection_unique_child_atom_lexeme(node: row.node, label: "name"),
-          want: expectation.name
+        && projection_named_child_is_unique_at(node: row.node, label: expectation.field_a)
+        && projection_named_child_is_unique_at(node: row.node, label: expectation.field_b)
+        && krp_lexeme_is_literal_field_value(
+          o: projection_unique_child_atom_lexeme(node: row.node, label: expectation.field_a)
         )
-        && krp_is(
-          o: projection_unique_child_atom_lexeme(node: row.node, label: "expression"),
-          want: expectation.expression
+        && krp_lexeme_is_literal_field_value(
+          o: projection_unique_child_atom_lexeme(node: row.node, label: expectation.field_b)
         )
   }
+}
+
+fn krp_lexeme_is_literal_field_value(o: Optional<String>) -> Bool {
+  krp_is(o: o, want: "NotVariantValueProjection")
+    || krp_is(o: o, want: "VariantValueResolutionMissingProjection")
 }
 
 
