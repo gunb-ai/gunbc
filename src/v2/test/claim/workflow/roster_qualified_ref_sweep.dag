@@ -4,12 +4,6 @@ import v2.compiler.compile.contract { Compilation, CompilationError }
 import v2.compiler.compile.host { assemble_program_from_ingest }
 import v2.workflow.roster_import_sweep { roster_qualified_ref_sweep_controls_wire }
 
-// Stage 0(b) of node native-seven-names-homed: the import sweep extended to resolved
-// qualified references over the native-seven closure. Every check below is judged by
-// the carrier's own controls, and every qualify control's fixed point is re-compared
-// byte-for-byte inside roster_qualify_expect_text_in (a second sweep run over the
-// emitted text must leave it unchanged), so this claim also carries the byte-stability
-// proof for the qualified path spellings.
 
 let n7_control_program_source() -> String {
   "module c.qualify\n"
@@ -38,8 +32,6 @@ fn assemble_n7_control_program() -> Compilation {
   )
 }
 
-// The carrier's full qualify controls (including the stage-0(a) discriminator
-// controls) plus the stage-0(b) qualified-reference sweep report no failure.
 test n7_qualified_ref_controls_pass() {
   match assemble_n7_control_program() {
     Ok { value: _ } =>
@@ -52,10 +44,6 @@ test n7_qualified_ref_controls_pass() {
   }
 }
 
-// The shared generator is the only spelling authority: it is what the QualifyHead
-// planner renders, and the same function qualifies appended callees. The sweep report
-// already asserts every declared to-field equals the derived spelling; this row names
-// that red condition as an independent claim label.
 test n7_qualify_spelling_generator_agrees_with_rows() {
   match assemble_n7_control_program() {
     Ok { value: _ } =>
