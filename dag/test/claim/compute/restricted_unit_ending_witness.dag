@@ -146,13 +146,15 @@ fn w_exited(status: Int) -> List<String> {
 }
 
 fn w_compiled(lines: List<String>, status: Int) -> String {
-  join(concat(concat([w_body], lines), [w_recorded(command: restricted_compile_entry_recorded_command(entry: w_entry), prefix: w_exited(status: status), status: status, rss_kib: 5242880)]), "\n")
+  join(concat(concat([w_built_cargo(status: 0)], lines), [w_recorded(command: restricted_compile_entry_recorded_command(entry: w_entry), prefix: w_exited(status: status), status: status, rss_kib: 5242880)]), "\n")
 }
+
+data w_cargo_build_line: String = "/usr/bin/env f1e4dfdd /opt/bundle/rust/bin/cargo build --release --offline"
 
 data w_compile_refusal: String = "gunbc compile: refused at emit: compile of dag/gunbc/roadmap/roadmap_belt_tick_cli.dag [dag] produced 1 hard diagnostic(s):\nerror[dag/gunbc/roadmap/roadmap_belt_tick_cli.dag:4:3]: function 'tick' not found in scope"
 
 fn w_built_cargo(status: Int) -> String {
-  join([w_body, w_recorded(command: "/usr/bin/env f1e4dfdd /opt/bundle/rust/bin/cargo build --release --offline", prefix: w_exited(status: status), status: status, rss_kib: 900000)], "\n")
+  join([w_body, w_recorded(command: w_cargo_build_line, prefix: w_exited(status: status), status: status, rss_kib: 900000)], "\n")
 }
 
 fn w_exit_code_of(receipt: String) -> String {
@@ -168,7 +170,7 @@ fn w_exit_code_of(receipt: String) -> String {
 test fn a_compile_that_exits_is_answered_by_its_own_status_and_its_own_verdict() -> Bool {
   let refused = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_compile_refusal], status: 1))
   let silent = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [], status: 1))
-  let killed = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: join([w_body, w_recorded(command: restricted_compile_entry_recorded_command(entry: w_entry), prefix: ["Command terminated by signal 6"], status: 0, rss_kib: 5300000)], "\n"))
+  let killed = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: join([w_built_cargo(status: 0), w_recorded(command: restricted_compile_entry_recorded_command(entry: w_entry), prefix: ["Command terminated by signal 6"], status: 0, rss_kib: 5300000)], "\n"))
   let unbuilt = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_built_cargo(status: 101))
   let unrecorded = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_body)
   let stopped = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "124", body: w_compiled(lines: [], status: 255))
@@ -182,6 +184,22 @@ test fn a_compile_that_exits_is_answered_by_its_own_status_and_its_own_verdict()
     && w_refusal(receipt: unrecorded) == "unit-ending-unclassifiable"
     && w_refusal(receipt: stopped) == "command-runner-ended" && string_contains(s: stopped, pattern: "exited 124: a command it ran exited with status 255")
     && w_refusal(receipt: unrunnable) == "command-runner-ended" && string_contains(s: unrunnable, pattern: "the command was not found")
+}
+
+fn w_forged_record(command: String, status: Int) -> String {
+  w_recorded(command: command, prefix: w_exited(status: status), status: status, rss_kib: 1)
+}
+
+test fn the_compile_is_answered_only_by_exactly_one_record_of_each_command_it_ran() -> Bool {
+  let compile_line = restricted_compile_entry_recorded_command(entry: w_entry)
+  let foreign = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_forged_record(command: "/usr/bin/false", status: 7), w_compile_refusal], status: 1))
+  let twice_compiled = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_forged_record(command: compile_line, status: 7), w_compile_refusal], status: 1))
+  let twice_built = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_forged_record(command: w_cargo_build_line, status: 101), w_compile_refusal], status: 1))
+  let gated = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: join([w_built_cargo(status: 101), w_forged_record(command: compile_line, status: 1)], "\n"))
+  w_work_ending(receipt: foreign) == "failed" && w_exit_code_of(receipt: foreign) == "1"
+    && w_refusal(receipt: twice_compiled) == "unit-ending-unclassifiable" && string_contains(s: twice_compiled, pattern: "the compile of the entry has 2 endings recorded by GNU time, not one")
+    && w_refusal(receipt: twice_built) == "unit-ending-unclassifiable" && string_contains(s: twice_built, pattern: "the build of gunbc has 2 endings recorded by GNU time, not one")
+    && w_refusal(receipt: gated) == "unit-ending-unclassifiable" && string_contains(s: gated, pattern: "the compile it gates still has 1 recorded endings")
 }
 
 test fn the_check_refuses_a_host_whose_status_recorder_does_not_run_or_report() -> Bool {

@@ -1145,34 +1145,61 @@ type RestrictedCompileEntryFailure
 
 fn restricted_compile_entry_failure(entry: String, runner: XargsExitStatus, body: String) -> RestrictedCompileEntryFailure {
   match runner {
-    XargsACommandExitedOneTo125 =>
-      match gnu_time_verbose_reports(text: body) |> filter(r => gnu_time_report_ended_unsuccessfully(r: r)) |> first {
-        Absent => RestrictedCompileEntryRefused { cause: UnitEndingUnclassifiable {
-          exit_code: xargs_exit_status_code(s: runner),
-          cause: "xargs reported that a command it ran exited with a status from 1 to 125, and no command's ending as GNU time recorded it is unsuccessful",
-        } }
-        Present { value: r } =>
-          match r.terminating_signal {
-            Present { value: signal } => RestrictedCompileEntryRefused { cause: UnitCommandKilledBySignal { command: r.command_line, signal: signal, max_rss_kib: r.max_rss_kib } }
-            Absent =>
-              if r.command_line == restricted_compile_entry_recorded_command(entry: entry) {
-                if emit_compile_stated_its_verdict(text: body) {
-                  RestrictedCompileEntryFailed { exit_status: r.exit_status }
-                } else {
-                  RestrictedCompileEntryRefused { cause: UnitCommandEndedWithoutVerdict { command: r.command_line, exit_status: r.exit_status, max_rss_kib: r.max_rss_kib } }
-                }
-              } else if restricted_compile_recorded_command_is_build(command_line: r.command_line) {
-                RestrictedCompileEntryFailed { exit_status: r.exit_status }
-              } else {
-                RestrictedCompileEntryRefused { cause: UnitEndingUnclassifiable {
-                  exit_code: xargs_exit_status_code(s: runner),
-                  cause: concat("the command GNU time recorded as unsuccessful is neither the build of gunbc nor the compile of the entry: ", r.command_line),
-                } }
+    XargsACommandExitedOneTo125 => {
+      let reports = gnu_time_verbose_reports(text: body)
+      let compile_line = restricted_compile_entry_recorded_command(entry: entry)
+      let builds = reports |> filter(r => r.command_line != compile_line && restricted_compile_recorded_command_is_build(command_line: r.command_line))
+      let compiles = reports |> filter(r => r.command_line == compile_line)
+      match restricted_compile_one_record(records: builds) {
+        Absent => restricted_compile_entry_records_unread(runner: runner, command: "the build of gunbc", found: count(builds))
+        Present { value: b } =>
+          if gnu_time_report_ended_unsuccessfully(r: b) {
+            if count(compiles) != 0 {
+              RestrictedCompileEntryRefused { cause: UnitEndingUnclassifiable {
+                exit_code: xargs_exit_status_code(s: runner),
+                cause: join(["the build of gunbc ended unsuccessfully as GNU time recorded it, and the compile it gates still has ", to_string(value: count(compiles)), " recorded endings"], ""),
+              } }
+            } else {
+              match b.terminating_signal {
+                Present { value: signal } => RestrictedCompileEntryRefused { cause: UnitCommandKilledBySignal { command: b.command_line, signal: signal, max_rss_kib: b.max_rss_kib } }
+                Absent => RestrictedCompileEntryFailed { exit_status: b.exit_status }
               }
+            }
+          } else {
+            match restricted_compile_one_record(records: compiles) {
+              Absent => restricted_compile_entry_records_unread(runner: runner, command: "the compile of the entry", found: count(compiles))
+              Present { value: r } =>
+                match r.terminating_signal {
+                  Present { value: signal } => RestrictedCompileEntryRefused { cause: UnitCommandKilledBySignal { command: r.command_line, signal: signal, max_rss_kib: r.max_rss_kib } }
+                  Absent =>
+                    if r.exit_status == 0 {
+                      RestrictedCompileEntryRefused { cause: UnitEndingUnclassifiable {
+                        exit_code: xargs_exit_status_code(s: runner),
+                        cause: "xargs reported that a command it ran exited with a status from 1 to 125, and GNU time recorded both the build of gunbc and the compile of the entry as successful",
+                      } }
+                    } else if emit_compile_stated_its_verdict(text: body) {
+                      RestrictedCompileEntryFailed { exit_status: r.exit_status }
+                    } else {
+                      RestrictedCompileEntryRefused { cause: UnitCommandEndedWithoutVerdict { command: r.command_line, exit_status: r.exit_status, max_rss_kib: r.max_rss_kib } }
+                    }
+                }
+            }
           }
       }
+    }
     _ => RestrictedCompileEntryRefused { cause: restricted_compile_runner_ended(runner: runner) }
   }
+}
+
+fn restricted_compile_one_record(records: List<GnuTimeVerboseReport>) -> GnuTimeVerboseReport? {
+  if count(records) == 1 { records |> first } else { none }
+}
+
+fn restricted_compile_entry_records_unread(runner: XargsExitStatus, command: String, found: Int) -> RestrictedCompileEntryFailure {
+  RestrictedCompileEntryRefused { cause: UnitEndingUnclassifiable {
+    exit_code: xargs_exit_status_code(s: runner),
+    cause: join(["xargs reported that a command it ran exited with a status from 1 to 125, and ", command, " has ", to_string(value: found), " endings recorded by GNU time, not one"], ""),
+  } }
 }
 
 fn restricted_compile_runner_ended(runner: XargsExitStatus) -> WorkInfrastructureRefusal {
