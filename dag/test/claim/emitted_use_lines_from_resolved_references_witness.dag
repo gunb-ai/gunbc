@@ -1,0 +1,50 @@
+module test.claim.emitted_use_lines_from_resolved_references_witness
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
+
+fn uselines_fullpath_source() -> String {
+  "module uselines_inline_consumer\n\nimport std.types \{ List \}\n\ntype UselinesHolder \{\n  direct: test.fixture.emitted_use_lines_provider.UselinesDescent\n  boxed: List<test.fixture.emitted_use_lines_provider.UselinesDescent>\n\}\n\nfn uselines_total(h: UselinesHolder) -> Int \{\n  h.direct.rank + (h.boxed |> count)\n\}\n\nfn uselines_call(h: UselinesHolder) -> Int \{\n  test.fixture.emitted_use_lines_provider.uselines_rank(h.direct)\n\}\n"
+}
+
+fn uselines_import_form_source() -> String {
+  "module uselines_inline_consumer\n\nimport std.types \{ List \}\nimport test.fixture.emitted_use_lines_provider \{ UselinesDescent, uselines_rank \}\n\ntype UselinesHolder \{\n  direct: UselinesDescent\n  boxed: List<UselinesDescent>\n\}\n\nfn uselines_total(h: UselinesHolder) -> Int \{\n  h.direct.rank + (h.boxed |> count)\n\}\n\nfn uselines_call(h: UselinesHolder) -> Int \{\n  uselines_rank(h.direct)\n\}\n"
+}
+
+fn w_uselines_fullpath_fixture() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(uselines_fullpath_source()))
+}
+
+fn uselines_value_call_only_source() -> String {
+  "module uselines_value_only_consumer\n\nfn uselines_call(h: test.fixture.emitted_use_lines_provider.UselinesDescent) -> Int \{\n  test.fixture.emitted_use_lines_provider.uselines_rank(h)\n\}\n"
+}
+
+fn w_uselines_value_call_only_fixture() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(uselines_value_call_only_source()))
+}
+
+fn w_uselines_import_form_fixture() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(uselines_import_form_source()))
+}
+
+fn uselines_expected_uses() -> List<String> {
+  ["use crate::test_fixture_emitted_use_lines_provider", "direct: UselinesDescent", "uselines_rank("]
+}
+
+fn uselines_forbidden_spellings() -> List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", "crate::test_fixture_emitted_use_lines_provider::UselinesDescent;"]
+}
+
+test data uselines_fullpath_field_and_call_get_use_lines: CompileFixtureRow =
+  row_with_emitted_text(w_uselines_fullpath_fixture(), "src/uselines_inline_consumer.rs", uselines_expected_uses(), uselines_forbidden_spellings())
+
+test data uselines_import_form_twin_emits_the_same_lines: CompileFixtureRow =
+  row_with_emitted_text(w_uselines_import_form_fixture(), "src/uselines_inline_consumer.rs", uselines_expected_uses(), uselines_forbidden_spellings())
+
+test data uselines_fullpath_value_call_compiles_without_import: CompileFixtureRow =
+  row_with_emitted_text(w_uselines_value_call_only_fixture(), "src/uselines_value_only_consumer.rs", ["use crate::test_fixture_emitted_use_lines_provider", "uselines_rank("], uselines_forbidden_spellings())
