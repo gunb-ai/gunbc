@@ -1,34 +1,35 @@
 module test.claim.fleet.health_read_only_fixture_refusal_witness
 
 import std.types { String, Bool, Int, List }
-import extdeps.filesystem.filesystem_io
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, CensusDeltaCmp, CensusCmp, CensusMeasure, CensusSelector,
+  inline_fixture_module, single_module_fixture,
+  row_count, row_census_pair, rows_all, row_located_blocking_eq, census_relation_total_blocking_delta,
+  selector_all_blocking, selector_located, selector_filtered, severity_blocking, class_is, subject_any,
+  cmp_eq, cmp_at_least, measure_occurrences,
+  delta_cmp_at_least, delta_cmp_at_most, delta_cmp_eq,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data fixture_path: String = "dag/test/fixture/health_read_only/mutation_probe.dag"
 
-fn fixture_census() -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(filesystem_read(path: fixture_path).content)
-}
+test data the_fixture_still_refuses_on_its_undeclared_account_callee: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: filesystem_read(path: fixture_path).content)),
+    selector: selector_located(diagnostic_class: "InternalError", subject_name: "function:CreateAccount", severity: severity_blocking()),
+    cmp: cmp_at_least(), k: 1,
+    measure: measure_occurrences()
+  )
 
-fn blocking_count(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
 
-test fn the_fixture_still_refuses_on_its_undeclared_account_callee() -> Bool {
-  blocking_count(c: fixture_census(), wanted: "InternalError", subject: "function:CreateAccount") >= 1
-}
+test data the_fixture_still_refuses_on_its_undeclared_shell_provider: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: filesystem_read(path: fixture_path).content)),
+    selector: selector_located(diagnostic_class: "UnresolvedType", subject_name: "SshShell", severity: severity_blocking()),
+    cmp: cmp_at_least(), k: 1,
+    measure: measure_occurrences()
+  )
 
-test fn the_fixture_still_refuses_on_its_undeclared_shell_provider() -> Bool {
-  blocking_count(c: fixture_census(), wanted: "UnresolvedType", subject: "SshShell") >= 1
-}
