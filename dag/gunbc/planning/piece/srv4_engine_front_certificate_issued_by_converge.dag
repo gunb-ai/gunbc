@@ -1,12 +1,15 @@
 module gunbc.planning.piece.srv4_engine_front_certificate_issued_by_converge
 
-import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, changes, seed_tests }
 import gunbc.planning.piece.routes_keyed_by_tailnet_name { routes_keyed_by_tailnet_name }
 
 data srv4_engine_front_certificate_issued_by_converge: Piece = Piece {
   id: pid(s: "srv4-engine-front-certificate-issued-by-converge"),
+  identity: minted(s: "rn_HFRRJS125DBPF28Z89NSF8XAFE"),
+  owner: FleetOwner,
   name: "A converge issues the srv4 engine front certificate for every declared name",
   produces: [changes(module_path: "gunbc.serving.srv4_daily_engine_front", decl_name: "srv4_daily_engine_front_inputs"), changes(module_path: "gunbc.harness.harness_operator_route", decl_name: "operator_srv4_strata_certificate")],
+  delivers: [],
   needs: [routes_keyed_by_tailnet_name.id],
   checks: [seed_tests(module_path: "test.claim.serving.srv4_daily_engine_front_witness", anchor: "srv4_front_render_refuses_until_params_are_read")],
 }

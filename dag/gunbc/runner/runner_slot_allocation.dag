@@ -3,7 +3,7 @@ module gunbc.runner.runner_slot_allocation
 import gunbc.fleet.fleet_enrollment { CiRunnerParticipation, hosts_enrolled_for }
 import std.types { Int, String, List, Bool }
 import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.design_ruling { srv1_transitional_ci_slot_is_kept_until_the_deploy_slot_serves, hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign, ken_build_pool_one_seat_default_approved_2026_11_26, srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13, remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16, remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16 }
+import gunbc.design_ruling { srv1_transitional_ci_slot_is_kept_until_the_deploy_slot_serves, hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign, ken_build_pool_one_seat_default_approved_2026_11_26, srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13, remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16, remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16, remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16 }
 import std.algebra { take_prefix }
 import std.nat { Nat, nat_range_inclusive }
 import std.measure { ByteSize, byte_size, byte_size_count, measure_add, measure_sub, MeasureDifference, MeasureSubtrahendExceedsMinuend, measure_fit_count_floor, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value }
@@ -91,36 +91,64 @@ fn host_transitional_ci_slot_count(host: HostIdentity) -> Int {
   host_transitional_ci_slot_identities(host: host).length()
 }
 
-type RuledZeroCiWidth {
+type RuledCiWidth {
   host: HostIdentity
+  slots: Int
   ruling: DeclarationRef
 }
 
-data ruled_zero_ci_widths: List<RuledZeroCiWidth> = [
-  RuledZeroCiWidth {
+data ruled_ci_widths: List<RuledCiWidth> = [
+  RuledCiWidth {
     host: operator_host_srv14,
+    slots: 0,
     ruling: hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign.reference,
   },
-  RuledZeroCiWidth {
+  RuledCiWidth {
     host: operator_host_e2d4b7,
+    slots: 0,
     ruling: ken_build_pool_one_seat_default_approved_2026_11_26.reference,
   },
-  RuledZeroCiWidth {
+  RuledCiWidth {
     host: operator_host_srv2,
+    slots: 0,
     ruling: srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13.reference,
   },
-  RuledZeroCiWidth {
+  RuledCiWidth {
     host: operator_host_33d28b,
+    slots: 0,
     ruling: remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16.reference,
   },
-  RuledZeroCiWidth {
+  RuledCiWidth {
     host: operator_host_srv15,
+    slots: 0,
     ruling: remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16.reference,
+  },
+  RuledCiWidth {
+    host: operator_host_srv1,
+    slots: 4,
+    ruling: remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16.reference,
   },
 ]
 
+fn host_ruled_ci_width(host: HostIdentity) -> Optional<Int> {
+  match filter(ruled_ci_widths, r => (r.host as String) == (host as String)) |> first() {
+    Present { value: r } => Present { value: r.slots }
+    Absent => Absent
+  }
+}
+
+fn host_ci_width_is_ruled(host: HostIdentity) -> Bool {
+  match host_ruled_ci_width(host: host) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
 fn host_ci_width_is_ruled_zero(host: HostIdentity) -> Bool {
-  ruled_zero_ci_widths.any(r => (r.host as String) == (host as String))
+  match host_ruled_ci_width(host: host) {
+    Present { value: n } => n == 0
+    Absent => false
+  }
 }
 
 data authored_microvm_slots: List<RunnerSlotIdentity> = [srv1_microvm_shakedown_slot(), srv1_revision_job_slot()]
@@ -148,7 +176,7 @@ fn slot_is_microvm_shakedown_slot(slot: RunnerSlotIdentity) -> Bool {
 
 fn gunbc_runner_slot_desired_for(slot: RunnerSlotIdentity) -> RunnerSlotDesired {
   let base = gunbc_runner_slot_desired_base_for(slot: slot)
-  if identity_in_list(identity: slot, members: host_transitional_ci_slot_identities(host: slot.host)) {
+  if identity_in_list(identity: slot, members: host_transitional_ci_slot_identities(host: slot.host)) && !host_ci_width_is_ruled(host: slot.host) {
     let remainder = transitional_ci_slot_memory_max(host: slot.host)
     RunnerSlotDesired {
       memory_max: remainder,
@@ -809,30 +837,33 @@ fn committed_width_with_serving(f: HostWidthFacts, serving: Optional<ByteSize>, 
                 cause: WidthMemoryDenominatorUnestablished { host: f.host, cause: c },
               }
             MemoryDenominatorEstablished =>
-              if host_ci_width_is_ruled_zero(host: f.host) {
-                RunnerWidthDerived { slots: 0 }
-              } else {
-              if host_transitional_ci_slot_count(host: f.host) > 0 && byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(envelope: byte_size(runner_memory_envelope_bytes_of(f: f)), authored_slots: f.authored_slots, transitional_count: host_transitional_ci_slot_count(host: f.host), rows: rows)) == 0 {
-                RunnerWidthUnresolved {
-                  cause: WidthSlotShapeInadmissible {
-                    reason: "the host declares a transitional CI slot but its envelope leaves no remainder to grant it (the envelope cannot hold the authored charge, or the remainder after the whole fleet-width slots is zero), so the slot is refused rather than committed at MemoryMax zero" as NonEmptyStr,
-                  },
-                }
-              } else {
-              match f.cpu {
-                CpuWidthOfferAbsent { host: h } =>
-                  RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: h } }
-                CpuWidthCensusAbsent { host: h } =>
-                  RunnerWidthUnresolved { cause: WidthCpuCensusAbsent { host: h } }
-                CpuWidthOverCommitted { host: h, threads: t, withheld: w } =>
-                  RunnerWidthUnresolved { cause: WidthCpuOverCommitted { host: h, threads: t, withheld: w } }
-                CpuWidthDerived { slots: by_cpu } =>
-                  RunnerWidthDerived { slots: derived_runner_slots_of_over(f: f, by_cpu: by_cpu, rows: rows) }
-              }
-              }
+              match host_ruled_ci_width(host: f.host) {
+                Present { value: ruled } => RunnerWidthDerived { slots: ruled }
+                Absent => committed_width_by_envelope(f: f, rows: rows)
               }
           }
       }
+  }
+}
+
+fn committed_width_by_envelope(f: HostWidthFacts, rows: List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
+  if host_transitional_ci_slot_count(host: f.host) > 0 && byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(envelope: byte_size(runner_memory_envelope_bytes_of(f: f)), authored_slots: f.authored_slots, transitional_count: host_transitional_ci_slot_count(host: f.host), rows: rows)) == 0 {
+    RunnerWidthUnresolved {
+      cause: WidthSlotShapeInadmissible {
+        reason: "the host declares a transitional CI slot but its envelope leaves no remainder to grant it (the envelope cannot hold the authored charge, or the remainder after the whole fleet-width slots is zero), so the slot is refused rather than committed at MemoryMax zero" as NonEmptyStr,
+      },
+    }
+  } else {
+    match f.cpu {
+      CpuWidthOfferAbsent { host: h } =>
+        RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: h } }
+      CpuWidthCensusAbsent { host: h } =>
+        RunnerWidthUnresolved { cause: WidthCpuCensusAbsent { host: h } }
+      CpuWidthOverCommitted { host: h, threads: t, withheld: w } =>
+        RunnerWidthUnresolved { cause: WidthCpuOverCommitted { host: h, threads: t, withheld: w } }
+      CpuWidthDerived { slots: by_cpu } =>
+        RunnerWidthDerived { slots: derived_runner_slots_of_over(f: f, by_cpu: by_cpu, rows: rows) }
+    }
   }
 }
 
