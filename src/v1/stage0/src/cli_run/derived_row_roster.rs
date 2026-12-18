@@ -239,7 +239,10 @@ pub fn roster_from_path_listing<'a>(
             continue;
         }
         let content = read(rel)?;
-        if row_selects_ledger(rel, &content, stem, roster)? {
+        if matches!(
+            admit_row_file(rel, &content, stem, roster)?,
+            RowAdmission::Member
+        ) {
             names.push(stem.to_string());
         }
     }
@@ -251,18 +254,27 @@ pub fn roster_from_path_listing<'a>(
 }
 
 /// The authored annotation head the source binds under its own stem: the `T` in
-/// `data <stem>: <T> =`, or `None` when the file has no top-level `data <stem>: ... =`.
+/// `data <stem> : <T> =`, or `None` when the file has no top-level `data <stem> ... =`.
 /// Line-based like the fold it replaces; every production row file is single-line headed.
+/// Whitespace before the `:` is legal, so the bound name is read as its own token rather than
+/// by an exact `data <stem>:` prefix that a legal `data <stem> :` would silently miss.
 fn declared_head_under_stem(source: &str, stem: &str) -> Option<String> {
-    let prefix = format!("data {stem}:");
     for line in source.lines() {
         let line = line.trim_start();
-        if let Some(rest) = line.strip_prefix(prefix.as_str()) {
-            if let Some(eq) = rest.find('=') {
-                let head = rest[..eq].trim();
-                if !head.is_empty() {
-                    return Some(head.to_string());
-                }
+        let Some(after_data) = line.strip_prefix("data ") else {
+            continue;
+        };
+        let Some(colon) = after_data.find(':') else {
+            continue;
+        };
+        if after_data[..colon].trim() != stem {
+            continue;
+        }
+        let after_colon = &after_data[colon + 1..];
+        if let Some(eq) = after_colon.find('=') {
+            let head = after_colon[..eq].trim();
+            if !head.is_empty() {
+                return Some(head.to_string());
             }
         }
     }
@@ -270,12 +282,17 @@ fn declared_head_under_stem(source: &str, stem: &str) -> Option<String> {
 }
 
 /// Admit a row file into `roster` by RESOLVED declaration identity, not a line's spelling. The
-/// file's `data <stem>: T =` head selects the ledger exactly when it denotes `row_module.row_type`:
+/// file's `data <stem> : T =` head selects the ledger exactly when it denotes `row_module.row_type`:
 /// either the ledger's own dotted path `row_module.row_type` taken as written, or the bare
-/// `row_type` bound through THIS file's own imports. The binding uses the existing per-file parse
-/// authority (`entry_resolve::parsed_file_references_in_tree`, as acquisition already does), never
-/// a graph resolver and never a second type printer. A helper module (whose head is absent, or a
-/// different type such as `List<GuaranteeStall>`) selects nothing and the parser is never run on it.
+/// `row_type` actually BOUND through THIS file's own imports -- selected by name from the ledger
+/// module (or brought in by a whole-ledger import) and not shadowed by a same-named local
+/// declaration. Module presence alone does not bind a bare head: a file that imports the ledger for
+/// some other name and takes the row type from a foreign module selects nothing. The binding reads
+/// the selected names and the wildcard flag from the existing per-file parse authority
+/// (`entry_resolve::parse_module_node_located` + `v1_std_core::module_imports`/`import_is_all`, and
+/// the local-shadowing census from `parsed_file_references_in_tree`, as acquisition already does),
+/// never a graph resolver and never a second type printer. A helper module (whose head is absent, or
+/// a different type such as `List<GuaranteeStall>`) selects nothing and the parser is never run on it.
 fn row_selects_ledger(
     rel: &str,
     source: &str,
@@ -309,12 +326,67 @@ fn row_selects_ledger(
                 roster.row_module, roster.row_type
             )
         })?;
-        return Ok(refs
-            .imports
+        // Local shadowing: the file declares its OWN top-level name equal to the row type, so the
+        // bare head denotes that declaration and never the ledger's row type. `self_declared` is
+        // the module's own bound names (`module_self_bound_names`); it carries declarations, not
+        // imports, so a legitimate row that IMPORTS the head is not shadowed by its own import.
+        if refs.self_declared.contains(roster.row_type) {
+            return Ok(false);
+        }
+        // Selected binding: the row type must be brought in FROM the ledger module -- either the
+        // ledger imported whole, or that ledger's own import line names the row type among its
+        // selections. A same-named type bound from another module leaves the ledger's import not
+        // selecting it, so a foreign binding of the bare head does not enroll the file. The
+        // selected names and the import's wildcard flag are read from the same parse the reference
+        // census uses (`v1_std_core::module_imports` over `parse_module_node_located`), never a
+        // second parser and never a graph resolver.
+        let bound = crate::v1_std_core::module_imports(tree.clone())
             .iter()
-            .any(|imported| imported == roster.row_module));
+            .any(|import| {
+                import.name == roster.row_module
+                    && (crate::v1_std_core::import_is_all(import.clone())
+                        || import
+                            .children
+                            .iter()
+                            .any(|selected| selected.name == roster.row_type))
+            });
+        Ok(bound)
     }
     Ok(false)
+}
+
+/// THE ONE ADMISSION DECISION. Both the head directory walk (`acquire_dir_files`) and the base-tree
+/// reconstruction (`roster_from_path_listing`) route every candidate file through this, so the two
+/// arms cannot disagree about what is a row or about when a rows-only ledger refuses an unaccounted
+/// file. `Member` enrolls the stem; `Skip` is a non-selecting file in a ledger that carries helpers;
+/// an `Err` is a rows-only ledger refusing a file that selects no row, named and located.
+enum RowAdmission {
+    Member,
+    Skip,
+}
+
+fn admit_row_file(
+    rel: &str,
+    content: &str,
+    stem: &str,
+    roster: &DerivedRowRoster,
+) -> Result<RowAdmission, String> {
+    if row_selects_ledger(rel, content, stem, roster)? {
+        return Ok(RowAdmission::Member);
+    }
+    if roster.rows_only {
+        return Err(format!(
+            "{rel}: {} row directory holds row files only, but this file declares no \
+             `data {stem}: {}` row (bare under a `{}` import, or as `{}`) -- a rows-only \
+             ledger refuses an unaccounted file rather than silently shortening {}",
+            roster.row_module,
+            roster.row_type,
+            roster.row_module,
+            roster.row_type,
+            roster.roster_module,
+        ));
+    }
+    Ok(RowAdmission::Skip)
 }
 
 fn row_dir_roster(dir: &Path) -> Option<&'static DerivedRowRoster> {
@@ -417,21 +489,11 @@ pub fn acquire_dir_files(dir: &Path, files: Vec<PathBuf>) -> Result<Vec<Acquired
                 roster.roster_module
             )
         })?;
-        let admitted = row_selects_ledger(&path.to_string_lossy(), &content, stem, roster)?;
-        if admitted {
+        if matches!(
+            admit_row_file(&path.to_string_lossy(), &content, stem, roster)?,
+            RowAdmission::Member
+        ) {
             names.push(stem.to_string());
-        } else if roster.rows_only {
-            return Err(format!(
-                "{}: {} row directory holds row files only, but this file declares no \
-                 `data {stem}: {}` row (bare under a `{}` import, or as `{}`) -- a rows-only \
-                 ledger refuses an unaccounted file rather than silently shortening {}",
-                path.display(),
-                roster.row_module,
-                roster.row_type,
-                roster.row_module,
-                roster.row_type,
-                roster.roster_module
-            ));
         }
         out.push(AcquiredDag {
             path,
@@ -867,6 +929,63 @@ mod tests {
         assert!(
             body.contains("real_stall,") && !body.contains("restored_stalls"),
             "the helper list is skipped, not refused, in a non-rows-only ledger: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_bare_head_bound_from_a_foreign_module_selects_no_ledger() {
+        let ws = gs_scratch("foreign_bound_bare_head");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/legit_stall.dag",
+            "module gunbc.guarantee_stall.legit_stall\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
+             data legit_stall: GuaranteeStall = GuaranteeStall {{ subject: \"s\" }}\n",
+        );
+        // The manager's counterexample: the ledger is imported but only for another name, and the
+        // bare head is bound from a foreign module. A module-presence test wrongly enrolls this;
+        // selection by the ledger's own import line does not. Positive control is the legit row.
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/foreign_twin.dag",
+            "module gunbc.guarantee_stall.foreign_twin\n\
+             import gunbc.guarantee_stall { NextRungTrigger }\n\
+             import foreign.ledger { GuaranteeStall }\n\n\
+             data foreign_twin: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("legit_stall,") && !body.contains("foreign_twin"),
+            "a bare head selected from the ledger enrolls; the same name bound from a foreign module does not: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_bare_head_shadowed_by_a_local_declaration_selects_no_ledger() {
+        let ws = gs_scratch("shadowed_bare_head");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/legit_stall.dag",
+            "module gunbc.guarantee_stall.legit_stall\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
+             data legit_stall: GuaranteeStall = GuaranteeStall {{ subject: \"s\" }}\n",
+        );
+        // The ledger is imported whole, but the file declares its OWN top-level GuaranteeStall, so
+        // the bare head denotes the local type, not the ledger's row. self_declared catches it.
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/shadowed_stall.dag",
+            "module gunbc.guarantee_stall.shadowed_stall\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
+             data GuaranteeStall: GuaranteeStall = GuaranteeStall {{ subject: \"s\" }}\n\
+             data shadowed_stall: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("legit_stall,") && !body.contains("shadowed_stall"),
+            "a local top-level declaration of the row type shadows the bare head, so that file does not enroll: {body}"
         );
         let _ = std::fs::remove_dir_all(&ws);
     }

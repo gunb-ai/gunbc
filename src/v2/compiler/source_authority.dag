@@ -1408,7 +1408,7 @@ type DerivedRosterSelection
   = DerivedRosterSelected { members: List<String> }
   | DerivedRosterRowMisplaced { stem: String, declared: String }
 
-fn derived_roster_line_row(line: String, row_type: String) -> Optional<String> {
+fn derived_roster_line_row(line: String, row_type: String, row_namespace: String) -> Optional<String> {
   if !line.starts_with(prefix: "data ") {
     optional_absent()
   } else {
@@ -1420,7 +1420,7 @@ fn derived_roster_line_row(line: String, row_type: String) -> Optional<String> {
         match list_head(xs: split(s: join(skip(xs: at_colon, n: 1), ":"), delimiter: "=")) {
           Absent => optional_absent()
           Present { value: declared_type } =>
-            if trim(s: declared_type) == row_type && string_length(s: trim(s: name)) > 0 {
+            if (trim(s: declared_type) == row_type || trim(s: declared_type) == concat(row_namespace, ".", row_type)) && string_length(s: trim(s: name)) > 0 {
               optional_present(value: trim(s: name))
             } else {
               optional_absent()
@@ -1430,9 +1430,9 @@ fn derived_roster_line_row(line: String, row_type: String) -> Optional<String> {
   }
 }
 
-fn derived_roster_sibling_rows(content: String, row_type: String) -> List<String> {
+fn derived_roster_sibling_rows(content: String, row_type: String, row_namespace: String) -> List<String> {
   fold_list(xs: split(s: content, delimiter: "\n"), empty: [], cons: fn(acc, line) {
-    match derived_roster_line_row(line: line, row_type: row_type) {
+    match derived_roster_line_row(line: line, row_type: row_type, row_namespace: row_namespace) {
       Present { value: name } => list_snoc_item(xs: acc, item: name)
       Absent => acc
     }
@@ -1444,11 +1444,11 @@ type DerivedRosterSelectAcc {
   misplaced: Optional<DerivedRosterSelection>
 }
 
-fn derived_roster_select_sibling(acc: DerivedRosterSelectAcc, sibling: DerivedRosterSibling, row_type: String) -> DerivedRosterSelectAcc {
+fn derived_roster_select_sibling(acc: DerivedRosterSelectAcc, sibling: DerivedRosterSibling, row_type: String, row_namespace: String) -> DerivedRosterSelectAcc {
   match acc.misplaced {
     Present { value: _ } => acc
     Absent =>
-      fold_list(xs: derived_roster_sibling_rows(content: sibling.content, row_type: row_type), empty: acc, cons: fn(inner, declared) {
+      fold_list(xs: derived_roster_sibling_rows(content: sibling.content, row_type: row_type, row_namespace: row_namespace), empty: acc, cons: fn(inner, declared) {
         match inner.misplaced {
           Present { value: _ } => inner
           Absent =>
@@ -1469,7 +1469,7 @@ fn derived_roster_select(roster: StorageDerivedRoster, siblings: List<DerivedRos
   let selected = fold_list(
     xs: siblings,
     empty: DerivedRosterSelectAcc { members: [], misplaced: optional_absent() },
-    cons: fn(acc, sibling) { derived_roster_select_sibling(acc: acc, sibling: sibling, row_type: roster.row_type) }
+    cons: fn(acc, sibling) { derived_roster_select_sibling(acc: acc, sibling: sibling, row_type: roster.row_type, row_namespace: roster.row_namespace) }
   )
   match selected.misplaced {
     Present { value: refusal } => refusal
