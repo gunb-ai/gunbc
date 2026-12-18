@@ -588,7 +588,15 @@ fn empty_emit_graph_info() -> EmitGraphInfo {
   }
 }
 
-fn emit_info_with_fn_type_context(emit_info: EmitGraphInfo, generic_param_names: List<String>, env: TypeEnv) -> EmitGraphInfo {
+fn emit_info_with_context(
+  emit_info: EmitGraphInfo,
+  fn_generic_param_names: List<String>,
+  fn_type_env: TypeEnv,
+  fn_return_type: Node?,
+  expected_type: Node?,
+  owned_bindings: Set<String>,
+  movable: Set<String>
+) -> EmitGraphInfo {
   EmitGraphInfo {
     item_leaf_owner_modules: emit_info.item_leaf_owner_modules,
     bare_import_owner_index: emit_info.bare_import_owner_index,
@@ -608,10 +616,10 @@ fn emit_info_with_fn_type_context(emit_info: EmitGraphInfo, generic_param_names:
     shared_types: emit_info.shared_types,
     ownership_index: emit_info.ownership_index,
     moved_argument_index: emit_info.moved_argument_index,
-    movable: emit_info.movable,
+    movable: movable,
     moved_argument_occurrences: emit_info.moved_argument_occurrences,
     variant_to_enum: emit_info.variant_to_enum,
-    owned_bindings: emit_info.owned_bindings,
+    owned_bindings: owned_bindings,
     read_only_params_index: emit_info.read_only_params_index,
     read_only_params: emit_info.read_only_params,
     clone_bounded_type_params: emit_info.clone_bounded_type_params,
@@ -624,109 +632,63 @@ fn emit_info_with_fn_type_context(emit_info: EmitGraphInfo, generic_param_names:
     fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
     fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
     fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
-        fn_generic_param_names: generic_param_names,
-    fn_type_env: env,
-    fn_return_type: emit_info.fn_return_type,
-    expected_type: emit_info.expected_type,
-    tco_cursor_params: emit_info.tco_cursor_params,
-    tco_cursor_tails: emit_info.tco_cursor_tails,
-    trmc_out: emit_info.trmc_out,
-    dying_base_sites: emit_info.dying_base_sites
-  }
-}
-
-fn emit_info_with_fn_return(emit_info: EmitGraphInfo, fn_return_type: Node?) -> EmitGraphInfo {
-  EmitGraphInfo {
-    item_leaf_owner_modules: emit_info.item_leaf_owner_modules,
-    bare_import_owner_index: emit_info.bare_import_owner_index,
-    type_summaries: emit_info.type_summaries,
-    type_decl_items: emit_info.type_decl_items,
-    data_variant_wire_spellings: emit_info.data_variant_wire_spellings,
-    fn_decl_items: emit_info.fn_decl_items,
-    fn_decl_identity_items: emit_info.fn_decl_identity_items,
-    fn_map_key_bounds: emit_info.fn_map_key_bounds,
-    fn_equality_bounds: emit_info.fn_equality_bounds,
-    fn_call_forwarding: emit_info.fn_call_forwarding,
-    fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity,
-    fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites,
-    recursive_type_set: emit_info.recursive_type_set,
-    fielded_variants: emit_info.fielded_variants,
-    positional_payload_variants: emit_info.positional_payload_variants,
-    shared_types: emit_info.shared_types,
-    ownership_index: emit_info.ownership_index,
-    moved_argument_index: emit_info.moved_argument_index,
-    movable: emit_info.movable,
-    moved_argument_occurrences: emit_info.moved_argument_occurrences,
-    variant_to_enum: emit_info.variant_to_enum,
-    owned_bindings: emit_info.owned_bindings,
-    read_only_params_index: emit_info.read_only_params_index,
-    read_only_params: emit_info.read_only_params,
-    clone_bounded_type_params: emit_info.clone_bounded_type_params,
-    map_key_required_type_names: emit_info.map_key_required_type_names,
-    clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
-    map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
-    fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
-    constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
-    constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
-    fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
-    fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
-    fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
-        fn_generic_param_names: emit_info.fn_generic_param_names,
-    fn_type_env: emit_info.fn_type_env,
+    fn_generic_param_names: fn_generic_param_names,
+    fn_type_env: fn_type_env,
     fn_return_type: fn_return_type,
-    expected_type: fn_return_type,
-    tco_cursor_params: emit_info.tco_cursor_params,
-    tco_cursor_tails: emit_info.tco_cursor_tails,
-    trmc_out: emit_info.trmc_out,
-    dying_base_sites: emit_info.dying_base_sites
-  }
-}
-
-fn emit_info_with_expected_type(emit_info: EmitGraphInfo, expected_type: Node?) -> EmitGraphInfo {
-  EmitGraphInfo {
-    item_leaf_owner_modules: emit_info.item_leaf_owner_modules,
-    bare_import_owner_index: emit_info.bare_import_owner_index,
-    type_summaries: emit_info.type_summaries,
-    type_decl_items: emit_info.type_decl_items,
-    data_variant_wire_spellings: emit_info.data_variant_wire_spellings,
-    fn_decl_items: emit_info.fn_decl_items,
-    fn_decl_identity_items: emit_info.fn_decl_identity_items,
-    fn_map_key_bounds: emit_info.fn_map_key_bounds,
-    fn_equality_bounds: emit_info.fn_equality_bounds,
-    fn_call_forwarding: emit_info.fn_call_forwarding,
-    fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity,
-    fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites,
-    recursive_type_set: emit_info.recursive_type_set,
-    fielded_variants: emit_info.fielded_variants,
-    positional_payload_variants: emit_info.positional_payload_variants,
-    shared_types: emit_info.shared_types,
-    ownership_index: emit_info.ownership_index,
-    moved_argument_index: emit_info.moved_argument_index,
-    movable: emit_info.movable,
-    moved_argument_occurrences: emit_info.moved_argument_occurrences,
-    variant_to_enum: emit_info.variant_to_enum,
-    owned_bindings: emit_info.owned_bindings,
-    read_only_params_index: emit_info.read_only_params_index,
-    read_only_params: emit_info.read_only_params,
-    clone_bounded_type_params: emit_info.clone_bounded_type_params,
-    map_key_required_type_names: emit_info.map_key_required_type_names,
-    clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
-    map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
-    fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
-    constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
-    constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
-    fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
-    fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
-    fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
-        fn_generic_param_names: emit_info.fn_generic_param_names,
-    fn_type_env: emit_info.fn_type_env,
-    fn_return_type: emit_info.fn_return_type,
     expected_type: expected_type,
     tco_cursor_params: emit_info.tco_cursor_params,
     tco_cursor_tails: emit_info.tco_cursor_tails,
     trmc_out: emit_info.trmc_out,
     dying_base_sites: emit_info.dying_base_sites
   }
+}
+
+fn emit_info_with_fn_type_context(emit_info: EmitGraphInfo, generic_param_names: List<String>, env: TypeEnv) -> EmitGraphInfo {
+  emit_info_with_context(
+    emit_info: emit_info,
+    fn_generic_param_names: generic_param_names,
+    fn_type_env: env,
+    fn_return_type: emit_info.fn_return_type,
+    expected_type: emit_info.expected_type,
+    owned_bindings: emit_info.owned_bindings,
+    movable: emit_info.movable
+  )
+}
+
+fn emit_info_with_fn_return(emit_info: EmitGraphInfo, fn_return_type: Node?) -> EmitGraphInfo {
+  emit_info_with_context(
+    emit_info: emit_info,
+    fn_generic_param_names: emit_info.fn_generic_param_names,
+    fn_type_env: emit_info.fn_type_env,
+    fn_return_type: fn_return_type,
+    expected_type: fn_return_type,
+    owned_bindings: emit_info.owned_bindings,
+    movable: emit_info.movable
+  )
+}
+
+fn emit_info_with_expected_type(emit_info: EmitGraphInfo, expected_type: Node?) -> EmitGraphInfo {
+  emit_info_with_context(
+    emit_info: emit_info,
+    fn_generic_param_names: emit_info.fn_generic_param_names,
+    fn_type_env: emit_info.fn_type_env,
+    fn_return_type: emit_info.fn_return_type,
+    expected_type: expected_type,
+    owned_bindings: emit_info.owned_bindings,
+    movable: emit_info.movable
+  )
+}
+
+fn emit_info_with_fold_binding(emit_info: EmitGraphInfo, name: String, unwrap: Bool) -> EmitGraphInfo {
+  emit_info_with_context(
+    emit_info: emit_info,
+    fn_generic_param_names: emit_info.fn_generic_param_names,
+    fn_type_env: emit_info.fn_type_env,
+    fn_return_type: emit_info.fn_return_type,
+    expected_type: emit_info.expected_type,
+    owned_bindings: if unwrap { set_insert(emit_info.owned_bindings, name) } else { emit_info.owned_bindings },
+    movable: if unwrap { emit_info.movable } else { set_insert(emit_info.movable, name) }
+  )
 }
 
 fn variant_has_fields(emit_info: EmitGraphInfo, enum_name: String, variant_name: String) -> Bool {

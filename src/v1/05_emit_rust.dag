@@ -271,7 +271,7 @@ import v1.compiler.infer_emit_info {
   lookup_emit_type_summary, empty_emit_graph_info,
   DataVariantSpellingRefused, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf,
   TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared, resolve_type_decl_reference,
-  emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type,
+  emit_info_with_fold_binding, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type,
   is_enum_in_summaries, find_variant_parent, is_known_variant,
   variant_belongs_to_enum, variant_summary_key,
   collect_type_node_import_surface_names
@@ -4783,50 +4783,7 @@ fn emit_module_full_with_dispositions(typed_module: TypedModule, ctx: EmitRustCo
 fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, shared_types: v1.compiler.infer_emit_info.SharedTypes, svc_module_map: Map<String, String>, data_items: Map<String, Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, unlisted_type_names: List<String>) -> ModuleEmission {
   let m = typed_module.module
   let scope = module_emit_scope(typed_module: typed_module)
-  let emit_info = EmitGraphInfo {
-    item_leaf_owner_modules: emit_info.item_leaf_owner_modules,
-    bare_import_owner_index: emit_info.bare_import_owner_index,
-    type_summaries: emit_info.type_summaries,
-    type_decl_items: emit_info.type_decl_items,
-    data_variant_wire_spellings: emit_info.data_variant_wire_spellings,
-    fn_decl_items: emit_info.fn_decl_items,
-    fn_decl_identity_items: emit_info.fn_decl_identity_items,
-    fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity,
-    fn_map_key_bounds: emit_info.fn_map_key_bounds,
-    fn_equality_bounds: emit_info.fn_equality_bounds,
-    fn_call_forwarding: emit_info.fn_call_forwarding,
-    fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites,
-    recursive_type_set: emit_info.recursive_type_set,
-    fielded_variants: emit_info.fielded_variants,
-    positional_payload_variants: emit_info.positional_payload_variants,
-    shared_types: emit_info.shared_types,
-    ownership_index: emit_info.ownership_index,
-    moved_argument_index: emit_info.moved_argument_index,
-    movable: emit_info.movable,
-    moved_argument_occurrences: emit_info.moved_argument_occurrences,
-    variant_to_enum: emit_info.variant_to_enum,
-    owned_bindings: emit_info.owned_bindings,
-    read_only_params_index: emit_info.read_only_params_index,
-    read_only_params: emit_info.read_only_params,
-    clone_bounded_type_params: emit_info.clone_bounded_type_params,
-    map_key_required_type_names: emit_info.map_key_required_type_names,
-    clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
-    map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
-    fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
-    constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
-              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
-    fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
-    fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
-    fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
-        fn_generic_param_names: emit_info.fn_generic_param_names,
-    fn_type_env: scope.type_env,
-    fn_return_type: emit_info.fn_return_type,
-    expected_type: emit_info.expected_type,
-    tco_cursor_params: emit_info.tco_cursor_params,
-    tco_cursor_tails: emit_info.tco_cursor_tails,
-    trmc_out: emit_info.trmc_out,
-    dying_base_sites: emit_info.dying_base_sites
-  }
+  let emit_info = emit_info_with_fn_type_context(emit_info: emit_info, generic_param_names: emit_info.fn_generic_param_names, env: scope.type_env)
   let module_contract_imports = contracts_imports_for_module(module_name: authored_name(env: scope.type_env, node: m), typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index)
   let phantom_zst_marker_list = collect_phantom_zst_markers(items: typed_module.items, env: scope.type_env, emit_info: emit_info)
   let scoped_data_items = augment_scoped_data_item_index_with_imports(
@@ -13091,121 +13048,16 @@ fn emit_rust_fold_method_call(method_call_node: Node, fold_accumulator_type: Nod
     Present { value: a } => arg_value(n: a)
     Absent => type_variable_node(id: "")
   }
-  let acc_param_name = match fold_lambda_node.expr_data {
-    ExprLambda => match lambda_param_names_at(texpr: fold_lambda_node, source_indices: scope.type_env.source_indices) |> first {
-      Present { value: n } => n
-      Absent => ""
-    }
-    _ => ""
-  }
   let fold_proof = analyze_single_fold(method_call: method_call_node, si: scope.type_env.source_indices)
   let structural_unwrap = fold_proof.eligible && fold_proof.body_constructs_acc && fold_proof.safe_field_moves
   let structural_move = fold_proof.eligible && fold_proof.whole_acc_single_use
   let acc_unwrap = structural_unwrap && v1.compiler.infer_emit_info.reference_is_shared_type(n: acc_type_node, leaf: acc_type_name, shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env, family: "fold_acc_unwrap")
-  let fold_emit_info = if acc_unwrap {
+  let fold_emit_info = if acc_unwrap || structural_move {
     match fold_lambda_node.expr_data {
       ExprLambda =>
-        let ps = lambda_param_names_at(texpr: fold_lambda_node, source_indices: scope.type_env.source_indices)
-        match ps |> first {
+        match lambda_param_names_at(texpr: fold_lambda_node, source_indices: scope.type_env.source_indices) |> first {
           Present { value: acc_name } =>
-            EmitGraphInfo {
-              item_leaf_owner_modules: emit_info.item_leaf_owner_modules,
-              bare_import_owner_index: emit_info.bare_import_owner_index,
-              type_summaries: emit_info.type_summaries,
-              type_decl_items: emit_info.type_decl_items,
-              data_variant_wire_spellings: emit_info.data_variant_wire_spellings,
-              fn_decl_items: emit_info.fn_decl_items,
-              fn_decl_identity_items: emit_info.fn_decl_identity_items,
-              fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity,
-              fn_map_key_bounds: emit_info.fn_map_key_bounds,
-              fn_equality_bounds: emit_info.fn_equality_bounds,
-              fn_call_forwarding: emit_info.fn_call_forwarding,
-              fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites,
-              recursive_type_set: emit_info.recursive_type_set,
-              fielded_variants: emit_info.fielded_variants,
-              positional_payload_variants: emit_info.positional_payload_variants,
-              shared_types: emit_info.shared_types,
-              ownership_index: emit_info.ownership_index,
-              moved_argument_index: emit_info.moved_argument_index,
-              movable: emit_info.movable,
-              moved_argument_occurrences: emit_info.moved_argument_occurrences,
-              variant_to_enum: emit_info.variant_to_enum,
-              owned_bindings: set_insert(emit_info.owned_bindings, acc_name),
-              read_only_params_index: emit_info.read_only_params_index,
-              read_only_params: emit_info.read_only_params,
-              clone_bounded_type_params: emit_info.clone_bounded_type_params,
-              map_key_required_type_names: emit_info.map_key_required_type_names,
-              clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
-              map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
-              fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
-              constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
-              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
-              fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
-            fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
-            fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
-                            fn_generic_param_names: emit_info.fn_generic_param_names,
-              fn_type_env: emit_info.fn_type_env,
-              fn_return_type: emit_info.fn_return_type,
-              expected_type: emit_info.expected_type,
-              tco_cursor_params: emit_info.tco_cursor_params,
-              tco_cursor_tails: emit_info.tco_cursor_tails,
-              trmc_out: emit_info.trmc_out,
-              dying_base_sites: emit_info.dying_base_sites
-            }
-          Absent => emit_info
-        }
-      _ => emit_info
-    }
-  } else if structural_move {
-    match fold_lambda_node.expr_data {
-      ExprLambda =>
-        let ps = lambda_param_names_at(texpr: fold_lambda_node, source_indices: scope.type_env.source_indices)
-        match ps |> first {
-          Present { value: acc_name } =>
-            EmitGraphInfo {
-              item_leaf_owner_modules: emit_info.item_leaf_owner_modules,
-              bare_import_owner_index: emit_info.bare_import_owner_index,
-              type_summaries: emit_info.type_summaries,
-              type_decl_items: emit_info.type_decl_items,
-              data_variant_wire_spellings: emit_info.data_variant_wire_spellings,
-              fn_decl_items: emit_info.fn_decl_items,
-              fn_decl_identity_items: emit_info.fn_decl_identity_items,
-              fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity,
-              fn_map_key_bounds: emit_info.fn_map_key_bounds,
-              fn_equality_bounds: emit_info.fn_equality_bounds,
-              fn_call_forwarding: emit_info.fn_call_forwarding,
-              fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites,
-              recursive_type_set: emit_info.recursive_type_set,
-              fielded_variants: emit_info.fielded_variants,
-              positional_payload_variants: emit_info.positional_payload_variants,
-              shared_types: emit_info.shared_types,
-              ownership_index: emit_info.ownership_index,
-              moved_argument_index: emit_info.moved_argument_index,
-              movable: set_insert(emit_info.movable, acc_name),
-              moved_argument_occurrences: emit_info.moved_argument_occurrences,
-              variant_to_enum: emit_info.variant_to_enum,
-              owned_bindings: emit_info.owned_bindings,
-              read_only_params_index: emit_info.read_only_params_index,
-              read_only_params: emit_info.read_only_params,
-              clone_bounded_type_params: emit_info.clone_bounded_type_params,
-              map_key_required_type_names: emit_info.map_key_required_type_names,
-              clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
-              map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
-              fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
-              constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
-              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
-              fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
-            fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
-            fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
-                            fn_generic_param_names: emit_info.fn_generic_param_names,
-              fn_type_env: emit_info.fn_type_env,
-              fn_return_type: emit_info.fn_return_type,
-              expected_type: emit_info.expected_type,
-              tco_cursor_params: emit_info.tco_cursor_params,
-              tco_cursor_tails: emit_info.tco_cursor_tails,
-              trmc_out: emit_info.trmc_out,
-              dying_base_sites: emit_info.dying_base_sites
-            }
+            emit_info_with_fold_binding(emit_info: emit_info, name: acc_name, unwrap: acc_unwrap)
           Absent => emit_info
         }
       _ => emit_info
