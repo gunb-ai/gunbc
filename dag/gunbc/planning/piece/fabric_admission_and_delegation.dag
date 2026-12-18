@@ -1,14 +1,16 @@
 module gunbc.planning.piece.fabric_admission_and_delegation
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, seed_tests, owed_tests, NewModule, new_module }
+
+data fabric_delegation_witness_module: NewModule = new_module(path: "test.claim.fabric.fabric_delegation_witness")
 
 data fabric_admission_and_delegation: Piece = Piece {
   id: pid(s: "fabric-admission-and-delegation"),
   identity: minted(s: "rn_FGMJS13Z3H0ZD6BTGJRT1E49Q7"),
   owner: FleetOwner,
   name: "A fill executes only after one admission commits all it needs within its budget",
-  produces: [creates(module_path: "test.claim.fabric.fabric_delegation_witness")],
+  produces: [creates(module_path: fabric_delegation_witness_module)],
   delivers: [],
   needs: [],
-  checks: [seed_tests(module_path: "test.claim.fabric.fabric_grant_issuance_witness", anchor: "a_budget_that_admitted_beside_a_refused_resource_yields_no_grant"), seed_tests(module_path: "test.claim.fabric.fabric_budget_encumbrance_witness", anchor: "a_reservation_over_the_ceiling_refuses_rather_than_partially_holding"), owed_tests(module_path: "test.claim.fabric.fabric_delegation_witness")],
+  checks: [seed_tests(module_path: "test.claim.fabric.fabric_grant_issuance_witness", anchor: "a_budget_that_admitted_beside_a_refused_resource_yields_no_grant"), seed_tests(module_path: "test.claim.fabric.fabric_budget_encumbrance_witness", anchor: "a_reservation_over_the_ceiling_refuses_rather_than_partially_holding"), owed_tests(module_path: fabric_delegation_witness_module)],
 }
