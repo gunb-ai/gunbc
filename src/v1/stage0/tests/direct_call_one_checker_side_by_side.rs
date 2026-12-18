@@ -248,7 +248,7 @@ fn load_set(set: &str) -> (Vec<Rc<SourceFile>>, Vec<String>) {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Verdict {
+pub enum Verdict {
     Accept,
     Refuse,
     Unobserved,
@@ -265,7 +265,7 @@ impl Verdict {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Class {
+pub enum Class {
     None,
     OptionalAtRequired,
     BrandAlias,
