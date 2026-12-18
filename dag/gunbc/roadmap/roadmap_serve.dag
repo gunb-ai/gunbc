@@ -232,6 +232,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
 
   belt_workflow_attempts_observe_scoped, WorkflowAttemptsOneNode,
   WorkflowAttemptsObserved, WorkflowAttemptsRefused,
+  belt_lookup_node_in_projection, BeltNodeLookup,
   BeltStopResult, StopProcessStopped, StopRetainedSessionCleared, StopSignaledSessionCleared, StopDisabled,
   StopRefusedResult, StopObserveRefused, StopTeardownFailed,
   belt_stop_node_for_instance,
@@ -710,6 +711,13 @@ fn roadmap_serve_approval_cutover_route_specs() -> List<ServedRouteSpec<RoadmapS
   }
 }
 
+fn issue_detail_sealed_node_lookup(
+  plan: RoadmapAuthorityProjection,
+  lookup_node_id: String,
+) -> BeltNodeLookup {
+  belt_lookup_node_in_projection(proj: plan, node_id: lookup_node_id)
+}
+
 fn serve_issue_detail_response_over(
   instance: HostDashboardInstance,
   params: List<PathParamBinding>,
@@ -746,7 +754,7 @@ fn serve_issue_detail_response_over(
         let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
         let observed = belt_workflow_attempts_observe_scoped(
           instance: instance,
-          node_lookup: fn(lookup_node_id) { belt_lookup_node_in_projection(proj: plan, node_id: lookup_node_id) },
+          node_lookup: fn(lookup_node_id) { issue_detail_sealed_node_lookup(plan: plan, lookup_node_id: lookup_node_id) },
           scope: WorkflowAttemptsOneNode { node_id: node_id },
         )
         let attempts = match observed {
