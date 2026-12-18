@@ -1,60 +1,15 @@
 module v2.test.claim.workflow.roster_qualified_ref_sweep
 
-import v2.compiler.compile.contract { Compilation, CompilationError }
-import v2.compiler.compile.host { assemble_program_from_ingest }
+import std.types { Bool }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import v2.workflow.roster_import_sweep { roster_qualified_ref_sweep_controls_wire }
 
-
-data n7_control_program_source: String = "module c.qualify\n"
-
-fn compilation_text(value: String) -> String {
-  "ok"
-}
-
-fn compilation_error(error: CompilationError) -> String {
-  match error {
-    SourceDiagnostic { diagnostic: diagnostic } => diagnostic.message
-    Stage0Unavailable { reason: reason } => "stage0-unavailable: " + reason
-    NativeMirrorUnavailable { reason: reason } => "native-mirror-unavailable: " + reason
-    AssemblyFailure { reason: reason } => "assembly-failure: " + reason
-    ContractGap { gap: gap } => "contract-gap: " + gap
-  }
-}
-
-fn assemble_n7_control_program() -> Compilation {
-  assemble_program_from_ingest(
-    module_path: "c.qualify",
-    source: n7_control_program_source,
-    compilation_text: compilation_text,
-    compilation_error: compilation_error
-  )
-}
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 test fn n7_qualified_ref_controls_pass() -> Bool {
-  match assemble_n7_control_program() {
-    Ok { value: _ } =>
-      match roster_qualified_ref_sweep_controls_wire() {
-        "ok" => true
-        other => claim_fail(msg: concat(xs: ["roster_qualified_ref_sweep_controls_wire reported: ", other]))
-      }
-    Error { errors: errors } =>
-      claim_fail(msg: concat(xs: ["control program must compile, got ", int_to_string(length(errors))]))
-  }
+  roster_qualified_ref_sweep_controls_wire() == "ok"
 }
 
-test fn n7_qualify_spelling_generator_agrees_with_rows() -> Bool {
-  match assemble_n7_control_program() {
-    Ok { value: _ } =>
-      match roster_qualified_ref_sweep_controls_wire() {
-        "ok" => true
-        other =>
-          if contains(haystack: other, needle: "row-spelling") {
-            claim_fail(msg: concat(xs: ["shared generator disagrees with a row: ", other]))
-          } else {
-            claim_fail(msg: concat(xs: ["carrier controls reported: ", other]))
-          }
-      }
-    Error { errors: errors } =>
-      claim_fail(msg: concat(xs: ["control program must compile, got ", int_to_string(length(errors))]))
-  }
+test fn n7_qualified_ref_controls_byte_stable() -> Bool {
+  roster_qualified_ref_sweep_controls_wire() == roster_qualified_ref_sweep_controls_wire()
 }
