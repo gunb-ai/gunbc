@@ -1,0 +1,49 @@
+module gunbc.stage0_partition_owner_boundary_seed_growth
+
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.seed_growth { SeedGrowthJustification }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+
+data stage0_partition_owner_boundary_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
+  hand_authored_declarations: [
+    DeclarationRef {
+      module_path: "v1_compiler_tests.stage0_partition_owner_boundary_test",
+      decl_name: "row",
+      field: WholeDeclaration
+    },
+    DeclarationRef {
+      module_path: "v1_compiler_tests.stage0_partition_owner_boundary_test",
+      decl_name: "single_owner_rows",
+      field: WholeDeclaration
+    },
+    DeclarationRef {
+      module_path: "v1_compiler_tests.stage0_partition_owner_boundary_test",
+      decl_name: "two_owner_rows",
+      field: WholeDeclaration
+    },
+    DeclarationRef {
+      module_path: "v1_compiler_tests.stage0_partition_owner_boundary_test",
+      decl_name: "binding",
+      field: WholeDeclaration
+    },
+    DeclarationRef {
+      module_path: "v1_compiler_tests.stage0_partition_owner_boundary_test",
+      decl_name: "shell_reexports_embed_the_relation_owner",
+      field: WholeDeclaration
+    },
+    DeclarationRef {
+      module_path: "v1_compiler_tests.stage0_partition_owner_boundary_test",
+      decl_name: "shell_reexports_refuse_an_ambiguous_owner",
+      field: WholeDeclaration
+    },
+    DeclarationRef {
+      module_path: "v1_compiler_tests.stage0_partition_owner_boundary_test",
+      decl_name: "boundary_refusal_message_names_the_module_and_both_packages",
+      field: WholeDeclaration
+    }
+  ],
+  reason: "Seven hand-authored Rust items retain the emit-boundary witness for stage0-partition-owner-has-one-relation: three fixture constructors, one ident-binding helper, and three tests that call the v1 emit hosts stage0_emit_shell_module_reexports_outcome and stage0_crate_boundary_emit_refusal_message (v1_compiler::v1_compiler_stage0_crates) over synthetic GeneratedPartitionCrateRow tables. .dag cannot express them today: both claim routes that could host the witness refuse to load the module that declares those hosts, observed on this head - the //test/claim seed route answers 'module v1.compiler.stage0_crates not found (imported by test.claim.stage0_partition_owner_boundary_witness)' with all three claims UNOBSERVED (HEAD3_stage0_partition_owner_boundary_witness.log, heavy ticket 590, 14:23Z 2026-12-18, boot 4c3519c4), and the v2 native route refuses acquisition with 'no module is stored for v1.compiler.stage0_crates' (B_HEAD2.log, heavy ticket 502, 06:51-07:08Z the same day). A witness the route cannot load enrolls no verdict anywhere real, so the three judgments run against the crate that declares the hosts, the route where their imports resolve. Exact growth against the merge base: hand-item delta +7; the lib.rs module declaration is classified ExistingSeedItemModified, not an eighth item.",
+  owning_dissolution_lane: "v1-hand-queue-drain" as RoadmapNodeId,
+  trigger: "Delete the entire Rust test module and its lib.rs enrollment when a .dag claim route stores v1.compiler.stage0_crates and executes these three judgments - the emitted reexport line embedding the relation's owner, the two-claimant refusal naming module and both packages, and the boundary refusal message - while preserving the discriminating control that a fold-first (first-claimant-wins) reintroduction of the deleted decider flips the ambiguous witnesses. Partial migration is not admissible because a half-migrated witness would leave the emit boundary judged only by a route that cannot load it.",
+  current_boundary: "dag/gunbc/stage0/stage0_emitted_edge_admission.dag stage0_partition_module_owner_package_name -> src/v1/stage0_crates.dag shell-reexport fold -> generated v1_compiler_stage0_crates seed hosts -> src/v1/tests/src/stage0_partition_owner_boundary_test.rs"
+}

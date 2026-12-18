@@ -24,6 +24,7 @@
 //! `dag/test/claim/stage0_partition_owner_relation_witness.dag` enumerate the
 //! declaration text and fail when a second owner relation reappears.
 
+use im::{vector as vec, Vector as Vec};
 use std::rc::Rc;
 use v1_compiler::gunbc_rust_crate_package_ident::PackageIdentBinding;
 use v1_compiler::gunbc_stage0_stage0_crate_partition_generated::{
@@ -44,7 +45,12 @@ fn row(
         package_name: package_name.to_string(),
         crate_dir: format!("src/fixture/{package_name}"),
         kind,
-        modules: Rc::new(modules.iter().map(|m| m.to_string()).collect()),
+        modules: Rc::new(
+            modules
+                .iter()
+                .map(|m| m.to_string())
+                .collect::<Vec<String>>(),
+        ),
         reexport_packages: Rc::new(Vec::new()),
         carries_non_empty_wrappers: false,
     })
@@ -103,10 +109,8 @@ fn shell_reexports_embed_the_relation_owner() {
         Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsOk { lines } => {
             assert_eq!(lines.len(), 1, "one module in, one reexport line out");
             assert!(
-                lines
-                    .iter()
-                    .any(|line| line
-                        == "pub mod probe_module {\n    pub use alpha::probe_module::*;\n}"),
+                lines.iter().any(|line| line.as_str()
+                    == "pub mod probe_module {\n    pub use alpha::probe_module::*;\n}"),
                 "the reexport line embeds the relation's owner ident: {lines:?}"
             );
         }
@@ -134,8 +138,8 @@ fn shell_reexports_refuse_an_ambiguous_owner() {
                     assert_eq!(module_basename, "probe_module");
                     assert_eq!(packages.len(), 2, "both claimants are named");
                     assert!(
-                        packages.iter().any(|p| p == "alpha")
-                            && packages.iter().any(|p| p == "beta"),
+                        packages.iter().any(|p| p.as_str() == "alpha")
+                            && packages.iter().any(|p| p.as_str() == "beta"),
                         "the refusal names both packages: {packages:?}"
                     );
                 }
