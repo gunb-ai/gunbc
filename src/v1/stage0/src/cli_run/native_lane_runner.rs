@@ -647,13 +647,13 @@ fn install_restored_executable(verified_bytes: &[u8], binary_path: &Path) -> Res
 fn admit_restored_serve(
     root: &Path,
     entry: &str,
-    key: &super::super::native_product_cache::ProductKey,
-    manifest: &super::super::native_product_cache::Manifest,
+    key: &super::native_product_cache::ProductKey,
+    manifest: &super::native_product_cache::Manifest,
     verified_bytes: &[u8],
     binary_path: &Path,
 ) -> Result<(), String> {
     if let Err(cause) = install_restored_executable(verified_bytes, binary_path) {
-        super::super::native_product_cache::record_outcome(
+        super::native_product_cache::record_outcome(
             root,
             entry,
             key,
@@ -663,7 +663,7 @@ fn admit_restored_serve(
         );
         return Err(cause);
     }
-    super::super::native_product_cache::record_outcome(
+    super::native_product_cache::record_outcome(
         root,
         entry,
         key,
