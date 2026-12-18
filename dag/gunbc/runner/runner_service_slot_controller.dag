@@ -60,7 +60,10 @@ import gunbc.runner.runner_microvm_slot_unit { microvm_locus_execstart }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name }
-import gunbc.live_deploy.release_locus { ReleaseTreeReceiptRead, TreeReceiptObserved, TreeReceiptUnreadable, TreeReceiptMalformed, observe_release_tree_receipt }
+import gunbc.live_deploy.release_locus { observe_release_tree_receipt }
+import gunbc.runner.runner_service_slot_release_admission {
+  ServiceSlotReleaseStanding, ServiceSlotReleaseAccepted, ServiceSlotReleaseRefused, service_slot_release_admission, service_slot_accepted_revision_env_name,
+}
 
 data service_slot_unit_env_name: String = "GUNBC_SERVICE_SLOT_UNIT"
 
@@ -533,29 +536,6 @@ fn service_slot_unit_standing() -> ServiceSlotUnitStanding
                       }
                   }
               }
-          }
-      }
-  }
-}
-
-data service_slot_accepted_revision_env_name: String = "GUNBC_SERVICE_SLOT_ACCEPTED_REVISION"
-
-type ServiceSlotReleaseStanding
-  = ServiceSlotReleaseAccepted { revision: NonEmptyStr }
-  | ServiceSlotReleaseRefused { cause: String }
-
-fn service_slot_release_admission(receipt: ReleaseTreeReceiptRead, accepted: String?) -> ServiceSlotReleaseStanding {
-  match accepted {
-    Absent => ServiceSlotReleaseRefused { cause: join([service_slot_accepted_revision_env_name, " is not set, so no accepted revision is known to compare the baked release against"], "") }
-    Present { value: a } =>
-      match receipt {
-        TreeReceiptUnreadable { detail: d } => ServiceSlotReleaseRefused { cause: concat("the baked release's tree receipt is unreadable: ", d as String) }
-        TreeReceiptMalformed { detail: d } => ServiceSlotReleaseRefused { cause: concat("the baked release's tree receipt is malformed: ", d as String) }
-        TreeReceiptObserved { revision: r, installed_digest: _ } =>
-          if (r as String) == a {
-            ServiceSlotReleaseAccepted { revision: r }
-          } else {
-            ServiceSlotReleaseRefused { cause: join(["the baked release is revision ", r as String, " but the accepted revision is ", a], "") }
           }
       }
   }

@@ -1,17 +1,19 @@
 module gunbc.planning.piece.cluster_bringup_on_the_selected_backend
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.work_exec_1_placement_backend_selection { work_exec_1_placement_backend_selection }
+
+data cluster_bringup_receipt_witness_module: NewModule = new_module(path: "test.claim.fleet.cluster_bringup_receipt_witness")
 
 data cluster_bringup_on_the_selected_backend: Piece = Piece {
   id: pid(s: "cluster-bringup-on-the-selected-backend"),
   identity: minted(s: "rn_JQPAHM7MHKV641PDD38RBW7ZAK"),
   owner: FleetOwner,
   name: "One cluster runs on held machines; a node joins through the install route",
-  produces: [creates(module_path: "test.claim.fleet.cluster_bringup_receipt_witness")],
+  produces: [creates(module_path: cluster_bringup_receipt_witness_module)],
   delivers: [],
   needs: [work_exec_1_placement_backend_selection.id],
   checks: [
-    owed_tests(module_path: "test.claim.fleet.cluster_bringup_receipt_witness"),
+    owed_tests(module_path: cluster_bringup_receipt_witness_module),
   ],
 }

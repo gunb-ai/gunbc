@@ -2,12 +2,50 @@ module std.bignat
 
 import std.types { Int, List, String, Bool }
 import std.algebra { Cons, Empty }
+import std.integer { nat_to_int }
+import std.measure { BitWidth, bit_width, bit_width_count, bits_per_byte }
+import std.nat { Nat, nat_add, nat_max }
 
 type BigNat sole_constructor {
   limbs: List<Int>
 }
 
 data bignat_base: Int = 16777216
+
+data bignat_limb_bit_count: Nat = 24
+
+type BignatOctetWidthCause
+  = BignatWidthNotInWholeOctets { bits: Int, octets: Int }
+  | BignatValueExceedsOctetWidth { value_bits: Int, bits: Int }
+
+type BignatOctetRefusal {
+  site: String
+  cause: BignatOctetWidthCause
+}
+
+type BignatOctetOutcome
+  = BignatOctetsRead { octets: List<Int> }
+  | BignatOctetsRefused { cause: BignatOctetRefusal }
+
+fn bignat_octet_width_refusal(bits: Nat) -> BignatOctetWidthCause? {
+  let octet_bits: Nat = bits_per_byte()
+  if bits == 0 || bits % octet_bits != 0 {
+    Present { value: BignatWidthNotInWholeOctets { bits: nat_to_int(n: bits), octets: nat_to_int(n: bits / octet_bits) } }
+  } else {
+    none
+  }
+}
+
+fn bignat_limb_count(width: BitWidth) -> Nat {
+  bit_width_count(b: width) / bignat_limb_bit_count
+}
+
+fn bignat_limb_count_of_bits(bits: BitWidth) -> Nat {
+  let count = bit_width_count(b: bits)
+  let whole = count / bignat_limb_bit_count
+  let rest = count % bignat_limb_bit_count
+  if rest != 0 { nat_add(a: whole, b: 1) } else { nat_max(a: whole, b: 1) }
+}
 
 fn bignat_zero() -> BigNat {
   BigNat { limbs: [] }
@@ -49,22 +87,41 @@ fn bignat_limb_octets(limb: Int) -> List<Int> {
   [limb / 65536, (limb / 256) % 256, limb % 256]
 }
 
-fn bignat_to_octets(a: BigNat, width: Int) -> List<Int>? {
-  let all = fold(reverse(a.limbs), init: [], f: (acc, limb) => fold(bignat_limb_octets(limb: limb), init: acc, f: (acc2, o) => acc2 |> list_push(o)))
-  bignat_fit_octets(octets: all, width: width)
+fn bignat_octets_of(a: BigNat) -> List<Int> {
+  fold(reverse(a.limbs), init: [], f: (acc, limb) => fold(bignat_limb_octets(limb: limb), init: acc, f: (acc2, o) => acc2 |> list_push(o)))
 }
 
-fn bignat_fit_octets(octets: List<Int>, width: Int) -> List<Int>? {
-  let n = count(octets)
-  if n == width {
-    Present { value: octets }
-  } else if n < width {
-    Present { value: bignat_pad_front(octets: octets, zeros: width - n) }
+fn bignat_to_octets(a: BigNat, width: BitWidth) -> BignatOctetOutcome {
+  match bignat_octet_width_refusal(bits: bit_width_count(b: width)) {
+    Present { value: cause } => BignatOctetsRefused { cause: BignatOctetRefusal { site: "bignat_to_octets", cause: cause } }
+    Absent => bignat_octets_at_width(site: "bignat_to_octets", octets: bignat_octets_of(a: a), width: width)
+  }
+}
+
+fn bignat_fit_octets(octets: List<Int>, width: BitWidth) -> BignatOctetOutcome {
+  match bignat_octet_width_refusal(bits: bit_width_count(b: width)) {
+    Present { value: cause } => BignatOctetsRefused { cause: BignatOctetRefusal { site: "bignat_fit_octets", cause: cause } }
+    Absent => bignat_octets_at_width(site: "bignat_fit_octets", octets: octets, width: width)
+  }
+}
+
+fn bignat_octets_at_width(site: String, octets: List<Int>, width: BitWidth) -> BignatOctetOutcome {
+  let trimmed = bignat_strip_leading_zero_octets(octets: octets)
+  let n = count(trimmed)
+  let octet_bits: Int = nat_to_int(n: bits_per_byte())
+  let bits: Int = nat_to_int(n: bit_width_count(b: width))
+  let target: Int = bits / octet_bits
+  if n <= target {
+    BignatOctetsRead { octets: bignat_pad_front(octets: trimmed, zeros: target - n) }
   } else {
-    match octets {
-      Empty => none
-      Cons { head: h, tail: t } => if h == 0 { bignat_fit_octets(octets: t, width: width) } else { none }
-    }
+    BignatOctetsRefused { cause: BignatOctetRefusal { site: site, cause: BignatValueExceedsOctetWidth { value_bits: n * octet_bits, bits: bits } } }
+  }
+}
+
+fn bignat_strip_leading_zero_octets(octets: List<Int>) -> List<Int> {
+  match octets {
+    Empty => []
+    Cons { head: h, tail: t } => if h == 0 { bignat_strip_leading_zero_octets(octets: t) } else { octets }
   }
 }
 
@@ -149,12 +206,12 @@ fn bignat_limb_bits(limb: Int, remaining: Int, acc: List<Int>) -> List<Int> {
 }
 
 fn bignat_bits(a: BigNat) -> List<Int> {
-  fold(a.limbs, init: [], f: (acc, limb) => bignat_limb_bits(limb: limb, remaining: 24, acc: acc))
+  fold(a.limbs, init: [], f: (acc, limb) => bignat_limb_bits(limb: limb, remaining: nat_to_int(n: bignat_limb_bit_count), acc: acc))
 }
 
 type MontgomeryModulus sole_constructor {
   modulus: BigNat
-  width: Int
+  width: BitWidth
   neg_inverse: Int
   r_squared: BigNat
 }
@@ -173,9 +230,14 @@ fn montgomery_newton(m0: Int, x: Int) -> Int {
   (x * ((2 + bignat_base - mx) % bignat_base)) % bignat_base
 }
 
-fn bignat_pad(limbs: List<Int>, width: Int) -> List<Int> {
+fn bignat_pad(limbs: List<Int>, width: BitWidth) -> List<Int> {
+  bignat_pad_to_limbs(limbs: limbs, limb_count: bignat_limb_count_of_bits(bits: width))
+}
+
+fn bignat_pad_to_limbs(limbs: List<Int>, limb_count: Nat) -> List<Int> {
+  let target: Int = nat_to_int(n: limb_count)
   let n = count(limbs)
-  if n >= width { limbs } else { bignat_pad(limbs: limbs |> list_push(0), width: width) }
+  if n >= target { limbs } else { bignat_pad_to_limbs(limbs: limbs |> list_push(0), limb_count: limb_count) }
 }
 
 fn bignat_lowest(limbs: List<Int>) -> Int {
@@ -209,27 +271,29 @@ fn bignat_add_scaled(t: List<Int>, x: List<Int>, k: Int, carry: Int, acc: List<I
 fn montgomery_step(ctx: MontgomeryModulus, t: List<Int>, ai: Int, b: List<Int>) -> List<Int> {
   let u = bignat_add_scaled(t: t, x: b, k: ai, carry: 0, acc: [])
   let q = (bignat_lowest(limbs: u) * ctx.neg_inverse) % bignat_base
-  bignat_pad(limbs: bignat_drop_lowest(limbs: bignat_add_scaled(t: u, x: ctx.modulus.limbs, k: q, carry: 0, acc: [])), width: ctx.width + 1)
+  bignat_pad_to_limbs(limbs: bignat_drop_lowest(limbs: bignat_add_scaled(t: u, x: ctx.modulus.limbs, k: q, carry: 0, acc: [])), limb_count: bignat_limb_count(width: ctx.width) + 1)
 }
 
 fn montgomery_mul(ctx: MontgomeryModulus, a: BigNat, b: BigNat) -> BigNat {
-  let t = fold(bignat_pad(limbs: a.limbs, width: ctx.width), init: bignat_pad(limbs: [], width: ctx.width + 1), f: (acc, ai) => montgomery_step(ctx: ctx, t: acc, ai: ai, b: b.limbs))
+  let t = fold(bignat_pad_to_limbs(limbs: a.limbs, limb_count: bignat_limb_count(width: ctx.width)), init: bignat_pad_to_limbs(limbs: [], limb_count: bignat_limb_count(width: ctx.width) + 1), f: (acc, ai) => montgomery_step(ctx: ctx, t: acc, ai: ai, b: b.limbs))
   montgomery_reduce_once(ctx: ctx, a: BigNat { limbs: t })
 }
 
 fn montgomery_reduce_once(ctx: MontgomeryModulus, a: BigNat) -> BigNat {
   match bignat_sub(a: a, b: ctx.modulus) {
-    Present { value: d } => BigNat { limbs: bignat_truncate(limbs: d.limbs, width: ctx.width) }
-    Absent => BigNat { limbs: bignat_truncate(limbs: a.limbs, width: ctx.width) }
+    Present { value: d } => BigNat { limbs: bignat_discard_high_limbs(limbs: d.limbs, limb_count: bignat_limb_count(width: ctx.width)) }
+    Absent => BigNat { limbs: bignat_discard_high_limbs(limbs: a.limbs, limb_count: bignat_limb_count(width: ctx.width)) }
   }
 }
 
-fn bignat_truncate(limbs: List<Int>, width: Int) -> List<Int> {
-  fold(limbs, init: [], f: (acc, x) => if count(acc) < width { acc |> list_push(x) } else { acc })
+fn bignat_discard_high_limbs(limbs: List<Int>, limb_count: Nat) -> List<Int> {
+  let target: Int = nat_to_int(n: limb_count)
+  fold(limbs, init: [], f: (acc, x) => if count(acc) < target { acc |> list_push(x) } else { acc })
 }
 
-fn montgomery_r_squared(m: BigNat, width: Int) -> BigNat {
-  montgomery_double_times(m: m, a: bignat_one(), times: 48 * width)
+fn montgomery_r_squared(m: BigNat, width: BitWidth) -> BigNat {
+  let bits: Int = nat_to_int(n: bit_width_count(b: width))
+  montgomery_double_times(m: m, a: bignat_one(), times: 2 * bits)
 }
 
 fn montgomery_double_times(m: BigNat, a: BigNat, times: Int) -> BigNat {
@@ -239,9 +303,11 @@ fn montgomery_double_times(m: BigNat, a: BigNat, times: Int) -> BigNat {
   }
 }
 
-fn montgomery_modulus(m: BigNat, width: Int) -> MontgomeryModulus {
+fn montgomery_field_modulus(m: BigNat, bits: BitWidth) -> MontgomeryModulus {
+  let limb_count = bignat_limb_count_of_bits(bits: bits)
+  let width = bit_width(count: limb_count * bignat_limb_bit_count)
   MontgomeryModulus {
-    modulus: BigNat { limbs: bignat_pad(limbs: m.limbs, width: width) },
+    modulus: BigNat { limbs: bignat_pad_to_limbs(limbs: m.limbs, limb_count: limb_count) },
     width: width,
     neg_inverse: montgomery_neg_inverse(m0: bignat_lowest(limbs: m.limbs)),
     r_squared: montgomery_r_squared(m: m, width: width),
