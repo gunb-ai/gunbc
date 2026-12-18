@@ -2,6 +2,7 @@ module extdeps.crypto.nist_p384
 
 import std.types { Int, List, Bool }
 import std.bignat { BigNat, bignat_from_octets }
+import std.measure { bit_width }
 import extdeps.crypto.nist_prime_curve { PrimeCurve, prime_curve, curve_on_curve, curve_ecdsa_verify_octets, curve_admit_point_octets, PointAdmitted, PointNotAdmitted }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
@@ -22,7 +23,7 @@ data p384_gy_octets: List<Int> = [54, 23, 222, 74, 150, 38, 44, 111, 93, 158, 15
 data p384_gx: BigNat = bignat_from_octets(octets: p384_gx_octets)
 data p384_gy: BigNat = bignat_from_octets(octets: p384_gy_octets)
 
-data p384_curve: PrimeCurve = prime_curve(p_octets: p384_p_octets, n_octets: p384_n_octets, b_octets: p384_b_octets, gx_octets: p384_gx_octets, gy_octets: p384_gy_octets, coordinate_octets: 48)
+data p384_curve: PrimeCurve = prime_curve(p_octets: p384_p_octets, n_octets: p384_n_octets, b_octets: p384_b_octets, gx_octets: p384_gx_octets, gy_octets: p384_gy_octets, coordinate_bits: bit_width(count: 384))
 
 fn p384_on_curve(x: BigNat, y: BigNat) -> Bool {
   curve_on_curve(c: p384_curve, x: x, y: y)
