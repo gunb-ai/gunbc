@@ -22236,6 +22236,7 @@ mod witness_layer_roots_compile_clean_tests {
     fn parse_failure_observation_is_not_runnable_not_seam_refusal() {
         use crate::v1_compiler_complexity::empty_complexity_report;
         let resolved = Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+            declarations: None,
             graph: None,
             diagnostics: Rc::new(im::Vector::new()),
             provider_demands: Rc::new(im::Vector::new()),
@@ -22395,6 +22396,7 @@ mod witness_layer_roots_compile_clean_tests {
                 CONSUMER.to_string(),
             ));
             let resolved = Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+                declarations: compiled.declarations.clone(),
                 graph: compiled.graph.clone(),
                 diagnostics: Rc::new(diagnostics.into()),
                 provider_demands: compiled.provider_demands.clone(),

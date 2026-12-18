@@ -478,8 +478,23 @@ type FnCallForwarding {
   sites: List<CallForwardingSite>
 }
 
-type EmitGraphInfo {
+type ValueRefIndex {
+  item_leaf_owner_modules: Map<String, LeafOwner>
+  bare_import_owner_index: Map<String, Map<String, String>>
   type_summaries: TypeSummaryIndex
+  variant_to_enum: Map<String, String>
+}
+
+type EmitDeclarations {
+  value_refs: ValueRefIndex
+  type_decl_items: TypeDeclIndex
+  fn_decl_items: Map<String, Node>
+  fn_decl_identity_items: Map<String, Node>
+  fn_decl_leaf_identity: Map<String, String>
+}
+
+type EmitGraphInfo {
+  value_refs: ValueRefIndex
   type_decl_items: TypeDeclIndex
   data_variant_wire_spellings: Map<String, DataVariantWireSpelling>
   fn_decl_items: Map<String, Node>
@@ -498,7 +513,6 @@ type EmitGraphInfo {
   moved_argument_index: Map<String, Set<Int>>
   movable: Set<String>
   moved_argument_occurrences: Set<Int>
-  variant_to_enum: Map<String, String>
   owned_bindings: Set<String>
 
   read_only_params_index: Map<String, Set<String>>
@@ -525,9 +539,6 @@ type EmitGraphInfo {
   trmc_out: Bool
 
   dying_base_sites: Map<String, String>
-
-  item_leaf_owner_modules: Map<String, LeafOwner>
-  bare_import_owner_index: Map<String, Map<String, String>>
 }
 
 type EmitInfoBuildState {
@@ -542,9 +553,12 @@ type EmitInfoBuildState {
 
 fn empty_emit_graph_info() -> EmitGraphInfo {
   EmitGraphInfo {
-    item_leaf_owner_modules: empty_map(),
-    bare_import_owner_index: empty_map(),
-    type_summaries: empty_type_summary_index(),
+    value_refs: ValueRefIndex {
+      item_leaf_owner_modules: empty_map(),
+      bare_import_owner_index: empty_map(),
+      type_summaries: empty_type_summary_index(),
+      variant_to_enum: empty_map()
+    },
     type_decl_items: empty_type_decl_index(),
     data_variant_wire_spellings: empty_map(),
     fn_decl_items: empty_map(),
@@ -562,7 +576,6 @@ fn empty_emit_graph_info() -> EmitGraphInfo {
     moved_argument_index: empty_map(),
     movable: empty_set(),
     moved_argument_occurrences: empty_set(),
-    variant_to_enum: empty_map(),
     owned_bindings: empty_set(),
     read_only_params_index: empty_map(),
     read_only_params: empty_set(),
@@ -598,9 +611,7 @@ fn emit_info_with_context(
   movable: Set<String>
 ) -> EmitGraphInfo {
   EmitGraphInfo {
-    item_leaf_owner_modules: emit_info.item_leaf_owner_modules,
-    bare_import_owner_index: emit_info.bare_import_owner_index,
-    type_summaries: emit_info.type_summaries,
+    value_refs: emit_info.value_refs,
     type_decl_items: emit_info.type_decl_items,
     data_variant_wire_spellings: emit_info.data_variant_wire_spellings,
     fn_decl_items: emit_info.fn_decl_items,
@@ -618,7 +629,6 @@ fn emit_info_with_context(
     moved_argument_index: emit_info.moved_argument_index,
     movable: movable,
     moved_argument_occurrences: emit_info.moved_argument_occurrences,
-    variant_to_enum: emit_info.variant_to_enum,
     owned_bindings: owned_bindings,
     read_only_params_index: emit_info.read_only_params_index,
     read_only_params: emit_info.read_only_params,
@@ -701,7 +711,7 @@ fn variant_summary_key(enum_name: String, variant_name: String) -> String {
 }
 
 fn lookup_emit_type_summary(emit_info: EmitGraphInfo, type_name: String) -> TypeSummary? {
-  type_summary_decided(index: emit_info.type_summaries, key: type_name)
+  type_summary_decided(index: emit_info.value_refs.type_summaries, key: type_name)
 }
 
 type TypeSummaryQuestion
