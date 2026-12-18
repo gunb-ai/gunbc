@@ -3,8 +3,58 @@ module test.claim.data_class_refusal_probe_witness
 import std.types { String, Bool, Int, List }
 import extdeps.filesystem.filesystem_io
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, CensusCmp, class_is, cmp_at_least, cmp_eq, inline_fixture_module,
+  measure_occurrences, row_count, rows_all, selector_all_blocking, selector_filtered,
+  selector_subject_located, severity_blocking, single_module_fixture, subject_any, subject_is,
+}
+
+fn blocking_total_row(source: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_all_blocking(),
+    cmp: cmp,
+    k: k,
+    measure: measure_occurrences(),
+  )
+}
+
+fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_filtered(
+      class_filter: class_is(diagnostic_class: diagnostic_class),
+      subject_filter: subject_is(subject_name: subject_name),
+      severity: severity_blocking(),
+    ),
+    cmp: cmp,
+    k: k,
+    measure: measure_occurrences(),
+  )
+}
+
+fn class_row(source: String, diagnostic_class: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_filtered(
+      class_filter: class_is(diagnostic_class: diagnostic_class),
+      subject_filter: subject_any(),
+      severity: severity_blocking(),
+    ),
+    cmp: cmp,
+    k: k,
+    measure: measure_occurrences(),
+  )
+}
+
+fn subject_row(source: String, subject_name: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_subject_located(subject_name: subject_name, severity: severity_blocking()),
+    cmp: cmp,
+    k: k,
+    measure: measure_occurrences(),
+  )
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -15,96 +65,43 @@ fn probe_source(name: String) -> String {
   filesystem_read(path: probe_dir + name + ".dag").content
 }
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn blocking_count_for_class(c: CompileDiagnosticCensus, wanted: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
-fn blocking_count_for_class_and_subject(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
-fn blocking_total(c: CompileDiagnosticCensus) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows |> filter(r => r.blocking) |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
-fn blocking_count_for_subject(c: CompileDiagnosticCensus, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows |> filter(r => r.subject_name == subject && r.blocking) |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
-fn census_ran(c: CompileDiagnosticCensus) -> Bool {
-  match c {
-    CensusNotRunnable { cause: _ } => false
-    CensusObserved { rows: _ } => true
-  }
-}
-
 data harness_control_source: String = "module probe_data_class_harness_control\nimport product.data_class { public_fabric_map }\nfn rows() -> Int { count(public_fabric_map().rows) }\n"
 
-test fn the_harness_runs_and_a_clean_source_is_clean() -> Bool {
-  blocking_total(c: census_of(source: harness_control_source)) == 0
-}
+test data the_harness_runs_and_a_clean_source_is_clean: CompileFixtureRow =
+  blocking_total_row(source: harness_control_source, cmp: cmp_eq(), k: 0)
 
-test fn a_bare_string_cannot_be_walked_out_of_the_boundary_and_a_value_cannot_be_self_classified() -> Bool {
-  let c = census_of(source: probe_source(name: "bare_string_from_boundary_probe"))
-  blocking_count_for_class_and_subject(c: c, wanted: "InternalError", subject: "no field 'email' on type 'Classified'") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "Classified") >= 1
-}
+test data a_bare_string_cannot_be_walked_out_of_the_boundary_and_a_value_cannot_be_self_classified: CompileFixtureRow =
+  rows_all(rows: [
+    located_row(source: probe_source(name: "bare_string_from_boundary_probe"), diagnostic_class: "InternalError", subject_name: "no field 'email' on type 'Classified'", cmp: cmp_at_least(), k: 1),
+    located_row(source: probe_source(name: "bare_string_from_boundary_probe"), diagnostic_class: "SoleConstructorViolation", subject_name: "Classified", cmp: cmp_at_least(), k: 1),
+  ])
 
 data durable_write_literal_control_source: String = "module probe_durable_write_literal\nimport std.types { NonEmptyStr }\nimport std.resources { Network }\nimport gunbc.auth.access_token_source { AccessTokenSource }\nimport gunbc.fabric.fabric_m0_origin_commit { OriginObjectWrite, commit_object_to_origin }\nfn write_the_literal(token_source: AccessTokenSource) -> OriginObjectWrite uses net: Network {\n  commit_object_to_origin(permit: \"dag/test/fixture/fabric_m0_origin_readback/other_object.txt\", key: \"probe/never\" as NonEmptyStr, token_source: token_source)\n}\n"
 
-test fn the_durable_write_refuses_a_bare_string_literal_where_the_permit_is_declared() -> Bool {
-  blocking_count_for_class_and_subject(c: census_of(source: durable_write_literal_control_source), wanted: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'permit'") >= 1
-}
+test data the_durable_write_refuses_a_bare_string_literal_where_the_permit_is_declared: CompileFixtureRow =
+  located_row(source: durable_write_literal_control_source, diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'permit'", cmp: cmp_at_least(), k: 1)
 
-test fn the_durable_write_still_admits_a_file_path_where_the_permit_is_declared() -> Bool {
-  let c = census_of(source: probe_source(name: "durable_write_takes_the_value_probe"))
-  census_ran(c: c) && blocking_count_for_subject(c: c, subject: "direct call argument for parameter 'permit'") == 0
-}
+test data the_durable_write_still_admits_a_file_path_where_the_permit_is_declared: CompileFixtureRow =
+  subject_row(source: probe_source(name: "durable_write_takes_the_value_probe"), subject_name: "direct call argument for parameter 'permit'", cmp: cmp_eq(), k: 0)
 
-test fn a_permit_cannot_be_authored_outside_the_fold() -> Bool {
-  let c = census_of(source: probe_source(name: "data_effect_permit_forged_probe"))
-  blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "DataEffectPermit") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "Sink") >= 1
-    && blocking_count_for_class(c: c, wanted: "ConstructorCallAdmissionRefused") >= 1
-}
+test data a_permit_cannot_be_authored_outside_the_fold: CompileFixtureRow =
+  rows_all(rows: [
+    located_row(source: probe_source(name: "data_effect_permit_forged_probe"), diagnostic_class: "SoleConstructorViolation", subject_name: "DataEffectPermit", cmp: cmp_at_least(), k: 1),
+    located_row(source: probe_source(name: "data_effect_permit_forged_probe"), diagnostic_class: "SoleConstructorViolation", subject_name: "Sink", cmp: cmp_at_least(), k: 1),
+    class_row(source: probe_source(name: "data_effect_permit_forged_probe"), diagnostic_class: "ConstructorCallAdmissionRefused", cmp: cmp_at_least(), k: 1),
+  ])
 
-test fn an_unwrap_helper_cannot_be_written_outside_the_module() -> Bool {
-  blocking_count_for_class_and_subject(c: census_of(source: probe_source(name: "classified_unwrap_helper_probe")), wanted: "SoleConstructorViolation", subject: "DataRevealKey") >= 1
-}
+test data an_unwrap_helper_cannot_be_written_outside_the_module: CompileFixtureRow =
+  located_row(source: probe_source(name: "classified_unwrap_helper_probe"), diagnostic_class: "SoleConstructorViolation", subject_name: "DataRevealKey", cmp: cmp_at_least(), k: 1)
 
-test fn a_policy_map_cannot_be_authored_or_minted_outside_its_authorities() -> Bool {
-  let c = census_of(source: probe_source(name: "self_authored_map_probe"))
-  blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "DataHandlingMap") >= 1
-    && blocking_count_for_class(c: c, wanted: "ConstructorCallAdmissionRefused") >= 2
-}
+test data a_policy_map_cannot_be_authored_or_minted_outside_its_authorities: CompileFixtureRow =
+  rows_all(rows: [
+    located_row(source: probe_source(name: "self_authored_map_probe"), diagnostic_class: "SoleConstructorViolation", subject_name: "DataHandlingMap", cmp: cmp_at_least(), k: 1),
+    class_row(source: probe_source(name: "self_authored_map_probe"), diagnostic_class: "ConstructorCallAdmissionRefused", cmp: cmp_at_least(), k: 2),
+  ])
 
-test fn personal_identity_to_a_log_channel_still_compiles_on_the_interpretation_path() -> Bool {
-  let c = census_of(source: probe_source(name: "personal_identity_to_log_channel_probe"))
-  census_ran(c: c)
-    && blocking_count_for_subject(c: c, subject: "direct call argument for parameter 'classified'") == 0
-    && blocking_count_for_subject(c: c, subject: "direct call argument for parameter 'sink'") == 0
-}
+test data personal_identity_to_a_log_channel_still_compiles_on_the_interpretation_path: CompileFixtureRow =
+  rows_all(rows: [
+    subject_row(source: probe_source(name: "personal_identity_to_log_channel_probe"), subject_name: "direct call argument for parameter 'classified'", cmp: cmp_eq(), k: 0),
+    subject_row(source: probe_source(name: "personal_identity_to_log_channel_probe"), subject_name: "direct call argument for parameter 'sink'", cmp: cmp_eq(), k: 0),
+  ])
