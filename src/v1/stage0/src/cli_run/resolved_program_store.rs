@@ -1554,6 +1554,7 @@ mod key_algebra_tests {
 
     fn facts(ws: &Path, recorded: &BTreeSet<(String, String)>) -> Vec<ObservedFact> {
         let acquired = super::super::demand_acquire::AcquiredReads {
+            disk_observed: Default::default(),
             facts: recorded.clone(),
             observed: recorded
                 .iter()
@@ -1867,7 +1868,11 @@ mod binary_slice_tests {
             .filter(|(kind, _)| kind == "dir")
             .map(|(kind, path)| ((kind.clone(), path.clone()), observe_directory(ws, path)))
             .collect();
-        Some(super::super::demand_acquire::AcquiredReads { facts, observed })
+        Some(super::super::demand_acquire::AcquiredReads {
+            facts,
+            observed,
+            disk_observed: Default::default(),
+        })
     }
 
     /// A build identity names its revision in exactly the three spellings build.rs stamps; anything

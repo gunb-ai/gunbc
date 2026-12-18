@@ -55,6 +55,12 @@ static READ_SET_COLLECTOR: std::sync::Mutex<Option<AcquiredReads>> = std::sync::
 pub(crate) struct AcquiredReads {
     pub facts: BTreeSet<(String, String)>,
     pub observed: std::collections::BTreeMap<(String, String), String>,
+    /// How many times each file fact's digest had to be taken from disk because the recorder was
+    /// never handed the bytes the route consumed. A route that reads a file and then records the
+    /// bytes it holds through [`read_set_record_consumed`] never enters this map; a route that
+    /// records the file before it reads pays a second read of bytes nobody changed, which is the
+    /// acquisition this spine forbids (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once).
+    pub disk_observed: std::collections::BTreeMap<(String, String), usize>,
 }
 
 impl AcquiredReads {
@@ -71,6 +77,14 @@ impl AcquiredReads {
         self.observed
             .get(&(kind.to_string(), path.to_string()))
             .map(String::as_str)
+    }
+
+    /// How many times this run digested `path` from disk instead of from bytes handed over.
+    pub(crate) fn disk_observed(&self, path: &str) -> usize {
+        self.disk_observed
+            .get(&("file".to_string(), path.to_string()))
+            .copied()
+            .unwrap_or(0)
     }
 }
 
@@ -227,14 +241,35 @@ fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Opt
             &workspace_root(),
             path,
         )),
-        "file" if held => Some(super::resolved_program_store::file_observation(
-            &workspace_root(),
-            path,
-            consumed,
-        )),
+        "file" if held => {
+            if consumed.is_none() {
+                read_set_note_disk_observation(path);
+            }
+            Some(super::resolved_program_store::file_observation(
+                &workspace_root(),
+                path,
+                consumed,
+            ))
+        }
         _ => None,
     };
     read_set_record_acquired(out, kind, path, observation.as_deref());
+}
+
+/// Note that a file fact's digest was taken from disk, into every open frame and the collector, so
+/// the run can report which of its files were digested without anyone handing over their bytes.
+fn read_set_note_disk_observation(path: &str) {
+    let key = ("file".to_string(), path.to_string());
+    READ_FACT_FRAMES.with(|frames| {
+        for frame in frames.borrow_mut().iter_mut() {
+            *frame.disk_observed.entry(key.clone()).or_insert(0) += 1;
+        }
+    });
+    if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
+        if let Some(reads) = slot.as_mut() {
+            *reads.disk_observed.entry(key).or_insert(0) += 1;
+        }
+    }
 }
 
 fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing: Option<&str>) {
@@ -468,9 +503,23 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
             ))
         }
     });
-    read_set_record(if regular.is_ok() { "file" } else { "probe" }, rel);
-    regular?;
-    std::fs::read_to_string(path).map(Some)
+    if regular.is_err() {
+        read_set_record("probe", rel);
+        regular?;
+    }
+    // ONE READ-THEN-RECORD ROUTE: the bytes are read first and the fact is recorded with them in
+    // hand, so digesting the file never opens it a second time. Recording before the read made the
+    // recorder observe the bytes from disk and then read them again for the caller.
+    match std::fs::read_to_string(path) {
+        Ok(content) => {
+            read_set_record_consumed(rel, &content);
+            Ok(Some(content))
+        }
+        Err(error) => {
+            read_set_record("file", rel);
+            Err(error)
+        }
+    }
 }
 
 fn read_entry(path: &str) -> Result<(String, Rc<SourceFile>), EntryResolveRefusal> {
@@ -2490,42 +2539,67 @@ mod tests {
     }
 
     /// CONTROL FOR `gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once`: provider
-    /// expansion acquires a file whose bytes nobody changed ONCE PER RUN. Two successive rounds of
-    /// `DemandAcquisition::settle_with` over the same unchanged entry source must hand the resolve
-    /// closure the SAME `SourceFile` allocation for every path the run already acquired, so the
-    /// second run cannot be paying for bytes it already holds. Allocation identity is the structural
-    /// form of "once per run": `DemandAcquisition::read` answers a hit by cloning the row it retained
-    /// in `self.reads`, which is allocation-identical, while a miss calls `read_layout_module` and
-    /// returns a fresh allocation. No clock and no counter of wall time appears in this control.
+    /// expansion acquires a file whose bytes nobody changed ONCE PER RUN, and it acquires it through
+    /// the ONE read-then-record route. Two successive `DemandAcquisition::settle_with` runs over the
+    /// same unchanged bytes under the GOVERNED `dag` root must hand the resolve closure the SAME
+    /// `SourceFile` allocation for every path the run already acquired, and the run's own read set
+    /// must report that the provider's file digest was never taken from disk.
     ///
-    /// The control also fixes WHO acquires: round one of a run compiles against the entry alone and
+    /// The provider is acquired, never seeded: round one of a run compiles against the entry alone and
     /// owes the provider, so the provider's file enters the run only through provider expansion --
-    /// `DemandAcquisition::build_demand_acquired_index` -- and never as a seed.
+    /// `DemandAcquisition::build_demand_acquired_index` -- which under a governed root answers through
+    /// `read_governed_layout_module` -> `read_layout_file` -> `read_source_snapshot`. A custom root
+    /// would answer from the retained census instead and could not show any of this.
     ///
-    /// RED (branch `red-control/18187-snapshot-cache-bypassed-in-expansion`, executed): clearing the
-    /// retained rows in `DemandAcquisition::build_demand_acquired_index`, the acquisition site
-    /// provider expansion uses, before the rebuild hands the second run a fresh allocation for bytes
-    /// nobody changed, and this control is the assertion that fails.
+    /// What each assertion discriminates:
+    /// - the round shapes, and that the provider's file is absent from round one and present in round
+    ///   two: provider expansion is what acquired it;
+    /// - one `Rc` allocation per path across both runs: the second run reused the retained snapshot
+    ///   rather than acquiring unchanged bytes again;
+    /// - `AcquiredReads::disk_observed` zero for the provider's path: the read-set route digested the
+    ///   bytes the acquisition consumed, instead of recording the file and then reading it a second
+    ///   time to digest it. Allocation identity alone cannot tell those two apart; this can.
+    ///
+    /// No clock and no wall-time counter appears here.
+    ///
+    /// REDS, each a sole child of the head and production-only, each flipping exactly one of these:
+    /// - `red-control/18187-snapshot-cache-bypassed-in-expansion`: provider expansion stops honouring
+    ///   the retained snapshot rows for its providers, so the second run acquires the unchanged bytes
+    ///   again and the shared-allocation assertion is the one that fails.
+    /// - `red-control/18187-record-before-read`: `read_source_snapshot` records the file fact before
+    ///   it reads, so the recorder digests the bytes from disk and the `disk_observed` assertion is the
+    ///   one that fails.
     #[test]
     fn successive_settle_rounds_over_unchanged_bytes_reuse_the_acquired_snapshot() {
         type Acquired = Rc<v1_compiler_compile::SourceFile>;
         use crate::cli_run::provider_acquire::tests::supplied;
-        let dir = fixture_dir();
-        for (module, body) in [
-            ("probe", "type Cell { value: Int }\ndata late: Cell = Cell { value: 7 }\nfn pick() -> Int { late.value }"),
-            ("first", "fn first_route() -> Int { 11 }"),
-        ] {
-            fs::write(dir.join(format!("{module}.dag")), format!("module {module}\n{body}\n")).unwrap();
-        }
-        let roots = [dir.to_string_lossy().into_owned()];
+        let ws = crate::cli_run::process_workspace_root();
+        let pid = std::process::id();
+        let entry_name = format!("test.fixture.pe_rounds_entry_{pid}");
+        let provider_name = format!("test.fixture.pe_rounds_provider_{pid}");
+        let entry_file = ws.join(format!("dag/test/fixture/pe_rounds_entry_{pid}.dag"));
+        let provider_file = ws.join(format!("dag/test/fixture/pe_rounds_provider_{pid}.dag"));
+        std::fs::write(
+            &entry_file,
+            format!(
+                "module {entry_name}\ntype Cell {{ value: Int }}\ndata late: Cell = Cell {{ value: 7 }}\nfn pick() -> Int {{ late.value }}\n"
+            ),
+        )
+        .expect("the entry fixture");
+        std::fs::write(
+            &provider_file,
+            format!("module {provider_name}\nfn first_route() -> Int {{ 11 }}\n"),
+        )
+        .expect("the provider fixture");
+        let roots = [ws.join("dag").to_string_lossy().into_owned()];
         let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
-        let source = session.read("probe").unwrap().unwrap();
+        let source = session.read(&entry_name).unwrap().unwrap();
         let options = v1_compiler_compile::default_compile_pipeline_options();
         let rounds: std::cell::RefCell<Vec<Vec<Acquired>>> = std::cell::RefCell::new(Vec::new());
         let run = || {
             session
                 .settle_with(
-                    "probe",
+                    &entry_name,
                     &source,
                     &options,
                     |_| {},
@@ -2536,10 +2610,10 @@ mod tests {
                             .map(|f| super::extract_module_path(&f.content).unwrap())
                             .collect();
                         let resolved = session.frontend.borrow_mut().compile(files, options);
-                        let owed = if names.iter().any(|n| n == "first") {
+                        let owed = if names.iter().any(|n| n == provider_name) {
                             Rc::new(im::Vector::new())
                         } else {
-                            supplied("first", "first_route")
+                            supplied(&provider_name, "first_route")
                         };
                         Rc::new(v1_compiler_compile::ResolvedPipelineResult {
                             provider_demands: owed,
@@ -2549,8 +2623,11 @@ mod tests {
                 )
                 .expect("the provider loop must settle")
         };
-        let first_run = run();
-        let second_run = run();
+        let ((first_run, second_run), facts) = with_read_facts(|| {
+            let first = run();
+            let second = run();
+            (first, second)
+        });
         let observed = rounds.borrow();
         assert_eq!(
             observed
@@ -2561,15 +2638,19 @@ mod tests {
             [1, 2, 1, 2].as_slice(),
             "each run must owe the provider in its first round and compile against it in its second"
         );
-        let holds = |files: &[Acquired], suffix: &str| -> Option<Acquired> {
-            files.iter().find(|f| f.path.ends_with(suffix)).cloned()
+        let holds = |files: &[Acquired], name: &str| -> Option<Acquired> {
+            files
+                .iter()
+                .find(|f| super::extract_module_path(&f.content).as_deref() == Some(name))
+                .cloned()
         };
         // Provider expansion, not a seed, is what brought the provider's file into the run.
         assert!(
-            holds(&observed[0], "first.dag").is_none()
-                && holds(&observed[1], "first.dag").is_some(),
+            holds(&observed[0], &provider_name).is_none()
+                && holds(&observed[1], &provider_name).is_some(),
             "the provider's file must enter the run through provider expansion"
         );
+        let provider = holds(&observed[1], &provider_name).expect("provider acquired");
         // One acquisition of unchanged bytes per run: across both runs every path keeps ONE
         // allocation, so the second run reused the snapshot instead of acquiring again.
         let mut acquired: std::collections::HashMap<String, Acquired> =
@@ -2579,7 +2660,8 @@ mod tests {
                 match acquired.get(&file.path) {
                     Some(held) => assert!(
                         Rc::ptr_eq(held, file),
-                        "provider expansion acquired the unchanged file {} a second time: a round                          compiled against a fresh reading of bytes nobody changed",
+                        "provider expansion acquired the unchanged file {} a second time: a round \
+                         compiled against a fresh reading of bytes nobody changed",
                         file.path
                     ),
                     None => {
@@ -2609,10 +2691,28 @@ mod tests {
             );
         }
         assert!(
-            acquired.keys().any(|path| path.ends_with("first.dag")),
+            acquired
+                .keys()
+                .any(|path| path.ends_with(&format!("pe_rounds_provider_{pid}.dag"))),
             "the provider's file must be among the acquired paths"
         );
-        fs::remove_dir_all(dir).unwrap();
+        // The read set accounts for the provider's file, and its digest came from the bytes the
+        // acquisition consumed: nobody opened that file a second time to hash it.
+        assert!(
+            facts
+                .facts
+                .contains(&("file".to_string(), provider.path.clone())),
+            "the run must account for the file provider expansion acquired: {}",
+            provider.path
+        );
+        assert_eq!(
+            facts.disk_observed(&provider.path),
+            0,
+            "the governed acquisition route digested {} from disk instead of from the bytes it read",
+            provider.path
+        );
+        let _ = std::fs::remove_file(&entry_file);
+        let _ = std::fs::remove_file(&provider_file);
     }
 
     /// CONTROL FOR THE COMPILE PROVIDER LOOP: `host_text_crossing_entry_witness` imports only
