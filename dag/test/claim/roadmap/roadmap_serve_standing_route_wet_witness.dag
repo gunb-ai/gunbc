@@ -858,6 +858,9 @@ fn attempt_fixture_stand(instance: HostDashboardInstance, node_id: String) -> St
   let verification_dir = attempt_state_provision_directory(
     provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_wet_key),
     directory: AttemptDirectoryVerification)
+  let review_dir = attempt_state_provision_directory(
+    provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_wet_key),
+    directory: AttemptDirectoryReview)
   let repo = instance.repo_root as String
   let worktree = dispatch_worktree_path_for_instance(
     instance: instance, node_id: node_id as NonEmptyStr as RoadmapNodeId, attempt_key: attempt_wet_key)
@@ -866,8 +869,9 @@ fn attempt_fixture_stand(instance: HostDashboardInstance, node_id: String) -> St
   let d_current = if d_repo != "" || d_worktree != "" { "" } else { wet_witness_run_detail("mkdir", ["-p", current_dir]) }
   let d_attempt = if d_repo != "" || d_worktree != "" || d_current != "" { "" } else { wet_witness_run_detail("mkdir", ["-p", attempt_dir]) }
   let d_verif = if d_repo != "" || d_worktree != "" || d_current != "" || d_attempt != "" { "" } else { wet_witness_run_detail("mkdir", ["-p", verification_dir]) }
-  if !(d_repo == "" && d_worktree == "" && d_current == "" && d_attempt == "" && d_verif == "") {
-    join(["mkdir ", if d_repo != "" { join([repo, " -> ", d_repo], "") } else { if d_worktree != "" { join([worktree, " -> ", d_worktree], "") } else { if d_current != "" { join([current_dir, " -> ", d_current], "") } else { if d_attempt != "" { join([attempt_dir, " -> ", d_attempt], "") } else { join([verification_dir, " -> ", d_verif], "") } } } }], "")
+  let d_review = if d_repo != "" || d_worktree != "" || d_current != "" || d_attempt != "" || d_verif != "" { "" } else { wet_witness_run_detail("mkdir", ["-p", review_dir]) }
+  if !(d_repo == "" && d_worktree == "" && d_current == "" && d_attempt == "" && d_verif == "" && d_review == "") {
+    join(["mkdir ", if d_repo != "" { join([repo, " -> ", d_repo], "") } else { if d_worktree != "" { join([worktree, " -> ", d_worktree], "") } else { if d_current != "" { join([current_dir, " -> ", d_current], "") } else { if d_attempt != "" { join([attempt_dir, " -> ", d_attempt], "") } else { if d_verif != "" { join([verification_dir, " -> ", d_verif], "") } else { join([review_dir, " -> ", d_review], "") } } } } }], "")
   } else {
     let repo_init = wet_witness_init_and_commit(repo, "repo")
     let repo_head = repo_init.head
