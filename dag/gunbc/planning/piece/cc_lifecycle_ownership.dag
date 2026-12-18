@@ -1,16 +1,18 @@
 module gunbc.planning.piece.cc_lifecycle_ownership
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, owed_tests, NewModule, new_module }
+
+data member_kind_identity_route_witness_module: NewModule = new_module(path: "test.claim.live_deploy.member_kind_identity_route_witness")
 
 data cc_lifecycle_ownership: Piece = Piece {
   id: pid(s: "cc-lifecycle-ownership"),
   identity: minted(s: "rn_WWHPSKXKDTFH62WJ1D6VD3HJ04"),
   owner: FleetOwner,
   name: "Deploy members reconcile against observed identity, so a dropped unit retires",
-  produces: [creates(module_path: "test.claim.live_deploy.member_kind_identity_route_witness"), changes(module_path: "gunbc.live_deploy.emit", decl_name: "identity_member_of_step")],
+  produces: [creates(module_path: member_kind_identity_route_witness_module), changes(module_path: "gunbc.live_deploy.emit", decl_name: "identity_member_of_step")],
   delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.live_deploy.member_kind_identity_route_witness"),
+    owed_tests(module_path: member_kind_identity_route_witness_module),
   ],
 }

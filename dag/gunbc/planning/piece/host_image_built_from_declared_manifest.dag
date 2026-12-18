@@ -1,16 +1,18 @@
 module gunbc.planning.piece.host_image_built_from_declared_manifest
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests, NewModule, new_module }
+
+data host_image_manifest_witness_module: NewModule = new_module(path: "test.claim.host.host_image_manifest_witness")
 
 data host_image_built_from_declared_manifest: Piece = Piece {
   id: pid(s: "host-image-built-from-declared-manifest"),
   identity: minted(s: "rn_S82DRJWH1JX1PC7DYST9HV6QSE"),
   owner: FleetOwner,
   name: "A host image is built from a declared manifest; its receipt names its digest",
-  produces: [creates(module_path: "test.claim.host.host_image_manifest_witness")],
+  produces: [creates(module_path: host_image_manifest_witness_module)],
   delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.host.host_image_manifest_witness"),
+    owed_tests(module_path: host_image_manifest_witness_module),
   ],
 }

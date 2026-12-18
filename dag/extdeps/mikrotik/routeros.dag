@@ -142,6 +142,33 @@ type RouterOsContainerWire {
   stopped: String?
 }
 
+type RouterOsAddressListEntryWire {
+  list: String
+  address: String
+}
+
+type RouterOsFilterRuleWire {
+  chain: String
+  action: String
+  out_interface_list: String? from "out-interface-list"
+  dst_address_list: String? from "dst-address-list"
+  disabled: String?
+}
+
+type RouterOsDnsWire {
+  servers: String?
+}
+
+type RouterOsDhcpClientWire {
+  id: String from ".id"
+  interface: String
+  use_peer_dns: String? from "use-peer-dns"
+}
+
+type RouterOsUpnpWire {
+  enabled: String?
+}
+
 service routeros.Rest {
   config {
     endpoint: base
@@ -797,6 +824,204 @@ service routeros.Rest {
       method: POST,
       path: "/rest/container/start",
       body: { numbers: id },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListFirewallAddressList {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsAddressListEntryWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/ip/firewall/address-list",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsAddressListEntryWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation AddFirewallAddressListEntry {
+    requires Network
+    input { base: String, username: String, password: Secret, list: String, address: String }
+    output { id: String? from ".id" }
+    transport rest {
+      method: PUT,
+      path: "/rest/ip/firewall/address-list",
+      body: { list: list, address: address },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsCreatedWire
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListFirewallFilter {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsFilterRuleWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/ip/firewall/filter",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsFilterRuleWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation AddFirewallFilterRule {
+    requires Network
+    input { base: String, username: String, password: Secret, chain: String, action: String, out_interface_list: String, dst_address_list: String }
+    output { id: String? from ".id" }
+    transport rest {
+      method: PUT,
+      path: "/rest/ip/firewall/filter",
+      body: { chain: chain, action: action, "out-interface-list": out_interface_list, "dst-address-list": dst_address_list },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsCreatedWire
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation GetDns {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { servers: String? from "servers" }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/ip/dns",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsDnsWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation SetDnsServers {
+    requires Network
+    input { base: String, username: String, password: Secret, servers: String }
+    output { echoed: List<String> }
+    idempotent
+    transport rest {
+      method: POST,
+      path: "/rest/ip/dns/set",
+      body: { servers: servers },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListDhcpClients {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { items: List<RouterOsDhcpClientWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/ip/dhcp-client",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsDhcpClientWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation SetDhcpClientUsePeerDns {
+    requires Network
+    input { base: String, username: String, password: Secret, id: String, use_peer_dns: String }
+    output { echoed: List<String> }
+    idempotent
+    transport rest {
+      method: POST,
+      path: "/rest/ip/dhcp-client/set",
+      body: { numbers: id, "use-peer-dns": use_peer_dns },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation GetUpnp {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { enabled: String? from "enabled" }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/ip/upnp",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsUpnpWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation SetUpnpEnabled {
+    requires Network
+    input { base: String, username: String, password: Secret, enabled: String }
+    output { echoed: List<String> }
+    idempotent
+    transport rest {
+      method: POST,
+      path: "/rest/ip/upnp/set",
+      body: { enabled: enabled },
       auth_basic: { username: username, password: password }
     }
     response {

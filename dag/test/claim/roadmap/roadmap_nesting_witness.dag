@@ -2,9 +2,9 @@ module test.claim.roadmap.roadmap_nesting_witness
 
 import std.types { Bool, String, List, Map }
 import gunbc.roadmap.roadmap_nesting { RoadmapMembership, roadmap_memberships }
-import gunbc.roadmap.roadmap_model { RoadmapNode, NodeParent, MemberOf, AdmittedRoot, Closes }
-import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, roadmap_node, ticket, fields, in_project, admitted_root }
-import gunbc.roadmap.roadmap_lineage { lineage_walk, lineage_walk_in, lineage_walk_steps, LineageStep, lineage_index, lineage_root_ids, LineageRooted, LineageNoParent, LineageUndeclared, LineageCyclic }
+import gunbc.roadmap.roadmap_model { RoadmapNode, NodeParent }
+import gunbc.roadmap.roadmap_authority { declared_roadmap_edges, roadmap_node, ticket, fields, in_project, admitted_root }
+import gunbc.roadmap.roadmap_lineage { lineage_walk, lineage_walk_in, lineage_index, LineageRooted, LineageNoParent, LineageUndeclared, LineageCyclic }
 
 import gunbc.roadmap.roadmap_project { node_project_membership, project_member_ids, project_root_for_node, MembershipStandalone, MembershipMember, MembershipAmbiguous }
 
@@ -25,25 +25,6 @@ test fn nesting_is_recursive_without_type_labels() -> Bool {
 test fn cycles_and_multiple_parents_have_no_focus_root() -> Bool {
   project_root_for_node(node_id: "a", memberships: [RoadmapMembership { member: "a", project: "b", contribution: "fixture contribution" }, RoadmapMembership { member: "b", project: "a", contribution: "fixture contribution" }]) == none
     && project_root_for_node(node_id: "a", memberships: [RoadmapMembership { member: "a", project: "b", contribution: "fixture contribution" }, RoadmapMembership { member: "a", project: "c", contribution: "fixture contribution" }]) == none
-}
-
-fn declared_node_ids() -> List<String> {
-  declared_roadmap_nodes() |> map(n => n.node as String)
-}
-
-fn member_of_targets() -> List<String> {
-  flat_map(declared_roadmap_nodes(), n => match n.parent {
-    Absent => []
-    Present { value: p } => match p {
-      MemberOf { project, contribution: _ } => [project]
-      AdmittedRoot => []
-      Closes { target } => [target]
-    }
-  })
-}
-
-fn stated_parent_nodes(nodes: List<RoadmapNode>) -> List<RoadmapNode> {
-  nodes |> filter(n => match n.parent { Present { value: _ } => true  Absent => false })
 }
 
 fn walks_to_root(id: String, index: Map<String, RoadmapNode>, fuel: Int) -> Bool {
@@ -94,23 +75,7 @@ test fn planted_lineage_controls_discriminate() -> Bool {
     && !walks_to_root(id: "p-dangling", index: index, fuel: fuel)
 }
 
-test fn every_member_of_target_is_a_declared_node() -> Bool {
-  let ids = declared_node_ids()
-  count(member_of_targets()) > 0
-    && all(member_of_targets(), t => any(ids, i => i == t))
-}
-
-test fn every_node_that_states_a_parent_reaches_the_one_admitted_root() -> Bool {
-  let nodes = declared_roadmap_nodes()
-  let index = lineage_index(nodes: nodes)
-  let fuel = count(nodes) + 1
-  let stated = stated_parent_nodes(nodes: nodes)
-  lineage_root_ids(nodes: nodes) == ["gunbc-project-root"]
-    && count(stated) > 0
-    && all(stated, n => steps_to_root(id: n.node as String, index: index, fuel: fuel))
-}
-
-fn steps_to_root(id: String, index: Map<String, RoadmapNode>, fuel: Int) -> Bool {
-  let walked = lineage_walk_steps(index: index, acc: LineageStep { current: id, ids: [id], state: 0, stop_at: "" }, fuel: fuel)
-  walked.state == 1 && match walked.ids.last() { Present { value: top } => top == "gunbc-project-root"  Absent => false }
+test fn a_dependency_is_not_a_parent_so_no_declared_node_is_a_member_of_another() -> Bool {
+  count(declared_roadmap_edges()) > 0
+    && count(roadmap_memberships()) == 0
 }
