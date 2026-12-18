@@ -1,15 +1,17 @@
 module gunbc.planning.piece.v2_inferred_tree_completeness
 
-import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.v2_translate_underived_refusal { v2_translate_underived_refusal }
+
+data inferred_tree_all_derived_module: NewModule = new_module(path: "v2.test.claim.inferred_tree_all_derived")
 
 data v2_inferred_tree_completeness: Piece = Piece {
   id: pid(s: "v2-inferred-tree-completeness"),
   identity: minted(s: "rn_33MD6AG25ANERCNTXHLLCWSRAA"),
   owner: CompilerGuaranteeOwner,
   name: "A node with no derived facts cannot inhabit the inferred carrier",
-  produces: [creates(module_path: "v2.test.claim.inferred_tree_all_derived")],
+  produces: [creates(module_path: inferred_tree_all_derived_module)],
   delivers: [],
   needs: [v2_translate_underived_refusal.id],
-  checks: [owed_tests(module_path: "v2.test.claim.inferred_tree_all_derived")],
+  checks: [owed_tests(module_path: inferred_tree_all_derived_module)],
 }

@@ -1,18 +1,20 @@
 module gunbc.planning.piece.compiler_declaration_floor
 
-import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, seed_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.ladder_claims_carrier { ladder_claims_carrier }
+
+data compiler_declaration_floor_witness_module: NewModule = new_module(path: "test.claim.compiler_declaration_floor_witness")
 
 data compiler_declaration_floor: Piece = Piece {
   id: pid(s: "compiler-declaration-floor"),
   identity: minted(s: "rn_6NCVX2QTBZ0KWR9DPMHJLG5837"),
   owner: CompilerGuaranteeOwner,
   name: "Five planted declaration defects each refuse with their own located diagnostic",
-  produces: [creates(module_path: "test.claim.compiler_declaration_floor_witness")],
+  produces: [creates(module_path: compiler_declaration_floor_witness_module)],
   delivers: [],
   needs: [ladder_claims_carrier.id],
   checks: [
-    owed_tests(module_path: "test.claim.compiler_declaration_floor_witness"),
+    owed_tests(module_path: compiler_declaration_floor_witness_module),
     seed_tests(module_path: "test.claim.duplicate_definition_binding_probe", anchor: "duplicate_definition_in_one_module_is_refused"),
     seed_tests(module_path: "test.claim.bare_name_ambiguity_wall_witness", anchor: "bare_value_read_of_an_ambiguous_name_refuses"),
   ],
