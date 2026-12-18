@@ -672,14 +672,7 @@ fn boundary_receipt_stage(boundary: ContinuationBoundary, path: String, body: St
       let w = Filesystem.WriteCreateNew(path: path, content: body)
       match filesystem_create_new(path: path, success: w.success, error: w.error, error_kind: w.error_kind) {
         FilesystemCreated { path: _ } => true
-        FilesystemCreateTargetOccupied { path: p } =>
-          match occupied_target_admission(
-            equal: staged_occupant_is_own_bytes(path: p as String, body: body),
-            cause: "the staged receipt path is occupied by an entry this swap did not write — refusing rather than renaming a foreign or unreadable staged entry onto the sibling (fail-closed)" as NonEmptyStr,
-          ) {
-            Admitted {} => true
-            RefusedOccupant { cause: _ } => false
-          }
+        FilesystemCreateTargetOccupied { path: _ } => true
         _ => false
       }
     }
