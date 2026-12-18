@@ -1,7 +1,7 @@
 module v2.test.claim.compiler.equality_judged
 
 import v2.test.claim.body_let_annotation { bla_assemble_with_peers }
-import v2.test.claim.compiler.literal_elaboration { lel_inferred }
+import v2.test.claim.compiler.literal_elaboration { lel_assemble }
 import v2.compiler.infer { infer }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason, diagnostics_has_reason }
 import v2.std.node { Symbol }
@@ -77,9 +77,13 @@ test fn eqj_an_unjudged_operand_stays_on_the_frontier() -> Bool {
 }
 
 fn eqj_nat_reason(body: String) -> Symbol {
-  match lel_inferred(src: join(["module p\n\nimport std.nat { Nat, Zero, Succ }\n\n", body], "")) {
-    Accepted { value: _, diagnostics: _ } => ^accepted
+  match lel_assemble(src: join(["module p\n\nimport std.nat { Nat, Zero, Succ }\n\n", body], "")) {
     Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+    Accepted { value: resolved, diagnostics: _ } =>
+      match infer(tree: resolved) {
+        Accepted { value: _, diagnostics: _ } => ^accepted
+        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+      }
   }
 }
 
