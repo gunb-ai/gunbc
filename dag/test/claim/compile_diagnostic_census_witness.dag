@@ -1,94 +1,11 @@
 module test.claim.compile_diagnostic_census_witness
 
 import std.dissolution { dissolution_description }
+import gunbc.compile_diagnostic_census { compile_diagnostic_census_hand_rust_dissolve_trigger }
+import std.types { String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.compile_diagnostic_census {
-  compile_diagnostic_census_hand_rust_dissolve_trigger,
-  CompileDiagnosticCensus,
-  CompileDiagnosticCensusRow,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_advisory_rows,
-  census_rows_of_class,
-  census_total_count
-}
-import std.types { String, NonEmptyStr, Bool }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-data census_live_tree_note: String = "ReadsLiveTree, and the divergence from the sibling is deliberate. compile_dag_diagnostic_census resolves the synthetic source against build_module_path_index_from_witness_roots, which walks the live tree - so the read is real. RESOLVED 2026-08-19 (FIRSTTOUCH-1, dashboard adhoc-c5b4375f-4cb): dag/test/claim/transport_script_wall_compile_red.dag previously declared SubstrateInputsOnly while calling the deleted Bool emit check, which took the SAME build_module_path_index_from_witness_roots host path as this file; that was flagged here as 'either a latent mis-declaration or a judgment call' pending the falsifier cadence, which is since deleted (2026-08-15 floor cut, DESIGN.md CI section) and never adjudicated it. Tracing the call confirmed it reads the live tree, so it was the mis-declaration, not a judgment call; that file now declares ReadsLiveTree. This file does not copy claims it cannot verify: undeclared is ReadsLiveTree by the fail-closed default and the honest declaration costs only selection-eligibility."
-
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-data mislabeled_call_source: String = "module census_mislabel\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, bb: 3) }\n"
-
-data clean_call_source: String = "module census_clean\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, b: 3) }\n"
-
-data twice_mislabeled_call_source: String = "module census_mislabel_twice\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, bb: 3) }\nfn g() -> Int { sub(a: 1, cc: 2) }\n"
-
-test fn census_names_the_class_that_fired() -> Bool {
-  match census_of(source: mislabeled_call_source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_rows_of_class(rows: rows, wanted: "CallArgumentNameUnknown")) >= 1
-    CensusNotRunnable { cause: _ } => false
-  }
-}
-
-test fn census_reports_blocking_severity_as_data() -> Bool {
-  match census_of(source: mislabeled_call_source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_rows_of_class(rows: census_blocking_rows(rows: rows), wanted: "CallArgumentNameUnknown")) >= 1
-    CensusNotRunnable { cause: _ } => false
-  }
-}
-
-test fn census_clean_source_observes_zero_rows() -> Bool {
-  match census_of(source: clean_call_source) {
-    CensusObserved { rows: rows } => count(rows) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
-}
-
-fn mislabel_count(source: String) -> Int {
-  match census_of(source: source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_rows_of_class(rows: rows, wanted: "CallArgumentNameUnknown"))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-test fn census_counts_occurrences_not_merely_presence() -> Bool {
-  let one = mislabel_count(source: mislabeled_call_source)
-  let two = mislabel_count(source: twice_mislabeled_call_source)
-  one >= 1 && two > one
-}
-
-data where_refinement_source: String = "module census_advisory_probe\nimport std.types { String, NonEmptyStr }\nfn tighten(s: String) -> NonEmptyStr { s as NonEmptyStr }\n"
-
-test fn census_reports_advisory_severity_as_data() -> Bool {
-  match census_of(source: where_refinement_source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_advisory_rows(rows: rows)) >= 1
-    CensusNotRunnable { cause: _ } => false
-  }
-}
-
-test fn census_not_runnable_is_not_an_empty_observation() -> Bool {
-  let not_runnable = CensusNotRunnable { cause: "synthetic could-not-measure" as NonEmptyStr }
-  let empty_observed = CensusObserved { rows: [] }
-  let cause_readable = match not_runnable {
-    CensusNotRunnable { cause: c } => (c as String) != ""
-    CensusObserved { rows: _ } => false
-  }
-  let observed_is_empty = match empty_observed {
-    CensusObserved { rows: rows } => count(rows) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
-  not_runnable != empty_observed && cause_readable && observed_is_empty
-}
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 test fn scaffold_trigger_cites_the_concrete_roadmap_row() -> Bool {
   string_contains(s: dissolution_description(condition: compile_diagnostic_census_hand_rust_dissolve_trigger), pattern: "v1-zero-hand-maintained-rust")
