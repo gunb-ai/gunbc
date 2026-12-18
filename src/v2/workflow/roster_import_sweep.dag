@@ -4763,10 +4763,9 @@ fn roster_tag_ctx_bare_name(node: Node, spans: SpanIndex) -> Optional<String> {
     Present { value: nr } =>
       let atoms = roster_tag_ctx_atoms(node: node, spans: spans)
       let count = fold_list(xs: atoms, empty: 0, cons: fn(n, _p) { n + 1 })
-      match atoms {
-        Cons { head: p, tail: _ } => if count == 1 && p.at == nr.start { Present { value: p.lex } } else { Absent }
-        _ => Absent
-      }
+      fold_list(xs: atoms, empty: Absent, cons: fn(_acc, p) {
+        if count == 1 && p.at == nr.start { Present { value: p.lex } } else { Absent }
+      })
   }
 }
 
@@ -5244,8 +5243,16 @@ fn roster_qualified_ref_sweep_report() -> String {
 }
 
 fn roster_qualified_ref_sweep_controls_wire() -> String {
-  let report = roster_qualify_controls_wire() + roster_qualified_ref_sweep_report()
-  if report == "" { "ok" } else { report }
+  let qualify_bytes = match roster_qualify_controls_wire() {
+    CliWirePrintable { bytes: b, exit: _ } => b
+    _ => "CONTROL-FAIL qualify-wire-shape\n"
+  }
+  let fails = roster_qualified_ref_sweep_report()
+  if string_contains(s: qualify_bytes, pattern: "roster-import-sweep qualify controls held") {
+    if fails == "" { "ok" } else { "CONTROL-FAIL qualified-ref-sweep: " + fails }
+  } else {
+    "CONTROL-FAIL qualify-wire: " + qualify_bytes
+  }
 }
 
 fn roster_qualify_outcome_rows(rows: List<RosterHeadRow>, text: String, sides: List<RosterHomeSide>, prepared: PreparedGrammar, lex: PreparedLexRules) -> RosterOutcome {
