@@ -2506,7 +2506,18 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
         ),
     };
     let _ = interpreted_serve_reader_frame_exit(&ctx, "after-judgment", &corpus);
+    // THE REPORT FRAME BORROWS THE PROVIDER, IT DOES NOT TAKE IT. The reader's report fold is
+    // entered ONCE, and every step of it is entered with arguments no earlier step used -- its own
+    // index, its own note list, its own arm -- so an entry it admits can never be served: the
+    // memo's own test for serving is "have I seen these arguments", and on this fold it never has.
+    // Retention with no possible consumer is not a share, so this frame runs with the eval-frame
+    // provider off through the modelled realisation switch (v1_interpreter.rs
+    // set_eval_call_memo_enabled: "Values are identical either way"), and restores what it found
+    // instead of forcing the provider on for a suite that had pinned it off.
+    let memo_was_enabled = crate::v1_interpreter::eval_call_memo_enabled(&ctx);
+    crate::v1_interpreter::set_eval_call_memo_enabled(&ctx, false);
     let report = interpreted_serve_accepted_report(&ctx, report_name, kind, &corpus);
+    crate::v1_interpreter::set_eval_call_memo_enabled(&ctx, memo_was_enabled);
     let report_note = if report.is_empty() {
         String::new()
     } else {
@@ -3043,7 +3054,18 @@ fn run_interpreted_serve_parity_witness(
     // something must show what it accepted, or a green canned arm would be indistinguishable from one that
     // silently ignored a status difference.
     let _ = interpreted_serve_reader_frame_exit(&ctx, "after-judgment", &corpus);
+    // THE REPORT FRAME BORROWS THE PROVIDER, IT DOES NOT TAKE IT. The reader's report fold is
+    // entered ONCE, and every step of it is entered with arguments no earlier step used -- its own
+    // index, its own note list, its own arm -- so an entry it admits can never be served: the
+    // memo's own test for serving is "have I seen these arguments", and on this fold it never has.
+    // Retention with no possible consumer is not a share, so this frame runs with the eval-frame
+    // provider off through the modelled realisation switch (v1_interpreter.rs
+    // set_eval_call_memo_enabled: "Values are identical either way"), and restores what it found
+    // instead of forcing the provider on for a suite that had pinned it off.
+    let memo_was_enabled = crate::v1_interpreter::eval_call_memo_enabled(&ctx);
+    crate::v1_interpreter::set_eval_call_memo_enabled(&ctx, false);
     let report = interpreted_serve_accepted_report(&ctx, report_name, kind, &corpus);
+    crate::v1_interpreter::set_eval_call_memo_enabled(&ctx, memo_was_enabled);
     let report_note = if report.is_empty() {
         String::new()
     } else {

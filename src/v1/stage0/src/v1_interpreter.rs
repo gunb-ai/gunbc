@@ -7055,6 +7055,13 @@ pub fn set_eval_call_memo_enabled(ctx: &InterpContext, enabled: bool) {
     ctx.eval_call_memo.borrow_mut().enabled = enabled;
 }
 
+/// The switch's own state, readable. A frame that borrows the provider for the duration of ONE call
+/// must put back what it found: forcing the provider on afterwards would silently undo a suite that
+/// had pinned it off on purpose, which is the whole reason the switch exists.
+pub fn eval_call_memo_enabled(ctx: &InterpContext) -> bool {
+    ctx.eval_call_memo.borrow().enabled
+}
+
 /// Frame exit for the eval-call memo: eviction scope is the WITNESS frame, not the ctx. Batch
 /// surfaces (claim_executor, the claim route) share one ctx across an entry's witnesses for the
 /// resolve-side ReferenceTier share, but the memo stores full argument+result VALUES, so
