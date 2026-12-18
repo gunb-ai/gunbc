@@ -1555,13 +1555,26 @@ fn alias_rhs_container_arg(arg: Node, source_indices: Map<String, NewlineIndex>)
 }
 
 
+fn bare_leaf_binds_same_declaration(leaf: String, d: DeclarationRef, env: TypeEnv) -> Bool {
+  match lookup_type_by_name(env: env, name: leaf) {
+    Present { value: bound } =>
+      match declaration_ref_of_declaration_node(decl: bound, source_indices: env.source_indices, env: env) {
+        Present { value: b } => declaration_ref_eq(a: b, b: d)
+        Absent => false
+      }
+    Absent => true
+  }
+}
+
 fn rust_qualified_type_reference_spelling(n: Node, rendered: String, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
   let authored = authored_name_at(source_indices: source_indices, node: n)
   let leaf = qualified_last_segment(name: authored)
-  if rendered != leaf {
+  let authored_qualified = leaf != authored
+  let renders_authored_path = authored_qualified && rendered == authored
+  if !renders_authored_path && rendered != leaf {
     rendered
   } else {
-    let owner = if leaf != authored {
+    let owner = if authored_qualified {
       type_reference_declaration_ref(n: n, source_indices: source_indices, env: env)
     } else {
       match map_get(env.symbol_index.global_bare, leaf) {
@@ -1573,7 +1586,15 @@ fn rust_qualified_type_reference_spelling(n: Node, rendered: String, source_indi
       Present { value: d } =>
         match d.field {
           WholeDeclaration =>
-            if (d.module_path as String) == env.module_path || (d.decl_name as String) != leaf { rendered } else { concat("crate::", module_to_filename(name: d.module_path as String), "::", leaf) }
+            if (d.decl_name as String) != leaf {
+              rendered
+            } else if (d.module_path as String) == env.module_path {
+              leaf
+            } else if authored_qualified {
+              if bare_leaf_binds_same_declaration(leaf: leaf, d: d, env: env) { leaf } else { concat("crate::", module_to_filename(name: d.module_path as String), "::", leaf) }
+            } else {
+              concat("crate::", module_to_filename(name: d.module_path as String), "::", leaf)
+            }
           _ => rendered
         }
       Absent => rendered
@@ -4539,6 +4560,44 @@ fn canonical_string_set(items: List<String>) -> List<String> {
   sorted_map_keys(presence)
 }
 
+fn resolved_reference_type_nodes(item: Node, source_indices: Map<String, NewlineIndex>) -> List<Node> {
+  if item.module_item_kind == ModuleItemFunction {
+    concat(
+      function_value_params(params: item.params) |> flat_map(p => signature_type_reference_nodes(n: param_node_type_expr(n: p), source_indices: source_indices)),
+      signature_type_reference_nodes(n: resolved_type(n: item), source_indices: source_indices)
+    )
+  } else if item.module_item_kind == ModuleItemData {
+    item.children |> flat_map(child => signature_type_reference_nodes(n: field_node_type_expr(n: child), source_indices: source_indices))
+  } else {
+    []
+  }
+}
+
+fn resolved_reference_provider_bindings(items: List<Node>, env: TypeEnv, registry: Map<String, ItemInfo>, this_module_name: String, already: Map<String, Bool>, emitted_source_token_set: Map<String, Bool>) -> List<ReferenceDerivedProviderBinding> {
+  let type_nodes = items |> flat_map(item => resolved_reference_type_nodes(item: item, source_indices: env.source_indices))
+  let local_name_seed: Map<String, Bool> = empty_map()
+  let local_names = items |> fold(init: local_name_seed, f: (acc, item) => map_insert(acc, authored_name_at(source_indices: env.source_indices, node: item), true))
+  type_nodes |> flat_map(t =>
+    match type_reference_declaration_ref(n: t, source_indices: env.source_indices, env: env) {
+      Present { value: d } =>
+        match d.field {
+          WholeDeclaration =>
+            let provider_module = d.module_path as String
+            let decl_name = d.decl_name as String
+            if provider_module == "" || decl_name == "" || provider_module == this_module_name {
+              []
+            } else if !emit_map_has(m: emitted_source_token_set, key: decl_name) || reference_is_host_realized_builtin(name: decl_name) || emit_map_has(m: already, key: decl_name) || emit_map_has(m: local_names, key: decl_name) || module_owns_declared_item(leaf: decl_name, module_name: this_module_name, registry: registry) || !bare_leaf_binds_same_declaration(leaf: decl_name, d: d, env: env) {
+              []
+            } else {
+              [ReferenceDerivedProviderBinding { name: decl_name, provider_module: provider_module }]
+            }
+          _ => []
+        }
+      Absent => []
+    }
+  )
+}
+
 fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: List<ItemTypeSurfaceRow>, unlisted_type_names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, local_type_names: List<String>, already_imported_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, shared_types: v1.compiler.infer_emit_info.SharedTypes, emitted_source: String, applied_type_argument_names: List<String>) -> ReferenceDerivedUseLinePlan {
   {
     let value_names = unique_strings(items: items |> flat_map(item => collect_value_ref_names(n: item, source_indices: source_indices, type_summaries: emit_info.type_summaries, variant_to_enum: emit_info.variant_to_enum)))
@@ -4587,8 +4646,14 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
         _ => []
       }
     )
+    let plan_identity_env = match map_get(module_index.by_name, this_module_name) {
+      Present { value: tm } => tm.type_env
+      Absent => emit_info.fn_type_env
+    }
+    let identity_bindings = resolved_reference_provider_bindings(items: items, env: plan_identity_env, registry: registry, this_module_name: this_module_name, already: already, emitted_source_token_set: emitted_source_token_set)
+    let resolved_all = concat(resolved, identity_bindings)
     let grouped_seed: Map<String, List<String>> = empty_map()
-    let grouped = resolved |> fold(init: grouped_seed, f: (acc, b) =>
+    let grouped = resolved_all |> fold(init: grouped_seed, f: (acc, b) =>
       if b.provider_module == "" { acc } else {
         let existing = match map_get(acc, b.provider_module) { Present { value: v } => v  Absent => [] }
         map_insert(acc, b.provider_module, concat(existing, [b.name]))
@@ -4833,8 +4898,6 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
     source_indices: scope.type_env.source_indices,
     data_items: data_items
   )
-  let prelude_imported_names = module_imports(n: m)
-    |> flat_map(imp => import_specific_names_at(n: imp, source_indices: scope.type_env.source_indices))
   let local_type_names = concat(
     typed_module.items
       |> filter(item =>
@@ -4869,13 +4932,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
     |> map(item => emit_typed_item(item: item, module_name: authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire_contract_item: wire_contract_item, data_items: scoped_data_items, module_items: wire_context_items, imports: wire_context_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, svc_module_map: svc_module_map))
   let items_str = item_fragments |> join(separator: "\n\n")
   let prelude = emit_prelude(module_name: this_module_name)
-  let rendered_imports = emit_imports(imports: module_imports(n: m), emit_info: emit_info, registry: registry, local_names: local_type_names, export_sets: export_sets, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index, supplement_items: typed_module.items, module_env: Present { value: scope.type_env }, from_module: rust_module_emit_filename(module_name: this_module_name), applied_type_argument_names: applied_type_argument_names)
-  let imports_str = rendered_imports.text
-  let dag_import_lines = if imports_str == "" { [] } else { imports_str |> split(delimiter: "\n") }
-  let already_imported_names = concat(
-    prelude_imported_names,
-    concat(dag_import_lines, prelude |> split(delimiter: "\n")) |> flat_map(l => imported_names_in_use_line(line: l))
-  )
+  let already_imported_names = prelude |> split(delimiter: "\n") |> flat_map(l => imported_names_in_use_line(line: l))
   let reference_plan = reference_derived_use_line_plan(
       items: typed_module.items,
       item_type_surface_rows: item_type_surface_rows,
@@ -4894,7 +4951,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
       applied_type_argument_names: applied_type_argument_names
     )
   let reference_use_lines = reference_plan.lines
-  let merged_import_lines = dedupe_rust_import_lines(lines: concat(dag_import_lines, reference_use_lines))
+  let merged_import_lines = dedupe_rust_import_lines(lines: reference_use_lines)
   let merged_imports = merged_import_lines |> join(separator: "\n")
   let imports_section = if merged_imports == "" { "" } else { concat("\n", merged_imports) }
   let this_mod_filename = module_to_filename(name: authored_name(env: scope.type_env, node: m))
@@ -4957,7 +5014,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
       declared_import_edges(from: this_mod_endpoint, imports: module_imports(n: m), source_indices: scope.type_env.source_indices, module_index: module_index),
       if typed_module.items |> any(item => item.module_item_kind == ModuleItemService) { [service_runtime_surface_edge(from: this_mod_endpoint)] } else { [] },
       rust_use_line_edges_surviving(
-        edges: concat(rendered_imports.edges, reference_plan.edges, rust_use_line_edges(from: this_mod_endpoint, lines: uncovered_svc_use_lines)),
+        edges: concat(reference_plan.edges, rust_use_line_edges(from: this_mod_endpoint, lines: uncovered_svc_use_lines)),
         final_lines: concat(merged_import_lines, uncovered_svc_imports)
       )
     ),
@@ -6429,71 +6486,6 @@ fn dedupe_rust_import_lines(lines: List<String>) -> List<String> {
       && rust_pub_use_braced_equal_prior_covered(line: line, lines: exact) == false
   )
   strip_repeated_use_symbols(lines: covered)
-}
-
-type RenderedUseLines {
-  text: String
-  edges: List<EmittedEdge>
-}
-
-fn emit_imports(imports: List<Node>, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, local_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, supplement_items: List<Node>, module_env: TypeEnv?, from_module: String, applied_type_argument_names: List<String>) -> RenderedUseLines {
-  if imports |> count == 0 {
-    RenderedUseLines { text: "", edges: [] }
-  } else {
-    let import_modules = unique_strings(items: imports |> map(imp => authored_name_at(source_indices: source_indices, node: imp)))
-    let import_blocks = import_modules |> map(import_module =>
-      let mod_imports = imports |> filter(imp => authored_name_at(source_indices: source_indices, node: imp) == import_module)
-      let mod_name = module_to_filename(name: import_module)
-      let mod_has_wildcard = mod_imports |> any(imp => import_is_all(n: imp))
-      let block = if mod_has_wildcard {
-        let wildcard_line = concat("use crate::", mod_name, "::*;")
-        let reexport_surface = wildcard_reexport_surface_names(import_module: import_module, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
-        let merged_specific = unique_strings(items: concat(
-          mod_imports
-            |> filter(imp => import_is_all(n: imp) == false)
-            |> flat_map(imp => import_specific_names_at(n: imp, source_indices: source_indices)),
-          reexport_surface
-        ))
-        let specific_lines = emit_specific_import_use_lines(
-          import_module: import_module,
-          mod_name: mod_name,
-          filtered_names: merged_specific,
-          type_position_names: applied_type_argument_names,
-          emit_info: emit_info,
-          registry: registry,
-          local_names: local_names,
-          export_sets: export_sets,
-          typed_modules: typed_modules,
-          source_indices: source_indices,
-        module_index: module_index,
-        module_env: module_env)
-        concat([RustUseLine { target_module: mod_name, text: wildcard_line }], specific_lines)
-      } else {
-        let specific_names = mod_imports |> flat_map(imp => import_specific_names_at(n: imp, source_indices: source_indices))
-        let synth_for_module = module_data_field_struct_import_names(items: supplement_items, type_summaries: emit_info.type_summaries, import_module: import_module, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
-        let merged_specific = unique_strings(items: concat(specific_names, synth_for_module))
-        emit_specific_import_use_lines(
-          import_module: import_module,
-          mod_name: mod_name,
-          filtered_names: merged_specific,
-          type_position_names: applied_type_argument_names,
-          emit_info: emit_info,
-          registry: registry,
-          local_names: local_names,
-          export_sets: export_sets,
-          typed_modules: typed_modules,
-          source_indices: source_indices,
-        module_index: module_index,
-        module_env: module_env)
-      }
-      block
-    )
-    let import_lines = import_blocks |> flat_map(block => rust_use_lines_text(lines: block) |> split(delimiter: "\n"))
-    RenderedUseLines {
-      text: dedupe_rust_import_lines(lines: import_lines) |> join(separator: "\n"),
-      edges: rust_use_line_edges(from: from_module, lines: import_blocks |> flat_map(block => block))
-    }
-  }
 }
 
 data data_field_struct_import_provider_note: String = "gunbc.design_argument::single_authority single authority for 'which module PROVIDES this field-struct name'. This synth exists because an ANONYMOUS record literal takes its type from the FIELD it initializes (an unnamed record literal on the `io` field), so the constructed type name appears NOWHERE in the source text and can therefore never sit in an authored import list — emit_imports, which derives use-lines only from import lists, has no candidate to work from and the emitted Rust refuses (E0422 `cannot find struct ... in this scope`).
