@@ -173,7 +173,7 @@ fn retired_entry_span(entries: List<ImportListEntry>, at: Int, path: String, ret
 fn merged_deletions(spans: List<SourceEdit>) -> List<SourceEdit> {
   fold(spans |> sort_by(e => e.start), init: [], f: (acc, e) =>
     if count(acc) > 0 && e.start <= last_deletion(acc).end {
-      list_push(acc |> take(count(acc) - 1), SourceEdit { start: last_deletion(acc).start, end: max_int(a: last_deletion(acc).end, b: e.end), replacement: "" })
+      list_push(acc |> take(count(acc) - 1), SourceEdit { start: last_deletion(acc).start, end: std.realization_width.int_max(a: last_deletion(acc).end, b: e.end), replacement: "" })
     } else { list_push(acc, e) })
 }
 
@@ -182,10 +182,6 @@ fn last_deletion(spans: List<SourceEdit>) -> SourceEdit {
     Present { value: e } => e
     Absent => SourceEdit { start: 0, end: 0, replacement: "" }
   }
-}
-
-fn max_int(a: Int, b: Int) -> Int {
-  if a > b { a } else { b }
 }
 
 fn import_list_edits(scan: ImportListScan, rbrace_end: Int, newline_after: Bool, retirements: List<ImportMemberRetirement>) -> List<SourceEdit> {

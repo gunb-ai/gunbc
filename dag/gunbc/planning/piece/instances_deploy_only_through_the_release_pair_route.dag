@@ -1,6 +1,6 @@
 module gunbc.planning.piece.instances_deploy_only_through_the_release_pair_route
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests }
 import gunbc.planning.piece.lab_source_artifact_and_acceptance_explicit { lab_source_artifact_and_acceptance_explicit }
 import gunbc.planning.piece.factory_attempt_execution_on_fabric_lease { factory_attempt_execution_on_fabric_lease }
 import gunbc.planning.piece.host_accounts_are_trust_boundaries { host_accounts_are_trust_boundaries }
@@ -8,8 +8,11 @@ import gunbc.planning.piece.convergence_failure_disposition_is_policy { converge
 
 data instances_deploy_only_through_the_release_pair_route: Piece = Piece {
   id: pid(s: "instances-deploy-only-through-the-release-pair-route"),
+  identity: minted(s: "rn_LF7WE44ZRT22K7WSU80IVZXMOS"),
+  owner: FleetOwner,
   name: "Every instance deploys only through the release-pair delivery route",
   produces: [creates(module_path: "test.claim.live_deploy.release_pair_route_only_witness")],
+  delivers: [],
   needs: [lab_source_artifact_and_acceptance_explicit.id, factory_attempt_execution_on_fabric_lease.id, host_accounts_are_trust_boundaries.id, convergence_failure_disposition_is_policy.id],
   checks: [
     owed_tests(module_path: "test.claim.live_deploy.release_pair_route_only_witness"),

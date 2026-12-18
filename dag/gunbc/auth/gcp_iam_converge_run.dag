@@ -20,7 +20,7 @@ import gunbc.auth.access_token_source { ensure_access_token, WorkloadIdentityTok
 import gunbc.auth.approval_gate {
   approval_refusal_text, ApprovalGate, GateAdmitted, GateRefused, approval_gate_from_poll,
   approval_instant_now, approval_expires_at, approval_poll_ticks, PollObservedAt, PollBudgetExhausted, PollClockUnreadable,
-  approval_file_stored_request, ApprovalFiled, ApprovalFilingRefused,
+  approval_file_stored_request, ApprovalFiled, ApprovalFilingRefused, approval_submit_timeout,
   approval_standing_read, StandingReadAt, StandingClockUnreadable, approval_request_window,
   approval_poll_tick_budget, approval_poll_step_timeout_minutes,
   approval_poll_overrun_ticks, approval_poll_no_post_decision_work,
@@ -50,8 +50,6 @@ fn gcp_iam_converge_poll_ticks() -> Int {
     overrun_ticks: approval_poll_overrun_ticks
   )
 }
-
-data gcp_iam_converge_submit_timeout: Second = second(count: 30)
 
 fn gcp_iam_converge_step_timeout_minutes() -> Int {
   nat_to_int(n: minute_count(m: approval_poll_step_timeout_minutes(
@@ -109,7 +107,7 @@ fn request_and_wait_as<Subject>(request: AuthorizationRequest<Subject>, label: S
     Present { value: issued } => {
       let expires = approval_expires_at(issued: issued, window: gcp_iam_converge_file_window())
       let stored = stored_request_from_authorization(request: request, issued_at: issued, expires_at: expires)
-      match approval_file_stored_request(stored: stored, body_file_name: body_file_name, submit_timeout: gcp_iam_converge_submit_timeout) {
+      match approval_file_stored_request(stored: stored, body_file_name: body_file_name, submit_timeout: approval_submit_timeout) {
         ApprovalFilingRefused { reason: r } => exit_failure(reason: join([label, ": filing refused: ", r], ""))
         ApprovalFiled =>
           match approval_poll_ticks(remaining: gcp_iam_converge_poll_ticks(), cadence: gcp_iam_converge_poll_cadence, escalation_id: request.escalation_id, expires_at: expires) {

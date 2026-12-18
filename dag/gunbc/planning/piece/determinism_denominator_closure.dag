@@ -1,12 +1,15 @@
 module gunbc.planning.piece.determinism_denominator_closure
 
-import gunbc.planning.piece { Piece, pid, creates, seed_tests, native_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, seed_tests, native_tests, owed_tests }
 import gunbc.planning.piece.primitive_identity_join { primitive_identity_join }
 
 data determinism_denominator_closure: Piece = Piece {
   id: pid(s: "determinism-denominator-closure"),
+  identity: minted(s: "rn_DETERMINISM_DENOMINATOR_CLOSURE"),
+  owner: CompilerGuaranteeOwner,
   name: "Every primitive carries exactly one traversal-order classification",
   produces: [creates(module_path: "v2.test.claim.determinism_denominator_closure")],
+  delivers: [],
   needs: [primitive_identity_join.id],
   checks: [
     owed_tests(module_path: "v2.test.claim.determinism_denominator_closure"),

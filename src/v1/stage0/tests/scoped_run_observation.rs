@@ -135,3 +135,28 @@ fn unparseable_outside_closure_leaves_gunbc_run_exit_unchanged() {
     );
     assert_eq!(without.stdout, with.stdout);
 }
+
+#[test]
+fn a_run_whose_entry_does_not_resolve_still_reports_its_pre_entry_receipt() {
+    let root = repo_root().join("target").join(format!(
+        "gunbc-scoped-run-unresolved-{}-{}",
+        std::process::id(),
+        FIXTURE_ID.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&root).expect("create fixture root");
+    let entry = root.join("unresolved.dag");
+    std::fs::write(
+        &entry,
+        "module test.fixtures.unresolved_run\nfn main() -> Int { zz_nothing_binds_this() }\n",
+    )
+    .expect("write fixture");
+    let output = run_function(&root, Some(&entry), "main");
+    std::fs::remove_dir_all(root).unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("[pre-entry] phase=closure_load "),
+        "{stderr}"
+    );
+    assert!(stderr.contains(" closure_files=refused "), "{stderr}");
+}
