@@ -40,6 +40,12 @@ data one_entry_claim_label: String =
 data one_entry_other_claim_label: String =
   "//test/claim/run_and_test_one_entry_fixture:one_entry_probe_doubles_consistently_holds"
 
+data run_not_process_exit_marker: String = "not `ProcessExit`"
+
+data probe_doubled_function: String = "one_entry_probe_doubled"
+
+data probe_doubled_expected: String = "5168"
+
 data claim_held_marker: String = " HELD outcome="
 
 data claim_did_not_hold_marker: String = "DID-NOT-HOLD"
@@ -51,6 +57,13 @@ fn seed_bin_path() -> FilePath {
     cargo_default_release_dir(build_root: git.Inspect.Toplevel().path as String),
     "/gunbc"
   ) as FilePath
+}
+
+fn value_bearing_refusal_marker(expected: String) -> String {
+  concat(
+    concat(concat("returned `", expected), "`, "),
+    run_not_process_exit_marker
+  )
 }
 
 fn count_lines_containing(text: String, marker: String) -> Int {
@@ -93,12 +106,58 @@ test fn both_verbs_evaluate_the_named_function_to_the_same_value() -> Bool {
   )
   run_side.exit_code == 2 &&
     claim_side.exit_code == 0 &&
-    (string_contains(s: run_side.stderr, pattern: "returned `Int`, not `ProcessExit`") &&
-      string_contains(s: run_side.stderr, pattern: one_entry_probe_expected)) &&
+    (string_contains(s: run_side.stderr, pattern: run_not_process_exit_marker) &&
+      string_contains(s: run_side.stderr, pattern: value_bearing_refusal_marker(expected: one_entry_probe_expected)) &&
+      string_contains(s: run_side.stderr, pattern: one_entry_probe_function)) &&
     string_contains(s: claim_side.stdout, pattern: one_entry_claim_label) &&
     count_lines_containing(text: claim_side.stdout, marker: claim_held_marker) == 1 &&
     count_lines_containing(text: claim_side.stdout, marker: claim_did_not_hold_marker) == 0 &&
     count_lines_containing(text: claim_side.stdout, marker: claim_unobserved_marker) == 0
+}
+
+test fn the_run_verb_serves_the_named_function_it_was_given_and_not_a_fixed_answer() -> Bool {
+  let root = git.Inspect.Toplevel().path
+  let bin = seed_bin_path()
+  let doubled_side = gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: bin,
+    args: [
+      "run",
+      "--entry", one_entry_fixture_entry,
+      "--function", probe_doubled_function,
+      "--source-root", "dag",
+      "--source-root", "src/v2"
+    ],
+    stderr_capture: Complete
+  )
+  let probe_side = gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: bin,
+    args: [
+      "run",
+      "--entry", one_entry_fixture_entry,
+      "--function", one_entry_probe_function,
+      "--source-root", "dag",
+      "--source-root", "src/v2"
+    ],
+    stderr_capture: Complete
+  )
+  doubled_side.exit_code == 2 &&
+    probe_side.exit_code == 2 &&
+    string_contains(
+      s: doubled_side.stderr,
+      pattern: value_bearing_refusal_marker(expected: probe_doubled_expected)
+    ) &&
+    !string_contains(
+      s: doubled_side.stderr,
+      pattern: value_bearing_refusal_marker(expected: one_entry_probe_expected)
+    ) &&
+    string_contains(
+      s: probe_side.stderr,
+      pattern: value_bearing_refusal_marker(expected: one_entry_probe_expected)
+    ) &&
+    string_contains(s: doubled_side.stderr, pattern: probe_doubled_function) &&
+    string_contains(s: probe_side.stderr, pattern: one_entry_probe_function)
 }
 
 test fn the_entry_grain_route_holds_every_named_function_of_the_fixture() -> Bool {
