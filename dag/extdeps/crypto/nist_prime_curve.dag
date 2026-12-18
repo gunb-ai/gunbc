@@ -1,10 +1,12 @@
 module extdeps.crypto.nist_prime_curve
 
 import std.types { Int, List, Bool }
+import std.integer { nat_to_int }
+import std.measure { BitWidth, bit_width_count, bits_per_byte }
 import std.bignat {
   bignat_below, bignat_nonzero_below,
   BigNat, MontgomeryModulus, bignat_from_octets, bignat_compare, bignat_is_zero, bignat_bits, bignat_zero_limbs, bignat_one,
-  montgomery_modulus, montgomery_mul, montgomery_add, montgomery_sub, montgomery_to, montgomery_from,
+  montgomery_field_modulus, montgomery_mul, montgomery_add, montgomery_sub, montgomery_to, montgomery_from,
   montgomery_inverse_prime, montgomery_reduce_once,
 }
 import extdeps.external_authority { ExternalAuthority }
@@ -29,18 +31,13 @@ type PrimeCurve {
   coordinate_octets: Int
 }
 
-fn prime_curve_limb_width(bits: Int) -> Int {
-  (bits + 23) / 24
-}
-
-fn prime_curve(p_octets: List<Int>, n_octets: List<Int>, b_octets: List<Int>, gx_octets: List<Int>, gy_octets: List<Int>, coordinate_octets: Int) -> PrimeCurve {
+fn prime_curve(p_octets: List<Int>, n_octets: List<Int>, b_octets: List<Int>, gx_octets: List<Int>, gy_octets: List<Int>, coordinate_bits: BitWidth) -> PrimeCurve {
   let p = bignat_from_octets(octets: p_octets)
   let n = bignat_from_octets(octets: n_octets)
-  let width = prime_curve_limb_width(bits: coordinate_octets * 8)
   PrimeCurve {
     p: p, n: n, b: bignat_from_octets(octets: b_octets), gx: bignat_from_octets(octets: gx_octets), gy: bignat_from_octets(octets: gy_octets),
-    field: montgomery_modulus(m: p, width: width), order: montgomery_modulus(m: n, width: width),
-    coordinate_octets: coordinate_octets,
+    field: montgomery_field_modulus(m: p, bits: coordinate_bits), order: montgomery_field_modulus(m: n, bits: coordinate_bits),
+    coordinate_octets: nat_to_int(n: bit_width_count(b: coordinate_bits) / bits_per_byte()),
   }
 }
 

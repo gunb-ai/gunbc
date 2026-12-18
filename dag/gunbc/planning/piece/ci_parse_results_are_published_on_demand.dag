@@ -1,15 +1,17 @@
 module gunbc.planning.piece.ci_parse_results_are_published_on_demand
 
-import gunbc.planning.piece { CiPerformanceOwner, Piece, changes, creates, minted, owed_tests, pid }
+import gunbc.planning.piece { CiPerformanceOwner, Piece, changes, creates, minted, owed_tests, pid, NewModule, new_module }
 import gunbc.planning.piece.ci_shared_store_publishes_only_from_code_on_main { ci_shared_store_publishes_only_from_code_on_main }
+
+data ci_parse_results_are_published_on_demand_witness_module: NewModule = new_module(path: "test.claim.ci_parse_results_are_published_on_demand_witness")
 
 data ci_parse_results_are_published_on_demand: Piece = Piece {
   id: pid(s: "ci-parse-results-are-published-on-demand"),
   identity: minted(s: "rn_FDIR3TEYWMRRRF3J6A7CFKTZMJ"),
   owner: CiPerformanceOwner,
   name: "The run that misses parse results saves them; the nightly audit is deleted",
-  produces: [changes(module_path: "gunbc.parse_verdict_publish", decl_name: "materialization_audit_publish_if"), creates(module_path: "test.claim.ci_parse_results_are_published_on_demand_witness")],
+  produces: [changes(module_path: "gunbc.parse_verdict_publish", decl_name: "materialization_audit_publish_if"), creates(module_path: ci_parse_results_are_published_on_demand_witness_module)],
   delivers: [],
   needs: [ci_shared_store_publishes_only_from_code_on_main.id],
-  checks: [owed_tests(module_path: "test.claim.ci_parse_results_are_published_on_demand_witness")],
+  checks: [owed_tests(module_path: ci_parse_results_are_published_on_demand_witness_module)],
 }
