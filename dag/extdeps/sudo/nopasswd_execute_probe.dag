@@ -18,6 +18,18 @@ type SudoNopasswdExecuteProbeShape {
 
 type SudoNopasswdGrantListProbeShape = NonEmptyStr where brand("SudoNopasswdGrantListProbeShape")
 
+# Grant-list probe shape: the bare command path plus an optional per-command argument check. With
+# list_argv == "" the probe is the whole-listing read (`sudo -n -l`); with a non-empty list_argv the
+# probe is the per-command policy check `sudo -n -l <command_path> <list_argv…>`: sudo itself answers
+# whether the rendered policy authorizes that exact argv, exiting 0 when it does and 1 when it does
+# not, WITHOUT executing anything (sudo(8) -l: the command is checked against the policy, never run).
+# The -n flag makes a password-required case refuse immediately with exit 1 and a diagnostic (sudo(8))
+# rather than hang; the consumer treats that as a typed refusal.
+type SudoNopasswdGrantListProbeShape {
+  command_path: NonEmptyStr
+  list_argv: String
+}
+
 type SudoNopasswdProbeKind
   = NopasswdExecuteCheck { check_argv: NonEmptyStr }
-  | NopasswdGrantListCheck
+  | NopasswdGrantListCheck { list_argv: String }

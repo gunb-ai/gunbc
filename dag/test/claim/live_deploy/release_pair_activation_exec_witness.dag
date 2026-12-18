@@ -72,6 +72,7 @@ import gunbc.live_deploy.release_pair_activation {
   MemberVerified,
 }
 import gunbc.live_deploy.deployment_execution_lease {
+  deployment_execution_lease_publish_operand_guard,
   deployment_execution_lease_path,
   deployment_execution_under_lease_command,
   deployment_execution_lease_outcome,
@@ -172,6 +173,30 @@ import gunbc.live_deploy.deployment_execution_lease_paths {
   fleet_ci_deployment_tree_root,
 }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_sudo_grants, fleet_lease_ln_shape_words, fleet_lease_mkdir_shape_words }
+import gunbc.fleet.fleet_posix_accounts {
+  fleet_lease_ln_grant_probe_list_argv,
+  fleet_lease_mkdir_grant_probe_list_argv,
+  fleet_lease_probe_lock_operand,
+  fleet_lease_probe_stage_dir_operand,
+}
+import extdeps.sudo.nopasswd_execute_probe { SudoNopasswdGrantListProbeShape }
+import extdeps.sudo.nopasswd_execute_probe_check_op {
+  sudo_nopasswd_grant_list_observed,
+  sudo_nopasswd_grant_list_per_command_admits_probe,
+  sudo_nopasswd_grant_list_line_admits_probe,
+}
+import gunbc.host.host_effect {
+  HostEffectTransport,
+  LocalShell,
+  HostEffectIntent,
+  NodeControlPlane,
+  HostOs,
+  host_effect_identity_evidence,
+  SudoNopasswdGrantListProbe,
+}
+import gunbc.host.host_effect_realize { realize_sudo_nopasswd_grant_list_probe_on_host }
+import gunbc.fleet.fleet_intent { srv1_host }
+import std.realization_reconcile { Converged, NotConverged }
 import gunbc.ci.ci_deploy_access { ci_deploy_srv1_local_access }
 import std.host_text { replace }
 import gunbc.live_deploy.apply_receipt {
@@ -2198,50 +2223,70 @@ fn w_lease_adopt_owners() -> List<NonEmptyStr> {
   ]
 }
 
-data w_lease_adopt_sudo_roster: NonEmptyStr = fold_list(
-  xs: map(
-    xs: fleet_posix_ci_runner_sudo_grants(),
-    f: g =>
-      if string_contains(s: g.command_path as String, pattern: "/usr/sbin/") {
-        concat(concat(g.command_path as String, "|"), replace(s: g.command_path as String, from: "/usr/sbin/", to: "/usr/bin/"))
-      } else if string_contains(s: g.command_path as String, pattern: "/usr/bin/") {
-        concat(concat(g.command_path as String, "|"), replace(s: g.command_path as String, from: "/usr/bin/", to: ""))
-      } else {
-        concat(concat(g.command_path as String, "|"), g.command_path as String)
-      },
-  ),
-  empty: "",
-  cons: (acc, term) => if acc == "" { term as String } else { concat(concat(acc as String, "|"), term as String) },
-) as NonEmptyStr
-
-fn w_lease_adopt_shape_escape(words: List<String>) -> String {
+# Stand-in sudo (side-chat #17857 P1-2): models sudo's OWN authorization semantics over the rendered
+# production sudoers rules instead of a stronger per-argument arity check.
+# (a) each rendered rule is "command-path argument-shape"; sudoers matches the supplied arguments as ONE
+#     concatenated string against the rule's argument spec, and `*` wildcards span `/`, whitespace and
+#     anything else (sudoers(5) Wildcards) — modelled by an unquoted sh `case` pattern;
+# (b) sudoers is LAST-match-wins: every rule naming the command is evaluated in order and the LAST
+#     evaluation decides (the fold below overwrites, it does not accumulate);
+# (c) a rule with no argument spec authorizes the command with any arguments (argument spec omitted);
+# (d) `sudo -n -l <cmd> <args…>` checks the policy for that exact argv and never executes (sudo(8) -l):
+#     the -l arm below prints a typed verdict and exits 0/1 without ever reaching exec;
+# (e) the fleet model does not declare a sudo package version (fleet_host_grant_coverage reads it live;
+#     its unobserved default is "no sudo version was read for this host"), so the policy language's
+#     regex capability (sudo >= 1.9.10) cannot be enforced from declared facts: the rendered lines stay
+#     glob-shaped and the body states that the sudoers boundary is WIDER than the operand grammar — the
+#     production operand guard (deployment_execution_lease_*_operand_*) is what holds the grammar.
+fn w_lease_adopt_sudoers_policy() -> String {
   fold_list(
-    xs: words,
+    xs: map(
+      xs: fleet_posix_ci_runner_sudo_grants(),
+      f: g =>
+        if string_contains(s: g.command_path as String, pattern: "/usr/bin/") {
+          concat(
+            concat(concat(g.command_path as String, " "), if g.sudoers_argument_shape == "" { "*" } else { g.sudoers_argument_shape as String }),
+            concat("~", concat(replace(s: g.command_path as String, from: "/usr/bin/", to: ""), concat(" ", if g.sudoers_argument_shape == "" { "*" } else { g.sudoers_argument_shape as String }))),
+          )
+        } else {
+          concat(
+            concat(g.command_path as String, " "),
+            if g.sudoers_argument_shape == "" { "*" } else { g.sudoers_argument_shape as String },
+          )
+        },
+    ),
     empty: "",
-    cons: (acc, w) => if acc == "" { w as String } else { concat(concat(acc as String, "\\|"), w as String) },
+    cons: (acc, term) => if acc == "" { term as String } else { concat(concat(acc as String, "~"), term as String) },
   )
 }
 
 fn w_lease_adopt_stub_script(log: String, stub: String) -> String {
-  let ln_shape = w_lease_adopt_shape_escape(fleet_lease_ln_shape_words(base_root: w_lease_tmp() as NonEmptyStr))
-  let mk_shape = w_lease_adopt_shape_escape(fleet_lease_mkdir_shape_words(base_root: w_lease_tmp() as NonEmptyStr))
-  let p0 = "printf '%s\\n' '#!/bin/sh'"
-  let p1 = concat(concat(p0, " 'set -f' 'echo \"$*\" >> "), log)
-  let p2 = concat(p1, "' 'if [ \"$1\" != \"-n\" ]; then echo \"REFUSED-NOT-SUDO-ROW $*\" >> ")
-  let p3 = concat(p2, log)
-  let p4 = concat(p3, "; exit 9; fi' 'shift' 'c=\"$1\"' 'shift' 'case \"$c\" in ")
-  let p5 = concat(p4, w_lease_adopt_sudo_roster as String)
-  let p6 = concat(p5, ") : ;; *) echo \"REFUSED-UNROSTERED $c\" >> ")
-  let p7 = concat(p6, log)
-  let p8 = concat(p7, "; exit 8 ;; esac' 'if [ \"$c\" = \"/usr/bin/ln\" ] || [ \"$c\" = \"ln\" ]; then ln_bad=0; ln_i=0; ln_shape=")
-  let p8a = concat(concat(p8, ln_shape), "; IFS=\"|\"; for want in $ln_shape; do ln_i=$((ln_i + 1)); eval ln_got=\\${$ln_i}; case \"$ln_got\" in $want) : ;; *) ln_bad=1 ;; esac; done; IFS=\" \"; if [ \"$ln_i\" -ne \"$#\" ] || [ \"$ln_bad\" -ne 0 ]; then echo \"REFUSED-LN-SHAPE $c $*\" >> ")
-  let p9 = concat(p8a, log)
-  let p10 = concat(p9, "; exit 8; fi; exec /usr/bin/ln -T -- \"$3\" \"$4\"; fi' ")
-  let p11 = concat(p10, "'if [ \"$c\" = \"/usr/bin/mkdir\" ] || [ \"$c\" = \"mkdir\" ]; then mk_bad=0; mk_i=0; mk_shape=")
-  let p11a = concat(concat(p11, mk_shape), "; IFS=\"|\"; for want in $mk_shape; do mk_i=$((mk_i + 1)); eval mk_got=\\${$mk_i}; case \"$mk_got\" in $want) : ;; *) mk_bad=1 ;; esac; done; IFS=\" \"; if [ \"$mk_i\" -ne \"$#\" ] || [ \"$mk_bad\" -ne 0 ]; then echo \"REFUSED-MKDIR-SHAPE $c $*\" >> ")
-  let p12 = concat(p11a, log)
-  let p13 = concat(p12, "; exit 8; fi; exec /usr/bin/mkdir -- \"$2\"; fi' 'exec \"$c\" \"$@\"' > ")
-  concat(concat(concat(p13, stub), " && chmod 0755 "), stub)
+  let pol = w_lease_adopt_sudoers_policy()
+  let loop = "; j=\"$*\"; auth=0; listed=0; POL=\""
+  let body = "; IFS=\"~\"; for rule in $POL; do rc=\"${rule%% *}\"; rp=\"${rule#* }\"; rp=\"${rp# }\"; if [ \"$rc\" = \"$c\" ]; then listed=1; if [ \"$rp\" = \"$rule\" ]; then auth=1; else case \"$j\" in $rp) auth=1 ;; *) auth=0 ;; esac; fi; fi; done; IFS=\" \"; "
+  let l1 = "printf '%s\\n' '#!/bin/sh' 'set -f' 'echo \"$*\" >> "
+  let l2 = concat(concat(l1, log), "' 'if [ \"$1\" != \"-n\" ]; then echo \"REFUSED-NOT-SUDO-ROW $*\" >> ")
+  let l3 = concat(l2, log)
+  let l4 = concat(l3, "; exit 9; fi' 'shift' 'if [ \"$1\" = \"-l\" ]; then shift; c=\"$1\"; shift")
+  let l5 = concat(concat(concat(l4, loop), pol), body)
+  let l6 = concat(l5, "if [ \"$listed\" = \"0\" ]; then echo \"LIST-UNROSTERED $c $*\" >> ")
+  let l7 = concat(l6, log)
+  let l8 = concat(l7, "; exit 1; fi; if [ \"$auth\" = \"1\" ]; then echo \"LIST-OK $c $*\" >> ")
+  let l9 = concat(l8, log)
+  let l10 = concat(l9, "; exit 0; else echo \"LIST-REFUSED $c $*\" >> ")
+  let l11 = concat(l10, log)
+  let l12 = concat(l11, "; exit 1; fi; fi' 'c=\"$1\"' 'shift'")
+  let l13 = concat(concat(concat(l12, loop), pol), body)
+  let l14 = concat(l13, "if [ \"$listed\" = \"0\" ]; then echo \"REFUSED-UNROSTERED $c\" >> ")
+  let l15 = concat(l14, log)
+  let l16 = concat(l15, "; exit 8; fi; if [ \"$auth\" = \"0\" ]; then case \"$c\" in /usr/bin/ln|ln) echo \"REFUSED-LN-SHAPE $c $*\" >> ")
+  let l17 = concat(l16, log)
+  let l18 = concat(l17, "; exit 8 ;; /usr/bin/mkdir|mkdir) echo \"REFUSED-MKDIR-SHAPE $c $*\" >> ")
+  let l19 = concat(l18, log)
+  let l20 = concat(l19, "; exit 8 ;; *) echo \"REFUSED-SUDOERS-NOMATCH $c $*\" >> ")
+  let l21 = concat(l20, log)
+  let l22 = concat(l21, "; exit 8 ;; esac; fi' 'exec \"$c\" \"$@\"' > ")
+  concat(concat(concat(l22, stub), " && chmod 0755 "), stub)
 }
 
 fn w_lease_adopt_sudo_stub(claim: String) -> Bool {
@@ -2424,6 +2469,7 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
       base_root: dir,
       allowed_base_root_owners: w_lease_adopt_owners(),
     )
+    let ino_first = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
     let second = deployment_execution_lease_bind(
       lock_path: lock,
       host_identity: "srv1" as NonEmptyStr,
@@ -2432,11 +2478,11 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
       base_root: dir,
       allowed_base_root_owners: w_lease_adopt_owners(),
     )
+    let ino_second = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
     let held = w_exec_ok(w_argv(
       program: w_uncataloged(name: "flock"),
       arguments: ["--nonblock", lock as String, "-c", "true"],
     ))
-    let ino = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
     let recorded = w_exec_text(w_argv(
       program: w_uncataloged(name: "cat"),
       arguments: [w_lease_adopt_stub_log(claim: "oneinode")],
@@ -2447,7 +2493,9 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
       (match second { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
       held &&
       string_contains(s: recorded, pattern: ln_row) &&
-      deployment_execution_lease_inode_shape(s: ino)
+      deployment_execution_lease_inode_shape(s: ino_first) &&
+      deployment_execution_lease_inode_shape(s: ino_second) &&
+      ino_first == ino_second
   }
 }
 
@@ -2486,7 +2534,7 @@ test fn witness_lease_adoption_real_row_stage_failure_never_starts_the_elevated_
   }
 }
 
-test fn witness_lease_adoption_real_install_dir_failure_publishes_nothing() -> Bool {
+test fn witness_lease_adoption_real_stage_dir_mkdir_failure_publishes_nothing() -> Bool {
   if !w_lease_adopt_setup(claim: "installdir-fail") {
     false
   } else if !w_lease_adopt_sudo_stub(claim: "installdir-fail") {
@@ -2611,8 +2659,12 @@ test fn witness_lease_adoption_occupied_stage_is_refused_and_preserved() -> Bool
         PublishRefused { cause: why } => string_contains(s: why as String, pattern: "not exclusively established")
         _ => false
       }) &&
-        w_exec_ok(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%F", marker])) &&
-        w_exec_ok(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%F", stage_dir])) &&
+        // Preservation is established by CONTENT, not existence: the marker's
+        // bytes must be exactly what the pre-seed wrote (stat alone cannot tell
+        // a preserved file from a truncated or replaced one), and the stage
+        // directory must still be a directory that was not cleaned up.
+        w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [marker])) == "keep" &&
+        w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%F", stage_dir])) == "directory" &&
         w_lease_adopt_path_absent(path: lock as String) &&
         w_lease_adopt_path_absent(path: w_lease_adopt_row_src(token: "9313"))
     }
@@ -3184,5 +3236,228 @@ test fn witness_operator_apply_route_retired_with_named_refusal() -> Bool {
         string_contains(s: r, pattern: "msg_1d9d597d") &&
         string_contains(s: r, pattern: "SshShell")
     ExitSuccess => false
+  }
+}
+
+
+// ── sudoers-exact stand-in + per-command grant verification (side-chat #17857 P1-1/P1-2) ──
+//
+// The fleet model declares no sudo version (gunbc.fleet.fleet_host_grant_coverage
+// SudoVersionUnobserved is the shipped default — the version is read live, never
+// declared), so the conservative branch is taken: the rendered lines stay
+// glob-shaped, the stand-in models sudoers glob semantics (wildcards span "/" and
+// whitespace, last-match-wins), and the BODY states that the sudoers boundary is
+// wider than the operand grammar — the production operand guard
+// (deployment_execution_lease_publish_operand_guard / bind's grammar gate) is what
+// holds the operands to the pinned tree. The stand-in renders its policy FROM the
+// production grant table (fleet_posix_ci_runner_sudo_grants), so it models exactly
+// the lines the drop-in ships, and `sudo -l`/exec authorization is decided by the
+// modelled policy with sudo's exit-code contract — never by output text.
+
+fn w_lease_adopt_ln_probe() -> SudoNopasswdGrantListProbeShape {
+  SudoNopasswdGrantListProbeShape {
+    command_path: "/usr/bin/ln" as NonEmptyStr,
+    list_argv: fleet_lease_ln_grant_probe_list_argv(),
+  }
+}
+
+fn w_lease_adopt_mkdir_probe() -> SudoNopasswdGrantListProbeShape {
+  SudoNopasswdGrantListProbeShape {
+    command_path: "/usr/bin/mkdir" as NonEmptyStr,
+    list_argv: fleet_lease_mkdir_grant_probe_list_argv(),
+  }
+}
+
+fn w_lease_adopt_stub_stdout(claim: String) -> String {
+  w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "cat -- \"$1\"", "sh", w_lease_adopt_stub_log(claim: claim)]))
+}
+
+test fn witness_sudo_grant_list_per_command_admits_representative_operand() -> Bool {
+  let claim = "sudo_grant_list_per_command_admits_representative_operand"
+  if !w_lease_adopt_sudo_stub(claim: claim) {
+    false
+  } else {
+    let lock = fleet_lease_probe_lock_operand(base_root: fleet_ci_deployment_tree_root)
+    let stage_dir = fleet_lease_probe_stage_dir_operand(base_root: fleet_ci_deployment_tree_root)
+    let ln_ok = w_lease_adopt_stub_exit(
+      claim: claim,
+      args: ["-n", "-l", "/usr/bin/ln", "-T", "--", concat(stage_dir, "/row"), lock],
+      wanted: 0,
+    )
+    let mkdir_ok = w_lease_adopt_stub_exit(
+      claim: claim,
+      args: ["-n", "-l", "/usr/bin/mkdir", "--", stage_dir],
+      wanted: 0,
+    )
+    let listed = w_lease_adopt_stub_stdout(claim: claim)
+    ln_ok && mkdir_ok
+      && string_contains(s: listed, pattern: "LIST-OK /usr/bin/ln")
+      && string_contains(s: listed, pattern: "LIST-OK /usr/bin/mkdir")
+  }
+}
+
+test fn witness_sudo_grant_list_version_shape_refused_and_exit_code_is_authority() -> Bool {
+  let claim = "sudo_grant_list_version_shape_refused_and_exit_code_is_authority"
+  if !w_lease_adopt_sudo_stub(claim: claim) {
+    false
+  } else {
+    let refused = w_lease_adopt_stub_exit(
+      claim: claim,
+      args: ["-n", "-l", "/usr/bin/ln", "--version"],
+      wanted: 1,
+    )
+    let listed = w_lease_adopt_stub_stdout(claim: claim)
+    // The production observation reads ONLY the exit code for the per-command
+    // form: sudo's own refusal (exit 1 under -n) is a typed refusal, never a
+    // hang, and stdout text never flips the verdict either way.
+    let refused_obs = sudo_nopasswd_grant_list_observed(
+      probe: w_lease_adopt_ln_probe(),
+      exit_code: 1,
+      query_success: false,
+      stdout: "user ALL=(root) NOPASSWD: /usr/bin/ln",
+      stderr: "sudo: a password is required",
+    )
+    let admitted_obs = sudo_nopasswd_grant_list_observed(
+      probe: w_lease_adopt_ln_probe(),
+      exit_code: 0,
+      query_success: true,
+      stdout: "refusing nobody: text carries no authority",
+      stderr: "",
+    )
+    let text_only_admit = sudo_nopasswd_grant_list_observed(
+      probe: w_lease_adopt_ln_probe(),
+      exit_code: 0,
+      query_success: true,
+      stdout: "",
+      stderr: "",
+    )
+    refused && string_contains(s: listed, pattern: "LIST-REFUSED /usr/bin/ln")
+      && !refused_obs.success && refused_obs.exit_code == 1
+      && admitted_obs.success && admitted_obs.exit_code == 0
+      && text_only_admit.success
+      && !sudo_nopasswd_grant_list_per_command_admits_probe(query_success: false, probe: w_lease_adopt_ln_probe())
+  }
+}
+
+test fn witness_sudo_rendered_rule_authorizes_traversal_guard_refuses() -> Bool {
+  let claim = "sudo_rendered_rule_authorizes_traversal_guard_refuses"
+  if !w_lease_adopt_sudo_stub(claim: claim) {
+    false
+  } else {
+    // The name slots are `*` in the rendered rules, and sudoers `*` spans "/"
+    // and whitespace — so the RENDERED sudoers rule authorizes a traversal
+    // operand. That is the red-pair fact: with the guard removed the fabricated
+    // traversal below is authorized by the shipped policy...
+    let traversal_lock = "/opt/gunbc/.gunbc-deployment-execution.grant-shape-probe/.g/../../evil.lock"
+    let traversal_stage = concat(traversal_lock, concat(deployment_execution_lease_stage_infix as String, "x/../y"))
+    let rule_authorizes = w_lease_adopt_stub_exit(
+      claim: claim,
+      args: ["-n", "-l", "/usr/bin/mkdir", "--", traversal_stage],
+      wanted: 0,
+    )
+    // ...and the PRODUCTION operand guard is what refuses it, with a typed
+    // cause, before any privileged program runs.
+    let guard = deployment_execution_lease_publish_operand_guard(
+      stage_dir: traversal_stage,
+      stage_file: concat(traversal_stage, "row"),
+      row_src: w_lease_adopt_row_src(token: "traversal"),
+      lock_path: traversal_lock,
+    )
+    let listed = w_lease_adopt_stub_stdout(claim: claim)
+    rule_authorizes && string_contains(s: listed, pattern: "LIST-OK /usr/bin/mkdir")
+      && match guard {
+        Present { value: cause } => string_contains(s: cause as String, pattern: "outside the legal grammar")
+        Absent => false
+      }
+  }
+}
+
+test fn witness_operand_guard_refuses_dotdot_dash_prefix_and_accepts_canonical() -> Bool {
+  let lock = fleet_lease_probe_lock_operand(base_root: fleet_ci_deployment_tree_root)
+  let stage_dir = fleet_lease_probe_stage_dir_operand(base_root: fleet_ci_deployment_tree_root)
+  let stage_file = concat(stage_dir, "/row")
+  let row_src = w_lease_adopt_row_src(token: "guard-canonical")
+  let canonical_ok = match deployment_execution_lease_publish_operand_guard(
+    stage_dir: stage_dir,
+    stage_file: stage_file,
+    row_src: row_src,
+    lock_path: lock,
+  ) {
+    Absent => true
+    Present { value: _ } => false
+  }
+  let dotdot = match deployment_execution_lease_publish_operand_guard(
+    stage_dir: concat(lock, "/.g/../evil.stage.x"),
+    stage_file: concat(lock, "/.g/../evil.stage.x/row"),
+    row_src: row_src,
+    lock_path: lock,
+  ) {
+    Present { value: _ } => true
+    Absent => false
+  }
+  let foreign_prefix = match deployment_execution_lease_publish_operand_guard(
+    stage_dir: concat(lock, ".stage.ok"),
+    stage_file: concat(lock, ".stage.ok/row"),
+    row_src: "/etc/passwd",
+    lock_path: lock,
+  ) {
+    Present { value: cause } => string_contains(s: cause as String, pattern: "pinned private staging prefix")
+    Absent => false
+  }
+  let stage_escape = match deployment_execution_lease_publish_operand_guard(
+    stage_dir: "/var/tmp/evil.stage.x",
+    stage_file: "/var/tmp/evil.stage.x/row",
+    row_src: row_src,
+    lock_path: lock,
+  ) {
+    Present { value: cause } => string_contains(s: cause as String, pattern: "lock path")
+    Absent => false
+  }
+  canonical_ok && dotdot && foreign_prefix && stage_escape
+}
+
+test fn witness_sudo_grant_list_whole_listing_requires_full_rule_line() -> Bool {
+  // The whole-listing branch matches against the FULL rule, not a bare path:
+  // a line naming the binary outside a NOPASSWD rule must not admit.
+  let probe = SudoNopasswdGrantListProbeShape {
+    command_path: "/usr/bin/ln" as NonEmptyStr,
+    list_argv: "",
+  }
+  let full_rule = sudo_nopasswd_grant_list_line_admits_probe(
+    line: "runner ALL=(root) NOPASSWD: /usr/bin/ln -T -- /opt/gunbc/row /opt/gunbc/lock",
+    probe: probe,
+  )
+  let bare_path = sudo_nopasswd_grant_list_line_admits_probe(
+    line: "/usr/bin/ln",
+    probe: probe,
+  )
+  let unrelated = sudo_nopasswd_grant_list_line_admits_probe(
+    line: "runner ALL=(root) NOPASSWD: /usr/bin/mkdir -- /opt/gunbc/x",
+    probe: probe,
+  )
+  let runas_all = sudo_nopasswd_grant_list_line_admits_probe(
+    line: "runner ALL=(ALL : ALL) NOPASSWD: ALL",
+    probe: probe,
+  )
+  full_rule && !bare_path && !unrelated && runas_all
+}
+
+test fn witness_sudo_grant_list_per_command_localshell_refuses_typed() -> Bool {
+  // The per-command probe travels the typed-argv transports; the LocalShell
+  // branch refuses it as a typed mismatch rather than substituting the
+  // whole-listing service read — no silent downgrade on the production route.
+  match realize_sudo_nopasswd_grant_list_probe_on_host(
+    probe: w_lease_adopt_ln_probe(),
+    transport: LocalShell,
+    intent: HostEffectIntent {
+      target: HostOs { node: srv1_host },
+      effect: SudoNopasswdGrantListProbe { probe: w_lease_adopt_ln_probe() },
+      evidence: host_effect_identity_evidence,
+      transport: LocalShell,
+      privilege_denial: none,
+    },
+  ) {
+    NotConverged { reason: why, applied: _ } => string_contains(s: why, pattern: "typed mismatch")
+    Converged { evidence: _, applied: _ } => false
   }
 }

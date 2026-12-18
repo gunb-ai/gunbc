@@ -309,6 +309,43 @@ fn fleet_lease_mkdir_shape_words(base_root: NonEmptyStr) -> List<String> {
   ["--", fleet_lease_stage_dir_pattern(base_root: base_root)]
 }
 
+# Grant-shape probe operands (side-chat #17857 P1-1). The constrained ln/mkdir grants admit a fixed
+# operand shape with `*` in the name slots; `sudo -n -l <cmd> <args…>` verifies that the rendered
+# policy authorizes an exact argv WITHOUT executing it (sudo(8) -l). The check runs against these
+# NAMED REPRESENTATIVE operands — one name token substituted into each `*` slot, built from the same
+# named shape parts (path-name infix, lock suffix, stage infix) as the rendered rule, so the probe
+# exercises the grant's real operand grammar. sudo -l performs no mutation, so the representative
+# names are never created; they only need to be legal values of the exact slot shape.
+data fleet_lease_grant_probe_operand: NonEmptyStr = "grant-shape-probe"
+
+fn fleet_lease_probe_lock_operand(base_root: NonEmptyStr) -> String {
+  concat(
+    concat(base_root as String, deployment_execution_lease_path_name_infix as String),
+    concat(fleet_lease_grant_probe_operand as String, deployment_execution_lease_lock_suffix as String),
+  )
+}
+
+fn fleet_lease_probe_stage_dir_operand(base_root: NonEmptyStr) -> String {
+  concat(
+    fleet_lease_probe_lock_operand(base_root: base_root),
+    concat(deployment_execution_lease_stage_infix as String, fleet_lease_grant_probe_operand as String),
+  )
+}
+
+fn fleet_lease_ln_grant_probe_list_argv() -> String {
+  concat(
+    "-T -- ",
+    concat(
+      concat(fleet_lease_probe_stage_dir_operand(base_root: fleet_ci_deployment_tree_root), "/row"),
+      concat(" ", fleet_lease_probe_lock_operand(base_root: fleet_ci_deployment_tree_root)),
+    ),
+  )
+}
+
+fn fleet_lease_mkdir_grant_probe_list_argv() -> String {
+  concat("-- ", fleet_lease_probe_stage_dir_operand(base_root: fleet_ci_deployment_tree_root))
+}
+
 data fleet_mkdir_binary_path: NonEmptyStr = "/usr/bin/mkdir"
 
 data fleet_systemctl_binary_path: NonEmptyStr = "/usr/bin/systemctl"
@@ -381,7 +418,7 @@ fn ci_runner_sudo_binary_probe(b: CiRunnerSudoBinary) -> SudoNopasswdProbeKind {
     SudoInstall => NopasswdExecuteCheck { check_argv: "--version" }
     SudoVisudo => NopasswdExecuteCheck { check_argv: "-V" }
     SudoSystemctl => NopasswdExecuteCheck { check_argv: "--version" }
-    SudoTailscale => NopasswdGrantListCheck
+    SudoTailscale => NopasswdGrantListCheck { list_argv: "" }
     SudoRm => NopasswdExecuteCheck { check_argv: "--version" }
     SudoUseradd => NopasswdExecuteCheck { check_argv: "-D" }
     SudoUsermod => NopasswdExecuteCheck { check_argv: "--help" }
@@ -391,8 +428,8 @@ fn ci_runner_sudo_binary_probe(b: CiRunnerSudoBinary) -> SudoNopasswdProbeKind {
     SudoNfct => NopasswdExecuteCheck { check_argv: "--version" }
     SudoCp => NopasswdExecuteCheck { check_argv: "--version" }
     SudoMv => NopasswdExecuteCheck { check_argv: "--version" }
-    SudoLn => NopasswdExecuteCheck { check_argv: "--version" }
-    SudoMkdir => NopasswdExecuteCheck { check_argv: "--version" }
+    SudoLn => NopasswdGrantListCheck { list_argv: fleet_lease_ln_grant_probe_list_argv() }
+    SudoMkdir => NopasswdGrantListCheck { list_argv: fleet_lease_mkdir_grant_probe_list_argv() }
     SudoStat => NopasswdExecuteCheck { check_argv: "--version" }
     SudoLs => NopasswdExecuteCheck { check_argv: "--version" }
   }
@@ -639,7 +676,7 @@ fn fleet_posix_automation_sudo_grants() -> List<PosixSudoGrant> {
   [
     PosixSudoGrant {
       command_path: gunbc_deploy_privileged_helper_path,
-      probe: NopasswdGrantListCheck,
+      probe: NopasswdGrantListCheck { list_argv: "" },
       sudoers_argument_shape: "",
     },
   ]

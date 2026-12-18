@@ -312,6 +312,51 @@ fn deployment_execution_lease_legal_char(cp: Int) -> Bool {
   (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 46 || cp == 95 || cp == 45 || cp == 47
 }
 
+# Production operand guard (roadmap deploy-apply-deadline-covers-cold-start lane, side-chat #17857 P1-2).
+# The privileged sudo rows authorize `<root>/…/*` argument shapes, and sudoers wildcards match across
+# `/` and whitespace, so a `..` path element or an out-of-root operand IS authorized by the rendered
+# policy under sudoers' own semantics. This guard is the earliest production boundary that holds the
+# intended operand grammar; it refuses before any privileged program is invoked.
+fn deployment_execution_lease_operand_element_ok(element: String) -> Bool {
+  if element == "" {
+    false
+  } else if element == "." {
+    false
+  } else if element == ".." {
+    false
+  } else if starts_with(s: element, prefix: "-") {
+    false
+  } else {
+    true
+  }
+}
+
+fn deployment_execution_lease_operand_element_walk(es: List<String>, first: Bool) -> Bool {
+  match es {
+    Empty => first == false
+    Cons { head: h, tail: t } =>
+      if first {
+        h == "" && deployment_execution_lease_operand_element_walk(es: t, first: false)
+      } else {
+        deployment_execution_lease_operand_element_ok(element: h) && deployment_execution_lease_operand_element_walk(es: t, first: false)
+      }
+  }
+}
+
+fn deployment_execution_lease_operand_grammar_ok(s: String) -> Bool {
+  if !deployment_execution_lease_value_legal(s: s) {
+    false
+  } else if !starts_with(s: s, prefix: "/") {
+    false
+  } else if ends_with(s: s, suffix: "/") {
+    false
+  } else if string_contains(s: s, pattern: "//") {
+    false
+  } else {
+    deployment_execution_lease_operand_element_walk(es: split(s: s, delimiter: "/"), first: true)
+  }
+}
+
 type DeploymentExecutionLeaseIdentityValues
   = IdentityValuesAdmitted {}
   | IdentityValuesRefused { cause: NonEmptyStr }
@@ -437,6 +482,14 @@ fn deployment_execution_lease_elevated_publish_sequence(
   owner_group: NonEmptyStr,
   mode_word: NonEmptyStr,
 ) -> DeploymentExecutionLeasePublish {
+  match deployment_execution_lease_publish_operand_guard(
+    stage_dir: stage_dir as String,
+    stage_file: stage_file as String,
+    row_src: row_src as String,
+    lock_path: lock_path as String,
+  ) {
+    Present { value: cause } => PublishRefused { cause: cause }
+    Absent => {
   let row_stage = run_shell_command_capture(command: deployment_execution_lease_row_stage_command(row_src: row_src, row: row), transport: LocalExec)
   if !process_outcome_admitted(outcome: row_stage) {
     deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, stage_made_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: true)
@@ -479,6 +532,7 @@ fn deployment_execution_lease_elevated_publish_sequence(
         }
       }
     }
+  }
   }
 }
 
@@ -767,6 +821,23 @@ type DeploymentExecutionLeaseBind
   | BindRefused { cause: NonEmptyStr }
 
 
+fn deployment_execution_lease_publish_operand_guard(
+  stage_dir: String,
+  stage_file: String,
+  row_src: String,
+  lock_path: String,
+) -> Optional<NonEmptyStr> {
+  if any([stage_dir, stage_file, row_src, lock_path], o => !deployment_execution_lease_operand_grammar_ok(s: o)) {
+    Present { value: "the production operand guard refused an operand: it carries a path element outside the legal grammar (relative path, dot, dot-dot, empty, option-dash-leading or trailing-slash element) or a character outside the value set — no privileged program ran (fail-closed)" as NonEmptyStr }
+  } else if !starts_with(s: stage_dir, prefix: lock_path) || !starts_with(s: stage_file, prefix: lock_path) {
+    Present { value: "the production operand guard refused a stage operand outside the lock path's namespace — the private elevated stage must hang off the lock path itself; no privileged program ran (fail-closed)" as NonEmptyStr }
+  } else if !starts_with(s: row_src, prefix: deployment_execution_lease_row_src_prefix as String) {
+    Present { value: "the production operand guard refused a row source outside the pinned private staging prefix — the create-only row must be staged where the gate process owns it; no privileged program ran (fail-closed)" as NonEmptyStr }
+  } else {
+    Absent
+  }
+}
+
 fn deployment_execution_lease_bind(
   lock_path: NonEmptyStr,
   host_identity: NonEmptyStr,
@@ -775,6 +846,9 @@ fn deployment_execution_lease_bind(
   base_root: String,
   allowed_base_root_owners: List<NonEmptyStr>,
 ) -> DeploymentExecutionLeaseBind {
+  if any([base_root, lock_path as String], o => !deployment_execution_lease_operand_grammar_ok(s: o)) {
+    BindRefused { cause: "the production operand guard refused a bind operand: it carries a path element outside the legal grammar (relative path, dot, dot-dot, empty, option-dash-leading or trailing-slash element) or a character outside the value set — no probe, privileged program or verify read ran (fail-closed)" as NonEmptyStr }
+  } else {
   match deployment_execution_lease_identity_values(
     host_identity: host_identity,
     deployment_name: deployment_name,
@@ -809,6 +883,7 @@ fn deployment_execution_lease_bind(
           }
       }
     }
+  }
   }
 }
 
