@@ -525,7 +525,13 @@ pub(super) fn serve_workspace_verification(
     manifest: &Manifest,
     served_closure_identity: &str,
 ) -> Result<(), String> {
-    let _ = (manifest, served_closure_identity);
+    if served_closure_identity != manifest.closure_identity {
+        return Err(format!(
+            "cause=ClosureIdentityDiffers — the served workspace is `{served_closure_identity}`, \
+             the product was built from `{}`",
+            manifest.closure_identity
+        ));
+    }
     Ok(())
 }
 
