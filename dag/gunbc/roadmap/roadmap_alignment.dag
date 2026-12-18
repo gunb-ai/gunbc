@@ -29,18 +29,13 @@ import extdeps.languages.json.parse {
   JsonMemberNotAnObject,
 }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, MemberOf, AdmittedRoot, Closes }
-import gunbc.roadmap.roadmap_status { ticket_needs, ticket_checks, ticket_scope, TicketLine, DerivableLine, AuthoredLine, PlainLine }
+import gunbc.roadmap.roadmap_status { ticket_needs, ticket_checks, ticket_check, ticket_scope, TicketLine, DerivableLine, AuthoredLine, PlainLine }
+import gunbc.planning.piece { Plan, pid, plan_index }
+import gunbc.planning.result { Result }
+import gunbc.planning.ledger { reached_for_result }
+import gunbc.planning.plan { plan, results }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, closing_contract_task_for }
-import gunbc.roadmap.roadmap_lineage {
-  LineageWalk,
-  LineageRooted,
-  LineageNoParent,
-  LineageUndeclared,
-  LineageCyclic,
-  lineage_walk_in,
-  lineage_index,
-  lineage_lookup,
-}
+import gunbc.roadmap.roadmap_lineage { lineage_index, lineage_lookup }
 import std.content_hash { content_hash_atom }
 import gunbc.roadmap.roadmap_alignment_verdict {
   AlignmentVerdict, Aligned, Misaligned, ExtremelyMisaligned, CatastrophicallyMisaligned, RoutedConflict,
@@ -56,21 +51,15 @@ type AlignmentChainLink {
   red_control: String
   handback: String
   displaced_cost: String
-  contribution_to_parent: String
 }
 
 type AlignmentChain
   = AlignmentChained {
       task: AlignmentChainLink,
-      projects: List<AlignmentChainLink>,
+      results: List<Result>,
       root: DeclarationRef,
     }
-  | AlignmentChainUnrooted {
-      walked: List<AlignmentChainLink>,
-      at: String,
-    }
   | AlignmentChainRowUndeclared { node_id: String }
-  | AlignmentChainCyclic { node_id: String }
 
 fn alignment_root_pointer() -> DeclarationRef {
   decl_ref(module_path: "gunbc.design_document", decl_name: "design_document")
@@ -99,7 +88,7 @@ fn alignment_index(nodes: List<RoadmapNode>) -> AlignmentIndex {
   }
 }
 
-fn alignment_link_project(node_id: String, index: AlignmentIndex, contribution_to_parent: String) -> AlignmentLinkProjection {
+fn alignment_link_project(node_id: String, index: AlignmentIndex) -> AlignmentLinkProjection {
   let declared = match map_lookup(m: index.counts, key: node_id) { Present { value: c } => c  Absent => 0 }
   if declared != 1 {
     LinkRowUndeclared { node_id: node_id }
@@ -118,7 +107,6 @@ fn alignment_link_project(node_id: String, index: AlignmentIndex, contribution_t
                 red_control: ticket_checks(t: ticket),
                 handback: ticket_checks(t: ticket),
                 displaced_cost: ticket_needs(t: ticket),
-                contribution_to_parent: contribution_to_parent,
               },
             }
           DerivableLine { prs: _, title: _, description: _ } => LinkRowUndeclared { node_id: node_id }
@@ -129,104 +117,20 @@ fn alignment_link_project(node_id: String, index: AlignmentIndex, contribution_t
   }
 }
 
-fn alignment_contribution_of(index: AlignmentIndex, id: String) -> String {
-  match lineage_lookup(index: index.first, id: id) {
-    Absent => ""
-    Present { value: n } =>
-      match n.parent {
-        Absent => ""
-        Present { value: p } =>
-          match p {
-            MemberOf { project: _, contribution } => contribution as String
-            AdmittedRoot => ""
-            Closes { target } => alignment_contribution_of(index: index, id: target)
-          }
-      }
+fn alignment_chain(node_id: String, nodes: List<RoadmapNode>, reached: List<Result>) -> AlignmentChain {
+  alignment_chain_in(node_id: node_id, index: alignment_index(nodes: nodes), reached: reached)
+}
+
+fn alignment_chain_in(node_id: String, index: AlignmentIndex, reached: List<Result>) -> AlignmentChain {
+  match alignment_link_project(node_id: node_id, index: index) {
+    LinkRowUndeclared { node_id: missing } => AlignmentChainRowUndeclared { node_id: missing }
+    LinkProjected { link } => AlignmentChained { task: link, results: reached, root: alignment_root_pointer() }
   }
 }
 
-type AlignmentLinksBuild
-  = AlignmentLinksBuilt { links: List<AlignmentChainLink> }
-  | AlignmentLinksRowUndeclared { node_id: String }
-
-fn alignment_links_for_ids(ids: List<String>, index: AlignmentIndex) -> AlignmentLinksBuild {
-  fold(ids, init: AlignmentLinksBuilt { links: [] }, f: fn(acc, id) {
-    match acc {
-      AlignmentLinksRowUndeclared { node_id } => AlignmentLinksRowUndeclared { node_id: node_id }
-      AlignmentLinksBuilt { links } =>
-        match alignment_link_project(node_id: id, index: index, contribution_to_parent: alignment_contribution_of(index: index, id: id)) {
-          LinkRowUndeclared { node_id } => AlignmentLinksRowUndeclared { node_id: node_id }
-          LinkProjected { link } => AlignmentLinksBuilt { links: concat(links, [link]) }
-        }
-    }
-  })
-}
-
-fn alignment_link_list_tail(items: List<AlignmentChainLink>) -> List<AlignmentChainLink> {
-  let folded = fold(items, init: { seen: 0, kept: [] as List<AlignmentChainLink> }, f: fn(acc, item) {
-    if acc.seen == 0 {
-      { seen: 1, kept: acc.kept }
-    } else {
-      { seen: acc.seen + 1, kept: concat(acc.kept, [item]) }
-    }
-  })
-  folded.kept
-}
-
-fn alignment_list_string_at(items: List<String>, index: Int) -> String? {
-  if index < 0 {
-    none
-  } else {
-    let found = fold(
-      items,
-      init: { seen: 0, hit: false, value: "" },
-      f: fn(acc, item) {
-        if acc.hit {
-          acc
-        } else if acc.seen == index {
-          { seen: acc.seen + 1, hit: true, value: item }
-        } else {
-          { seen: acc.seen + 1, hit: false, value: "" }
-        }
-      },
-    )
-    if found.hit {
-      Present { value: found.value }
-    } else {
-      none
-    }
-  }
-}
-
-fn alignment_chain(node_id: String, nodes: List<RoadmapNode>) -> AlignmentChain {
-  alignment_chain_in(node_id: node_id, index: alignment_index(nodes: nodes), fuel: count(nodes) + 1)
-}
-
-fn alignment_chain_in(node_id: String, index: AlignmentIndex, fuel: Int) -> AlignmentChain {
-  match lineage_walk_in(node_id: node_id, index: index.first, fuel: fuel) {
-    LineageCyclic { node_id: at } => AlignmentChainCyclic { node_id: at }
-    LineageUndeclared { walked: _, node_id: missing } => AlignmentChainRowUndeclared { node_id: missing }
-    LineageNoParent { walked, at } =>
-      match alignment_links_for_ids(ids: walked, index: index) {
-        AlignmentLinksRowUndeclared { node_id: missing } => AlignmentChainRowUndeclared { node_id: missing }
-        AlignmentLinksBuilt { links } =>
-          AlignmentChainUnrooted { walked: alignment_link_list_tail(items: links), at: at }
-      }
-    LineageRooted { ids } =>
-      match alignment_links_for_ids(ids: ids, index: index) {
-        AlignmentLinksRowUndeclared { node_id: missing } => AlignmentChainRowUndeclared { node_id: missing }
-        AlignmentLinksBuilt { links } =>
-          match links.first() {
-            Absent => AlignmentChainRowUndeclared { node_id: node_id }
-            Present { value: task } =>
-              AlignmentChained {
-                task: task,
-                projects: alignment_link_list_tail(items: links),
-                root: alignment_root_pointer(),
-              }
-          }
-      }
-  }
+fn alignment_results_reaching(given: Plan, declared: List<Result>, piece: String) -> List<Result> {
+  let index = plan_index(given: given)
+  filter(declared, r => set_contains(reached_for_result(given: given, index: index, result: r), pid(s: piece)))
 }
 
 fn alignment_nodes_for(node_id: String) -> List<RoadmapNode> {
@@ -239,8 +143,29 @@ fn alignment_nodes_for(node_id: String) -> List<RoadmapNode> {
   )
 }
 
+fn alignment_piece_of(node_id: String, index: AlignmentIndex) -> String {
+  match lineage_lookup(index: index.first, id: node_id) {
+    Absent => node_id
+    Present { value: n } =>
+      match n.parent {
+        Absent => node_id
+        Present { value: p } =>
+          match p {
+            Closes { target } => target
+            MemberOf { project: _, contribution: _ } => node_id
+            AdmittedRoot => node_id
+          }
+      }
+  }
+}
+
 fn alignment_chain_for(node_id: String) -> AlignmentChain {
-  alignment_chain(node_id: node_id, nodes: alignment_nodes_for(node_id: node_id))
+  let index = alignment_index(nodes: alignment_nodes_for(node_id: node_id))
+  alignment_chain_in(
+    node_id: node_id,
+    index: index,
+    reached: alignment_results_reaching(given: plan, declared: results, piece: alignment_piece_of(node_id: node_id, index: index)),
+  )
 }
 
 
@@ -335,24 +260,20 @@ fn alignment_state_interval(state: AlignmentCadenceState, level_index: Int) -> I
 
 type AlignmentLevel
   = TaskContractLevel { link: AlignmentChainLink }
-  | ProjectIntentLevel { link: AlignmentChainLink }
+  | ResultIntentLevel { results: List<Result> }
   | RootPrinciplesLevel
 
 type AlignmentResolvedChain {
   task: AlignmentChainLink
-  projects: List<AlignmentChainLink>
+  results: List<Result>
   root: DeclarationRef
-}
-
-fn alignment_link_list_reverse(items: List<AlignmentChainLink>) -> List<AlignmentChainLink> {
-  fold(items, init: [] as List<AlignmentChainLink>, f: fn(acc, item) { concat([item], acc) })
 }
 
 fn alignment_levels(chain: AlignmentResolvedChain) -> List<AlignmentLevel> {
   concat(
     concat(
       [RootPrinciplesLevel],
-      map(alignment_link_list_reverse(items: chain.projects), p => ProjectIntentLevel { link: p }),
+      if count(chain.results) == 0 { [] } else { [ResultIntentLevel { results: chain.results }] },
     ),
     [TaskContractLevel { link: chain.task }],
   )
@@ -383,24 +304,14 @@ fn alignment_levels_due(chain: AlignmentResolvedChain, turns_elapsed: Int, state
 }
 
 type AlignmentRefusal
-  = AlignmentWalkUnrooted { at: String, walked: List<AlignmentChainLink> }
-  | AlignmentRowUndeclared { node_id: String }
-  | AlignmentNestingCyclic { node_id: String }
+  = AlignmentRowUndeclared { node_id: String }
 
 fn alignment_refusal_reason(cause: AlignmentRefusal) -> String {
   match cause {
-    AlignmentWalkUnrooted { at, walked: _ } =>
-      join([
-        "the parent walk from the task ended at ", at,
-        ", which declares no parent and is not an admitted root (gunbc.roadmap.roadmap_nesting roadmap_roots);",
-        " a chain that never reaches the top of its functional decomposition has no alignment answer,",
-        " so the node must be attached to the hierarchy before it can dispatch",
-      ], "")
-    AlignmentNestingCyclic { node_id } => concat("Cyclic project nesting at ", node_id)
     AlignmentRowUndeclared { node_id } =>
       join([
         "the authority declares no ticket row for node ", node_id,
-        " (or a row that is not a ticket), so that level's carried contribution cannot be projected",
+        " (or a row that is not a ticket), so the task contract cannot be projected",
       ], "")
   }
 }
@@ -413,40 +324,27 @@ type AlignmentResolution
     }
   | AlignmentUnresolved { cause: AlignmentRefusal }
 
-fn alignment_link_line(prefix: String, link: AlignmentChainLink, is_root: Bool) -> String {
+fn alignment_link_line(prefix: String, link: AlignmentChainLink) -> String {
   join([
     prefix, link.node_id, ": ", link.purpose,
     "\n  approach: ", link.current_approach,
     "\n  boundary: ", link.boundary,
-    "\n  contribution to parent: ",
-    if is_root {
-      "none -- this level is the admitted root project"
-    } else {
-      link.contribution_to_parent
-    },
     "\n  red control: ", link.red_control,
     "\n  handback: ", link.handback,
     "\n  displaced cost: ", link.displaced_cost,
   ], "")
 }
 
-fn alignment_project_lines(projects: List<AlignmentChainLink>) -> String {
-  let ordered = alignment_link_list_reverse(items: projects)
-  let numbered = fold(ordered, init: { out: "", index: 1 }, f: fn(acc, link) {
-    {
-      out: join([
-        acc.out,
-        alignment_link_line(
-          prefix: join(["L", to_string(value: acc.index), " project intent: "], ""),
-          link: link,
-          is_root: acc.index == 1,
-        ),
-        "\n",
-      ], ""),
-      index: acc.index + 1,
-    }
-  })
-  numbered.out
+fn alignment_result_checks(result: Result) -> String {
+  join(map(result.checks, c => ticket_check(check: c)), ", ")
+}
+
+fn alignment_result_lines(reached: List<Result>) -> String {
+  join(map(reached, r => join([
+    "L1 result intent: ", r.id as String, ": ", r.name,
+    "\n  checks: ", alignment_result_checks(result: r),
+    "\n",
+  ], "")), "")
 }
 
 data alignment_l0_pointer: String = "L0 root principles: the root principles in DESIGN.md govern; in particular single authority, fail-closed, displaced cost."
@@ -455,11 +353,10 @@ fn alignment_chain_render(chain: AlignmentResolvedChain) -> String {
   join([
     "\nAlignment (re-checked at every supervision boundary):\n",
     alignment_l0_pointer, "\n",
-    alignment_project_lines(projects: chain.projects),
+    alignment_result_lines(reached: chain.results),
     alignment_link_line(
-      prefix: join(["L", to_string(value: count(chain.projects) + 1), " task contract: "], ""),
+      prefix: if count(chain.results) == 0 { "L1 task contract: " } else { "L2 task contract: " },
       link: chain.task,
-      is_root: count(chain.projects) == 0,
     ),
     "\n",
   ], "")
@@ -467,14 +364,12 @@ fn alignment_chain_render(chain: AlignmentResolvedChain) -> String {
 
 fn alignment_chain_canonical_text(chain: AlignmentResolvedChain) -> String {
   join([
-      "alignment-chain/v2",
+      "alignment-chain/v3",
       "task", chain.task.node_id, chain.task.purpose, chain.task.boundary,
         chain.task.current_approach, chain.task.red_control, chain.task.handback,
-        chain.task.displaced_cost, chain.task.contribution_to_parent,
-      fold(chain.projects, init: "", f: fn(acc, link) {
-        join([acc, "project", link.node_id, link.purpose, link.boundary,
-          link.current_approach, link.red_control, link.handback, link.displaced_cost,
-          link.contribution_to_parent], "\u{1f}")
+        chain.task.displaced_cost,
+      fold(chain.results, init: "", f: fn(acc, r) {
+        join([acc, "result", r.id as String, r.identity as String, r.name, alignment_result_checks(result: r)], "\u{1f}")
       }),
       "root", chain.root.module_path as String, chain.root.decl_name as String,
     ], "\u{1f}")
@@ -507,17 +402,14 @@ fn alignment_checkpoint_identity_digest(id: AlignmentCheckpointIdentity) -> Stri
 
 fn alignment_resolve_chain(chain: AlignmentChain, turns_elapsed: Int, state: AlignmentCadenceState) -> AlignmentResolution {
   match chain {
-    AlignmentChained { task, projects, root } => {
-      let resolved = AlignmentResolvedChain { task: task, projects: projects, root: root }
+    AlignmentChained { task, results: reached, root } => {
+      let resolved = AlignmentResolvedChain { task: task, results: reached, root: root }
       AlignmentReady {
         chain: resolved,
         due_levels: alignment_levels_due(chain: resolved, turns_elapsed: turns_elapsed, state: state),
         rendered_prompt: alignment_chain_render(chain: resolved),
       }
     }
-    AlignmentChainUnrooted { walked, at } =>
-      AlignmentUnresolved { cause: AlignmentWalkUnrooted { at: at, walked: walked } }
-    AlignmentChainCyclic { node_id } => AlignmentUnresolved { cause: AlignmentNestingCyclic { node_id: node_id } }
     AlignmentChainRowUndeclared { node_id } =>
       AlignmentUnresolved { cause: AlignmentRowUndeclared { node_id: node_id } }
   }
