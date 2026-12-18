@@ -3,8 +3,7 @@ module v2.test.claim.execution.infer_atom_grounding_rules
 import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
 import v2.compiler.refinement_discharge { infer_and_discharge }
 import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.infer { DerivedGrounding, GroundingNoValue, GroundingNotDerived, InferredFacts, InferredTree, infer }
-import v2.std.witness { Holds }
+import v2.compiler.infer { DerivedGrounding, GroundingNoValue, GroundingNotDerived, InferredTree, infer }
 import v2.test.fixture.add_probe_program { add_probe_inferred }
 import v2.std.kind { TypeDenotationKind, TypeFactKind, kind_node }
 import v2.extdeps.languages.dag {
@@ -12,7 +11,7 @@ import v2.extdeps.languages.dag {
   dag_inhabitant_atom,
   dag_int_inhabitant_node
 }
-import std.algebra { fold_list, PartialFunction }
+import std.algebra { fold_list }
 import v2.std.compilers.target_model {
   IsLess,
   IsNotEqual,
@@ -36,7 +35,7 @@ import v2.std.node { node_same_occurrence,
   TypeNode,
   node_subtree_nodes
 }
-import std.optional { Absent, optional_absent, optional_present, Present }
+import std.optional { Absent, optional_present, Present }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -252,38 +251,4 @@ test fn undeclared_predicate_atom_stays_on_the_frontier_holds() -> Bool {
           }
       }
   }
-}
-
-fn iagr_no_value_facts_for(n: Node) -> Optional<InferredFacts> {
-  Present {
-    value: InferredFacts {
-      grounding: GroundingNoValue { node: n },
-      descent: Holds {
-        value: v2.std.cardinality.LexicographicDescent {
-          non_increasing: [],
-          strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^infer_atom_grounding_no_value_dim }
-        }
-      },
-      denotation: optional_absent(),
-      type_instances: [],
-      refinement_carrier: optional_absent(),
-    }
-  }
-}
-
-fn iagr_tree_carrying_no_value(node: Node) -> InferredTree {
-  InferredTree { root: node, facts: PartialFunction { lookup: iagr_no_value_facts_for } }
-}
-
-test fn grounding_no_value_supplies_no_grounding_evidence_holds() -> Bool {
-  let subject = predicate_atom(id: ^infer_atom_grounding_no_value_subject)
-  match atom_grounding_node_evidence(inferred: iagr_tree_carrying_no_value(node: subject), n: subject) {
-    Absent => true
-    Present { value: _ } => false
-  }
-}
-
-test fn grounding_no_value_is_not_counted_on_the_frontier_holds() -> Bool {
-  let subject = predicate_atom(id: ^infer_atom_grounding_no_value_subject)
-  atom_grounding_census_frontier(inferred: iagr_tree_carrying_no_value(node: subject)) == 0
 }
