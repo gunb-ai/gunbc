@@ -11,6 +11,7 @@ import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNodeIdentity, LeafPat
 import gunbc.roadmap.roadmap_identity {
   RoadmapIdentityRecord, ActiveIdentity, TombstonedIdentity,
   RoadmapIdentityIndex, roadmap_identity_index_of, resolve_slug_in,
+  roadmap_tombstoned_identities, record_slug,
   IdentityResolved, IdentityUnknown, IdentityAmbiguous,
 }
 import gunbc.roadmap.roadmap_event_log {
@@ -30,6 +31,7 @@ import gunbc.roadmap.roadmap_store_identity_key {
   stored_event_id, stored_event_text, stored_record_path, stored_record_key, records_of_identity,
   migrate_history_to_identity_keys,
 }
+import gunbc.roadmap.roadmap_store_identity_cutover { CutoverPlan, CutoverPlanned, CutoverRefused, cutover_plan_of, cutover_plan_report }
 
 data alpha_name: String = "alpha-piece"
 data alpha_renamed: String = "alpha-piece-after-its-rename"
@@ -486,4 +488,70 @@ test fn the_real_encoder_emits_what_the_migration_reads() -> Bool {
     && text_is(v: result, key: "claim", expected: claim_id)
     && text_is(v: result, key: "parent", expected: claim_id)
     && text_is(v: result, key: "attempt", expected: "attempt-one")
+}
+
+data names_history_carried_before_their_identity: List<String> = [
+  "shell-typed-invocation",
+  "roadmap-round-strip-pulse-follows-the-worker",
+  "roadmap-continuation-turn-label",
+  "fleet-state-frontier-closing-contract",
+  "debt-fs-absence-roster-restate-closing-contract",
+  "debt-seed-growth-orphan-justifications-closing-contract",
+]
+
+data retired_identity_index: RoadmapIdentityIndex = roadmap_identity_index_of(registry: roadmap_tombstoned_identities())
+data index_before_they_were_minted: RoadmapIdentityIndex = roadmap_identity_index_of(registry: filter(roadmap_tombstoned_identities(), r => !any(names_history_carried_before_their_identity, n => n == record_slug(r: r))))
+
+fn claim_history_naming(names: List<String>) -> List<StoredRecord> {
+  map(names, n => event_record(directory: n, event: named_event(name: n, parent: "", kind: "claimed", at: "2026-09-30T00:00:00Z", rest: [])))
+}
+
+test fn every_name_history_carried_resolves_to_one_minted_identity() -> Bool {
+  let minted = fold(names_history_carried_before_their_identity, init: [], f: (acc, n) => match resolve_slug_in(index: retired_identity_index, slug: n) {
+    IdentityResolved { identity } => if any(acc, seen => seen == (identity as String)) { acc } else { concat(acc, [identity as String]) }
+    IdentityUnknown { slug: _ } => acc
+    IdentityAmbiguous { slug: _, matches: _ } => acc
+  })
+  count(minted) == count(names_history_carried_before_their_identity)
+    && all(minted, i => starts_with(s: i, prefix: "rn_") && string_length(s: i) == 29)
+}
+
+test fn a_history_naming_them_migrates_under_their_rows() -> Bool {
+  let history = claim_history_naming(names: names_history_carried_before_their_identity)
+  let moved = migrate_history_to_identity_keys(index: retired_identity_index, records: history)
+  count(history) == 6
+    && count(records_in(m: moved)) == 6
+    && count(causes_in(m: moved)) == 0
+    && all(records_in(m: moved), r => match stored_record_key(index: retired_identity_index, text: r.text) {
+      StoreKeyHeld { identity: _ } => true
+      StoreKeyIsAName { name: _ } => false
+      StoreKeyUnknownIdentity { identity: _ } => false
+      StoreKeyUnreadable { detail: _ } => false
+    })
+}
+
+test fn without_their_rows_the_same_history_refuses_each_name() -> Bool {
+  let refused = migrate_history_to_identity_keys(index: index_before_they_were_minted, records: claim_history_naming(names: names_history_carried_before_their_identity))
+  refuses_only_with(m: refused, word: "name-unknown") && count(causes_in(m: refused)) == 6
+}
+
+test fn the_cutover_plan_counts_what_it_rekeys() -> Bool {
+  let plan = cutover_plan_of(index: index, records: named_history)
+  let counted = match plan {
+    CutoverPlanned { events, receipts, renamed_keys, records, moves } => events == 5 && receipts == 3 && renamed_keys == 3 && count(records) == 8 && count(moves) == 8
+    CutoverRefused { causes: _ } => false
+  }
+  counted && cutover_plan_report(plan: plan) == "verdict=planned\nevents=5\nreceipts=3\nrenamed_keys=3\nrewritten_records=8\nrefusals=0\n"
+}
+
+test fn the_cutover_plan_of_a_rekeyed_store_rekeys_nothing() -> Bool {
+  match cutover_plan_of(index: index, records: identity_history) {
+    CutoverPlanned { events, receipts, renamed_keys, records, moves } => events == 5 && receipts == 3 && renamed_keys == 0 && count(records) == 8 && count(moves) == 0
+    CutoverRefused { causes: _ } => false
+  }
+}
+
+test fn a_refused_cutover_plan_reports_each_cause_and_no_counts() -> Bool {
+  let plan = cutover_plan_of(index: index, records: concat(named_history, [stray_record]))
+  cutover_plan_report(plan: plan) == join(["verdict=refused\nrefusals=1\nrefusal=name-unknown path=", stray_record.path, " name=", stray_name, "\n"], "")
 }
