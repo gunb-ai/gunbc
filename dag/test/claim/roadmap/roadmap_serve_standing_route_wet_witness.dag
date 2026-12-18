@@ -803,17 +803,22 @@ fn wet_witness_step(steps: List<String>, step: String, result: String) -> List<S
   if result == "" { steps } else { concat(steps, [join([step, " -> ", result], "")]) }
 }
 
-fn wet_witness_init_and_commit(dir: String, label: String) -> [String, String] {
+type WetWitnessInit { steps: List<String>, head: String }
+
+fn wet_witness_init_and_commit(dir: String, label: String) -> WetWitnessInit {
   let s1 = wet_witness_run_detail("git", ["-C", dir, "init"])
   let steps1 = wet_witness_step([], "init", s1)
-  if s1 != "" { [steps1, ""] }
+  if s1 != "" { WetWitnessInit { steps: steps1, head: "" } }
   else {
     let s2 = wet_witness_run_detail("git", ["-C", dir, "-c", "user.email=witness@example.invalid", "-c", "user.name=witness", "commit", "--allow-empty", "-m", "attempt head"])
     let steps2 = wet_witness_step(steps1, "commit", s2)
-    if s2 != "" { [steps2, ""] }
+    if s2 != "" { WetWitnessInit { steps: steps2, head: "" } }
     else {
       let head = wet_witness_git_stdout(["-C", dir, "rev-parse", "HEAD"])
-      [wet_witness_step(steps2, join(["rev-parse ", label], ""), if head == "" { "empty stdout" } else { "" }), head]
+      WetWitnessInit {
+        steps: wet_witness_step(steps2, join(["rev-parse ", label], ""), if head == "" { "empty stdout" } else { "" }),
+        head: head,
+      }
     }
   }
 }
@@ -865,8 +870,8 @@ fn attempt_fixture_stand(instance: HostDashboardInstance, node_id: String) -> St
     join(["mkdir ", if d_repo != "" { join([repo, " -> ", d_repo], "") } else { if d_worktree != "" { join([worktree, " -> ", d_worktree], "") } else { if d_current != "" { join([current_dir, " -> ", d_current], "") } else { if d_attempt != "" { join([attempt_dir, " -> ", d_attempt], "") } else { join([verification_dir, " -> ", d_verif], "") } } } }], "")
   } else {
     let repo_init = wet_witness_init_and_commit(repo, "repo")
-    let repo_head = repo_init[1]
-    let repo_steps = repo_init[0]
+    let repo_head = repo_init.head
+    let repo_steps = repo_init.steps
     if repo_head == "" {
       join(["repo ", trim(s: fold(repo_steps, init: "", f: (acc, x) => join([acc, "; ", x], ""))), " (root=", instance.instance_root as String, " repo=", repo, ")"], "")
     } else {
@@ -874,8 +879,8 @@ fn attempt_fixture_stand(instance: HostDashboardInstance, node_id: String) -> St
       if d_ref != "" { join(["update-ref repo -> ", d_ref], "") }
       else {
         let wt_init = wet_witness_init_and_commit(worktree, "worktree")
-        let wt_head = wt_init[1]
-        let wt_steps = wt_init[0]
+        let wt_head = wt_init.head
+        let wt_steps = wt_init.steps
         if wt_head == "" {
           join(["worktree ", trim(s: fold(wt_steps, init: "", f: (acc, x) => join([acc, "; ", x], "")))], "")
         } else {
