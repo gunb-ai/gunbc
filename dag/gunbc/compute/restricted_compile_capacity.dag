@@ -11,7 +11,7 @@ import std.list { first_where }
 import std.checked_arithmetic { checked_int_to_nat }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_intent { fleet_intent_supplied_hosts, compute_host_cpu_threads, CpuThreadsMeasured, CpuThreadsCensusUnread }
-import gunbc.live_deploy.serving_child_observations { user_work_request_footprint_of, user_work_serving_census_headroom }
+import gunbc.live_deploy.serving_child_observations { user_work_request_footprint_of, user_work_serving_census_headroom, user_work_serving_door_residency }
 
 type RestrictedCompileLimits {
   memory: RestrictedCompileMemoryLimit
@@ -93,8 +93,10 @@ fn restricted_compile_serving_side(serving_residency: ByteSize) -> ByteSize {
   user_work_request_footprint_of(unit_memory_max: byte_size(count: 0), child_residency: serving_residency)
 }
 
-fn restricted_compile_user_slice_memory(serving_residency: ByteSize, slots: Nat) -> ByteSize {
-  measure_add(a: byte_size(count: byte_size_count(b: restricted_compile_serving_side(serving_residency: serving_residency)) * slots), b: user_work_serving_census_headroom)
+fn restricted_compile_user_slice_memory(serving_residency: ByteSize, slots: Nat, probe_slots: Nat) -> ByteSize {
+  let requests = byte_size_count(b: restricted_compile_serving_side(serving_residency: serving_residency)) * slots
+  let probes = byte_size_count(b: user_work_serving_door_residency) * probe_slots
+  measure_add(a: byte_size(count: requests + probes), b: user_work_serving_census_headroom)
 }
 
 type RestrictedCompileSliceBounds {

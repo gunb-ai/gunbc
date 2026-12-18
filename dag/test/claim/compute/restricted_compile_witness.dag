@@ -29,7 +29,7 @@ import gunbc.compute.work_request {
 }
 import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15 }
-import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts, remote_build_host_is_restricted_compile_intended }
+import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts, remote_build_host_is_restricted_compile_intended, remote_build_probe_slots_for_host }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums, restricted_compile_cpu_ceiling_of,
   restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText, RestrictedCompileUnitsRendering,
@@ -706,7 +706,7 @@ fn w_approved() -> RestrictedCompileLimits {
     Absent => RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 0 }, cpu: hardware_thread_count(count: 0), tasks: 0, stop_seconds: 0, output_bytes: 0, free_disk_floor: byte_size(count: 0) }
   }
 }
-data w_serving_measured: ByteSize = byte_size(count: 9649573888)
+data w_serving_measured: ByteSize = byte_size(count: 8053063680)
 
 fn w_limits_6gib() -> RestrictedCompileLimits {
   RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 98304 }, cpu: hardware_thread_count(count: 8), tasks: 42, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) }
@@ -742,7 +742,7 @@ test fn the_count_is_the_smaller_of_the_memory_and_cpu_fits() -> Bool {
   let wide = w_concurrency_6gib(pool: w_pool_192gib, threads: 144)
   let small = w_concurrency_6gib(pool: byte_size(count: 32000000000), threads: 72)
   let tiny = w_concurrency_6gib(pool: byte_size(count: 400000000), threads: 72)
-  byte_size_count(b: c.footprint) == 16501456891 && hardware_thread_count_value(t: c.threads) == 9
+  byte_size_count(b: c.footprint) == 16911433728 && hardware_thread_count_value(t: c.threads) == 9
     && c.memory_fit == 12 && c.cpu_fit == 8 && c.slots == 8
     && wide.slots == 12 && small.slots == 1 && tiny.slots == 0
 }
@@ -759,26 +759,28 @@ test fn butchs_rows_reach_the_derivation() -> Bool {
     && byte_size_count(b: serving_child_residency(host: operator_host_srv14)) == byte_size_count(b: w_serving_measured)
     && (match restricted_compile_cpu_budget_for(host: operator_host_srv14) { Present { value: t } => hardware_thread_count_value(t: t) == 72  Absent => false })
     && restricted_compile_slots_for_host(host: operator_host_srv14) == w_concurrency(pool: w_pool_192gib, threads: 72).slots
-    && byte_size_count(b: w_concurrency(pool: w_pool_192gib, threads: 72).footprint) == 15364866043
+    && byte_size_count(b: w_concurrency(pool: w_pool_192gib, threads: 72).footprint) == 15774842880
     && w_concurrency(pool: w_pool_192gib, threads: 72).memory_fit == 13 && w_concurrency(pool: w_pool_192gib, threads: 72).cpu_fit == 8
     && w_concurrency(pool: w_pool_192gib, threads: 72).slots == 8
-    && w_host_derivation_is(host: operator_host_srv14, slots: 8, memory_fit: 13, cpu_fit: 8, footprint: 15364866043)
+    && w_host_derivation_is(host: operator_host_srv14, slots: 8, memory_fit: 13, cpu_fit: 8, footprint: 15774842880)
     && build_pool_ruled_seat_count_for_host(host: operator_host_srv14) == Present { value: restricted_compile_slots_for_host(host: operator_host_srv14) }
 }
 
 data w_pool_srv4_kept_2026_12_04: ByteSize = byte_size(count: 30903699861)
 
-data w_pool_srv4_ruled: ByteSize = byte_size(count: 46524094859)
+data w_pool_srv4_ruled: ByteSize = byte_size(count: 52585863578)
 
-test fn the_concurrency_fold_prices_srv4s_kept_pool_at_one_build_and_two_at_the_engine_bound() -> Bool {
+test fn the_concurrency_fold_prices_srv4s_kept_pool_at_one_build_at_either_child_bound() -> Bool {
   let c = w_concurrency(pool: w_pool_srv4_kept_2026_12_04, threads: 120)
   let at_engine_bound = restricted_compile_concurrency_of(limits: w_limits_6gib(), pool: w_pool_srv4_kept_2026_12_04, serving_residency: byte_size(count: 6442450944), cpu_budget: hardware_thread_count(count: 120))
-  let repriced = w_concurrency_6gib(pool: byte_size(count: 34110822805), threads: 120)
+  let repriced = w_concurrency_6gib(pool: byte_size(count: 34252364186), threads: 120)
+  let one_short = w_concurrency_6gib(pool: byte_size(count: 34252364185), threads: 120)
   let at_6gib = w_concurrency_6gib(pool: w_pool_srv4_kept_2026_12_04, threads: 120)
   c.memory_fit == 1 && c.cpu_fit == 13 && c.slots == 1
     && at_6gib.memory_fit == 1 && at_6gib.slots == 1
-    && at_engine_bound.slots == 2
+    && at_engine_bound.slots == 1
     && repriced.slots == 2
+    && one_short.slots == 1
 }
 
 test fn srv4s_rows_reach_three_builds_at_once_in_its_ruled_pool() -> Bool {
@@ -788,13 +790,13 @@ test fn srv4s_rows_reach_three_builds_at_once_in_its_ruled_pool() -> Bool {
     && (match restricted_compile_cpu_budget_for(host: operator_host_srv4) { Present { value: t } => hardware_thread_count_value(t: t) == 120  Absent => false })
     && c.memory_fit == 3 && c.cpu_fit == 13 && c.slots == 3
     && restricted_compile_slots_for_host(host: operator_host_srv4) == 3
-    && w_host_derivation_is(host: operator_host_srv4, slots: 3, memory_fit: 3, cpu_fit: 13, footprint: 15364866043)
+    && w_host_derivation_is(host: operator_host_srv4, slots: 3, memory_fit: 3, cpu_fit: 13, footprint: 15774842880)
     && build_pool_ruled_seat_count_for_host(host: operator_host_srv4) == Present { value: 3 }
-    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv4)) == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: 3))
+    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv4)) == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: 3, probe_slots: remote_build_probe_slots_for_host(host: operator_host_srv4)))
     && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv4)) + byte_size_count(b: restricted_compile_slice_bounds(limits: w_approved(), slots: 3).memory) <= byte_size_count(b: w_pool_srv4_ruled)
 }
 
-data w_pool_srv3_ruled: ByteSize = byte_size(count: 77253826945)
+data w_pool_srv3_ruled: ByteSize = byte_size(count: 84135549338)
 
 test fn srv3s_rows_reach_five_builds_at_once_in_its_ruled_pool() -> Bool {
   let c = w_concurrency(pool: w_pool_srv3_ruled, threads: 120)
@@ -803,11 +805,11 @@ test fn srv3s_rows_reach_five_builds_at_once_in_its_ruled_pool() -> Bool {
     && byte_size_count(b: serving_child_residency(host: operator_host_srv3)) == byte_size_count(b: w_serving_measured)
     && (match restricted_compile_cpu_budget_for(host: operator_host_srv3) { Present { value: t } => hardware_thread_count_value(t: t) == 120  Absent => false })
     && c.memory_fit == 5 && c.cpu_fit == 13 && c.slots == 5
-    && w_host_derivation_is(host: operator_host_srv3, slots: 5, memory_fit: 5, cpu_fit: 13, footprint: 15364866043)
+    && w_host_derivation_is(host: operator_host_srv3, slots: 5, memory_fit: 5, cpu_fit: 13, footprint: 15774842880)
     && restricted_compile_slots_for_host(host: operator_host_srv3) == 5
     && build_pool_ruled_seat_count_for_host(host: operator_host_srv3) == Present { value: 5 }
-    && at_engine_bound.slots == 6
-    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv3)) == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: 5))
+    && at_engine_bound.slots == 5
+    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv3)) == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: 5, probe_slots: remote_build_probe_slots_for_host(host: operator_host_srv3)))
     && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv3)) + byte_size_count(b: restricted_compile_slice_bounds(limits: w_approved(), slots: 5).memory) <= byte_size_count(b: w_pool_srv3_ruled)
 }
 
@@ -861,9 +863,12 @@ test fn the_two_slices_share_the_pool_without_counting_it_twice() -> Bool {
   let user = byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv14))
   let build = byte_size_count(b: restricted_compile_slice_bounds(limits: w_approved(), slots: slots).memory)
   let pool = byte_size_count(b: host_build_pool_reservation(host: operator_host_srv14))
-  user == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: slots))
-    && user == (byte_size_count(b: w_serving_measured) + byte_size_count(b: user_work_serving_door_residency)) * slots + byte_size_count(b: user_work_serving_census_headroom)
-    && user + build == byte_size_count(b: restricted_compile_request_footprint(limits: w_approved(), serving_residency: w_serving_measured)) * slots + byte_size_count(b: user_work_serving_census_headroom)
+  let probes = remote_build_probe_slots_for_host(host: operator_host_srv14)
+  let door = byte_size_count(b: user_work_serving_door_residency)
+  probes == 2
+    && user == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: slots, probe_slots: probes))
+    && user == (byte_size_count(b: w_serving_measured) + door) * slots + door * probes + byte_size_count(b: user_work_serving_census_headroom)
+    && user + build == byte_size_count(b: restricted_compile_request_footprint(limits: w_approved(), serving_residency: w_serving_measured)) * slots + door * probes + byte_size_count(b: user_work_serving_census_headroom)
     && user + build <= pool
     && !(pool + build <= pool)
 }
@@ -1261,7 +1266,7 @@ test fn the_slice_readback_holds_only_the_rendered_ceiling() -> Bool {
 
 test fn kens_setup_reads_back_the_slice_his_pool_renders() -> Bool {
   let slots = restricted_compile_slots_for_host(host: operator_host_e2d4b7)
-  let pool = byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: serving_child_residency(host: operator_host_e2d4b7), slots: 2))
+  let pool = byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: serving_child_residency(host: operator_host_e2d4b7), slots: 2, probe_slots: remote_build_probe_slots_for_host(host: operator_host_e2d4b7)))
   slots == 2
     && match restricted_compile_standing_for_host(host: operator_host_e2d4b7) {
       RestrictedCompileUnapproved { reason: _ } => false
