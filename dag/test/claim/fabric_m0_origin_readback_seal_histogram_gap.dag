@@ -30,3 +30,30 @@ fn census_rows_or_refuse(source: String) -> List<CompileDiagnosticCensusRow> {
   }
 }
 
+test fn both_arms_of_the_differential_actually_compiled() -> Bool {
+  (census_count_at_key(rows: census_rows_or_refuse(source: origin_reading_probe_source(body: forged_reading_source)), diagnostic_class: "CENSUS-NOT-RUNNABLE", subject_name: "census", blocking: true) == 0)
+    && (census_count_at_key(rows: census_rows_or_refuse(source: origin_reading_probe_source(body: sanctioned_body)), diagnostic_class: "CENSUS-NOT-RUNNABLE", subject_name: "census", blocking: true) == 0)
+}
+
+fn census_of(source: String) -> CompileDiagnosticCensus {
+  compile_dag_diagnostic_census(source)
+}
+
+test fn the_forged_and_sanctioned_arms_differ_by_exactly_this_wall() -> Bool {
+  censuses_differ_by_exactly_the_target_key(
+    red: census_rows_or_refuse(source: origin_reading_probe_source(body: forged_reading_source)),
+    green: census_rows_or_refuse(source: origin_reading_probe_source(body: sanctioned_body)),
+    target_class: "SoleConstructorViolation",
+    target_subject: "OriginReading",
+  )
+}
+
+fn unrunnable_sentinel_row() -> CompileDiagnosticCensusRow {
+  CompileDiagnosticCensusRow {
+    diagnostic_class: "CENSUS-NOT-RUNNABLE",
+    subject_name: "census",
+    blocking: true,
+    count: 1,
+    rendered_pair: Absent {},
+  }
+}

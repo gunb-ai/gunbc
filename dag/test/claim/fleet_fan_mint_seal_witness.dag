@@ -12,6 +12,16 @@ import gunbc.instruments.multi_module_compile_fixture {
   delta_cmp_at_least, delta_cmp_at_most, delta_cmp_eq,
 }
 
+fn total_row(source: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_all_blocking(),
+    cmp: cmp,
+    k: k,
+    measure: measure_occurrences(),
+  )
+}
+
 data literal_source: String = "module probe_fan_literal\nimport gunbc.fleet.fleet_fan_converge { FleetFanObserved, FleetFanReadReceipt, FleetFanReading }\nimport gunbc.machine_intake.fan_observe { FanObserveHost }\nfn forged(s: FanObserveHost, r: FleetFanReadReceipt, x: FleetFanReading) -> FleetFanObserved {\n  FleetFanObserved { subject: s, receipt: r, reading: x }\n}\n"
 
 data direct_mint_source: String = "module probe_fan_direct_mint\nimport gunbc.fleet.fleet_fan_converge { FleetFanObserved, FleetFanReadReceipt, FleetFanReading, fleet_fan_observed }\nimport gunbc.machine_intake.fan_observe { FanObserveHost }\nfn forged(s: FanObserveHost, r: FleetFanReadReceipt, x: FleetFanReading) -> FleetFanObserved {\n  fleet_fan_observed(subject: s, receipt: r, reading: x)\n}\n"
@@ -23,8 +33,6 @@ data indirect_subject_source: String = "module probe_fan_indirect_subject\nimpor
 data evidence_literal_source: String = "module probe_fan_evidence_literal\nimport product.host_identity { HostIdentity }\nimport product.fleet_fan_policy { FleetFanControl }\nimport gunbc.fleet.fleet_fan_converge { FleetFanConvergedEvidence, FleetFanReadReceipt }\nfn forged(h: HostIdentity, c: FleetFanControl, r: FleetFanReadReceipt) -> FleetFanConvergedEvidence {\n  FleetFanConvergedEvidence { host: h, control: c, readback: r }\n}\n"
 
 data evidence_mint_source: String = "module probe_fan_evidence_mint\nimport product.host_identity { HostIdentity }\nimport product.fleet_fan_policy { FleetFanControl }\nimport gunbc.fleet.fleet_fan_converge { FleetFanConvergedEvidence, FleetFanReadReceipt, fleet_fan_converged_evidence }\nfn forged(h: HostIdentity, c: FleetFanControl, r: FleetFanReadReceipt) -> FleetFanConvergedEvidence {\n  fleet_fan_converged_evidence(host: h, control: c, readback: r)\n}\n"
-
-data legal_baseline_source: String = "module probe_fan_legal\nimport std.types { Int }\nimport gunbc.fleet.fleet_fan_converge { FleetFanReadReceipt }\n"
 
 data broken_outside_source: String = "module probe_fan_legal\nimport std.types { Int }\nimport gunbc.fleet.fleet_fan_converge { FleetFanReadReceipt }\nfn takes(r: FleetFanReadReceipt) -> Int { r.no_such_field + undefined_name }\n"
 

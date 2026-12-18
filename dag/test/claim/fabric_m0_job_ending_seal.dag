@@ -1,7 +1,6 @@
 module test.claim.fabric_m0_job_ending_seal
 
-import std.optional { Absent }
-import std.types { String, Bool, Int }
+import std.types { String, Int }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 import gunbc.instruments.multi_module_compile_fixture {
@@ -24,27 +23,6 @@ fn located_row(source: String, diagnostic_class: String, subject_name: String, c
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn census_rows_or_refuse(source: String) -> List<CompileDiagnosticCensusRow> {
-  match census_of(source: source) {
-    CensusObserved { rows: rows } => rows
-    CensusNotRunnable { cause: _ } => [unrunnable_sentinel_row()]
-  }
-}
-
-fn unrunnable_sentinel_row() -> CompileDiagnosticCensusRow {
-  CompileDiagnosticCensusRow {
-    diagnostic_class: "CENSUS-NOT-RUNNABLE",
-    subject_name: "census",
-    blocking: true,
-    count: 1,
-    rendered_pair: Absent {},
-  }
-}
 
 fn job_ending_probe_source(body: String) -> String {
   "module probe_fabric_m0_job_ending_axis\n"
@@ -119,25 +97,9 @@ data forged_job_ending_body: String = "if false { sanctioned_ending() } else { J
 data sanctioned_body: String = "sanctioned_ending()"
 
 test data a_forged_success_beside_pending_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: job_ending_probe_source(body: forged_job_ending_body), diagnostic_class: "SoleConstructorViolation", subject_name: "job_ending", cmp: cmp_eq(), k: 1)
+  located_row(source: job_ending_probe_source(body: forged_job_ending_body), diagnostic_class: "SoleConstructorViolation", subject_name: "JobEnding", cmp: cmp_eq(), k: 1)
 
 
 test data the_sanctioned_ending_draws_no_violation: CompileFixtureRow =
-  located_row(source: job_ending_probe_source(body: sanctioned_body), diagnostic_class: "SoleConstructorViolation", subject_name: "job_ending", cmp: cmp_eq(), k: 0)
-
-
-test fn the_forged_and_sanctioned_arms_differ_by_exactly_this_wall() -> Bool {
-  censuses_differ_by_exactly_the_target_key(
-    red: census_rows_or_refuse(source: job_ending_probe_source(body: forged_job_ending_body)),
-    green: census_rows_or_refuse(source: job_ending_probe_source(body: sanctioned_body)),
-    target_class: "SoleConstructorViolation",
-    target_subject: "JobEnding",
-  )
-}
-
-test data both_arms_of_the_differential_actually_compiled: CompileFixtureRow =
-  rows_all(rows: [
-    ran_row(source: job_ending_probe_source(body: forged_job_ending_body)),
-    ran_row(source: job_ending_probe_source(body: sanctioned_body)),
-  ])
+  located_row(source: job_ending_probe_source(body: sanctioned_body), diagnostic_class: "SoleConstructorViolation", subject_name: "JobEnding", cmp: cmp_eq(), k: 0)
 

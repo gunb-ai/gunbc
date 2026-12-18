@@ -23,11 +23,6 @@ fn located_row(source: String, diagnostic_class: String, subject_name: String, c
   )
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
 
 fn keyed_count(source: String, wanted_class: String, wanted_subject: String) -> Int {
   match census_of(source: source) {
@@ -37,22 +32,7 @@ fn keyed_count(source: String, wanted_class: String, wanted_subject: String) -> 
   }
 }
 
-fn census_rows_or_refuse(source: String) -> List<CompileDiagnosticCensusRow> {
-  match census_of(source: source) {
-    CensusObserved { rows: rows } => rows
-    CensusNotRunnable { cause: _ } => [unrunnable_sentinel_row()]
-  }
-}
 
-fn unrunnable_sentinel_row() -> CompileDiagnosticCensusRow {
-  CompileDiagnosticCensusRow {
-    diagnostic_class: "CENSUS-NOT-RUNNABLE",
-    subject_name: "census",
-    blocking: true,
-    count: 1,
-    rendered_pair: Absent {},
-  }
-}
 
 
 fn origin_reading_probe_source(body: String) -> String {
@@ -92,16 +72,6 @@ test fn the_deleted_wrapper_proxy_route_no_longer_compiles() -> Bool {
 
 test data the_sanctioned_read_route_draws_no_violation: CompileFixtureRow =
   located_row(source: origin_reading_probe_source(body: sanctioned_body), diagnostic_class: "SoleConstructorViolation", subject_name: "origin_reading", cmp: cmp_eq(), k: 0)
-
-
-test fn the_forged_and_sanctioned_arms_differ_by_exactly_this_wall() -> Bool {
-  censuses_differ_by_exactly_the_target_key(
-    red: census_rows_or_refuse(source: origin_reading_probe_source(body: forged_reading_source)),
-    green: census_rows_or_refuse(source: origin_reading_probe_source(body: sanctioned_body)),
-    target_class: "SoleConstructorViolation",
-    target_subject: "OriginReading",
-  )
-}
 
 test data both_arms_of_the_differential_actually_compiled: CompileFixtureRow =
   rows_all(rows: [
