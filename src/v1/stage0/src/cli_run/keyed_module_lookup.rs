@@ -455,4 +455,28 @@ mod tests {
             "the row is the one the key asked for"
         );
     }
+
+    const SOLO_QUALIFIED: &str = "keyed_probe_solo.probe_authority";
+    const SOLO_PARSES: &str = "module keyed_probe_solo\n\nfn probe_authority() -> Bool { true }\n";
+
+    /// A custom root holds a fixture whose declared module is ONE segment. The governed layout
+    /// refuses to store a bare namespace, and that refusal is the governed root's own answer: it
+    /// must not reach across and silence a custom root, whose census keys by the declared name and
+    /// so holds this fact. Discarding every prefix the governed layout will not store loses the row
+    /// with no refusal and no diagnostic.
+    #[test]
+    fn a_single_segment_module_under_a_custom_root_keeps_its_fact() {
+        let root = fixture_root("solo-segment", &[("solo.dag", SOLO_PARSES)]);
+        let rows = keyed_decl_facts(&[root], &[SOLO_QUALIFIED.to_string()])
+            .expect("a custom root's single-segment module must answer the key that names it");
+        assert_eq!(
+            rows.len(),
+            1,
+            "the custom root holds the file the key names, whatever the governed layout would store"
+        );
+        assert_eq!(
+            rows[0].qualified_name, SOLO_QUALIFIED,
+            "the row is the one the key asked for"
+        );
+    }
 }
