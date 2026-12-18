@@ -652,6 +652,14 @@ fn admit_restored_serve(
     verified_bytes: &[u8],
     binary_path: &Path,
 ) -> Result<(), String> {
+    super::native_product_cache::record_outcome(
+        root,
+        entry,
+        key,
+        "hit",
+        None,
+        Some(&manifest.seed_sha256),
+    );
     if let Err(cause) = install_restored_executable(verified_bytes, binary_path) {
         super::native_product_cache::record_outcome(
             root,
@@ -663,14 +671,6 @@ fn admit_restored_serve(
         );
         return Err(cause);
     }
-    super::native_product_cache::record_outcome(
-        root,
-        entry,
-        key,
-        "hit",
-        None,
-        Some(&manifest.seed_sha256),
-    );
     Ok(())
 }
 
