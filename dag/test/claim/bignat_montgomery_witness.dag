@@ -1,16 +1,17 @@
 module test.claim.bignat_montgomery_witness
 
 import std.types { Int }
+import std.measure { bit_width }
 import std.bignat {
   BigNat, MontgomeryModulus,
   bignat_small, bignat_compare, bignat_is_zero,
-  montgomery_modulus, montgomery_to, montgomery_from, montgomery_mul, montgomery_add,
+  montgomery_field_modulus, montgomery_to, montgomery_from, montgomery_mul, montgomery_add,
 }
 
 fn with_modulus(f: fn(MontgomeryModulus) -> Bool) -> Bool {
   match bignat_small(n: 97) {
     Absent => false
-    Present { value: m } => f(montgomery_modulus(m: m, width: 3))
+    Present { value: m } => f(montgomery_field_modulus(m: m, bits: bit_width(count: 72)))
   }
 }
 
