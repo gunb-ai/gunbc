@@ -350,7 +350,7 @@ fn row_selects_ledger(
         let winning_import = crate::v1_std_core::module_imports(tree.clone())
             .iter()
             .filter(|import| {
-                crate::v1_std_core::import_is_all(import.clone())
+                crate::v1_std_core::import_is_all((**import).clone())
                     || import
                         .children
                         .iter()
