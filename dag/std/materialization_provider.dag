@@ -144,7 +144,7 @@ type ArtifactRequest
   | NativeModuleVerdictBundleRequest(NativeModuleVerdictBundleSubject)
   | ComputeWorkRequest { subject: WorkSubject, operation: WorkOperation, toolchain: AdmittedToolchain, isolation: IsolationProfile }
   | FabricBlobRequest { address: FabricBlobAddress }
-  | SourceSubjectRequest { tree: GitObjectId, provider_revision: GitObjectId, environment: Sha256Digest }
+  | SourceSubjectRequest { tree: GitObjectId, provider_revision: GitObjectId, environment: Sha256Digest, composition: Sha256Digest }
 
 type NativeModuleVerdictBundleSubject {
   route_binary_identity: ContentHash
@@ -265,7 +265,7 @@ fn request_evaluation_bucket(identity: EvaluationIdentity, req: ArtifactRequest)
     module_verdict_bundle: s => evaluation_identity_index_bucket(evaluation: identity),
     compute_work: (sj, op, tc, iso) => evaluation_identity_index_bucket(evaluation: identity),
     fabric_blob: a => evaluation_identity_index_bucket(evaluation: identity),
-    source_subject: (t, pr, e) => evaluation_identity_index_bucket(evaluation: identity)
+    source_subject: (t, pr, e, c) => evaluation_identity_index_bucket(evaluation: identity)
   )
 }
 
@@ -340,7 +340,7 @@ fn request_git_object_rows(req: ArtifactRequest) -> List<EvaluationIdentityCompo
       EvaluationIdentityComponentRow { ref: compute_work_provider_revision_ref, component: git_object_identity_component(oid: tc.observed.provider_revision) }
     ],
     fabric_blob: a => [],
-    source_subject: (t, pr, e) => [
+    source_subject: (t, pr, e, c) => [
       EvaluationIdentityComponentRow { ref: evaluation_identity_subject_ref, component: git_object_identity_component(oid: t) },
       EvaluationIdentityComponentRow { ref: source_subject_provider_revision_ref, component: git_object_identity_component(oid: pr) }
     ]
@@ -902,14 +902,15 @@ fn fabric_blob_judgment_contract(address: FabricBlobAddress) -> JudgmentContract
 
 data source_subject_provider_revision_ref: NonEmptyStr = "source_subject.provider_revision"
 
-fn source_subject_judgment_contract(tree: GitObjectId, provider_revision: GitObjectId, environment: Sha256Digest) -> JudgmentContract {
+fn source_subject_judgment_contract(tree: GitObjectId, provider_revision: GitObjectId, environment: Sha256Digest, composition: Sha256Digest) -> JudgmentContract {
   JudgmentContract {
     demand_identity: DemandIdentity {
       kind: source_subject_artifact_kind,
       subject: git_object_identity_component(oid: tree),
       declared_inputs: [
         DeclaredInput { ref: source_subject_provider_revision_ref, component: git_object_identity_component(oid: provider_revision) },
-        DeclaredInput { ref: "source_subject.environment", component: identity_digest_component(hash: as_content_hash_cryptographic(digest: environment)) }
+        DeclaredInput { ref: "source_subject.environment", component: identity_digest_component(hash: as_content_hash_cryptographic(digest: environment)) },
+        DeclaredInput { ref: "source_subject.composition", component: identity_digest_component(hash: as_content_hash_cryptographic(digest: composition)) }
       ]
     },
     result: ResultContract {
@@ -950,7 +951,7 @@ fn request_fold<T>(
   module_verdict_bundle: fn(NativeModuleVerdictBundleSubject) -> T,
   compute_work: fn(WorkSubject, WorkOperation, AdmittedToolchain, IsolationProfile) -> T,
   fabric_blob: fn(FabricBlobAddress) -> T,
-  source_subject: fn(GitObjectId, GitObjectId, Sha256Digest) -> T
+  source_subject: fn(GitObjectId, GitObjectId, Sha256Digest, Sha256Digest) -> T
 ) -> T {
   match req {
     ParseModuleRequest { source_digest: sd, compiler: c } => parse_module(sd, c)
@@ -963,7 +964,7 @@ fn request_fold<T>(
     NativeModuleVerdictBundleRequest(subject) => module_verdict_bundle(subject)
     ComputeWorkRequest { subject: sj, operation: op, toolchain: tc, isolation: iso } => compute_work(sj, op, tc, iso)
     FabricBlobRequest { address: a } => fabric_blob(a)
-    SourceSubjectRequest { tree: t, provider_revision: pr, environment: e } => source_subject(t, pr, e)
+    SourceSubjectRequest { tree: t, provider_revision: pr, environment: e, composition: c } => source_subject(t, pr, e, c)
   }
 }
 

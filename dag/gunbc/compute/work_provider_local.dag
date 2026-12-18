@@ -426,18 +426,19 @@ fn compute_source_file(path: String, digest: Digest) -> SnapshotSourceFile {
   SnapshotSourceFile { directory: dir as NonEmptyStr, name: compute_basename(path: path) as NonEmptyStr, digest: digest }
 }
 
-fn compute_subject_in_declared_source(path: String) -> Bool {
+fn compute_subject_in_composition(composition: SourceComposition, path: String) -> Bool {
   match admit_relative_source_path(text: path) {
     RelativePathRefused { text: _, cause: _ } => false
-    RelativePathAdmitted { path: relative } => snapshot_path_inside_composition(composition: work_declared_source, path: relative)
+    RelativePathAdmitted { path: relative } => snapshot_path_inside_composition(composition: composition, path: relative)
   }
 }
 
+fn compute_subject_in_declared_source(path: String) -> Bool {
+  compute_subject_in_composition(composition: work_declared_source, path: path)
+}
+
 fn compute_subject_in_build_slice(path: String) -> Bool {
-  match admit_relative_source_path(text: path) {
-    RelativePathRefused { text: _, cause: _ } => false
-    RelativePathAdmitted { path: relative } => snapshot_path_inside_composition(composition: work_build_slice_source, path: relative)
-  }
+  compute_subject_in_composition(composition: work_build_slice_source, path: path)
 }
 
 type SourceDigestReading
@@ -477,10 +478,10 @@ type SubjectManifests
   = SubjectManifestsIdentified { manifest: Sha256Digest, build_manifest: Sha256Digest, files: Int }
   | SubjectManifestsRefused { detail: String }
 
-fn compute_subject_manifests(paths: List<String>, digests: List<Digest>) -> SubjectManifests {
+fn compute_subject_manifests(composition: SourceComposition, paths: List<String>, digests: List<Digest>) -> SubjectManifests {
   let files = zip_map(a: paths, b: digests, f: fn(p, d) { compute_source_file(path: p, digest: d) })
   let slice = zip_map(a: paths, b: digests, f: fn(p, d) { if compute_subject_in_build_slice(path: p) { [compute_source_file(path: p, digest: d)] } else { [] as List<SnapshotSourceFile> } }) |> flat_map(fs => fs)
-  match compute_source_digest(composition: work_declared_source, files: files) {
+  match compute_source_digest(composition: composition, files: files) {
     SourceDigestRefused { detail } => SubjectManifestsRefused { detail: join(["manifest identity refused: ", detail], "") }
     SourceDigested { digest: manifest, files: n } =>
       match compute_source_digest(composition: work_build_slice_source, files: slice) {
@@ -526,7 +527,7 @@ fn compute_manifest_of_files(directory: String, paths: List<String>) -> SubjectM
   match compute_digest_batches(directory: directory, paths: paths) {
     SubjectDigestsRefused { detail } => SubjectManifestRefused { detail: detail }
     SubjectDigestsRead { digests } =>
-      match compute_subject_manifests(paths: paths, digests: digests) {
+      match compute_subject_manifests(composition: work_declared_source, paths: paths, digests: digests) {
         SubjectManifestsRefused { detail } => SubjectManifestRefused { detail: detail }
         SubjectManifestsIdentified { manifest, build_manifest, files } =>
           match compute_toolchain_file_text(directory: directory, paths: paths) {
