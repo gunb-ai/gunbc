@@ -41,10 +41,14 @@ fn unbridged_call_fixture() -> String {
 }
 
 test fn an_unbridged_seam_call_emits_the_located_refusal_not_a_recursive_body() -> CompileFixtureRow {
+  let reason = extdeps.languages.rust.emit.rust_host_seam_missing_realization_refusal_message(
+    declaration: seam_declaration(),
+    primitive: std.primitive_projection.primitive_identity_slug(name: "shell_materialize_operation_argv")
+  )
   row_with_emitted_text(
     single_module_fixture(inline_fixture_module(unbridged_call_fixture())),
     "src/test_claim_host_seam_argv_unbridged_call.rs",
-    ["compile_error!(", "EMIT REFUSED: test.claim.host_seam_argv_unbridged_call", "calls primitive shell_materialize_operation_argv", "std.operation_argv.shell_materialize_operation_argv", "rust_host_bridge_shapes"],
+    ["compile_error!(", "EMIT REFUSED: test.claim.host_seam_argv_unbridged_call", reason],
     ["crate::std_operation_argv::shell_materialize_operation_argv(", "v1_rt::shell_materialize_operation_argv("]
   )
 }
