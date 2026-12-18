@@ -44,6 +44,8 @@ data lrj_int_violated_field_source: String = "module v2.test.lrj_int_violated_fi
 
 data lrj_plain_source: String = "module v2.test.lrj_plain\n\nfn lrj_take(v: String) -> Bool { true }\n\ndata lrj_arg: Bool = lrj_take(\"x\")\n"
 
+data lrj_string_holds_field_source: String = "module v2.test.lrj_string_holds_field\n\nfn lrj_p(s: String) -> Bool { true }\n\ntype LrjNe = String where lrj_p\n\ntype LrjBox { r: LrjNe }\n\ndata lrj_field: LrjBox = LrjBox { r: \"x\" }\n"
+
 fn lrj_fixture(source: String, unit: Symbol, subject: Symbol) -> ClaimSourceFixture {
   claim_source_fixture(
     source_text: source,
@@ -240,6 +242,31 @@ test fn lrj_string_violated_predicate_is_refused_undischargeable_never_admitted_
     Rejected { diagnostics: d } => d.head.reason == ^refinement_obligation_undischargeable
     Accepted { value: _, diagnostics: _ } => false
   }
+}
+
+test fn lrj_string_violated_predicate_is_refused_at_record_field_holds() -> Bool {
+  match claim_checked_program(
+    fixture: lrj_fixture(
+      source: lrj_violated_field_source,
+      unit: ^lrj_violated_field_cu,
+      subject: ^lrj_field
+    )
+  ) {
+    Rejected { diagnostics: d } => d.head.reason == ^refinement_obligation_undischargeable
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+test fn lrj_string_holding_predicate_admits_literal_at_record_field_holds() -> Bool {
+  lrj_admits(
+    o: claim_checked_program(
+      fixture: lrj_fixture(
+        source: lrj_string_holds_field_source,
+        unit: ^lrj_string_holds_field_cu,
+        subject: ^lrj_field
+      )
+    )
+  )
 }
 
 test fn lrj_probe_int_violated_code_is_4_holds() -> Bool {
