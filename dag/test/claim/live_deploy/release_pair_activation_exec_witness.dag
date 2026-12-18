@@ -2262,13 +2262,13 @@ fn w_lease_adopt_sudoers_policy() -> String {
 
 fn w_lease_adopt_stub_script(log: String, stub: String) -> String {
   let pol = w_lease_adopt_sudoers_policy()
-  let loop = "; j=\"$*\"; auth=0; listed=0; POL=\""
+  let stub_loop = "; j=\"$*\"; auth=0; listed=0; POL=\""
   let body = "; IFS=\"~\"; for rule in $POL; do rc=$(echo \"$rule\" | sed 's/ .*//'); rp=$(echo \"$rule\" | sed 's/^[^ ]* //; s/^ //'); if [ \"$rc\" = \"$c\" ]; then listed=1; if [ \"$rp\" = \"$rule\" ]; then auth=1; else case \"$j\" in $rp) auth=1 ;; *) auth=0 ;; esac; fi; fi; done; IFS=\" \"; "
   let l1 = "printf '%s\\n' '#!/bin/sh' 'set -f' 'echo \"$*\" >> "
   let l2 = concat(concat(l1, log), "' 'if [ \"$1\" != \"-n\" ]; then echo \"REFUSED-NOT-SUDO-ROW $*\" >> ")
   let l3 = concat(l2, log)
   let l4 = concat(l3, "; exit 9; fi' 'shift' 'if [ \"$1\" = \"-l\" ]; then shift; c=\"$1\"; shift")
-  let l5 = concat(concat(concat(l4, loop), pol), body)
+  let l5 = concat(concat(concat(l4, stub_loop), pol), body)
   let l6 = concat(l5, "if [ \"$listed\" = \"0\" ]; then echo \"LIST-UNROSTERED $c $*\" >> ")
   let l7 = concat(l6, log)
   let l8 = concat(l7, "; exit 1; fi; if [ \"$auth\" = \"1\" ]; then echo \"LIST-OK $c $*\" >> ")
@@ -2276,7 +2276,7 @@ fn w_lease_adopt_stub_script(log: String, stub: String) -> String {
   let l10 = concat(l9, "; exit 0; else echo \"LIST-REFUSED $c $*\" >> ")
   let l11 = concat(l10, log)
   let l12 = concat(l11, "; exit 1; fi; fi' 'c=\"$1\"' 'shift'")
-  let l13 = concat(concat(concat(l12, loop), pol), body)
+  let l13 = concat(concat(concat(l12, stub_loop), pol), body)
   let l14 = concat(l13, "if [ \"$listed\" = \"0\" ]; then echo \"REFUSED-UNROSTERED $c\" >> ")
   let l15 = concat(l14, log)
   let l16 = concat(l15, "; exit 8; fi; if [ \"$auth\" = \"0\" ]; then case \"$c\" in /usr/bin/ln|ln) echo \"REFUSED-LN-SHAPE $c $*\" >> ")
