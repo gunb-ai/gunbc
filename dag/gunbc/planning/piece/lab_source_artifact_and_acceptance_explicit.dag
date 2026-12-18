@@ -1,18 +1,20 @@
 module gunbc.planning.piece.lab_source_artifact_and_acceptance_explicit
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.deployment_stage_ladder { deployment_stage_ladder }
+
+data instance_release_record_witness_module: NewModule = new_module(path: "test.claim.live_deploy.instance_release_record_witness")
 
 data lab_source_artifact_and_acceptance_explicit: Piece = Piece {
   id: pid(s: "lab-source-artifact-and-acceptance-explicit"),
   identity: minted(s: "rn_9BAHSN1XB6A8DYD27FGGC7WE4B"),
   owner: FleetOwner,
   name: "An instance records its desired pair; its running pair is set by readback",
-  produces: [creates(module_path: "test.claim.live_deploy.instance_release_record_witness"), changes(module_path: "gunbc.live_deploy.release_locus", decl_name: "ReleaseLocus")],
+  produces: [creates(module_path: instance_release_record_witness_module), changes(module_path: "gunbc.live_deploy.release_locus", decl_name: "ReleaseLocus")],
   delivers: [],
   needs: [deployment_stage_ladder.id],
   checks: [
-    owed_tests(module_path: "test.claim.live_deploy.instance_release_record_witness"),
+    owed_tests(module_path: instance_release_record_witness_module),
     seed_tests(module_path: "test.claim.live_deploy.release_binding_witness", anchor: "witness_a_process_stating_another_revision_is_mixed_and_names_both"),
   ],
 }

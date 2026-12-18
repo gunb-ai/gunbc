@@ -4,7 +4,7 @@ import std.types { Bool, String, FilePath }
 import extdeps.languages.json.emit { json_kv, json_string, json_object }
 import gunbc.harness.harness_wire { WireToolUseBlock, HarnessWireShape, AnthropicMessagesShape, OpenAiChatCompletionsShape }
 import gunbc.harness.harness_tool {
-  HarnessToolEnvironment, harness_tool_environment, HarnessValidationRoute, ValidationNotOffered, ValidationRoutedTo,
+  HarnessToolEnvironment, harness_tool_environment, HarnessValidationRoute, ValidationNotOffered, ValidationRoutedRemote,
   HarnessToolOutcome, ToolCompleted, ToolJob, ToolReport, ToolRefused, ToolEffectRefused, ToolInputMemberMissing,
   harness_execute_tool_use, harness_validate_worktree_call,
 }
@@ -37,9 +37,18 @@ test fn an_unrouted_role_is_refused_and_never_runs_the_work_itself() -> Bool {
   }
 }
 
-test fn a_routed_call_with_no_resolvable_deployment_fails_with_a_typed_result_and_no_fallback() -> Bool {
-  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedTo { repo_root: "/nonexistent/repo" }), block: call(kind: "test", target: "//test/claim/x/...")).outcome {
-    ToolCompleted { text, exit_code, standing: _ } => exit_code != 0 && text.contains("no dashboard instance is rooted at /nonexistent/repo")
+test fn a_routed_test_call_runs_on_the_remote_build_route() -> Bool {
+  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote), block: call(kind: "test", target: "not-a-claim-pattern")).outcome {
+    ToolCompleted { text, exit_code, standing: _ } => exit_code == 2 && text.contains("gunbc remote test:")
+    ToolJob { id: _, text: _ } => false
+    ToolReport { text: _, standing: _ } => false
+    ToolRefused { disposition: _ } => false
+  }
+}
+
+test fn a_routed_compile_call_runs_on_the_remote_build_route() -> Bool {
+  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote), block: call(kind: "compile", target: "README.md")).outcome {
+    ToolCompleted { text, exit_code, standing: _ } => exit_code == 2 && text.contains("gunbc remote compile:")
     ToolJob { id: _, text: _ } => false
     ToolReport { text: _, standing: _ } => false
     ToolRefused { disposition: _ } => false
@@ -47,7 +56,7 @@ test fn a_routed_call_with_no_resolvable_deployment_fails_with_a_typed_result_an
 }
 
 test fn an_unknown_validation_kind_is_refused_by_name() -> Bool {
-  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedTo { repo_root: "/nonexistent/repo" }), block: call(kind: "bench", target: "x")).outcome {
+  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote), block: call(kind: "bench", target: "x")).outcome {
     ToolRefused { disposition: ToolEffectRefused { detail } } => detail.contains("kind must be")
     ToolRefused { disposition: _ } => false
     ToolCompleted { text: _, exit_code: _, standing: _ } => false
@@ -58,7 +67,7 @@ test fn an_unknown_validation_kind_is_refused_by_name() -> Bool {
 
 test fn a_missing_target_member_is_refused_by_name() -> Bool {
   let block = WireToolUseBlock { id: "t2", name: "validate_worktree", input: json_object(members: [json_kv(key: "kind", value: json_string(s: "test"))]) }
-  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedTo { repo_root: "/nonexistent/repo" }), block: block).outcome {
+  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote), block: block).outcome {
     ToolRefused { disposition: ToolInputMemberMissing { tool: _, member } } => member == "target"
     ToolRefused { disposition: _ } => false
     ToolCompleted { text: _, exit_code: _, standing: _ } => false
@@ -68,7 +77,7 @@ test fn a_missing_target_member_is_refused_by_name() -> Bool {
 }
 
 test fn the_contract_offers_validate_worktree_only_when_routed() -> Bool {
-  let routed = ValidationRoutedTo { repo_root: "/r" }
+  let routed = ValidationRoutedRemote
   harness_tool_contract_wire(shape: AnthropicMessagesShape, validation: routed).contains("validate_worktree")
     && harness_tool_contract_wire(shape: OpenAiChatCompletionsShape, validation: routed).contains("validate_worktree")
     && !harness_tool_contract_wire(shape: AnthropicMessagesShape, validation: ValidationNotOffered).contains("validate_worktree")

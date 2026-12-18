@@ -41,6 +41,14 @@ import gunbc.fleet.site_router_tailnet {
   SiteRouterTailnetApplied, SiteRouterTailnetChangeApplied, SiteRouterTailnetChangeRefused, SiteRouterTailnetAuthKeyUnavailable,
   apply_site_router_tailnet_change,
 }
+import gunbc.fleet.site_router_citizenship {
+  SiteRouterCitizenshipIntent, site_router_citizenship_intent,
+  SiteRouterCitizenshipWire, SiteRouterCitizenshipReadTaken, SiteRouterCitizenshipReadRefused, read_site_router_citizenship,
+  SiteRouterCitizenshipObserved, observe_site_router_citizenship,
+  SiteRouterCitizenshipDeviation, site_router_citizenship_deviations,
+  SiteRouterCitizenshipChange, site_router_citizenship_remedy,
+  SiteRouterCitizenshipChangeApplied, SiteRouterCitizenshipChangeRefused, apply_site_router_citizenship_change,
+}
 import gunbc.ensure {
   ensure_decide, EnsureMayApply, EnsureObserved, EnsureInaccessible, EnsurePlan, EnsurePlanAvailable, EnsurePlanUnavailable,
 }
@@ -55,6 +63,7 @@ type SiteRouterIntent sole_constructor {
   lan_bridge: NonEmptyStr
   lan_address: NonEmptyStr
   tailnet: SiteRouterTailnetIntent
+  citizenship: SiteRouterCitizenshipIntent
 }
 
 data site_router_routeros_release: NonEmptyStr = "7.24.8"
@@ -69,6 +78,7 @@ fn site_router_intent(site: SiteRouterSite) -> SiteRouterIntent {
     lan_bridge: rb5009_factory_lan_bridge,
     lan_address: site_router_lan_interface_address(site: site),
     tailnet: site_router_tailnet_intent(site: site),
+    citizenship: site_router_citizenship_intent(),
     ethernet_interfaces: rb5009_facts.gigabit_ethernet_ports
       + rb5009_facts.multigigabit_ethernet_ports
       + rb5009_facts.sfp_plus_ports,
@@ -92,6 +102,7 @@ type SiteRouterPlatformWire {
   device_mode: RouterOsDeviceModeWire
   routerboard: RouterOsRouterboardWire
   tailnet: SiteRouterTailnetWire
+  citizenship: SiteRouterCitizenshipWire
 }
 
 fn read_site_router(base: String, username: String, password: Secret) -> SiteRouterRead uses net: Network {
@@ -115,7 +126,10 @@ fn read_site_router(base: String, username: String, password: Secret) -> SiteRou
                       RestAnswered { answer: board } =>
                        match read_site_router_tailnet(base: base, username: username, password: password) {
                         SiteRouterTailnetReadRefused { operation: o, refusal: r } => SiteRouterReadRefused { operation: o, refusal: r }
-                        SiteRouterTailnetReadTaken { wire: tailnet } => SiteRouterReadTaken {
+                        SiteRouterTailnetReadTaken { wire: tailnet } =>
+                         match read_site_router_citizenship(base: base, username: username, password: password) {
+                          SiteRouterCitizenshipReadRefused { operation: o, refusal: r } => SiteRouterReadRefused { operation: o, refusal: r }
+                          SiteRouterCitizenshipReadTaken { wire: citizenship } => SiteRouterReadTaken {
                       identity: identity.name,
                       board_name: resource.board_name,
                       version: resource.version,
@@ -127,8 +141,10 @@ fn read_site_router(base: String, username: String, password: Secret) -> SiteRou
                         device_mode: RouterOsDeviceModeWire { mode: device_mode.mode, container: device_mode.container },
                         routerboard: RouterOsRouterboardWire { current_firmware: board.current_firmware, upgrade_firmware: board.upgrade_firmware },
                         tailnet: tailnet,
+                        citizenship: citizenship,
                       },
                     }
+                         }
                        }
                      }
                   }
@@ -159,6 +175,7 @@ type SiteRouterPlatform {
   current_firmware: String
   upgrade_firmware: String
   tailnet: SiteRouterTailnetObserved
+  citizenship: SiteRouterCitizenshipObserved
 }
 
 type SiteRouterObserved sole_constructor {
@@ -253,6 +270,7 @@ fn platform_of(w: SiteRouterPlatformWire, packages: List<ObservedPackage>, conta
     current_firmware: w.routerboard.current_firmware,
     upgrade_firmware: w.routerboard.upgrade_firmware,
     tailnet: observe_site_router_tailnet(w: w.tailnet),
+    citizenship: observe_site_router_citizenship(w: w.citizenship),
   }
 }
 
@@ -282,6 +300,7 @@ type SiteRouterDeviation
   | ContainerModeOff
   | LanAddressMissing { address: NonEmptyStr, interface: NonEmptyStr }
   | TailnetPartDiffers { deviation: SiteRouterTailnetDeviation }
+  | CitizenshipPartDiffers { deviation: SiteRouterCitizenshipDeviation }
   | EthernetCountDiffers { desired: Nat, reported: Nat }
 
 type SiteRouterReceipt sole_constructor {
@@ -303,6 +322,8 @@ fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) 
   let firmware = if !(on_major && on_pin) { [] }
     else if observed.platform.current_firmware == observed.platform.upgrade_firmware { [] }
     else { [RouterBootFirmwareBehind { current: observed.platform.current_firmware, available: observed.platform.upgrade_firmware }] }
+  let citizenship = if !(on_major && on_pin) { [] }
+    else { map(site_router_citizenship_deviations(goal: goal.citizenship, observed: observed.platform.citizenship), d => CitizenshipPartDiffers { deviation: d }) }
   let container = if !(on_major && on_pin) || observed.platform.current_firmware != observed.platform.upgrade_firmware { [] }
     else if observed.platform.container_mode == goal.container_mode { [] }
     else { [ContainerModeOff] }
@@ -310,7 +331,7 @@ fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) 
     else { map(site_router_tailnet_deviations(goal: goal.tailnet, observed: observed.platform.tailnet), d => TailnetPartDiffers { deviation: d }) }
   let count = if length(xs: observed.ethernet) == goal.ethernet_interfaces { [] }
     else { [EthernetCountDiffers { desired: goal.ethernet_interfaces, reported: length(xs: observed.ethernet) }] }
-  identity + lan + major + firmware + container + tailnet + count
+  identity + lan + major + firmware + citizenship + container + tailnet + count
 }
 
 fn assess_site_router(goal: SiteRouterIntent, observed: SiteRouterObserved) -> GoalAssessment<SiteRouterReceipt, SiteRouterDeviation, Never, Never> {
@@ -337,6 +358,7 @@ type SiteRouterChange
   | UpgradeRouterOs { channel: NonEmptyStr, target_release: NonEmptyStr }
   | UpgradeRouterBootFirmware
   | ConvergeTailnetPart { change: SiteRouterTailnetChange }
+  | ConvergeCitizenshipPart { change: SiteRouterCitizenshipChange }
 
 type SiteRouterRemedy
   = SiteRouterRemedied { change: SiteRouterChange }
@@ -353,6 +375,7 @@ fn site_router_remedy(goal: SiteRouterIntent, d: SiteRouterDeviation) -> SiteRou
       Present { value: c } => SiteRouterRemedied { change: ConvergeTailnetPart { change: c } }
       Absent => SiteRouterUnremedied { deviation: d }
     }
+    CitizenshipPartDiffers { deviation: c } => SiteRouterRemedied { change: ConvergeCitizenshipPart { change: site_router_citizenship_remedy(goal: goal.citizenship, d: c) } }
     RouterOsReleaseDiffers { desired: r, reported_version: _ } => SiteRouterRemedied { change: UpgradeRouterOs { channel: routeros_long_term_channel, target_release: r } }
     EthernetCountDiffers { desired: _, reported: _ } => SiteRouterUnremedied { deviation: d }
   }
@@ -439,6 +462,11 @@ fn apply_site_router_change(base: String, username: String, password: Secret, au
         SiteRouterTailnetChangeApplied => SiteRouterApplied
         SiteRouterTailnetChangeRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
         SiteRouterTailnetAuthKeyUnavailable => SiteRouterAuthKeyNotInCustody { change: change }
+      }
+    ConvergeCitizenshipPart { change: c } =>
+      match apply_site_router_citizenship_change(base: base, username: username, password: password, change: c) {
+        SiteRouterCitizenshipChangeApplied => SiteRouterApplied
+        SiteRouterCitizenshipChangeRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
       }
     UpgradeRouterOs { channel: c, target_release: v } => apply_routeros_upgrade(base: base, username: username, password: password, change: change, channel: c, target_release: v)
   }
