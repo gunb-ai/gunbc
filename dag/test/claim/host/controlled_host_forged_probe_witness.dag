@@ -1,38 +1,22 @@
 module test.claim.host.controlled_host_forged_probe_witness
 
-import std.types { String, Bool, Int, List }
-import extdeps.filesystem.filesystem_io
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
-}
-
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn blocking(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
+import std.types { String, Int }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture,
+  row_count, selector_located, cmp_eq, measure_occurrences, severity_blocking,
 }
 
 data control_source: String = "module probe_controlled_host_harness_control\nimport std.types { Bool }\nimport gunbc.host.host_control_route { HostControlStanding, HostControlled }\nfn controlled(s: HostControlStanding) -> Bool { match s { HostControlled { controlled: _ } => true _ => false } }\n"
 
-test fn a_source_that_only_names_the_module_forges_nothing() -> Bool {
-  blocking(c: census_of(source: control_source), wanted: "SoleConstructorViolation", subject: "ControlledHost") == 0
-}
-
-test fn a_forged_control_claim_refuses_at_controlled_host() -> Bool {
-  blocking(
-    c: census_of(source: filesystem_read(path: "dag/test/probe/controlled_host_forged_probe.dag").content),
-    wanted: "SoleConstructorViolation",
-    subject: "ControlledHost",
-  ) >= 1
-}
+test data a_source_that_only_names_the_module_forges_nothing: CompileFixtureRow =
+  row_count(
+    single_module_fixture(inline_fixture_module(content: control_source)),
+    selector_located(
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "ControlledHost",
+      severity: severity_blocking(),
+    ),
+    cmp_eq(),
+    0,
+    measure: measure_occurrences(),
+  )

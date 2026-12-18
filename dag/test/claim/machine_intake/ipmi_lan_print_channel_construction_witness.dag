@@ -2,12 +2,6 @@ module test.claim.machine_intake.ipmi_lan_print_channel_construction_witness
 
 import std.types { Bool, Int, String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows_of_class,
-  census_total_count
-}
 import gunbc.machine_intake.ethernet {
   BootpPacketCapture,
   HostInterfaceListing,
@@ -16,6 +10,10 @@ import gunbc.machine_intake.ethernet {
 }
 import gunbc.machine_intake.host_interface_inventory { mtjade1_bmc_link_reading }
 import gunbc.machine_intake.mtcollins1_platform_observation { mtcollins1_dedicated_bmc_lan_reading }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture,
+  row_classes_at_least, row_classes_eq, severity_blocking,
+}
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -43,36 +41,42 @@ data probe_cast_in_range_source: String = concat(ipmi_probe_header, "type ProbeR
 data probe_cast_out_of_range_source: String = concat(ipmi_probe_header, "type ProbeReading { channel: IpmiChannelNumber }\nfn probe_reading() -> ProbeReading { ProbeReading { channel: 16 as IpmiChannelNumber } }\n")
 data probe_identity_source: String = concat(ipmi_probe_header, "fn probe_channel() -> IpmiChannelNumber { probe_channel_as_is() }\nfn probe_channel_as_is() -> IpmiChannelNumber { probe_channel_as_is() as IpmiChannelNumber }\n")
 
-fn blocking_type_mismatch_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows_of_class(rows: rows, wanted: "TypeMismatch"))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
+test data bare_in_range_literal_in_a_channel_field_is_admitted: CompileFixtureRow =
+  row_classes_eq(
+    fixture: single_module_fixture(inline_fixture_module(content: probe_bare_in_range_source)),
+    classes: ["TypeMismatch"],
+    severity: severity_blocking(),
+    k: 0,
+  )
 
-fn blocking_refinement_cast_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows_of_class(rows: rows, wanted: "RefinementCastRefused"))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
+test data bare_out_of_range_literal_in_a_channel_field_is_refused: CompileFixtureRow =
+  row_classes_at_least(
+    fixture: single_module_fixture(inline_fixture_module(content: probe_bare_out_of_range_source)),
+    classes: ["TypeMismatch"],
+    severity: severity_blocking(),
+    k: 1,
+  )
 
-test fn bare_in_range_literal_in_a_channel_field_is_admitted() -> Bool {
-  blocking_type_mismatch_count(source: probe_bare_in_range_source) == 0
-}
+test data in_range_cast_into_a_channel_field_is_refused_by_the_checker: CompileFixtureRow =
+  row_classes_at_least(
+    fixture: single_module_fixture(inline_fixture_module(content: probe_cast_in_range_source)),
+    classes: ["RefinementCastRefused"],
+    severity: severity_blocking(),
+    k: 1,
+  )
 
-test fn bare_out_of_range_literal_in_a_channel_field_is_refused() -> Bool {
-  blocking_type_mismatch_count(source: probe_bare_out_of_range_source) >= 1
-}
+test data out_of_range_cast_into_a_channel_field_is_refused: CompileFixtureRow =
+  row_classes_at_least(
+    fixture: single_module_fixture(inline_fixture_module(content: probe_cast_out_of_range_source)),
+    classes: ["TypeMismatch"],
+    severity: severity_blocking(),
+    k: 1,
+  )
 
-test fn in_range_cast_into_a_channel_field_is_refused_by_the_checker() -> Bool {
-  blocking_refinement_cast_count(source: probe_cast_in_range_source) >= 1
-}
-
-test fn out_of_range_cast_into_a_channel_field_is_refused() -> Bool {
-  blocking_type_mismatch_count(source: probe_cast_out_of_range_source) >= 1
-}
-
-test fn a_value_already_on_the_carrier_casts_by_identity() -> Bool {
-  blocking_type_mismatch_count(source: probe_identity_source) == 0
-}
+test data a_value_already_on_the_carrier_casts_by_identity: CompileFixtureRow =
+  row_classes_eq(
+    fixture: single_module_fixture(inline_fixture_module(content: probe_identity_source)),
+    classes: ["TypeMismatch"],
+    severity: severity_blocking(),
+    k: 0,
+  )

@@ -1,31 +1,39 @@
 module test.claim.generic_effectful_declaration_wall_witness
 
-import std.types { String, Bool, Int }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, total_blocking_census, census_verdict, census_exit, CensusVerdict }
-
-data gew_generic_effectful_source: String = "module gew_wall_generic\n\ntype GewNet \{\n  id: Int\n}\n\nfn gew_generic_effectful<T>(x: T) -> T\n  uses net: GewNet\n\{\n  x\n}\n"
-
-data gew_plain_effectful_source: String = "module gew_wall_effectful\n\ntype GewNet2 \{\n  id: Int\n}\n\nfn gew_plain_effectful(x: Int) -> Int\n  uses net: GewNet2\n\{\n  net.id\n}\n"
-
-data gew_legacy_func_source: String = "module gew_wall_legacy\n\nfunc gew_legacy() -> Int \{\n  1\n}\n"
-
-fn gew_blocking_verdict(source: String, wanted: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_verdict(census: blocking_class_census(source: source, wanted_class: wanted), holds: holds)
+import std.types { String, Int }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture,
+  row_classes_eq, row_classes_at_least, row_count, selector_all_blocking,
+  cmp_eq, measure_occurrences, severity_blocking,
 }
 
-fn gew_total_blocking_verdict(source: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_verdict(census: total_blocking_census(source: source), holds: holds)
-}
+data gew_generic_effectful_source: String = "module gew_wall_generic\n\ntype GewNet \{\n  id: Int\n}\n\nfn gew_generic_effectful<T>(x: T) -> T\n  uses net: GewNet\n\{\n  x\n\}\n"
 
-test fn a_generic_effectful_declaration_is_refused_at_parse() -> ProcessExit {
-  census_exit(gew_blocking_verdict(source: gew_generic_effectful_source, wanted: "ParseError", holds: fn(n) { n == 1 }))
-}
+data gew_plain_effectful_source: String = "module gew_wall_effectful\n\ntype GewNet2 \{\n  id: Int\n}\n\nfn gew_plain_effectful(x: Int) -> Int\n  uses net: GewNet2\n\{\n  net.id\n\}\n"
 
-test fn an_effectful_declaration_binds_the_resource_it_declares() -> ProcessExit {
-  census_exit(gew_total_blocking_verdict(source: gew_plain_effectful_source, holds: fn(n) { n == 0 }))
-}
+data gew_legacy_func_source: String = "module gew_wall_legacy\n\nfunc gew_legacy() -> Int \{\n  1\n\}\n"
 
-test fn the_removed_func_spelling_is_refused() -> ProcessExit {
-  census_exit(gew_blocking_verdict(source: gew_legacy_func_source, wanted: "ParseError", holds: fn(n) { n > 0 }))
-}
+test data a_generic_effectful_declaration_is_refused_at_parse: CompileFixtureRow =
+  row_classes_eq(
+    fixture: single_module_fixture(inline_fixture_module(content: gew_generic_effectful_source)),
+    classes: ["ParseError"],
+    severity: severity_blocking(),
+    k: 1,
+  )
+
+test data an_effectful_declaration_binds_the_resource_it_declares: CompileFixtureRow =
+  row_count(
+    single_module_fixture(inline_fixture_module(content: gew_plain_effectful_source)),
+    selector_all_blocking(),
+    cmp_eq(),
+    0,
+    measure: measure_occurrences(),
+  )
+
+test data the_removed_func_spelling_is_refused: CompileFixtureRow =
+  row_classes_at_least(
+    fixture: single_module_fixture(inline_fixture_module(content: gew_legacy_func_source)),
+    classes: ["ParseError"],
+    severity: severity_blocking(),
+    k: 1,
+  )

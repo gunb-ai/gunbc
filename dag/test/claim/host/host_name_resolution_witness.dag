@@ -2,7 +2,6 @@ module test.claim.host.host_name_resolution_witness
 
 import std.types { String, Bool, List, NonEmptyStr }
 import std.optional { Present, Absent }
-import std.process { ProcessExit }
 import std.algebra {
   Cons,
   Empty,
@@ -126,7 +125,11 @@ import extdeps.network.ipv4 { render_ipv4_address }
 import product.host_identity { host_identity_eq }
 import gunbc.host.boot_medium { bmc_boot_image_export }
 import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
-import gunbc.compile_census_probe { blocking_class_census, blocking_subject_census, census_verdict, census_verdict_all }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture,
+  row_classes_at_least, row_classes_eq, row_count, rows_all, selector_located,
+  cmp_eq, cmp_at_least, measure_occurrences, severity_blocking,
+}
 import std.decl_ref { DeclarationRef, decl_ref, decl_field_ref, declaration_ref_eq }
 import std.dissolution {
   DissolutionPending,
@@ -373,26 +376,65 @@ data forge_empty_resolver_hole_source: String = "module probe_forge_empty_resolv
 
 data forge_control_source: String = "module probe_forge_control\nimport extdeps.dns.resolver { ResolvableName, Resolver, ResolvableNameAdmitted, ResolvableNameRefused, resolvable_name_admit, resolver_admit }\nimport gunbc.host.host_name_resolution { Zone, ZoneAdmitted, ZoneRefused, zone_admit }\nimport std.algebra { non_empty_singleton }\nimport std.optional { Optional, Present, Absent }\nimport extdeps.network.ipv4 { ipv4_address }\nfn good_name() -> Optional<ResolvableName> {\n  match resolvable_name_admit(spelling: \"srv2.mynetworksettings.com\") {\n    ResolvableNameAdmitted { name: n } => Present { value: n }\n    ResolvableNameRefused { refusal: _ } => Absent\n  }\n}\nfn good_resolver() -> Resolver {\n  resolver_admit(servers: non_empty_singleton(item: ipv4_address(octet1: 198, octet2: 51, octet3: 100, octet4: 1)))\n}\nfn good_zone() -> Optional<Zone> {\n  match zone_admit(raw: \"mynetworksettings.com\") {\n    ZoneAdmitted { zone: z } => Present { value: z }\n    ZoneRefused { raw: _, cause: _ } => Absent\n  }\n}\n"
 
-test fn a_host_row_forging_a_sealed_name_is_refused_at_compile_time() -> ProcessExit {
-  census_verdict_all(
-    verdicts: [
-      census_verdict(census: blocking_class_census(source: forge_resolvable_name_hole_source, wanted_class: "SoleConstructorViolation"), holds: fn(n) { n >= 1 }),
-      census_verdict(census: blocking_class_census(source: forge_single_label_row_hole_source, wanted_class: "SoleConstructorViolation"), holds: fn(n) { n >= 1 }),
-      census_verdict(census: blocking_class_census(source: forge_zone_hole_source, wanted_class: "SoleConstructorViolation"), holds: fn(n) { n >= 1 }),
-      census_verdict(census: blocking_class_census(source: forge_control_source, wanted_class: "SoleConstructorViolation"), holds: fn(n) { n == 0 }),
-    ],
-  )
-}
+test data a_host_row_forging_a_sealed_name_is_refused_at_compile_time: CompileFixtureRow =
+  rows_all(rows: [
+    row_classes_at_least(
+      fixture: single_module_fixture(inline_fixture_module(content: forge_resolvable_name_hole_source)),
+      classes: ["SoleConstructorViolation"],
+      severity: severity_blocking(),
+      k: 1,
+    ),
+    row_classes_at_least(
+      fixture: single_module_fixture(inline_fixture_module(content: forge_single_label_row_hole_source)),
+      classes: ["SoleConstructorViolation"],
+      severity: severity_blocking(),
+      k: 1,
+    ),
+    row_classes_at_least(
+      fixture: single_module_fixture(inline_fixture_module(content: forge_zone_hole_source)),
+      classes: ["SoleConstructorViolation"],
+      severity: severity_blocking(),
+      k: 1,
+    ),
+    row_classes_eq(
+      fixture: single_module_fixture(inline_fixture_module(content: forge_control_source)),
+      classes: ["SoleConstructorViolation"],
+      severity: severity_blocking(),
+      k: 0,
+    ),
+  ])
 
-test fn a_resolver_with_no_servers_is_not_a_type_at_all() -> ProcessExit {
-  census_verdict_all(
-    verdicts: [
-      census_verdict(census: blocking_subject_census(source: resolver_no_servers_source, wanted_class: cardinality_refusal_class, wanted_subject: cardinality_refusal_subject), holds: fn(n) { n == 1 }),
-      census_verdict(census: blocking_subject_census(source: resolver_one_server_source, wanted_class: cardinality_refusal_class, wanted_subject: cardinality_refusal_subject), holds: fn(n) { n == 0 }),
-      census_verdict(census: blocking_class_census(source: forge_empty_resolver_hole_source, wanted_class: "SoleConstructorViolation"), holds: fn(n) { n >= 1 }),
-    ],
-  )
-}
+test data a_resolver_with_no_servers_is_not_a_type_at_all: CompileFixtureRow =
+  rows_all(rows: [
+    row_count(
+      single_module_fixture(inline_fixture_module(content: resolver_no_servers_source)),
+      selector_located(
+        diagnostic_class: cardinality_refusal_class,
+        subject_name: cardinality_refusal_subject,
+        severity: severity_blocking(),
+      ),
+      cmp_eq(),
+      1,
+      measure: measure_occurrences(),
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(content: resolver_one_server_source)),
+      selector_located(
+        diagnostic_class: cardinality_refusal_class,
+        subject_name: cardinality_refusal_subject,
+        severity: severity_blocking(),
+      ),
+      cmp_eq(),
+      0,
+      measure: measure_occurrences(),
+    ),
+    row_classes_at_least(
+      fixture: single_module_fixture(inline_fixture_module(content: forge_empty_resolver_hole_source)),
+      classes: ["SoleConstructorViolation"],
+      severity: severity_blocking(),
+      k: 1,
+    ),
+  ])
 
 test fn a_share_whose_name_does_not_resolve_refuses_before_attach() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {

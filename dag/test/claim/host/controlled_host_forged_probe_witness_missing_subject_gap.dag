@@ -1,0 +1,32 @@
+module test.claim.host.controlled_host_forged_probe_witness_missing_subject_gap
+
+import std.types { String, Bool, Int, List }
+import extdeps.filesystem.filesystem_io
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.compile_diagnostic_census {
+  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+fn census_of(source: String) -> CompileDiagnosticCensus {
+  compile_dag_diagnostic_census(source)
+}
+
+fn blocking(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
+  match c {
+    CensusNotRunnable { cause: _ } => -1
+    CensusObserved { rows: rows } =>
+      rows
+        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
+        |> fold(init: 0, f: (acc, r) => acc + r.count)
+  }
+}
+
+test fn a_forged_control_claim_refuses_at_controlled_host() -> Bool {
+  blocking(
+    c: census_of(source: filesystem_read(path: "dag/test/probe/controlled_host_forged_probe.dag").content),
+    wanted: "SoleConstructorViolation",
+    subject: "ControlledHost",
+  ) >= 1
+}
