@@ -40,8 +40,7 @@
 //! contains no sibling row files. A `read_dir` or dirent error refuses the collect; an unreadable
 //! row file or a `.dag` file whose stem is not utf-8 refuses rather than being dropped from the
 //! list. Because the selector resolves the head instead of matching a spelling, a row compiled as
-//! the row type is not omitted for how its head is written; `rostered_row_join` (being retired)
-//! still re-checks the compiled population as a backstop. No arm is a silent zero.
+//! the row type is not omitted for how its head is written. No arm is a silent zero.
 //!
 //! This host fold realizes a capability the substrate lacks (directory enumeration sufficient to
 //! bind each sibling as a typed value). Dissolution: declaration-value binding over the declared
@@ -327,29 +326,40 @@ fn row_selects_ledger(
             )
         })?;
         // Local shadowing: the file declares its OWN top-level name equal to the row type, so the
-        // bare head denotes that declaration and never the ledger's row type. `self_declared` is
-        // the module's own bound names (`module_self_bound_names`); it carries declarations, not
-        // imports, so a legitimate row that IMPORTS the head is not shadowed by its own import.
-        if refs.self_declared.contains(roster.row_type) {
+        // bare head denotes that declaration and never the ledger's row type. The population is the
+        // module's TOP-LEVEL declarations (`module_declared`, collected from item names only), NOT
+        // `self_declared` -- the latter unions every declaration's TYPE PARAMETERS, so an unrelated
+        // `fn identity<GuaranteeStall>(..)` would wrongly shadow a legitimate ledger import used by
+        // a sibling row elsewhere in the file. A type parameter is bound only inside its own
+        // declaration's scope, so it cannot shadow a sibling row's bare head.
+        if refs.module_declared.contains(roster.row_type) {
             return Ok(false);
         }
-        // Selected binding: the row type must be brought in FROM the ledger module -- either the
-        // ledger imported whole, or that ledger's own import line names the row type among its
-        // selections. A same-named type bound from another module leaves the ledger's import not
-        // selecting it, so a foreign binding of the bare head does not enroll the file. The
-        // selected names and the import's wildcard flag are read from the same parse the reference
-        // census uses (`v1_std_core::module_imports` over `parse_module_node_located`), never a
-        // second parser and never a graph resolver.
-        let bound = crate::v1_std_core::module_imports(tree.clone())
+        // Selected binding, decided by the compiler's own direct-import precedence. An import
+        // makes the row type visible if it brings the ledger whole (`import_is_all`) or names the
+        // row type among its selections. Among the imports that make it visible, the LAST one in
+        // source order wins -- the compiler's import-order overlay (direct vs direct = later
+        // import wins, `src/v1/04_infer.dag` `direct_import_export_precedence_note`). We reuse that
+        // reading by folding `v1_std_core::module_imports` (the file's imports in source order, the
+        // same parse the reference census uses) and keeping the last visible import; the row enrolls
+        // only when that winning import brings the head FROM the ledger module. So an earlier ledger
+        // import shadowed by a later foreign import of the same name does NOT enroll -- the compiler
+        // resolves the bare head to the foreign binding, and a census that enrolled here would key a
+        // row on a name the compiler binds elsewhere. No second precedence rule: only the ordering
+        // the compiler already applies, over the selection the census already reads.
+        let winning_import = crate::v1_std_core::module_imports(tree.clone())
             .iter()
-            .any(|import| {
-                import.name == roster.row_module
-                    && (crate::v1_std_core::import_is_all(import.clone())
-                        || import
-                            .children
-                            .iter()
-                            .any(|selected| selected.name == roster.row_type))
-            });
+            .filter(|import| {
+                crate::v1_std_core::import_is_all(import.clone())
+                    || import
+                        .children
+                        .iter()
+                        .any(|selected| selected.name == roster.row_type)
+            })
+            .last();
+        let bound = winning_import
+            .map(|import| import.name == roster.row_module)
+            .unwrap_or(false);
         return Ok(bound);
     }
     Ok(false)
@@ -973,7 +983,7 @@ mod tests {
              data legit_stall: GuaranteeStall = GuaranteeStall {{ subject: \"s\" }}\n",
         );
         // The ledger is imported whole, but the file declares its OWN top-level GuaranteeStall, so
-        // the bare head denotes the local type, not the ledger's row. self_declared catches it.
+        // the bare head denotes the local type, not the ledger's row. module_declared catches it.
         author(
             &ws,
             "dag/gunbc/guarantee_stall/shadowed_stall.dag",
@@ -986,6 +996,63 @@ mod tests {
         assert!(
             body.contains("legit_stall,") && !body.contains("shadowed_stall"),
             "a local top-level declaration of the row type shadows the bare head, so that file does not enroll: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_later_foreign_import_of_the_head_wins_and_the_file_does_not_enroll() {
+        let ws = gs_scratch("later_foreign_wins");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/foreign_last.dag",
+            "module gunbc.guarantee_stall.foreign_last\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\
+             import foreign.ledger { GuaranteeStall }\n\n\
+             data foreign_last: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            !body.contains("foreign_last,"),
+            "the LATER of two direct imports of the same name wins by the compiler's import-order precedence, so the bare head is foreign-bound and this file does not enroll: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_later_ledger_import_of_the_head_wins_and_the_file_enrolls() {
+        let ws = gs_scratch("later_ledger_wins");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/ledger_last.dag",
+            "module gunbc.guarantee_stall.ledger_last\n\
+             import foreign.ledger { GuaranteeStall }\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
+             data ledger_last: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("ledger_last,"),
+            "the same two imports in the opposite order put the LEDGER last, so the bare head is ledger-bound and the file enrolls: {body}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_type_parameter_named_like_the_row_type_does_not_shadow_a_sibling_row() {
+        let ws = gs_scratch("type_param_no_shadow");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/tp_row.dag",
+            "module gunbc.guarantee_stall.tp_row\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
+             data tp_row: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n\
+             fn identity<GuaranteeStall>(x: GuaranteeStall) -> GuaranteeStall { x }\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("tp_row,"),
+            "a type parameter named GuaranteeStall on an unrelated fn is bound only inside that fn, is not a top-level declaration, so it does not shadow the sibling row's ledger-bound bare head: {body}"
         );
         let _ = std::fs::remove_dir_all(&ws);
     }
