@@ -1,0 +1,19 @@
+module gunbc.planning.piece.arrival_read_from_its_first_site_lease
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, changes, creates, owed_tests, NewModule, new_module }
+import gunbc.planning.piece.bmc_located_from_site_network { bmc_located_from_site_network }
+
+data arrival_read_from_its_first_site_lease_witness_module: NewModule = new_module(path: "test.claim.machine_intake.arrival_from_site_lease_witness")
+
+data arrival_read_from_its_first_site_lease: Piece = Piece {
+  id: pid(s: "arrival-read-from-its-first-site-lease"),
+  identity: minted(s: "rn_248BWQYJ78YS3W8H66XD962ZB8"),
+  owner: FleetOwner,
+  name: "A first site lease makes a candidate arrival; its FRU read binds identity",
+  produces: [changes(module_path: "gunbc.machine_intake.arrival_subject", decl_name: "arrival_converge_population"), creates(module_path: arrival_read_from_its_first_site_lease_witness_module)],
+  delivers: [],
+  needs: [bmc_located_from_site_network.id],
+  checks: [
+    owed_tests(module_path: arrival_read_from_its_first_site_lease_witness_module),
+  ],
+}
