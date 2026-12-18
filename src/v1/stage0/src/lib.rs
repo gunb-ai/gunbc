@@ -367,7 +367,6 @@ pub mod v1_compiler_annotation_bind;
     suspicious_double_ref_op,
     clippy::all
 )]
-pub mod v1_compiler_closure_stub_v2_std_integer_rust;
 #[allow(
     unused_imports,
     unused_variables,
