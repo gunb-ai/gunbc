@@ -162,9 +162,6 @@ test fn w_every_declared_module_lands_in_exactly_one_arm() -> Bool {
     roster: probe_retention_roster
   )
   let owners = census.owners
-  // Bound, not left to continue across a newline: a line beginning '(' after a `let` reads to the native
-  // front end as a call applied to the previous binding, which is why every w_* claim of this module reached
-  // the native route with no verdict (did not front-end: body_lowering_reason_statement_let_in_tail_position).
   let no_refusals = length(xs: census.refusals) == 0
   no_refusals
     && any(xs: owners, predicate: fn(o) { probe_owner_is_partitioned(owner: o, module_basename: "probe_rt", package_name: "probe-foundation") })
@@ -540,8 +537,6 @@ fn probe_basename_occurrences(module_basename: String, xs: List<String>) -> Int 
 test fn w_live_wet_registrations_own_their_declared_modules() -> Bool {
   let rows = stage0_live_wet_lib_module_registrations()
   let declared = stage0_lib_declared_module_basenames()
-  // Same shape as w_every_declared_module_lands_in_exactly_one_arm, and the same respell: no statement line
-  // after a `let` begins with '('.
   let population_is_live = length(xs: rows) > 0
   population_is_live
     && fold(
