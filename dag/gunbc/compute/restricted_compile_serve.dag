@@ -99,6 +99,7 @@ import gunbc.compute.restricted_compile_source {
   restricted_compile_archive_check, RestrictedCompileArchiveMatches, RestrictedCompileArchiveMismatch,
   restricted_compile_tree_receipt_text, restricted_compile_link_exception_paths,
 }
+import gunbc.live_deploy.release_locus { ReleaseReceiptMint, ReleaseReceiptMinted, ReleaseReceiptMintRefused }
 import gunbc.compute.restricted_compile_source_subject {
   RestrictedCompileSourceSubject, restricted_compile_source_subject_request,
   restricted_compile_source_subject_read, RestrictedCompileSourceSubjectFound, RestrictedCompileSourceSubjectAbsent, RestrictedCompileSourceSubjectRefused,
@@ -1071,24 +1072,31 @@ fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWo
   let wrote_identity = Filesystem.Write(path: concat(request_dir, "/identity"), content: restricted_compile_identity_file_text(build_manifest_hex: build_manifest.hex as NonEmptyStr))
   let wrote_path = Filesystem.Write(path: concat(request_dir, "/path"), content: restricted_compile_run_path_text(run: run))
   let wrote_claims = Filesystem.Write(path: concat(request_dir, "/claims"), content: restricted_compile_run_claims_text(run: run))
-  let wrote_receipt = Filesystem.Write(path: join([src, "/", restricted_compile_tree_receipt_member()], ""), content: restricted_compile_tree_receipt_text(commit_hex: git_object_id_wire_hex(oid: work.commit), build_manifest_hex: build_manifest.hex as NonEmptyStr))
-  let wrote_list = Filesystem.Write(path: list_path, content: restricted_compile_member_list_text(members: members))
-  if !(match made { ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_identity.success || !wrote_path.success || !wrote_claims.success || !wrote_receipt.success || !wrote_list.success {
-    restricted_compile_run_unprepared(run: run, detail: "the request files could not be written")
-  } else {
-    let create = argv_words(command: tar_create_from_list_fixed_metadata_command(archive: archive, from_directory: src, member_list: list_path, mode: restricted_compile_archive_mode as String))
-    let listed = argv_words(command: tar_list_sizes_command(archive: archive))
-    match compute_exec(program: env, workdir: scratch, args: create) {
-      ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_run_unprepared(run: run, detail: concat("the archive could not be made: ", stderr))
-      ComputeExecOk { stdout: _, stderr: _ } =>
-        match compute_exec(program: env, workdir: scratch, args: listed) {
-          ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_run_unprepared(run: run, detail: concat("the archive could not be listed: ", stderr))
-          ComputeExecOk { stdout: listing, stderr: _ } =>
-            match restricted_compile_archive_check(listing: listing, members: members) {
-              RestrictedCompileArchiveMismatch { reason } => restricted_compile_run_unprepared(run: run, detail: concat("the archive is not the keyed list: ", reason))
-              RestrictedCompileArchiveMatches => restricted_compile_transfer(instance: instance, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, ordinal: ordinal, before: before, store: store, archive: archive, answer: answer)
+  let receipt_mint = restricted_compile_tree_receipt_text(commit_hex: git_object_id_wire_hex(oid: work.commit), build_manifest_hex: build_manifest.hex as NonEmptyStr)
+  match receipt_mint {
+    ReleaseReceiptMintRefused { cause } =>
+      restricted_compile_run_unprepared(run: run, detail: concat("the tree receipt mint refused the pair it was handed: ", cause))
+    ReleaseReceiptMinted { body } => {
+      let wrote_receipt = Filesystem.Write(path: join([src, "/", restricted_compile_tree_receipt_member()], ""), content: body)
+      let wrote_list = Filesystem.Write(path: list_path, content: restricted_compile_member_list_text(members: members))
+      if !(match made { ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_identity.success || !wrote_path.success || !wrote_claims.success || !wrote_receipt.success || !wrote_list.success {
+        restricted_compile_run_unprepared(run: run, detail: "the request files could not be written")
+      } else {
+        let create = argv_words(command: tar_create_from_list_fixed_metadata_command(archive: archive, from_directory: src, member_list: list_path, mode: restricted_compile_archive_mode as String))
+        let listed = argv_words(command: tar_list_sizes_command(archive: archive))
+        match compute_exec(program: env, workdir: scratch, args: create) {
+          ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_run_unprepared(run: run, detail: concat("the archive could not be made: ", stderr))
+          ComputeExecOk { stdout: _, stderr: _ } =>
+            match compute_exec(program: env, workdir: scratch, args: listed) {
+              ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_run_unprepared(run: run, detail: concat("the archive could not be listed: ", stderr))
+              ComputeExecOk { stdout: listing, stderr: _ } =>
+                match restricted_compile_archive_check(listing: listing, members: members) {
+                  RestrictedCompileArchiveMismatch { reason } => restricted_compile_run_unprepared(run: run, detail: concat("the archive is not the keyed list: ", reason))
+                  RestrictedCompileArchiveMatches => restricted_compile_transfer(instance: instance, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, ordinal: ordinal, before: before, store: store, archive: archive, answer: answer)
+                }
             }
         }
+      }
     }
   }
 }
