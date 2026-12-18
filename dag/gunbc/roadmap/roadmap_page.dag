@@ -2217,7 +2217,11 @@ fn issue_detail_nodes_from(declared: List<RoadmapNode>, proj: RoadmapAuthorityPr
 }
 
 fn issue_detail_nodes(proj: RoadmapAuthorityProjection) -> List<RoadmapNode> {
-  issue_detail_nodes_from(declared: declared_roadmap_nodes(), proj: proj)
+  match proj {
+    RoadmapAuthorityProjectionRefused { detail: _ } => []
+    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
+      issue_detail_nodes_from(declared: declared_roadmap_nodes(), proj: proj)
+  }
 }
 
 fn issue_detail_node_exists(proj: RoadmapAuthorityProjection, node_id: String) -> Bool {
