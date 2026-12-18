@@ -45,6 +45,7 @@ import v2.std.diagnostic {
   Outcome,
   Rejected,
   Unavailable,
+  bind_outcome,
   diagnostics_singleton,
   node_locus,
   outcome_accepted
@@ -276,13 +277,18 @@ fn emit_call_eval_verdict_is_semantic_mismatch(run: TestClaimRun<Node, RuntimeVa
 }
 
 test fn rust_emit_host_call_eval_subgraph_holds() -> Bool {
-  match eval(
-    admitted: emit_call_eval_producer_program(),
-    interpretation: emit_call_eval_interpretation(
-      call_primitive: emit_call_eval_call_primitive_seven,
-      call_primitive_identity: ^emit_call_eval_call_primitive_seven
-    ),
-    inputs: inputs_root_only(root: rust_call_helper_eval_subgraph)
+  match bind_outcome(
+    o: emit_call_eval_producer_program(),
+    f: fn(program) {
+      eval(
+        program: program,
+        interpretation: emit_call_eval_interpretation(
+          call_primitive: emit_call_eval_call_primitive_seven,
+          call_primitive_identity: ^emit_call_eval_call_primitive_seven
+        ),
+        inputs: inputs_root_only(root: rust_call_helper_eval_subgraph)
+      )
+    }
   ) {
     Accepted { value: v, diagnostics: d } =>
       ((runtime_value_equality(a: v, b: emit_call_eval_octet_value(n: 7)) == RuntimeValuesEqual)) && (d == None)

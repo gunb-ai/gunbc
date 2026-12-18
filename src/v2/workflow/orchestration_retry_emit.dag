@@ -3,18 +3,19 @@ module v2.workflow.orchestration_retry_emit
 
 import v2.compiler.emit_orchestration { orch_emit_step }
 import v2.extdeps.languages.bash_orchestration_emit { bash_orchestration_emit_medium }
-import v2.compiler.emit { emit, emit_emitted_tree }
-import v2.compiler.infer { InferredFacts, InferredTree }
+import v2.compiler.emit { emit_emitted_tree }
 import v2.extdeps.languages.bash { orch_retry_emitted_command, orch_retry_target_model, orch_retry_1level_emitted_command, orch_retry_1level_target_model, orch_retry_escalation_final_emitted_command, orch_retry_escalation_final_target_model, orch_retry_escalation_step_emitted_command, orch_retry_escalation_step_target_model }
 import v2.test.manual.retry_eagain_bash { retry_eagain_intent, retry_eagain_example_command }
 import v2.std.orchestration { Comment, Exit, PipelineStep, Retry, EscalationLevel, LogMatches, Pipeline, Do, Run, FailFast, DiscardAll, TeeTo }
 import std.env_binding { EnvSet, EnvUnset }
 import std.algebra { FreeMonoid, list_head }
 import std.types { Map }
-import std.optional { Optional, Present, Absent, optional_present, optional_absent }
-import v2.std.node { Node }
+import std.optional { Absent, Present }
 import v2.std.witness { Violates, Witness }
-import v2.std.diagnostic { Accepted, Diagnostic, EmitDirective, ExternalContractUnknown, None, Rejected, SeverityWarning, Unavailable, node_locus }
+import v2.test.lens_common.orchestration_emit_fixture {
+  orch_fixture_emitted_root
+}
+import v2.std.diagnostic { Accepted, Diagnostic, EmitDirective, ExternalContractUnknown, None, Rejected, SeverityWarning, Unavailable, bind_outcome, node_locus }
 import v2.workflow.ci_retry_emit { ci_cargo_eagain_retry_core }
 import gunbc.ci.ci_failure_class { infra_retry_grep_alternation }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -44,8 +45,10 @@ fn ci_cargo_eagain_retry_core_golden(command: String) -> String {
 }
 
 test fn orch_retry_row_direct_emit_accepted_holds() -> Bool {
-  match emit_emitted_tree(
-    node: orch_retry_emitted_command,
+  match bind_outcome(
+    o: orch_fixture_emitted_root(node: orch_retry_emitted_command),
+    f: fn(root) {
+      emit_emitted_tree(root: root,
     target: orch_retry_target_model(
       occ1: "cmd",
       occ2: "E=1 cmd",
@@ -55,7 +58,8 @@ test fn orch_retry_row_direct_emit_accepted_holds() -> Bool {
       warn1: "w1",
       warn2: "w2",
       exhausted: "exit 1"
-    )
+    ))
+    }
   ) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
@@ -265,12 +269,15 @@ test fn orch_retry_1level_emit_has_teeth_holds() -> Bool {
 }
 
 test fn orch_retry_escalation_final_row_emit_holds() -> Bool {
-  match emit_emitted_tree(
-    node: orch_retry_escalation_final_emitted_command,
+  match bind_outcome(
+    o: orch_fixture_emitted_root(node: orch_retry_escalation_final_emitted_command),
+    f: fn(root) {
+      emit_emitted_tree(root: root,
     target: orch_retry_escalation_final_target_model(
       occ: "E3=1 cmd",
       exhausted: "exit 9"
-    )
+    ))
+    }
   ) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
@@ -278,15 +285,18 @@ test fn orch_retry_escalation_final_row_emit_holds() -> Bool {
 }
 
 test fn orch_retry_escalation_step_row_emit_holds() -> Bool {
-  match emit_emitted_tree(
-    node: orch_retry_escalation_step_emitted_command,
+  match bind_outcome(
+    o: orch_fixture_emitted_root(node: orch_retry_escalation_step_emitted_command),
+    f: fn(root) {
+      emit_emitted_tree(root: root,
     target: orch_retry_escalation_step_target_model(
       occ: "E2=1 cmd",
       pattern: "PAT2",
       warn: "w2",
       inner: "E3=1 cmd || exit 9",
       exhausted: "exit 9"
-    )
+    ))
+    }
   ) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
@@ -294,15 +304,18 @@ test fn orch_retry_escalation_step_row_emit_holds() -> Bool {
 }
 
 test fn orch_retry_1level_row_direct_emit_accepted_holds() -> Bool {
-  match emit_emitted_tree(
-    node: orch_retry_1level_emitted_command,
+  match bind_outcome(
+    o: orch_fixture_emitted_root(node: orch_retry_1level_emitted_command),
+    f: fn(root) {
+      emit_emitted_tree(root: root,
     target: orch_retry_1level_target_model(
       occ1: "cmd",
       occ2: "E=1 cmd",
       pattern1: "pat",
       warn1: "w1",
       exhausted: "exit 1"
-    )
+    ))
+    }
   ) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false

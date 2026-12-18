@@ -37,6 +37,7 @@ import v2.std.diagnostic {
   Outcome,
   Rejected,
   Unavailable,
+  bind_outcome,
   diagnostics_singleton
 }
 import v2.std.runtime {
@@ -297,10 +298,15 @@ fn eval_admitted_program() -> Outcome<CheckedProgram> {
 }
 
 fn eval_actual() -> Outcome<RuntimeValue> {
-  eval(
-    admitted: eval_admitted_program(),
-    interpretation: eval_interpretation_algebra(),
-    inputs: inputs_root_only(root: eval_add_subgraph())
+  bind_outcome(
+    o: eval_admitted_program(),
+    f: fn(program) {
+      eval(
+        program: program,
+        interpretation: eval_interpretation_algebra(),
+        inputs: inputs_root_only(root: eval_add_subgraph())
+      )
+    }
   )
 }
 

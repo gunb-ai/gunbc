@@ -16,6 +16,11 @@ import extdeps.mikrotik.routeros {
   RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire, RouterOsRouterboardWire,
   RouterOsBridgeWire, RouterOsAddressWire, RouterOsInterfaceListMemberWire, RouterOsVethWire, RouterOsBridgePortWire,
   RouterOsContainerConfigWire, RouterOsContainerEnvWire, RouterOsContainerMountWire, RouterOsContainerWire,
+  RouterOsAddressListEntryWire, RouterOsFilterRuleWire, RouterOsDnsWire, RouterOsDhcpClientWire, RouterOsUpnpWire,
+}
+import gunbc.fleet.site_router_citizenship {
+  SiteRouterCitizenshipWire, NonInternetRefusalMissing, UpnpEnabled,
+  AddNonInternetEntry, AddNonInternetRefusal, SetResolvers, StopPeerResolvers, DisableUpnp,
 }
 import gunbc.fleet.site_router_tailnet {
   SiteRouterTailnetWire, TailscaleContainerStopped, TailscaleContainerDiffers, TailscaleContainerMissing,
@@ -29,9 +34,9 @@ import gunbc.fleet.site_router {
   SiteRouterRead, SiteRouterReadTaken, SiteRouterReadRefused,
   SiteRouterObserveRefusal, SiteRouterUnread, EthernetFieldUnmodelled, PlatformFieldUnmodelled,
   SiteRouterPlatformWire,
-  SiteRouterDeviation, IdentityDiffers, RouterOsMajorDiffers, RouterOsReleaseDiffers, RouterBootFirmwareBehind, ContainerModeOff, LanAddressMissing, EthernetCountDiffers, TailnetPartDiffers,
+  SiteRouterDeviation, IdentityDiffers, RouterOsMajorDiffers, RouterOsReleaseDiffers, RouterBootFirmwareBehind, ContainerModeOff, LanAddressMissing, EthernetCountDiffers, TailnetPartDiffers, CitizenshipPartDiffers,
   site_router_intent, inspect_site_router,
-  SetRouterIdentity, UpgradeRouterOs, UpgradeRouterBootFirmware, ConvergeTailnetPart, decide_site_router,
+  SetRouterIdentity, UpgradeRouterOs, UpgradeRouterBootFirmware, ConvergeTailnetPart, ConvergeCitizenshipPart, decide_site_router,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -100,11 +105,50 @@ fn tailnet_bare() -> SiteRouterTailnetWire {
   }
 }
 
+fn non_internet(address: String) -> RouterOsAddressListEntryWire {
+  RouterOsAddressListEntryWire { list: "non-internet", address: address }
+}
+
+fn citizenship_with(rule_disabled: String, upnp: String) -> SiteRouterCitizenshipWire {
+  SiteRouterCitizenshipWire {
+    address_list: [
+      non_internet(address: "10.0.0.0/8"), non_internet(address: "172.16.0.0/12"), non_internet(address: "192.168.0.0/16"),
+      non_internet(address: "100.64.0.0/10"), non_internet(address: "169.254.0.0/16"), non_internet(address: "127.0.0.0/8"),
+      non_internet(address: "224.0.0.0/4"),
+    ],
+    filter: [
+      RouterOsFilterRuleWire { chain: "forward", action: "fasttrack-connection", out_interface_list: Absent, dst_address_list: Absent, disabled: Present { value: "false" } },
+      RouterOsFilterRuleWire { chain: "forward", action: "reject", out_interface_list: Present { value: "WAN" }, dst_address_list: Present { value: "non-internet" }, disabled: Present { value: rule_disabled } },
+    ],
+    dns: RouterOsDnsWire { servers: Present { value: "1.1.1.1" } },
+    dhcp_clients: [RouterOsDhcpClientWire { id: "*1", interface: "ether1", use_peer_dns: Present { value: "false" } }],
+    upnp: RouterOsUpnpWire { enabled: Present { value: upnp } },
+  }
+}
+
+fn citizenship_converged() -> SiteRouterCitizenshipWire {
+  citizenship_with(rule_disabled: "false", upnp: "false")
+}
+
+fn citizenship_factory() -> SiteRouterCitizenshipWire {
+  SiteRouterCitizenshipWire {
+    address_list: [],
+    filter: [RouterOsFilterRuleWire { chain: "forward", action: "fasttrack-connection", out_interface_list: Absent, dst_address_list: Absent, disabled: Present { value: "false" } }],
+    dns: RouterOsDnsWire { servers: Present { value: "" } },
+    dhcp_clients: [RouterOsDhcpClientWire { id: "*1", interface: "ether1", use_peer_dns: Present { value: "true" } }],
+    upnp: RouterOsUpnpWire { enabled: Present { value: "false" } },
+  }
+}
+
 fn platform_with(current: String, available: String, container: String) -> SiteRouterPlatformWire {
   platform_with_tailnet(current: current, available: available, container: container, tailnet: tailnet_converged())
 }
 
 fn platform_with_tailnet(current: String, available: String, container: String, tailnet: SiteRouterTailnetWire) -> SiteRouterPlatformWire {
+  platform_with_parts(current: current, available: available, container: container, tailnet: tailnet, citizenship: citizenship_converged())
+}
+
+fn platform_with_parts(current: String, available: String, container: String, tailnet: SiteRouterTailnetWire, citizenship: SiteRouterCitizenshipWire) -> SiteRouterPlatformWire {
   SiteRouterPlatformWire {
     free_hdd_space: "800000000",
     total_hdd_space: "1073741824",
@@ -112,6 +156,7 @@ fn platform_with_tailnet(current: String, available: String, container: String, 
     device_mode: RouterOsDeviceModeWire { mode: "advanced", container: container },
     routerboard: RouterOsRouterboardWire { current_firmware: current, upgrade_firmware: available },
     tailnet: tailnet,
+    citizenship: citizenship,
   }
 }
 
@@ -249,6 +294,7 @@ test fn witness_an_unmodelled_device_mode_refuses_the_observation() -> Bool {
       device_mode: RouterOsDeviceModeWire { mode: "advanced", container: "yes" },
       routerboard: RouterOsRouterboardWire { current_firmware: "7.24.8", upgrade_firmware: "7.24.8" },
       tailnet: tailnet_converged(),
+      citizenship: citizenship_converged(),
     },
   }
   match inspect_site_router(site: site_router_01, read: odd) {
@@ -418,4 +464,44 @@ test fn witness_a_router_whose_lan_is_elsewhere_is_refused_not_readdressed() -> 
     _ => false
   }
   diverged && refused
+}
+
+fn read_with_citizenship(citizenship: SiteRouterCitizenshipWire) -> SiteRouterRead {
+  SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"),
+    platform: platform_with_parts(current: "7.24.8", available: "7.24.8", container: "true", tailnet: tailnet_converged(), citizenship: citizenship) }
+}
+
+test fn witness_a_factory_router_is_kept_off_the_neighbours_lan() -> Bool {
+  match decide_site_router(i: inspect_site_router(site: site_router_01, read: read_with_citizenship(citizenship: citizenship_factory()))) {
+    Apply { plan: cs } =>
+      length(xs: cs) == 10
+        && any(cs, c => match c { ConvergeCitizenshipPart { change: AddNonInternetEntry { list: l, address: a } } => (l as String) == "non-internet" && (a as String) == "192.168.0.0/16"  _ => false })
+        && any(cs, c => match c { ConvergeCitizenshipPart { change: AddNonInternetEntry { list: _, address: a } } => (a as String) == "10.0.0.0/8"  _ => false })
+        && any(cs, c => match c { ConvergeCitizenshipPart { change: AddNonInternetRefusal { chain: ch, action: act, wan_list: w, list: l } } =>
+              (ch as String) == "forward" && (act as String) == "reject" && (w as String) == "WAN" && (l as String) == "non-internet"
+            _ => false })
+        && any(cs, c => match c { ConvergeCitizenshipPart { change: StopPeerResolvers { id: i } } => i == "*1"  _ => false })
+        && (match cs.skip(n: 8).first() { Present { value: ConvergeCitizenshipPart { change: SetResolvers { servers: s } } } => (s as String) == "1.1.1.1"  _ => false })
+    _ => false
+  }
+}
+
+test fn witness_a_disabled_refusal_rule_does_not_count() -> Bool {
+  match only_deviation(r: read_with_citizenship(citizenship: citizenship_with(rule_disabled: "true", upnp: "false"))) {
+    Present { value: CitizenshipPartDiffers { deviation: NonInternetRefusalMissing } } => true
+    _ => false
+  }
+}
+
+test fn witness_upnp_on_the_router_is_switched_off() -> Bool {
+  let r = read_with_citizenship(citizenship: citizenship_with(rule_disabled: "false", upnp: "true"))
+  let deviation = match only_deviation(r: r) {
+    Present { value: CitizenshipPartDiffers { deviation: UpnpEnabled { reported: x } } } => x == "true"
+    _ => false
+  }
+  let plan = match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
+    Apply { plan: Cons { head: ConvergeCitizenshipPart { change: DisableUpnp }, tail: Empty } } => true
+    _ => false
+  }
+  deviation && plan
 }
