@@ -14554,7 +14554,13 @@ pub fn load_entry_for_functions(
         .map(|function| function.as_ref().to_owned())
         .collect();
     let load_started = std::time::Instant::now();
-    let loaded = match load_program(session, entry, &requested, resolved_program_store_root) {
+    let loaded = match load_program(
+        session,
+        entry,
+        &requested,
+        resolved_program_store_root,
+        &workspace,
+    ) {
         Ok(loaded) => loaded,
         Err(refusal @ LoadEntryRefusal::Resolve(_)) => {
             report_pre_entry_phases(load_started.elapsed(), source_roots, None);
@@ -14698,6 +14704,7 @@ pub(crate) fn load_program(
     entry: ProgramEntry<'_>,
     functions: &[String],
     resolved_program_store_root: Option<&std::path::Path>,
+    workspace_root: &std::path::Path,
 ) -> Result<LoadedProgram, LoadEntryRefusal> {
     let resolve_started = std::time::Instant::now();
     // THE RESOLVED-PROGRAM STORE LOOKUP (gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05;
@@ -14706,7 +14713,12 @@ pub(crate) fn load_program(
     // stored program when a manifest stored under its scope still holds for the tree -- no resolve and
     // no typing, which the pre-entry receipt shows by recording neither phase. A store that cannot be
     // read REFUSES the run: it never resolves past it. With no store every run resolves, as before.
-    let workspace_root = workspace_root();
+    // THE ROOT IS THE CALLER'S, NOT ONE THIS FUNCTION DERIVES: `load_entry_for_functions` resolves
+    // it once (`process_workspace_root`) and hands it to admission, to the entry spelling and to
+    // the store scope below, so the three cannot disagree. It used to call `workspace_root()` here,
+    // which initialised a second OnceLock from the process cwd -- a third proxy for the same
+    // directory, and the reason a control had to arrange the cwd before loading.
+    let workspace_root = workspace_root.to_path_buf();
     // THE COMPILER AXIS IS THE CAUSAL COMPILER IDENTITY (closure_identity carried_compiler_identity):
     // the fold of the build slice this image was compiled from and the toolchain that compiled it,
     // the one authority every other reuse key here consumes. It is NOT `GUNBC_BUILD_IDENTITY`, the
@@ -17373,15 +17385,17 @@ const FLOOR_DISCOVERY_PRODUCER_ENTRY: WorkspaceRootRelativeEntry =
     WorkspaceRootRelativeEntry("src/v2/workflow/floor_discovery_source_authority.dag");
 
 impl WorkspaceRootRelativeEntry {
-    /// THE anchoring rule for a workspace-root-relative entry spelling: it is joined to the
-    /// process workspace root, NEVER to the process cwd, and the result is what the one load
-    /// route is handed. Production discovery and the boundary control both go through here, so
-    /// a control cannot pass a spelling production would not produce.
-    fn anchored(&self) -> String {
-        process_workspace_root()
-            .join(self.0)
-            .to_string_lossy()
-            .to_string()
+    /// THE anchoring rule for a workspace-root-relative entry spelling: the root is HANDED IN, the
+    /// spelling is joined to it, and nothing here reads the process cwd -- so "independent of where
+    /// the process happens to stand" is a property of this function's shape rather than a behaviour
+    /// a control has to arrange and hope nothing else disturbs. The caller supplies the root from
+    /// the same authority the one load route uses for its admission checks and its resolved-program
+    /// scope (`process_workspace_root`), so entry spelling, admission and reuse key cannot be
+    /// anchored to two different directories (gunbc.design_argument::single_authority: one fact, one
+    /// authority). Production discovery and the boundary control both go through here, so a control
+    /// cannot pass a spelling production would not produce.
+    fn anchored(&self, workspace_root: &std::path::Path) -> String {
+        workspace_root.join(self.0).to_string_lossy().to_string()
     }
 }
 
@@ -17730,7 +17744,7 @@ fn run_claims(
         .collect();
     let session = EntrySession::shared(acquisition);
     let rows = {
-        let anchored = FLOOR_DISCOVERY_PRODUCER_ENTRY.anchored();
+        let anchored = FLOOR_DISCOVERY_PRODUCER_ENTRY.anchored(&process_workspace_root());
         let (_discovery_graph, discovery_ctx, _discovery_subject) = load_entry_for_functions(
             &session,
             ProgramEntry::Path(&anchored),
@@ -20007,19 +20021,30 @@ mod construction_authority_graph_tests {
 
 #[cfg(test)]
 mod workspace_entry_boundary_tests {
-    /// The load must not depend on where the process happens to be, so this control moves the
-    /// process off the workspace root before loading. `chdir` is process-global, so this test is
-    /// safe only because the harness runs one test at a time (`RUST_TEST_THREADS=1` in
-    /// `.cargo/config.toml`) and because it restores the cwd before it asserts.
+    /// Restores the process cwd when dropped, so the control cannot leave the harness standing in a
+    /// scratch directory if an assertion below panics. A control that leaked the cwd would become
+    /// the order-dependent global state it exists to retire.
+    struct RestoreCwd(std::path::PathBuf);
+
+    impl Drop for RestoreCwd {
+        fn drop(&mut self) {
+            let _ = std::env::set_current_dir(&self.0);
+        }
+    }
+
+    /// THE POSITIVE CONTROL FOR THE ONE ANCHORING RULE: `gunbc run` and `gunbc test` resolve a
+    /// workspace-root-relative entry through `WorkspaceRootRelativeEntry::anchored`, which takes the
+    /// workspace root AS A PARAMETER and reads no cwd -- so independence from where the process
+    /// happens to stand is a property of the function's shape, not a behaviour a test has to arrange.
+    /// `run_claims` used to join the same path a second time itself, and the entry boundary resolved
+    /// path-shaped entries on its own; both copies are deleted, so exactly one place turns an entry
+    /// into something the one load route can consume.
     #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn workspace_entry_boundary_cwd_independence_positive_control() {
-        let ws = super::process_workspace_root();
-        let source_roots = vec![
-            ws.join("src/v2").to_string_lossy().into_owned(),
-            ws.join("dag").to_string_lossy().into_owned(),
-        ];
-        let anchored = super::FLOOR_DISCOVERY_PRODUCER_ENTRY.anchored();
+        // THE ROOT IS BOUND BEFORE THE PROCESS MOVES. The control hands `anchored` the same root
+        // production discovery hands it (`process_workspace_root`), and resolves it first so nothing
+        // in this test can initialise the checkout-root authority from the scratch directory.
+        let root = super::process_workspace_root();
         let previous =
             std::env::current_dir().expect("control reads the process cwd it must not depend on");
         let scratch = std::env::temp_dir().join(format!(
@@ -20028,24 +20053,34 @@ mod workspace_entry_boundary_tests {
         ));
         std::fs::create_dir_all(&scratch).expect("control prepares its scratch cwd");
         std::env::set_current_dir(&scratch).expect("control moves off the workspace root");
-        let loaded = super::load_entry_for_functions(
-            &super::EntrySession::per_entry(&source_roots),
-            super::ProgramEntry::Path(&anchored),
-            &super::FLOOR_DISCOVERY_FUNCTIONS,
-            super::v1_interpreter::ExecutionMode::Hermetic,
-            None,
-            None,
+        let _restore = RestoreCwd(previous);
+        // THE RULE, EXERCISED AWAY FROM THE CHECKOUT. Should the anchoring rule ever go back to
+        // reading the process cwd, this assertion fails with the process standing in a directory
+        // that is neither the workspace root nor the entry's parent -- the red this control carries.
+        let anchored = super::FLOOR_DISCOVERY_PRODUCER_ENTRY.anchored(&root);
+        assert_eq!(
+            anchored,
+            root.join("gunbc/floor/floor_discovery_producer.dag")
+                .to_string_lossy()
+                .to_string(),
+            "the one anchoring rule resolved the production entry against the process cwd (now {}) \
+             instead of the workspace root it was handed",
+            scratch.display()
         );
-        let restored = std::env::set_current_dir(&previous);
-        let _ = std::fs::remove_dir_all(&scratch);
-        restored.expect("control restores the process cwd");
-        match loaded {
-            Ok(_) => {}
-            Err(refusal) => panic!(
-                "an entry anchored by the one anchoring rule must resolve through the one route \
-                 while the process cwd is elsewhere; the load refused with {refusal}"
+        // AND ITS NEGATIVE HALF: the same boundary performs no anchoring on a path-shaped entry, so
+        // it cannot rewrite a caller's absolute spelling -- which the one route refuses on admission.
+        let outside = std::path::Path::new("/tmp/gunbc-outside-entry.dag");
+        let raw = match super::resolve_entry(outside) {
+            Ok(super::ProgramEntry::Path(raw)) => raw,
+            Ok(super::ProgramEntry::Read { .. }) => panic!(
+                "a path-shaped entry must reach the one route as a path, not as an inline read"
             ),
-        }
+            Err(refusal) => panic!(
+                "the entry boundary refused a path-shaped entry it must pass through: {refusal}"
+            ),
+        };
+        assert_eq!(raw, outside.to_string_lossy().to_string());
+        std::fs::remove_dir_all(&scratch).ok();
     }
 }
 
