@@ -9,7 +9,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_count, row_census_pair, rows_all, row_located_blocking_eq, census_relation_total_blocking_delta,
   selector_all_blocking, selector_located, selector_filtered, severity_blocking, class_is, subject_any,
   cmp_eq, cmp_at_least, measure_occurrences,
-  delta_cmp_at_least, delta_cmp_at_most, delta_cmp_eq,
+  delta_cmp_at_least, delta_cmp_at_most, delta_cmp_eq,, subject_is
 }
 
 fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
@@ -19,6 +19,28 @@ fn located_row(source: String, diagnostic_class: String, subject_name: String, c
     cmp: cmp,
     k: k,
     measure: measure_occurrences(),
+  )
+}
+
+fn seal_row(source: String, subject: String, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_filtered(
+      class_is("SoleConstructorViolation"),
+      subject_is(subject),
+      severity_blocking(),
+    ),
+    cmp: cmp_eq(),
+    k: k,
+    measure: measure_occurrences(),
+  )
+}
+
+fn blocking_delta_row(hostile: String, safe: String, cmp: CensusDeltaCmp, k: Int) -> CompileFixtureRow {
+  row_census_pair(
+    fixture: single_module_fixture(inline_fixture_module(content: hostile)),
+    source_b: safe,
+    relation: census_relation_total_blocking_delta(cmp: cmp, k: k),
   )
 }
 
