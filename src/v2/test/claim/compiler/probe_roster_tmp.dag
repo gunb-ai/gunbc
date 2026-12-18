@@ -1,0 +1,50 @@
+module v2.test.claim.compiler.probe_roster_tmp
+
+import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble }
+import std.types { Bool, Int }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
+import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_to_dotted_string }
+import std.optional { Absent, Present }
+import v2.std.node { node_subtree_nodes }
+import std.algebra { fold_list, concat }
+
+fn tag(d_reason: Symbol) -> String {
+  if d_reason == ^resolve_reason_kernel_type_spelling_names_a_foreign_declaration { "kernel_foreign" }
+    else if d_reason == ^resolve_reason_unbound_symbol { "unbound" }
+    else if d_reason == ^resolve_reason_unbound_import_symbol { "unbound_import" }
+    else if d_reason == ^infer_reason_projection_receiver_declares_no_fields { "proj_no_fields" }
+    else { "other" }
+}
+
+fn refs_of(src: String) -> String {
+  match fmi_assemble(src: src) {
+    Rejected { diagnostics: d } => concat(left: "REJECT:", right: tag(d: d))
+    Accepted { value: tree, diagnostics: _ } =>
+      fold_list(
+        xs: node_subtree_nodes(root: tree.root),
+        empty: "OK:",
+        cons: fn(acc, n) {
+          match declaration_reference_path_optional(node: n) {
+            Present { value: q } => concat(left: acc, right: concat(left: " ", right: qualified_name_to_dotted_string(qn: q)))
+            Absent => acc
+          }
+        }
+      )
+  }
+}
+
+data pf_qual: String = "module p\n\nimport v2.std.collection { List }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: List<Pair>) -> Int {\n  std.algebra.fold(xs: xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
+
+data pf_bare: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { fold_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn use_fold(xs: List<Pair>) -> Int {\n  fold(xs, init: 0, f: fn(acc, item) { acc + 1 })\n}\n"
+
+data pf_ccc: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { count_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Bool {\n  count(xs) == 0\n}\n\nfn g(xs: List<Pair>) -> Int {\n  count(xs)\n}\n"
+
+data pf_kodi: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { concat_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: List<Pair>, b: List<Pair>) -> List<Pair> {\n  concat(a, b)\n}\n\nfn g(concat: Int) -> Int {\n  concat\n}\n"
+
+test fn probe_qual_fold() -> String { refs_of(src: pf_qual) }
+
+test fn probe_bare_fold() -> String { refs_of(src: pf_bare) }
+
+test fn probe_ccc() -> String { refs_of(src: pf_ccc) }
+
+test fn probe_kodi() -> String { refs_of(src: pf_kodi) }
