@@ -586,19 +586,19 @@ fn exec_switch_then_rename_at(
   ) {
     SwitchRefused { cause: cause } => ContinuationRefused { cause: cause }
     SwitchPublishesStaged { from: from, to: to } =>
-      match exec_pair_receipt_swap_at(boundary: boundary, serve_binary: serve_binary, head: head, expected_digest: expected_digest) {
-        PlacementContinuationRefused { cause: cause } => ContinuationRefused { cause: cause }
-        PlacementDone {} =>
-          if boundary_rename(boundary: boundary, from: from, to: to) {
+      if !boundary_rename(boundary: boundary, from: from, to: to) {
+        ContinuationRefused { cause: "the authorized rename was refused (fail-closed: the selector was not moved)" as NonEmptyStr }
+      } else {
+        match exec_pair_receipt_swap_at(boundary: boundary, serve_binary: serve_binary, head: head, expected_digest: expected_digest) {
+          PlacementContinuationRefused { cause: cause } => ContinuationRefused { cause: cause }
+          PlacementDone {} =>
             exec_activate_admitted_at(
               boundary: boundary,
               base_root: base_root, head: head, expected_digest: expected_digest,
               restart_script: restart_script, serve_unit: serve_unit, port: port,
               credit_first: false,
             )
-          } else {
-            ContinuationRefused { cause: "the authorized rename was refused (fail-closed: the selector was not moved)" as NonEmptyStr }
-          }
+        }
       }
   }
 }
