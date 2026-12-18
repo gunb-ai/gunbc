@@ -1,12 +1,24 @@
 module test.claim.c_printing_store_seal_witness
 
 import std.types { String }
-import gunbc.compile_census_probe { blocking_subject_census, census_verdict, census_verdict_all, total_blocking_census, census_exit }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
-import std.process { ProcessExit }
 
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, CensusDeltaCmp, CensusCmp, CensusMeasure, CensusSelector,
+  inline_fixture_module, single_module_fixture,
+  row_count, row_census_pair, rows_all, row_located_blocking_eq, census_relation_total_blocking_delta,
+  selector_all_blocking, selector_located, selector_filtered, severity_blocking, class_is, subject_any,
+  cmp_eq, cmp_at_least, measure_occurrences,
+  delta_cmp_at_least, delta_cmp_at_most, delta_cmp_eq,
+}
+
+fn blocking_total_row(source: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_all_blocking(),
+    cmp: cmp,
+    k: k,
+    measure: measure_occurrences(),
+  )
 }
 
 data forged_claims_source: String = "module probe_c_printing_forged_claims\nimport std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { file_slot_store }\nimport gunbc.fleet.printer_actuation { PrinterStartClaims }\nfn forged(dir: NonEmptyStr) -> PrinterStartClaims {\n  PrinterStartClaims { slots: file_slot_store(root: dir) }\n}\n"
@@ -23,33 +35,33 @@ data forged_bundle_source: String = "module probe_c_printing_forged_bundle\nimpo
 
 data twin_bundle_source: String = "module probe_c_printing_twin_bundle\nimport std.types { NonEmptyStr }\nimport test.fixture.c_printing_store_seal.unsealed { PreparedBundle }\nfn forged(dir: NonEmptyStr) -> PreparedBundle {\n  PreparedBundle { root: dir, attempt: \"a\", identity: \"i\" }\n}\n"
 
-test fn a_forged_claims_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_claims_source, subject: "PrinterStartClaims"), holds: fn(n) { n == 1 }))
-}
+test data a_forged_claims_store_literal_is_refused_at_compile: CompileFixtureRow =
+  seal_row(source: forged_claims_source, subject: "PrinterStartClaims", k: 1)
 
-test fn a_forged_request_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_request_source, subject: "PrintRequestStore"), holds: fn(n) { n == 1 }))
-}
 
-test fn a_forged_completion_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_completion_source, subject: "PrintCompletionStore"), holds: fn(n) { n == 1 }))
-}
+test data a_forged_request_store_literal_is_refused_at_compile: CompileFixtureRow =
+  seal_row(source: forged_request_source, subject: "PrintRequestStore", k: 1)
 
-test fn a_forged_inventory_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_inventory_source, subject: "CassetteInventoryStore"), holds: fn(n) { n == 1 }))
-}
 
-test fn a_forged_cad_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_cad_source, subject: "CadRuntimeStore"), holds: fn(n) { n == 1 }))
-}
+test data a_forged_completion_store_literal_is_refused_at_compile: CompileFixtureRow =
+  seal_row(source: forged_completion_source, subject: "PrintCompletionStore", k: 1)
 
-test fn a_forged_bundle_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_bundle_source, subject: "PreparedBundle"), holds: fn(n) { n == 1 }))
-}
 
-test fn the_same_forged_bundle_passes_against_the_seal_stripped_twin() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: total_blocking_census(source: twin_bundle_source), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: twin_bundle_source, subject: "PreparedBundle"), holds: fn(n) { n == 0 }),
+test data a_forged_inventory_store_literal_is_refused_at_compile: CompileFixtureRow =
+  seal_row(source: forged_inventory_source, subject: "CassetteInventoryStore", k: 1)
+
+
+test data a_forged_cad_store_literal_is_refused_at_compile: CompileFixtureRow =
+  seal_row(source: forged_cad_source, subject: "CadRuntimeStore", k: 1)
+
+
+test data a_forged_bundle_store_literal_is_refused_at_compile: CompileFixtureRow =
+  seal_row(source: forged_bundle_source, subject: "PreparedBundle", k: 1)
+
+
+test data the_same_forged_bundle_passes_against_the_seal_stripped_twin: CompileFixtureRow =
+  rows_all(rows: [
+    blocking_total_row(source: twin_bundle_source, cmp: cmp_eq(), k: 0),
+    seal_row(source: twin_bundle_source, subject: "PreparedBundle", k: 0),
   ])
-}
+

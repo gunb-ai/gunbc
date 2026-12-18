@@ -1,16 +1,15 @@
 module test.claim.fabric.fabric_allocation_store_seal_witness
 
 import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, census_exit, CensusVerdict }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
 import std.process { ProcessExit }
 
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
-}
-
-fn blocking_delta(hostile: String, safe: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: safe), holds: holds)
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, CensusDeltaCmp, CensusCmp, CensusMeasure, CensusSelector,
+  inline_fixture_module, single_module_fixture,
+  row_count, row_census_pair, rows_all, row_located_blocking_eq, census_relation_total_blocking_delta,
+  selector_all_blocking, selector_located, selector_filtered, severity_blocking, class_is, subject_any,
+  cmp_eq, cmp_at_least, measure_occurrences,
+  delta_cmp_at_least, delta_cmp_at_most, delta_cmp_eq,
 }
 
 data forged_store_literal_source: String = "module probe_allocation_store_literal\nimport std.types { NonEmptyStr, String }\nimport std.durable_exclusive_hold { DurableHoldObservation }\nimport gunbc.host_state_root { HostStateTree, host_state_tree }\nimport gunbc.durable_exclusive_hold_file_store { observe_file_hold }\nimport gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store, FabricAllocationStoreReady, FabricAllocationStoreUnready, fabric_allocation_observe_hold }\nfn f(s: FabricAllocationStore) -> FabricAllocationStore {\n  FabricAllocationStore { root: s.root }\n}\n"
@@ -33,37 +32,37 @@ data operator_tree_source: String = "module probe_allocation_operator_tree\nimpo
 
 data operator_tree_baseline_source: String = "module probe_allocation_operator_tree_baseline\nimport std.types { NonEmptyStr, String }\nimport std.process { ProcessExit }\nimport gunbc.instruments.fabric_control_plane_live_probe { fci1_disposable_release }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 
-test fn a_forged_allocation_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_store_literal_source, subject: "FabricAllocationStore"), holds: fn(n) { n == 1 }))
-}
+test data a_forged_allocation_store_literal_is_refused_at_compile: CompileFixtureRow =
+  seal_row(source: forged_store_literal_source, subject: "FabricAllocationStore", k: 1)
 
-test fn a_forged_allocation_store_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_store_cast_source, subject: "FabricAllocationStore"), holds: fn(n) { n == 1 }))
-}
 
-test fn an_allocation_store_from_a_literal_path_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: literal_path_store_source, subject: "FabricAllocationStore"), holds: fn(n) { n == 1 }))
-}
+test data a_forged_allocation_store_cast_is_refused_at_compile: CompileFixtureRow =
+  seal_row(source: forged_store_cast_source, subject: "FabricAllocationStore", k: 1)
 
-test fn the_deleted_root_authority_does_not_resolve() -> ProcessExit {
-  census_exit(blocking_delta(hostile: deleted_root_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
-}
 
-test fn a_bare_root_is_not_an_allocation_store() -> ProcessExit {
-  census_exit(blocking_delta(hostile: bare_root_as_store_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
-}
+test data an_allocation_store_from_a_literal_path_is_refused_at_compile: CompileFixtureRow =
+  seal_row(source: literal_path_store_source, subject: "FabricAllocationStore", k: 1)
 
-test fn the_lawful_allocation_mint_route_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    blocking_delta(hostile: lawful_store_source, safe: closure_baseline_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: lawful_store_source, subject: "FabricAllocationStore"), holds: fn(n) { n == 0 }),
+
+test data the_deleted_root_authority_does_not_resolve: CompileFixtureRow =
+  blocking_delta_row(hostile: deleted_root_source, safe: closure_baseline_source, cmp: delta_cmp_at_least(), k: 1)
+
+
+test data a_bare_root_is_not_an_allocation_store: CompileFixtureRow =
+  blocking_delta_row(hostile: bare_root_as_store_source, safe: closure_baseline_source, cmp: delta_cmp_at_least(), k: 1)
+
+
+test data the_lawful_allocation_mint_route_is_admitted: CompileFixtureRow =
+  rows_all(rows: [
+    blocking_delta_row(hostile: lawful_store_source, safe: closure_baseline_source, cmp: delta_cmp_at_most(), k: 0),
+    seal_row(source: lawful_store_source, subject: "FabricAllocationStore", k: 0),
   ])
-}
 
-test fn the_plain_hold_library_over_a_literal_path_is_accepted_today() -> ProcessExit {
-  census_exit(blocking_delta(hostile: plain_hold_literal_path_source, safe: closure_baseline_source, holds: fn(n) { n <= 0 }))
-}
 
-test fn an_operator_handed_tree_mints_an_allocation_store_today() -> ProcessExit {
-  census_exit(blocking_delta(hostile: operator_tree_source, safe: operator_tree_baseline_source, holds: fn(n) { n <= 0 }))
-}
+test data the_plain_hold_library_over_a_literal_path_is_accepted_today: CompileFixtureRow =
+  blocking_delta_row(hostile: plain_hold_literal_path_source, safe: closure_baseline_source, cmp: delta_cmp_at_most(), k: 0)
+
+
+test data an_operator_handed_tree_mints_an_allocation_store_today: CompileFixtureRow =
+  blocking_delta_row(hostile: operator_tree_source, safe: operator_tree_baseline_source, cmp: delta_cmp_at_most(), k: 0)
+
