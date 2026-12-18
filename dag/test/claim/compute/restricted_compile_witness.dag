@@ -62,7 +62,7 @@ import gunbc.compute.restricted_compile_serve {
   restricted_compile_standing_for_host,
   restricted_compile_answer_reading, RestrictedCompileAnswered, RestrictedCompileStartRefused, RestrictedCompileNoResult, RestrictedCompileAnswerOverBound, restricted_compile_answer_succeeded,
   restricted_unit_ending_wire, restricted_unit_over_memory_grant,
-  restricted_compile_declared_files, restricted_compile_checkout_steps, restricted_compile_checkout_order_admitted, CheckoutMakeSourceDirectory, CheckoutGitStep,
+  restricted_compile_composed_files, restricted_compile_operation_composition, restricted_compile_entries_declared, restricted_compile_checkout_steps, restricted_compile_checkout_order_admitted, CheckoutMakeSourceDirectory, CheckoutGitStep,
   RestrictedCompileDiskReading, restricted_compile_disk_admission, RestrictedCompileDiskAdmitted, RestrictedCompileDiskBelowFloor, RestrictedCompileDiskUnread,
   restricted_compile_failed_answer_text, restricted_compile_start_refusal_text,
   restricted_compile_stored_result, restricted_compile_stored_consumption, RestrictedCompileStored, RestrictedCompileNotStored, RestrictedCompileStoreCommit,
@@ -79,7 +79,7 @@ import gunbc.compute.restricted_request_attempt {
 import gunbc.compute.remote_build_serve { ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused, remote_build_ending_of_provide }
 import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel }
 import gunbc.compute.remote_build {
-  RemoteBuildWork, RemoteCompileEntry,
+  RemoteBuildWork, RemoteCompileEntry, RemoteRunClaims, RemoteClaimModule, RemoteBuildOperation,
   remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation,
 }
 import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedClaimsShape, RestrictedShapeRefused, remote_build_raw_payload_words, RemoteBuildServeEnding, ServeServed, ServeHostCannotServe }
@@ -546,17 +546,56 @@ test fn the_tree_receipt_is_the_services_own_member() -> Bool {
     && w_admitted_count(listing: concat(w_row(mode: "100644", kind: "blob", oid: w_blob, path: concat(receipt, "-other")), w_good_tree())) == 3
 }
 
-test fn only_the_declared_source_is_keyed() -> Bool {
+fn w_work_of(operation: RemoteBuildOperation) -> RemoteBuildWork? {
   match w_oid() {
+    Absent => none
+    Present { value: commit } =>
+      match remote_build_source_ref(id: "probe.1") {
+        Absent => none
+        Present { value: source } => Present { value: RemoteBuildWork { commit: commit, source: source, isolation: remote_build_shared_os_isolation, operation: operation } }
+      }
+  }
+}
+
+data w_compile_operation: RemoteBuildOperation = RemoteCompileEntry { entry: "dag/x.dag" }
+data w_claims_operation: RemoteBuildOperation = RemoteRunClaims { modules: [RemoteClaimModule { entry: "dag/test/claim/x_witness.dag", functions: ["holds" as NonEmptyStr] }] }
+
+fn w_composed_paths(operation: RemoteBuildOperation) -> List<String> {
+  match w_oid() {
+    Absent => [] as List<String>
+    Present { value: oid } =>
+      match w_work_of(operation: operation) {
+        Absent => [] as List<String>
+        Present { value: work } =>
+          map(restricted_compile_composed_files(composition: restricted_compile_operation_composition(work: work), files: [
+            RestrictedCompileSourceFile { path: ".gitattributes", oid: oid },
+            RestrictedCompileSourceFile { path: "Cargo.lock", oid: oid },
+            RestrictedCompileSourceFile { path: "artifacts/bmc/run/capture.txt", oid: oid },
+            RestrictedCompileSourceFile { path: "dag/test/claim/x_witness.dag", oid: oid },
+            RestrictedCompileSourceFile { path: "dag/x.dag", oid: oid },
+          ]), f => f.path as String)
+      }
+  }
+}
+
+test fn a_compile_keys_the_declared_source_and_a_claim_run_keys_the_commit_tree() -> Bool {
+  let compiled = w_composed_paths(operation: w_compile_operation)
+  let claimed = w_composed_paths(operation: w_claims_operation)
+  join(compiled, ",") == "Cargo.lock,dag/test/claim/x_witness.dag,dag/x.dag"
+    && join(claimed, ",") == ".gitattributes,Cargo.lock,artifacts/bmc/run/capture.txt,dag/test/claim/x_witness.dag,dag/x.dag"
+}
+
+test fn claim_run_RED_a_claim_module_outside_the_declared_source_is_still_refused() -> Bool {
+  match w_work_of(operation: RemoteRunClaims { modules: [RemoteClaimModule { entry: "artifacts/bmc/x_witness.dag", functions: ["holds" as NonEmptyStr] }] }) {
     Absent => false
-    Present { value: oid } => {
-      let kept = restricted_compile_declared_files(files: [
-        RestrictedCompileSourceFile { path: ".gitattributes", oid: oid },
-        RestrictedCompileSourceFile { path: "Cargo.lock", oid: oid },
-        RestrictedCompileSourceFile { path: "dag/x.dag", oid: oid },
-      ])
-      count(kept) == 2 && !any(kept, f => f.path as String == ".gitattributes") && any(kept, f => f.path as String == "dag/x.dag")
-    }
+    Present { value: outside } =>
+      match w_work_of(operation: w_claims_operation) {
+        Absent => false
+        Present { value: inside } => {
+          let tree = ["artifacts/bmc/x_witness.dag", "dag/test/claim/x_witness.dag"]
+          !restricted_compile_entries_declared(work: outside, paths: tree) && restricted_compile_entries_declared(work: inside, paths: tree)
+        }
+      }
   }
 }
 
