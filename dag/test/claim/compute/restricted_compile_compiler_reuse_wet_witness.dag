@@ -1,6 +1,6 @@
 module test.claim.compute.restricted_compile_compiler_reuse_wet_witness
 
-import std.types { Bool, String, List }
+import std.types { Bool, String, List, FilePath }
 import std.materialization_provider { NativeCompilerArtifactRequest }
 import std.materialization_object { ArtifactPayload, StoreCommitSettled, StoreCommitRefused }
 import std.materialization_store_grant { WitnessScratchRoot }
@@ -40,7 +40,17 @@ fn w_write(path: String, content: String) -> Bool {
 }
 
 test fn the_observed_store_route_serves_the_compilation_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-l2b-reuse.XXXXXX").path
+  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-l2b-reuse.XXXXXX")
+  if !made.success || (made.path as String) == "" {
+    false
+  } else {
+    let served = w_wet_route(dir: made.path)
+    let removed = shell.Remove.RecursiveForce(path: made.path)
+    served && removed.success
+  }
+}
+
+fn w_wet_route(dir: FilePath) -> Bool {
   let manifest_path = concat(dir, "/manifest.sha256")
   let rustc_path = concat(dir, "/rust/bin/rustc")
   let roster_dir = concat(dir, "/src/v1")
