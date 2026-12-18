@@ -3091,21 +3091,22 @@ fn discovered_cargo_config_digest(
     probe_root: &Path,
     cargo_home_override: Option<&Path>,
 ) -> Result<String, String> {
-    let cargo_home: Option<PathBuf> = cargo_home_override.map(Path::to_path_buf).or_else(|| {
-        resolve_cargo_home(
-            std::env::var_os("CARGO_HOME"),
-            std::env::var_os("HOME"),
+    let cargo_home: Option<PathBuf> = match cargo_home_override {
+        Some(home) => Some(home.to_path_buf()),
+        None => account_home_fallback(
+            std::env::var_os("CARGO_HOME").as_deref(),
+            std::env::var_os("HOME").as_deref(),
             probe_root,
-            effective_account_home().as_deref(),
-        )
-    });
+            &effective_account_home(),
+        )?,
+    };
     discovered_cargo_config_digest_at(probe_root, cargo_home.as_deref())
 }
 
 /// The same digest over an ALREADY-RESOLVED cargo home (`None` admits no home config at all),
 /// so a control observes the discovery fold with no environment at all: the account-home control
 /// passes the pair `(None, None)` for the env vars and the account directory for the effective
-/// home, exactly what production's `resolve_cargo_home` yields when both vars are absent.
+/// home, exactly what production's `account_home_fallback` yields when both vars are absent.
 pub(crate) fn probe_build_configuration_for_key_with_roots(
     probe_root: &Path,
     cargo_home: Option<&Path>,
@@ -3131,8 +3132,19 @@ fn discovered_cargo_config_digest_at(
             }
         }
     }
+    // CARGO WALKS FROM ITS PROCESS'S ACTUAL WORKING DIRECTORY: the ancestor chain must be the
+    // PHYSICAL ancestors of the build directory, or a symlinked segment between the path we are
+    // handed and the disk hides the ancestors the build's cargo really reads. A build directory
+    // that cannot be resolved is a typed refusal -- the key may not be minted over a location
+    // this run cannot name.
+    let build_physical = std::fs::canonicalize(probe_root).map_err(|e| {
+        format!(
+            "CargoConfigDiscoveryUnrootable: {} cannot be resolved to its physical path: {e}",
+            probe_root.display()
+        )
+    })?;
     let mut depth = 0usize;
-    let mut cursor = probe_root.to_path_buf();
+    let mut cursor = build_physical;
     loop {
         for name in ["config.toml", "config"] {
             let candidate = cursor.join(".cargo").join(name);
@@ -3157,53 +3169,108 @@ fn discovered_cargo_config_digest_at(
 /// a typed cause when it exists but cannot be named (unreadable, or not a file).
 /// Cargo's own home rules: an empty `CARGO_HOME` behaves as unset (the home is `$HOME/.cargo`), a
 /// relative `CARGO_HOME` resolves against the working directory the build runs from, an absolute
-/// one is used as given, and with NEITHER variable set the effective account's home (the passwd
-/// entry `getpwuid_r` returns for this process's euid) is cargo's home -- the same fallback cargo
-/// and std take. `effective_home` is that observation, injected by controls; production passes
-/// `effective_account_home()`.
-pub(crate) fn resolve_cargo_home(
-    cargo_home: Option<std::ffi::OsString>,
-    home: Option<std::ffi::OsString>,
+/// one is used as given, and with NEITHER variable carrying a value the effective account's home
+/// (the passwd entry `getpwuid_r` returns for this process's euid) is cargo's home -- the same
+/// fallback cargo and std take. The failed-observation answers are NOT absence: cargo's own
+/// resolution fails there (its `home_dir` returns `None` and config load refuses the build), so
+/// the fallback REFUSES the key with a typed cause instead of minting an absence-equivalent
+/// identity that a drifted host could later disagree with.
+pub(crate) fn account_home_fallback(
+    cargo_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
     build_location: &Path,
-    _effective_home: Option<&Path>,
-) -> Option<PathBuf> {
-    let home_dir = cargo_home
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| home.map(|h| PathBuf::from(h).join(".cargo")))?;
-    Some(if home_dir.is_relative() {
-        build_location.join(home_dir)
-    } else {
-        home_dir
-    })
+    account: &AccountHome,
+) -> Result<Option<PathBuf>, String> {
+    // `CARGO_HOME` names the home directory itself; `HOME` needs its `.cargo` child.
+    if let Some(value) = cargo_home.filter(|h| !h.is_empty()) {
+        let home_dir = PathBuf::from(value);
+        return Ok(Some(if home_dir.is_relative() {
+            build_location.join(home_dir)
+        } else {
+            home_dir
+        }));
+    }
+    if let Some(value) = home.filter(|h| !h.is_empty()) {
+        let home_dir = PathBuf::from(value).join(".cargo");
+        return Ok(Some(if home_dir.is_relative() {
+            build_location.join(home_dir)
+        } else {
+            home_dir
+        }));
+    }
+    match account {
+        AccountHome::Observed(home) => Ok(Some(home.join(".cargo"))),
+        AccountHome::NoPasswdEntry => Err(
+            "CargoAccountHomeAbsent — neither CARGO_HOME nor HOME is set and the passwd              database has no entry for the effective uid; cargo's own home resolution fails              there, so no build configuration may be assumed"
+                .to_string(),
+        ),
+        AccountHome::Unobservable { errno, detail } => Err(format!(
+            "CargoAccountHomeUnobservable — neither CARGO_HOME nor HOME is set and the account              home could not be observed (errno {errno}: {detail}); a failed lookup is not              evidence of absence"
+        )),
+    }
 }
 
-/// THE EFFECTIVE ACCOUNT'S HOME, via the passwd database -- the `getpwuid_r` route cargo and std
-/// fall back to when `HOME` is absent or empty. `None` when the account has no passwd entry or its
-/// home field is empty; a failed observation is absence-of-home, never a fabricated home.
-fn effective_account_home() -> Option<PathBuf> {
-    // SAFETY: `getpwuid_r` writes only into the caller-provided buffer and result pointer and is
-    // reentrant; the CStr read is from the filled `passwd` entry the call set.
+/// The three possible answers of the effective-account-home observation are NOT
+/// interchangeable: only `Observed` makes the account-home config a real observation; a
+/// failed lookup is ignorance and must refuse the key, never mint over a guess.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum AccountHome {
+    /// The passwd entry named a home directory.
+    Observed(PathBuf),
+    /// The lookup succeeded and the database has no entry for the euid — cargo's `home_dir`
+    /// returns `None` there and its config load refuses the build; no product is buildable
+    /// under an assumed home, so no key may be minted.
+    NoPasswdEntry,
+    /// The lookup itself failed (errno kept): no answer about the account home exists.
+    Unobservable { errno: i32, detail: String },
+}
+
+/// THE EFFECTIVE ACCOUNT'S HOME, via the passwd database -- the `getpwuid_r` route cargo and
+/// std fall back to when `HOME` is absent or empty, including the `ERANGE` grow-and-retry loop.
+pub(crate) fn effective_account_home() -> AccountHome {
+    let uid = unsafe { libc::geteuid() };
+    // SAFETY: `getpwuid_r` writes only into the caller-provided buffer and result pointer and
+    // is reentrant; the CStr read is from the filled `passwd` entry the call set.
     unsafe {
-        let uid = libc::geteuid();
-        let mut buf = vec![0u8; 4096];
-        let mut pwd: libc::passwd = std::mem::zeroed();
-        let mut result: *mut libc::passwd = std::ptr::null_mut();
-        let rc = libc::getpwuid_r(
-            uid,
-            &mut pwd,
-            buf.as_mut_ptr().cast::<libc::c_char>(),
-            buf.len(),
-            &mut result,
-        );
-        if rc != 0 || result.is_null() {
-            return None;
+        let mut size: usize = 4096;
+        loop {
+            let mut buf = vec![0u8; size];
+            let mut pwd: libc::passwd = std::mem::zeroed();
+            let mut result: *mut libc::passwd = std::ptr::null_mut();
+            let rc = libc::getpwuid_r(
+                uid,
+                &mut pwd,
+                buf.as_mut_ptr().cast::<libc::c_char>(),
+                buf.len(),
+                &mut result,
+            );
+            if rc == libc::ERANGE {
+                if size >= 1 << 20 {
+                    return AccountHome::Unobservable {
+                        errno: rc,
+                        detail: "passwd entry did not fit in 1 MiB".to_string(),
+                    };
+                }
+                size *= 2;
+                continue;
+            }
+            if rc != 0 {
+                return AccountHome::Unobservable {
+                    errno: rc,
+                    detail: format!("getpwuid_r(euid {uid}) failed"),
+                };
+            }
+            if result.is_null() {
+                return AccountHome::NoPasswdEntry;
+            }
+            return match std::ffi::CStr::from_ptr(pwd.pw_dir).to_str() {
+                Ok(dir) if !dir.is_empty() => AccountHome::Observed(PathBuf::from(dir)),
+                _ => AccountHome::Unobservable {
+                    errno: 0,
+                    detail: format!("passwd entry for euid {uid} names an unusable home"),
+                },
+            };
         }
-        let dir = std::ffi::CStr::from_ptr(pwd.pw_dir).to_str().ok()?;
-        if dir.is_empty() {
-            return None;
-        }
-        Some(PathBuf::from(dir))
     }
 }
 
