@@ -908,13 +908,19 @@ fn resolve_slot_path_is_declared(index: SymbolIndex, path: QualifiedName) -> Boo
   }
 }
 
+fn resolve_type_decl_member_walk_admitted(ctx: ResolveContext, path: QualifiedName, e: Edge) -> Bool {
+  let under_owning_module_root = path == ctx.namespace.module_qn
+  let owns_slot_row = resolve_slot_path_is_declared(
+    index: ctx.namespace.symbol_index,
+    path: qualified_name_snoc(qn: path, segment: label_sort_key(label: e.label))
+  )
+  under_owning_module_root || owns_slot_row
+}
+
 fn resolve_type_decl_member_child_walk(ctx: ResolveContext, e: Edge) -> TypeDeclChildWalk {
   match ctx.declaring {
     DeclaringAt { path: path } =>
-      if resolve_slot_path_is_declared(
-        index: ctx.namespace.symbol_index,
-        path: qualified_name_snoc(qn: path, segment: label_sort_key(label: e.label))
-      ) {
+      if resolve_type_decl_member_walk_admitted(ctx: ctx, path: path, e: e) {
         type_decl_member_child_walk(
           shape: type_decl_member_shape(
             index: ctx.namespace.symbol_index,
