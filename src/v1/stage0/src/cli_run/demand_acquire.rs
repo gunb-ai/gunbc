@@ -2989,7 +2989,7 @@ mod tests {
             "a path this route consulted but could not read must still be accounted as a probe: {rel}"
         );
         assert!(
-            !facts.facts.iter().any(|(_, p)| p == &rel),
+            !facts.facts.iter().any(|(k, p)| k == "file" && p == &rel),
             "a file nobody read entered the receipt as a file fact: {rel}"
         );
         assert_eq!(
@@ -3041,7 +3041,8 @@ mod tests {
     /// consumed. When the file standing at the layout path is a real symlink, the walk in
     /// `read_set_record_chain` is what follows it, with `fs::read_link` and never a read behind it,
     /// so the link is the one file fact whose digest legitimately comes from disk
-    /// (`disk_observed` names it). Its terminal referent is recorded with the bytes the route holds,
+    /// (`disk_observed` names it, and its digest is the `link:` digest of the target it points at,
+    /// never a digest of bytes). Its terminal referent is recorded with the bytes the route holds,
     /// so its digest is of those bytes and it never enters that count, and each of the two is
     /// acquired once however many arms record them. An ordinary governed module read through the
     /// same route lands in neither count.
@@ -3133,8 +3134,9 @@ mod tests {
         assert!(
             facts
                 .observed("file", &link_key)
-                .is_some_and(|o| o.starts_with("sha256:")),
-            "the followed link's fact must carry a digest, not {}",
+                .is_some_and(|o| o.starts_with("link:")),
+            "a followed link is accounted by the target it points at, never by bytes it never \
+             read, so its fact must carry a link digest, not {}",
             facts.observed("file", &link_key).unwrap_or("nothing")
         );
         assert!(
@@ -3178,7 +3180,7 @@ mod tests {
             ordinary_facts.acquisitions("file", &plain_key),
             1,
             "one read of {plain_key} acquired it {} times",
-            ordinary_facts.facts.len()
+            ordinary_facts.acquisitions("file", &plain_key)
         );
     }
 
