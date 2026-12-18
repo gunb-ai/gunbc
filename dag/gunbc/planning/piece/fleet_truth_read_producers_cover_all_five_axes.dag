@@ -1,21 +1,28 @@
 module gunbc.planning.piece.fleet_truth_read_producers_cover_all_five_axes
 
-import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, ModelOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.fleet_truth_per_host_read { fleet_truth_per_host_read }
+
+data lspci_module: NewModule = new_module(path: "extdeps.pci.lspci")
+
+data five_axis_read_producers_witness_module: NewModule = new_module(path: "test.claim.fleet.five_axis_read_producers_witness")
 
 data fleet_truth_read_producers_cover_all_five_axes: Piece = Piece {
   id: pid(s: "fleet-truth-read-producers-cover-all-five-axes"),
+  identity: minted(s: "rn_92EE4628EE423C51435DD347A9"),
+  owner: ModelOwner,
   name: "Each refused axis of the per-host read has a producer on the converge route",
   produces: [
-    creates(module_path: "extdeps.pci.lspci"),
-    creates(module_path: "test.claim.fleet.five_axis_read_producers_witness"),
+    creates(module_path: lspci_module),
+    creates(module_path: five_axis_read_producers_witness_module),
     changes(module_path: "gunbc.fleet.fleet_host_truth_observe", decl_name: "host_truth_observe_pci_refusal"),
     changes(module_path: "gunbc.fleet.fleet_host_truth_observe", decl_name: "host_truth_observe_unit_refusal"),
     changes(module_path: "gunbc.fleet.fleet_host_truth_observe", decl_name: "host_truth_observe_identity_refusal"),
   ],
+  delivers: [],
   needs: [fleet_truth_per_host_read.id],
   checks: [
-    owed_tests(module_path: "test.claim.fleet.five_axis_read_producers_witness"),
+    owed_tests(module_path: five_axis_read_producers_witness_module),
     seed_tests(module_path: "test.claim.fleet.fleet_host_truth_observe_witness", anchor: "RED_a_host_with_no_readable_data_is_refused_not_admitted"),
     seed_tests(module_path: "test.claim.fleet.fleet_host_truth_observe_witness", anchor: "test_a_held_host_exits_zero"),
     seed_tests(module_path: "test.claim.fleet.fleet_host_truth_observe_witness", anchor: "test_a_divergent_host_exits_one"),

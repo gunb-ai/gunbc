@@ -1,14 +1,19 @@
 module gunbc.planning.piece.planning_harmony_walk
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.rulings_have_a_consumer_or_a_disposition { rulings_have_a_consumer_or_a_disposition }
 import gunbc.planning.piece.standing_operator_directions_recorded_as_rulings { standing_operator_directions_recorded_as_rulings }
 import gunbc.planning.piece.validation_fidelity_replaces_the_held_gate { validation_fidelity_replaces_the_held_gate }
 
+data harmony_walk_witness_module: NewModule = new_module(path: "test.claim.planning.harmony_walk_witness")
+
 data planning_harmony_walk: Piece = Piece {
   id: pid(s: "planning-harmony-walk"),
+  identity: minted(s: "rn_T2S41K44T10VYZHTRSXWEP9PSA"),
+  owner: PlanningOwner,
   name: "Planning harmony is a derived walk: structure, standing, undecidable rest named",
-  produces: [creates(module_path: "test.claim.planning.harmony_walk_witness")],
+  produces: [creates(module_path: harmony_walk_witness_module)],
+  delivers: [],
   needs: [rulings_have_a_consumer_or_a_disposition.id, standing_operator_directions_recorded_as_rulings.id, validation_fidelity_replaces_the_held_gate.id],
-  checks: [owed_tests(module_path: "test.claim.planning.harmony_walk_witness")],
+  checks: [owed_tests(module_path: harmony_walk_witness_module)],
 }

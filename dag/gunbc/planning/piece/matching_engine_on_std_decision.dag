@@ -1,17 +1,22 @@
 module gunbc.planning.piece.matching_engine_on_std_decision
 
-import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.market_fix_product_mapping { market_fix_product_mapping }
 import gunbc.planning.piece.fabric_admission_and_delegation { fabric_admission_and_delegation }
 import gunbc.planning.piece.fabric_consequence_standing { fabric_consequence_standing }
 
+data matching_engine_witness_module: NewModule = new_module(path: "test.claim.fabric.matching_engine_witness")
+
 data matching_engine_on_std_decision: Piece = Piece {
   id: pid(s: "matching-engine-on-std-decision"),
+  identity: minted(s: "rn_WRBW4MY22PEPH4GK3AATRW44RN"),
+  owner: FleetOwner,
   name: "One matching engine on std.decision makes every host pick in both directions",
-  produces: [changes(module_path: "product.fabric.selection", decl_name: "select_supply"), changes(module_path: "product.fabric.selection", decl_name: "select_resource_budget_supply"), changes(module_path: "product.fabric.contention", decl_name: "select_demand_for_offer"), creates(module_path: "test.claim.fabric.matching_engine_witness")],
+  produces: [changes(module_path: "product.fabric.selection", decl_name: "select_supply"), changes(module_path: "product.fabric.selection", decl_name: "select_resource_budget_supply"), changes(module_path: "product.fabric.contention", decl_name: "select_demand_for_offer"), creates(module_path: matching_engine_witness_module)],
+  delivers: [],
   needs: [market_fix_product_mapping.id, fabric_admission_and_delegation.id, fabric_consequence_standing.id],
   checks: [
-    owed_tests(module_path: "test.claim.fabric.matching_engine_witness"),
+    owed_tests(module_path: matching_engine_witness_module),
     seed_tests(module_path: "test.claim.fabric.fabric_selection_witness", anchor: "a_paid_through_rented_hour_beats_our_own_metal"),
     seed_tests(module_path: "test.claim.fabric.fabric_contention_witness", anchor: "a_larger_total_margin_loses_to_a_larger_margin_per_billed_second"),
   ],

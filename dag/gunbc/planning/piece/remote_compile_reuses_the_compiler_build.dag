@@ -1,12 +1,17 @@
 module gunbc.planning.piece.remote_compile_reuses_the_compiler_build
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.compiler_requests_carry_a_persistent_address { compiler_requests_carry_a_persistent_address }
+
+data restricted_compile_compiler_reuse_witness_module: NewModule = new_module(path: "test.claim.compute.restricted_compile_compiler_reuse_witness")
 
 data remote_compile_reuses_the_compiler_build: Piece = Piece {
   id: pid(s: "remote-compile-reuses-the-compiler-build"),
+  identity: minted(s: "rn_VFGJFYFJ1V4N56YSJATEV7DR8B"),
+  owner: FleetOwner,
   name: "The restricted compile route reuses a compiler build by its identity",
-  produces: [creates(module_path: "test.claim.compute.restricted_compile_compiler_reuse_witness")],
+  produces: [creates(module_path: restricted_compile_compiler_reuse_witness_module)],
+  delivers: [],
   needs: [compiler_requests_carry_a_persistent_address.id],
-  checks: [owed_tests(module_path: "test.claim.compute.restricted_compile_compiler_reuse_witness")],
+  checks: [owed_tests(module_path: restricted_compile_compiler_reuse_witness_module)],
 }

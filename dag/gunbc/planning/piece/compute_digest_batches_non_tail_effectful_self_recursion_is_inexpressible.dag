@@ -1,14 +1,19 @@
 module gunbc.planning.piece.compute_digest_batches_non_tail_effectful_self_recursion_is_inexpressible
 
-import gunbc.planning.piece { Piece, pid, changes, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, LanguageIntegrityOwner, changes, creates, owed_tests, NewModule, new_module }
+
+data digest_batches_emit_and_order_witness_module: NewModule = new_module(path: "test.claim.compute.digest_batches_emit_and_order_witness")
 
 data compute_digest_batches_non_tail_effectful_self_recursion_is_inexpressible: Piece = Piece {
   id: pid(s: "compute-digest-batches-non-tail-effectful-self-recursion-is-inexpressible"),
+  identity: minted(s: "rn_DOHPB0DFQIOVNJ3KFGHOG5EFLF"),
+  owner: LanguageIntegrityOwner,
   name: "Emit compute_digest_batches with tail recursion and preserve path order",
   produces: [
     changes(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_digest_batches"),
-    creates(module_path: "test.claim.compute.digest_batches_emit_and_order_witness"),
+    creates(module_path: digest_batches_emit_and_order_witness_module),
   ],
+  delivers: [],
   needs: [],
-  checks: [owed_tests(module_path: "test.claim.compute.digest_batches_emit_and_order_witness")],
+  checks: [owed_tests(module_path: digest_batches_emit_and_order_witness_module)],
 }

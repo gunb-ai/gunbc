@@ -1,13 +1,18 @@
 module gunbc.planning.piece.heal_parallel_emission
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CiControlOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.heal_committed_product_reuse { heal_committed_product_reuse }
 import gunbc.planning.piece.heal_generator_identity_through_emitter_crate { heal_generator_identity_through_emitter_crate }
 
+data heal_parallel_emission_witness_module: NewModule = new_module(path: "test.claim.heal_parallel_emission_witness")
+
 data heal_parallel_emission: Piece = Piece {
   id: pid(s: "heal-parallel-emission"),
+  identity: minted(s: "rn_43PVPDZNXMVWPG2YZHBPFJBMZJ"),
+  owner: CiControlOwner,
   name: "Parallel heal emission is byte-identical to serial inside the memory envelope",
-  produces: [creates(module_path: "test.claim.heal_parallel_emission_witness")],
+  produces: [creates(module_path: heal_parallel_emission_witness_module)],
+  delivers: [],
   needs: [heal_committed_product_reuse.id, heal_generator_identity_through_emitter_crate.id],
-  checks: [owed_tests(module_path: "test.claim.heal_parallel_emission_witness")],
+  checks: [owed_tests(module_path: heal_parallel_emission_witness_module)],
 }

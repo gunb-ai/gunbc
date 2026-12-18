@@ -1,12 +1,17 @@
 module gunbc.planning.piece.workspace_derived_source_roots
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.harness_runs_in_the_workspace { harness_runs_in_the_workspace }
+
+data workspace_derived_source_roots_witness_module: NewModule = new_module(path: "test.claim.workspace_derived_source_roots_witness")
 
 data workspace_derived_source_roots: Piece = Piece {
   id: pid(s: "workspace-derived-source-roots"),
+  identity: minted(s: "rn_N7CYAJ1TRWG4F44XW4X91GN4PF"),
+  owner: SelfHostOwner,
   name: "Commands find their workspace themselves; a source-root argument refuses",
-  produces: [creates(module_path: "test.claim.workspace_derived_source_roots_witness")],
+  produces: [creates(module_path: workspace_derived_source_roots_witness_module)],
+  delivers: [],
   needs: [harness_runs_in_the_workspace.id],
-  checks: [owed_tests(module_path: "test.claim.workspace_derived_source_roots_witness")],
+  checks: [owed_tests(module_path: workspace_derived_source_roots_witness_module)],
 }

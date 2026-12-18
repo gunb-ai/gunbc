@@ -6,6 +6,39 @@ import std.decl_ref { DeclarationRef, decl_ref }
 
 type PieceId = NonEmptyStr where brand("PieceId")
 
+type ResultId = NonEmptyStr where brand("ResultId")
+
+type MintedIdentity = NonEmptyStr where brand("MintedIdentity")
+
+type PieceOwner
+  = BuyerReviewOwner
+  | CiControlOwner
+  | CiCostOwner
+  | CiPerformanceOwner
+  | CompilerGuaranteeOwner
+  | DebtOwner
+  | DeductionOwner
+  | DemandEngineOwner
+  | FleetOwner
+  | GeneratedArtifactOwner
+  | HarnessOwner
+  | LanguageIntegrityOwner
+  | ModelOwner
+  | NamespaceOwner
+  | NominalTypingOwner
+  | OperatorOwner
+  | ParseOwner
+  | PlanOwner
+  | PlanningOwner
+  | PrimitiveEgressOwner
+  | RoadmapOwner
+  | SelfHostOwner
+  | ShellOwner
+  | SiteOwner
+  | SourceIntentOwner
+
+type NewModule { path: NonEmptyStr }
+
 type CheckRoute = SeedClaims | NativeTyped
 
 type CheckSubject
@@ -22,8 +55,11 @@ type Produced
 
 type Piece {
   id: PieceId
+  identity: MintedIdentity
+  owner: PieceOwner
   name: String
   produces: List<Produced>
+  delivers: List<ResultId>
   needs: List<PieceId>
   checks: List<Check>
 }
@@ -39,10 +75,58 @@ type PlanRefusal
   | DuplicatePiece { piece: PieceId }
   | OwedTestsHaveNoProducer { piece: PieceId, module_path: NonEmptyStr }
   | NeedsCycle { piece: PieceId }
+  | IdentityUsedTwice { piece: PieceId, identity: MintedIdentity }
 
 data piece_name_limit: Int = 80
 
 fn pid(s: String) -> PieceId { s as PieceId }
+
+fn rid(s: String) -> ResultId { s as ResultId }
+
+fn minted(s: String) -> MintedIdentity { s as MintedIdentity }
+
+fn new_module(path: String) -> NewModule { NewModule { path: path as NonEmptyStr } }
+
+fn owner_text(owner: PieceOwner) -> String {
+  match owner {
+    BuyerReviewOwner => "buyer-review"
+    CiControlOwner => "ci-control"
+    CiCostOwner => "ci-cost"
+    CiPerformanceOwner => "ci-performance"
+    CompilerGuaranteeOwner => "compiler-guarantee"
+    DebtOwner => "debt"
+    DeductionOwner => "deduction"
+    DemandEngineOwner => "demand-engine"
+    FleetOwner => "fleet"
+    GeneratedArtifactOwner => "generated-artifact"
+    HarnessOwner => "harness"
+    LanguageIntegrityOwner => "language-integrity"
+    ModelOwner => "model"
+    NamespaceOwner => "namespace"
+    NominalTypingOwner => "nominal-typing"
+    OperatorOwner => "operator"
+    ParseOwner => "parse"
+    PlanOwner => "plan"
+    PlanningOwner => "planning"
+    PrimitiveEgressOwner => "primitive-egress"
+    RoadmapOwner => "roadmap"
+    SelfHostOwner => "self-host"
+    ShellOwner => "shell"
+    SiteOwner => "site"
+    SourceIntentOwner => "source-intent"
+  }
+}
+
+fn identity_refusals(plan: Plan) -> List<PlanRefusal> {
+  let counts: Map<String, Int> = fold(plan.pieces, init: empty_map(), f: (acc, p) => map_insert(m: acc, key: p.identity as String, value: match map_lookup(m: acc, key: p.identity as String) {
+    Present { value: n } => n + 1
+    Absent => 1
+  }))
+  fold(plan.pieces, init: [], f: (acc, p) => match map_lookup(m: counts, key: p.identity as String) {
+    Present { value: n } => if n > 1 { concat(acc, [IdentityUsedTwice { piece: p.id, identity: p.identity }]) } else { acc }
+    Absent => acc
+  })
+}
 
 fn seed_tests(module_path: String, anchor: String) -> Check {
   Tests { route: SeedClaims, subject: TestsThatExist { anchor: decl_ref(module_path: module_path, decl_name: anchor) } }
@@ -52,13 +136,13 @@ fn native_tests(module_path: String, anchor: String) -> Check {
   Tests { route: NativeTyped, subject: TestsThatExist { anchor: decl_ref(module_path: module_path, decl_name: anchor) } }
 }
 
-fn owed_tests(module_path: String) -> Check {
-  Tests { route: if starts_with(module_path, "v2.test.") { NativeTyped } else { SeedClaims }, subject: TestsOwed { module_path: module_path as NonEmptyStr } }
-}
-
 fn approval(module_path: String, decl_name: String) -> Check { Approval { principal: decl_ref(module_path: module_path, decl_name: decl_name) } }
 
-fn creates(module_path: String) -> Produced { Creates { module_path: module_path as NonEmptyStr } }
+fn creates(module_path: NewModule) -> Produced { Creates { module_path: module_path.path } }
+
+fn owed_tests(module_path: NewModule) -> Check {
+  Tests { route: if starts_with(module_path.path as String, "v2.test.") { NativeTyped } else { SeedClaims }, subject: TestsOwed { module_path: module_path.path } }
+}
 
 fn changes(module_path: String, decl_name: String) -> Produced { Changes { declaration: decl_ref(module_path: module_path, decl_name: decl_name) } }
 
@@ -143,7 +227,7 @@ fn cycle_refusals(plan: Plan) -> List<PlanRefusal> {
 }
 
 fn plan_refusals(plan: Plan) -> List<PlanRefusal> {
-  concat(name_refusals(plan: plan), concat(check_refusals(plan: plan), concat(needs_refusals(plan: plan), concat(duplicate_refusals(plan: plan), cycle_refusals(plan: plan)))))
+  concat(name_refusals(plan: plan), concat(check_refusals(plan: plan), concat(needs_refusals(plan: plan), concat(duplicate_refusals(plan: plan), concat(identity_refusals(plan: plan), cycle_refusals(plan: plan))))))
 }
 
 fn plan_is_admitted(plan: Plan) -> Bool { count(plan_refusals(plan: plan)) == 0 }

@@ -8,7 +8,7 @@ import gunbc.auth.approval_request_client { ApprovalPollStanding, stored_request
 import gunbc.auth.approval_gate {
   approval_gate_from_poll, GateAdmitted, GateRefused, approval_refusal_text,
   approval_instant_now, approval_expires_at, approval_standing_read, StandingReadAt, StandingClockUnreadable,
-  approval_file_stored_request, ApprovalFiling,
+  approval_file_stored_request, ApprovalFiling, approval_submit_timeout,
 }
 
 type ApprovedGcpAccess<Subject>
@@ -66,5 +66,5 @@ fn approved_gcp_access_for_request<Subject>(request: AuthorizationRequest<Subjec
 fn approved_gcp_file_request<Subject>(request: AuthorizationRequest<Subject>, issued_at: Timestamp,
   expires_at: Timestamp, body_file_name: String) -> ApprovalFiling {
   approval_file_stored_request(stored: stored_request_from_authorization(request: request, issued_at: issued_at, expires_at: expires_at),
-    body_file_name: body_file_name, submit_timeout: second(count: 30))
+    body_file_name: body_file_name, submit_timeout: approval_submit_timeout)
 }

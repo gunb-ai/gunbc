@@ -8,7 +8,7 @@ import gunbc.workspace_allocation { workspace_profile_vcpus, LargeWorkspace }
 import gunbc.runner.runner_slot_allocation { gunbc_microvm_shakedown_slot_memory_max, gunbc_runner_slot_desired_for }
 import gunbc.runner.runner_slot_desired { CpuQuotaResolved, SlotCpuQuotaUnbounded }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
-import gunbc.fleet.fleet_host_budget { HostAllocationVerdict, HostAllocationConserves, HostAllocationOversubscribed, HostAllocationUnchargeable }
+import gunbc.fleet.fleet_host_budget { HostAllocationVerdict, HostAllocationConserves, HostAllocationOversubscribed, HostAllocationUnchargeable, HostAllocationAdmittedUnderDeclaredOvercommit }
 import product.fabric.sanitation { CellId, CellReady, CellQuarantined, SanitationObservation, SlotScopedNetwork, cell_readiness_from_observations, cell_readiness_line }
 
 type WorkspaceCommissioningAuthority
@@ -51,6 +51,7 @@ fn workspace_commissioning_admit(
     } else { match budget {
       HostAllocationOversubscribed => WorkspaceCommissioningRefused { reason: "host budget cannot conserve the dedicated envelope" }
       HostAllocationUnchargeable { cause: detail } => WorkspaceCommissioningRefused { reason: detail }
+      HostAllocationAdmittedUnderDeclaredOvercommit { drop: d } => WorkspaceCommissioningRefused { reason: concat("host budget conserves only under the declared overcommit ", d.decl_name as String, "; a dedicated envelope needs a conserving host") }
       HostAllocationConserves => if !workspace_commissioning_cpu_matches_boundary(slot: slot, cpu_budget: cpu_budget) {
         WorkspaceCommissioningRefused { reason: "commissioning CPU budget must equal the slot boundary authority" }
       } else if hardware_thread_count_value(t: cpu_budget) < workspace_profile_vcpus(profile: LargeWorkspace) || byte_size_count(b: attempt_envelope) != byte_size_count(b: gunbc_microvm_shakedown_slot_memory_max) {

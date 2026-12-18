@@ -1,15 +1,20 @@
 module gunbc.planning.piece.heal_generator_identity_through_emitter_crate
 
-import gunbc.planning.piece { Piece, pid, creates, seed_tests, native_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CiControlOwner, creates, seed_tests, native_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.heal_committed_product_reuse { heal_committed_product_reuse }
+
+data heal_generator_identity_witness_module: NewModule = new_module(path: "test.claim.heal_generator_identity_witness")
 
 data heal_generator_identity_through_emitter_crate: Piece = Piece {
   id: pid(s: "heal-generator-identity-through-emitter-crate"),
+  identity: minted(s: "rn_SZH2TAPB4NKFV1FYZDFTB33G4P"),
+  owner: CiControlOwner,
   name: "The emitter is its own crate; generator identity covers only what it reads",
-  produces: [creates(module_path: "test.claim.heal_generator_identity_witness")],
+  produces: [creates(module_path: heal_generator_identity_witness_module)],
+  delivers: [],
   needs: [heal_committed_product_reuse.id],
   checks: [
-    owed_tests(module_path: "test.claim.heal_generator_identity_witness"),
+    owed_tests(module_path: heal_generator_identity_witness_module),
     seed_tests(module_path: "test.claim.heal_check_witness", anchor: "the_step_is_fixed_point_only_with_no_findings"),
     native_tests(module_path: "v2.test.claim.stage0_emitted_edge_admission_witness", anchor: "edges_down_the_layering_are_admitted"),
   ],
