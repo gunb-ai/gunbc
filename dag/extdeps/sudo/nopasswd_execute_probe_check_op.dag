@@ -7,7 +7,7 @@ import extdeps.sudo.nopasswd_execute_probe {
 }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
-import std.algebra { length, list_append }
+import std.algebra { length, list_append, string_contains }
 import v2.extdeps.languages.bash_build {
   bash_build_command_from_lits,
   bash_build_pipe,
@@ -82,7 +82,7 @@ fn sudo_nopasswd_grant_list_line_admits_probe(
             true
           } else if rule == "ALL" {
             match parts.first() {
-              Present { value: runas } => any(xs: sudo_nopasswd_all_grant_runas, predicate: r => r == runas.trim())
+              Present { value: runas } => any(xs: sudo_nopasswd_all_grant_runas, predicate: r => string_contains(s: runas, pattern: concat("=", r)))
               Absent => false
             }
           } else {
