@@ -84,9 +84,11 @@ import gunbc.ci.repository_seed_steps {
 // additionally SEALS a repair candidate at the pull request head, so the publisher has something to
 // publish that names the commit a reviewer is looking at.
 //
-// WHY THIS FILE AND gunbc/drift_watch_workflow.dag ARE TWO FILES ABOUT ONE QUESTION. gunbc's drift watch
-// is a POLLER: a cadence row, a read-only comparison, and nothing else -- it exists to catch what no
-// commit touched, which is why its emitter refuses a row with no cadence. A mirror's drift job runs at
+// WHY THIS FILE IS ONLY ABOUT THE MIRROR. gunbc once had a second drift emitter beside this one, a
+// POLLER: a cadence row, a read-only comparison, and nothing else -- it existed to catch what no commit
+// touched. It was DELETED 2026-11-29 (operator: no scheduled job was useful), so this file is now the
+// only drift authority and the contrast below is kept as the reason the two were never folded into one
+// emitter rather than as a live distinction. A mirror's drift job runs at
 // every checkout (the moment the seed could have moved) and carries the seal. Folding the two into one
 // emitter would mean one job with a conditional cadence and an optional half-job, and the seal -- the
 // load-bearing half, because an unsealed candidate is not publishable -- would be a special case inside a

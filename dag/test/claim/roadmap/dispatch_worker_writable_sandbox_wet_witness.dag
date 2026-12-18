@@ -2,10 +2,11 @@ module test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness
 
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptDirectoryRoot, AttemptWorkerLog, attempt_state_directory_text, attempt_state_text , attempt_log_member_text }
 import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_attempt_private_git_dir, dispatch_worker_git_pointer_files, dispatch_worktree_path_for_instance, session_process_bounds }
+import gunbc.roadmap.roadmap_attempt_occurrence { UnitRunOnSystemManager }
 import std.types { Bool, String, List, NonEmptyStr, Int, FilePath }
 import std.measure { kibibyte }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.filesystem { path_parent_directory }
+import std.filesystem { path_parent_directory, path_basename }
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import extdeps.filesystem.filesystem_io {
   Filesystem, filesystem_listing_observation, filesystem_listing_entry_names, FilesystemDirectoryListed,
@@ -20,6 +21,8 @@ import extdeps.systemd.systemd_run {
 }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_worker_unit_properties, attempt_state_prepare_argvs_for_instance }
+import extdeps.git { shape_git_commit_in_git_dir_work_tree_args, shape_git_worktree_add_detached_in_repo_args }
+import gunbc.git_workdir_free_route { run_git_argv_workdir_free, git_workdir_free_succeeded }
 import std.optional { Present }
 import gunbc.roadmap.roadmap_belt_actuate {
   belt_commit_git, ExecOk, ExecFailed, ExecRefused,
@@ -121,6 +124,7 @@ fn worker_probe_properties(instance: HostDashboardInstance) -> List<SystemdRunPr
     granted: kibibyte(count: 65536),
     process_bounds: session_process_bounds,
     exit_hook: "true" as NonEmptyStr,
+    launch_route: UnitRunOnSystemManager,
   )
 }
 
@@ -422,6 +426,7 @@ fn launcher_inner_start(instance: HostDashboardInstance, unit_key: String, inner
       let request = AttemptSystemUnitStartRequest {
         node_id: wet_probe_node as String,
         attempt_key: launcher_probe_key(unit_key: unit_key),
+        ordinal: 0,
         granted: kibibyte(count: 65536),
         inner_argv: inner,
         nonce: wet_run_nonce(),
@@ -592,6 +597,7 @@ test fn a_wide_request_naming_a_root_exit_hook_is_refused_by_the_launcher() -> B
       instance_root: inst.instance_root as String,
       node_id: wet_probe_node as String,
       attempt_key: launcher_probe_key(unit_key: "roothook"),
+      ordinal: 0,
       body: wide,
     ) {
       AttemptSystemUnitEnqueued { entry: entry, body: body } =>
@@ -799,6 +805,7 @@ fn wet_word_request(node_id: String, attempt_key: String, argv_word: String) -> 
   AttemptSystemUnitStartRequest {
     node_id: node_id,
     attempt_key: attempt_key,
+    ordinal: 0,
     granted: kibibyte(count: 1),
     inner_argv: [argv_word],
     nonce: "n",
@@ -841,7 +848,7 @@ test fn a_second_request_for_the_same_attempt_is_occupied() -> Bool {
         AttemptSystemUnitEnqueued { entry: _, body: _ } =>
           match attempt_system_unit_enqueue_start_wait(instance_root: root, request: request) {
             AttemptSystemUnitEnqueueOccupied { entry } =>
-              entry == attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: "k1")
+              entry == attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: "k1", ordinal: 0)
             AttemptSystemUnitEnqueued { entry: _, body: _ } => false
             AttemptSystemUnitEnqueueRefused { detail: _ } => false
           }
@@ -889,7 +896,7 @@ test fn a_symlinked_request_entry_is_refused_by_the_claim() -> Bool {
     false
   } else {
     let root = tmp.path as String
-    let entry = attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: "k1")
+    let entry = attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: "k1", ordinal: 0)
     let dest = unit_request_path(instance_root: root, entry: entry)
     attempt_system_unit_spool_prepare(instance_root: root)
       && shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/tmp/gunbc-not-a-request", dest]).exit_code == 0
@@ -909,7 +916,7 @@ fn claimed_body_refused_after_plant(plant: fn(String) -> Bool, needle: String) -
     false
   } else {
     let root = tmp.path as String
-    let entry = attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: "k1")
+    let entry = attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: "k1", ordinal: 0)
     let dir = unit_request_path(instance_root: root, entry: entry)
     let body = attempt_system_unit_request_body_path(dir: dir)
     attempt_system_unit_spool_prepare(instance_root: root)
@@ -944,15 +951,16 @@ test fn a_symlinked_request_body_is_refused_without_following() -> Bool {
 }
 
 fn sandbox_worktree_commit_cli(worktree: String, git_dir: String) -> ProcessExit {
-  let r = shell.Exec.RunArgv(
-    program: "/usr/bin/git",
-    arguments: [
-      "--git-dir", git_dir, "--work-tree", worktree,
-      "-c", "user.email=probe@gunbc.local", "-c", "user.name=probe",
-      "commit", "--allow-empty", "-q", "-m", "worker-probe",
-    ],
+  let r = run_git_argv_workdir_free(
+    argv: shape_git_commit_in_git_dir_work_tree_args(
+      git_dir: git_dir,
+      work_tree: worktree,
+      user_email: "probe@gunbc.local",
+      user_name: "probe",
+      message: "worker-probe",
+    ),
   )
-  if r.exit_code == 0 {
+  if git_workdir_free_succeeded(run: r) {
     ExitSuccess
   } else {
     exit_failure(reason: "worktree commit refused")
@@ -963,10 +971,12 @@ fn prepare_launcher_linked_worktree(instance: HostDashboardInstance, unit_key: S
   let wt = launcher_probe_worktree(instance: instance, unit_key: unit_key)
   prepare_launcher_probe(instance: instance, unit_key: unit_key)
     && shell.Exec.RunArgv(program: "rm", arguments: ["-rf", "--", wt]).exit_code == 0
-    && shell.Exec.RunArgv(
-      program: "git",
-      arguments: ["-C", instance.repo_root as String, "worktree", "add", "--detach", "--", wt, "HEAD"],
-    ).exit_code == 0
+    && git_workdir_free_succeeded(run: run_git_argv_workdir_free(
+      argv: shape_git_worktree_add_detached_in_repo_args(
+        repo: instance.repo_root as String,
+        path: wt,
+      ),
+    ))
 }
 
 fn launcher_worktree_commit(instance: HostDashboardInstance, unit_key: String) -> SandboxTouch {
@@ -1023,6 +1033,8 @@ fn lab_instance_at_repo(root: FilePath) -> HostDashboardInstance {
     toolchain: lab.toolchain,
     dispatch_worker_memory_max: lab.dispatch_worker_memory_max,
     compute_build_memory_ceiling: lab.compute_build_memory_ceiling,
+    belt_obligation_memory_max: lab.belt_obligation_memory_max,
+    belt_reviewer_memory_max: lab.belt_reviewer_memory_max,
     belt_max_concurrent: lab.belt_max_concurrent,
     directory_owner: lab.directory_owner,
     worker: WorkerIsServiceUser,
@@ -1078,7 +1090,7 @@ fn unmovable_request_root(tag: String) -> String? {
     none
   } else {
     let root = tmp.path as String
-    let entry = attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: tag)
+    let entry = attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: tag, ordinal: 0)
     let occupied = join([spool_witness_dir(kind: SpoolAttemptUnit, instance_root: root, role: RoleClaimed), "/", entry], "")
     if attempt_system_unit_spool_prepare(instance_root: root)
       && match attempt_system_unit_enqueue_start_wait(instance_root: root, request: wet_word_request(node_id: "n1", attempt_key: tag, argv_word: "x")) {
@@ -1098,7 +1110,7 @@ test fn a_request_the_claim_cannot_move_stalls_the_drain_and_leaves_a_record() -
   match unmovable_request_root(tag: "k1") {
     Absent => false
     Present { value: root } => {
-      let entry = attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: "k1")
+      let entry = attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: "k1", ordinal: 0)
       let pass = attempt_system_unit_drain_pass(instance_root: root)
       let claim_is_unmovable = match attempt_system_unit_claim_entry(instance_root: root, entry: entry) {
         AttemptSystemUnitClaimUnmovable { entry: e, cause: _ } => e == entry
@@ -1143,7 +1155,7 @@ test fn a_retired_request_and_an_empty_spool_do_not_stall_the_drain() -> Bool {
     false
   } else {
     let root = tmp.path as String
-    let entry = attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: "k1")
+    let entry = attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: "k1", ordinal: 0)
     let dest = unit_request_path(instance_root: root, entry: entry)
     let prepared = attempt_system_unit_spool_prepare(instance_root: root)
     let empty_not_stalled = match attempt_unit_stall_verdict(pass: attempt_system_unit_drain_pass(instance_root: root)) {
@@ -1170,7 +1182,7 @@ fn planted_symlink_request_root(tag: String, answer_exists: Bool) -> String? {
     none
   } else {
     let root = tmp.path as String
-    let entry = attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: tag)
+    let entry = attempt_system_unit_request_entry_name(node_id: "n1", attempt_key: tag, ordinal: 0)
     let prepared = attempt_system_unit_spool_prepare(instance_root: root)
     let planted = shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", "/tmp/gunbc-not-a-request", unit_request_path(instance_root: root, entry: entry)]).exit_code == 0
     let answered = if answer_exists { attempt_system_unit_write_answer(instance_root: root, entry: entry, body: "", answer: AttemptSystemUnitStarted) } else { true }
@@ -1207,7 +1219,7 @@ fn wet_run_nonce() -> String {
   if !tmp.success {
     ""
   } else {
-    fold(split(s: tmp.path as String, delimiter: "/"), init: "", f: (acc, seg) => if seg == "" { acc } else { seg })
+    path_basename(path: tmp.path as String)
   }
 }
 

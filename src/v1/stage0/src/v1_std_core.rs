@@ -963,9 +963,30 @@ pub enum CompilerDiagnostic {
         missing_realization_fact: String,
         span: Rc<SourceSpan>,
     },
+    RefinementCastRefused {
+        source: String,
+        target: String,
+        span: Rc<SourceSpan>,
+    },
     TypeNameCarriesNoRecordConstructor {
         type_name: String,
         declared_variants: Rc<Vec<String>>,
+        span: Rc<SourceSpan>,
+    },
+    DeclarationRealizationGap {
+        reader: String,
+        target_module: String,
+        name: String,
+        span: Rc<SourceSpan>,
+    },
+    DeclarationRealizationProfile {
+        grain: String,
+        modules: i64,
+        modules_realized: i64,
+        declarations: i64,
+        declarations_realized: i64,
+        gaps: i64,
+        summary: String,
         span: Rc<SourceSpan>,
     },
 }
@@ -1144,8 +1165,11 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
         CompilerDiagnostic::ContainerSpellingUnrecognized { span: s, .. } => s.clone(),
         CompilerDiagnostic::ServiceConfigReferenceJudgmentDeferred { span: s, .. } => s.clone(),
         CompilerDiagnostic::TransportEmissionNotModeled { span: s, .. } => s.clone(),
+        CompilerDiagnostic::RefinementCastRefused { span: s, .. } => s.clone(),
         CompilerDiagnostic::CastRealizationRefused { span: s, .. } => s.clone(),
         CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { span: s, .. } => s.clone(),
+        CompilerDiagnostic::DeclarationRealizationGap { span: s, .. } => s.clone(),
+        CompilerDiagnostic::DeclarationRealizationProfile { span: s, .. } => s.clone(),
     }
 }
 
@@ -1230,8 +1254,11 @@ pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     CompilerDiagnostic::ContainerSpellingUnrecognized { name: n, container_leaf: leaf, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("unrecognized container spelling '".to_string(), n.clone()), "': its last segment '".to_string()), leaf.clone()), "' names a container, but no arity is declared for '".to_string()), n.clone()), "' in std.types container_type_arity — declare the row or spell the container by a declared name".to_string()),
     CompilerDiagnostic::ServiceConfigReferenceJudgmentDeferred { field: f, referenced_name: n, trigger: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("service config field '".to_string(), f.clone()), "' carries the reference '".to_string()), n.clone()), "', and the reference judgment does not yet run on this field -- ".to_string()), t.clone()), ". This is a counted deferral, not a pass: nothing has established that '".to_string()), n.clone()), "' names anything".to_string()),
     CompilerDiagnostic::TransportEmissionNotModeled { transport_kind: kind, service: svc, operation: op, declaring_module: m, target: tgt, missing_realization_fact: missing, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("'".to_string(), kind.clone()), "' transport emission is not modeled: operation '".to_string()), svc.clone()), ".".to_string()), op.clone()), "' declared in '".to_string()), m.clone()), "' cannot be emitted for target '".to_string()), tgt.clone()), "' -- ".to_string()), missing.clone()), ". Bind a realization handler for the '".to_string()), kind.clone()), "' transport (gunbc.design_argument::single_authority: interface shape and transport are two facts); do not add a per-target renderer".to_string()),
+    CompilerDiagnostic::RefinementCastRefused { source: src, target: tgt, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("invalid cast: ".to_string(), src.clone()), " as ".to_string()), tgt.clone()), " is a refinement cast, not a re-typing -- a value on ".to_string()), src.clone()), " reaches ".to_string()), tgt.clone()), " only through a checked constructor (or write a bare literal in the refined position, which needs no cast)".to_string()),
     CompilerDiagnostic::CastRealizationRefused { target: tgt, missing_realization_fact: missing, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("cast cannot be emitted for target '".to_string(), tgt.clone()), "' -- ".to_string()), missing.clone()),
     CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { type_name: t, declared_variants: vs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("record literal names '".to_string(), t.clone()), "' which declares no record constructor: '".to_string()), t.clone()), "' is a union with variants [".to_string()), vs.clone().join(&", ".to_string())), "]; construct one of its variants instead (gunbc.design_argument::guarantee_ladder: a value inhabits its declared type)".to_string()),
+    CompilerDiagnostic::DeclarationRealizationGap { reader: r, target_module: m, name: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("read outside the realized set: reading check '".to_string(), r.clone()), "' asked for the row of declaration '".to_string()), n.clone()), "' in module '".to_string()), m.clone()), "', which no demanded declaration names; realization refused instead of reporting it absent (declare the edge from '".to_string()), r.clone()), "' to '".to_string()), n.clone()), "' in v1.compiler.infer realization_edges, or the read is a silent miss)".to_string()),
+    CompilerDiagnostic::DeclarationRealizationProfile { grain: g, summary: s, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("declaration-grain realization [".to_string(), g.clone()), "]: ".to_string()), s.clone()),
 }
 }
 
@@ -1599,6 +1626,10 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
+    CompilerDiagnostic::RefinementCastRefused { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
     CompilerDiagnostic::CastRealizationRefused { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
@@ -1606,6 +1637,14 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
+    CompilerDiagnostic::DeclarationRealizationGap { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
+    CompilerDiagnostic::DeclarationRealizationProfile { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityNonError,
+    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
 }
 }
@@ -3243,6 +3282,15 @@ pub fn transport_stdin_key() -> String {
     CACHED.with(|c: &String| c.clone())
 }
 
+pub fn transport_wall_deadline_key() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "wall_deadline".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
 pub fn transport_verb_key() -> String {
     thread_local! {
         static CACHED: String = {
@@ -3442,6 +3490,7 @@ pub fn shell_transport_node(
     argv: Rc<Vec<Rc<Node>>>,
     env: Rc<Vec<Rc<Node>>>,
     stdin: Option<Rc<Node>>,
+    wall_deadline: Option<Rc<Node>>,
     span: Rc<SourceSpan>,
 ) -> Rc<Node> {
     {
@@ -3480,7 +3529,20 @@ pub fn shell_transport_node(
             )]),
             std::option::Option::None => Rc::new(vec![]),
         };
-        let all_props = v1_rt::concat(env.clone(), stdin_props.clone());
+        let deadline_props = match wall_deadline.clone() {
+            Some(d) => Rc::new(vec![make_field_init_node(
+                Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                transport_wall_deadline_key(),
+                d.clone(),
+                zero_span.clone(),
+                zero_span.clone(),
+            )]),
+            std::option::Option::None => Rc::new(vec![]),
+        };
+        let all_props = v1_rt::concat(
+            v1_rt::concat(env.clone(), stdin_props.clone()),
+            deadline_props.clone(),
+        );
         Rc::new(Node {
             ident: std::option::Option::None,
             occurrence_identity: occurrence_identity.clone(),
@@ -3872,6 +3934,17 @@ pub fn transport_stdin(
     find_property(t.properties.clone(), transport_stdin_key(), source_indices)
 }
 
+pub fn transport_wall_deadline(
+    t: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<Node>> {
+    find_property(
+        t.properties.clone(),
+        transport_wall_deadline_key(),
+        source_indices,
+    )
+}
+
 pub fn transport_response_format(
     t: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -3884,7 +3957,7 @@ pub fn transport_response_format(
 }
 
 pub fn is_config_reserved_key(name: String) -> bool {
-    ((((((((((((((name.clone() == transport_url_key())
+    (((((((((((((((name.clone() == transport_url_key())
         || (name.clone() == transport_path_key()))
         || (name.clone() == transport_auth_scheme_key()))
         || (name.clone() == transport_auth_header_key()))
@@ -3894,6 +3967,7 @@ pub fn is_config_reserved_key(name: String) -> bool {
         || (name.clone() == transport_query_key()))
         || (name.clone() == transport_body_key()))
         || (name.clone() == transport_stdin_key()))
+        || (name.clone() == transport_wall_deadline_key()))
         || (name.clone() == transport_response_format_key()))
         || (name.clone() == transport_headers_key()))
         || (name.clone() == transport_auth_basic_key()))

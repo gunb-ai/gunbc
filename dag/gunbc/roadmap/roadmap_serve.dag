@@ -88,7 +88,6 @@ import gunbc.principal_projection {
 import std.access { access_refusal_reason, Permit, Deny }
 import gunbc.clock_read { clock_now_probed_at }
 import extdeps.clock { ClockUnixMillisObserved, ClockUnixMillisRefused, clock_unix_millis_read, epoch_secs_of_millis }
-import gunbc.fabric.fabric_storage_binding { fabric_state_storage_binding }
 import std.algebra { trim }
 import std.types { String, Int, Bool, List, NonEmptyStr, Email, CommitSha, HttpStatus, Timestamp }
 import extdeps.uri_path { PathParamBinding, path_param_value, uri_query_param }
@@ -155,8 +154,7 @@ import gunbc.roadmap.roadmap_operator_acceptance {
   roadmap_operator_date_from_epoch_secs,
   AcceptanceFound, AcceptanceAbsent, ClosedStatusUnreadable,
 }
-import gunbc.roadmap.roadmap_acceptance_history_carrier { roadmap_acceptance_event_history_carrier_repo_path }
-import gunbc.roadmap.roadmap_status { TicketFields, line_ticket }
+import gunbc.roadmap.roadmap_status { TicketFields, line_ticket, red_observation_from_texts }
 import gunbc.roadmap.roadmap_spawner { doc_all_nodes }
 import gunbc.roadmap.roadmap_model { RoadmapNode }
 import extdeps.github.pulls
@@ -175,13 +173,14 @@ import gunbc.roadmap.roadmap_site_surface_render {
   roadmap_site_daily_url_path,
 }
 import gunbc.roadmap.roadmap_served_observation {
-  DailyPage, AttemptsJson, WorkflowJson, SessionsJson,
+  DailyPage, AttemptsJson, WorkflowJson, SessionsJson, StandingsJson,
   served_observation_surface_response_for_instance,
   served_attempt_revision_observations, served_current_revision_hex,
   served_observation_standing_response_for_instance,
 }
 import gunbc.roadmap.roadmap_event_carrier {
   RoadmapEventCarrierLayout,
+  CarrierReadAttached,
   roadmap_event_carrier_layout_for_instance,
   roadmap_events_read,
   roadmap_event_append,
@@ -189,7 +188,7 @@ import gunbc.roadmap.roadmap_event_carrier {
   EventsRead, EventsReadRefused, EventAppended, EventAlreadyPresent, EventAppendRefused,
   AllEventsRead, AllEventsReadRefused,
   RoadmapEventsRead, RoadmapAllEventsRead, RoadmapEventAppend,
-  CarrierClosed, SnapshotNotOpened, SnapshotClosed, SnapshotCloseFailed,
+  CarrierClosed, SnapshotNotOpened, SnapshotClosed, SnapshotCloseFailed, SnapshotCloseVerificationFailed,
 }
 import gunbc.roadmap.roadmap_event_log {
   RoadmapEvent, RoadmapEventId, Claimed, CommentCreated,
@@ -197,6 +196,11 @@ import gunbc.roadmap.roadmap_event_log {
   roadmap_node_standing, roadmap_node_standing_text, roadmap_history_unordered_reason,
   roadmap_recent_claimed_assignees,
   IssueComment, roadmap_issue_comments, roadmap_comment_created_key_present, roadmap_comment_retry_present,
+  ClaimGrainParse, Parsed, Malformed, roadmap_claim_grain_parse,
+}
+import gunbc.roadmap.roadmap_decomposition {
+  roadmap_claimed_grain_admissible, ClaimedGrainVerdict, Admitted, Refused, ClaimedGrainRefusal,
+  roadmap_claimed_grain_refusal_text,
 }
 import extdeps.google.issue_tracker {
   issue_assignee_input_is_email, issue_assign_fabric_display,
@@ -342,6 +346,7 @@ type RoadmapServeHandler
   | AttemptsJsonHandler
   | WorkflowJsonHandler
   | ObservationJsonHandler
+  | StandingsJsonHandler
   | BeltStopHandler
   | BeltPublishHandler
   | ApprovalBrokerCutoverHandler { route: ApprovalBrokerHandler }
@@ -423,6 +428,7 @@ fn roadmap_serve_own_route_specs() -> List<ServedRouteSpec<RoadmapServeHandler>>
     ServedRouteSpec { method: GET, raw: "/attempts.json", handler: AttemptsJsonHandler },
     ServedRouteSpec { method: GET, raw: "/workflow.json", handler: WorkflowJsonHandler },
     ServedRouteSpec { method: GET, raw: "/observation.json", handler: ObservationJsonHandler },
+    ServedRouteSpec { method: GET, raw: "/standings.json", handler: StandingsJsonHandler },
     ServedRouteSpec { method: GET, raw: roadmap_dispatch_asset_path, handler: DispatchAssetHandler },
     ServedRouteSpec { method: POST, raw: "/dispatch/\{node_id\}", handler: BeltDispatchHandler },
     ServedRouteSpec { method: GET, raw: "/issue/\{node_id\}", handler: IssueDetailPageHandler },
@@ -903,7 +909,7 @@ fn serve_issue_detail_response_over(
           SessionStandingInvalid { standing: _ } => IssueFormContext { operation: "", csrf: "" }
           AuthAbsent => IssueFormContext { operation: "", csrf: "" }
         }
-        let recents = match serve_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: layout)) { AllEventsRead { envelopes: all_events } => roadmap_recent_claimed_assignees(envs: all_events) AllEventsReadRefused { step: _, reason: _ } => [] }
+        let recents = match serve_all_events_after_snapshot_close(read: roadmap_events_read_all(read: CarrierReadAttached { attached: layout })) { AllEventsRead { envelopes: all_events } => roadmap_recent_claimed_assignees(envs: all_events) AllEventsReadRefused { step: _, reason: _ } => [] }
         let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
         let observed = belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id })
         let attempts = match observed {
@@ -967,7 +973,7 @@ fn serve_issue_assignment_context_over(
           EventsReadRefused { node: _, step, reason } =>
             serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["Cannot load assignment history at ", step, ": ", reason], ""))
           EventsRead { node: _, envelopes } =>
-            let recents = match serve_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: layout)) {
+            let recents = match serve_all_events_after_snapshot_close(read: roadmap_events_read_all(read: CarrierReadAttached { attached: layout })) {
               AllEventsRead { envelopes: all_events } => roadmap_recent_claimed_assignees(envs: all_events)
               AllEventsReadRefused { step: _, reason: _ } => []
             }
@@ -1086,15 +1092,29 @@ fn serve_issue_assign_permitted(
           Absent => serve_text_response(status: 400, content_type: text_plain_utf8, body: "return_to has no admitted principal")
           Present { value: return_to } => {
             let expected = issue_form_field(body: request.body, name: "expected_revision")
-            let outcome = serve_append_after_snapshot_close(appended: issue_command_apply(layout: roadmap_event_carrier_layout_for_instance(instance: instance),
-              command: AssignIssue { subject: IssueCommandSubject { node: node_id as NonEmptyStr as RoadmapNodeId,
-                author: EventPrincipalAuthenticated { ref: author }, operation: issue_form_field(body: request.body, name: "key") as NonEmptyStr,
-                expected: if expected == "" { none } else { Present { value: expected as NonEmptyStr as RoadmapEventId } } },
-                assignee: EventPrincipalAuthenticated { ref: assignee }, return_to: EventPrincipalAuthenticated { ref: return_to } }, recorded_at: observed_at))
-            match outcome {
-              EventAppended { id } => serve_with_operator_follow_ups(instance: instance, action: OperatorIssueWrite, response: serve_assignment_launch_follow_through(instance: instance, plan: plan, node_id: node_id, assignee: assignee, event_id: id as String))
-              EventAlreadyPresent { id } => serve_with_operator_follow_ups(instance: instance, action: OperatorIssueWrite, response: serve_text_response(status: 200, content_type: text_plain_utf8, body: join(["assigned: ", node_id, " (already recorded event ", id as String, ")\n"], "")))
-              EventAppendRefused { id: _, step, reason } => issue_command_refusal_response(step: step, reason: reason)
+            let leaf_stage = issue_form_field(body: request.body, name: "leaf_stage")
+            let leaf_piece = issue_form_field(body: request.body, name: "leaf_piece")
+            let leaf_member = issue_form_field(body: request.body, name: "leaf_member")
+            let grain_parse = roadmap_claim_grain_parse(node: node_id as NonEmptyStr as RoadmapNodeId, leaf_stage: leaf_stage, leaf_piece: leaf_piece, leaf_member: leaf_member)
+            match grain_parse {
+              Malformed { field, why } => serve_text_response(status: 400, content_type: text_plain_utf8, body: join(["assignment refused: the leaf index '", field, "' is malformed: ", why], ""))
+              Parsed { grain } => {
+                match roadmap_claimed_grain_admissible(node: node_id as NonEmptyStr as RoadmapNodeId, grain: grain) {
+                  Refused { reason } => serve_text_response(status: 403, content_type: text_plain_utf8, body: join(["assignment refused: ", roadmap_claimed_grain_refusal_text(reason)], ""))
+                  Admitted { grain: admitted } => {
+                    let outcome = serve_append_after_snapshot_close(appended: issue_command_apply(layout: roadmap_event_carrier_layout_for_instance(instance: instance),
+                      command: AssignIssue { subject: IssueCommandSubject { node: node_id as NonEmptyStr as RoadmapNodeId,
+                        author: EventPrincipalAuthenticated { ref: author }, operation: issue_form_field(body: request.body, name: "key") as NonEmptyStr,
+                        expected: if expected == "" { none } else { Present { value: expected as NonEmptyStr as RoadmapEventId } } },
+                        assignee: EventPrincipalAuthenticated { ref: assignee }, return_to: EventPrincipalAuthenticated { ref: return_to }, grain: admitted }, recorded_at: observed_at))
+                    match outcome {
+                      EventAppended { id } => serve_with_operator_follow_ups(instance: instance, action: OperatorIssueWrite, response: serve_assignment_launch_follow_through(instance: instance, plan: plan, node_id: node_id, assignee: assignee, event_id: id as String))
+                      EventAlreadyPresent { id } => serve_with_operator_follow_ups(instance: instance, action: OperatorIssueWrite, response: serve_text_response(status: 200, content_type: text_plain_utf8, body: join(["assigned: ", node_id, " (already recorded event ", id as String, ")\n"], "")))
+                      EventAppendRefused { id: _, step, reason } => issue_command_refusal_response(step: step, reason: reason)
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -1156,12 +1176,12 @@ fn serve_issue_close_response_over(
                     accepted_on: roadmap_operator_date_from_epoch_secs(secs: epoch_secs_of_millis(millis: ms)),
                     witness_module: get("witness_module") as NonEmptyStr,
                     witness_fn: get("witness_fn") as NonEmptyStr,
+                    observation: red_observation_from_texts(red_at: get("red_at"), green_at: get("green_at"), red_base: get("red_base"), probe_ref: get("probe_ref")),
                     first_artifact: get("first_artifact") as NonEmptyStr,
                     further_artifacts: filter(
                       map(split(s: get("further_artifacts"), delimiter: ","), a => trim(a) as NonEmptyStr),
                       a => (a as String) != ""
                     ),
-                    operation_key: get("key") as NonEmptyStr,
                     at: epoch_secs_of_millis(millis: ms),
                   },
                   readback: read(repo, pr_number)
@@ -1185,8 +1205,7 @@ fn serve_close_answer(instance: HostDashboardInstance, node_id: String, inputs: 
       content_type: text_plain_utf8,
       body: join(["close refused: node lane unavailable at ", s, ": ", r, "\n"], ""))
     EventsRead { node: _, envelopes: envs } => match roadmap_operator_close(
-    path: roadmap_acceptance_event_history_carrier_repo_path,
-    store: fabric_state_storage_binding(),
+    instance: instance,
     inputs: inputs,
     readback: readback,
     standing: if count(envs) == 0 { none } else { Present { value: roadmap_issue_state(envs: envs).standing } }
@@ -1209,10 +1228,9 @@ fn serve_close_refusal_response(node_id: String, reason: OperatorCloseRefusal) -
     ClosePrUnreadable { cause: c } => serve_text_response(status: 502, content_type: text_plain_utf8, body: join(["close refused: GitHub could not be read, and a merge nobody read is not a merge: ", c, "\n"], ""))
     ClosePrNotFound { pr_number: n } => serve_text_response(status: 422, content_type: text_plain_utf8, body: join(["close refused: pull request #", to_string(value: n), " was not found in the roster\n"], ""))
     ClosePrNotMerged { pr_number: n, state: st } => serve_text_response(status: 422, content_type: text_plain_utf8, body: join(["close refused: pull request #", to_string(value: n), " is not merged (state: ", st, ")\n"], ""))
-    CloseTailUnreadable { reason: r } => serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["close refused: the operator acceptance tail is unreadable: ", r, "\n"], ""))
+    CloseHistoryUnreadable { reason: r } => serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["close refused: the roadmap event log is unreadable, and a log nobody read is not a history: ", r, "\n"], ""))
     CloseInvalidHistory { detail: d } => serve_text_response(status: 409, content_type: text_plain_utf8, body: join(["close refused: the acceptance history refuses this event: ", d, "\n"], ""))
-    CloseKeyConflict { operation_key: k } => serve_text_response(status: 409, content_type: text_plain_utf8, body: join(["close refused: operation key ", k, " already records different content\n"], ""))
-    CloseCapacityFull { budget: b } => serve_text_response(status: 507, content_type: text_plain_utf8, body: join(["close refused: the acceptance tail is at its capacity budget (", to_string(value: b), ")\n"], ""))
+    CloseCapacityFull { budget: b } => serve_text_response(status: 507, content_type: text_plain_utf8, body: join(["close refused: the acceptance log is at its read budget (", to_string(value: b), ")\n"], ""))
     CloseStaleHead => serve_text_response(status: 409, content_type: text_plain_utf8, body: "close refused: the acceptance chain moved under this request; retry\n")
     CloseChainWriteRefused { step: st, reason: r } => serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["close refused: acceptance write refused at ", st, ": ", r, "\n"], ""))
   }
@@ -1320,7 +1338,7 @@ fn serve_issue_retire_response_over(
             EventsRead { node: _, envelopes: envs } =>
               if roadmap_standing_is_retired(standing: roadmap_issue_state(envs: envs).standing) {
                 serve_text_response(status: 409, content_type: text_plain_utf8, body: join(["retire refused: ", node_id, " is already retired\n"], ""))
-              } else { match roadmap_operator_node_closed(node: node, history: roadmap_operator_close_history(store: fabric_state_storage_binding())) {
+              } else { match roadmap_operator_node_closed(node: node, history: roadmap_operator_close_history(layout: layout)) {
                 AcceptanceFound => serve_text_response(status: 409, content_type: text_plain_utf8, body: join(["retire refused: ", node_id, " is closed — a closed node's lineage is already terminal\n"], ""))
                 ClosedStatusUnreadable { reason: r } => serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["retire refused: the acceptance history is unreadable: ", r, "\n"], ""))
                 AcceptanceAbsent => {
@@ -1748,6 +1766,7 @@ fn roadmap_serve_invoke_over(
     AttemptsJsonHandler => serve_attempts_response_for_instance(instance: instance)
     WorkflowJsonHandler => serve_workflow_response_for_instance(instance: instance)
     ObservationJsonHandler => served_observation_standing_response_for_instance(instance: instance)
+    StandingsJsonHandler => serve_standings_response_for_instance(instance: instance)
     BeltStopHandler => serve_stop_handler_response_for_instance(instance: instance, params: params, request: request)
     BeltPublishHandler => serve_publish_handler_response_for_instance(instance: instance, params: params, request: request)
     ApprovalBrokerCutoverHandler { route: r } =>
@@ -1872,6 +1891,15 @@ fn serve_workflow_response_for_instance(
 // unknowable. Pane refusal stays in each known session as process unobserved and cleanup
 // unavailable; it cannot erase session presence. The same combined observation feeds both status
 // and body so the route never races two reads.
+
+// GET /standings.json: every roadmap node's standing and the roadmap-events commit the fold read
+// (gunbc.roadmap.roadmap_standings_document), from the tick's stored observation like the other
+// JSON surfaces. Its first reader is the ctrl session dashboard, which caches on log_head.
+fn serve_standings_response_for_instance(
+  instance: HostDashboardInstance,
+) -> ServeHttpResponse {
+  served_observation_surface_response_for_instance(instance: instance, kind: StandingsJson)
+}
 
 fn serve_sessions_response_for_instance(
   instance: HostDashboardInstance,
@@ -2664,6 +2692,7 @@ fn serve_history_after_snapshot_close(read: CarrierClosed<RoadmapEventsRead>) ->
     SnapshotNotOpened => read.result
     SnapshotClosed => read.result
     SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => read.result
+    SnapshotCloseVerificationFailed { worktree: _, verification: _ } => read.result
   }
 }
 
@@ -2672,6 +2701,7 @@ fn serve_all_events_after_snapshot_close(read: CarrierClosed<RoadmapAllEventsRea
     SnapshotNotOpened => read.result
     SnapshotClosed => read.result
     SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => read.result
+    SnapshotCloseVerificationFailed { worktree: _, verification: _ } => read.result
   }
 }
 
@@ -2680,5 +2710,6 @@ fn serve_append_after_snapshot_close(appended: CarrierClosed<RoadmapEventAppend>
     SnapshotNotOpened => appended.result
     SnapshotClosed => appended.result
     SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => appended.result
+    SnapshotCloseVerificationFailed { worktree: _, verification: _ } => appended.result
   }
 }

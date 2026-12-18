@@ -1,8 +1,8 @@
 module extdeps.github.github_contracts
 
-import extdeps.external_authority { ExternalAuthority }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.uri { Uri, Https }
-import std.serialization { VariantEncoding, StringVariant, VariantNaming, AsAuthored, SnakeCase, CoproductWireContract }
+import std.serialization { VariantEncoding, StringVariant, VariantNaming, AsAuthored, CoproductWireContract }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
@@ -10,6 +10,18 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
     scheme: Https
     locator: "docs.github.com/en/rest"
   }
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.github.github_contracts",
+      decl_name: "wire_contract",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
 }
 
 data wire_contract: VariantEncoding = StringVariant { naming: AsAuthored }
@@ -20,8 +32,3 @@ data user_type_wire_contract: CoproductWireContract = {
   encoding: StringVariant { naming: AsAuthored }
 }
 
-// An issue's `state` is "open" or "closed" (docs.github.com/en/rest/issues/issues).
-data issue_state_wire_contract: CoproductWireContract = {
-  coproduct: DeclarationRef { module_path: "extdeps.github.issues", decl_name: "IssueState", field: WholeDeclaration },
-  encoding: StringVariant { naming: SnakeCase }
-}

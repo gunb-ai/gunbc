@@ -22,8 +22,8 @@ import gunbc.live_deploy.spec {
   DeploymentSpec,
   HoldsProdRoleSingletons,
   HoldsNoRoleSingleton,
-  deployment_fabric_storage_unit_path,
   gunbc_approval_broker_unit_path,
+  deployment_fabric_storage_unit_path,
   deployment_tailnet_url,
 }
 import gunbc.fabric.fabric_storage_placement { FabricStorageOwnershipMarkerSpec, FabricStorageMarkerReading, FabricStorageMarkerExact, FabricStorageMarkerMismatched, fabric_storage_ownership_marker_spec, fabric_storage_marker_verdict }
@@ -113,15 +113,19 @@ import gunbc.live_deploy.member_observe {
 // trigger is a roster row for that host.
 
 // ── What can be seen ────────────────────────────────────────────────────────────────────────────
-// THE MEMBERS a realization is made of. The broker unit is host-global and names no deployment; the
-// fabric store unit and the store's ownership marker each name exactly one roster deployment. The
-// marker (in the store's control directory, read by the deploy job principal) is read because the
-// store root, auth state and door directories are Ensured and no retract
-// removes them: an old store with no unit is still a store.
+// THE MEMBERS a realization is made of: the broker unit, host-global and naming no deployment, and the
+// fabric store's ownership marker, naming exactly one roster deployment. The marker (in the store's control
+// directory, read by the deploy job principal) is read because the store root, auth state and door directories
+// are Ensured and no retract removes them: an old store with no unit is still a store. The fabric store's OWN
+// systemd unit is a member here too -- probed, required and wired as `fabric_unit` -- because the deployment
+// composes and installs that unit, alongside the dashboard unit (gunbc.design_ruling::
+// fabric_storage_returned_to_live_deploy_supersedes_t6_exclusion_2026_11_21, reversing the 2026-11-10 exclusion
+// t6_fabric_storage_excluded_from_live_deploy_2026_11_10 that had made it operator-held and deadlocked every
+// deploy once 72808ffd2c deleted the `gunbc serve` the operator-held unit ran).
 type RoleSingletonMember
   = BrokerUnitMember
-  | FabricUnitMember
   | StoreMarkerMember
+  | FabricUnitMember
 
 // ONE SIGHTING, KEPT AT (host, deployment, member) GRAIN until multiplicity is adjudicated -- never
 // deduplicated by DeploymentId first, which is how the same deployment on two hosts, or a deployment
@@ -534,7 +538,7 @@ fn stat_leg(arm: ObservationArm, path: String, field: MarkerStatField, leg: Stri
       }
       if r.success { LegOut { stdout: r.stdout } } else { LegRefused { cause: join([leg, " failed: ", r.stderr], "") } }
     }
-    OverTransport { transport } =>
+    OverTransport { transport: transport, listing: _ } =>
       match shell_materialize_operation_argv(
         shell_stat_operation_path,
         shell_stat_operation_service,
@@ -608,7 +612,7 @@ fn marker_sighting_of(host: NonEmptyStr, r: DesiredDeployment, presence: EntryPr
 fn host_role_singleton_reading(host: NonEmptyStr, rows: List<DesiredDeployment>, arm: ObservationArm) -> HostRoleSingletonReading {
   let probes = concat(
     [MemberProbe { deployment: none, member: BrokerUnitMember, presence: entry_presence(arm: arm, path: gunbc_approval_broker_unit_path() as String) }],
-    rows |> map(r => MemberProbe { deployment: Present { value: r.instance.deployment }, member: FabricUnitMember, presence: entry_presence(arm: arm, path: deployment_fabric_storage_unit_path(names: r.names) as String) }),
+    map(rows, r => MemberProbe { deployment: Present { value: r.instance.deployment }, member: FabricUnitMember, presence: entry_presence(arm: arm, path: deployment_fabric_storage_unit_path(names: r.names) as String) }),
   )
   let markers = rows |> map(r => marker_sighting(host: host, r: r, arm: arm))
   let causes = concat(
@@ -691,13 +695,13 @@ fn role_singleton_self_report_of(instance: HostDashboardInstance) -> RoleSinglet
 fn member_wire(m: RoleSingletonMember) -> String {
   match m {
     BrokerUnitMember => "broker_unit"
-    FabricUnitMember => "fabric_unit"
     StoreMarkerMember => "store_marker"
+    FabricUnitMember => "fabric_unit"
   }
 }
 
 fn member_of_wire(s: String) -> RoleSingletonMember? {
-  if s == "fabric_unit" { Present { value: FabricUnitMember } } else if s == "store_marker" { Present { value: StoreMarkerMember } } else if s == "broker_unit" { Present { value: BrokerUnitMember } } else { none }
+  if s == "store_marker" { Present { value: StoreMarkerMember } } else if s == "broker_unit" { Present { value: BrokerUnitMember } } else if s == "fabric_unit" { Present { value: FabricUnitMember } } else { none }
 }
 
 fn sighting_json(s: RoleSingletonSighting) -> JsonValue {

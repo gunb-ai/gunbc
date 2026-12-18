@@ -23,7 +23,7 @@ import gunbc.host.host_effect {
   Srv3BmcwebTokenExtract,
   Srv3NbdProxyServe,
   CodexSupervisedWorkerTurn,
-  Srv3BootOnceReadBackSleep,
+  BootOnceReadBackSleep,
   Srv3ReceiptEmit,
   HostIdentityShortHostnameRead,
   LiveDeployApply,
@@ -36,7 +36,6 @@ import gunbc.host.host_effect {
   DeployAccessPreflight,
   EnsureActionsRunnerRelease,
   EnsureRunnerSlotDirectory,
-  EnsureRunnerJitWrapper,
   EnsureRunnerSystemdTemplate,
   EnsureRunnerMemoryCaps,
   ActivateRunnerSlot,
@@ -75,6 +74,7 @@ import extdeps.posix.test_utility {
   test_directory_command,
   test_exists_command,
   test_symbolic_link_command,
+  path_existence_reading_of_exit,
   entry_existence_reading,
   test_executable_command,
   PathExistenceReading,
@@ -86,6 +86,16 @@ import extdeps.posix.test_utility {
   ContainedPresent,
   ContainedUnreadable,
   contained_existence,
+  AncestorExistenceProbe,
+  AncestorSearchable,
+  AncestorSearchUnreadable,
+  AncestorLinkReadingUnreadable,
+  AncestorNotSearchable,
+  AncestorNotADirectory,
+  AncestorIsNotADirectory,
+  AncestorIsASymlink,
+  AncestorDirectoryReadingUnreadable,
+  absent_under_nearest_present_ancestor,
 }
 import extdeps.systemd.systemctl { systemctl_enable_argv, systemctl_restart_argv }
 import extdeps.systemd.unit_file { serialize_systemd_unit_file }
@@ -106,26 +116,31 @@ import gunbc.live_deploy.spec {
 import gunbc.live_deploy.release_locus {
   approval_broker_helper_root_principal,
   HelperLocus,
-  helper_locus_dir,
+  helper_release_locus_record,
 }
 import gunbc.live_deploy.emit {
   approval_broker_slice_unit_file,
   live_deploy_approval_broker_unit_file_on,
+  approval_broker_unit_emission,
+  BrokerUnitBound,
+  BrokerUnitRefused,
+  BrokerUnitNoUnit,
   helper_sudoers_grant_mode,
   path_ancestors_inclusive,
 }
 import extdeps.crypto.hash { sha256sum_file_command, sha256sum_line_digest }
-import extdeps.tools.findutils { find_regular_files_sha256_command, find_tree_entry_metadata_command }
-import gunbc.live_deploy.release_locus { release_locus_dir, release_locus_releases_dir, release_locus_tree_subdirs, release_revision_execstart_text, RevisionNotInstalled }
+import extdeps.tools.findutils { find_regular_files_sha256_command, find_tree_entry_metadata_command, find_direct_children_metadata_command, find_direct_children_count_command, find_tree_entry_count_command, find_self_metadata_command, find_self_metadata_printf }
+import gunbc.live_deploy.release_locus { release_locus_record, ReleaseLocus, release_locus_tree_subdirs, release_revision_execstart_text, RevisionNotInstalled }
 import gunbc.live_deploy.emit { install_d_shared_mode, install_file_shared_mode, install_executable_shared_mode }
 import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
 import gunbc.live_deploy.release_locus { approval_broker_release_locus_executables }
-import gunbc.live_deploy.emit { live_deploy_device_crypto_sidecar_unit_file, device_crypto_sidecar_binary_path, device_crypto_deployed_digest_env_file_path }
+import gunbc.live_deploy.emit { live_deploy_device_crypto_sidecar_unit_file, device_crypto_sidecar_binary_path, device_crypto_deployed_digest_env_file_path, device_crypto_deployed_digest_env_file_name, microvm_controller_vmm_receipt_name }
+import gunbc.runner.release_images_location { release_images_dir_name }
 import gunbc.live_deploy.spec { gunbc_device_crypto_sidecar_unit_name, gunbc_device_crypto_sidecar_unit_path }
 import gunbc.auth.approval_device_crypto_realization { approval_device_crypto_deployed_digest_env_name, device_crypto_gate, approval_device_crypto_realization }
 import gunbc.auth.approval_device_crypto_client { device_crypto_sidecar_readback, device_crypto_readback_expectation, SidecarReplied, SidecarReplyFailed }
 import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name }
-import std.algebra { list_sort_by_key, TotalOrder, Ordering, Less, Greater, Equal }
+import std.algebra { TotalOrder, Ordering, Less, Greater, Equal }
 import extdeps.dns.domain_name { DnsLabel }
 import std.effects { IdempotencyEvidence }
 import v2.extdeps.toolchain_interference {
@@ -187,14 +202,16 @@ import gunbc.typed_argv_exec {
   typed_argv_exec_over_fleet_ssh_with_stdin,
   TypedArgvExecOutcome,
   TypedArgvExecConverged,
+  TypedArgvExecOverran,
   TypedArgvExecRefused,
 }
 import extdeps.bmc.types { RedfishSystemAction }
 import gunbc.output_policy { OutcomeIsData }
-import gunbc.fleet.fleet_intent { ComputeHost, srv1_host, compute_host_primary_cpu, cpu_facts_threads, compute_host_ram_bytes_total }
+import gunbc.fleet.fleet_intent { ComputeHost, srv1_host, compute_host_primary_cpu, PrimaryCpuMeasured, PrimaryCpuAbsentFromSurvey, PrimaryCpuCensusUnread, cpu_facts_threads, compute_host_ram_bytes_total }
 import product.host_identity { HostIdentity }
 import extdeps.toolchain.types { Architecture, architecture_diagnostic_name }
-import gunbc.host.host_converge { HostConverge, FreshStandup, ExistingHostQuiescentReload, gunbc_apply_mode_for_host }
+import gunbc.host.host_converge { HostConverge }
+import gunbc.fleet.fleet_enrollment { FreshStandup, ExistingHostQuiescentReload, apply_mode_for_host }
 import extdeps.gunbc
 import extdeps.package_managers.apt {
   package_curl,
@@ -261,6 +278,7 @@ import extdeps.git.partial_clone { ObjectSourceServeAdmission, ObjectSourceCanSe
 import gunbc.live_deploy.apply_legs {
   DeployApplyLeg, DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused, deploy_apply_plan_legs, deploy_apply_leg_step,
   ApplyLegEnsureDirectory, ApplyLegRepairDirectoryEntries, ApplyLegCommand, ApplyLegInstallFile, ApplyLegReport, ApplyLegBrokerStateDirectories, ApplyLegObjectSource, ApplyLegDigestVerify, ApplyLegDiagnosedCommand,
+  ApplyLegSystemctl, ApplyLegDiagnosedSystemctl, systemctl_leg_render_command, systemctl_leg_render_diagnosis,
   ApplyLegRootHelperSnapshot, HelperSnapshotAction, HelperSnapshotInstall, HelperSnapshotRetireSuperseded, ApplyLegBrokerTree, ApplyLegRetract, ApplyLegDependency, ApplyLegDigestEnvFile,
   ApplyLegCredstoreCopy, CredstoreCopyBracket, CredstoreCopyCompleted, CredstoreCopyCompletedResidueRemains, CredstoreCopyNotEntered, CredstoreCopyNotEnteredResidueRemains,
   credstore_copy_stage_command, credstore_copy_commands,
@@ -285,7 +303,6 @@ import gunbc.live_deploy.release_locus {
 import gunbc.runner.runner_lifecycle_realize {
   runner_lifecycle_realize_ensure_actions_runner_release,
   runner_lifecycle_realize_ensure_runner_slot_directory,
-  runner_lifecycle_realize_ensure_runner_jit_wrapper,
   runner_lifecycle_realize_ensure_runner_systemd_template,
   runner_lifecycle_realize_ensure_runner_memory_caps,
   runner_lifecycle_realize_activate_runner_slot,
@@ -484,11 +501,10 @@ import gunbc.host.host_layout { gunbc_managed_compile_pool_slice }
 import extdeps.systemd.unit_file { SystemdUnitFile, serialize_systemd_unit_file }
 
 import gunbc.build_cache.build_cache_instance { ci_cache_instance }
-import gunbc.srv3.srv3_boot_once_cd {
-  srv3_boot_once_apply_read_back_sleep,
-}
+import gunbc.host.managed_host_boot_once { boot_once_read_back_sleep }
 import extdeps.filesystem.filesystem_io { Filesystem }
-import std.measure { second_count, ByteSize, byte_size_count }
+import std.measure { second_count, Second, ByteSize, byte_size_count }
+import std.integer { int_to_decimal_string }
 import gunbc.srv3.srv3_ubuntu_install_media_artifact { srv3_ubuntu_install_media_artifact }
 import gunbc.srv3.srv3_seeded_install_media_artifact { srv3_seeded_install_media_publish }
 import extdeps.provisioning.ubuntu_install_media_fetch {
@@ -567,6 +583,7 @@ import gunbc.ci.ci_deploy_sudoers { deploy_sudoers_dropin_body, deploy_sudoers_i
 import gunbc.runner.runner_microvm_slot_unit {
   microvm_controller_owner, microvm_controller_root, microvm_receipt_store_path,
   microvm_controller_vmm_binary, microvm_controller_jailer_binary,
+  microvm_controller_vmm_name, microvm_controller_jailer_name,
   microvm_controller_slice_unit_file, microvm_controller_slice_unit_path,
   microvm_slot_unit_path, microvm_slot_reserve_unit_path,
   microvm_controller_slice_unit_name, microvm_slot_unit_template_name,
@@ -668,7 +685,6 @@ type ResolvedHostEffectCell =
       slot: RunnerSlotIdentity,
       artifact: ActionsRunnerBinaryArtifact,
     }
-  | EnsureRunnerJitWrapperOnHost { node: ComputeHost, host_label: NonEmptyStr }
   | EnsureRunnerSystemdTemplateOnHost { node: ComputeHost, host_label: NonEmptyStr }
   | EnsureRunnerMemoryCapsOnHost { node: ComputeHost, slot: RunnerSlotIdentity }
   | ActivateRunnerSlotOnHost { node: ComputeHost, slot: RunnerSlotIdentity }
@@ -723,7 +739,7 @@ fn resolve_host_os_effect_cell_after_direct_arms(n: ComputeHost, effect: HostEff
       BmcwebSessionLoginOnHost { node: n, request_body_file: f }
     Srv3BmcwebTokenExtract =>
       BmcwebTokenExtractOnHost { node: n }
-    Srv3BootOnceReadBackSleep =>
+    BootOnceReadBackSleep =>
       BootOnceReadBackSleepOnHost { node: n }
     Srv3ReceiptEmit { lines: lines } =>
       ReceiptEmitOnHost { node: n, lines: lines }
@@ -759,8 +775,6 @@ fn resolve_host_os_effect_cell_after_direct_arms(n: ComputeHost, effect: HostEff
       EnsureActionsRunnerReleaseOnHost { node: n, runner_release: r }
     EnsureRunnerSlotDirectory { slot: s, artifact: a } =>
       EnsureRunnerSlotDirectoryOnHost { node: n, slot: s, artifact: a }
-    EnsureRunnerJitWrapper { host_label: l } =>
-      EnsureRunnerJitWrapperOnHost { node: n, host_label: l }
     EnsureRunnerSystemdTemplate { host_label: l } =>
       EnsureRunnerSystemdTemplateOnHost { node: n, host_label: l }
     EnsureRunnerMemoryCaps { slot: s } =>
@@ -811,8 +825,8 @@ fn resolve_bmc_controller_effect_cell_after_direct_arms(n: ComputeHost, effect: 
       IncompatibleCell { reason: "host_effect: Srv3NbdProxyServe is in-band (actuator host long-running session) and cannot target BmcController (out-of-band Redfish only); target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
     CodexSupervisedWorkerTurn { intent: _, lease_key: _ } =>
       IncompatibleCell { reason: "host_effect: CodexSupervisedWorkerTurn is in-band (actuator host app-server stdio session) and cannot target BmcController (out-of-band Redfish only); target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
-    Srv3BootOnceReadBackSleep =>
-      IncompatibleCell { reason: "host_effect: Srv3BootOnceReadBackSleep is in-band (actuator host typed sleep) and cannot target BmcController (out-of-band Redfish only); target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
+    BootOnceReadBackSleep =>
+      IncompatibleCell { reason: "host_effect: BootOnceReadBackSleep is in-band (actuator host typed sleep) and cannot target BmcController (out-of-band Redfish only); target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
     Srv3ReceiptEmit { lines: _ } =>
       IncompatibleCell { reason: "host_effect: Srv3ReceiptEmit is in-band (actuator host typed receipt) and cannot target BmcController (out-of-band Redfish only); target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
     SetHostnameCas { hostnamectl_path: _, base: _, desired: _ } =>
@@ -843,8 +857,6 @@ fn resolve_bmc_controller_effect_cell_after_direct_arms(n: ComputeHost, effect: 
       IncompatibleCell { reason: "host_effect: EnsureActionsRunnerRelease is in-band (runner lifecycle on HostOs) and cannot target BmcController; target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
     EnsureRunnerSlotDirectory { slot: _, artifact: _ } =>
       IncompatibleCell { reason: "host_effect: EnsureRunnerSlotDirectory is in-band (runner lifecycle on HostOs) and cannot target BmcController; target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
-    EnsureRunnerJitWrapper { host_label: _ } =>
-      IncompatibleCell { reason: "host_effect: EnsureRunnerJitWrapper is in-band (runner lifecycle on HostOs) and cannot target BmcController; target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
     EnsureRunnerSystemdTemplate { host_label: _ } =>
       IncompatibleCell { reason: "host_effect: EnsureRunnerSystemdTemplate is in-band (runner lifecycle on HostOs) and cannot target BmcController; target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
     EnsureRunnerMemoryCaps { slot: _ } =>
@@ -888,7 +900,7 @@ fn resolve_host_effect_cell(target: NodeControlPlane, effect: HostEffect) -> Res
         Srv3BmcwebTokenExtract => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         Srv3NbdProxyServe { intent: _, lease_key: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         CodexSupervisedWorkerTurn { intent: _, lease_key: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
-        Srv3BootOnceReadBackSleep => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
+        BootOnceReadBackSleep => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         Srv3ReceiptEmit { lines: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         HostIdentityShortHostnameRead => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         LiveDeployApply { warrant: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
@@ -901,7 +913,6 @@ fn resolve_host_effect_cell(target: NodeControlPlane, effect: HostEffect) -> Res
         DeployAccessPreflight {} => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         EnsureActionsRunnerRelease { runner_release: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         EnsureRunnerSlotDirectory { slot: _, artifact: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
-        EnsureRunnerJitWrapper { host_label: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         EnsureRunnerSystemdTemplate { host_label: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         EnsureRunnerMemoryCaps { slot: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         ActivateRunnerSlot { slot: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
@@ -922,7 +933,7 @@ fn resolve_host_effect_cell(target: NodeControlPlane, effect: HostEffect) -> Res
           EnsureCompilePoolSliceOnHost { node: n }
         Srv3ReceiptEmit { lines: lines } =>
           ReceiptEmitOnHost { node: n, lines: lines }
-        Srv3BootOnceReadBackSleep =>
+        BootOnceReadBackSleep =>
           BootOnceReadBackSleepOnHost { node: n }
         Srv3SeededInstallMediaToolchainEnsure =>
           SeededInstallMediaToolchainOnHost { node: n }
@@ -960,7 +971,6 @@ fn resolve_host_effect_cell(target: NodeControlPlane, effect: HostEffect) -> Res
         DeployAccessPreflight {} => resolve_host_os_effect_cell_after_direct_arms(n: n, effect: effect)
         EnsureActionsRunnerRelease { runner_release: _ } => resolve_host_os_effect_cell_after_direct_arms(n: n, effect: effect)
         EnsureRunnerSlotDirectory { slot: _, artifact: _ } => resolve_host_os_effect_cell_after_direct_arms(n: n, effect: effect)
-        EnsureRunnerJitWrapper { host_label: _ } => resolve_host_os_effect_cell_after_direct_arms(n: n, effect: effect)
         EnsureRunnerSystemdTemplate { host_label: _ } => resolve_host_os_effect_cell_after_direct_arms(n: n, effect: effect)
         EnsureRunnerMemoryCaps { slot: _ } => resolve_host_os_effect_cell_after_direct_arms(n: n, effect: effect)
         ActivateRunnerSlot { slot: _ } => resolve_host_os_effect_cell_after_direct_arms(n: n, effect: effect)
@@ -994,7 +1004,7 @@ fn resolve_host_effect_cell(target: NodeControlPlane, effect: HostEffect) -> Res
         Srv3SeededInstallMediaToolchainEnsure => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         Srv3BmcwebSessionLogin { request_body_file: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         Srv3BmcwebTokenExtract => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
-        Srv3BootOnceReadBackSleep => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
+        BootOnceReadBackSleep => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         Srv3ReceiptEmit { lines: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         HostIdentityShortHostnameRead => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         LiveDeployApply { warrant: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
@@ -1007,7 +1017,6 @@ fn resolve_host_effect_cell(target: NodeControlPlane, effect: HostEffect) -> Res
         DeployAccessPreflight {} => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         EnsureActionsRunnerRelease { runner_release: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         EnsureRunnerSlotDirectory { slot: _, artifact: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
-        EnsureRunnerJitWrapper { host_label: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         EnsureRunnerSystemdTemplate { host_label: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         EnsureRunnerMemoryCaps { slot: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         ActivateRunnerSlot { slot: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
@@ -1096,7 +1105,7 @@ fn realize_boot_once_read_back_sleep_body(
   transport: HostEffectTransport,
   intent: HostEffectIntent,
 ) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
-  let seconds = to_string(second_count(s: srv3_boot_once_apply_read_back_sleep))
+  let seconds = to_string(second_count(s: boot_once_read_back_sleep.duration))
   match srv3_run_tool_by_name(
     tool: sleep_cli_tool,
     args: [seconds],
@@ -1105,7 +1114,7 @@ fn realize_boot_once_read_back_sleep_body(
     Srv3PredicateUnobserved { reason: why } =>
       NotConverged {
         reason: concat(
-          "host_effect_apply: Srv3BootOnceReadBackSleep could not observe sleep on this transport, so the read-back delay was never taken and no verdict is claimed: ",
+          "host_effect_apply: BootOnceReadBackSleep could not observe sleep on this transport, so the read-back delay was never taken and no verdict is claimed: ",
           why,
         ),
         applied: intent,
@@ -1121,7 +1130,7 @@ fn realize_boot_once_read_back_sleep_body(
           exit_code: 1,
           success: false,
           stdout: "",
-          stderr: "host_effect_apply: Srv3BootOnceReadBackSleep sleep failed; fail-closed",
+          stderr: "host_effect_apply: BootOnceReadBackSleep sleep failed; fail-closed",
         },
         intent: intent,
       )
@@ -1137,11 +1146,11 @@ fn realize_boot_once_read_back_sleep_on_host(
       realize_boot_once_read_back_sleep_body(transport: transport, intent: intent)
     SshShell { ssh_host: _ } =>
       realize_boot_once_read_back_sleep_body(transport: transport, intent: intent)
-    FleetSsh { target: _, context: _ } =>
+    FleetSsh { target: _, context: _, kind: _} =>
       realize_boot_once_read_back_sleep_body(transport: transport, intent: intent)
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
       NotConverged {
-        reason: "host_effect_apply: Srv3BootOnceReadBackSleep cannot use EmitArtifactThenThinRun transport; typed mismatch.",
+        reason: "host_effect_apply: BootOnceReadBackSleep cannot use EmitArtifactThenThinRun transport; typed mismatch.",
         applied: intent,
       }
   }
@@ -1270,7 +1279,7 @@ fn realize_seeded_install_media_toolchain_ensure_on_host(
       realize_seeded_install_media_toolchain_ensure_body(transport: transport, intent: intent)
     SshShell { ssh_host: _ } =>
       realize_seeded_install_media_toolchain_ensure_body(transport: transport, intent: intent)
-    FleetSsh { target: _, context: _ } =>
+    FleetSsh { target: _, context: _, kind: _} =>
       realize_seeded_install_media_toolchain_ensure_body(transport: transport, intent: intent)
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
       NotConverged {
@@ -1339,7 +1348,7 @@ fn realize_bmcweb_session_login_on_host(
       realize_bmcweb_session_login_body(transport: transport, intent: intent, request_body_file: request_body_file)
     SshShell { ssh_host: _ } =>
       realize_bmcweb_session_login_body(transport: transport, intent: intent, request_body_file: request_body_file)
-    FleetSsh { target: _, context: _ } =>
+    FleetSsh { target: _, context: _, kind: _} =>
       realize_bmcweb_session_login_body(transport: transport, intent: intent, request_body_file: request_body_file)
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
       NotConverged {
@@ -1371,7 +1380,8 @@ fn realize_bmcweb_session_login_on_host(
 // non-empty check after the write, because such a check concedes the empty file is writable
 // and was in fact satisfied by editing nothing (it lived in gunbc.srv3.srv3_os_install_actuate
 // `srv3_bmcweb_login` as a shell.Test.IsNonEmpty on the file this fold had just produced,
-// and is deleted with this climb per gunbc.design_argument::guarantee_ladder dissolution-on-climb).
+// and is deleted with this climb per gunbc.design_argument::guarantee_ladder dissolution-on-climb; the host
+// module gunbc.srv3.srv3_os_install_actuate it named was itself deleted with the srv3 boot-once leaf, PXE 2b).
 type BmcwebTokenExtraction =
   | BmcwebTokenExtracted { token: NonEmptyStr }
   | BmcwebTokenExtractRefused { reason: String }
@@ -1469,7 +1479,7 @@ fn realize_bmcweb_token_extract_on_host(
         reason: "host_effect_apply: Srv3BmcwebTokenExtract runs typed jq argv + Filesystem.Write on the executor host; SshShell transport is a fail-closed Unimplemented stub until remote extract+write is realized with structured bin invocation.",
         applied: intent,
       }
-    FleetSsh { target: _, context: _ } =>
+    FleetSsh { target: _, context: _, kind: _} =>
       NotConverged {
         reason: "host_effect_apply: Srv3BmcwebTokenExtract runs typed jq argv + Filesystem.Write on the executor host; SshShell transport is a fail-closed Unimplemented stub until remote extract+write is realized with structured bin invocation.",
         applied: intent,
@@ -1554,6 +1564,22 @@ type CodexRuntimeStepResult
   = CodexRuntimeStepRan { observed: ShellExecObserved }
   | CodexRuntimeStepRefused { reason: String }
 
+// The fail-closed reason for a typed-argv leg that overran its per-leg wall deadline. The host was
+// asked and never answered before the ceiling, so it is neither a refusal (nothing was asked) nor a
+// completion. The deadline VALUE is named so the overrun is not silently indistinguishable from a
+// plain failure.
+fn host_effect_typed_argv_overran_reason(leg_hint: String, deadline: Second) -> String {
+  join(
+    [
+      leg_hint,
+      " leg overran its ",
+      int_to_decimal_string(value: second_count(s: deadline)),
+      "s wall-clock deadline; the process group was killed before the host answered -- an overrun is neither a refusal nor a completion",
+    ],
+    "",
+  )
+}
+
 fn codex_runtime_typed_argv_step(
   argv: List<String>,
   transport: HostEffectTransport,
@@ -1563,6 +1589,10 @@ fn codex_runtime_typed_argv_step(
       CodexRuntimeStepRan {
         observed: ShellExecObserved { exit_code: r.exit_code, success: r.success, stdout: r.stdout, stderr: r.stderr },
       }
+      TypedArgvExecOverran { deadline: d } =>
+        CodexRuntimeStepRefused {
+          reason: host_effect_typed_argv_overran_reason(leg_hint: "codex runtime", deadline: d),
+        }
     TypedArgvExecRefused { reason: why } => CodexRuntimeStepRefused { reason: why }
   }
 }
@@ -1583,7 +1613,7 @@ fn codex_runtime_observe_step(
         argv: codex_runtime_observe_argv(executable: executable as String),
         transport: transport,
       )
-    FleetSsh { target: _, context: _ } =>
+    FleetSsh { target: _, context: _, kind: _} =>
       codex_runtime_typed_argv_step(
         argv: codex_runtime_observe_argv(executable: executable as String),
         transport: transport,
@@ -1631,7 +1661,7 @@ fn codex_runtime_materialize_step(
         ),
         transport: transport,
       )
-    FleetSsh { target: _, context: _ } =>
+    FleetSsh { target: _, context: _, kind: _} =>
       codex_runtime_typed_argv_step(
         argv: concat(
           [gunbc_binary as String],
@@ -1818,7 +1848,7 @@ fn realize_provision_codex_runtime(
             transport: effect_intent.transport,
             effect_intent: effect_intent,
           )
-        FleetSsh { target: _, context: _ } =>
+        FleetSsh { target: _, context: _, kind: _} =>
           realize_provision_codex_runtime_body(
             transport: effect_intent.transport,
             effect_intent: effect_intent,
@@ -1845,7 +1875,7 @@ fn realize_provision_codex_runtime(
     Srv3BmcwebTokenExtract => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     Srv3NbdProxyServe { intent: _, lease_key: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     CodexSupervisedWorkerTurn { intent: _, lease_key: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
-    Srv3BootOnceReadBackSleep => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
+    BootOnceReadBackSleep => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     Srv3ReceiptEmit { lines: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     HostIdentityShortHostnameRead => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     LiveDeployApply { warrant: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
@@ -1858,7 +1888,6 @@ fn realize_provision_codex_runtime(
     DeployAccessPreflight {} => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     EnsureActionsRunnerRelease { runner_release: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     EnsureRunnerSlotDirectory { slot: _, artifact: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
-    EnsureRunnerJitWrapper { host_label: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     EnsureRunnerSystemdTemplate { host_label: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     EnsureRunnerMemoryCaps { slot: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     ActivateRunnerSlot { slot: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
@@ -1918,6 +1947,10 @@ fn srv3_predicate_from_typed_argv(outcome: TypedArgvExecOutcome) -> Srv3HostPred
   match outcome {
     TypedArgvExecConverged { result: r } =>
       if r.success { Srv3PredicateHolds } else { Srv3PredicateFails }
+      TypedArgvExecOverran { deadline: d } =>
+        Srv3PredicateUnobserved {
+          reason: host_effect_typed_argv_overran_reason(leg_hint: "srv3 predicate", deadline: d),
+        }
     TypedArgvExecRefused { reason: why } => Srv3PredicateUnobserved { reason: why }
   }
 }
@@ -1944,6 +1977,8 @@ fn srv3_observed_token_from_typed_argv(outcome: TypedArgvExecOutcome) -> Srv3Obs
       } else {
         Srv3TokenAbsent
       }
+      TypedArgvExecOverran { deadline: d } =>
+        Srv3TokenUnobserved { reason: host_effect_typed_argv_overran_reason(leg_hint: "srv3 token", deadline: d) }
     TypedArgvExecRefused { reason: why } => Srv3TokenUnobserved { reason: why }
   }
 }
@@ -1995,12 +2030,13 @@ fn srv3_transport_witness_bin_success(
       } else {
         Srv3PredicateUnobserved { reason: srv3_nonroot_workdir_unobservable_reason }
       }
-    FleetSsh { target: t, context: c } =>
+    FleetSsh { target: t, context: c, kind: kind} =>
       if workdir == "/" {
         srv3_predicate_from_typed_argv(
           outcome: typed_argv_exec_over_fleet_ssh(
             target: t,
             context: c,
+            kind: kind,
             argv: srv3_argv_with_bin(bin_path: bin_path, args: args),
           ),
         )
@@ -2026,11 +2062,12 @@ fn srv3_transport_test_executable(path: String, transport: HostEffectTransport) 
       srv3_predicate_from_typed_argv(
         outcome: typed_argv_exec_over_ssh(host: h, argv: shell_test_is_executable_argv(path: path)),
       )
-    FleetSsh { target: t, context: c } =>
+    FleetSsh { target: t, context: c, kind: kind} =>
       srv3_predicate_from_typed_argv(
         outcome: typed_argv_exec_over_fleet_ssh(
           target: t,
           context: c,
+          kind: kind,
           argv: shell_test_is_executable_argv(path: path),
         ),
       )
@@ -2080,7 +2117,7 @@ fn srv3_apt_tool_present(tool: CliTool, transport: HostEffectTransport) -> Srv3H
       srv3_predicate_from_typed_argv(
         outcome: typed_argv_exec_over_ssh(host: h, argv: posix_command_v_check_argv(command: tool.program.invocation)),
       )
-    FleetSsh { target: _, context: _ } =>
+    FleetSsh { target: _, context: _, kind: _} =>
       match apt_binary_path_of(tool: tool) {
         Present { value: declared } =>
           srv3_transport_test_executable(path: declared as String, transport: transport)
@@ -2116,7 +2153,7 @@ fn srv3_tool_bin_path(tool: CliTool, transport: HostEffectTransport) -> Srv3Obse
       srv3_observed_token_from_typed_argv(
         outcome: typed_argv_exec_over_ssh(host: h, argv: posix_command_v_check_argv(command: tool.program.invocation)),
       )
-    FleetSsh { target: _, context: _ } =>
+    FleetSsh { target: _, context: _, kind: _} =>
       match apt_binary_path_of(tool: tool) {
         Absent => Srv3TokenUnobserved { reason: srv3_undeclared_apt_path_reason(tool: tool) }
         Present { value: declared } =>
@@ -2224,9 +2261,9 @@ fn srv3_transport_token(argv: List<String>, transport: HostEffectTransport) -> S
     LocalShell => srv3_local_token_from_argv(argv: argv)
     SshShell { ssh_host: h } =>
       srv3_observed_token_from_typed_argv(outcome: typed_argv_exec_over_ssh(host: h, argv: argv))
-    FleetSsh { target: t, context: c } =>
+    FleetSsh { target: t, context: c, kind: kind} =>
       srv3_observed_token_from_typed_argv(
-        outcome: typed_argv_exec_over_fleet_ssh(target: t, context: c, argv: argv),
+        outcome: typed_argv_exec_over_fleet_ssh(target: t, context: c, kind: kind, argv: argv),
       )
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
       Srv3TokenUnobserved {
@@ -2674,13 +2711,15 @@ fn srv3_apt_subject_version_ok(subject: AptPresenceSubject, transport: HostEffec
 fn srv3_dpkg_package_installed(package: NonEmptyStr, transport: HostEffectTransport) -> Srv3HostPredicate {
   let argv = dpkg_query_status_argv(package: package)
   let outcome = match transport {
-    FleetSsh { target: t, context: c } => Present { value: typed_argv_exec_over_fleet_ssh(target: t, context: c, argv: argv) }
+    FleetSsh { target: t, context: c, kind: kind} => Present { value: typed_argv_exec_over_fleet_ssh(kind: kind,target: t, context: c, argv: argv) }
     SshShell { ssh_host: h } => Present { value: typed_argv_exec_over_ssh(host: h, argv: argv) }
     LocalShell => none
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => none
   }
   match outcome {
     Absent => Srv3PredicateUnobserved { reason: "this transport has no typed exec that keeps a query's exit code and stderr, so the package state is not read" }
+    Present { value: TypedArgvExecOverran { deadline: d } } =>
+      Srv3PredicateUnobserved { reason: host_effect_typed_argv_overran_reason(leg_hint: "dpkg query", deadline: d) }
     Present { value: TypedArgvExecRefused { reason: why } } => Srv3PredicateUnobserved { reason: why }
     Present { value: TypedArgvExecConverged { result: r } } =>
       match dpkg_query_status_verdict_of(exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr) {
@@ -3295,7 +3334,7 @@ fn realize_os_install_actuator_toolchain_ensure(
         transport: effect_intent.transport,
         effect_intent: effect_intent,
       )
-    FleetSsh { target: _, context: _ } =>
+    FleetSsh { target: _, context: _, kind: _} =>
       srv3_realize_os_install_actuator_toolchain_ensure_body(
         transport: effect_intent.transport,
         effect_intent: effect_intent,
@@ -3515,8 +3554,10 @@ fn provision_build_cache_host_arch(effect_intent: HostEffectIntent) -> Architect
   match effect_intent.target {
     HostOs { node: host } =>
       match compute_host_primary_cpu(host: host) {
-        Present { value: cpu } => Present { value: cpu.catalog.architecture }
-        Absent => none
+        PrimaryCpuMeasured { cpu: cpu } => Present { value: cpu.catalog.architecture }
+        // No arch is invented for a host with no CPU row, and none for a host nobody has surveyed.
+        PrimaryCpuAbsentFromSurvey { host: _ } => none
+        PrimaryCpuCensusUnread { host: _ } => none
       }
     BmcController { node: _ } => none
     RunnerLocalHost => none
@@ -3638,7 +3679,7 @@ fn realize_provision_build_cache(
                 transport: effect_intent.transport,
                 effect_intent: effect_intent,
               )
-            FleetSsh { target: _, context: _ } =>
+            FleetSsh { target: _, context: _, kind: _} =>
               realize_provision_build_cache_body(
                 instance: instance,
                 transport: effect_intent.transport,
@@ -3667,7 +3708,7 @@ fn realize_provision_build_cache(
     Srv3BmcwebTokenExtract => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     Srv3NbdProxyServe { intent: _, lease_key: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     CodexSupervisedWorkerTurn { intent: _, lease_key: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
-    Srv3BootOnceReadBackSleep => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
+    BootOnceReadBackSleep => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     Srv3ReceiptEmit { lines: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     HostIdentityShortHostnameRead => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     LiveDeployApply { warrant: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
@@ -3680,7 +3721,6 @@ fn realize_provision_build_cache(
     DeployAccessPreflight {} => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     EnsureActionsRunnerRelease { runner_release: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     EnsureRunnerSlotDirectory { slot: _, artifact: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
-    EnsureRunnerJitWrapper { host_label: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     EnsureRunnerSystemdTemplate { host_label: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     EnsureRunnerMemoryCaps { slot: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     ActivateRunnerSlot { slot: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
@@ -3772,7 +3812,7 @@ fn run_shell_transport(script: RetainedShellScript, transport: HostEffectTranspo
         }
       }
     }
-    FleetSsh { target: t, context: _ } =>
+    FleetSsh { target: t, context: _, kind: _ } =>
       ShellExecObserved {
         exit_code: 1,
         success: false,
@@ -3808,6 +3848,18 @@ type RunArgvTransportOutcome
   = RunArgvTransportObserved { observed: ShellExecObserved }
   | RunArgvTransportRefused { reason: String }
 
+// THE SAME RESULT, WITH THE OVERRUN KEPT (gunbc.design_argument::fail_closed, and review 96994's rule
+// that a killed leg is never reported as an answer or as a non-answer).  RunArgvTransportOutcome above
+// has two arms and its own comment promises that RunArgvTransportRefused means NO LEG RAN.  A leg that
+// DID run and was killed past its declared fleet ceiling is neither of those, so a caller that must say
+// which of the three happened cannot use the two-arm carrier.  This sum is that carrier: same observed
+// payload, same refusal payload, plus the deadline the leg was given.  Only legs whose module needs the
+// distinction consume it; the 24 files on the two-arm contract are untouched.
+type HostEffectArgvOutcome
+  = HostEffectArgvObserved { observed: ShellExecObserved }
+  | HostEffectArgvRefused { reason: String }
+  | HostEffectArgvOverran { deadline: Second }
+
 // ONE MAPPING FOR BOTH TRANSPORT RUNNERS. run_argv_over_host_effect_transport and
 // run_argv_stdin_over_host_effect_transport differ only in which typed call carries the leg; what an
 // outcome becomes is the same for both: the wall's refusal becomes the REFUSED arm, carrying the
@@ -3815,8 +3867,55 @@ type RunArgvTransportOutcome
 // wall rather than a connection error), and a converged result becomes the OBSERVED arm -- the
 // process's real exit status and streams. The mapping is where the admission's verdict and the
 // transport's carrier meet, and it is written once so the two arms cannot drift.
+// THE TOTAL MAPPING ONTO THE THREE-ARM CARRIER, written as a pure function so a witness can pin all
+// three arms without dispatching anything (the convention the rest of this module's refusals follow).
+fn host_effect_argv_outcome_of(typed: TypedArgvExecOutcome) -> HostEffectArgvOutcome {
+  match typed {
+    TypedArgvExecConverged { result: result } =>
+      HostEffectArgvObserved {
+        observed: ShellExecObserved {
+          exit_code: result.exit_code,
+          success: result.exit_code == 0,
+          stdout: result.stdout,
+          stderr: result.stderr,
+        },
+      }
+    TypedArgvExecRefused { reason: why } =>
+      HostEffectArgvRefused {
+        reason: join(
+          [
+            "the portable-word wall refused the typed argv before any ssh leg: ",
+            why,
+          ],
+          "",
+        ),
+      }
+    TypedArgvExecOverran { deadline: d } =>
+      HostEffectArgvOverran { deadline: d }
+  }
+}
+
+// THE LOSSY VIEW ONTO MAIN'S TWO-ARM CARRIER, ONE MAPPING SO THE TWO CANNOT DRIFT.  The overrun arm
+// keeps the very same reason text the fold used before this file grew a third carrier, so every caller
+// on RunArgvTransportOutcome reads exactly what it read before.  Callers that must distinguish a killed
+// leg from an unattempted one use run_argv_over_host_effect_transport_preserving_overrun instead.
+fn run_argv_transport_outcome_of(preserving: HostEffectArgvOutcome) -> RunArgvTransportOutcome {
+  match preserving {
+    HostEffectArgvObserved { observed: o } => RunArgvTransportObserved { observed: o }
+    HostEffectArgvRefused { reason: why } => RunArgvTransportRefused { reason: why }
+    HostEffectArgvOverran { deadline: d } =>
+      RunArgvTransportRefused {
+        reason: host_effect_typed_argv_overran_reason(leg_hint: "transport argv", deadline: d),
+      }
+  }
+}
+
 fn typed_argv_outcome_to_transport(typed: TypedArgvExecOutcome) -> RunArgvTransportOutcome {
   match typed {
+  TypedArgvExecOverran { deadline: d } =>
+    RunArgvTransportRefused {
+      reason: host_effect_typed_argv_overran_reason(leg_hint: "transport argv", deadline: d),
+    }
     TypedArgvExecRefused { reason: why } =>
       RunArgvTransportRefused {
         reason: join(
@@ -3890,12 +3989,20 @@ fn run_argv_parameters_of(command: ArgvCommand) -> RunArgvParameters {
 // leaf while this dispatcher still refused is the parallel-authority tell. EmitArtifactThenThinRun
 // still refuses: it is not a typed argv transport. The stdin sibling maps FleetSsh the same way
 // through typed_argv_exec_over_fleet_ssh_with_stdin.
-fn run_argv_over_host_effect_transport(command: ArgvCommand, transport: HostEffectTransport) -> RunArgvTransportOutcome {
+// THE TRANSPORT MATCH, ONCE (gunbc.design_argument::single_authority).  This is the only place that
+// decides which typed call carries a typed argv for which transport; run_argv_over_host_effect_transport
+// below is this function seen through the two-arm carrier, so a leg can never take a different route
+// depending on which of the two its caller reached for.  It is the preserving form because the lossy one
+// can only ever be produced from it, never the reverse.
+fn run_argv_over_host_effect_transport_preserving_overrun(
+  command: ArgvCommand,
+  transport: HostEffectTransport,
+) -> HostEffectArgvOutcome {
   match transport {
     LocalShell => {
       let params = run_argv_parameters_of(command: command)
       let result = shell.Exec.RunArgv(program: params.program, arguments: params.arguments)
-      RunArgvTransportObserved {
+      HostEffectArgvObserved {
         observed: ShellExecObserved {
           exit_code: result.exit_code,
           success: result.exit_code == 0,
@@ -3905,14 +4012,22 @@ fn run_argv_over_host_effect_transport(command: ArgvCommand, transport: HostEffe
       }
     }
     SshShell { ssh_host: h } =>
-      typed_argv_outcome_to_transport(typed: typed_argv_exec_over_ssh(host: h, argv: argv_words(command: command)))
-    FleetSsh { target: t, context: c } =>
-      typed_argv_outcome_to_transport(typed: typed_argv_exec_over_fleet_ssh(target: t, context: c, argv: argv_words(command: command)))
+      host_effect_argv_outcome_of(typed: typed_argv_exec_over_ssh(host: h, argv: argv_words(command: command)))
+    FleetSsh { target: t, context: c, kind: kind} =>
+      host_effect_argv_outcome_of(
+        typed: typed_argv_exec_over_fleet_ssh(target: t, context: c, kind: kind, argv: argv_words(command: command)),
+      )
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
-      RunArgvTransportRefused {
+      HostEffectArgvRefused {
         reason: "host_effect_apply: typed argv cannot use EmitArtifactThenThinRun transport; reserved for ConvergePlan (host-effect Phase D).",
       }
   }
+}
+
+fn run_argv_over_host_effect_transport(command: ArgvCommand, transport: HostEffectTransport) -> RunArgvTransportOutcome {
+  run_argv_transport_outcome_of(
+    preserving: run_argv_over_host_effect_transport_preserving_overrun(command: command, transport: transport),
+  )
 }
 
 // THE QUOTED SIBLING, for an argv whose words the portable alphabet refuses (a systemd property value carrying a whole
@@ -3930,8 +4045,8 @@ fn run_argv_over_host_effect_transport(command: ArgvCommand, transport: HostEffe
 fn run_argv_posix_quoted_over_host_effect_transport(command: ArgvCommand, transport: HostEffectTransport) -> RunArgvTransportOutcome {
   match transport {
     LocalShell => run_argv_over_host_effect_transport(command: command, transport: LocalShell)
-    FleetSsh { target: t, context: c } =>
-      typed_argv_outcome_to_transport(typed: typed_argv_exec_over_fleet_ssh_posix(target: t, context: c, argv: argv_words(command: command)))
+    FleetSsh { target: t, context: c, kind: kind} =>
+      typed_argv_outcome_to_transport(typed: typed_argv_exec_over_fleet_ssh_posix(target: t, context: c, kind: kind, argv: argv_words(command: command)))
     SshShell { ssh_host: _ } =>
       RunArgvTransportRefused {
         reason: "host_effect_apply: SshShell has no measured POSIX route (no login-shell proof, no OpenSSH release reading), so no word is quoted over it.",
@@ -4328,10 +4443,11 @@ fn run_argv_stdin_over_host_effect_transport(command: ArgvCommand, stdin_payload
         argv: argv_words(command: command),
         stdin_payload: stdin_payload,
       ))
-    FleetSsh { target: t, context: c } =>
+    FleetSsh { target: t, context: c, kind: kind} =>
       typed_argv_outcome_to_transport(typed: typed_argv_exec_over_fleet_ssh_with_stdin(
         target: t,
         context: c,
+        kind: kind,
         argv: argv_words(command: command),
         stdin_payload: stdin_payload,
       ))
@@ -4377,18 +4493,29 @@ fn realize_converge_in_process(host_converge: HostConverge, intent: HostEffectIn
 fn realize_converge_on_host(host_converge: HostConverge, transport: HostEffectTransport, intent: HostEffectIntent) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
   match transport {
     EmitArtifactThenThinRun { bootstrap: b, invocation: _ } =>
-      match gunbc_apply_mode_for_host(host: host_converge.identity) {
-        FreshStandup =>
-          if bootstrap_fragment_carries_hand_script(f: b) {
-            NotConverged {
-              reason: "host_effect_apply: a hand-spelled BootstrapFragment.script is not an admitted artifact — the fresh-standup bootstrap route is the Terminal emit(intent,Bash) lane (bootstrap_fragment_script_carrier_scaffold), and thin_invocation_argv_carrier_scaffold is Terminal since the thin run dispatches through the gunbc converge invocation-shape authority; this leg realizes only with an emitted (empty-script) bootstrap fragment.",
-              applied: intent,
-            }
-          } else {
-            realize_converge_in_process(host_converge: host_converge, intent: intent)
+      match apply_mode_for_host(host: host_converge.identity) {
+        Absent =>
+          NotConverged {
+            reason: concat(
+              concat("host_effect_apply: the host ", host_converge.identity as String),
+              " carries no converge apply mode -- it is not an enrolled fleet host (gunbc.fleet.fleet_enrollment fleet_enrollments), so there is no reload mode to run its converge under.",
+            ),
+            applied: intent,
           }
-        ExistingHostQuiescentReload =>
-          realize_converge_in_process(host_converge: host_converge, intent: intent)
+        Present { value: apply_mode } =>
+          match apply_mode {
+            FreshStandup =>
+              if bootstrap_fragment_carries_hand_script(f: b) {
+                NotConverged {
+                  reason: "host_effect_apply: a hand-spelled BootstrapFragment.script is not an admitted artifact — the fresh-standup bootstrap route is the Terminal emit(intent,Bash) lane (bootstrap_fragment_script_carrier_scaffold), and thin_invocation_argv_carrier_scaffold is Terminal since the thin run dispatches through the gunbc converge invocation-shape authority; this leg realizes only with an emitted (empty-script) bootstrap fragment.",
+                  applied: intent,
+                }
+              } else {
+                realize_converge_in_process(host_converge: host_converge, intent: intent)
+              }
+            ExistingHostQuiescentReload =>
+              realize_converge_in_process(host_converge: host_converge, intent: intent)
+          }
       }
     LocalShell =>
       realize_converge_in_process(host_converge: host_converge, intent: intent)
@@ -4397,7 +4524,7 @@ fn realize_converge_on_host(host_converge: HostConverge, transport: HostEffectTr
         reason: "host_effect_apply: ConvergePlan over SshShell is a fail-closed Unimplemented stub; use EmitArtifactThenThinRun or LocalShell for the converge lane.",
         applied: intent,
       }
-    FleetSsh { target: _, context: _ } =>
+    FleetSsh { target: _, context: _, kind: _} =>
       NotConverged {
         reason: "host_effect_apply: ConvergePlan over SshShell is a fail-closed Unimplemented stub; use EmitArtifactThenThinRun or LocalShell for the converge lane.",
         applied: intent,
@@ -4502,7 +4629,7 @@ fn realize_srv3_typed_reconcile(kind: TypedReconcileKind, transport: HostEffectT
         reason: "host_effect_apply: TypedReconcileOnHost runs in-process on the executor's own host; SshShell transport is a fail-closed Unimplemented stub until the typed reconcile is realized over a remote-observe/apply transport.",
         applied: intent,
       }
-    FleetSsh { target: _, context: _ } =>
+    FleetSsh { target: _, context: _, kind: _} =>
       NotConverged {
         reason: "host_effect_apply: TypedReconcileOnHost runs in-process on the executor's own host; SshShell transport is a fail-closed Unimplemented stub until the typed reconcile is realized over a remote-observe/apply transport.",
         applied: intent,
@@ -4546,6 +4673,11 @@ fn reconcile_ssh_argv_exec_outcome(
         },
         intent: intent,
       )
+      TypedArgvExecOverran { deadline: d } =>
+        NotConverged {
+          reason: host_effect_typed_argv_overran_reason(leg_hint: "ssh argv exec", deadline: d),
+          applied: intent,
+        }
     TypedArgvExecRefused { reason: why } =>
       NotConverged { reason: why, applied: intent }
   }
@@ -4568,8 +4700,8 @@ fn run_typed_argv_transport(
       }
     SshShell { ssh_host: h } =>
       typed_argv_exec_over_ssh(host: h, argv: argv)
-    FleetSsh { target: t, context: c } =>
-      typed_argv_exec_over_fleet_ssh(target: t, context: c, argv: argv)
+    FleetSsh { target: t, context: c, kind: kind} =>
+      typed_argv_exec_over_fleet_ssh(target: t, context: c, kind: kind, argv: argv)
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
       TypedArgvExecRefused {
         reason: "run_typed_argv_transport: EmitArtifactThenThinRun is not a typed argv transport",
@@ -4601,9 +4733,9 @@ fn realize_effective_principal_read_on_host(
         outcome: typed_argv_exec_over_ssh(host: h, argv: argv),
         intent: intent,
       )
-    FleetSsh { target: t, context: c } =>
+    FleetSsh { target: t, context: c, kind: kind} =>
       reconcile_ssh_argv_exec_outcome(
-        outcome: typed_argv_exec_over_fleet_ssh(target: t, context: c, argv: argv),
+        outcome: typed_argv_exec_over_fleet_ssh(target: t, context: c, kind: kind, argv: argv),
         intent: intent,
       )
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
@@ -4638,9 +4770,9 @@ fn realize_sudo_nopasswd_execute_probe_on_host(
         outcome: typed_argv_exec_over_ssh(host: h, argv: argv),
         intent: intent,
       )
-    FleetSsh { target: t, context: c } =>
+    FleetSsh { target: t, context: c, kind: kind} =>
       reconcile_ssh_argv_exec_outcome(
-        outcome: typed_argv_exec_over_fleet_ssh(target: t, context: c, argv: argv),
+        outcome: typed_argv_exec_over_fleet_ssh(target: t, context: c, kind: kind, argv: argv),
         intent: intent,
       )
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
@@ -4692,6 +4824,11 @@ fn reconcile_sudo_nopasswd_grant_list_outcome(
         ),
         intent: intent,
       )
+      TypedArgvExecOverran { deadline: d } =>
+        NotConverged {
+          reason: host_effect_typed_argv_overran_reason(leg_hint: "sudo nopasswd grant list", deadline: d),
+          applied: intent,
+        }
     TypedArgvExecRefused { reason: why } =>
       NotConverged { reason: why, applied: intent }
   }
@@ -4723,10 +4860,10 @@ fn realize_sudo_nopasswd_grant_list_probe_on_host(
         outcome: typed_argv_exec_over_ssh(host: h, argv: argv),
         intent: intent,
       )
-    FleetSsh { target: t, context: c } =>
+    FleetSsh { target: t, context: c, kind: kind} =>
       reconcile_sudo_nopasswd_grant_list_outcome(
         probe: probe,
-        outcome: typed_argv_exec_over_fleet_ssh(target: t, context: c, argv: argv),
+        outcome: typed_argv_exec_over_fleet_ssh(target: t, context: c, kind: kind, argv: argv),
         intent: intent,
       )
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
@@ -4927,7 +5064,7 @@ fn live_deploy_apply_candidate_locus_refusal(transport: HostEffectTransport) -> 
         ": the candidate release was observed in the LOCAL deploying checkout, and no modeled source transfer proves the remote tree is that candidate. ",
         "Emitting the local revision into the remote unit would publish a release identity the process may not be running.",
       ], "") }
-    FleetSsh { target: t, context: _ } =>
+    FleetSsh { target: t, context: _, kind: _ } =>
       Present { value: join([
         "live_deploy apply refused over fleet ssh endpoint=", known_hosts_host_field(address: t.address) as String,
         ": the candidate release was observed in the LOCAL deploying checkout, and no modeled source transfer proves the remote tree is that candidate. ",
@@ -5009,7 +5146,7 @@ fn observe_slot_population_over_host_effect_transport(
         ),
         edge_noun: "the transport",
       )
-    FleetSsh { target: _, context: _ } =>
+    FleetSsh { target: _, context: _, kind: _} =>
       slot_census_from_typed_argv_outcome(
         host: host,
         outcome: run_typed_argv_transport(
@@ -5702,7 +5839,7 @@ fn live_deploy_retract_candidate_locus_refusal(transport: HostEffectTransport) -
         ": the retract unit teardown is a LOCAL operation over the host-effect transport (principal sudo -n removals, unprivileged observes), and the bash emitter it replaces is not modeled over ssh. ",
         "Refusing the remote locus rather than emit a script to run remotely.",
       ], "") }
-    FleetSsh { target: _, context: _ } =>
+    FleetSsh { target: _, context: _, kind: _} =>
       Present { value: join([
         "live_deploy retract refused over fleet ssh: the retract unit teardown is a LOCAL operation over the host-effect transport (principal sudo -n removals, unprivileged observes), and the bash emitter it replaces is not modeled over fleet ssh. ",
         "Refusing the remote locus rather than emit a script to run remotely.",
@@ -6100,9 +6237,14 @@ fn live_deploy_apply_state_directories_on_host(spec: DeploymentSpec, revision: R
 // legs because the units that name the snapshot are installed between them: the superseded snapshot is
 // retired only after the new units stand.
 fn live_deploy_apply_root_helper_snapshot_on_host(locus: HelperLocus, spine: List<String>, revision: ReleaseRevisionBinding, action: HelperSnapshotAction, source_root: String, transport: HostEffectTransport) -> Optional<String> {
+  // ONE mint from the port's own (locus, spine, revision): the directory the snapshot installs into is
+  // helper_locus_dir(locus, revision), derived from the SAME revision it names -- never a dir hand-copied
+  // beside an independent revision argument (review 95713). dark_helper_snapshot_at installs this record
+  // directly, so the directory and the revision it names cannot diverge.
+  let tree: ReleaseLocus = helper_release_locus_record(locus: locus, spine: spine, revision: revision)
   match (match action {
-    HelperSnapshotInstall => dark_helper_snapshot_at(locus: locus, spine: spine, revision: revision, source_root: source_root, transport: transport)
-    HelperSnapshotVerify => dark_helper_verify_at(locus: locus, revision: revision, transport: transport)
+    HelperSnapshotInstall => dark_helper_snapshot_at(locus: locus, tree: tree, source_root: source_root, transport: transport)
+    HelperSnapshotVerify => dark_helper_verify_at(locus: locus, tree: tree, transport: transport)
     HelperSnapshotRetireSuperseded => dark_helper_retire_at(locus: locus, revision: revision, transport: transport)
   }) {
     DarkOk => Absent
@@ -6214,12 +6356,13 @@ fn deploy_apply_retract_leg_failure(leg: DeployRetractLeg, ports: DeployRetractP
 
 // THE BROKER'S RELEASE TREE, through the same per-file install the dark install's broker stage runs.
 fn live_deploy_apply_broker_tree_on_host(spec: DeploymentSpec, revision: ReleaseRevisionBinding, source_root: String, transport: HostEffectTransport) -> Optional<String> {
+  let base_root: String = spec.approval_broker.repo_root as String
   match approval_broker_tree_install(
     owner: spec.service.service_user,
-    base_root: spec.approval_broker.repo_root as String,
+    locus: release_locus_record(base_root: base_root, revision: revision),
     source_root: source_root,
-    revision: revision,
     executables: approval_broker_release_locus_executables,
+    permitted_extras: approval_broker_sibling_writer_footprint(),
     transport: one_transport_route(transport: transport),
   ) {
     TreeInstallConverged { installed_digest: _, files_installed: _ } => Absent
@@ -6281,13 +6424,25 @@ fn deploy_apply_run_leg(leg: DeployApplyLeg, ports: DeployApplyPorts) -> Optiona
     }
     ApplyLegRepairDirectoryEntries { command: c } => deploy_retract_command_failure(outcome: command(c))
     ApplyLegCommand { step: _, command: c } => deploy_retract_command_failure(outcome: command(c))
-    ApplyLegInstallFile { step: _, command: c, payload: p } => deploy_retract_command_failure(outcome: ports.stdin(c, p))
+    // The systemctl arms execute the command RENDERED from their typed (action, unit) pair -- the same
+    // rendering the gate's coverage inspects, so what is checked and what runs are one fact (review 96024).
+    ApplyLegSystemctl { step: _, action: a, unit: u } => deploy_retract_command_failure(outcome: command(systemctl_leg_render_command(action: a, unit: u)))
+    ApplyLegInstallFile { step: _, command: c, dest: _, source: src } => match src {
+      Payload { bytes: p } => deploy_retract_command_failure(outcome: ports.stdin(c, p))
+      Staged { source: _ } => deploy_retract_command_failure(outcome: command(c))
+    }
+    ApplyLegInstallDirectory { step: _, command: c, dest: _ } => deploy_retract_command_failure(outcome: command(c))
     ApplyLegReport { step: _, line: _ } => Absent
     ApplyLegDigestVerify { step: _, path: p, digest: d } => deploy_apply_digest_failure(path: p, digest: d, outcome: command(sha256sum_file_command(path: p)))
     ApplyLegDiagnosedCommand { step: _, command: c, diagnosis: g } =>
       match deploy_retract_command_failure(outcome: command(c)) {
         Absent => Absent
         Present { value: why } => Present { value: deploy_apply_diagnosed_failure(why: why, diagnosis: command(g)) }
+      }
+    ApplyLegDiagnosedSystemctl { step: _, action: a, unit: u } =>
+      match deploy_retract_command_failure(outcome: command(systemctl_leg_render_command(action: a, unit: u))) {
+        Absent => Absent
+        Present { value: why } => Present { value: deploy_apply_diagnosed_failure(why: why, diagnosis: command(systemctl_leg_render_diagnosis(unit: u))) }
       }
     ApplyLegBrokerStateDirectories { revision: r } => ports.state_directories(r)
     ApplyLegRootHelperSnapshot { locus: l, spine: sp, revision: r, action: a } => ports.root_helper_snapshot(l, sp, r, a)
@@ -6314,7 +6469,10 @@ fn deploy_apply_leg_report(leg: DeployApplyLeg) -> List<String> {
     ApplyLegEnsureDirectory { target: _ } => []
     ApplyLegRepairDirectoryEntries { command: _ } => []
     ApplyLegCommand { step: _, command: _ } => []
-    ApplyLegInstallFile { step: _, command: _, payload: _ } => []
+    ApplyLegSystemctl { step: _, action: _, unit: _ } => []
+    ApplyLegDiagnosedSystemctl { step: _, action: _, unit: _ } => []
+    ApplyLegInstallFile { step: _, command: _, dest: _, source: _ } => []
+    ApplyLegInstallDirectory { step: _, command: _, dest: _ } => []
     ApplyLegBrokerStateDirectories { revision: _ } => []
     ApplyLegRootHelperSnapshot { locus: _, spine: _, revision: _, action: _ } => []
     ApplyLegBrokerTree { revision: _ } => []
@@ -6407,7 +6565,7 @@ fn live_deploy_apply_orchestrate(
 //
 // THE RECEIPT IS INDEPENDENT READBACK. After the install the INSTALLED files under the release
 // directory are hashed on the host and compared, entry for entry, with the same hashes taken over
-// source_root's file set; sorting is bytewise (std.algebra list_sort_by_key over the canonical String
+// source_root's file set; sorting is bytewise (std.primitives::sort_by over the canonical String
 // order, which is LC_ALL=C sort). A single differing file refuses with step "readback", and the
 // receipt -- the completeness marker, written last -- is then NOT written. installed_digest is the
 // sha256 of the sorted `<hex>  <relative path>` lines, byte-for-byte what the retired shell receipt
@@ -6444,14 +6602,18 @@ type TreeInstallStepState
 
 fn tree_file_hash_path(e: TreeFileHash) -> String { e.path }
 
-data tree_path_total_order: TotalOrder<String> = { compare: tree_path_compare }
-
 fn tree_path_compare(a: String, b: String) -> Ordering {
   if a < b { Less } else { if a > b { Greater } else { Equal } }
 }
 
 fn sort_tree_file_hashes(entries: List<TreeFileHash>) -> List<TreeFileHash> {
-  list_sort_by_key(xs: entries, key: tree_file_hash_path, order: tree_path_total_order)
+  // The native `sort_by` kernel (std.primitives::sort_by) -- a stable sort over the canonical
+  // content order of the key -- so interpreted depth is constant in the entry count. It applies
+  // the same bytewise String order as gunbc.host.host_effect_realize::tree_path_compare (the fold's
+  // single declared path order, used by the metadata merge walk), so the fed tree-hash lines, and
+  // the digest built on them, are unchanged. The agreement between the native order and
+  // tree_path_compare is pinned by test.claim.runner.tree_hash_sort_equivalence.
+  entries |> sort_by(e => tree_file_hash_path(e))
 }
 
 // `<hex>  <path>` lines of sha256sum, the path rebased from the absolute `root` onto `sub`/<relative>.
@@ -6471,7 +6633,7 @@ fn tree_file_hashes_of_stdout(stdout: String, root: String, sub: String) -> List
 }
 
 fn tree_hash_lines(entries: List<TreeFileHash>) -> String {
-  join(list_map(xs: sort_tree_file_hashes(entries: entries), f: e => join([e.hex, "  ", e.path, "\n"], "")), "")
+  join(flat_map(sort_tree_file_hashes(entries: entries), e => [join([e.hex, "  ", e.path, "\n"], "")]), "")
 }
 
 fn tree_entries_agree(source: List<TreeFileHash>, installed: List<TreeFileHash>) -> Bool {
@@ -6483,7 +6645,7 @@ fn tree_entries_agree(source: List<TreeFileHash>, installed: List<TreeFileHash>)
 // Every enumeration that must create or compare directories walks THIS spine -- the file ancestors
 // and the metadata entries below cannot drift apart in ordering or dedup discipline (gunbc.design_argument::single_authority).
 fn tree_sorted_unique_paths(xs: List<String>) -> List<String> {
-  let walked = fold(list_sort_by_key(xs: xs, key: fn(p) { p }, order: tree_path_total_order), init: TreeDedupWalk { last: "", out: [] }, f: (w, p) =>
+  let walked = fold(xs |> sort_by(p => p), init: TreeDedupWalk { last: "", out: [] }, f: (w, p) =>
     if w.last == p { w } else { TreeDedupWalk { last: p, out: list_snoc_item(xs: w.out, item: p) } }
   )
   walked.out
@@ -6644,10 +6806,33 @@ fn tree_metadata_fields_of(fields: List<String>) -> Optional<TreeMetadataFieldWa
 
 // One `<rel>|<y>|<m>|<u>|<g>|<link>|<size>` line, rebased under `sub`, or Absent for a line the
 // grammar refuses -- the count guard turns Absent parses into a refusal, exactly as the hash
-// parser's does. The starting point's own row (find %P prints the empty string for it) is not an
-// entry of the tree: refused here AND excluded from the counted lines, the same rule stated once.
-fn tree_metadata_entry_of_line(line: String, sub: String) -> Optional<TreeMetadataEntry> {
-  if line == "" || starts_with(s: line, prefix: "|") {
+// parser's does.
+// A line `find <root>` (the FULL subtree walk, which keeps its starting point) prints for the WALK
+// ROOT ITSELF: an empty %P, i.e. an empty first field over EXACTLY the seven fields of the shared
+// grammar. This is the ONLY deliberately-skipped row, and it exists only for the full-subtree walk
+// (observe_tree_entry_metadata); the direct-children listing excludes the starting point at the
+// producer with `-mindepth 1`, so it never reaches a skip rule (see find_direct_children_metadata_command).
+// `starting_point_expected` carries that distinction: true for the full walk, false for the children
+// listing. When false, an empty-rel row is NOT skipped -- it is malformed and the count guard refuses
+// it, which is what stops a child NAMED with a newline from printing an empty-%P row that would
+// otherwise be swallowed as a starting point. Crucially even when true the predicate is NARROW: a real
+// child whose NAME starts with "|" (a rogue "|rogue" at the locus root, or "src/|extra") splits to a
+// DIFFERENT field count, is not a starting-point record, and must reach the collector and be refused.
+fn tree_metadata_line_is_starting_point(line: String) -> Bool {
+  if !starts_with(s: line, prefix: "|") {
+    false
+  } else {
+    match tree_metadata_fields_of(fields: split(s: line, delimiter: "|")) {
+      Absent => false
+      Present { value: f } => f.rel == ""
+    }
+  }
+}
+
+fn tree_metadata_entry_of_line(line: String, sub: String, starting_point_expected: Bool) -> Optional<TreeMetadataEntry> {
+  if line == "" {
+    Absent
+  } else if starting_point_expected && tree_metadata_line_is_starting_point(line: line) {
     Absent
   } else {
     match tree_metadata_fields_of(fields: split(s: line, delimiter: "|")) {
@@ -6672,15 +6857,16 @@ fn tree_metadata_entry_of_fields(f: TreeMetadataFieldWalk, sub: String) -> Optio
     Absent
   } else {
     let names = PosixOwnerNames { user: f.owner as NonEmptyStr, group: f.group as NonEmptyStr }
+    let entry_path = if sub == "" { f.rel } else { join([sub, "/", f.rel], "") }
     match file_mode_of_octal_text(text: f.mode) {
       Absent => Absent
       Present { value: m } =>
         if f.kind == "f" && f.link_target == "" {
-          Present { value: TreeMetadataEntry { path: join([sub, "/", f.rel], ""), kind: TreeRegular, mode: m, owner: names } }
+          Present { value: TreeMetadataEntry { path: entry_path, kind: TreeRegular, mode: m, owner: names } }
         } else if f.kind == "d" && f.link_target == "" {
-          Present { value: TreeMetadataEntry { path: join([sub, "/", f.rel], ""), kind: TreeDirectory, mode: m, owner: names } }
+          Present { value: TreeMetadataEntry { path: entry_path, kind: TreeDirectory, mode: m, owner: names } }
         } else if f.kind == "l" && f.link_target != "" {
-          Present { value: TreeMetadataEntry { path: join([sub, "/", f.rel], ""), kind: TreeLink { link_target: f.link_target as NonEmptyStr }, mode: m, owner: names } }
+          Present { value: TreeMetadataEntry { path: entry_path, kind: TreeLink { link_target: f.link_target as NonEmptyStr }, mode: m, owner: names } }
         } else {
           Absent
         }
@@ -6688,8 +6874,30 @@ fn tree_metadata_entry_of_fields(f: TreeMetadataFieldWalk, sub: String) -> Optio
   }
 }
 
-fn tree_metadata_entries_of_stdout(stdout: String, sub: String) -> List<TreeMetadataEntry> {
-  flat_map(split(s: stdout, delimiter: "\n"), line => match tree_metadata_entry_of_line(line: line, sub: sub) { Absent => [], Present { value: e } => [e] })
+fn tree_metadata_entries_of_stdout(stdout: String, sub: String, starting_point_expected: Bool) -> List<TreeMetadataEntry> {
+  flat_map(split(s: stdout, delimiter: "\n"), line => match tree_metadata_entry_of_line(line: line, sub: sub, starting_point_expected: starting_point_expected) { Absent => [], Present { value: e } => [e] })
+}
+
+// THE SELF-METADATA OF ONE PATH. find_self_metadata_command prints the seven-field line
+// `<path>|<y>|<m>|<u>|<g>|<link>|<size>` -- %p carries the queried path in the rel field, so this is
+// the SAME grammar the tree walks parse. There is ONE field walk (tree_metadata_fields_of), ONE
+// grammar decision chain (tree_metadata_entry_of_fields), and ONE kind dispatch, shared with the
+// walks -- not a second hand-written fold. Exactly one non-empty line is expected; the parsed path
+// must equal the path that was asked about, so a find that answered about a different file is
+// refused rather than mispaired.
+fn tree_self_metadata_entry_of_stdout(stdout: String, path: String) -> Optional<TreeMetadataEntry> {
+  let lines = filter(split(s: stdout, delimiter: "\n"), l => l != "")
+  match lines {
+    Cons { head: line, tail: rest } =>
+      if count(rest) != 0 { Absent }
+      else {
+        match tree_metadata_entry_of_line(line: line, sub: "", starting_point_expected: false) {
+          Absent => Absent
+          Present { value: e } => if e.path == path { Present { value: e } } else { Absent }
+        }
+      }
+    Empty => Absent
+  }
 }
 
 // THE CANONICAL TEXT of one entry: exactly what the installed readback compares over and what the
@@ -6712,7 +6920,10 @@ fn tree_metadata_entry_line(entry: TreeMetadataEntry) -> String {
 }
 
 fn sort_tree_metadata(entries: List<TreeMetadataEntry>) -> List<TreeMetadataEntry> {
-  list_sort_by_key(xs: entries, key: e => e.path, order: tree_path_total_order)
+  // Same native kernel as sort_tree_file_hashes and tree_sorted_unique_paths: identical
+  // order and stability, so the ancestor/metadata/hash readbacks stay in lockstep
+  // (gunbc.design_argument::single_authority). Constant interpreted depth.
+  entries |> sort_by(e => e.path)
 }
 
 fn tree_metadata_lines(entries: List<TreeMetadataEntry>) -> String {
@@ -6761,6 +6972,157 @@ fn tree_installed_expectation_owned(entries: List<TreeMetadataEntry>, owner: Pos
   }
 }
 
+// THE WALK PARENTS: for multi-component entries in release_locus_tree_subdirs (e.g. "src/v2"),
+// the walk root's metadata is never observed by the per-sub walk (the starting point prints with
+// an empty %P and is discarded). The parent (e.g. "src") gets a maxdepth-1 walk so the walk root
+// appears as a child with proper rebasing. For single-component subs (e.g. "dag"), the locus-root
+// walk already observes them; no parent walk needed.
+fn tree_walk_parents(subs: List<String>) -> List<String> {
+  tree_sorted_unique_paths(xs: flat_map(subs, sub =>
+    tree_path_prefixes(path: sub)
+  ))
+}
+
+// THE EXPECTED METADATA AT THE LOCUS ROOT LEVEL: the directory names that appear as direct
+// children of the locus (first components of each sub in release_locus_tree_subdirs, deduped),
+// each expected as a directory with install_d_shared_mode, and the executables each expected as
+// a regular file with install_executable_shared_mode. The comparison is a containment check:
+// these entries must be present with correct metadata, but entries the tree install does not
+// write (from other deploy legs that run after the tree install) are tolerated.
+fn tree_locus_children_expectation_owned(
+  subdirs: List<String>,
+  executables: List<String>,
+  owner: PosixOwnerNames,
+) -> Optional<List<TreeMetadataEntry>> {
+  match file_mode_of_octal_text(text: coreutils_directory_mode_operand(mode: install_d_shared_mode)) {
+    Absent => Absent
+    Present { value: dir_m } => match file_mode_of_octal_text(text: install_executable_shared_mode as String) {
+      Absent => Absent
+      Present { value: exe_m } =>
+        let dir_names = tree_sorted_unique_paths(xs: flat_map(subdirs, sub =>
+          match list_head(xs: split(s: sub, delimiter: "/")) {
+            Absent => []
+            Present { value: comp } => if comp == "" { [] } else { [comp] }
+          }
+        ))
+        let dir_entries = flat_map(dir_names, name =>
+          [TreeMetadataEntry { path: name, kind: TreeDirectory, mode: dir_m, owner: owner }]
+        )
+        let exe_entries = flat_map(executables, name =>
+          [TreeMetadataEntry { path: name, kind: TreeRegular, mode: exe_m, owner: owner }]
+        )
+        Present { value: concat(dir_entries, exe_entries) }
+    }
+  }
+}
+
+// THE EXPECTED METADATA FOR EACH WALK PARENT: each walk parent is expected as a directory (at
+// depth 1 under the locus). Its children include the walk root, which must be a directory with
+// install_d_shared_mode. This builds the expected entry for the walk root (observed via the
+// parent's maxdepth-1 walk), keyed by the full sub path.
+fn tree_walk_root_expectation_owned(subdirs: List<String>, owner: PosixOwnerNames) -> Optional<List<TreeMetadataEntry>> {
+  match file_mode_of_octal_text(text: coreutils_directory_mode_operand(mode: install_d_shared_mode)) {
+    Absent => Absent
+    Present { value: dir_m } =>
+      let entries = flat_map(subdirs, sub => {
+        let parts = split(s: sub, delimiter: "/")
+        if count(parts) > 1 {
+          [TreeMetadataEntry { path: sub, kind: TreeDirectory, mode: dir_m, owner: owner }]
+        } else { [] }
+      })
+      Present { value: entries }
+  }
+}
+
+// THE LOCUS-ROOT PARTITION, the one place the rule is stated. An observed entry at the locus root or
+// under a walk parent falls into exactly one of three classes:
+//   - expected: its path is an expected locus-root path (a subtree-root directory or a release
+//     executable) or a walk-root path -> required, and it goes into the full metadata comparison;
+//   - permitted: its path is a modeled sibling-writer footprint OF THIS LOCUS, or the installer's own
+//     receipt -> tolerated, because that writer owns its postconditions; it is dropped from comparison;
+//   - unexpected: anything else -> the readback REFUSES by naming it.
+// The permitted set is passed in per locus from the modeled writer footprints -- never a global
+// basename list, owner switch, or wildcard -- so broker and microvm exceptions cannot authorize a
+// name in the helper locus, which is given only the receipt. A stray file under a walk parent (a
+// sibling of the src/v2 walk root) is unexpected and refused, not silently dropped.
+type TreeLocusChildrenPartition {
+  kept: List<TreeMetadataEntry>
+  refusal: Optional<String>
+}
+
+fn tree_locus_children_partition(
+  locus_children_expected: List<TreeMetadataEntry>,
+  walk_root_expected: List<TreeMetadataEntry>,
+  permitted_extras: List<String>,
+  observed: List<TreeMetadataEntry>,
+) -> TreeLocusChildrenPartition {
+  let expected_paths = flat_map(concat(locus_children_expected, walk_root_expected), e => [e.path])
+  let permitted_paths = concat(permitted_extras, [release_locus_tree_receipt_name])
+  let is_expected = e => any(expected_paths, p => p == e.path)
+  let is_permitted = e => any(permitted_paths, p => p == e.path)
+  // The compared set is ONLY the expected rows: a permitted sibling-writer entry (or the receipt) is
+  // neither refused NOR compared -- that writer owns its postconditions -- so it must not reach the
+  // observed side of tree_metadata_disagreement, which refuses any row with no expected counterpart.
+  let kept = filter(observed, e => is_expected(e))
+  let unexpected = filter(observed, e => !is_expected(e) && !is_permitted(e))
+  match unexpected {
+    Cons { head: e, tail: _ } =>
+      TreeLocusChildrenPartition {
+        kept: kept,
+        refusal: Present { value: join(["unexpected entry ", e.path, " at the locus root: it is neither part of the tree install nor declared by a writer of this locus"], "") },
+      }
+    Empty => TreeLocusChildrenPartition { kept: kept, refusal: Absent }
+  }
+}
+
+// THE FULL TREE AGREEMENT: the single comparison authority that the production readback calls.
+// It partitions the locus-children observation (tree_locus_children_partition) against the per-locus
+// permitted set, refusing by name on any unexpected entry, and -- only when nothing unexpected is
+// present -- merges the source-walk, locus-children, walk-root, and spine expectations and calls
+// tree_metadata_disagreement ONCE on the merged pair. Within dag/ and src/v2/ (which the tree install
+// owns entirely) agreement is the full set comparison, not containment.
+fn tree_locus_agreement(
+  source_expected: List<TreeMetadataEntry>,
+  source_observed: List<TreeMetadataEntry>,
+  locus_children_expected: List<TreeMetadataEntry>,
+  locus_children_observed: List<TreeMetadataEntry>,
+  walk_root_expected: List<TreeMetadataEntry>,
+  spine_expected: List<TreeMetadataEntry>,
+  spine_observed: List<TreeMetadataEntry>,
+  permitted_extras: List<String>,
+) -> Optional<String> {
+  let partition = tree_locus_children_partition(
+    locus_children_expected: locus_children_expected,
+    walk_root_expected: walk_root_expected,
+    permitted_extras: permitted_extras,
+    observed: locus_children_observed,
+  )
+  match partition.refusal {
+    Present { value: why } => Present { value: why }
+    Absent =>
+      tree_metadata_disagreement(
+        expected: concat(concat(concat(source_expected, locus_children_expected), walk_root_expected), spine_expected),
+        observed: concat(concat(source_observed, partition.kept), spine_observed),
+      )
+  }
+}
+
+// THE EXPECTED METADATA FOR SPINE AND LOCUS: every spine directory and the locus itself must be a
+// directory with install_d_shared_mode and the realm's owner. Their paths are absolute (the spine
+// paths are passed as-is to the install); they participate in the same merge walk by sorting
+// naturally before the relative paths.
+fn tree_spine_expectation_owned(spine: List<String>, locus: String, owner: PosixOwnerNames) -> Optional<List<TreeMetadataEntry>> {
+  match file_mode_of_octal_text(text: coreutils_directory_mode_operand(mode: install_d_shared_mode)) {
+    Absent => Absent
+    Present { value: dir_m } => {
+      let all_paths = list_snoc_item(xs: spine, item: locus)
+      Present { value: flat_map(all_paths, p =>
+        [TreeMetadataEntry { path: p, kind: TreeDirectory, mode: dir_m, owner: owner }]
+      ) }
+    }
+  }
+}
+
 // THE FIRST DISAGREEMENT between the expected and the installed tree, named, or Absent. Missing
 // entries are named first -- they are the silently-dropped-kind defect this read exists to catch --
 // then extras. Paths are unique on both sides (one filesystem, one entry each), so set agreement on
@@ -6769,28 +7131,43 @@ fn tree_installed_expectation_owned(entries: List<TreeMetadataEntry>, owner: Pos
 // -- linear, because both sides are sorted and a release tree can be a whole venv (gunbc.design_argument::how_to_work: a
 // proven quadratic fold is always fixed; n being small here is not time-stable).
 fn tree_metadata_disagreement(expected: List<TreeMetadataEntry>, observed: List<TreeMetadataEntry>) -> Optional<String> {
-  let expected_lines = list_map(xs: sort_tree_metadata(entries: expected), f: e => tree_metadata_entry_line(entry: e))
-  let observed_lines = list_map(xs: sort_tree_metadata(entries: observed), f: e => tree_metadata_entry_line(entry: e))
+  let expected_lines = flat_map(sort_tree_metadata(entries: expected), e => [tree_metadata_entry_line(entry: e)])
+  let observed_lines = flat_map(sort_tree_metadata(entries: observed), e => [tree_metadata_entry_line(entry: e)])
   tree_metadata_merge_disagreement(expected: expected_lines, observed: observed_lines)
 }
 
+type TreeMetadataMergeWalk {
+  obs: List<String>
+  bad: Optional<String>
+}
+
+// A NATIVE left-fold over the expected lines carrying the observed tail, replacing a self-recursive
+// walk whose depth grew with the number of metadata entries. The tree can be a whole release
+// (gunbc.design_argument::how_to_work: a proven entry-proportional recursion is always fixed); the
+// fold is constant-depth and short-circuits once a disagreement is recorded, so the first mismatch,
+// in path order, and its exact message are unchanged.
 fn tree_metadata_merge_disagreement(expected: List<String>, observed: List<String>) -> Optional<String> {
-  match expected {
-    Empty => match observed {
+  let stepped = fold(expected, init: TreeMetadataMergeWalk { obs: observed, bad: none }, f: (w, e) =>
+    match w.bad {
+      Present { value: _ } => w
+      Absent => match w.obs {
+        Empty => TreeMetadataMergeWalk { obs: [], bad: Present { value: join(["missing entry ", e], "") } }
+        Cons { head: o, tail: os } => match tree_path_compare(a: tree_metadata_line_path(line: e), b: tree_metadata_line_path(line: o)) {
+          Equal => if e == o {
+            TreeMetadataMergeWalk { obs: os, bad: none }
+          } else {
+            TreeMetadataMergeWalk { obs: os, bad: Present { value: join(["missing entry ", e, " (the installed line at this path is ", o, ")"], "") } }
+          }
+          Less => TreeMetadataMergeWalk { obs: w.obs, bad: Present { value: join(["missing entry ", e], "") } }
+          Greater => TreeMetadataMergeWalk { obs: os, bad: Present { value: join(["unexpected installed entry ", o], "") } }
+        }
+      }
+    })
+  match stepped.bad {
+    Present { value: why } => Present { value: why }
+    Absent => match stepped.obs {
       Empty => none
       Cons { head: o, tail: _os } => Present { value: join(["unexpected installed entry ", o], "") }
-    }
-    Cons { head: e, tail: es } => match observed {
-      Empty => Present { value: join(["missing entry ", e], "") }
-      Cons { head: o, tail: os } => match tree_path_compare(a: tree_metadata_line_path(line: e), b: tree_metadata_line_path(line: o)) {
-        Equal => if e == o {
-          tree_metadata_merge_disagreement(expected: es, observed: os)
-        } else {
-          Present { value: join(["missing entry ", e, " (the installed line at this path is ", o, ")"], "") }
-        }
-        Less => Present { value: join(["missing entry ", e], "") }
-        Greater => Present { value: join(["unexpected installed entry ", o], "") }
-      }
     }
   }
 }
@@ -6819,11 +7196,183 @@ fn observe_tree_entry_metadata(root: String, subs: List<String>, transport: Host
           RunArgvTransportObserved { observed: o } =>
             if !o.success { TreeMetadataObservationFailed { reason: join(["find entry-metadata exit ", to_string(o.exit_code), ": ", o.stderr], "") } }
             else {
-              let parsed = tree_metadata_entries_of_stdout(stdout: o.stdout, sub: sub)
-              let lines = count(flat_map(split(s: o.stdout, delimiter: "\n"), l => if string_length(s: l) > 0 && !starts_with(s: l, prefix: "|") { [l] } else { [] }))
-              if lines != count(parsed) {
-                TreeMetadataObservationFailed { reason: join(["find entry-metadata under ", root, "/", sub, " printed ", to_string(lines), " entry lines but ", to_string(count(parsed)), " parsed as ", find_tree_entry_metadata_printf(), "; an entry the grammar cannot name (a device, a fifo, a socket, a path carrying a `|`) is refused, not dropped"], "") }
-              } else { TreeMetadataObserved { entries: concat(es, parsed) } }
+              match run_argv_over_elevation_route(
+                command: find_tree_entry_count_command(root: join([root, "/", sub], "")),
+                transport: transport,
+              ) {
+                RunArgvTransportRefused { reason: r } => TreeMetadataObservationFailed { reason: r }
+                RunArgvTransportObserved { observed: c } =>
+                  if !c.success { TreeMetadataObservationFailed { reason: join(["find entry-count exit ", to_string(c.exit_code), ": ", c.stderr], "") } }
+                  else {
+                    match tree_metadata_entries_of_stdout_checked(root: join([root, "/", sub], ""), stdout: o.stdout, dot_stdout: c.stdout, sub: sub, starting_point_expected: true) {
+                      TreeMetadataObservationFailed { reason: r } => TreeMetadataObservationFailed { reason: r }
+                      TreeMetadataObserved { entries: parsed } => TreeMetadataObserved { entries: concat(es, parsed) }
+                    }
+                  }
+              }
+            }
+        }
+    }
+  )
+}
+
+// OBSERVE THE DIRECT CHILDREN OF THE LOCUS: one maxdepth-1 find on the locus itself. This
+// establishes the metadata (kind, mode, owner) of every entry the install writes at the locus
+// root: the subtree-root directories (dag, src), intermediate directories (src, visible as a
+// child of the locus), the executables, and the receipt. The observation is deliberately UNFILTERED
+// -- it returns every direct child -- and the per-locus partition (tree_locus_children_partition)
+// is the single authority that decides what is required (installer-expected, fully checked),
+// permitted (entries another writer declared AT THIS LOCUS, plus the installer's own receipt, both
+// dropped from comparison), or REFUSED BY NAME (anything else). Refusing the unexpected is what keeps
+// a wrong-owner helper file, a stray sibling, or a setuid binary at the locus root from passing; the
+// per-locus permitted set (never a global basename list) is what keeps a legitimate later-leg sibling
+//
+// OBSERVE EACH WALK-ROOT PARENT: for multi-component subs (e.g. "src/v2"), the walk root itself
+// (src/v2) is a child of src, not of the locus. A maxdepth-1 walk on the parent (locus/src)
+// observes it with the correct rebasing.
+fn observe_locus_children(locus: String, walk_parents: List<String>, transport: HostEffectElevationRoute) -> TreeMetadataObservation {
+  let locus_children = observe_direct_children_one(root: locus, sub: "", transport: transport)
+  fold(walk_parents, init: locus_children, f: (acc, parent) =>
+    match acc {
+      TreeMetadataObservationFailed { reason: _ } => acc
+      TreeMetadataObserved { entries: es } =>
+        match observe_direct_children_one(root: join([locus, "/", parent], ""), sub: parent, transport: transport) {
+          TreeMetadataObservationFailed { reason: why } => TreeMetadataObservationFailed { reason: why }
+          TreeMetadataObserved { entries: ps } => TreeMetadataObserved { entries: concat(es, ps) }
+        }
+    }
+  )
+}
+
+fn observe_direct_children_one(root: String, sub: String, transport: HostEffectElevationRoute) -> TreeMetadataObservation {
+  match run_argv_over_elevation_route(
+    command: find_direct_children_metadata_command(root: root),
+    transport: transport,
+  ) {
+    RunArgvTransportRefused { reason: r } => TreeMetadataObservationFailed { reason: r }
+    RunArgvTransportObserved { observed: o } =>
+      if !o.success { TreeMetadataObservationFailed { reason: join(["find direct-children exit ", to_string(o.exit_code), ": ", o.stderr], "") } }
+      else {
+        match run_argv_over_elevation_route(
+          command: find_direct_children_count_command(root: root),
+          transport: transport,
+        ) {
+          RunArgvTransportRefused { reason: r } => TreeMetadataObservationFailed { reason: r }
+          RunArgvTransportObserved { observed: c } =>
+            if !c.success { TreeMetadataObservationFailed { reason: join(["find direct-children count exit ", to_string(c.exit_code), ": ", c.stderr], "") } }
+            else { tree_metadata_entries_of_stdout_checked(root: root, stdout: o.stdout, dot_stdout: c.stdout, sub: sub, starting_point_expected: false) }
+        }
+      }
+  }
+}
+
+// THE COLLECTOR WITH ITS FRAMING GUARDS, exposed as a pure function over the captured find stdout AND
+// the independent dot-count stdout, so both the executors above and the fixtures drive the SAME
+// validation without elevation. `starting_point_expected` is true only for the full-subtree walk (which
+// keeps its own starting-point row); the direct-children listing passes false because its find uses
+// -mindepth 1 and so prints NO starting-point row. It counts FRAMING, never surviving rows -- filtering
+// out empty fragments before counting would let a newline inside a name cost no row. Fail-closed:
+//  (1) EMPTY FRAGMENTS, under EITHER trailing convention, the convention READ FROM THE BYTES rather than
+//      assumed. `find` prints its ONE LF AFTER EVERY RECORD, the last included, so the listing as `find`
+//      writes it ends in a final LF and its split leaves EXACTLY one empty fragment: the tail after that
+//      final LF, which is no record. The transport BELOW this `.dag` hands these functions the captured
+//      bytes AFTER the seed's shell capture trimmed their trailing whitespace -- measured on srv1,
+//      fleet-converge dashboard_deploy run 45286132235 (execution revision 0f036da7), where the 9217-record
+//      well-formed `dag` listing arrived with NO trailing LF and this collector refused it for 0 empty
+//      fragments. That trimming is a separate seed-side issue (bounded_shell_host_drain.rs,
+//      retained_utf8_lossy_trimmed) and NOT this collector's to decide, so BOTH conventions are admitted:
+//        bytes end in a LF  -> exactly ONE empty fragment is legal (the tail after the final LF) and the
+//                              records are the fragments MINUS that tail;
+//        bytes do not       -> NO empty fragment is legal and the records ARE the fragments.
+//      The record count handed to control (2) is derived from the SAME flag, so admitting the second
+//      convention cannot hand (2) a different population: an empty fragment under EITHER convention can
+//      only come from a newline inside a name (a child named "<LF>...", e.g. "<LF>.gunbc-tree-receipt"
+//      masquerading as the receipt) -> refused.
+//      NAME THE QUANTITY HONESTLY: `lf_bytes` keeps its original name, but under this derivation it is the
+//      RECORD COUNT -- `fragments - 1` when the bytes end in a LF and `fragments` when they do not -- and NOT a
+//      count of LF bytes. The literal LF-byte count is not even observable here, since the transport trims the
+//      capture's trailing whitespace, last LF included, and it is not the quantity control (2) means: what it
+//      weighs against the independent dot enumeration is the number of RECORDS. Do not "restore" a literal
+//      byte count into that binding -- demanding the tail LF back is exactly the assumption that refused every
+//      srv1 deploy.
+//  (2) LF-VS-DOTS. `dot_stdout` is a second `-printf .` enumeration of the SAME set (one dot per entry,
+//      which a name cannot change). The number of LF-delimited records in the raw stdout must equal the
+//      dot count. A crafted name embedding a newline (e.g. `x|f|755|u|g||0<LF>foo`) splits into two
+//      WELL-FORMED records but the entry prints one dot -> LF count exceeds dots -> refused.
+//  (3) STARTING-POINT, FIRST ROW ONLY. Exactly one empty-%P row may exist and only for the full walk (the
+//      walk root). A second empty-relative-path row anywhere is a newline-named entry -> refused.
+//  Then the NAMING guard: every non-empty, non-starting fragment must parse into a well-formed entry.
+fn tree_metadata_entries_of_stdout_checked(root: String, stdout: String, dot_stdout: String, sub: String, starting_point_expected: Bool) -> TreeMetadataObservation {
+  let fragments = split(s: stdout, delimiter: "\n")
+  let dots = string_length(s: dot_stdout)
+  if stdout == "" {
+    if dots == 0 {
+      TreeMetadataObserved { entries: [] }
+    } else {
+      TreeMetadataObservationFailed { reason: join(["find under ", root, " printed no rows but the dot enumeration counted ", to_string(dots), " entries; the population is not stable between the two reads -- refused, not accepted"], "") }
+    }
+  } else {
+    let trailing_lf = ends_with(s: stdout, suffix: "\n")
+    let empty_frags = count(filter(fragments, f => string_length(s: f) == 0))
+    let legal_empty_frags = if trailing_lf { 1 } else { 0 }
+    let empty_fragment_clause = if trailing_lf { "ends in a LF, so only the single trailing one (after the final LF) is legal" } else { "carries no final LF, so every fragment is a record and none of them may be empty" }
+    let lf_bytes = if trailing_lf { count(fragments) - 1 } else { count(fragments) }
+    let sp_rows = count(filter(fragments, f => tree_metadata_line_is_starting_point(line: f)))
+    let expected_sp = if starting_point_expected { 1 } else { 0 }
+    if empty_frags != legal_empty_frags {
+      TreeMetadataObservationFailed { reason: join(["find under ", root, ": the metadata listing has ", to_string(empty_frags), " empty line fragments but the listing ", empty_fragment_clause, "; a name embedding a newline creates an extra empty fragment -- refused. rows=[", join(fragments, " ;; "), "]"], "") }
+    } else if lf_bytes != dots {
+      TreeMetadataObservationFailed { reason: join(["find under ", root, ": the metadata listing has ", to_string(lf_bytes), " newline-delimited records but the independent dot enumeration counted ", to_string(dots), " entries; a crafted name that embeds a newline forges extra records -- refused. rows=[", join(fragments, " ;; "), "]"], "") }
+    } else if sp_rows != expected_sp {
+      TreeMetadataObservationFailed { reason: join(["find under ", root, ": ", to_string(sp_rows), " empty-relative-path rows but ", to_string(expected_sp), " expected; only the walk's own starting point (the first row, full walk only) may have an empty %P -- a second one is a newline-named entry, refused, not dropped. rows=[", join(fragments, " ;; "), "]"], "") }
+    } else {
+      let bad = filter(fragments, l => tree_metadata_row_is_bad(l: l, sub: sub, starting_point_expected: starting_point_expected))
+      if count(bad) > 0 {
+        TreeMetadataObservationFailed { reason: join(["find under ", root, " printed ", to_string(count(bad)), " row(s) the entry grammar cannot name: [", join(bad, " ;; "), "]; an unnameable row is refused, not dropped"], "") }
+      } else {
+        TreeMetadataObserved { entries: tree_metadata_entries_of_stdout(stdout: stdout, sub: sub, starting_point_expected: starting_point_expected) }
+      }
+    }
+  }
+}
+
+// Is this printed fragment one the entry grammar cannot name? Empty fragments (the single trailing
+// separator) and, for the full walk, the legitimate starting-point row are not bad; otherwise a row
+// that does not parse into a well-formed entry is bad -- including the empty-rel row a newline-named
+// child injects, which the naming guard refuses by text rather than dropping.
+fn tree_metadata_row_is_bad(l: String, sub: String, starting_point_expected: Bool) -> Bool {
+  if l == "" {
+    false
+  } else if starting_point_expected && tree_metadata_line_is_starting_point(line: l) {
+    false
+  } else {
+    match tree_metadata_entry_of_line(line: l, sub: sub, starting_point_expected: starting_point_expected) {
+      Absent => true
+      Present { value: _e } => false
+    }
+  }
+}
+
+// OBSERVE THE SELF-METADATA OF EACH PATH (spine directories and the locus). Each path is
+// observed with find -maxdepth 0 -printf in the seven-field self format. The parsed entry
+// gets its path from the caller. All paths must parse successfully or the observation fails.
+fn observe_directory_self_entries(paths: List<String>, transport: HostEffectElevationRoute) -> TreeMetadataObservation {
+  fold(paths, init: TreeMetadataObserved { entries: [] }, f: (acc, p) =>
+    match acc {
+      TreeMetadataObservationFailed { reason: _ } => acc
+      TreeMetadataObserved { entries: es } =>
+        match run_argv_over_elevation_route(
+          command: find_self_metadata_command(path: p),
+          transport: transport,
+        ) {
+          RunArgvTransportRefused { reason: r } => TreeMetadataObservationFailed { reason: r }
+          RunArgvTransportObserved { observed: o } =>
+            if !o.success { TreeMetadataObservationFailed { reason: join(["find self-metadata on ", p, " exit ", to_string(o.exit_code), ": ", o.stderr], "") } }
+            else {
+              match tree_self_metadata_entry_of_stdout(stdout: o.stdout, path: p) {
+                Absent => TreeMetadataObservationFailed { reason: join(["find self-metadata on ", p, " produced an unparseable line under ", find_self_metadata_printf], "") }
+                Present { value: e } => TreeMetadataObserved { entries: list_snoc_item(xs: es, item: e) }
+              }
             }
         }
     }
@@ -7011,40 +7560,42 @@ fn tree_archive_member_of_line(line: String, archive_owner: NonEmptyStr) -> Tree
 
 fn approval_broker_tree_install(
   owner: NonEmptyStr,
-  base_root: String,
+  locus: ReleaseLocus,
   source_root: String,
-  revision: ReleaseRevisionBinding,
   executables: List<String>,
+  permitted_extras: List<String>,
   transport: HostEffectElevationRoute,
 ) -> ApprovalBrokerTreeInstallVerdict {
-  approval_broker_tree_install_at(
-    owner: owner,
-    spine: [base_root, release_locus_releases_dir(root: base_root)],
-    locus: release_locus_dir(root: base_root, revision: revision),
-    source_root: source_root,
-    revision: revision,
-    executables: executables,
-    transport: transport,
+  tree_install_in_realm(
+    realm: TreeInstallElevated { owner: owner }, spine: locus.spine, locus: locus.locus, source_root: source_root,
+    revision: locus.revision, executables: executables, permitted_extras: permitted_extras, transport: transport,
   )
+}
+
+// THE PER-LOCUS SIBLING-WRITER FOOTPRINTS, the modeled set of members a leg OTHER than the tree
+// install drops at each release locus, so the readback tolerates exactly those (and the installer's
+// own receipt) and refuses everything else by name. Each is the list of that leg's modeled member
+// declarations -- never a basename list shared across loci, never a wildcard, never an owner switch.
+// A name permitted in one locus authorizes nothing in another: the helper snapshot and the staged
+// baked release hold only what the tree install writes, so they are given the empty footprint and any
+// extra (a stray file, or even a broker/microvm name) is refused there.
+fn approval_broker_sibling_writer_footprint() -> List<String> {
+  [device_crypto_deployed_digest_env_file_name]
+}
+
+fn microvm_controller_sibling_writer_footprint() -> List<String> {
+  [
+    microvm_controller_vmm_receipt_name,
+    release_images_dir_name,
+    microvm_controller_vmm_name,
+    microvm_controller_jailer_name,
+    workspace_executor_helper_name,
+    workspace_executor_script_name,
+  ]
 }
 
 // THE SPINE IS EVERY DIRECTORY ABOVE THE LOCUS that must exist, parents first. The release locus and the helper snapshot differ only in that spine (the snapshot has no
 // /releases/ segment), so one install serves both rather than a copy per locus.
-fn approval_broker_tree_install_at(
-  owner: NonEmptyStr,
-  spine: List<String>,
-  locus: String,
-  source_root: String,
-  revision: ReleaseRevisionBinding,
-  executables: List<String>,
-  transport: HostEffectElevationRoute,
-) -> ApprovalBrokerTreeInstallVerdict {
-  tree_install_in_realm(
-    realm: TreeInstallElevated { owner: owner }, spine: spine, locus: locus, source_root: source_root,
-    revision: revision, executables: executables, transport: transport,
-  )
-}
-
 // THE TREE INSTALL, IN EITHER REALM (TreeInstallRealm): the one fold both the elevated deploy install
 // and the staged release build run.
 fn tree_install_in_realm(
@@ -7054,6 +7605,7 @@ fn tree_install_in_realm(
   source_root: String,
   revision: ReleaseRevisionBinding,
   executables: List<String>,
+  permitted_extras: List<String>,
   transport: HostEffectElevationRoute,
 ) -> ApprovalBrokerTreeInstallVerdict {
   match revision {
@@ -7075,7 +7627,7 @@ fn tree_install_in_realm(
                 approval_broker_tree_install_observed(
                   realm: realm, spine: spine, source_root: source_root, locus: locus,
                   revision: revision, source: sort_tree_file_hashes(entries: source), source_metadata: source_entries,
-                  executables: executables, transport: transport,
+                  executables: executables, permitted_extras: permitted_extras, transport: transport,
                 )
             }
           }
@@ -7196,6 +7748,7 @@ fn approval_broker_tree_install_observed(
   source: List<TreeFileHash>,
   source_metadata: List<TreeMetadataEntry>,
   executables: List<String>,
+  permitted_extras: List<String>,
   transport: HostEffectElevationRoute,
 ) -> ApprovalBrokerTreeInstallVerdict {
   let after_spine = fold(list_snoc_item(xs: spine, item: locus), init: TreeStepsOk, f: (st, d) => tree_install_directory_step(state: st, realm: realm, path: d, transport: transport))
@@ -7248,19 +7801,48 @@ fn approval_broker_tree_install_observed(
                         match tree_installed_expectation_owned(entries: source_metadata, owner: readback_owner) {
                           Absent => TreeInstallRefused { step: TreeStepMetadataReadback, reason: "the shared install modes are not readable as octal permissions; the expectation cannot be stated, so no receipt was written" }
                           Present { value: expected } =>
-                            match tree_metadata_disagreement(expected: expected, observed: installed_entries) {
-                              Present { value: why } =>
-                                TreeInstallRefused { step: TreeStepMetadataReadback, reason: join(["the installed tree under ", locus, " does not carry the source entries as the same kinds, link targets, shared modes, and owner (", why, "); no receipt was written"], "") }
-                              Absent =>
-                                // The receipt certifies the tree where it is consumed: under the realm's
-                                // receipt owner (the deploy owner, or the owner the archive declares).
-                                match tree_installed_expectation(entries: source_metadata, owner: tree_install_realm_receipt_owner(realm: realm)) {
-                                  Absent => TreeInstallRefused { step: TreeStepMetadataReadback, reason: "the shared install modes are not readable as octal permissions; the expectation cannot be stated, so no receipt was written" }
-                                  Present { value: certified } =>
-                                    approval_broker_tree_receipt_write(
-                                      realm: realm, locus: locus, revision: revision, lines: tree_hash_lines(entries: installed),
-                                      metadata_lines: tree_metadata_lines(entries: certified),
-                                      files: count(installed), transport: transport)
+                            match observe_locus_children(locus: locus, walk_parents: tree_walk_parents(subs: release_locus_tree_subdirs), transport: transport) {
+                              TreeMetadataObservationFailed { reason: why } => TreeInstallRefused { step: TreeStepMetadataReadback, reason: why }
+                              TreeMetadataObserved { entries: locus_children_raw } =>
+                                match observe_directory_self_entries(paths: list_snoc_item(xs: spine, item: locus), transport: transport) {
+                                  TreeMetadataObservationFailed { reason: why } => TreeInstallRefused { step: TreeStepMetadataReadback, reason: why }
+                                  TreeMetadataObserved { entries: spine_observed } =>
+                                    match tree_locus_children_expectation_owned(subdirs: release_locus_tree_subdirs, executables: executables, owner: readback_owner) {
+                                      Absent => TreeInstallRefused { step: TreeStepMetadataReadback, reason: "the shared install modes are not readable as octal permissions; the locus-children expectation cannot be stated, so no receipt was written" }
+                                      Present { value: locus_children_expected } =>
+                                        match tree_walk_root_expectation_owned(subdirs: release_locus_tree_subdirs, owner: readback_owner) {
+                                          Absent => TreeInstallRefused { step: TreeStepMetadataReadback, reason: "the shared install modes are not readable as octal permissions; the walk-root expectation cannot be stated, so no receipt was written" }
+                                          Present { value: walk_root_expected } =>
+                                            match tree_spine_expectation_owned(spine: spine, locus: locus, owner: readback_owner) {
+                                              Absent => TreeInstallRefused { step: TreeStepMetadataReadback, reason: "the shared install modes are not readable as octal permissions; the spine expectation cannot be stated, so no receipt was written" }
+                                              Present { value: spine_expected } =>
+                                                match tree_locus_agreement(
+                                                  source_expected: expected,
+                                                  source_observed: installed_entries,
+                                                  locus_children_expected: locus_children_expected,
+                                                  locus_children_observed: locus_children_raw,
+                                                  walk_root_expected: walk_root_expected,
+                                                  spine_expected: spine_expected,
+                                                  spine_observed: spine_observed,
+                                                  permitted_extras: permitted_extras,
+                                                ) {
+                                                  Present { value: why } =>
+                                                    TreeInstallRefused { step: TreeStepMetadataReadback, reason: join(["the installed tree under ", locus, " does not carry the source entries as the same kinds, link targets, shared modes, and owner (", why, "); no receipt was written"], "") }
+                                                  Absent =>
+                                                    // The receipt certifies the tree where it is consumed: under the realm's
+                                                    // receipt owner (the deploy owner, or the owner the archive declares).
+                                                    match tree_installed_expectation(entries: source_metadata, owner: tree_install_realm_receipt_owner(realm: realm)) {
+                                                      Absent => TreeInstallRefused { step: TreeStepMetadataReadback, reason: "the shared install modes are not readable as octal permissions; the expectation cannot be stated, so no receipt was written" }
+                                                      Present { value: certified } =>
+                                                        approval_broker_tree_receipt_write(
+                                                          realm: realm, locus: locus, revision: revision, lines: tree_hash_lines(entries: installed),
+                                                          metadata_lines: tree_metadata_lines(entries: certified),
+                                                          files: count(installed), transport: transport)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -7276,9 +7858,11 @@ fn approval_broker_tree_install_observed(
 // digest the certified entry-metadata lines the same way, then write the three-line receipt through
 // install(1) from stdin as the locus owner. metadata_digest is ADDITIVE: a reader that pins only
 // candidate_revision and installed_digest keeps reading what it always read; the metadata digest
-// extends the receipt to cover what the content digest cannot: entry kinds, link targets, modes, and
-// ownership. The metadata TEXT stays in the tree it describes; the digest is the part the broker
-// carries.
+// extends the receipt to cover what the content digest cannot: the per-file source entries' kinds,
+// link targets, modes, and owner. This covers only those per-file entries (certified = the installed
+// source entries); the locus-root, walk-root, spine and self rows are enforced by the
+// tree_locus_agreement readback gate and are NOT part of this digest. The metadata TEXT stays in the
+// tree it describes; the digest is the part the broker carries.
 fn approval_broker_tree_receipt_write(
   realm: TreeInstallRealm,
   locus: String,
@@ -7478,7 +8062,7 @@ fn dark_unit_install_leg(step: DarkInstallStep, dest: String, text: String) -> D
   }
 }
 
-fn dark_unit_legs(spec: DeploymentSpec, revision: ReleaseRevisionBinding) -> List<DarkLeg> {
+fn dark_unit_legs(spec: DeploymentSpec, revision: ReleaseRevisionBinding, broker_base_url: NonEmptyStr) -> List<DarkLeg> {
   let unit = gunbc_approval_broker_unit_name
   [
     dark_unit_install_leg(
@@ -7486,7 +8070,7 @@ fn dark_unit_legs(spec: DeploymentSpec, revision: ReleaseRevisionBinding) -> Lis
       text: serialize_systemd_unit_file(file: approval_broker_slice_unit_file())),
     dark_unit_install_leg(
       step: DarkStepBrokerUnit, dest: gunbc_approval_broker_unit_path() as String,
-      text: serialize_systemd_unit_file(file: live_deploy_approval_broker_unit_file_on(spec: spec, revision: revision, port: spec.approval_broker.listen.port))),
+      text: serialize_systemd_unit_file(file: live_deploy_approval_broker_unit_file_on(spec: spec, revision: revision, port: spec.approval_broker.listen.port, broker_base_url: broker_base_url))),
     DarkLegArgv { step: DarkStepDaemonReload, command: extdeps.systemd.systemctl.systemctl_daemon_reload_command() },
     DarkLegArgv { step: DarkStepEnable, command: sudo_elevate_command(command: systemctl_enable_argv(unit: unit)) },
     DarkLegArgv { step: DarkStepRestart, command: sudo_elevate_command(command: systemctl_restart_argv(unit: unit)) },
@@ -7590,7 +8174,7 @@ fn dark_state_directories_install(i: DarkInstallInputs) -> DarkState {
 // incident never got.
 // ONE CARRIER, BOTH ARMS. The members this asks for are exactly the members the install produces:
 // the declared executable plus release_locus_tree_subdirs -- the same declarations
-// approval_broker_tree_install_at consumes at install time. Adding a fourth payload root to the
+// approval_broker_tree_install consumes at install time. Adding a fourth payload root to the
 // carrier moves install and verify together; verify can no longer pass over a snapshot missing a
 // root the install copies (review 90757).
 fn dark_helper_verify_legs(locus: HelperLocus, dir: String) -> List<DarkLeg> {
@@ -7609,34 +8193,32 @@ fn dark_helper_verify_legs(locus: HelperLocus, dir: String) -> List<DarkLeg> {
 // THE VERIFY AT ACT TIME: no install, no tree-sync -- ask the question, fail by name. This is the
 // leg that turns "the drain unit names a snapshot nobody installed" from five hours of exit-127
 // workers into one refused apply step.
-fn dark_helper_verify_at(locus: HelperLocus, revision: ReleaseRevisionBinding, transport: HostEffectTransport) -> DarkState {
+fn dark_helper_verify_at(locus: HelperLocus, tree: ReleaseLocus, transport: HostEffectTransport) -> DarkState {
   dark_run_legs(
-    legs: dark_helper_verify_legs(locus: locus, dir: helper_locus_dir(locus: locus, revision: revision)),
+    legs: dark_helper_verify_legs(locus: locus, dir: tree.locus),
     transport: transport,
   )
 }
 
-fn dark_helper_snapshot_at(locus: HelperLocus, spine: List<String>, revision: ReleaseRevisionBinding, source_root: String, transport: HostEffectTransport) -> DarkState {
-  let dir = helper_locus_dir(locus: locus, revision: revision)
+fn dark_helper_snapshot_at(locus: HelperLocus, tree: ReleaseLocus, source_root: String, transport: HostEffectTransport) -> DarkState {
   match dark_run_leg(state: DarkOk, transport: transport, leg: DarkLegArgv {
     step: DarkStepSnapshot,
-    command: sudo_elevate_command(command: coreutils_rm_force_recursive_argv(path: dir)),
+    command: sudo_elevate_command(command: coreutils_rm_force_recursive_argv(path: tree.locus)),
   }) {
     DarkFailed { step: s, reason: r } => DarkFailed { step: s, reason: r }
     DarkOk =>
-      match approval_broker_tree_install_at(
+      match approval_broker_tree_install(
         owner: locus.owner,
-        spine: spine,
-        locus: dir,
+        locus: tree,
         source_root: source_root,
-        revision: revision,
         executables: [gunbc_release_bin_name],
+        permitted_extras: [],
         transport: one_transport_route(transport: transport),
       ) {
         TreeInstallRefused { step: ts, reason: r } =>
           DarkFailed { step: DarkStepSnapshot, reason: join(["tree step ", tree_install_step_name(step: ts), ": ", r], "") }
         TreeInstallConverged { installed_digest: _, files_installed: _ } =>
-          dark_run_legs(legs: dark_snapshot_readback_legs_at(locus: locus, dir: dir), transport: transport)
+          dark_run_legs(legs: dark_snapshot_readback_legs_at(locus: locus, dir: tree.locus), transport: transport)
       }
   }
 }
@@ -7682,12 +8264,13 @@ fn dark_sidecar_legs(spec: DeploymentSpec, revision: ReleaseRevisionBinding, dig
 }
 
 fn dark_stage_broker_tree(i: DarkInstallInputs) -> DarkInstallVerdict {
+  let base_root: String = i.spec.approval_broker.repo_root as String
   match approval_broker_tree_install(
     owner: i.spec.service.service_user,
-    base_root: i.spec.approval_broker.repo_root as String,
+    locus: release_locus_record(base_root: base_root, revision: i.revision),
     source_root: i.source_root,
-    revision: i.revision,
     executables: approval_broker_release_locus_executables,
+    permitted_extras: approval_broker_sibling_writer_footprint(),
     transport: one_transport_route(transport: i.transport),
   ) {
     TreeInstallRefused { step: ts, reason: r } =>
@@ -7712,7 +8295,7 @@ fn dark_stage_sidecar(i: DarkInstallInputs, tree_digest: String, deployed: Strin
       match i.transport {
         LocalShell => dark_stage_sidecar_readback(i: i, tree_digest: tree_digest, deployed: deployed)
         SshShell { ssh_host: _ } => dark_sidecar_readback_not_local()
-        FleetSsh { target: _, context: _ } => dark_sidecar_readback_not_local()
+        FleetSsh { target: _, context: _, kind: _} => dark_sidecar_readback_not_local()
         EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => dark_sidecar_readback_not_local()
       }
   }
@@ -7736,9 +8319,19 @@ fn dark_stage_sidecar_readback(i: DarkInstallInputs, tree_digest: String, deploy
 }
 
 fn dark_stage_broker_unit(i: DarkInstallInputs, tree_digest: String) -> DarkInstallVerdict {
-  match dark_run_legs(legs: dark_unit_legs(spec: i.spec, revision: i.revision), transport: i.transport) {
-    DarkFailed { step: s, reason: r } => DarkInstallRefused { step: s, reason: r }
-    DarkOk => dark_stage_slice_control(i: i, digest: tree_digest)
+  // THE SAME SINGLE GATE AS THE APPLY ROUTE (gunbc.live_deploy.emit approval_broker_unit_emission, review
+  // 94210): the dark cutover installs+enables+restarts the broker unit, so an owned broker whose address
+  // cannot be resolved must REFUSE the stage with the address cause, NOT install a unit whose Environment=
+  // line vanishes (the emitter takes only a Bound url). A host that owns no broker has no broker unit to
+  // install at all. Neither is a silent skip: each is a typed DarkInstallRefused that stops the dark line.
+  match approval_broker_unit_emission(spec: i.spec) {
+    BrokerUnitBound { url: url } =>
+      match dark_run_legs(legs: dark_unit_legs(spec: i.spec, revision: i.revision, broker_base_url: url), transport: i.transport) {
+        DarkFailed { step: s, reason: r } => DarkInstallRefused { step: s, reason: r }
+        DarkOk => dark_stage_slice_control(i: i, digest: tree_digest)
+      }
+    BrokerUnitRefused { detail: d } => DarkInstallRefused { step: DarkStepBrokerUnit, reason: join(["the owned broker's address cannot be resolved (", d, "); the broker unit is not installed, enabled or restarted -- a stale unit is never left running under a run that reports success (gunbc.design_argument::fail_closed: refuse, never widen)"], "") }
+    BrokerUnitNoUnit => DarkInstallRefused { step: DarkStepBrokerUnit, reason: "the dark cutover host owns no approval broker (no prod-role holder), so there is no broker unit to install (gunbc.design_argument::fail_closed: refuse, never widen)" }
   }
 }
 
@@ -8442,12 +9035,17 @@ fn realize_live_deploy_digest_readback_on_host(
             body: r.stdout,
             expected: expected,
           )
+          TypedArgvExecOverran { deadline: d } => NotConverged {
+            reason: host_effect_typed_argv_overran_reason(leg_hint: "live-deploy digest readback (ssh)", deadline: d),
+            applied: intent,
+        }
         TypedArgvExecRefused { reason: why } => NotConverged { reason: why, applied: intent }
       }
-    FleetSsh { target: t, context: c } =>
+    FleetSsh { target: t, context: c, kind: kind} =>
       match typed_argv_exec_over_fleet_ssh(
         target: t,
         context: c,
+        kind: kind,
         argv: live_deploy_digest_readback_argv(port: port),
       ) {
         TypedArgvExecConverged { result: r } =>
@@ -8458,6 +9056,10 @@ fn realize_live_deploy_digest_readback_on_host(
             body: r.stdout,
             expected: expected,
           )
+          TypedArgvExecOverran { deadline: d } => NotConverged {
+            reason: host_effect_typed_argv_overran_reason(leg_hint: "live-deploy digest readback (fleet)", deadline: d),
+            applied: intent,
+        }
         TypedArgvExecRefused { reason: why } => NotConverged { reason: why, applied: intent }
       }
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => NotConverged {
@@ -8535,8 +9137,6 @@ fn host_effect_apply(target: NodeControlPlane, effect: HostEffect, evidence: Ide
       runner_lifecycle_realize_ensure_actions_runner_release(intent: intent)
     EnsureRunnerSlotDirectoryOnHost { node: _, slot: _, artifact: _ } =>
       runner_lifecycle_realize_ensure_runner_slot_directory(intent: intent)
-    EnsureRunnerJitWrapperOnHost { node: _, host_label: _ } =>
-      runner_lifecycle_realize_ensure_runner_jit_wrapper(intent: intent)
     EnsureRunnerSystemdTemplateOnHost { node: _, host_label: _ } =>
       runner_lifecycle_realize_ensure_runner_systemd_template(intent: intent)
     EnsureRunnerMemoryCapsOnHost { node: _, slot: _ } =>
@@ -8559,7 +9159,7 @@ fn host_effect_apply(target: NodeControlPlane, effect: HostEffect, evidence: Ide
             reason: "host_effect_apply: ProbeToolchainHomeInterference requires LocalShell on RunnerLocalHost; SshShell would record a remote transport while executing the probe locally.",
             applied: intent,
           }
-        FleetSsh { target: _, context: _ } =>
+        FleetSsh { target: _, context: _, kind: _} =>
           NotConverged {
             reason: "host_effect_apply: ProbeToolchainHomeInterference requires LocalShell on RunnerLocalHost; FleetSsh would record a remote transport while executing the probe locally.",
             applied: intent,
@@ -8699,7 +9299,7 @@ fn live_deploy_pre_mutation_access(effect: HostEffect, access: DeployAccess) -> 
     Srv3BmcwebTokenExtract => access
     Srv3NbdProxyServe { intent: _, lease_key: _ } => access
     CodexSupervisedWorkerTurn { intent: _, lease_key: _ } => access
-    Srv3BootOnceReadBackSleep => access
+    BootOnceReadBackSleep => access
     Srv3ReceiptEmit { lines: _ } => access
     HostIdentityShortHostnameRead => access
     LiveDeployApprovalBrokerDarkInstall { spec: _, candidate: _ } => access
@@ -8710,7 +9310,6 @@ fn live_deploy_pre_mutation_access(effect: HostEffect, access: DeployAccess) -> 
     DeployAccessPreflight {} => access
     EnsureActionsRunnerRelease { runner_release: _ } => access
     EnsureRunnerSlotDirectory { slot: _, artifact: _ } => access
-    EnsureRunnerJitWrapper { host_label: _ } => access
     EnsureRunnerSystemdTemplate { host_label: _ } => access
     EnsureRunnerMemoryCaps { slot: _ } => access
     ActivateRunnerSlot { slot: _ } => access
@@ -8794,8 +9393,6 @@ fn host_effect_apply_gated(
           runner_lifecycle_realize_ensure_actions_runner_release(intent: intent)
         EnsureRunnerSlotDirectoryOnHost { node: _, slot: _, artifact: _ } =>
           runner_lifecycle_realize_ensure_runner_slot_directory(intent: intent)
-        EnsureRunnerJitWrapperOnHost { node: _, host_label: _ } =>
-          runner_lifecycle_realize_ensure_runner_jit_wrapper(intent: intent)
         EnsureRunnerSystemdTemplateOnHost { node: _, host_label: _ } =>
           runner_lifecycle_realize_ensure_runner_systemd_template(intent: intent)
         EnsureRunnerMemoryCapsOnHost { node: _, slot: _ } =>
@@ -8876,7 +9473,6 @@ fn host_effect_drive_directive(r: Reconciliation<HostEffectIntent, HostEffectEvi
             LiveDeployServeRouteOnHost { node: _, endpoint: _, enabled: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))
             EnsureActionsRunnerReleaseOnHost { node: _, runner_release: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))
             EnsureRunnerSlotDirectoryOnHost { node: _, slot: _, artifact: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))
-            EnsureRunnerJitWrapperOnHost { node: _, host_label: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))
             EnsureRunnerSystemdTemplateOnHost { node: _, host_label: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))
             EnsureRunnerMemoryCapsOnHost { node: _, slot: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))
             ActivateRunnerSlotOnHost { node: _, slot: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))
@@ -8957,7 +9553,7 @@ fn build_cache_host_read_observed(
           }
       }
     SshShell { ssh_host: _ } => build_cache_typed_argv_read(argv: argv_words(command: command), transport: transport)
-    FleetSsh { target: _, context: _ } => build_cache_typed_argv_read(argv: argv_words(command: command), transport: transport)
+    FleetSsh { target: _, context: _, kind: _} => build_cache_typed_argv_read(argv: argv_words(command: command), transport: transport)
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
       BuildCacheReadRefused {
         reason: "host_effect_apply: EnsureBuildCacheInstance cannot observe an endpoint over EmitArtifactThenThinRun; typed mismatch.",
@@ -8974,6 +9570,8 @@ fn build_cache_typed_argv_read(
       BuildCacheReadRan {
         observed: ShellExecObserved { exit_code: r.exit_code, success: r.success, stdout: r.stdout, stderr: r.stderr },
       }
+      TypedArgvExecOverran { deadline: d } =>
+        BuildCacheReadRefused { reason: host_effect_typed_argv_overran_reason(leg_hint: "build cache read", deadline: d) }
     TypedArgvExecRefused { reason: why } => BuildCacheReadRefused { reason: why }
   }
 }
@@ -9353,9 +9951,13 @@ fn host_remove_outcome_verdict(
 }
 
 // A PATH'S STATE AS THE UNPRIVILEGED PROBE CAN ESTABLISH IT. `test -e` exits 1 both for an absent path
-// and for a path it cannot stat (a parent without search permission), so a false is not absence; only
-// containment under a searchable parent is (extdeps.posix.test_utility contained_existence). Any other
-// status, or a refused transport, is Unreadable, and Unreadable never folds into Absent.
+// and for a path it cannot stat (a parent without search permission), so a false is not absence; it
+// becomes absence only where an ancestor that IS present and SEARCHABLE reports the component under it
+// as not there -- the directory was searched and the component was not in it, so the whole subtree below
+// it is absent (extdeps.posix.test_utility absent_under_nearest_present_ancestor, which walks up to that
+// ancestor). With no such searchable ancestor -- every level above unreadable, or one of them present
+// with its search bit off -- the reading is Unreadable, and Unreadable never folds into Absent: that is
+// the sanitation guarantee (extdeps.posix.test_utility contained_existence for the one-level case).
 type HostRemovePathState
   = HostRemovePathPresent
   | HostRemovePathAbsent
@@ -9387,26 +9989,31 @@ fn host_remove_unreadable_reason(states: List<HostRemovePathState>) -> Optional<
   )
 }
 
-// PURE: the test status as a reading. Exit 0 present, 1 absent-or-unstattable, anything else (or a
-// refused transport) unreadable.
+// PURE: the test status as a reading. The 0/1/other law is NOT spelled out here -- it is
+// extdeps.posix.test_utility's path_existence_reading_of_exit, the one reader of what a `test` status
+// means, so this fold and this module's own path_existence_reading cannot drift from each other.
+// A transport that refused is unreadable with the transport's own words, which no exit-code mapping can
+// carry.
 fn host_remove_reading(path: String, outcome: RunArgvTransportOutcome) -> PathExistenceReading {
   match outcome {
     RunArgvTransportRefused { reason: why } =>
       PathExistenceUnreadable { reason: join(["`test` on ", path, " was refused: ", why], "") as NonEmptyStr }
     RunArgvTransportObserved { observed: o } =>
-      if o.exit_code == 0 {
-        PathPresent
-      } else if o.exit_code == 1 {
-        PathAbsentOrUnstattable
-      } else {
-        PathExistenceUnreadable { reason: join(["`test` on ", path, " exited ", to_string(o.exit_code), ": ", o.stderr], "") as NonEmptyStr }
-      }
+      path_existence_reading_of_exit(path: path, exit_code: o.exit_code, stderr: o.stderr)
   }
 }
 
-// PURE: the state a path reading plus its searchable-parent reading establish.
-fn host_remove_state_of(path: String, parent: String, reading: PathExistenceReading, parent_reading: PathExistenceReading) -> HostRemovePathState {
-  match contained_existence(path: path, parent: parent, parent_reading: parent_reading, child_reading: reading) {
+// PURE: the ONE fold from a containment verdict to a path state, the single place a verdict becomes a
+// host path state, used by the entry read-back and by the ancestor walk alike, so the two can never
+// disagree about what an unreadable containment means. ContainedPresent is reachable only from a path
+// whose own entry read present; the walk is asked only where it read absent-or-unstattable and keeps the
+// arm anyway, because a state fold that silently dropped a verdict is worse than one that names it.
+// The one-level entry point that used to sit above this (`host_remove_state_of`, a path plus a single
+// parent reading) is GONE: the walk subsumes it (gunbc.design_argument::replacement_migration), and a
+// second proof that no production path runs is a second thing to keep true -- its verdicts are witnessed
+// at the fold they used to produce.
+fn host_remove_state_of_contained(contained: ContainedExistence) -> HostRemovePathState {
+  match contained {
     ContainedPresent => HostRemovePathPresent
     ContainedAbsent => HostRemovePathAbsent
     ContainedUnreadable { reason: r } => HostRemovePathUnreadable { reason: r as String }
@@ -9421,11 +10028,168 @@ fn host_remove_parent_of(path: String) -> String {
   )
 }
 
+// THE ANCESTOR CHAIN, NEAREST FIRST: the parent, its parent, up to the file-system root -- the levels the
+// absence proof may climb, and NOTHING ELSE. The root appears in it exactly once and only for an absolute
+// path, because `host_remove_parent_of` answers the parent of a bare relative name with `/` and `/` is not
+// that name's parent -- its parent is the probe's working directory, which no reading here covers. A
+// relative path therefore has NO ancestor chain at all, which is the honest value: host_remove_absent_state
+// refuses it before asking. Every step is host_remove_parent_of, this module's own parent authority, and
+// the chain ends where the parent stops moving, so a path of any depth is walked in depth steps and no
+// path can loop it.
+fn host_remove_ancestors(path: String) -> List<String> {
+  if host_remove_path_is_absolute(path: path) {
+    let parent = host_remove_parent_of(path: path)
+    if parent == path || parent == "/" {
+      [parent]
+    } else {
+      list_append(left: [parent], right: host_remove_ancestors(path: parent))
+    }
+  } else {
+    []
+  }
+}
+
+// WHETHER A LEVEL IS A DIRECTORY THAT CAN HAVE BEEN SEARCHED -- three readings, not one.
+//
+// `test -x` alone does NOT establish it, and the two ways a single `test -x` lies are both refused here:
+//  - A REGULAR FILE with an execute bit answers `test -x` with 0. It is not a directory and has no
+//    entries to search, so treating it as the searcher that "did not contain" the component under it
+//    would conclude absence from a reading that never looked (`stat` there says ENOTDIR). The mode-0755
+//    file is the shape a hostile or merely stale tenant can leave behind, and a non-executable file
+//    already refused under the single-reading rule -- which made the executable case an accident of the
+//    file's mode bits rather than a decision.
+//  - A SYMLINK answers `test -x` by following itself to its referent, so the level says something about
+//    what it POINTS AT, not about itself. This module's standing rule for an ancestor is the entry rule
+//    the path itself is read by: lstat-OR-stat, "read as the entry it is and not as whatever it points
+//    at". A symlinked directory is therefore not admitted as a searcher either -- the walk refuses it
+//    rather than borrowing the referent's search bit.
+// So a level is admitted as `AncestorSearchable` only when `test -x` AND `test -d` both answer present
+// and `test -L` answers absent: present, a directory, and not a link. Anything else is either "not there"
+// (the entry decides whether the walk climbs) or "a probe could not be read" -- and WHICH probe is carried,
+// not folded: this function's `-L` and the walk's `-x` are different readings of different levels, and the
+// law in extdeps.posix.test_utility words each refusal from the alternative named, so an unreadable `-L`
+// must never be reported as an unreadable `-x`.
+fn host_remove_directory_admission(
+  ancestor: String,
+  run: fn(ArgvCommand) -> RunArgvTransportOutcome,
+) -> AncestorSearchReading {
+  let directory = host_remove_reading(path: ancestor, outcome: run(test_directory_command(path: ancestor)))
+  match directory {
+    PathPresent => {
+      let link = host_remove_reading(path: ancestor, outcome: run(test_symbolic_link_command(path: ancestor)))
+      match link {
+        // A real directory, not a link: this level could have been searched for the level under it.
+        PathAbsentOrUnstattable => AncestorSearchable
+        PathPresent => AncestorNotADirectory { cause: AncestorIsASymlink }
+        // The link could not be told from a plain entry: what the level IS was not answered. This is NOT an
+        // unreadable search reading -- `test -x` was answered by the caller and `test -d` was answered here,
+        // so the only probe that failed is `-L`, and the alternative named here is what makes the law below
+        // name `-L` too. Naming `AncestorSearchUnreadable` instead would have told the operator that a probe
+        // which answered cleanly could not be read.
+        PathExistenceUnreadable { reason: r } => AncestorLinkReadingUnreadable { reason: r }
+      }
+    }
+    // `test -x` true and `test -d` false: a file with an execute bit, or a link to one. It has no
+    // entries to search, so it cannot be the level that establishes anything below it.
+    PathAbsentOrUnstattable => AncestorNotADirectory { cause: AncestorIsNotADirectory }
+    PathExistenceUnreadable { reason: r } =>
+      AncestorNotADirectory { cause: AncestorDirectoryReadingUnreadable { reason: r } }
+  }
+}
+
+// THE WALK, DRIVEN: probe the ancestors nearest-first and stop at the first that answers. The search
+// reading is asked FIRST because it is the only one that can end the walk on the spot; its false is the
+// same two-valued ambiguity as the path's own, so the ENTRY is asked next (extdeps.posix.test_utility
+// entry_existence_reading -- the same lstat-OR-stat the path itself is read by), and only an entry that
+// is genuinely not there lets the walk climb a level. A present-but-unsearchable ancestor, a present
+// non-directory, a symlinked ancestor and an unreadable reading all end the walk there, leaving the
+// verdict to the pure law, which refuses each of them. The runner is the same parameter the entry probe
+// is driven by, so one control supplies the whole probe vector and no filesystem is touched.
+fn host_remove_ancestor_chain(
+  path: String,
+  ancestors: List<String>,
+  run: fn(ArgvCommand) -> RunArgvTransportOutcome,
+) -> List<AncestorExistenceProbe> {
+  match ancestors {
+    Empty => []
+    Cons { head: ancestor, tail: rest } => {
+      let executable = host_remove_reading(path: ancestor, outcome: run(test_executable_command(path: ancestor)))
+      match executable {
+        // `test -x` answered for the level: that is necessary and not sufficient, so the directory and
+        // link probes decide whether it is admitted as the searcher at all.
+        PathPresent => [AncestorExistenceProbe {
+          ancestor: ancestor,
+          search: host_remove_directory_admission(ancestor: ancestor, run: run),
+        }]
+        PathExistenceUnreadable { reason: r } =>
+          [AncestorExistenceProbe { ancestor: ancestor, search: AncestorSearchUnreadable { reason: r } }]
+        // Not searchable as far as `test -x` could tell: the entry is asked next, and the type will not
+        // let this level be put in the chain without its answer.
+        PathAbsentOrUnstattable => {
+          let entry = entry_existence_reading(
+            link: host_remove_reading(path: ancestor, outcome: run(test_symbolic_link_command(path: ancestor))),
+            follow: host_remove_reading(path: ancestor, outcome: run(test_exists_command(path: ancestor))),
+          )
+          let probe = AncestorExistenceProbe {
+            ancestor: ancestor,
+            search: AncestorNotSearchable { entry: entry },
+          }
+          match entry {
+            // Not in its own parent either: climb, keeping this level in the chain the law reads.
+            PathAbsentOrUnstattable =>
+              list_append(left: [probe], right: host_remove_ancestor_chain(path: path, ancestors: rest, run: run))
+            // There but not searchable, or unreadable: the chain ends here, and the law refuses it.
+            PathPresent => [probe]
+            PathExistenceUnreadable { reason: _ } => [probe]
+          }
+        }
+      }
+    }
+  }
+}
+
+// WHETHER A PATH HAS AN ESTABLISHED ANCESTRY AT ALL: only an absolute one. A relative path's containing
+// directory is the WORKING DIRECTORY OF THE PROBE PROCESS, which is not something the walk reads, and the
+// level above a bare relative name is NOT the file-system root. Fabricating one there -- the shape this
+// module used to have, `host_remove_parent_of("a") == "/"` -- lets a relative path be declared absent by
+// a `/` that was never its parent: with the cwd at mode 000, `a/b` reads false, `a` reads false, `test -x
+// /` answers present, and an EXISTING `a/b` would be reported Absent. That is a fabricated absence, the
+// one answer this read-back must never produce, so a relative path is refused before the walk.
+fn host_remove_path_is_absolute(path: String) -> Bool {
+  starts_with(s: path, prefix: "/")
+}
+
+// THE ABSENCE PROOF, WALKED -- asked only where the path's own entry read absent-or-unstattable. This
+// is the leg the srv1 retract refusal of 2026-11-21 was missing: an absent parent under a present,
+// searchable grandparent is an ESTABLISHED absence, not an unreadable subtree, and the refusal that
+// stopped there was the earliest unjustified boundary of the proof, not a conservative one.
+fn host_remove_absent_state(path: String, run: fn(ArgvCommand) -> RunArgvTransportOutcome) -> HostRemovePathState {
+  if host_remove_path_is_absolute(path: path) {
+    host_remove_state_of_contained(
+      contained: absent_under_nearest_present_ancestor(
+        path: path,
+        chain: host_remove_ancestor_chain(path: path, ancestors: host_remove_ancestors(path: path), run: run),
+      ),
+    )
+  } else {
+    // No walk, and no absence: what the probe searched for was a name in a working directory the walk has
+    // no reading of, so nothing above it is established.
+    HostRemovePathUnreadable {
+      reason: join([
+        "`", path, "` is a relative path: its containing directory is the working directory of the probe,",
+        " which this read-back does not read, so no ancestor of it can establish its absence",
+      ], ""),
+    }
+  }
+}
+
 // THE READ-BACK PROBE, OF THE ENTRY AND NOT ITS REFERENT. Unprivileged `test -L` then `test -e`
 // (extdeps.posix.test_utility entry_existence_reading: lstat OR stat), so a symlink is Present whether
 // it dangles, points into an unsearchable directory or loops on itself -- `test -e` alone follows the
 // link and reads all three as false, and `rm` still removes the entry. A both-false reading is only
-// trusted as absence when the parent is searchable (`test -x parent`); the parent is probed only then.
+// trusted as absence once an ancestor that IS present and searchable reports the component under it as
+// not there (`test -x`, walked nearest-first by host_remove_absent_state); ancestors are probed only
+// then, and the walk stops at the first one that answers.
 // The runner is a parameter so the same fold is driven by a control over supplied outcomes.
 fn host_remove_entry_state(path: String, run: fn(ArgvCommand) -> RunArgvTransportOutcome) -> HostRemovePathState {
   let link = host_remove_reading(path: path, outcome: run(test_symbolic_link_command(path: path)))
@@ -9437,15 +10201,7 @@ fn host_remove_entry_state(path: String, run: fn(ArgvCommand) -> RunArgvTranspor
   match reading {
     PathPresent => HostRemovePathPresent
     PathExistenceUnreadable { reason: r } => HostRemovePathUnreadable { reason: r as String }
-    PathAbsentOrUnstattable => {
-      let parent = host_remove_parent_of(path: path)
-      host_remove_state_of(
-        path: path,
-        parent: parent,
-        reading: reading,
-        parent_reading: host_remove_reading(path: parent, outcome: run(test_executable_command(path: parent))),
-      )
-    }
+    PathAbsentOrUnstattable => host_remove_absent_state(path: path, run: run)
   }
 }
 
@@ -9592,7 +10348,7 @@ fn build_cache_socket_holder_read(inode: NonEmptyStr, transport: HostEffectTrans
       }
     }
     SshShell { ssh_host: _ } => build_cache_host_read(command: socket_inode_holder_command(inode: inode), transport: transport)
-    FleetSsh { target: _, context: _ } => build_cache_host_read(command: socket_inode_holder_command(inode: inode), transport: transport)
+    FleetSsh { target: _, context: _, kind: _} => build_cache_host_read(command: socket_inode_holder_command(inode: inode), transport: transport)
     EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
       HostReadFailed {
         detail: "EnsureBuildCacheInstance cannot walk /proc over EmitArtifactThenThinRun; typed mismatch." as NonEmptyStr,
@@ -10312,7 +11068,7 @@ fn realize_ensure_compile_pool_slice(
           }
         LocalShell => realize_ensure_compile_pool_slice_body(node: node, transport: transport, effect_intent: effect_intent)
         SshShell { ssh_host: _ } => realize_ensure_compile_pool_slice_body(node: node, transport: transport, effect_intent: effect_intent)
-        FleetSsh { target: _, context: _ } => realize_ensure_compile_pool_slice_body(node: node, transport: transport, effect_intent: effect_intent)
+        FleetSsh { target: _, context: _, kind: _} => realize_ensure_compile_pool_slice_body(node: node, transport: transport, effect_intent: effect_intent)
       }
   }
 }
@@ -10482,7 +11238,7 @@ fn microvm_controller_stdin_step(name: String, command: ArgvCommand, stdin_paylo
 // path is its own step so a failure names the directory that failed rather
 // than a batch. The retired pipeline ran `install -d -m 0755 -o OWNER -g OWNER`
 // for each of these via install_d_owned_for_user; the flags are the same words.
-fn microvm_controller_owned_dir_argv(path: String) -> List<String> {
+fn microvm_controller_owned_dir_argv(path: NonEmptyStr) -> List<String> {
   coreutils_install_directory_owned_argv(
     mode: install_d_shared_mode,
     owner: microvm_controller_owner,
@@ -10737,7 +11493,7 @@ fn revision_job_install_file_step(name: String, source: String, dest: String) ->
   )
 }
 
-fn revision_job_owned_dir_step(name: String, path: String) -> MicrovmControllerInstallStep {
+fn revision_job_owned_dir_step(name: String, path: NonEmptyStr) -> MicrovmControllerInstallStep {
   microvm_controller_argv_step(name: name, command: sudo_elevate_command(command: microvm_controller_owned_dir_argv(path: path)))
 }
 
@@ -10940,7 +11696,7 @@ fn microvm_controller_install_steps(
         // a failure says which store could not be made.
         microvm_controller_argv_step(
           name: "slot controller receipt dir",
-          command: sudo_elevate_command(command: microvm_controller_owned_dir_argv(path: microvm_receipt_store_path(tree: host_state_tree()) as String)),
+          command: sudo_elevate_command(command: microvm_controller_owned_dir_argv(path: microvm_receipt_store_path(tree: host_state_tree()))),
         ),
         microvm_controller_argv_step(
           name: "cell readiness store dir",
@@ -11278,10 +12034,10 @@ fn realize_microvm_controller_install_on_host(
                 MicrovmControllerTreeStep { name: name } =>
                   match approval_broker_tree_install(
                     owner: microvm_controller_owner,
-                    base_root: microvm_controller_root,
+                    locus: release_locus_record(base_root: microvm_controller_root, revision: revision),
                     source_root: source_root,
-                    revision: revision,
                     executables: [gunbc_release_bin_name],
+                    permitted_extras: microvm_controller_sibling_writer_footprint(),
                     transport: transport,
                   ) {
                     TreeInstallConverged { installed_digest: digest, files_installed: files } =>

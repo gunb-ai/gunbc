@@ -40,6 +40,68 @@ fn gh_run_download_command(run_id: String, repo: String, artifact: String, dir: 
   argv_command(program: gh_program(), arguments: gh_run_download_argv(run_id: run_id, repo: repo, artifact: artifact, dir: dir).skip(n: 1))
 }
 
+// THE SINGLE-AUTHORITY OBSERVATION of the head TO DEPLOY: the SHA at the tip of main, observed through the
+// already-cataloged gh program (`gh api repos/<repo>/commits/main --jq .sha`). Origin's main head is WHAT to deploy
+// — distinct from the served head (what is already deployed) that the belt's readback observes. git is not in the
+// sealed program census (extdeps.exec.program), so the head is observed via gh, whose program IS cataloged; this
+// keeps the delivery's discovery gh-only. The argv carries no program word (argv_command takes program separately);
+// built once here and consumed once by gunbc.live_deploy.release_pair_deliver_cli's effectful entry.
+fn gh_main_head_argv(api_path: String) -> List<String> {
+  [gh_program().invocation as String, "api", api_path, "--jq", ".sha"]
+}
+
+fn gh_main_head_command(api_path: String) -> ArgvCommand {
+  argv_command(program: gh_program(), arguments: gh_main_head_argv(api_path: api_path).skip(n: 1))
+}
+
+// THE ANCESTRY OF A HEAD: the SHAs `gh api repos/<repo>/commits?sha=<head>&per_page=<n>` lists, newest first, one per
+// line. Every SHA GitHub lists for that query is reachable from <head>, so a consumer choosing among them can never
+// choose a non-ancestor (cli.github.com/manual/gh_api; docs.github.com/rest/commits/commits#list-commits). The api
+// path, which carries the head and the window, is built by the consumer. Arguments carry no program word.
+fn gh_commit_ancestry_argv(api_path: String) -> List<String> {
+  [gh_program().invocation as String, "api", api_path, "--jq", ".[].sha"]
+}
+
+fn gh_commit_ancestry_command(api_path: String) -> ArgvCommand {
+  argv_command(program: gh_program(), arguments: gh_commit_ancestry_argv(api_path: api_path).skip(n: 1))
+}
+
+// THE RUNS THAT PUBLISHED A NAMED ARTIFACT ON ONE BRANCH: `gh api repos/<repo>/actions/artifacts?name=<artifact>...`
+// filtered to unexpired artifacts whose producing run's head_branch is <branch>, one "<run-id>TAB<head-sha>" line each
+// (docs.github.com/rest/actions/artifacts#list-artifacts-for-a-repository). An artifact existing says nothing about
+// whether the job that uploaded it succeeded; that is gh_run_job_conclusion_command's question. `--paginate` reads
+// every page: the API cannot filter artifacts by branch, so a first page filled by other branches' artifacts must not
+// read as "nothing built on <branch>" (review 97377). Artifact retention bounds the number of pages.
+fn gh_branch_artifact_runs_argv(api_path: String, branch: String) -> List<String> {
+  [
+    gh_program().invocation as String,
+    "api", "--paginate", api_path, "--jq",
+    join([
+      ".artifacts[] | select(.expired | not) | select(.workflow_run.head_branch == \"", branch,
+      "\") | \"\\(.workflow_run.id)\\t\\(.workflow_run.head_sha)\"",
+    ], ""),
+  ]
+}
+
+fn gh_branch_artifact_runs_command(api_path: String, branch: String) -> ArgvCommand {
+  argv_command(program: gh_program(), arguments: gh_branch_artifact_runs_argv(api_path: api_path, branch: branch).skip(n: 1))
+}
+
+// THE CONCLUSION OF ONE NAMED JOB OF ONE RUN: `gh api repos/<repo>/actions/runs/<id>/jobs --jq ...` printing the
+// conclusion of the job named <job> (docs.github.com/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run).
+// Nothing printed means the run has no such job.
+fn gh_run_job_conclusion_argv(api_path: String, job: String) -> List<String> {
+  [
+    gh_program().invocation as String,
+    "api", api_path, "--jq",
+    join([".jobs[] | select(.name == \"", job, "\") | .conclusion"], ""),
+  ]
+}
+
+fn gh_run_job_conclusion_command(api_path: String, job: String) -> ArgvCommand {
+  argv_command(program: gh_program(), arguments: gh_run_job_conclusion_argv(api_path: api_path, job: job).skip(n: 1))
+}
+
 data gh_cli_tool: CliTool = CliTool {
   program: gh_program(),
   min_version: none,

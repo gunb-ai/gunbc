@@ -330,13 +330,15 @@ pub fn emit_simple_expr(
                     let mut __result = Vec::new();
                     for child in expr.children.clone().iter().cloned() {
                         __result.push(match (*child.expr_data.clone()).clone() {
-                            ExprData::ExprLiteral { ref value, .. }
-                                if matches!(
-                                    value.as_ref(),
-                                    LiteralValue::LitStr { value: _, .. }
-                                ) =>
+                            ExprData::ExprLiteral {
+                                value: ref __rc_value,
+                                ..
+                            } if matches!(
+                                __rc_value.as_ref(),
+                                LiteralValue::LitStr { value: _, .. }
+                            ) =>
                             {
-                                let LiteralValue::LitStr { value: text, .. } = value.as_ref()
+                                let LiteralValue::LitStr { value: text, .. } = __rc_value.as_ref()
                                 else {
                                     unreachable!()
                                 };
@@ -966,10 +968,11 @@ pub fn emit_declared_optional_row_json(
     variant_wire: Rc<HashMap<String, Rc<DataVariantWireSpelling>>>,
 ) -> Rc<EmitterOutcome> {
     match (*value.expr_data.clone()).clone() {
-        ExprData::ExprLiteral { ref value, .. }
-            if matches!(value.as_ref(), LiteralValue::LitNull) =>
-        {
-            let LiteralValue::LitNull = value.as_ref() else {
+        ExprData::ExprLiteral {
+            value: ref __rc_value,
+            ..
+        } if matches!(__rc_value.as_ref(), LiteralValue::LitNull) => {
+            let LiteralValue::LitNull = __rc_value.as_ref() else {
                 unreachable!()
             };
             Rc::new(EmitterOutcome::Emitted {
@@ -2745,6 +2748,8 @@ pub enum ShellResultChannel {
     ShellChanStderrTruncated,
     ShellChanStderrTotalBytes,
     ShellChanStderrRetainedBytes,
+    ShellChanOverran,
+    ShellChanWallDeadlineSeconds,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2800,7 +2805,15 @@ pub fn shell_result_channel_of_key(key: String) -> Option<ShellResultChannel> {
                                 if (key.clone() == "stderr_retained_bytes".to_string()) {
                                     Some(ShellResultChannel::ShellChanStderrRetainedBytes)
                                 } else {
-                                    std::option::Option::None
+                                    if (key.clone() == "overran".to_string()) {
+                                        Some(ShellResultChannel::ShellChanOverran)
+                                    } else {
+                                        if (key.clone() == "wall_deadline_seconds".to_string()) {
+                                            Some(ShellResultChannel::ShellChanWallDeadlineSeconds)
+                                        } else {
+                                            std::option::Option::None
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2821,6 +2834,8 @@ pub fn shell_result_channel_key(c: ShellResultChannel) -> String {
         ShellResultChannel::ShellChanStderrTruncated => "stderr_truncated".to_string(),
         ShellResultChannel::ShellChanStderrTotalBytes => "stderr_total_bytes".to_string(),
         ShellResultChannel::ShellChanStderrRetainedBytes => "stderr_retained_bytes".to_string(),
+        ShellResultChannel::ShellChanOverran => "overran".to_string(),
+        ShellResultChannel::ShellChanWallDeadlineSeconds => "wall_deadline_seconds".to_string(),
     }
 }
 
@@ -2829,15 +2844,23 @@ pub fn shell_channel_is_capture_accounting(c: ShellResultChannel) -> bool {
         ShellResultChannel::ShellChanStderrTruncated => true,
         ShellResultChannel::ShellChanStderrTotalBytes => true,
         ShellResultChannel::ShellChanStderrRetainedBytes => true,
+        ShellResultChannel::ShellChanOverran => false,
+        ShellResultChannel::ShellChanWallDeadlineSeconds => false,
         _ => false,
     }
 }
 
 pub fn shell_channel_realized_by_target(c: ShellResultChannel, target: RenderTarget) -> bool {
-    if shell_channel_is_capture_accounting(c) {
+    if shell_channel_is_capture_accounting(c.clone()) {
         target_is_rust(target.clone())
     } else {
-        target_renders_shell_transport(target.clone())
+        if ((c.clone() == ShellResultChannel::ShellChanOverran)
+            || (c.clone() == ShellResultChannel::ShellChanWallDeadlineSeconds))
+        {
+            false
+        } else {
+            target_renders_shell_transport(target.clone())
+        }
     }
 }
 
@@ -2857,8 +2880,8 @@ pub fn target_renders_shell_transport(target: RenderTarget) -> bool {
 
 pub fn shell_emission_refusal_fact(refusal: Rc<ShellEmissionRefusal>) -> String {
     match (*refusal.clone()).clone() {
-    ShellEmissionRefusal::ShellOutputKeyNotModeled { key: k, .. } => v1_rt::concat(v1_rt::concat("shell transport output key '".to_string(), k.clone()), "' has no modeled channel -- the modeled channels are stdout, stderr, exit_success, success, exists, exit_code, stdout_lines, stderr_truncated, stderr_total_bytes and stderr_retained_bytes".to_string()),
-    ShellEmissionRefusal::ShellChannelNotRealizedByTarget { key: k, target_name: tn, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("shell output channel '".to_string(), k.clone()), "' is a modeled channel that target ".to_string()), tn.clone()), " cannot realize -- the emitted realization implements no stderr capture policy, so answering it would assert that the declared policy ran".to_string()),
+    ShellEmissionRefusal::ShellOutputKeyNotModeled { key: k, .. } => v1_rt::concat(v1_rt::concat("shell transport output key '".to_string(), k.clone()), "' has no modeled channel -- the modeled channels are stdout, stderr, exit_success, success, exists, exit_code, stdout_lines, stderr_truncated, stderr_total_bytes, stderr_retained_bytes, overran and wall_deadline_seconds".to_string()),
+    ShellEmissionRefusal::ShellChannelNotRealizedByTarget { key: k, target_name: tn, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("shell output channel '".to_string(), k.clone()), "' is a modeled channel that target ".to_string()), tn.clone()), " cannot realize -- the compiled path implements no wall-deadline kill and no bounded-capture policy, so answering this channel would assert that an unenforced bound was honoured".to_string()),
     ShellEmissionRefusal::ShellCapturePolicyInputAbsent { key: k, .. } => v1_rt::concat(v1_rt::concat("shell output channel '".to_string(), k.clone()), "' is a capture-accounting channel and this operation does not declare a required scalar stderr_capture: WitnessStderrCapturePolicy -- answering it would apply a policy nobody declared".to_string()),
 }
 }
@@ -5614,10 +5637,11 @@ pub fn child_from_key(
             .clone())
         .clone()
         {
-            ExprData::ExprLiteral { ref value, .. }
-                if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) =>
-            {
-                let LiteralValue::LitStr { value: s, .. } = value.as_ref() else {
+            ExprData::ExprLiteral {
+                value: ref __rc_value,
+                ..
+            } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                let LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else {
                     unreachable!()
                 };
                 Some(s.clone())
@@ -5723,10 +5747,11 @@ pub fn file_transport_declared_verb(
 ) -> Option<String> {
     match crate::v1_std_core::transport_verb(t, source_indices) {
         Some(v) => match (*v.expr_data.clone()).clone() {
-            ExprData::ExprLiteral { ref value, .. }
-                if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) =>
-            {
-                let LiteralValue::LitStr { value: s, .. } = value.as_ref() else {
+            ExprData::ExprLiteral {
+                value: ref __rc_value,
+                ..
+            } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                let LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else {
                     unreachable!()
                 };
                 Some(s.clone())
@@ -5871,10 +5896,11 @@ pub fn file_transport_path_is_renderable(
 ) -> bool {
     match crate::v1_std_core::transport_base_path(t, source_indices) {
         Some(p) => match (*p.expr_data.clone()).clone() {
-            ExprData::ExprLiteral { ref value, .. }
-                if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) =>
-            {
-                let LiteralValue::LitStr { value: _, .. } = value.as_ref() else {
+            ExprData::ExprLiteral {
+                value: ref __rc_value,
+                ..
+            } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                let LiteralValue::LitStr { value: _, .. } = __rc_value.as_ref() else {
                     unreachable!()
                 };
                 true
@@ -6586,10 +6612,11 @@ pub fn extract_string_interp_parts(expr: Rc<Node>) -> Rc<Vec<Rc<StringPart>>> {
         let mut __result = Vec::new();
         for child in expr.children.clone().iter().cloned() {
             __result.push(match (*child.expr_data.clone()).clone() {
-                ExprData::ExprLiteral { ref value, .. }
-                    if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) =>
-                {
-                    let LiteralValue::LitStr { value: text, .. } = value.as_ref() else {
+                ExprData::ExprLiteral {
+                    value: ref __rc_value,
+                    ..
+                } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                    let LiteralValue::LitStr { value: text, .. } = __rc_value.as_ref() else {
                         unreachable!()
                     };
                     Rc::new(StringPart::Text {
@@ -9417,6 +9444,10 @@ pub struct ShellChanStderrTruncated;
 pub struct ShellChanStderrTotalBytes;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ShellChanStderrRetainedBytes;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ShellChanOverran;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ShellChanWallDeadlineSeconds;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ExprCatLeaf;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

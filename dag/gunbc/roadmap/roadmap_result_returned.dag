@@ -19,6 +19,7 @@ import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress, workfl
 import gunbc.roadmap.roadmap_event_log {
   RoadmapEvent, RoadmapEventEnvelope, RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated,
   Claimed, Released, Progress, Blocked, HandedBack, ReceiptReferenced, CommentCreated, CommentEdited, CommentDeleted,
+  AcceptanceRecordedEvent, AcceptanceRevokedEvent,
   ResultReturned, AttemptResultOutcome, ResultPublished, ResultVerificationFailed, ResultHandedBack,
   attempt_result_outcome_word, attempt_result_outcome_text, event_principal_label,
   roadmap_results_for_attempt, roadmap_history_unordered_reason,
@@ -29,6 +30,7 @@ import gunbc.roadmap.roadmap_event_carrier {
   RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_bound_result_append,
   roadmap_events_read_all, roadmap_events_read,
   RoadmapAllEventsRead, AllEventsRead, AllEventsReadRefused, RoadmapEventsRead, EventsRead, EventsReadRefused,
+  CarrierReadAttached,
   RoadmapResultAppend, ResultAppended, ResultAppendAlreadyPresent, ResultAppendRefused,
   CarrierClosed, CarrierSnapshotClose, SnapshotNotOpened, carrier_report_with_snapshot_close,
 }
@@ -127,10 +129,15 @@ fn result_claim_join(node_envelopes: List<RoadmapEventEnvelope>, claim: RoadmapE
         HandedBack { reason: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
         Retired { reason: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim: the node is retired"], "") }
         ReceiptReferenced { obligation: _, address: _, verdict: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
+        RedTreeRecorded { observation: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
         CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
         CommentEdited { comment: _, body: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
         CommentDeleted { comment: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
         ResultReturned { attempt: _, claim: _, outcome: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim"], "") }
+        // Said as itself rather than folded into the generic sentence: an acceptance is the record that CLOSED
+        // a node, so a binding that points at one is a mistake worth reading clearly, not a shrug.
+        AcceptanceRecordedEvent { receipt: _, evidence: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim: it is an acceptance record"], "") }
+        AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => ResultRequestUnjoinable { reason: join(["the attempt is bound to event ", claim as String, ", which is not a claim: it is an acceptance revocation"], "") }
       }
   }
 }
@@ -153,12 +160,15 @@ fn result_attempt_answer(envelopes: List<RoadmapEventEnvelope>, binding: Roadmap
     (e.event.node as String) == (binding.node as String) && (match e.event.kind {
       ResultReturned { attempt: _, claim, outcome: _ } => (claim as String) == (binding.claim as String)
       Claimed { assignee: _, return_to: _ } => false
+      AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
+      AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
       Released => false
       Progress { note: _ } => false
       Blocked { reason: _ } => false
       HandedBack { reason: _ } => false
       Retired { reason: _ } => false
       ReceiptReferenced { obligation: _, address: _, verdict: _ } => false
+      RedTreeRecorded { observation: _ } => false
       CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => false
       CommentEdited { comment: _, body: _ } => false
       CommentDeleted { comment: _ } => false
@@ -324,7 +334,7 @@ fn result_return_attempts_for_instance(instance: HostDashboardInstance, recorded
     DashboardObserveOnly =>
       ResultReturnPassRun { pass: ResultReturnPassWithheld { reason: join(["dashboard instance ", instance.instance_id as String, " is observe-only, so no result was appended"], "") }, closes: [] }
     DashboardActuating => {
-      let log = roadmap_events_read_all(layout: roadmap_event_carrier_layout_for_instance(instance: instance))
+      let log = roadmap_events_read_all(read: CarrierReadAttached { attached: roadmap_event_carrier_layout_for_instance(instance: instance) })
       match log.result {
         AllEventsReadRefused { step, reason } => ResultReturnPassRun { pass: ResultReturnPassRefused { step: join(["events/", step], ""), reason: reason }, closes: [log.close] }
         AllEventsRead { envelopes } =>
@@ -425,9 +435,12 @@ fn result_returned_observation_of_envelope(env: RoadmapEventEnvelope, node_envel
     HandedBack { reason: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
     Retired { reason: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
+    RedTreeRecorded { observation: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
     CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
     CommentEdited { comment: _, body: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
     CommentDeleted { comment: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
+    AcceptanceRecordedEvent { receipt: _, evidence: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
+    AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
   }
 }
 

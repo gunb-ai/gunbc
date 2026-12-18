@@ -1,6 +1,7 @@
 module gunbc.gitignore_emit
 
 import std.types { String, List, Bool }
+import std.filesystem { path_basename }
 import std.workspace_artifact {
   WorkspaceFootprint, WorkspaceArtifact, FootprintProvenance,
   footprint_display, ignore_reason_label
@@ -174,9 +175,14 @@ fn without_suffix(s: String, suffix: String) -> String {
   substring(s: s, start: 0, end: s.length() - suffix.length())
 }
 
-fn path_basename(path: String) -> String {
-  fold(split(s: path, delimiter: "/"), init: "", f: fn(_, seg) { seg })
-}
+// path_basename is std.filesystem's (root_generalization -- this was a byte-similar fold that differed
+// ONLY in not skipping empty segments, so "a/b/" returned "" here vs "b" in std). MIGRATED onto the
+// single spelling, with the explicit DECISION that trailing-slash now follows POSIX basename ("a/b/" ->
+// "b"). Only WITNESS-LITERAL callers drive the matcher and none passes a trailing slash, so the emitted
+// .gitignore bytes are unchanged (equal blob); but note the matcher's OWN result does change for a
+// trailing-slash input like "a/.DS_Store/" (now true) -- no current caller hits it. It also shared the
+// name `path_basename` while meaning something else -- a meaning fork (gunbc.design_argument::
+// single_authority); deleting it removes the fork.
 
 // A LEADING SLASH ON A DIRECTORY PATTERN BINDS IT TO THE ROOT. Without this arm the dir branch
 // below strips the slash and answers the unanchored question for every anchored pattern, so the
@@ -185,6 +191,34 @@ fn path_basename(path: String) -> String {
 // question, and the wrong one is the one a witness would read.
 fn anchored_dir_matches(dir: String, path: String) -> Bool {
   path == dir || starts_with(path, prefix: concat(dir, "/"))
+}
+
+// THE ONE PLACE the emitted file can carry a glob is the cargo target arm `/target-*/`, and the single
+// is-ignored predicate must answer it the way git does -- otherwise the model calls a directory tree
+// ignored while the predicate reports it stageable, two answers to one question, the defect
+// anchored_dir_matches above exists to stop, one level up.
+//
+// SUPPORTED FORM, stated plainly: a single TRAILING `*` on a root-anchored segment (`<prefix>*/`). The
+// leading `/` binds to the root, so only the FIRST path segment is tested -- a nested
+// `sub/target-private/x` is not ignored, which is what keeps the anchor real -- and every path under a
+// top-level segment beginning with `prefix` is. The dash in the prefix is what leaves a sibling that
+// merely begins with the word (`targets/`, `targetish/`) trackable; a looser `/target*/` would have
+// swallowed them, the over-general prohibition DESIGN's epistemic_humility declines (see the arm's
+// rationale in gunbc.repo_workspace).
+//
+// NOT CLAIMED -- so the prose says exactly what the matcher does: a `*` anywhere else in a segment is
+// matched LITERALLY here, not as a wildcard (git's `*` is broader). No emitted arm spells one, so
+// generalising the matcher would add a branch no witness can drive, and code that cannot go red carries
+// no information -- so it is deliberately absent. And, exactly like the exact-name sibling above, the
+// predicate answers on the path STRING with no stat: it cannot tell a directory from a same-named
+// top-level file the way git's trailing `/` can. No emitted arm's prefix names a tracked top-level file,
+// so nothing is mis-reported in practice -- but that capability is not asserted here.
+fn anchored_dir_glob_matches(dir: String, path: String) -> Bool {
+  let prefix = without_suffix(s: dir, suffix: "*")
+  let head = fold(split(s: path, delimiter: "/"), init: "", f: fn(acc, seg) {
+    if acc == "" { seg } else { acc }
+  })
+  prefix.length() > 0 && starts_with(head, prefix: prefix)
 }
 
 fn dir_pattern_matches(dir: String, path: String) -> Bool {
@@ -202,7 +236,12 @@ fn strip_slashes(p: String) -> String {
 fn pattern_matches(pattern: String, path: String) -> Bool {
   if ends_with(s: pattern, suffix: "/") {
     if starts_with(pattern, prefix: "/") {
-      anchored_dir_matches(dir: strip_slashes(p: pattern), path: path)
+      let dir = strip_slashes(p: pattern)
+      if ends_with(s: dir, suffix: "*") {
+        anchored_dir_glob_matches(dir: dir, path: path)
+      } else {
+        anchored_dir_matches(dir: dir, path: path)
+      }
     } else {
       dir_pattern_matches(dir: strip_slashes(p: pattern), path: path)
     }

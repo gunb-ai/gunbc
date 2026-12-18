@@ -71,20 +71,19 @@ import gunbc.generated_artifact {
   InstrumentDispatchYamlArtifact,
   HealWorkflowYamlArtifact,
   HealPublisherWorkflowYamlArtifact,
-  DriftWatchWorkflowYamlArtifact,
   BranchRunGrantBrokerWorkflowYamlArtifact,
+  HostedRunnerShadowGateYamlArtifact,
 }
 import gunbc.generated_artifact_registry { committed_generated_artifacts }
 import gunbc.witness.compiler_gate_workflow { compiler_gate_workflow }
 import gunbc.heal_workflow { heal_workflow_of }
 import gunbc.heal_publisher_workflow { heal_publisher_census_workflow }
-import gunbc.drift_watch_workflow { drift_watch_workflow_of }
 import gunbc.instruments.instrument_dispatch_workflow { instrument_dispatch_workflow_triggers }
 import gunbc.runner.runner_microvm_shakedown_workflow { microvm_shakedown_workflow_triggers }
 import gunbc.fleet.branch_run_grant_broker_workflow { branch_run_grant_broker_workflow }
 import gunbc.ci.ci_fleet { gunbc_ci_fleet_offer }
 import gunbc.ci.repository_ci_profile {
-  gunbc_heal_job, gunbc_drift_watch_job, gunbc_repository_ci_profile
+  gunbc_heal_job, gunbc_repository_ci_profile
 }
 import gunbc.runner.runner_spec_from_offer { runner_spec_from_offer }
 
@@ -145,7 +144,7 @@ type FleetWorkflowCensusOmission {
 
 // WitnessFloorYamlArtifact is the artifact witnesses.yml is generated from, and
 // gunbc.witness.compiler_gate_workflow is the authority that emits its body
-// (gunbc.tier_o_artifact_emit tier_o_unadorned_body) — the v2-bootstrap required job, 90 minutes.
+// (gunbc.tier_o_artifact_emit tier_o_unadorned_body) — the v2-bootstrap required job, 60 minutes.
 // gunbc.witness.witness_floor_workflow's lanes are the withdrawn v1 floor (gunbc.rung_drop) and emit
 // no committed workflow, so it is not in the emitted population.
 // THE EMITTED POPULATION, READ FROM THE PROFILE. The heal, publisher and drift workflows are obtained by
@@ -173,16 +172,7 @@ fn fleet_workflow_census_rows() -> List<FleetWorkflowCensusRow> {
             ]
             Absent => []
           },
-          match gunbc_drift_watch_job() {
-            Present { value: row } =>
-              match row.cron {
-                Present { value: cron } => [
-                  FleetWorkflowCensusRow { artifact: DriftWatchWorkflowYamlArtifact, workflow: drift_watch_workflow_of(row: row, cron: cron) }
-                ]
-                Absent => []
-              }
-            Absent => []
-          }
+          []
         )
       )
     ),
@@ -203,6 +193,10 @@ fn fleet_workflow_census_omissions() -> List<FleetWorkflowCensusOmission> {
     FleetWorkflowCensusOmission {
       artifact: MicrovmShakedownYamlArtifact,
       reason: "the Workflow value is a function of the dispatch input (microvm_shakedown_workflow(script), gunbc.runner.runner_microvm_shakedown_workflow); its trigger set is the module constant microvm_shakedown_workflow_triggers (input independence by construction), which carries only WorkflowDispatch — fleet_workflow_omissions_are_discharged proves the constant is autonomous-free, so the autonomous predicate excludes it regardless; its 10-minute job timeout is under the bound either way.",
+    },
+    FleetWorkflowCensusOmission {
+      artifact: HostedRunnerShadowGateYamlArtifact,
+      reason: "the shadow gate runs on a GitHub-hosted runner (HostedRunner { label: Ubuntu2404 }), not on the fleet pool; it is a non-required shadow job admitted by the operator ruling of 2026-11-19 and dissolves at cutover. It is not censused against the fleet job timeout bound because it never occupies a fleet runner slot.",
     },
   ]
 }
@@ -279,7 +273,7 @@ fn fleet_targeted_declared_timeout_minutes() -> Int {
 }
 
 // THE DERIVED WAIT BOUND (operator ruling, 2026-10-23): the longest declared job of the population,
-// plus ONE poll interval — '90 min today, plus the poll interval'. The poll-interval term is the
+// plus ONE poll interval — '60 min today, plus the poll interval'. The poll-interval term is the
 // policy's own field, read twice rather than re-stated: the wait is quantized to ticks, so the last
 // tick can be sampled up to a full interval before the bound expires (the existing
 // bracket_drain_terminates_within_bound control's name is exactly this slack). Zero-population

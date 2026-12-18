@@ -13,8 +13,8 @@ import extdeps.storage.types { PcieLink, PcieGeneration, Gen4 }
 import extdeps.vendor.nvidia { nvidia }
 import std.measure { ByteSize, byte_size, hardware_thread_count, bandwidth, hertz, watt, gibibyte, gibibyte_to_byte_size, giga_tensor_operations_per_second }
 
-import extdeps.external_authority { ExternalAuthority, FactCitation, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
-import std.decl_ref { decl_field_ref }
+import extdeps.external_authority { ExternalAuthority, FactCitation, CitedFigureStanding, CitedToAuthority, TranscribedUncited, ExternalModelScope, ExternalSubjectRef }
+import std.decl_ref { decl_field_ref, DeclarationRef, WholeDeclaration }
 import extdeps.uri { Uri, Https }
 import std.types { List, NonEmptyStr }
 
@@ -23,6 +23,18 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
     scheme: Https
     locator: "www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5090/"
   }
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.gpu.nvidia",
+      decl_name: "rtx_pro_pcie5_x16_endpoint",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
 }
 
 data rtx_5090_interconnect: PcieLink = PcieLink { generation: Gen5, lane_count: 16 }
@@ -161,6 +173,17 @@ data rtx_pro_6000_max_q_cuda_core_standing: CitedFigureStanding = TranscribedUnc
 data rtx_pro_6000_server_cuda_core_standing: CitedFigureStanding = CitedToAuthority {
   authority: rtx_pro_6000_server_authority
 }
+
+// EVERY STANDING THIS MODULE DECLARES. HAND-MAINTAINED: add a standing here when you declare one, and join
+// this list into gunbc.fleet.gpu_declared_figures_standing::declared_gpu_standing_rows -- see that function's
+// comment for the two hand-maintained levels and the trigger. The Max-Q CUDA-core standing sat
+// declared-but-unread here precisely because the consumer carried a hand list that had never been updated for
+// it; keeping this list and the consumer's binding current is what holds that failure closed.
+data nvidia_declared_figure_standings: List<CitedFigureStanding> = [
+  rtx_pro_6000_workstation_cuda_core_standing,
+  rtx_pro_6000_max_q_cuda_core_standing,
+  rtx_pro_6000_server_cuda_core_standing,
+]
 
 data nvidia_rtx_pro_6000_workstation_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
   vendor: nvidia,

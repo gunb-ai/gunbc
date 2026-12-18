@@ -1590,6 +1590,7 @@ fn multi_entry_index_shell_body(
         pool_bare_census: RefCell::new(None),
         entry_closure_sources: RefCell::new(HashMap::new()),
         both_closure_edges: RefCell::new(None),
+        generator_edges: RefCell::new(None),
         scratch_underlay: RefCell::new(None),
         underlay_identity: RefCell::new(None),
         closure_name_censuses: RefCell::new(HashMap::new()),
@@ -2053,7 +2054,6 @@ pub(crate) fn resolve_entry_with_parse_cache_inner(
     ResolveFailure,
 > {
     resolve_stage_slot_reset();
-    set_phase(FloorPhase::Resolve, entry_file);
     let (sources, load_nanos) =
         nanos_net_of_pool_parse(|| load_sources_for_entry_with_pool(index, entry_file));
     let sources = sources?;
@@ -2163,7 +2163,6 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
     ),
     ResolveFailure,
 > {
-    let entry_file = phase_label;
     index
         .module_graph_facts
         .selection
@@ -2270,7 +2269,6 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
     }
     resolve_stage_slot_add(|s| s.normalize += normalize_started.elapsed().as_nanos());
 
-    set_phase(FloorPhase::Typecheck, entry_file);
     let reconcile_attributed_before = resolve_stage_slot_snapshot().reconcile_attributed_total();
     let reconcile_started = std::time::Instant::now();
     let (typed, provider_demands) =

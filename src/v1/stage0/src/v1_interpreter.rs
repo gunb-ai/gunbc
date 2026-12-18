@@ -53,6 +53,12 @@ use crate::std_syntax::BinOp;
 use crate::std_syntax::LiteralValue;
 use crate::v1_compiler_emit::{extract_string_interp_parts, has_mock_prefix};
 use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
+// PR-2 of the emitted-REST-leak closure: the four declared-side RestBodyUndecodable cause renderers
+// below read their fixed wording from the single authority `v1.compiler.rest_cause_text`
+// (src/v1/05_rest_cause_text.dag), whose generated mirror this module is. Before this the renderers
+// held their OWN Rust-literal copies of those phrases -- the fork the rung-drop receipt tracked; the
+// enum-to-cause SELECTION (which field may be shown) stays Rust here, per that module's header.
+use crate::v1_compiler_rest_cause_text as rest_cause_text;
 use crate::v1_rt;
 use crate::v1_rt::RcStr;
 use crate::v1_rt::{
@@ -69,10 +75,10 @@ use crate::v1_std_core::{
     lambda_param_names_at, let_binding_name_at, let_body, let_value, match_arm_nodes,
     match_scrutinee, method_arg_nodes, method_receiver, param_node_default_value,
     param_node_name_at, param_node_type_expr, qualified_last_segment, record_lit_type_name_at,
-    return_value, slice_base, slice_end, slice_start, transport_stdin, type_name_compatible,
-    unaryop_operand, CallSemantics, Cardinality, Connective, ErrorNode, ExprData, FieldAccessStyle,
-    FieldSummary, FieldValueShape, InferredNode, MatchPattern, MethodSemantics, NewlineIndex, Node,
-    SourceSpan, StringPart, UnaryOpKind, VarBindingKind,
+    return_value, slice_base, slice_end, slice_start, transport_stdin, transport_wall_deadline,
+    type_name_compatible, unaryop_operand, CallSemantics, Cardinality, Connective, ErrorNode,
+    ExprData, FieldAccessStyle, FieldSummary, FieldValueShape, InferredNode, MatchPattern,
+    MethodSemantics, NewlineIndex, Node, SourceSpan, StringPart, UnaryOpKind, VarBindingKind,
 };
 
 #[path = "bounded_shell_host_drain.rs"]
@@ -785,6 +791,20 @@ pub(crate) fn list_value(items: impl Into<RrbVector<Value>>) -> Value {
 
 pub fn str_value(s: impl AsRef<str>) -> Value {
     Value::Str(RcStr::new(Rc::from(s.as_ref())))
+}
+
+/// Does this execution's loaded index carry a callable by this exact name? The runtime-key
+/// readers (the host side of the 04_infer `runtime_key_readers` registry instances) ask before
+/// their first consult, so a key the demanded grain failed to realize surfaces as a startup
+/// refusal that NAMES every missing key -- not an opaque mid-sequence miss (the srv1 crash-loop).
+pub fn function_exists(ctx: &InterpContext, name: &str) -> bool {
+    ctx.lookup_fn(name).is_some()
+}
+
+/// Qualified-identity form of [`function_exists`], for argv-carried keys: the ingress host calls
+/// the handler by the `module.decl` text its `DeclarationRef` composes.
+pub fn qualified_function_exists(ctx: &InterpContext, qualified: &str) -> bool {
+    ctx.lookup_fn_node(qualified).is_some()
 }
 
 /// Project an observed child-process status onto `std.process_termination` `ProcessTermination`.
@@ -6882,6 +6902,9 @@ pub struct PreparedScopeIndexes {
     pub item_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     fn_nodes: HashMap<String, Rc<Node>>,
+    // Target selection belongs to scope preparation, once per declaration, not to each call.
+    // Alias slots share the node and therefore share this decision; no per-call roster rebuild.
+    fn_call_targets: HashMap<usize, Rc<crate::v1_std_core::CallTargetIdentity>>,
     // Alias lookup uses the first authored declaration in graph order, independently of
     // function precedence. Derived from the same module fragments and shared with the scope;
     // a fresh evaluation frame must not re-read the corpus to resolve its first cast.
@@ -6924,9 +6947,8 @@ impl PreparedScopeIndexes {
     ///
     /// A bare reference resolves first through the site file's OWN module's qualified
     /// declaration, then through the module that file explicitly imported the name FROM — and
-    /// both only for a name the shared slot cannot represent unambiguously, which is the
-    /// condition that makes the tiers worth consulting at all. `None` means no tier answered and
-    /// the reference reaches the shared bare slot below.
+    /// also when the spelling is unique in the closure: presence in the shared slot is not an
+    /// explicit binding. `None` leaves the legacy ambient tier available to the caller.
     ///
     /// `InterpContext::lookup_fn_from` IS this method plus that slot, and the bare-name
     /// ambiguity census asks this same method whether a reference falls through to it. They
@@ -6940,10 +6962,10 @@ impl PreparedScopeIndexes {
     /// A wildcard import binds no names and contributes nothing here, which is the residue the
     /// census exists to find.
     fn site_resolved_fn(&self, site_file: &str, name: &str) -> Option<&Rc<Node>> {
-        if name.contains('.')
-            || site_file.is_empty()
-            || !self.ambiguous_bare_function_names.contains(name)
-        {
+        if name.contains('.') {
+            return self.fn_nodes.get(name);
+        }
+        if site_file.is_empty() {
             return None;
         }
         if let Some(module_path) = self.file_module_paths.get(site_file) {
@@ -7540,6 +7562,21 @@ impl InterpContext {
             .into_iter()
             .filter_map(|(name, count)| (count > 1).then_some(name))
             .collect();
+        let mut fn_call_targets = HashMap::new();
+        for node in fn_nodes.values() {
+            if let Some(owner) = file_module_paths.get(node.span.file.as_str()) {
+                fn_call_targets
+                    .entry(Rc::as_ptr(node) as usize)
+                    .or_insert_with(|| {
+                        crate::v1_compiler_infer_lookup::resolved_declaration_call_target(Rc::new(
+                            crate::v1_std_core::DeclaredCallableIdentity {
+                                owner_module_path: owner.clone(),
+                                decl_name: node.name.clone(),
+                            },
+                        ))
+                    });
+            }
+        }
         // The graph registry is keyed on declaration identity (owner module path plus declared
         // name). The interpreter resolves BARE names -- that is what a bare call or data reference
         // in source is -- so it takes a leaf-keyed projection rather than the identity map. The
@@ -7559,6 +7596,7 @@ impl InterpContext {
             item_registry: bare_item_registry,
             source_indices,
             fn_nodes,
+            fn_call_targets,
             type_items,
             ambiguous_bare_function_names,
             variant_arm_owners,
@@ -7888,7 +7926,7 @@ impl InterpContext {
             .site_resolved_variant_arm_module(site_file, name)
     }
 
-    /// [`lookup_fn`], but a BARE name claimed by more than one module resolves through the
+    /// [`lookup_fn`], but a BARE name resolves through the
     /// referring file's own declarations, then its explicit imports, before the shared bare slot
     /// — the `local`-then-declared-source order the type layer applies in `lookup_resolved_sig`.
     /// The two layers DISAGREEING made this class silent: typecheck bound per module, execution
@@ -7900,9 +7938,8 @@ impl InterpContext {
     /// the `import-namespace-program` plan document carrying `v2-corpus-self-host`'s entire body,
     /// both plan carriers declaring `section_1` .. `section_9` and `status_block`.
     ///
-    /// THE TIER IS GATED ON `ambiguous_bare_function_names`: every name exactly one module
-    /// declares resolves byte-for-byte as before; only the colliding population moves, toward
-    /// the module that authored the reference.
+    /// The explicit tier also answers unique spellings, so the evaluator can distinguish an
+    /// authored binding from a name that merely occurs in the closure before ambient dispatch.
     ///
     /// WHY THE IMPORT TIER IS NOT OPTIONAL (established by a floor red, not reasoning):
     /// `test.claim.ilm4926_designation_witness` imports `extdeps_external_authority_anchor`
@@ -7939,7 +7976,6 @@ impl InterpContext {
     pub fn lookup_fn_node(&self, qualified_name: &str) -> Option<Rc<Node>> {
         self.indexes.fn_nodes.get(qualified_name).cloned()
     }
-
     pub fn resolved_graph(&self) -> ResolvedGraph {
         ResolvedGraph {
             modules: self.modules.clone(),
@@ -8469,6 +8505,9 @@ fn call_function_inner(
     env: &Rc<Env>,
 ) -> InterpResult<Value> {
     if let Some(result) = try_v2_std_collection_map_primitive_grounding(ctx, fn_node, args) {
+        return result;
+    }
+    if let Some(result) = try_resolved_declaration_realization(ctx, fn_node, args, env) {
         return result;
     }
 
@@ -11204,6 +11243,7 @@ fn shell_result_of_observation(
                 exit_code,
                 stdout: stream(text("stdout")?),
                 stderr: stream(text("stderr")?),
+                leg_exec: ShellLegExec::Completed,
             }))
         }
         "ShellProcessSpawnRefused" => Ok(Err(InterpError::ShellSpawnRefused {
@@ -11222,9 +11262,10 @@ fn try_witness_evaluation_dispatch(
     env: &Rc<Env>,
 ) -> Option<InterpResult<Value>> {
     let is_authority = ctx
-        .item_registry
-        .get(&fn_node.name)
-        .is_some_and(|info| info.module_name == WITNESS_EVALUATION_MODULE);
+        .indexes
+        .file_module_paths
+        .get(fn_node.span.file.as_str())
+        .is_some_and(|owner| owner == WITNESS_EVALUATION_MODULE);
     if !is_authority {
         return None;
     }
@@ -11793,12 +11834,16 @@ macro_rules! v1_bridge_family_arms {
             }
             // std.host_text chars (operator ruling H4): a HostRealizedSeam reached by DECLARATION, the
             // module literal below, never by the bare spelling -- `is_v4_bridge_family` admits the arm
-            // only when the item registry says the called `chars` IS std.host_text's. Unicode scalar
+            // only when the selected declaration's source owner IS std.host_text. Unicode scalar
             // values in source order: a Rust `char` is exactly one scalar value.
             family STD_HOST_TEXT_BRIDGE_FNS "std.host_text"
                 lookup_eval_call_bridge_std_host_text eval_call_bridge__std_host_text_arm {
                 arm "v4_bridge.host_text_chars" { "chars" } =>
                     eval_host_text_chars(&$args),
+                arm "v4_bridge.host_text_text_of_chars" { "text_of_chars" } =>
+                    eval_host_text_text_of_chars(&$args),
+                arm "v4_bridge.host_text_char_at" { "char_at" } =>
+                    eval_host_text_char_at(&$args, $ctx),
             }
             // std.machine_word machine_word_native_operate: a HostRealizedSeam reached by DECLARATION
             // (same admission as std.host_text above). The operator rows are v1_rt's, the same table the
@@ -11835,13 +11880,13 @@ macro_rules! v1_bridge_dispatch {
          $(arm $id:tt { $lit:literal } => $body:expr ,)*
      })*) => {
         $(
-            if is_v4_bridge_family($c, &$f, $cname, $module) {
-                return match $crate::v1_interpreter_dispatch_generated::$lookup_fn(&$f) {
+            if is_v4_bridge_family($c, $n, $cname, $module) {
+                return Some(match $crate::v1_interpreter_dispatch_generated::$lookup_fn(&$f) {
                     Some(arm) => match arm {
                         $( $arm_macro!($id) => $body , )*
                     },
                     None => unreachable!("bridge fn set mismatch: {}", $module),
-                };
+                });
             }
         )*
     };
@@ -11853,6 +11898,42 @@ fn eval_host_text_chars(args: &[(Option<String>, Value)]) -> InterpResult<Value>
     let text = expect_str_free_monoid(args.first().map(|(_, v)| v), "chars")?;
     let items: Vec<Value> = text.chars().map(|c| Value::Int(c as i64)).collect();
     Ok(list_value(items))
+}
+
+fn eval_host_text_text_of_chars(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
+    let scalars = args
+        .first()
+        .and_then(|(_, value)| free_monoid_items(value))
+        .ok_or_else(|| InterpError::TypeError {
+            msg: "text_of_chars expects Unicode scalars".into(),
+        })?;
+    let mut text = String::new();
+    for value in scalars.iter() {
+        let scalar = match value {
+            Value::Int(cp) => u32::try_from(*cp).ok().and_then(char::from_u32),
+            _ => None,
+        }
+        .ok_or_else(|| InterpError::TypeError {
+            msg: "text_of_chars: invalid Unicode scalar representation".into(),
+        })?;
+        text.push(scalar);
+    }
+    Ok(str_value(text))
+}
+
+fn eval_host_text_char_at(
+    args: &[(Option<String>, Value)],
+    ctx: &InterpContext,
+) -> InterpResult<Value> {
+    let text = expect_str_free_monoid(args.first().map(|(_, value)| value), "char_at")?;
+    let position = expect_int(args.get(1).map(|(_, value)| value), "char_at position")?;
+    match usize::try_from(position)
+        .ok()
+        .and_then(|position| text.chars().nth(position))
+    {
+        Some(scalar) => Ok(optional_present(str_value(scalar.to_string()), ctx)),
+        None => Ok(optional_absent(ctx)),
+    }
 }
 
 /// std.machine_word machine_word_native_operate: one operator row applied to residues; an operand or
@@ -11875,13 +11956,14 @@ fn eval_machine_word_native_operate(args: &[(Option<String>, Value)]) -> InterpR
 
 /// One guard for every bridge family.
 /// predicates that differed only in their name list and module string.
-fn is_v4_bridge_family(ctx: &InterpContext, func_name: &str, names: &[&str], module: &str) -> bool {
-    if !names.contains(&func_name) {
+fn is_v4_bridge_family(ctx: &InterpContext, node: &Rc<Node>, names: &[&str], module: &str) -> bool {
+    if !names.contains(&node.name.as_str()) {
         return false;
     }
-    ctx.item_registry
-        .get(func_name)
-        .is_some_and(|info| info.module_name == module)
+    ctx.indexes
+        .file_module_paths
+        .get(node.span.file.as_str())
+        .is_some_and(|owner| owner == module)
 }
 
 /// Handler bodies for v2.std.collection map grounding. Roster authority is
@@ -11946,9 +12028,10 @@ fn is_v2_std_collection_map_grounded_fn(ctx: &InterpContext, fn_node: &Rc<Node>)
     if !STD_COLLECTION_MAP_GROUNDED_FNS.contains(&fn_node.name.as_str()) {
         return false;
     }
-    ctx.item_registry
-        .get(&fn_node.name)
-        .is_some_and(|info| info.module_name == V2_STD_COLLECTION_MODULE)
+    ctx.indexes
+        .file_module_paths
+        .get(fn_node.span.file.as_str())
+        .is_some_and(|owner| owner == V2_STD_COLLECTION_MODULE)
 }
 
 /// THE `get` PRIMITIVE'S TOTAL PROJECTION (`v2.std.collection` `list_at_optional`). A native list is
@@ -12033,9 +12116,9 @@ macro_rules! v1_native_intercept_arms {
         $cb! {
             $fname, $args, $env, $ctx;
             arm "native_intercept.fold_list" { "fold_list" } =>
-                return eval_fold_list_native(&$args, $env, $ctx),
+                eval_fold_list_native(&$args, $env, $ctx),
             arm "native_intercept.fold_list_right" { "fold_list_right" } =>
-                return eval_fold_list_right_native(&$args, $env, $ctx),
+                eval_fold_list_right_native(&$args, $env, $ctx),
         }
     };
 }
@@ -12044,11 +12127,63 @@ macro_rules! v1_native_intercept_dispatch {
     ($f:ident, $a:ident, $e:ident, $c:ident; $(arm $id:tt { $lit:literal } => $body:expr ,)*) => {
         match $crate::v1_interpreter_dispatch_generated::lookup_eval_call_native_intercept(&$f) {
             Some(arm) => match arm {
-                $( eval_call_native_intercept_arm!($id) => $body , )*
+                $( eval_call_native_intercept_arm!($id) => return $body , )*
             },
             None => {}
         }
     };
+}
+
+macro_rules! v1_bound_native_intercept_dispatch {
+    ($f:ident, $a:ident, $e:ident, $c:ident; $(arm $id:tt { $lit:literal } => $body:expr ,)*) => {
+        match $crate::v1_interpreter_dispatch_generated::lookup_eval_call_native_intercept(&$f) {
+            Some(arm) => match arm {
+                $( eval_call_native_intercept_arm!($id) => return Some($body), )*
+            },
+            None => {}
+        }
+    };
+}
+
+// The node is already bound, including for a callable passed through a local variable.
+// Read its owner from the prepared source index; never rebind its name in item_registry.
+fn try_resolved_declaration_realization(
+    ctx: &InterpContext,
+    node: &Rc<Node>,
+    args: &[(Option<String>, Value)],
+    env: &Rc<Env>,
+) -> Option<InterpResult<Value>> {
+    let owner = ctx.indexes.file_module_paths.get(node.span.file.as_str())?;
+    let func_name = node.name.clone();
+    v1_bridge_family_arms!(v1_bridge_dispatch, func_name, args, node, ctx);
+    // These are realizations of the declared list folds, not names that may shadow another fn.
+    if owner == "std.algebra" {
+        v1_native_intercept_arms!(
+            v1_bound_native_intercept_dispatch,
+            func_name,
+            args,
+            env,
+            ctx
+        );
+    }
+    let target = ctx
+        .indexes
+        .fn_call_targets
+        .get(&(Rc::as_ptr(node) as usize))?;
+    match target.as_ref() {
+        crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall {
+            primitive_name,
+            projected_from,
+        } => match eval_builtin(primitive_name, args, ctx) {
+            Ok(Some(value)) => Some(Ok(value)),
+            Err(error) => Some(Err(error)),
+            Ok(None) if projected_from.is_some() => None,
+            Ok(None) => Some(Err(InterpError::TypeError {
+                msg: format!("no host realization for {owner}.{func_name} ({primitive_name})"),
+            })),
+        },
+        _ => None,
+    }
 }
 
 fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
@@ -12068,7 +12203,6 @@ fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
             fresh
         }
     };
-    record_call_frequency(&func_name);
 
     let arg_nodes = &node.children;
 
@@ -12108,9 +12242,12 @@ fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
         _ => None,
     };
 
-    if lexically_bound_fn.is_none() {
-        v1_bridge_family_arms!(v1_bridge_dispatch, func_name, args, node, ctx);
-
+    let declared_fn = lexically_bound_fn.or_else(|| {
+        ctx.indexes
+            .site_resolved_fn(node.span.file.as_str(), &func_name)
+            .cloned()
+    });
+    if declared_fn.is_none() {
         v1_native_intercept_arms!(v1_native_intercept_dispatch, func_name, args, env, ctx);
 
         if let Some(result) = eval_builtin(&func_name, &args, ctx)? {
@@ -12123,7 +12260,7 @@ fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     // `Value::Closure` AFTER `ctx.lookup_fn`) is deleted, not kept beside the gate: it was the
     // lower-rung duplicate of the same decision (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority) and where the shadowing defect
     // landed, since reaching it required the free-function table to answer first.
-    let fn_node = match lexically_bound_fn {
+    let fn_node = match declared_fn {
         Some(node) => node,
         None => match ctx.lookup_fn_from(&func_name, node.span.file.as_str()) {
             Some(node) => node.clone(),
@@ -16050,6 +16187,26 @@ pub(crate) struct ShellResult {
     pub(crate) exit_code: i32,
     pub(crate) stdout: bounded_shell_host_drain::CapturedStreamEvidence,
     pub(crate) stderr: bounded_shell_host_drain::CapturedStreamEvidence,
+    // The per-leg outcome at the MODEL boundary — a SUM, not the ambiguous `overran: bool` +
+    // `wall_deadline_seconds: Option` pair (which admitted 'overran with no deadline' and 'completed
+    // but carrying a deadline'). A leg COMPLETED (a real exit code) or OVERRAN the caller-passed
+    // total-wall deadline, which is carried here as a VALUE (the caller's own `Second`, echoed
+    // verbatim) so the located leg names the exact ceiling that tripped. Set ONLY by the sink's own
+    // per-leg wall kill (see wait_child_honoring_wall_deadline); an overrun is never an exit-124
+    // sentinel and never an InterpError. The outer whole-receipt budget (ctx.witness_wall_deadline)
+    // is a SEPARATE bound that still refuses with an error and never sets this.
+    pub(crate) leg_exec: ShellLegExec,
+}
+
+/// The per-leg exec outcome at the model boundary, replacing the `overran: bool` +
+/// `wall_deadline_seconds: Option<Value>` pair. Only the ssh.Session wire record (the service JSON)
+/// keeps that pair as its on-the-wire shape; it is decoded back into a sum at the ONE .dag site
+/// (`extdeps.ssh.session` `ssh_session_exec_outcome`), which refuses the two illegal combinations by
+/// name. Here the illegal combinations are unrepresentable: an overrun CANNOT omit the deadline.
+#[derive(Debug)]
+pub(crate) enum ShellLegExec {
+    Completed,
+    Overran { wall_deadline_seconds: Value },
 }
 
 /// Expand a `ProcessArgvExpansion` into argv words, one word per `CliArgument`.
@@ -17466,51 +17623,6 @@ fn occurrence_transport_value(
     }
 }
 
-fn xl1_primary_root_tap_value(
-    tap: crate::cli_run::Xl1PrimaryRootTap,
-    ctx: &InterpContext,
-) -> Value {
-    let variant = |name: &str, fields: Vec<(Symbol, Value)>| Value::Variant {
-        type_name: ctx.sym("Xl1PrimaryRootTap"),
-        variant_name: ctx.sym(name),
-        fields: Rc::new(sorted_fields(fields)),
-    };
-    match tap {
-        crate::cli_run::Xl1PrimaryRootTap::Refused { cause } => variant(
-            "Xl1PrimaryRootRefused",
-            vec![(ctx.sym("cause"), str_value(cause))],
-        ),
-        crate::cli_run::Xl1PrimaryRootTap::Observed {
-            primary_root,
-            repair_rows,
-            occurrence_transport,
-            binding_rows,
-        } => variant(
-            "Xl1PrimaryRootObserved",
-            vec![
-                (ctx.sym("primary_root"), str_value(primary_root)),
-                (
-                    ctx.sym("repair_rows"),
-                    reference_derived_candidate_rows_value(repair_rows.as_ref(), ctx),
-                ),
-                (
-                    ctx.sym("occurrence_transport"),
-                    occurrence_transport_value(occurrence_transport.as_ref(), ctx),
-                ),
-                (
-                    ctx.sym("binding_rows"),
-                    list_value(
-                        binding_rows
-                            .into_iter()
-                            .map(|row| reference_occurrence_binding_census_row_value(row, ctx))
-                            .collect::<Vec<_>>(),
-                    ),
-                ),
-            ],
-        ),
-    }
-}
-
 fn occurrence_category_value(
     category: &crate::std_occurrence_identity::OccurrenceCategory,
     ctx: &InterpContext,
@@ -17528,336 +17640,6 @@ fn occurrence_category_value(
             OccurrenceCategory::MethodOccurrence => "MethodOccurrence",
         }),
         fields: Rc::new(vec![]),
-    }
-}
-
-fn reference_occurrence_binding_census_row_value(
-    row: crate::cli_run::ReferenceOccurrenceBindingRow,
-    ctx: &InterpContext,
-) -> Value {
-    let source_value = |source: crate::cli_run::UnlistedImportBindingSource| Value::Variant {
-        type_name: ctx.sym("UnlistedImportBindingSource"),
-        variant_name: ctx.sym(match source {
-            crate::cli_run::UnlistedImportBindingSource::ListedImport => "ListedImport",
-            crate::cli_run::UnlistedImportBindingSource::PoolCoincidence => "PoolCoincidence",
-            crate::cli_run::UnlistedImportBindingSource::DefinerResolvable => "DefinerResolvable",
-            crate::cli_run::UnlistedImportBindingSource::AmbiguousLeaf => "AmbiguousLeaf",
-        }),
-        fields: Rc::new(vec![]),
-    };
-    let disposition = match row.disposition {
-        crate::cli_run::ReferenceOccurrenceBindingDisposition::Bound {
-            declaration_occurrence,
-            provider_module,
-            binding_source,
-        } => Value::Variant {
-            type_name: ctx.sym("ReferenceOccurrenceBindingDisposition"),
-            variant_name: ctx.sym("ReferenceOccurrenceBound"),
-            fields: Rc::new(sorted_fields(vec![
-                (
-                    ctx.sym("declaration_occurrence"),
-                    Value::Int(declaration_occurrence),
-                ),
-                (ctx.sym("provider_module"), str_value(provider_module)),
-                (ctx.sym("binding_source"), source_value(binding_source)),
-            ])),
-        },
-        crate::cli_run::ReferenceOccurrenceBindingDisposition::Unresolved => Value::Variant {
-            type_name: ctx.sym("ReferenceOccurrenceBindingDisposition"),
-            variant_name: ctx.sym("ReferenceOccurrenceUnresolved"),
-            fields: Rc::new(vec![]),
-        },
-        crate::cli_run::ReferenceOccurrenceBindingDisposition::Ambiguous { candidates } => {
-            Value::Variant {
-                type_name: ctx.sym("ReferenceOccurrenceBindingDisposition"),
-                variant_name: ctx.sym("ReferenceOccurrenceAmbiguous"),
-                fields: Rc::new(sorted_fields(vec![(
-                    ctx.sym("candidates"),
-                    list_value(candidates.into_iter().map(Value::Int).collect::<Vec<_>>()),
-                )])),
-            }
-        }
-        crate::cli_run::ReferenceOccurrenceBindingDisposition::Refused { cause } => {
-            Value::Variant {
-                type_name: ctx.sym("ReferenceOccurrenceBindingDisposition"),
-                variant_name: ctx.sym("ReferenceOccurrenceBindingRefused"),
-                fields: Rc::new(sorted_fields(vec![(ctx.sym("cause"), str_value(cause))])),
-            }
-        }
-    };
-    Value::Record {
-        type_name: ctx.sym("ReferenceOccurrenceBindingRow"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("occurrence"),
-                Value::Int(row.denominator.occurrence),
-            ),
-            (
-                ctx.sym("consumer_file"),
-                str_value(row.denominator.consumer_file),
-            ),
-            (
-                ctx.sym("consumer_module"),
-                str_value(row.denominator.consumer_module),
-            ),
-            (
-                ctx.sym("authored_name"),
-                str_value(row.denominator.authored_name),
-            ),
-            (
-                ctx.sym("category"),
-                occurrence_category_value(&row.denominator.category, ctx),
-            ),
-            (
-                ctx.sym("file_reference_ordinal"),
-                Value::Int(row.denominator.file_reference_ordinal),
-            ),
-            (
-                ctx.sym("span_start"),
-                Value::Int(row.denominator.span_start),
-            ),
-            (ctx.sym("disposition"), disposition),
-        ])),
-    }
-}
-
-fn resolved_call_edge_census_value(
-    census: crate::cli_run::ResolvedCallEdgeCensus,
-    ctx: &InterpContext,
-) -> Value {
-    match census {
-        crate::cli_run::ResolvedCallEdgeCensus::Refused { cause } => Value::Variant {
-            type_name: ctx.sym("ResolvedCallEdgeCensus"),
-            variant_name: ctx.sym("ResolvedCallEdgeCensusRefused"),
-            fields: Rc::new(sorted_fields(vec![(ctx.sym("cause"), str_value(cause))])),
-        },
-        crate::cli_run::ResolvedCallEdgeCensus::Observed { edges } => Value::Variant {
-            type_name: ctx.sym("ResolvedCallEdgeCensus"),
-            variant_name: ctx.sym("ResolvedCallEdgeCensusObserved"),
-            fields: Rc::new(sorted_fields(vec![(
-                ctx.sym("edges"),
-                list_value(
-                    edges
-                        .into_iter()
-                        .map(|edge| Value::Record {
-                            type_name: ctx.sym("ResolvedCallEdge"),
-                            fields: Rc::new(sorted_fields(vec![
-                                (ctx.sym("caller_module"), str_value(edge.caller_module)),
-                                (ctx.sym("caller_decl"), str_value(edge.caller_decl)),
-                                (ctx.sym("callee_module"), str_value(edge.callee_module)),
-                                (ctx.sym("callee_decl"), str_value(edge.callee_decl)),
-                            ])),
-                        })
-                        .collect::<Vec<_>>(),
-                ),
-            )])),
-        },
-    }
-}
-
-fn evaluation_store_address_production_coverage_value(
-    coverage: crate::cli_run::EvaluationStoreAddressProductionCoverage,
-    ctx: &InterpContext,
-) -> Value {
-    match coverage {
-        crate::cli_run::EvaluationStoreAddressProductionCoverage::Qualified {
-            exact_resolved_roots,
-            zero_candidate_roots,
-        } => Value::Variant {
-            type_name: ctx.sym("EvaluationStoreAddressProductionCoverage"),
-            variant_name: ctx.sym("ProductionCoverageQualified"),
-            fields: Rc::new(sorted_fields(vec![
-                (
-                    ctx.sym("exact_resolved_roots"),
-                    list_value(
-                        exact_resolved_roots
-                            .into_iter()
-                            .map(str_value)
-                            .collect::<Vec<_>>(),
-                    ),
-                ),
-                (
-                    ctx.sym("zero_candidate_roots"),
-                    list_value(
-                        zero_candidate_roots
-                            .into_iter()
-                            .map(str_value)
-                            .collect::<Vec<_>>(),
-                    ),
-                ),
-            ])),
-        },
-        crate::cli_run::EvaluationStoreAddressProductionCoverage::Refused { root, path, cause } => {
-            Value::Variant {
-                type_name: ctx.sym("EvaluationStoreAddressProductionCoverage"),
-                variant_name: ctx.sym("ProductionCoverageRefused"),
-                fields: Rc::new(sorted_fields(vec![
-                    (ctx.sym("root"), str_value(root)),
-                    (ctx.sym("path"), str_value(path)),
-                    (ctx.sym("cause"), str_value(cause)),
-                ])),
-            }
-        }
-        crate::cli_run::EvaluationStoreAddressProductionCoverage::CandidateOutsideExactResolution {
-            root,
-            path,
-            target_leaf,
-        } => Value::Variant {
-            type_name: ctx.sym("EvaluationStoreAddressProductionCoverage"),
-            variant_name: ctx.sym("CandidateOutsideExactResolution"),
-            fields: Rc::new(sorted_fields(vec![
-                (ctx.sym("root"), str_value(root)),
-                (ctx.sym("path"), str_value(path)),
-                (ctx.sym("target_leaf"), str_value(target_leaf)),
-            ])),
-        },
-    }
-}
-
-fn reference_occurrence_binding_census_value(
-    census: crate::cli_run::ReferenceOccurrenceBindingCensus,
-    ctx: &InterpContext,
-) -> Value {
-    let denominator_value =
-        |row: crate::cli_run::ReferenceOccurrenceDenominatorRow| Value::Record {
-            type_name: ctx.sym("ReferenceOccurrenceDenominatorRow"),
-            fields: Rc::new(sorted_fields(vec![
-                (ctx.sym("occurrence"), Value::Int(row.occurrence)),
-                (ctx.sym("consumer_file"), str_value(row.consumer_file)),
-                (ctx.sym("consumer_module"), str_value(row.consumer_module)),
-                (ctx.sym("authored_name"), str_value(row.authored_name)),
-                (
-                    ctx.sym("category"),
-                    occurrence_category_value(&row.category, ctx),
-                ),
-                (
-                    ctx.sym("file_reference_ordinal"),
-                    Value::Int(row.file_reference_ordinal),
-                ),
-                (ctx.sym("span_start"), Value::Int(row.span_start)),
-            ])),
-        };
-    let source_value = |source: crate::cli_run::UnlistedImportBindingSource| Value::Variant {
-        type_name: ctx.sym("UnlistedImportBindingSource"),
-        variant_name: ctx.sym(match source {
-            crate::cli_run::UnlistedImportBindingSource::ListedImport => "ListedImport",
-            crate::cli_run::UnlistedImportBindingSource::PoolCoincidence => "PoolCoincidence",
-            crate::cli_run::UnlistedImportBindingSource::DefinerResolvable => "DefinerResolvable",
-            crate::cli_run::UnlistedImportBindingSource::AmbiguousLeaf => "AmbiguousLeaf",
-        }),
-        fields: Rc::new(vec![]),
-    };
-    let disposition_value =
-        |disposition: crate::cli_run::ReferenceOccurrenceBindingDisposition| match disposition {
-            crate::cli_run::ReferenceOccurrenceBindingDisposition::Bound {
-                declaration_occurrence,
-                provider_module,
-                binding_source,
-            } => Value::Variant {
-                type_name: ctx.sym("ReferenceOccurrenceBindingDisposition"),
-                variant_name: ctx.sym("ReferenceOccurrenceBound"),
-                fields: Rc::new(sorted_fields(vec![
-                    (
-                        ctx.sym("declaration_occurrence"),
-                        Value::Int(declaration_occurrence),
-                    ),
-                    (ctx.sym("provider_module"), str_value(provider_module)),
-                    (ctx.sym("binding_source"), source_value(binding_source)),
-                ])),
-            },
-            crate::cli_run::ReferenceOccurrenceBindingDisposition::Unresolved => Value::Variant {
-                type_name: ctx.sym("ReferenceOccurrenceBindingDisposition"),
-                variant_name: ctx.sym("ReferenceOccurrenceUnresolved"),
-                fields: Rc::new(vec![]),
-            },
-            crate::cli_run::ReferenceOccurrenceBindingDisposition::Ambiguous { candidates } => {
-                Value::Variant {
-                    type_name: ctx.sym("ReferenceOccurrenceBindingDisposition"),
-                    variant_name: ctx.sym("ReferenceOccurrenceAmbiguous"),
-                    fields: Rc::new(sorted_fields(vec![(
-                        ctx.sym("candidates"),
-                        list_value(candidates.into_iter().map(Value::Int).collect::<Vec<_>>()),
-                    )])),
-                }
-            }
-            crate::cli_run::ReferenceOccurrenceBindingDisposition::Refused { cause } => {
-                Value::Variant {
-                    type_name: ctx.sym("ReferenceOccurrenceBindingDisposition"),
-                    variant_name: ctx.sym("ReferenceOccurrenceBindingRefused"),
-                    fields: Rc::new(sorted_fields(vec![(ctx.sym("cause"), str_value(cause))])),
-                }
-            }
-        };
-    match census {
-        crate::cli_run::ReferenceOccurrenceBindingCensus::Refused { cause } => Value::Variant {
-            type_name: ctx.sym("ReferenceOccurrenceBindingCensus"),
-            variant_name: ctx.sym("ReferenceOccurrenceBindingCensusRefused"),
-            fields: Rc::new(sorted_fields(vec![(ctx.sym("cause"), str_value(cause))])),
-        },
-        crate::cli_run::ReferenceOccurrenceBindingCensus::Observed {
-            source_digest,
-            compiler_digest,
-            denominator,
-            observations,
-        } => Value::Variant {
-            type_name: ctx.sym("ReferenceOccurrenceBindingCensus"),
-            variant_name: ctx.sym("ReferenceOccurrenceBindingCensusObserved"),
-            fields: Rc::new(sorted_fields(vec![
-                (ctx.sym("source_digest"), str_value(source_digest)),
-                (ctx.sym("compiler_digest"), str_value(compiler_digest)),
-                (
-                    ctx.sym("denominator"),
-                    list_value(
-                        denominator
-                            .into_iter()
-                            .map(denominator_value)
-                            .collect::<Vec<_>>(),
-                    ),
-                ),
-                (
-                    ctx.sym("observations"),
-                    list_value(
-                        observations
-                            .into_iter()
-                            .map(|row| Value::Record {
-                                type_name: ctx.sym("ReferenceOccurrenceBindingRow"),
-                                fields: Rc::new(sorted_fields(vec![
-                                    (
-                                        ctx.sym("occurrence"),
-                                        Value::Int(row.denominator.occurrence),
-                                    ),
-                                    (
-                                        ctx.sym("consumer_file"),
-                                        str_value(row.denominator.consumer_file),
-                                    ),
-                                    (
-                                        ctx.sym("consumer_module"),
-                                        str_value(row.denominator.consumer_module),
-                                    ),
-                                    (
-                                        ctx.sym("authored_name"),
-                                        str_value(row.denominator.authored_name),
-                                    ),
-                                    (
-                                        ctx.sym("category"),
-                                        occurrence_category_value(&row.denominator.category, ctx),
-                                    ),
-                                    (
-                                        ctx.sym("file_reference_ordinal"),
-                                        Value::Int(row.denominator.file_reference_ordinal),
-                                    ),
-                                    (
-                                        ctx.sym("span_start"),
-                                        Value::Int(row.denominator.span_start),
-                                    ),
-                                    (ctx.sym("disposition"), disposition_value(row.disposition)),
-                                ])),
-                            })
-                            .collect::<Vec<_>>(),
-                    ),
-                ),
-            ])),
-        },
     }
 }
 
@@ -18331,25 +18113,6 @@ fn trace_emit(channel: OutputChannel, line: &str) {
     }
 }
 
-/// Census hygiene marker for the `[shell]` emit family — kept after the wiring flip so
-/// the observation_emit_census roster cannot go stale.
-pub const SHELL_CENSUS_MARKER: &str = "[shell]";
-
-/// Census hygiene marker for the `[file]` emit family — the mirror of SHELL_CENSUS_MARKER,
-/// kept for the same reason: the `[file]` raw shape is gone from the seed and
-/// `gunbc.observation_emit_census`'s `[file]` row must still find its MARKER, or the
-/// bidirectional roster check goes stale without reddening.
-///
-/// IT IS NOT THE ROW'S `producer`, and an earlier draft of this comment said it was. The
-/// census keeps those as separate obligations with separate fields: `marker` feeds
-/// census_marker_present, while `producer` is the DeclarationRef of the declaration that
-/// actually EMITS the line and feeds w_every_named_producer_symbol_is_present_in_the_seed.
-/// This constant emits nothing — it is the retired spelling kept as a presence anchor — so
-/// naming it as the producer would let all seven call sites in `dispatch_file` be deleted
-/// while the census still reported the family migrated. `file_trace_site` names
-/// `dispatch_file`; this constant anchors the marker.
-pub const FILE_CENSUS_MARKER: &str = "[file]";
-
 /// Mirror of `gunbc.observation_seed_render.seed_file_effect_begin_line`.
 ///
 /// The `[file]` family's seven emit sites all fire BEFORE their effect, so the subject is the
@@ -18380,7 +18143,6 @@ pub fn render_file_effect_begin_line_mirror(
     clause: &str,
     emoji: bool,
 ) -> String {
-    let _ = FILE_CENSUS_MARKER;
     let glyph = if emoji { "🔄" } else { "◐" };
     let detail = if clause.is_empty() {
         String::new()
@@ -18446,14 +18208,12 @@ fn shell_obs_human_duration(ms: u64) -> String {
 
 /// Mirror of `gunbc.observation_seed_render.shell_effect_begin_line`.
 pub fn render_shell_effect_begin_line_mirror(intent: &str, emoji: bool) -> String {
-    let _ = SHELL_CENSUS_MARKER;
     let glyph = if emoji { "🔄" } else { "◐" };
     format!("{glyph} started {intent}")
 }
 
 /// Mirror of `gunbc.observation_seed_render.shell_effect_done_line`.
 pub fn render_shell_effect_done_line_mirror(intent: &str, elapsed_ms: u64, emoji: bool) -> String {
-    let _ = SHELL_CENSUS_MARKER;
     let glyph = if emoji { "✅" } else { "✓" };
     format!(
         "{glyph} {intent} done in {}",
@@ -18470,7 +18230,6 @@ pub fn render_shell_effect_failed_line_mirror(
     elapsed_ms: u64,
     emoji: bool,
 ) -> String {
-    let _ = SHELL_CENSUS_MARKER;
     let glyph = if emoji { "❌" } else { "✗" };
     format!(
         "{glyph} {intent} failed: $ {argv_collapsed} (exit={exit_code}) in {}",
@@ -18601,8 +18360,83 @@ fn argv_arg_limit_refusal(argv: &[String], limit_bytes: usize) -> Option<InterpE
     }
 }
 
-/// When a whole-receipt wall deadline is armed, put the child in its own process
-/// group so a mid-wait kill reaps cargo→rustc descendants, not only the parent.
+/// THE PER-LEG CEILING OF A SHELL LEG, READ FROM THE TRANSPORT DECLARATION (review 96999).
+///
+/// `wall_deadline:` is a FIELD OF THE DECLARED `transport shell` BLOCK, read through v1.std.core's
+/// `transport_wall_deadline` exactly as the declared `stdin:` field is read at the dispatch, and the
+/// field's expression is evaluated in the call's environment. It used to be looked up in the
+/// caller's parameter environment BY NAME (`param_env.lookup(ctx.sym("wall_deadline"))`), which
+/// installed a second, unmodeled authority in the seed's symbol table: an operation whose input
+/// happened to be spelled `wall_deadline` became killable whether or not its transport meant to
+/// carry a ceiling, and a transport that wanted one under any other input name silently had none.
+/// The transport declaration is the only authority the seed reads. Absent is unbounded under the
+/// outer whole-receipt budget; Present(N) arms a per-leg ceiling; a non-positive count is refused,
+/// never folded to "none" (0-means-none is forbidden by the design). The second half of the pair is
+/// the `Second` the ceiling was built from, which the shell result echoes -- both come from here, so
+/// no consumer can be handed an overrun with no deadline, or a deadline with no overrun.
+fn declared_shell_leg_ceiling(
+    ctx: &InterpContext,
+    intent: &str,
+    transport: &Rc<Node>,
+    param_env: &Rc<Env>,
+) -> InterpResult<(Option<std::time::Duration>, Option<Value>)> {
+    let ceiling_node = match transport_wall_deadline(transport.clone(), ctx.si()) {
+        None => return Ok((None, None)),
+        Some(ceiling_node) => ceiling_node,
+    };
+    let declared = eval_expr(&ceiling_node, param_env, ctx)?;
+    match &declared {
+        Value::Variant { variant_name, .. } if ctx.resolve(*variant_name) == "Absent" => {
+            Ok((None, None))
+        }
+        Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } if ctx.resolve(*variant_name) == "Present" => {
+            let second = ctx
+                .field(fields, "value")
+                .ok_or_else(|| InterpError::TypeError {
+                    msg: format!(
+                        "{intent}: shell transport wall_deadline Present carries no value"
+                    ),
+                })?;
+            let secs = record_field(ctx, second, "count")
+                .and_then(|v| match v { Value::Int(n) => Some(n), _ => None })
+                .ok_or_else(|| InterpError::TypeError {
+                    msg: format!("{intent}: shell transport wall_deadline Second must carry an integer count"),
+                })?;
+            if secs <= 0 {
+                return Err(InterpError::TypeError {
+                    msg: format!("{intent}: shell transport wall_deadline must be a positive number of seconds (a per-leg deadline is never 0-means-none)"),
+                });
+            }
+            Ok((
+                Some(std::time::Duration::from_secs(secs as u64)),
+                Some(second.clone()),
+            ))
+        }
+        other => Err(InterpError::TypeError {
+            msg: format!(
+                "{intent}: shell transport wall_deadline must be Optional<Second>, found `{other}`"
+            ),
+        }),
+    }
+}
+
+/// Arm the process-group kill ONLY when some ceiling actually exists.
+///
+/// Two independent ceilings can need it: the OUTER whole-receipt witness budget
+/// (`ctx.witness_wall_deadline`) and the PER-LEG wall deadline declared on the shell transport
+/// (`leg_deadline`, read by `declared_shell_leg_ceiling` above). Either one
+/// armed means a group kill must be possible, so the child leads its own group. NEITHER armed
+/// means NO `process_group(0)`: the child then stays in the gunbc process's own foreground
+/// group, exactly as before the per-leg deadline existed, so Ctrl-C at a terminal still kills
+/// gunbc AND its ssh/sshpass children together. Putting every shell dispatch in its own group
+/// "in case" a ceiling is armed later would silently break that: an interactive Ctrl-C would
+/// leave a leg running on the remote host for up to its ceiling while the local gunbc died,
+/// which is not fail-closed. `dispatch_shell` decodes the ceiling from the request BEFORE it
+/// spawns, so the decision is always known at this point -- there is nothing to pre-arm.
 ///
 /// `process_group(0)`, NEVER a `pre_exec` closure. A `pre_exec` forces std off `posix_spawn`
 /// onto a real `fork()` of this whole process, and the kernel's page-table copy and the
@@ -18615,18 +18449,20 @@ fn argv_arg_limit_refusal(argv: &[String], limit_bytes: usize) -> Option<InterpE
 fn configure_shell_process_group_for_wall_kill(
     cmd: &mut std::process::Command,
     ctx: &InterpContext,
+    leg_deadline: Option<std::time::Duration>,
 ) {
-    if ctx.witness_wall_deadline.get().is_none() {
+    if ctx.witness_wall_deadline.get().is_none() && leg_deadline.is_none() {
         return;
     }
     #[cfg(unix)]
     {
+        let _ = ctx;
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
     #[cfg(not(unix))]
     {
-        let _ = (cmd, ctx);
+        let _ = (cmd, ctx, leg_deadline);
     }
 }
 
@@ -18650,15 +18486,30 @@ fn kill_shell_process_group(pid: u32) {
 /// Wait for a shell child, killing the process group when the whole-receipt wall
 /// deadline elapses. Streams are drained concurrently with bounded capture policies
 /// while the child runs — never `wait_with_output` (srv1 jq stderr wedge, 2026-08-09).
+/// Wait for a shell child. Two INDEPENDENT bounds, never conflated:
+///
+///   * the OUTER whole-receipt budget (`ctx.witness_wall_deadline`) — a separate bound that
+///     still KILLS the group and REFUSES with an error (it is not a per-leg overrun);
+///   * the caller-passed PER-LEG `leg_deadline` — the fleet leg's own wall ceiling. Its trip is
+///     a VALUE: kill the group (so ssh + its descendants die), drain the streams, and return
+///     `overran = true`; the caller turns that into `overran` + `wall_deadline_seconds`. It is
+///     never an exit-124 sentinel, never an InterpError, and never a 0-means-none.
+///
+/// Streams are drained concurrently with bounded capture policies while the child runs —
+/// never `wait_with_output` (srv1 jq stderr wedge, 2026-08-09). The child is always in its own
+/// process group (configure_shell_process_group_for_wall_kill), so the group kill is total.
 fn wait_child_honoring_wall_deadline(
     child: std::process::Child,
     ctx: &InterpContext,
     argv0: &str,
     stdout_policy: bounded_shell_host_drain::StreamCapturePolicy,
     stderr_policy: bounded_shell_host_drain::StreamCapturePolicy,
-) -> InterpResult<bounded_shell_host_drain::ShellCaptureResult> {
-    if ctx.witness_wall_deadline.get().is_none() {
+    leg_deadline: Option<std::time::Duration>,
+) -> InterpResult<(Option<bounded_shell_host_drain::ShellCaptureResult>, bool)> {
+    // Neither bound armed: plain bounded capture, never an overrun.
+    if leg_deadline.is_none() && ctx.witness_wall_deadline.get().is_none() {
         return bounded_shell_host_drain::capture_child_output(child, stdout_policy, stderr_policy)
+            .map(|output| (Some(output), false))
             .map_err(|e| InterpError::TypeError {
                 msg: format!("failed to wait on '{}': {}", argv0, e),
             });
@@ -18672,19 +18523,63 @@ fn wait_child_honoring_wall_deadline(
         let _ = tx.send(result);
     });
 
+    // The per-leg clock starts when the child is ours, independent of the outer budget.
+    let leg_start = std::time::Instant::now();
+
     loop {
+        // OUTER bound: still a refusal, never a per-leg overrun.
         if let Some(err) = ctx.wall_deadline_exceeded_error() {
             kill_shell_process_group(pid);
-            let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
-            let _ = worker.join();
+            // The settlement is BOUNDED, under the same contract as the per-leg trip below. A
+            // descendant that escaped the group with `setsid` can hold a stream open, so the
+            // drain worker may never return; the unconditional `worker.join()` that followed the
+            // 2s grace waited forever, delaying the outer refusal without changing it. Settle on
+            // the grace, and if the worker has not returned, detach it.
+            if rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok() {
+                let _ = worker.join();
+            } else {
+                drop(worker);
+            }
             return Err(err);
         }
-        let remaining_ms = ctx.wall_deadline_remaining_ms().unwrap_or(0);
-        let poll = std::time::Duration::from_millis(remaining_ms.min(250).max(1));
+        // PER-LEG bound: its trip is a value. Kill the group, drain, report overran.
+        if let Some(leg) = leg_deadline {
+            if leg_start.elapsed() >= leg {
+                kill_shell_process_group(pid);
+                // The drain worker returns once the killed child's pipes close.
+                let captured = match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+                    Ok(Ok(output)) => {
+                        let _ = worker.join();
+                        Some(output)
+                    }
+                    _ => {
+                        // Drain did not return within the grace period. Detach the worker: it
+                        // holds a reference to the (killed) child's pipes and may never finish
+                        // (e.g. a setsid daemon holding stderr). Dropping the JoinHandle
+                        // detaches; the thread is cleaned up when the process exits.
+                        drop(worker);
+                        // An overrun is a VALUE, not an error. The streams are empty because
+                        // the drain never returned; the caller sees overran=true with the
+                        // deadline intact, never an InterpError.
+                        None
+                    }
+                };
+                return Ok((captured, true));
+            }
+        }
+        // Poll at min(outer remaining, leg remaining, 250ms) so neither bound is overslept.
+        let outer_ms = ctx.wall_deadline_remaining_ms().unwrap_or(u64::MAX);
+        let leg_ms = leg_deadline.map_or(u64::MAX, |d| {
+            let total = d.as_millis() as u64;
+            let elapsed = leg_start.elapsed().as_millis() as u64;
+            total.saturating_sub(elapsed)
+        });
+        let budget = outer_ms.min(leg_ms);
+        let poll = std::time::Duration::from_millis(budget.min(250).max(1));
         match rx.recv_timeout(poll) {
             Ok(Ok(output)) => {
                 let _ = worker.join();
-                return Ok(output);
+                return Ok((Some(output), false));
             }
             Ok(Err(e)) => {
                 let _ = worker.join();
@@ -18699,6 +18594,42 @@ fn wait_child_honoring_wall_deadline(
                     msg: format!("shell wait worker for '{}' disconnected", argv0),
                 });
             }
+        }
+    }
+}
+
+/// The stdin writer is part of the leg, so its completion settles on the SAME bounded contract as
+/// the drain worker. A descendant that escapes the process group with `setsid` keeps stdin's READ
+/// end open without ever reading it; with a payload larger than the pipe capacity the writer is
+/// parked inside `write_all` when the group kill lands, because the escapee still holds the pipe.
+/// An unconditional `writer.join()` after the wait returned then blocked the dispatch forever: the
+/// wait helper had already reported the trip, and the typed overrun was never handed back (the
+/// wait helper alone cannot show this — it never owns the writer). Bounded settle, exactly like the
+/// drain: wait the grace, and if the writer has not returned, detach it and let the leg's own
+/// outcome stand. Only a PANICKED writer is an error, as before; a refused write stays ordinary
+/// pipe behaviour and the child's exit status stays authoritative.
+const SHELL_STDIN_SETTLE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
+fn settle_shell_stdin_writer(
+    writer: std::thread::JoinHandle<std::io::Result<()>>,
+    done: std::sync::mpsc::Receiver<()>,
+    argv0: &str,
+) -> InterpResult<()> {
+    match done.recv_timeout(SHELL_STDIN_SETTLE_GRACE) {
+        // The writer returned, or its sender died with it: the join is immediate either way, and a
+        // panicked writer is still the typed refusal it was. The write's own io::Error is NOT
+        // reported (broken pipe on a child that exited early is ordinary), as before.
+        Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => match writer.join() {
+            Ok(_) => Ok(()),
+            Err(_) => Err(InterpError::TypeError {
+                msg: format!("shell transport stdin writer for '{}' panicked", argv0),
+            }),
+        },
+        // Still parked on a pipe someone else holds open. Detach, as the drain worker is detached:
+        // the leg's outcome — completion or overrun — is already decided and must not be stranded.
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            drop(writer);
+            Ok(())
         }
     }
 }
@@ -18882,84 +18813,163 @@ fn dispatch_shell(
         },
     };
 
-    let capture = if let Some(stdin_node) = transport_stdin(transport.clone(), ctx.si()) {
-        use std::io::Write;
-        use std::process::Stdio;
+    // THE CEILING IS DECLARED BY THE TRANSPORT. `wall_deadline:` is a field of the shell transport
+    // block -- extdeps.ssh.session and extdeps.ssh.password_session declare it, naming the call's
+    // Optional<Second> -- and it is read through v1.std.core's `transport_wall_deadline`, exactly the
+    // way the declared `stdin:` field is read a few lines below. It used to be looked up in the
+    // caller's parameter environment BY NAME, which installed a second, unmodeled authority in the
+    // seed's symbol table: any operation whose input happened to be spelled `wall_deadline` became
+    // killable whether or not its transport meant to carry a ceiling, and a transport that wanted one
+    // under any other input name silently had none. The transport declaration is now the only
+    // authority: no declared field means the dispatch is byte-identical to before the field existed
+    // (no group, no kill, no overrun arm); Absent is unbounded under the outer whole-receipt budget;
+    // Present(N) arms a per-leg ceiling; a non-positive count is refused, never folded to "none"
+    // (0-means-none is forbidden by the design). Review 96999.
+    // THE CEILING IS DECLARED BY THE TRANSPORT -- see `declared_shell_leg_ceiling`, whose comment
+    // carries the authority story (review 96999). A transport without the declared field keeps
+    // main's behaviour byte for byte.
+    let (leg_deadline, leg_deadline_value) =
+        declared_shell_leg_ceiling(ctx, &intent, &transport, param_env)?;
 
-        let stdin_val = eval_expr(&stdin_node, param_env, ctx)?;
-        let stdin_bytes = shell_stdin_payload(&stdin_val)?;
+    let (capture_opt, overran) =
+        if let Some(stdin_node) = transport_stdin(transport.clone(), ctx.si()) {
+            use std::io::Write;
+            use std::process::Stdio;
 
-        let wall_start = std::time::Instant::now();
-        let mut cmd = std::process::Command::new(&argv[0]);
-        cmd.args(&argv[1..])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        configure_shell_process_group_for_wall_kill(&mut cmd, ctx);
-        let mut child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
+            let stdin_val = eval_expr(&stdin_node, param_env, ctx)?;
+            let stdin_bytes = shell_stdin_payload(&stdin_val)?;
 
-        let stdin_writer = child
-            .stdin
-            .take()
-            .map(|mut stdin| std::thread::spawn(move || stdin.write_all(&stdin_bytes)));
+            let wall_start = std::time::Instant::now();
+            let mut cmd = std::process::Command::new(&argv[0]);
+            cmd.args(&argv[1..])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
+            let mut child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
 
-        let capture =
-            wait_child_honoring_wall_deadline(child, ctx, &argv[0], stdout_policy, stderr_policy)?;
-
-        if let Some(writer) = stdin_writer {
-            // A stdin-write error (e.g. broken pipe) is not the failure to report: the child
-            // may have exited before consuming all of stdin, ordinary POSIX pipe behavior. The
-            // child's exit_code/stdout/stderr in `output` is authoritative and already flows
-            // to the `exit { .. }` clause of the .dag transport declaration.
-            let _ = writer.join().map_err(|_| InterpError::TypeError {
-                msg: format!("shell transport stdin writer for '{}' panicked", argv[0]),
-            })?;
-        }
-        render_shell_completion_trace(
-            expected,
-            capture.exit_status.code().unwrap_or(-1),
-            capture.stdout.retained_bytes(),
-            &capture.stderr.retained,
-            wall_start.elapsed(),
-            &argv,
-            intent,
-        );
-        capture
-    } else {
-        use std::process::Stdio;
-        let wall_start = std::time::Instant::now();
-        let mut cmd = std::process::Command::new(&argv[0]);
-        cmd.args(&argv[1..])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        configure_shell_process_group_for_wall_kill(&mut cmd, ctx);
-        let child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
-        let capture =
-            wait_child_honoring_wall_deadline(child, ctx, &argv[0], stdout_policy, stderr_policy)?;
-        render_shell_completion_trace(
-            expected,
-            capture.exit_status.code().unwrap_or(-1),
-            capture.stdout.retained_bytes(),
-            &capture.stderr.retained,
-            wall_start.elapsed(),
-            &argv,
-            intent,
-        );
-        capture
-    };
-
-    if let Some(limit_bytes) = stderr_complete_limit {
-        if capture.stderr.truncated {
-            return Err(InterpError::ShellOutputLimitExceeded {
-                stream: "stderr",
-                total_bytes: capture.stderr.total_bytes,
-                limit_bytes: limit_bytes as u64,
-                argv0: argv[0].clone(),
+            let (stdin_done_tx, stdin_done_rx) = std::sync::mpsc::channel();
+            let stdin_writer = child.stdin.take().map(|mut stdin| {
+                std::thread::spawn(move || {
+                    let wrote = stdin.write_all(&stdin_bytes);
+                    // The completion signal is sent whether or not the write succeeded: the
+                    // settlement below asks only whether the writer is still parked.
+                    let _ = stdin_done_tx.send(());
+                    wrote
+                })
             });
+
+            let (capture_opt, overran) = wait_child_honoring_wall_deadline(
+                child,
+                ctx,
+                &argv[0],
+                stdout_policy,
+                stderr_policy,
+                leg_deadline,
+            )?;
+
+            if let Some(writer) = stdin_writer {
+                // A stdin-write error (e.g. broken pipe) is not the failure to report: the child
+                // may have exited before consuming all of stdin, ordinary POSIX pipe behavior. The
+                // child's exit_code/stdout/stderr in `output` is authoritative and already flows
+                // to the `exit { .. }` clause of the .dag transport declaration. The settle is
+                // BOUNDED, so an escaped pipe holder cannot strand the outcome the wait returned.
+                settle_shell_stdin_writer(writer, stdin_done_rx, &argv[0])?;
+            }
+            if let Some(ref capture) = capture_opt {
+                render_shell_completion_trace(
+                    expected,
+                    capture.exit_status.code().unwrap_or(-1),
+                    capture.stdout.retained_bytes(),
+                    &capture.stderr.retained,
+                    wall_start.elapsed(),
+                    &argv,
+                    intent,
+                );
+            }
+            (capture_opt, overran)
+        } else {
+            use std::process::Stdio;
+            let wall_start = std::time::Instant::now();
+            let mut cmd = std::process::Command::new(&argv[0]);
+            cmd.args(&argv[1..])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
+            let child = cmd.spawn().map_err(|e| shell_spawn_refused(&argv[0], &e))?;
+            let (capture_opt, overran) = wait_child_honoring_wall_deadline(
+                child,
+                ctx,
+                &argv[0],
+                stdout_policy,
+                stderr_policy,
+                leg_deadline,
+            )?;
+            if let Some(ref capture) = capture_opt {
+                render_shell_completion_trace(
+                    expected,
+                    capture.exit_status.code().unwrap_or(-1),
+                    capture.stdout.retained_bytes(),
+                    &capture.stderr.retained,
+                    wall_start.elapsed(),
+                    &argv,
+                    intent,
+                );
+            }
+            (capture_opt, overran)
+        };
+
+    let mut result = match capture_opt {
+        Some(capture) => {
+            if let Some(limit_bytes) = stderr_complete_limit {
+                if capture.stderr.truncated {
+                    return Err(InterpError::ShellOutputLimitExceeded {
+                        stream: "stderr",
+                        total_bytes: capture.stderr.total_bytes,
+                        limit_bytes: limit_bytes as u64,
+                        argv0: argv[0].clone(),
+                    });
+                }
+            }
+            shell_result_from_capture(&capture, &argv[0])?
         }
-    }
-    shell_result_from_capture(&capture, &argv[0])
+        None => {
+            // The drain never returned after the group kill. An overrun is a value, not an
+            // error: build the ShellResult with empty streams so the caller's .dag decode
+            // sees overran=true with the deadline, and stdout/stderr empty by construction.
+            ShellResult {
+                exit_code: -1,
+                stdout: bounded_shell_host_drain::CapturedStreamEvidence {
+                    total_bytes: 0,
+                    retained_bytes: 0,
+                    truncated: false,
+                    digest_hex: None,
+                    retained_text: String::new(),
+                },
+                stderr: bounded_shell_host_drain::CapturedStreamEvidence {
+                    total_bytes: 0,
+                    retained_bytes: 0,
+                    truncated: false,
+                    digest_hex: None,
+                    retained_text: String::new(),
+                },
+                leg_exec: ShellLegExec::Completed, // overwritten below
+            }
+        }
+    };
+    // Set ONLY by the sink's own per-leg kill. On a trip, the caller's `Second` is echoed verbatim
+    // so the located leg names the ceiling that tripped; if that value was somehow absent, fall to
+    // Null so the ONE .dag decode refuses it as OverrunWithoutDeadline rather than fabricating a
+    // green completion or a phantom deadline. The outer whole-receipt budget never sets this.
+    result.leg_exec = if overran {
+        ShellLegExec::Overran {
+            wall_deadline_seconds: leg_deadline_value.unwrap_or(Value::Null),
+        }
+    } else {
+        ShellLegExec::Completed
+    };
+    Ok(result)
 }
 
 /// The one place a spawn failure becomes a value: both spawn sites above (with and without stdin)
@@ -19347,6 +19357,9 @@ pub(crate) fn shell_result_from_capture(
         exit_code: capture.exit_status.code().unwrap_or(-1),
         stdout: bounded_shell_host_drain::CapturedStreamEvidence::from_observation(&capture.stdout),
         stderr: bounded_shell_host_drain::CapturedStreamEvidence::from_observation(&capture.stderr),
+        // The clean (not-overrun) default. dispatch_shell overwrites this ONLY on its own per-leg
+        // wall kill; a capture that ran to completion carries no overrun.
+        leg_exec: ShellLegExec::Completed,
     })
 }
 
@@ -19368,6 +19381,20 @@ fn shell_evidence_value(result: &ShellResult, from_key: &str) -> Option<Value> {
             Some(digest) => str_value(digest.clone()),
             None => Value::Null,
         }),
+        // Set ONLY by the sink's own per-leg wall kill. `overran` is the Bool that drives the
+        // typed refusal (FleetPrincipalLegOverran / TreeLegDeadlineExceeded); `wall_deadline_seconds`
+        // is the caller's own Second echoed back so the receipt names the ceiling. Both are the
+        // absence (false / Absent) unless the sink itself killed the leg.
+        "overran" => Some(Value::Bool(matches!(
+            result.leg_exec,
+            ShellLegExec::Overran { .. }
+        ))),
+        "wall_deadline_seconds" => match &result.leg_exec {
+            ShellLegExec::Overran {
+                wall_deadline_seconds,
+            } => Some(wall_deadline_seconds.clone()),
+            ShellLegExec::Completed => None,
+        },
         _ => None,
     }
 }
@@ -21104,6 +21131,22 @@ fn rest_observation_from_value(
     }
 }
 
+/// Renders a `Uri` record back to its canonical `scheme://locator` string, for a refusal
+/// message that must name the bound target. `rest_uri_value` split the scheme into the
+/// `UriScheme` variant and stripped it from the locator, so the two halves are recombined here
+/// rather than read off either alone. A `Uri` that is not the expected record falls back to the
+/// ordinary value rendering rather than dropping the evidence entirely.
+fn rest_uri_render(ctx: &InterpContext, uri: &Value) -> String {
+    let scheme = match record_field(ctx, uri, "scheme") {
+        Some(Value::Variant { variant_name, .. }) => ctx.resolve(variant_name).to_lowercase(),
+        _ => return format!("{uri}"),
+    };
+    match record_field(ctx, uri, "locator") {
+        Some(Value::Str(ref locator)) => format!("{scheme}://{locator}"),
+        _ => format!("{uri}"),
+    }
+}
+
 fn rest_exchange_selection(
     invocation: Value,
     ctx: &InterpContext,
@@ -21160,10 +21203,25 @@ fn rest_exchange_selection(
                 rest_observation_from_value(observation, ctx)?,
             ))
         }
-        "RestReplayExchangeAbsent" => Err(InterpError::TypeError {
-            msg: "missing exact REST replay fixture for bound invocation; real transport refused"
-                .to_string(),
-        }),
+        "RestReplayExchangeAbsent" => {
+            // This variant carries the host-computed bound invocation. A bare TypeError that
+            // dropped it left the zero-fixture op-route probe refusing with no evidence of
+            // WHICH invocation went unbound — the second field-default-scope blind spot after
+            // #16196 read a declaring-site default in its own module's scope: the value the
+            // route bound was unobservable at the refusal. Surface its `target` so a refusal
+            // witness can read the bound value (the second PR removes #16185's explicit Jwt
+            // fields once this executed reading shows the default binds).
+            let bound_target = ctx
+                .field(&fields, "invocation")
+                .and_then(|invocation| record_field(ctx, invocation, "target"))
+                .map(|target| rest_uri_render(ctx, &target))
+                .unwrap_or_else(|| "<unbound target>".to_string());
+            Err(InterpError::TypeError {
+                msg: format!(
+                    "missing exact REST replay fixture for bound invocation {bound_target}; real transport refused"
+                ),
+            })
+        }
         "RestReplayExchangeAmbiguous" => {
             let count = match ctx.field(&fields, "count") {
                 Some(Value::Int(count)) => *count,
@@ -21242,7 +21300,11 @@ fn decide_rest_exchange(
             status,
             body: RestBodyObservationHost::ReadRefused(cause),
         } => {
-            return refused(rest_body_undecodable_value(ctx, status, cause));
+            return refused(rest_body_undecodable_value(
+                ctx,
+                status,
+                rest_body_read_refused_cause(&cause),
+            ));
         }
         RestExchangeObservationHost::Response {
             status,
@@ -21258,7 +21320,7 @@ fn decide_rest_exchange(
         let json = match serde_json::from_str::<serde_json::Value>(&body) {
             Ok(json) => json,
             Err(error) => {
-                let cause = format!("JSON body did not decode: {}", error);
+                let cause = rest_body_not_json_cause(&error.to_string(), body.as_bytes().len());
                 return refused(rest_body_undecodable_value(ctx, status, cause));
             }
         };
@@ -21268,16 +21330,13 @@ fn decide_rest_exchange(
                 return refused(rest_body_undecodable_value(
                     ctx,
                     status,
-                    format!("body did not inhabit the declared output: {}", refusal),
+                    rest_response_declared_cause(&refusal),
                 ));
             }
         }
     };
     if let Some(missing) = rest_payload_null_fields(&mapped, op_node, ctx) {
-        let cause = format!(
-            "HTTP {} body did not inhabit the declared output (null at {})",
-            status, missing
-        );
+        let cause = rest_body_null_members_cause(&missing);
         return refused(rest_body_undecodable_value(ctx, status, cause));
     }
     rest_answered_value(ctx, mapped)
@@ -21963,29 +22022,311 @@ fn rest_optional_output_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> 
         .unwrap_or_default()
 }
 
+/// WHICH NAMES THESE ARE: the members of a response that were left uninhabited, and whether every one
+/// of them is a field the operation's declared output actually names. The distinction decides what the
+/// refusal may say, so it is carried with the names rather than re-derived at the renderer.
+///
+/// Names out of the declaration tree may be published on a credential path -- they are facts about this
+/// repository, the same class of fact `rest_response_declared_cause` already publishes as its located
+/// field. Names the RESPONSE presented may not, and `map_response_to_value_json` / `map_response_to_value`
+/// fall through to `json_to_value` when the output type resolves to no children at all, which puts the
+/// body's own keys into the record. Hence `declared`, computed once from the declaration here.
+pub struct RestNullMembers {
+    pub paths: Vec<String>,
+    pub declared: bool,
+}
+
+/// WHO VOUCHEs FOR A PATH: whether a member path named on a REST decode refusal is a name the
+/// operation's own output declaration uses, or a key the RESPONSE body spelled. The arm is decided
+/// where the path is BUILT and never from how the name reads -- `Declared` paths are assembled from
+/// member names read off the resolved declaration plus indices this interpreter computed itself, and
+/// `Presented` paths came out of the body. That is what `RestNullMembers::declared` reports, and why a
+/// spelling is not evidence: `"a.b"` or `"weird[0]"` arriving as a JSON key is a key the response chose,
+/// exactly like `"message"`, and publishing it on a credential path is what this type exists to prevent.
+enum RestMemberPath {
+    Declared(String),
+    Presented(String),
+}
+
+impl RestMemberPath {
+    fn name(&self) -> &str {
+        match self {
+            RestMemberPath::Declared(name) | RestMemberPath::Presented(name) => name,
+        }
+    }
+}
+
+fn rest_output_declared_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> BTreeSet<String> {
+    op_node
+        .inferred
+        .as_deref()
+        .and_then(|inferred| match inferred {
+            InferredNode::Resolved { node } => Some(node),
+            _ => None,
+        })
+        .map(|return_type| {
+            return_type
+                .children
+                .iter()
+                .map(|child| authored_name_at(ctx.si(), child.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// THE MEMBER LOOKUP BOTH DEPTHS USE. `map_response_to_value_json` stores a declared field under its
+/// AUTHORED name at the root and `decode_json_by_declared_type` does the same for a nested record it
+/// built, so the authored name the declaration carries is what finds the presented value at either
+/// depth.
+fn mapped_member<'a>(mapped: &'a Value, authored: &str, ctx: &InterpContext) -> Option<&'a Value> {
+    match mapped {
+        Value::Record { fields, .. } => fields
+            .iter()
+            .find(|(name, _)| ctx.resolve(*name) == authored)
+            .map(|(_, value)| value),
+        Value::Map(entries) => {
+            let key = CanonKey::new(str_value(authored))?;
+            entries.get(&key)
+        }
+        _ => None,
+    }
+}
+
+/// Whether the declaration lets this member be absent or null: by cardinality (`field?`) or by the
+/// `Optional` spelling the decoder itself dispatches on.
+fn rest_declared_member_is_nullable(field: &Rc<Node>, ctx: &InterpContext) -> bool {
+    rest_output_child_is_optional(field)
+        || matches!(
+            field.inferred.as_deref(),
+            Some(InferredNode::Resolved { node })
+                if authored_name_at(ctx.si(), node.clone()).rsplit('.').next() == Some("Optional")
+        )
+}
+
+/// THE SAME ADMISSION AT EVERY DEPTH THE DECLARATION REACHES, for one presented value of one declared
+/// field. The authority and its bounds are documented on `rest_declared_uninhabited_member_paths`.
+fn rest_declared_field_uninhabited_members(
+    field: &Rc<Node>,
+    value: &Value,
+    path: &str,
+    ctx: &InterpContext,
+    out: &mut Vec<RestMemberPath>,
+) {
+    match field.inferred.as_deref() {
+        Some(InferredNode::Resolved { node }) => {
+            rest_declared_type_uninhabited_members(node, value, path, ctx, out)
+        }
+        // Unresolved: the decoder itself decodes it body-shaped, so nothing is declared about its
+        // members and this authority has nothing to hold the body to.
+        _ => {}
+    }
+}
+
+fn rest_declared_type_uninhabited_members(
+    ty: &Rc<Node>,
+    value: &Value,
+    path: &str,
+    ctx: &InterpContext,
+    out: &mut Vec<RestMemberPath>,
+) {
+    // Dispatch in the order `decode_json_by_declared_type` dispatches, so this walk can only judge a
+    // shape that decoder actually read.
+    let name = authored_name_at(ctx.si(), ty.clone());
+    let last = name.rsplit('.').next().unwrap_or(name.as_str());
+    if last == "ExactDecimal" || ty.connective == Connective::Disj {
+        // a number carried on the wire, or a spelling: neither is a member shape this authority reads
+        // (the coproduct leg is the wire contract's own authority, settled separately).
+        return;
+    }
+    if last == "Optional" {
+        // `T?` declares null and absence as its OWN inhabitants; a value that is presented still has
+        // to inhabit the T declared under the optional layer.
+        let presented = match value {
+            Value::Null => None,
+            Value::Variant {
+                type_name,
+                variant_name,
+                fields,
+            } if ctx.resolve(*type_name) == "Optional"
+                && ctx.resolve(*variant_name) == "Absent" =>
+            {
+                None
+            }
+            Value::Variant {
+                type_name,
+                variant_name,
+                fields,
+            } if ctx.resolve(*type_name) == "Optional"
+                && ctx.resolve(*variant_name) == "Present" =>
+            {
+                fields.first().map(|(_, inner)| inner)
+            }
+            other => Some(other),
+        };
+        if let (Some(presented), Some(inner)) = (presented, ty.children.first()) {
+            rest_declared_field_uninhabited_members(inner, presented, path, ctx, out);
+        }
+        return;
+    }
+    if last == "List" {
+        if let (Value::List(items), Some(element)) = (value, ty.children.first()) {
+            for (index, item) in items.iter().enumerate() {
+                rest_declared_field_uninhabited_members(
+                    element,
+                    item,
+                    &format!("{path}[{index}]"),
+                    ctx,
+                    out,
+                );
+            }
+        }
+        return;
+    }
+    if ty.connective != Connective::Conj || ty.children.is_empty() {
+        // Map, Set, scalar, opaque type: no members are declared, so none can be missing.
+        return;
+    }
+    if !(matches!(value, Value::Map(_) | Value::Record { .. })) {
+        // The body presented something that is not a record where one is declared. That is the wrong
+        // SHAPE rather than an uninhabited MEMBER, and it is the population the row keeps outside this
+        // wall ("a 200 whose JSON is the wrong shape but not Null at those fields"); a constrained
+        // alias over a string reaches here too, its declaration carrying children the wire never
+        // presents as members. Guessing a member out of a string would refuse a shape the walk was
+        // not given, so the walk stops at the shape it can actually read.
+        return;
+    }
+    for member in ty.children.iter() {
+        let member_name = authored_name_at(ctx.si(), member.clone());
+        let member_path = if path.is_empty() {
+            member_name.clone()
+        } else {
+            format!("{path}.{member_name}")
+        };
+        let nullable = rest_declared_member_is_nullable(member, ctx);
+        match mapped_member(value, &member_name, ctx) {
+            None if nullable => {}
+            None => out.push(RestMemberPath::Declared(member_path)),
+            Some(Value::Null) if nullable => {}
+            Some(Value::Null) => out.push(RestMemberPath::Declared(member_path)),
+            Some(presented) => {
+                rest_declared_field_uninhabited_members(member, presented, &member_path, ctx, out)
+            }
+        }
+    }
+}
+
+/// THE SAME ADMISSION AT EVERY DEPTH THE DECLARATION REACHES.
+///
+/// `rest_payload_null_fields` below is the ONE authority for which declared members a response left
+/// uninhabited, and `decide_rest_exchange` consults it for every observed body: the wet transport's
+/// real response and a witness frame's `RestReplayExchangeFound` observation are decided by the same
+/// call, so what is admitted here is admitted on both routes and nothing can be looser on replay
+/// than it is in production. It used to stop at the mapped ROOT, and the root was not the whole
+/// contract. The type-directed decode builds a nested record out of the members the BODY presented,
+/// so a required member of a nested declaration could be answered by OMITTING it; and it answers a
+/// JSON null with `Value::Null` before asking what the declared type was, so null could inhabit a
+/// member the declaration does not make optional. Both shapes were refused at the root and admitted
+/// one level down -- the failure `gunbc.recurring_failure_mode.rest_response_coproduct_decoded_type_blind`
+/// records ("a null admitted at a non-optional declared field"), at the depth its repair did not reach.
+///
+/// The walk reads the DECLARATION and never the body, so every name it emits is a declared member's
+/// authored name -- which is what lets the refusal publish it on a credential path. Where the
+/// declaration stops being a shape this authority can read -- an unresolved type, a coproduct, a
+/// `Map`, an `ExactDecimal`, an opaque scalar -- the walk STOPS rather than guesses, so it cannot
+/// refuse a shape it has not been told about.
+fn rest_declared_uninhabited_member_paths(
+    mapped: &Value,
+    op_node: &Rc<Node>,
+    ctx: &InterpContext,
+) -> Vec<RestMemberPath> {
+    let Some(return_type) = op_node
+        .inferred
+        .as_deref()
+        .and_then(|inferred| match inferred {
+            InferredNode::Resolved { node } => Some(node.clone()),
+            _ => None,
+        })
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for child in return_type.children.iter() {
+        let member_name = authored_name_at(ctx.si(), child.clone());
+        // The root itself stays `rest_payload_null_fields`' decision, in its own un-dotted wording;
+        // this walk starts BELOW it, and a member it is already going to refuse adds nothing here.
+        let Some(presented) = mapped_member(mapped, &member_name, ctx) else {
+            continue;
+        };
+        if matches!(presented, Value::Null) {
+            continue;
+        }
+        rest_declared_field_uninhabited_members(child, presented, &member_name, ctx, &mut out);
+    }
+    out
+}
+
 fn rest_payload_null_fields(
     mapped: &Value,
     op_node: &Rc<Node>,
     ctx: &InterpContext,
-) -> Option<String> {
+) -> Option<RestNullMembers> {
     let optional = rest_optional_output_field_names(op_node, ctx);
+    let declared = rest_output_declared_field_names(op_node, ctx);
     match mapped {
         Value::Record { fields, .. } => {
-            let missing: Vec<String> = fields
+            // Each root name carries WHO VOUCHEs FOR IT, decided where the name is built and never from
+            // how it reads. Today every name here is one `map_response_to_value_json` assembled from a
+            // declared child -- a body-shaped mapping arrives as `Value::Map`, which has no names to
+            // name -- but this is the one place a name could arrive from the body, so it is vouched for
+            // only by a lookup against the declared output field names. A key like `"a.b"` or
+            // `"weird[0]"` would be a key the response chose: punctuation is not a receipt, and it stays
+            // unpublished exactly as `"message"` does.
+            let mut paths: Vec<RestMemberPath> = fields
                 .iter()
                 .filter(|(name, value)| {
                     let field = ctx.resolve(*name);
                     matches!(value, Value::Null) && !optional.contains(&field)
                 })
                 .map(|(name, _)| ctx.resolve(*name))
+                .map(|name| {
+                    if declared.contains(&name) {
+                        RestMemberPath::Declared(name)
+                    } else {
+                        RestMemberPath::Presented(name)
+                    }
+                })
                 .collect();
-            if missing.is_empty() {
+            // THE SAME TEST BELOW THE ROOT. The filter above names the declared members the mapped
+            // root left uninhabited; the walk below names the ones a NESTED declaration left
+            // uninhabited, by dotted path. One authority decides both, and `decide_rest_exchange`
+            // consults it for the real transport's body and for a witness frame's replayed body
+            // alike, so neither route can admit a shape the other refuses. The walk reads every name
+            // off the resolved declaration and computes its own indices, so what it returns is
+            // `Declared` by construction -- it is never re-checked against a spelling.
+            for nested in rest_declared_uninhabited_member_paths(mapped, op_node, ctx) {
+                if !paths.iter().any(|path| path.name() == nested.name()) {
+                    paths.push(nested);
+                }
+            }
+            if paths.is_empty() {
                 None
             } else {
-                Some(missing.join(","))
+                // Every name must be vouched for, not just most of them: one body-shaped record in a
+                // mixed set would put a presented key on the credential path beside the declared names,
+                // so a single `Presented` arm withholds the whole set.
+                Some(RestNullMembers {
+                    declared: paths
+                        .iter()
+                        .all(|path| matches!(path, RestMemberPath::Declared(_))),
+                    paths: paths.iter().map(|path| path.name().to_string()).collect(),
+                })
             }
         }
-        Value::Null => Some("<mapped-null>".to_string()),
+        // No record at all: there is no name to vouch for, only the fact that one was expected.
+        Value::Null => Some(RestNullMembers {
+            paths: vec!["<mapped-null>".to_string()],
+            declared: false,
+        }),
         _ => None,
     }
 }
@@ -22114,6 +22455,150 @@ pub enum RestResponseDecodeCause {
     NotAnExactDecimal { json_text: String },
 }
 
+/// THE DECLARED-SIDE CAUSE TEXT, safe to publish on a credential path. The `Display` below can carry a
+/// value the RESPONSE put there — `spelling`, `json_text`, the wire spelling of an ambiguous arm — and this
+/// string leaves the interpreter inside refusal text that the publish path may echo, which is why
+/// `rest_refusal_text` published only 'status 200 undecodable' and the 2026-11-10 heal-publish outage
+/// (every `github.Pulls.Get` refused at `NoWireContract`) was undiagnosable from CI. This rendering keeps
+/// what is DECLARED — the cause kind, the coproduct's name, the encoding and naming policy, the row count
+/// — and drops what the body supplied. The overall shape, `... at <located field> (<coproduct>)`, is
+/// pinned by claims this module does not own (`an_unknown_spelling_refuses_at_the_located_field` and
+/// `a_coproduct_with_no_declared_wire_spelling_refuses_even_an_authored_match` in
+/// `dag/test/claim/rest_exchange_replay.dag`), so it is not free to drift. The located `field_path` is
+/// KEPT, for the mirror-image reason:
+/// every part of it is an authored name out of the DECLARATION, never a key out of the body —
+/// `decode_json_by_declared_field` seeds it from `authored_name_at` of the declared field, a list descent
+/// appends the position, and the coproduct arm appends a DECLARED member's authored name. That is also
+/// what `the_text_true_under_a_declared_bool_refuses_at_decode` in
+/// `dag/test/claim/rest_exchange_replay.dag` pins: the located field has to be readable in the cause.
+/// THE OTHER THREE `RestBodyUndecodable` CAUSES, RENDERED FROM DECLARED FACTS ONLY.
+///
+/// `rest_refusal_text` (gunbc.heal_publication) publishes this cause on a credential path, so the
+/// invariant has to hold for EVERY place that mints the refusal, not only for the type-directed decode:
+/// each renderer below takes the host- or body-derived text it refuses to publish, and the accompanying
+/// test plants a marker in that exact value. Dropping the text costs diagnosis, so the loss is stated
+/// rather than hidden: a body-read failure keeps only the status (the transport's own io text echoed
+/// request material into a token-bearing path), a non-JSON body keeps that it was not JSON plus how many
+/// bytes arrived (a `serde_json` message carries offsets into the body and sometimes the offending token,
+/// while the byte count is a number out of the transport's own buffer), and uninhabited members keep how
+/// many there were plus their names WHEN THOSE NAMES ARE DECLARATIONS. The distinction is carried by
+/// `RestNullMembers`: `rest_payload_null_fields` reports its names out of the mapped record, and that
+/// record is NOT reliably declared-side -- `map_response_to_value_json` falls through to `json_to_value`
+/// when the output type resolves to no children, which puts the keys the body PRESENTED into the record --
+/// so a record whose members are all fields the declared output names publishes them, as every segment of
+/// `field_path` above is an authored name out of the declaration tree, and any other record publishes only
+/// the count.
+fn rest_body_read_refused_cause(io_error: &str) -> String {
+    // The parameter is the text being dropped; it stays visible so the test can plant a marker in the
+    // exact value this renderer refuses to publish.
+    let _ = io_error;
+    rest_cause_text::rest_body_read_refused_cause_text()
+}
+
+fn rest_body_not_json_cause(parse_error: &str, received_bytes: usize) -> String {
+    // The parse message is still dropped -- a `serde_json` message carries offsets into the body and
+    // sometimes the offending token -- but the SIZE of what arrived is kept, because it is a count out of
+    // the transport's own buffer and not a byte of the body. It is what separates a truncated or partial
+    // 200 (the likeliest transient, and the one a replay of the same bytes cannot reproduce) from a
+    // complete body that simply does not fit the declaration; before it those two printed the same line.
+    let _ = parse_error;
+    // The phrase is the single authority's; the byte count is interpreter-only -- a count out of the
+    // transport's own buffer, not a byte of the body -- so it is appended here, not declared.
+    format!(
+        "{}, after {received_bytes} bytes received",
+        rest_cause_text::rest_body_not_json_cause_text()
+    )
+}
+
+fn rest_body_null_members_cause(members: &RestNullMembers) -> String {
+    let count = members.paths.len();
+    let noun = if count == 1 { "member" } else { "members" };
+    if members.declared {
+        // The names are the operation's own declared members, so publishing them is the same class of
+        // fact as the located field the decode arm prints. "3 members were left uninhabited" is the
+        // sentence that made the 2026-11-10 outage need a human: it does not say which.
+        format!(
+            "body did not inhabit the declared output: {count} declared {noun} left uninhabited: {}",
+            members.paths.join(", ")
+        )
+    } else {
+        // The record is body-shaped (its output type resolved to no children, or there was no record at
+        // all), so these names may be keys the response presented and they stay withheld. The sentence is
+        // the single authority's; the caller supplies only the count and the noun's number (both
+        // compiler-known), and the authority states the names are withheld -- it does not call them
+        // "declared", because their provenance is unknown here.
+        rest_cause_text::rest_body_null_members_cause_text(count.to_string(), noun.to_string())
+    }
+}
+
+/// THE ONE PLACE the two renamed-member sentences are worded, shared by the published declared-side cause
+/// below and by `Display`, so the two renderers of one cause cannot drift apart. Both sentences name
+/// DECLARATIONS, never body material: at the renamed-member loop of `decode_record_by_declared_type` the
+/// `authored` name is `authored_name_at(ctx.si(), f)` and the `wire` key is `extract_from_key(f, ctx)`,
+/// each read off the declared child `f`. The response decides only WHICH of the two causes fires, by which
+/// keys it presents, so it cannot put a string into either name -- which is what licenses publishing them
+/// on a credential path, by the same test `rest_body_null_members_cause` applies to member names.
+fn rest_authored_name_sentence(authored: &str, wire: &str) -> String {
+    format!(
+        "member `{}` is the authored name of a field whose declared wire key is `{}`",
+        authored, wire
+    )
+}
+
+/// The ambiguous-spelling companion of [`rest_authored_name_sentence`]: the body presented both spellings
+/// ONE declaration owns. Both names are declared, for the reason given there.
+fn rest_ambiguous_spelling_sentence(authored: &str, wire: &str) -> String {
+    format!(
+        "both `{}` and its authored name `{}` are present; the field's spelling is ambiguous",
+        wire, authored
+    )
+}
+
+/// THE TYPE-DIRECTED DECODE'S CAUSE, published by `rest_refusal_text` (gunbc.heal_publication) on a
+/// credential path. What is withheld is decided PAYLOAD BY PAYLOAD, not by which renderer a cause reaches:
+/// dropped are `UnknownSpelling`'s `spelling` and `NotAnExactDecimal`'s `json_text`, both copied from the
+/// body's own key and text, and `ModuleWireContractUnresolved`'s `cause`, an upstream message a body can
+/// influence -- `undecodable_cause_is_declared_side_only` plants a sentinel in exactly those payloads.
+/// Published are the coproduct, the located field path (every segment an authored name out of the
+/// declaration tree), the declared members in `rest_body_null_members_cause` when they are declarations,
+/// and the renamed-member pair below, whose two names are read off the declaration. A new arm must be
+/// classified the same way, on the same evidence: where does its payload come from.
+///
+/// `AmbiguousWireContract` counts the rows rather than listing them because a `CoproductWireContract` row
+/// is repository content, not response content, and printing one would report a row an operator can read.
+fn rest_response_declared_cause(refusal: &RestResponseDecodeRefusal) -> String {
+    let declared = match &refusal.cause {
+        RestResponseDecodeCause::DeclarationUnresolved => "the coproduct's declaration identity is unresolved".to_string(),
+        RestResponseDecodeCause::NoWireContract => "no CoproductWireContract row is realized for this coproduct and its module declares no wire_contract, so its wire spelling is undeclared".to_string(),
+        RestResponseDecodeCause::ModuleWireContractUnresolved { .. } => "the declaring module's wire_contract does not resolve to an encoding".to_string(),
+        RestResponseDecodeCause::AmbiguousWireContract { count } => format!("{} CoproductWireContract rows name this coproduct", count),
+        RestResponseDecodeCause::UnsupportedEncoding { encoding } => format!("the contract's encoding {} is not a nullary JSON string encoding", encoding),
+        RestResponseDecodeCause::UnsupportedNaming { naming } => format!("the contract's naming policy {} has no realization here", naming),
+        RestResponseDecodeCause::NotAString { json_kind } => format!("the member is a {} where a string was declared", json_kind),
+        RestResponseDecodeCause::UnknownSpelling { .. } => "the presented string names no arm of the declared coproduct".to_string(),
+        // DECLARED, not presented -- so the pair is published, through the one sentence each shares with
+        // `Display`. Withholding it was the defect this closes: the operator of the heal publisher was told
+        // "a renamed member is spelled by its authored name" with no spelling named, which the person who
+        // owns the workload identity pool provider cannot act on. Measured by the claims at
+        // dag/test/claim/heal_publisher_provision_witness.dag.
+        RestResponseDecodeCause::AuthoredNameIsNotTheWireKey { authored, wire } => {
+            rest_authored_name_sentence(authored, wire)
+        }
+        RestResponseDecodeCause::AmbiguousWireSpelling { authored, wire } => {
+            rest_ambiguous_spelling_sentence(authored, wire)
+        }
+        RestResponseDecodeCause::NotAnExactDecimal { .. } => "the member is not a finite exact decimal number".to_string(),
+    };
+    // The assembly template is the single authority's. The `declared` phrase above is the enum's
+    // SELECTED cause -- that selection is a decision and stays Rust (see the module header) -- and
+    // `field_path`/`coproduct` are compiler-known, never body-presented.
+    rest_cause_text::rest_declared_cause_text(
+        declared,
+        refusal.field_path.clone(),
+        refusal.coproduct.clone(),
+    )
+}
+
 impl fmt::Display for RestResponseDecodeRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "at {} ({}): ", self.field_path, self.coproduct)?;
@@ -22142,16 +22627,16 @@ impl fmt::Display for RestResponseDecodeRefusal {
             RestResponseDecodeCause::NotAString { json_kind } => {
                 write!(f, "expected a JSON string, found {}", json_kind)
             }
-            RestResponseDecodeCause::AuthoredNameIsNotTheWireKey { authored, wire } => write!(
-                f,
-                "member `{}` is the authored name of a field whose declared wire key is `{}`",
-                authored, wire
-            ),
-            RestResponseDecodeCause::AmbiguousWireSpelling { authored, wire } => write!(
-                f,
-                "both `{}` and its authored name `{}` are present; the field's spelling is ambiguous",
-                wire, authored
-            ),
+            // Delegates rather than re-wording: one owner per sentence, shared with the published
+            // declared-side cause. Two renderers wording the same cause differently is what let the
+            // published line and the claims in dag/test/claim/heal_publisher_provision_witness.dag fall out
+            // of step without any model changing.
+            RestResponseDecodeCause::AuthoredNameIsNotTheWireKey { authored, wire } => {
+                write!(f, "{}", rest_authored_name_sentence(authored, wire))
+            }
+            RestResponseDecodeCause::AmbiguousWireSpelling { authored, wire } => {
+                write!(f, "{}", rest_ambiguous_spelling_sentence(authored, wire))
+            }
             RestResponseDecodeCause::UnknownSpelling { spelling } => {
                 write!(f, "\"{}\" names no arm under the declared wire contract", spelling)
             }
@@ -22169,8 +22654,8 @@ impl fmt::Display for RestResponseDecodeRefusal {
 /// module's `wire_contract: VariantEncoding` (declared there or imported, alias chains followed).
 /// (declaring module path, coproduct name) -> every contract row's encoding node naming it.
 pub(crate) struct CoproductWireContractIndex {
-    encodings: std::collections::HashMap<(String, String), Vec<Rc<Node>>>,
-    module_defaults: std::collections::HashMap<String, Result<Rc<Node>, String>>,
+    pub(crate) encodings: std::collections::HashMap<(String, String), Vec<Rc<Node>>>,
+    pub(crate) module_defaults: std::collections::HashMap<String, Result<Rc<Node>, String>>,
 }
 
 const MODULE_WIRE_CONTRACT_NAME: &str = "wire_contract";
@@ -22240,7 +22725,9 @@ fn resolve_module_encoding(
     None
 }
 
-fn build_coproduct_wire_contract_index(ctx: &InterpContext) -> CoproductWireContractIndex {
+pub(crate) fn build_coproduct_wire_contract_index(
+    ctx: &InterpContext,
+) -> CoproductWireContractIndex {
     // Row admission and target reading are the emitter's predicates, not a second copy:
     // `is_coproduct_wire_contract_row` (typed CoproductWireContract imported from
     // std.serialization, not a local homonym, both fields present) and
@@ -24345,18 +24832,6 @@ macro_rules! v1_builtin_arms {
                 .map(Some)
             },
 
-            arm "free_call.project_roadmap_acceptance_event_history_from_authority_text_host" { "project_roadmap_acceptance_event_history_from_authority_text_host" } => {
-                let authority_text = expect_str(
-                    $positional.first().copied(),
-                    "project_roadmap_acceptance_event_history_from_authority_text_host authority_text",
-                )?;
-                crate::cli_run::project_roadmap_acceptance_event_history_from_authority_text_builtin(
-                    &authority_text,
-                    $ctx,
-                )
-                .map(Some)
-            },
-
             arm "free_call.to_string" { "to_string" } => {
                 let v = $positional.first().ok_or_else(|| InterpError::TypeError {
                     msg: "to_string requires 1 argument".to_string(),
@@ -25266,6 +25741,15 @@ macro_rules! v1_builtin_arms {
                 )?))
             },
 
+            arm "free_call.extdeps_subject_ref_facts" { "extdeps_subject_ref_facts" } => {
+                let pool_roots =
+                    expect_str_list($positional.first().copied(), "extdeps_subject_ref_facts")?;
+                Ok(Some(crate::coproduct_reflection::eval_extdeps_subject_ref_facts(
+                    $ctx,
+                    &pool_roots,
+                )?))
+            },
+
             arm "free_call.export_signature_facts" { "export_signature_facts" } => {
                 let pool_roots =
                     expect_str_list($positional.first().copied(), "export_signature_facts")?;
@@ -25362,48 +25846,6 @@ macro_rules! v1_builtin_arms {
                     });
                 }
                 Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.languages_consumer_census_data_decl_count" { "languages_consumer_census_data_decl_count" } => Ok(Some(Value::Int(
-                crate::cli_run::languages_consumer_census_data_decl_count(),
-            ))),
-
-            arm "free_call.languages_consumer_census_per_language_row_count" { "languages_consumer_census_per_language_row_count" } => Ok(Some(Value::Int(
-                crate::cli_run::languages_consumer_census_per_language_row_count(),
-            ))),
-
-            arm "free_call.languages_consumer_census_format_row_count" { "languages_consumer_census_format_row_count" } => Ok(Some(Value::Int(
-                crate::cli_run::languages_consumer_census_format_row_count(),
-            ))),
-
-            arm "free_call.languages_consumer_census_external_consumer_count" { "languages_consumer_census_external_consumer_count" } => {
-                let decl_name = expect_str(
-                    $positional.first().copied(),
-                    "languages_consumer_census_external_consumer_count",
-                )?;
-                Ok(Some(Value::Int(
-                    crate::cli_run::languages_consumer_census_external_consumer_count(decl_name),
-                )))
-            },
-
-            arm "free_call.languages_consumer_census_is_composition_only" { "languages_consumer_census_is_composition_only" } => {
-                let decl_name = expect_str(
-                    $positional.first().copied(),
-                    "languages_consumer_census_is_composition_only",
-                )?;
-                Ok(Some(Value::Bool(
-                    crate::cli_run::languages_consumer_census_is_composition_only(decl_name),
-                )))
-            },
-
-            arm "free_call.languages_consumer_census_has_external_consumer" { "languages_consumer_census_has_external_consumer" } => {
-                let decl_name = expect_str(
-                    $positional.first().copied(),
-                    "languages_consumer_census_has_external_consumer",
-                )?;
-                Ok(Some(Value::Bool(
-                    crate::cli_run::languages_consumer_census_has_external_consumer(decl_name),
-                )))
             },
 
             arm "free_call.shell_materialize_operation_argv" { "shell_materialize_operation_argv" } => {
@@ -25727,20 +26169,6 @@ macro_rules! v1_builtin_arms {
                 )))
             },
 
-            arm "free_call.emit_rust_reference_derived_rows_bridge" { "emit_rust_reference_derived_rows_bridge" } => {
-                let source_roots = expect_str_list($positional.first().copied(), $name)?;
-                let repository = expect_str($positional.get(1).copied(), $name)?;
-                let measured_root_demands = expect_str($positional.get(2).copied(), $name)?;
-                Ok(Some(xl1_primary_root_tap_value(
-                    crate::cli_run::compile_xl1_primary_root_tap(
-                        &source_roots,
-                        &repository,
-                        &measured_root_demands,
-                    ),
-                    $ctx,
-                )))
-            },
-
             arm "free_call.compile_dag_rust_emit_check" { "compile_dag_rust_emit_check" } => {
                 let source = expect_str($positional.first().copied(), $name)?;
                 let file_path = expect_str($positional.get(1).copied(), $name)?;
@@ -25784,47 +26212,6 @@ macro_rules! v1_builtin_arms {
                 )))
             },
 
-            arm "free_call.compile_dag_reference_occurrence_binding_census" { "compile_dag_reference_occurrence_binding_census" } => {
-                let paths = expect_str_list($positional.first().copied(), $name)?;
-                let contents = expect_str_list($positional.get(1).copied(), $name)?;
-                let entry = expect_str($positional.get(2).copied(), $name)?;
-                Ok(Some(reference_occurrence_binding_census_value(
-                    crate::cli_run::compile_dag_reference_occurrence_binding_census(&paths, &contents, &entry), $ctx,
-                )))
-            },
-
-            arm "free_call.compile_dag_importer_resolved_call_edges" { "compile_dag_importer_resolved_call_edges" } => {
-                let import_modules = expect_str_list($positional.first().copied(), $name)?;
-                let exclude_substrings = expect_str_list($positional.get(1).copied(), $name)?;
-                let pool_roots = expect_str_list($positional.get(2).copied(), $name)?;
-                let target_leaves = expect_str_list($positional.get(3).copied(), $name)?;
-                Ok(Some(resolved_call_edge_census_value(
-                    crate::cli_run::compile_dag_importer_resolved_call_edges(
-                        &import_modules,
-                        &exclude_substrings,
-                        &pool_roots,
-                        &target_leaves,
-                    ),
-                    $ctx,
-                )))
-            },
-
-            arm "free_call.compile_dag_callsite_resolved_call_edges" { "compile_dag_callsite_resolved_call_edges" } => {
-                let import_modules = expect_str_list($positional.first().copied(), $name)?;
-                let exclude_substrings = expect_str_list($positional.get(1).copied(), $name)?;
-                let pool_roots = expect_str_list($positional.get(2).copied(), $name)?;
-                let target_leaves = expect_str_list($positional.get(3).copied(), $name)?;
-                Ok(Some(resolved_call_edge_census_value(
-                    crate::cli_run::compile_dag_callsite_resolved_call_edges(
-                        &import_modules,
-                        &exclude_substrings,
-                        &pool_roots,
-                        &target_leaves,
-                    ),
-                    $ctx,
-                )))
-            },
-
             arm "free_call.compile_dag_operation_requires" { "compile_dag_operation_requires" } => {
                 let source = expect_str($positional.first().copied(), $name)?;
                 let service = expect_str($positional.get(1).copied(), $name)?;
@@ -25836,26 +26223,6 @@ macro_rules! v1_builtin_arms {
                     Err(msg) => Err(InterpError::TypeError { msg }),
                 }
             },
-
-            arm "free_call.compile_dag_call_form_leaf_guard" { "compile_dag_call_form_leaf_guard" } => {
-                let exclude_substrings = expect_str_list($positional.first().copied(), $name)?;
-                let pool_roots = expect_str_list($positional.get(1).copied(), $name)?;
-                let target_leaves = expect_str_list($positional.get(2).copied(), $name)?;
-                let exact_resolved_roots = expect_str_list($positional.get(3).copied(), $name)?;
-                Ok(Some(evaluation_store_address_production_coverage_value(
-                    crate::cli_run::compile_dag_call_form_leaf_guard(
-                        &exclude_substrings,
-                        &pool_roots,
-                        &target_leaves,
-                        &exact_resolved_roots,
-                    ),
-                    $ctx,
-                )))
-            },
-
-            arm "free_call.witness_layer_roots_compile_clean_check" { "witness_layer_roots_compile_clean_check" } => Ok(Some(Value::Bool(
-                crate::cli_run::witness_layer_roots_compile_clean_check(),
-            ))),
 
             arm "free_call.record_generated_artifact_drift_gate_failure_detail" { "record_generated_artifact_drift_gate_failure_detail" } => {
                 if let [Value::Str(detail)] = $positional.as_slice() {
@@ -25945,43 +26312,6 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(list_value(items)))
             },
 
-            arm "free_call.fallback_arm_census_facts" { "fallback_arm_census_facts" } => {
-                let facts = crate::cli_run::fallback_arm_census_facts();
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("FallbackArmCensusFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            (
-                                $ctx.sym("closed_coproduct_scrutinee"),
-                                Value::Bool(f.closed_coproduct_scrutinee),
-                            ),
-                            ($ctx.sym("class"), str_value(f.class.clone())),
-                            ($ctx.sym("fn_name"), str_value(f.fn_name.clone())),
-                            ($ctx.sym("owning_lane"), str_value(f.owning_lane.clone())),
-                            ($ctx.sym("rel_path"), str_value(f.rel_path.clone())),
-                            ($ctx.sym("site"), str_value(f.site.clone())),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-            arm "free_call.fallback_arm_census_class_count" { "fallback_arm_census_class_count" } => {
-                let class = expect_str(
-                    $positional.first().copied(),
-                    "fallback_arm_census_class_count",
-                )?;
-                Ok(Some(Value::Int(
-                    crate::cli_run::fallback_arm_census_class_count(&class),
-                )))
-            },
-            arm "free_call.fallback_arm_census_total" { "fallback_arm_census_total" } => Ok(Some(Value::Int(
-                crate::cli_run::fallback_arm_census_total(),
-            ))),
-            arm "free_call.fallback_arm_census_reconciliation_holds" { "fallback_arm_census_reconciliation_holds" } => Ok(Some(Value::Bool(
-                crate::cli_run::fallback_arm_census_reconciliation_holds(),
-            ))),
-
             arm "free_call.complexity_linearity_syntactic_site_fired" { "complexity_linearity_syntactic_site_fired" } => {
                 let site = expect_str(
                     $positional.first().copied(),
@@ -25991,9 +26321,6 @@ macro_rules! v1_builtin_arms {
                     crate::cli_run::complexity_linearity_syntactic_site_fired(&site),
                 )))
             },
-            arm "free_call.census_corpus_roots_follow_layer_authority" { "census_corpus_roots_follow_layer_authority" } => Ok(Some(Value::Bool(
-                crate::cli_run::census_corpus_roots_follow_layer_authority(),
-            ))),
 
         }
     }};
@@ -26511,62 +26838,6 @@ fn record_list_cons_tail_split(receiver_len: usize) {
     LIST_CONS_TAIL_SPLIT
         .1
         .fetch_add(receiver_len as u64, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Hypothesis-A instrumentation (adhoc-c328b166-bca residual hunt): call frequency for the
-/// grammar-analysis entry points S1's brief named as candidates for a fixed,
-/// file-size-independent per-parse-module recompute (`grammar_validate_for_parse`,
-/// `compute_nullable_set`, `compute_production_first_rows`). A tiny named watchlist, not a
-/// general profiler, answering "how many times, relative to file size" by execution.
-static CALL_FREQUENCY_WATCHLIST: std::sync::Mutex<
-    Option<std::collections::HashMap<&'static str, u64>>,
-> = std::sync::Mutex::new(None);
-
-fn record_call_frequency(func_name: &str) {
-    if !residual_hunt_forensics_enabled() {
-        return;
-    }
-    const WATCHLIST: &[&str] = &[
-        "grammar_validate_for_parse",
-        "compute_nullable_set",
-        "compute_production_first_rows",
-        "parse_diags_to_diagnostics",
-        "parse_diags_to_non_empty",
-        "parse_diag_cons",
-        "parse_production",
-        "parse_expr",
-        "list_snoc_item",
-        "list_append",
-        "parse_sync_step",
-        "parse_match_arm_stmt_step",
-        "parse_expr_repeat",
-        "parse_expr_repeat_step",
-        "parse_skip_to_sync",
-        "parse_expr_sequence",
-        "parse_expr_choice",
-        "parse_expr_optional",
-        "filter",
-        "upsert_production_first_row",
-        "parse_current_position",
-        "parse_nonterminal",
-        "parse_choice_plan",
-        "parse_choice_ordered_backtrack",
-        "uri_percent_encode_scalar_fragment",
-    ];
-    let Some(key) = WATCHLIST.iter().find(|w| **w == func_name) else {
-        return;
-    };
-    let mut guard = CALL_FREQUENCY_WATCHLIST.lock().unwrap();
-    let m = guard.get_or_insert_with(std::collections::HashMap::new);
-    *m.entry(*key).or_insert(0) += 1;
-}
-
-pub fn call_frequency_snapshot() -> Vec<(&'static str, u64)> {
-    let guard = CALL_FREQUENCY_WATCHLIST.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m.iter().map(|(k, v)| (*k, *v)).collect(),
-        None => Vec::new(),
-    }
 }
 
 pub fn list_cons_tail_split_snapshot() -> (u64, u64) {
@@ -28646,7 +28917,10 @@ mod map_shell_outputs_optional_stream_tests {
     };
 
     use super::bounded_shell_host_drain::CapturedStreamEvidence;
-    use super::{map_shell_outputs, str_value, ExecutionMode, InterpContext, ShellResult, Value};
+    use super::{
+        map_shell_outputs, str_value, ExecutionMode, InterpContext, ShellLegExec, ShellResult,
+        Value,
+    };
 
     fn map_shell_outputs_test_context() -> InterpContext {
         let graph = ResolvedGraph {
@@ -28690,6 +28964,7 @@ mod map_shell_outputs_optional_stream_tests {
     fn shell_result_fixture(exit_code: i32, stdout_text: &str, stderr_text: &str) -> ShellResult {
         ShellResult {
             exit_code,
+            leg_exec: ShellLegExec::Completed,
             stdout: CapturedStreamEvidence {
                 total_bytes: stdout_text.len() as u64,
                 retained_bytes: stdout_text.len() as u64,
@@ -28847,9 +29122,10 @@ mod wall_deadline_kill_tests {
     use crate::v1_compiler_infer_items::ResolvedGraph;
 
     use super::{
-        configure_shell_process_group_for_wall_kill, kill_shell_process_group,
-        map_budget_error_to_witness_refusal, wait_child_honoring_wall_deadline, EvaluationClock,
-        ExecutionMode, InterpContext, InterpError,
+        configure_shell_process_group_for_wall_kill, declared_shell_leg_ceiling,
+        kill_shell_process_group, map_budget_error_to_witness_refusal, variant_value,
+        wait_child_honoring_wall_deadline, Env, EvaluationClock, ExecutionMode, InterpContext,
+        InterpError, Value,
     };
 
     fn wet_ctx() -> InterpContext {
@@ -29065,7 +29341,7 @@ mod wall_deadline_kill_tests {
         armed.arm_wall_deadline(60_000);
         let mut cmd = Command::new("sleep");
         cmd.arg("5");
-        configure_shell_process_group_for_wall_kill(&mut cmd, &armed);
+        configure_shell_process_group_for_wall_kill(&mut cmd, &armed, None);
         let mut child = cmd.spawn().expect("spawn sleep");
         let pid = child.id();
         assert_eq!(
@@ -29079,7 +29355,7 @@ mod wall_deadline_kill_tests {
         let unarmed = wet_ctx();
         let mut cmd = Command::new("sleep");
         cmd.arg("5");
-        configure_shell_process_group_for_wall_kill(&mut cmd, &unarmed);
+        configure_shell_process_group_for_wall_kill(&mut cmd, &unarmed, None);
         let mut child = cmd.spawn().expect("spawn sleep");
         let pid = child.id();
         assert_eq!(
@@ -29088,6 +29364,73 @@ mod wall_deadline_kill_tests {
             "unarmed: the child stays in our group"
         );
         let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    /// Review 96950: the process group exists only where a ceiling exists. Two cases, one
+    /// regression each direction:
+    ///
+    ///   * NEITHER ceiling armed (no outer witness budget, no per-leg `wall_deadline`) -- the
+    ///     child stays in gunbc's own foreground group, byte-identical to main. A terminal
+    ///     Ctrl-C then still kills ssh/sshpass legs along with gunbc; reparenting them into
+    ///     their own group would leave a leg running on the remote host for up to its ceiling.
+    ///   * ONLY the per-leg ceiling armed -- the child leads its own group, which is what lets
+    ///     the per-leg kill reach ssh AND its descendants.
+    ///
+    /// Discriminates: with the guard dropped (the previous state of this branch) case (a) fails
+    /// because every dispatch was reparented; with the per-leg ceiling ignored, case (b) fails.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn group_is_armed_only_where_a_ceiling_exists() {
+        fn pgid_of(pid: u32) -> i32 {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("stat");
+            let rest = &stat[stat.rfind(')').expect("comm") + 2..];
+            rest.split_whitespace()
+                .nth(2)
+                .expect("pgrp")
+                .parse()
+                .expect("int")
+        }
+        // (a) no ceiling at all: the child must remain in OUR group.
+        let bare = wet_ctx();
+        assert!(
+            bare.witness_wall_deadline.get().is_none(),
+            "precondition: the outer witness budget is unarmed"
+        );
+        let mut cmd = Command::new("sleep");
+        cmd.arg("5");
+        configure_shell_process_group_for_wall_kill(&mut cmd, &bare, None);
+        let mut child = cmd.spawn().expect("spawn sleep");
+        let pid = child.id();
+        assert_eq!(
+            pgid_of(pid),
+            pgid_of(std::process::id()),
+            "no ceiling armed: the child must stay in our foreground group so Ctrl-C reaches it"
+        );
+        let _ = child.kill();
+        let _ = child.wait();
+
+        // (b) per-leg ceiling only: the child must lead its own group.
+        let leg_only = wet_ctx();
+        assert!(
+            leg_only.witness_wall_deadline.get().is_none(),
+            "precondition: the outer witness budget is still unarmed"
+        );
+        let mut cmd = Command::new("sleep");
+        cmd.arg("5");
+        configure_shell_process_group_for_wall_kill(
+            &mut cmd,
+            &leg_only,
+            Some(std::time::Duration::from_secs(2)),
+        );
+        let mut child = cmd.spawn().expect("spawn sleep");
+        let pid = child.id();
+        assert_eq!(
+            pgid_of(pid),
+            pid as i32,
+            "a per-leg ceiling alone must arm the group so the per-leg kill is total"
+        );
+        kill_shell_process_group(pid);
         let _ = child.wait();
     }
 
@@ -29100,15 +29443,342 @@ mod wall_deadline_kill_tests {
             .stderr(Stdio::null())
             .spawn()
             .expect("spawn true");
-        let output = wait_child_honoring_wall_deadline(
+        let (output_opt, overran) = wait_child_honoring_wall_deadline(
             child,
             &ctx,
             "true",
             super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
             super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            None,
         )
         .expect("no-deadline wait must succeed");
+        let output = output_opt.expect("non-overrun wait always captures");
         assert!(output.exit_status.success());
+        assert!(!overran, "a leg with no deadline can never report overran");
+    }
+
+    /// The incident leg, red control: a 30s `sleep` under a 2s PER-LEG deadline must come back
+    /// as an OVERRUN — a value (`overran = true`), promptly (on the 2s bound, not after 30s),
+    /// and NOT as a green exit. The group is killed (SIGKILL) so the exit status is not a
+    /// success. This is the per-leg bound, NOT the outer whole-receipt witness budget: it returns
+    /// `Ok`, never `Err`, and never a 124 sentinel.
+    #[test]
+    fn per_leg_deadline_trip_is_overran_within_bound() {
+        let ctx = wet_ctx();
+        let mut cmd = Command::new("sleep");
+        cmd.arg("30")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        configure_shell_process_group_for_wall_kill(
+            &mut cmd,
+            &ctx,
+            Some(std::time::Duration::from_secs(2)),
+        );
+        let child = cmd.spawn().expect("spawn sleep 30");
+        let started = Instant::now();
+        let (output_opt, overran) = wait_child_honoring_wall_deadline(
+            child,
+            &ctx,
+            "sleep",
+            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
+            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            Some(std::time::Duration::from_secs(2)),
+        )
+        .expect("a per-leg overrun returns Ok (a value), never an error");
+        let elapsed = started.elapsed();
+        assert!(
+            overran,
+            "a 30s leg under a 2s per-leg deadline must report overran"
+        );
+        assert!(
+            elapsed < std::time::Duration::from_secs(15),
+            "the overrun must return on the 2s bound, not after the full 30s: {elapsed:?}"
+        );
+        // The drain may or may not return (the child uses Stdio::null so it usually does);
+        // either way the result is a value.
+        if let Some(output) = &output_opt {
+            assert!(
+                !output.exit_status.success(),
+                "a killed group is not a green exit; an overrun is not a completion"
+            );
+        }
+    }
+
+    /// Green control: a fast `echo` under a GENEROUS per-leg deadline is a normal completion —
+    /// exit 0 and NOT an overrun. Without this the red test above would also pass against a sink
+    /// that always reports overran, proving nothing.
+    #[test]
+    fn green_leg_under_per_leg_deadline_exits_zero_not_overran() {
+        let ctx = wet_ctx();
+        let mut cmd = Command::new("echo");
+        cmd.arg("green")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        configure_shell_process_group_for_wall_kill(
+            &mut cmd,
+            &ctx,
+            Some(std::time::Duration::from_secs(2)),
+        );
+        let child = cmd.spawn().expect("spawn echo");
+        let (output_opt, overran) = wait_child_honoring_wall_deadline(
+            child,
+            &ctx,
+            "echo",
+            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
+            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            Some(std::time::Duration::from_secs(30)),
+        )
+        .expect("a green leg under a generous deadline must succeed");
+        assert!(!overran, "a fast green leg must not report overran");
+        let output = output_opt.expect("non-overrun wait always captures");
+        assert!(output.exit_status.success(), "the green leg must exit 0");
+    }
+
+    /// Review 96717: when the drain worker does not return within 5s after the group kill,
+    /// the function must still return Ok((None, true)) — an overrun is a VALUE, not an error.
+    /// This test forces the scenario by spawning a process whose stdout goes to a pipe that a
+    /// backgrounded grandchild inherits; after the group kill the grandchild is reaped, so the
+    /// drain normally returns (Some). The key assertion is the API contract: the function NEVER
+    /// returns Err for a per-leg overrun, regardless of whether the drain completes.
+    #[test]
+    fn drain_stall_on_overrun_never_returns_error() {
+        let ctx = wet_ctx();
+        // A setsid grandchild escapes the process group, so the group-kill cannot reach it.
+        // It inherits stderr, blocking the drain. Under the old code the unbounded worker.join()
+        // after recv_timeout hung here. The fix drops the JoinHandle on timeout.
+        // Discriminates: red against unbounded join (hangs past 10s), green against drop.
+        let mut cmd = Command::new("/bin/sh");
+        cmd.arg("-c")
+            .arg("setsid sleep 600 >&2 & sleep 600")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        configure_shell_process_group_for_wall_kill(
+            &mut cmd,
+            &ctx,
+            Some(std::time::Duration::from_secs(2)),
+        );
+        let child = cmd.spawn().expect("spawn sh");
+        let started = Instant::now();
+        let result = wait_child_honoring_wall_deadline(
+            child,
+            &ctx,
+            "sh",
+            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
+            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            Some(std::time::Duration::from_secs(2)),
+        );
+        let elapsed = started.elapsed();
+        // Must be Ok — an overrun is never an InterpError.
+        let (output_opt, overran) = result.expect("per-leg overrun must return Ok, never Err");
+        assert!(overran, "2s deadline on a 600s sleep must overrun");
+        assert!(
+            elapsed < std::time::Duration::from_secs(10),
+            "deadline+grace must bound the wait even with an escaped grandchild: {elapsed:?}"
+        );
+        // The drain may or may not return (the setsid grandchild holds stderr open);
+        // when it does not, capture is None and the caller builds empty-stream ShellResult.
+        if let Some(ref output) = output_opt {
+            assert!(!output.exit_status.success(), "killed group is not green");
+        }
+    }
+
+    // THE CEILING IS THE TRANSPORT'S DECLARATION, NOT A PARAMETER SPELLING (review 96999). A call
+    // whose environment binds an input named `wall_deadline` but whose transport does NOT declare
+    // the field gets no per-leg ceiling -- and so no process group, so a terminal Ctrl-C still
+    // reaches the child. The same environment through a transport that DOES declare the field gets
+    // exactly the ceiling that field carries. Absent on a declared field is a decision made on the
+    // transport, not a default applied behind the caller's back; a non-positive ceiling is refused
+    // rather than folded into "none".
+    #[test]
+    fn the_ceiling_is_the_transport_declaration_not_a_parameter_spelling() {
+        use crate::std_occurrence_identity::NodeOccurrenceIdentity;
+        use crate::std_syntax::LiteralValue;
+        use crate::v1_std_core::{
+            kernel_span, make_expr_node, make_field_init_node, make_named_expr_node,
+            make_transport_node, no_span, ExprData,
+        };
+
+        fn pgid_of(pid: u32) -> i32 {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("stat");
+            let rest = &stat[stat.rfind(')').expect("comm") + 2..];
+            rest.split_whitespace()
+                .nth(2)
+                .expect("pgrp")
+                .parse()
+                .expect("int")
+        }
+
+        let occ = Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic);
+        let ctx = wet_ctx();
+
+        let argv_expr = make_expr_node(
+            occ.clone(),
+            Rc::new(ExprData::ExprLiteral {
+                value: Rc::new(LiteralValue::LitStr {
+                    value: "true".to_string(),
+                }),
+            }),
+            Rc::new(im_vec![]),
+            None,
+            no_span(),
+        );
+        let argv_field = make_field_init_node(
+            occ.clone(),
+            "argv".to_string(),
+            argv_expr,
+            no_span(),
+            kernel_span("argv".to_string()),
+        );
+        // `wall_deadline: wall_deadline` -- the transport field naming the call's Optional<Second>.
+        let ceiling_expr = make_named_expr_node(
+            occ.clone(),
+            "wall_deadline".to_string(),
+            Rc::new(ExprData::ExprVar { binding_kind: None }),
+            Rc::new(im_vec![]),
+            None,
+            no_span(),
+            kernel_span("wall_deadline".to_string()),
+        );
+        let ceiling_field = make_field_init_node(
+            occ.clone(),
+            "wall_deadline".to_string(),
+            ceiling_expr,
+            no_span(),
+            kernel_span("wall_deadline".to_string()),
+        );
+        let bare_transport = make_transport_node(
+            occ.clone(),
+            Rc::new(im_vec![argv_field.clone()]),
+            Rc::new(im_vec![]),
+            None,
+            no_span(),
+        );
+        let declared_transport = make_transport_node(
+            occ.clone(),
+            Rc::new(im_vec![argv_field, ceiling_field]),
+            Rc::new(im_vec![]),
+            None,
+            no_span(),
+        );
+
+        // The call BINDS an input spelled `wall_deadline`, carrying a real 2s ceiling. Under the old
+        // seed behaviour that alone armed a kill; under the transport declaration it decides nothing.
+        let env = Env::with_binding(
+            &Env::empty(),
+            ctx.sym("wall_deadline"),
+            variant_value(
+                &ctx,
+                "Optional",
+                "Present",
+                vec![(
+                    "value",
+                    variant_value(
+                        &ctx,
+                        "Second",
+                        "MeasureSecond",
+                        vec![("count", Value::Int(2))],
+                    ),
+                )],
+            ),
+        );
+
+        let (bare_deadline, bare_echo) =
+            declared_shell_leg_ceiling(&ctx, "probe", &bare_transport, &env)
+                .expect("bare transport");
+        assert!(
+            bare_deadline.is_none() && bare_echo.is_none(),
+            "an input spelled `wall_deadline` must not arm a ceiling on a transport that does not declare the field"
+        );
+
+        let (declared_deadline, declared_echo) =
+            declared_shell_leg_ceiling(&ctx, "probe", &declared_transport, &env)
+                .expect("declared transport");
+        assert_eq!(
+            declared_deadline,
+            Some(std::time::Duration::from_secs(2)),
+            "the declared transport field is the ceiling"
+        );
+        assert!(
+            declared_echo.is_some(),
+            "the ceiling's Second is echoed with it"
+        );
+
+        // A declared field may SAY unbounded; that is a decision on the transport.
+        let absent_env = Env::with_binding(
+            &Env::empty(),
+            ctx.sym("wall_deadline"),
+            variant_value(&ctx, "Optional", "Absent", vec![]),
+        );
+        let (absent_deadline, _) =
+            declared_shell_leg_ceiling(&ctx, "probe", &declared_transport, &absent_env)
+                .expect("Absent on a declared field is legal");
+        assert!(
+            absent_deadline.is_none(),
+            "Absent is unbounded under the outer budget"
+        );
+
+        // A declared non-positive ceiling is refused, never folded to "none".
+        let zero_env = Env::with_binding(
+            &Env::empty(),
+            ctx.sym("wall_deadline"),
+            variant_value(
+                &ctx,
+                "Optional",
+                "Present",
+                vec![(
+                    "value",
+                    variant_value(
+                        &ctx,
+                        "Second",
+                        "MeasureSecond",
+                        vec![("count", Value::Int(0))],
+                    ),
+                )],
+            ),
+        );
+        assert!(
+            declared_shell_leg_ceiling(&ctx, "probe", &declared_transport, &zero_env).is_err(),
+            "a 0-second ceiling is refused, not treated as no deadline"
+        );
+
+        // The observable consequence: the spelling alone leaves the child in OUR group (so Ctrl-C
+        // kills it); the declared field puts it in its own group (so the per-leg kill can reach it).
+        let mut bare_cmd = Command::new("sleep");
+        bare_cmd
+            .arg("5")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        configure_shell_process_group_for_wall_kill(&mut bare_cmd, &ctx, bare_deadline);
+        let mut bare_child = bare_cmd.spawn().expect("spawn bare");
+        let bare_pid = bare_child.id();
+        assert_eq!(
+            pgid_of(bare_pid),
+            pgid_of(std::process::id()),
+            "no declared field: the child stays in our foreground group"
+        );
+        let _ = bare_child.kill();
+        let _ = bare_child.wait();
+
+        let mut declared_cmd = Command::new("sleep");
+        declared_cmd
+            .arg("5")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        configure_shell_process_group_for_wall_kill(&mut declared_cmd, &ctx, declared_deadline);
+        let mut declared_child = declared_cmd.spawn().expect("spawn declared");
+        let declared_pid = declared_child.id();
+        assert_ne!(
+            pgid_of(declared_pid),
+            pgid_of(std::process::id()),
+            "declared field: the child leads its own group so the per-leg kill can reach it"
+        );
+        let _ = declared_child.kill();
+        let _ = declared_child.wait();
     }
 }
 
@@ -29200,8 +29870,9 @@ mod argv_arg_limit_test {
     use crate::v1_std_core::{make_text_part_node, no_span, shell_transport_node, Node};
 
     use super::{
-        argv_arg_limit_refusal, dispatch_shell, Env, ExecutionMode, ExpectedOutcome, InterpContext,
-        InterpError, HOST_ARG_MAX_STRLEN_BYTES,
+        argv_arg_limit_refusal, configure_shell_process_group_for_wall_kill, dispatch_shell,
+        variant_value, wait_child_honoring_wall_deadline, Env, ExecutionMode, ExpectedOutcome,
+        InterpContext, InterpError, Value, HOST_ARG_MAX_STRLEN_BYTES,
     };
 
     fn argv_limit_test_context() -> InterpContext {
@@ -29243,6 +29914,9 @@ mod argv_arg_limit_test {
                 ),
             ]),
             Rc::new(im_vec![]),
+            None,
+            // The transport's declared wall_deadline field is absent here: these fixtures build a
+            // shell transport with no ceiling, which is exactly main's behaviour.
             None,
             span,
         )
@@ -29367,6 +30041,9 @@ mod argv_arg_limit_test {
             )]),
             Rc::new(im_vec![]),
             None,
+            // The transport's declared wall_deadline field is absent here: these fixtures build a
+            // shell transport with no ceiling, which is exactly main's behaviour.
+            None,
             span,
         )
     }
@@ -29409,6 +30086,253 @@ mod argv_arg_limit_test {
             Ok(result) => assert_eq!(result.exit_code, 0),
             Err(other) => panic!("`true` must spawn and exit 0, got {other:?}"),
         }
+    }
+
+    // ── The stdin writer settles on a BOUND, like every other participant of the leg ──────────
+    //
+    // Side-chat review of #16737 at f7ea34833c (P1): the wait helper is bounded, but
+    // `dispatch_shell` joined its stdin writer UNCONDITIONALLY after the wait returned. A
+    // descendant that escapes the process group with `setsid` keeps stdin's READ end open without
+    // ever reading it; with a payload past the pipe capacity the writer is parked inside
+    // `write_all` when the group kill lands, so the dispatch never handed back the typed overrun
+    // the wait had already reported. These controls therefore drive the WHOLE stdin-bearing
+    // dispatch, not the wait helper with Stdio::null(): a null stdin cannot exhibit the mechanism.
+    // The bound assertions are what make them red on an unbounded settle rather than merely slow.
+
+    const ESCAPED_HOLDER_PIDFILE: &str = "/tmp/gunbc_seed_leg_escape.pid";
+
+    /// The escapee: it inherits the leg's stream, writes its own pid for cleanup, then sleeps far
+    /// past every bound in these tests. It is started by the leg's own shell, and the only thing
+    /// that takes it out of the killable group is `setsid` -- the shape an ordinary build script
+    /// leaves behind. `stream_redirect` aims the held stream ("" is stdin, ">&2" is stderr).
+    fn escaped_stream_holder_script(stream_redirect: &str) -> String {
+        format!(
+            "setsid sh -c 'echo $$ > {pid}; exec sleep 120' {redir} & sleep 120",
+            pid = ESCAPED_HOLDER_PIDFILE,
+            redir = stream_redirect
+        )
+    }
+
+    /// The escapee is a real process, so the control cleans it up: its recorded pid is a session
+    /// and process-group leader after `setsid`, so the group is killed as well as the pid.
+    fn kill_escaped_stream_holder() {
+        if let Ok(text) = std::fs::read_to_string(ESCAPED_HOLDER_PIDFILE) {
+            if let Ok(pid) = text.trim().parse::<i64>() {
+                let _ = std::process::Command::new("sh")
+                    .arg("-c")
+                    .arg(format!(
+                        "kill -KILL -{pid} 2>/dev/null; kill -KILL {pid} 2>/dev/null"
+                    ))
+                    .status();
+            }
+        }
+        let _ = std::fs::remove_file(ESCAPED_HOLDER_PIDFILE);
+    }
+
+    fn synthetic_occ() -> Rc<crate::std_occurrence_identity::NodeOccurrenceIdentity> {
+        Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic)
+    }
+
+    /// A three-word argv (`sh -c <script>`, or a plain command) as text-part nodes.
+    fn leg_argv(word: &str, second: &str, third: &str) -> Rc<im::Vector<Rc<Node>>> {
+        Rc::new(im_vec![
+            make_text_part_node(synthetic_occ(), word.to_string(), no_span()),
+            make_text_part_node(synthetic_occ(), second.to_string(), no_span()),
+            make_text_part_node(synthetic_occ(), third.to_string(), no_span()),
+        ])
+    }
+
+    /// A declared transport ceiling spelled exactly as the corpus spells it -- the same shape the
+    /// per-leg kill controls build: the transport block's `wall_deadline:` field NAMES the caller's
+    /// Optional<Second>, so the node is a variable carrying a kernel name span, and the value
+    /// (`Present` holding `Second.MeasureSecond { count }`) is bound in the parameter environment
+    /// the dispatch evaluates the declaration in.
+    fn bound_leg_ceiling(ctx: &InterpContext, secs: i64) -> (Rc<Node>, Rc<Env>) {
+        let ceiling_node = crate::v1_std_core::make_named_expr_node(
+            synthetic_occ(),
+            "test_leg_ceiling".to_string(),
+            Rc::new(crate::v1_std_core::ExprData::ExprVar { binding_kind: None }),
+            Rc::new(im_vec![]),
+            None,
+            no_span(),
+            crate::v1_std_core::kernel_span("test_leg_ceiling".to_string()),
+        );
+        let env = Env::with_binding(
+            &Env::empty(),
+            ctx.sym("test_leg_ceiling"),
+            variant_value(
+                ctx,
+                "Optional",
+                "Present",
+                vec![(
+                    "value",
+                    variant_value(
+                        ctx,
+                        "Second",
+                        "MeasureSecond",
+                        vec![("count", Value::Int(secs))],
+                    ),
+                )],
+            ),
+        );
+        (ceiling_node, env)
+    }
+
+    /// `bytes` bytes of stdin payload. Past the 64 KiB pipe capacity is the point: a payload that
+    /// fits never blocks the writer, so an unbounded join looks harmless.
+    fn stdin_payload_node(bytes: usize) -> Rc<Node> {
+        make_text_part_node(synthetic_occ(), "x".repeat(bytes), no_span())
+    }
+
+    #[test]
+    fn dispatch_shell_stdin_leg_with_escaped_pipe_holder_still_returns_the_typed_overrun() {
+        let ctx = argv_limit_test_context();
+        let script = escaped_stream_holder_script("");
+        let argv = leg_argv("sh", "-c", &script);
+        let (ceiling_node, param_env) = bound_leg_ceiling(&ctx, 2);
+        let transport = shell_transport_node(
+            synthetic_occ(),
+            argv,
+            Rc::new(im_vec![]),
+            Some(stdin_payload_node(1 << 18)),
+            Some(ceiling_node),
+            no_span(),
+        );
+        let start = std::time::Instant::now();
+        let outcome = dispatch_shell(
+            &transport,
+            &param_env,
+            &ctx,
+            "test stdin leg overrun",
+            ExpectedOutcome::ExpectSuccess,
+        );
+        let elapsed = start.elapsed();
+        kill_escaped_stream_holder();
+        let result = match outcome {
+            Ok(result) => result,
+            Err(err) => panic!("the stdin-bearing dispatch must return a value, got {err}"),
+        };
+        assert!(
+            matches!(result.leg_exec, super::ShellLegExec::Overran { .. }),
+            "an escaped-holder stdin leg past its ceiling must be Overran, got {:?}",
+            result.leg_exec
+        );
+        assert!(
+            elapsed < std::time::Duration::from_secs(20),
+            "the typed overrun surfaced {elapsed:?} after the dispatch began: the stdin writer's \
+             settlement is unbounded (the escapee sleeps 120s and holds stdin's read end), so the \
+             dispatch stranded the overrun the wait helper had already reported"
+        );
+    }
+
+    #[test]
+    fn dispatch_shell_stdin_leg_under_a_generous_ceiling_completes_with_its_payload_written() {
+        let ctx = argv_limit_test_context();
+        // The green half: a reader that consumes stdin, under a ceiling it never reaches. The
+        // bounded settle must not cost a real leg its payload or its completion.
+        let argv = leg_argv("sh", "-c", "cat > /dev/null");
+        let (ceiling_node, param_env) = bound_leg_ceiling(&ctx, 30);
+        let transport = shell_transport_node(
+            synthetic_occ(),
+            argv,
+            Rc::new(im_vec![]),
+            Some(stdin_payload_node(1 << 17)),
+            Some(ceiling_node),
+            no_span(),
+        );
+        let result = match dispatch_shell(
+            &transport,
+            &param_env,
+            &ctx,
+            "test stdin leg green",
+            ExpectedOutcome::ExpectSuccess,
+        ) {
+            Ok(result) => result,
+            Err(err) => panic!("a stdin leg under its ceiling must not be an error: {err}"),
+        };
+        assert!(
+            matches!(result.leg_exec, super::ShellLegExec::Completed),
+            "a leg that finished is Completed, got {:?}",
+            result.leg_exec
+        );
+        assert_eq!(result.exit_code, 0, "cat consumed the payload and exited 0");
+    }
+
+    #[test]
+    fn dispatch_shell_stdin_leg_whose_child_never_reads_is_a_completion_not_an_error() {
+        let ctx = argv_limit_test_context();
+        // The child exits without touching stdin, so the writer dies on a broken pipe. That stays a
+        // completion: the child's exit status is authoritative, and a refused write is ordinary
+        // pipe behaviour -- the bounded settle must not turn it into a refusal.
+        let argv = leg_argv("sh", "-c", "exit 3");
+        let (ceiling_node, param_env) = bound_leg_ceiling(&ctx, 30);
+        let transport = shell_transport_node(
+            synthetic_occ(),
+            argv,
+            Rc::new(im_vec![]),
+            Some(stdin_payload_node(1 << 17)),
+            Some(ceiling_node),
+            no_span(),
+        );
+        let result = match dispatch_shell(
+            &transport,
+            &param_env,
+            &ctx,
+            "test stdin leg broken pipe",
+            ExpectedOutcome::ExpectSuccess,
+        ) {
+            Ok(result) => result,
+            Err(err) => panic!("a child that exits without reading stdin is a completion: {err}"),
+        };
+        assert_eq!(result.exit_code, 3);
+        assert!(matches!(result.leg_exec, super::ShellLegExec::Completed));
+    }
+
+    #[test]
+    fn outer_budget_refusal_with_an_escaped_stderr_holder_returns_within_bound() {
+        use std::process::Command as OsCommand;
+        use std::process::Stdio;
+        // The outer whole-receipt bound used to join its drain worker after its own 2s grace, so an
+        // escaped holder of the stderr WRITE end delayed the refusal indefinitely. The refusal is
+        // the same value either way: what this control fixes is that it ARRIVES.
+        let ctx = argv_limit_test_context();
+        ctx.arm_wall_deadline(2000);
+        let script = escaped_stream_holder_script(">&2");
+        let mut cmd = OsCommand::new("/bin/sh");
+        cmd.arg("-c")
+            .arg(script)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        // The same group configuration the dispatch itself installs, so the control exercises the
+        // group-kill shape the seed actually uses.
+        configure_shell_process_group_for_wall_kill(
+            &mut cmd,
+            &ctx,
+            Some(std::time::Duration::from_secs(2)),
+        );
+        let child = cmd.spawn().expect("sh starts");
+        let start = std::time::Instant::now();
+        let outcome = wait_child_honoring_wall_deadline(
+            child,
+            &ctx,
+            "sh",
+            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
+            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            None,
+        );
+        let elapsed = start.elapsed();
+        kill_escaped_stream_holder();
+        let refused = matches!(outcome, Err(_));
+        assert!(
+            refused,
+            "an outer-budget trip is a refusal, never a completion"
+        );
+        assert!(
+            elapsed < std::time::Duration::from_secs(20),
+            "the outer refusal surfaced {elapsed:?} after the wait began: the drain worker's join \
+             after the 2s grace is unbounded against an escaped holder of the stream"
+        );
     }
 }
 
@@ -31533,5 +32457,164 @@ mod t9_host_recursion_probes {
             value = closure(&body, Env::with_binding(&Env::empty(), f, value));
         }
         drop(value);
+    }
+
+    /// THE UNDECODABLE CAUSE IS DECLARED-SIDE ONLY (heal-publish outage, 2026-11-10). The publish path
+    /// prints `rest_response_declared_cause` on a credential path (gunbc.heal_publication
+    /// rest_refusal_text), so nothing the RESPONSE presented may appear in it: the cause kind, the
+    /// coproduct, the located field and the declared encoding/naming/count are kept -- the path is an
+    /// authored name out of the declaration tree, never a key out of the body -- and the strings the body
+    /// presented are dropped. Every variant of `RestResponseDecodeCause` that
+    /// carries a RESPONSE-supplied payload is planted here -- `UnknownSpelling`, `NotAnExactDecimal` and
+    /// `ModuleWireContractUnresolved` -- so an arm edited later to interpolate its payload turns red
+    /// instead of publishing it. The two renamed-member causes are NOT among them and are asserted the
+    /// other way, below: their payloads are read off the declaration (`authored_name_at(ctx.si(), f)` and
+    /// `extract_from_key(f, ctx)` on the declared child), so the response cannot put a string into them and
+    /// the operator is owed the pair. Classify a new arm by where its payload comes from, not by which
+    /// renderer it reaches.
+    #[test]
+    fn undecodable_cause_is_declared_side_only() {
+        let located = |cause: crate::v1_interpreter::RestResponseDecodeCause| {
+            crate::v1_interpreter::RestResponseDecodeRefusal {
+                field_path: "pulls.head.sha".to_string(),
+                coproduct: "PullRequestState".to_string(),
+                cause,
+            }
+        };
+        let no_contract = crate::v1_interpreter::rest_response_declared_cause(&located(
+            crate::v1_interpreter::RestResponseDecodeCause::NoWireContract,
+        ));
+        assert!(
+            no_contract.contains("CoproductWireContract")
+                && no_contract.contains("PullRequestState"),
+            "the cause lost what the publisher needs to diagnose: {no_contract}"
+        );
+        assert!(
+            no_contract.contains("pulls.head.sha"),
+            "the cause lost the located declared field, which is what a refusal is diagnosed from: {no_contract}"
+        );
+        let spelling = crate::v1_interpreter::rest_response_declared_cause(&located(
+            crate::v1_interpreter::RestResponseDecodeCause::UnknownSpelling {
+                spelling: "FAKE-SECRET-MARKER".to_string(),
+            },
+        ));
+        assert!(
+            !spelling.contains("FAKE-SECRET-MARKER"),
+            "cause echoed the presented spelling: {spelling}"
+        );
+        let decimal = crate::v1_interpreter::rest_response_declared_cause(&located(
+            crate::v1_interpreter::RestResponseDecodeCause::NotAnExactDecimal {
+                json_text: "FAKE-SECRET-MARKER".to_string(),
+            },
+        ));
+        assert!(
+            !decimal.contains("FAKE-SECRET-MARKER"),
+            "cause echoed the presented number: {decimal}"
+        );
+        let module_contract = crate::v1_interpreter::rest_response_declared_cause(&located(
+            crate::v1_interpreter::RestResponseDecodeCause::ModuleWireContractUnresolved {
+                cause: "FAKE-SECRET-MARKER".to_string(),
+            },
+        ));
+        assert!(
+            !module_contract.contains("FAKE-SECRET-MARKER"),
+            "cause echoed the module's own unresolved text: {module_contract}"
+        );
+        // The renamed-member pair is declared-side, so the published cause must NAME it -- worded by the
+        // sentence `Display` shares, which is what keeps the published line, this test and the DAG claims
+        // from drifting apart. That a body VALUE never reaches the line is checked end to end by
+        // `the_provider_refusal_names_the_declared_pair_and_echoes_no_body_value` in
+        // dag/test/claim/heal_publisher_provision_witness.dag, which decodes a body whose value is
+        // "https://attacker.invalid" and requires that value to be absent.
+        let authored_key = crate::v1_interpreter::rest_response_declared_cause(&located(
+            crate::v1_interpreter::RestResponseDecodeCause::AuthoredNameIsNotTheWireKey {
+                authored: "issuer_uri".to_string(),
+                wire: "issuerUri".to_string(),
+            },
+        ));
+        assert!(
+            authored_key.contains("member `issuer_uri` is the authored name of a field whose declared wire key is `issuerUri`")
+                && authored_key.contains("pulls.head.sha"),
+            "the declared spelling pair was withheld from the published cause: {authored_key}"
+        );
+        let both_spellings = crate::v1_interpreter::rest_response_declared_cause(&located(
+            crate::v1_interpreter::RestResponseDecodeCause::AmbiguousWireSpelling {
+                authored: "issuer_uri".to_string(),
+                wire: "issuerUri".to_string(),
+            },
+        ));
+        assert!(
+            both_spellings.contains("both `issuerUri` and its authored name `issuer_uri` are present; the field's spelling is ambiguous"),
+            "the ambiguous-spelling sentence was not the one its shared owner words: {both_spellings}"
+        );
+        let read_refused = crate::v1_interpreter::rest_body_read_refused_cause(
+            "io error: FAKE-SECRET-MARKER while reading a body sent with FAKE-SECRET-MARKER",
+        );
+        assert!(
+            !read_refused.contains("FAKE-SECRET-MARKER"),
+            "a body-read cause echoed the transport's own text: {read_refused}"
+        );
+        let not_json = crate::v1_interpreter::rest_body_not_json_cause(
+            "expected value at line 1 column 1: FAKE-SECRET-MARKER",
+            4096,
+        );
+        assert!(
+            !not_json.contains("FAKE-SECRET-MARKER"),
+            "a non-JSON cause echoed the parse error: {not_json}"
+        );
+        assert!(
+            not_json.contains("4096 bytes"),
+            "a non-JSON cause lost how many bytes arrived, which is what tells a truncated 200 from a \
+             complete body that does not fit: {not_json}"
+        );
+        // Declared members: the names are the operation's own, so they are published -- this is the
+        // sentence a run needs, and the one the 2026-11-10 outage never printed.
+        let declared_members = crate::v1_interpreter::rest_body_null_members_cause(
+            &crate::v1_interpreter::RestNullMembers {
+                paths: vec!["pulls.head.sha".to_string(), "pulls.user".to_string()],
+                declared: true,
+            },
+        );
+        assert!(
+            declared_members.contains("pulls.head.sha")
+                && declared_members.contains("pulls.user")
+                && declared_members.contains("2"),
+            "an uninhabited-member cause lost the declared names or the count: {declared_members}"
+        );
+        // Body-shaped record: those names may be keys the response presented, so they stay withheld.
+        let presented_members = crate::v1_interpreter::rest_body_null_members_cause(
+            &crate::v1_interpreter::RestNullMembers {
+                paths: vec!["FAKE-SECRET-MARKER".to_string(), "head".to_string()],
+                declared: false,
+            },
+        );
+        assert!(
+            !presented_members.contains("FAKE-SECRET-MARKER") && presented_members.contains("2"),
+            "an uninhabited-member cause echoed a name the body presented: {presented_members}"
+        );
+    }
+}
+
+// Evidence for the runtime entry emitted into the v2 compiler.
+#[cfg(test)]
+mod whole_list_host_text_realization_tests {
+    use std::rc::Rc;
+
+    #[test]
+    fn whole_list_and_windowed_realizations_keep_distinct_inputs() {
+        let points = Rc::new([0x61_i64, 0xe9, 0x1f600].into_iter().collect());
+        assert_eq!(crate::v1_rt::text_of_chars(&points), "aé😀");
+        assert_eq!(crate::v1_rt::text_of_chars(&Rc::new(im::Vector::new())), "");
+        assert_eq!(crate::v1_rt::chars_to_string(&points, 1, 2), "é");
+        assert_eq!(crate::v1_rt::chars_to_string(&points, -7, 99), "aé😀");
+        assert_eq!(crate::v1_rt::chars_to_string(&points, 2, 1), "");
+    }
+
+    #[test]
+    fn whole_list_realizations_refuse_broken_scalar_representations() {
+        for point in [-1_i64, 0xd800, 0x110000, i64::MAX] {
+            let points = Rc::new(std::iter::once(point).collect());
+            assert!(std::panic::catch_unwind(|| crate::v1_rt::text_of_chars(&points)).is_err());
+        }
     }
 }

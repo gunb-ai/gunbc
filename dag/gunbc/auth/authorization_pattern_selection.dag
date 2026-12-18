@@ -2,8 +2,7 @@ module gunbc.auth.authorization_pattern_selection
 
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq, declaration_ref_display_key }
-import std.interval { degenerate_interval }
-import std.pareto { AxisReading, ParetoEntry, SelectionAxis, HigherIsBetter, LowerIsBetter }
+import std.pareto { axis_point_reading, AxisReading, ParetoEntry, SelectionAxis, HigherIsBetter, LowerIsBetter }
 import std.decision {
   DecisionVariable, ContextParameter, DecisionConstraint, ObjectiveTerm, ObjectiveMeasure,
   ChoiceDomain, DecisionSubject, DecisionRegion, DecisionAssessment,
@@ -115,7 +114,7 @@ type BillingConsequence
 // the read and its field are deleted. What remains is the ruling as the selection's modeled input:
 // its words, the effect it covers and the interlock it is conditional on. The census checks
 // statically that the interlock is rostered against the site
-// (gunbc.auth.privileged_effect_census rulings_without_a_rostered_interlock), and the site's
+// (gunbc.auth.privileged_effect_registry rulings_without_a_rostered_interlock), and the site's
 // realization must take that hold before any write.
 //
 // TWO INTERLOCK STATES, NOT AN OPTIONAL HOLD. InterlockPending is a hold not yet named: it must
@@ -155,7 +154,7 @@ fn standing_ruling_discharges_irreversibility(r: StandingDestructiveAuthorizatio
 // root itself before it admits inheritance (inheritance_admission): the root must declare no lineage of
 // its own, and its own selection must be OperatorApprovedCapability. A root that fails either is a typed
 // refusal of the inheriting effect, never a silent fall back to another pattern. What stays a census join
-// is only that the root's site is a rostered row (gunbc.auth.privileged_effect_census
+// is only that the root's site is a rostered row (gunbc.auth.privileged_effect_registry
 // convergence_lineage_defects); the census shares the row's value as the root, so the characteristics
 // cannot drift from the row.
 //
@@ -506,23 +505,20 @@ fn receipt_in_substrate(p: AuthorizationPattern) -> Int {
   }
 }
 
-fn reading(axis: DeclarationRef, v: Int) -> AxisReading {
-  AxisReading { axis: axis, interval_micro: degenerate_interval(point: v) }
-}
 
 fn pattern_entry(e: PrivilegedEffect, p: AuthorizationPattern) -> ParetoEntry {
   ParetoEntry {
     identity: pattern_identity(p: p),
     display_label: pattern_label(p: p),
     readings: [
-      reading(axis: ax_surface_fit, v: surface_fit(e: e, p: p)),
-      reading(axis: ax_identity_bound, v: identity_bound(e: e, p: p)),
-      reading(axis: ax_credential_custody, v: credential_custody(p: p)),
-      reading(axis: ax_witnessed, v: witness_obligation_met(e: e, p: p)),
-      reading(axis: ax_unattended, v: attendance_obligation_met(e: e, p: p)),
-      reading(axis: ax_human_actions_per_effect, v: human_actions_per_effect(p: p)),
-      reading(axis: ax_credential_scoped_to_resource, v: credential_scoped_to_resource(p: p)),
-      reading(axis: ax_receipt_in_substrate, v: receipt_in_substrate(p: p)),
+      axis_point_reading(axis: ax_surface_fit, point_micro: surface_fit(e: e, p: p)),
+      axis_point_reading(axis: ax_identity_bound, point_micro: identity_bound(e: e, p: p)),
+      axis_point_reading(axis: ax_credential_custody, point_micro: credential_custody(p: p)),
+      axis_point_reading(axis: ax_witnessed, point_micro: witness_obligation_met(e: e, p: p)),
+      axis_point_reading(axis: ax_unattended, point_micro: attendance_obligation_met(e: e, p: p)),
+      axis_point_reading(axis: ax_human_actions_per_effect, point_micro: human_actions_per_effect(p: p)),
+      axis_point_reading(axis: ax_credential_scoped_to_resource, point_micro: credential_scoped_to_resource(p: p)),
+      axis_point_reading(axis: ax_receipt_in_substrate, point_micro: receipt_in_substrate(p: p)),
     ],
     missing_inputs: [],
   }

@@ -2861,7 +2861,6 @@ fn ct_render_rust_applied_type_qualified_base_test() -> String {
 }
 
 
-
 // THE RENDERER HOP, ENROLLED HERE RATHER THAN IN v1.tests.claim.checkpoint_identity_keying_witness_test
 // BECAUSE THAT FILE CANNOT EXECUTE. Measured 2026-09-02 against a freshly built seed: a row in that
 // module returning literal `true` and touching nothing refuses with
@@ -3852,6 +3851,9 @@ fn ct_profile_reconcile_test() -> String {
     "                    let t_env = Instant::now();\n",
     "                    let env_result = crate::v1_compiler_infer::build_type_env(\n",
     "                        resolved.clone(),\n",
+    "                        // The whole-closure harness realizes every declaration: the item list it hands\n",
+    "                        // the environment is the module's own, unfiltered.\n",
+    "                        crate::v1_std_core::module_items(resolved.module.clone()),\n",
     "                        module_index.clone(),\n",
     "                        source_indices.clone(),\n",
     "                        intern_table.clone(),\n",
@@ -6607,6 +6609,46 @@ fn ct_entry_point_absent_refusal_test() -> String {
     "    }\n\n")
 }
 
+
+fn ct_generic_binding_is_refined_by_the_concrete_actual_at_the_root_test() -> String {
+  concat(
+    "    #[test]\n",
+    "    fn generic_binding_is_refined_by_the_concrete_actual_at_the_root() {\n",
+    "        let result = std::thread::Builder::new()\n",
+    "            .stack_size(64 * 1024 * 1024)\n",
+    "            .spawn(|| {\n",
+    "                let seeds = vec![(\"fixtures/g_binding_fold/collect.dag\".to_string(), \"module hom.g_binding_fold\\nimport std.algebra { list_snoc_item }\\n\\ntype Slot { name: String }\\n\\ntype AlgeG<R> { initg: fn(Int) -> R, stepg: fn(R, Slot) -> R }\\n\\nfn take_first(z: Int, s: Slot) -> Bool { true }\\n\\nfn make_slots() -> List<Slot> { [] }\\n\\nfn collect_pair(z: Int) -> List<Slot> {\\n  let slots = make_slots()\\n  concat(\\n    fold(slots, init: [], f: fn(acc, s) { if take_first(z, s) { list_snoc_item(xs: acc, item: s) } else { acc } }),\\n    fold(slots, init: [], f: fn(acc, s) { if take_first(z, s) { acc } else { list_snoc_item(xs: acc, item: s) } })\\n  )\\n}\\n\\nfn keep_free<R>(z: Int, algebra: AlgeG<R>) -> R {\\n  let slots = make_slots()\\n  fold(slots, init: algebra.initg(z), f: fn(acc, s) { algebra.stepg(acc, s) })\\n}\\n\".to_string())];\n",
+    "                let srcs = resolve_source_closure(seeds, &[\"dag\", \"src/v2\"]);\n",
+    "                let result = crate::v1_compiler_compile::compile_sources(std::rc::Rc::new(srcs.into_iter().collect()), crate::v1_compiler_artifact::RenderTarget::Rust);\n",
+    "                let rendered: Vec<String> = result.diagnostics.iter().map(|e| crate::v1_std_core::diagnostic_to_message(e.diagnostic.clone())).collect();\n",
+    "                assert!(result.files.iter().any(|f| f.path.contains(\"hom_g_binding_fold\")), \"fixture module must be emitted; files={:?} diagnostics={:?}\", result.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>(), rendered);\n",
+    "                let emitted = result.files.iter().find(|f| f.path.contains(\"hom_g_binding_fold\")).map(|f| f.content.clone()).unwrap_or_default();\n",
+    "                let pair_start = emitted.find(\"fn collect_pair\").unwrap_or_default();\n",
+    "                let pair_end = emitted[pair_start..].find(\"fn keep_free\").map(|o| pair_start + o).unwrap_or(emitted.len());\n",
+    "                let pair_body = &emitted[pair_start..pair_end];\n",
+    "                let free_body = &emitted[pair_end..];\n",
+    "                assert_eq!(\n",
+    "                    pair_body.matches(\"list_snoc_item(\").count(),\n",
+    "                    2,\n",
+    "                    \"fixture integrity: collect_pair carries exactly the two generic snoc calls the oracle is keyed on: {}\", emitted\n",
+    "                );\n",
+    "                assert_eq!(\n",
+    "                    pair_body.matches(\"|acc: Rc<Vec<Rc<Slot>>>,\").count(),\n",
+    "                    pair_body.matches(\"list_snoc_item(\").count(),\n",
+    "                    \"every fold of collect_pair must render its accumulator element as Rc<Slot>: the generic consumer (concat over the fold pair) receives the FREE element binding first and first-wins must not keep it there once the concrete actual at the snoc item position arrives - the rebind rule in unify_generics refines it (gunbc#16134-G). Under the freeze both accumulators render `|acc: Rc<Vec<_>>,`. Identity by enclosing fn, not a module-wide count: {}: {}\",\n",
+    "                    pair_body.matches(\"|acc: Rc<Vec<Rc<Slot>>>,\").count(), emitted\n",
+    "                );\n",
+    "                assert!(\n",
+    "                    free_body.contains(\"|acc: _,\") && !free_body.contains(\"Rc<Vec<Rc<Slot>>>\"),\n",
+    "                    \"the keep_free fold - whose accumulator is carried by no concrete actual at any position (init and step are opaque through the generic record fields) - must KEEP the honest placeholder `|acc: _,`: a position no argument determines stays free and no annotation is fabricated: {}\", free_body\n",
+    "                );\n",
+    "            })\n",
+    "            .expect(\"failed to spawn thread\")\n",
+    "            .join();\n",
+    "        result.expect(\"generic_binding_is_refined_by_the_concrete_actual_at_the_root panicked\");\n",
+    "    }\n",
+  )
+}
 fn ct_test_marker_item_kind_test() -> String {
   concat(
     "    fn parse_item_kinds(src: &'static str) -> Result<Vec<(String, crate::v1_std_core::ParsedModuleItemKind, crate::v1_std_core::DeclarationMarker)>, String> {\n",
@@ -6706,6 +6748,75 @@ fn ct_test_reference_import_all_test() -> String {
   )
 }
 
+// THE GRAMMAR HALF OF THE PER-LEG CEILING (fleet leg deadline, PR #16737, review 96999).
+// A shell transport may DECLARE a per-leg wall-clock ceiling as a field of its own block,
+// `wall_deadline: <expr>`, exactly as `stdin:` is a declared field; the ceiling is then a
+// property of the transport declaration and not a parameter spelling the dispatcher guesses.
+// This control is a SOURCE-TEXT control, so it lives at the front end and never depends on a
+// corpus .dag using the field: the accept arm, the keep-it-optional control, and the refusal
+// that must name all three declared fields. The third arm is the one that keeps an unknown
+// ceiling-shaped field from being silently absorbed -- an unmodeled field is refused, never
+// defaulted, and the refusal now has to say `wall_deadline` or this assertion goes red.
+fn ct_transport_shell_declared_wall_deadline_field_test() -> String {
+  concat(
+    "    #[test]\n",
+    "    fn transport_shell_declared_wall_deadline_field() {\n",
+    "        let head = concat!(\n",
+    "            \"module probe\\n\",\n",
+    "            \"service Probe {\\n\",\n",
+    "            \"  operation Run {\\n\",\n",
+    "            \"    input { ceiling: Second }\\n\",\n",
+    "            \"    output {\\n\",\n",
+    "            \"      out: String from \\\"stdout\\\"\\n\",\n",
+    "            \"    }\\n\",\n",
+    "        );\n",
+    "        let tail = concat!(\"  }\\n\", \"}\\n\");\n",
+    "        let error_of = |body: &str| -> Option<String> {\n",
+    "            let src = format!(\"{}{}\\n{}\", head, body, tail);\n",
+    "            let tokens = crate::v1_compiler_tokenize::tokenize(\n",
+    "                src,\n",
+    "                \"ceiling_fixture.dag\".to_string(),\n",
+    "                crate::extdeps_languages_dag_syntax::dag_parse_environment(),\n",
+    "            );\n",
+    "            let parsed = crate::v1_compiler_parse::parse(tokens, std::rc::Rc::new(im::HashMap::new()));\n",
+    "            parsed.error.as_ref().map(|e| format!(\"{:?}\", e))\n",
+    "        };\n",
+    "        let mut failures: Vec<String> = Vec::new();\n",
+    "        if let Some(e) = error_of(\"    transport shell { argv: [\\\"true\\\"] }\") {\n",
+    "            failures.push(format!(\"a shell transport with NO declared ceiling must still parse, got: {}\", e));\n",
+    "        }\n",
+    "        // The ceiling is a std.measure duration, never a bare number.\n",
+    "        if let Some(e) = error_of(\"    transport shell { argv: [\\\"true\\\"], wall_deadline: ceiling }\") {\n",
+    "            failures.push(format!(\"the grammar must accept a declared-duration wall_deadline, got: {}\", e));\n",
+    "        }\n",
+    "        match error_of(\"    transport shell { argv: [\\\"true\\\"], wall_deadline: 15 }\") {\n",
+    "            None => failures.push(\"a bare number at `wall_deadline:` must be refused: the unit is not the consumer to decide\".to_string()),\n",
+    "            Some(msg) => {\n",
+    "                if !msg.contains(\"must name a duration\") {\n",
+    "                    failures.push(format!(\"the refusal must name the required carrier, got: {}\", msg));\n",
+    "                }\n",
+    "            }\n",
+    "        }\n",
+    "        match error_of(\"    transport shell { argv: [\\\"true\\\"], wall_deadline: 0 }\") {\n",
+    "            None => failures.push(\"wall_deadline: 0 must be refused: there is no zero ceiling and no 0-means-none\".to_string()),\n",
+    "            Some(_) => {}\n",
+    "        }\n",
+    "        match error_of(\"    transport shell { argv: [\\\"true\\\"], wall_clock_limit: 15 }\") {\n",
+    "            None => failures.push(\"an undeclared ceiling-shaped field must still refuse\".to_string()),\n",
+    "            Some(msg) => {\n",
+    "                if !msg.contains(\"has no field `wall_clock_limit`\") {\n",
+    "                    failures.push(format!(\"the refusal must name the offending field, got: {}\", msg));\n",
+    "                }\n",
+    "                if !msg.contains(\"`argv`, `stdin` and `wall_deadline`\") {\n",
+    "                    failures.push(format!(\"the refusal must list the declared ceiling among the declared fields, got: {}\", msg));\n",
+    "                }\n",
+    "            }\n",
+    "        }\n",
+    "        assert!(failures.is_empty(), \"{:?}\", failures);\n",
+    "    }\n",
+  )
+}
+
 fn compiler_tests_source() -> String {
   concat(
     ct_module_header(),
@@ -6721,6 +6832,7 @@ fn compiler_tests_source() -> String {
     ct_pipeline_test(),
     ct_entry_point_absent_refusal_test(),
     ct_import_lines_follow_resolved_binding_identity_test(),
+    ct_transport_shell_declared_wall_deadline_field_test(),
     ct_generic_optional_over_a_type_application_keeps_the_optional_test(),
     ct_optional_nested_list_stamps_the_collection_test(),
     ct_user_declared_optional_is_not_stamped_test(),
@@ -6780,6 +6892,7 @@ fn compiler_tests_source() -> String {
     ct_profile_self_compile_test(),
     ct_profile_full_pipeline_test(),
     ct_profile_reconcile_test(),
+    ct_generic_binding_is_refined_by_the_concrete_actual_at_the_root_test(),
     ct_service_root_binds_only_where_its_service_is_imported_test(),
     ct_module_footer())
 }

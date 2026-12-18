@@ -40,13 +40,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "evaluation-store-address-exact-head".to_string(),
-            },
-            TargetProducer::EvaluationStoreAddressExactHead,
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "typed-graph-exclusive-bytes".to_string(),
             },
             TargetProducer::TypedGraphExclusiveBytes,
@@ -172,6 +165,15 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "pattern-binder-capture".to_string(),
+            },
+            TargetProducer::NativeClaimProgram {
+                entry: "dag/gunbc/instruments/pattern_binder_capture_native.dag",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "member-home-cost".to_string(),
             },
             TargetProducer::NativeClaimProgram {
@@ -186,6 +188,16 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::CliWireProgram {
                 entry: "src/v2/workflow/roster_import_sweep.dag",
                 function: "roster_import_sweep_controls_wire",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "roster-import-sweep-real-route".to_string(),
+            },
+            TargetProducer::CliWireProgram {
+                entry: "src/v2/workflow/roster_import_sweep.dag",
+                function: "roster_import_sweep_real_route_wire",
             },
         ),
         (
@@ -331,15 +343,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "native-xl2-rehearsal".to_string(),
-            },
-            TargetProducer::NativeClaimProgram {
-                entry: "src/v2/workflow/namespace_xl2_rehearsal_native.dag",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "value-position-block-nests".to_string(),
             },
             TargetProducer::NativeClaimProgram {
@@ -380,6 +383,15 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             },
             TargetProducer::NativeServeProgram {
                 entry: "dag/gunbc/auth/approval_device_crypto_ingress.dag",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "native-serve-roadmap".to_string(),
+            },
+            TargetProducer::NativeServeProgram {
+                entry: "dag/gunbc/roadmap/roadmap_native_ingress.dag",
             },
         ),
         (
@@ -470,8 +482,4 @@ pub fn emitted_crate_workspace_source_roots() -> Vec<String> {
 
 pub fn bare_reference_channel_source_roots() -> Vec<String> {
     vec!["fixtures/bare_reference_channel".to_string()]
-}
-
-pub fn behavioral_receipt_source_roots() -> Vec<String> {
-    vec!["dag".to_string(), "src/v2".to_string()]
 }

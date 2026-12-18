@@ -119,6 +119,10 @@ fn deploy_retract_artifact_plan(art: DeploymentArtifactStep, spec: DeploymentSpe
       RetractPlanReady { legs: retract_unit_teardown(units: [deployment_tailnet_door_unit_name(names: spec.names)], head: art.path, rest: []) }
     ComposeOwned { kind: AgentDoorServeUnit } =>
       RetractPlanReady { legs: retract_unit_teardown(units: [deployment_agent_door_unit_name(names: spec.names)], head: art.path, rest: []) }
+    // The endpoint's unit is deployment state AGAIN (gunbc.design_ruling::
+    // fabric_storage_returned_to_live_deploy_supersedes_t6_exclusion_2026_11_21, reversing
+    // t6_fabric_storage_excluded_from_live_deploy_2026_11_10): the deploy stages and restarts it, so a retract
+    // tears it down exactly as it does the tailnet and agent door units.
     ComposeOwned { kind: FabricStorageServeUnit } =>
       RetractPlanReady { legs: retract_unit_teardown(units: [deployment_fabric_storage_unit_name(names: spec.names)], head: art.path, rest: []) }
     ComposeOwned { kind: SystemdUnit } =>
