@@ -1,0 +1,169 @@
+module test.claim.compute.restricted_compile_answer_budget_witness
+
+import std.types { Bool, Int, String, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.render_repeat_string_bootstrap { repeat_string }
+import gunbc.output_policy {
+  AdvisoryDiagnostic, Diagnostic, ClaimResult, Full, Suppressed, channel_decision_for_reader, installed_output_policy_value,
+}
+import gunbc.compute.restricted_compile_units {
+  restricted_compile_answer_read_channels, restricted_compile_answer_bound, restricted_compile_answer_frame_bytes,
+  restricted_compile_answer_claims_module_bytes, restricted_compile_located_line_tail_bytes, restricted_compile_answer_refusal_allowance_bytes,
+  CompileAnswerShape, ClaimsAnswerShape, restricted_compile_claim_trace_line, restricted_compile_start_step_names,
+  restricted_compile_transfer_command, restricted_compile_limit_maximums, restricted_compile_command_seconds_maximum,
+  restricted_compile_answer_allowances, restricted_compile_answer_allowance_margin_tenths,
+}
+import gunbc.compute.restricted_compile_serve {
+  restricted_compile_answer_reading, RestrictedCompileAnswer, RestrictedCompileAnswered, RestrictedCompileStartRefused,
+  RestrictedCompileNoResult, RestrictedCompileAnswerOverBound, restricted_compile_answer_succeeded,
+}
+import extdeps.systemd.systemd_run { SystemdRunCommandReady, SystemdRunCommandRefused }
+
+data w_invocation: String = "0123456789abcdef0123456789abcdef"
+data w_attribution: String = "0::/gunbcbuild.slice/gunbc-compile@3-4242-2000.service"
+
+data w_capacity_plan_lines: List<String> = [
+  "//test/claim/runner/runner_capacity_plan_witness:a_due_carve_holds_exactly_one_slot_and_changes_the_admission HELD outcome=Pass eval_steps=64 cpu_ms=5",
+  "//test/claim/runner/runner_capacity_plan_witness:a_duplicate_registration_refuses_because_the_observed_population_is_a_set HELD outcome=Pass eval_steps=234564 cpu_ms=623",
+  "//test/claim/runner/runner_capacity_plan_witness:a_github_registration_on_the_fabric_slot_now_refuses_the_plan HELD outcome=Pass eval_steps=269935 cpu_ms=667",
+  "//test/claim/runner/runner_capacity_plan_witness:a_github_registration_with_no_local_incarnation_refuses_instead_of_being_dropped HELD outcome=Pass eval_steps=270260 cpu_ms=661",
+  "//test/claim/runner/runner_capacity_plan_witness:a_one_seat_ruled_pool_fits_one_footprint_and_not_two HELD outcome=Pass eval_steps=319 cpu_ms=1",
+  "//test/claim/runner/runner_capacity_plan_witness:a_registration_naming_no_committed_slot_refuses_instead_of_being_dropped HELD outcome=Pass eval_steps=230567 cpu_ms=560",
+  "//test/claim/runner/runner_capacity_plan_witness:a_ruled_pool_never_demands_a_carved_slot_from_a_zero_ci_host HELD outcome=Pass eval_steps=4310 cpu_ms=16",
+  "//test/claim/runner/runner_capacity_plan_witness:a_ruled_pool_of_many_footprint_sizes_admits_many_builds_not_two HELD outcome=Pass eval_steps=734 cpu_ms=2",
+  "//test/claim/runner/runner_capacity_plan_witness:a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot HELD outcome=Pass eval_steps=259 cpu_ms=0",
+  "//test/claim/runner/runner_capacity_plan_witness:a_width_above_the_committed_ceiling_is_refused_not_silently_unfulfilled HELD outcome=Pass eval_steps=230557 cpu_ms=555",
+  "//test/claim/runner/runner_capacity_plan_witness:an_identity_from_another_host_cannot_answer_for_this_one HELD outcome=Pass eval_steps=10149 cpu_ms=27",
+  "//test/claim/runner/runner_capacity_plan_witness:another_hosts_registrations_do_not_widen_this_host HELD outcome=Pass eval_steps=228061 cpu_ms=550",
+  "//test/claim/runner/runner_capacity_plan_witness:at_the_committed_width_additions_follow_purpose_not_count HELD outcome=Pass eval_steps=253376 cpu_ms=619",
+  "//test/claim/runner/runner_capacity_plan_witness:butch_ruled_pool_is_live_once_the_roster_admits_him HELD outcome=Pass eval_steps=2322 cpu_ms=10",
+  "//test/claim/runner/runner_capacity_plan_witness:every_positive_width_is_spellable_at_the_apply_boundary HELD outcome=Pass eval_steps=146 cpu_ms=0",
+  "//test/claim/runner/runner_capacity_plan_witness:every_ruled_build_pool_host_is_ruled_out_of_ci_and_carries_no_ledger HELD outcome=Pass eval_steps=1894 cpu_ms=6",
+  "//test/claim/runner/runner_capacity_plan_witness:ken_is_retired_from_remote_build_and_holds_no_pool HELD outcome=Pass eval_steps=238 cpu_ms=0",
+  "//test/claim/runner/runner_capacity_plan_witness:plan_covers_all_runner_executor_hosts_not_just_a_fixed_pair HELD outcome=Pass eval_steps=247730 cpu_ms=598",
+  "//test/claim/runner/runner_capacity_plan_witness:roster_unavailable_refuses_runner_capacity_plan HELD outcome=Pass eval_steps=16 cpu_ms=0",
+  "//test/claim/runner/runner_capacity_plan_witness:satisfied_observed_width_plans_zero_additions HELD outcome=Pass eval_steps=7795 cpu_ms=21",
+  "//test/claim/runner/runner_capacity_plan_witness:the_additions_run_is_general_across_transitions HELD outcome=Pass eval_steps=6520 cpu_ms=20",
+  "//test/claim/runner/runner_capacity_plan_witness:the_build_pool_reservation_is_subtracted_where_width_is_admitted HELD outcome=Pass eval_steps=4793 cpu_ms=18",
+  "//test/claim/runner/runner_capacity_plan_witness:the_desired_github_set_excludes_the_fabric_member HELD outcome=Pass eval_steps=11230 cpu_ms=30",
+  "//test/claim/runner/runner_capacity_plan_witness:the_held_join_is_withdrawn_and_points_at_the_carve_authority HELD outcome=Pass eval_steps=215 cpu_ms=1",
+  "//test/claim/runner/runner_capacity_plan_witness:the_ledger_carrying_host_holds_no_carved_slot HELD outcome=Pass eval_steps=2078 cpu_ms=7",
+  "//test/claim/runner/runner_capacity_plan_witness:the_plan_holds_back_exactly_the_carve_the_fleet_already_grants HELD outcome=Pass eval_steps=2869 cpu_ms=9",
+  "//test/claim/runner/runner_capacity_plan_witness:the_retired_host_still_gets_no_unmeasured_width HELD outcome=Pass eval_steps=4222 cpu_ms=17",
+  "//test/claim/runner/runner_capacity_plan_witness:the_returned_slot_reads_converged_rather_than_refusing HELD outcome=Pass eval_steps=7225 cpu_ms=23",
+  "//test/claim/runner/runner_capacity_plan_witness:the_ruled_host_holds_back_no_ci_slot HELD outcome=Pass eval_steps=307 cpu_ms=1",
+  "//test/claim/runner/runner_capacity_plan_witness:the_same_roster_within_the_materialized_width_is_not_refused HELD outcome=Pass eval_steps=269855 cpu_ms=612",
+  "//test/claim/runner/runner_capacity_plan_witness:the_same_roster_without_the_duplicate_is_not_refused HELD outcome=Pass eval_steps=269571 cpu_ms=613",
+  "//test/claim/runner/runner_capacity_plan_witness:the_same_roster_without_the_fabric_slot_is_not_refused HELD outcome=Pass eval_steps=269571 cpu_ms=628",
+  "//test/claim/runner/runner_capacity_plan_witness:the_two_managed_hosts_widen_alike_now_that_no_carve_sits_between_them HELD outcome=Pass eval_steps=11461 cpu_ms=29",
+  "//test/claim/runner/runner_capacity_plan_witness:the_whole_org_corpus_is_refused_because_srv2_has_no_derivable_width HELD outcome=Pass eval_steps=237660 cpu_ms=569",
+]
+
+data w_run_fixed_lines: List<String> = [
+  "user_work_scope: skip wrap into gunbc-user-work.slice (BoundedByObservedCgroup)",
+  "memory-cgroup-bind: not requested",
+  "gunbc test: binary fresh against this checkout's build slice: /var/tmp/target/release/gunbc (sha256:3fda376252b3d692ced6eb3dbe555aba9252d95d7c1aca7b12bb7dc50eed386a)",
+  "[resolved-program] no store: /var/tmp/target/release/resolved-programs does not exist; this run resolves and stores nothing",
+]
+
+data w_widest_located_tail: String = " DID-NOT-HOLD outcome=OperandSelectedNothing eval_steps=18446744073709551615 cpu_ms=18446744073709551615 eval_step_budget=18446744073709551615 eval_step_standing=unjudged\n"
+
+data w_cargo_line: String = "   Compiling restricted-compile-crate-of-a-long-name v10.20.30 (/var/tmp/src/v1/stage0)"
+data w_cargo_lines: Int = 114
+
+data w_advisory_flood_bytes: Int = 12749300
+data w_error_text_bytes: Int = 2165
+
+fn w_label_of(line: String) -> String {
+  match split(s: line, delimiter: " ") |> first { Present { value: t } => t  Absent => "" }
+}
+
+fn w_labels() -> List<String> { map(w_capacity_plan_lines, l => w_label_of(line: l)) }
+
+fn w_summary_line(labels: List<String>) -> String {
+  let n = to_string(value: count(labels))
+  join(["claim route: ", join(labels, ", "), " \u{2014} ", n, " claim(s): ", n, " held, 0 did not hold, 0 unobserved"], "")
+}
+
+fn w_module_output(labels: List<String>, located: List<String>) -> String {
+  join(concat(concat(concat([restricted_compile_claim_trace_line(labels: labels)], w_run_fixed_lines), located), [w_summary_line(labels: labels), ""]), "\n")
+}
+
+fn w_cargo_output() -> String {
+  concat(repeat_string(s: concat(w_cargo_line, "\n"), n: w_cargo_lines - 1), w_cargo_line)
+}
+
+fn w_framed(body: List<String>, ending: List<String>) -> String {
+  let steps = map(restricted_compile_start_step_names(), name => concat("start-step ", name))
+  join(concat(concat(concat(concat([w_attribution], steps), [w_invocation]), body), ending), "\n")
+}
+
+fn w_over_bound(a: RestrictedCompileAnswer) -> Bool {
+  match a {
+    RestrictedCompileAnswerOverBound { bound: _, reached: _ } => true
+    RestrictedCompileAnswered { invocation: _, body: _, ending: _ } => false
+    RestrictedCompileStartRefused { step: _, detail: _ } => false
+    RestrictedCompileNoResult { reason: _ } => false
+  }
+}
+
+test fn a_claims_answer_shaped_like_the_capacity_plan_fits_its_derived_bound() -> Bool {
+  let labels = w_labels()
+  let module = w_module_output(labels: labels, located: w_capacity_plan_lines)
+  let answer = w_framed(body: [w_cargo_output(), module], ending: ["success", "exited", "0", ""])
+  let bound = restricted_compile_answer_bound(shape: ClaimsAnswerShape { modules: [labels] })
+  count(labels) == 34
+    && all(labels, l => string_contains(s: l, pattern: "runner_capacity_plan_witness:"))
+    && string_length(s: module) <= restricted_compile_answer_claims_module_bytes(labels: labels)
+    && all(labels, l => string_length(s: concat(l, w_widest_located_tail)) <= string_length(s: l) + restricted_compile_located_line_tail_bytes())
+    && string_length(s: answer) + restricted_compile_answer_refusal_allowance_bytes <= bound
+    && restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: answer, size_bytes: string_length(s: answer), bound: bound))
+}
+
+test fn an_advisory_flood_is_suppressed_rather_than_cut() -> Bool {
+  let read = restricted_compile_answer_read_channels
+  let bound = restricted_compile_answer_bound(shape: CompileAnswerShape)
+  let errors = repeat_string(s: "err:\n", n: w_error_text_bytes / 5)
+  let answer = w_framed(body: [w_cargo_output(), errors], ending: ["error", "exit-code", "exited", "101", ""])
+  let size = string_length(s: answer)
+  w_advisory_flood_bytes > bound
+    && (match channel_decision_for_reader(channel: AdvisoryDiagnostic, read: read) { Suppressed => true  _ => false })
+    && (match channel_decision_for_reader(channel: Diagnostic, read: read) { Full => true  _ => false })
+    && (match channel_decision_for_reader(channel: ClaimResult, read: read) { Full => true  _ => false })
+    && string_contains(s: installed_output_policy_value(read: read), pattern: "advisory_diagnostic:Suppressed")
+    && !w_over_bound(a: restricted_compile_answer_reading(text: answer, size_bytes: size, bound: bound))
+    && !restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: answer, size_bytes: size, bound: bound))
+    && w_over_bound(a: restricted_compile_answer_reading(text: "", size_bytes: size + w_advisory_flood_bytes, bound: bound))
+}
+
+fn w_limit_fsize_is(bound: Int) -> Bool {
+  match restricted_compile_transfer_command(unit: "gunbc-compile-transfer-3" as NonEmptyStr, archive: "/var/tmp/a.tar" as NonEmptyStr, answer: "/var/tmp/answer" as NonEmptyStr, answer_bound: bound, limits: restricted_compile_limit_maximums(), command_seconds: restricted_compile_command_seconds_maximum()) {
+    SystemdRunCommandReady { command } => any(command.arguments, a => ends_with(s: a, suffix: concat("LimitFSIZE=", to_string(value: bound))))
+    SystemdRunCommandRefused { cause: _ } => false
+  }
+}
+
+test fn a_refusal_past_its_allowance_ends_typed_over_bound() -> Bool {
+  let labels = w_labels()
+  let one = ClaimsAnswerShape { modules: [labels] }
+  let bound = restricted_compile_answer_bound(shape: one)
+  let consumed = restricted_compile_answer_frame_bytes() + restricted_compile_answer_claims_module_bytes(labels: labels)
+  let two = restricted_compile_answer_bound(shape: ClaimsAnswerShape { modules: [labels, labels] })
+  restricted_compile_answer_refusal_allowance_bytes == 262144
+    && bound - consumed == restricted_compile_answer_refusal_allowance_bytes
+    && two - bound == restricted_compile_answer_claims_module_bytes(labels: labels)
+    && w_over_bound(a: restricted_compile_answer_reading(text: "", size_bytes: bound, bound: bound))
+    && w_over_bound(a: restricted_compile_answer_reading(text: "", size_bytes: consumed + 262144 + 1, bound: bound))
+    && !w_over_bound(a: restricted_compile_answer_reading(text: "", size_bytes: bound - 1, bound: bound))
+    && w_limit_fsize_is(bound: bound)
+    && w_limit_fsize_is(bound: two)
+}
+
+test fn every_declared_answer_allowance_covers_its_cited_measurement_at_least_twice() -> Bool {
+  count(restricted_compile_answer_allowances) == 4
+    && all(restricted_compile_answer_allowances, a => a.measured_bytes > 0
+      && restricted_compile_answer_allowance_margin_tenths(a: a) >= 20
+      && string_length(s: a.measured_on) > 0
+      && string_length(s: a.derivation_owed) > 0)
+}

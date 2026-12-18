@@ -49,6 +49,7 @@ import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point, cgroup_v2_child_path }
 import extdeps.systemd { systemd_slice_cgroup_path, SliceCgroupPath, SliceNameNotASlice, MemoryMax }
 import extdeps.systemd.systemd_run { NamedUnitSetting, SystemdRunCommandReady, SystemdRunCommandRefused }
 import extdeps.systemd.systemctl { systemctl_binary_path }
+import gunbc.compute.restricted_compile_units { restricted_compile_socket_unit_name }
 import gunbc.compute.unit_bounds { gunbc_user_work_scope_command }
 import extdeps.linux.cgroup_v2_memory {
   MemoryCurrent, MemoryEvents, cgroup_memory_interface_file_name,
@@ -216,6 +217,7 @@ type RemoteBuildDoorRefusal
   | DoorLedgerUnreadable { detail: String }
   | DoorSubjectUnresolved { detail: String }
   | DoorAttemptNotOpened { detail: String }
+  | DoorBuildServiceOff { unit: NonEmptyStr, state: String }
 
 type RemoteBuildDoorAdmission
   = DoorAdmitted { held: Nat, seats: Nat }
@@ -261,6 +263,10 @@ fn remote_build_door_refusal_turn(refusal: RemoteBuildDoorRefusal) -> RemoteBuil
       ending: ServeHostCannotServe,
       detail: concat("remote-build: the front door could not take a seat for this request: ", detail),
     }
+    DoorBuildServiceOff { unit, state } => FrontDoorAnswer {
+      ending: ServeHostCannotServe,
+      detail: join(["remote-build: the build service is off (", unit as String, " is ", if trim(s: state) == "" { "not reported" } else { trim(s: state) }, "), so no seat is taken and no request is handed to a child"], ""),
+    }
   }
 }
 
@@ -282,7 +288,34 @@ fn remote_build_serve_front_door_admission(host: String, key: NonEmptyStr?) -> R
   }
 }
 
+type RemoteBuildBuildService
+  = BuildServiceListening
+  | BuildServiceOff { state: String }
+
+fn remote_build_build_service_of(active: Bool, state: String) -> RemoteBuildBuildService {
+  if active && trim(s: state) == "active" { BuildServiceListening } else { BuildServiceOff { state: state } }
+}
+
+fn remote_build_build_service_observed() -> RemoteBuildBuildService {
+  let observed = systemd.Systemctl.IsActive(unit: restricted_compile_socket_unit_name)
+  remote_build_build_service_of(active: observed.active, state: observed.state)
+}
+
+fn remote_build_door_open_attempt_listening(service: RemoteBuildBuildService, open: fn(Bool) -> RemoteBuildDoorAttempt) -> RemoteBuildDoorAttempt {
+  match service {
+    BuildServiceOff { state } => DoorAttemptNotTaken { refusal: DoorBuildServiceOff { unit: restricted_compile_socket_unit_name, state: state } }
+    BuildServiceListening => open(true)
+  }
+}
+
 fn remote_build_serve_front_door_open_attempt(host: String, key: NonEmptyStr, leg_ceiling: String, command_seconds: String, accept_instant: String) -> RemoteBuildDoorAttempt {
+  remote_build_door_open_attempt_listening(
+    service: remote_build_build_service_observed(),
+    open: _ => remote_build_serve_front_door_seat_attempt(host: host, key: key, leg_ceiling: leg_ceiling, command_seconds: command_seconds, accept_instant: accept_instant),
+  )
+}
+
+fn remote_build_serve_front_door_seat_attempt(host: String, key: NonEmptyStr, leg_ceiling: String, command_seconds: String, accept_instant: String) -> RemoteBuildDoorAttempt {
   match parse_int(s: trim(s: leg_ceiling)) {
     Absent => DoorAttemptNotTaken { refusal: DoorAttemptNotOpened { detail: "the leg ceiling is not a count, so the seat's term is not derived" } }
     Present { value: leg } =>
