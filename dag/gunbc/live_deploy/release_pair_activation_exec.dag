@@ -461,10 +461,8 @@ fn exec_pair_receipt_swap_at(
       ReleaseReceiptMintRefused { cause } =>
         PlacementContinuationRefused { cause: join(["the tree receipt mint refused the pair it was handed: ", cause], "") as NonEmptyStr }
       ReleaseReceiptMinted { body } =>
-        if !boundary_receipt_stage(boundary: boundary, path: staged, body: body) {
+        if !boundary_receipt_stage(boundary: boundary, path: destination, body: body) {
           PlacementContinuationRefused { cause: "the staged pair receipt could not be written beside the sibling it will replace (fail-closed)" as NonEmptyStr }
-        } else if !boundary_receipt_rename(boundary: boundary, from: staged, to: destination) {
-          PlacementContinuationRefused { cause: "the authorized receipt rename was refused (fail-closed: the sibling receipt was not replaced)" as NonEmptyStr }
         } else {
           PlacementDone {}
         }
