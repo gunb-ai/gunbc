@@ -1,15 +1,20 @@
 module gunbc.planning.piece.work_exec_2_durable_route_first_consumer
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.venue_contract { venue_contract }
 import gunbc.planning.piece.matching_engine_on_std_decision { matching_engine_on_std_decision }
 import gunbc.planning.piece.work_exec_0_identity_estimate_split { work_exec_0_identity_estimate_split }
 import gunbc.planning.piece.work_exec_1_placement_backend_selection { work_exec_1_placement_backend_selection }
 
+data durable_work_route_witness_module: NewModule = new_module(path: "test.claim.compute.durable_work_route_witness")
+
 data work_exec_2_durable_route_first_consumer: Piece = Piece {
   id: pid(s: "work-exec-2-durable-route-first-consumer"),
+  identity: minted(s: "rn_C62Z25H5J12ZRZZ6NSRKY1ERPK"),
+  owner: FleetOwner,
   name: "One gunbc build runs as durably accepted work with an attempt-bound receipt",
-  produces: [creates(module_path: "test.claim.compute.durable_work_route_witness")],
+  produces: [creates(module_path: durable_work_route_witness_module)],
+  delivers: [],
   needs: [venue_contract.id, matching_engine_on_std_decision.id, work_exec_0_identity_estimate_split.id, work_exec_1_placement_backend_selection.id],
-  checks: [owed_tests(module_path: "test.claim.compute.durable_work_route_witness")],
+  checks: [owed_tests(module_path: durable_work_route_witness_module)],
 }

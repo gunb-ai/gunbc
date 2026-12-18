@@ -1,11 +1,16 @@
 module gunbc.planning.piece.v1_one_type_checker
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, NamespaceOwner, creates, owed_tests, NewModule, new_module }
+
+data v1_one_type_checker_witness_module: NewModule = new_module(path: "test.claim.v1_one_type_checker_witness")
 
 data v1_one_type_checker: Piece = Piece {
   id: pid(s: "v1-one-type-checker"),
+  identity: minted(s: "rn_BAWAZN7VGX6SZFF3KX5ZFDKWK9"),
+  owner: NamespaceOwner,
   name: "v1 checks every declared position with one type checker",
-  produces: [creates(module_path: "test.claim.v1_one_type_checker_witness")],
+  produces: [creates(module_path: v1_one_type_checker_witness_module)],
+  delivers: [],
   needs: [],
-  checks: [owed_tests(module_path: "test.claim.v1_one_type_checker_witness")],
+  checks: [owed_tests(module_path: v1_one_type_checker_witness_module)],
 }

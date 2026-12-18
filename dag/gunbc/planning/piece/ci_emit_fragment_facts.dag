@@ -1,10 +1,14 @@
 module gunbc.planning.piece.ci_emit_fragment_facts
 
-import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CiPerformanceOwner, creates, changes, seed_tests, NewModule, new_module }
 import gunbc.planning.piece.ci_emit_type_surfaces { ci_emit_type_surfaces }
+
+data fragment_reference_facts_witness_module: NewModule = new_module(path: "test.claim.emit.fragment_reference_facts_witness")
 
 data ci_emit_fragment_facts: Piece = Piece {
   id: pid(s: "ci-emit-fragment-facts"),
+  identity: minted(s: "rn_Y7RG3M3CQP4QT572N5KCCONGJM"),
+  owner: CiPerformanceOwner,
   name: "Crate-path edge facts ride the emission instead of a rescan of assembled text",
   produces: [
     changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_module_full"),
@@ -14,8 +18,9 @@ data ci_emit_fragment_facts: Piece = Piece {
     changes(module_path: "v1.compiler.emit_rust", decl_name: "fragment_crate_targets_for"),
     changes(module_path: "v1.compiler.emit_rust", decl_name: "inline_path_edges_from_targets"),
     changes(module_path: "v1.compiler.emit_rust", decl_name: "emitted_fragment_edges"),
-    creates(module_path: "test.claim.emit.fragment_reference_facts_witness"),
+    creates(module_path: fragment_reference_facts_witness_module),
   ],
+  delivers: [],
   needs: [ci_emit_type_surfaces.id],
   checks: [
     seed_tests(module_path: "test.claim.emit.fragment_reference_facts_witness", anchor: "fragment_carries_crate_targets_read_from_code_only"),

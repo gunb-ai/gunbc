@@ -1,15 +1,20 @@
 module gunbc.planning.piece.reuse_decided_by_measurement
 
-import gunbc.planning.piece { Piece, pid, changes, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, changes, creates, seed_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.native_artifact_reuse_through_request_key { native_artifact_reuse_through_request_key }
+
+data measured_reuse_choice_witness_module: NewModule = new_module(path: "test.claim.measured_reuse_choice_witness")
 
 data reuse_decided_by_measurement: Piece = Piece {
   id: pid(s: "reuse-decided-by-measurement"),
+  identity: minted(s: "rn_PHMYNF27MV9FJX537KKVX53BCF"),
+  owner: SelfHostOwner,
   name: "Serve or recompute is decided from measured cost, with no exemption roster",
-  produces: [changes(module_path: "std.materialization_ladder", decl_name: "group_redundant_verdict"), creates(module_path: "test.claim.measured_reuse_choice_witness")],
+  produces: [changes(module_path: "std.materialization_ladder", decl_name: "group_redundant_verdict"), creates(module_path: measured_reuse_choice_witness_module)],
+  delivers: [],
   needs: [native_artifact_reuse_through_request_key.id],
   checks: [
-    owed_tests(module_path: "test.claim.measured_reuse_choice_witness"),
+    owed_tests(module_path: measured_reuse_choice_witness_module),
     seed_tests(module_path: "test.claim.materialization_ladder_witness", anchor: "obligation_without_provider_is_typed_refusal"),
   ],
 }

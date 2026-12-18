@@ -1,12 +1,15 @@
 module gunbc.planning.piece.install_attempt_observed_and_resumable
 
-import gunbc.planning.piece { Piece, pid, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, seed_tests }
 import gunbc.planning.piece.install_refusal_through_generated_workflow { install_refusal_through_generated_workflow }
 
 data install_attempt_observed_and_resumable: Piece = Piece {
   id: pid(s: "install-attempt-observed-and-resumable"),
+  identity: minted(s: "rn_GSX3KQEBNY5040JDVNNT53A26Q"),
+  owner: FleetOwner,
   name: "An install closes on its own attempt's evidence, including after an interruption",
   produces: [],
+  delivers: [],
   needs: [install_refusal_through_generated_workflow.id],
   checks: [
     seed_tests(module_path: "test.claim.provisioning.network_install_receipt_witness", anchor: "a_root_filesystem_older_than_the_attempt_is_not_this_install"),

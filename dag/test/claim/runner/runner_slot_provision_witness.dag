@@ -591,7 +591,7 @@ fn fixture_required_retirees() -> List<NonEmptyStr> {
 }
 
 fn fixture_evidence(standings: List<RunnerRetirementStanding>) -> SlotRetirementEvidence {
-  SlotRetirementEvidencePresent { authorization: fixture_authorization(), standings: standings }
+  SlotRetirementEvidencePresent { authorization: fixture_authorization(), standings: standings, jobs: [] }
 }
 
 fn fixture_plan(observed: List<RunnerSlotMember>, evidence: SlotRetirementEvidence) -> List<String> {
@@ -651,12 +651,13 @@ test fn srv1_provision_plan_masks_the_authorized_remainder_when_07_through_12_ar
             auth: auth,
             required: required,
             standings: srv1_this_run_standings(required: required),
+            jobs: [],
           ) {
             SlotRetirementEvidenceAbsent { cause: _ } => false
-            SlotRetirementEvidencePresent { authorization: _, standings: ss } => {
+            SlotRetirementEvidencePresent { authorization: _, standings: ss, jobs: _ } => {
               let lines = real_srv1_plan(
                 observed: [],
-                evidence: SlotRetirementEvidencePresent { authorization: auth, standings: ss },
+                evidence: SlotRetirementEvidencePresent { authorization: auth, standings: ss, jobs: [] },
               )
               any(required, r => any(auth.scope, a => (a as String) == (r as String)))
                 && line_emits_mask_for(lines: lines, unit: "actions-runner@srv1-15.service")

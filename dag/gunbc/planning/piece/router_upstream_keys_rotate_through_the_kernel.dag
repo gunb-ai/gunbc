@@ -1,11 +1,16 @@
 module gunbc.planning.piece.router_upstream_keys_rotate_through_the_kernel
 
-import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, seed_tests, owed_tests, NewModule, new_module }
+
+data router_upstream_key_rotation_witness_module: NewModule = new_module(path: "test.claim.auth.router_upstream_key_rotation_witness")
 
 data router_upstream_keys_rotate_through_the_kernel: Piece = Piece {
   id: pid(s: "router-upstream-keys-rotate-through-the-kernel"),
+  identity: minted(s: "rn_GVG3HJF8533GEQ6VVEP90SM4R4"),
+  owner: FleetOwner,
   name: "The srv1 router's upstream keys are in custody, rotated by the rotation kernel",
-  produces: [creates(module_path: "test.claim.auth.router_upstream_key_rotation_witness")],
+  produces: [creates(module_path: router_upstream_key_rotation_witness_module)],
+  delivers: [],
   needs: [],
-  checks: [owed_tests(module_path: "test.claim.auth.router_upstream_key_rotation_witness"), seed_tests(module_path: "test.claim.secret_rotation_witness", anchor: "retirement_refuses_when_a_consumer_is_not_proven")],
+  checks: [owed_tests(module_path: router_upstream_key_rotation_witness_module), seed_tests(module_path: "test.claim.secret_rotation_witness", anchor: "retirement_refuses_when_a_consumer_is_not_proven")],
 }
