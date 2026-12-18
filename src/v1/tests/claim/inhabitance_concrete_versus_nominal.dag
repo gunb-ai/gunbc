@@ -43,6 +43,13 @@ data honest_calls_source: String = "module zqxinh.ok\n\ntype ZqxRecord \{\n  val
 // spellings, rather than declarations, from passing the fixture.
 data transparent_alias_control_source: String = "module zqxinh.alias_ok\n\ntype ZqxRecord \{\n  value: Int\n\}\n\ntype ZqxRecordAlias = ZqxRecord\n\nfn takes_alias(a: ZqxRecordAlias) -> Int \{\n  0\n\}\n\nfn honest_alias_call() -> Int \{\n  takes_alias(ZqxRecord \{ value: 1 \})\n\}\n\n"
 
+// The second transparent-reference control, on the APPLICATION side of the specimen: IntBoxAlias is declared to BE
+// the instantiated application ZqxBox<Int>, so a ZqxBox literal inhabits it and the arm must abstain. The first
+// alias control covers a nominal head; this one covers the head-plus-arguments shape, so an implementation that
+// expanded aliases only for plain records could not pass the fixture either. If this row ever refuses, that is a
+// finding about expand_nominal_alias_rhs over an instantiated right-hand side -- it gets reported, not deleted.
+data transparent_alias_application_source: String = "module zqxinh.alias_app_ok\n\ntype ZqxBox<T> \{\n  v: T\n\}\n\ntype IntBoxAlias = ZqxBox<Int>\n\nfn takes_alias_box(b: IntBoxAlias) -> Int \{\n  0\n\}\n\nfn honest_alias_box_call() -> Int \{\n  takes_alias_box(ZqxBox \{ v: 1 \})\n\}\n\n"
+
 // The SAME-SPELLING pair: two DISTINCT declarations whose final spelling is the same string, authored in two
 // modules. The formal names the other module's ZqxShared while the argument is this module's own, so the two
 // positions resolve to different declarations and the arm must refuse whatever the spelling says -- DESIGN
@@ -112,6 +119,10 @@ test fn honest_concrete_arguments_are_accepted() -> Bool {
 
 test fn transparent_alias_of_the_declared_spelling_is_accepted() -> Bool {
   not_refused(result: compile_fixture(source: transparent_alias_control_source))
+}
+
+test fn transparent_alias_of_an_instantiated_application_is_accepted() -> Bool {
+  not_refused(result: compile_fixture(source: transparent_alias_application_source))
 }
 
 // Two distinct declarations under one spelling are not inhabited: the leaf name is not the judgment.
