@@ -149,6 +149,7 @@ test fn the_first_leaf_b_deliver_writes_where_the_belt_reads_and_the_launcher_ad
   let serve_binary = join([root, "/bin/gunbc"], "")
   let locus_b = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b() })
   let made = shell.Mkdir.Parents(path: root as FilePath)
+  let made_bin = shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath)
   let staged_bin = make_executable(join([locus_b, "/gunbc"], ""))
   let digest = sha256_first(join([locus_b, "/gunbc"], ""))
   let old_lane_written = Filesystem.Write(path: join([locus_b, "/.gunbc-tree-receipt"], ""), content: minted_body(revision: sha_head_b(), digest: digest)).success
@@ -187,7 +188,7 @@ test fn the_first_leaf_b_deliver_writes_where_the_belt_reads_and_the_launcher_ad
     StartupAdmissionRefused { cause: _ } => false
   }
   let removed = shell.Remove.RecursiveForce(path: root as FilePath)
-  made.success && staged_bin && digest != "" && old_lane_written && selector_placed
+  made.success && made_bin.success && staged_bin && digest != "" && old_lane_written && selector_placed
     && pre_admission && pre_belt && swapped && sibling_bytes && belt_reads_b && admits && removed.success
   }
 }
@@ -201,6 +202,7 @@ test fn the_second_deliver_replaces_the_sibling_riding_the_switch() -> Bool {
   let serve_binary = join([root, "/bin/gunbc"], "")
   let locus_b = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b() })
   let made = shell.Mkdir.Parents(path: root as FilePath)
+  let made_bin = shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath)
   let staged_bin = make_executable(join([locus_b, "/gunbc"], ""))
   let digest = sha256_first(join([locus_b, "/gunbc"], ""))
   let prior = Filesystem.Write(path: release_locus_sibling_tree_receipt_path(serve_binary: serve_binary), content: minted_body(revision: sha_head_a(), digest: hex64_a())).success
@@ -216,7 +218,7 @@ test fn the_second_deliver_replaces_the_sibling_riding_the_switch() -> Bool {
   let now_describes_b = Filesystem.Read(path: release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)).content == minted_body(revision: sha_head_b(), digest: digest)
   let staging_consumed = !Filesystem.Read(path: release_locus_sibling_tree_receipt_staged_path(serve_binary: serve_binary)).success
   let removed = shell.Remove.RecursiveForce(path: root as FilePath)
-  made.success && staged_bin && digest != "" && prior && swapped && now_describes_b && staging_consumed && removed.success
+  made.success && made_bin.success && staged_bin && digest != "" && prior && swapped && now_describes_b && staging_consumed && removed.success
   }
 }
 
@@ -229,6 +231,7 @@ test fn the_launcher_reads_only_the_sibling_never_the_old_per_revision_lane() ->
   let serve_binary = join([root, "/bin/gunbc"], "")
   let locus_b = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b() })
   let made = shell.Mkdir.Parents(path: root as FilePath)
+  let made_bin = shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath)
   let staged_bin = make_executable(join([locus_b, "/gunbc"], ""))
   let digest = sha256_first(join([locus_b, "/gunbc"], ""))
   let old_lane_garbage = Filesystem.Write(path: join([locus_b, "/.gunbc-tree-receipt"], ""), content: "the old lane says otherwise").success
@@ -247,7 +250,7 @@ test fn the_launcher_reads_only_the_sibling_never_the_old_per_revision_lane() ->
     StartupAdmissionRefused { cause: _ } => false
   }
   let removed = shell.Remove.RecursiveForce(path: root as FilePath)
-  made.success && staged_bin && digest != "" && old_lane_garbage && swapped && selector_placed && admits_from_sibling && removed.success
+  made.success && made_bin.success && staged_bin && digest != "" && old_lane_garbage && swapped && selector_placed && admits_from_sibling && removed.success
   }
 }
 
@@ -261,6 +264,7 @@ test fn the_switch_refuses_before_the_selector_moves_when_the_receipt_swap_is_re
   let locus_a = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_a() })
   let locus_b = release_locus_dir(root: root, revision: RevisionBoundAtEmission { revision: head_b() })
   let made = shell.Mkdir.Parents(path: root as FilePath)
+  let made_bin = shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath)
   let selector_a = ln_force(target: locus_a, link: release_pair_selector_path(base_root: root))
   let staging_b = ln_force(target: locus_b, link: release_pair_selector_next_path(base_root: root))
   let staged_taken = sh_ok(script: "mkdir -p \"$1/bin\" && mkdir \"$1/bin/.gunbc-tree-receipt.staged\"", arg: root)
@@ -290,3 +294,4 @@ test fn the_switch_refuses_before_the_selector_moves_when_the_receipt_swap_is_re
   made.success && selector_a && staging_b && staged_taken && refused && selector_untouched && staging_untouched && never_restarted && removed.success
   }
 }
+
