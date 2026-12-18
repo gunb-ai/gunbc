@@ -1,19 +1,24 @@
 module gunbc.planning.piece.bare_124_timeout_readers_consume_the_bound_observation
 
-import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
+
+data timeout_bound_receipt_readers_witness_module: NewModule = new_module(path: "test.claim.timeout_bound_receipt_readers_witness")
 
 data bare_124_timeout_readers_consume_the_bound_observation: Piece = Piece {
   id: pid(s: "bare-124-timeout-readers-consume-the-bound-observation"),
+  identity: minted(s: "rn_U458I947BJB50XAHKWDIR9YBJI"),
+  owner: FleetOwner,
   name: "Each exit-124 timeout label is the bounder's receipt or a named refusal",
   produces: [
     changes(module_path: "extdeps.bmc.ipmi_session", decl_name: "ipmitool_read_failure"),
     changes(module_path: "gunbc.dispatch_credential_snapshot", decl_name: "snapshot_receipt_object_run_refused"),
     changes(module_path: "gunbc.machine_intake.ampere_smpro_observation", decl_name: "smpro_probe_outcome"),
-    creates(module_path: "test.claim.timeout_bound_receipt_readers_witness"),
+    creates(module_path: timeout_bound_receipt_readers_witness_module),
   ],
+  delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.timeout_bound_receipt_readers_witness"),
+    owed_tests(module_path: timeout_bound_receipt_readers_witness_module),
     seed_tests(module_path: "test.claim.machine_intake.ampere_smpro_observation_witness", anchor: "a_deadline_with_no_completion_code_is_a_transport_failure"),
   ],
 }

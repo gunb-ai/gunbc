@@ -1,16 +1,21 @@
 module gunbc.planning.piece.schedulers_on_the_engine
 
-import gunbc.planning.piece { Piece, pid, creates, native_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, native_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.consumers_on_canonical_dependencies { consumers_on_canonical_dependencies }
 import gunbc.planning.piece.demand_m2 { demand_m2 }
 
+data scheduler_population_equivalence_module: NewModule = new_module(path: "v2.test.claim.demand_engine.scheduler_population_equivalence")
+
 data schedulers_on_the_engine: Piece = Piece {
   id: pid(s: "schedulers-on-the-engine"),
+  identity: minted(s: "rn_DYVC7JX3N33F67QGW8JVNA3EFC"),
+  owner: SelfHostOwner,
   name: "Every scheduler's population runs on the demand engine with identical results",
-  produces: [creates(module_path: "v2.test.claim.demand_engine.scheduler_population_equivalence")],
+  produces: [creates(module_path: scheduler_population_equivalence_module)],
+  delivers: [],
   needs: [consumers_on_canonical_dependencies.id, demand_m2.id],
   checks: [
-    owed_tests(module_path: "v2.test.claim.demand_engine.scheduler_population_equivalence"),
+    owed_tests(module_path: scheduler_population_equivalence_module),
     native_tests(module_path: "v2.test.claim.demand_engine.native_demand_schedule", anchor: "only_resolve_is_ready_before_anything_settles_holds"),
   ],
 }

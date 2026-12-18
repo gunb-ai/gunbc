@@ -1,6 +1,6 @@
 module gunbc.planning.piece.external_specimen_compiles
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.universe_ingest_replaces_file_acquisition { universe_ingest_replaces_file_acquisition }
 import gunbc.planning.piece.one_declaration_identity_carrier { one_declaration_identity_carrier }
 import gunbc.planning.piece.sealed_phases_and_the_checked_carrier { sealed_phases_and_the_checked_carrier }
@@ -10,10 +10,15 @@ import gunbc.planning.piece.operations_are_declarations { operations_are_declara
 import gunbc.planning.piece.one_standard_library { one_standard_library }
 import gunbc.planning.piece.v1_products_v1_free { v1_products_v1_free }
 
+data external_specimen_module: NewModule = new_module(path: "v2.test.claim.external_specimen")
+
 data external_specimen_compiles: Piece = Piece {
   id: pid(s: "external-specimen-compiles"),
+  identity: minted(s: "rn_5CQTJHEEPD2TXTARM3W7CNR50D"),
+  owner: SelfHostOwner,
   name: "A program outside the compiler closure compiles, checks, runs natively",
-  produces: [creates(module_path: "v2.test.claim.external_specimen")],
+  produces: [creates(module_path: external_specimen_module)],
+  delivers: [],
   needs: [universe_ingest_replaces_file_acquisition.id, one_declaration_identity_carrier.id, sealed_phases_and_the_checked_carrier.id, typed_refusals_own_control_flow.id, one_text_carrier.id, operations_are_declarations.id, one_standard_library.id, v1_products_v1_free.id],
-  checks: [owed_tests(module_path: "v2.test.claim.external_specimen")],
+  checks: [owed_tests(module_path: external_specimen_module)],
 }

@@ -12,7 +12,7 @@ pub use crate::extdeps_languages_rust_emit::{rust_trait_derive_attr_from_traits,
 pub use crate::extdeps_languages_rust_representation::{rust_exact_type_checkpoint};
 pub use crate::extdeps_rust_cargo::{CargoFeature};
 pub use crate::extdeps_rust_version::{render_cargo_package_header_prefix};
-pub use crate::gunbc_cli_dispatch_surface::{admitted_bootstrap_operation_declaration, CliArmRealization, CliBootstrapDagOperationBinding, CliOperandRow, CliOptionRow, CliOptionValue, CliSubcommandRow, cli_subcommand_generated_dispatch_operands, cli_subcommand_generated_dispatch_options, dispatch_local_binding_names, gunbc_cli_dispatch_executor_binding_prefix, gunbc_cli_about, gunbc_cli_binary_name, gunbc_cli_generated_dispatch_subcommands, modeled_subcommand_bound_fields, CliBootstrapExecutionClass, CliOptionArity};
+pub use crate::gunbc_cli_dispatch_surface::{admitted_bootstrap_operation_declaration, CliArmRealization, CliBootstrapDagOperationBinding, CliBootstrapSourceOrigin, CliOperandRow, CliOptionRow, CliOptionValue, CliSubcommandRow, cli_subcommand_generated_dispatch_operands, cli_subcommand_generated_dispatch_options, dispatch_local_binding_names, gunbc_cli_dispatch_executor_binding_prefix, gunbc_cli_about, gunbc_cli_binary_name, gunbc_cli_generated_dispatch_subcommands, modeled_subcommand_bound_fields, CliBootstrapExecutionClass, CliOptionArity};
 pub use crate::gunbc_namespace_cut_reference_derived_candidate::{ReferenceDerivedCandidateDisposition, ReferenceDerivedCandidateRow};
 pub use crate::gunbc_rust_decl_type_overlay::{rust_decl_type_container_overlay_is_admitted};
 pub use crate::gunbc_rust_emitted_crate::{EmittedRustCrate, EmittedCrateDependencyDemand};
@@ -51,7 +51,7 @@ pub use crate::v1_compiler_dag_collect_support::{connective_name};
 pub use crate::v1_compiler_emit::{render_target_name, BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern, emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, render_named_type_arguments, emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding, emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr, emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr, emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text, empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node, emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, is_null_coalesce, has_service_items, order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr, tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport, effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls, service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared, emit_typed_let_shared, child_from_key, BoundOperation, ShellResultField, ShellResultChannel, shell_emission_refusal_fact, shell_result_channel_key, shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy, bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal, NativeEffectRealizationAdmission, NativeEffectDeclSite, native_effect_resolution, admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal, FileVerb, FileResultField, FileResultChannel, ShellEmissionRefusal, NativeEffectContract, NativeEffectHandler};
 pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection, escape_json_string, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent, to_snake, to_screaming_snake, is_upper, sanitize_service_name, capitalize_first, service_var_name, to_pascal, escape_string_literal_body, unique_strings, to_string, to_string_helper, test_function_name, apply_type_template1, apply_type_template2, apply_type_template3, apply_named_template, language_spec, is_type_alias_return_node, is_type_def_item, is_type_alias_item, is_type_decl_item, is_leaf_type_item, has_mock_prefix, extract_test_projections};
 pub use crate::v1_compiler_infer::{is_lambda_expr, InferScope, build_params_scope, extend_scope, build_emit_graph_info, build_value_ref_graph_info, imported_owner_of_bare_ref, declared_return_type_node, match_unguarded_absent_arm_index, optional_match_arm_sees_present_value, expr_span, resolved_type_name, expand_type_for_field_access, is_where_refinement_type, call_args_by_name, caller_resource_requirements, established_resource_binding};
-pub use crate::v1_compiler_infer_emit_info::{CallForwardingPairing, CallForwardingSite, FnCallForwarding, declaring_span_key, type_decl_identity, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, dedupe_nonempty_strings, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
+pub use crate::v1_compiler_infer_emit_info::{CallForwardingPairing, CallForwardingSite, FnCallForwarding, declaring_span_key, type_decl_identity, type_decl_occurrence_binding, type_decl_resolution_at_identity, EmitGraphInfo, TypeSummary, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryQuestion, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key, lookup_emit_type_summary, empty_emit_graph_info, TypeDeclIndex, type_decl_identities_of_leaf, resolve_type_decl_reference, emit_info_with_fold_binding, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type, is_enum_in_summaries, find_variant_parent, is_known_variant, variant_belongs_to_enum, variant_summary_key, collect_type_node_import_surface_names, collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, dedupe_nonempty_strings, TypeRepr, DataVariantWireSpelling, TypeDeclResolution};
 pub use crate::v1_compiler_infer_emit_info::{SharedTypes};
 pub use crate::v1_compiler_infer_env::{UnitVariantContribution};
 pub use crate::v1_compiler_infer_env::{is_static_width_index_arm, static_width_index_arm_name, static_width_index_declaring_module, lookup_unit_variant_phantom_type, type_reference_declaration_reading, TypeEnv, TypeBinding, authored_name, lookup_type_by_name, lookup_binding_by_name, lookup_type_for, GlobalBareLookupState, empty_symbol_index, empty_type_env, declaration_ref_of_declaration_node, bare_occurrence_binding, overlay_skips_kernel_name, BareOccurrenceBinding, binding_declares_span, type_reference_declaration_ref, symbol_index_lookup, UnitVariantPhantomLookup, TypeReferenceDeclarationReading};
@@ -73,6 +73,7 @@ use crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::{SeamRealize
 use crate::extdeps_languages_rust_emit::RustHostSeamCallShape::{CarriesDeclaration, CarriesNoDeclaration};
 use crate::gunbc_cli_dispatch_surface::CliArmRealization::{CliDelegatesToHostFn, CliInvokesBootstrapDagOperation, CliInvokesBoundTargetProducer, CliKnownOperationNoRealization, CliRefusesUnwired, CliRetainedHostKernel};
 use crate::gunbc_cli_dispatch_surface::CliBootstrapExecutionClass::{BootstrapSuccessorOperation};
+use crate::gunbc_cli_dispatch_surface::CliBootstrapSourceOrigin::{CallerWorktreeSources, RunningBinarySources};
 use crate::gunbc_cli_dispatch_surface::CliOptionArity::{CliAtMostOne, CliRepeated, CliRequired};
 use crate::gunbc_cli_dispatch_surface::CliOptionValue::{CliMillisecondValue, CliPortValue, CliTextValue, CliToggleValue};
 use crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::{CandidateSurvived, CandidateOwnModule, CandidateVariantDelegatedToParent, CandidateVariantParentUnresolved, CandidateRegistryAbsent, CandidateLeafAmbiguous, CandidateExportProofFailed};
@@ -152,6 +153,7 @@ use self::PhantomMarkerDecision::*;
 use self::PhantomZstMarker::*;
 use self::RecordLiteralPhantom::*;
 use self::SealReading::*;
+use self::BoundFixpointOutcome::*;
 use self::HostOptionArmReading::*;
 use self::ValueRefRouting::*;
 use self::IterOwnedReceiverCloneDisposition::*;
@@ -7295,6 +7297,24 @@ pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> 
             }
             __result
         });
+        let map_key_bound_build = v1_fn_map_key_bound_table(
+            base_info.fn_decl_items.clone(),
+            base_info.fn_decl_leaf_identity.clone(),
+            call_forwarding.clone(),
+            base_info.type_decl_items.clone(),
+            map_key_bounded.clone(),
+            closure_source_indices.clone(),
+        );
+        let equality_bound_build = v1_fn_equality_bound_table(
+            base_info.fn_decl_items.clone(),
+            base_info.fn_decl_leaf_identity.clone(),
+            call_forwarding.clone(),
+            closure_source_indices.clone(),
+        );
+        let bound_fixpoint_refusals = v1_rt::concat(
+            map_key_bound_build.refusals.clone(),
+            equality_bound_build.refusals.clone(),
+        );
         let emit_info = Rc::new(EmitGraphInfo {
             item_leaf_owner_modules: base_info.item_leaf_owner_modules.clone(),
             bare_import_owner_index: base_info.bare_import_owner_index.clone(),
@@ -7308,26 +7328,17 @@ pub fn build_emit_rust_context(typed: Rc<ResolvedGraph>) -> Rc<EmitRustContext> 
             fn_decl_items: base_info.fn_decl_items.clone(),
             fn_decl_identity_items: base_info.fn_decl_identity_items.clone(),
             fn_decl_leaf_identity: base_info.fn_decl_leaf_identity.clone(),
-            fn_map_key_bounds: v1_fn_map_key_bound_table(
-                base_info.fn_decl_items.clone(),
-                base_info.fn_decl_leaf_identity.clone(),
-                call_forwarding.clone(),
-                base_info.type_decl_items.clone(),
-                map_key_bounded.clone(),
-                closure_source_indices.clone(),
-            ),
-            fn_equality_bounds: v1_fn_equality_bound_table(
-                base_info.fn_decl_items.clone(),
-                base_info.fn_decl_leaf_identity.clone(),
-                call_forwarding.clone(),
-                closure_source_indices.clone(),
-            ),
+            fn_map_key_bounds: map_key_bound_build.table.clone(),
+            fn_equality_bounds: equality_bound_build.table.clone(),
             fn_call_forwarding: call_forwarding.clone(),
             fn_call_forwarding_sites: Rc::new(vec![]),
             fn_constructor_tag_bounds: ctor_tag_bounds.clone(),
             fn_ctor_tag_operand_table: ctor_tag_operands.clone(),
             constructor_tag_impl_types: ctor_tag_impl_types.clone(),
-            constructor_tag_impl_refusals: ctor_tag_impl_refusals.clone(),
+            constructor_tag_impl_refusals: v1_rt::concat(
+                ctor_tag_impl_refusals,
+                bound_fixpoint_refusals,
+            ),
             fn_constructor_tag_params: Rc::new(vec![]),
             fn_ctor_tag_operand_types: Rc::new(vec![]),
             recursive_type_set: base_info.recursive_type_set.clone(),
@@ -7819,6 +7830,11 @@ pub fn emit_rust_selected(
         } else {
             Rc::new(vec![])
         };
+        let cli_host_boundary_file = if has_pipeline.clone() {
+            Rc::new(vec![emit_gunbc_cli_dispatch_host_generated()])
+        } else {
+            Rc::new(vec![])
+        };
         let rt_file = emit_v2_rt_module();
         let compiler_tests_file = if has_pipeline.clone() {
             Rc::new(vec![emit_compiler_tests_module()])
@@ -7913,12 +7929,21 @@ pub fn emit_rust_selected(
             v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
-                        Rc::new(vec![lib_path.clone(), main_file.path.clone()]),
-                        all_mod_paths.clone(),
+                        v1_rt::concat(
+                            Rc::new(vec![lib_path.clone(), main_file.path.clone()]),
+                            all_mod_paths.clone(),
+                        ),
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for f in shared_codec_impls_file.iter().cloned() {
+                                __result.push(f.path.clone());
+                            }
+                            __result
+                        }),
                     ),
                     Rc::new({
                         let mut __result = Vec::new();
-                        for f in shared_codec_impls_file.iter().cloned() {
+                        for f in compiler_tests_file.iter().cloned() {
                             __result.push(f.path.clone());
                         }
                         __result
@@ -7926,7 +7951,7 @@ pub fn emit_rust_selected(
                 ),
                 Rc::new({
                     let mut __result = Vec::new();
-                    for f in compiler_tests_file.iter().cloned() {
+                    for f in cli_host_boundary_file.iter().cloned() {
                         __result.push(f.path.clone());
                     }
                     __result
@@ -7952,10 +7977,13 @@ pub fn emit_rust_selected(
         let emitted_files = v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
-                    v1_rt::concat(head_files.clone(), all_mod_files.clone()),
-                    shared_codec_impls_file.clone(),
+                    v1_rt::concat(
+                        v1_rt::concat(head_files.clone(), all_mod_files.clone()),
+                        shared_codec_impls_file.clone(),
+                    ),
+                    compiler_tests_file.clone(),
                 ),
-                compiler_tests_file.clone(),
+                cli_host_boundary_file.clone(),
             ),
             test_files.clone(),
         );
@@ -7968,17 +7996,21 @@ pub fn emit_rust_selected(
                 v1_rt::rc_map_insert(acc, rust_emitted_module_basename(f.path.clone()), true)
             },
         );
-        let inline_edges = Rc::new({
-            let mut __result = Vec::new();
-            for f in module_files_with_tests.iter().cloned() {
-                __result.extend(
-                    (*emitted_inline_path_edges(f.clone(), module_basenames.clone()))
-                        .iter()
-                        .cloned(),
-                );
-            }
-            __result
-        });
+        let generated_fragment_files = v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(v2_std_text_stub.clone(), v2_std_integer_stub.clone()),
+                Rc::new(vec![rt_file.clone()]),
+            ),
+            v1_rt::concat(
+                v1_rt::concat(dry_run_file.clone(), cli_dispatch_file.clone()),
+                compiler_tests_file.clone(),
+            ),
+        );
+        let inline_edges = emitted_fragment_edges(
+            published_module_emissions.clone(),
+            generated_fragment_files,
+            module_basenames,
+        );
         Rc::new(EmitResult {
             files: files.clone(),
             diagnostics: module_refusals.clone(),
@@ -8011,17 +8043,13 @@ pub fn rust_line_is_use_declaration(line: String) -> bool {
         || v1_rt::starts_with(line.clone(), "pub(crate) use ".to_string()))
 }
 
-pub fn emitted_inline_path_edges(
-    file: Rc<TextFile>,
-    module_basenames: Rc<HashMap<String, bool>>,
-) -> Rc<Vec<Rc<EmittedEdge>>> {
+pub fn emitted_fragment_crate_targets(content: String) -> Rc<Vec<String>> {
     {
-        let from = rust_emitted_module_basename(file.path.clone());
         let code = rust_code_outside_string_literals(
             Rc::new({
                 let mut __result = Vec::new();
                 for line in Rc::new(
-                    file.content
+                    content
                         .clone()
                         .split(&"\n".to_string())
                         .map(|s| s.to_string())
@@ -8042,7 +8070,7 @@ pub fn emitted_inline_path_edges(
             })
             .join(&"\n".to_string()),
         );
-        let targets = Rc::new({
+        let spellings = Rc::new({
             let mut __result = Vec::new();
             for t in Rc::new({
                 let mut __result = Vec::new();
@@ -8071,35 +8099,100 @@ pub fn emitted_inline_path_edges(
             }
             __result
         });
-        Rc::new({
+        crate::v1_compiler_emit_core_support::unique_strings(spellings)
+    }
+}
+
+pub fn fragment_crate_targets_for(fragments: Rc<Vec<String>>) -> Rc<Vec<String>> {
+    crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
+        let mut __result = Vec::new();
+        for f in fragments.iter().cloned() {
+            __result.extend((*emitted_fragment_crate_targets(f.clone())).iter().cloned());
+        }
+        __result
+    }))
+}
+
+pub fn inline_path_edges_from_targets(
+    from: String,
+    targets: Rc<Vec<String>>,
+    module_basenames: Rc<HashMap<String, bool>>,
+) -> Rc<Vec<Rc<EmittedEdge>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for t in Rc::new({
             let mut __result = Vec::new();
-            for t in Rc::new({
-                let mut __result = Vec::new();
-                for t in crate::v1_compiler_emit_core_support::unique_strings(targets)
-                    .iter()
-                    .cloned()
+            for t in targets.iter().cloned() {
+                if ((t.clone() != from.clone())
+                    && crate::v1_compiler_infer_types::emit_map_has(
+                        module_basenames.clone(),
+                        t.clone(),
+                    ))
                 {
-                    if ((t.clone() != from.clone())
-                        && crate::v1_compiler_infer_types::emit_map_has(
-                            module_basenames.clone(),
-                            t.clone(),
-                        ))
-                    {
-                        __result.push(t);
-                    }
+                    __result.push(t);
                 }
-                __result
-            })
-            .iter()
-            .cloned()
-            {
-                __result.push(crate::gunbc_rust_emitted_edge::inline_path_reference_edge(
-                    from.clone(),
-                    t.clone(),
-                ));
             }
             __result
         })
+        .iter()
+        .cloned()
+        {
+            __result.push(crate::gunbc_rust_emitted_edge::inline_path_reference_edge(
+                from.clone(),
+                t.clone(),
+            ));
+        }
+        __result
+    })
+}
+
+pub fn emitted_inline_path_edges(
+    file: Rc<TextFile>,
+    module_basenames: Rc<HashMap<String, bool>>,
+) -> Rc<Vec<Rc<EmittedEdge>>> {
+    {
+        let from = rust_emitted_module_basename(file.path.clone());
+        inline_path_edges_from_targets(
+            from,
+            emitted_fragment_crate_targets(file.content.clone()),
+            module_basenames,
+        )
+    }
+}
+
+pub fn emitted_fragment_edges(
+    emissions: Rc<Vec<Rc<ModuleEmission>>>,
+    generated_files: Rc<Vec<Rc<TextFile>>>,
+    module_basenames: Rc<HashMap<String, bool>>,
+) -> Rc<Vec<Rc<EmittedEdge>>> {
+    {
+        let from_published = Rc::new({
+            let mut __result = Vec::new();
+            for e in emissions.iter().cloned() {
+                __result.extend(
+                    (*inline_path_edges_from_targets(
+                        rust_emitted_module_basename(e.file.path.clone()),
+                        e.fragment_crate_targets.clone(),
+                        module_basenames.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let from_generated = Rc::new({
+            let mut __result = Vec::new();
+            for f in generated_files.iter().cloned() {
+                __result.extend(
+                    (*emitted_inline_path_edges(f.clone(), module_basenames.clone()))
+                        .iter()
+                        .cloned(),
+                );
+            }
+            __result
+        });
+        v1_rt::concat(from_published.clone(), from_generated.clone())
     }
 }
 
@@ -8733,6 +8826,24 @@ pub fn emit_module(
             }
             __result
         });
+        let map_key_bound_build = v1_fn_map_key_bound_table(
+            base_info.fn_decl_items.clone(),
+            base_info.fn_decl_leaf_identity.clone(),
+            call_forwarding.clone(),
+            base_info.type_decl_items.clone(),
+            map_key_bounded.clone(),
+            merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
+        );
+        let equality_bound_build = v1_fn_equality_bound_table(
+            base_info.fn_decl_items.clone(),
+            base_info.fn_decl_leaf_identity.clone(),
+            call_forwarding.clone(),
+            merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
+        );
+        let bound_fixpoint_refusals = v1_rt::concat(
+            map_key_bound_build.refusals.clone(),
+            equality_bound_build.refusals.clone(),
+        );
         let emit_info = Rc::new(EmitGraphInfo {
             item_leaf_owner_modules: base_info.item_leaf_owner_modules.clone(),
             bare_import_owner_index: base_info.bare_import_owner_index.clone(),
@@ -8746,26 +8857,17 @@ pub fn emit_module(
             fn_decl_items: base_info.fn_decl_items.clone(),
             fn_decl_identity_items: base_info.fn_decl_identity_items.clone(),
             fn_decl_leaf_identity: base_info.fn_decl_leaf_identity.clone(),
-            fn_map_key_bounds: v1_fn_map_key_bound_table(
-                base_info.fn_decl_items.clone(),
-                base_info.fn_decl_leaf_identity.clone(),
-                call_forwarding.clone(),
-                base_info.type_decl_items.clone(),
-                map_key_bounded.clone(),
-                merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
-            ),
-            fn_equality_bounds: v1_fn_equality_bound_table(
-                base_info.fn_decl_items.clone(),
-                base_info.fn_decl_leaf_identity.clone(),
-                call_forwarding.clone(),
-                merged_module_source_indices(Rc::new(vec![typed_module.clone()])),
-            ),
+            fn_map_key_bounds: map_key_bound_build.table.clone(),
+            fn_equality_bounds: equality_bound_build.table.clone(),
             fn_call_forwarding: call_forwarding.clone(),
             fn_call_forwarding_sites: Rc::new(vec![]),
             fn_constructor_tag_bounds: ctor_tag_bounds.clone(),
             fn_ctor_tag_operand_table: ctor_tag_operands.clone(),
             constructor_tag_impl_types: ctor_tag_impl_types.clone(),
-            constructor_tag_impl_refusals: ctor_tag_impl_refusals.clone(),
+            constructor_tag_impl_refusals: v1_rt::concat(
+                ctor_tag_impl_refusals,
+                bound_fixpoint_refusals,
+            ),
             fn_constructor_tag_params: Rc::new(vec![]),
             fn_ctor_tag_operand_types: Rc::new(vec![]),
             recursive_type_set: base_info.recursive_type_set.clone(),
@@ -11555,6 +11657,7 @@ pub fn registry_row_is_type_declared_in(info: Rc<ItemInfo>, module_name: String)
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ModuleEmission {
     pub file: Rc<TextFile>,
+    pub fragment_crate_targets: Rc<Vec<String>>,
     pub reference_rows: Rc<Vec<Rc<ReferenceDerivedCandidateRow>>>,
     pub emitted_edges: Rc<Vec<Rc<EmittedEdge>>>,
     pub module_refusals: Rc<Vec<Rc<ErrorNode>>>,
@@ -11603,50 +11706,11 @@ pub fn emit_module_full(
     {
         let m = typed_module.module.clone();
         let scope = crate::v1_compiler_emit::module_emit_scope(typed_module.clone());
-        let emit_info = Rc::new(EmitGraphInfo {
-            item_leaf_owner_modules: emit_info.item_leaf_owner_modules.clone(),
-            bare_import_owner_index: emit_info.bare_import_owner_index.clone(),
-            type_summaries: emit_info.type_summaries.clone(),
-            type_decl_items: emit_info.type_decl_items.clone(),
-            data_variant_wire_spellings: emit_info.data_variant_wire_spellings.clone(),
-            fn_decl_items: emit_info.fn_decl_items.clone(),
-            fn_decl_identity_items: emit_info.fn_decl_identity_items.clone(),
-            fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity.clone(),
-            fn_map_key_bounds: emit_info.fn_map_key_bounds.clone(),
-            fn_equality_bounds: emit_info.fn_equality_bounds.clone(),
-            fn_call_forwarding: emit_info.fn_call_forwarding.clone(),
-            fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites.clone(),
-            recursive_type_set: emit_info.recursive_type_set.clone(),
-            fielded_variants: emit_info.fielded_variants.clone(),
-            positional_payload_variants: emit_info.positional_payload_variants.clone(),
-            shared_types: emit_info.shared_types.clone(),
-            ownership_index: emit_info.ownership_index.clone(),
-            moved_argument_index: emit_info.moved_argument_index.clone(),
-            movable: emit_info.movable.clone(),
-            moved_argument_occurrences: emit_info.moved_argument_occurrences.clone(),
-            variant_to_enum: emit_info.variant_to_enum.clone(),
-            owned_bindings: emit_info.owned_bindings.clone(),
-            read_only_params_index: emit_info.read_only_params_index.clone(),
-            read_only_params: emit_info.read_only_params.clone(),
-            clone_bounded_type_params: emit_info.clone_bounded_type_params.clone(),
-            map_key_required_type_names: emit_info.map_key_required_type_names.clone(),
-            clone_impl_required_type_params: emit_info.clone_impl_required_type_params.clone(),
-            map_key_bounded_type_params: emit_info.map_key_bounded_type_params.clone(),
-            fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds.clone(),
-            constructor_tag_impl_types: emit_info.constructor_tag_impl_types.clone(),
-            constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals.clone(),
-            fn_constructor_tag_params: emit_info.fn_constructor_tag_params.clone(),
-            fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types.clone(),
-            fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table.clone(),
-            fn_generic_param_names: emit_info.fn_generic_param_names.clone(),
-            fn_type_env: scope.type_env.clone(),
-            fn_return_type: emit_info.fn_return_type.clone(),
-            expected_type: emit_info.expected_type.clone(),
-            tco_cursor_params: emit_info.tco_cursor_params.clone(),
-            tco_cursor_tails: emit_info.tco_cursor_tails.clone(),
-            trmc_out: emit_info.trmc_out.clone(),
-            dying_base_sites: emit_info.dying_base_sites.clone(),
-        });
+        let emit_info = crate::v1_compiler_infer_emit_info::emit_info_with_fn_type_context(
+            emit_info.clone(),
+            emit_info.fn_generic_param_names.clone(),
+            scope.type_env.clone(),
+        );
         let module_contract_imports = contracts_imports_for_module(
             crate::v1_compiler_infer_env::authored_name(scope.type_env.clone(), m.clone()),
             typed_modules.clone(),
@@ -11821,7 +11885,7 @@ pub fn emit_module_full(
         })
         .first()
         .cloned();
-        let items_str = Rc::new({
+        let item_fragments = Rc::new({
             let mut __result = Vec::new();
             for item in typed_module.items.clone().iter().cloned() {
                 __result.push(emit_typed_item(
@@ -11842,8 +11906,8 @@ pub fn emit_module_full(
                 ));
             }
             __result
-        })
-        .join(&"\n\n".to_string());
+        });
+        let items_str = item_fragments.clone().join(&"\n\n".to_string());
         let prelude = emit_prelude(this_module_name.clone());
         let rendered_imports = emit_imports(
             crate::v1_std_core::module_imports(m.clone()),
@@ -12148,6 +12212,19 @@ pub fn emit_module_full(
                 ctor_tag_refusal_lines.clone().join(&"\n".to_string()),
             )
         };
+        let bound_fixpoint_refusal_lines = v1_emit_bound_fixpoint_refusal_lines(
+            crate::v1_compiler_infer_env::authored_name(scope.type_env.clone(), m.clone()),
+            emit_info.constructor_tag_impl_refusals.clone(),
+        );
+        let bound_fixpoint_refusal_section =
+            if ((bound_fixpoint_refusal_lines.clone().len() as i64) == 0) {
+                "".to_string()
+            } else {
+                v1_rt::concat(
+                    "\n\n".to_string(),
+                    bound_fixpoint_refusal_lines.clone().join(&"\n".to_string()),
+                )
+            };
         let phantom_zst_markers = emit_module_phantom_zst_markers(phantom_zst_marker_list.clone());
         let phantom_section = if (phantom_zst_markers.clone() == "".to_string()) {
             "".to_string()
@@ -12166,13 +12243,34 @@ pub fn emit_module_full(
             } else {
                 "".to_string()
             };
-        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n".to_string(), "// Source module: ".to_string()), crate::v1_compiler_infer_env::authored_name(scope.type_env.clone(), m.clone())), "\n\n".to_string()), module_attrs.clone()), prelude.clone()), imports_section.clone()), svc_imports_str.clone()), local_uses_str.clone()), "\n\n".to_string()), coproduct_wire_contract_validation_section.clone()), items_str.clone()), phantom_section.clone()), ctor_tag_refusal_section.clone()), "\n".to_string());
+        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n".to_string(), "// Source module: ".to_string()), crate::v1_compiler_infer_env::authored_name(scope.type_env.clone(), m.clone())), "\n\n".to_string()), module_attrs.clone()), prelude.clone()), imports_section.clone()), svc_imports_str.clone()), local_uses_str.clone()), "\n\n".to_string()), coproduct_wire_contract_validation_section.clone()), items_str.clone()), phantom_section.clone()), ctor_tag_refusal_section.clone()), bound_fixpoint_refusal_section.clone()), "\n".to_string());
         Rc::new(ModuleEmission {
             file: Rc::new(TextFile {
                 path: module_emit_path.clone(),
                 content: content.clone(),
             }),
             reference_rows: reference_plan.rows.clone(),
+            fragment_crate_targets: fragment_crate_targets_for(v1_rt::concat(
+                v1_rt::concat(
+                    Rc::new(vec![
+                        module_attrs.clone(),
+                        prelude.clone(),
+                        imports_section.clone(),
+                        svc_imports_str.clone(),
+                    ]),
+                    Rc::new(vec![
+                        local_uses_str.clone(),
+                        coproduct_wire_contract_validation_section.clone(),
+                    ]),
+                ),
+                v1_rt::concat(
+                    item_fragments.clone(),
+                    Rc::new(vec![
+                        phantom_section.clone(),
+                        ctor_tag_refusal_section.clone(),
+                    ]),
+                ),
+            )),
             emitted_edges: v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
@@ -21373,7 +21471,7 @@ pub fn v1_fn_map_key_bound_table(
     type_decl_items: Rc<TypeDeclIndex>,
     type_bounds: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<HashMap<String, Rc<Vec<String>>>> {
+) -> Rc<BoundTableBuild> {
     {
         let names = Rc::new(v1_rt::sorted_map_keys(&fn_decl_items));
         let seed = names.iter().cloned().fold(
@@ -21410,15 +21508,36 @@ pub fn v1_fn_map_key_bound_table(
                 std::option::Option::None => acc.clone(),
             },
         );
-        v1_fn_bound_fixpoint(
+        let outcome = v1_fn_bound_fixpoint(
             names.clone(),
             fn_decl_items.clone(),
-            fn_leaf_identity,
+            fn_leaf_identity.clone(),
             forwarding,
             source_indices.clone(),
             seed,
             (names.clone().len() as i64),
-        )
+        );
+        match (*outcome.clone()).clone() {
+            crate::v1_compiler_emit_rust::BoundFixpointOutcome::BoundFixpointSettled {
+                table: settled_table,
+                ..
+            } => Rc::new(BoundTableBuild {
+                table: settled_table.clone(),
+                refusals: Rc::new(vec![]),
+            }),
+            crate::v1_compiler_emit_rust::BoundFixpointOutcome::BoundFixpointUnsettled {
+                table: partial_table,
+                dirty_callers: unsettled,
+                ..
+            } => Rc::new(BoundTableBuild {
+                table: partial_table.clone(),
+                refusals: Rc::new(vec![bound_fixpoint_exhaustion_refusal(
+                    "map-key".to_string(),
+                    fn_leaf_identity.clone(),
+                    unsettled.clone(),
+                )]),
+            }),
+        }
     }
 }
 
@@ -21427,7 +21546,7 @@ pub fn v1_fn_equality_bound_table(
     fn_leaf_identity: Rc<HashMap<String, String>>,
     forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<HashMap<String, Rc<Vec<String>>>> {
+) -> Rc<BoundTableBuild> {
     {
         let names = Rc::new(v1_rt::sorted_map_keys(&fn_decl_items));
         let seed = names.iter().cloned().fold(
@@ -21464,15 +21583,36 @@ pub fn v1_fn_equality_bound_table(
                 std::option::Option::None => acc.clone(),
             },
         );
-        v1_fn_bound_fixpoint(
+        let outcome = v1_fn_bound_fixpoint(
             names.clone(),
             fn_decl_items.clone(),
-            fn_leaf_identity,
+            fn_leaf_identity.clone(),
             forwarding,
             source_indices.clone(),
             seed,
             (names.clone().len() as i64),
-        )
+        );
+        match (*outcome.clone()).clone() {
+            crate::v1_compiler_emit_rust::BoundFixpointOutcome::BoundFixpointSettled {
+                table: settled_table,
+                ..
+            } => Rc::new(BoundTableBuild {
+                table: settled_table.clone(),
+                refusals: Rc::new(vec![]),
+            }),
+            crate::v1_compiler_emit_rust::BoundFixpointOutcome::BoundFixpointUnsettled {
+                table: partial_table,
+                dirty_callers: unsettled,
+                ..
+            } => Rc::new(BoundTableBuild {
+                table: partial_table.clone(),
+                refusals: Rc::new(vec![bound_fixpoint_exhaustion_refusal(
+                    "equality".to_string(),
+                    fn_leaf_identity.clone(),
+                    unsettled.clone(),
+                )]),
+            }),
+        }
     }
 }
 
@@ -22453,43 +22593,259 @@ pub fn v1_fn_bound_total(table: Rc<HashMap<String, Rc<Vec<String>>>>) -> i64 {
         })
 }
 
-pub fn v1_fn_bound_fixpoint(
-    mut __tco_loop_names: Rc<Vec<String>>,
-    mut __tco_loop_fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
-    mut __tco_loop_fn_leaf_identity: Rc<HashMap<String, String>>,
-    mut __tco_loop_forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
-    mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    mut __tco_loop_table: Rc<HashMap<String, Rc<Vec<String>>>>,
-    mut __tco_loop_fuel: i64,
-) -> Rc<HashMap<String, Rc<Vec<String>>>> {
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BoundFixpointCaller {
+    pub generic_param_names: Rc<Vec<String>>,
+    pub sites: Rc<Vec<Rc<CallForwardingSite>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BoundFixpointSweep {
+    pub table: Rc<HashMap<String, Rc<Vec<String>>>>,
+    pub current: Rc<Vec<String>>,
+    pub next: Rc<Vec<String>>,
+    pub recomputations: i64,
+    pub traversals: i64,
+    pub visits: Rc<HashMap<String, i64>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum BoundFixpointOutcome {
+    BoundFixpointSettled {
+        table: Rc<HashMap<String, Rc<Vec<String>>>>,
+        recomputations: i64,
+        traversals: i64,
+        visits: Rc<HashMap<String, i64>>,
+    },
+    BoundFixpointUnsettled {
+        table: Rc<HashMap<String, Rc<Vec<String>>>>,
+        dirty_callers: Rc<Vec<String>>,
+        recomputations: i64,
+        traversals: i64,
+        visits: Rc<HashMap<String, i64>>,
+    },
+}
+impl BoundFixpointOutcome {
+    pub fn table(&self) -> Rc<HashMap<String, Rc<Vec<String>>>> {
+        match self {
+            BoundFixpointOutcome::BoundFixpointSettled { table: __val, .. } => __val.clone(),
+            BoundFixpointOutcome::BoundFixpointUnsettled { table: __val, .. } => __val.clone(),
+        }
+    }
+    pub fn recomputations(&self) -> i64 {
+        match self {
+            BoundFixpointOutcome::BoundFixpointSettled {
+                recomputations: __val,
+                ..
+            } => __val.clone(),
+            BoundFixpointOutcome::BoundFixpointUnsettled {
+                recomputations: __val,
+                ..
+            } => __val.clone(),
+        }
+    }
+    pub fn traversals(&self) -> i64 {
+        match self {
+            BoundFixpointOutcome::BoundFixpointSettled {
+                traversals: __val, ..
+            } => __val.clone(),
+            BoundFixpointOutcome::BoundFixpointUnsettled {
+                traversals: __val, ..
+            } => __val.clone(),
+        }
+    }
+    pub fn visits(&self) -> Rc<HashMap<String, i64>> {
+        match self {
+            BoundFixpointOutcome::BoundFixpointSettled { visits: __val, .. } => __val.clone(),
+            BoundFixpointOutcome::BoundFixpointUnsettled { visits: __val, .. } => __val.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BoundFixpointStats {
+    pub table: Rc<HashMap<String, Rc<Vec<String>>>>,
+    pub recomputations: i64,
+    pub naive_recomputations: i64,
+    pub traversals: i64,
+    pub settled: bool,
+    pub dirty_callers: Rc<Vec<String>>,
+    pub visits: Rc<HashMap<String, i64>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BoundTableBuild {
+    pub table: Rc<HashMap<String, Rc<Vec<String>>>>,
+    pub refusals: Rc<Vec<String>>,
+}
+
+pub fn bound_fixpoint_last_dot_index(
+    mut __tco_loop_s: String,
+    mut __tco_loop_pos: i64,
+    mut __tco_loop_found: i64,
+) -> i64 {
     {
         loop {
             #[allow(unused_mut)]
-            let mut names = __tco_loop_names;
+            let mut s = __tco_loop_s;
             #[allow(unused_mut)]
-            let mut fn_decl_items = __tco_loop_fn_decl_items;
+            let mut pos = __tco_loop_pos;
             #[allow(unused_mut)]
-            let mut fn_leaf_identity = __tco_loop_fn_leaf_identity;
-            #[allow(unused_mut)]
-            let mut forwarding = __tco_loop_forwarding;
-            #[allow(unused_mut)]
-            let mut source_indices = __tco_loop_source_indices;
-            #[allow(unused_mut)]
-            let mut table = __tco_loop_table;
-            #[allow(unused_mut)]
-            let mut fuel = __tco_loop_fuel;
-            if (fuel.clone() <= 0) {
-                return table.clone();
+            let mut found = __tco_loop_found;
+            if (pos.clone() >= v1_rt::string_length(&s)) {
+                break found.clone();
+            } else {
+                let next_found =
+                    if (v1_rt::substring(&s, pos.clone(), v1_rt::int_add(pos.clone(), 1))
+                        == ".".to_string())
+                    {
+                        pos.clone()
+                    } else {
+                        found.clone()
+                    };
+                {
+                    let __tco_0 = s;
+                    let __tco_1 = v1_rt::int_add(pos, 1);
+                    let __tco_2 = next_found;
+                    __tco_loop_s = __tco_0;
+                    __tco_loop_pos = __tco_1;
+                    __tco_loop_found = __tco_2;
+                    continue;
+                }
             }
-            let next = names.iter().cloned().fold(
-                table.clone(),
-                |acc: Rc<HashMap<String, Rc<Vec<String>>>>, n: String| match v1_rt::map_get(
-                    &fn_decl_items,
-                    n.clone(),
-                ) {
-                    Some(item) => match item.body.clone() {
-                        std::option::Option::None => acc.clone(),
-                        Some(_) => {
+        }
+    }
+}
+
+pub fn bound_fixpoint_identity_module(identity: String) -> String {
+    {
+        let last_dot = bound_fixpoint_last_dot_index(identity.clone(), 0, v1_rt::int_sub(0, 1));
+        if (last_dot.clone() < 0) {
+            "".to_string()
+        } else {
+            v1_rt::substring(&identity, 0, last_dot.clone())
+        }
+    }
+}
+
+pub fn bound_fixpoint_owner_tag(
+    fn_leaf_identity: Rc<HashMap<String, String>>,
+    d: String,
+) -> String {
+    {
+        let identity = match v1_rt::map_get(&fn_leaf_identity, d.clone()) {
+            Some(identity) => identity.clone(),
+            std::option::Option::None => d.clone(),
+        };
+        v1_rt::concat(
+            "[module=".to_string(),
+            v1_rt::concat(
+                bound_fixpoint_identity_module(identity.clone()),
+                v1_rt::concat(
+                    "] [owner=".to_string(),
+                    v1_rt::concat(identity.clone(), "]".to_string()),
+                ),
+            ),
+        )
+    }
+}
+
+pub fn bound_fixpoint_exhaustion_refusal(
+    kind_label: String,
+    fn_leaf_identity: Rc<HashMap<String, String>>,
+    dirty_callers: Rc<Vec<String>>,
+) -> String {
+    {
+        let owner_tags = Rc::new({
+            let mut __result = Vec::new();
+            for d in dirty_callers.iter().cloned() {
+                __result.push(bound_fixpoint_owner_tag(
+                    fn_leaf_identity.clone(),
+                    d.clone(),
+                ));
+            }
+            __result
+        })
+        .join(&" ".to_string());
+        v1_rt::concat("bound fixpoint: ".to_string(), v1_rt::concat(kind_label.clone(), v1_rt::concat(" dependency-driven fixpoint exhausted its fuel with unsettled callers still queued: ".to_string(), v1_rt::concat(owner_tags.clone(), ". Each [module=..] token is the exact owning module and each [owner=..] token is a <module>.<name> declaration identity whose bound was still changing when the fuel ran out.".to_string()))))
+    }
+}
+
+pub fn v1_emit_bound_fixpoint_refusal_lines(
+    module_authored_name: String,
+    refusals: Rc<Vec<String>>,
+) -> Rc<Vec<String>> {
+    {
+        let module_token = v1_rt::concat(
+            "[module=".to_string(),
+            v1_rt::concat(module_authored_name.clone(), "]".to_string()),
+        );
+        Rc::new({
+            let mut __result = Vec::new();
+            for r in Rc::new({
+                let mut __result = Vec::new();
+                for r in refusals.iter().cloned() {
+                    if (v1_rt::starts_with(r.clone(), "bound fixpoint: ".to_string())
+                        && v1_rt::string_contains(&r, module_token.clone()))
+                    {
+                        __result.push(r);
+                    }
+                }
+                __result
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(v1_rt::concat(
+                    "compile_error!(\"".to_string(),
+                    v1_rt::concat(r.clone(), "\");".to_string()),
+                ));
+            }
+            __result
+        })
+    }
+}
+
+pub fn v1_fn_bound_forwarding_sites_for(
+    name: String,
+    fn_leaf_identity: Rc<HashMap<String, String>>,
+    forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
+) -> Rc<Vec<Rc<CallForwardingSite>>> {
+    match v1_rt::map_get(&fn_leaf_identity, name.clone()) {
+        Some(incumbent_identity) => match v1_rt::map_get(&forwarding, incumbent_identity.clone()) {
+            Some(forwarding_for_incumbent) => forwarding_for_incumbent.sites.clone(),
+            std::option::Option::None => Rc::new(vec![]),
+        },
+        std::option::Option::None => Rc::new(vec![]),
+    }
+}
+
+pub fn v1_fn_bound_build_callers(
+    names: Rc<Vec<String>>,
+    fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
+    fn_leaf_identity: Rc<HashMap<String, String>>,
+    forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<HashMap<String, Rc<BoundFixpointCaller>>> {
+    names.iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, Rc<BoundFixpointCaller>>(),
+        |acc: Rc<HashMap<String, Rc<BoundFixpointCaller>>>, n: String| match v1_rt::map_get(
+            &fn_decl_items,
+            n.clone(),
+        ) {
+            Some(item) => match item.body.clone() {
+                std::option::Option::None => acc.clone(),
+                Some(_) => {
+                    let sites = v1_fn_bound_forwarding_sites_for(
+                        n.clone(),
+                        fn_leaf_identity.clone(),
+                        forwarding.clone(),
+                    );
+                    if ((sites.clone().len() as i64) == 0) {
+                        acc.clone()
+                    } else {
+                        {
                             let generics = Rc::new({
                                 let mut __result = Vec::new();
                                 for p in function_type_params(item.params.clone()).iter().cloned() {
@@ -22500,63 +22856,977 @@ pub fn v1_fn_bound_fixpoint(
                                 }
                                 __result
                             });
-                            let sites = match v1_rt::map_get(&fn_leaf_identity, n.clone()) {
-                                Some(incumbent_identity) => {
-                                    match v1_rt::map_get(&forwarding, incumbent_identity.clone()) {
-                                        Some(forwarding_for_incumbent) => {
-                                            forwarding_for_incumbent.sites.clone()
+                            v1_rt::rc_map_insert(
+                                acc.clone(),
+                                n.clone(),
+                                Rc::new(BoundFixpointCaller {
+                                    generic_param_names: generics.clone(),
+                                    sites: sites.clone(),
+                                }),
+                            )
+                        }
+                    }
+                }
+            },
+            std::option::Option::None => acc.clone(),
+        },
+    )
+}
+
+pub fn v1_fn_bound_forwarded_for_caller(
+    caller: Rc<BoundFixpointCaller>,
+    callee_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
+) -> Rc<Vec<String>> {
+    v1_call_forwarding_bound_param_names_from_relation(
+        caller.generic_param_names.clone(),
+        caller.sites.clone(),
+        callee_bounds,
+    )
+}
+
+pub fn bound_param_reverse_key(callee_name: String, callee_param: String) -> String {
+    v1_rt::concat(
+        callee_name.clone(),
+        v1_rt::concat(".".to_string(), callee_param.clone()),
+    )
+}
+
+pub fn bound_fixpoint_actual_is_caller_generic(
+    caller_generic_param_names: Rc<Vec<String>>,
+    actual: String,
+) -> bool {
+    {
+        let mut __found = false;
+        for g in caller_generic_param_names.iter().cloned() {
+            if (g.clone() == actual.clone()) {
+                __found = true;
+                break;
+            }
+        }
+        __found
+    }
+}
+
+pub fn bound_fixpoint_positional_dependent_slots(
+    callee_slots: Rc<Vec<String>>,
+    actual_slots: Rc<Vec<String>>,
+    caller_generic_param_names: Rc<Vec<String>>,
+) -> Rc<Vec<String>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for pair in Rc::new(
+            callee_slots
+                .clone()
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
+                .collect::<Vec<_>>(),
+        )
+        .iter()
+        .cloned()
+        {
+            __result.extend(
+                (*match actual_slots.clone().get((pair.0.clone()) as usize).cloned() {
+                    Some(actual_slot) => {
+                        if bound_fixpoint_actual_is_caller_generic(
+                            caller_generic_param_names.clone(),
+                            actual_slot.clone(),
+                        ) {
+                            Rc::new(vec![pair.1.clone()])
+                        } else {
+                            Rc::new(vec![])
+                        }
+                    }
+                    std::option::Option::None => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
+}
+
+pub fn v1_fn_bound_site_dependent_callee_params(
+    site: Rc<CallForwardingSite>,
+    caller_generic_param_names: Rc<Vec<String>>,
+) -> Rc<Vec<String>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for p in site.pairings.clone().iter().cloned() {
+            __result.extend(
+                (*{
+                    let top = if bound_fixpoint_actual_is_caller_generic(
+                        caller_generic_param_names.clone(),
+                        p.arg_type_name.clone(),
+                    ) {
+                        Rc::new(vec![p.callee_param_type_name.clone()])
+                    } else {
+                        Rc::new(vec![])
+                    };
+                    let type_args = if (((p.callee_param_type_arg_names.clone().len() as i64) > 0)
+                        && ((p.callee_param_type_arg_names.clone().len() as i64)
+                            == (p.arg_type_arg_names.clone().len() as i64)))
+                    {
+                        bound_fixpoint_positional_dependent_slots(
+                            p.callee_param_type_arg_names.clone(),
+                            p.arg_type_arg_names.clone(),
+                            caller_generic_param_names.clone(),
+                        )
+                    } else {
+                        Rc::new(vec![])
+                    };
+                    let arrows = if p.has_actual.clone() {
+                        bound_fixpoint_positional_dependent_slots(
+                            p.callee_arrow_names.clone(),
+                            p.arg_arrow_names.clone(),
+                            caller_generic_param_names.clone(),
+                        )
+                    } else {
+                        Rc::new(vec![])
+                    };
+                    v1_rt::concat(
+                        top.clone(),
+                        v1_rt::concat(type_args.clone(), arrows.clone()),
+                    )
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
+}
+
+pub fn v1_fn_bound_consumers(
+    callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+) -> Rc<HashMap<String, Rc<Vec<String>>>> {
+    Rc::new(v1_rt::sorted_map_keys(&callers))
+        .iter()
+        .cloned()
+        .fold(
+            v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
+            |acc: Rc<HashMap<String, Rc<Vec<String>>>>, caller_name: String| match v1_rt::map_get(
+                &callers,
+                caller_name.clone(),
+            ) {
+                std::option::Option::None => acc.clone(),
+                Some(caller) => caller.sites.clone().iter().cloned().fold(
+                    acc.clone(),
+                    |inner: Rc<HashMap<String, Rc<Vec<String>>>>, site: Rc<CallForwardingSite>| {
+                        v1_fn_bound_site_dependent_callee_params(
+                            site.clone(),
+                            caller.generic_param_names.clone(),
+                        )
+                        .iter()
+                        .cloned()
+                        .fold(
+                            inner,
+                            |i2: Rc<HashMap<String, Rc<Vec<String>>>>, callee_param: String| {
+                                let key = bound_param_reverse_key(
+                                    site.callee_name.clone(),
+                                    callee_param.clone(),
+                                );
+                                match v1_rt::map_get(&i2, key.clone()) {
+                                    std::option::Option::None => v1_rt::rc_map_insert(
+                                        i2.clone(),
+                                        key.clone(),
+                                        Rc::new(vec![caller_name.clone()]),
+                                    ),
+                                    Some(prior) => {
+                                        if {
+                                            let mut __found = false;
+                                            for p in prior.iter().cloned() {
+                                                if (p.clone() == caller_name.clone()) {
+                                                    __found = true;
+                                                    break;
+                                                }
+                                            }
+                                            __found
+                                        } {
+                                            i2.clone()
+                                        } else {
+                                            v1_rt::rc_map_insert(
+                                                i2.clone(),
+                                                key.clone(),
+                                                v1_rt::concat(
+                                                    prior.clone(),
+                                                    Rc::new(vec![caller_name.clone()]),
+                                                ),
+                                            )
                                         }
-                                        std::option::Option::None => Rc::new(vec![]),
                                     }
                                 }
-                                std::option::Option::None => Rc::new(vec![]),
-                            };
-                            let forwarded = v1_call_forwarding_bound_param_names_from_relation(
-                                generics.clone(),
-                                sites.clone(),
-                                acc.clone(),
-                            );
-                            let existing = match v1_rt::map_get(&acc, n.clone()) {
-                                Some(e) => e.clone(),
-                                std::option::Option::None => Rc::new(vec![]),
-                            };
-                            let merged =
-                                crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
-                                    existing.clone(),
-                                    forwarded.clone(),
-                                );
-                            if ((merged.clone().len() as i64) > 0) {
-                                v1_rt::rc_map_insert(acc.clone(), n.clone(), merged.clone())
-                            } else {
-                                acc.clone()
-                            }
-                        }
+                            },
+                        )
                     },
-                    std::option::Option::None => acc.clone(),
-                },
-            );
-            if (v1_fn_bound_total(next.clone()) == v1_fn_bound_total(table.clone())) {
-                break next.clone();
-            } else {
-                {
-                    let __tco_0 = names;
-                    let __tco_1 = fn_decl_items;
-                    let __tco_2 = fn_leaf_identity;
-                    let __tco_3 = forwarding;
-                    let __tco_4 = source_indices;
-                    let __tco_5 = next.clone();
-                    let __tco_6 = v1_rt::int_sub(fuel, 1);
-                    __tco_loop_names = __tco_0;
-                    __tco_loop_fn_decl_items = __tco_1;
-                    __tco_loop_fn_leaf_identity = __tco_2;
-                    __tco_loop_forwarding = __tco_3;
-                    __tco_loop_source_indices = __tco_4;
-                    __tco_loop_table = __tco_5;
-                    __tco_loop_fuel = __tco_6;
+                ),
+            },
+        )
+}
+
+pub fn bound_fixpoint_initial_dirty(order: Rc<Vec<String>>) -> Rc<HashMap<String, bool>> {
+    order.iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, bool>(),
+        |acc: Rc<HashMap<String, bool>>, n: String| v1_rt::rc_map_insert(acc, n.clone(), true),
+    )
+}
+
+pub fn bound_fixpoint_ranks_go(
+    mut __tco_loop_rest: Rc<Vec<String>>,
+    mut __tco_loop_index: i64,
+    mut __tco_loop_acc: Rc<HashMap<String, i64>>,
+) -> Rc<HashMap<String, i64>> {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut rest = __tco_loop_rest;
+            #[allow(unused_mut)]
+            let mut index = __tco_loop_index;
+            #[allow(unused_mut)]
+            let mut acc = __tco_loop_acc;
+            match rest.clone().first().cloned() {
+                std::option::Option::None => {
+                    break acc.clone();
+                }
+                Some(head) => {
+                    let __tco_0 = Rc::new(v1_rt::list_skip(&rest, 1));
+                    let __tco_1 = v1_rt::int_add(index.clone(), 1);
+                    let __tco_2 = v1_rt::rc_map_insert(acc, head.clone(), index.clone());
+                    __tco_loop_rest = __tco_0;
+                    __tco_loop_index = __tco_1;
+                    __tco_loop_acc = __tco_2;
                     continue;
                 }
             }
         }
+    }
+}
+
+pub fn bound_fixpoint_ranks(order: Rc<Vec<String>>) -> Rc<HashMap<String, i64>> {
+    bound_fixpoint_ranks_go(order, 0, v1_rt::rc_empty_map::<String, i64>())
+}
+
+pub fn bound_fixpoint_rank(ranks: Rc<HashMap<String, i64>>, name: String) -> i64 {
+    match v1_rt::map_get(&ranks, name.clone()) {
+        Some(r) => r.clone(),
+        std::option::Option::None => 0,
+    }
+}
+
+pub fn bound_fixpoint_insert_sorted_go(
+    ranks: Rc<HashMap<String, i64>>,
+    rank: i64,
+    list: Rc<Vec<String>>,
+    name: String,
+) -> Rc<Vec<String>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        match list.clone().first().cloned() {
+            std::option::Option::None => Rc::new(vec![name.clone()]),
+            Some(head) => {
+                let head_rank = bound_fixpoint_rank(ranks.clone(), head.clone());
+                if (head_rank.clone() == rank.clone()) {
+                    list.clone()
+                } else {
+                    if (head_rank.clone() > rank.clone()) {
+                        v1_rt::concat(Rc::new(vec![name.clone()]), list.clone())
+                    } else {
+                        v1_rt::concat(
+                            Rc::new(vec![head.clone()]),
+                            bound_fixpoint_insert_sorted_go(
+                                ranks.clone(),
+                                rank.clone(),
+                                Rc::new(v1_rt::list_skip(&list.clone(), 1)),
+                                name.clone(),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    })
+}
+
+pub fn bound_fixpoint_insert_sorted(
+    ranks: Rc<HashMap<String, i64>>,
+    list: Rc<Vec<String>>,
+    name: String,
+) -> Rc<Vec<String>> {
+    bound_fixpoint_insert_sorted_go(
+        ranks.clone(),
+        bound_fixpoint_rank(ranks.clone(), name.clone()),
+        list,
+        name.clone(),
+    )
+}
+
+pub fn bound_fixpoint_schedule(
+    ranks: Rc<HashMap<String, i64>>,
+    state: Rc<BoundFixpointSweep>,
+    cursor: String,
+    dependent: String,
+) -> Rc<BoundFixpointSweep> {
+    if (bound_fixpoint_rank(ranks.clone(), dependent.clone())
+        > bound_fixpoint_rank(ranks.clone(), cursor))
+    {
+        {
+            let __rb_0_0 = state.table.clone();
+            let __rb_1_0 = bound_fixpoint_insert_sorted(
+                ranks.clone(),
+                state.current.clone(),
+                dependent.clone(),
+            );
+            let __rb_2_0 = state.next.clone();
+            let __rb_3_0 = state.recomputations.clone();
+            let __rb_4_0 = state.traversals.clone();
+            let __rb_5_0 = state.visits.clone();
+            let mut __rb_h = state;
+            match Rc::get_mut(&mut __rb_h) {
+                Some(__rb_r) => {
+                    __rb_r.table = __rb_0_0;
+                    __rb_r.current = __rb_1_0;
+                    __rb_r.next = __rb_2_0;
+                    __rb_r.recomputations = __rb_3_0;
+                    __rb_r.traversals = __rb_4_0;
+                    __rb_r.visits = __rb_5_0;
+                }
+                None => {
+                    __rb_h = Rc::new(BoundFixpointSweep {
+                        table: __rb_0_0,
+                        current: __rb_1_0,
+                        next: __rb_2_0,
+                        recomputations: __rb_3_0,
+                        traversals: __rb_4_0,
+                        visits: __rb_5_0,
+                    });
+                }
+            }
+            __rb_h
+        }
+    } else {
+        {
+            let __rb_0_0 = state.table.clone();
+            let __rb_1_0 = state.current.clone();
+            let __rb_2_0 =
+                bound_fixpoint_insert_sorted(ranks.clone(), state.next.clone(), dependent.clone());
+            let __rb_3_0 = state.recomputations.clone();
+            let __rb_4_0 = state.traversals.clone();
+            let __rb_5_0 = state.visits.clone();
+            let mut __rb_h = state;
+            match Rc::get_mut(&mut __rb_h) {
+                Some(__rb_r) => {
+                    __rb_r.table = __rb_0_0;
+                    __rb_r.current = __rb_1_0;
+                    __rb_r.next = __rb_2_0;
+                    __rb_r.recomputations = __rb_3_0;
+                    __rb_r.traversals = __rb_4_0;
+                    __rb_r.visits = __rb_5_0;
+                }
+                None => {
+                    __rb_h = Rc::new(BoundFixpointSweep {
+                        table: __rb_0_0,
+                        current: __rb_1_0,
+                        next: __rb_2_0,
+                        recomputations: __rb_3_0,
+                        traversals: __rb_4_0,
+                        visits: __rb_5_0,
+                    });
+                }
+            }
+            __rb_h
+        }
+    }
+}
+
+pub fn bound_fixpoint_union_sorted(
+    left: Rc<Vec<String>>,
+    right: Rc<Vec<String>>,
+) -> Rc<Vec<String>> {
+    {
+        let seeded = left.iter().cloned().fold(
+            v1_rt::rc_empty_map::<String, bool>(),
+            |acc: Rc<HashMap<String, bool>>, n: String| v1_rt::rc_map_insert(acc, n.clone(), true),
+        );
+        let merged = right.iter().cloned().fold(
+            seeded.clone(),
+            |acc: Rc<HashMap<String, bool>>, n: String| v1_rt::rc_map_insert(acc, n.clone(), true),
+        );
+        Rc::new(v1_rt::sorted_map_keys(&merged))
+    }
+}
+
+pub fn v1_fn_bound_sweep_round(
+    mut __tco_loop_callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+    mut __tco_loop_consumers: Rc<HashMap<String, Rc<Vec<String>>>>,
+    mut __tco_loop_ranks: Rc<HashMap<String, i64>>,
+    mut __tco_loop_state: Rc<BoundFixpointSweep>,
+) -> Rc<BoundFixpointSweep> {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut callers = __tco_loop_callers;
+            #[allow(unused_mut)]
+            let mut consumers = __tco_loop_consumers;
+            #[allow(unused_mut)]
+            let mut ranks = __tco_loop_ranks;
+            #[allow(unused_mut)]
+            let mut state = __tco_loop_state;
+            match state.current.clone().first().cloned() {
+                std::option::Option::None => {
+                    break state.clone();
+                }
+                Some(head) => {
+                    let stepped = Rc::new(BoundFixpointSweep {
+                        table: state.table.clone(),
+                        current: Rc::new(v1_rt::list_skip(&state.current.clone(), 1)),
+                        next: state.next.clone(),
+                        recomputations: state.recomputations.clone(),
+                        traversals: v1_rt::int_add(state.traversals.clone(), 1),
+                        visits: state.visits.clone(),
+                    });
+                    match v1_rt::map_get(&callers, head.clone()) {
+                        std::option::Option::None => {
+                            let __tco_0 = callers;
+                            let __tco_1 = consumers;
+                            let __tco_2 = ranks;
+                            let __tco_3 = stepped.clone();
+                            __tco_loop_callers = __tco_0;
+                            __tco_loop_consumers = __tco_1;
+                            __tco_loop_ranks = __tco_2;
+                            __tco_loop_state = __tco_3;
+                            continue;
+                        }
+                        Some(caller) => {
+                            let prior_visits =
+                                match v1_rt::map_get(&stepped.visits.clone(), head.clone()) {
+                                    Some(v) => v.clone(),
+                                    std::option::Option::None => 0,
+                                };
+                            let visited = Rc::new(BoundFixpointSweep {
+                                table: stepped.table.clone(),
+                                current: stepped.current.clone(),
+                                next: stepped.next.clone(),
+                                recomputations: v1_rt::int_add(stepped.recomputations.clone(), 1),
+                                traversals: stepped.traversals.clone(),
+                                visits: v1_rt::rc_map_insert(
+                                    stepped.visits.clone(),
+                                    head.clone(),
+                                    v1_rt::int_add(prior_visits.clone(), 1),
+                                ),
+                            });
+                            let forwarded = v1_fn_bound_forwarded_for_caller(
+                                caller.clone(),
+                                visited.table.clone(),
+                            );
+                            let existing =
+                                match v1_rt::map_get(&visited.table.clone(), head.clone()) {
+                                    Some(e) => e.clone(),
+                                    std::option::Option::None => Rc::new(vec![]),
+                                };
+                            let merged =
+                                crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+                                    existing.clone(),
+                                    forwarded,
+                                );
+                            if ((merged.clone().len() as i64) == (existing.clone().len() as i64)) {
+                                {
+                                    let __tco_0 = callers;
+                                    let __tco_1 = consumers;
+                                    let __tco_2 = ranks;
+                                    let __tco_3 = visited.clone();
+                                    __tco_loop_callers = __tco_0;
+                                    __tco_loop_consumers = __tco_1;
+                                    __tco_loop_ranks = __tco_2;
+                                    __tco_loop_state = __tco_3;
+                                    continue;
+                                }
+                            } else {
+                                let grew = Rc::new(BoundFixpointSweep {
+                                    table: v1_rt::rc_map_insert(
+                                        visited.table.clone(),
+                                        head.clone(),
+                                        merged.clone(),
+                                    ),
+                                    current: visited.current.clone(),
+                                    next: visited.next.clone(),
+                                    recomputations: visited.recomputations.clone(),
+                                    traversals: visited.traversals.clone(),
+                                    visits: visited.visits.clone(),
+                                });
+                                let added = Rc::new({
+                                    let mut __result = Vec::new();
+                                    for m in merged.iter().cloned() {
+                                        if !{
+                                            let mut __found = false;
+                                            for e in existing.iter().cloned() {
+                                                if (e.clone() == m.clone()) {
+                                                    __found = true;
+                                                    break;
+                                                }
+                                            }
+                                            __found
+                                        } {
+                                            __result.push(m);
+                                        }
+                                    }
+                                    __result
+                                });
+                                let scheduled = added.iter().cloned().fold(
+                                    grew.clone(),
+                                    |a2: Rc<BoundFixpointSweep>, param: String| {
+                                        let key =
+                                            bound_param_reverse_key(head.clone(), param.clone());
+                                        let dependents =
+                                            match v1_rt::map_get(&consumers, key.clone()) {
+                                                Some(c) => c.clone(),
+                                                std::option::Option::None => Rc::new(vec![]),
+                                            };
+                                        dependents.iter().cloned().fold(
+                                            a2,
+                                            |a3: Rc<BoundFixpointSweep>, dep: String| {
+                                                bound_fixpoint_schedule(
+                                                    ranks.clone(),
+                                                    a3,
+                                                    head.clone(),
+                                                    dep.clone(),
+                                                )
+                                            },
+                                        )
+                                    },
+                                );
+                                {
+                                    let __tco_0 = callers;
+                                    let __tco_1 = consumers;
+                                    let __tco_2 = ranks;
+                                    let __tco_3 = scheduled;
+                                    __tco_loop_callers = __tco_0;
+                                    __tco_loop_consumers = __tco_1;
+                                    __tco_loop_ranks = __tco_2;
+                                    __tco_loop_state = __tco_3;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn v1_fn_bound_sweep_loop(
+    mut __tco_loop_callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+    mut __tco_loop_consumers: Rc<HashMap<String, Rc<Vec<String>>>>,
+    mut __tco_loop_ranks: Rc<HashMap<String, i64>>,
+    mut __tco_loop_state: Rc<BoundFixpointSweep>,
+    mut __tco_loop_fuel: i64,
+) -> Rc<BoundFixpointOutcome> {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut callers = __tco_loop_callers;
+            #[allow(unused_mut)]
+            let mut consumers = __tco_loop_consumers;
+            #[allow(unused_mut)]
+            let mut ranks = __tco_loop_ranks;
+            #[allow(unused_mut)]
+            let mut state = __tco_loop_state;
+            #[allow(unused_mut)]
+            let mut fuel = __tco_loop_fuel;
+            if ((state.current.clone().len() as i64) == 0) {
+                {
+                    if ((state.next.clone().len() as i64) == 0) {
+                        return Rc::new(BoundFixpointOutcome::BoundFixpointSettled {
+                            table: state.table.clone(),
+                            recomputations: state.recomputations.clone(),
+                            traversals: state.traversals.clone(),
+                            visits: state.visits.clone(),
+                        });
+                    }
+                    return v1_fn_bound_sweep_loop(
+                        callers.clone(),
+                        consumers.clone(),
+                        ranks.clone(),
+                        Rc::new(BoundFixpointSweep {
+                            table: state.table.clone(),
+                            current: state.next.clone(),
+                            next: Rc::new(vec![]),
+                            recomputations: state.recomputations.clone(),
+                            traversals: state.traversals.clone(),
+                            visits: state.visits.clone(),
+                        }),
+                        fuel.clone(),
+                    );
+                }
+            }
+            if (fuel.clone() <= 0) {
+                return Rc::new(BoundFixpointOutcome::BoundFixpointUnsettled {
+                    table: state.table.clone(),
+                    dirty_callers: bound_fixpoint_union_sorted(
+                        state.current.clone(),
+                        state.next.clone(),
+                    ),
+                    recomputations: state.recomputations.clone(),
+                    traversals: state.traversals.clone(),
+                    visits: state.visits.clone(),
+                });
+            }
+            let swept = v1_fn_bound_sweep_round(
+                callers.clone(),
+                consumers.clone(),
+                ranks.clone(),
+                state.clone(),
+            );
+            {
+                let __tco_0 = callers;
+                let __tco_1 = consumers;
+                let __tco_2 = ranks;
+                let __tco_3 = swept;
+                let __tco_4 = v1_rt::int_sub(fuel, 1);
+                __tco_loop_callers = __tco_0;
+                __tco_loop_consumers = __tco_1;
+                __tco_loop_ranks = __tco_2;
+                __tco_loop_state = __tco_3;
+                __tco_loop_fuel = __tco_4;
+                continue;
+            }
+        }
+    }
+}
+
+pub fn v1_fn_bound_sweep(
+    callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+    consumers: Rc<HashMap<String, Rc<Vec<String>>>>,
+    order: Rc<Vec<String>>,
+    dirty: Rc<HashMap<String, bool>>,
+    table: Rc<HashMap<String, Rc<Vec<String>>>>,
+    visits: Rc<HashMap<String, i64>>,
+    fuel: i64,
+    recomputations: i64,
+) -> Rc<BoundFixpointOutcome> {
+    {
+        let ranks = bound_fixpoint_ranks(order.clone());
+        let initial_current = Rc::new({
+            let mut __result = Vec::new();
+            for n in order.iter().cloned() {
+                if match v1_rt::map_get(&dirty, n.clone()) {
+                    Some(_) => true,
+                    std::option::Option::None => false,
+                } {
+                    __result.push(n);
+                }
+            }
+            __result
+        });
+        v1_fn_bound_sweep_loop(
+            callers,
+            consumers,
+            ranks,
+            Rc::new(BoundFixpointSweep {
+                table: table.clone(),
+                current: initial_current.clone(),
+                next: Rc::new(vec![]),
+                recomputations: recomputations.clone(),
+                traversals: 0,
+                visits: visits.clone(),
+            }),
+            fuel,
+        )
+    }
+}
+
+pub fn v1_fn_bound_fold_reference(
+    mut __tco_loop_order: Rc<Vec<String>>,
+    mut __tco_loop_callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+    mut __tco_loop_table: Rc<HashMap<String, Rc<Vec<String>>>>,
+    mut __tco_loop_fuel: i64,
+    mut __tco_loop_recomputations: i64,
+) -> Rc<BoundFixpointStats> {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut order = __tco_loop_order;
+            #[allow(unused_mut)]
+            let mut callers = __tco_loop_callers;
+            #[allow(unused_mut)]
+            let mut table = __tco_loop_table;
+            #[allow(unused_mut)]
+            let mut fuel = __tco_loop_fuel;
+            #[allow(unused_mut)]
+            let mut recomputations = __tco_loop_recomputations;
+            if (fuel.clone() <= 0) {
+                return Rc::new(BoundFixpointStats {
+                    table: table.clone(),
+                    recomputations: 0,
+                    naive_recomputations: recomputations.clone(),
+                    traversals: 0,
+                    settled: false,
+                    dirty_callers: Rc::new(vec![]),
+                    visits: v1_rt::rc_empty_map::<String, i64>(),
+                });
+            }
+            let next = order.iter().cloned().fold(
+                table.clone(),
+                |acc: Rc<HashMap<String, Rc<Vec<String>>>>, n: String| match v1_rt::map_get(
+                    &callers,
+                    n.clone(),
+                ) {
+                    std::option::Option::None => acc.clone(),
+                    Some(caller) => {
+                        let forwarded =
+                            v1_fn_bound_forwarded_for_caller(caller.clone(), acc.clone());
+                        let existing = match v1_rt::map_get(&acc, n.clone()) {
+                            Some(e) => e.clone(),
+                            std::option::Option::None => Rc::new(vec![]),
+                        };
+                        let merged =
+                            crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
+                                existing.clone(),
+                                forwarded.clone(),
+                            );
+                        if ((merged.clone().len() as i64) > 0) {
+                            v1_rt::rc_map_insert(acc.clone(), n.clone(), merged.clone())
+                        } else {
+                            acc.clone()
+                        }
+                    }
+                },
+            );
+            if (v1_fn_bound_total(next.clone()) == v1_fn_bound_total(table.clone())) {
+                break Rc::new(BoundFixpointStats {
+                    table: next.clone(),
+                    recomputations: 0,
+                    naive_recomputations: v1_rt::int_add(
+                        recomputations.clone(),
+                        (order.clone().len() as i64),
+                    ),
+                    traversals: 0,
+                    settled: true,
+                    dirty_callers: Rc::new(vec![]),
+                    visits: v1_rt::rc_empty_map::<String, i64>(),
+                });
+            } else {
+                {
+                    let __tco_0 = order.clone();
+                    let __tco_1 = callers;
+                    let __tco_2 = next.clone();
+                    let __tco_3 = v1_rt::int_sub(fuel, 1);
+                    let __tco_4 = v1_rt::int_add(recomputations, (order.clone().len() as i64));
+                    __tco_loop_order = __tco_0;
+                    __tco_loop_callers = __tco_1;
+                    __tco_loop_table = __tco_2;
+                    __tco_loop_fuel = __tco_3;
+                    __tco_loop_recomputations = __tco_4;
+                    continue;
+                }
+            }
+        }
+    }
+}
+
+pub fn v1_fn_bound_fixpoint_recomputation_stats(
+    callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+    seed: Rc<HashMap<String, Rc<Vec<String>>>>,
+    fuel: i64,
+) -> Rc<BoundFixpointStats> {
+    {
+        let order = Rc::new(v1_rt::sorted_map_keys(&callers));
+        let consumers = v1_fn_bound_consumers(callers.clone());
+        let outcome = v1_fn_bound_sweep(
+            callers.clone(),
+            consumers,
+            order.clone(),
+            bound_fixpoint_initial_dirty(order.clone()),
+            seed.clone(),
+            v1_rt::rc_empty_map::<String, i64>(),
+            fuel.clone(),
+            0,
+        );
+        let naive = v1_fn_bound_fold_reference(
+            order.clone(),
+            callers.clone(),
+            seed.clone(),
+            fuel.clone(),
+            0,
+        );
+        match (*outcome.clone()).clone() {
+            crate::v1_compiler_emit_rust::BoundFixpointOutcome::BoundFixpointSettled {
+                table: settled_table,
+                recomputations: settled_recomputations,
+                traversals: settled_traversals,
+                visits: settled_visits,
+                ..
+            } => Rc::new(BoundFixpointStats {
+                table: settled_table.clone(),
+                recomputations: settled_recomputations.clone(),
+                naive_recomputations: naive.naive_recomputations.clone(),
+                traversals: settled_traversals.clone(),
+                settled: true,
+                dirty_callers: Rc::new(vec![]),
+                visits: settled_visits.clone(),
+            }),
+            crate::v1_compiler_emit_rust::BoundFixpointOutcome::BoundFixpointUnsettled {
+                table: partial_table,
+                dirty_callers: unsettled_callers,
+                recomputations: unsettled_recomputations,
+                traversals: unsettled_traversals,
+                visits: unsettled_visits,
+                ..
+            } => Rc::new(BoundFixpointStats {
+                table: partial_table.clone(),
+                recomputations: unsettled_recomputations.clone(),
+                naive_recomputations: naive.naive_recomputations.clone(),
+                traversals: unsettled_traversals.clone(),
+                settled: false,
+                dirty_callers: unsettled_callers.clone(),
+                visits: unsettled_visits.clone(),
+            }),
+        }
+    }
+}
+
+pub fn v1_fn_bound_fold_table(
+    callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+    seed: Rc<HashMap<String, Rc<Vec<String>>>>,
+    fuel: i64,
+) -> Rc<HashMap<String, Rc<Vec<String>>>> {
+    v1_fn_bound_fold_reference(
+        Rc::new(v1_rt::sorted_map_keys(&callers)),
+        callers.clone(),
+        seed,
+        fuel,
+        0,
+    )
+    .table
+    .clone()
+}
+
+pub fn v1_fn_bound_fixpoint_total_generics(
+    callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+) -> i64 {
+    Rc::new(v1_rt::sorted_map_keys(&callers))
+        .iter()
+        .cloned()
+        .fold(0, |acc: i64, n: String| {
+            match v1_rt::map_get(&callers, n.clone()) {
+                std::option::Option::None => acc.clone(),
+                Some(c) => {
+                    v1_rt::int_add(acc.clone(), (c.generic_param_names.clone().len() as i64))
+                }
+            }
+        })
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BoundSeedCorrectionProbe {
+    pub fold_table: Rc<HashMap<String, Rc<Vec<String>>>>,
+    pub fold_recomputations: i64,
+    pub sweep_table: Rc<HashMap<String, Rc<Vec<String>>>>,
+    pub sweep_settled: bool,
+}
+
+pub fn v1_fn_bound_seed_correction_probe(
+    callers: Rc<HashMap<String, Rc<BoundFixpointCaller>>>,
+    seed: Rc<HashMap<String, Rc<Vec<String>>>>,
+    fuel: i64,
+) -> Rc<BoundSeedCorrectionProbe> {
+    {
+        let order = Rc::new(v1_rt::sorted_map_keys(&callers));
+        let consumers = v1_fn_bound_consumers(callers.clone());
+        let round_bound = v1_rt::int_add(
+            v1_rt::int_add(
+                (order.clone().len() as i64),
+                v1_fn_bound_fixpoint_total_generics(callers.clone()),
+            ),
+            2,
+        );
+        let bumped = if (fuel.clone() > round_bound.clone()) {
+            fuel.clone()
+        } else {
+            round_bound.clone()
+        };
+        let naive = v1_fn_bound_fold_reference(
+            order.clone(),
+            callers.clone(),
+            seed.clone(),
+            fuel.clone(),
+            0,
+        );
+        let swept = v1_fn_bound_sweep(
+            callers.clone(),
+            consumers,
+            order.clone(),
+            bound_fixpoint_initial_dirty(order.clone()),
+            seed.clone(),
+            v1_rt::rc_empty_map::<String, i64>(),
+            bumped,
+            0,
+        );
+        match (*swept.clone()).clone() {
+            crate::v1_compiler_emit_rust::BoundFixpointOutcome::BoundFixpointSettled {
+                table: settled_table,
+                ..
+            } => Rc::new(BoundSeedCorrectionProbe {
+                fold_table: naive.table.clone(),
+                fold_recomputations: naive.naive_recomputations.clone(),
+                sweep_table: settled_table.clone(),
+                sweep_settled: true,
+            }),
+            crate::v1_compiler_emit_rust::BoundFixpointOutcome::BoundFixpointUnsettled {
+                table: partial_table,
+                ..
+            } => Rc::new(BoundSeedCorrectionProbe {
+                fold_table: naive.table.clone(),
+                fold_recomputations: naive.naive_recomputations.clone(),
+                sweep_table: partial_table.clone(),
+                sweep_settled: false,
+            }),
+        }
+    }
+}
+
+pub fn v1_fn_bound_fixpoint(
+    names: Rc<Vec<String>>,
+    fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
+    fn_leaf_identity: Rc<HashMap<String, String>>,
+    forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    table: Rc<HashMap<String, Rc<Vec<String>>>>,
+    fuel: i64,
+) -> Rc<BoundFixpointOutcome> {
+    {
+        let callers = v1_fn_bound_build_callers(
+            names,
+            fn_decl_items,
+            fn_leaf_identity,
+            forwarding,
+            source_indices,
+        );
+        let order = Rc::new(v1_rt::sorted_map_keys(&callers));
+        let consumers = v1_fn_bound_consumers(callers.clone());
+        let round_bound = v1_rt::int_add(
+            v1_rt::int_add(
+                (order.clone().len() as i64),
+                v1_fn_bound_fixpoint_total_generics(callers.clone()),
+            ),
+            2,
+        );
+        let fuel_used = if (fuel.clone() > round_bound.clone()) {
+            fuel.clone()
+        } else {
+            round_bound.clone()
+        };
+        v1_fn_bound_sweep(
+            callers.clone(),
+            consumers,
+            order.clone(),
+            bound_fixpoint_initial_dirty(order.clone()),
+            table,
+            v1_rt::rc_empty_map::<String, i64>(),
+            fuel_used,
+            0,
+        )
     }
 }
 
@@ -22695,6 +23965,32 @@ pub fn unrealized_seam_emission_refusal(
     declared: Rc<DeclaredCallableIdentity>,
 ) -> String {
     emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat("EMIT REFUSED: ".to_string(), scope_module.clone()), " calls primitive ".to_string()), v1_rt::concat(v1_rt::concat(v1_rt::concat(primitive_name.clone(), " which this target does not realize; its only declaration is the seam ".to_string()), v1_rt::concat(v1_rt::concat(declared.owner_module_path.clone(), ".".to_string()), declared.decl_name.clone())), " whose body re-enters the primitive: give it a row in std.primitive_projection projecting the declaration to the primitive, with a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes beside its body in v1.runtime_rust, or delete this call".to_string())))
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BoundForwardingRows {
+    pub equality_forwarding_param_names: Rc<Vec<String>>,
+    pub map_key_forwarding_param_names: Rc<Vec<String>>,
+}
+
+pub fn v1_fn_signature_bound_forwarding_rows(
+    generic_param_names: Rc<Vec<String>>,
+    sites: Rc<Vec<Rc<CallForwardingSite>>>,
+    fn_equality_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
+    fn_map_key_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
+) -> Rc<BoundForwardingRows> {
+    Rc::new(BoundForwardingRows {
+        equality_forwarding_param_names: v1_call_forwarding_bound_param_names_from_relation(
+            generic_param_names.clone(),
+            sites.clone(),
+            fn_equality_bounds,
+        ),
+        map_key_forwarding_param_names: v1_call_forwarding_bound_param_names_from_relation(
+            generic_param_names.clone(),
+            sites.clone(),
+            fn_map_key_bounds,
+        ),
+    })
 }
 
 pub fn emit_fn_def(
@@ -22843,14 +24139,17 @@ pub fn emit_fn_def(
             generic_param_names.clone(),
             si.clone(),
         );
-        let call_forwarding_eq_param_names = v1_call_forwarding_bound_param_names_from_relation(
+        let bound_forwarding_rows = v1_fn_signature_bound_forwarding_rows(
             generic_param_names.clone(),
-            call_forwarding_sites.clone(),
+            call_forwarding_sites,
             emit_info.fn_equality_bounds.clone(),
+            emit_info.fn_map_key_bounds.clone(),
         );
         let eq_param_names = crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(
             self_eq_param_names,
-            call_forwarding_eq_param_names,
+            bound_forwarding_rows
+                .equality_forwarding_param_names
+                .clone(),
         );
         let constructor_tag_param_names = emit_info.fn_constructor_tag_params.clone();
         let map_key_param_names =
@@ -22863,11 +24162,7 @@ pub fn emit_fn_def(
                     emit_info.map_key_bounded_type_params.clone(),
                     si.clone(),
                 ),
-                v1_call_forwarding_bound_param_names_from_relation(
-                    generic_param_names.clone(),
-                    call_forwarding_sites.clone(),
-                    emit_info.fn_map_key_bounds.clone(),
-                ),
+                bound_forwarding_rows.map_key_forwarding_param_names.clone(),
             );
         let set_element_param_names =
             crate::v1_compiler_trait_derive_emit::v1_fn_signature_set_element_param_names(
@@ -33187,21 +34482,6 @@ pub fn emit_rust_fold_method_call(
             Some(a) => crate::v1_std_core::arg_value(a.clone()),
             std::option::Option::None => type_variable_node("".to_string()),
         };
-        let acc_param_name = match (*fold_lambda_node.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprLambda => {
-                match crate::v1_std_core::lambda_param_names_at(
-                    fold_lambda_node.clone(),
-                    scope.type_env.source_indices.clone(),
-                )
-                .first()
-                .cloned()
-                {
-                    Some(n) => n.clone(),
-                    std::option::Option::None => "".to_string(),
-                }
-            }
-            _ => "".to_string(),
-        };
         let fold_proof = crate::v1_compiler_ownership::analyze_single_fold(
             method_call_node,
             scope.type_env.source_indices.clone(),
@@ -33220,174 +34500,30 @@ pub fn emit_rust_fold_method_call(
                 scope.type_env.clone(),
                 "fold_acc_unwrap".to_string(),
             ));
-        let fold_emit_info = if acc_unwrap.clone() {
+        let fold_emit_info = if (acc_unwrap.clone() || structural_move.clone()) {
             match (*fold_lambda_node.expr_data.clone()).clone() {
                 crate::v1_std_core::ExprData::ExprLambda => {
-                    let ps = crate::v1_std_core::lambda_param_names_at(
+                    match crate::v1_std_core::lambda_param_names_at(
                         fold_lambda_node.clone(),
                         scope.type_env.source_indices.clone(),
-                    );
-                    match ps.clone().first().cloned() {
-                        Some(acc_name) => Rc::new(EmitGraphInfo {
-                            item_leaf_owner_modules: emit_info.item_leaf_owner_modules.clone(),
-                            bare_import_owner_index: emit_info.bare_import_owner_index.clone(),
-                            type_summaries: emit_info.type_summaries.clone(),
-                            type_decl_items: emit_info.type_decl_items.clone(),
-                            data_variant_wire_spellings: emit_info
-                                .data_variant_wire_spellings
-                                .clone(),
-                            fn_decl_items: emit_info.fn_decl_items.clone(),
-                            fn_decl_identity_items: emit_info.fn_decl_identity_items.clone(),
-                            fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity.clone(),
-                            fn_map_key_bounds: emit_info.fn_map_key_bounds.clone(),
-                            fn_equality_bounds: emit_info.fn_equality_bounds.clone(),
-                            fn_call_forwarding: emit_info.fn_call_forwarding.clone(),
-                            fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites.clone(),
-                            recursive_type_set: emit_info.recursive_type_set.clone(),
-                            fielded_variants: emit_info.fielded_variants.clone(),
-                            positional_payload_variants: emit_info
-                                .positional_payload_variants
-                                .clone(),
-                            shared_types: emit_info.shared_types.clone(),
-                            ownership_index: emit_info.ownership_index.clone(),
-                            moved_argument_index: emit_info.moved_argument_index.clone(),
-                            movable: emit_info.movable.clone(),
-                            moved_argument_occurrences: emit_info
-                                .moved_argument_occurrences
-                                .clone(),
-                            variant_to_enum: emit_info.variant_to_enum.clone(),
-                            owned_bindings: v1_rt::rc_set_insert(
-                                emit_info.owned_bindings.clone(),
+                    )
+                    .first()
+                    .cloned()
+                    {
+                        Some(acc_name) => {
+                            crate::v1_compiler_infer_emit_info::emit_info_with_fold_binding(
+                                emit_info.clone(),
                                 acc_name.clone(),
-                            ),
-                            read_only_params_index: emit_info.read_only_params_index.clone(),
-                            read_only_params: emit_info.read_only_params.clone(),
-                            clone_bounded_type_params: emit_info.clone_bounded_type_params.clone(),
-                            map_key_required_type_names: emit_info
-                                .map_key_required_type_names
-                                .clone(),
-                            clone_impl_required_type_params: emit_info
-                                .clone_impl_required_type_params
-                                .clone(),
-                            map_key_bounded_type_params: emit_info
-                                .map_key_bounded_type_params
-                                .clone(),
-                            fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds.clone(),
-                            constructor_tag_impl_types: emit_info
-                                .constructor_tag_impl_types
-                                .clone(),
-                            constructor_tag_impl_refusals: emit_info
-                                .constructor_tag_impl_refusals
-                                .clone(),
-                            fn_constructor_tag_params: emit_info.fn_constructor_tag_params.clone(),
-                            fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types.clone(),
-                            fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table.clone(),
-                            fn_generic_param_names: emit_info.fn_generic_param_names.clone(),
-                            fn_type_env: emit_info.fn_type_env.clone(),
-                            fn_return_type: emit_info.fn_return_type.clone(),
-                            expected_type: emit_info.expected_type.clone(),
-                            tco_cursor_params: emit_info.tco_cursor_params.clone(),
-                            tco_cursor_tails: emit_info.tco_cursor_tails.clone(),
-                            trmc_out: emit_info.trmc_out.clone(),
-                            dying_base_sites: emit_info.dying_base_sites.clone(),
-                        }),
+                                acc_unwrap.clone(),
+                            )
+                        }
                         std::option::Option::None => emit_info.clone(),
                     }
                 }
                 _ => emit_info.clone(),
             }
         } else {
-            if structural_move.clone() {
-                match (*fold_lambda_node.expr_data.clone()).clone() {
-                    crate::v1_std_core::ExprData::ExprLambda => {
-                        let ps = crate::v1_std_core::lambda_param_names_at(
-                            fold_lambda_node.clone(),
-                            scope.type_env.source_indices.clone(),
-                        );
-                        match ps.clone().first().cloned() {
-                            Some(acc_name) => Rc::new(EmitGraphInfo {
-                                item_leaf_owner_modules: emit_info.item_leaf_owner_modules.clone(),
-                                bare_import_owner_index: emit_info.bare_import_owner_index.clone(),
-                                type_summaries: emit_info.type_summaries.clone(),
-                                type_decl_items: emit_info.type_decl_items.clone(),
-                                data_variant_wire_spellings: emit_info
-                                    .data_variant_wire_spellings
-                                    .clone(),
-                                fn_decl_items: emit_info.fn_decl_items.clone(),
-                                fn_decl_identity_items: emit_info.fn_decl_identity_items.clone(),
-                                fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity.clone(),
-                                fn_map_key_bounds: emit_info.fn_map_key_bounds.clone(),
-                                fn_equality_bounds: emit_info.fn_equality_bounds.clone(),
-                                fn_call_forwarding: emit_info.fn_call_forwarding.clone(),
-                                fn_call_forwarding_sites: emit_info
-                                    .fn_call_forwarding_sites
-                                    .clone(),
-                                recursive_type_set: emit_info.recursive_type_set.clone(),
-                                fielded_variants: emit_info.fielded_variants.clone(),
-                                positional_payload_variants: emit_info
-                                    .positional_payload_variants
-                                    .clone(),
-                                shared_types: emit_info.shared_types.clone(),
-                                ownership_index: emit_info.ownership_index.clone(),
-                                moved_argument_index: emit_info.moved_argument_index.clone(),
-                                movable: v1_rt::rc_set_insert(
-                                    emit_info.movable.clone(),
-                                    acc_name.clone(),
-                                ),
-                                moved_argument_occurrences: emit_info
-                                    .moved_argument_occurrences
-                                    .clone(),
-                                variant_to_enum: emit_info.variant_to_enum.clone(),
-                                owned_bindings: emit_info.owned_bindings.clone(),
-                                read_only_params_index: emit_info.read_only_params_index.clone(),
-                                read_only_params: emit_info.read_only_params.clone(),
-                                clone_bounded_type_params: emit_info
-                                    .clone_bounded_type_params
-                                    .clone(),
-                                map_key_required_type_names: emit_info
-                                    .map_key_required_type_names
-                                    .clone(),
-                                clone_impl_required_type_params: emit_info
-                                    .clone_impl_required_type_params
-                                    .clone(),
-                                map_key_bounded_type_params: emit_info
-                                    .map_key_bounded_type_params
-                                    .clone(),
-                                fn_constructor_tag_bounds: emit_info
-                                    .fn_constructor_tag_bounds
-                                    .clone(),
-                                constructor_tag_impl_types: emit_info
-                                    .constructor_tag_impl_types
-                                    .clone(),
-                                constructor_tag_impl_refusals: emit_info
-                                    .constructor_tag_impl_refusals
-                                    .clone(),
-                                fn_constructor_tag_params: emit_info
-                                    .fn_constructor_tag_params
-                                    .clone(),
-                                fn_ctor_tag_operand_types: emit_info
-                                    .fn_ctor_tag_operand_types
-                                    .clone(),
-                                fn_ctor_tag_operand_table: emit_info
-                                    .fn_ctor_tag_operand_table
-                                    .clone(),
-                                fn_generic_param_names: emit_info.fn_generic_param_names.clone(),
-                                fn_type_env: emit_info.fn_type_env.clone(),
-                                fn_return_type: emit_info.fn_return_type.clone(),
-                                expected_type: emit_info.expected_type.clone(),
-                                tco_cursor_params: emit_info.tco_cursor_params.clone(),
-                                tco_cursor_tails: emit_info.tco_cursor_tails.clone(),
-                                trmc_out: emit_info.trmc_out.clone(),
-                                dying_base_sites: emit_info.dying_base_sites.clone(),
-                            }),
-                            std::option::Option::None => emit_info.clone(),
-                        }
-                    }
-                    _ => emit_info.clone(),
-                }
-            } else {
-                emit_info.clone()
-            }
+            emit_info.clone()
         };
         let acc_type_str = render_rust_type(
             acc_type_node.clone(),
@@ -48886,17 +50022,6 @@ pub fn emit_candidate_stage0_host_method(sub: Rc<CliSubcommandRow>, method: Stri
             __result
         })
         .join(&"".to_string());
-        let request_fields = Rc::new({
-            let mut __result = Vec::new();
-            for field in fields.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    "                ".to_string(),
-                    v1_rt::concat(field.clone(), ",\n".to_string()),
-                ));
-            }
-            __result
-        })
-        .join(&"".to_string());
         v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
@@ -48920,22 +50045,159 @@ pub fn emit_candidate_stage0_host_method(sub: Rc<CliSubcommandRow>, method: Stri
                                         ),
                                         "    ) -> ! {\n".to_string(),
                                     ),
-                                    "        stage0_command::finish(stage0_command::stage0(\n"
-                                        .to_string(),
+                                    "        gunbc_cli_dispatch_host_generated::".to_string(),
                                 ),
-                                "            self.dry_run,\n".to_string(),
+                                method.clone(),
                             ),
-                            "            stage0_command::Stage0Request {\n".to_string(),
+                            "_host_body(\n".to_string(),
                         ),
-                        request_fields.clone(),
+                        "            self,\n".to_string(),
                     ),
-                    "            },\n".to_string(),
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for field in fields.iter().cloned() {
+                            __result.push(v1_rt::concat(
+                                "            ".to_string(),
+                                v1_rt::concat(field.clone(), ",\n".to_string()),
+                            ));
+                        }
+                        __result
+                    })
+                    .join(&"".to_string()),
                 ),
-                "        ))\n".to_string(),
+                "        )\n".to_string(),
             ),
             "    }\n".to_string(),
         )
     }
+}
+
+pub fn emit_stage0_host_boundary_function(sub: Rc<CliSubcommandRow>, method: String) -> String {
+    {
+        let fields =
+            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
+        let param_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "    ".to_string(),
+                    v1_rt::concat(
+                        field.clone(),
+                        v1_rt::concat(
+                            ": ".to_string(),
+                            v1_rt::concat(
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
+                                ",\n".to_string(),
+                            ),
+                        ),
+                    ),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let request_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "            ".to_string(),
+                    v1_rt::concat(field.clone(), ",\n".to_string()),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    v1_rt::concat(
+                                                        "pub fn ".to_string(),
+                                                        method.clone(),
+                                                    ),
+                                                    "_host_body(\n".to_string(),
+                                                ),
+                                                "    host: &RetainedCliHost,\n".to_string(),
+                                            ),
+                                            param_fields.clone(),
+                                        ),
+                                        ") -> ! {\n".to_string(),
+                                    ),
+                                    "    stage0_command::finish(stage0_command::stage0(\n"
+                                        .to_string(),
+                                ),
+                                "        host.dry_run,\n".to_string(),
+                            ),
+                            "        stage0_command::Stage0Request {\n".to_string(),
+                        ),
+                        request_fields.clone(),
+                    ),
+                    "        },\n".to_string(),
+                ),
+                "    ))\n".to_string(),
+            ),
+            "}\n".to_string(),
+        )
+    }
+}
+
+pub fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
+    Rc::new({
+        let mut __result = Vec::new();
+        for sub in crate::gunbc_cli_dispatch_surface::gunbc_cli_generated_dispatch_subcommands()
+            .iter()
+            .cloned()
+        {
+            __result.extend(
+                (*match cli_dispatch_host_method_name(sub.clone()) {
+                    Some(method) => {
+                        if (method.clone() == "stage0_verb".to_string()) {
+                            Rc::new(vec![emit_stage0_host_boundary_function(
+                                sub.clone(),
+                                method.clone(),
+                            )])
+                        } else {
+                            Rc::new(vec![])
+                        }
+                    }
+                    std::option::Option::None => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
+    .join(&"\n".to_string())
+}
+
+pub fn emit_gunbc_cli_dispatch_host_generated() -> Rc<TextFile> {
+    Rc::new(TextFile {
+        path: v1_rt::concat(
+            v1_rt::concat(
+                rust_source_root(),
+                "gunbc_cli_dispatch_host_generated".to_string(),
+            ),
+            rust_source_ext(),
+        ),
+        content: v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    "// Generated by v1 compiler -- do not edit.\n".to_string(),
+                    "// Authority: gunbc.cli_dispatch_surface.\n\n".to_string(),
+                ),
+                "use super::*;\n\n".to_string(),
+            ),
+            emit_gunbc_cli_dispatch_host_boundary_methods(),
+        ),
+    })
 }
 
 pub fn emit_candidate_invoke_bound_host_method(
@@ -49059,7 +50321,7 @@ pub fn emit_candidate_refusal_host_method(method: String, params: String, verb: 
 }
 
 pub fn emit_candidate_compile_host_method(params: String) -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn retained_host_kernel(&self, ".to_string(), params.clone()), ") -> ! {\n".to_string()), "        let render_targets = parse_render_targets(&target);\n".to_string()), "        let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n".to_string()), "        let subject = match (&entry, &source_roots.is_empty()) {\n".to_string()), "            (Some(entry_path), _) => Some(cli_run::CompileSubject::Entry(entry_path.clone())),\n".to_string()), "            (None, false) => Some(cli_run::CompileSubject::PrimaryRoot(source_roots[0].clone())),\n".to_string()), "            (None, true) => None,\n".to_string()), "        };\n".to_string()), "        if subject.is_none() {\n".to_string()), "            eprintln!(\"REFUSED: emitted compiler requires --source-root; --source-dir remains a seed-retained host boundary\");\n".to_string()), "            std::process::exit(2);\n".to_string()), "        }\n".to_string()), "        let run = cli_run::compile_emission(&cli_run::CompileRequest {\n".to_string()), "            subject: subject.unwrap(),\n".to_string()), "            root_demand: cli_run::RootDemandDeclaration { repository: repository.clone(), measured_root_demands: measured_root_demands.clone() },\n".to_string()), "            source_roots: source_roots.iter().cloned().collect(),\n".to_string()), "            primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n".to_string()), "            render_targets: render_targets.iter().map(|(_, target)| target.clone()).collect(),\n".to_string()), "            output_form: workspace_final_files_output_form(),\n".to_string()), "        });\n".to_string()), "        match &run.disposition {\n".to_string()), "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n".to_string()), "                eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Refused { phase, cause } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n".to_string()), "                for emission in &run.emissions { render_diagnostics(&emission.result); }\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Completed { emitted_count } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                let multi_target = run.emissions.len() > 1;\n".to_string()), "                let mut total_diagnostics = 0usize;\n".to_string()), "                for emission in &run.emissions {\n".to_string()), "                    let target_dir = if multi_target { format!(\"{}/{}\", output_dir, emission.target_name) } else { output_dir.clone() };\n".to_string()), "                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) { refusal.verdict().apply(); }\n".to_string()), "                    if multi_target { eprintln!(\"compiled[{}]: {} files emitted, {} diagnostics\", emission.target_name, emission.result.files.len(), emission.result.diagnostics.len()); }\n".to_string()), "                    render_diagnostics(&emission.result);\n".to_string()), "                    total_diagnostics += emission.result.diagnostics.len();\n".to_string()), "                }\n".to_string()), "                eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(0);\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "    }\n".to_string())
+    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn retained_host_kernel(&self, ".to_string(), params.clone()), ") -> ! {\n".to_string()), "        let render_targets = parse_render_targets(&target);\n".to_string()), "        let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n".to_string()), "        let subject = match (&entry, &source_roots.is_empty()) {\n".to_string()), "            (Some(entry_path), _) => Some(cli_run::CompileSubject::Entry(entry_path.clone())),\n".to_string()), "            (None, false) => Some(cli_run::CompileSubject::PrimaryRoot(source_roots[0].clone())),\n".to_string()), "            (None, true) => None,\n".to_string()), "        };\n".to_string()), "        if subject.is_none() {\n".to_string()), "            eprintln!(\"REFUSED: emitted compiler requires --source-root\");\n".to_string()), "            std::process::exit(2);\n".to_string()), "        }\n".to_string()), "        let run = cli_run::compile_emission(&cli_run::CompileRequest {\n".to_string()), "            subject: subject.unwrap(),\n".to_string()), "            root_demand: cli_run::RootDemandDeclaration { repository: repository.clone(), measured_root_demands: measured_root_demands.clone() },\n".to_string()), "            source_roots: source_roots.iter().cloned().collect(),\n".to_string()), "            primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n".to_string()), "            render_targets: render_targets.iter().map(|(_, target)| target.clone()).collect(),\n".to_string()), "            output_form: workspace_final_files_output_form(),\n".to_string()), "        });\n".to_string()), "        match &run.disposition {\n".to_string()), "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n".to_string()), "                eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Refused { phase, cause } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n".to_string()), "                for emission in &run.emissions { render_diagnostics(&emission.result); }\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Completed { emitted_count } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                let multi_target = run.emissions.len() > 1;\n".to_string()), "                let mut total_diagnostics = 0usize;\n".to_string()), "                for emission in &run.emissions {\n".to_string()), "                    let target_dir = if multi_target { format!(\"{}/{}\", output_dir, emission.target_name) } else { output_dir.clone() };\n".to_string()), "                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) { refusal.verdict().apply(); }\n".to_string()), "                    if multi_target { eprintln!(\"compiled[{}]: {} files emitted, {} diagnostics\", emission.target_name, emission.result.files.len(), emission.result.diagnostics.len()); }\n".to_string()), "                    render_diagnostics(&emission.result);\n".to_string()), "                    total_diagnostics += emission.result.diagnostics.len();\n".to_string()), "                }\n".to_string()), "                eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(0);\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "    }\n".to_string())
 }
 
 pub fn emit_candidate_run_host_helpers() -> String {
@@ -51261,7 +52523,7 @@ pub fn emit_retained_host_main_mod_uses(crate_name: String, pipeline_module: Str
         let pipeline_mod = crate::gunbc_rust_emitted_edge::module_to_filename(pipeline_module);
         let core_mod =
             crate::gunbc_rust_emitted_edge::module_to_filename("v1.std.core".to_string());
-        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\nuse im::HashMap;\n".to_string(), "use std::rc::Rc;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::PipelineResult;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), core_mod.clone()), "::".to_string()), "{".to_string()), "\n    diagnostic_to_message, diagnostic_to_span,\n".to_string()), "    byte_to_line_col, source_line_at, NewlineIndex,\n".to_string()), "    CompilerDiagnostic,\n".to_string()), "}".to_string()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::cli_run;\n".to_string()), "use ".to_string()), crate_name.clone()), "::cli_run::stage0_command;\n".to_string())
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\nuse im::HashMap;\n".to_string(), "use std::rc::Rc;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::PipelineResult;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), core_mod.clone()), "::".to_string()), "{".to_string()), "\n    diagnostic_to_message, diagnostic_to_span,\n".to_string()), "    byte_to_line_col, source_line_at, NewlineIndex,\n".to_string()), "    CompilerDiagnostic,\n".to_string()), "}".to_string()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::cli_run;\n".to_string()), "use ".to_string()), crate_name.clone()), "::cli_run::stage0_command;\n".to_string()), "\nmod gunbc_cli_dispatch_host_generated;\n".to_string())
     }
 }
 
@@ -52179,6 +53441,17 @@ pub fn cli_option_rust_type(opt: Rc<CliOptionRow>) -> String {
     }
 }
 
+pub fn bootstrap_dag_operation_launcher(origin: CliBootstrapSourceOrigin) -> String {
+    match origin.clone() {
+        crate::gunbc_cli_dispatch_surface::CliBootstrapSourceOrigin::CallerWorktreeSources => {
+            "run_bootstrap_dag_operation".to_string()
+        }
+        crate::gunbc_cli_dispatch_surface::CliBootstrapSourceOrigin::RunningBinarySources => {
+            "run_bootstrap_dag_operation_from_running_binary".to_string()
+        }
+    }
+}
+
 pub fn emit_bootstrap_dag_operation_match_arm(
     sub: Rc<CliSubcommandRow>,
     binding: Rc<CliBootstrapDagOperationBinding>,
@@ -52188,6 +53461,7 @@ pub fn emit_bootstrap_dag_operation_match_arm(
         let operation = crate::gunbc_cli_dispatch_surface::admitted_bootstrap_operation_declaration(
             binding.operation.clone(),
         );
+        let launcher = bootstrap_dag_operation_launcher(binding.source_origin.clone());
         let fields =
             crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
         let binds = fields.clone().join(&", ".to_string());
@@ -52241,7 +53515,7 @@ pub fn emit_bootstrap_dag_operation_match_arm(
     crate::gunbc_cli_dispatch_surface::CliBootstrapExecutionClass::BootstrapSuccessorOperation => if (operation.field.clone() != Rc::new(DeclField::WholeDeclaration)) {
             "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");".to_string()
         } else {
-            v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("(Commands::".to_string(), sub.variant.clone()), " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n".to_string()), "        (Commands::".to_string()), sub.variant.clone()), " { ".to_string()), binds.clone()), " }, false) => crate::cli_run::run_bootstrap_dag_operation(\n".to_string()), "            &[".to_string()), roots.clone()), "],\n".to_string()), "            &crate::cli_run::bootstrap_declaration_entry(\"".to_string()), operation.module_path.clone()), "\"),\n".to_string()), "            \"".to_string()), operation.module_path.clone()), "\",\n".to_string()), "            \"".to_string()), operation.decl_name.clone()), "\",\n".to_string()), "            vec![".to_string()), public_args.clone()), "],\n".to_string()), "            \"".to_string()), binding.receipt.parameter.clone()), "\",\n".to_string()), "            \"".to_string()), binding.receipt.path.clone()), "\",\n".to_string()), "        ),".to_string())
+            v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("(Commands::".to_string(), sub.variant.clone()), " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n".to_string()), "        (Commands::".to_string()), sub.variant.clone()), " { ".to_string()), binds.clone()), " }, false) => crate::cli_run::".to_string()), launcher.clone()), "(\n".to_string()), "            &[".to_string()), roots.clone()), "],\n".to_string()), "            &crate::cli_run::bootstrap_declaration_entry(\"".to_string()), operation.module_path.clone()), "\"),\n".to_string()), "            \"".to_string()), operation.module_path.clone()), "\",\n".to_string()), "            \"".to_string()), operation.decl_name.clone()), "\",\n".to_string()), "            vec![".to_string()), public_args.clone()), "],\n".to_string()), "            \"".to_string()), binding.receipt.parameter.clone()), "\",\n".to_string()), "            \"".to_string()), binding.receipt.path.clone()), "\",\n".to_string()), "        ),".to_string())
         },
 }
     }

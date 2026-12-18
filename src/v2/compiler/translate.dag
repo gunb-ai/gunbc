@@ -30,9 +30,9 @@ import v2.compiler.infer {
   GroundingNotDerived,
   InferredTree,
   algebra_ref_is_grounded,
-  canonical_grounding_for_node,
+  canonical_grounding_at_facts,
   inferred_facts_grounding_derived,
-  inferred_facts_witness_for_node
+  inferred_facts_at
 }
 import v2.compiler.wrap_decision {
   wrap_decision_gate
@@ -62,6 +62,8 @@ import v2.std.diagnostic {
   rejected_with_pending,
   diagnostics_fatal_reason,
   sequence_outcome,
+  StageDiagnosticPolicy,
+  ShortCircuit,
 }
 import v2.std.witness {
   Holds,
@@ -93,7 +95,13 @@ import v2.std.node { positional_child_target_nodes,
   node_subtree_count,
   node_subtree_nodes,
   fold_list_node,
-  NotADeclaration
+  NotADeclaration,
+  Value,
+  Transform,
+  Branch,
+  Loop,
+  Bind,
+  Match,
 }
 import v2.std.type_binder {
   type_param_names
@@ -204,7 +212,8 @@ import std.optional {
   optional_absent,
   optional_present
 }
-import std.algebra { Cons, Empty, list_append, list_snoc_item, fold_list, is_empty, length, list_at_optional, collection_count_shape, list_map, zip_map }
+import std.algebra { Cons, Empty, PartialFunction, list_append, list_snoc_item, fold_list, is_empty, length, list_at_optional, collection_count_shape, list_map, zip_map }
+import v2.compiler.inferred_tree { InferredFacts, no_inferred_facts, GroundingNoValue }
 import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
 import v2.std.text {
   String
@@ -299,8 +308,8 @@ fn translate_grounding_no_value_diagnostic(node: Node) -> Diagnostic {
   }
 }
 
-fn translate_grounding_derived_gate(tree: InferredTree, node: Node) -> Outcome<GroundingGatePassed> {
-  match inferred_facts_witness_for_node(tree: tree, node: node) {
+fn translate_grounding_derived_gate(node_facts: PartialFunction<Node, InferredFacts>, node: Node) -> Outcome<GroundingGatePassed> {
+  match inferred_facts_at(facts: node_facts, node: node) {
     Holds { value: facts } =>
       match facts.grounding {
         GroundingNotDerived { node: n, site: _ } =>
@@ -316,19 +325,19 @@ fn translate_grounding_derived_gate(tree: InferredTree, node: Node) -> Outcome<G
 }
 
 fn translate_derived_parent_underived_child_gate(
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   parent: Node,
   child: Node
 ) -> Outcome<GroundingGatePassed> {
-  match inferred_facts_witness_for_node(tree: tree, node: parent) {
+  match inferred_facts_at(facts: node_facts, node: parent) {
     Holds { value: parent_facts } =>
       if inferred_facts_grounding_derived(facts: parent_facts) {
-        translate_grounding_derived_gate(tree: tree, node: child)
+        translate_grounding_derived_gate(node_facts: node_facts, node: child)
       } else {
         outcome_accepted(GroundingGatePassed {})
       }
     Violates { diagnostic: _ } =>
-      translate_grounding_derived_gate(tree: tree, node: child)
+      translate_grounding_derived_gate(node_facts: node_facts, node: child)
   }
 }
 
@@ -349,11 +358,11 @@ fn translate_edge_is_arrow_contract(parent: Node, edge: Edge) -> Bool {
 }
 
 fn translate_grounding_derived_gate_subtree(
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   root: Node
 ) -> Outcome<GroundingGatePassed> {
   bind_outcome(
-    o: translate_grounding_derived_gate(tree: tree, node: root),
+    o: translate_grounding_derived_gate(node_facts: node_facts, node: root),
     f: fn(_) {
       fold(root.children, init: outcome_accepted(GroundingGatePassed {}), f: fn(acc, e) {
         bind_outcome(
@@ -362,7 +371,7 @@ fn translate_grounding_derived_gate_subtree(
             if translate_edge_is_arrow_contract(parent: root, edge: e) {
               outcome_accepted(GroundingGatePassed {})
             } else {
-              translate_grounding_derived_gate_subtree(tree: tree, root: e.target)
+              translate_grounding_derived_gate_subtree(node_facts: node_facts, root: e.target)
             }
           }
         )
@@ -372,11 +381,11 @@ fn translate_grounding_derived_gate_subtree(
 }
 
 fn translate_bodied_arrow_shortcut_after_subtree_gate(
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   arrow: Node
 ) -> Outcome<Node> {
   bind_outcome(
-    o: translate_grounding_derived_gate_subtree(tree: tree, root: arrow),
+    o: translate_grounding_derived_gate_subtree(node_facts: node_facts, root: arrow),
     f: fn(_) {
       translate_bodied_arrow_preserve_producer_ir(arrow: arrow)
     }
@@ -384,11 +393,11 @@ fn translate_bodied_arrow_shortcut_after_subtree_gate(
 }
 
 fn translate_projection_absent_bodied_arrow_fold_init(
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   node: Node
 ) -> Outcome<Node> {
   bind_outcome(
-    o: translate_grounding_derived_gate_subtree(tree: tree, root: node),
+    o: translate_grounding_derived_gate_subtree(node_facts: node_facts, root: node),
     f: fn(_) {
       translate_type_fold_init(node: node)
     }
@@ -396,11 +405,11 @@ fn translate_projection_absent_bodied_arrow_fold_init(
 }
 
 fn translate_import_shortcut_after_subtree_gate(
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   import_node: Node
 ) -> Outcome<Node> {
   bind_outcome(
-    o: translate_grounding_derived_gate_subtree(tree: tree, root: import_node),
+    o: translate_grounding_derived_gate_subtree(node_facts: node_facts, root: import_node),
     f: fn(_) {
       translate_import_production_to_carrier(import_node: import_node)
     }
@@ -408,10 +417,10 @@ fn translate_import_shortcut_after_subtree_gate(
 }
 
 fn translate_grounding_derived_gate_at_producer(
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   node: Node
 ) -> Outcome<GroundingGatePassed> {
-  translate_grounding_derived_gate(tree: tree, node: node)
+  translate_grounding_derived_gate(node_facts: node_facts, node: node)
 }
 
 fn translate_sg_rc_bundle_partial_diagnostic(source_carrier: Node) -> Diagnostic {
@@ -588,7 +597,7 @@ fn coercion_candidates_from_target_model(
 }
 fn coerce_grounded_node(
   source: Node,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   target: TargetModel
 ) -> Outcome<CoercionResult> {
   match coercion_identity_from_target_model(source: source, target: target) {
@@ -602,7 +611,7 @@ fn coerce_grounded_node(
             o: coercion_candidates_from_target_model(target: target),
             f: fn(candidates) {
               bind_outcome(
-                o: canonical_grounding_for_node(tree: tree, node: source),
+                o: canonical_grounding_at_facts(facts: node_facts, node: source),
                 f: fn(grounding) {
                   coercion_fold_with_declared_priority(
                     source: grounding,
@@ -2078,10 +2087,10 @@ fn translate_type_fold_init_acc(node: Node) -> Outcome<TranslateFoldAcc> {
 
 fn translate_projection_absent_fold_init_acc(
   node: Node,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   target: TargetModel
 ) -> Outcome<TranslateFoldAcc> {
-  match translate_projection_absent_fold_init(node: node, tree: tree, target: target) {
+  match translate_projection_absent_fold_init(node: node, node_facts: node_facts, target: target) {
     Accepted { value: rebuilt, diagnostics: d } =>
       Accepted {
         value: TranslateFoldAcc { source: node, rebuilt: rebuilt },
@@ -2106,10 +2115,10 @@ fn translate_computation_fold_init(node: Node) -> Outcome<Node> {
 }
 fn translate_projection_absent_coerce_from_grounding_or_evidence(
   node: Node,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   target: TargetModel
 ) -> Outcome<Node> {
-  match coerce_grounded_node(source: node, tree: tree, target: target) {
+  match coerce_grounded_node(source: node, node_facts: node_facts, target: target) {
     Accepted { value: coerced, diagnostics: d } =>
       translate_coerced_with_atom_realization(
         source: node,
@@ -2118,7 +2127,7 @@ fn translate_projection_absent_coerce_from_grounding_or_evidence(
         pending: d
       )
     Rejected { diagnostics: r } =>
-      match canonical_grounding_for_node(tree: tree, node: node) {
+      match canonical_grounding_at_facts(facts: node_facts, node: node) {
         Accepted { value: grounding } =>
           if algebra_ref_is_grounded(algebra: grounding.witness.structural.evidence) {
             translate_coerced_with_atom_realization(
@@ -2138,16 +2147,16 @@ fn translate_projection_absent_coerce_from_grounding_or_evidence(
 }
 fn translate_projection_absent_fold_init(
   node: Node,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   target: TargetModel
 ) -> Outcome<Node> {
   match node.kind {
     TypeNode { connective: Arrow } =>
 
       if target_value_expr_arrow_has_value_expression_body(arrow: node) {
-        translate_projection_absent_bodied_arrow_fold_init(tree: tree, node: node)
+        translate_projection_absent_bodied_arrow_fold_init(node_facts: node_facts, node: node)
       } else {
-        match coerce_grounded_node(source: node, tree: tree, target: target) {
+        match coerce_grounded_node(source: node, node_facts: node_facts, target: target) {
           Accepted { value: coerced, diagnostics: d } =>
             translate_coerced_with_atom_realization(
               source: node,
@@ -2161,11 +2170,11 @@ fn translate_projection_absent_fold_init(
     TypeNode { connective: Atom { identity: _ } } =>
       translate_projection_absent_coerce_from_grounding_or_evidence(
         node: node,
-        tree: tree,
+        node_facts: node_facts,
         target: target
       )
     TypeNode { connective: _ } =>
-      match coerce_grounded_node(source: node, tree: tree, target: target) {
+      match coerce_grounded_node(source: node, node_facts: node_facts, target: target) {
         Accepted { value: coerced, diagnostics: d } =>
           translate_coerced_with_atom_realization(
             source: node,
@@ -2206,15 +2215,15 @@ fn translate_first_module_body_optional(node: Node) -> Optional<Node> {
 }
 fn translate_type_expression_tree(
   node: Node,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   target: TargetModel,
   projection: TargetTypeExpressionProjection
 ) -> Outcome<Node> {
   bind_outcome(
-    o: translate_grounding_derived_gate_at_producer(tree: tree, node: node),
+    o: translate_grounding_derived_gate_at_producer(node_facts: node_facts, node: node),
     f: fn(_) {
       if target_value_expr_arrow_has_value_expression_body(arrow: node) {
-        translate_bodied_arrow_shortcut_after_subtree_gate(tree: tree, arrow: node)
+        translate_bodied_arrow_shortcut_after_subtree_gate(node_facts: node_facts, arrow: node)
       } else {
       match translate_first_module_body_optional(node: node) {
         Present { value: body } =>
@@ -2227,7 +2236,7 @@ fn translate_type_expression_tree(
               algebra: NodeFold {
                 init: fn(n0) { translate_type_fold_init_acc(node: n0) },
                 step: fn(acc, e, child) {
-                  translate_fold_step(acc: acc, edge: e, child: child, tree: tree)
+                  translate_fold_step(acc: acc, edge: e, child: child, node_facts: node_facts)
                 }
               }
             )
@@ -2248,7 +2257,7 @@ fn translate_type_expression_tree(
 }
 fn translate_node_with_projection(
   node: Node,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   target: TargetModel
 ) -> Outcome<Node> {
   bind_outcome(
@@ -2258,13 +2267,13 @@ fn translate_node_with_projection(
         TypeNode { connective: _ } =>
           translate_type_expression_tree(
             node: node,
-            tree: tree,
+            node_facts: node_facts,
             target: target,
             projection: projection
           )
         ComputationNode { behavior: _ } =>
           bind_outcome(
-            o: translate_node_computation(node: node, tree: tree, target: target),
+            o: translate_node_computation(node: node, node_facts: node_facts, target: target),
             f: fn(translated) {
               bind_outcome(
                 o: translate_type_expression_subtree(
@@ -2327,11 +2336,11 @@ fn translate_type_expression_children_in_node(
 }
 fn translate_node_computation(
   node: Node,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   target: TargetModel
 ) -> Outcome<Node> {
   bind_outcome(
-    o: translate_grounding_derived_gate_at_producer(tree: tree, node: node),
+    o: translate_grounding_derived_gate_at_producer(node_facts: node_facts, node: node),
     f: fn(_) {
       translate_fold_acc_rebuilt(
         o: fold_node(
@@ -2339,7 +2348,7 @@ fn translate_node_computation(
           algebra: NodeFold {
             init: fn(n0) { translate_type_fold_init_acc(node: n0) },
             step: fn(acc, e, child) {
-              translate_fold_step(acc: acc, edge: e, child: child, tree: tree)
+              translate_fold_step(acc: acc, edge: e, child: child, node_facts: node_facts)
             }
           }
         )
@@ -2349,7 +2358,7 @@ fn translate_node_computation(
 }
 fn translate_node_projection_absent_fold(
   node: Node,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   target: TargetModel
 ) -> Outcome<Node> {
   translate_fold_acc_rebuilt(
@@ -2359,12 +2368,12 @@ fn translate_node_projection_absent_fold(
         init: fn(n0) {
           translate_projection_absent_fold_init_acc(
             node: n0,
-            tree: tree,
+            node_facts: node_facts,
             target: target
           )
         },
         step: fn(acc, e, child) {
-          translate_fold_step(acc: acc, edge: e, child: child, tree: tree)
+          translate_fold_step(acc: acc, edge: e, child: child, node_facts: node_facts)
         }
       }
     )
@@ -2462,16 +2471,16 @@ fn translate_import_production_to_carrier(import_node: Node) -> Outcome<Node> {
 
 fn translate_node_projection_absent(
   node: Node,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   target: TargetModel
 ) -> Outcome<Node> {
   bind_outcome(
-    o: translate_grounding_derived_gate_at_producer(tree: tree, node: node),
+    o: translate_grounding_derived_gate_at_producer(node_facts: node_facts, node: node),
     f: fn(_) {
       if target_value_expr_arrow_has_value_expression_body(arrow: node) {
-        translate_bodied_arrow_shortcut_after_subtree_gate(tree: tree, arrow: node)
+        translate_bodied_arrow_shortcut_after_subtree_gate(node_facts: node_facts, arrow: node)
       } else if is_dag_import_production_node(node: node) {
-        translate_import_shortcut_after_subtree_gate(tree: tree, import_node: node)
+        translate_import_shortcut_after_subtree_gate(node_facts: node_facts, import_node: node)
       } else {
         bind_outcome(
           o: translate_fold_acc_rebuilt(
@@ -2480,7 +2489,7 @@ fn translate_node_projection_absent(
               algebra: NodeFold {
                 init: fn(n0) { translate_type_fold_init_acc(node: n0) },
                 step: fn(acc, e, child) {
-                  translate_fold_step(acc: acc, edge: e, child: child, tree: tree)
+                  translate_fold_step(acc: acc, edge: e, child: child, node_facts: node_facts)
                 }
               }
             )
@@ -2490,7 +2499,7 @@ fn translate_node_projection_absent(
             match translate_grammar_relation_row_match(target: target, emitted: raw) {
               Accepted { value: _, diagnostics: _ } => outcome_accepted(raw)
               Rejected { diagnostics: _ } =>
-                translate_node_projection_absent_fold(node: node, tree: tree, target: target)
+                translate_node_projection_absent_fold(node: node, node_facts: node_facts, target: target)
             }
           }
         )
@@ -2500,14 +2509,14 @@ fn translate_node_projection_absent(
 }
 fn translate_node(
   node: Node,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   target: TargetModel
 ) -> Outcome<Node> {
   match target_bundle_child_optional_type_expr_projection(target: target) {
     Accepted { value: ProjectionPresent, diagnostics: _ } =>
-      translate_node_with_projection(node: node, tree: tree, target: target)
+      translate_node_with_projection(node: node, node_facts: node_facts, target: target)
     Accepted { value: ProjectionAbsent, diagnostics: _ } =>
-      translate_node_projection_absent(node: node, tree: tree, target: target)
+      translate_node_projection_absent(node: node, node_facts: node_facts, target: target)
     Rejected { diagnostics: r } =>
       Rejected { diagnostics: r }
   }
@@ -2535,7 +2544,7 @@ fn translate_fold_step(
   acc: Outcome<TranslateFoldAcc>,
   edge: Edge,
   child: Outcome<TranslateFoldAcc>,
-  tree: InferredTree
+  node_facts: PartialFunction<Node, InferredFacts>
 ) -> Outcome<TranslateFoldAcc> {
   match acc {
     Rejected { diagnostics: r } => Rejected { diagnostics: r }
@@ -2544,7 +2553,7 @@ fn translate_fold_step(
         Accepted { value: child_acc, diagnostics: cd } =>
           bind_outcome(
             o: translate_derived_parent_underived_child_gate(
-              tree: tree,
+              node_facts: node_facts,
               parent: parent_acc.source,
               child: child_acc.source
             ),
@@ -2576,9 +2585,19 @@ fn translate(
   target: TargetModel
 ) -> Outcome<TargetNodeTree> {
   bind_outcome(
-    o: translate_grounding_derived_gate_subtree(tree: tree, root: tree.root),
+    o: translate_grounding_derived_gate_subtree(node_facts: tree.facts, root: tree.root),
     f: fn(_) {
-      translate_node(node: tree.root, tree: tree, target: target)
+      translate_node(node: tree.root, node_facts: tree.facts, target: target)
+    }
+  )
+}
+
+fn translate_emitted_tree(node: Node, target: TargetModel) -> Outcome<TargetNodeTree> {
+  let node_facts = no_inferred_facts()
+  bind_outcome(
+    o: translate_grounding_derived_gate_subtree(node_facts: node_facts, root: node),
+    f: fn(_) {
+      translate_node(node: node, node_facts: node_facts, target: target)
     }
   )
 }

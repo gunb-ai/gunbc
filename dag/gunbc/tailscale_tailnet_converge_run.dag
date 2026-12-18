@@ -40,7 +40,7 @@ import gunbc.auth.secret_ref_credential {
 import gunbc.auth.approval_gate {
   ApprovalGate, GateAdmitted, GateRefused, approval_refusal_text,
   approval_instant_now, approval_expires_at, approval_poll_ticks, approval_gate_from_outcome,
-  approval_file_stored_request, ApprovalFiled, ApprovalFilingRefused, approval_request_window,
+  approval_file_stored_request, ApprovalFiled, ApprovalFilingRefused, approval_submit_timeout, approval_request_window,
   approval_poll_tick_budget,
 }
 import gunbc.auth.approval_request_client { stored_request_from_authorization }
@@ -78,7 +78,6 @@ data tailnet_device_tags_submit_body_file_name: String = "tailnet-device-tags-ap
 
 data tailnet_approval_poll_cadence: Second = second(count: 15)
 data tailnet_approval_dispatch_wait: Second = second(count: 900)
-data tailnet_approval_submit_timeout: Second = second(count: 30)
 data tailnet_step_prelude_allowance: Second = second(count: 120)
 data tailnet_step_effect_allowance: Second = second(count: 300)
 
@@ -345,7 +344,7 @@ fn tailnet_file_and_wait<Subject>(request: AuthorizationRequest<Subject>, body_f
       match approval_file_stored_request(
         stored: stored_request_from_authorization(request: request, issued_at: issued, expires_at: expires),
         body_file_name: body_file_name,
-        submit_timeout: tailnet_approval_submit_timeout,
+        submit_timeout: approval_submit_timeout,
       ) {
         ApprovalFilingRefused { reason: r } => TailnetNotApproved { cause: concat("the approval request was not filed: ", r) }
         ApprovalFiled => tailnet_after_gate(

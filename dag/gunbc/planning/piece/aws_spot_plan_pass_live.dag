@@ -1,14 +1,19 @@
 module gunbc.planning.piece.aws_spot_plan_pass_live
 
-import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
+
+data aws_cli_projection_wet_witness_module: NewModule = new_module(path: "test.claim.cloud.aws_cli_projection_wet_witness")
 
 data aws_spot_plan_pass_live: Piece = Piece {
   id: pid(s: "aws-spot-plan-pass-live"),
+  identity: minted(s: "rn_5HSBHMHY1JFVX5XQ7ZT03KE6KZ"),
+  owner: FleetOwner,
   name: "The AWS Plan pass reads the real account through every projection reader",
-  produces: [creates(module_path: "test.claim.cloud.aws_cli_projection_wet_witness"), changes(module_path: "test.claim.cloud.aws_cli_projection_witness", decl_name: "aws_cli_projection_inhabitance_frontier")],
+  produces: [creates(module_path: aws_cli_projection_wet_witness_module), changes(module_path: "test.claim.cloud.aws_cli_projection_witness", decl_name: "aws_cli_projection_inhabitance_frontier")],
+  delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.cloud.aws_cli_projection_wet_witness"),
+    owed_tests(module_path: aws_cli_projection_wet_witness_module),
     seed_tests(module_path: "test.claim.cloud.aws_cli_projection_witness", anchor: "the_six_projections_read_their_recorded_shapes"),
     seed_tests(module_path: "test.claim.cloud.aws_cli_projection_witness", anchor: "incomplete_or_malformed_answers_refuse_with_their_reason"),
   ],
