@@ -1,7 +1,7 @@
 module v2.compiler.inferred_tree
 
 import v2.std.cardinality { LexicographicDescent }
-import std.types { List, Map }
+import std.types { Bool, List, Map }
 
 import std.occurrence_identity { OccurrenceId, OccurrenceMinted, OccurrencePending, OccurrenceProjected, OccurrenceSynthetic }
 import std.algebra { list_snoc_item, PartialFunction, empty_map, map_insert, map_lookup }
@@ -34,6 +34,32 @@ type NotDerivedSite
   | ConstructFormalsAuthored
   | ConstructTypeAbsent
   | FunctionValueSignatureUndetermined
+
+fn not_derived_site_owes_value_type(site: NotDerivedSite) -> Bool {
+  match site {
+    BinderTypeNodeUnfacted => false
+    BinderTypeUnjudged => false
+    DeclarationWrapperEvidenceEdgesAbsent => false
+    ProductEvidenceEdgesAbsent => false
+    LexicalReferenceValued => true
+    LexicalReferenceUntyped => true
+    LiteralTypeUnknown => true
+    RosterMemberTypeAbsent => true
+    ProjectionReceiverUnderived => true
+    ReferenceRejectedGrounding => true
+    DeclarationReferenceWithoutPath => true
+    ReferenceLookupMiss => true
+    VariantArmValueNotDerived => true
+    CallableEvidenceAbsent => true
+    MatchFrontier => true
+    ComparisonNotDerived => true
+    LiteralPayloadMember => true
+    ConstructFieldsUnbound => true
+    ConstructFormalsAuthored => true
+    ConstructTypeAbsent => true
+    FunctionValueSignatureUndetermined => true
+  }
+}
 
 type ConstructTypeAbsentCause
   = ObligationsUndecided

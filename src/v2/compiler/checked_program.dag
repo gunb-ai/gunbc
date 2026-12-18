@@ -9,7 +9,8 @@ import v2.compiler.inferred_tree {
   GroundingNotDerived,
   InferredFacts,
   InferredTree,
-  RefinementObligation
+  RefinementObligation,
+  not_derived_site_owes_value_type
 }
 import v2.std.diagnostic {
   Accepted,
@@ -195,8 +196,12 @@ fn grounded_program_gap_check(node: Node, state: GroundingGapState, facts: Parti
         Present { value: f } =>
           match f.grounding {
             DerivedGrounding { grounding: _ } => GroundingGapState { seen: seen_now, gap: state.gap }
-            GroundingNotDerived { node: g, site: _, cause: _ } =>
-              grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_grounding_not_derived, n: g)
+            GroundingNotDerived { node: g, site: s, cause: _ } =>
+              if not_derived_site_owes_value_type(site: s) {
+                grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_grounding_not_derived, n: g)
+              } else {
+                GroundingGapState { seen: seen_now, gap: state.gap }
+              }
             GroundingNoValue { node: g } =>
               grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_grounding_no_value, n: g)
           }

@@ -31,6 +31,7 @@ import v2.std.program_segment {
 }
 import v2.compiler.eval { eval, inputs_root_only }
 import v2.compiler.inferred_tree {
+  DeclarationWrapperEvidenceEdgesAbsent,
   GroundingNoValue,
   GroundingNotDerived,
   InferredFacts,
@@ -610,6 +611,94 @@ fn cpa_planted_bodied_arrow_body_gap(n: Node) -> Optional<InferredFacts> {
       }
     Rejected { diagnostics: _ } => Present { value: cpa_derived_facts(n: n) }
   }
+}
+
+fn cpa_planted_former_not_derived_facts(n: Node) -> InferredFacts {
+  InferredFacts {
+    grounding: GroundingNotDerived {
+      node: n,
+      site: DeclarationWrapperEvidenceEdgesAbsent,
+      cause: Absent
+    },
+    descent: termination_proof_witness_for_node(n: n),
+    denotation: Absent,
+    type_instances: [],
+    refinement_carrier: Absent
+  }
+}
+
+fn cpa_planted_facts_former_gap(n: Node) -> Optional<InferredFacts> {
+  if cpa_planted_is_specimen(n: n) {
+    Present { value: cpa_planted_former_not_derived_facts(n: n) }
+  } else {
+    Present { value: cpa_derived_facts(n: n) }
+  }
+}
+
+fn cpa_source_of(source: String, unit: Symbol, subject: Symbol) -> ClaimSourceFixture {
+  claim_source_fixture(
+    source_text: source,
+    file_path: "src/v2/test/claim/checked_program_admission.dag",
+    compilation_unit: unit,
+    subject_name: subject
+  )
+}
+
+fn cpa_door_probe_source() -> String {
+  "module gunbc.native_cli_door_probe\n\ndata native_cli_door_probe_value: Int = 606060\n"
+}
+
+fn cpa_generic_binder_alias_source() -> String {
+  "module cpa_generic_binder_alias\n\ntype Same<T> = T\n"
+}
+
+fn cpa_empty_record_source() -> String {
+  "module cpa_empty_record\n\ntype Empty {}\n"
+}
+
+test fn grounded_mint_admits_a_former_site_withholding_grounding() -> Bool {
+  cpa_accepted(
+    o: cpa_grounded_from(
+      root: cpa_planted_conj_root(),
+      facts: PartialFunction { lookup: cpa_planted_facts_former_gap }
+    )
+  )
+}
+
+test fn grounded_mint_admits_the_door_probe_program() -> Bool {
+  cpa_accepted(
+    o: claim_checked_program(
+      fixture: cpa_source_of(
+        source: cpa_door_probe_source(),
+        unit: ^cpa_door_probe_cu,
+        subject: ^native_cli_door_probe_value
+      )
+    )
+  )
+}
+
+test fn grounded_mint_admits_a_generic_alias_over_its_own_binder() -> Bool {
+  cpa_accepted(
+    o: claim_checked_program(
+      fixture: cpa_source_of(
+        source: cpa_generic_binder_alias_source(),
+        unit: ^cpa_generic_binder_alias_cu,
+        subject: ^Same
+      )
+    )
+  )
+}
+
+test fn grounded_mint_admits_an_authored_empty_record() -> Bool {
+  cpa_accepted(
+    o: claim_checked_program(
+      fixture: cpa_source_of(
+        source: cpa_empty_record_source(),
+        unit: ^cpa_empty_record_cu,
+        subject: ^Empty
+      )
+    )
+  )
 }
 
 test fn grounded_mint_refuses_underived_conj() -> Bool {
