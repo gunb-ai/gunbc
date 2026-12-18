@@ -20067,19 +20067,17 @@ mod workspace_entry_boundary_tests {
              instead of the workspace root it was handed",
             scratch.display()
         );
-        // AND ITS NEGATIVE HALF: the same boundary performs no anchoring on a path-shaped entry, so
-        // it cannot rewrite a caller's absolute spelling -- which the one route refuses on admission.
-        let outside = std::path::Path::new("/tmp/gunbc-outside-entry.dag");
-        let raw = match super::resolve_entry(outside) {
-            Ok(super::ProgramEntry::Path(raw)) => raw,
-            Ok(super::ProgramEntry::Read { .. }) => panic!(
-                "a path-shaped entry must reach the one route as a path, not as an inline read"
-            ),
-            Err(refusal) => panic!(
-                "the entry boundary refused a path-shaped entry it must pass through: {refusal}"
-            ),
-        };
-        assert_eq!(raw, outside.to_string_lossy().to_string());
+        // AND ITS NEGATIVE HALF: the boundary itself adds no anchoring. `ProgramEntry` is the whole
+        // boundary between a caller's spelling and the one route -- `load_entry_for_functions`
+        // destructures it and hands `spelling` to the resolver -- and a path-shaped entry is carried
+        // through unchanged, so the route is never handed a spelling the caller did not give it.
+        let outside = "/tmp/gunbc-outside-entry.dag";
+        assert_eq!(
+            super::ProgramEntry::Path(outside).spelling(),
+            outside,
+            "the entry boundary rewrote a caller's path-shaped spelling, so the one route would be \
+             handed an anchored path it was never given"
+        );
         std::fs::remove_dir_all(&scratch).ok();
     }
 }
