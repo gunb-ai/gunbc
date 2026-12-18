@@ -61,8 +61,35 @@ fn missing_full_path_annotation_refuses_despite_same_last_segment_elsewhere() {
         .collect();
 
     assert!(
-        !refuses.is_empty(),
-        "expected a located refusal naming sk11.dr.z.Thing; got {msgs:?}"
+        refuses.len() == 1,
+        "the direct read must be the ONE answerer for a missing full path (exactly one diagnostic naming sk11.dr.z.Thing); got {refuses:?} in {msgs:?}"
+    );
+}
+
+/// Census-blessed arity (ratified condition on the root cut-over): the census HAS
+/// `sk11.dr.g.Box` and it IS a type with one parameter, but the annotation uses it with
+/// ZERO type arguments. The direct read finds the declaration; the arity complaint
+/// survives - now answered by the census declaration itself, not by search. If the cut
+/// had thrown the arity path away, this refusal would disappear.
+#[test]
+fn found_generic_full_path_with_zero_args_still_yields_arity_mismatch() {
+    let msgs = error_diag_messages(vec![
+        src("dr_g.dag", "module sk11.dr.g\ntype Box<T> { v: Int }\n"),
+        src(
+            "dr_use.dag",
+            "module sk11.dr.use_mod\nfn pick(v: sk11.dr.g.Box) -> Int { 1 }\n",
+        ),
+    ]);
+    eprintln!("[arity-found] error messages:\n{}", msgs.join("\n"));
+
+    let arity: Vec<&String> = msgs
+        .iter()
+        .filter(|m| m.contains("sk11.dr.g.Box") && m.contains("type arguments"))
+        .collect();
+
+    assert!(
+        !arity.is_empty(),
+        "a full-path generic type used with zero type arguments must still be refused with an arity message; got {msgs:?}"
     );
 }
 

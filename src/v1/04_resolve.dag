@@ -804,14 +804,14 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
 fn missing_generic_args_diagnostics(n: Node, env: TypeEnv, module_name: String) -> List<ErrorNode> {
   if n.children |> count == 0 && n.params |> count == 0 && is_user_generic_use_site(n: n, env: env) {
     let type_name = authored_name(env: env, node: n)
-    let decl = match lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
     if contains(type_name, ".") {
-      let prefix = qualified_all_but_last(name: type_name)
-      match map_get(env.type_env.source_indices, prefix) {
-        Present { value: _ } => []
-        Absent => [make_error_node(diagnostic: ArityMismatch { name: type_name, expected: decl.params |> count, got: 0, span: n.span }, module_name: module_name)]
+      match v1.compiler.infer_env.read_full_path_type(census: env.symbol_index.entries, qualified_name: type_name) {
+        v1.compiler.infer_env.FptFound { decl: d } => if d.params |> count > 0 { [make_error_node(diagnostic: ArityMismatch { name: type_name, expected: d.params |> count, got: 0, span: n.span }, module_name: module_name)] } else { [] }
+        v1.compiler.infer_env.FptWrongKind { qualified_name: _, found_kind: _ } => []
+        v1.compiler.infer_env.FptMissing { qualified_name: _ } => []
       }
     } else {
+      let decl = match lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
       [make_error_node(diagnostic: ArityMismatch { name: type_name, expected: decl.params |> count, got: 0, span: n.span }, module_name: module_name)]
     }
   } else {
