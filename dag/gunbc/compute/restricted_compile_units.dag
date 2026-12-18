@@ -23,7 +23,7 @@ import extdeps.tools.grep { grep_whole_line_quiet_arguments }
 import extdeps.tools.gnu_coreutils { printenv_arguments, test_path_absent_arguments, test_path_not_writable_arguments, echo_arguments, cat_file_command }
 import extdeps.tools.diffutils { cmp_bytes_arguments }
 import extdeps.tools.netcat_openbsd { nc_unix_stream_half_close_arguments }
-import extdeps.systemd { SystemdUnitProperty, StandardInputProperty, StandardOutputProperty, LimitFSIZEProperty, RuntimeMaxSecProperty }
+import extdeps.systemd { SystemdUnitProperty, StandardInputProperty, StandardOutputProperty, StandardErrorProperty, LimitFSIZEProperty, RuntimeMaxSecProperty }
 import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting, SystemdRunCommandReading, systemd_run_user_wait_file_streams_command }
 import extdeps.systemd.unit_file {
   SystemdUnitFile, ServiceUnitFile, SliceUnitFile, SocketUnitFile, NotInstallable,
@@ -615,12 +615,15 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, platform: Re
   }
 }
 
+data restricted_compile_transfer_diagnostics_stream: NonEmptyStr = "journal"
+
 fn restricted_compile_transfer_command(unit: NonEmptyStr, archive: NonEmptyStr, answer: NonEmptyStr, limits: RestrictedCompileLimits, command_seconds: Int) -> SystemdRunCommandReading {
   systemd_run_user_wait_file_streams_command(
     unit: unit,
     properties: [
       NamedUnitSetting { property: StandardInputProperty, value: concat("file:", archive as String) as NonEmptyStr },
       NamedUnitSetting { property: StandardOutputProperty, value: concat("truncate:", answer as String) as NonEmptyStr },
+      NamedUnitSetting { property: StandardErrorProperty, value: restricted_compile_transfer_diagnostics_stream },
       NamedUnitSetting { property: LimitFSIZEProperty, value: to_string(value: limits.output_bytes) as NonEmptyStr },
       NamedUnitSetting { property: RuntimeMaxSecProperty, value: to_string(value: restricted_compile_transfer_seconds(limits: limits, command_seconds: command_seconds)) as NonEmptyStr },
     ],
