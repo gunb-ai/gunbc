@@ -43,6 +43,7 @@ pub use crate::std_types::{SourceSpan};
 pub use crate::std_types::{is_container_type, is_kernel_type, container_template_algebra, container_spelling_is_algebra};
 pub use crate::std_unicode_scalar::{ascii_lowercase};
 pub use crate::v1_compiler_artifact::{RenderTarget, RustModuleRenderSelection, RustEmitOutputForm};
+pub use crate::v1_compiler_closure_stub_v2_std_integer_rust::{closure_stub_v2_std_integer_source};
 pub use crate::v1_compiler_closure_stub_v2_std_text_rust::{closure_stub_v2_std_text_source};
 pub use crate::v1_compiler_coercion::{coerce_primitive_type, is_copy, target_callable, rust_lookup_exact_binding, declaration_realizes_natively_on_rust, type_reference_realization, declaration_realization, type_realization_decision, realized_checkpoint, realization_host_numeric_spelling, realization_is_host_numeric, target_checkpoints, rust_variant_value_realization, rust_variant_arm_is_bound_somewhere};
 pub use crate::v1_compiler_compiler_tests_rust::{compiler_tests_source};
@@ -7829,6 +7830,11 @@ pub fn emit_rust_selected(
         } else {
             Rc::new(vec![])
         };
+        let cli_host_boundary_file = if has_pipeline.clone() {
+            Rc::new(vec![emit_gunbc_cli_dispatch_host_generated()])
+        } else {
+            Rc::new(vec![])
+        };
         let rt_file = emit_v2_rt_module();
         let compiler_tests_file = if has_pipeline.clone() {
             Rc::new(vec![emit_compiler_tests_module()])
@@ -7853,10 +7859,22 @@ pub fn emit_rust_selected(
         } else {
             Rc::new(vec![])
         };
+        let v2_std_integer_stub = if closure_needs_module_filename_stub(
+            typed.clone(),
+            ctx.clone(),
+            "v2_std_integer".to_string(),
+        ) {
+            Rc::new(vec![emit_v2_std_integer_closure_stub_module()])
+        } else {
+            Rc::new(vec![])
+        };
         let all_mod_files = v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
-                    v1_rt::concat(module_files.clone(), v2_std_text_stub.clone()),
+                    v1_rt::concat(
+                        v1_rt::concat(module_files.clone(), v2_std_text_stub.clone()),
+                        v2_std_integer_stub.clone(),
+                    ),
                     Rc::new(vec![rt_file.clone()]),
                 ),
                 dry_run_file.clone(),
@@ -7867,10 +7885,19 @@ pub fn emit_rust_selected(
             v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
-                        module_paths.clone(),
+                        v1_rt::concat(
+                            module_paths.clone(),
+                            Rc::new({
+                                let mut __result = Vec::new();
+                                for f in v2_std_text_stub.iter().cloned() {
+                                    __result.push(f.path.clone());
+                                }
+                                __result
+                            }),
+                        ),
                         Rc::new({
                             let mut __result = Vec::new();
-                            for f in v2_std_text_stub.iter().cloned() {
+                            for f in v2_std_integer_stub.iter().cloned() {
                                 __result.push(f.path.clone());
                             }
                             __result
@@ -7902,12 +7929,21 @@ pub fn emit_rust_selected(
             v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
-                        Rc::new(vec![lib_path.clone(), main_file.path.clone()]),
-                        all_mod_paths.clone(),
+                        v1_rt::concat(
+                            Rc::new(vec![lib_path.clone(), main_file.path.clone()]),
+                            all_mod_paths.clone(),
+                        ),
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for f in shared_codec_impls_file.iter().cloned() {
+                                __result.push(f.path.clone());
+                            }
+                            __result
+                        }),
                     ),
                     Rc::new({
                         let mut __result = Vec::new();
-                        for f in shared_codec_impls_file.iter().cloned() {
+                        for f in compiler_tests_file.iter().cloned() {
                             __result.push(f.path.clone());
                         }
                         __result
@@ -7915,7 +7951,7 @@ pub fn emit_rust_selected(
                 ),
                 Rc::new({
                     let mut __result = Vec::new();
-                    for f in compiler_tests_file.iter().cloned() {
+                    for f in cli_host_boundary_file.iter().cloned() {
                         __result.push(f.path.clone());
                     }
                     __result
@@ -7941,10 +7977,13 @@ pub fn emit_rust_selected(
         let emitted_files = v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
-                    v1_rt::concat(head_files.clone(), all_mod_files.clone()),
-                    shared_codec_impls_file.clone(),
+                    v1_rt::concat(
+                        v1_rt::concat(head_files.clone(), all_mod_files.clone()),
+                        shared_codec_impls_file.clone(),
+                    ),
+                    compiler_tests_file.clone(),
                 ),
-                compiler_tests_file.clone(),
+                cli_host_boundary_file.clone(),
             ),
             test_files.clone(),
         );
@@ -7958,7 +7997,10 @@ pub fn emit_rust_selected(
             },
         );
         let generated_fragment_files = v1_rt::concat(
-            v1_rt::concat(v2_std_text_stub.clone(), Rc::new(vec![rt_file.clone()])),
+            v1_rt::concat(
+                v1_rt::concat(v2_std_text_stub.clone(), v2_std_integer_stub.clone()),
+                Rc::new(vec![rt_file.clone()]),
+            ),
             v1_rt::concat(
                 v1_rt::concat(dry_run_file.clone(), cli_dispatch_file.clone()),
                 compiler_tests_file.clone(),
@@ -8448,6 +8490,18 @@ pub fn closure_needs_module_filename_stub(
 ) -> bool {
     (!typed_closure_includes_module_filename(typed.modules.clone(), filename.clone())
         && closure_references_module_filename(typed.clone(), ctx, filename.clone()))
+}
+
+pub fn emit_v2_std_integer_closure_stub_module() -> Rc<TextFile> {
+    Rc::new(TextFile {
+        path: v1_rt::concat(
+            v1_rt::concat(rust_source_root(), "v2_std_integer".to_string()),
+            rust_source_ext(),
+        ),
+        content:
+            crate::v1_compiler_closure_stub_v2_std_integer_rust::closure_stub_v2_std_integer_source(
+            ),
+    })
 }
 
 pub fn emit_v2_std_text_closure_stub_module() -> Rc<TextFile> {
@@ -50166,17 +50220,6 @@ pub fn emit_candidate_stage0_host_method(sub: Rc<CliSubcommandRow>, method: Stri
             __result
         })
         .join(&"".to_string());
-        let request_fields = Rc::new({
-            let mut __result = Vec::new();
-            for field in fields.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    "                ".to_string(),
-                    v1_rt::concat(field.clone(), ",\n".to_string()),
-                ));
-            }
-            __result
-        })
-        .join(&"".to_string());
         v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
@@ -50200,22 +50243,159 @@ pub fn emit_candidate_stage0_host_method(sub: Rc<CliSubcommandRow>, method: Stri
                                         ),
                                         "    ) -> ! {\n".to_string(),
                                     ),
-                                    "        stage0_command::finish(stage0_command::stage0(\n"
-                                        .to_string(),
+                                    "        gunbc_cli_dispatch_host_generated::".to_string(),
                                 ),
-                                "            self.dry_run,\n".to_string(),
+                                method.clone(),
                             ),
-                            "            stage0_command::Stage0Request {\n".to_string(),
+                            "_host_body(\n".to_string(),
                         ),
-                        request_fields.clone(),
+                        "            self,\n".to_string(),
                     ),
-                    "            },\n".to_string(),
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for field in fields.iter().cloned() {
+                            __result.push(v1_rt::concat(
+                                "            ".to_string(),
+                                v1_rt::concat(field.clone(), ",\n".to_string()),
+                            ));
+                        }
+                        __result
+                    })
+                    .join(&"".to_string()),
                 ),
-                "        ))\n".to_string(),
+                "        )\n".to_string(),
             ),
             "    }\n".to_string(),
         )
     }
+}
+
+pub fn emit_stage0_host_boundary_function(sub: Rc<CliSubcommandRow>, method: String) -> String {
+    {
+        let fields =
+            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
+        let param_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "    ".to_string(),
+                    v1_rt::concat(
+                        field.clone(),
+                        v1_rt::concat(
+                            ": ".to_string(),
+                            v1_rt::concat(
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
+                                ",\n".to_string(),
+                            ),
+                        ),
+                    ),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let request_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "            ".to_string(),
+                    v1_rt::concat(field.clone(), ",\n".to_string()),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    v1_rt::concat(
+                                                        "pub fn ".to_string(),
+                                                        method.clone(),
+                                                    ),
+                                                    "_host_body(\n".to_string(),
+                                                ),
+                                                "    host: &RetainedCliHost,\n".to_string(),
+                                            ),
+                                            param_fields.clone(),
+                                        ),
+                                        ") -> ! {\n".to_string(),
+                                    ),
+                                    "    stage0_command::finish(stage0_command::stage0(\n"
+                                        .to_string(),
+                                ),
+                                "        host.dry_run,\n".to_string(),
+                            ),
+                            "        stage0_command::Stage0Request {\n".to_string(),
+                        ),
+                        request_fields.clone(),
+                    ),
+                    "        },\n".to_string(),
+                ),
+                "    ))\n".to_string(),
+            ),
+            "}\n".to_string(),
+        )
+    }
+}
+
+pub fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
+    Rc::new({
+        let mut __result = Vec::new();
+        for sub in crate::gunbc_cli_dispatch_surface::gunbc_cli_generated_dispatch_subcommands()
+            .iter()
+            .cloned()
+        {
+            __result.extend(
+                (*match cli_dispatch_host_method_name(sub.clone()) {
+                    Some(method) => {
+                        if (method.clone() == "stage0_verb".to_string()) {
+                            Rc::new(vec![emit_stage0_host_boundary_function(
+                                sub.clone(),
+                                method.clone(),
+                            )])
+                        } else {
+                            Rc::new(vec![])
+                        }
+                    }
+                    std::option::Option::None => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
+    .join(&"\n".to_string())
+}
+
+pub fn emit_gunbc_cli_dispatch_host_generated() -> Rc<TextFile> {
+    Rc::new(TextFile {
+        path: v1_rt::concat(
+            v1_rt::concat(
+                rust_source_root(),
+                "gunbc_cli_dispatch_host_generated".to_string(),
+            ),
+            rust_source_ext(),
+        ),
+        content: v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    "// Generated by v1 compiler -- do not edit.\n".to_string(),
+                    "// Authority: gunbc.cli_dispatch_surface.\n\n".to_string(),
+                ),
+                "use super::*;\n\n".to_string(),
+            ),
+            emit_gunbc_cli_dispatch_host_boundary_methods(),
+        ),
+    })
 }
 
 pub fn emit_candidate_invoke_bound_host_method(
@@ -50339,7 +50519,7 @@ pub fn emit_candidate_refusal_host_method(method: String, params: String, verb: 
 }
 
 pub fn emit_candidate_compile_host_method(params: String) -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn retained_host_kernel(&self, ".to_string(), params.clone()), ") -> ! {\n".to_string()), "        let render_targets = parse_render_targets(&target);\n".to_string()), "        let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n".to_string()), "        let subject = match (&entry, &source_roots.is_empty()) {\n".to_string()), "            (Some(entry_path), _) => Some(cli_run::CompileSubject::Entry(entry_path.clone())),\n".to_string()), "            (None, false) => Some(cli_run::CompileSubject::PrimaryRoot(source_roots[0].clone())),\n".to_string()), "            (None, true) => None,\n".to_string()), "        };\n".to_string()), "        if subject.is_none() {\n".to_string()), "            eprintln!(\"REFUSED: emitted compiler requires --source-root; --source-dir remains a seed-retained host boundary\");\n".to_string()), "            std::process::exit(2);\n".to_string()), "        }\n".to_string()), "        let run = cli_run::compile_emission(&cli_run::CompileRequest {\n".to_string()), "            subject: subject.unwrap(),\n".to_string()), "            root_demand: cli_run::RootDemandDeclaration { repository: repository.clone(), measured_root_demands: measured_root_demands.clone() },\n".to_string()), "            source_roots: source_roots.iter().cloned().collect(),\n".to_string()), "            primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n".to_string()), "            render_targets: render_targets.iter().map(|(_, target)| target.clone()).collect(),\n".to_string()), "            output_form: workspace_final_files_output_form(),\n".to_string()), "        });\n".to_string()), "        match &run.disposition {\n".to_string()), "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n".to_string()), "                eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Refused { phase, cause } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n".to_string()), "                for emission in &run.emissions { render_diagnostics(&emission.result); }\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Completed { emitted_count } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                let multi_target = run.emissions.len() > 1;\n".to_string()), "                let mut total_diagnostics = 0usize;\n".to_string()), "                for emission in &run.emissions {\n".to_string()), "                    let target_dir = if multi_target { format!(\"{}/{}\", output_dir, emission.target_name) } else { output_dir.clone() };\n".to_string()), "                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) { refusal.verdict().apply(); }\n".to_string()), "                    if multi_target { eprintln!(\"compiled[{}]: {} files emitted, {} diagnostics\", emission.target_name, emission.result.files.len(), emission.result.diagnostics.len()); }\n".to_string()), "                    render_diagnostics(&emission.result);\n".to_string()), "                    total_diagnostics += emission.result.diagnostics.len();\n".to_string()), "                }\n".to_string()), "                eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(0);\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "    }\n".to_string())
+    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn retained_host_kernel(&self, ".to_string(), params.clone()), ") -> ! {\n".to_string()), "        let render_targets = parse_render_targets(&target);\n".to_string()), "        let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n".to_string()), "        let subject = match (&entry, &source_roots.is_empty()) {\n".to_string()), "            (Some(entry_path), _) => Some(cli_run::CompileSubject::Entry(entry_path.clone())),\n".to_string()), "            (None, false) => Some(cli_run::CompileSubject::PrimaryRoot(source_roots[0].clone())),\n".to_string()), "            (None, true) => None,\n".to_string()), "        };\n".to_string()), "        if subject.is_none() {\n".to_string()), "            eprintln!(\"REFUSED: emitted compiler requires --source-root\");\n".to_string()), "            std::process::exit(2);\n".to_string()), "        }\n".to_string()), "        let run = cli_run::compile_emission(&cli_run::CompileRequest {\n".to_string()), "            subject: subject.unwrap(),\n".to_string()), "            root_demand: cli_run::RootDemandDeclaration { repository: repository.clone(), measured_root_demands: measured_root_demands.clone() },\n".to_string()), "            source_roots: source_roots.iter().cloned().collect(),\n".to_string()), "            primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n".to_string()), "            render_targets: render_targets.iter().map(|(_, target)| target.clone()).collect(),\n".to_string()), "            output_form: workspace_final_files_output_form(),\n".to_string()), "        });\n".to_string()), "        match &run.disposition {\n".to_string()), "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n".to_string()), "                eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Refused { phase, cause } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n".to_string()), "                for emission in &run.emissions { render_diagnostics(&emission.result); }\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(1);\n".to_string()), "            }\n".to_string()), "            cli_run::CompileDisposition::Completed { emitted_count } => {\n".to_string()), "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n".to_string()), "                let multi_target = run.emissions.len() > 1;\n".to_string()), "                let mut total_diagnostics = 0usize;\n".to_string()), "                for emission in &run.emissions {\n".to_string()), "                    let target_dir = if multi_target { format!(\"{}/{}\", output_dir, emission.target_name) } else { output_dir.clone() };\n".to_string()), "                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) { refusal.verdict().apply(); }\n".to_string()), "                    if multi_target { eprintln!(\"compiled[{}]: {} files emitted, {} diagnostics\", emission.target_name, emission.result.files.len(), emission.result.diagnostics.len()); }\n".to_string()), "                    render_diagnostics(&emission.result);\n".to_string()), "                    total_diagnostics += emission.result.diagnostics.len();\n".to_string()), "                }\n".to_string()), "                eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n".to_string()), "                cli_run::pre_entry_phase::print_invocation_receipt();\n".to_string()), "                end_process_without_teardown(0);\n".to_string()), "            }\n".to_string()), "        }\n".to_string()), "    }\n".to_string())
 }
 
 pub fn emit_candidate_run_host_helpers() -> String {
@@ -52541,7 +52721,7 @@ pub fn emit_retained_host_main_mod_uses(crate_name: String, pipeline_module: Str
         let pipeline_mod = crate::gunbc_rust_emitted_edge::module_to_filename(pipeline_module);
         let core_mod =
             crate::gunbc_rust_emitted_edge::module_to_filename("v1.std.core".to_string());
-        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\nuse im::HashMap;\n".to_string(), "use std::rc::Rc;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::PipelineResult;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), core_mod.clone()), "::".to_string()), "{".to_string()), "\n    diagnostic_to_message, diagnostic_to_span,\n".to_string()), "    byte_to_line_col, source_line_at, NewlineIndex,\n".to_string()), "    CompilerDiagnostic,\n".to_string()), "}".to_string()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::cli_run;\n".to_string()), "use ".to_string()), crate_name.clone()), "::cli_run::stage0_command;\n".to_string())
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\nuse im::HashMap;\n".to_string(), "use std::rc::Rc;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::PipelineResult;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), core_mod.clone()), "::".to_string()), "{".to_string()), "\n    diagnostic_to_message, diagnostic_to_span,\n".to_string()), "    byte_to_line_col, source_line_at, NewlineIndex,\n".to_string()), "    CompilerDiagnostic,\n".to_string()), "}".to_string()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::cli_run;\n".to_string()), "use ".to_string()), crate_name.clone()), "::cli_run::stage0_command;\n".to_string()), "\nmod gunbc_cli_dispatch_host_generated;\n".to_string())
     }
 }
 

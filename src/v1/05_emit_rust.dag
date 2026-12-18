@@ -170,6 +170,7 @@ import v1.compiler.languages {
 import v1.compiler.runtime_rust { rust_runtime_source, rust_runtime_cargo_features }
 import extdeps.rust.cargo { CargoFeature }
 import v1.compiler.compiler_tests_rust { compiler_tests_source }
+import v1.compiler.closure_stub_v2_std_integer_rust { closure_stub_v2_std_integer_source }
 import v1.compiler.closure_stub_v2_std_text_rust { closure_stub_v2_std_text_source }
 import v1.compiler.coercion {
   coerce_primitive_type, is_copy, target_callable, rust_lookup_exact_binding,
@@ -3413,10 +3414,16 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
   } else {
     []
   }
-  let all_mod_files = concat(module_files, v2_std_text_stub, [rt_file], dry_run_file, cli_dispatch_file)
+  let v2_std_integer_stub = if closure_needs_module_filename_stub(typed: typed, ctx: ctx, filename: "v2_std_integer") {
+    [emit_v2_std_integer_closure_stub_module()]
+  } else {
+    []
+  }
+  let all_mod_files = concat(module_files, v2_std_text_stub, v2_std_integer_stub, [rt_file], dry_run_file, cli_dispatch_file)
   let all_mod_paths = concat(
     module_paths,
     v2_std_text_stub |> map(f => f.path),
+    v2_std_integer_stub |> map(f => f.path),
     [rt_file.path],
     dry_run_file |> map(f => f.path),
     cli_dispatch_file |> map(f => f.path)
@@ -3449,7 +3456,7 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
   let files = concat(emitted_files, manifest_files)
   let module_files_with_tests = concat(all_mod_files, compiler_tests_file)
   let module_basenames = module_files_with_tests |> fold(init: empty_map(), f: (acc, f) => map_insert(acc, rust_emitted_module_basename(path: f.path), true))
-  let generated_fragment_files = concat(concat(v2_std_text_stub, [rt_file]), concat(concat(dry_run_file, cli_dispatch_file), compiler_tests_file))
+  let generated_fragment_files = concat(concat(concat(v2_std_text_stub, v2_std_integer_stub), [rt_file]), concat(concat(dry_run_file, cli_dispatch_file), compiler_tests_file))
   let inline_edges = emitted_fragment_edges(emissions: published_module_emissions, generated_files: generated_fragment_files, module_basenames: module_basenames)
   EmitResult {
     files: files,
@@ -3593,6 +3600,13 @@ fn closure_references_module_filename(typed: ResolvedGraph, ctx: EmitRustContext
 fn closure_needs_module_filename_stub(typed: ResolvedGraph, ctx: EmitRustContext, filename: String) -> Bool {
   !typed_closure_includes_module_filename(typed_modules: typed.modules, filename: filename)
     && closure_references_module_filename(typed: typed, ctx: ctx, filename: filename)
+}
+
+fn emit_v2_std_integer_closure_stub_module() -> TextFile {
+  TextFile {
+    path: concat(rust_source_root(), "v2_std_integer", rust_source_ext()),
+    content: closure_stub_v2_std_integer_source()
+  }
 }
 
 fn emit_v2_std_text_closure_stub_module() -> TextFile {
