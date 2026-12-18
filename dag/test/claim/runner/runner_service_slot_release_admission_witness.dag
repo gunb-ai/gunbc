@@ -1,0 +1,14 @@
+module test.claim.runner.runner_service_slot_release_admission_witness
+
+import std.types { Bool }
+import std.optional { Present }
+import std.algebra { string_contains }
+import test.claim.runner.runner_service_slot_release_admission_fixtures { baked_receipt_body, release_standing }
+
+test fn the_pass_admits_only_the_accepted_baked_release() -> Bool {
+  release_standing(body: baked_receipt_body, readable: true, accepted: Present { value: "1111111111111111111111111111111111111111" }) == "accepted 1111111111111111111111111111111111111111"
+    && string_contains(s: release_standing(body: baked_receipt_body, readable: true, accepted: Present { value: "2222222222222222222222222222222222222222" }), pattern: "baked release is revision 1111111111111111111111111111111111111111 but the accepted revision is 2222222222222222222222222222222222222222")
+    && string_contains(s: release_standing(body: baked_receipt_body, readable: true, accepted: none), pattern: "is not set")
+    && string_contains(s: release_standing(body: "", readable: false, accepted: Present { value: "1111111111111111111111111111111111111111" }), pattern: "unreadable")
+    && string_contains(s: release_standing(body: "installed_digest=abc123\n", readable: true, accepted: Present { value: "1111111111111111111111111111111111111111" }), pattern: "malformed")
+}
