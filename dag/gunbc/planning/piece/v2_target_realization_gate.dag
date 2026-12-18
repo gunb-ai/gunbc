@@ -1,17 +1,19 @@
 module gunbc.planning.piece.v2_target_realization_gate
 
-import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.primitive_identity_join { primitive_identity_join }
+
+data target_realization_gate_module: NewModule = new_module(path: "v2.test.claim.target_realization_gate")
 
 data v2_target_realization_gate: Piece = Piece {
   id: pid(s: "v2-target-realization-gate"),
   identity: minted(s: "rn_223FAUHF5IVK24UVR6PPYSXQCI"),
   owner: CompilerGuaranteeOwner,
   name: "An operation compiles for a target only with exactly one realization row",
-  produces: [creates(module_path: "v2.test.claim.target_realization_gate")],
+  produces: [creates(module_path: target_realization_gate_module)],
   delivers: [],
   needs: [primitive_identity_join.id],
   checks: [
-    owed_tests(module_path: "v2.test.claim.target_realization_gate"),
+    owed_tests(module_path: target_realization_gate_module),
   ],
 }

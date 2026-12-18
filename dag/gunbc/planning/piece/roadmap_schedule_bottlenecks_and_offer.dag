@@ -1,17 +1,19 @@
 module gunbc.planning.piece.roadmap_schedule_bottlenecks_and_offer
 
-import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.roadmap_schedule_from_now { roadmap_schedule_from_now }
 import gunbc.planning.piece.roadmap_schedule_barrier_through_empty_stages { roadmap_schedule_barrier_through_empty_stages }
 import gunbc.planning.piece.roadmap_schedule_surfaces_unresolved_waits { roadmap_schedule_surfaces_unresolved_waits }
+
+data roadmap_schedule_bottleneck_offer_witness_module: NewModule = new_module(path: "test.claim.roadmap.roadmap_schedule_bottleneck_offer_witness")
 
 data roadmap_schedule_bottlenecks_and_offer: Piece = Piece {
   id: pid(s: "roadmap-schedule-bottlenecks-and-offer"),
   identity: minted(s: "rn_01M7NPVR8VN1APM29K9AV9YE29"),
   owner: PlanningOwner,
   name: "The schedule names its bottlenecks, offering the longest-path startable leaf",
-  produces: [creates(module_path: "test.claim.roadmap.roadmap_schedule_bottleneck_offer_witness")],
+  produces: [creates(module_path: roadmap_schedule_bottleneck_offer_witness_module)],
   delivers: [],
   needs: [roadmap_schedule_from_now.id, roadmap_schedule_barrier_through_empty_stages.id, roadmap_schedule_surfaces_unresolved_waits.id],
-  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_schedule_bottleneck_offer_witness")],
+  checks: [owed_tests(module_path: roadmap_schedule_bottleneck_offer_witness_module)],
 }

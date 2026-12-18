@@ -1,18 +1,20 @@
 module gunbc.planning.piece.gpu_families_schedulable_with_caps_held
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, seed_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.h11ssl_shape_joins_the_cluster { h11ssl_shape_joins_the_cluster }
+
+data gpu_family_cap_cold_boot_receipt_witness_module: NewModule = new_module(path: "test.claim.fleet.gpu_family_cap_cold_boot_receipt_witness")
 
 data gpu_families_schedulable_with_caps_held: Piece = Piece {
   id: pid(s: "gpu-families-schedulable-with-caps-held"),
   identity: minted(s: "rn_JMRKDG5PY2MC4DCM7MBYTJ3H3T"),
   owner: FleetOwner,
   name: "Each held GPU family is schedulable with its cap read after a cold boot",
-  produces: [creates(module_path: "test.claim.fleet.gpu_family_cap_cold_boot_receipt_witness")],
+  produces: [creates(module_path: gpu_family_cap_cold_boot_receipt_witness_module)],
   delivers: [],
   needs: [h11ssl_shape_joins_the_cluster.id],
   checks: [
-    owed_tests(module_path: "test.claim.fleet.gpu_family_cap_cold_boot_receipt_witness"),
+    owed_tests(module_path: gpu_family_cap_cold_boot_receipt_witness_module),
     seed_tests(module_path: "test.claim.fleet.gpu_power_cap_converge_witness", anchor: "a_cap_applied_and_read_back_converges"),
   ],
 }
