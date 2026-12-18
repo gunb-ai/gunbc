@@ -56,7 +56,8 @@ pub use crate::v1_compiler_emit_python::emit_python;
 pub use crate::v1_compiler_emit_rust::{ambiguous_leaf_value_ref_diagnostics, emit_rust_selected};
 use crate::v1_compiler_infer::DeclarationScope::{EveryDeclaration, ReachableFrom};
 pub use crate::v1_compiler_infer::ImportFact;
-pub use crate::v1_compiler_infer::{reconcile_scoped, DeclarationScope};
+pub use crate::v1_compiler_infer::{build_emit_declarations, reconcile_scoped, DeclarationScope};
+pub use crate::v1_compiler_infer_emit_info::EmitDeclarations;
 pub use crate::v1_compiler_infer_items::{ResolvedGraph, TypedModule};
 pub use crate::v1_compiler_infer_types::algebra_field_kind_name;
 pub use crate::v1_compiler_normalize::{normalize_graph, NormalizeResult};
@@ -999,11 +1000,12 @@ pub fn compile_bundle_error(message: String) -> Rc<ErrorNode> {
 }
 
 pub fn emit_artifact(
-    typed: Rc<ResolvedGraph>,
+    emittable: Rc<EmittableGraph>,
     artifact: Rc<Artifact>,
     partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
 ) -> Rc<EmitResult> {
     {
+        let typed = emittable.graph();
         let emission_refusals = v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
@@ -1038,6 +1040,7 @@ pub fn emit_artifact(
             crate::v1_compiler_artifact::RenderTarget::Rust => {
                 crate::v1_compiler_emit_rust::emit_rust_selected(
                     typed.clone(),
+                    emittable.declarations(),
                     artifact.module_selection.clone(),
                     partition_rows,
                     artifact.output_form.clone(),
@@ -3037,9 +3040,13 @@ pub fn validate_boundaries(plan: Rc<ArtifactPlan>) -> Rc<Vec<Rc<ErrorNode>>> {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct EmittableGraph {
+    declarations: Option<Rc<EmitDeclarations>>,
     graph: Rc<ResolvedGraph>,
 }
 impl EmittableGraph {
+    pub fn declarations(&self) -> Option<Rc<EmitDeclarations>> {
+        self.declarations.clone()
+    }
     pub fn graph(&self) -> Rc<ResolvedGraph> {
         self.graph.clone()
     }
@@ -3062,6 +3069,7 @@ pub fn emittable_graph(resolved: Rc<ResolvedPipelineResult>) -> Option<Rc<Emitta
             match resolved.graph.clone() {
                 Some(typed) => Some(Rc::new(EmittableGraph {
                     graph: typed.clone(),
+                    declarations: resolved.declarations.clone(),
                 })),
                 std::option::Option::None => std::option::Option::None,
             }
@@ -3072,6 +3080,7 @@ pub fn emittable_graph(resolved: Rc<ResolvedPipelineResult>) -> Option<Rc<Emitta
 pub fn emittable_graph_from_graph(typed: Rc<ResolvedGraph>) -> Rc<EmittableGraph> {
     Rc::new(EmittableGraph {
         graph: typed.clone(),
+        declarations: std::option::Option::None,
     })
 }
 
@@ -3082,7 +3091,7 @@ pub fn emit_from_artifact_plan(
     emit_from_artifact_plan_with_partition_rows(
         emittable,
         artifact_plan,
-        generated_partition_crate_rows(),
+        crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
     )
 }
 
@@ -3092,7 +3101,6 @@ pub fn emit_from_artifact_plan_with_partition_rows(
     partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
 ) -> Rc<EmitResult> {
     {
-        let typed = emittable.graph();
         if ((artifact_plan.artifacts.clone().len() as i64) == 0) {
             return Rc::new(EmitResult {
                 files: Rc::new(vec![]),
@@ -3116,7 +3124,7 @@ pub fn emit_from_artifact_plan_with_partition_rows(
             let mut __result = Vec::new();
             for artifact in artifact_plan.artifacts.clone().iter().cloned() {
                 __result.push(emit_artifact(
-                    typed.clone(),
+                    emittable.clone(),
                     artifact.clone(),
                     partition_rows.clone(),
                 ));
@@ -3206,6 +3214,97 @@ pub fn front_end_sources(sources: Rc<Vec<Rc<SourceFile>>>) -> Rc<FrontendResult>
     ))
 }
 
+pub fn prepare_frontend_file(
+    source: Rc<SourceFile>,
+    environment: Rc<ParseEnvironment>,
+) -> Rc<FrontendPrepared> {
+    {
+        let artifact = crate::v1_compiler_tokenize::tokenize_artifact(
+            source.content.clone(),
+            source.path.clone(),
+            environment,
+        );
+        Rc::new(FrontendPrepared {
+            input: crate::v1_compiler_tokenize::module_tokens(artifact.clone()),
+            newline_index: crate::v1_std_core::newline_index_from_chars(
+                source.path.clone(),
+                artifact.source_chars.clone(),
+            ),
+        })
+    }
+}
+
+pub fn initial_frontend_accum(
+    table: Rc<InternTable>,
+    allocator: OccurrenceIdAllocator,
+) -> Rc<FrontendAccum> {
+    Rc::new(FrontendAccum {
+        parse_results: Rc::new(vec![]),
+        module_inputs: Rc::new(vec![]),
+        newline_indices: Rc::new(vec![]),
+        intern_table: table.clone(),
+        occurrence_allocator: allocator.clone(),
+    })
+}
+
+pub fn parse_prepared_file(
+    acc: Rc<FrontendAccum>,
+    file: Rc<FrontendPrepared>,
+    table: Rc<InternTable>,
+    environment: Rc<ParseEnvironment>,
+) -> Rc<FrontendAccum> {
+    {
+        let parsed = crate::v1_compiler_parse::parse_with_table_in_occurrence_scope(
+            file.input.clone(),
+            v1_rt::rc_map_insert(
+                v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
+                file.newline_index.file.clone(),
+                file.newline_index.clone(),
+            ),
+            table,
+            acc.occurrence_allocator.clone(),
+            environment,
+        );
+        {
+            let __rb_0_0 = v1_rt::rc_list_push(acc.parse_results.clone(), parsed.result.clone());
+            let __rb_1_0 = match parsed.result.module.clone() {
+                Some(parsed_module) => v1_rt::rc_list_push(
+                    acc.module_inputs.clone(),
+                    crate::v1_compiler_resolve::module_occurrence_input(
+                        parsed_module.clone(),
+                        parsed.occurrence_transport.clone(),
+                    ),
+                ),
+                std::option::Option::None => acc.module_inputs.clone(),
+            };
+            let __rb_2_0 =
+                v1_rt::rc_list_push(acc.newline_indices.clone(), file.newline_index.clone());
+            let __rb_3_0 = parsed.intern_table.clone();
+            let __rb_4_0 = parsed.occurrence_allocator.clone();
+            let mut __rb_h = acc;
+            match Rc::get_mut(&mut __rb_h) {
+                Some(__rb_r) => {
+                    __rb_r.parse_results = __rb_0_0;
+                    __rb_r.module_inputs = __rb_1_0;
+                    __rb_r.newline_indices = __rb_2_0;
+                    __rb_r.intern_table = __rb_3_0;
+                    __rb_r.occurrence_allocator = __rb_4_0;
+                }
+                None => {
+                    __rb_h = Rc::new(FrontendAccum {
+                        parse_results: __rb_0_0,
+                        module_inputs: __rb_1_0,
+                        newline_indices: __rb_2_0,
+                        intern_table: __rb_3_0,
+                        occurrence_allocator: __rb_4_0,
+                    });
+                }
+            }
+            __rb_h
+        }
+    }
+}
+
 pub fn parse_frontend_files(
     sources: Rc<Vec<Rc<SourceFile>>>,
     table: Rc<InternTable>,
@@ -3215,21 +3314,7 @@ pub fn parse_frontend_files(
         let prepared = Rc::new({
             let mut __result = Vec::new();
             for s in sources.iter().cloned() {
-                __result.push({
-                    let artifact = crate::v1_compiler_tokenize::tokenize_artifact(
-                        s.content.clone(),
-                        s.path.clone(),
-                        dag_parse_environment(),
-                    );
-                    let si = crate::v1_std_core::newline_index_from_chars(
-                        s.path.clone(),
-                        artifact.source_chars.clone(),
-                    );
-                    Rc::new(FrontendPrepared {
-                        input: crate::v1_compiler_tokenize::module_tokens(artifact.clone()),
-                        newline_index: si.clone(),
-                    })
-                });
+                __result.push(prepare_frontend_file(s.clone(), dag_parse_environment()));
             }
             __result
         });
@@ -3239,51 +3324,32 @@ pub fn parse_frontend_files(
                 crate::v1_std_core::pre_intern_tokens(p.input.tokens.clone(), t)
             },
         );
+        let initial = initial_frontend_accum(intern_table, allocator);
         prepared.iter().cloned().fold(
-            Rc::new(FrontendAccum {
-                parse_results: Rc::new(vec![]),
-                module_inputs: Rc::new(vec![]),
-                newline_indices: Rc::new(vec![]),
-                intern_table: intern_table.clone(),
-                occurrence_allocator: allocator.clone(),
-            }),
+            initial.clone(),
             |acc: Rc<FrontendAccum>, p: Rc<FrontendPrepared>| {
-                let parsed = crate::v1_compiler_parse::parse_with_table_in_occurrence_scope(
-                    p.input.clone(),
-                    v1_rt::rc_map_insert(
-                        v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
-                        p.newline_index.file.clone(),
-                        p.newline_index.clone(),
-                    ),
+                parse_prepared_file(
+                    acc.clone(),
+                    p.clone(),
                     acc.intern_table.clone(),
-                    acc.occurrence_allocator.clone(),
                     dag_parse_environment(),
-                );
-                Rc::new(FrontendAccum {
-                    parse_results: v1_rt::rc_list_push(
-                        acc.parse_results.clone(),
-                        parsed.result.clone(),
-                    ),
-                    module_inputs: match parsed.result.module.clone() {
-                        Some(parsed_module) => v1_rt::rc_list_push(
-                            acc.module_inputs.clone(),
-                            crate::v1_compiler_resolve::module_occurrence_input(
-                                parsed_module.clone(),
-                                parsed.occurrence_transport.clone(),
-                            ),
-                        ),
-                        std::option::Option::None => acc.module_inputs.clone(),
-                    },
-                    newline_indices: v1_rt::rc_list_push(
-                        acc.newline_indices.clone(),
-                        p.newline_index.clone(),
-                    ),
-                    intern_table: parsed.intern_table.clone(),
-                    occurrence_allocator: parsed.occurrence_allocator.clone(),
-                })
+                )
             },
         )
     }
+}
+
+pub fn module_inputs_transport(
+    inputs: Rc<Vec<Rc<ModuleOccurrenceInput>>>,
+) -> Rc<OccurrenceTransport> {
+    merge_occurrence_transports(Rc::new({
+        let mut __result = Vec::new();
+        for input in inputs.iter().cloned() {
+            __result
+                .push(crate::v1_compiler_resolve::module_occurrence_input_transport(input.clone()));
+        }
+        __result
+    }))
 }
 
 pub fn front_end_from_parsed(parsed: Rc<FrontendAccum>) -> Rc<FrontendResult> {
@@ -3298,15 +3364,7 @@ pub fn front_end_from_parsed(parsed: Rc<FrontendAccum>) -> Rc<FrontendResult> {
                 v1_rt::rc_map_insert(acc, si.file.clone(), si.clone())
             },
         );
-        let occurrence_transport = merge_occurrence_transports(Rc::new({
-            let mut __result = Vec::new();
-            for input in module_inputs.iter().cloned() {
-                __result.push(
-                    crate::v1_compiler_resolve::module_occurrence_input_transport(input.clone()),
-                );
-            }
-            __result
-        }));
+        let occurrence_transport = module_inputs_transport(module_inputs.clone());
         let resolution = resolve_frontend_occurrence_transport(
             module_inputs.clone(),
             source_indices,
@@ -3409,73 +3467,30 @@ pub fn parse_revision_declarations_with_environment(
     environment: Rc<ParseEnvironment>,
 ) -> Rc<ParsedRevisionDeclarations> {
     {
+        let initial = initial_frontend_accum(
+            crate::v1_std_core::empty_intern_table(),
+            crate::std_occurrence_identity::occurrence_id_allocator_initial(),
+        );
         let parsed = sources.iter().cloned().fold(
-            Rc::new(FrontendAccum {
-                parse_results: Rc::new(vec![]),
-                module_inputs: Rc::new(vec![]),
-                newline_indices: Rc::new(vec![]),
-                intern_table: crate::v1_std_core::empty_intern_table(),
-                occurrence_allocator:
-                    crate::std_occurrence_identity::occurrence_id_allocator_initial(),
-            }),
+            initial.clone(),
             |acc: Rc<FrontendAccum>, s: Rc<SourceFile>| {
-                let artifact = crate::v1_compiler_tokenize::tokenize_artifact(
-                    s.content.clone(),
-                    s.path.clone(),
-                    environment.clone(),
+                let file = prepare_frontend_file(s.clone(), environment.clone());
+                let table = crate::v1_std_core::pre_intern_tokens(
+                    file.input.tokens.clone(),
+                    acc.intern_table.clone(),
                 );
-                let p = Rc::new(FrontendPrepared {
-                    input: crate::v1_compiler_tokenize::module_tokens(artifact.clone()),
-                    newline_index: crate::v1_std_core::newline_index_from_chars(
-                        s.path.clone(),
-                        artifact.source_chars.clone(),
-                    ),
-                });
-                let parsed = crate::v1_compiler_parse::parse_with_table_in_occurrence_scope(
-                    p.input.clone(),
-                    v1_rt::rc_map_insert(
-                        v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
-                        p.newline_index.file.clone(),
-                        p.newline_index.clone(),
-                    ),
-                    crate::v1_std_core::pre_intern_tokens(
-                        p.input.tokens.clone(),
-                        acc.intern_table.clone(),
-                    ),
-                    acc.occurrence_allocator.clone(),
+                parse_prepared_file(
+                    acc.clone(),
+                    file.clone(),
+                    table.clone(),
                     environment.clone(),
-                );
-                let parsed_result = parsed.result.clone();
-                Rc::new(FrontendAccum {
-                    parse_results: v1_rt::rc_list_push(
-                        acc.parse_results.clone(),
-                        parsed_result.clone(),
-                    ),
-                    module_inputs: match parsed_result.module.clone() {
-                        Some(parsed_module) => v1_rt::rc_list_push(
-                            acc.module_inputs.clone(),
-                            crate::v1_compiler_resolve::module_occurrence_input(
-                                parsed_module.clone(),
-                                parsed.occurrence_transport.clone(),
-                            ),
-                        ),
-                        std::option::Option::None => acc.module_inputs.clone(),
-                    },
-                    newline_indices: v1_rt::rc_list_push(
-                        acc.newline_indices.clone(),
-                        p.newline_index.clone(),
-                    ),
-                    intern_table: parsed.intern_table.clone(),
-                    occurrence_allocator: parsed.occurrence_allocator.clone(),
-                })
+                )
             },
         );
-        let parse_results = parsed.parse_results.clone();
-        let module_inputs = parsed.module_inputs.clone();
         Rc::new(ParsedRevisionDeclarations {
             modules: Rc::new({
                 let mut __result = Vec::new();
-                for input in module_inputs.iter().cloned() {
+                for input in parsed.module_inputs.clone().iter().cloned() {
                     __result.push(crate::v1_compiler_resolve::module_occurrence_input_node(
                         input.clone(),
                     ));
@@ -3483,18 +3498,8 @@ pub fn parse_revision_declarations_with_environment(
                 __result
             }),
             newline_indices: parsed.newline_indices.clone(),
-            diagnostics: collect_diagnostics(parse_results),
-            occurrence_transport: merge_occurrence_transports(Rc::new({
-                let mut __result = Vec::new();
-                for input in module_inputs.iter().cloned() {
-                    __result.push(
-                        crate::v1_compiler_resolve::module_occurrence_input_transport(
-                            input.clone(),
-                        ),
-                    );
-                }
-                __result
-            })),
+            diagnostics: collect_diagnostics(parsed.parse_results.clone()),
+            occurrence_transport: module_inputs_transport(parsed.module_inputs.clone()),
         })
     }
 }
@@ -3618,6 +3623,7 @@ pub fn stage0_self_compile_refusal_message(
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ResolvedPipelineResult {
+    pub declarations: Option<Rc<EmitDeclarations>>,
     pub graph: Option<Rc<ResolvedGraph>>,
     pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
     pub provider_demands: Rc<Vec<Rc<GeneratedProviderDemand>>>,
@@ -3651,6 +3657,7 @@ pub fn compile_frontend_with_options(
         let newline_indices = frontend.newline_indices.clone();
         match frontend.graph.clone() {
             std::option::Option::None => Rc::new(ResolvedPipelineResult {
+                declarations: std::option::Option::None,
                 graph: std::option::Option::None,
                 diagnostics: frontend.diagnostics.clone(),
                 provider_demands: Rc::new(vec![]),
@@ -3705,13 +3712,19 @@ pub fn compile_frontend_with_options(
                 } else {
                     Rc::new(vec![])
                 };
+                let declarations = crate::v1_compiler_infer::build_emit_declarations(
+                    typed.modules.clone(),
+                    typed.item_registry.clone(),
+                );
                 let ambiguous_leaf_diags =
                     crate::v1_compiler_emit_rust::ambiguous_leaf_value_ref_diagnostics(
                         typed.clone(),
+                        declarations.value_refs.clone(),
                         source_indices.clone(),
                     );
                 let _ = v1_rt::trace_mark("compile.analyses.done".to_string());
                 Rc::new(ResolvedPipelineResult {
+                    declarations: Some(declarations.clone()),
                     graph: Some(typed.clone()),
                     diagnostics: v1_rt::concat(
                         v1_rt::concat(
@@ -3742,7 +3755,7 @@ pub fn emit_resolved_for_target(
         resolved,
         target,
         Rc::new(RustModuleRenderSelection::RenderEveryModule),
-        generated_partition_crate_rows(),
+        crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
         RustEmitOutputForm::StandaloneAssembly,
     )
 }
@@ -3756,7 +3769,7 @@ pub fn emit_resolved_for_target_in_output_form(
         resolved,
         target,
         Rc::new(RustModuleRenderSelection::RenderEveryModule),
-        generated_partition_crate_rows(),
+        crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
         output_form,
     )
 }

@@ -1,12 +1,17 @@
 module gunbc.planning.piece.roadmap_timeline_page
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.roadmap_work_item_projection { roadmap_work_item_projection }
+
+data roadmap_timeline_page_witness_module: NewModule = new_module(path: "test.claim.roadmap.roadmap_timeline_page_witness")
 
 data roadmap_timeline_page: Piece = Piece {
   id: pid(s: "roadmap-timeline-page"),
+  identity: minted(s: "rn_01M7NPVR90N2HGC2XA1WMQFRFK"),
+  owner: PlanningOwner,
   name: "The timeline page renders from the projection row alone",
-  produces: [creates(module_path: "test.claim.roadmap.roadmap_timeline_page_witness")],
+  produces: [creates(module_path: roadmap_timeline_page_witness_module)],
+  delivers: [],
   needs: [roadmap_work_item_projection.id],
-  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_timeline_page_witness")],
+  checks: [owed_tests(module_path: roadmap_timeline_page_witness_module)],
 }

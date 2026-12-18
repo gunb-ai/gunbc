@@ -537,17 +537,6 @@ fn compute_manifest_of_files(directory: String, paths: List<String>) -> SubjectM
   }
 }
 
-fn compute_resolve_worktree_subject(instance: HostDashboardInstance, worktree: String) -> SubjectResolution {
-  match compute_directory_manifest(instance: instance, directory: worktree) {
-    SubjectManifestRefused { detail } => SubjectResolutionRefused { detail: detail }
-    SubjectManifestRead { manifest, build_manifest, files: _, toolchain_file } => SubjectResolved {
-      subject: WorkSubject { manifest: manifest, provenance: WorktreeProvenance { path: worktree } },
-      build_subject: WorkSubject { manifest: build_manifest, provenance: WorktreeProvenance { path: worktree } },
-      toolchain_file: toolchain_file,
-    }
-  }
-}
-
 type ComputePreparedCheckout sole_constructor {
   root: String
 }

@@ -1,11 +1,16 @@
 module gunbc.planning.piece.bignat_bit_widths_typed_as_bit_width
 
-import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
+
+data bignat_bit_width_witness_module: NewModule = new_module(path: "test.claim.bignat_bit_width_witness")
 
 data bignat_bit_widths_typed_as_bit_width: Piece = Piece {
   id: pid(s: "bignat-bit-widths-typed-as-bit-width"),
+  identity: minted(s: "rn_63KX4CB2GGD5BA5C6J56NBPV5E"),
+  owner: SelfHostOwner,
   name: "std.bignat carries bit widths as BitWidth; a limb count at a width refuses",
-  produces: [changes(module_path: "std.bignat", decl_name: "bignat_to_octets"), creates(module_path: "test.claim.bignat_bit_width_witness")],
+  produces: [changes(module_path: "std.bignat", decl_name: "bignat_to_octets"), creates(module_path: bignat_bit_width_witness_module)],
+  delivers: [],
   needs: [],
-  checks: [seed_tests(module_path: "test.claim.bignat_montgomery_witness", anchor: "montgomery_form_round_trips_a_residue"), owed_tests(module_path: "test.claim.bignat_bit_width_witness")],
+  checks: [seed_tests(module_path: "test.claim.bignat_montgomery_witness", anchor: "montgomery_form_round_trips_a_residue"), owed_tests(module_path: bignat_bit_width_witness_module)],
 }

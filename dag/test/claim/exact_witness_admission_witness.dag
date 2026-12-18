@@ -217,6 +217,23 @@ test fn legacy_exempted_row_admitted_through_bounded_debt() -> Bool {
     && explicit_witness_admissions_well_formed_in(rows: [legacy_row])
 }
 
+test fn retired_direct_rust_door_identity_grants_no_exemption() -> Bool {
+  !is_transitional_admission_row(
+    entry: "dag/test/claim/long/direct_rust_door_production_group.dag",
+    function: "direct_rust_door_production_group_closing_expectation_holds"
+  )
+}
+
+test fn listed_identity_grants_exemption_and_unlisted_does_not() -> Bool {
+  is_transitional_admission_row(
+    entry: "dag/test/claim/method_arg_declared_contract_witness.dag",
+    function: "w_method_arg_infers_against_declared_contract_not_element_type_test"
+  ) && !is_transitional_admission_row(
+    entry: "dag/test/claim/method_arg_declared_contract_witness.dag",
+    function: "a_function_never_enrolled_in_the_exception_list"
+  )
+}
+
 test fn synthetic_live_cadence_is_admitted() -> Bool {
   explicit_witness_admissions_well_formed_in(
     rows: [

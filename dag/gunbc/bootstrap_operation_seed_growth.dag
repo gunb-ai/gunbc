@@ -21,8 +21,23 @@ data bootstrap_operation_seed_growth_justification: SeedGrowthJustification = Se
       decl_name: "bootstrap_invocation_receipt_path",
       field: WholeDeclaration,
     },
+    DeclarationRef {
+      module_path: "v1_compiler.cli_run",
+      decl_name: "run_bootstrap_dag_operation_from_running_binary",
+      field: WholeDeclaration,
+    },
+    DeclarationRef {
+      module_path: "v1_compiler.cli_run",
+      decl_name: "run_bootstrap_dag_operation_from",
+      field: WholeDeclaration,
+    },
+    DeclarationRef {
+      module_path: "v1_compiler.cli_run",
+      decl_name: "BootstrapSourceOrigin",
+      field: WholeDeclaration,
+    },
   ],
-  reason: "PURPOSE admission serves the v2 self-host program. Classified against the five refused v1 classes: NewLanguageBehavior -- no compiler semantics change; NewCompatibilityObligation -- no predecessor route is retained; NewEscapeHatchOrAdmissionRow -- no, the binding is closed to BootstrapSuccessorOperation and every missing fact refuses; SeedFeatureCompletion -- no; PublicSurfaceGrowth -- yes, one modeled build verb. The successor operation transitively imports v2 and cannot enter the frozen seed closure, while mirroring it would duplicate its semantics. One generic in-process launcher therefore consumes only modeled source/declaration identity, named String bindings, an internal receipt channel, and ProcessExit. The emitted dispatch derives the entry from the module with the seed's existing source-layout lookup. The launcher keeps its call signature so the base dispatch can still bootstrap a heal round.",
+  reason: "PURPOSE admission serves the v2 self-host program. Classified against the five refused v1 classes: NewLanguageBehavior -- no compiler semantics change; NewCompatibilityObligation -- no predecessor route is retained; NewEscapeHatchOrAdmissionRow -- no, the binding is closed to BootstrapSuccessorOperation and every missing fact refuses; SeedFeatureCompletion -- no; PublicSurfaceGrowth -- yes, one modeled build verb. The successor operation transitively imports v2 and cannot enter the frozen seed closure, while mirroring it would duplicate its semantics. One generic in-process launcher therefore consumes only modeled source/declaration identity, named String bindings, an internal receipt channel, and ProcessExit. The emitted dispatch derives the entry from the module with the seed's existing source-layout lookup. The launcher keeps its call signature so the base dispatch can still bootstrap a heal round; a row whose source origin is RunningBinarySources (gunbc.cli_dispatch_surface CliBootstrapSourceOrigin) is emitted against a second entry point with the same signature, run_bootstrap_dag_operation_from_running_binary, so a dispatch emitted before the origin existed still names a launcher that builds. Both delegate to run_bootstrap_dag_operation_from with the BootstrapSourceOrigin the row declared.",
   owning_dissolution_lane: "BT-5-product-bootstrap-promotion" as RoadmapNodeId,
   trigger: "Delete this declaration and justification as soon as a promoted non-v1 gunbc artifact executes the same product-build operation without the v1 interpreter on its production path: run `gunbc build gunbc` through that promoted product with the v1 interpreter unavailable and observe the same cold production, warm reuse, digest verification, executable readback, and typed refusal distinctions. BT-7 is the hard outer bound, not a retention target.",
   current_boundary: "src/v1/stage0/src/cli_run.rs run_bootstrap_dag_operation; modeled only by gunbc.cli_dispatch_surface CliInvokesBootstrapDagOperation; no import-reachable edge from src/v1 to gunbc.devboot or v2.*",
@@ -49,5 +64,5 @@ data cli_dispatch_host_boundary_seed_growth_justification: SeedGrowthJustificati
   reason: "PURPOSE admission serves the v2 self-host program by moving the complete shipped CLI grammar and realization selection onto the installed generated carrier. Generated: CLI grammar, dispatch envelope, realization selection, and collision-free executor-name construction. Hand-retained: existing host arm bodies, the RetainedCliHost trait impl that exposes them to the carrier, and one generic delegation in the already-existing main function, which also carries the bounded lifecycle instrumentation named in this justification (the main-entry instant record as main's first act and the compile receipt printing on the retained pre-exit paths — timing-only, per Lane A P0.1; and the one shared terminal exit helper end_process_without_teardown, the flush-and-_exit boundary Verdict::apply and the compile handler's exit sites share so the CLI ends without exit-time teardown, Lane Q — it selects no command, realization or build route). No command identity or build route is selected in hand Rust.",
   owning_dissolution_lane: "BT-7-cli-hollowing" as RoadmapNodeId,
   trigger: "Delete RetainedCliHost, its impl, this justification, and the main.rs divergence row when retained host bodies and the bounded lifecycle instrumentation are themselves emitted or removed, the shipped main is fully produced by the admitted generated boundary, and candidate main.rs is byte-identical to committed main.rs.",
-  current_boundary: "src/v1/stage0/src/main.rs RetainedCliHost and its CliDispatchHost impl, the main function's one generic delegation and its declared main-entry hook and pre-exit receipt prints, and the shared terminal exit helper end_process_without_teardown; generated gunbc_cli_dispatch_generated.rs is the sole grammar and realization-selection carrier",
+  current_boundary: "src/v1/stage0/src/main.rs RetainedCliHost and its CliDispatchHost impl, the main function's one generic delegation and its declared main-entry hook and pre-exit receipt prints, and the shared terminal exit helper end_process_without_teardown; generated gunbc_cli_dispatch_generated.rs is the sole grammar and realization-selection carrier, and generated gunbc_cli_dispatch_host_generated.rs carries the stage0_verb host body, which main.rs reaches through a one-line delegation (the other four host bodies are still hand-retained there)",
 }

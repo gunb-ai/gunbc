@@ -263,7 +263,6 @@ pub(crate) fn witness_cost_nanosecond_value(
         ctx,
         "nanosecond",
         &[(Some("count".to_string()), v1_interpreter::Value::Int(count))],
-        false,
     )
     .map_err(|e| format!("[witness-row-cost] REFUSED: nanosecond constructor failed: {e}"))
 }
@@ -295,7 +294,6 @@ pub(crate) fn witness_cost_eval_durations(
             (Some("cpu".to_string()), cpu),
             (Some("wall".to_string()), wall),
         ],
-        false,
     )
     .map_err(|e| format!("[witness-row-cost] REFUSED: eval duration constructor failed: {e}"))
 }
@@ -331,7 +329,7 @@ pub(crate) fn witness_cost_clock_nanos(
     basis_constructor: &str,
 ) -> Result<Option<u128>, String> {
     use v1_interpreter::Value;
-    let basis = v1_interpreter::run_in_context_with_args(ctx, basis_constructor, &[], false)
+    let basis = v1_interpreter::run_in_context_with_args(ctx, basis_constructor, &[])
         .map_err(|e| format!("[witness-row-cost] REFUSED: {basis_constructor} failed: {e}"))?;
     let measured = v1_interpreter::run_in_context_with_args(
         ctx,
@@ -340,7 +338,6 @@ pub(crate) fn witness_cost_clock_nanos(
             (Some("durations".to_string()), durations.clone()),
             (Some("basis".to_string()), basis),
         ],
-        false,
     )
     .map_err(|e| {
         format!(
@@ -382,7 +379,6 @@ pub(crate) fn witness_cost_nanosecond_count(
         ctx,
         "nanosecond_count",
         &[(Some("n".to_string()), value)],
-        false,
     ) {
         Ok(v1_interpreter::Value::Int(n)) if n >= 0 => Ok(n as u128),
         Ok(other) => Err(format!(

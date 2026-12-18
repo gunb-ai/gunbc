@@ -1,7 +1,7 @@
 module gunbc.fleet.fleet_host_key_enrollment
 
 import std.types { String, Bool, List, NonEmptyStr }
-import gunbc.hostname_allocation { fleet_machine_srv1, fleet_machine_srv2, fleet_machine_srv3, fleet_machine_srv4, fleet_machine_ken, fleet_machine_butch, fleet_machine_dan }
+import gunbc.hostname_allocation { fleet_machine_srv1, fleet_machine_srv2, fleet_machine_srv3, fleet_machine_srv4, fleet_machine_ken, fleet_machine_butch, fleet_machine_dan, fleet_machine_sam, fleet_machine_bobo, fleet_machine_john_tok }
 import gunbc.fleet.fleet_tailnet { fleet_tailnet_name }
 import gunbc.host.host_name_resolution { fleet_lan_name }
 import gunbc.auth.fleet_convergence_federation { fleet_convergence_principal_set, fleet_convergence_provider_resource }
@@ -28,7 +28,7 @@ import product.host_identity { HostIdentity, host_identity_eq }
 import extdeps.network.mac { Eui48Address }
 import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for, fleet_reach_probe_targets }
 import gunbc.fleet.fleet_intent_network { host_lan_address }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_e2d4b7, operator_host_6ce85c }
+import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_e2d4b7, operator_host_6ce85c, operator_host_33d28b, operator_host_srv15, operator_host_c7692b }
 import extdeps.network.endpoint { SocketAddress, socket_address, host_by_name, host_by_ipv4, render_network_host, parse_network_host, NetworkHostParsed, NetworkHostRefused }
 import extdeps.network.ipv4 { ipv4_address }
 import extdeps.ssh.known_hosts { known_hosts_host_field, openssh_standard_port }
@@ -131,6 +131,30 @@ data fleet_host_key_enrollments: List<KnownHostKeyRow> = list_append(
     public_key_base64: srv14_first_contact_key.public_key_base64,
     sha256_fingerprint: srv14_first_contact_key.sha256_fingerprint,
     provenance: ScannedFirstContact { scanned_from: "fleet_host_key_scan run 44955108058 (mode fleet_host_key_scan, executor srv1, --ref main, 2026-11-21): ssh-keyscan -t ed25519 of butch.tailecbe08.ts.net returned outcome=observed; the scanned key and fingerprint are byte-equal to srv14_first_contact_key (host keys are transport-independent; re-verified by the operator at the 192.168.1.238 lease 2026-11-17T22:36Z, msg_0ac59f6c); the tag:ci grant the scan reached port 22 through is the operator's 2026-11-21 Machines-list read ('butch is now tagged tag:ci and shows that tag in the Machines list; ... it's still online'); no cited reservation, procurement, or external key authority exists" as NonEmptyStr },
+  },
+  KnownHostKeyRow {
+    host: operator_host_33d28b,
+    address: fleet_name_at_ssh_port(labels: fleet_tailnet_name(machine: fleet_machine_sam)),
+    key_type: "ssh-ed25519",
+    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIN8d+kaBiQC5WQaIZJjhBftdAvk4Fur7sPADD6mlN/uq",
+    sha256_fingerprint: "SHA256:Fnfof+Jzeho5GmsdBslj5PqEDE75cuSRqaD/sOR2Qd4",
+    provenance: IndependentlyAnchored { authority: "2026-12-16 sam (host-33d28b, board serial BR80S6102300017) first boot after its PXE autoinstall: cloud-init printed this ed25519 key and its fingerprint SHA256:Fnfof+Jzeho5GmsdBslj5PqEDE75cuSRqaD/sOR2Qd4 on the serial console, read through the BMC host console at 13:09Z, a channel independent of the network path the key is presented on; an ssh-keyscan of the installed system matched it byte-for-byte; the operator approved (2026-12-16, relayed) one read-only probe pinned to this key alone, which connected to sam.tailecbe08.ts.net with StrictHostKeyChecking=yes and HostKeyAlias=sam and was answered by hostname sam, tailnet DNSName sam.tailecbe08.ts.net, tag:ci; sam's tailnet host key equals its LAN host key. The install was rendered by hand from the model's seed renderers, not by the modeled install route, so this is not a ProvisionedInstall pin" as NonEmptyStr },
+  },
+  KnownHostKeyRow {
+    host: operator_host_srv15,
+    address: fleet_name_at_ssh_port(labels: fleet_tailnet_name(machine: fleet_machine_bobo)),
+    key_type: "ssh-ed25519",
+    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAINrYlt8Dik52mfyTKY3zGDs00W8T5nOvj5PxSuondVVD",
+    sha256_fingerprint: "SHA256:oej9SKH+v2AsEoWdEykkO54rEXMgLAd64APX7orPfkA",
+    provenance: IndependentlyAnchored { authority: "2026-12-16 bobo (srv15, board serial BR80S6102300049 read in-band) first boot after its PXE autoinstall (install #2 14:45-15:02Z, first disk boot 15:05Z): cloud-init printed this ed25519 key and its fingerprint SHA256:oej9SKH+v2AsEoWdEykkO54rEXMgLAd64APX7orPfkA on the serial console, read through the BMC host console, a channel independent of the network path the key is presented on; an ssh-keyscan of the installed system at its LAN lease 192.168.0.53, found by sweeping the /24 for that printed key, matched it; after the hand tailnet join (bobo.tailecbe08.ts.net, tag:ci) its tailnet host key equals its LAN host key; one read-only probe of 2026-12-16 at the tailnet name under StrictHostKeyChecking=yes with a known_hosts holding only this key connected and read bobo; the operator ruled (2026-12-16, relayed) that the console-verified keys of sam and bobo are approved. The install was rendered by hand from the model's seed renderers, not by the modeled install route, so this is not a ProvisionedInstall pin" as NonEmptyStr },
+  },
+  KnownHostKeyRow {
+    host: operator_host_c7692b,
+    address: fleet_name_at_ssh_port(labels: fleet_tailnet_name(machine: fleet_machine_john_tok)),
+    key_type: "ssh-ed25519",
+    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAICox3qN8DcKsecNwrbOEbfSdGMoSmrCDAA728uWOyICc",
+    sha256_fingerprint: "SHA256:D8PC2/7sV9Ws3jQ0cZmUI6k0fttksJfvXu1cXCROQa0",
+    provenance: IndependentlyAnchored { authority: "2026-12-17 john-tok (host-c7692b) first boot after its PXE autoinstall from srv4: the install session read this ed25519 key from cloud-init's print on the serial console through the BMC host console, a channel independent of the network path the key is presented on, and found the same key presented over the LAN (192.168.0.57) and the tailnet (john-tok.tailecbe08.ts.net, tag:ci), relayed by the coordinating session 2026-12-17; one read-only probe of 2026-12-17T10:58:57Z at the tailnet name, under StrictHostKeyChecking=yes and HostKeyAlias=john-tok with a known_hosts holding only this key, connected and was answered by hostname john-tok, tailnet DNSName john-tok.tailecbe08.ts.net, tag:ci. The fingerprint is ssh-keygen -l of the relayed key. This is not a ProvisionedInstall pin: no install receipt of the modeled install route is cited" as NonEmptyStr },
   },
   ],
   right: lan_endpoint_host_key_rows(),
