@@ -3,7 +3,7 @@ module v2.test.claim.compiler.infer_fold_member_instance
 import v2.compiler.resolve { ResolvedTree }
 import v2.compiler.infer { infer }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.test.claim.body_let_annotation { bla_assemble_with_peers, bla_q_artifact, bla_r_artifact, bla_source }
+import v2.test.claim.body_let_annotation { bla_assemble_with_peers, bla_q_artifact, bla_r_artifact, bla_s_artifact, bla_source }
 import v2.compiler.source_authority { DagSourceReadWitness }
 import std.types { List }
 import v2.std.diagnostic { Accepted, CorrectionNotModeled, Diagnostic, Outcome, Rejected, Unavailable, Some, diagnostics_has_reason, diagnostics_fatal_reason, diagnostics_singleton, node_locus }
@@ -15,10 +15,15 @@ import v2.std.node { Atom, Authored, Edge, Node, Positional, StructuralLabel, Sy
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
+// MIRROR of the std.algebra declaration shapes for sealed fixture assembly only;
+// the single authority remains dag/std/algebra.dag and fold_lowering's collection_roster_rows.
+data fmi_algebra_stub: String = "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\ndata fold_roster_signature: Int = 0\n\ndata map_roster_signature: Int = 0\n\ndata all_roster_signature: Int = 0\n\ndata filter_roster_signature: Int = 0\n\ndata any_roster_signature: Int = 0\n\ndata concat_roster_signature: Int = 0\n\ndata count_roster_signature: Int = 0\n\ndata collection_concat_shape: Int = 0\n\nfn fold<T, A>(xs: FreeMonoid<T>, init: A, f: fn(A, T) -> A) -> A { init }\n\nfn map<T, U>(xs: FreeMonoid<T>, f: fn(T) -> U) -> FreeMonoid<U> { Empty }\n\nfn all<T>(xs: FreeMonoid<T>, f: fn(T) -> Bool) -> Bool { true }\n\nfn any<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> Bool { false }\n\nfn filter<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> FreeMonoid<T> { xs }\n\nfn concat<T>(left: FreeMonoid<T>, right: FreeMonoid<T>) -> FreeMonoid<T> { left }\n\nfn count<T>(xs: FreeMonoid<T>) -> Int { 0 }\n"
+
 fn fmi_list_peers() -> List<DagSourceReadWitness> {
   [
     bla_source(src: "module v2.std.collection\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = std.algebra.FreeMonoid<T>\n", artifact: bla_q_artifact, cu: ^body_let_annotation_q_cu),
-    bla_source(src: "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn concat() -> Int { 0 }\n\nfn count() -> Int { 0 }\n\nfn fold() -> Int { 0 }\n\nfn map() -> Int { 0 }\n", artifact: bla_r_artifact, cu: ^body_let_annotation_r_cu)
+    bla_source(src: fmi_algebra_stub, artifact: bla_r_artifact, cu: ^body_let_annotation_r_cu),
+    bla_source(src: "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = std.algebra.FreeMonoid<T>\n", artifact: bla_s_artifact, cu: ^body_let_annotation_s_cu)
   ]
 }
 
