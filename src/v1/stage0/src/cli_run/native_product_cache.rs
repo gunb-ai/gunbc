@@ -964,20 +964,36 @@ mod tests {
     #[test]
     fn an_account_home_config_moves_the_axis_with_both_environment_vars_absent() {
         let account = scratch("account-home");
+        let empty_account = scratch("account-home-empty");
         let probe_root = scratch("account-home-probe");
+        // COMPOSED CONTROL (review P2-c): the injected observation goes through the PRODUCTION
+        // resolution (`account_home_fallback`) and then the digest path, so the control measures
+        // resolve+fold together, not a pre-resolved directory handed to the fold.
+        let resolve = |home: &std::path::Path| {
+            crate::cli_run::emitted_closure_compile_host::account_home_fallback(
+                None,
+                None,
+                &probe_root,
+                &crate::cli_run::emitted_closure_compile_host::AccountHome::Observed(
+                    home.to_path_buf(),
+                ),
+            )
+            .expect("the observed account home resolves")
+        };
         let before = crate::cli_run::emitted_closure_compile_host::probe_build_configuration_for_key_with_roots(
             &probe_root,
-            None,
+            resolve(&empty_account).as_deref(),
         )
-        .expect("baseline axis with no home at all");
+        .expect("baseline axis with an account home carrying no config");
+        std::fs::create_dir_all(account.join(".cargo")).unwrap();
         std::fs::write(
-            account.join("config.toml"),
+            account.join(".cargo/config.toml"),
             "[profile.release]\nopt-level = 3\n",
         )
         .unwrap();
         let after = crate::cli_run::emitted_closure_compile_host::probe_build_configuration_for_key_with_roots(
             &probe_root,
-            Some(&account),
+            resolve(&account).as_deref(),
         )
         .expect("axis with the account home as cargo's home");
         assert_ne!(
@@ -985,6 +1001,7 @@ mod tests {
             "an account-home config must move the axis when CARGO_HOME and HOME are both absent"
         );
         let _ = std::fs::remove_dir_all(&account);
+        let _ = std::fs::remove_dir_all(&empty_account);
         let _ = std::fs::remove_dir_all(&probe_root);
     }
 
@@ -1091,6 +1108,30 @@ mod tests {
         assert!(
             axis.contains("2.2.0-inbuild"),
             "the cargo identity must be observed in the build directory's context: {axis}"
+        );
+    }
+
+    // ROUND-4 CONTROL (review P1-1, fail-closed): a discovered config carrying a top-level
+    // `include` key makes cargo merge a file this lane does not read; the shapes we model are
+    // covered, this one refuses before minting with its own typed cause.
+    #[test]
+    fn a_discovered_config_with_a_top_level_include_refuses_the_key() {
+        let workspace = write_subject_tree(
+            "p31-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let build = build_at("p31-build");
+        std::fs::create_dir_all(build.join(".cargo")).unwrap();
+        std::fs::write(
+            build.join(".cargo/config.toml"),
+            "include = \"profile.toml\"\n[profile.release]\nopt-level = 1\n",
+        )
+        .unwrap();
+        let cause = derive_key(&[], "dag/e", &workspace, &build)
+            .expect_err("an included file the lane cannot read must refuse the key");
+        assert!(
+            cause.contains("CargoConfigIncludeUnsupported"),
+            "the refusal must name the classification: {cause}"
         );
     }
 

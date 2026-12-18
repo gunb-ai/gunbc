@@ -1160,6 +1160,25 @@ pub(crate) fn probe_cargo_command_bound(
         .env(RUSTC_WRAPPER_ENV, "")
         .env(RUSTC_WORKSPACE_WRAPPER_ENV, "")
         .current_dir(crate_dir);
+    // AMBIENT CARGO CONFIG OVERRIDERS DO NOT ENTER THIS BUILD: cargo reads every `CARGO_*`
+    // variable as a config override (`CARGO_PROFILE_RELEASE_OPT_LEVEL` is
+    // `profile.release.opt-level`), so an inherited one would move the product bytes without
+    // moving the key. The spawn strips the whole `CARGO_` namespace except the variables this
+    // lane itself binds or folds: `CARGO_HOME` (its config the digest folds), `CARGO_TARGET_DIR`
+    // and `CARGO_ENCODED_RUSTFLAGS` (both set explicitly above). The completeness claim of the
+    // build-configuration axis is bounded by this removal: the probe build never sees an
+    // ambient `CARGO_*` override, so none needs an axis.
+    for (key, _) in std::env::vars_os() {
+        let name = key.to_string_lossy().into_owned();
+        if name.starts_with("CARGO_")
+            && !matches!(
+                name.as_str(),
+                "CARGO_HOME" | "CARGO_TARGET_DIR" | "CARGO_ENCODED_RUSTFLAGS"
+            )
+        {
+            command.env_remove(name);
+        }
+    }
     (
         command,
         ProbeCargoInvocation {
@@ -3092,7 +3111,10 @@ fn discovered_cargo_config_digest(
     cargo_home_override: Option<&Path>,
 ) -> Result<String, String> {
     let cargo_home: Option<PathBuf> = match cargo_home_override {
-        Some(home) => Some(home.to_path_buf()),
+        Some(home) => {
+            reject_unnormalized_cargo_home(home, "CARGO_HOME")?;
+            Some(home.to_path_buf())
+        }
         None => account_home_fallback(
             std::env::var_os("CARGO_HOME").as_deref(),
             std::env::var_os("HOME").as_deref(),
@@ -3101,6 +3123,28 @@ fn discovered_cargo_config_digest(
         )?,
     };
     discovered_cargo_config_digest_at(probe_root, cargo_home.as_deref())
+}
+
+/// Cargo lexically normalizes an absolute `CARGO_HOME` (`cargo-util` `paths::normalize_path` at
+/// cargo 3acc79c0c), so `…/missing/../home` names `…/home` to the build's cargo while a plain
+/// fold would name the unnormalized path. This lane refuses rather than reimplement that walk:
+/// a `.` or `..` component means the home the digest folds may not be the home cargo reads, and
+/// the key may not be minted over that disagreement.
+fn reject_unnormalized_cargo_home(home: &Path, kind: &str) -> Result<(), String> {
+    if home.components().any(|c| {
+        matches!(
+            c,
+            std::path::Component::CurDir | std::path::Component::ParentDir
+        )
+    }) {
+        return Err(format!(
+            "CargoHomePathUnnormalized: {kind} {} carries a . or .. component; cargo normalizes \
+             that path lexically and this lane will not mint a key over a home it has not \
+             normalized",
+            home.display()
+        ));
+    }
+    Ok(())
 }
 
 /// The same digest over an ALREADY-RESOLVED cargo home (`None` admits no home config at all),
@@ -3184,6 +3228,7 @@ pub(crate) fn account_home_fallback(
     // `CARGO_HOME` names the home directory itself; `HOME` needs its `.cargo` child.
     if let Some(value) = cargo_home.filter(|h| !h.is_empty()) {
         let home_dir = PathBuf::from(value);
+        reject_unnormalized_cargo_home(&home_dir, "CARGO_HOME")?;
         return Ok(Some(if home_dir.is_relative() {
             build_location.join(home_dir)
         } else {
@@ -3227,8 +3272,27 @@ pub(crate) enum AccountHome {
 
 /// THE EFFECTIVE ACCOUNT'S HOME, via the passwd database -- the `getpwuid_r` route cargo and
 /// std fall back to when `HOME` is absent or empty, including the `ERANGE` grow-and-retry loop.
+/// Cargo's fallback keys on the REAL uid, so this observes the uid's entry; a process whose
+/// euid differs from its uid answers for a different account than cargo would, which is
+/// ignorance about cargo's home and refuses the key rather than minting over it.
 pub(crate) fn effective_account_home() -> AccountHome {
-    let uid = unsafe { libc::geteuid() };
+    // SAFETY: getuid and geteuid take no arguments, cannot fail and touch no memory.
+    account_home_observation(unsafe { libc::getuid() }, unsafe { libc::geteuid() })
+}
+
+/// The observation split so the uid/euid agreement rule is testable without changing the
+/// process's ids: disagreement returns `Unobservable` before any passwd lookup, and only an
+/// agreeing pair consults the database for `uid`.
+pub(crate) fn account_home_observation(uid: u32, euid: u32) -> AccountHome {
+    if uid != euid {
+        return AccountHome::Unobservable {
+            errno: 0,
+            detail: format!(
+                "euid {euid} differs from uid {uid}; cargo's home resolution answers for the \
+                 uid's passwd entry while an effective-uid observation would answer for {euid}"
+            ),
+        };
+    }
     // SAFETY: `getpwuid_r` writes only into the caller-provided buffer and result pointer and
     // is reentrant; the CStr read is from the filled `passwd` entry the call set.
     unsafe {
@@ -3257,7 +3321,7 @@ pub(crate) fn effective_account_home() -> AccountHome {
             if rc != 0 {
                 return AccountHome::Unobservable {
                     errno: rc,
-                    detail: format!("getpwuid_r(euid {uid}) failed"),
+                    detail: format!("getpwuid_r(uid {uid}) failed"),
                 };
             }
             if result.is_null() {
@@ -3267,7 +3331,7 @@ pub(crate) fn effective_account_home() -> AccountHome {
                 Ok(dir) if !dir.is_empty() => AccountHome::Observed(PathBuf::from(dir)),
                 _ => AccountHome::Unobservable {
                     errno: 0,
-                    detail: format!("passwd entry for euid {uid} names an unusable home"),
+                    detail: format!("passwd entry for uid {uid} names an unusable home"),
                 },
             };
         }
@@ -3287,10 +3351,52 @@ fn read_discovered_cargo_config(path: &Path, kind: &str) -> Result<Option<String
             kind,
             path.display()
         )),
-        Ok(_) => std::fs::read_to_string(path)
-            .map(Some)
-            .map_err(|e| format!("CargoConfigUnreadable: {} at {}: {e}", kind, path.display())),
+        Ok(_) => match std::fs::read_to_string(path) {
+            Err(e) => Err(format!(
+                "CargoConfigUnreadable: {} at {}: {e}",
+                kind,
+                path.display()
+            )),
+            Ok(body) => {
+                if cargo_config_names_top_level_include(&body) {
+                    return Err(format!(
+                        "CargoConfigIncludeUnsupported: {kind} at {} carries a top-level \
+                         include key; cargo merges the included file into this config and \
+                         this lane does not read it, so the key may not be minted over it",
+                        path.display()
+                    ));
+                }
+                Ok(Some(body))
+            }
+        },
     }
+}
+
+/// TOML carries `include` only at the top level, so a key before the first table header means
+/// cargo extends this config with a file whose bytes the digest never sees; the whole config is
+/// then not admitted. Conservative by design: the shapes we model are covered, anything else
+/// refuses before minting.
+fn cargo_config_names_top_level_include(body: &str) -> bool {
+    let mut in_table = false;
+    for raw in body.lines() {
+        let line = raw.split('#').next().unwrap_or(raw).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') {
+            in_table = true;
+            continue;
+        }
+        if in_table {
+            continue;
+        }
+        if let Some((key, _)) = line.split_once('=') {
+            if key.trim() == "include" {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 pub(crate) fn probe_toolchain_identity_at(build_location: &Path) -> Result<String, String> {
@@ -3684,18 +3790,29 @@ mod tests {
         assert!(cargo_verdict_summary(&fetch).starts_with("DependencyFetchFailed class=Infra"));
     }
 
-    // The native product key's build-configuration axis reads the SAME flags and rustflags the build
-    // command is made from: every flag the spawn runs appears in the axis, so changing the argv
-    // changes the key and a hit cannot serve a build made under other flags.
+    // The native product key's build-configuration axis reads the SAME flags and rustflags the
+    // build command is made from: every flag the spawn runs appears in the axis, so changing the
+    // argv changes the key and a hit cannot serve a build made under other flags. The probe root
+    // is a PRIVATE EXISTING directory: the axis canonicalizes it (cargo discovers config from
+    // the build directory's physical ancestors), so it must be a location that exists.
     #[test]
     fn the_native_product_key_names_exactly_the_flags_the_build_runs() {
+        let probe_root = std::env::temp_dir().join(format!(
+            "probe_flags_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&probe_root).expect("private probe root");
         let (_, invocation) = probe_cargo_command_bound(
-            Path::new("/tmp/probe-crate"),
-            Path::new("/tmp/t"),
+            &probe_root,
+            &probe_root.join("t"),
             Path::new("/toolchain/bin/rustc"),
             "rustc",
         );
-        let axis = probe_build_configuration_for_key(Path::new("/tmp/probe-crate"))
+        let axis = probe_build_configuration_for_key(&probe_root)
             .expect("probe the build-configuration axis");
         let flags: Vec<String> = invocation
             .argv
@@ -3708,6 +3825,95 @@ mod tests {
         assert!(axis.starts_with(&flags.join(" ")));
         assert!(axis.contains(&invocation.rustflags));
         assert!(axis.contains(WARNING_DENIAL_ENCODED_RUSTFLAGS));
+        let _ = std::fs::remove_dir_all(&probe_root);
+    }
+
+    // ROUND-3 CONTROL (review P2 scope): cargo reads every CARGO_* variable as a config
+    // override, so an inherited one would move the product bytes without moving the key. The
+    // bound spawn removes the whole namespace except the variables the lane itself binds or
+    // folds; the fetch copies the spawn's environment, so it carries the same removals.
+    #[test]
+    fn the_probe_spawn_carries_no_ambient_cargo_config_overrides() {
+        std::env::set_var("CARGO_PROFILE_RELEASE_OPT_LEVEL", "0");
+        std::env::set_var("CARGO_BUILD_RUSTFLAGS", "--cfg smuggled");
+        let (command, _) = probe_cargo_command_bound(
+            Path::new("/tmp/probe-crate"),
+            Path::new("/tmp/t"),
+            Path::new("/toolchain/bin/rustc"),
+            "rustc",
+        );
+        let mut removals: Vec<String> = Vec::new();
+        let mut sets: Vec<String> = Vec::new();
+        for (key, value) in command.get_envs() {
+            let name = key.to_string_lossy().into_owned();
+            if value.is_none() {
+                removals.push(name);
+            } else {
+                sets.push(name);
+            }
+        }
+        assert!(
+            removals
+                .iter()
+                .any(|k| k == "CARGO_PROFILE_RELEASE_OPT_LEVEL"),
+            "an ambient config override must be removed, not inherited: {removals:?}"
+        );
+        assert!(
+            removals.iter().any(|k| k == "CARGO_BUILD_RUSTFLAGS"),
+            "an ambient rustflags override must be removed: {removals:?}"
+        );
+        assert!(
+            !removals.iter().any(|k| k == "CARGO_HOME"),
+            "the home whose config the digest folds stays bound: {removals:?}"
+        );
+        assert!(
+            sets.iter().any(|k| k == "CARGO_TARGET_DIR")
+                && sets.iter().any(|k| k == CARGO_ENCODED_RUSTFLAGS_ENV),
+            "the lane's own bindings are set, not merely kept: {sets:?}"
+        );
+    }
+
+    fn build_probe_scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "gunbc-ehc-scratch-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("create probe scratch");
+        dir
+    }
+
+    // ROUND-3 CONTROL (review P1-2, fail-closed): cargo normalizes CARGO_HOME lexically; a
+    // `..` component means the home cargo reads is not the path the digest would fold, so the
+    // key refuses with a typed cause instead of minting over that disagreement.
+    #[test]
+    fn a_cargo_home_with_parent_components_refuses_the_key() {
+        let probe_root = build_probe_scratch("p32-cargohome");
+        let cause = probe_build_configuration_for_key_with(
+            &probe_root,
+            Some(Path::new("/base/missing/../home")),
+        )
+        .expect_err("a CARGO_HOME with a .. component must refuse the key");
+        assert!(
+            cause.contains("CargoHomePathUnnormalized"),
+            "the refusal must name the classification: {cause}"
+        );
+    }
+
+    // ROUND-3 CONTROL (review P1-2, uid agreement): cargo's home fallback keys on the real uid;
+    // a process whose euid differs answers for a different account, which is ignorance.
+    #[test]
+    fn the_account_home_observation_refuses_a_diverging_euid() {
+        match account_home_observation(1000, 1001) {
+            AccountHome::Unobservable { detail, .. } => assert!(
+                detail.contains("differs from uid"),
+                "the refusal must name the divergence: {detail}"
+            ),
+            other => panic!("a diverging euid must refuse as ignorance, got {other:?}"),
+        }
     }
 
     // `probe_cargo_build_flags` is a declared mirror of `gunbc.repo.repo_self_emitted_build`
