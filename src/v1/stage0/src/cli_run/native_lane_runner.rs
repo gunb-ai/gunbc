@@ -7192,11 +7192,11 @@ mod native_served_restore_tests {
         let store = temp_store("install-fail");
         let root = store.join("native-products");
         std::fs::create_dir_all(&root).expect("create store root");
-        let key = super::super::super::native_product_cache::ProductKey {
+        let key = super::super::native_product_cache::ProductKey {
             digest: "installfailure".to_string(),
             axes: vec![],
         };
-        let manifest = super::super::super::native_product_cache::Manifest {
+        let manifest = super::super::native_product_cache::Manifest {
             key: key.digest.clone(),
             binary_sha256: "0".repeat(64),
             closure_identity: "install-fail-closure".to_string(),
@@ -7251,11 +7251,11 @@ mod native_served_restore_tests {
         let store = temp_store("install-ok");
         let root = store.join("native-products");
         std::fs::create_dir_all(&root).expect("create store root");
-        let key = super::super::super::native_product_cache::ProductKey {
+        let key = super::super::native_product_cache::ProductKey {
             digest: "admittedinstall".to_string(),
             axes: vec![],
         };
-        let manifest = super::super::super::native_product_cache::Manifest {
+        let manifest = super::super::native_product_cache::Manifest {
             key: key.digest.clone(),
             binary_sha256: "0".repeat(64),
             closure_identity: "install-ok-closure".to_string(),
