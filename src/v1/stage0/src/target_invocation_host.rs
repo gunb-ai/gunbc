@@ -2599,11 +2599,30 @@ fn interpreted_serve_reader_frame_exit(
 ) -> i64 {
     let (hits, misses, overflow) = crate::v1_interpreter::eval_call_memo_counters(ctx);
     let entries_reached = crate::v1_interpreter::eval_call_memo_entries(ctx) as i64;
+    // EVERY STORE THAT CAN OUTLIVE A FRAME, READ AT THE BOUNDARY. Three providers keep values alive
+    // past the call that produced them, and only the first is drained by this frame: the eval-frame
+    // memo, the allocation-keyed memo -- which carries its own byte accounting and refuses at its
+    // budget -- and the thread-local cross-claim tier. A frame that grows while the eval-frame memo
+    // reads zero is naming one of the other two, and this row says which, so the attribution comes
+    // from the instrument's own counters instead of a sampler guessing from outside the process.
+    let (
+        ak_entries,
+        _ak_hits,
+        _ak_misses,
+        _ak_stale_refusals,
+        ak_stores,
+        _ak_entry_cap_refusals,
+        ak_byte_budget_refusals,
+        _ak_non_portable_stores,
+        ak_bytes,
+    ) = ctx.allocation_keyed_memo_counts();
+    let (cross_claim_stores, cross_claim_overflow) =
+        crate::v1_interpreter::cross_claim_pure_memo_counts();
     crate::v1_interpreter::eval_call_memo_frame_exit(ctx);
     let retained = crate::v1_interpreter::eval_call_memo_entries(ctx) as i64;
     let peak_rss_kib = interpreted_serve_status_kib(std::process::id(), "VmHWM").unwrap_or(0);
     eprintln!(
-        "interp_memo frame={frame} hits={hits} misses={misses} overflow={overflow} interp_memo_entries_reached={entries_reached} interp_memo_retained={retained} peak_rss_kib={peak_rss_kib} corpus_kib={}",
+        "interp_memo frame={frame} hits={hits} misses={misses} overflow={overflow} interp_memo_entries_reached={entries_reached} interp_memo_retained={retained} peak_rss_kib={peak_rss_kib} corpus_kib={} ak_memo_entries={ak_entries} ak_memo_bytes={ak_bytes} ak_memo_stores={ak_stores} ak_refused_byte_budget={ak_byte_budget_refusals} cross_claim_stores={cross_claim_stores} cross_claim_overflow={cross_claim_overflow}",
         corpus.kib
     );
     retained
