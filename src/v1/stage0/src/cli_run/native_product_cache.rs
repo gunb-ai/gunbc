@@ -404,18 +404,23 @@ pub(super) fn restore_from_shared_store(
 /// The structured counter: ONE JSON line per entry preparation, appended to `receipt.jsonl` in the
 /// job-private root's parent-of-store (the root itself), carrying the final outcome and, for a miss,
 /// the cause. It is the record a later reader counts; the eprintln beside it is only the live log.
+/// `seed_sha256` rides on a HIT as builder PROVENANCE (the recorded identity of the binary that
+/// built the product, per the serve contract); the reader is the hit-rate audit that reads
+/// `receipt.jsonl`, and it never gates admission. Other outcomes carry no seed.
 pub(super) fn record_outcome(
     store: &Path,
     entry: &str,
     key: &ProductKey,
     outcome: &str,
     cause: Option<&str>,
+    seed_sha256: Option<&str>,
 ) {
     let line = serde_json::json!({
         "entry": entry,
         "key": key.digest,
         "outcome": outcome,
         "cause": cause,
+        "seed_sha256": seed_sha256,
     })
     .to_string();
     eprintln!("v2-native-route: native product RECEIPT {line}");
@@ -494,27 +499,20 @@ pub(super) fn commit(
 }
 
 /// What a serving run must observe before it admits a stored product: this host's rustc must be the
-/// identity the manifest records, and this run's seed bytes must be the seed the manifest records as
-/// the builder. A mismatch is a refusal naming the axis; a product is never served under an identity
-/// the serving run cannot verify.
+/// identity the manifest records. A mismatch is a refusal naming the axis; a product is never served
+/// under an identity the serving run cannot verify. The builder seed is NOT an admission axis
+/// (gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01): the key axes bind
+/// compatibility, and the recorded seed rides on the hit receipt as provenance.
 pub(super) fn serve_identity_verification(
     manifest: &Manifest,
     local_compiler: &str,
     local_rustc_identity: &str,
-    observed_seed_sha256: &str,
 ) -> Result<(), String> {
     if local_rustc_identity != manifest.rustc_identity {
         return Err(format!(
             "cause=NativeProductToolchainDiffers — this host's compiler {local_compiler} is \
              `{local_rustc_identity}`, the product was built by `{}`",
             manifest.rustc_identity
-        ));
-    }
-    if observed_seed_sha256 != manifest.seed_sha256 {
-        return Err(format!(
-            "cause=NativeProductSeedDiffers — this seed is `{observed_seed_sha256}`, the product \
-             built by `{}`",
-            manifest.seed_sha256
         ));
     }
     Ok(())
@@ -559,27 +557,27 @@ mod tests {
     fn the_serve_verification_refuses_a_differing_rustc_identity() {
         let key = key("sv-rustc");
         let manifest = manifest_for(&key, b"bin");
-        super::serve_identity_verification(&manifest, "rustc", "rustc 1", "seed-one")
+        super::serve_identity_verification(&manifest, "rustc", "rustc 1")
             .unwrap_or_else(|cause| panic!("the recorded identity must be admitted: {cause}"));
-        let mismatch =
-            super::serve_identity_verification(&manifest, "rustc", "rustc 9", "seed-one")
-                .expect_err("a differing rustc identity must be refused");
-        assert!(
-            mismatch.contains("NativeProductToolchainDiffers"),
-            "{mismatch}"
+        let mismatch = super::serve_identity_verification(&manifest, "rustc", "rustc 9")
+            .expect_err("a differing rustc identity must be refused");
+        assert_eq!(
+            mismatch,
+            "cause=NativeProductToolchainDiffers — this host's compiler rustc is `rustc 9`, the \
+             product was built by `rustc 1`",
+            "the byte-identical rustc refusal text is the contract the restore path prints"
         );
     }
 
     #[test]
-    fn the_serve_verification_refuses_a_seed_that_does_not_match_the_manifest() {
+    fn the_serve_verification_treats_the_seed_as_provenance() {
         let key = key("sv-seed");
         let manifest = manifest_for(&key, b"bin");
-        super::serve_identity_verification(&manifest, "rustc", "rustc 1", "seed-one")
-            .unwrap_or_else(|cause| panic!("the recorded seed must be admitted: {cause}"));
-        let mismatch =
-            super::serve_identity_verification(&manifest, "rustc", "rustc 1", "seed-two")
-                .expect_err("a product served to a seed other than its builder must be refused");
-        assert!(mismatch.contains("NativeProductSeedDiffers"), "{mismatch}");
+        // The recorded seed never gates admission: the key axes bind compatibility, and the
+        // seed rides on the hit receipt as builder provenance. A product whose recorded seed
+        // differs from any other builder image's bytes must still be admitted.
+        super::serve_identity_verification(&manifest, "rustc", "rustc 1")
+            .unwrap_or_else(|cause| panic!("a serve with recorded seed provenance: {cause}"));
     }
 
     #[test]
@@ -1062,7 +1060,7 @@ mod tests {
             panic!("expected a miss")
         };
         assert_eq!(cause, "auth");
-        record_outcome(&store, "e", &k, "miss", Some(cause));
+        record_outcome(&store, "e", &k, "miss", Some(cause), None);
         let text = std::fs::read_to_string(root.join(RECEIPT)).unwrap();
         assert_eq!(text.lines().count(), 1);
         assert!(text.contains("\"cause\":\"auth\"") && text.contains("\"outcome\":\"miss\""));

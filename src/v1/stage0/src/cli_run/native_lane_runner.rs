@@ -859,135 +859,184 @@ fn prepare_emitted_compiler_for_entry(
                 .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))
         })
         .transpose()?;
-    if let (Some(root), Some(key)) = (&store, &product_key) {
-        let mut looked = super::native_product_cache::lookup(root, key);
-        let mut restore_miss: Option<&'static str> = None;
-        if matches!(looked, super::native_product_cache::Lookup::Miss) {
-            match super::native_product_cache::restore_from_shared_store(
-                source_roots,
-                root,
-                key,
-                &workspace,
-            ) {
-                super::native_product_cache::RestoreOutcome::Restored => eprintln!(
-                    "v2-native-route: native product SHARED-RESTORED key={}",
-                    key.digest
-                ),
-                super::native_product_cache::RestoreOutcome::Unavailable { cause, detail } => {
-                    eprintln!(
+    // A labeled block so an INCOMPATIBLE Hit can fall through to the cold-production path
+    // below -- the same route a miss takes -- instead of refusing the preparation.
+    'product: {
+        if let (Some(root), Some(key)) = (&store, &product_key) {
+            let mut looked = super::native_product_cache::lookup(root, key);
+            let mut restore_miss: Option<&'static str> = None;
+            if matches!(looked, super::native_product_cache::Lookup::Miss) {
+                match super::native_product_cache::restore_from_shared_store(
+                    source_roots,
+                    root,
+                    key,
+                    &workspace,
+                ) {
+                    super::native_product_cache::RestoreOutcome::Restored => eprintln!(
+                        "v2-native-route: native product SHARED-RESTORED key={}",
+                        key.digest
+                    ),
+                    super::native_product_cache::RestoreOutcome::Unavailable { cause, detail } => {
+                        eprintln!(
                         "v2-native-route: native product NativeProductRestoreUnavailable cause={cause} key={} — {detail}; counted as a MISS, building cold",
                         key.digest
                     );
-                    restore_miss = Some(cause);
+                        restore_miss = Some(cause);
+                    }
                 }
+                looked = super::native_product_cache::lookup(root, key);
             }
-            looked = super::native_product_cache::lookup(root, key);
-        }
-        // ONE structured record per preparation: the final outcome and, for a miss, the restore cause.
-        match &looked {
-            super::native_product_cache::Lookup::Hit { .. } => {
-                super::native_product_cache::record_outcome(root, entry, key, "hit", None)
-            }
-            super::native_product_cache::Lookup::Miss => {
-                super::native_product_cache::record_outcome(root, entry, key, "miss", restore_miss)
-            }
-            super::native_product_cache::Lookup::Refused { cause } => {
-                super::native_product_cache::record_outcome(
-                    root,
-                    entry,
-                    key,
-                    "refused",
-                    Some(cause),
-                )
-            }
-        }
-        match looked {
-            super::native_product_cache::Lookup::Hit {
-                executable: _,
-                verified_bytes,
-                manifest,
-            } => {
-                let binary_path = probe_root.target_dir().join("release").join(
-                    super::emitted_closure_compile_host::probe_package_name(entry),
-                );
-                // WRITE THE ALREADY-VERIFIED BYTES AND MAKE THEM EXECUTABLE. `lookup` read and hashed the
-                // store's executable ONCE and returned the bytes proven to hash to `manifest.binary_sha256`;
-                // the restore never re-reads or re-hashes the store, so the bytes this run runs are the
-                // verified bytes (one hash over the whole path, no re-open of the file). The parent directory
-                // and the executable mode are the installer's job — `install_restored_executable` creates the
-                // parent and chmods (the executed controls drive that same function and spawn the result), so
-                // the caller does not duplicate the mkdir.
-                install_restored_executable(&verified_bytes, &binary_path)
-                    .map_err(PreparationRefusal::from)?;
-                // The bytes written are exactly those `lookup` verified against `manifest.binary_sha256`,
-                // so the executed binary's content identity is that value; nothing re-hashes.
-                let binary_identity = manifest.binary_sha256.clone();
-                // THE ORACLE COMPILER IS THIS HOST'S, NOT THE PRODUCER'S. `manifest.compiler_path`
-                // names the executable on the host that built the product; a shared-store restore
-                // carries it to a host where it does not exist. Resolve this host's compiler and
-                // require it to be the toolchain the manifest records -- a different identity is a
-                // refusal, never a silent substitution of another compiler as the oracle.
-                let (local_compiler, local_identity) =
-                    super::emitted_closure_compile_host::resolve_local_compiler(
-                        &super::process_workspace_root(),
+            // ONE structured record per preparation: the final outcome and, for a miss, the restore cause.
+            match &looked {
+                // The hit outcome is NOT counted here: compatibility must settle first (the serve
+                // path below counts exactly one final outcome for a Hit entry).
+                super::native_product_cache::Lookup::Hit { .. } => {}
+                super::native_product_cache::Lookup::Miss => {
+                    super::native_product_cache::record_outcome(
+                        root,
+                        entry,
+                        key,
+                        "miss",
+                        restore_miss,
+                        None,
                     )
-                    .map_err(|cause| {
-                        format!("V2-NATIVE REFUSAL cause=NativeProductCompilerUnresolved — {cause}")
-                    })?;
-                let seed_identity = sha256_file(&std::env::current_exe().map_err(|e| {
-                    format!("V2-NATIVE REFUSAL cause=SeedIdentityUnreadable — current_exe: {e}")
-                })?)?;
-                if let Err(cause) = super::native_product_cache::serve_identity_verification(
-                    &manifest,
-                    &local_compiler,
-                    &local_identity,
-                    &seed_identity,
-                ) {
-                    return Err(PreparationRefusal::from(format!(
-                        "V2-NATIVE REFUSAL {cause}"
-                    )));
                 }
-                // A restored candidate was NEITHER EMITTED NOR BUILT by this run, so it carries no
-                // parse-compiler identity this run can publish: the preparation's parse identity is EMPTY
-                // (the gated sidecar is a fresh-only obligation), and the manifest carries no identity to
-                // trust. NO usable-hit decision is made HERE: the restore serves the verified, executable
-                // bytes to EVERY consumer. Whether a restored candidate is usable is decided by the
-                // consuming OPERATION, not the entry — the identity-publishing CLI door
-                // (`run_v2_native_cli`) refuses it and requests fresh; the emit-only consumers run it.
-                let restored = EmittedPreparation {
-                    binary_path,
-                    binary_identity,
-                    closure_identity: manifest.closure_identity,
-                    parse_compiler_identity: String::new(),
-                    seed_identity,
-                    build: EmittedBuildObserved {
-                        cargo_argv: manifest.cargo_argv,
-                        rustflags: manifest.rustflags,
-                        compiler_path: local_compiler,
-                        rustc_identity: manifest.rustc_identity,
-                        exit_status: manifest.exit_status,
-                        warning_count: manifest.warning_count,
-                        warning_headers: manifest.warning_headers,
-                    },
-                    _probe_root: probe_root,
-                    emitted_crate_dir: None,
-                    restored: true,
-                };
-                eprintln!(
-                    "v2-native-route: native product RESTORED entry={entry} key={} axes={:?}",
-                    key.digest, key.axes
-                );
-                return Ok(restored);
+                super::native_product_cache::Lookup::Refused { cause } => {
+                    super::native_product_cache::record_outcome(
+                        root,
+                        entry,
+                        key,
+                        "refused",
+                        Some(cause),
+                        None,
+                    )
+                }
             }
-            super::native_product_cache::Lookup::Refused { cause } => eprintln!(
-                "v2-native-route: native product REFUSED entry={entry} key={} cause={cause} — \
+            match looked {
+                super::native_product_cache::Lookup::Hit {
+                    executable: _,
+                    verified_bytes,
+                    manifest,
+                } => {
+                    let binary_path = probe_root.target_dir().join("release").join(
+                        super::emitted_closure_compile_host::probe_package_name(entry),
+                    );
+                    // WRITE THE ALREADY-VERIFIED BYTES AND MAKE THEM EXECUTABLE. `lookup` read and hashed the
+                    // store's executable ONCE and returned the bytes proven to hash to `manifest.binary_sha256`;
+                    // the restore never re-reads or re-hashes the store, so the bytes this run runs are the
+                    // verified bytes (one hash over the whole path, no re-open of the file). The parent directory
+                    // and the executable mode are the installer's job — `install_restored_executable` creates the
+                    // parent and chmods (the executed controls drive that same function and spawn the result), so
+                    // the caller does not duplicate the mkdir.
+                    // THE ORACLE COMPILER IS THIS HOST'S, NOT THE PRODUCER'S, and compatibility
+                    // SETTLES BEFORE ANY OUTCOME IS RECORDED OR ANY BYTE IS INSTALLED: resolve this
+                    // host's compiler and require it to be the toolchain the manifest records. An
+                    // incompatible entry is counted exactly once with its key and cause, is NEVER
+                    // installed and NEVER deleted -- a same-key rustc mismatch proves reader-side
+                    // drift or observation divergence, not an entry no other host can use, and
+                    // deleting shared-store entries is the writer's standing, not the reader's
+                    // (gunbc.native_product_shared_store) -- and the run falls through to the
+                    // cold-production path, the same route a miss takes.
+                    let (local_compiler, local_identity) =
+                        match super::emitted_closure_compile_host::resolve_local_compiler(
+                            &super::process_workspace_root(),
+                        ) {
+                            Ok(pair) => pair,
+                            Err(cause) => {
+                                // A host that cannot name its own compiler has proven nothing about
+                                // the entry: count once, build cold, leave the entry standing.
+                                super::native_product_cache::record_outcome(
+                                    root,
+                                    entry,
+                                    key,
+                                    "refused",
+                                    Some(&format!(
+                                        "cause=NativeProductCompilerUnresolved — {cause}"
+                                    )),
+                                    None,
+                                );
+                                break 'product;
+                            }
+                        };
+                    if let Err(cause) = super::native_product_cache::serve_identity_verification(
+                        &manifest,
+                        &local_compiler,
+                        &local_identity,
+                    ) {
+                        super::native_product_cache::record_outcome(
+                            root,
+                            entry,
+                            key,
+                            "refused",
+                            Some(&cause),
+                            None,
+                        );
+                        break 'product;
+                    }
+                    // THE ONLY HIT COUNT: compatibility settled against this host. The producer's
+                    // recorded seed rides on the receipt as builder PROVENANCE; the reader is the
+                    // hit-rate audit reading `receipt.jsonl`, and the seed never gates admission.
+                    let seed_identity = std::env::current_exe()
+                        .ok()
+                        .and_then(|exe| sha256_file(&exe).ok())
+                        .unwrap_or_else(|| "unobserved".to_string());
+                    super::native_product_cache::record_outcome(
+                        root,
+                        entry,
+                        key,
+                        "hit",
+                        None,
+                        Some(&manifest.seed_sha256),
+                    );
+                    // WRITE THE ALREADY-VERIFIED BYTES AND MAKE THEM EXECUTABLE: only after the
+                    // outcome is settled, so an incompatible entry is never installed. The bytes are
+                    // exactly those `lookup` verified against `manifest.binary_sha256`; nothing
+                    // re-hashes, so the executed binary's content identity is that value.
+                    install_restored_executable(&verified_bytes, &binary_path)
+                        .map_err(PreparationRefusal::from)?;
+                    let binary_identity = manifest.binary_sha256.clone();
+                    // A restored candidate was NEITHER EMITTED NOR BUILT by this run, so it carries no
+                    // parse-compiler identity this run can publish: the preparation's parse identity is EMPTY
+                    // (the gated sidecar is a fresh-only obligation), and the manifest carries no identity to
+                    // trust. NO usable-hit decision is made HERE: the restore serves the verified, executable
+                    // bytes to EVERY consumer. Whether a restored candidate is usable is decided by the
+                    // consuming OPERATION, not the entry — the identity-publishing CLI door
+                    // (`run_v2_native_cli`) refuses it and requests fresh; the emit-only consumers run it.
+                    let restored = EmittedPreparation {
+                        binary_path,
+                        binary_identity,
+                        closure_identity: manifest.closure_identity,
+                        parse_compiler_identity: String::new(),
+                        seed_identity,
+                        build: EmittedBuildObserved {
+                            cargo_argv: manifest.cargo_argv,
+                            rustflags: manifest.rustflags,
+                            compiler_path: local_compiler,
+                            rustc_identity: manifest.rustc_identity,
+                            exit_status: manifest.exit_status,
+                            warning_count: manifest.warning_count,
+                            warning_headers: manifest.warning_headers,
+                        },
+                        _probe_root: probe_root,
+                        emitted_crate_dir: None,
+                        restored: true,
+                    };
+                    eprintln!(
+                        "v2-native-route: native product RESTORED entry={entry} key={} axes={:?}",
+                        key.digest, key.axes
+                    );
+                    return Ok(restored);
+                }
+                super::native_product_cache::Lookup::Refused { cause } => eprintln!(
+                    "v2-native-route: native product REFUSED entry={entry} key={} cause={cause} — \
                  entry left in place, rebuilding",
-                key.digest
-            ),
-            super::native_product_cache::Lookup::Miss => eprintln!(
-                "v2-native-route: native product MISS entry={entry} key={} axes={:?}",
-                key.digest, key.axes
-            ),
+                    key.digest
+                ),
+                super::native_product_cache::Lookup::Miss => eprintln!(
+                    "v2-native-route: native product MISS entry={entry} key={} axes={:?}",
+                    key.digest, key.axes
+                ),
+            }
         }
     }
     eprintln!("v2-native-route: emitting {entry} (seed, in-process)");
