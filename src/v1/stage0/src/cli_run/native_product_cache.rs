@@ -849,42 +849,143 @@ mod tests {
         p
     }
 
+    // SPLIT CONTROLS (review P2): each cargo-home rule is its own test, so each has its own red.
+    // The empty-CARGO_HOME row is a DISCRIMINATOR: reverting the empty filter to the plain map
+    // resolves the home to the empty path and the fold reads no config the real cargo would.
     #[test]
-    fn cargo_home_semantics_follow_cargo() {
+    fn an_empty_cargo_home_behaves_as_unset() {
         use std::ffi::OsString;
-        let build = std::path::Path::new("/build");
         assert_eq!(
-            crate::cli_run::emitted_closure_compile_host::resolve_cargo_home(
-                Some(OsString::from("")),
-                Some(OsString::from("/h")),
-                build
+            crate::cli_run::emitted_closure_compile_host::account_home_fallback(
+                Some(&OsString::from("")),
+                Some(&OsString::from("/h")),
+                std::path::Path::new("/build"),
+                &crate::cli_run::emitted_closure_compile_host::AccountHome::NoPasswdEntry,
             ),
-            Some(PathBuf::from("/h/.cargo")),
-            "an empty CARGO_HOME behaves as unset"
+            Ok(Some(PathBuf::from("/h/.cargo"))),
+            "an empty CARGO_HOME behaves as unset: the home is the HOME directory's .cargo"
         );
+    }
+
+    #[test]
+    fn a_relative_cargo_home_resolves_against_the_build_directory() {
+        use std::ffi::OsString;
         assert_eq!(
-            crate::cli_run::emitted_closure_compile_host::resolve_cargo_home(
-                Some(OsString::from("rel")),
-                Some(OsString::from("/h")),
-                build
+            crate::cli_run::emitted_closure_compile_host::account_home_fallback(
+                Some(&OsString::from("rel")),
+                Some(&OsString::from("/h")),
+                std::path::Path::new("/build"),
+                &crate::cli_run::emitted_closure_compile_host::AccountHome::NoPasswdEntry,
             ),
-            Some(PathBuf::from("/build/rel")),
-            "a relative CARGO_HOME resolves against the build directory"
+            Ok(Some(PathBuf::from("/build/rel"))),
+            "cargo resolves a relative CARGO_HOME against the process working directory, which \
+             for this build is the crate directory"
         );
+    }
+
+    // PIN (not a discriminator): the absolute-CARGO_HOME rule is the pre-existing cargo behavior
+    // this change had to preserve; its red would require breaking the rule itself.
+    #[test]
+    fn an_absolute_cargo_home_is_used_as_given() {
+        use std::ffi::OsString;
         assert_eq!(
-            crate::cli_run::emitted_closure_compile_host::resolve_cargo_home(
-                Some(OsString::from("/abs")),
+            crate::cli_run::emitted_closure_compile_host::account_home_fallback(
+                Some(&OsString::from("/abs")),
                 None,
-                build
+                std::path::Path::new("/build"),
+                &crate::cli_run::emitted_closure_compile_host::AccountHome::NoPasswdEntry,
             ),
-            Some(PathBuf::from("/abs")),
+            Ok(Some(PathBuf::from("/abs"))),
             "an absolute CARGO_HOME is used as given"
         );
+    }
+
+    // ROUND-3 CONTROL (review P1-2): with NEITHER environment variable set, cargo's home is the
+    // EFFECTIVE account's home -- the passwd (getpwuid_r) directory -- not the absence of a home.
+    // The observation is injected, so the control measures the rule, not this machine's passwd.
+    #[test]
+    fn the_effective_account_home_replaces_an_absent_environment_home() {
         assert_eq!(
-            crate::cli_run::emitted_closure_compile_host::resolve_cargo_home(None, None, build),
-            None,
-            "no home, no home config"
+            crate::cli_run::emitted_closure_compile_host::account_home_fallback(
+                None,
+                None,
+                std::path::Path::new("/build"),
+                &crate::cli_run::emitted_closure_compile_host::AccountHome::Observed(
+                    PathBuf::from("/account")
+                ),
+            ),
+            Ok(Some(PathBuf::from("/account/.cargo"))),
+            "no CARGO_HOME, no HOME: the account home from the passwd entry is cargo's home"
         );
+    }
+
+    // ROUND-3 CONTROL (review P1-2 fail-closed): a failed passwd observation is ignorance,
+    // not evidence that no account-home config exists; minting a key over it could serve a
+    // stale product, so the fallback must refuse with a typed cause.
+    #[test]
+    fn an_unobservable_account_home_refuses_the_key() {
+        let refusal = crate::cli_run::emitted_closure_compile_host::account_home_fallback(
+            None,
+            None,
+            std::path::Path::new("/build"),
+            &crate::cli_run::emitted_closure_compile_host::AccountHome::Unobservable {
+                errno: 5,
+                detail: "NSS backend down".to_string(),
+            },
+        )
+        .expect_err("an unobservable account home must refuse, not mint");
+        assert!(
+            refusal.contains("CargoAccountHomeUnobservable"),
+            "refusal must name the typed cause, got {refusal}"
+        );
+    }
+
+    // ROUND-3 CONTROL: the passwd database positively has no entry and no environment home
+    // is set; cargo's own home resolution fails there (home_dir None, config load refuses),
+    // so the key must refuse rather than mint a no-home identity cargo could not build.
+    #[test]
+    fn a_passwd_entry_absence_refuses_the_key_like_cargo_does() {
+        let refusal = crate::cli_run::emitted_closure_compile_host::account_home_fallback(
+            None,
+            None,
+            std::path::Path::new("/build"),
+            &crate::cli_run::emitted_closure_compile_host::AccountHome::NoPasswdEntry,
+        )
+        .expect_err("a missing passwd entry must refuse, not mint");
+        assert!(
+            refusal.contains("CargoAccountHomeAbsent"),
+            "refusal must name the typed cause, got {refusal}"
+        );
+    }
+
+    // ROUND-3 CONTROL (review P1-2, discovery level): an account-home config moves the axis with
+    // both environment variables absent. Hermetic: the fully injected entry passes the env pair
+    // (None, None) and the account directory, exactly what production's resolve yields then.
+    #[test]
+    fn an_account_home_config_moves_the_axis_with_both_environment_vars_absent() {
+        let account = scratch("account-home");
+        let probe_root = scratch("account-home-probe");
+        let before = crate::cli_run::emitted_closure_compile_host::probe_build_configuration_for_key_with_roots(
+            &probe_root,
+            None,
+        )
+        .expect("baseline axis with no home at all");
+        std::fs::write(
+            account.join("config.toml"),
+            "[profile.release]\nopt-level = 3\n",
+        )
+        .unwrap();
+        let after = crate::cli_run::emitted_closure_compile_host::probe_build_configuration_for_key_with_roots(
+            &probe_root,
+            Some(&account),
+        )
+        .expect("axis with the account home as cargo's home");
+        assert_ne!(
+            before, after,
+            "an account-home config must move the axis when CARGO_HOME and HOME are both absent"
+        );
+        let _ = std::fs::remove_dir_all(&account);
+        let _ = std::fs::remove_dir_all(&probe_root);
     }
 
     // ROUND-2 CONTROL (review P1-1): cargo discovers config through the BUILD directory's ancestors,
@@ -918,6 +1019,44 @@ mod tests {
             config_axis(&with_config),
             "a .cargo/config.toml on the BUILD directory's chain must move the build-configuration axis"
         );
+    }
+
+    // ROUND-3 CONTROL (review P1-1): cargo discovers config from its process's ACTUAL working
+    // directory, so the walk must run over the PHYSICAL ancestors of the build directory. The
+    // build path here routes through a symlink: the physical ancestor carries the config, the
+    // lexical chain never sees it, and only a physical walk moves the axis.
+    #[test]
+    fn the_config_discovery_follows_the_physical_build_directory() {
+        let base = scratch("p1-physical");
+        let phys = base.join("phys/runner");
+        std::fs::create_dir_all(&phys).unwrap();
+        std::os::unix::fs::symlink(base.join("phys"), base.join("alias")).unwrap();
+        let build = base.join("alias/runner");
+        let workspace = write_subject_tree(
+            "p1-physical-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let baseline = derive_key(&[], "dag/e", &workspace, &build).expect("baseline key");
+        let config_axis = |k: &ProductKey| {
+            k.axes
+                .iter()
+                .find(|(n, _)| *n == "build_configuration")
+                .map(|(_, v)| v.clone())
+                .expect("build_configuration axis")
+        };
+        std::fs::create_dir_all(base.join("phys/.cargo")).unwrap();
+        std::fs::write(
+            base.join("phys/.cargo/config.toml"),
+            "[profile.release]\nopt-level = 3\n",
+        )
+        .unwrap();
+        let with_config = derive_key(&[], "dag/e", &workspace, &build).expect("key with config");
+        assert_ne!(
+            config_axis(&baseline),
+            config_axis(&with_config),
+            "a config on the PHYSICAL ancestors of the build directory must move the axis"
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     // ROUND-2 CONTROL (review P1-2): the cargo identity must be observed where the build runs.

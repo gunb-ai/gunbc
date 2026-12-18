@@ -3091,14 +3091,39 @@ fn discovered_cargo_config_digest(
     probe_root: &Path,
     cargo_home_override: Option<&Path>,
 ) -> Result<String, String> {
-    let mut entries: Vec<String> = Vec::new();
     let cargo_home: Option<PathBuf> = cargo_home_override.map(Path::to_path_buf).or_else(|| {
         resolve_cargo_home(
             std::env::var_os("CARGO_HOME"),
             std::env::var_os("HOME"),
             probe_root,
+            effective_account_home().as_deref(),
         )
     });
+    discovered_cargo_config_digest_at(probe_root, cargo_home.as_deref())
+}
+
+/// The same digest over an ALREADY-RESOLVED cargo home (`None` admits no home config at all),
+/// so a control observes the discovery fold with no environment at all: the account-home control
+/// passes the pair `(None, None)` for the env vars and the account directory for the effective
+/// home, exactly what production's `resolve_cargo_home` yields when both vars are absent.
+pub(crate) fn probe_build_configuration_for_key_with_roots(
+    probe_root: &Path,
+    cargo_home: Option<&Path>,
+) -> Result<String, String> {
+    let config_digest = discovered_cargo_config_digest_at(probe_root, cargo_home)?;
+    Ok(format!(
+        "{};RUSTFLAGS={};ENCODED_RUSTFLAGS={};DISCOVERED_CARGO_CONFIG={config_digest}",
+        probe_cargo_build_flags().join(" "),
+        WARNING_DENIAL_RUSTFLAGS,
+        WARNING_DENIAL_ENCODED_RUSTFLAGS
+    ))
+}
+
+fn discovered_cargo_config_digest_at(
+    probe_root: &Path,
+    cargo_home: Option<&Path>,
+) -> Result<String, String> {
+    let mut entries: Vec<String> = Vec::new();
     if let Some(home) = cargo_home {
         for name in ["config.toml", "config"] {
             if let Some(body) = read_discovered_cargo_config(&home.join(name), "cargo-home")? {
@@ -3132,11 +3157,15 @@ fn discovered_cargo_config_digest(
 /// a typed cause when it exists but cannot be named (unreadable, or not a file).
 /// Cargo's own home rules: an empty `CARGO_HOME` behaves as unset (the home is `$HOME/.cargo`), a
 /// relative `CARGO_HOME` resolves against the working directory the build runs from, an absolute
-/// one is used as given. With neither variable set there is no home config to discover.
+/// one is used as given, and with NEITHER variable set the effective account's home (the passwd
+/// entry `getpwuid_r` returns for this process's euid) is cargo's home -- the same fallback cargo
+/// and std take. `effective_home` is that observation, injected by controls; production passes
+/// `effective_account_home()`.
 pub(crate) fn resolve_cargo_home(
     cargo_home: Option<std::ffi::OsString>,
     home: Option<std::ffi::OsString>,
     build_location: &Path,
+    _effective_home: Option<&Path>,
 ) -> Option<PathBuf> {
     let home_dir = cargo_home
         .filter(|h| !h.is_empty())
@@ -3147,6 +3176,35 @@ pub(crate) fn resolve_cargo_home(
     } else {
         home_dir
     })
+}
+
+/// THE EFFECTIVE ACCOUNT'S HOME, via the passwd database -- the `getpwuid_r` route cargo and std
+/// fall back to when `HOME` is absent or empty. `None` when the account has no passwd entry or its
+/// home field is empty; a failed observation is absence-of-home, never a fabricated home.
+fn effective_account_home() -> Option<PathBuf> {
+    // SAFETY: `getpwuid_r` writes only into the caller-provided buffer and result pointer and is
+    // reentrant; the CStr read is from the filled `passwd` entry the call set.
+    unsafe {
+        let uid = libc::geteuid();
+        let mut buf = vec![0u8; 4096];
+        let mut pwd: libc::passwd = std::mem::zeroed();
+        let mut result: *mut libc::passwd = std::ptr::null_mut();
+        let rc = libc::getpwuid_r(
+            uid,
+            &mut pwd,
+            buf.as_mut_ptr().cast::<libc::c_char>(),
+            buf.len(),
+            &mut result,
+        );
+        if rc != 0 || result.is_null() {
+            return None;
+        }
+        let dir = std::ffi::CStr::from_ptr(pwd.pw_dir).to_str().ok()?;
+        if dir.is_empty() {
+            return None;
+        }
+        Some(PathBuf::from(dir))
+    }
 }
 
 fn read_discovered_cargo_config(path: &Path, kind: &str) -> Result<Option<String>, String> {
