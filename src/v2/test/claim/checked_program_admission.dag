@@ -426,7 +426,7 @@ data cpa_forged_chain_source: String = "module cpa_forged_chain\nimport std.alge
 
 data cpa_forged_rescope_source: String = "module cpa_forged_rescope\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, checked_program_rescoped_to_partition }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<CheckedProgram> = checked_program_rescoped_to_partition(program: program, root: root, facts: facts)\n"
 
-data cpa_forged_reproject_source: String = "module cpa_forged_reproject\nimport v2.compiler.checked_program { CheckedProgram, checked_program_subtree_reprojected }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, root: Node) -> Outcome<CheckedProgram> = checked_program_subtree_reprojected(program: program, root: root)\n"
+data cpa_forged_reproject_source: String = "module cpa_forged_reproject\nimport v2.compiler.checked_program { CheckedProgram, checked_program_subtree_of_admitted }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, root: Node) -> CheckedProgram = checked_program_subtree_of_admitted(program: program, root: root)\n"
 
 test fn test_only_grounded_helper_cannot_chain_to_checked_program() -> Bool {
   cpa_refusals(source: cpa_forged_chain_source, wanted: "ConstructorCallAdmissionRefused") >= 2

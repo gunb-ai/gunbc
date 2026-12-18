@@ -50,7 +50,6 @@ fn admit_grounded_program(root: Node, facts: PartialFunction<Node, InferredFacts
     decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge"),
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_enriched"),
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_rescoped_to_partition"),
-    decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_subtree_reprojected"),
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "mint_checked_over_grounded"),
     decl_ref(module_path: "v2.test.claim.checked_program_admission", decl_name: "cpa_grounded_from")
   ]
@@ -105,16 +104,15 @@ fn checked_program_rescoped_to_partition(
   mint_checked_over_grounded(root: root, facts: facts, discharged: program.discharged)
 }
 
-fn checked_program_subtree_reprojected(program: CheckedProgram, root: Node) -> Outcome<CheckedProgram>
+fn checked_program_subtree_of_admitted(program: CheckedProgram, root: Node) -> CheckedProgram
   admit_callers: [
     decl_ref(module_path: "v2.compiler.compile", decl_name: "run_required_lens_gates_on_subtree")
   ]
 {
-  mint_checked_over_grounded(
-    root: root,
-    facts: program.grounded.facts,
+  CheckedProgram {
+    grounded: GroundedProgram { root: root, facts: program.grounded.facts },
     discharged: program.discharged
-  )
+  }
 }
 
 fn checked_program_root(program: CheckedProgram) -> Node {
@@ -157,7 +155,6 @@ fn mint_checked_over_grounded(
   admit_callers: [
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_enriched"),
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_rescoped_to_partition"),
-    decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_subtree_reprojected")
   ]
 {
   match admit_grounded_program(root: root, facts: facts) {

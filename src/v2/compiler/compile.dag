@@ -7,7 +7,7 @@ import v2.compiler.checked_program {
   CheckedProgram,
   checked_program_carrier,
   checked_program_root,
-  checked_program_subtree_reprojected
+  checked_program_subtree_of_admitted
 }
 import v2.compiler.eval {
   eval_node,
@@ -659,9 +659,9 @@ fn run_required_lens_gates_on_subtree(
       n: checked_program_root(program: program),
       algebra: NodeFold {
         init: fn(n0) {
-          bind_outcome(
-            o: checked_program_subtree_reprojected(program: program, root: n0),
-            f: fn(subtree) { run_required_lens_gates(program: subtree, lenses: lenses) }
+          run_required_lens_gates(
+            program: checked_program_subtree_of_admitted(program: program, root: n0),
+            lenses: lenses
           )
         },
         step: fn(acc, _, child) {
