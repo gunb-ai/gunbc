@@ -1,0 +1,258 @@
+module test.claim.claim_run_loads_through_the_run_route_wet_witness
+
+import extdeps.git
+import extdeps.git.inspect
+import extdeps.gunbc
+import extdeps.rust.cargo { cargo_default_release_dir }
+import std.algebra { string_contains, list_at_optional, list_head, list_map, list_tail, length }
+import std.host_text { string_split_on }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.optional { Present, Absent }
+import std.shell_stream_capture { Complete }
+import std.types { Bool, List, String }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data load_route_population_marker: String = "[pre-entry] population "
+
+data route_phase_marker: String = "[pre-entry] phase="
+
+data store_reuse_marker: String = "[resolved-program] loaded stored program"
+
+data store_commit_refusal_marker: String = "[resolved-program] commit refused"
+
+data store_occupied_marker: String = "published by another writer"
+
+data subject_entry: String = "dag/test/claim/claim_run_loads_through_the_run_route_fixture.dag"
+
+data subject_run_function: String = "run_probe_entry"
+
+data subject_claim_label: String =
+  "//test/claim/claim_run_loads_through_the_run_route_fixture:claim_subject_holds"
+
+data control_entry: String = "dag/test/claim/run_verdict_exit_status_fixture.dag"
+
+data control_run_function: String = "verdict_success"
+
+data control_claim_label: String = "//test/claim/run_verdict_exit_status_fixture:verdict_success"
+
+fn seed_bin_path() -> FilePath {
+  concat(cargo_default_release_dir(build_root: git.Inspect.Toplevel().path as String), "/gunbc") as FilePath
+}
+
+fn first_line(piece: String) -> String {
+  match list_head(xs: string_split_on(s: piece, delimiter: "\n")) {
+    Present { value: line } => line
+    Absent => ""
+  }
+}
+
+fn population_rows(text: String) -> List<String> {
+  match list_tail(xs: string_split_on(s: text, delimiter: load_route_population_marker)) {
+    Present { value: rest } => list_map(xs: rest, f: fn(piece) { first_line(piece: piece) })
+    Absent => []
+  }
+}
+
+fn field_of(row: String, key: String) -> String {
+  match list_at_optional(xs: string_split_on(s: row, delimiter: key), index: 1) {
+    Present { value: after_key } =>
+      match list_head(xs: string_split_on(s: after_key, delimiter: " ")) {
+        Present { value: value } => value
+        Absent => ""
+      }
+    Absent => ""
+  }
+}
+
+/// THE ROW THIS WITNESS COMPARES FROM A ROW LIST THAT MUST HAVE ONE. An empty list is a failed
+/// claim, not an empty row: returning `""` here would let two absent rows compare equal and pass a
+/// comparison arm with nothing behind it.
+fn sole_row(rows: List<String>) -> String {
+  match list_head(xs: rows) {
+    Present { value: row } => row
+    Absent => expect(false, "the route printed no pre-entry receipt where one was required")
+  }
+}
+
+fn selected_row(rows: List<String>) -> String {
+  match list_at_optional(xs: rows, index: 1) {
+    Present { value: row } => row
+    Absent => ""
+  }
+}
+
+/// BOTH ROWS OF ONE ARM, OR A COLD ROW AND ITS WARM SUCCESSOR, CARRYING THE SAME LOADED PROGRAM.
+/// COMPARED BY STABLE CLOSURE FIELDS ONLY. `demand_acquired_modules` is DELIBERATELY NOT compared
+/// across rows: `DemandAcquisition::index_for_seeds` records it in thread-local state and a
+/// resolved-program store hit SKIPS that indexing, so a row that hit the store legitimately carries
+/// the count of the acquisition that last ran in the thread -- comparing it across load origins, or
+/// across a miss-to-hit transition, fails on correct production code. Acquisition is asserted
+/// separately, by `acquisition_ran`, only on rows that cannot have been a store hit.
+fn same_loaded_closure(left: String, right: String) -> Bool {
+  left != "" &&
+    right != "" &&
+    field_of(row: left, key: "pool_modules=") == field_of(row: right, key: "pool_modules=") &&
+    field_of(row: left, key: "closure_files=") == field_of(row: right, key: "closure_files=")
+}
+
+/// THE ACQUISITION ARM, ASSERTED ONLY WHERE ACQUISITION RAN. Every row this is called on is one that
+/// cannot have been a resolved-program store hit: each `run` verb is the first load of its entry in
+/// its own fresh store, the first `test` execution prints no reuse marker (asserted in that arm),
+/// and both rows of the first `test` execution of the other arm are cold. A zero here means the
+/// pre-entry phase reported a refusal or an empty acquisition for a row that had to acquire.
+fn acquisition_ran(row: String) -> Bool {
+  row != "" && parse_int(s: field_of(row: row, key: "demand_acquired_modules=")) > int(0)
+}
+
+fn settled_a_closure(row: String) -> Bool {
+  row != "" && field_of(row: row, key: "demand_acquired_modules=") != "refused"
+}
+
+test fn both_verbs_report_the_route_receipt_for_the_selected_entry() -> Bool {
+  let toplevel = git.Inspect.Toplevel()
+  let subject_run = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "run",
+      "--entry", subject_entry,
+      "--function", subject_run_function,
+      "--source-root", "dag",
+      "--source-root", "src/v2"
+    ],
+    stderr_capture: Complete
+  )
+  let subject_claim = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--wet",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      subject_claim_label
+    ],
+    stderr_capture: Complete
+  )
+  let control_run = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "run",
+      "--entry", control_entry,
+      "--function", control_run_function,
+      "--source-root", "dag",
+      "--source-root", "src/v2"
+    ],
+    stderr_capture: Complete
+  )
+  let control_claim = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--wet",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      control_claim_label
+    ],
+    stderr_capture: Complete
+  )
+  let subject_rows = population_rows(text: subject_run.stderr)
+  let control_rows = population_rows(text: control_run.stderr)
+  let subject_claim_rows = population_rows(text: subject_claim.stderr)
+  let control_claim_rows = population_rows(text: control_claim.stderr)
+  let subject_selected = selected_row(rows: subject_claim_rows)
+  let control_selected = selected_row(rows: control_claim_rows)
+  subject_run.exit_code == 0 &&
+    subject_claim.exit_code == 0 &&
+    control_run.exit_code == 0 &&
+    control_claim.exit_code == 0 &&
+    length(xs: subject_rows) == 1 &&
+    length(xs: control_rows) == 1 &&
+    length(xs: subject_claim_rows) == 2 &&
+    length(xs: control_claim_rows) == 2 &&
+    same_loaded_closure(
+      left: sole_row(rows: subject_rows),
+      right: subject_selected
+    ) &&
+    same_loaded_closure(
+      left: sole_row(rows: control_rows),
+      right: control_selected
+    ) &&
+    !same_loaded_closure(left: subject_selected, right: control_selected) &&
+    field_of(row: subject_selected, key: "closure_files=") !=
+      field_of(row: control_selected, key: "closure_files=") &&
+    field_of(row: sole_row(rows: subject_rows), key: "closure_files=") !=
+      field_of(row: sole_row(rows: control_rows), key: "closure_files=") &&
+    settled_a_closure(row: subject_selected) &&
+    settled_a_closure(row: control_selected) &&
+    acquisition_ran(row: sole_row(rows: subject_rows)) &&
+    acquisition_ran(row: rows.at(0, subject_claim_rows)) &&
+    acquisition_ran(row: subject_selected) &&
+    acquisition_ran(row: sole_row(rows: control_rows)) &&
+    acquisition_ran(row: rows.at(0, control_claim_rows)) &&
+    acquisition_ran(row: control_selected) &&
+    string_contains(s: subject_claim.stderr, pattern: route_phase_marker)
+}
+
+test fn the_reuse_arm_of_the_route_carries_the_same_receipt() -> Bool {
+  let toplevel = git.Inspect.Toplevel()
+  let first = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--wet",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      subject_claim_label
+    ],
+    stderr_capture: Complete
+  )
+  let second = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--wet",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      subject_claim_label
+    ],
+    stderr_capture: Complete
+  )
+  let first_rows = population_rows(text: first.stderr)
+  let second_rows = population_rows(text: second.stderr)
+  let first_selected = selected_row(rows: first_rows)
+  let second_selected = selected_row(rows: second_rows)
+  first.exit_code == 0 &&
+    second.exit_code == 0 &&
+    length(xs: first_rows) == 2 &&
+    length(xs: second_rows) == 2 &&
+    // THE ARM IS ACQUIRER-THEN-READER, AND BOTH HALFS ARE OBSERVED, NOT ASSUMED. The first
+    // execution must NOT print the reuse marker: the route prints it only when
+    // `ResolvedProgramStore::load` returns `Lookup::Hit`, so its absence is the witness's evidence
+    // that this execution genuinely acquired -- which is what licenses reading its acquisition
+    // counts below. The second execution MUST print it, and must print neither the commit refusal
+    // nor the occupied marker: together those four receipts say this row came from the store rather
+    // than from a recomputation of the same closure.
+    !string_contains(s: first.stderr, pattern: store_reuse_marker) &&
+    acquisition_ran(row: rows.at(0, first_rows)) &&
+    acquisition_ran(row: first_selected) &&
+    settled_a_closure(row: first_selected) &&
+    // THE COMPARISON IS STABLE FIELDS ONLY (see `same_loaded_closure`): a store hit legitimately
+    // carries the thread's last acquisition count, so the count is not evidence on this row -- the
+    // marker above is.
+    same_loaded_closure(left: first_selected, right: second_selected) &&
+    settled_a_closure(row: second_selected) &&
+    string_contains(s: second.stderr, pattern: route_phase_marker) &&
+    string_contains(s: second.stderr, pattern: store_reuse_marker) &&
+    !string_contains(s: second.stderr, pattern: store_commit_refusal_marker) &&
+    !string_contains(s: second.stderr, pattern: store_occupied_marker)
+}
