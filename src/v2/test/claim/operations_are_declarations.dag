@@ -1,9 +1,8 @@
 module v2.test.claim.operations_are_declarations
 
 import std.occurrence_identity { OccurrenceSynthetic }
-import std.types { List }
 import std.decl_ref { declaration_ref_eq, decl_field_ref, decl_ref }
-import v2.std.node { Atom, Conj, Edge, Authored, Node, TypeNode, NotADeclaration }
+import v2.std.node { Atom, Node, TypeNode }
 import v2.std.compilers.target_model {
   CanonicalOperation,
   OrderingPredicate,
@@ -34,8 +33,12 @@ import v2.std.compilers.target_model {
   canonical_operation_wire_matches_operation,
   target_model_canonical_operation_wire_node,
   target_operator_realization_catalog_lookup,
+  target_operator_realizations_catalog_node,
 }
-import v2.extdeps.languages.typescript { ts_add_operator_realization_row }
+import v2.extdeps.languages.typescript {
+  ts_add_operator_realization_row,
+  ts_operator_realizations_catalog_node,
+}
 
 fn operator_is_a_field_of(module_path: String, decl_name: String, field_name: String, operation: CanonicalOperation) -> Bool {
   declaration_ref_eq(
@@ -57,35 +60,24 @@ fn comparing(predicate: OrderingPredicate) -> CanonicalOperation {
   )
 }
 
-fn row_edge(target: Node) -> Edge {
-  Edge {
-    label: Authored { name: ^target_operator_realization_row_edge },
-    target: target,
-    declaration: NotADeclaration
-  }
-}
-
-fn catalog_of(rows: List<Edge>) -> Node {
+fn malformed_row_node() -> Node {
   Node {
-    kind: TypeNode { connective: Conj },
-    children: rows,
+    kind: TypeNode { connective: Atom { identity: ^operations_are_declarations_not_a_row } },
+    children: [],
     occurrence_id: OccurrenceSynthetic
   }
 }
 
-fn typescript_operator_catalog() -> Node {
-  catalog_of(rows: [row_edge(target: ts_add_operator_realization_row())])
+fn malformed_and_valid_operator_catalog() -> Node {
+  target_operator_realizations_catalog_node(
+    rows: [malformed_row_node(), ts_add_operator_realization_row()]
+  )
 }
 
-fn malformed_and_valid_operator_catalog() -> Node {
-  catalog_of(rows: [
-    row_edge(target: Node {
-      kind: TypeNode { connective: Atom { identity: ^operations_are_declarations_not_a_row } },
-      children: [],
-      occurrence_id: OccurrenceSynthetic
-    }),
-    row_edge(target: ts_add_operator_realization_row())
-  ])
+fn two_add_rows_operator_catalog() -> Node {
+  target_operator_realizations_catalog_node(
+    rows: [ts_add_operator_realization_row(), ts_add_operator_realization_row()]
+  )
 }
 
 test fn add_is_the_declaration_of_its_record_field() -> Bool {
@@ -131,7 +123,7 @@ test fn the_ordering_quartet_stays_distinguishable_through_the_wire() -> Bool {
 
 test fn a_target_without_a_realization_refuses_naming_the_declaration() -> Bool {
   match target_operator_realization_catalog_lookup(
-    catalog: typescript_operator_catalog(),
+    catalog: ts_operator_realizations_catalog_node(),
     canonical_op: canonical_operation_op_mul()
   ) {
     TargetOperatorRealizationRowHit { row: _ } => false
@@ -156,7 +148,7 @@ test fn the_refusal_discriminates_by_declaration_not_by_catalog_state() -> Bool 
     TargetOperatorRealizationRowRefused { cause: _, diagnostics: _ } => false
   }
     && match target_operator_realization_catalog_lookup(
-      catalog: typescript_operator_catalog(),
+      catalog: ts_operator_realizations_catalog_node(),
       canonical_op: canonical_operation_op_add()
     ) {
       TargetOperatorRealizationRowHit { row: _ } => true
@@ -181,10 +173,7 @@ test fn the_refusal_discriminates_by_declaration_not_by_catalog_state() -> Bool 
 
 test fn two_rows_for_one_declaration_refuse_ambiguously() -> Bool {
   match target_operator_realization_catalog_lookup(
-    catalog: catalog_of(rows: [
-      row_edge(target: ts_add_operator_realization_row()),
-      row_edge(target: ts_add_operator_realization_row())
-    ]),
+    catalog: two_add_rows_operator_catalog(),
     canonical_op: canonical_operation_op_add()
   ) {
     TargetOperatorRealizationRowHit { row: _ } => false
