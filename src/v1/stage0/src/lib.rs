@@ -103,7 +103,6 @@ pub mod extdeps_version_semver;
     suspicious_double_ref_op,
     clippy::all
 )]
-pub mod gunbc_cli_dispatch_generated;
 #[allow(
     unused_imports,
     unused_variables,
@@ -849,6 +848,7 @@ pub mod codex_app_server_stdio_session;
 pub mod coproduct_reflection;
 pub mod data_initializer_identity;
 pub mod evaluation_budget_consequence_generated;
+pub mod gunbc_cli_dispatch_generated;
 pub mod gunbc_file_transport_generated;
 pub mod instrument_registry_generated;
 pub mod memory_governor;
