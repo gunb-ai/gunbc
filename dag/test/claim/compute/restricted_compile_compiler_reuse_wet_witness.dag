@@ -39,6 +39,45 @@ fn w_write(path: String, content: String) -> Bool {
   w.success
 }
 
+test fn a_failing_bundle_rustc_is_refused_naming_path_and_exit() -> Bool {
+  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_l2b_obs.XXXXXX")
+  if !made.success || (made.path as String) == "" {
+    false
+  } else {
+    let served = w_observed_rustc_refusal(dir: made.path)
+    let removed = shell.Remove.RecursiveForce(path: made.path)
+    served && removed.success
+  }
+}
+
+fn w_observed_rustc_refusal(dir: FilePath) -> Bool {
+  let manifest_path = concat(dir, "/manifest.sha256")
+  let rustc_path = concat(dir, "/rust/bin/rustc")
+  let roster_dir = concat(dir, "/src/v1")
+  let paths = restricted_compile_compiler_observation_paths_of(
+    manifest_path: manifest_path, roster_dir: roster_dir, rustc_path: rustc_path)
+  if !w_exec(program: "/bin/mkdir", workdir: dir, args: ["-p", concat(dir, "/rust/bin")]) {
+    false
+  } else if !w_write(path: manifest_path, content: w_wet_manifest_text) {
+    false
+  } else if !w_exec(program: "/bin/mkdir", workdir: dir, args: ["-p", roster_dir]) {
+    false
+  } else if !w_write(path: concat(roster_dir, "/a.dag"), content: "module probe_a\n") {
+    false
+  } else if !w_write(path: rustc_path, content: "#!/bin/sh\necho 'l2b-obs boom' >&2\nexit 7\n") {
+    false
+  } else if !w_exec(program: "/bin/chmod", workdir: dir, args: ["755", rustc_path]) {
+    false
+  } else {
+    match restricted_compile_compiler_observation_read(workdir: dir, paths: paths) {
+      ReadRefused { path, detail } =>
+        path == rustc_path
+          && string_contains(s: detail, pattern: "the bundle rustc identity command exited 7")
+      Read { observation: _ } => false
+    }
+  }
+}
+
 test fn the_observed_store_route_serves_the_compilation_by_real_execution() -> Bool {
   let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_l2b_reuse.XXXXXX")
   if !made.success || (made.path as String) == "" {
