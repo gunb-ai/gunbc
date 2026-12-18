@@ -1,0 +1,19 @@
+module gunbc.planning.piece.altrad8ud_lost_sensor_drives_its_zone_to_full
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, owed_tests, NewModule, new_module }
+import gunbc.planning.piece.altrad8ud_fan_zones_and_failure_arms { altrad8ud_fan_zones_and_failure_arms }
+
+data altrad8ud_fan_failsafe_witness_module: NewModule = new_module(path: "test.claim.bmc.altrad8ud_fan_failsafe_witness")
+
+data altrad8ud_lost_sensor_drives_its_zone_to_full: Piece = Piece {
+  id: pid(s: "altrad8ud-lost-sensor-drives-its-zone-to-full"),
+  identity: minted(s: "rn_27H99T1KP8ZHQ9Q35S75KR1TV9"),
+  owner: FleetOwner,
+  name: "A lost sensor, tach or actuator drives an ALTRAD8UD zone to full, read back",
+  produces: [changes(module_path: "gunbc.bmc.altrad8ud_fan_program", decl_name: "altrad8ud_fan_program_json"), creates(module_path: altrad8ud_fan_failsafe_witness_module)],
+  delivers: [],
+  needs: [altrad8ud_fan_zones_and_failure_arms.id],
+  checks: [
+    owed_tests(module_path: altrad8ud_fan_failsafe_witness_module),
+  ],
+}

@@ -1,0 +1,23 @@
+module gunbc.planning.piece.onboarding_ends_with_fan_program_and_clock_cap
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests, NewModule, new_module }
+import gunbc.planning.piece.host_cooling_inventory_at_onboarding { host_cooling_inventory_at_onboarding }
+import gunbc.planning.piece.dimm_density_informs_the_envelope_selection { dimm_density_informs_the_envelope_selection }
+import gunbc.planning.piece.altrad8ud_fan_program_converged { altrad8ud_fan_program_converged }
+import gunbc.planning.piece.altrad8ud_lost_sensor_drives_its_zone_to_full { altrad8ud_lost_sensor_drives_its_zone_to_full }
+import gunbc.planning.piece.cpu_clock_cap_converged_with_readback { cpu_clock_cap_converged_with_readback }
+
+data onboarding_thermal_convergence_witness_module: NewModule = new_module(path: "test.claim.fleet.onboarding_thermal_convergence_witness")
+
+data onboarding_ends_with_fan_program_and_clock_cap: Piece = Piece {
+  id: pid(s: "onboarding-ends-with-fan-program-and-clock-cap"),
+  identity: minted(s: "rn_ZV14YD46KHDP3XBGESNY1N06WY"),
+  owner: FleetOwner,
+  name: "Onboarding ends with fan program, loss response and clock cap read back",
+  produces: [creates(module_path: onboarding_thermal_convergence_witness_module)],
+  delivers: [],
+  needs: [host_cooling_inventory_at_onboarding.id, dimm_density_informs_the_envelope_selection.id, altrad8ud_fan_program_converged.id, altrad8ud_lost_sensor_drives_its_zone_to_full.id, cpu_clock_cap_converged_with_readback.id],
+  checks: [
+    owed_tests(module_path: onboarding_thermal_convergence_witness_module),
+  ],
+}
