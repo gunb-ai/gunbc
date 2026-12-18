@@ -43,13 +43,24 @@ fn runner_count_is_the_derived_width(host: HostIdentity, count: Int) -> Bool {
   }
 }
 
+fn memory_admission_is_honest(h: RunnerHostDeployment) -> Bool {
+  match h.memory_admission {
+    MemoryConserves => conserves_at_width(host: h.identity, slots: h.runner_count)
+    MemoryAdmittedUnderDeclaredOvercommit { drop: d } => match host_build_pool_overcommit(host: h.identity) {
+      BuildPoolOvercommitDeclared { drop: declared, pool: _ } =>
+        (d.module_path as String) == (declared.module_path as String) && (d.decl_name as String) == (declared.decl_name as String)
+      NoBuildPoolOvercommitDeclared => false
+    }
+  }
+}
+
 test fn witness_live_plan_is_conservation_sound() -> Bool {
   let hosts = live_derived()
   hosts.length() > 0
     && plan_derived_run_total(p: live_plan()) == fold(hosts, init: 0, f: (n, h) => n + h.runner_count)
     && all(hosts, h =>
         runner_count_is_the_derived_width(host: h.identity, count: h.runner_count)
-          && conserves_at_width(host: h.identity, slots: h.runner_count)
+          && memory_admission_is_honest(h: h)
           && match host_cpu_admitted_width(host: h.identity) {
             CpuWidthDerived { slots: n } => h.runner_count <= n
             CpuWidthOfferAbsent { host: _ } => false
