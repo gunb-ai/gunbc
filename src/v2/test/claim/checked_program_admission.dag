@@ -7,11 +7,12 @@ import gunbc.compile_diagnostic_census {
   census_total_count,
   compile_dag_diagnostic_census
 }
-import std.algebra { Cons, Empty, PartialFunction, list_snoc_item }
+import std.algebra { Cons, Empty, PartialFunction, fold_list, list_snoc_item }
 import std.occurrence_identity { OccurrenceSynthetic }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.optional { Absent, Optional, Present }
 import std.types { Bool, Int, List }
+import v2.compiler.infer { infer_subtree_owes_facts_entries }
 import v2.compiler.checked_program {
   CheckedProgram,
   DischargeComplete,
@@ -60,6 +61,7 @@ import v2.std.node {
   content_hash,
   core_edge,
   node_rebuild,
+  node_same_occurrence,
   node_synthetic
 }
 import v2.std.text { String }
@@ -875,4 +877,128 @@ test fn forged_evaluated_program_record_refuses() -> Bool {
 
 test fn forged_evaluated_program_mint_call_refuses() -> Bool {
   cpa_refusals(source: cpa_forged_evaluated_program_mint_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+}
+
+fn cpa_bind_key_probe_source() -> String {
+  "module cpa_bind_key_probe\n\nfn cpa_bind_key_probe(p: Int) -> Int {\n  let v = p + 1\n  v\n}\n"
+}
+
+fn cpa_facts_absent_at(n: Node, facts: PartialFunction<Node, InferredFacts>) -> Bool {
+  match facts.lookup(n) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+fn cpa_drops_an_entry_under_an_owed_nothing_edge(
+  node: Node,
+  facts: PartialFunction<Node, InferredFacts>
+) -> Bool {
+  fold_list(
+    xs: node.children,
+    empty: false,
+    cons: fn(acc, edge) {
+      if acc {
+        true
+      } else if !infer_subtree_owes_facts_entries(parent: node, edge: edge)
+        && cpa_facts_absent_at(n: edge.target, facts: facts) {
+        true
+      } else {
+        cpa_drops_an_entry_under_an_owed_nothing_edge(node: edge.target, facts: facts)
+      }
+    }
+  )
+}
+
+fn cpa_first_owed_edge(node: Node) -> Optional<Edge> {
+  fold_list(
+    xs: node.children,
+    empty: Absent,
+    cons: fn(acc, edge) {
+      match acc {
+        Present { value: _ } => acc
+        Absent =>
+          if infer_subtree_owes_facts_entries(parent: node, edge: edge) {
+            Present { value: edge }
+          } else {
+            Absent
+          }
+      }
+    }
+  )
+}
+
+fn cpa_admission_refuses_a_masked_entry(program: CheckedProgram, victim: Node) -> Bool {
+  let kept = program.grounded.facts
+  cpa_refused_with(
+    o: admit_grounded_program(
+      root: checked_program_root(program: program),
+      facts: PartialFunction {
+        lookup: fn(n) {
+          if node_same_occurrence(a: n, b: victim) {
+            Absent
+          } else {
+            kept.lookup(n)
+          }
+        }
+      }
+    ),
+    reason: ^grounded_program_facts_absent
+  )
+}
+
+test fn admit_grounded_program_admits_a_bind_key_child_holding_no_entry() -> Bool {
+  match claim_checked_program(
+    fixture: cpa_source_of(
+      source: cpa_bind_key_probe_source(),
+      unit: ^cpa_bind_key_probe_cu,
+      subject: ^cpa_bind_key_probe
+    )
+  ) {
+    Accepted { value: program, diagnostics: _ } =>
+      cpa_drops_an_entry_under_an_owed_nothing_edge(
+        node: checked_program_root(program: program),
+        facts: program.grounded.facts
+      )
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn admit_grounded_program_admits_a_declaration_binder_child_holding_no_entry() -> Bool {
+  match claim_checked_program(
+    fixture: cpa_source_of(
+      source: cpa_generic_binder_alias_source(),
+      unit: ^cpa_generic_binder_alias_cu,
+      subject: ^Same
+    )
+  ) {
+    Accepted { value: program, diagnostics: _ } =>
+      cpa_drops_an_entry_under_an_owed_nothing_edge(
+        node: checked_program_root(program: program),
+        facts: program.grounded.facts
+      )
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn admit_grounded_program_refuses_a_masked_entry_under_an_owed_edge() -> Bool {
+  match claim_checked_program(
+    fixture: cpa_source_of(
+      source: cpa_door_probe_source(),
+      unit: ^native_cli_door_cu,
+      subject: ^native_cli_door_probe_value
+    )
+  ) {
+    Accepted { value: program, diagnostics: _ } =>
+      match cpa_first_owed_edge(node: checked_program_root(program: program)) {
+        Present { value: owed } =>
+          if cpa_facts_absent_at(n: owed.target, facts: program.grounded.facts) {
+            false
+          } else {
+            cpa_admission_refuses_a_masked_entry(program: program, victim: owed.target)
+          }
+        Absent => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
 }

@@ -3,6 +3,7 @@ module v2.compiler.checked_program
 import std.algebra { PartialFunction, empty_map, fold_list, map_insert, map_lookup }
 import std.optional { Absent, Optional, Present }
 import std.types { List, Map }
+import v2.compiler.infer { infer_subtree_owes_facts_entries }
 import v2.compiler.inferred_tree {
   DerivedGrounding,
   GroundingNoValue,
@@ -180,7 +181,13 @@ fn grounded_program_gap_walk(node: Node, state: GroundingGapState, facts: Partia
     Absent => fold_list(
       xs: node.children,
       empty: grounded_program_gap_check(node: node, state: state, facts: facts),
-      cons: fn(acc, edge) { grounded_program_gap_walk(node: edge.target, state: acc, facts: facts) }
+      cons: fn(acc, edge) {
+        if infer_subtree_owes_facts_entries(parent: node, edge: edge) {
+          grounded_program_gap_walk(node: edge.target, state: acc, facts: facts)
+        } else {
+          acc
+        }
+      }
     )
   }
 }
