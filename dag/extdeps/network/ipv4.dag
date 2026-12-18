@@ -204,3 +204,9 @@ fn ipv4_network_of(a: Ipv4InterfaceAddress) -> Ipv4Prefix {
     length: a.prefix,
   }
 }
+
+fn ipv4_interface_addresses_overlap(a: Ipv4InterfaceAddress, b: Ipv4InterfaceAddress) -> Bool {
+  let shorter = if a.prefix < b.prefix { a.prefix } else { b.prefix }
+  (render_ipv4_prefix(p: ipv4_network_of(a: Ipv4InterfaceAddress { address: a.address, prefix: shorter })) as String)
+    == (render_ipv4_prefix(p: ipv4_network_of(a: Ipv4InterfaceAddress { address: b.address, prefix: shorter })) as String)
+}
