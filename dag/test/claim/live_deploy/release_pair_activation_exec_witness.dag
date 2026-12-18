@@ -2226,17 +2226,17 @@ fn w_lease_adopt_owners() -> List<NonEmptyStr> {
 // Stand-in sudo (side-chat #17857 P1-2): models sudo's OWN authorization semantics over the rendered
 // production sudoers rules instead of a stronger per-argument arity check.
 // (a) each rendered rule is "command-path argument-shape"; sudoers matches the supplied arguments as ONE
-//     concatenated string against the rule's argument spec, and `*` wildcards span `/`, whitespace and
-//     anything else (sudoers(5) Wildcards) — modelled by an unquoted sh `case` pattern;
+//     concatenated string against the rule's argument spec, and '*' wildcards span '/', whitespace and
+//     anything else (sudoers(5) Wildcards) - modelled by an unquoted sh 'case' pattern;
 // (b) sudoers is LAST-match-wins: every rule naming the command is evaluated in order and the LAST
 //     evaluation decides (the fold below overwrites, it does not accumulate);
 // (c) a rule with no argument spec authorizes the command with any arguments (argument spec omitted);
-// (d) `sudo -n -l <cmd> <args…>` checks the policy for that exact argv and never executes (sudo(8) -l):
+// (d) 'sudo -n -l <cmd> <args...>' checks the policy for that exact argv and never executes (sudo(8) -l):
 //     the -l arm below prints a typed verdict and exits 0/1 without ever reaching exec;
 // (e) the fleet model does not declare a sudo package version (fleet_host_grant_coverage reads it live;
 //     its unobserved default is "no sudo version was read for this host"), so the policy language's
 //     regex capability (sudo >= 1.9.10) cannot be enforced from declared facts: the rendered lines stay
-//     glob-shaped and the body states that the sudoers boundary is WIDER than the operand grammar — the
+//     glob-shaped and the body states that the sudoers boundary is WIDER than the operand grammar - the
 //     production operand guard (deployment_execution_lease_*_operand_*) is what holds the grammar.
 fn w_lease_adopt_sudoers_policy() -> String {
   fold_list(
@@ -2263,7 +2263,7 @@ fn w_lease_adopt_sudoers_policy() -> String {
 fn w_lease_adopt_stub_script(log: String, stub: String) -> String {
   let pol = w_lease_adopt_sudoers_policy()
   let loop = "; j=\"$*\"; auth=0; listed=0; POL=\""
-  let body = "; IFS=\"~\"; for rule in $POL; do rc=\"${rule%% *}\"; rp=\"${rule#* }\"; rp=\"${rp# }\"; if [ \"$rc\" = \"$c\" ]; then listed=1; if [ \"$rp\" = \"$rule\" ]; then auth=1; else case \"$j\" in $rp) auth=1 ;; *) auth=0 ;; esac; fi; fi; done; IFS=\" \"; "
+  let body = "; IFS=\"~\"; for rule in $POL; do rc=$(echo \"$rule\" | sed 's/ .*//'); rp=$(echo \"$rule\" | sed 's/^[^ ]* //; s/^ //'); if [ \"$rc\" = \"$c\" ]; then listed=1; if [ \"$rp\" = \"$rule\" ]; then auth=1; else case \"$j\" in $rp) auth=1 ;; *) auth=0 ;; esac; fi; fi; done; IFS=\" \"; "
   let l1 = "printf '%s\\n' '#!/bin/sh' 'set -f' 'echo \"$*\" >> "
   let l2 = concat(concat(l1, log), "' 'if [ \"$1\" != \"-n\" ]; then echo \"REFUSED-NOT-SUDO-ROW $*\" >> ")
   let l3 = concat(l2, log)
@@ -3240,19 +3240,19 @@ test fn witness_operator_apply_route_retired_with_named_refusal() -> Bool {
 }
 
 
-// ── sudoers-exact stand-in + per-command grant verification (side-chat #17857 P1-1/P1-2) ──
+// ?? sudoers-exact stand-in + per-command grant verification (side-chat #17857 P1-1/P1-2) ??
 //
 // The fleet model declares no sudo version (gunbc.fleet.fleet_host_grant_coverage
-// SudoVersionUnobserved is the shipped default — the version is read live, never
+// SudoVersionUnobserved is the shipped default - the version is read live, never
 // declared), so the conservative branch is taken: the rendered lines stay
 // glob-shaped, the stand-in models sudoers glob semantics (wildcards span "/" and
 // whitespace, last-match-wins), and the BODY states that the sudoers boundary is
-// wider than the operand grammar — the production operand guard
+// wider than the operand grammar - the production operand guard
 // (deployment_execution_lease_publish_operand_guard / bind's grammar gate) is what
 // holds the operands to the pinned tree. The stand-in renders its policy FROM the
 // production grant table (fleet_posix_ci_runner_sudo_grants), so it models exactly
-// the lines the drop-in ships, and `sudo -l`/exec authorization is decided by the
-// modelled policy with sudo's exit-code contract — never by output text.
+// the lines the drop-in ships, and 'sudo -l'/exec authorization is decided by the
+// modelled policy with sudo's exit-code contract - never by output text.
 
 fn w_lease_adopt_ln_probe() -> SudoNopasswdGrantListProbeShape {
   SudoNopasswdGrantListProbeShape {
@@ -3344,8 +3344,8 @@ test fn witness_sudo_rendered_rule_authorizes_traversal_guard_refuses() -> Bool 
   if !w_lease_adopt_sudo_stub(claim: claim) {
     false
   } else {
-    // The name slots are `*` in the rendered rules, and sudoers `*` spans "/"
-    // and whitespace — so the RENDERED sudoers rule authorizes a traversal
+    // The name slots are '*' in the rendered rules, and sudoers '*' spans "/"
+    // and whitespace - so the RENDERED sudoers rule authorizes a traversal
     // operand. That is the red-pair fact: with the guard removed the fabricated
     // traversal below is authorized by the shipped policy...
     let traversal_lock = "/opt/gunbc/.gunbc-deployment-execution.grant-shape-probe/.g/../../evil.lock"
@@ -3445,7 +3445,7 @@ test fn witness_sudo_grant_list_whole_listing_requires_full_rule_line() -> Bool 
 test fn witness_sudo_grant_list_per_command_localshell_refuses_typed() -> Bool {
   // The per-command probe travels the typed-argv transports; the LocalShell
   // branch refuses it as a typed mismatch rather than substituting the
-  // whole-listing service read — no silent downgrade on the production route.
+  // whole-listing service read - no silent downgrade on the production route.
   match realize_sudo_nopasswd_grant_list_probe_on_host(
     probe: w_lease_adopt_ln_probe(),
     transport: LocalShell,
