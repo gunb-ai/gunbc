@@ -1,15 +1,17 @@
 module gunbc.planning.piece.ladder_census_emitters
 
-import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.ladder_claims_carrier { ladder_claims_carrier }
+
+data guarantee_ladder_projection_witness_module: NewModule = new_module(path: "test.claim.guarantee_ladder_projection_witness")
 
 data ladder_census_emitters: Piece = Piece {
   id: pid(s: "ladder-census-emitters"),
   identity: minted(s: "rn_ITD5F26B5RMK7FMDMO6Q7ZQDFA"),
   owner: CompilerGuaranteeOwner,
   name: "Each class rung in the roadmap projections renders from the guarantee carrier",
-  produces: [creates(module_path: "test.claim.guarantee_ladder_projection_witness")],
+  produces: [creates(module_path: guarantee_ladder_projection_witness_module)],
   delivers: [],
   needs: [ladder_claims_carrier.id],
-  checks: [owed_tests(module_path: "test.claim.guarantee_ladder_projection_witness")],
+  checks: [owed_tests(module_path: guarantee_ladder_projection_witness_module)],
 }
