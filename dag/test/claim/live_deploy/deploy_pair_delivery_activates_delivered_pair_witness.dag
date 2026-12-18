@@ -1224,10 +1224,33 @@ test fn witness_duplicate_conflicting_receipt_refuses_at_the_candidate() -> Bool
 }
 
 test fn witness_malformed_or_unreadable_receipt_admits_no_candidate() -> Bool {
-  is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_malformed()))
-    && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_unreadable()))
-    && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_not_read()))
-    && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_empty_read()))
+  let malformed_ok =
+    match release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_malformed()) {
+      CandidateRefused { cause: cause } => (cause as String).contains(needle: "cannot be admitted")
+      CandidateSelected { selection: _ } => false
+    }
+  let unreadable_ok =
+    match release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_unreadable()) {
+      CandidateRefused { cause: cause } =>
+        (cause as String).contains(needle: "was refused")
+          && (cause as String).contains(needle: "permission denied")
+      CandidateSelected { selection: _ } => false
+    }
+  let not_read_ok =
+    match release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_not_read()) {
+      CandidateRefused { cause: cause } =>
+        (cause as String).contains(needle: "was refused")
+          && (cause as String).contains(needle: "the receipt document was not read at the candidate locus")
+      CandidateSelected { selection: _ } => false
+    }
+  let empty_read_ok =
+    match release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_empty_read()) {
+      CandidateRefused { cause: cause } =>
+        (cause as String).contains(needle: "observed nothing")
+          && (cause as String).contains(needle: "was refused") == false
+      CandidateSelected { selection: _ } => false
+    }
+  malformed_ok && unreadable_ok && not_read_ok && empty_read_ok
 }
 
 test fn witness_startup_binds_exe_roots_and_revision_from_one_selection() -> Bool {
