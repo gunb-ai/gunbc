@@ -397,6 +397,23 @@ type PlacementOutcome
   = PlacementDone {}
   | PlacementContinuationRefused { cause: NonEmptyStr }
 
+type OccupiedTargetAdmission
+  = Admitted {}
+  | RefusedOccupant { cause: NonEmptyStr }
+
+fn occupied_target_admission(equal: Bool, cause: NonEmptyStr) -> OccupiedTargetAdmission {
+  if equal {
+    Admitted {}
+  } else {
+    RefusedOccupant { cause: cause }
+  }
+}
+
+fn staged_occupant_is_own_bytes(path: String, body: String) -> Bool {
+  let read = Filesystem.Read(path: path)
+  read.success && read.content == body
+}
+
 fn exec_place_member(
   base_root: String,
   selection: PairInvocationSelection,
@@ -413,13 +430,15 @@ fn exec_place_member(
     ) {
       FilesystemLinked { path: _ } => PlacementDone {}
       FilesystemLinkTargetOccupied { path: p } =>
-        if exec_hardlink_identity_agrees(
-          member_stat: run_shell_command_capture(command: deployment_execution_lease_path_identity_command(path: p as NonEmptyStr), transport: LocalExec),
-          pack_stat: run_shell_command_capture(command: deployment_execution_lease_path_identity_command(path: pack_member as NonEmptyStr), transport: LocalExec),
+        match occupied_target_admission(
+          equal: exec_hardlink_identity_agrees(
+            member_stat: run_shell_command_capture(command: deployment_execution_lease_path_identity_command(path: p as NonEmptyStr), transport: LocalExec),
+            pack_stat: run_shell_command_capture(command: deployment_execution_lease_path_identity_command(path: pack_member as NonEmptyStr), transport: LocalExec),
+          ),
+          cause: "the stable member path is occupied by a file whose identity does not provably agree with the delivered pack member — refusing rather than adopting a foreign placement (fail-closed)" as NonEmptyStr,
         ) {
-          PlacementDone {}
-        } else {
-          PlacementContinuationRefused { cause: "the stable member path is occupied by a file whose identity does not provably agree with the delivered pack member — refusing rather than adopting a foreign placement (fail-closed)" as NonEmptyStr }
+          Admitted {} => PlacementDone {}
+          RefusedOccupant { cause: c } => PlacementContinuationRefused { cause: c }
         }
       _ => PlacementContinuationRefused { cause: "the delivered serve member could not be placed at the locus (fail-closed)" as NonEmptyStr }
     }
@@ -653,7 +672,14 @@ fn boundary_receipt_stage(boundary: ContinuationBoundary, path: String, body: St
       let w = Filesystem.WriteCreateNew(path: path, content: body)
       match filesystem_create_new(path: path, success: w.success, error: w.error, error_kind: w.error_kind) {
         FilesystemCreated { path: _ } => true
-        FilesystemCreateTargetOccupied { path: _ } => true
+        FilesystemCreateTargetOccupied { path: p } =>
+          match occupied_target_admission(
+            equal: staged_occupant_is_own_bytes(path: p as String, body: body),
+            cause: "the staged receipt path is occupied by an entry this swap did not write — refusing rather than renaming a foreign or unreadable staged entry onto the sibling (fail-closed)" as NonEmptyStr,
+          ) {
+            Admitted {} => true
+            RefusedOccupant { cause: _ } => false
+          }
         _ => false
       }
     }
