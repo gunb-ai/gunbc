@@ -546,7 +546,8 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
     // could not read is not a file it consumed, so the failure records nothing.
     match std::fs::read_to_string(path) {
         Ok(content) => {
-            read_set_record_consumed(rel, &content);
+            let _ = &content;
+            read_set_record_link(rel);
             Ok(Some(content))
         }
         Err(error) => Err(error),
