@@ -2223,21 +2223,6 @@ fn w_lease_adopt_owners() -> List<NonEmptyStr> {
   ]
 }
 
-// Stand-in sudo (side-chat #17857 P1-2): models sudo's OWN authorization semantics over the rendered
-// production sudoers rules instead of a stronger per-argument arity check.
-// (a) each rendered rule is "command-path argument-shape"; sudoers matches the supplied arguments as ONE
-//     concatenated string against the rule's argument spec, and '*' wildcards span '/', whitespace and
-//     anything else (sudoers(5) Wildcards) - modelled by an unquoted sh 'case' pattern;
-// (b) sudoers is LAST-match-wins: every rule naming the command is evaluated in order and the LAST
-//     evaluation decides (the fold below overwrites, it does not accumulate);
-// (c) a rule with no argument spec authorizes the command with any arguments (argument spec omitted);
-// (d) 'sudo -n -l <cmd> <args...>' checks the policy for that exact argv and never executes (sudo(8) -l):
-//     the -l arm below prints a typed verdict and exits 0/1 without ever reaching exec;
-// (e) the fleet model does not declare a sudo package version (fleet_host_grant_coverage reads it live;
-//     its unobserved default is "no sudo version was read for this host"), so the policy language's
-//     regex capability (sudo >= 1.9.10) cannot be enforced from declared facts: the rendered lines stay
-//     glob-shaped and the body states that the sudoers boundary is WIDER than the operand grammar - the
-//     production operand guard (deployment_execution_lease_*_operand_*) is what holds the grammar.
 fn w_lease_adopt_sudoers_policy() -> String {
   fold_list(
     xs: map(
@@ -2659,10 +2644,6 @@ test fn witness_lease_adoption_occupied_stage_is_refused_and_preserved() -> Bool
         PublishRefused { cause: why } => string_contains(s: why as String, pattern: "not exclusively established")
         _ => false
       }) &&
-        // Preservation is established by CONTENT, not existence: the marker's
-        // bytes must be exactly what the pre-seed wrote (stat alone cannot tell
-        // a preserved file from a truncated or replaced one), and the stage
-        // directory must still be a directory that was not cleaned up.
         w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [marker])) == "keep" &&
         w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%F", stage_dir])) == "directory" &&
         w_lease_adopt_path_absent(path: lock as String) &&
@@ -3240,19 +3221,6 @@ test fn witness_operator_apply_route_retired_with_named_refusal() -> Bool {
 }
 
 
-// ?? sudoers-exact stand-in + per-command grant verification (side-chat #17857 P1-1/P1-2) ??
-//
-// The fleet model declares no sudo version (gunbc.fleet.fleet_host_grant_coverage
-// SudoVersionUnobserved is the shipped default - the version is read live, never
-// declared), so the conservative branch is taken: the rendered lines stay
-// glob-shaped, the stand-in models sudoers glob semantics (wildcards span "/" and
-// whitespace, last-match-wins), and the BODY states that the sudoers boundary is
-// wider than the operand grammar - the production operand guard
-// (deployment_execution_lease_publish_operand_guard / bind's grammar gate) is what
-// holds the operands to the pinned tree. The stand-in renders its policy FROM the
-// production grant table (fleet_posix_ci_runner_sudo_grants), so it models exactly
-// the lines the drop-in ships, and 'sudo -l'/exec authorization is decided by the
-// modelled policy with sudo's exit-code contract - never by output text.
 
 fn w_lease_adopt_ln_probe() -> SudoNopasswdGrantListProbeShape {
   SudoNopasswdGrantListProbeShape {
@@ -3307,9 +3275,6 @@ test fn witness_sudo_grant_list_version_shape_refused_and_exit_code_is_authority
       wanted: 1,
     )
     let listed = w_lease_adopt_stub_stdout(claim: claim)
-    // The production observation reads ONLY the exit code for the per-command
-    // form: sudo's own refusal (exit 1 under -n) is a typed refusal, never a
-    // hang, and stdout text never flips the verdict either way.
     let refused_obs = sudo_nopasswd_grant_list_observed(
       probe: w_lease_adopt_ln_probe(),
       exit_code: 1,
@@ -3344,10 +3309,6 @@ test fn witness_sudo_rendered_rule_authorizes_traversal_guard_refuses() -> Bool 
   if !w_lease_adopt_sudo_stub(claim: claim) {
     false
   } else {
-    // The name slots are '*' in the rendered rules, and sudoers '*' spans "/"
-    // and whitespace - so the RENDERED sudoers rule authorizes a traversal
-    // operand. That is the red-pair fact: with the guard removed the fabricated
-    // traversal below is authorized by the shipped policy...
     let traversal_lock = "/opt/gunbc/.gunbc-deployment-execution.grant-shape-probe/.g/../../evil.lock"
     let traversal_stage = concat(traversal_lock, concat(deployment_execution_lease_stage_infix as String, "x/../y"))
     let rule_authorizes = w_lease_adopt_stub_exit(
@@ -3355,8 +3316,6 @@ test fn witness_sudo_rendered_rule_authorizes_traversal_guard_refuses() -> Bool 
       args: ["-n", "-l", "/usr/bin/mkdir", "--", traversal_stage],
       wanted: 0,
     )
-    // ...and the PRODUCTION operand guard is what refuses it, with a typed
-    // cause, before any privileged program runs.
     let guard = deployment_execution_lease_publish_operand_guard(
       stage_dir: traversal_stage,
       stage_file: concat(traversal_stage, "row"),
@@ -3417,8 +3376,6 @@ test fn witness_operand_guard_refuses_dotdot_dash_prefix_and_accepts_canonical()
 }
 
 test fn witness_sudo_grant_list_whole_listing_requires_full_rule_line() -> Bool {
-  // The whole-listing branch matches against the FULL rule, not a bare path:
-  // a line naming the binary outside a NOPASSWD rule must not admit.
   let probe = SudoNopasswdGrantListProbeShape {
     command_path: "/usr/bin/ln" as NonEmptyStr,
     list_argv: "",
@@ -3443,9 +3400,6 @@ test fn witness_sudo_grant_list_whole_listing_requires_full_rule_line() -> Bool 
 }
 
 test fn witness_sudo_grant_list_per_command_localshell_refuses_typed() -> Bool {
-  // The per-command probe travels the typed-argv transports; the LocalShell
-  // branch refuses it as a typed mismatch rather than substituting the
-  // whole-listing service read - no silent downgrade on the production route.
   match realize_sudo_nopasswd_grant_list_probe_on_host(
     probe: w_lease_adopt_ln_probe(),
     transport: LocalShell,
