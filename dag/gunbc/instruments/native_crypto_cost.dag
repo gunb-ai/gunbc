@@ -1,7 +1,7 @@
 module gunbc.instruments.native_crypto_cost
 
 import std.types { Int, List, String, Bool, NonEmptyStr }
-import std.measure { Nanosecond, nanosecond }
+import std.measure { Nanosecond, nanosecond, bit_width }
 import std.bignat { BigNat, bignat_one, bignat_sub, bignat_zero_limbs, bignat_add_scaled, bignat_pad, bignat_drop_lowest, montgomery_step }
 import extdeps.crypto.sha2 { sha256 }
 import extdeps.crypto.signature {
@@ -157,7 +157,7 @@ fn add_scaled_row() -> CostRow {
 fn pad_row() -> CostRow {
   let t = limb_run(w: 11)
   let t0 = observed_monotonic_nanos("pad-start")
-  let n = fold(octet_run(n: 1000, acc: []), init: 0, f: (acc, _) => acc + count(bignat_pad(limbs: t, width: 12)))
+  let n = fold(octet_run(n: 1000, acc: []), init: 0, f: (acc, _) => acc + count(bignat_pad(limbs: t, width: bit_width(count: 288))))
   let t1 = observed_monotonic_nanos("pad-end")
   piece_row(identity: "bignat_pad_x1000", held: n == 12000, t0: t0, t1: t1)
 }

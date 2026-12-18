@@ -833,7 +833,10 @@ type RemoteBuildWaitDeadline {
 }
 
 fn remote_build_wait_deadline(started: EpochSecs, caller: EpochSecs?, pin: RemoteBuildHostPin? = none) -> RemoteBuildWaitDeadline {
-  let own = remote_build_reattach_deadline(started: started, pin: pin)
+  remote_build_wait_deadline_within(own: remote_build_reattach_deadline(started: started, pin: pin), caller: caller)
+}
+
+fn remote_build_wait_deadline_within(own: EpochSecs, caller: EpochSecs?) -> RemoteBuildWaitDeadline {
   match caller {
     Absent => RemoteBuildWaitDeadline { at: own, bound_by: WaitBoundBySeatTerm }
     Present { value: c } =>
@@ -870,7 +873,11 @@ fn remote_build_reattach_interval() -> Second {
 }
 
 fn remote_build_reattach_rounds(pin: RemoteBuildHostPin? = none) -> Nat {
-  second_count(s: remote_build_reattach_window(pin: pin)) / second_count(s: remote_build_reattach_interval())
+  remote_build_reattach_rounds_within(window: remote_build_reattach_window(pin: pin))
+}
+
+fn remote_build_reattach_rounds_within(window: Second) -> Nat {
+  second_count(s: window) / second_count(s: remote_build_reattach_interval())
 }
 
 type RemoteBuildAttachKey {
