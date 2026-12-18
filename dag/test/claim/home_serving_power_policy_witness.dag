@@ -11,8 +11,19 @@ import extdeps.external_authority {
   CitedToAuthority,
   TranscribedUncited,
 }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { any_class_census, total_rows_census, census_verdict, census_verdict_all, census_exit, CensusVerdict }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  rows_all,
+  selector_all_rows,
+  selector_classes,
+  severity_either,
+  single_module_fixture,
+}
 import gunbc.serving.home_serving_power_policy {
   HomeServingPowerReading,
   HomeServingPowerPolicy,
@@ -106,42 +117,50 @@ test fn an_admitted_pair_arrives_with_both_figures_intact_and_distinct() -> Bool
   }
 }
 
-fn violation_verdict(source: String, wanted: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_verdict(census: any_class_census(source: source, wanted_class: wanted), holds: holds)
+fn hsp_any_class_row(source: String, wanted: String, at_least: Bool, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_classes(classes: [wanted], severity: severity_either()),
+    cmp: if at_least { cmp_at_least() } else { cmp_eq() },
+    k: k,
+    measure: measure_occurrences(),
+  )
 }
 
-fn census_ran_verdict(source: String) -> CensusVerdict {
-  census_verdict(census: total_rows_census(source: source), holds: fn(n) { n >= 1 })
+fn hsp_ran_row(source: String) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_all_rows(),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
 }
 
 data foreign_literal_source: String = "module probe_home_power_foreign\nimport std.measure { Watt }\nimport extdeps.external_authority { CitedFigureStanding }\nimport gunbc.serving.home_serving_power_policy { HomeServingPowerAdmission }\nfn forge(ceiling: Watt, limit: Watt, ground: CitedFigureStanding) -> HomeServingPowerAdmission = HomeServingPowerAdmission {\n  tdp_watts: ceiling,\n  tdp_standing: ground,\n  applied_watts: limit,\n  applied_standing: ground,\n}\n"
 
-test fn a_foreign_module_cannot_write_the_funded_admission_by_literal() -> ProcessExit {
-  census_exit(verdict: violation_verdict(source: foreign_literal_source, wanted: "SoleConstructorViolation", holds: fn(n) { n >= 1 }))
-}
+test data a_foreign_module_cannot_write_the_funded_admission_by_literal: CompileFixtureRow =
+  hsp_any_class_row(source: foreign_literal_source, wanted: "SoleConstructorViolation", at_least: true, k: 1)
 
 data unlisted_caller_source: String = "module probe_home_power_unlisted\nimport std.measure { Watt }\nimport extdeps.external_authority { CitedFigureStanding }\nimport gunbc.serving.home_serving_power_policy { HomeServingPowerAdmission, home_serving_power_admission }\nfn forge_unlisted(ceiling: Watt, limit: Watt, ground: CitedFigureStanding) -> HomeServingPowerAdmission = home_serving_power_admission(\n  tdp_watts: ceiling,\n  tdp_standing: ground,\n  applied_watts: limit,\n  applied_standing: ground,\n)\n"
 
-test fn an_unlisted_caller_is_refused_by_the_roster() -> ProcessExit {
-  census_exit(verdict: violation_verdict(source: unlisted_caller_source, wanted: "ConstructorCallAdmissionRefused", holds: fn(n) { n >= 1 }))
-}
+test data an_unlisted_caller_is_refused_by_the_roster: CompileFixtureRow =
+  hsp_any_class_row(source: unlisted_caller_source, wanted: "ConstructorCallAdmissionRefused", at_least: true, k: 1)
 
 data admitted_call_source: String = "module probe_home_power_admitted_call\nimport std.measure { Watt, watt }\nimport std.optional { Present }\nimport extdeps.external_authority { CitedFigureStanding }\nimport gunbc.serving.home_serving_power_policy { HomeServingPowerReading, home_serving_power_policy }\nfn read_the_ceiling(ground: CitedFigureStanding) -> Bool =\n  match home_serving_power_policy(\n    tdp: Present { value: HomeServingPowerReading { limit: watt(count: 600), standing: ground } },\n    applied: Present { value: HomeServingPowerReading { limit: watt(count: 600), standing: ground } },\n  ) {\n    _ => false\n  }\n"
 
-test fn the_census_resolves_the_subject_module_so_the_refusals_are_not_vacuous() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_ran_verdict(source: admitted_call_source),
-    violation_verdict(source: admitted_call_source, wanted: "UnresolvedImport", holds: fn(n) { n == 0 }),
-    violation_verdict(source: admitted_call_source, wanted: "SoleConstructorViolation", holds: fn(n) { n == 0 }),
-    violation_verdict(source: admitted_call_source, wanted: "ConstructorCallAdmissionRefused", holds: fn(n) { n == 0 })
+test data the_census_resolves_the_subject_module_so_the_refusals_are_not_vacuous: CompileFixtureRow =
+  rows_all(rows: [
+    hsp_ran_row(source: admitted_call_source),
+    hsp_any_class_row(source: admitted_call_source, wanted: "UnresolvedImport", at_least: false, k: 0),
+    hsp_any_class_row(source: admitted_call_source, wanted: "SoleConstructorViolation", at_least: false, k: 0),
+    hsp_any_class_row(source: admitted_call_source, wanted: "ConstructorCallAdmissionRefused", at_least: false, k: 0),
   ])
-}
 
 data unresolvable_import_source: String = "module probe_home_power_unresolvable\nimport std.measure { Watt, watt }\nimport std.optional { Present }\nimport extdeps.external_authority { CitedFigureStanding }\nimport gunbc.serving.home_serving_power_policy_typo { HomeServingPowerReading, home_serving_power_policy }\nfn read_the_ceiling(ground: CitedFigureStanding) -> Bool =\n  match home_serving_power_policy(\n    tdp: Present { value: HomeServingPowerReading { limit: watt(count: 600), standing: ground } },\n    applied: Present { value: HomeServingPowerReading { limit: watt(count: 600), standing: ground } },\n  ) {\n    _ => false\n  }\n"
 
-test fn the_control_can_go_red_when_the_subject_module_stops_resolving() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_ran_verdict(source: unresolvable_import_source),
-    violation_verdict(source: unresolvable_import_source, wanted: "UnresolvedImport", holds: fn(n) { n >= 1 })
+test data the_control_can_go_red_when_the_subject_module_stops_resolving: CompileFixtureRow =
+  rows_all(rows: [
+    hsp_ran_row(source: unresolvable_import_source),
+    hsp_any_class_row(source: unresolvable_import_source, wanted: "UnresolvedImport", at_least: true, k: 1),
   ])
-}
