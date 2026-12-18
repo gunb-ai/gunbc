@@ -17791,17 +17791,22 @@ fn run_claims(
         // `outcome=`). A resolve finding is not a claim that evaluated and did not hold. Only a source
         // that cannot be enumerated AT ALL still refuses the whole route (above) -- never an unobserved
         // row for a claim we cannot name.
-        let loaded = load_entry_for_functions(
-            &session,
-            ProgramEntry::Read {
-                module: module_path,
-                source: entry_source,
-            },
-            &functions,
-            execution_mode,
-            resolved_program_store_root,
-            fixture_store.clone(),
-        );
+        let loaded = {
+            let _ = resolved_program_store_root;
+            acquisition
+                .resolve_path(&entry_source.path, &functions)
+                .map(|resolved| {
+                    let subject = subject_digest_for_closure(&resolved.sources);
+                    let ctx = make_eval_context_with_fixture_store(
+                        &resolved.graph,
+                        resolved.source_indices,
+                        execution_mode,
+                        fixture_store.clone(),
+                    );
+                    (resolved.graph, ctx, subject)
+                })
+                .map_err(LoadEntryRefusal::Resolve)
+        };
         match loaded {
             Err(refusal) => {
                 let refusal = match refusal {
