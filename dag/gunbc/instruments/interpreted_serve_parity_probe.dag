@@ -274,13 +274,6 @@ fn unmounted_subject_source_reasons() -> String {
   )
 }
 
-// THE NOTES ARE COLLECTED, NOT CONCATENATED. This fold used to carry the joined report as a String
-// accumulator: each accepted note rebuilt the whole text with join([so_far, "\n  ", note], ""), and
-// because a user-level call is admitted to the eval-frame memo with its arguments and its result
-// (v1_interpreter.rs:14764-14768, :16815-16836), EVERY intermediate text stayed alive until the frame
-// closed -- bytes quadratic in the number of notes, and a full re-hash of the growing text per step.
-// A list of notes keeps the same order and the same separators, joins ONCE, and each step adds one
-// element to a shared spine, so what the frame holds is the notes it printed and nothing else.
 fn unmounted_subject_source_fold(
   cases: List<RoadmapEntryCase>,
   so_far: List<String>,
