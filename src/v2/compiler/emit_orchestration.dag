@@ -7,10 +7,10 @@ import extdeps.communication.medium { Medium }
 import v2.compiler.target_serialize { grammar_relation_row_for_emitted, target_bundle_child, target_serialize_source_from_selected_row, target_translation_rules_budget }
 import v2.compiler.translate { translate_emitted_tree }
 import v2.std.node_query { find_named_child }
-import v2.std.orchestration_emit { OrchEmitCarried, OrchEmitPrepared, OrchEmitPreparedRow, OrchestrationEmitMedium, OrchRunEmitPlan, orch_construct_run_rawline, orch_construct_retry, orch_construct_retry_1level, orch_construct_seq2, orch_construct_if, orch_construct_if_else, orch_construct_if_block, orch_construct_if_else_block, orch_construct_while, orch_construct_cmdsubst_assign, orch_construct_let_assign }
+import v2.std.orchestration_emit { OrchEmitCarried, OrchEmitPrepared, OrchEmitPreparedRow, OrchestrationEmitMedium, OrchRunEmitPlan, orch_construct_run_rawline, orch_construct_retry, orch_construct_retry_1level, orch_construct_seq2, orch_construct_if, orch_construct_if_else, orch_construct_if_block, orch_construct_if_else_block, orch_construct_while, orch_construct_cmdsubst_assign, orch_construct_let_assign, orch_construct_test_str_eq, orch_construct_test_str_empty, orch_construct_test_str_nonempty, orch_construct_test_int_ne, orch_construct_log_matches_grep, orch_construct_stmt_or_ignore_fail }
 import v2.extdeps.languages.bash { bash_cmdsubst_body_spelling, bash_stmt_negation_emitted, bash_stmt_negation_target_model, bash_stmt_andor_emitted, bash_stmt_andor_target_model, bash_stmt_with_redir_emitted, bash_stmt_with_redir_target_model, bash_stmt_exit_emitted, bash_stmt_exit_target_model, bash_redir_stdout_and_stderr_null_emitted, bash_redir_stdout_and_stderr_null_target_model, bash_redir_stderr_null_emitted, bash_redir_stderr_null_target_model, bash_redir_stdout_to_stderr_emitted, bash_redir_stdout_to_stderr_target_model, bash_redir_stdout_null_emitted, bash_redir_stdout_null_target_model, bash_redir_to_file_emitted, bash_redir_to_file_target_model, bash_redir_append_both_emitted, bash_redir_append_both_target_model }
 import v2.extdeps.languages.bash_orch_if { bash_test_str_eq_emitted, bash_test_str_eq_target_model, bash_test_str_empty_emitted, bash_test_str_empty_target_model, bash_test_str_nonempty_emitted, bash_test_str_nonempty_target_model, bash_test_int_ne_emitted, bash_test_int_ne_target_model, bash_log_matches_grep_emitted, bash_log_matches_grep_target_model, bash_stmt_or_ignore_fail_emitted, bash_stmt_or_ignore_fail_target_model }
-import v2.std.orchestration { Run, PipelineStep, Do, If, Let, While, Pipeline, Expr, ExprLit, ExprVarRef, ExprCmdSubst, EscalationLevel, Predicate, ExitZero, LogMatches, StrEq, StrEmpty, StrNonempty, IntNe, Not, And, Or, RedirectSpec, CaptureSpec, DiscardAll, DiscardErr, DiscardOut, StdoutAndStderr, ToFile, IgnoreFail, ExitStatus, TeeTo, CmdSubst, Comment, Exit }
+import v2.std.orchestration { OrchStmtShape, WithRedir, Negation, AndOr, StatusCode, Run, PipelineStep, Do, If, Let, While, Pipeline, Expr, ExprLit, ExprVarRef, ExprCmdSubst, EscalationLevel, Predicate, ExitZero, LogMatches, StrEq, StrEmpty, StrNonempty, IntNe, Not, And, Or, RedirectSpec, CaptureSpec, DiscardAll, DiscardErr, DiscardOut, StdoutAndStderr, ToFile, IgnoreFail, ExitStatus, TeeTo, CmdSubst, Comment, Exit }
 import std.env_binding { EnvBinding }
 import std.algebra { FreeMonoid, list_head, list_tail, is_empty, length, empty_map, map_insert, map_lookup }
 import extdeps.posix.shell_command_language { posix_name_ok }
@@ -135,6 +135,28 @@ fn orch_emit_carried_from_spelling(
   )
 }
 
+fn orch_emit_plan_spelling(medium: OrchestrationEmitMedium, plan: OrchRunEmitPlan) -> Outcome<String> {
+  bind_outcome(
+    o: orch_emit_registry_emitted_root(medium: medium, construct_tag: plan.construct_tag),
+    f: fn(root) {
+      orch_emit_node_spelling(emitted_root: root, target: plan.target)
+    }
+  )
+}
+
+fn orch_emit_registry_tag_spelling(
+  medium: OrchestrationEmitMedium,
+  construct_tag: Symbol,
+  target: TargetModel
+) -> Outcome<String> {
+  bind_outcome(
+    o: orch_emit_registry_emitted_root(medium: medium, construct_tag: construct_tag),
+    f: fn(root) {
+      orch_emit_node_spelling(emitted_root: root, target: target)
+    }
+  )
+}
+
 fn orch_emit_node_spelling(emitted_root: Node, target: TargetModel) -> Outcome<String> {
   bind_outcome(
     o: emit_emitted_tree(node: emitted_root, target: target),
@@ -152,46 +174,24 @@ fn orch_shell_unquoted_path_ok(path: String) -> Bool {
   }
 }
 
-fn orch_emit_redir_suffix(r: RedirectSpec) -> Outcome<String> {
+fn orch_emit_redir_suffix(r: RedirectSpec, medium: OrchestrationEmitMedium) -> Outcome<String> {
   match r {
-    DiscardAll =>
-      orch_emit_node_spelling(
-        emitted_root: bash_redir_stdout_and_stderr_null_emitted,
-        target: bash_redir_stdout_and_stderr_null_target_model()
-      )
-    DiscardErr =>
-      orch_emit_node_spelling(
-        emitted_root: bash_redir_stderr_null_emitted,
-        target: bash_redir_stderr_null_target_model()
-      )
-    DiscardOut =>
-      orch_emit_node_spelling(
-        emitted_root: bash_redir_stdout_null_emitted,
-        target: bash_redir_stdout_null_target_model()
-      )
-    StdoutAndStderr =>
-      orch_emit_node_spelling(
-        emitted_root: bash_redir_stdout_to_stderr_emitted,
-        target: bash_redir_stdout_to_stderr_target_model()
-      )
     ToFile { path: p } =>
       if !orch_shell_unquoted_path_ok(path: p) {
         outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_to_file_path_invalid))
       } else {
-        orch_emit_node_spelling(
-          emitted_root: bash_redir_to_file_emitted,
-          target: bash_redir_to_file_target_model(path: p)
-        )
+        orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
       }
     AppendBoth { path: p } =>
       if !orch_shell_unquoted_path_ok(path: p) {
         outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_append_both_path_invalid))
       } else {
-        orch_emit_node_spelling(
-          emitted_root: bash_redir_append_both_emitted,
-          target: bash_redir_append_both_target_model(path: p)
-        )
+        orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
       }
+    DiscardAll => orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
+    DiscardErr => orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
+    DiscardOut => orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
+    StdoutAndStderr => orch_emit_plan_spelling(medium: medium, plan: medium.redir_plan(r))
   }
 }
 
@@ -213,13 +213,13 @@ fn orch_emit_run_core(
   }
 }
 
-fn orch_emit_run_with_redir(stmt: String, redir: RedirectSpec) -> Outcome<String> {
+fn orch_emit_run_with_redir(stmt: String, redir: RedirectSpec, medium: OrchestrationEmitMedium) -> Outcome<String> {
   bind_outcome(
-    o: orch_emit_redir_suffix(r: redir),
+    o: orch_emit_redir_suffix(r: redir, medium: medium),
     f: fn(suffix) {
-      orch_emit_node_spelling(
-        emitted_root: bash_stmt_with_redir_emitted,
-        target: bash_stmt_with_redir_target_model(stmt: stmt, redir: suffix)
+      orch_emit_plan_spelling(
+        medium: medium,
+        plan: medium.stmt_plan(WithRedir { stmt: stmt, redir: suffix })
       )
     }
   )
@@ -250,8 +250,9 @@ fn orch_emit_apply_capture(
         o: bash_stmt_or_ignore_fail_target_model(stmt: stmt),
         f: fn(target) {
           bind_outcome(
-            o: orch_emit_node_spelling(
-              emitted_root: bash_stmt_or_ignore_fail_emitted,
+            o: orch_emit_registry_tag_spelling(
+              medium: medium,
+              construct_tag: orch_construct_stmt_or_ignore_fail,
               target: target
             ),
             f: fn(text) { outcome_accepted(OrchEmitCarried { text: text, prepared: prepared }) }
@@ -284,7 +285,7 @@ fn orch_emit_run_spelling(
           }
         Present { value: redir } =>
           bind_outcome(
-            o: orch_emit_run_with_redir(stmt: core.text, redir: redir),
+            o: orch_emit_run_with_redir(stmt: core.text, redir: redir, medium: medium),
             f: fn(with_redir) {
               match r.capture {
                 Absent =>
@@ -346,7 +347,7 @@ fn orch_emit_predicate(
         o: bash_test_str_eq_target_model(lhs: lhs, rhs: rhs),
         f: fn(target) {
           orch_emit_carried_from_spelling(
-            o: orch_emit_node_spelling(emitted_root: bash_test_str_eq_emitted, target: target),
+            o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: orch_construct_test_str_eq, target: target),
             prepared: prepared
           )
         }
@@ -356,7 +357,7 @@ fn orch_emit_predicate(
         o: bash_test_str_empty_target_model(operand: operand),
         f: fn(target) {
           orch_emit_carried_from_spelling(
-            o: orch_emit_node_spelling(emitted_root: bash_test_str_empty_emitted, target: target),
+            o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: orch_construct_test_str_empty, target: target),
             prepared: prepared
           )
         }
@@ -366,7 +367,7 @@ fn orch_emit_predicate(
         o: bash_test_str_nonempty_target_model(operand: operand),
         f: fn(target) {
           orch_emit_carried_from_spelling(
-            o: orch_emit_node_spelling(emitted_root: bash_test_str_nonempty_emitted, target: target),
+            o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: orch_construct_test_str_nonempty, target: target),
             prepared: prepared
           )
         }
@@ -379,7 +380,7 @@ fn orch_emit_predicate(
           o: bash_test_int_ne_target_model(lhs: lhs, rhs: rhs),
           f: fn(target) {
             orch_emit_carried_from_spelling(
-              o: orch_emit_node_spelling(emitted_root: bash_test_int_ne_emitted, target: target),
+              o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: orch_construct_test_int_ne, target: target),
               prepared: prepared
             )
           }
@@ -393,7 +394,7 @@ fn orch_emit_predicate(
         ),
         f: fn(target) {
           orch_emit_carried_from_spelling(
-            o: orch_emit_node_spelling(emitted_root: bash_log_matches_grep_emitted, target: target),
+            o: orch_emit_registry_tag_spelling(medium: medium, construct_tag: orch_construct_log_matches_grep, target: target),
             prepared: prepared
           )
         }
@@ -403,9 +404,9 @@ fn orch_emit_predicate(
         o: orch_emit_predicate(p: inner, medium: medium, prepared: prepared),
         f: fn(inner_carried) {
           orch_emit_carried_from_spelling(
-            o: orch_emit_node_spelling(
-              emitted_root: bash_stmt_negation_emitted,
-              target: bash_stmt_negation_target_model(inner: inner_carried.text)
+            o: orch_emit_plan_spelling(
+              medium: medium,
+              plan: medium.stmt_plan(Negation { inner: inner_carried.text })
             ),
             prepared: inner_carried.prepared
           )
@@ -419,9 +420,9 @@ fn orch_emit_predicate(
             o: orch_emit_predicate(p: rhs, medium: medium, prepared: left.prepared),
             f: fn(right) {
               orch_emit_carried_from_spelling(
-                o: orch_emit_node_spelling(
-                  emitted_root: bash_stmt_andor_emitted,
-                  target: bash_stmt_andor_target_model(left: left.text, op: "&&", right: right.text)
+                o: orch_emit_plan_spelling(
+                  medium: medium,
+                  plan: medium.stmt_plan(AndOr { left: left.text, op: "&&", right: right.text })
                 ),
                 prepared: right.prepared
               )
@@ -437,9 +438,9 @@ fn orch_emit_predicate(
             o: orch_emit_predicate(p: rhs, medium: medium, prepared: left.prepared),
             f: fn(right) {
               orch_emit_carried_from_spelling(
-                o: orch_emit_node_spelling(
-                  emitted_root: bash_stmt_andor_emitted,
-                  target: bash_stmt_andor_target_model(left: left.text, op: "||", right: right.text)
+                o: orch_emit_plan_spelling(
+                  medium: medium,
+                  plan: medium.stmt_plan(AndOr { left: left.text, op: "||", right: right.text })
                 ),
                 prepared: right.prepared
               )
@@ -644,15 +645,12 @@ fn orch_shell_exit_status_ok(status: String) -> Bool {
   orch_shell_test_operand_ok(operand: status)
 }
 
-fn orch_emit_exit_step(status: String) -> Outcome<extdeps.communication.medium.Medium<String>> {
+fn orch_emit_exit_step(status: String, medium: OrchestrationEmitMedium) -> Outcome<extdeps.communication.medium.Medium<String>> {
   if !orch_shell_exit_status_ok(status: status) {
     outcome_rejected(orch_emit_unsupported_step_diagnostics(reason: ^orch_emit_exit_status_operand_invalid))
   } else {
     bind_outcome(
-      o: orch_emit_node_spelling(
-        emitted_root: bash_stmt_exit_emitted,
-        target: bash_stmt_exit_target_model(code: status)
-      ),
+      o: orch_emit_plan_spelling(medium: medium, plan: medium.stmt_plan(StatusCode { code: status })),
       f: fn(spelling) { outcome_accepted(lossless_source(text: spelling)) }
     )
   }
@@ -685,7 +683,7 @@ fn orch_emit_step_prepared(
       }
     Exit { status: st } =>
       bind_outcome(
-        o: orch_emit_exit_step(status: st),
+        o: orch_emit_exit_step(status: st, medium: medium),
         f: fn(m) { outcome_accepted(OrchEmitCarried { text: m.carried, prepared: prepared }) }
       )
     If { cond: c, then_: t, else_: e } =>

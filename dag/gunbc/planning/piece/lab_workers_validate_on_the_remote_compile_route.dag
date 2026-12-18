@@ -1,16 +1,18 @@
 module gunbc.planning.piece.lab_workers_validate_on_the_remote_compile_route
 
-import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.remote_compile_reuses_the_compiler_build { remote_compile_reuses_the_compiler_build }
 import gunbc.planning.piece.claims_run_on_the_remote_compile_route { claims_run_on_the_remote_compile_route }
+
+data worker_remote_validation_witness_module: NewModule = new_module(path: "test.claim.roadmap.worker_remote_validation_witness")
 
 data lab_workers_validate_on_the_remote_compile_route: Piece = Piece {
   id: pid(s: "lab-workers-validate-on-the-remote-compile-route"),
   identity: minted(s: "rn_FYNR6158SPWNTP85VMY339A0H2"),
   owner: HarnessOwner,
   name: "Lab workers validate their changes through the remote compile route",
-  produces: [creates(module_path: "test.claim.roadmap.worker_remote_validation_witness")],
+  produces: [creates(module_path: worker_remote_validation_witness_module)],
   delivers: [],
   needs: [remote_compile_reuses_the_compiler_build.id, claims_run_on_the_remote_compile_route.id],
-  checks: [owed_tests(module_path: "test.claim.roadmap.worker_remote_validation_witness")],
+  checks: [owed_tests(module_path: worker_remote_validation_witness_module)],
 }
