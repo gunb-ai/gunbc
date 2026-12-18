@@ -1,0 +1,32 @@
+module test.claim.fabric_m0_origin_readback_seal_histogram_gap
+
+
+fn origin_reading_probe_source(body: String) -> String {
+  "module probe_fabric_m0_axis\nimport std.types { NonEmptyStr }\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading, OriginReadingOutcome, OriginReadingTaken, read_origin_staged_file }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn subject(p: NonEmptyStr) -> OriginReadingOutcome {\n  "
+    + body + "\n}\n"
+}
+
+data forged_reading_source: String = "OriginReadingTaken { reading: OriginReading { observed_digest: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex } } }"
+
+data sanctioned_body: String = "read_origin_staged_file(staged_path: p)"
+
+test fn a_forged_origin_reading_is_refused_at_compile() -> Bool {
+  sole_constructor_on_origin_reading(source: origin_reading_probe_source(body: forged_reading_source)) == 1
+}
+
+data sanctioned_body: String = "read_origin_staged_file(staged_path: p)"
+
+fn census_rows_or_refuse(source: String) -> List<CompileDiagnosticCensusRow> {
+  match census_of(source: source) {
+    CensusObserved { rows: rows } => rows
+    CensusNotRunnable { cause: _ } => [unrunnable_sentinel_row()]
+  }
+}
+
+fn census_rows_or_refuse(source: String) -> List<CompileDiagnosticCensusRow> {
+  match census_of(source: source) {
+    CensusObserved { rows: rows } => rows
+    CensusNotRunnable { cause: _ } => [unrunnable_sentinel_row()]
+  }
+}
+
