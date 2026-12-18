@@ -955,9 +955,12 @@ pub fn seed_driver_main(argv: &[String]) -> std::process::ExitCode {
     }
 }
 
-/// THE CANDIDATE MANIFEST REWRITE: drop every `[[bin]]` whose name is exactly `gunbc` (the
-/// head-only bin whose main.rs is excluded from the pin) and ensure the pinned driver bin is
-/// declared exactly once, gated on `pinned_stage`.
+/// THE CANDIDATE MANIFEST REWRITE: drop every `[[bin]]` named `gunbc` (the head-only bin whose
+/// main.rs is excluded from the pin) OR `gunbc-pinned` (a stale pinned-driver block can arrive
+/// with the pin's own manifest -- the old design built it from a carried main.rs), then append
+/// the canonical pinned driver bin exactly once, gated on `pinned_stage`. One authority: the
+/// driver path `src/seed_driver.rs` and its source text are this file's constants, so no
+/// manifest -- head or pin -- can decide what the pinned binary is.
 fn rewrite_pinned_bin_section(manifest: &str) -> Result<String, String> {
     let lines: Vec<&str> = manifest.lines().collect();
     // Block boundaries: a table opens at a line starting with "[[" and runs to the next one.
@@ -968,7 +971,6 @@ fn rewrite_pinned_bin_section(manifest: &str) -> Result<String, String> {
         }
     }
     let mut drop: Vec<(usize, usize)> = Vec::new();
-    let mut has_pinned = false;
     for window in starts.windows(2) {
         let (from, to) = (window[0], window[1]);
         let body: String = lines[from..to].join("\n");
@@ -980,11 +982,8 @@ fn rewrite_pinned_bin_section(manifest: &str) -> Result<String, String> {
                         || trimmed == format!("name = '{wanted}'")
                 })
             };
-            if name_is("gunbc") {
+            if name_is("gunbc") || name_is("gunbc-pinned") {
                 drop.push((from, to));
-            }
-            if name_is("gunbc-pinned") {
-                has_pinned = true;
             }
         }
     }
@@ -994,7 +993,10 @@ fn rewrite_pinned_bin_section(manifest: &str) -> Result<String, String> {
         if body.starts_with("[[bin]]")
             && lines[last..].iter().any(|line| {
                 let trimmed = line.trim();
-                trimmed == "name = \"gunbc\"" || trimmed == "name = 'gunbc'"
+                trimmed == "name = \"gunbc\""
+                    || trimmed == "name = 'gunbc'"
+                    || trimmed == "name = \"gunbc-pinned\""
+                    || trimmed == "name = 'gunbc-pinned'"
             })
         {
             drop.push((last, lines.len()));
@@ -1013,9 +1015,7 @@ fn rewrite_pinned_bin_section(manifest: &str) -> Result<String, String> {
     if manifest.ends_with('\n') && !text.ends_with('\n') {
         text.push('\n');
     }
-    if !has_pinned {
-        text.push_str("\n[[bin]]\nname = \"gunbc-pinned\"\npath = \"src/seed_driver.rs\"\nrequired-features = [\"pinned_stage\"]\n");
-    }
+    text.push_str("\n[[bin]]\nname = \"gunbc-pinned\"\npath = \"src/seed_driver.rs\"\nrequired-features = [\"pinned_stage\"]\n");
     Ok(text)
 }
 
