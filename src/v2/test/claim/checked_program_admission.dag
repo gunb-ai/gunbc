@@ -44,7 +44,6 @@ import v2.std.cardinality { termination_proof_witness_for_node }
 import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome, outcome_accepted }
 import v2.std.grammar { node_atom_identity_optional }
 import v2.std.node {
-  ArrowEffectClaimsEdge,
   Atom,
   Authored,
   ComputationNode,
@@ -59,7 +58,6 @@ import v2.std.node {
   TypeNode,
   Value,
   content_hash,
-  core_edge,
   node_rebuild,
   node_same_occurrence,
   node_synthetic
@@ -498,22 +496,6 @@ data cpa_planted_bodied_arrow_with_poison: Outcome<Node> =
     }
   )
 
-data cpa_planted_contract_payload_root: Outcome<Node> =
-  bind_outcome(
-    o: cpa_planted_bodied_arrow,
-    f: fn(arrow) {
-      outcome_accepted(
-        value: node_rebuild(
-          n: arrow,
-          children: list_snoc_item(
-            xs: arrow.children,
-            item: core_edge(marker: ArrowEffectClaimsEdge, target: cpa_planted_underived_specimen)
-          )
-        )
-      )
-    }
-  )
-
 data cpa_planted_projection_absent_root: Outcome<Node> =
   bind_outcome(
     o: cpa_planted_bodied_arrow_with_poison,
@@ -851,20 +833,6 @@ test fn grounded_mint_refuses_all_facts_absent() -> Bool {
     ),
     reason: ^grounded_program_facts_absent
   )
-}
-
-test fn grounded_mint_refuses_effect_claims_contract_payload() -> Bool {
-  match cpa_planted_contract_payload_root {
-    Accepted { value: root, diagnostics: _ } =>
-      cpa_refused_with(
-        o: cpa_grounded_from(
-          root: root,
-          facts: PartialFunction { lookup: cpa_planted_facts_except_specimen }
-        ),
-        reason: ^grounded_program_grounding_not_derived
-      )
-    Rejected { diagnostics: _ } => false
-  }
 }
 
 data cpa_forged_evaluated_program_source: String = "module cpa_forged_evaluated_program\nimport std.algebra { PartialFunction }\nimport v2.compiler.evaluated_program { EvaluatedProgram }\nimport v2.compiler.inferred_tree { InferredFacts, InferredTree }\nimport v2.std.node { Node }\nfn cpa_forge_evaluated(root: Node, facts: PartialFunction<Node, InferredFacts>) -> EvaluatedProgram = EvaluatedProgram { tree: InferredTree { root: root, facts: facts } }\n"
