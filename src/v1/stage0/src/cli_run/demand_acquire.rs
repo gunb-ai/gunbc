@@ -2594,12 +2594,15 @@ mod tests {
     /// No clock and no wall-time counter appears here.
     ///
     /// REDS, each a sole child of the head and production-only, each flipping exactly one of these:
-    /// - `red-control/18187-snapshot-cache-bypassed-in-expansion`: provider expansion stops honouring
-    ///   the retained snapshot rows for its providers, so the second run acquires the unchanged bytes
+    /// - `red-control/18187-snapshot-cache-bypassed-r2`: provider expansion stops honouring the
+    ///   retained snapshot rows for its providers, so the second run acquires the unchanged bytes
     ///   again and the shared-allocation assertion is the one that fails.
-    /// - `red-control/18187-record-before-read`: `read_source_snapshot` records the file fact before
-    ///   it reads, so the recorder digests the bytes from disk and the `disk_observed` assertion is the
-    ///   one that fails.
+    /// - `red-control/18187-record-before-read-r2`: `read_source_snapshot` records the file fact before
+    ///   it reads, so the recorder digests the bytes from disk: the recorded-without-bytes guard
+    ///   refuses the record and the `disk_observed` assertion is the one that names it.
+    /// - `red-control/18187-link-misroute`: an ordinary source read is recorded through the
+    ///   followed-link constructor, so a file nobody retargeted carries a disk-taken digest and the
+    ///   `disk_observed` assertion on a normally acquired file is the one that fails.
     #[test]
     fn successive_settle_rounds_over_unchanged_bytes_reuse_the_acquired_snapshot() {
         type Acquired = Rc<v1_compiler_compile::SourceFile>;
@@ -2622,6 +2625,20 @@ mod tests {
             format!("module {provider_name}\nfn first_route() -> Int {{ 11 }}\n"),
         )
         .expect("the provider fixture");
+        struct RoundsFixtures {
+            entry: std::path::PathBuf,
+            provider: std::path::PathBuf,
+        }
+        impl Drop for RoundsFixtures {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.entry);
+                let _ = std::fs::remove_file(&self.provider);
+            }
+        }
+        let _rounds_fixtures = RoundsFixtures {
+            entry: entry_file,
+            provider: provider_file,
+        };
         let roots = [ws.join("dag").to_string_lossy().into_owned()];
         let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
         let source = session.read(&entry_name).unwrap().unwrap();
@@ -2742,8 +2759,6 @@ mod tests {
             "the governed acquisition route digested {} from disk instead of from the bytes it read",
             provider.path
         );
-        let _ = std::fs::remove_file(&entry_file);
-        let _ = std::fs::remove_file(&provider_file);
     }
 
     /// CONTROL FOR THE RECORDING GUARD: a file fact is recorded with the bytes the route consumed,
