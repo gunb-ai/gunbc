@@ -347,7 +347,8 @@ fn row_selects_ledger(
         // resolves the bare head to the foreign binding, and a census that enrolled here would key a
         // row on a name the compiler binds elsewhere. No second precedence rule: only the ordering
         // the compiler already applies, over the selection the census already reads.
-        let winning_import = crate::v1_std_core::module_imports(tree.clone())
+        let imports = crate::v1_std_core::module_imports(tree.clone());
+        let winning_import = imports
             .iter()
             .filter(|import| {
                 crate::v1_std_core::import_is_all((**import).clone())
@@ -356,7 +357,8 @@ fn row_selects_ledger(
                         .iter()
                         .any(|selected| selected.name == roster.row_type)
             })
-            .last();
+            .last()
+            .cloned();
         let bound = winning_import
             .map(|import| import.name == roster.row_module)
             .unwrap_or(false);
