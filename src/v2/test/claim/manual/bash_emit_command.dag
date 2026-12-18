@@ -4,82 +4,20 @@ module v2.test.claim.manual.bash_emit_command
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.compiler.emit { emit }
 import v2.compiler.target_serialize { target_serialize_source_from_model }
-import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
-  ProducedDeclUnwired, TargetModel, target_model_emit_transforms_empty }
-import v2.extdeps.languages.bash {
-  bash_lhs_exact_relation_row_witness,
-  bash_concrete_tokens,
-  bash_emitted_command,
-  bash_source_text,
-  bash_lex,
-  bash_target_model,
-  bash_embedded_quote_target_model,
-  bash_embedded_quote_emitted_command,
-  bash_embedded_quote_source_text,
-  bash_and_then_emitted,
-  bash_and_then_source_text,
-  bash_and_then_target_model,
-  bash_or_else_emitted,
-  bash_or_else_source_text,
-  bash_or_else_target_model,
-  bash_with_redir_stderr_null_emitted,
-  bash_with_redir_stderr_null_source_text,
-  bash_with_redir_stderr_null_target_model,
-  bash_pipe_emitted,
-  bash_pipe_source_text,
-  bash_pipe_target_model,
-  bash_or_else_with_redir_emitted,
-  bash_or_else_with_redir_source_text,
-  bash_or_else_with_redir_target_model,
-  bash_if_true_then_false_emitted,
-  bash_if_true_then_false_source_text,
-  bash_if_true_then_false_target_model,
-  bash_heredoc_simple_emitted,
-  bash_heredoc_simple_source_text,
-  bash_heredoc_simple_target_model,
-  bash_subshell_true_emitted,
-  bash_subshell_true_source_text,
-  bash_subshell_true_target_model,
-  bash_subshell_and_or_nested_emitted,
-  bash_subshell_and_or_nested_source_text,
-  bash_subshell_and_or_nested_target_model,
-  bash_pipe_and_or_brace_grouped_emitted,
-  bash_pipe_and_or_brace_grouped_source_text,
-  bash_pipe_and_or_brace_grouped_target_model,
-  bash_pipe_and_or_flat_wrong_emitted,
-  bash_pipe_and_or_flat_wrong_source_text,
-  bash_pipe_and_or_flat_wrong_target_model
-}
+import extdeps.communication.medium { Medium }
+import v2.std.compilers.target_model { PrimitiveRealizationsUnwired, ProducedDeclUnwired, TargetModel, target_model_emit_transforms_empty }
+import v2.extdeps.languages.bash { bash_lhs_exact_relation_row_witness, bash_concrete_tokens, bash_emitted_command, bash_source_text, bash_lex, bash_target_model, bash_embedded_quote_target_model, bash_embedded_quote_emitted_command, bash_embedded_quote_source_text, bash_and_then_emitted, bash_and_then_source_text, bash_and_then_target_model, bash_or_else_emitted, bash_or_else_source_text, bash_or_else_target_model, bash_with_redir_stderr_null_emitted, bash_with_redir_stderr_null_source_text, bash_with_redir_stderr_null_target_model, bash_pipe_emitted, bash_pipe_source_text, bash_pipe_target_model, bash_or_else_with_redir_emitted, bash_or_else_with_redir_source_text, bash_or_else_with_redir_target_model, bash_if_true_then_false_emitted, bash_if_true_then_false_source_text, bash_if_true_then_false_target_model, bash_heredoc_simple_emitted, bash_heredoc_simple_source_text, bash_heredoc_simple_target_model, bash_subshell_true_emitted, bash_subshell_true_source_text, bash_subshell_true_target_model, bash_subshell_and_or_nested_emitted, bash_subshell_and_or_nested_source_text, bash_subshell_and_or_nested_target_model, bash_pipe_and_or_brace_grouped_emitted, bash_pipe_and_or_brace_grouped_source_text, bash_pipe_and_or_brace_grouped_target_model, bash_pipe_and_or_flat_wrong_emitted, bash_pipe_and_or_flat_wrong_source_text, bash_pipe_and_or_flat_wrong_target_model }
 import std.algebra { empty_map }
-import std.optional {
-  Optional,
-  Present,
-  Absent,
-  optional_present,
-  optional_absent
-}
+import std.optional { Optional, Present, Absent, optional_present, optional_absent }
 import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
-import v2.std.diagnostic {
+import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, None, Outcome, Rejected, Unavailable, node_locus }
+import v2.std.node { Arrow, Atom, Conj, Edge, Node, Positional, TypeNode }
+import v2.std.witness { Holds, Violates }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
 import v2.test.lens_common.checked_program_fixture { checked_program_from_root, emit_program }
 import v2.compiler.refinement_discharge { infer_and_discharge }
 import v2.compiler.checked_program { CheckedProgram }
-import extdeps.communication.medium { Medium }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, None, Outcome, Rejected, Unavailable, node_locus }
-import v2.std.node { Arrow, Atom, Conj, Edge, Node, NotADeclaration, Positional, TypeNode }
-import v2.std.witness { Holds, Violates }
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  None,
-  Outcome,
-  Rejected,
-  Unavailable,
-  node_locus,
-  bind_outcome
-}
-
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn bash_arrow_emitted_red_fixture() -> Node {
