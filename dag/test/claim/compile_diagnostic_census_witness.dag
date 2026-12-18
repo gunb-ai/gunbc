@@ -3,9 +3,84 @@ module test.claim.compile_diagnostic_census_witness
 import std.dissolution { dissolution_description }
 import gunbc.compile_diagnostic_census { compile_diagnostic_census_hand_rust_dissolve_trigger }
 import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture,
+  row_count, row_census_pair, rows_all,
+  selector_all_rows, selector_filtered, class_any, class_is, subject_any,
+  severity_blocking, severity_advisory, severity_either,
+  cmp_eq, cmp_at_least, measure_occurrences,
+  census_relation_count_delta, delta_cmp_at_least,
+}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data census_live_tree_note: String = "ReadsLiveTree, preserved from the pre-port declaration. The census claims compile inline sources through the claim-scope compiler, whose module path index walks the live tree, so the read is real; the fail-closed default is ReadsLiveTree and the honest declaration costs only selection-eligibility."
+
+data mislabeled_call_source: String = "module census_mislabel\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, bb: 3) }\n"
+
+data clean_call_source: String = "module census_clean\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, b: 3) }\n"
+
+data twice_mislabeled_call_source: String = "module census_mislabel_twice\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, bb: 3) }\nfn g() -> Int { sub(a: 1, cc: 2) }\n"
+
+data where_refinement_source: String = "module census_advisory_probe\nimport std.types { String, NonEmptyStr }\nfn tighten(s: String) -> NonEmptyStr { s as NonEmptyStr }\n"
+
+test data census_names_the_class_that_fired: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: mislabeled_call_source)),
+    selector: selector_filtered(class_filter: class_is("CallArgumentNameUnknown"), subject_filter: subject_any(), severity: severity_either()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
+
+test data census_reports_blocking_severity_as_data: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: mislabeled_call_source)),
+    selector: selector_filtered(class_filter: class_is("CallArgumentNameUnknown"), subject_filter: subject_any(), severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
+
+test data census_clean_source_observes_zero_rows: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: clean_call_source)),
+    selector: selector_all_rows(),
+    cmp: cmp_eq(),
+    k: 0,
+    measure: measure_occurrences(),
+  )
+
+test data census_counts_occurrences_not_merely_presence: CompileFixtureRow =
+  rows_all(rows: [
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(content: mislabeled_call_source)),
+      selector: selector_filtered(class_filter: class_is("CallArgumentNameUnknown"), subject_filter: subject_any(), severity: severity_either()),
+      cmp: cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences(),
+    ),
+    row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(content: mislabeled_call_source)),
+      source_b: twice_mislabeled_call_source,
+      relation: census_relation_count_delta(
+        selector: selector_filtered(class_filter: class_is("CallArgumentNameUnknown"), subject_filter: subject_any(), severity: severity_either()),
+        cmp: delta_cmp_at_least(),
+        k: 1,
+        measure: measure_occurrences(),
+      ),
+    ),
+  ])
+
+test data census_reports_advisory_severity_as_data: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: where_refinement_source)),
+    selector: selector_filtered(class_filter: class_any(), subject_filter: subject_any(), severity: severity_advisory()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
 
 test fn scaffold_trigger_cites_the_concrete_roadmap_row() -> Bool {
   string_contains(s: dissolution_description(condition: compile_diagnostic_census_hand_rust_dissolve_trigger), pattern: "v1-zero-hand-maintained-rust")
