@@ -1,14 +1,26 @@
 module test.claim.local_callable_value_call_witness
 
 import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { census_verdict, total_blocking_census, census_exit}
-import std.process { ProcessExit }
-
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
+  cmp_eq,
   inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  rows_all,
   row_with_emitted_text,
+  selector_all_blocking,
   single_module_fixture
+}
+
+fn lcv_zero_blocking_row(source: String) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+    measure: measure_occurrences(),
+  )
 }
 
 data fold_lambda_param_called_source: String = "module lcv_fold\n\nfn first_some(rs: List<fn() -> Int?>) -> Int? {\n  fold(rs, init: none, f: (acc, r) => match acc {\n    Present { value: a } => Present { value: a }\n    Absent => r()\n  })\n}\n"
@@ -17,17 +29,14 @@ data unary_element_called_source: String = "module lcv_unary\n\nfn sum_applied(f
 
 data map_element_called_source: String = "module lcv_map\n\nfn run_all(rs: List<fn() -> Int>) -> List<Int> {\n  rs |> map(r => r())\n}\n"
 
-test fn a_lambda_parameter_bound_to_a_callable_element_is_callable() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: fold_lambda_param_called_source), holds: fn(n) { n == 0 }))
-}
+test data a_lambda_parameter_bound_to_a_callable_element_is_callable: CompileFixtureRow =
+  lcv_zero_blocking_row(source: fold_lambda_param_called_source)
 
-test fn a_unary_callable_element_is_callable() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: unary_element_called_source), holds: fn(n) { n == 0 }))
-}
+test data a_unary_callable_element_is_callable: CompileFixtureRow =
+  lcv_zero_blocking_row(source: unary_element_called_source)
 
-test fn a_map_lambda_parameter_bound_to_a_callable_element_is_callable() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: map_element_called_source), holds: fn(n) { n == 0 }))
-}
+test data a_map_lambda_parameter_bound_to_a_callable_element_is_callable: CompileFixtureRow =
+  lcv_zero_blocking_row(source: map_element_called_source)
 
 test data a_lambda_list_literal_realizes_each_element_at_the_arrow_carrier: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module lcvlist\n\nfn first_some(rs: List<fn() -> Int?>) -> Int? {\n  fold(rs, init: none, f: (acc, r) => match acc {\n    Present { value: a } => Present { value: a }\n    Absent => r()\n  })\n}\n\nfn pick() -> Int? {\n  first_some(rs: [fn() { none }, fn() { Present { value: 7 } }])\n}\n")), "src/lcvlist.rs", ["{ let __callable: Rc<dyn Fn() -> Option<i64>> = { Rc::new(move || Some(7)) }; __callable }", "Option::None => r()"], ["vec![||", "compile_error!"])
