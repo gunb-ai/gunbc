@@ -58,6 +58,8 @@ mod record_literal_names_a_union_type_refusal_test;
 #[cfg(test)]
 mod rest_body_undecodable_emitted_cause_test;
 #[cfg(test)]
+mod stage0_partition_owner_boundary_test;
+#[cfg(test)]
 mod unimported_bare_name_floor_test;
 #[cfg(test)]
 mod variant_reference_identity_test;
