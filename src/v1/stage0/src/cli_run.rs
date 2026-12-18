@@ -17372,6 +17372,19 @@ struct WorkspaceRootRelativeEntry(&'static str);
 const FLOOR_DISCOVERY_PRODUCER_ENTRY: WorkspaceRootRelativeEntry =
     WorkspaceRootRelativeEntry("src/v2/workflow/floor_discovery_source_authority.dag");
 
+impl WorkspaceRootRelativeEntry {
+    /// THE anchoring rule for a workspace-root-relative entry spelling: it is joined to the
+    /// process workspace root, NEVER to the process cwd, and the result is what the one load
+    /// route is handed. Production discovery and the boundary control both go through here, so
+    /// a control cannot pass a spelling production would not produce.
+    fn anchored(&self) -> String {
+        process_workspace_root()
+            .join(self.0)
+            .to_string_lossy()
+            .to_string()
+    }
+}
+
 fn parse_reads_live_tree_disposition(
     ctx: &v1_interpreter::InterpContext,
     val: &v1_interpreter::Value,
@@ -17717,10 +17730,7 @@ fn run_claims(
         .collect();
     let session = EntrySession::shared(acquisition);
     let rows = {
-        let anchored = process_workspace_root()
-            .join(FLOOR_DISCOVERY_PRODUCER_ENTRY.0)
-            .to_string_lossy()
-            .to_string();
+        let anchored = FLOOR_DISCOVERY_PRODUCER_ENTRY.anchored();
         let (_discovery_graph, discovery_ctx, _discovery_subject) = load_entry_for_functions(
             &session,
             ProgramEntry::Path(&anchored),
@@ -19997,6 +20007,10 @@ mod construction_authority_graph_tests {
 
 #[cfg(test)]
 mod workspace_entry_boundary_tests {
+    /// The load must not depend on where the process happens to be, so this control moves the
+    /// process off the workspace root before loading. `chdir` is process-global, so this test is
+    /// safe only because the harness runs one test at a time (`RUST_TEST_THREADS=1` in
+    /// `.cargo/config.toml`) and because it restores the cwd before it asserts.
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn workspace_entry_boundary_cwd_independence_positive_control() {
@@ -20005,15 +20019,31 @@ mod workspace_entry_boundary_tests {
             ws.join("src/v2").to_string_lossy().into_owned(),
             ws.join("dag").to_string_lossy().into_owned(),
         ];
-        super::load_entry_for_functions(
+        let anchored = super::FLOOR_DISCOVERY_PRODUCER_ENTRY.anchored();
+        let previous =
+            std::env::current_dir().expect("control reads the process cwd it must not depend on");
+        let scratch = std::env::temp_dir().join(format!(
+            "gunbc-workspace-entry-boundary-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&scratch).expect("control prepares its scratch cwd");
+        std::env::set_current_dir(&scratch).expect("control moves off the workspace root");
+        let loaded = super::load_entry_for_functions(
             &super::EntrySession::per_entry(&source_roots),
-            super::ProgramEntry::Path(super::FLOOR_DISCOVERY_PRODUCER_ENTRY.0),
+            super::ProgramEntry::Path(&anchored),
             &super::FLOOR_DISCOVERY_FUNCTIONS,
             super::v1_interpreter::ExecutionMode::Hermetic,
             None,
             None,
-        )
-        .expect("workspace-relative entry must resolve through the one route independently of process cwd");
+        );
+        let restored = std::env::set_current_dir(&previous);
+        let _ = std::fs::remove_dir_all(&scratch);
+        restored.expect("control restores the process cwd");
+        assert!(
+            loaded.is_ok(),
+            "an entry anchored by the one anchoring rule must resolve through the one route while \
+             the process cwd is elsewhere; the load refused with {loaded:?}"
+        );
     }
 }
 
