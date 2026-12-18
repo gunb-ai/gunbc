@@ -2281,6 +2281,7 @@ fn issue_chain_head_id(envs: List<RoadmapEventEnvelope>) -> String {
 fn issue_detail_page_for(
   proj: RoadmapAuthorityProjection,
   node_id: String,
+  detail_nodes: List<RoadmapNode>,
   attempts: List<WorkflowAttemptProgress>,
   attempts_refused: String?,
   standings: RoadmapStandings,
@@ -2313,7 +2314,7 @@ fn issue_detail_page_for(
       let obs = RowObservations {
         graph: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
         merged: authored_merged_prs(), attempts: attempts, attempts_refused: attempts_refused, standings: standings, launch: ctx, stale_nodes: stale_nodes, profiles: profiles }
-      match (filter(issue_detail_nodes(proj: proj), n => (n.node as String) == node_id)).first() {
+      match (filter(detail_nodes, n => (n.node as String) == node_id)).first() {
         Absent =>
           issue_detail_not_found_page(node_id: node_id, viewer: viewer)
         Present { value: rn } =>

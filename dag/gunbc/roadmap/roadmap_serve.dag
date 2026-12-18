@@ -232,7 +232,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
 
   belt_workflow_attempts_observe_scoped, WorkflowAttemptsOneNode,
   WorkflowAttemptsObserved, WorkflowAttemptsRefused,
-  belt_lookup_node_in_projection, BeltNodeLookup,
+  belt_lookup_node_in_projection, belt_find_node_in, BeltNodeLookup, AuthorityProjectionRefused,
   BeltStopResult, StopProcessStopped, StopRetainedSessionCleared, StopSignaledSessionCleared, StopDisabled,
   StopRefusedResult, StopObserveRefused, StopTeardownFailed,
   belt_stop_node_for_instance,
@@ -713,9 +713,15 @@ fn roadmap_serve_approval_cutover_route_specs() -> List<ServedRouteSpec<RoadmapS
 
 fn issue_detail_sealed_node_lookup(
   plan: RoadmapAuthorityProjection,
+  detail_nodes: List<RoadmapNode>,
   lookup_node_id: String,
 ) -> BeltNodeLookup {
-  belt_lookup_node_in_projection(proj: plan, node_id: lookup_node_id)
+  match plan {
+    RoadmapAuthorityProjectionRefused { detail: detail } =>
+      AuthorityProjectionRefused { detail: detail }
+    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
+      belt_find_node_in(nodes: detail_nodes, node_id: lookup_node_id)
+  }
 }
 
 fn serve_issue_detail_response_over(
@@ -752,9 +758,10 @@ fn serve_issue_detail_response_over(
         }
         let recents = roadmap_recent_claimed_assignees(envs: all_envelopes)
         let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
+        let detail_nodes = issue_detail_nodes(proj: plan)
         let observed = belt_workflow_attempts_observe_scoped(
           instance: instance,
-          node_lookup: fn(lookup_node_id) { issue_detail_sealed_node_lookup(plan: plan, lookup_node_id: lookup_node_id) },
+          node_lookup: fn(lookup_node_id) { issue_detail_sealed_node_lookup(plan: plan, detail_nodes: detail_nodes, lookup_node_id: lookup_node_id) },
           scope: WorkflowAttemptsOneNode { node_id: node_id },
         )
         let attempts = match observed {
@@ -766,11 +773,11 @@ fn serve_issue_detail_response_over(
           WorkflowAttemptsRefused { reason: r } => Present { value: r }
         }
         let acceptance_standing = roadmap_issue_acceptance_standing(
-          plan: plan, nodes: issue_detail_nodes(proj: plan),
+          plan: plan, nodes: detail_nodes,
           acceptance: fn() { roadmap_acceptance_receipts(history: roadmap_operator_acceptance_history_of_read(read: shared)) },
           retired: fn() { roadmap_retired_node_ids_of_read(read: shared) },
           node_id: node_id)
-        let page = issue_detail_page_for(proj: plan, node_id: node_id, attempts: attempts,
+        let page = issue_detail_page_for(proj: plan, node_id: node_id, detail_nodes: detail_nodes, attempts: attempts,
           attempts_refused: attempts_refused,
           standings: StandingsObserved { rows: [NodeStandingRow { node_id: node_id, standing: standing, assignment: state.assignment }] },
           launch: launch,

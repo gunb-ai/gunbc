@@ -56,13 +56,12 @@ import std.types { FilePath }
 import gunbc.roadmap.roadmap_authority { roadmap_node, carrier, ticket }
 import gunbc.roadmap.roadmap_status { TicketFields }
 import gunbc.planning.piece { creates, owed_tests }
-import gunbc.roadmap.roadmap_model { section_group }
-import gunbc.roadmap.roadmap_document { RoadmapSection }
 import gunbc.roadmap.roadmap_belt_actuate {
   BeltWorkflowAttempts, WorkflowAttemptsObserved, WorkflowAttemptsRefused,
   WorkflowAttemptScope, WorkflowAttemptsOneNode, BeltNodeLookup,
-  belt_workflow_attempts_observe_scoped, belt_lookup_node_in_projection, belt_review_report,
+  belt_workflow_attempts_observe_scoped, belt_find_node_in, belt_review_report,
 }
+import gunbc.roadmap.roadmap_page { issue_detail_nodes_from }
 import gunbc.roadmap.roadmap_workflow_stage {
   WorkflowSegment, WorkflowSegmentKind, VerificationWorkflowSegment, PublicationWorkflowSegment,
 }
@@ -838,17 +837,18 @@ fn attempt_supplied_node() -> RoadmapNode {
 
 fn attempt_supplied_projection() -> RoadmapAuthorityProjection {
   RoadmapAuthorityProjected {
-    doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [RoadmapSection {
-      title: "attempt witness",
-      elements: [section_group(label: "", nodes: [attempt_supplied_node()], edges: [])],
-    }] },
+    doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [] },
     accepted: [wet_undeclared_id() as NonEmptyStr as RoadmapNodeId],
     withheld: [],
     receipt_mismatched: [],
   }
 }
 
-fn attempt_fixture_stand(instance: HostDashboardInstance, node_id: String) -> String {
+type AttemptStand
+  = AttemptStandOk { head: String }
+  | AttemptStandRefused { detail: String }
+
+fn attempt_fixture_stand(instance: HostDashboardInstance, node_id: String) -> AttemptStand {
   let attempt_dir = attempt_state_provision_directory(
     provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_wet_key),
     directory: AttemptDirectoryRoot)
@@ -871,27 +871,27 @@ fn attempt_fixture_stand(instance: HostDashboardInstance, node_id: String) -> St
   let d_verif = if d_repo != "" || d_worktree != "" || d_current != "" || d_attempt != "" { "" } else { wet_witness_run_detail("mkdir", ["-p", verification_dir]) }
   let d_review = if d_repo != "" || d_worktree != "" || d_current != "" || d_attempt != "" || d_verif != "" { "" } else { wet_witness_run_detail("mkdir", ["-p", review_dir]) }
   if !(d_repo == "" && d_worktree == "" && d_current == "" && d_attempt == "" && d_verif == "" && d_review == "") {
-    join(["mkdir ", if d_repo != "" { join([repo, " -> ", d_repo], "") } else { if d_worktree != "" { join([worktree, " -> ", d_worktree], "") } else { if d_current != "" { join([current_dir, " -> ", d_current], "") } else { if d_attempt != "" { join([attempt_dir, " -> ", d_attempt], "") } else { if d_verif != "" { join([verification_dir, " -> ", d_verif], "") } else { join([review_dir, " -> ", d_review], "") } } } } }], "")
+    AttemptStandRefused { detail: join(["mkdir ", if d_repo != "" { join([repo, " -> ", d_repo], "") } else { if d_worktree != "" { join([worktree, " -> ", d_worktree], "") } else { if d_current != "" { join([current_dir, " -> ", d_current], "") } else { if d_attempt != "" { join([attempt_dir, " -> ", d_attempt], "") } else { if d_verif != "" { join([verification_dir, " -> ", d_verif], "") } else { join([review_dir, " -> ", d_review], "") } } } } }], "") }
   } else {
     let repo_init = wet_witness_init_and_commit(repo, "repo")
     let repo_head = repo_init.head
     let repo_steps = repo_init.steps
     if repo_head == "" {
-      join(["repo ", trim(s: fold(repo_steps, init: "", f: (acc, x) => join([acc, "; ", x], ""))), " (root=", instance.instance_root as String, " repo=", repo, ")"], "")
+      AttemptStandRefused { detail: join(["repo ", trim(s: fold(repo_steps, init: "", f: (acc, x) => join([acc, "; ", x], ""))), " (root=", instance.instance_root as String, " repo=", repo, ")"], "") }
     } else {
       let d_ref = wet_witness_run_detail("git", ["-C", repo, "update-ref", join(["refs/heads/dispatch/", node_id, "-a", attempt_wet_key], ""), repo_head])
-      if d_ref != "" { join(["update-ref repo -> ", d_ref], "") }
+      if d_ref != "" { AttemptStandRefused { detail: join(["update-ref repo -> ", d_ref], "") } }
       else {
         let wt_init = wet_witness_init_and_commit(worktree, "worktree")
         let wt_head = wt_init.head
         let wt_steps = wt_init.steps
         if wt_head == "" {
-          join(["worktree ", trim(s: fold(wt_steps, init: "", f: (acc, x) => join([acc, "; ", x], "")))], "")
+          AttemptStandRefused { detail: join(["worktree ", trim(s: fold(wt_steps, init: "", f: (acc, x) => join([acc, "; ", x], "")))], "") }
         } else {
           let d_main = wet_witness_run_detail("git", ["-C", worktree, "update-ref", "refs/heads/main", wt_head])
           let d_origin = if d_main != "" { "" } else { wet_witness_run_detail("git", ["-C", worktree, "update-ref", "refs/remotes/origin/main", wt_head]) }
           if d_main != "" || d_origin != "" {
-            join(["worktree refs -> ", if d_main != "" { d_main } else { d_origin }], "")
+            AttemptStandRefused { detail: join(["worktree refs -> ", if d_main != "" { d_main } else { d_origin }], "") }
           } else {
             let pointer = Filesystem.Write(
               path: attempt_state_provision_path(
@@ -899,9 +899,9 @@ fn attempt_fixture_stand(instance: HostDashboardInstance, node_id: String) -> St
                 member: AttemptKeyRecord) as String,
               content: attempt_wet_key)
             if !pointer.success {
-              join(["key pointer write refused at ", attempt_state_provision_path(
+              AttemptStandRefused { detail: join(["key pointer write refused at ", attempt_state_provision_path(
                 provision: attempt_state_provision_current(instance: instance, node: node_id),
-                member: AttemptKeyRecord)], "")
+                member: AttemptKeyRecord)], "") }
             } else {
               let selection = Filesystem.Write(
                 path: attempt_state_provision_path(
@@ -913,10 +913,10 @@ fn attempt_fixture_stand(instance: HostDashboardInstance, node_id: String) -> St
                   json_kv(key: "change_window_identity", value: json_string(s: attempt_wet_window_hex)),
                 ])))
               if !selection.success {
-                join(["selection write refused at ", attempt_state_provision_path(
+                AttemptStandRefused { detail: join(["selection write refused at ", attempt_state_provision_path(
                   provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_wet_key),
-                  member: AttemptVerificationSelection { head_sha: wt_head })], "")
-              } else { wt_head }
+                  member: AttemptVerificationSelection { head_sha: wt_head })], "") }
+              } else { AttemptStandOk { head: wt_head } }
             }
           }
         }
@@ -934,11 +934,13 @@ fn attempt_segment_detail(segments: List<WorkflowSegment>, want: WorkflowSegment
 
 fn attempt_lookup_judgement(instance: HostDashboardInstance) -> ProcessExit {
   let node_id = wet_undeclared_id()
-  let head = attempt_fixture_stand(instance: instance, node_id: node_id)
-  if head == "" {
-    exit_failure(reason: "the dispatch-attempt fixture could not be stood up under the instance")
-  } else {
-    let lookup = fn(lookup_node_id) { belt_lookup_node_in_projection(proj: attempt_supplied_projection(), node_id: lookup_node_id) }
+  let stand = attempt_fixture_stand(instance: instance, node_id: node_id)
+  match stand {
+    AttemptStandRefused { detail: detail } =>
+      exit_failure(reason: join(["the dispatch-attempt fixture refused: ", detail], ""))
+    AttemptStandOk { head: head } => {
+    let supplied_nodes = issue_detail_nodes_from(declared: [attempt_supplied_node()], proj: attempt_supplied_projection())
+    let lookup = fn(lookup_node_id) { belt_find_node_in(nodes: supplied_nodes, node_id: lookup_node_id) }
     let observed = belt_workflow_attempts_observe_scoped(
       instance: instance, node_lookup: lookup, scope: WorkflowAttemptsOneNode { node_id: node_id })
     let report = belt_review_report(
@@ -975,6 +977,7 @@ fn attempt_lookup_judgement(instance: HostDashboardInstance) -> ProcessExit {
           }
         }
       }
+    }
     }
   }
 }
@@ -1028,35 +1031,47 @@ fn attempt_route_judgement(instance: HostDashboardInstance, layout: RoadmapEvent
               exit_failure(reason: join(["the acceptance command refused at ", step, ": ", reason], ""))
             EventAlreadyPresent { id: _ } =>
               exit_failure(reason: join(["a freshly provisioned carrier answered this claim's acceptance for ", wet_row_id(), " as already present"], ""))
-            EventAppended { id: _, published_as: _ } =>
-              if attempt_fixture_stand(instance: instance, node_id: wet_row_id()) == "" {
-                exit_failure(reason: "the dispatch-attempt fixture could not be stood up under the instance")
-              } else {
+            EventAppended { id: _, published_as: _ } => {
+              let stand = attempt_fixture_stand(instance: instance, node_id: wet_row_id())
+              match stand {
+                AttemptStandRefused { detail: detail } =>
+                  exit_failure(reason: join(["the dispatch-attempt fixture refused: ", detail], ""))
+                AttemptStandOk { head: _ } => {
                 let real_plan = roadmap_plan_projection_for_instance(instance: instance)
                 match real_plan {
                   RoadmapAuthorityProjectionRefused { detail: d } =>
                     exit_failure(reason: join(["the real plan projection refused this claim's carrier while the node is accepted: ", d], ""))
                   RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } => {
                     let page = drive(instance: instance, plan: fn() { real_plan }, node_id: wet_row_id())
+                    let verified_answer = string_contains(s: page.body, pattern: "no exact-head verification receipt exists yet")
+                    let contract_answer = string_contains(s: page.body, pattern: "execution contract unspecified")
                     let judged =
                       claim("the accepted answer with a live dispatch attempt is 200", page.status == 200)
                       && claim("the answer still states the claim voice", string_contains(s: page.body, pattern: wet_accepted_by))
                       && claim("the route renders the dispatch attempt it read through its sealed plan lookup", string_contains(s: page.body, pattern: "data-attempt"))
+                      && claim("the workflow segments answer the accepted node the sealed enumeration carries", verified_answer || contract_answer)
+                      && claim("no workflow segment reports the accepted node absent from the authority", !string_contains(s: page.body, pattern: "declares no node with this id"))
                     if judged {
                       ExitSuccess
                     } else {
                       exit_failure(reason: join([
                         "the attempt-route judgement failed; status ", to_string(page.status),
                         "; voice: ", yes_no(string_contains(s: page.body, pattern: wet_accepted_by)),
-                        "; data-attempt: ", yes_no(string_contains(s: page.body, pattern: "data-attempt"))], ""))
+                        "; data-attempt: ", yes_no(string_contains(s: page.body, pattern: "data-attempt")),
+                        "; verification node-found: ", yes_no(verified_answer),
+                        "; contract node-found: ", yes_no(contract_answer),
+                        "; any segment reports the node absent: ",
+                        yes_no(string_contains(s: page.body, pattern: "declares no node with this id"))], ""))
                     }
                   }
                 }
               }
+            }
           }
         }
       }
     }
+  }
   }
 }
 
