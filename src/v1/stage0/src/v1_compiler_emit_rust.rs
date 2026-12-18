@@ -7979,17 +7979,21 @@ pub fn emit_rust_selected(
                 v1_rt::rc_map_insert(acc, rust_emitted_module_basename(f.path.clone()), true)
             },
         );
-        let inline_edges = Rc::new({
-            let mut __result = Vec::new();
-            for f in module_files_with_tests.iter().cloned() {
-                __result.extend(
-                    (*emitted_inline_path_edges(f.clone(), module_basenames.clone()))
-                        .iter()
-                        .cloned(),
-                );
-            }
-            __result
-        });
+        let generated_fragment_files = v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(v2_std_text_stub.clone(), v2_std_integer_stub.clone()),
+                Rc::new(vec![rt_file.clone()]),
+            ),
+            v1_rt::concat(
+                v1_rt::concat(dry_run_file.clone(), cli_dispatch_file.clone()),
+                compiler_tests_file.clone(),
+            ),
+        );
+        let inline_edges = emitted_fragment_edges(
+            published_module_emissions.clone(),
+            generated_fragment_files,
+            module_basenames,
+        );
         Rc::new(EmitResult {
             files: files.clone(),
             diagnostics: module_refusals.clone(),
@@ -8022,17 +8026,13 @@ pub fn rust_line_is_use_declaration(line: String) -> bool {
         || v1_rt::starts_with(line.clone(), "pub(crate) use ".to_string()))
 }
 
-pub fn emitted_inline_path_edges(
-    file: Rc<TextFile>,
-    module_basenames: Rc<HashMap<String, bool>>,
-) -> Rc<Vec<Rc<EmittedEdge>>> {
+pub fn emitted_fragment_crate_targets(content: String) -> Rc<Vec<String>> {
     {
-        let from = rust_emitted_module_basename(file.path.clone());
         let code = rust_code_outside_string_literals(
             Rc::new({
                 let mut __result = Vec::new();
                 for line in Rc::new(
-                    file.content
+                    content
                         .clone()
                         .split(&"\n".to_string())
                         .map(|s| s.to_string())
@@ -8053,7 +8053,7 @@ pub fn emitted_inline_path_edges(
             })
             .join(&"\n".to_string()),
         );
-        let targets = Rc::new({
+        let spellings = Rc::new({
             let mut __result = Vec::new();
             for t in Rc::new({
                 let mut __result = Vec::new();
@@ -8082,35 +8082,100 @@ pub fn emitted_inline_path_edges(
             }
             __result
         });
-        Rc::new({
+        crate::v1_compiler_emit_core_support::unique_strings(spellings)
+    }
+}
+
+pub fn fragment_crate_targets_for(fragments: Rc<Vec<String>>) -> Rc<Vec<String>> {
+    crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
+        let mut __result = Vec::new();
+        for f in fragments.iter().cloned() {
+            __result.extend((*emitted_fragment_crate_targets(f.clone())).iter().cloned());
+        }
+        __result
+    }))
+}
+
+pub fn inline_path_edges_from_targets(
+    from: String,
+    targets: Rc<Vec<String>>,
+    module_basenames: Rc<HashMap<String, bool>>,
+) -> Rc<Vec<Rc<EmittedEdge>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for t in Rc::new({
             let mut __result = Vec::new();
-            for t in Rc::new({
-                let mut __result = Vec::new();
-                for t in crate::v1_compiler_emit_core_support::unique_strings(targets)
-                    .iter()
-                    .cloned()
+            for t in targets.iter().cloned() {
+                if ((t.clone() != from.clone())
+                    && crate::v1_compiler_infer_types::emit_map_has(
+                        module_basenames.clone(),
+                        t.clone(),
+                    ))
                 {
-                    if ((t.clone() != from.clone())
-                        && crate::v1_compiler_infer_types::emit_map_has(
-                            module_basenames.clone(),
-                            t.clone(),
-                        ))
-                    {
-                        __result.push(t);
-                    }
+                    __result.push(t);
                 }
-                __result
-            })
-            .iter()
-            .cloned()
-            {
-                __result.push(crate::gunbc_rust_emitted_edge::inline_path_reference_edge(
-                    from.clone(),
-                    t.clone(),
-                ));
             }
             __result
         })
+        .iter()
+        .cloned()
+        {
+            __result.push(crate::gunbc_rust_emitted_edge::inline_path_reference_edge(
+                from.clone(),
+                t.clone(),
+            ));
+        }
+        __result
+    })
+}
+
+pub fn emitted_inline_path_edges(
+    file: Rc<TextFile>,
+    module_basenames: Rc<HashMap<String, bool>>,
+) -> Rc<Vec<Rc<EmittedEdge>>> {
+    {
+        let from = rust_emitted_module_basename(file.path.clone());
+        inline_path_edges_from_targets(
+            from,
+            emitted_fragment_crate_targets(file.content.clone()),
+            module_basenames,
+        )
+    }
+}
+
+pub fn emitted_fragment_edges(
+    emissions: Rc<Vec<Rc<ModuleEmission>>>,
+    generated_files: Rc<Vec<Rc<TextFile>>>,
+    module_basenames: Rc<HashMap<String, bool>>,
+) -> Rc<Vec<Rc<EmittedEdge>>> {
+    {
+        let from_published = Rc::new({
+            let mut __result = Vec::new();
+            for e in emissions.iter().cloned() {
+                __result.extend(
+                    (*inline_path_edges_from_targets(
+                        rust_emitted_module_basename(e.file.path.clone()),
+                        e.fragment_crate_targets.clone(),
+                        module_basenames.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        let from_generated = Rc::new({
+            let mut __result = Vec::new();
+            for f in generated_files.iter().cloned() {
+                __result.extend(
+                    (*emitted_inline_path_edges(f.clone(), module_basenames.clone()))
+                        .iter()
+                        .cloned(),
+                );
+            }
+            __result
+        });
+        v1_rt::concat(from_published.clone(), from_generated.clone())
     }
 }
 
@@ -11575,6 +11640,7 @@ pub fn registry_row_is_type_declared_in(info: Rc<ItemInfo>, module_name: String)
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ModuleEmission {
     pub file: Rc<TextFile>,
+    pub fragment_crate_targets: Rc<Vec<String>>,
     pub reference_rows: Rc<Vec<Rc<ReferenceDerivedCandidateRow>>>,
     pub emitted_edges: Rc<Vec<Rc<EmittedEdge>>>,
     pub module_refusals: Rc<Vec<Rc<ErrorNode>>>,
@@ -11841,7 +11907,7 @@ pub fn emit_module_full(
         })
         .first()
         .cloned();
-        let items_str = Rc::new({
+        let item_fragments = Rc::new({
             let mut __result = Vec::new();
             for item in typed_module.items.clone().iter().cloned() {
                 __result.push(emit_typed_item(
@@ -11862,8 +11928,8 @@ pub fn emit_module_full(
                 ));
             }
             __result
-        })
-        .join(&"\n\n".to_string());
+        });
+        let items_str = item_fragments.clone().join(&"\n\n".to_string());
         let prelude = emit_prelude(this_module_name.clone());
         let rendered_imports = emit_imports(
             crate::v1_std_core::module_imports(m.clone()),
@@ -12206,6 +12272,27 @@ pub fn emit_module_full(
                 content: content.clone(),
             }),
             reference_rows: reference_plan.rows.clone(),
+            fragment_crate_targets: fragment_crate_targets_for(v1_rt::concat(
+                v1_rt::concat(
+                    Rc::new(vec![
+                        module_attrs.clone(),
+                        prelude.clone(),
+                        imports_section.clone(),
+                        svc_imports_str.clone(),
+                    ]),
+                    Rc::new(vec![
+                        local_uses_str.clone(),
+                        coproduct_wire_contract_validation_section.clone(),
+                    ]),
+                ),
+                v1_rt::concat(
+                    item_fragments.clone(),
+                    Rc::new(vec![
+                        phantom_section.clone(),
+                        ctor_tag_refusal_section.clone(),
+                    ]),
+                ),
+            )),
             emitted_edges: v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
