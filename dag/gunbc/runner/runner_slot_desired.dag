@@ -5,7 +5,7 @@ import std.nat { Nat, Succ, Zero, nat_mul }
 import std.measure { ByteSize, byte_size, byte_size_count, measure_add }
 import std.optional { Present, Absent }
 import std.list { first_where }
-import std.decl_ref { DeclarationRef, decl_ref }
+import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
 import product.host_identity { HostIdentity }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits, restricted_compile_request_footprint }
@@ -167,6 +167,13 @@ fn host_build_pool_overcommit(host: HostIdentity) -> BuildPoolOvercommitStanding
       PoolWithinTenantCaps => NoBuildPoolOvercommitDeclared
       PoolOvercommitDeclared { drop: d } => BuildPoolOvercommitDeclared { drop: d, pool: host_build_pool_reservation(host: host) }
     }
+  }
+}
+
+fn host_build_pool_overcommit_cites(host: HostIdentity, drop: DeclarationRef) -> Bool {
+  match host_build_pool_overcommit(host: host) {
+    NoBuildPoolOvercommitDeclared => false
+    BuildPoolOvercommitDeclared { drop: declared, pool: _ } => declaration_ref_eq(a: declared, b: drop)
   }
 }
 
