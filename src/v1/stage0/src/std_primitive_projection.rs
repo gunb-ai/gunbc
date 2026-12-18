@@ -533,13 +533,6 @@ pub fn primitive_toolchain_home_interference_probe() -> Rc<PrimitiveIdentity> {
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
 
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
 pub fn primitive_shell_transport_operation_rows() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
@@ -805,10 +798,6 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             primitive_toolchain_home_interference_probe(),
             "v2.extdeps.toolchain_interference".to_string(),
             "toolchain_home_interference_probe".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            "extdeps.realization.emit_on_demand_host".to_string(),
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(
