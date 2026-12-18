@@ -1,9 +1,21 @@
 module test.claim.http_extension_field_name_seal_witness
 
 import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { blocking_subject_census, total_blocking_census, census_delta_verdict, census_verdict, census_exit }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
 import std.process { ProcessExit }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_at_least,
+  inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  row_census_pair,
+  row_located_blocking_eq,
+  rows_all,
+  selector_all_blocking,
+  single_module_fixture,
+  census_relation_total_blocking_delta,
+  delta_cmp_eq,
+}
 
 data forged_name_literal_source: String = "module probe_field_name_literal\nimport extdeps.http.server { HttpExtensionFieldName }\nfn forged() -> HttpExtensionFieldName {\n  HttpExtensionFieldName { label: \"Content-Length\" }\n}\n"
 
@@ -17,26 +29,40 @@ data lawful_field_source: String = "module probe_field_lawful\nimport std.types 
 
 data field_baseline_source: String = "module probe_field_baseline\nimport extdeps.http.server { ServeWireHeader }\nfn baseline(h: ServeWireHeader) -> ServeWireHeader {\n  h\n}\n"
 
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
+fn seal_violations_row(source: String, subject: String) -> CompileFixtureRow {
+  row_located_blocking_eq(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: subject,
+    k: 1,
+  )
 }
 
-test fn a_forged_field_name_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_name_literal_source, subject: "HttpExtensionFieldName"), holds: fn(n) { n == 1 }))
+fn total_blocking_at_least_row(source: String, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(),
+    k: k,
+    measure: measure_occurrences(),
+  )
 }
 
-test fn a_forged_field_name_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_name_cast_source, subject: "HttpExtensionFieldName"), holds: fn(n) { n == 1 }))
-}
+test data a_forged_field_name_literal_is_refused_at_compile: CompileFixtureRow =
+  seal_violations_row(source: forged_name_literal_source, subject: "HttpExtensionFieldName")
 
-test fn a_raw_string_at_the_extension_arm_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: raw_string_arm_source), holds: fn(n) { n >= 1 }))
-}
+test data a_forged_field_name_cast_is_refused_at_compile: CompileFixtureRow =
+  seal_violations_row(source: forged_name_cast_source, subject: "HttpExtensionFieldName")
 
-test fn a_forged_wire_header_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_wire_header_source, subject: "ServeWireHeader"), holds: fn(n) { n == 1 }))
-}
+test data a_raw_string_at_the_extension_arm_is_refused_at_compile: CompileFixtureRow =
+  total_blocking_at_least_row(source: raw_string_arm_source, k: 1)
 
-test fn a_name_carried_through_the_admission_is_not_refused() -> ProcessExit {
-  census_exit(census_delta_verdict(red: total_blocking_census(source: lawful_field_source), control: total_blocking_census(source: field_baseline_source), holds: fn(n) { n == 0 }))
-}
+test data a_forged_wire_header_literal_is_refused_at_compile: CompileFixtureRow =
+  seal_violations_row(source: forged_wire_header_source, subject: "ServeWireHeader")
+
+test data a_name_carried_through_the_admission_is_not_refused: CompileFixtureRow =
+  row_census_pair(
+    fixture: single_module_fixture(inline_fixture_module(content: lawful_field_source)),
+    source_b: field_baseline_source,
+    relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 0),
+  )

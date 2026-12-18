@@ -1,33 +1,25 @@
 module test.claim.generic_owner_applied_form_witness
 
-import gunbc.compile_diagnostic_census {
-  compile_dag_diagnostic_census, CompileDiagnosticCensus,
-  CensusObserved, CensusNotRunnable, census_blocking_rows, census_total_count
-}
 import std.types { String, Int, Bool, List }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn census_blocking_of(source: String) -> Int? {
-  match compile_dag_diagnostic_census(source: source) {
-    CensusObserved { rows: rows } => Present { value: census_total_count(rows: census_blocking_rows(rows: rows)) }
-    CensusNotRunnable { cause: _ } => Absent
-  }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_eq,
+  inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  rows_all,
+  selector_all_blocking,
+  single_module_fixture,
 }
 
-fn accepts(source: String) -> Bool {
-  match census_blocking_of(source: source) {
-    Present { value: n } => n == 0
-    Absent => false
-  }
-}
-
-fn blocking_count_is(source: String, expected: Int) -> Bool {
-  match census_blocking_of(source: source) {
-    Present { value: n } => n == expected
-    Absent => false
-  }
+fn gof_total_blocking_eq_row(source: String, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: k,
+    measure: measure_occurrences(),
+  )
 }
 
 data annotated_free_monoid_source: String = "module test.cshape_annot\n\nimport std.types { Int, String, List, NonEmptyStr }\nimport std.algebra { Cons, Empty, FreeMonoid }\n\nfn annot_paths(xs: List<String>) -> List<NonEmptyStr> {\n  match xs {\n    Empty => []\n    Cons { head: h, tail: rest } => {\n      let digits: FreeMonoid<String> = Cons { head: h, tail: rest }\n      map(digits, p => p as NonEmptyStr)\n    }\n  }\n}"
@@ -48,35 +40,45 @@ data int_interval_bare_source: String = "module qc_probe_int_interval_bare\nimpo
 
 data grammar_shaped_source: String = "module qc_probe_grammar_shaped\nimport std.types { List }\nimport std.algebra { Cons, Empty, list_snoc_item }\nimport v2.std.witness { Holds, Violates, Witness }\nfn grow_witness(edges: List<String>) -> Witness<List<String>> {\n  fold(edges, init: Holds { value: Empty }, f: fn(acc, e) {\n    match acc {\n      Violates { diagnostic: d } => Violates { diagnostic: d }\n      Holds { value: syms } => Holds { value: list_snoc_item(xs: syms, item: e) }\n    }\n  })\n}"
 
-test fn the_annotated_free_monoid_cons_cast_accepts() -> Bool {
-  accepts(annotated_free_monoid_source)
-}
+test data the_annotated_free_monoid_cons_cast_accepts: CompileFixtureRow =
+  rows_all(rows: [
+    gof_total_blocking_eq_row(source: annotated_free_monoid_source, k: 0),
+  ])
 
-test fn the_bare_empty_tail_free_monoid_cons_is_a_prefill_baseline_of_one_blocking() -> Bool {
-  blocking_count_is(source: bare_free_monoid_source, expected: 1)
-}
+test data the_bare_empty_tail_free_monoid_cons_is_a_prefill_baseline_of_one_blocking: CompileFixtureRow =
+  rows_all(rows: [
+    gof_total_blocking_eq_row(source: bare_free_monoid_source, k: 1),
+  ])
 
-test fn the_head_tail_element_disagreement_is_a_prefill_baseline_of_one_blocking() -> Bool {
-  blocking_count_is(source: mismatch_free_monoid_source, expected: 1)
-}
+test data the_head_tail_element_disagreement_is_a_prefill_baseline_of_one_blocking: CompileFixtureRow =
+  rows_all(rows: [
+    gof_total_blocking_eq_row(source: mismatch_free_monoid_source, k: 1),
+  ])
 
-test fn the_filled_and_annotated_holds_values_both_accept() -> Bool {
-  accepts(filled_holds_source) && accepts(annotated_holds_source)
-}
+test data the_filled_and_annotated_holds_values_both_accept: CompileFixtureRow =
+  rows_all(rows: [
+    gof_total_blocking_eq_row(source: filled_holds_source, k: 0),
+    gof_total_blocking_eq_row(source: annotated_holds_source, k: 0),
+  ])
 
-test fn the_annotated_holds_value_accepts() -> Bool {
-  accepts(annotated_holds_source)
-}
+test data the_annotated_holds_value_accepts: CompileFixtureRow =
+  rows_all(rows: [
+    gof_total_blocking_eq_row(source: annotated_holds_source, k: 0),
+  ])
 
-test fn the_let_bound_cons_with_typed_free_monoid_tail_and_element_typed_consumer_accepts() -> Bool {
-  accepts(int_interval_bare_source)
-}
+test data the_let_bound_cons_with_typed_free_monoid_tail_and_element_typed_consumer_accepts: CompileFixtureRow =
+  rows_all(rows: [
+    gof_total_blocking_eq_row(source: int_interval_bare_source, k: 0),
+  ])
 
-test fn the_written_and_annotated_free_monoid_typed_tail_both_accept() -> Bool {
-  accepts(free_monoid_written_typed_tail_source) && accepts(free_monoid_annotated_typed_tail_source)
-}
+test data the_written_and_annotated_free_monoid_typed_tail_both_accept: CompileFixtureRow =
+  rows_all(rows: [
+    gof_total_blocking_eq_row(source: free_monoid_written_typed_tail_source, k: 0),
+    gof_total_blocking_eq_row(source: free_monoid_annotated_typed_tail_source, k: 0),
+  ])
 
-test fn the_holds_value_fold_declared_witness_inhabits_the_field() -> Bool {
-  accepts(grammar_shaped_source)
-}
+test data the_holds_value_fold_declared_witness_inhabits_the_field: CompileFixtureRow =
+  rows_all(rows: [
+    gof_total_blocking_eq_row(source: grammar_shaped_source, k: 0),
+  ])
 

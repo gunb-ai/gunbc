@@ -1,16 +1,22 @@
 module test.claim.inventory_admitted_ledger_seal_livetree_witness
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CompileDiagnosticCensusRow,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count
-}
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_at_least,
+  cmp_eq,
+  delta_cmp_at_least,
+  inline_fixture_module,
+  measure_occurrences,
+  row_census_pair,
+  row_count,
+  rows_all,
+  selector_located,
+  severity_blocking,
+  single_module_fixture,
+  census_relation_count_delta,
+}
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -18,33 +24,38 @@ data forged_source: String = "module probe_ledger_forged_admitted\nimport produc
 
 data lawful_source: String = "module probe_ledger_lawful_admitted\nimport product.inventory { AdmittedInventoryLedger, ProcurementLot, StockDistribution }\nfn lawful(lot: ProcurementLot, distribution: StockDistribution, value: AdmittedInventoryLedger) -> AdmittedInventoryLedger {\n  value\n}\n"
 
-fn ledger_rows_of_subject(rows: List<CompileDiagnosticCensusRow>, wanted: String) -> List<CompileDiagnosticCensusRow> {
-  rows |> filter(r => r.subject_name == wanted)
+fn ledger_seal_row(source: String, at_least: Bool, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_located(
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "AdmittedInventoryLedger",
+      severity: severity_blocking(),
+    ),
+    cmp: if at_least { cmp_at_least() } else { cmp_eq() },
+    k: k,
+    measure: measure_occurrences(),
+  )
 }
 
-fn ledger_seal_violation_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(
-      rows: ledger_rows_of_subject(
-        rows: census_rows_of_class(
-          rows: census_blocking_rows(rows: rows),
-          wanted: "SoleConstructorViolation"
-        ),
-        wanted: "AdmittedInventoryLedger"
-      )
-    )
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
+test data w_a_foreign_record_literal_of_the_admitted_ledger_refuses: CompileFixtureRow =
+  ledger_seal_row(source: forged_source, at_least: true, k: 1)
 
-test fn w_a_foreign_record_literal_of_the_admitted_ledger_refuses() -> Bool {
-  ledger_seal_violation_count(source: forged_source) >= 1
-}
+test data w_lawful_foreign_use_of_the_admitted_ledger_is_unsealed: CompileFixtureRow =
+  ledger_seal_row(source: lawful_source, at_least: false, k: 0)
 
-test fn w_lawful_foreign_use_of_the_admitted_ledger_is_unsealed() -> Bool {
-  ledger_seal_violation_count(source: lawful_source) == 0
-}
-
-test fn w_the_ledger_seal_is_the_only_difference_between_the_sources() -> Bool {
-  ledger_seal_violation_count(source: forged_source) - ledger_seal_violation_count(source: lawful_source) >= 1
-}
+test data w_the_ledger_seal_is_the_only_difference_between_the_sources: CompileFixtureRow =
+  row_census_pair(
+    fixture: single_module_fixture(inline_fixture_module(content: forged_source)),
+    source_b: lawful_source,
+    relation: census_relation_count_delta(
+      selector: selector_located(
+        diagnostic_class: "SoleConstructorViolation",
+        subject_name: "AdmittedInventoryLedger",
+        severity: severity_blocking(),
+      ),
+      cmp: delta_cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences(),
+    ),
+  )
