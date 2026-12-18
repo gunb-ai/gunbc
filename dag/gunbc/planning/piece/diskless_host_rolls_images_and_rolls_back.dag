@@ -1,16 +1,18 @@
 module gunbc.planning.piece.diskless_host_rolls_images_and_rolls_back
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.host_image_admitted_only_after_readback { host_image_admitted_only_after_readback }
 import gunbc.planning.piece.mtcollins1_boot_duty_retirement { mtcollins1_boot_duty_retirement }
+
+data diskless_host_image_roll_witness_module: NewModule = new_module(path: "test.claim.fleet.diskless_host_image_roll_witness")
 
 data diskless_host_rolls_images_and_rolls_back: Piece = Piece {
   id: pid(s: "diskless-host-rolls-images-and-rolls-back"),
   identity: minted(s: "rn_2516WNPZ4NQMSJC02HZ5QWACZ5"),
   owner: FleetOwner,
   name: "mtcollins1 runs a netbooted RAM image, rolling forward or back by image alone",
-  produces: [creates(module_path: "test.claim.fleet.diskless_host_image_roll_witness")],
+  produces: [creates(module_path: diskless_host_image_roll_witness_module)],
   delivers: [],
   needs: [host_image_admitted_only_after_readback.id, mtcollins1_boot_duty_retirement.id],
-  checks: [owed_tests(module_path: "test.claim.fleet.diskless_host_image_roll_witness")],
+  checks: [owed_tests(module_path: diskless_host_image_roll_witness_module)],
 }
