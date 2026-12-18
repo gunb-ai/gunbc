@@ -3634,6 +3634,31 @@ pub fn is_match_option_descent(
     }
 }
 
+pub fn is_children_list_access(
+    val: Rc<Node>,
+    param_name: String,
+    vars: Rc<HashMap<String, bool>>,
+    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    match (*val.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprFieldAccess { .. } => {
+            let base = crate::v1_std_core::field_access_base(val.clone());
+            let field = crate::v1_std_core::field_access_field_at(val.clone(), si.clone());
+            (crate::v1_std_core::is_children_list_field(field)
+                && match (*base.expr_data.clone()).clone() {
+                    crate::v1_std_core::ExprData::ExprVar {
+                        binding_kind: _, ..
+                    } => {
+                        let bname = crate::v1_std_core::expr_var_name_at(base.clone(), si.clone());
+                        ((bname.clone() == param_name.clone()) || set_has(vars, bname.clone()))
+                    }
+                    _ => false,
+                })
+        }
+        _ => false,
+    }
+}
+
 pub fn collect_descent_vars(
     body: Rc<Node>,
     param_name: String,
@@ -3751,28 +3776,12 @@ pub fn collect_descent_vars(
                 } else {
                     false
                 };
-                let is_children_list = match (*val.expr_data.clone()).clone() {
-                    crate::v1_std_core::ExprData::ExprFieldAccess { .. } => {
-                        let base = crate::v1_std_core::field_access_base(val.clone());
-                        let field =
-                            crate::v1_std_core::field_access_field_at(val.clone(), si.clone());
-                        (crate::v1_std_core::is_children_list_field(field)
-                            && match (*base.expr_data.clone()).clone() {
-                                crate::v1_std_core::ExprData::ExprVar {
-                                    binding_kind: _, ..
-                                } => {
-                                    let bname = crate::v1_std_core::expr_var_name_at(
-                                        base.clone(),
-                                        si.clone(),
-                                    );
-                                    ((bname.clone() == param_name.clone())
-                                        || set_has(vars.clone(), bname.clone()))
-                                }
-                                _ => false,
-                            })
-                    }
-                    _ => false,
-                };
+                let is_children_list = is_children_list_access(
+                    val.clone(),
+                    param_name.clone(),
+                    vars.clone(),
+                    si.clone(),
+                );
                 let is_passthrough_descent = if is_list_passthrough_call(val.clone(), si.clone()) {
                     match list_passthrough_inner_arg(val.clone(), si.clone()) {
                         Some(inner) => {
@@ -4042,28 +4051,12 @@ pub fn all_self_calls_descend_inc(
                     check_list.clone(),
                     si.clone(),
                 );
-                let is_children_list = match (*val.expr_data.clone()).clone() {
-                    crate::v1_std_core::ExprData::ExprFieldAccess { .. } => {
-                        let base = crate::v1_std_core::field_access_base(val.clone());
-                        let field =
-                            crate::v1_std_core::field_access_field_at(val.clone(), si.clone());
-                        (crate::v1_std_core::is_children_list_field(field)
-                            && match (*base.expr_data.clone()).clone() {
-                                crate::v1_std_core::ExprData::ExprVar {
-                                    binding_kind: _, ..
-                                } => {
-                                    let bname = crate::v1_std_core::expr_var_name_at(
-                                        base.clone(),
-                                        si.clone(),
-                                    );
-                                    ((bname.clone() == param_name.clone())
-                                        || set_has(vars.clone(), bname.clone()))
-                                }
-                                _ => false,
-                            })
-                    }
-                    _ => false,
-                };
+                let is_children_list = is_children_list_access(
+                    val.clone(),
+                    param_name.clone(),
+                    vars.clone(),
+                    si.clone(),
+                );
                 let next_vars = if (((is_direct.clone() || is_var.clone()) || is_option.clone())
                     || is_children_list.clone())
                 {
@@ -4930,28 +4923,12 @@ pub fn collect_evidence_incremental(
                 } else {
                     false
                 };
-                let is_children_list = match (*val.expr_data.clone()).clone() {
-                    crate::v1_std_core::ExprData::ExprFieldAccess { .. } => {
-                        let base = crate::v1_std_core::field_access_base(val.clone());
-                        let field =
-                            crate::v1_std_core::field_access_field_at(val.clone(), si.clone());
-                        (crate::v1_std_core::is_children_list_field(field)
-                            && match (*base.expr_data.clone()).clone() {
-                                crate::v1_std_core::ExprData::ExprVar {
-                                    binding_kind: _, ..
-                                } => {
-                                    let bname = crate::v1_std_core::expr_var_name_at(
-                                        base.clone(),
-                                        si.clone(),
-                                    );
-                                    ((bname.clone() == param_name.clone())
-                                        || set_has(vars.clone(), bname.clone()))
-                                }
-                                _ => false,
-                            })
-                    }
-                    _ => false,
-                };
+                let is_children_list = is_children_list_access(
+                    val.clone(),
+                    param_name.clone(),
+                    vars.clone(),
+                    si.clone(),
+                );
                 let is_passthrough = if is_list_passthrough_call(val.clone(), si.clone()) {
                     match list_passthrough_inner_arg(val.clone(), si.clone()) {
                         Some(inner) => {
@@ -6711,28 +6688,12 @@ pub fn collect_scc_child_edges(
                 } else {
                     false
                 };
-                let is_children_list = match (*val.expr_data.clone()).clone() {
-                    crate::v1_std_core::ExprData::ExprFieldAccess { .. } => {
-                        let base = crate::v1_std_core::field_access_base(val.clone());
-                        let field =
-                            crate::v1_std_core::field_access_field_at(val.clone(), si.clone());
-                        (crate::v1_std_core::is_children_list_field(field)
-                            && match (*base.expr_data.clone()).clone() {
-                                crate::v1_std_core::ExprData::ExprVar {
-                                    binding_kind: _, ..
-                                } => {
-                                    let bname = crate::v1_std_core::expr_var_name_at(
-                                        base.clone(),
-                                        si.clone(),
-                                    );
-                                    ((bname.clone() == param_name.clone())
-                                        || set_has(descent_vars.clone(), bname.clone()))
-                                }
-                                _ => false,
-                            })
-                    }
-                    _ => false,
-                };
+                let is_children_list = is_children_list_access(
+                    val.clone(),
+                    param_name.clone(),
+                    descent_vars.clone(),
+                    si.clone(),
+                );
                 let is_passthrough = if is_list_passthrough_call(val.clone(), si.clone()) {
                     match list_passthrough_inner_arg(val.clone(), si.clone()) {
                         Some(inner) => {

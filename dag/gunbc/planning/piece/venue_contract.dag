@@ -1,19 +1,21 @@
 module gunbc.planning.piece.venue_contract
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.market_fix_product_mapping { market_fix_product_mapping }
 import gunbc.planning.piece.execution_attempt_one_record { execution_attempt_one_record }
 import gunbc.planning.piece.fabric_admission_and_delegation { fabric_admission_and_delegation }
+
+data venue_contract_witness_module: NewModule = new_module(path: "test.claim.fabric.venue_contract_witness")
 
 data venue_contract: Piece = Piece {
   id: pid(s: "venue-contract"),
   identity: minted(s: "rn_YJYFSJQ7ZF5A1GYPADVF1QYFVJ"),
   owner: FleetOwner,
   name: "Every executor accepts a committed fill once, never re-matching it",
-  produces: [changes(module_path: "product.fabric.execution", decl_name: "admit_receipt_for_grant"), creates(module_path: "test.claim.fabric.venue_contract_witness")],
+  produces: [changes(module_path: "product.fabric.execution", decl_name: "admit_receipt_for_grant"), creates(module_path: venue_contract_witness_module)],
   delivers: [],
   needs: [market_fix_product_mapping.id, execution_attempt_one_record.id, fabric_admission_and_delegation.id],
   checks: [
-    owed_tests(module_path: "test.claim.fabric.venue_contract_witness"),
+    owed_tests(module_path: venue_contract_witness_module),
   ],
 }

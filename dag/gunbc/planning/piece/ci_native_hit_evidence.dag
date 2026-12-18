@@ -1,13 +1,15 @@
 module gunbc.planning.piece.ci_native_hit_evidence
 
-import gunbc.planning.piece { Piece, pid, minted, CiPerformanceOwner, creates, approval }
+import gunbc.planning.piece { Piece, pid, minted, CiPerformanceOwner, creates, approval, NewModule, new_module }
+
+data native_hit_evidence_seed_growth_module: NewModule = new_module(path: "gunbc.native_hit_evidence_seed_growth")
 
 data ci_native_hit_evidence: Piece = Piece {
   id: pid(s: "ci-native-hit-evidence"),
   identity: minted(s: "rn_FKIT3EI7462WY4AQ6NPNBYHX5Y"),
   owner: CiPerformanceOwner,
   name: "A native hit is usable only with the evidence its consumer requires",
-  produces: [creates(module_path: "gunbc.native_hit_evidence_seed_growth")],
+  produces: [creates(module_path: native_hit_evidence_seed_growth_module)],
   delivers: [],
   needs: [],
   checks: [approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal")],
