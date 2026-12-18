@@ -4,10 +4,10 @@ import std.types { String, Bool, NonEmptyStr, CommitSha, FilePath, Int }
 import std.nat { Nat }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
+import extdeps.exec.command { LocalExec }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import gunbc.command_runner { run_shell_command_capture }
+import extdeps.posix.sh_invocation { posix_sh_program_command }
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Dev }
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.deployment_risk { deployment_id }
@@ -52,9 +52,13 @@ fn hex64_a() -> String { "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5
 fn head_a() -> CommitSha { sha_head_a() as CommitSha }
 fn head_b() -> CommitSha { sha_head_b() as CommitSha }
 
+fn sh_positional_script(script: String, arg: String) -> String {
+  concat(concat("set -- '", concat(arg, "'; ")), script)
+}
+
 fn sh_ok(script: String, arg: String) -> Bool {
   match run_shell_command_capture(
-    command: argv_command(program: uncataloged_program(invocation: "sh" as NonEmptyStr), arguments: ["-c", script, "sh", arg]),
+    command: posix_sh_program_command(script: sh_positional_script(script: script, arg: arg)),
     transport: LocalExec,
   ) {
     ProcessRefused { exit_code: _, stderr: _ } => false
@@ -64,7 +68,7 @@ fn sh_ok(script: String, arg: String) -> Bool {
 
 fn sh_text(script: String, arg: String) -> String {
   match run_shell_command_capture(
-    command: argv_command(program: uncataloged_program(invocation: "sh" as NonEmptyStr), arguments: ["-c", script, "sh", arg]),
+    command: posix_sh_program_command(script: sh_positional_script(script: script, arg: arg)),
     transport: LocalExec,
   ) {
     ProcessOutputPresent { text: t } => t.trim()

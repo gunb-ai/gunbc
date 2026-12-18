@@ -23,6 +23,9 @@ import extdeps.filesystem.filesystem_io {
   FilesystemEntryPresentByLookup,
   FilesystemEntryAbsentByLookup,
   FilesystemEntryUnobservable,
+  FilesystemReadOutcome,
+  FilesystemReadSucceeded,
+  FilesystemReadRefused,
 }
 import extdeps.git.inspect { MergeBaseOutcome, MergeBaseReported, NoCommonAncestor, MergeBaseRefused }
 import gunbc.live_deploy.release_pair_activation {
@@ -209,34 +212,38 @@ fn receipt_text(revision: String, digest: String) -> String {
   concat("candidate_revision=", concat(revision, concat("\ninstalled_digest=", digest)))
 }
 
-fn receipt_matching() -> ProcessOutcome {
-  ProcessOutputPresent { text: receipt_text(head_b_hex(), digest_b_hex()) }
+fn receipt_matching() -> Optional<FilesystemReadOutcome> {
+  Present { value: FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_b_hex()) } }
 }
-fn receipt_with_digest_c() -> ProcessOutcome {
-  ProcessOutputPresent { text: receipt_text(head_b_hex(), digest_c_hex()) }
+fn receipt_with_digest_c() -> Optional<FilesystemReadOutcome> {
+  Present { value: FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_c_hex()) } }
 }
-fn receipt_foreign_b_in_a() -> ProcessOutcome {
-  ProcessOutputPresent { text: receipt_text(head_b_hex(), digest_b_hex()) }
+fn receipt_foreign_b_in_a() -> Optional<FilesystemReadOutcome> {
+  Present { value: FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_b_hex()) } }
 }
-fn receipt_duplicate_revision() -> ProcessOutcome {
-  ProcessOutputPresent {
-    text: concat("candidate_revision=", concat(head_b_hex(),
-      concat("\ncandidate_revision=", concat(head_a_hex(), concat("\ninstalled_digest=", digest_b_hex())))))
+fn receipt_duplicate_revision() -> Optional<FilesystemReadOutcome> {
+  Present {
+    value: FilesystemReadSucceeded {
+      content: concat("candidate_revision=", concat(head_b_hex(),
+        concat("\ncandidate_revision=", concat(head_a_hex(), concat("\ninstalled_digest=", digest_b_hex())))))
+    }
   }
 }
-fn receipt_duplicate_digest() -> ProcessOutcome {
-  ProcessOutputPresent {
-    text: concat("candidate_revision=", concat(head_b_hex(),
-      concat("\ninstalled_digest=", concat(digest_b_hex(), concat("\ninstalled_digest=", digest_c_hex())))))
+fn receipt_duplicate_digest() -> Optional<FilesystemReadOutcome> {
+  Present {
+    value: FilesystemReadSucceeded {
+      content: concat("candidate_revision=", concat(head_b_hex(),
+        concat("\ninstalled_digest=", concat(digest_b_hex(), concat("\ninstalled_digest=", digest_c_hex())))))
+    }
   }
 }
-fn receipt_malformed() -> ProcessOutcome {
-  ProcessOutputPresent { text: "candidate_revision=zzzz\ninstalled_digest=yyyy" }
+fn receipt_malformed() -> Optional<FilesystemReadOutcome> {
+  Present { value: FilesystemReadSucceeded { content: "candidate_revision=zzzz\ninstalled_digest=yyyy" } }
 }
-fn receipt_unreadable() -> ProcessOutcome {
-  ProcessRefused { exit_code: 1, stderr: "cat: permission denied" as NonEmptyStr }
+fn receipt_unreadable() -> Optional<FilesystemReadOutcome> {
+  Present { value: FilesystemReadRefused { error: "cat: permission denied" } }
 }
-fn receipt_no_output() -> ProcessOutcome { ProcessOutputAbsent }
+fn receipt_no_output() -> Optional<FilesystemReadOutcome> { Absent }
 
 fn receipt_present_obs() -> PairReceiptObservation {
   release_pair_receipt_observation(

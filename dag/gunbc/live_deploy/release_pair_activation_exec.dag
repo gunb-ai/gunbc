@@ -167,7 +167,7 @@ fn exec_observe_receipt(serve_binary: String, expected_head: CommitSha, expected
     let read = Filesystem.Read(path: receipt_path)
     release_pair_receipt_observation(
       presence: host_entry_lookup_reading(path: receipt_path),
-      read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+      read: Present { value: filesystem_read_outcome(content: read.content, success: read.success, error: read.error) },
       expected_head: expected_head,
       expected_digest: expected_digest
     )
@@ -782,15 +782,15 @@ fn exec_launcher_admit(base_root: String, serve_binary: String) -> PairStartupAd
         match release_pair_locus_admission(base_root: base_root, path: target) {
           LocusAdmitted { head: _, locus: _ } => {
             if sibling == "" {
-              ProcessOutputAbsent
+              none
             } else {
               let read = Filesystem.Read(path: sibling)
-              filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
+              Present { value: filesystem_read_outcome(content: read.content, success: read.success, error: read.error) }
             }
           }
-          LocusRefused { cause: _ } => ProcessOutputAbsent
+          LocusRefused { cause: _ } => none
         }
-      _ => ProcessOutputAbsent
+      _ => none
     }
   let candidate = release_pair_candidate_selection(base_root: base_root, reading: reading, receipt_read: receipt_read)
   let verification =
