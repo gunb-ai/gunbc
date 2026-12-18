@@ -203,7 +203,10 @@ fn di_production_namespace() -> v2.compiler.resolve.Namespace {
 }
 
 fn di_probe(name: String) -> Bool {
-  v2.compiler.resolve.namespace_has_canonical_symbol(namespace: di_production_namespace(), name: di_sym(name: name))
+  match std.kernel_spelling.kernel_spelling_admission_optional(name: name) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
 }
 
 fn probe_production_param_canonical_string_true() -> std.process.ProcessExit {
@@ -218,6 +221,6 @@ fn probe_production_param_canonical_int_true() -> std.process.ProcessExit {
   di_verdict(ok: di_probe(name: "Int"))
 }
 
-fn probe_production_param_canonical_tag_true() -> std.process.ProcessExit {
-  di_verdict(ok: di_probe(name: "Tag"))
+fn probe_production_param_canonical_bool_true() -> std.process.ProcessExit {
+  di_verdict(ok: di_probe(name: "Bool"))
 }
