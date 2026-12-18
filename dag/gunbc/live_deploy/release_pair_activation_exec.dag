@@ -811,7 +811,12 @@ fn exec_launcher_admit(base_root: String, serve_binary: String) -> PairStartupAd
               none
             } else {
               let read = Filesystem.Read(path: sibling)
-              Present { value: filesystem_read_outcome(content: read.content, success: read.success, error: read.error) }
+              if read.success {
+                Present { value: filesystem_read_outcome(content: read.content, success: true, error: read.error) }
+              } else {
+                let legacy = Filesystem.Read(path: concat(target as String, "/.gunbc-tree-receipt"))
+                Present { value: filesystem_read_outcome(content: legacy.content, success: legacy.success, error: legacy.error) }
+              }
             }
           }
           LocusRefused { cause: _ } => none
