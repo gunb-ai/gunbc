@@ -25,6 +25,7 @@ import extdeps.mikrotik.routeros {
   RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire, RouterOsRouterboardWire, RouterOsWireBool, WireBoolTrue, WireBoolFalse, WireBoolUnmodelled, routeros_wire_bool,
   routeros_factory_admin_username, routeros_long_term_channel,
 }
+import extdeps.network.ipv4 { Ipv4InterfaceAddress, Ipv4CidrParsed, Ipv4CidrParseFailed, parse_ipv4_interface_address, ipv4_interface_addresses_overlap }
 import extdeps.network.mikrotik_rb5009 { rb5009_facts, rb5009_factory_internet_port, rb5009_factory_lan_bridge, rb5009_factory_setup_address }
 import gunbc.fleet.site_router_site {
   SiteRouterSite, site_router_01, site_routers, site_router_lan_rest_base, site_router_lan_interface_address, site_router_lan_overlaps,
@@ -61,6 +62,7 @@ type SiteRouterIntent sole_constructor {
   ethernet_interfaces: Nat
   container_mode: Bool
   lan_bridge: NonEmptyStr
+  lan: Ipv4InterfaceAddress
   lan_address: NonEmptyStr
   tailnet: SiteRouterTailnetIntent
   citizenship: SiteRouterCitizenshipIntent
@@ -76,6 +78,7 @@ fn site_router_intent(site: SiteRouterSite) -> SiteRouterIntent {
     update_channel: routeros_long_term_channel,
     container_mode: true,
     lan_bridge: rb5009_factory_lan_bridge,
+    lan: site.lan,
     lan_address: site_router_lan_interface_address(site: site),
     tailnet: site_router_tailnet_intent(site: site),
     citizenship: site_router_citizenship_intent(),
@@ -299,6 +302,8 @@ type SiteRouterDeviation
   | RouterBootFirmwareBehind { current: String, available: String }
   | ContainerModeOff
   | LanAddressMissing { address: NonEmptyStr, interface: NonEmptyStr }
+  | LanOverlapsUpstream { lan: NonEmptyStr, upstream: String, interface: String }
+  | UpstreamAddressUnread { address: String, interface: String }
   | TailnetPartDiffers { deviation: SiteRouterTailnetDeviation }
   | CitizenshipPartDiffers { deviation: SiteRouterCitizenshipDeviation }
   | EthernetCountDiffers { desired: Nat, reported: Nat }
@@ -314,6 +319,7 @@ fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) 
     else { [IdentityDiffers { desired: goal.identity, reported: observed.identity }] }
   let lan = if any(observed.platform.tailnet.addresses, a => a.address == (goal.lan_address as String) && a.interface == (goal.lan_bridge as String)) { [] }
     else { [LanAddressMissing { address: goal.lan_address, interface: goal.lan_bridge }] }
+  let upstream = site_router_upstream_deviations(goal: goal, observed: observed)
   let on_major = starts_with(s: observed.version, prefix: concat(to_string(goal.routeros_major_version), "."))
   let on_pin = observed.version == (goal.routeros_release as String) || starts_with(s: observed.version, prefix: concat(goal.routeros_release as String, " "))
   let major = if !on_major { [RouterOsMajorDiffers { desired: goal.routeros_major_version, reported_version: observed.version }] }
@@ -331,7 +337,18 @@ fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) 
     else { map(site_router_tailnet_deviations(goal: goal.tailnet, observed: observed.platform.tailnet), d => TailnetPartDiffers { deviation: d }) }
   let count = if length(xs: observed.ethernet) == goal.ethernet_interfaces { [] }
     else { [EthernetCountDiffers { desired: goal.ethernet_interfaces, reported: length(xs: observed.ethernet) }] }
-  identity + lan + major + firmware + citizenship + container + tailnet + count
+  identity + lan + upstream + major + firmware + citizenship + container + tailnet + count
+}
+
+fn site_router_upstream_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) -> List<SiteRouterDeviation> {
+  let wan = filter(observed.platform.tailnet.list_members, m => m.list == (goal.citizenship.wan_list as String))
+  let upstream = filter(observed.platform.tailnet.addresses, a => any(wan, m => m.interface == a.interface))
+  flat_map(upstream, a => match parse_ipv4_interface_address(text: a.address) {
+    Ipv4CidrParseFailed { error: _ } => [UpstreamAddressUnread { address: a.address, interface: a.interface }]
+    Ipv4CidrParsed { value: v } =>
+      if ipv4_interface_addresses_overlap(a: v, b: goal.lan) { [LanOverlapsUpstream { lan: goal.lan_address, upstream: a.address, interface: a.interface }] }
+      else { [] }
+  })
 }
 
 fn assess_site_router(goal: SiteRouterIntent, observed: SiteRouterObserved) -> GoalAssessment<SiteRouterReceipt, SiteRouterDeviation, Never, Never> {
@@ -371,6 +388,8 @@ fn site_router_remedy(goal: SiteRouterIntent, d: SiteRouterDeviation) -> SiteRou
     RouterBootFirmwareBehind { current: _, available: _ } => SiteRouterRemedied { change: UpgradeRouterBootFirmware }
     ContainerModeOff => SiteRouterUnremedied { deviation: d }
     LanAddressMissing { address: _, interface: _ } => SiteRouterUnremedied { deviation: d }
+    LanOverlapsUpstream { lan: _, upstream: _, interface: _ } => SiteRouterUnremedied { deviation: d }
+    UpstreamAddressUnread { address: _, interface: _ } => SiteRouterUnremedied { deviation: d }
     TailnetPartDiffers { deviation: t } => match site_router_tailnet_remedy(goal: goal.tailnet, d: t) {
       Present { value: c } => SiteRouterRemedied { change: ConvergeTailnetPart { change: c } }
       Absent => SiteRouterUnremedied { deviation: d }

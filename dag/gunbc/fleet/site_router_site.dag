@@ -4,6 +4,7 @@ import std.types { Bool, List, NonEmptyStr, String }
 import product.placement_supply { PhysicalAssetIdentity }
 import extdeps.network.ipv4 {
   Ipv4InterfaceAddress, ipv4_address, ipv4_network_of, render_ipv4_address, render_ipv4_cidr, render_ipv4_prefix,
+  ipv4_interface_addresses_overlap,
 }
 import gunbc.fleet.fleet_asset_identity { router_01 }
 
@@ -36,9 +37,7 @@ data site_router_01: SiteRouterSite = SiteRouterSite {
 data site_routers: List<SiteRouterSite> = [site_router_01]
 
 fn site_router_lans_overlap(a: SiteRouterSite, b: SiteRouterSite) -> Bool {
-  let shorter = if a.lan.prefix < b.lan.prefix { a.lan.prefix } else { b.lan.prefix }
-  (render_ipv4_prefix(p: ipv4_network_of(a: Ipv4InterfaceAddress { address: a.lan.address, prefix: shorter })) as String)
-    == (render_ipv4_prefix(p: ipv4_network_of(a: Ipv4InterfaceAddress { address: b.lan.address, prefix: shorter })) as String)
+  ipv4_interface_addresses_overlap(a: a.lan, b: b.lan)
 }
 
 fn site_router_lan_overlaps(site: SiteRouterSite, sites: List<SiteRouterSite>) -> List<PhysicalAssetIdentity> {

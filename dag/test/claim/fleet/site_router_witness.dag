@@ -34,7 +34,7 @@ import gunbc.fleet.site_router {
   SiteRouterRead, SiteRouterReadTaken, SiteRouterReadRefused,
   SiteRouterObserveRefusal, SiteRouterUnread, EthernetFieldUnmodelled, PlatformFieldUnmodelled,
   SiteRouterPlatformWire,
-  SiteRouterDeviation, IdentityDiffers, RouterOsMajorDiffers, RouterOsReleaseDiffers, RouterBootFirmwareBehind, ContainerModeOff, LanAddressMissing, EthernetCountDiffers, TailnetPartDiffers, CitizenshipPartDiffers,
+  SiteRouterDeviation, LanOverlapsUpstream, IdentityDiffers, RouterOsMajorDiffers, RouterOsReleaseDiffers, RouterBootFirmwareBehind, ContainerModeOff, LanAddressMissing, EthernetCountDiffers, TailnetPartDiffers, CitizenshipPartDiffers,
   site_router_intent, inspect_site_router,
   SetRouterIdentity, UpgradeRouterOs, UpgradeRouterBootFirmware, ConvergeTailnetPart, ConvergeCitizenshipPart, decide_site_router,
 }
@@ -504,4 +504,37 @@ test fn witness_upnp_on_the_router_is_switched_off() -> Bool {
     _ => false
   }
   deviation && plan
+}
+
+fn tailnet_upstream(address: String) -> SiteRouterTailnetWire {
+  let t = tailnet_converged()
+  SiteRouterTailnetWire {
+    bridges: t.bridges,
+    addresses: t.addresses + [RouterOsAddressWire { address: address, interface: "ether1" }],
+    list_members: t.list_members + [RouterOsInterfaceListMemberWire { list: "WAN", interface: "ether1" }],
+    veths: t.veths, bridge_ports: t.bridge_ports, config: t.config, envs: t.envs, mounts: t.mounts, containers: t.containers,
+  }
+}
+
+test fn witness_an_upstream_network_apart_from_the_lan_converges() -> Bool {
+  satisfied(r: read_with_tailnet(container: "true", tailnet: tailnet_upstream(address: "192.168.0.43/24")))
+    && satisfied(r: read_with_tailnet(container: "true", tailnet: tailnet_upstream(address: "10.0.0.17/24")))
+}
+
+test fn witness_an_upstream_network_over_the_lan_is_refused() -> Bool {
+  let r = read_with_tailnet(container: "true", tailnet: tailnet_upstream(address: "192.168.88.50/24"))
+  let wider = read_with_tailnet(container: "true", tailnet: tailnet_upstream(address: "192.168.1.9/16"))
+  let deviation = match only_deviation(r: r) {
+    Present { value: LanOverlapsUpstream { lan: l, upstream: u, interface: i } } => (l as String) == "192.168.88.1/24" && u == "192.168.88.50/24" && i == "ether1"
+    _ => false
+  }
+  let refused = match decide_site_router(i: inspect_site_router(site: site_router_01, read: r)) {
+    Refuse { reason: x } => contains(x as String, "LanOverlapsUpstream")
+    _ => false
+  }
+  let wider_refused = match only_deviation(r: wider) {
+    Present { value: LanOverlapsUpstream { lan: _, upstream: u, interface: _ } } => u == "192.168.1.9/16"
+    _ => false
+  }
+  deviation && refused && wider_refused
 }
