@@ -2223,21 +2223,21 @@ fn w_lease_adopt_owners() -> List<NonEmptyStr> {
   ]
 }
 
-# Stand-in sudo (side-chat #17857 P1-2): models sudo's OWN authorization semantics over the rendered
-# production sudoers rules instead of a stronger per-argument arity check.
-# (a) each rendered rule is "command-path argument-shape"; sudoers matches the supplied arguments as ONE
-#     concatenated string against the rule's argument spec, and `*` wildcards span `/`, whitespace and
-#     anything else (sudoers(5) Wildcards) — modelled by an unquoted sh `case` pattern;
-# (b) sudoers is LAST-match-wins: every rule naming the command is evaluated in order and the LAST
-#     evaluation decides (the fold below overwrites, it does not accumulate);
-# (c) a rule with no argument spec authorizes the command with any arguments (argument spec omitted);
-# (d) `sudo -n -l <cmd> <args…>` checks the policy for that exact argv and never executes (sudo(8) -l):
-#     the -l arm below prints a typed verdict and exits 0/1 without ever reaching exec;
-# (e) the fleet model does not declare a sudo package version (fleet_host_grant_coverage reads it live;
-#     its unobserved default is "no sudo version was read for this host"), so the policy language's
-#     regex capability (sudo >= 1.9.10) cannot be enforced from declared facts: the rendered lines stay
-#     glob-shaped and the body states that the sudoers boundary is WIDER than the operand grammar — the
-#     production operand guard (deployment_execution_lease_*_operand_*) is what holds the grammar.
+// Stand-in sudo (side-chat #17857 P1-2): models sudo's OWN authorization semantics over the rendered
+// production sudoers rules instead of a stronger per-argument arity check.
+// (a) each rendered rule is "command-path argument-shape"; sudoers matches the supplied arguments as ONE
+//     concatenated string against the rule's argument spec, and `*` wildcards span `/`, whitespace and
+//     anything else (sudoers(5) Wildcards) — modelled by an unquoted sh `case` pattern;
+// (b) sudoers is LAST-match-wins: every rule naming the command is evaluated in order and the LAST
+//     evaluation decides (the fold below overwrites, it does not accumulate);
+// (c) a rule with no argument spec authorizes the command with any arguments (argument spec omitted);
+// (d) `sudo -n -l <cmd> <args…>` checks the policy for that exact argv and never executes (sudo(8) -l):
+//     the -l arm below prints a typed verdict and exits 0/1 without ever reaching exec;
+// (e) the fleet model does not declare a sudo package version (fleet_host_grant_coverage reads it live;
+//     its unobserved default is "no sudo version was read for this host"), so the policy language's
+//     regex capability (sudo >= 1.9.10) cannot be enforced from declared facts: the rendered lines stay
+//     glob-shaped and the body states that the sudoers boundary is WIDER than the operand grammar — the
+//     production operand guard (deployment_execution_lease_*_operand_*) is what holds the grammar.
 fn w_lease_adopt_sudoers_policy() -> String {
   fold_list(
     xs: map(
