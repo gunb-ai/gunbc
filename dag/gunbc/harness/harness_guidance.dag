@@ -141,7 +141,7 @@ fn harness_premise_text(p: HarnessPremise) -> String {
     WorktreeAt { path } =>
       join(["The attempt worktree is ", path, ". Every file you read or change is under it; paths outside it, including the tree that holds the gunbc binary, are not part of this task."], "")
     CompileProcessIs { command, receipt_path } =>
-      join(["To typecheck a change before testing it, call the validate_worktree tool as `", command, "`, naming an entry whose import closure includes the module you changed. The compute pool runs it under its own memory grant, and a refused or held grant comes back as a failed result you report rather than work around. It compiles the snapshot with the compiler built from this same tree and exits 0 only at zero blocking diagnostics; advisories are not the bar. Its outcome is written to ", receipt_path, ", and the compiler's own diagnostics are in the log that outcome names."], "")
+      join(["To typecheck a change before testing it, call the validate_worktree tool as `", command, "`, naming an entry whose import closure includes the module you changed. It runs on the remote build route, and a refusal from that route (a memory grant, no free host, a time limit) comes back as a failed result you report rather than work around. It compiles the snapshot with the compiler built from this same tree and exits 0 only at zero blocking diagnostics; advisories are not the bar. Its outcome is written to ", receipt_path, ", and the compiler's own diagnostics are in the log that outcome names."], "")
     IterationSelectsByPattern { grain } =>
       join(["The test process runs only the witness modules its pattern selects, one claims run per module; `", grain, "` selects one module."], "")
     RunRebuildsOnTreeChange =>
@@ -149,7 +149,7 @@ fn harness_premise_text(p: HarnessPremise) -> String {
     AcceptanceIsTheContractValidation =>
       "The check that decides this task is the node's contract validation named in your brief, and the verifier runs it on your committed head; it is not the pattern you iterate with."
     TestProcessIs { command, receipt_path } =>
-      join(["The canonical test process is one tool call: `", command, "` (the validate_worktree tool, not a shell command). Replace <package> with the module path under test.claim, written with slashes, that covers the modules you changed (the pattern is a claim pattern as `gunbc test` reads one -- the declared module path, not the file path: //test/claim/pkg/... for a subtree, //test/claim/pkg/module:all for one module, //test/claim/pkg/module:fn for one claim). It snapshots this worktree, builds it once, and runs the selected witness modules hermetically; it exits 0 only when every selected module ran green, and writes one row per module to ", receipt_path, "."], "")
+      join(["The canonical test process is one tool call: `", command, "` (the validate_worktree tool, not a shell command). Replace <package> with the module path under test.claim, written with slashes, that covers the modules you changed (the pattern is a claim pattern as `gunbc test` reads one -- the declared module path, not the file path: //test/claim/pkg/... for a subtree, //test/claim/pkg/module:all for one module, //test/claim/pkg/module:fn for one claim). It snapshots this worktree, builds it on the remote build route, and runs the selected witness modules hermetically there; it exits 0 only when every selected claim held, 1 when one did not hold, 2 when a module has no reading, and writes the remote answer to ", receipt_path, "."], "")
   }
 }
 
@@ -158,9 +158,9 @@ fn harness_worker_guidance_at(worktree: String, test_command: String, test_recei
     grounded(premise: WorktreeAt { path: worktree },
              module_path: "gunbc.roadmap.dispatch_worker_unit_confinement", decl_name: "dispatch_worktree_path_for_instance"),
     grounded(premise: CompileProcessIs { command: compile_command, receipt_path: compile_receipt_path },
-             module_path: "gunbc.compute.test_run", decl_name: "compile_entry_cli"),
+             module_path: "gunbc.compute.remote_build_client", decl_name: "remote_compile_cli"),
     grounded(premise: TestProcessIs { command: test_command, receipt_path: test_receipt_path },
-             module_path: "gunbc.compute.test_run", decl_name: "test_pattern_cli"),
+             module_path: "gunbc.compute.remote_build_client", decl_name: "remote_test_cli"),
     grounded(premise: IterationSelectsByPattern { grain: "//test/claim/<module>:all" },
              module_path: "gunbc.compute.test_selection", decl_name: "select_test_claims"),
     grounded(premise: RunRebuildsOnTreeChange,
