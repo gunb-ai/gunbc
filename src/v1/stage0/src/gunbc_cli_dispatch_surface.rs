@@ -1105,6 +1105,109 @@ pub fn gunbc_cli_qualified_option_names() -> Rc<Vec<String>> {
     )
 }
 
+pub fn cli_dispatch_host_method_name(sub: Rc<CliSubcommandRow>) -> Option<String> {
+    match (*sub.realization.clone()).clone() {
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRetainedHostKernel => {
+            Some("retained_host_kernel".to_string())
+        }
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliDelegatesToHostFn {
+            symbol: symbol,
+            ..
+        } => Some(symbol.clone()),
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBoundTargetProducer => {
+            Some("invoke_bound_target_producer".to_string())
+        }
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRefusesUnwired {
+            successor: _,
+            ..
+        } => std::option::Option::None,
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliKnownOperationNoRealization {
+            operation: _,
+            ..
+        } => std::option::Option::None,
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBootstrapDagOperation {
+            binding: _,
+            ..
+        } => std::option::Option::None,
+    }
+}
+
+pub fn cli_option_rust_type(opt: Rc<CliOptionRow>) -> String {
+    {
+        let base = match (*opt.value.clone()).clone() {
+            crate::gunbc_cli_dispatch_surface::CliOptionValue::CliTextValue { .. } => {
+                "String".to_string()
+            }
+            crate::gunbc_cli_dispatch_surface::CliOptionValue::CliToggleValue => "bool".to_string(),
+            crate::gunbc_cli_dispatch_surface::CliOptionValue::CliPortValue { .. } => {
+                "u16".to_string()
+            }
+            crate::gunbc_cli_dispatch_surface::CliOptionValue::CliMillisecondValue { .. } => {
+                "u64".to_string()
+            }
+        };
+        match opt.arity.clone() {
+            crate::gunbc_cli_dispatch_surface::CliOptionArity::CliRequired => base.clone(),
+            crate::gunbc_cli_dispatch_surface::CliOptionArity::CliAtMostOne => v1_rt::concat(
+                v1_rt::concat("Option<".to_string(), base.clone()),
+                ">".to_string(),
+            ),
+            crate::gunbc_cli_dispatch_surface::CliOptionArity::CliRepeated => v1_rt::concat(
+                v1_rt::concat("Vec<".to_string(), base.clone()),
+                ">".to_string(),
+            ),
+        }
+    }
+}
+
+pub fn cli_dispatch_field_type(sub: Rc<CliSubcommandRow>, field: String) -> String {
+    match Rc::new({
+        let mut __result = Vec::new();
+        for o in cli_subcommand_generated_dispatch_operands(sub.clone())
+            .iter()
+            .cloned()
+        {
+            if (o.field.clone() == field.clone()) {
+                __result.push(o);
+            }
+        }
+        __result
+    })
+    .first()
+    .cloned()
+    {
+        Some(operand) => match operand.arity.clone() {
+            crate::gunbc_cli_dispatch_surface::CliOperandArity::CliExactlyOneOperand => {
+                "String".to_string()
+            }
+            crate::gunbc_cli_dispatch_surface::CliOperandArity::CliOneOrMoreOperands => {
+                "Vec<String>".to_string()
+            }
+        },
+        std::option::Option::None => match Rc::new({
+            let mut __result = Vec::new();
+            for o in cli_subcommand_generated_dispatch_options(sub.clone())
+                .iter()
+                .cloned()
+            {
+                if (o.field.clone() == field.clone()) {
+                    __result.push(o);
+                }
+            }
+            __result
+        })
+        .first()
+        .cloned()
+        {
+            Some(opt) => cli_option_rust_type(opt.clone()),
+            std::option::Option::None => {
+                "compile_error!(\"REFUSED: generated CLI dispatch field has no modeled type\")"
+                    .to_string()
+            }
+        },
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CliDispatchStructurallyGuaranteed;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
