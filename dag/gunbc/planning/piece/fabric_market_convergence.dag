@@ -1,6 +1,6 @@
 module gunbc.planning.piece.fabric_market_convergence
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.serving_router_lua_cutover { serving_router_lua_cutover }
 import gunbc.planning.piece.market_buy_order_replacement { market_buy_order_replacement }
 import gunbc.planning.piece.market_sell_order_replacement { market_sell_order_replacement }
@@ -10,15 +10,17 @@ import gunbc.planning.piece.demand_m5 { demand_m5 }
 import gunbc.planning.piece.serving_engine_level_seller { serving_engine_level_seller }
 import gunbc.planning.piece.serving_capacity_qualification { serving_capacity_qualification }
 
+data fabric_market_convergence_witness_module: NewModule = new_module(path: "test.claim.fabric.fabric_market_convergence_witness")
+
 data fabric_market_convergence: Piece = Piece {
   id: pid(s: "fabric-market-convergence"),
   identity: minted(s: "rn_9HTGHV23AEQG0SVCF8KGXSCXJ5"),
   owner: FleetOwner,
   name: "Every route matching work with resources runs on the one market",
-  produces: [creates(module_path: "test.claim.fabric.fabric_market_convergence_witness")],
+  produces: [creates(module_path: fabric_market_convergence_witness_module)],
   delivers: [],
   needs: [serving_router_lua_cutover.id, market_buy_order_replacement.id, market_sell_order_replacement.id, work_exec_6_one_ledger_per_host.id, factory_attempt_execution_on_fabric_lease.id, demand_m5.id, serving_engine_level_seller.id, serving_capacity_qualification.id],
   checks: [
-    owed_tests(module_path: "test.claim.fabric.fabric_market_convergence_witness"),
+    owed_tests(module_path: fabric_market_convergence_witness_module),
   ],
 }

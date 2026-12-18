@@ -64,9 +64,12 @@ fn check_live_plan() {
         for path in dag_files(&root.join("dag/gunbc/planning").join(dir)) {
             let module = parsed(&path);
             let items = module_items(module.clone());
-            assert_eq!(items.len(), 1, "expected one {dir} in {}", module.name);
-            let row = &items[0];
-            assert_eq!(module.name, format!("gunbc.planning.{dir}.{}", row.name));
+            let rows: Vec<_> = items
+                .iter()
+                .filter(|item| module.name == format!("gunbc.planning.{dir}.{}", item.name))
+                .collect();
+            assert_eq!(rows.len(), 1, "expected one {dir} in {}", module.name);
+            let row = rows[0];
             let record = row.body.clone().unwrap();
             let list_of = |field: &str| {
                 record_lit_named_field_value_optional(record.clone(), field.into(), Rc::default())
@@ -83,13 +86,15 @@ fn check_live_plan() {
                     );
                 }
                 for call in list.children.iter() {
+                    if matches!(call.name.as_str(), "creates" | "owed_tests") {
+                        continue;
+                    }
                     let arg = |key: &str| {
                         call_named_arg_string_optional(call.clone(), key.into(), Rc::default())
                             .unwrap()
                     };
                     let home = arg("module_path");
                     let test = match call.name.as_str() {
-                        "creates" | "owed_tests" => continue,
                         "changes" | "approval" => false,
                         "seed_tests" => {
                             assert!(home.starts_with("test.claim."), "{home}");

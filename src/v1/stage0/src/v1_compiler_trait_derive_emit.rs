@@ -4086,9 +4086,17 @@ pub fn v1_generic_declared_type_names(type_decl_items: Rc<TypeDeclIndex>) -> Rc<
     })
 }
 
-pub fn v1_clone_bounded_type_params(
+pub fn v1_generic_param_bounds(
     type_decl_items: Rc<TypeDeclIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    seed: impl Fn(
+            Rc<CloneBoundRound>,
+            String,
+            Rc<Node>,
+            Rc<HashMap<String, Rc<NewlineIndex>>>,
+            String,
+        ) -> Rc<CloneBoundRound>
+        + Clone,
 ) -> Rc<HashMap<String, Rc<BTreeSet<String>>>> {
     {
         let generic_type_names = v1_generic_declared_type_names(type_decl_items.clone());
@@ -4101,16 +4109,19 @@ pub fn v1_clone_bounded_type_params(
                 &type_decl_items.by_identity.clone(),
                 type_name.clone(),
             ) {
-                Some(item) => v1_clone_bound_seed_for_item(
-                    acc.clone(),
-                    type_name.clone(),
-                    item.clone(),
-                    source_indices.clone(),
-                    crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
+                Some(item) => {
+                    let owner = crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
                         type_decl_items.clone(),
                         item.clone(),
-                    ),
-                ),
+                    );
+                    seed(
+                        acc.clone(),
+                        type_name.clone(),
+                        item.clone(),
+                        source_indices.clone(),
+                        owner.clone(),
+                    )
+                }
                 std::option::Option::None => acc.clone(),
             },
         );
@@ -4122,6 +4133,17 @@ pub fn v1_clone_bounded_type_params(
             source_indices.clone(),
         )
     }
+}
+
+pub fn v1_clone_bounded_type_params(
+    type_decl_items: Rc<TypeDeclIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<HashMap<String, Rc<BTreeSet<String>>>> {
+    v1_generic_param_bounds(
+        type_decl_items,
+        source_indices,
+        v1_clone_bound_seed_for_item,
+    )
 }
 
 pub fn v1_clone_impl_seed_for_item(
@@ -4157,38 +4179,7 @@ pub fn v1_clone_impl_required_type_params(
     type_decl_items: Rc<TypeDeclIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, Rc<BTreeSet<String>>>> {
-    {
-        let generic_type_names = v1_generic_declared_type_names(type_decl_items.clone());
-        let seeded = generic_type_names.iter().cloned().fold(
-            Rc::new(CloneBoundRound {
-                bounds: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
-                added: 0,
-            }),
-            |acc: Rc<CloneBoundRound>, type_name: String| match v1_rt::map_get(
-                &type_decl_items.by_identity.clone(),
-                type_name.clone(),
-            ) {
-                Some(item) => v1_clone_impl_seed_for_item(
-                    acc.clone(),
-                    type_name.clone(),
-                    item.clone(),
-                    source_indices.clone(),
-                    crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
-                        type_decl_items.clone(),
-                        item.clone(),
-                    ),
-                ),
-                std::option::Option::None => acc.clone(),
-            },
-        );
-        v1_clone_bound_fixpoint_loop(
-            generic_type_names.clone(),
-            type_decl_items.clone(),
-            seeded.bounds.clone(),
-            v1_rt::int_add((generic_type_names.clone().len() as i64), 1),
-            source_indices.clone(),
-        )
-    }
+    v1_generic_param_bounds(type_decl_items, source_indices, v1_clone_impl_seed_for_item)
 }
 
 pub fn v1_item_clone_bounded_param_names(
@@ -4405,38 +4396,11 @@ pub fn v1_map_key_bounded_type_params(
     type_decl_items: Rc<TypeDeclIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, Rc<BTreeSet<String>>>> {
-    {
-        let generic_type_names = v1_generic_declared_type_names(type_decl_items.clone());
-        let seeded = generic_type_names.iter().cloned().fold(
-            Rc::new(CloneBoundRound {
-                bounds: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
-                added: 0,
-            }),
-            |acc: Rc<CloneBoundRound>, type_name: String| match v1_rt::map_get(
-                &type_decl_items.by_identity.clone(),
-                type_name.clone(),
-            ) {
-                Some(item) => v1_map_key_bound_seed_for_item(
-                    acc.clone(),
-                    type_name.clone(),
-                    item.clone(),
-                    source_indices.clone(),
-                    crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
-                        type_decl_items.clone(),
-                        item.clone(),
-                    ),
-                ),
-                std::option::Option::None => acc.clone(),
-            },
-        );
-        v1_clone_bound_fixpoint_loop(
-            generic_type_names.clone(),
-            type_decl_items.clone(),
-            seeded.bounds.clone(),
-            v1_rt::int_add((generic_type_names.clone().len() as i64), 1),
-            source_indices.clone(),
-        )
-    }
+    v1_generic_param_bounds(
+        type_decl_items,
+        source_indices,
+        v1_map_key_bound_seed_for_item,
+    )
 }
 
 pub fn v1_item_map_key_bounded_param_names(

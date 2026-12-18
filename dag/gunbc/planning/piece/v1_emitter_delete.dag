@@ -1,18 +1,20 @@
 module gunbc.planning.piece.v1_emitter_delete
 
-import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, native_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, native_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.native_production_admission { native_production_admission }
 import gunbc.planning.piece.v1_emitter_fixed_point { v1_emitter_fixed_point }
 import gunbc.planning.piece.native_frontier_required_lane { native_frontier_required_lane }
 import gunbc.planning.piece.emitted_contracts_held { emitted_contracts_held }
+
+data v1_emitter_absent_witness_module: NewModule = new_module(path: "test.claim.v1_emitter_absent_witness")
 
 data v1_emitter_delete: Piece = Piece {
   id: pid(s: "v1-emitter-delete"),
   identity: minted(s: "rn_1QZDB4P83FP5GPBQMVHPJ4JWQZ"),
   owner: SelfHostOwner,
   name: "The old Rust generator is deleted; the build uses only native emission",
-  produces: [creates(module_path: "test.claim.v1_emitter_absent_witness")],
+  produces: [creates(module_path: v1_emitter_absent_witness_module)],
   delivers: [],
   needs: [native_production_admission.id, v1_emitter_fixed_point.id, native_frontier_required_lane.id, emitted_contracts_held.id],
-  checks: [native_tests(module_path: "v2.test.claim.self_host.seed_retention_frontier", anchor: "witness_unrostered_retained_path_refuses"), owed_tests(module_path: "test.claim.v1_emitter_absent_witness")],
+  checks: [native_tests(module_path: "v2.test.claim.self_host.seed_retention_frontier", anchor: "witness_unrostered_retained_path_refuses"), owed_tests(module_path: v1_emitter_absent_witness_module)],
 }
