@@ -8,7 +8,7 @@ import std.content_hash { Fnv1a64Structural, Sha256Digest, sha256_digest_wire_fo
 import extdeps.systemd.systemd_run { SystemdRunOptionWordsRefusedCause, systemd_run_option_words_refused_cause_detail }
 import std.decl_ref { decl_ref }
 import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex, git_null_sha1_object_id }
-import gunbc.fabric.fabric_source_snapshot { SourceComposition, DeclaredRootsComposition }
+import gunbc.fabric.fabric_source_snapshot { SourceComposition, DeclaredRootsComposition, CommitTreeComposition }
 import gunbc.seed_build_inputs { seed_build_input_members }
 import v2.std.read_set { ReadSetMember, ReadSetFile, ReadSetProbe, ReadSetDir }
 import extdeps.bazel.label { Label, render_label }
@@ -108,6 +108,8 @@ data work_declared_source: SourceComposition = DeclaredRootsComposition {
   ),
   file_paths: flat_map(seed_build_input_members, m => work_build_slice_file(m: m)),
 }
+
+data work_claim_run_source: SourceComposition = CommitTreeComposition
 
 type WorkTarget
   = TargetDeclared { triple: NonEmptyStr }

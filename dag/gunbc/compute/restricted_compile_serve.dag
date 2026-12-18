@@ -59,12 +59,12 @@ import gunbc.compute.remote_build_serve_principal { remote_build_serve_principal
 import gunbc.compute.work_request {
   WorkSubject, GitTreeProvenance, WorkOperation, CompileEntry, WorkToolchainIdentity, AdmittedToolchain, work_toolchain_observed_restricted,
   work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, rustc_verbose_host_triple,
-  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitTimeGrantExceeded, UnitEndedWithoutResult, ClaimModuleNotRun, UnitCommandEndedWithoutVerdict, UnitCommandKilledBySignal, UnitCommandRunnerEnded, ClaimModuleMadeNoObservation, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable, UnitAnswerOverOutputBound, BuildServiceUnreachable,
-  work_outcome_wire,
+  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitTimeGrantExceeded, UnitEndedWithoutResult, ClaimModuleNotRun, UnitCommandEndedWithoutVerdict, UnitCommandKilledBySignal, UnitCommandRunnerEnded, ClaimModuleMadeNoObservation, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable, UnitAnswerOverOutputBound, BuildServiceUnreachable, work_outcome_wire, work_declared_source, work_claim_run_source,
 }
+import gunbc.fabric.fabric_source_snapshot { SourceComposition }
 import gunbc.compute.work_provider_local {
   ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec, compute_digest_batches, SubjectDigestsRead, SubjectDigestsRefused,
-  compute_subject_manifests, SubjectManifestsIdentified, SubjectManifestsRefused, compute_subject_in_declared_source,
+  compute_subject_manifests, SubjectManifestsIdentified, SubjectManifestsRefused, compute_subject_in_declared_source, compute_subject_in_composition,
   compute_work_identity, ComputeStore, compute_store, compute_store_read, ComputeStoreServed, ComputeStoreAbsent, ComputeStoreRefused, ComputeStoreNotConsulted,
   compute_store_open, ComputeStoreOpened, ComputeStoreOpenRefused, compute_shared_os_isolation, compute_outputs_manifest,
   ProvideResult, ProvideFresh, ProvideAttached, HostRecordWritten, compute_store_commit_refusal_detail, compute_store_unavailable_detail,
@@ -768,7 +768,7 @@ fn restricted_compile_with_environment(instance: HostDashboardInstance, attempt:
           match compute_store(instance: instance) {
             Absent => restricted_compile_cannot_serve(text: "no private result store is declared for this instance")
             Present { value: store } =>
-              match restricted_compile_source_subject_request(tree: tree, observed: observed) {
+              match restricted_compile_source_subject_request(tree: tree, observed: observed, composition: restricted_compile_operation_composition(work: work)) {
                 Absent => restricted_compile_cannot_serve(text: "the observed toolchain carries no environment, so the submitted tree has no source subject key")
                 Present { value: subject_request } =>
                   match restricted_compile_source_subject_read(store: store, request: subject_request) {
@@ -802,7 +802,14 @@ fn restricted_compile_operation_entries(work: RemoteBuildWork) -> List<String> {
 }
 
 fn restricted_compile_entries_declared(work: RemoteBuildWork, paths: List<String>) -> Bool {
-  all(restricted_compile_operation_entries(work: work), e => any(paths, p => p == e))
+  all(restricted_compile_operation_entries(work: work), e => compute_subject_in_declared_source(path: e) && any(paths, p => p == e))
+}
+
+fn restricted_compile_operation_composition(work: RemoteBuildWork) -> SourceComposition {
+  match work.operation {
+    RemoteCompileEntry { entry: _ } => work_declared_source
+    RemoteRunClaims { modules: _ } => work_claim_run_source
+  }
 }
 
 fn restricted_compile_derived(instance: HostDashboardInstance, attempt: RestrictedRequestAttemptHeld, work: RemoteBuildWork, tree: GitObjectId, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, git: RemoteBuildServingGit, src: String, observed: WorkToolchainIdentity, before: Sha256Digest, store: ComputeStore, subject_request: ArtifactRequest) -> CliWireResponse {
@@ -813,14 +820,15 @@ fn restricted_compile_derived(instance: HostDashboardInstance, attempt: Restrict
       match restricted_compile_tree_admission(listing: utf8_encode_bytes(s: listing), format: GitObjectFormatSha1) {
         RestrictedCompileTreeRefused { reason } => restricted_compile_refused(text: concat("the submitted tree is refused: ", reason))
         RestrictedCompileTreeAdmitted { files: admitted } => {
-          let files = restricted_compile_declared_files(files: admitted)
+          let composition = restricted_compile_operation_composition(work: work)
+          let files = restricted_compile_composed_files(composition: composition, files: admitted)
           if !restricted_compile_entries_declared(work: work, paths: restricted_compile_source_paths(files: files)) {
             restricted_compile_refused(text: restricted_compile_entry_undeclared_text)
           } else {
             match restricted_compile_checkout(work: work, scratch: scratch, git: git, src: src) {
               Present { value: why } => restricted_compile_cannot_serve(text: concat("the admitted files could not be checked out: ", why))
               Absent =>
-                match restricted_compile_keyed(bundle: bundle, src: src, paths: restricted_compile_source_paths(files: files)) {
+                match restricted_compile_keyed(bundle: bundle, src: src, composition: composition, paths: restricted_compile_source_paths(files: files)) {
                   RestrictedCompileSubjectCannotServe { text } => restricted_compile_cannot_serve(text: text)
                   RestrictedCompileSubjectRefused { text } => restricted_compile_refused(text: text)
                   RestrictedCompileSubjectDerived { subject: derived } => {
@@ -844,8 +852,8 @@ fn restricted_compile_derived(instance: HostDashboardInstance, attempt: Restrict
   }
 }
 
-fn restricted_compile_declared_files(files: List<RestrictedCompileSourceFile>) -> List<RestrictedCompileSourceFile> {
-  filter(files, f => compute_subject_in_declared_source(path: f.path as String))
+fn restricted_compile_composed_files(composition: SourceComposition, files: List<RestrictedCompileSourceFile>) -> List<RestrictedCompileSourceFile> {
+  filter(files, f => compute_subject_in_composition(composition: composition, path: f.path as String))
 }
 
 type RestrictedCompileCheckoutStep
@@ -909,7 +917,7 @@ type RestrictedCompileSubjectDerivation
   | RestrictedCompileSubjectRefused { text: String }
   | RestrictedCompileSubjectCannotServe { text: String }
 
-fn restricted_compile_keyed(bundle: RestrictedCompileBundle, src: String, paths: List<String>) -> RestrictedCompileSubjectDerivation {
+fn restricted_compile_keyed(bundle: RestrictedCompileBundle, src: String, composition: SourceComposition, paths: List<String>) -> RestrictedCompileSubjectDerivation {
   match compute_digest_batches(directory: src, paths: paths) {
     SubjectDigestsRefused { detail } => RestrictedCompileSubjectCannotServe { text: concat("the checked-out files could not be digested: ", detail) }
     SubjectDigestsRead { digests } =>
@@ -921,7 +929,7 @@ fn restricted_compile_keyed(bundle: RestrictedCompileBundle, src: String, paths:
           if submitted_lock == "" || submitted_lock != approved_lock {
             RestrictedCompileSubjectRefused { text: "Cargo.lock does not match the approved bundle's exactly; dependency changes wait for a new approved bundle" }
           } else {
-            match compute_subject_manifests(paths: paths, digests: digests) {
+            match compute_subject_manifests(composition: composition, paths: paths, digests: digests) {
               SubjectManifestsRefused { detail } => RestrictedCompileSubjectRefused { text: concat("the submitted source has no manifest identity: ", detail) }
               SubjectManifestsIdentified { manifest, build_manifest, files: _ } =>
                 RestrictedCompileSubjectDerived { subject: RestrictedCompileSourceSubject { manifest: manifest, build_manifest: build_manifest, paths: paths } }
