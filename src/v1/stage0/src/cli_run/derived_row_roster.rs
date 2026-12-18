@@ -328,7 +328,6 @@ pub fn acquire_dir_files(dir: &Path, files: Vec<PathBuf>) -> Result<Vec<Acquired
                 roster.row_type
             ));
         }
-        super::demand_acquire::read_set_record("file", &super::module_index_path_key(&path));
         let content = fs::read_to_string(&path).map_err(|e| {
             format!(
                 "{}: cannot read {} row file ({e}); refusing to derive a shortened {}",
@@ -337,6 +336,12 @@ pub fn acquire_dir_files(dir: &Path, files: Vec<PathBuf>) -> Result<Vec<Acquired
                 roster.roster_module
             )
         })?;
+        // Recorded with the bytes this route consumed, after the read: a row file is opened once,
+        // and its digest is taken from what is in hand rather than from a second read of disk.
+        super::demand_acquire::read_set_record_consumed(
+            &super::module_index_path_key(&path),
+            &content,
+        );
         if declares_row(&content, stem, roster.row_type) {
             names.push(stem.to_string());
         }

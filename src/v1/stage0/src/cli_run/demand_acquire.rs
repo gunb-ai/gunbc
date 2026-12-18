@@ -56,10 +56,12 @@ pub(crate) struct AcquiredReads {
     pub facts: BTreeSet<(String, String)>,
     pub observed: std::collections::BTreeMap<(String, String), String>,
     /// How many times each file fact's digest had to be taken from disk because the recorder was
-    /// never handed the bytes the route consumed. A route that reads a file and then records the
-    /// bytes it holds through [`read_set_record_consumed`] never enters this map; a route that
-    /// records the file before it reads pays a second read of bytes nobody changed, which is the
-    /// acquisition this spine forbids (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once).
+    /// never handed the bytes the route consumed. Ordinary routes cannot enter this map: a file fact
+    /// without its bytes is refused by [`read_set_record_to`] where the only legitimate bytes-less
+    /// record is a followed link, recorded by [`read_set_record_followed_link`] from the ancestor
+    /// walk. A source read that is misrouted through the link entry lands here, and that is the
+    /// second acquisition of unchanged bytes this spine forbids
+    /// (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once).
     pub disk_observed: std::collections::BTreeMap<(String, String), usize>,
 }
 
@@ -170,6 +172,19 @@ pub(crate) fn read_set_record_consumed(path: &str, content: &str) {
     read_set_record_chain("file", path, Some(content));
 }
 
+/// Record a followed link, the one file fact a route may record without the bytes behind it. Ordinary
+/// source reads arrive through [`read_set_record_consumed`]; a route that reaches this with a file it
+/// read itself is refused by [`read_set_record_to`]'s guard the moment it tries the bytes-less entry.
+pub(crate) fn read_set_record_link(path: &str) {
+    let out = std::env::var("GUNBC_READ_SET_OUT")
+        .ok()
+        .filter(|o| !o.is_empty());
+    if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
+        return;
+    }
+    read_set_record_followed_link(out, path);
+}
+
 fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
     let out = std::env::var("GUNBC_READ_SET_OUT")
         .ok()
@@ -206,12 +221,7 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
             _ => current.push(part.as_os_str()),
         }
         if let Ok(target) = current.read_link() {
-            read_set_record_to(
-                out.clone(),
-                "file",
-                &super::module_index_path_key(&current),
-                None,
-            );
+            read_set_record_followed_link(out.clone(), &super::module_index_path_key(&current));
             if !links.insert(current.clone())
                 && original.canonicalize().is_err_and(|e| {
                     !matches!(
@@ -234,7 +244,30 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
 }
 
 /// The recorder with its destination passed in, so a test never touches the process-wide variable.
+///
+/// A file fact is recorded WITH the bytes the route consumed. A route that holds no bytes has read
+/// nothing to account for, and recording one anyway would leave the digest to be taken from disk
+/// later -- a second acquisition of bytes nobody changed, which this spine forbids
+/// (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once). The one route with a
+/// legitimate bytes-less file fact is a followed link, and it arrives through
+/// [`read_set_record_followed_link`].
 fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Option<&str>) {
+    assert!(
+        !(kind == "file" && consumed.is_none()),
+        "a file fact is recorded with the bytes it consumed: {path} was recorded without them"
+    );
+    read_set_record_observed(out, kind, path, consumed);
+}
+
+/// Record a followed link. The walk saw the link with `fs::read_link` and never read what it points
+/// at, so this is the only route allowed to record a file fact whose bytes nobody handed over: the
+/// digest has to come from the referent, and it must, because retargeting the link has to change the
+/// read-set note that keys a stored program.
+fn read_set_record_followed_link(out: Option<String>, path: &str) {
+    read_set_record_observed(out, "file", path, None);
+}
+
+fn read_set_record_observed(out: Option<String>, kind: &str, path: &str, consumed: Option<&str>) {
     let held = read_fact_frame_open() || read_set_collecting();
     let observation = match kind {
         "dir" if held => Some(super::resolved_program_store::observe_directory(
@@ -509,16 +542,14 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
     }
     // ONE READ-THEN-RECORD ROUTE: the bytes are read first and the fact is recorded with them in
     // hand, so digesting the file never opens it a second time. Recording before the read made the
-    // recorder observe the bytes from disk and then read them again for the caller.
+    // recorder observe the bytes from disk and then read them again for the caller. A file this route
+    // could not read is not a file it consumed, so the failure records nothing.
     match std::fs::read_to_string(path) {
         Ok(content) => {
             read_set_record_consumed(rel, &content);
             Ok(Some(content))
         }
-        Err(error) => {
-            read_set_record("file", rel);
-            Err(error)
-        }
+        Err(error) => Err(error),
     }
 }
 
@@ -2610,7 +2641,7 @@ mod tests {
                             .map(|f| super::extract_module_path(&f.content).unwrap())
                             .collect();
                         let resolved = session.frontend.borrow_mut().compile(files, options);
-                        let owed = if names.iter().any(|n| n == provider_name) {
+                        let owed = if names.iter().any(|n| n == &provider_name) {
                             Rc::new(im::Vector::new())
                         } else {
                             supplied(&provider_name, "first_route")
@@ -2623,7 +2654,7 @@ mod tests {
                 )
                 .expect("the provider loop must settle")
         };
-        let ((first_run, second_run), facts) = with_read_facts(|| {
+        let ((first_run, second_run), facts) = super::with_read_facts(|| {
             let first = run();
             let second = run();
             (first, second)
@@ -2713,6 +2744,83 @@ mod tests {
         );
         let _ = std::fs::remove_file(&entry_file);
         let _ = std::fs::remove_file(&provider_file);
+    }
+
+    /// CONTROL FOR THE RECORDING GUARD: a file fact is recorded with the bytes the route consumed,
+    /// so a route holding no bytes has nothing to account for and the recorder refuses it. The one
+    /// entry allowed to record a file it never read is the followed link, and it is a distinct
+    /// constructor (`read_set_record_link` over `read_set_record_followed_link`), not a flag on this
+    /// one. RED: dropping the guard in `read_set_record_to` admits the bytes-less fact, its digest is
+    /// taken from disk, and both assertions here fail -- the refusal and the empty frame.
+    #[test]
+    fn a_file_fact_recorded_without_the_bytes_consumed_is_refused() {
+        let ws = crate::cli_run::process_workspace_root();
+        let rel = format!("dag/test/fixture/pe_bytes_less_{}.dag", std::process::id());
+        let file = ws.join(&rel);
+        std::fs::write(
+            &file,
+            format!(
+                "module test.fixture.pe_bytes_less_{}\nfn held() -> Int {{ 1 }}\n",
+                std::process::id()
+            ),
+        )
+        .expect("the bytes-less fixture");
+        let (refused, facts) = super::with_read_facts(|| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                super::read_set_record("file", &rel)
+            }))
+        });
+        assert!(
+            refused.is_err(),
+            "a file fact was recorded without the bytes its route consumed: {rel}"
+        );
+        assert!(
+            !facts.facts.iter().any(|(_, p)| p == &rel),
+            "the refused record still entered the read set for {rel}"
+        );
+        let _ = std::fs::remove_file(&file);
+    }
+
+    /// CONTROL FOR THE LINK EXCEPTION: the walk that followed a link saw the link, never the bytes
+    /// behind it, so its file fact is the one whose digest legitimately comes from disk -- and it is
+    /// the only route that lands in `disk_observed`. An ordinary read of the same file, recorded with
+    /// the bytes in hand, is never counted. RED: routing an ordinary source read through the link
+    /// entry makes the second count assertion fail, which is the second acquisition of unchanged bytes
+    /// this spine forbids.
+    #[test]
+    fn a_followed_link_is_the_only_file_fact_whose_digest_comes_from_disk() {
+        let ws = crate::cli_run::process_workspace_root();
+        let rel = format!(
+            "dag/test/fixture/pe_followed_link_{}.dag",
+            std::process::id()
+        );
+        let file = ws.join(&rel);
+        std::fs::write(
+            &file,
+            format!(
+                "module test.fixture.pe_followed_link_{}\nfn held() -> Int {{ 2 }}\n",
+                std::process::id()
+            ),
+        )
+        .expect("the followed-link fixture");
+        let ((), linked) = super::with_read_facts(|| super::read_set_record_link(&rel));
+        assert!(
+            linked.facts.contains(&("file".to_string(), rel.clone())),
+            "a followed link must still be accounted as a file fact: {rel}"
+        );
+        assert_eq!(
+            linked.disk_observed(&rel),
+            1,
+            "the followed link's digest must be taken from the referent on disk: {rel}"
+        );
+        let ((), consumed) =
+            super::with_read_facts(|| super::read_set_record_consumed(&rel, "module m\n"));
+        assert_eq!(
+            consumed.disk_observed(&rel),
+            0,
+            "an ordinary read recorded with the bytes it consumed digested {rel} from disk"
+        );
+        let _ = std::fs::remove_file(&file);
     }
 
     /// CONTROL FOR THE COMPILE PROVIDER LOOP: `host_text_crossing_entry_witness` imports only
