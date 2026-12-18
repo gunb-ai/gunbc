@@ -350,7 +350,7 @@ fn row_selects_ledger(
                             .iter()
                             .any(|selected| selected.name == roster.row_type))
             });
-        Ok(bound)
+        return Ok(bound);
     }
     Ok(false)
 }
