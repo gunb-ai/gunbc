@@ -1140,15 +1140,68 @@ fn write_pin_identity(dir: &Path) -> Result<(), String> {
     })
 }
 
+/// The ONLY pin admitted without an identity manifest: the single pre-manifest generation of
+/// `src/v1/seed-pin`, named by its committed git tree hash (read with
+/// `git rev-parse HEAD:src/v1/seed-pin`). Admitted iff the committed tree equals this constant
+/// AND the pin is git-clean in this checkout. This is the bounded legacy arm of
+/// `verify_pin_identity`: it admits one known generation, not a fallback path. It retires --
+/// becomes unreachable and should be deleted -- once the first manifest-writing `seed advance`
+/// output is merged; after that every live pin carries PIN_IDENTITY.txt.
+const LEGACY_PREMANIFEST_PIN_TREE: &str = "cde5b8067129e86d0220be704b7b5d8a60909cac";
+
+fn legacy_premanifest_pin_admitted(pin: &Path) -> bool {
+    let toplevel = match run_captured("git", &["rev-parse", "--show-toplevel"], Some(pin)) {
+        Ok(text) => Path::new(text.trim()).to_path_buf(),
+        Err(_) => return false,
+    };
+    let relative = match pin.strip_prefix(&toplevel) {
+        Ok(relative) => relative.display().to_string(),
+        Err(_) => return false,
+    };
+    let committed = match run_captured(
+        "git",
+        &["rev-parse", &format!("HEAD:{relative}")],
+        Some(&toplevel),
+    ) {
+        Ok(text) => text.trim().to_string(),
+        Err(_) => return false,
+    };
+    if committed != LEGACY_PREMANIFEST_PIN_TREE {
+        return false;
+    }
+    match run_captured(
+        "git",
+        &["status", "--porcelain", "--", &relative],
+        Some(&toplevel),
+    ) {
+        Ok(text) => text.trim().is_empty(),
+        Err(_) => false,
+    }
+}
+
 fn verify_pin_identity(pin: &Path) -> Result<(), String> {
     let manifest = pin.join(pin_identity_file_name());
-    let text = fs::read_to_string(&manifest).map_err(|e| {
-        format!(
-            "pin {} carries no readable identity manifest {}: {e}; only 'seed advance' writes it (never reconstruct it by hand)",
-            pin.display(),
-            manifest.display()
-        )
-    })?;
+    let text = match fs::read_to_string(&manifest) {
+        Ok(text) => text,
+        Err(e) => {
+            // ONE BOUNDED LEGACY ADMIT (operator review round 2, gunbc.plans.seed_bootstrap_pin).
+            // The manifest is the only permanent admission path. The single pre-manifest
+            // generation of this pin predates it, so exactly that one pin may be admitted
+            // without a manifest, and only by the fact that IS its identity: its COMMITTED git
+            // tree hash must equal LEGACY_PREMANIFEST_PIN_TREE and the pin must be git-clean in
+            // this checkout. Any other manifest-less pin refuses with the message below.
+            // DELETE THIS ARM once the first manifest-writing 'seed advance' output is merged:
+            // after that every live pin carries a manifest and this branch is unreachable.
+            if legacy_premanifest_pin_admitted(pin) {
+                return Ok(());
+            }
+            return Err(format!(
+                "pin {} carries no readable identity manifest {}: {e}; only 'seed advance' writes it (never reconstruct it by hand)",
+                pin.display(),
+                manifest.display()
+            ));
+        }
+    };
     let mut listed: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
     for line in text.lines() {
         let line = line.trim_end();
