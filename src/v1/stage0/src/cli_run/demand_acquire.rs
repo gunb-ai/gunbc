@@ -2601,16 +2601,19 @@ mod tests {
     ///
     /// No clock and no wall-time counter appears here.
     ///
-    /// REDS, each a sole child of the head and production-only, each flipping exactly one of these:
-    /// - `red-control/18187-snapshot-cache-bypassed-r2`: provider expansion stops honouring the
-    ///   retained snapshot rows for its providers, so the second run acquires the unchanged bytes
-    ///   again and the shared-allocation assertion is the one that fails.
-    /// - `red-control/18187-record-before-read-r2`: `read_source_snapshot` records the file fact before
-    ///   it reads, so the recorder digests the bytes from disk: the recorded-without-bytes guard
-    ///   refuses the record and the `disk_observed` assertion is the one that names it.
-    /// - `red-control/18187-link-misroute`: an ordinary source read is recorded through the
-    ///   followed-link constructor, so a file nobody retargeted carries a disk-taken digest and the
-    ///   `disk_observed` assertion on a normally acquired file is the one that fails.
+    /// REDS, each a sole child of the head, production-only, one rule each, each flipping exactly
+    /// one of these. The rules are what belongs here; the exact ref names, their commits and the
+    /// receipts that ran them are the PR body's, so re-cutting a red onto a new head cannot leave a
+    /// stale pointer in this file.
+    /// - provider expansion stops honouring the retained snapshot rows for its providers, so the
+    ///   second run acquires the unchanged bytes again and the shared-allocation assertion is the
+    ///   one that fails.
+    /// - `read_source_snapshot` records the file fact before it reads, so the recorder digests the
+    ///   bytes from disk: the recorded-without-bytes guard refuses the record, and the
+    ///   `disk_observed` assertion is the one that names it.
+    /// - an ordinary source read is recorded through the followed-link constructor, so a file nobody
+    ///   retargeted carries a disk-taken digest and the `disk_observed` assertion on a normally
+    ///   acquired file is the one that fails.
     #[test]
     fn successive_settle_rounds_over_unchanged_bytes_reuse_the_acquired_snapshot() {
         type Acquired = Rc<v1_compiler_compile::SourceFile>;
