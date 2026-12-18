@@ -5,20 +5,26 @@ import std.optional { Present, Absent }
 import std.algebra { string_contains }
 import gunbc.compute.remote_build { RemoteClaimModule }
 import gunbc.compute.remote_build_client {
-  RemoteTestAnswerRead, RemoteTestAnswerUnread, RemoteTestModuleRefusal, RemoteTestModuleUnread, remote_test_answer_modules,
+  RemoteTestAnswerRead, RemoteTestAnswerUnread, RemoteTestModuleRefusal, RemoteTestModuleNotRun,
+  RemoteTestModuleUnread, remote_test_answer_modules,
 }
 import gunbc.compute.work_request {
+  WorkInfrastructureRefusal, WorkOperation, WorkRefusedByInfrastructure, RunClaims, UnitEndedWithoutResult,
+  ClaimModuleNotRun, SubjectUnresolved, work_refusal_detail, work_refusal_kind_word, work_refusal_word_read,
+  work_refusal_claim_module_not_run_word, work_refusal_memory_grant_exceeded_word,
   WorkRefusalMemoryGrantExceededRead, WorkRefusalClaimModuleNotRunRead, WorkRefusalWordUnmapped,
-  work_refusal_word_read, work_refusal_memory_grant_exceeded_word, work_refusal_claim_module_not_run_word,
+  work_outcome_wire_unresolved,
 }
+import gunbc.compute.work_provider_local { ProvideFresh, HostRecordWritten }
+import gunbc.compute.restricted_compile_serve { RestrictedClaimModuleResult, restricted_compile_claims_document }
 
 data w_entry: String = "dag/test/claim/seal_witness.dag"
-
-data w_unit_timeout_cause: String = "the unit ended with result timeout and its main process signal(TERM), which is not an ending this route reads a result from"
 
 data w_foreign_word: String = "unit-vanished-into-the-night"
 
 data w_claim_no_label: String = "{\"verdict\": \"HELD\"}"
+
+data w_claims_op: WorkOperation = RunClaims { entry: "dag/test/claim/seal_witness.dag" as FilePath, functions: "the_seal_holds" as NonEmptyStr, hermetic: false, window: none }
 
 fn w_module(functions: List<String>) -> RemoteClaimModule {
   RemoteClaimModule { entry: w_entry as FilePath, functions: map(functions, f => f as NonEmptyStr) }
@@ -29,7 +35,7 @@ fn w_served_refusal(word: String, cause: String) -> String {
 }
 
 fn w_served_fold(claims_json: String) -> String {
-  join(["{\"operation\": \"claims\", \"modules\": [{\"entry\": \"", w_entry, "\", \"claims\": ", claims_json, "}]}"], "")
+  join(["{\"operation\": \"claims\", \"modules\": [{\"entry\": \"", w_entry, "\", \"outcome\": {\"ending\": \"refused_by_infrastructure\"}, \"claims\": ", claims_json, "}]}"], "")
 }
 
 fn w_claim(label: String) -> String {
@@ -40,14 +46,55 @@ fn w_claim_list(claims: List<String>) -> String {
   concat(concat("[", join(claims, ", ")), "]")
 }
 
-test fn a_host_unit_without_result_refuses_typed_and_names_the_word_and_cause() -> Bool {
-  let served = w_served_refusal(word: "unit-ended-without-result", cause: w_unit_timeout_cause)
-  match remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds"])], text: served) {
-    RemoteTestAnswerRead { reads } => match reads |> first {
-      Present { value: RemoteTestModuleRefusal { entry: _, word, cause } } => word == "unit-ended-without-result" && cause == w_unit_timeout_cause
-      _ => false
+fn w_served_host(cause: WorkInfrastructureRefusal) -> String? {
+  let refused = WorkRefusedByInfrastructure { identity: "unit-one", cause: cause }
+  restricted_compile_claims_document(modules: [RestrictedClaimModuleResult {
+    entry: w_entry,
+    result: ProvideFresh { outcome: refused, document: work_outcome_wire_unresolved(o: refused, op: w_claims_op), host_record: HostRecordWritten },
+    verdicts: [],
+    consumption: "",
+  }])
+}
+
+test fn a_host_unit_without_result_refuses_typed_and_names_the_minted_word_and_cause() -> Bool {
+  let refused = UnitEndedWithoutResult { result: "timeout", process_end: "signal(TERM)" }
+  match w_served_host(cause: refused) {
+    Absent => false
+    Present { value: served } => match remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds"])], text: served) {
+      RemoteTestAnswerRead { reads } => match reads |> first {
+        Present { value: RemoteTestModuleRefusal { entry: _, word, cause } } => word == work_refusal_kind_word(r: refused) && cause == work_refusal_detail(r: refused)
+        _ => false
+      }
+      RemoteTestAnswerUnread { detail: _ } => false
     }
-    RemoteTestAnswerUnread { detail: _ } => false
+  }
+}
+
+test fn an_unmapped_host_word_refuses_typed_and_carries_its_word_and_cause() -> Bool {
+  let refused = SubjectUnresolved { detail: "the host could not name the subject" }
+  match w_served_host(cause: refused) {
+    Absent => false
+    Present { value: served } => match remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds"])], text: served) {
+      RemoteTestAnswerRead { reads } => match reads |> first {
+        Present { value: RemoteTestModuleRefusal { entry: _, word, cause } } => word == work_refusal_kind_word(r: refused) && string_contains(s: cause, pattern: "the host could not name the subject")
+        _ => false
+      }
+      RemoteTestAnswerUnread { detail: _ } => false
+    }
+  }
+}
+
+test fn a_claim_module_the_host_never_ran_still_reads_as_its_own_refusal() -> Bool {
+  let refused = ClaimModuleNotRun { killed_entry: w_entry }
+  match w_served_host(cause: refused) {
+    Absent => false
+    Present { value: served } => match remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds"])], text: served) {
+      RemoteTestAnswerRead { reads } => match reads |> first {
+        Present { value: RemoteTestModuleNotRun { entry: _ } } => true
+        _ => false
+      }
+      RemoteTestAnswerUnread { detail: _ } => false
+    }
   }
 }
 

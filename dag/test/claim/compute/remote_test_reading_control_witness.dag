@@ -6,15 +6,18 @@ import gunbc.compute.remote_build { RemoteClaimModule }
 import gunbc.compute.remote_build_client {
   RemoteTestAnswerRead, RemoteTestAnswerUnread, RemoteTestModuleClaimsRead, RemoteTestModuleOverMemory, remote_test_answer_modules,
 }
+import gunbc.compute.work_request { work_refusal_memory_grant_exceeded_word }
 
 data w_entry: String = "dag/test/claim/seal_witness.dag"
+
+data w_grant_cause: String = "the peak crossed its grant, so the module was killed before it answered"
 
 fn w_module(functions: List<String>) -> RemoteClaimModule {
   RemoteClaimModule { entry: w_entry as FilePath, functions: map(functions, f => f as NonEmptyStr) }
 }
 
 fn w_served_claims(claims_json: String) -> String {
-  join(["{\"operation\": \"claims\", \"modules\": [{\"entry\": \"", w_entry, "\", \"claims\": ", claims_json, "}]}"], "")
+  join(["{\"operation\": \"claims\", \"modules\": [{\"entry\": \"", w_entry, "\", \"outcome\": {\"ending\": \"served\"}, \"claims\": ", claims_json, "}]}"], "")
 }
 
 fn w_served_refusal(refusal: String, cause: String) -> String {
@@ -22,7 +25,7 @@ fn w_served_refusal(refusal: String, cause: String) -> String {
 }
 
 fn w_claim(label: String) -> String {
-  join(["{\"label\": ", label, "\", \"verdict\": \"HELD\"}"], "")
+  join(["{\"label\": \"", label, "\", \"verdict\": \"HELD\"}"], "")
 }
 
 fn w_claim_list(claims: List<String>) -> String {
@@ -41,10 +44,10 @@ test fn a_well_formed_document_reads_every_claim_once() -> Bool {
 }
 
 test fn the_memory_grant_word_still_reads_as_its_own_refusal() -> Bool {
-  let served = w_served_refusal(refusal: "memory-grant-exceeded", cause: "the peak crossed the grant")
+  let served = w_served_refusal(refusal: work_refusal_memory_grant_exceeded_word as String, cause: w_grant_cause)
   match remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds"])], text: served) {
     RemoteTestAnswerRead { reads } => match reads |> first {
-      Present { value: RemoteTestModuleOverMemory { entry: _, cause } } => cause == "the peak crossed the grant"
+      Present { value: RemoteTestModuleOverMemory { entry: _, cause } } => cause == w_grant_cause
       _ => false
     }
     RemoteTestAnswerUnread { detail: _ } => false

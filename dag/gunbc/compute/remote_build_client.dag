@@ -1695,13 +1695,17 @@ fn remote_test_outcome_field(outcome: JsonValue?, key: String) -> String {
   match outcome { Present { value: o } => match remote_test_field_string(obj: o, key: key) { Present { value: c } => c  Absent => "" }  Absent => "" }
 }
 
+fn remote_test_outcome_refusal(outcome: JsonValue?) -> String? {
+  match outcome { Present { value: o } => remote_test_field_string(obj: o, key: "refusal")  Absent => none }
+}
+
 fn remote_test_module_answer(asked: RemoteClaimModule, answered: JsonValue) -> RemoteTestModuleRead {
   let outcome = match json_field(obj: answered, key: "outcome") { FieldRead { value } => Present { value: value }  FieldAbsent => none  FieldMalformed { cause: _ } => none }
   let entry = asked.entry as String
   let this_module = remote_test_field_is(obj: answered, key: "entry", text: entry)
   let fold = remote_test_module_claims_fold(asked: asked, answered: answered)
   if this_module {
-    match remote_test_field_string(obj: answered, key: "refusal") {
+    match remote_test_outcome_refusal(outcome: outcome) {
       Absent => match fold {
         RemoteTestClaimsComplete { claims } => RemoteTestModuleClaimsRead { claims: claims }
         _ => RemoteTestModuleUnread { entry: entry, cause: remote_test_claims_fold_line(fold: fold) }
