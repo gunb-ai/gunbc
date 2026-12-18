@@ -26,10 +26,6 @@ test fn witness_direct_literal_is_refused() -> ProcessExit {
 
 data legal_baseline_source: String = "module probe_fan_legal\nimport std.types { Int }\nimport gunbc.fleet.fleet_fan_converge { FleetFanReadReceipt }\n"
 
-data broken_outside_source: String = "module probe_fan_legal\nimport std.types { Int }\nimport gunbc.fleet.fleet_fan_converge { FleetFanReadReceipt }\nfn takes(r: FleetFanReadReceipt) -> Int { r.no_such_field + undefined_name }\n"
-
-data legal_outside_source: String = "module probe_fan_legal\nimport std.types { Int }\nimport gunbc.fleet.fleet_fan_converge { FleetFanReadReceipt }\nfn takes(r: FleetFanReadReceipt) -> Int { r.attempt }\n"
-
 test fn a_census_that_cannot_run_is_unobserved_not_clean() -> Bool {
   match clean_verdict(source: moduleless_source, expect_clean: false) {
     CensusUnobserved { cause: _ } => true
