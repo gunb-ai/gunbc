@@ -1,17 +1,19 @@
 module gunbc.planning.piece.heal_noop_before_regenerator_build
 
-import gunbc.planning.piece { Piece, pid, minted, CiControlOwner, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CiControlOwner, creates, seed_tests, owed_tests, NewModule, new_module }
+
+data heal_noop_before_build_witness_module: NewModule = new_module(path: "test.claim.heal_noop_before_build_witness")
 
 data heal_noop_before_regenerator_build: Piece = Piece {
   id: pid(s: "heal-noop-before-regenerator-build"),
   identity: minted(s: "rn_BPQ3Q3CTSK0TP02ECZC74B8ZDP"),
   owner: CiControlOwner,
   name: "A planning-only change ends heal before any regenerator or seed build",
-  produces: [creates(module_path: "test.claim.heal_noop_before_build_witness")],
+  produces: [creates(module_path: heal_noop_before_build_witness_module)],
   delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.heal_noop_before_build_witness"),
+    owed_tests(module_path: heal_noop_before_build_witness_module),
     seed_tests(module_path: "test.claim.read_set_restore_witness", anchor: "an_unrelated_planning_edit_skips"),
   ],
 }
