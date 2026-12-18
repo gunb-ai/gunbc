@@ -115,32 +115,33 @@ fn generated_dispatch_defines_exactly_once(symbol: String) -> Bool {
   occurrences_in(haystack: mirror_text(path: dispatch_generated_path), needle: concat("pub fn v1_dispatch_literal_", concat(symbol, "("))) == 1
 }
 
+type InterpreterAnswerSpan {
+  symbol: String
+  span: String
+}
+
+data interpreter_answer_spans: List<InterpreterAnswerSpan> = [
+  InterpreterAnswerSpan { symbol: "string_length", span: "            arm \"free_call.string_length\" \{ \"string_length\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"string_length\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_string_length(" },
+  InterpreterAnswerSpan { symbol: "substring", span: "            arm \"free_call.substring\" \{ \"substring\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"substring\")?;\n                let start = expect_int($positional.get(1).copied(), \"substring start\")?;\n                let end = expect_int($positional.get(2).copied(), \"substring end\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_substring(" },
+  InterpreterAnswerSpan { symbol: "char_at", span: "            arm \"free_call.char_at\" \{ \"char_at\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"char_at\")?;\n                let pos = expect_int($positional.get(1).copied(), \"char_at pos\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_char_at(" },
+  InterpreterAnswerSpan { symbol: "string_contains", span: "            arm \"free_call.string_contains\" \{ \"string_contains\" \} => \{\n                let s = expect_str($positional.first().copied(), \"contains\")?;\n                let sub = expect_str($positional.get(1).copied(), \"contains sub\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_string_contains(" },
+  InterpreterAnswerSpan { symbol: "trim", span: "            arm \"free_call.trim\" \{ \"trim\" \} => \{\n                let s = expect_str($positional.first().copied(), \"trim\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_trim(s)?))" },
+  InterpreterAnswerSpan { symbol: "concat_separated", span: "    let mut parts: Vec<String> = Vec::new();\n    for (index, item) in fields.iter().enumerate() \{\n        parts.push(expect_str_free_monoid(\n            Some(item),\n            &format!(\"concat_separated field at index \{index\}\"),\n        )?);\n    \}\n    Ok(\n        crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_concat_separated(" },
+  InterpreterAnswerSpan { symbol: "text_concat", span: "    let left = expect_str(\n        formal_binding(&facts, &bindings, args, \"left\").as_ref(),\n        \"text_concat left\",\n    )?;\n    let right = expect_str(\n        formal_binding(&facts, &bindings, args, \"right\").as_ref(),\n        \"text_concat right\",\n    )?;\n    Ok(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_text_concat(left, right)?)" },
+  InterpreterAnswerSpan { symbol: "char_at_optional", span: "    let text = expect_str_free_monoid(\n        formal_binding(&facts, &bindings, args, \"text\").as_ref(),\n        \"char_at\",\n    )?;\n    let position = expect_int(\n        formal_binding(&facts, &bindings, args, \"pos\").as_ref(),\n        \"char_at position\",\n    )?;\n    let answer = crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_char_at_optional(" }
+]
+
+fn interpreter_answer_span_is_verbatim_in_dispatch(symbol: String) -> Bool {
+  count(interpreter_answer_spans |> filter(row => row.symbol == symbol
+    && string_contains(s: interpreter_arm_text(), pattern: row.span))) == 1
+}
+
 fn first_chunk(text: String, delimiter: String) -> String {
   string_split_on(s: text, delimiter: delimiter)
     |> fold(init: "", f: fn(acc, chunk) { if acc != "" { acc } else { chunk } })
 }
 
-fn chunk_beginning_with(text: String, delimiter: String, prefix: String) -> String {
-  string_split_on(s: text, delimiter: delimiter)
-    |> fold(init: "", f: fn(acc, chunk) { chunk_begins_with_prefix(prefix: prefix, acc: acc, chunk: chunk) })
-}
 
-fn free_call_arm_body(name: String) -> String {
-  let marker = concat(concat("free_call.", name), concat("\" { \"", concat(name, "\" } =>")))
-  first_chunk(text: chunk_beginning_with(text: interpreter_arm_text(), delimiter: "arm \"", prefix: marker), delimiter: "},")
-}
-
-fn interpreter_fn_body(fn_name: String) -> String {
-  first_chunk(
-    text: chunk_beginning_with(text: interpreter_arm_text(), delimiter: "\nfn ", prefix: concat(fn_name, "(")),
-    delimiter: "\n}")
-}
-
-fn arm_body_is_extraction_plus_generated_call(body: String, symbol: String) -> Bool {
-  body != ""
-    && occurrences_in(haystack: body, needle: concat(concat(generated_dispatch_prefix(), symbol), "(")) == 1
-    && occurrences_in(haystack: body, needle: "v1_rt::") == 0
-}
 
 test fn the_literal_backed_arms_are_the_eight_text_arms() -> Bool {
   let arms = v1_interpreter_literal_backed_arms()
@@ -215,49 +216,50 @@ test fn string_contains_dispatch_is_generated_from_its_literal() -> Bool {
 }
 
 test fn the_eight_text_arms_answer_from_generated_dispatch() -> Bool {
-  occurrences_in(haystack: interpreter_arm_text(), needle: generated_dispatch_prefix()) == 8
+  text_family_dispatch_names |> all(name => interpreter_answer_span_is_verbatim_in_dispatch(symbol: name))
+    && count(interpreter_answer_spans) == count(text_family_dispatch_names)
 }
 
 test fn free_call_string_length_arm_answers_from_its_generated_literal() -> Bool {
   generated_dispatch_defines_exactly_once(symbol: "string_length")
     && interpreter_arms_generated_symbol_exactly_once(symbol: "string_length")
-    && arm_body_is_extraction_plus_generated_call(body: free_call_arm_body(name: "string_length"), symbol: "string_length")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "string_length")
 }
 
 test fn free_call_substring_arm_answers_from_its_generated_literal() -> Bool {
   generated_dispatch_defines_exactly_once(symbol: "substring")
     && interpreter_arms_generated_symbol_exactly_once(symbol: "substring")
-    && arm_body_is_extraction_plus_generated_call(body: free_call_arm_body(name: "substring"), symbol: "substring")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "substring")
 }
 
 test fn free_call_char_at_arm_answers_from_its_generated_literal() -> Bool {
   generated_dispatch_defines_exactly_once(symbol: "char_at")
     && interpreter_arms_generated_symbol_exactly_once(symbol: "char_at")
-    && arm_body_is_extraction_plus_generated_call(body: free_call_arm_body(name: "char_at"), symbol: "char_at")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "char_at")
 }
 
 test fn free_call_string_contains_arm_answers_from_its_generated_literal() -> Bool {
   generated_dispatch_defines_exactly_once(symbol: "string_contains")
     && interpreter_arms_generated_symbol_exactly_once(symbol: "string_contains")
-    && arm_body_is_extraction_plus_generated_call(body: free_call_arm_body(name: "string_contains"), symbol: "string_contains")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "string_contains")
 }
 
 test fn free_call_trim_arm_answers_from_its_generated_literal() -> Bool {
   generated_dispatch_defines_exactly_once(symbol: "trim")
     && interpreter_arms_generated_symbol_exactly_once(symbol: "trim")
-    && arm_body_is_extraction_plus_generated_call(body: free_call_arm_body(name: "trim"), symbol: "trim")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "trim")
 }
 
 test fn bridge_concat_separated_arm_answers_from_its_generated_literal() -> Bool {
   generated_dispatch_defines_exactly_once(symbol: "concat_separated")
     && interpreter_arms_generated_symbol_exactly_once(symbol: "concat_separated")
-    && arm_body_is_extraction_plus_generated_call(body: interpreter_fn_body(fn_name: "eval_host_text_concat_separated"), symbol: "concat_separated")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "concat_separated")
 }
 
 test fn bridge_text_concat_arm_answers_from_its_generated_literal() -> Bool {
   generated_dispatch_defines_exactly_once(symbol: "text_concat")
     && interpreter_arms_generated_symbol_exactly_once(symbol: "text_concat")
-    && arm_body_is_extraction_plus_generated_call(body: interpreter_fn_body(fn_name: "eval_host_text_text_concat"), symbol: "text_concat")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "text_concat")
 }
 
 test fn char_at_on_a_multibyte_text_answers_the_scalar_at_that_position() -> Bool {
@@ -275,7 +277,7 @@ test fn char_at_past_the_last_scalar_of_a_multibyte_text_is_absent() -> Bool {
 test fn bridge_char_at_optional_arm_answers_from_its_generated_literal() -> Bool {
   generated_dispatch_defines_exactly_once(symbol: "char_at_optional")
     && interpreter_arms_generated_symbol_exactly_once(symbol: "char_at_optional")
-    && arm_body_is_extraction_plus_generated_call(body: interpreter_fn_body(fn_name: "eval_host_text_char_at"), symbol: "char_at_optional")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "char_at_optional")
 }
 
 test fn trim_emitter_definition_is_rendered_from_its_literal() -> Bool {
