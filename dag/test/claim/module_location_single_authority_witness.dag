@@ -1,6 +1,6 @@
 module test.claim.module_location_single_authority_witness
 
-import std.types { Bool, List, String }
+import std.types { Bool, String }
 import std.algebra { empty_map, map_insert }
 import std.optional { Absent, Optional, Present }
 import v2.compiler.module_acquisition {
@@ -12,7 +12,6 @@ import v2.compiler.module_acquisition {
   AcquisitionState,
   AcquisitionStep,
   AcquisitionStepRefused,
-  AcquisitionRefusal,
   AcquisitionGrammarUnprepared,
   AcquisitionEntryUnderivable,
   AcquisitionEntryNamespaceUndeclared,
@@ -69,7 +68,7 @@ import v2.compiler.source_authority {
   module_file_key,
   resolve_reference_over
 }
-import v2.std.cross_tree.import_model { DagTree }
+import v2.std.cross_tree.import_model { DagTree, V2Tree }
 import v2.std.diagnostic { Accepted, Rejected }
 
 data asked_module: String = "std.coercion"
@@ -387,13 +386,6 @@ fn state_holding_copy_under_the_position(position: ModuleFileRef, copy: HeldSour
   }
 }
 
-fn step_admits_no_module(step: AcquisitionStep) -> Bool {
-  match step {
-    AcquisitionAdvanced { state: state } => count(state.modules) == 0
-    AcquisitionStepRefused { refusal: _, state: settled } => count(settled.modules) == 0
-  }
-}
-
 data step_env: Optional<AcquisitionEnv> =
   acquisition_environment(host_directory: repository_tree_directory(tree: DagTree {}))
 
@@ -624,5 +616,78 @@ test fn bytes_stored_under_the_position_key_that_belong_elsewhere_are_refused_an
             }
         }
       }
+  }
+}
+
+data step_twin_bytes: Optional<HeldSourceRead> = match step_position {
+  Absent => Absent
+  Present { value: position } => match acquisition_read_source(
+    host_directory: repository_tree_directory(tree: DagTree {}),
+    file: ModuleFileRef { tree: V2Tree {}, relative_path: position.relative_path }
+  ) {
+    HeldSourcePresent { read: read } => Present { value: read }
+    HeldSourceAbsent { file: _ } => Absent
+    HeldSourceRefused { file: _, cause: _ } => Absent
+  }
+}
+
+data step_twin_step: Optional<AcquisitionStep> = match step_env {
+  Absent => Absent
+  Present { value: env } => match step_position {
+    Absent => Absent
+    Present { value: position } => match step_twin_bytes {
+      Absent => Absent
+      Present { value: twin } => Present {
+        value: acquisition_step(
+          env: env,
+          state: state_holding_copy_under_the_position(position: position, copy: twin),
+          request: step_request_for(spelling: asked_step_module)
+        )
+      }
+    }
+  }
+}
+
+test fn bytes_held_at_a_key_the_layout_did_not_give_are_refused_and_never_adopted() -> Bool {
+  match step_twin_step {
+    Absent => false
+    Present { value: step } => match step_position {
+      Absent => false
+      Present { value: position } => match step_twin_bytes {
+        Absent => false
+        Present { value: twin } =>
+          module_file_key(file: twin.file) != module_file_key(file: position)
+            && contains(twin.content, concat("module ", asked_step_module))
+            && match step {
+              AcquisitionAdvanced { state: _ } => false
+              AcquisitionStepRefused { refusal: refusal, state: settled } =>
+                count(settled.modules) == 0
+                  && count(filter(settled.reads, key => key == module_file_key(file: twin.file))) == 0
+                  && match refusal {
+                    AcquisitionLookupRefused { request: _, lookup: lookup } => match lookup {
+                      ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+                      ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+                      ReferenceUnknownModule { reference: _ } => false
+                      ReferenceRefused { module: name, file: file, cause: cause } =>
+                        name == asked_step_module
+                          && module_file_key(file: file) == module_file_key(file: position)
+                          && contains(cause, module_file_key(file: twin.file))
+                      ReferenceModuleLineMissing { module: _, file: _ } => false
+                      ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+                      ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+                    }
+                    AcquisitionGrammarUnprepared { diagnostics: _ } => false
+                    AcquisitionEntryUnderivable { entry: _, cause: _ } => false
+                    AcquisitionEntryNamespaceUndeclared { entry: _, namespace: _ } => false
+                    AcquisitionTreeUnbound { tree: _, request: _ } => false
+                    AcquisitionUnknownModule { request: _ } => false
+                    AcquisitionMemberRefused { module: _, file: _, diagnostics: _ } => false
+                    AcquisitionMemberSitesUnreadable { module: _, file: _ } => false
+                    AcquisitionMemberIdentityDisagrees { module: _, file: _, declared: _ } => false
+                    AcquisitionDerivedRosterRefused { module: _, refusal: _ } => false
+                  }
+            }
+      }
+    }
   }
 }
