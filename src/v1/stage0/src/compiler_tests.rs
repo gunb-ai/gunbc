@@ -6,6 +6,24 @@ mod compiler_tests {
     use crate::v1_compiler_tokenize::tokenize;
     use im::HashMap;
 
+    fn compiler_test_thread() -> std::thread::Builder {
+        std::thread::Builder::new().stack_size(8 * 1024 * 1024)
+    }
+
+    fn compile_one(
+        path: &str,
+        content: &str,
+    ) -> std::rc::Rc<crate::v1_compiler_compile::PipelineResult> {
+        let source = crate::v1_compiler_compile::SourceFile {
+            path: path.to_string(),
+            content: content.to_string(),
+        };
+        crate::v1_compiler_compile::compile_sources(
+            std::rc::Rc::new(im::vector![std::rc::Rc::new(source)]),
+            crate::v1_compiler_artifact::RenderTarget::Rust,
+        )
+    }
+
     /// Find workspace root by walking up from the current directory looking for Cargo.toml + dag/
     fn workspace_root() -> std::path::PathBuf {
         let mut dir = std::env::current_dir().expect("no current dir");
@@ -734,6 +752,77 @@ mod compiler_tests {
             edges,
             [("blocked", "leaf"), ("blocked", "leaf"), ("zero", "leaf")]
         );
+    }
+
+    #[test]
+    fn product_fields_are_not_generic_arguments() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::CompilerDiagnostic;
+        use std::rc::Rc;
+
+        let check = |body: &str| {
+            let file = SourceFile {
+                path: "p.dag".into(),
+                content: format!("module p\ntype Path<N> {{ value: N }}\ntype Ref<N> {{ path: Path<N> }}\n{body}\n"),
+            };
+            compile_to_resolved(Rc::new(im::vector![Rc::new(file)]))
+        };
+        let ok = check("fn wrap(x: Path<Int>) -> Ref<Int> { Ref { path: x } }");
+        assert!(ok.diagnostics.is_empty(), "{:?}", ok.diagnostics);
+        let wrong = check("fn change(x: Ref<Int>) -> Ref<Bool> { x }");
+        assert!(
+            wrong.diagnostics.iter().any(|d| matches!(
+                d.diagnostic.as_ref(),
+                CompilerDiagnostic::TypeMismatch { .. }
+                    | CompilerDiagnostic::DeclaredTypeNotInhabited { .. }
+            )),
+            "{:?}",
+            wrong.diagnostics
+        );
+    }
+
+    #[test]
+    fn product_owners_survive_import_order_at_declared_uses() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::CompilerDiagnostic;
+        use std::rc::Rc;
+
+        for imports in [
+            "import a { UserId }\nimport b",
+            "import b\nimport a { UserId }",
+        ] {
+            for site in [
+                "fn test() -> T { supplier.issue() }",
+                "fn take(id: T) -> Int { 1 }\nfn test() -> Int { take(id: supplier.issue()) }",
+                "type Form { id: T }\nfn test() -> Form { Form { id: supplier.issue() } }",
+                "fn test() -> Int { let id: T = supplier.issue()\n 1 }",
+                "data k: T = supplier.issue()",
+                "fn test(id: T = supplier.issue()) -> Int { 1 }",
+            ] {
+                for required in ["a.UserId", "b.UserId", "Int"] {
+                    let file = |path: &str, content: String| {
+                        Rc::new(SourceFile {
+                            path: path.into(),
+                            content,
+                        })
+                    };
+                    let sources = im::vector![
+                        file("a.dag", "module a\ntype UserId { number: Int }\n".into()),
+                        file("b.dag", "module b\ntype UserId { number: Int }\n".into()),
+                        file("supplier.dag", "module supplier\nimport a { UserId }\nfn issue() -> a.UserId { a.UserId { number: 1 } }\n".into()),
+                        file("p.dag", format!("module p\nimport supplier {{ issue }}\n{imports}\n{}\n", site.replace(" T", &format!(" {required}")))),
+                    ];
+                    let checked = compile_to_resolved(Rc::new(sources));
+                    let ok = if required == "a.UserId" {
+                        checked.diagnostics.is_empty()
+                    } else {
+                        checked.diagnostics.iter().any(|d| matches!(d.diagnostic.as_ref(),
+                            CompilerDiagnostic::TypeMismatch { span, .. } | CompilerDiagnostic::DeclaredTypeNotInhabited { span, .. } if span.file == "p.dag"))
+                    };
+                    assert!(ok, "{imports} {site} {required} {:?}", checked.diagnostics);
+                }
+            }
+        }
     }
 
     #[test]
@@ -1507,6 +1596,73 @@ mod compiler_tests {
     }
 
     #[test]
+    fn callable_components_check_product_owners_after_substitution() {
+        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+        use crate::v1_std_core::CompilerDiagnostic;
+        use std::rc::Rc;
+        let common = "module p\ntype Key { v: Int }\ntype Other { v: Int }\ntype Alias = Key\nfn key(x: Int) -> Key { Key { v: x } }\nfn identity<T>(x: T) -> T { x }\n";
+        for (result, expression, valid) in [
+            ("Int", "key(x: x)", false),
+            ("Key", "1", false),
+            ("Other", "key(x: x)", false),
+            ("Int", "identity(x: key(x: x))", false),
+            ("Key", "identity(x: key(x: x))", true),
+            ("Alias", "key(x: x)", true),
+            ("Key", "key(x: x)", true),
+            ("Int", "x", true),
+        ] {
+            for signature in [
+                format!("fn test(x: Int) -> {result} {{ {expression} }}"),
+                format!("fn test() -> fn(Int) -> {result} {{ x => {expression} }}"),
+            ] {
+                let file = SourceFile {
+                    path: "p.dag".into(),
+                    content: format!("{common}{signature}\n"),
+                };
+                let checked = compile_to_resolved(Rc::new(im::vector![Rc::new(file)]));
+                if valid {
+                    assert!(
+                        checked.diagnostics.is_empty(),
+                        "{signature} {:?}",
+                        checked.diagnostics
+                    );
+                } else {
+                    assert!(
+                        checked.diagnostics.iter().any(|d| matches!(
+                            d.diagnostic.as_ref(),
+                            CompilerDiagnostic::TypeMismatch { .. }
+                                | CompilerDiagnostic::DeclaredTypeNotInhabited { .. }
+                        )),
+                        "{signature} {:?}",
+                        checked.diagnostics
+                    );
+                }
+            }
+        }
+        for actual in ["Key", "Int", "Other"] {
+            let content = format!("{common}fn take(x: {actual}) -> Int {{ 1 }}\nfn test() -> fn(Key) -> Int {{ take }}\n");
+            let file = SourceFile {
+                path: "p.dag".into(),
+                content,
+            };
+            let checked = compile_to_resolved(Rc::new(im::vector![Rc::new(file)]));
+            if actual == "Key" {
+                assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+            } else {
+                assert!(
+                    checked.diagnostics.iter().any(|d| matches!(
+                        d.diagnostic.as_ref(),
+                        CompilerDiagnostic::TypeMismatch { .. }
+                            | CompilerDiagnostic::DeclaredTypeNotInhabited { .. }
+                    )),
+                    "{actual} {:?}",
+                    checked.diagnostics
+                );
+            }
+        }
+    }
+
+    #[test]
     fn applied_argument_identity_is_strict_where_compatibility_is_permissive() {
         let result = std::thread::Builder::new()
             .stack_size(16 * 1024 * 1024)
@@ -2241,8 +2397,7 @@ mod compiler_tests {
         // without importing it (imports only `Gadget`) -> UnlistedImportUse must
         // be emitted. module_c imports `Widget` -> must NOT be flagged (red control:
         // an inert mask fails the first assert; an over-firing mask fails the second).
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
                 let module_a = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
                     path: "module_a.dag".to_string(),
@@ -2294,20 +2449,8 @@ mod compiler_tests {
         // silently REORDERED it positionally — two realizations of one program
         // disagreeing silently. The wall makes the compile seam agree with the
         // runtime authority, on both of the classes the runtime refuses.
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
-                let compile_one = |path: &str, content: &str| {
-                    crate::v1_compiler_compile::compile_sources(
-                        std::rc::Rc::new(im::vector![std::rc::Rc::new(
-                            crate::v1_compiler_compile::SourceFile {
-                                path: path.to_string(),
-                                content: content.to_string(),
-                            }
-                        )]),
-                        crate::v1_compiler_artifact::RenderTarget::Rust,
-                    )
-                };
                 let mislabeled = compile_one(
                     "mislabel.dag",
                     "module mislabel\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, bb: 3) }\n",
@@ -2375,20 +2518,8 @@ mod compiler_tests {
 
     #[test]
     fn call_deficit_red_witness() {
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
-                let compile_one = |path: &str, content: &str| {
-                    crate::v1_compiler_compile::compile_sources(
-                        std::rc::Rc::new(im::vector![std::rc::Rc::new(
-                            crate::v1_compiler_compile::SourceFile {
-                                path: path.to_string(),
-                                content: content.to_string(),
-                            }
-                        )]),
-                        crate::v1_compiler_artifact::RenderTarget::Rust,
-                    )
-                };
                 let deficit = compile_one(
                     "deficit.dag",
                     "module deficit\nfn two(a: Int, b: Int) -> Int { a + b }\nfn f() -> Int { two(1) }\n",
@@ -2416,20 +2547,8 @@ mod compiler_tests {
         // wall makes the compile seam agree with that runtime refusal, mirroring
         // the CallArgumentNameUnknown/CallPositionalSurplus wall above on the third
         // of the four bijection failure modes.
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
-                let compile_one = |path: &str, content: &str| {
-                    crate::v1_compiler_compile::compile_sources(
-                        std::rc::Rc::new(im::vector![std::rc::Rc::new(
-                            crate::v1_compiler_compile::SourceFile {
-                                path: path.to_string(),
-                                content: content.to_string(),
-                            }
-                        )]),
-                        crate::v1_compiler_artifact::RenderTarget::Rust,
-                    )
-                };
                 let duplicate = compile_one(
                     "duplicate.dag",
                     "module duplicate\nfn two(a: Int, b: Int) -> Int { a + b }\nfn f() -> Int { two(a: 1, a: 2) }\n",
@@ -2547,20 +2666,8 @@ mod compiler_tests {
         // drop the wall exists to refuse. Measured base-vs-head on the seed refactor:
         // byte-identical messages, spans, and order (the wall was rewired from a
         // re-run rule to the claimants_by_formal table without changing behaviour).
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
-                let compile_one = |path: &str, content: &str| {
-                    crate::v1_compiler_compile::compile_sources(
-                        std::rc::Rc::new(im::vector![std::rc::Rc::new(
-                            crate::v1_compiler_compile::SourceFile {
-                                path: path.to_string(),
-                                content: content.to_string(),
-                            }
-                        )]),
-                        crate::v1_compiler_artifact::RenderTarget::Rust,
-                    )
-                };
                 let fid = compile_one(
                     "fid_dup.dag",
                     "module fid_dup\nfn decl_p00(_p00: Int, p01: Int) -> Int { _p00 }\nfn wide2(p00: Int, p01: Int) -> Int { p00 }\nfn formal_identity_duplicate() -> Int { decl_p00(p00: 1, _p00: 2, p01: 3) }\nfn literal_duplicate_control() -> Int { wide2(p00: 1, p00: 2, p01: 3) }\n",
@@ -2658,20 +2765,8 @@ mod compiler_tests {
     fn function_value_named_application_controls_witness() {
         // Operator-required controls for higher-order named application (P0).
         // Direct declaration calls keep named args; function-value calls are positional-only.
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
-                let compile_one = |path: &str, content: &str| {
-                    crate::v1_compiler_compile::compile_sources(
-                        std::rc::Rc::new(im::vector![std::rc::Rc::new(
-                            crate::v1_compiler_compile::SourceFile {
-                                path: path.to_string(),
-                                content: content.to_string(),
-                            }
-                        )]),
-                        crate::v1_compiler_artifact::RenderTarget::Rust,
-                    )
-                };
                 // 1. Direct declaration call with reordered named arguments -> ADMIT
                 let direct_reordered = compile_one(
                     "direct_reordered.dag",
@@ -2757,9 +2852,9 @@ mod compiler_tests {
                     resolved.source_indices.clone(),
                     crate::v1_interpreter::ExecutionMode::Wet,
                 );
-                let correct = crate::v1_interpreter::run_in_context(&ctx, "correct_order", false)
+                let correct = crate::v1_interpreter::run_in_context(&ctx, "correct_order")
                     .expect("correct_order should run");
-                let swapped = crate::v1_interpreter::run_in_context(&ctx, "swapped_order", false)
+                let swapped = crate::v1_interpreter::run_in_context(&ctx, "swapped_order")
                     .expect("swapped_order should run");
                 assert!(
                     matches!(correct, crate::v1_interpreter::Value::Bool(true)),
@@ -2783,8 +2878,7 @@ mod compiler_tests {
         // cause raised over a callee edge now carries the span of the call it was derived from, and
         // this control holds both halves: the cause-to-diagnostic mapping renders each such cause
         // AT its call site, and the producer derives that site from the authored call expression.
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
                 use crate::v1_compiler_infer_service::EffectIncompleteness;
                 let site = std::rc::Rc::new(crate::std_types::SourceSpan {
@@ -3418,8 +3512,7 @@ mod compiler_tests {
         // unresolved method inherited the RECEIVER's type with no diagnostic, so
         // `xs |> filter_map(..)` on List<Int> typed as List<Int>, compiled clean, and
         // died at InterpError::Unimplemented in live dispatch (#7479, HTTP 500).
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
                 let red = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
                     path: "red.dag".to_string(),
@@ -3680,8 +3773,7 @@ mod compiler_tests {
         // DISCRIMINATING RED for declared_type_conformance_note. infer_item kept the
         // declaration's inferred return regardless of what the body produced, so
         // `fn f() -> Int { \"wrong\" }` typechecked with ZERO diagnostics.
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
                 let red = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
                     path: "red.dag".to_string(),
@@ -3838,8 +3930,7 @@ mod compiler_tests {
 
     #[test]
     fn sole_constructor_violation_outside_module() {
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
                 let module_a = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
                     path: "module_a.dag".to_string(),
@@ -3886,8 +3977,7 @@ mod compiler_tests {
 
     #[test]
     fn constructor_call_admission_refuses_unlisted_cross_module_caller() {
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
                 let mint_mod = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
                     path: "mint_mod.dag".to_string(),
@@ -3941,8 +4031,7 @@ mod compiler_tests {
 
     #[test]
     fn constructor_call_admission_refuses_same_module_unlisted_sibling() {
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
                 let mint_mod = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
                     path: "mint_mod.dag".to_string(),
@@ -3982,8 +4071,7 @@ mod compiler_tests {
 
     #[test]
     fn constructor_call_admission_refuses_unlisted_function_value_reference() {
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
                 let mint_mod = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
                     path: "mint_mod.dag".to_string(),
@@ -4030,8 +4118,7 @@ mod compiler_tests {
 
     #[test]
     fn constructor_call_admission_decides_zero_arity_references() {
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
                 let seal_mod = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
                     path: "seal_mod.dag".to_string(),
@@ -4089,8 +4176,7 @@ mod compiler_tests {
 
     #[test]
     fn constructor_call_admission_lets_a_body_binding_shadow_the_constructor() {
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
                 let seal_mod = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
                     path: "seal_mod.dag".to_string(),
@@ -4136,8 +4222,7 @@ mod compiler_tests {
 
     #[test]
     fn constructor_call_admission_qualified_caller_reports_undoubled_identity() {
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
                 let mint_mod = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
                     path: "mint_mod.dag".to_string(),
@@ -4195,8 +4280,7 @@ mod compiler_tests {
         // A field-less type has connective==NoConnective and children==[], so the
         // phantom property flips __is_leaf false and breaks node_type_equals_core.
         // This test proves whether that mis-classification occurs.
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
                 let module_a = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
                     path: "module_a.dag".to_string(),
@@ -6818,6 +6902,49 @@ mod compiler_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn nested_folds_keep_outer_ownership_and_distinct_type_expectations() {
+        use crate::v1_compiler_infer_emit_info::{
+            emit_info_with_expected_type, emit_info_with_fn_return, emit_info_with_fold_binding,
+            empty_emit_graph_info,
+        };
+        use crate::v1_compiler_infer_types::type_variable_node;
+        use crate::v1_std_core::{InferredNode, Node};
+
+        fn variable_name(node: &Node) -> &str {
+            match node.inferred.as_deref() {
+                Some(InferredNode::TypeVariable { id }) => id,
+                _ => panic!("expected a type variable"),
+            }
+        }
+
+        let base = emit_info_with_fn_return(
+            empty_emit_graph_info(),
+            Some(type_variable_node("Result".into())),
+        );
+        let outer = emit_info_with_fold_binding(base, "outer".into(), true);
+        let body =
+            emit_info_with_expected_type(outer.clone(), Some(type_variable_node("Element".into())));
+        let inner = emit_info_with_fold_binding(body, "inner".into(), false);
+        assert_eq!(
+            variable_name(outer.expected_type.as_ref().unwrap()),
+            "Result"
+        );
+        assert_eq!(
+            variable_name(inner.fn_return_type.as_ref().unwrap()),
+            "Result"
+        );
+        assert_eq!(
+            variable_name(inner.expected_type.as_ref().unwrap()),
+            "Element"
+        );
+        assert!(inner.owned_bindings.contains("outer"));
+        assert!(!inner.movable.contains("outer"));
+        assert!(inner.movable.contains("inner"));
+        assert!(!inner.owned_bindings.contains("inner"));
+        assert!(!outer.movable.contains("inner"));
+    }
+
     // A DECLARATION'S MEMBERS ARE NOT ITS TYPE ARGUMENTS (v1.compiler.emit_rust
     // type_node_is_declaration_structure). Specimen: every fold(.., init: child_walk_init(), ..) in
     // v2.compiler.resolve rendered `|acc: _, ..|` for the non-generic ChildWalk, because the closure
@@ -8286,8 +8413,7 @@ mod compiler_tests {
         // gunbc-private strategy.compute_fabric_model AccessSemantics.Filesystem beside
         // extdeps.filesystem.filesystem_io Filesystem). RED WITHOUT THE FIX: the with-service run
         // refuses. CONTROL: the same subject with no service in the closure runs on both seeds.
-        let result = std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
+        let result = compiler_test_thread()
             .spawn(|| {
                 let source = |path: &str, content: &str| {
                     std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {

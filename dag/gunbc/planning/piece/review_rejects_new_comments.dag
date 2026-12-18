@@ -1,15 +1,20 @@
 module gunbc.planning.piece.review_rejects_new_comments
 
-import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.comment_uses_have_homes { comment_uses_have_homes }
+
+data review_rejects_new_comments_witness_module: NewModule = new_module(path: "test.claim.roadmap.review_rejects_new_comments_witness")
 
 data review_rejects_new_comments: Piece = Piece {
   id: pid(s: "review-rejects-new-comments"),
+  identity: minted(s: "rn_SFXTI5KNKZQLZOOP2YXJTFMJY4"),
+  owner: PlanningOwner,
   name: "Review rejects a diff adding a comment or person-only string, naming its home",
-  produces: [changes(module_path: "gunbc.roadmap.roadmap_review_criteria", decl_name: "review_criteria"), creates(module_path: "test.claim.roadmap.review_rejects_new_comments_witness")],
+  produces: [changes(module_path: "gunbc.roadmap.roadmap_review_criteria", decl_name: "review_criteria"), creates(module_path: review_rejects_new_comments_witness_module)],
+  delivers: [],
   needs: [comment_uses_have_homes.id],
   checks: [
-    owed_tests(module_path: "test.claim.roadmap.review_rejects_new_comments_witness"),
+    owed_tests(module_path: review_rejects_new_comments_witness_module),
     seed_tests(module_path: "test.claim.roadmap.roadmap_review_function_witness", anchor: "the_roster_is_derived_with_unique_identities_and_a_content_revision"),
   ],
 }

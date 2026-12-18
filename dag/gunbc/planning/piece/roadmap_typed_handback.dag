@@ -1,11 +1,16 @@
 module gunbc.planning.piece.roadmap_typed_handback
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, owed_tests, NewModule, new_module }
+
+data roadmap_typed_handback_witness_module: NewModule = new_module(path: "test.claim.roadmap.roadmap_typed_handback_witness")
 
 data roadmap_typed_handback: Piece = Piece {
   id: pid(s: "roadmap-typed-handback"),
+  identity: minted(s: "rn_01M7NPVR8Y40BD0A4SBDMW0J60"),
+  owner: PlanningOwner,
   name: "Only an accepted typed handback changes the carrier",
-  produces: [creates(module_path: "test.claim.roadmap.roadmap_typed_handback_witness")],
+  produces: [creates(module_path: roadmap_typed_handback_witness_module)],
+  delivers: [],
   needs: [],
-  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_typed_handback_witness")],
+  checks: [owed_tests(module_path: roadmap_typed_handback_witness_module)],
 }

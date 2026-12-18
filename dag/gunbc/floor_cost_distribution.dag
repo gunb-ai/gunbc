@@ -251,18 +251,18 @@ fn parse_claim_cost_line(line: String, columns: ClaimCostColumns) -> FloorCostRo
     none
   } else {
     let fields = split(s: line, delimiter: "\t")
-    let widest = max_int(
-      a: max_int(
-        a: max_int(
-          a: max_int(a: max_int(a: columns.identity, b: columns.module), b: columns.verdict_reached),
-          b: max_int(a: columns.cost_reading, b: columns.eval_steps)
+    let widest = std.realization_width.int_max(
+      a: std.realization_width.int_max(
+        a: std.realization_width.int_max(
+          a: std.realization_width.int_max(a: std.realization_width.int_max(a: columns.identity, b: columns.module), b: columns.verdict_reached),
+          b: std.realization_width.int_max(a: columns.cost_reading, b: columns.eval_steps)
         ),
-        b: max_int(
-          a: max_int(a: columns.observed_cpu_ms, b: columns.cpu_at_least_ms),
+        b: std.realization_width.int_max(
+          a: std.realization_width.int_max(a: columns.observed_cpu_ms, b: columns.cpu_at_least_ms),
           b: match columns.censoring_cpu_limit_ms { Absent => 0 Present { value: c } => c }
         )
       ),
-      b: max_int(
+      b: std.realization_width.int_max(
         a: match columns.preemption_reachability { Absent => 0 Present { value: r } => r },
         b: match columns.eval_steps_at_least { Absent => 0 Present { value: e } => e }
       )
@@ -307,10 +307,6 @@ fn parse_claim_cost_line(line: String, columns: ClaimCostColumns) -> FloorCostRo
       }
     }
   }
-}
-
-fn max_int(a: Int, b: Int) -> Int {
-  if a > b { a } else { b }
 }
 
 fn is_claim_cost_data_line(line: String) -> Bool {

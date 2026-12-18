@@ -1,15 +1,20 @@
 module gunbc.planning.piece.deploy_reconcile_lost_runner_receipt
 
-import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, DebtOwner, creates, seed_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.deploy_pair_delivery_activates_delivered_pair { deploy_pair_delivery_activates_delivered_pair }
+
+data lost_runner_observation_wet_witness_module: NewModule = new_module(path: "test.claim.live_deploy.lost_runner_observation_wet_witness")
 
 data deploy_reconcile_lost_runner_receipt: Piece = Piece {
   id: pid(s: "deploy-reconcile-lost-runner-receipt"),
+  identity: minted(s: "rn_5C12MKCE5T847QAS2K048KS06N"),
+  owner: DebtOwner,
   name: "A deploy leaving no receipt is reconciled by an outside no-cause observation",
-  produces: [creates(module_path: "test.claim.live_deploy.lost_runner_observation_wet_witness")],
+  produces: [creates(module_path: lost_runner_observation_wet_witness_module)],
+  delivers: [],
   needs: [deploy_pair_delivery_activates_delivered_pair.id],
   checks: [
     seed_tests(module_path: "test.claim.live_deploy.apply_receipt_witness", anchor: "witness_lost_runner_cause_refuses_at_the_record_site"),
-    owed_tests(module_path: "test.claim.live_deploy.lost_runner_observation_wet_witness"),
+    owed_tests(module_path: lost_runner_observation_wet_witness_module),
   ],
 }

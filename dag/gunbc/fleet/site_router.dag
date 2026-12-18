@@ -25,8 +25,10 @@ import extdeps.mikrotik.routeros {
   RouterOsEthernetWire, RouterOsPackageWire, RouterOsDeviceModeWire, RouterOsRouterboardWire, RouterOsWireBool, WireBoolTrue, WireBoolFalse, WireBoolUnmodelled, routeros_wire_bool,
   routeros_factory_admin_username, routeros_long_term_channel,
 }
-import extdeps.network.mikrotik_rb5009 { rb5009_facts, rb5009_factory_internet_port, rb5009_factory_setup_address }
-import gunbc.fleet.fleet_asset_identity { router_01 }
+import extdeps.network.mikrotik_rb5009 { rb5009_facts, rb5009_factory_internet_port, rb5009_factory_lan_bridge, rb5009_factory_setup_address }
+import gunbc.fleet.site_router_site {
+  SiteRouterSite, site_router_01, site_routers, site_router_lan_rest_base, site_router_lan_interface_address, site_router_lan_overlaps,
+}
 import gunbc.fleet.site_router_credential {
   SiteRouterCredentialReady, SiteRouterCredentialRefused, read_site_router_credential, read_site_router_tailscale_auth_key,
 }
@@ -39,6 +41,14 @@ import gunbc.fleet.site_router_tailnet {
   SiteRouterTailnetApplied, SiteRouterTailnetChangeApplied, SiteRouterTailnetChangeRefused, SiteRouterTailnetAuthKeyUnavailable,
   apply_site_router_tailnet_change,
 }
+import gunbc.fleet.site_router_citizenship {
+  SiteRouterCitizenshipIntent, site_router_citizenship_intent,
+  SiteRouterCitizenshipWire, SiteRouterCitizenshipReadTaken, SiteRouterCitizenshipReadRefused, read_site_router_citizenship,
+  SiteRouterCitizenshipObserved, observe_site_router_citizenship,
+  SiteRouterCitizenshipDeviation, site_router_citizenship_deviations,
+  SiteRouterCitizenshipChange, site_router_citizenship_remedy,
+  SiteRouterCitizenshipChangeApplied, SiteRouterCitizenshipChangeRefused, apply_site_router_citizenship_change,
+}
 import gunbc.ensure {
   ensure_decide, EnsureMayApply, EnsureObserved, EnsureInaccessible, EnsurePlan, EnsurePlanAvailable, EnsurePlanUnavailable,
 }
@@ -50,19 +60,25 @@ type SiteRouterIntent sole_constructor {
   update_channel: NonEmptyStr
   ethernet_interfaces: Nat
   container_mode: Bool
+  lan_bridge: NonEmptyStr
+  lan_address: NonEmptyStr
   tailnet: SiteRouterTailnetIntent
+  citizenship: SiteRouterCitizenshipIntent
 }
 
 data site_router_routeros_release: NonEmptyStr = "7.24.8"
 
-fn site_router_intent(router: PhysicalAssetIdentity) -> SiteRouterIntent {
+fn site_router_intent(site: SiteRouterSite) -> SiteRouterIntent {
   SiteRouterIntent {
-    identity: router as NonEmptyStr,
+    identity: site.router as NonEmptyStr,
     routeros_major_version: rb5009_facts.routeros_major_version,
     routeros_release: site_router_routeros_release,
     update_channel: routeros_long_term_channel,
     container_mode: true,
-    tailnet: site_router_tailnet_intent(router: router),
+    lan_bridge: rb5009_factory_lan_bridge,
+    lan_address: site_router_lan_interface_address(site: site),
+    tailnet: site_router_tailnet_intent(site: site),
+    citizenship: site_router_citizenship_intent(),
     ethernet_interfaces: rb5009_facts.gigabit_ethernet_ports
       + rb5009_facts.multigigabit_ethernet_ports
       + rb5009_facts.sfp_plus_ports,
@@ -86,6 +102,7 @@ type SiteRouterPlatformWire {
   device_mode: RouterOsDeviceModeWire
   routerboard: RouterOsRouterboardWire
   tailnet: SiteRouterTailnetWire
+  citizenship: SiteRouterCitizenshipWire
 }
 
 fn read_site_router(base: String, username: String, password: Secret) -> SiteRouterRead uses net: Network {
@@ -109,7 +126,10 @@ fn read_site_router(base: String, username: String, password: Secret) -> SiteRou
                       RestAnswered { answer: board } =>
                        match read_site_router_tailnet(base: base, username: username, password: password) {
                         SiteRouterTailnetReadRefused { operation: o, refusal: r } => SiteRouterReadRefused { operation: o, refusal: r }
-                        SiteRouterTailnetReadTaken { wire: tailnet } => SiteRouterReadTaken {
+                        SiteRouterTailnetReadTaken { wire: tailnet } =>
+                         match read_site_router_citizenship(base: base, username: username, password: password) {
+                          SiteRouterCitizenshipReadRefused { operation: o, refusal: r } => SiteRouterReadRefused { operation: o, refusal: r }
+                          SiteRouterCitizenshipReadTaken { wire: citizenship } => SiteRouterReadTaken {
                       identity: identity.name,
                       board_name: resource.board_name,
                       version: resource.version,
@@ -121,8 +141,10 @@ fn read_site_router(base: String, username: String, password: Secret) -> SiteRou
                         device_mode: RouterOsDeviceModeWire { mode: device_mode.mode, container: device_mode.container },
                         routerboard: RouterOsRouterboardWire { current_firmware: board.current_firmware, upgrade_firmware: board.upgrade_firmware },
                         tailnet: tailnet,
+                        citizenship: citizenship,
                       },
                     }
+                         }
                        }
                      }
                   }
@@ -153,6 +175,7 @@ type SiteRouterPlatform {
   current_firmware: String
   upgrade_firmware: String
   tailnet: SiteRouterTailnetObserved
+  citizenship: SiteRouterCitizenshipObserved
 }
 
 type SiteRouterObserved sole_constructor {
@@ -247,6 +270,7 @@ fn platform_of(w: SiteRouterPlatformWire, packages: List<ObservedPackage>, conta
     current_firmware: w.routerboard.current_firmware,
     upgrade_firmware: w.routerboard.upgrade_firmware,
     tailnet: observe_site_router_tailnet(w: w.tailnet),
+    citizenship: observe_site_router_citizenship(w: w.citizenship),
   }
 }
 
@@ -274,7 +298,9 @@ type SiteRouterDeviation
   | RouterOsReleaseDiffers { desired: NonEmptyStr, reported_version: String }
   | RouterBootFirmwareBehind { current: String, available: String }
   | ContainerModeOff
+  | LanAddressMissing { address: NonEmptyStr, interface: NonEmptyStr }
   | TailnetPartDiffers { deviation: SiteRouterTailnetDeviation }
+  | CitizenshipPartDiffers { deviation: SiteRouterCitizenshipDeviation }
   | EthernetCountDiffers { desired: Nat, reported: Nat }
 
 type SiteRouterReceipt sole_constructor {
@@ -286,6 +312,8 @@ type SiteRouterReceipt sole_constructor {
 fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) -> List<SiteRouterDeviation> {
   let identity = if observed.identity == (goal.identity as String) { [] }
     else { [IdentityDiffers { desired: goal.identity, reported: observed.identity }] }
+  let lan = if any(observed.platform.tailnet.addresses, a => a.address == (goal.lan_address as String) && a.interface == (goal.lan_bridge as String)) { [] }
+    else { [LanAddressMissing { address: goal.lan_address, interface: goal.lan_bridge }] }
   let on_major = starts_with(s: observed.version, prefix: concat(to_string(goal.routeros_major_version), "."))
   let on_pin = observed.version == (goal.routeros_release as String) || starts_with(s: observed.version, prefix: concat(goal.routeros_release as String, " "))
   let major = if !on_major { [RouterOsMajorDiffers { desired: goal.routeros_major_version, reported_version: observed.version }] }
@@ -294,6 +322,8 @@ fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) 
   let firmware = if !(on_major && on_pin) { [] }
     else if observed.platform.current_firmware == observed.platform.upgrade_firmware { [] }
     else { [RouterBootFirmwareBehind { current: observed.platform.current_firmware, available: observed.platform.upgrade_firmware }] }
+  let citizenship = if !(on_major && on_pin) { [] }
+    else { map(site_router_citizenship_deviations(goal: goal.citizenship, observed: observed.platform.citizenship), d => CitizenshipPartDiffers { deviation: d }) }
   let container = if !(on_major && on_pin) || observed.platform.current_firmware != observed.platform.upgrade_firmware { [] }
     else if observed.platform.container_mode == goal.container_mode { [] }
     else { [ContainerModeOff] }
@@ -301,7 +331,7 @@ fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) 
     else { map(site_router_tailnet_deviations(goal: goal.tailnet, observed: observed.platform.tailnet), d => TailnetPartDiffers { deviation: d }) }
   let count = if length(xs: observed.ethernet) == goal.ethernet_interfaces { [] }
     else { [EthernetCountDiffers { desired: goal.ethernet_interfaces, reported: length(xs: observed.ethernet) }] }
-  identity + major + firmware + container + tailnet + count
+  identity + lan + major + firmware + citizenship + container + tailnet + count
 }
 
 fn assess_site_router(goal: SiteRouterIntent, observed: SiteRouterObserved) -> GoalAssessment<SiteRouterReceipt, SiteRouterDeviation, Never, Never> {
@@ -313,10 +343,10 @@ fn assess_site_router(goal: SiteRouterIntent, observed: SiteRouterObserved) -> G
 
 type SiteRouterInspection = GoalInspection<PhysicalAssetIdentity, SiteRouterIntent, SiteRouterRead, SiteRouterObserved, SiteRouterReceipt, SiteRouterDeviation, Never, SiteRouterObserveRefusal, Never>
 
-fn inspect_site_router(router: PhysicalAssetIdentity, read: SiteRouterRead) -> SiteRouterInspection {
+fn inspect_site_router(site: SiteRouterSite, read: SiteRouterRead) -> SiteRouterInspection {
   inspect_goal(
-    subject: router,
-    goal: site_router_intent(router: router),
+    subject: site.router,
+    goal: site_router_intent(site: site),
     request: read,
     observe: observe_site_router,
     assess: assess_site_router,
@@ -328,6 +358,7 @@ type SiteRouterChange
   | UpgradeRouterOs { channel: NonEmptyStr, target_release: NonEmptyStr }
   | UpgradeRouterBootFirmware
   | ConvergeTailnetPart { change: SiteRouterTailnetChange }
+  | ConvergeCitizenshipPart { change: SiteRouterCitizenshipChange }
 
 type SiteRouterRemedy
   = SiteRouterRemedied { change: SiteRouterChange }
@@ -339,10 +370,12 @@ fn site_router_remedy(goal: SiteRouterIntent, d: SiteRouterDeviation) -> SiteRou
     RouterOsMajorDiffers { desired: _, reported_version: _ } => SiteRouterUnremedied { deviation: d }
     RouterBootFirmwareBehind { current: _, available: _ } => SiteRouterRemedied { change: UpgradeRouterBootFirmware }
     ContainerModeOff => SiteRouterUnremedied { deviation: d }
+    LanAddressMissing { address: _, interface: _ } => SiteRouterUnremedied { deviation: d }
     TailnetPartDiffers { deviation: t } => match site_router_tailnet_remedy(goal: goal.tailnet, d: t) {
       Present { value: c } => SiteRouterRemedied { change: ConvergeTailnetPart { change: c } }
       Absent => SiteRouterUnremedied { deviation: d }
     }
+    CitizenshipPartDiffers { deviation: c } => SiteRouterRemedied { change: ConvergeCitizenshipPart { change: site_router_citizenship_remedy(goal: goal.citizenship, d: c) } }
     RouterOsReleaseDiffers { desired: r, reported_version: _ } => SiteRouterRemedied { change: UpgradeRouterOs { channel: routeros_long_term_channel, target_release: r } }
     EthernetCountDiffers { desired: _, reported: _ } => SiteRouterUnremedied { deviation: d }
   }
@@ -430,6 +463,11 @@ fn apply_site_router_change(base: String, username: String, password: Secret, au
         SiteRouterTailnetChangeRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
         SiteRouterTailnetAuthKeyUnavailable => SiteRouterAuthKeyNotInCustody { change: change }
       }
+    ConvergeCitizenshipPart { change: c } =>
+      match apply_site_router_citizenship_change(base: base, username: username, password: password, change: c) {
+        SiteRouterCitizenshipChangeApplied => SiteRouterApplied
+        SiteRouterCitizenshipChangeRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+      }
     UpgradeRouterOs { channel: c, target_release: v } => apply_routeros_upgrade(base: base, username: username, password: password, change: change, channel: c, target_release: v)
   }
 }
@@ -464,19 +502,19 @@ fn apply_routeros_upgrade(base: String, username: String, password: Secret, chan
 data site_router_readback_pace: Second = second(count: 20)
 data site_router_readback_reads: Int = 30
 
-fn read_back_site_router(router: PhysicalAssetIdentity, base: String, username: String, password: Secret, remaining: Int) -> SiteRouterInspection uses net: Network {
-  let reading = inspect_site_router(router: router, read: read_site_router(base: base, username: username, password: password))
+fn read_back_site_router(site: SiteRouterSite, base: String, username: String, password: Secret, remaining: Int) -> SiteRouterInspection uses net: Network {
+  let reading = inspect_site_router(site: site, read: read_site_router(base: base, username: username, password: password))
   match reading {
     GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } => reading
     GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalDiverged { deviations: ds } } =>
       if all(non_empty_to_list(xs: ds), d => awaits_a_start(d: d)) { reading }
       else if remaining <= 1 { reading }
       else if !sleep_delay_seconds_second_carrier_projection(duration: site_router_readback_pace) { reading }
-      else { read_back_site_router(router: router, base: base, username: username, password: password, remaining: remaining - 1) }
+      else { read_back_site_router(site: site, base: base, username: username, password: password, remaining: remaining - 1) }
     _ =>
       if remaining <= 1 { reading }
       else if !sleep_delay_seconds_second_carrier_projection(duration: site_router_readback_pace) { reading }
-      else { read_back_site_router(router: router, base: base, username: username, password: password, remaining: remaining - 1) }
+      else { read_back_site_router(site: site, base: base, username: username, password: password, remaining: remaining - 1) }
   }
 }
 
@@ -507,10 +545,6 @@ fn plan_needs_auth_key(changes: List<SiteRouterChange>) -> Bool {
 
 data site_router_converge_rounds: Int = 3
 
-fn router_01_lan_rest_base() -> String {
-  concat("http://", rb5009_factory_setup_address as String)
-}
-
 fn site_router_inspection_line(i: SiteRouterInspection) -> String {
   match i {
     GoalObservationRefused { subject: s, goal: _, request: _, cause: c } =>
@@ -539,12 +573,12 @@ fn site_router_exit(line: String, ok: Bool) -> ProcessExit {
 }
 
 fn inspect_router_01() -> ProcessExit uses net: Network {
-  match read_site_router_credential(router: router_01) {
+  match read_site_router_credential(router: site_router_01.router) {
     SiteRouterCredentialRefused { cause: c } => exit_failure(reason: c as String)
     SiteRouterCredentialReady { secret: p } => {
       let inspection = inspect_site_router(
-        router: router_01,
-        read: read_site_router(base: router_01_lan_rest_base(), username: routeros_factory_admin_username as String, password: p),
+        site: site_router_01,
+        read: read_site_router(base: site_router_lan_rest_base(site: site_router_01), username: routeros_factory_admin_username as String, password: p),
       )
       match inspection {
         GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } =>
@@ -558,24 +592,39 @@ fn inspect_router_01() -> ProcessExit uses net: Network {
 }
 
 fn converge_router_01() -> ProcessExit uses net: Network {
-  match read_site_router_credential(router: router_01) {
+  converge_site_router(site: site_router_01)
+}
+
+fn converge_site_router(site: SiteRouterSite) -> ProcessExit uses net: Network {
+  match site_router_lan_overlaps(site: site, sites: site_routers) {
+    Empty => converge_site_router_admitted(site: site)
+    _ => exit_failure(reason: join([
+      "router ", site.router as String, " not converged: its LAN ", site_router_lan_interface_address(site: site) as String,
+      " overlaps the LAN of ", to_string(site_router_lan_overlaps(site: site, sites: site_routers)),
+      ", so the tailnet could not tell their advertised routes apart",
+    ], ""))
+  }
+}
+
+fn converge_site_router_admitted(site: SiteRouterSite) -> ProcessExit uses net: Network {
+  match read_site_router_credential(router: site.router) {
     SiteRouterCredentialRefused { cause: c } => exit_failure(reason: c as String)
     SiteRouterCredentialReady { secret: p } => {
-      let base = router_01_lan_rest_base()
+      let base = site_router_lan_rest_base(site: site)
       let username = routeros_factory_admin_username as String
-      let before = inspect_site_router(router: router_01, read: read_site_router(base: base, username: username, password: p))
-      converge_site_router_round(router: router_01, base: base, username: username, password: p, before: before, rounds: site_router_converge_rounds, applied: [])
+      let before = inspect_site_router(site: site, read: read_site_router(base: base, username: username, password: p))
+      converge_site_router_round(site: site, base: base, username: username, password: p, before: before, rounds: site_router_converge_rounds, applied: [])
     }
   }
 }
 
-fn converge_site_router_round(router: PhysicalAssetIdentity, base: String, username: String, password: Secret, before: SiteRouterInspection, rounds: Int, applied: List<SiteRouterChange>) -> ProcessExit uses net: Network {
+fn converge_site_router_round(site: SiteRouterSite, base: String, username: String, password: Secret, before: SiteRouterInspection, rounds: Int, applied: List<SiteRouterChange>) -> ProcessExit uses net: Network {
   match decide_site_router(i: before) {
     Noop => site_router_exit(line: join(["applied ", to_string(applied), "; no further change: ", site_router_inspection_line(i: before)], ""), ok: true)
     Refuse { reason: r } => site_router_exit(line: join(["applied ", to_string(applied), "; ", site_router_inspection_line(i: before), "; REFUSED: ", r as String], ""), ok: false)
     Apply { plan: changes } => {
       let auth_key = if plan_needs_auth_key(changes: changes) {
-        match read_site_router_tailscale_auth_key(router: router) {
+        match read_site_router_tailscale_auth_key(router: site.router) {
           SiteRouterCredentialRefused { cause: _ } => Absent
           SiteRouterCredentialReady { secret: k } => Present { value: k }
         }
@@ -587,11 +636,11 @@ fn converge_site_router_round(router: PhysicalAssetIdentity, base: String, usern
       if auth_key_missing {
         site_router_exit(line: join([
           "applied ", to_string(applied), "; nothing more applied, because the plan ", to_string(changes),
-          " needs the router's Tailscale auth key and it is not in custody: ", to_string(read_site_router_tailscale_auth_key(router: router)),
+          " needs the router's Tailscale auth key and it is not in custody: ", to_string(read_site_router_tailscale_auth_key(router: site.router)),
         ], ""), ok: false)
       } else {
         let outcome = apply_site_router_plan(base: base, username: username, password: password, auth_key: auth_key, changes: changes)
-        let after = read_back_site_router(router: router, base: base, username: username, password: password, remaining: site_router_readback_reads)
+        let after = read_back_site_router(site: site, base: base, username: username, password: password, remaining: site_router_readback_reads)
         let so_far = applied + changes
         match after {
           GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } =>
@@ -599,7 +648,7 @@ fn converge_site_router_round(router: PhysicalAssetIdentity, base: String, usern
           _ =>
             match outcome {
               SiteRouterApplied =>
-                if rounds > 1 { converge_site_router_round(router: router, base: base, username: username, password: password, before: after, rounds: rounds - 1, applied: so_far) }
+                if rounds > 1 { converge_site_router_round(site: site, base: base, username: username, password: password, before: after, rounds: rounds - 1, applied: so_far) }
                 else { site_router_exit(line: join(["applied ", to_string(so_far), "; readback: ", site_router_inspection_line(i: after)], ""), ok: false) }
               _ => site_router_exit(line: join(["applied ", to_string(so_far), " (", to_string(outcome), "); readback: ", site_router_inspection_line(i: after)], ""), ok: false)
             }
@@ -610,17 +659,17 @@ fn converge_site_router_round(router: PhysicalAssetIdentity, base: String, usern
 }
 
 fn enable_container_mode_router_01() -> ProcessExit uses net: Network {
-  match read_site_router_credential(router: router_01) {
+  match read_site_router_credential(router: site_router_01.router) {
     SiteRouterCredentialRefused { cause: c } => exit_failure(reason: c as String)
     SiteRouterCredentialReady { secret: p } => {
-      let base = router_01_lan_rest_base()
+      let base = site_router_lan_rest_base(site: site_router_01)
       let username = routeros_factory_admin_username as String
-      let before = inspect_site_router(router: router_01, read: read_site_router(base: base, username: username, password: p))
+      let before = inspect_site_router(site: site_router_01, read: read_site_router(base: base, username: username, password: p))
       if !container_mode_is_the_only_deviation(i: before) {
         site_router_exit(line: concat("container mode not requested (it must be the only deviation): ", site_router_inspection_line(i: before)), ok: false)
       } else {
         let requested = routeros.Rest.UpdateDeviceModeContainer(base: base, username: username, password: p, container: "yes")
-        let after = read_back_site_router(router: router_01, base: base, username: username, password: p, remaining: site_router_readback_reads)
+        let after = read_back_site_router(site: site_router_01, base: base, username: username, password: p, remaining: site_router_readback_reads)
         match after {
           GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } =>
             site_router_exit(line: concat("container mode confirmed; readback: ", site_router_inspection_line(i: after)), ok: true)
