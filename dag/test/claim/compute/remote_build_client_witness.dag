@@ -53,7 +53,8 @@ import gunbc.compute.remote_build_wire { remote_build_serve_answer, remote_build
 import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.remote_build { RemoteBuildHostAnswer, HostCannotServe, remote_build_answer_from_exit }
 import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, remote_build_raw_payload_words, remote_build_raw_payload_capability, remote_build_probe_accepts_raw_payload, RestrictedCompileShape, RestrictedShapeRefused }
-import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work, restricted_compile_host_admitted_measuring, RestrictedCompileHostMeasuring }
 import extdeps.toolchain.types { X86_64 }
 import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum }
@@ -72,11 +73,11 @@ import gunbc.compute.remote_build_client {
   remote_build_hosts_eligible_at, remote_build_hosts_waiting_after, remote_build_candidates_of_hosts,
   remote_build_answer_word, remote_build_answer_text, ReattachNotOpened,
   ReattachSettledBy, ReattachWindowSpent, remote_build_reattach_json,
-  RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_next_resend_admitted,
+  RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_wait_deadline_within, remote_build_next_resend_admitted,
   remote_build_request_leg_kind, RemoteBuildWaitDeadline,
   remote_build_caller_deadline, CallerDeadlinePlaced, CallerDeadlineUnplaceable,
   remote_build_cli_wait_bound, CliWaitUnbounded, CliWaitBounded, CliWaitBoundRefused,
-  remote_build_reattach_window, remote_build_reattach_deadline, remote_build_resend_admitted, remote_build_walk_refusal, ReattachNotSentWithinCallerBound, remote_build_reattach_interval, remote_build_reattach_rounds,
+  remote_build_reattach_window, remote_build_reattach_deadline, remote_build_resend_admitted, remote_build_walk_refusal, ReattachNotSentWithinCallerBound, remote_build_reattach_interval, remote_build_reattach_rounds, remote_build_reattach_rounds_within,
   remote_compile_cli,
   remote_build_operator_cli_dispatch, remote_build_operator_cli_not_sent_document, remote_build_cli_text_option, remote_build_client_identity_file_of,
   remote_build_probe_leg_kind, remote_build_work_leg_kind, remote_build_work_leg_overrun_detail,
@@ -471,8 +472,9 @@ test fn the_request_leg_listens_until_the_request_deadline_and_never_less_than_t
   let started: EpochSecs = 1000
   let sent: EpochSecs = started + 60
   let floor = second_count(s: fleet_leg_wall_deadline(kind: remote_build_work_leg_kind()))
-  let unbounded = remote_build_wait_deadline(started: started, caller: none)
-  let bounded = remote_build_wait_deadline(started: started, caller: Present { value: started + 1740 })
+  let own = w_supplied_seat_term_deadline(started: started)
+  let unbounded = remote_build_wait_deadline_within(own: own, caller: none)
+  let bounded = remote_build_wait_deadline_within(own: own, caller: Present { value: started + 1740 })
   let open = w_request_leg_wall(d: Present { value: unbounded }, now: Present { value: sent })
   open as Int == unbounded.at - sent
     && open as Int > (started + 960) - sent
@@ -558,20 +560,27 @@ test fn an_omitted_host_walks_the_roster_while_an_empty_one_refuses() -> Bool {
 
 test fn the_client_waits_one_deadline_the_seat_term_plus_the_pre_seat_budget() -> Bool {
   let window = second_count(s: remote_build_reattach_window())
+  let pre_seat = second_count(s: remote_build_pre_seat_budget())
   let leg = second_count(s: remote_build_step_budget()) as Int
-  let deadline = remote_build_reattach_deadline(started: 1000)
-  window == compute_reservation_term_seconds + second_count(s: remote_build_pre_seat_budget())
-    && second_count(s: remote_build_pre_seat_budget()) == 2135
+  let waited = remote_build_wait_deadline(started: 1000, caller: none)
+  let deadline = waited.at
+  window == compute_reservation_term_seconds + pre_seat
+    && pre_seat == 2135
+    && second_count(s: remote_build_pre_seat_budget(pin: Present { value: PinRostered { host: operator_host_srv14 } })) == pre_seat
+    && remote_build_reattach_rounds() == remote_build_reattach_rounds_within(window: second(count: window))
     && deadline == 1000 + (window as Int)
+    && match waited.bound_by { WaitBoundBySeatTerm => true  _ => false }
     && remote_build_resend_admitted(now: deadline - leg, deadline: deadline)
     && !remote_build_resend_admitted(now: deadline - leg + 1, deadline: deadline)
 }
 
 test fn the_resend_pace_is_one_resends_host_cost_and_the_loop_is_bounded_by_the_window() -> Bool {
   let interval = second_count(s: remote_build_reattach_interval())
+  let window = w_supplied_window()
   interval == second_count(s: serving_probe_cold_answer_read) + second_count(s: serving_request_pre_reservation_read)
-    && remote_build_reattach_rounds() * interval <= second_count(s: remote_build_reattach_window())
-    && remote_build_reattach_rounds() > 0
+    && remote_build_reattach_rounds_within(window: window) * interval <= second_count(s: window)
+    && (remote_build_reattach_rounds_within(window: window) + 1) * interval > second_count(s: window)
+    && remote_build_reattach_rounds_within(window: window) > 0
 }
 
 test fn the_window_opens_only_where_the_work_may_run_and_reads_capacity_full_as_waiting() -> Bool {
@@ -592,40 +601,51 @@ fn w_reattach_hermetic_context() -> FleetSshExecutionContext? {
   fleet_ssh_execution_context_hermetic_witness_fixture()
 }
 
+fn w_supplied_window() -> Second {
+  second(count: compute_reservation_term_seconds)
+}
+
+fn w_supplied_seat_term_deadline(started: EpochSecs) -> EpochSecs {
+  started + (second_count(s: w_supplied_window()) as Int)
+}
+
+fn w_supplied_candidate() -> RemoteBuildCandidate {
+  RemoteBuildCandidate { host: operator_host_srv4, instance: remote_build_serving_instance(host: operator_host_srv4) }
+}
+
 test fn a_window_that_spent_with_the_effect_open_never_moves_the_walk_to_another_host() -> Bool {
   let started: EpochSecs = 1000
   let open = remote_build_delivery_of(a: HostOutcomeUnknown { detail: "the request leg's reply was lost" })
   let capacity = HostCapacityFull { detail: "the host pool is full", retry: RetryHintNone }
+  let candidate = w_supplied_candidate()
   match w_reattach_hermetic_context() {
     Absent => false
     Present { value: context } =>
-      match remote_build_pinned_candidates(pin: none) |> first {
+      match w_request() {
         Absent => false
-        Present { value: candidate } =>
-          match w_request() {
-            Absent => false
-            Present { value: request } => {
-              let waited = remote_build_reattach_loop(
-                context: context, worktree: "wt", request: request, candidate: candidate,
-                deadline: remote_build_wait_deadline(started: started, caller: none),
-                attach: RemoteBuildAttachKey { tree: w_commit(), host: candidate.host },
-                last: capacity, open: open,
-                resends: 2, capacity_full: 1, deliveries: [], remaining: 0,
-              )
-              (match waited.standing { Uncertain { cause: _ } => true  _ => false })
-                && is_open(d: waited.standing)
-                && !may_resend_non_idempotent(d: waited.standing)
-                && remote_build_answer_moves_on(a: waited.answer)
-                && (match remote_build_result_answer(x: w_open_capacity_result(host: candidate.host, standing: waited.standing)) {
-                     Absent => true
-                     Present { value: _ } => false
-                   })
-                && !remote_build_result_served(x: w_open_capacity_result(host: candidate.host, standing: waited.standing))
-                && remote_build_standing_word(d: Present { value: waited.standing }) == "open"
-                && serialize_json(v: remote_build_run_json(r: w_run(results: [w_open_capacity_result(host: candidate.host, standing: waited.standing)]))).contains("\"standing\": \"open\"")
-                && serialize_json(v: remote_build_run_json(r: w_run(results: [w_open_capacity_result(host: candidate.host, standing: waited.standing)]))).contains("capacity-full")
-            }
-          }
+        Present { value: request } => {
+          let waited = remote_build_reattach_loop(
+            context: context, worktree: "wt", request: request, candidate: candidate,
+            deadline: remote_build_wait_deadline_within(own: w_supplied_seat_term_deadline(started: started), caller: none),
+            attach: RemoteBuildAttachKey { tree: w_commit(), host: candidate.host },
+            last: capacity, open: open,
+            resends: 2, capacity_full: 1, deliveries: [], remaining: 0,
+          )
+          let result = w_open_capacity_result(host: candidate.host, standing: waited.standing)
+          let run = serialize_json(v: remote_build_run_json(r: w_run(results: [result])))
+          (match waited.standing { Uncertain { cause: _ } => true  _ => false })
+            && is_open(d: waited.standing)
+            && !may_resend_non_idempotent(d: waited.standing)
+            && remote_build_answer_moves_on(a: waited.answer)
+            && (match remote_build_result_answer(x: result) {
+                 Absent => true
+                 Present { value: _ } => false
+               })
+            && !remote_build_result_served(x: result)
+            && remote_build_standing_word(d: Present { value: waited.standing }) == "open"
+            && run.contains("\"standing\": \"open\"")
+            && run.contains("capacity-full")
+        }
       }
   }
 }
@@ -641,14 +661,14 @@ test fn the_receipt_counts_resends_and_capacity_full_answers() -> Bool {
 
 test fn a_bounded_caller_ends_at_its_bound_with_a_receipt() -> Bool {
   let started: EpochSecs = 1000
-  let window = second_count(s: remote_build_reattach_window()) as Int
-  let bounded = remote_build_wait_deadline(started: started, caller: Present { value: started + 1740 })
-  let unbounded = remote_build_wait_deadline(started: started, caller: none)
-  let longer = remote_build_wait_deadline(started: started, caller: Present { value: started + window + 1 })
+  let own = w_supplied_seat_term_deadline(started: started)
+  let bounded = remote_build_wait_deadline_within(own: own, caller: Present { value: started + 1740 })
+  let unbounded = remote_build_wait_deadline_within(own: own, caller: none)
+  let longer = remote_build_wait_deadline_within(own: own, caller: Present { value: own + 1 })
   let receipt = serialize_json(v: remote_build_reattach_json(r: ReattachWindowSpent { resends: 0, capacity_full: 0, bound_by: bounded.bound_by, attach: RemoteBuildAttachKey { tree: w_commit(), host: "srv3" as HostIdentity } }))
   bounded.at == started + 1740 && match bounded.bound_by { WaitBoundByCaller => true  _ => false }
-    && unbounded.at == started + window && match unbounded.bound_by { WaitBoundBySeatTerm => true  _ => false }
-    && longer.at == started + window && match longer.bound_by { WaitBoundBySeatTerm => true  _ => false }
+    && unbounded.at == own && match unbounded.bound_by { WaitBoundBySeatTerm => true  _ => false }
+    && longer.at == own && match longer.bound_by { WaitBoundBySeatTerm => true  _ => false }
     && !remote_build_next_resend_admitted(now: started + 1500, deadline: bounded.at)
     && remote_build_next_resend_admitted(now: started + 1500, deadline: unbounded.at)
     && receipt.contains("\"window\": \"spent\"") && receipt.contains("\"bound_by\": \"caller\"")
@@ -932,7 +952,7 @@ test fn a_measured_host_pins_on_the_roster_and_the_walk_reaches_it() -> Bool {
     Present { value: PinRostered { host } } => host == operator_host_srv14
     _ => false
   }
-  let unintended = match remote_build_host_pin(text: "srv1") {
+  let unintended = match remote_build_host_pin(text: operator_host_srv2 as String) {
     Present { value: PinOffRoster { pin: p, roster: r } } => string_contains(s: remote_build_pin_refusal(pin: p, roster: r), pattern: "measuring standing")
     _ => false
   }
@@ -942,7 +962,7 @@ test fn a_measured_host_pins_on_the_roster_and_the_walk_reaches_it() -> Bool {
     && !restricted_compile_host_admitted_measuring(host: operator_host_srv14)
     && count(remote_build_measuring_candidates(host: operator_host_e2d4b7)) == 0
     && count(remote_build_measuring_candidates(host: operator_host_srv14)) == 0
-    && count(remote_build_measuring_candidates(host: "srv1" as HostIdentity)) == 0
+    && count(remote_build_measuring_candidates(host: operator_host_srv2)) == 0
 }
 
 test fn a_measuring_pin_places_only_the_restricted_request_on_its_host() -> Bool {
@@ -971,10 +991,8 @@ test fn a_measuring_pin_waits_the_measuring_ceiling_and_the_roster_keeps_its_own
     && (second_count(s: remote_build_pre_seat_budget(pin: pin)) as Int) == outer
     && (second_count(s: remote_build_reattach_window(pin: pin)) as Int) == (compute_reservation_term_seconds as Int) + outer
     && remote_build_reattach_deadline(started: 1000, pin: pin) == 1000 + (compute_reservation_term_seconds as Int) + outer
-    && second_count(s: remote_build_pre_seat_budget(pin: Present { value: PinRostered { host: operator_host_srv14 } })) == 2135
-    && second_count(s: remote_build_pre_seat_budget()) == 2135
     && remote_build_reattach_rounds(pin: pin) * second_count(s: remote_build_reattach_interval()) <= second_count(s: remote_build_reattach_window(pin: pin))
-    && remote_build_reattach_rounds(pin: pin) >= remote_build_reattach_rounds()
+    && remote_build_reattach_rounds(pin: pin) >= remote_build_reattach_rounds_within(window: second(count: compute_reservation_term_seconds + 2135))
 }
 
 test fn the_reattach_reads_back_the_attempt_under_the_key_the_door_takes_its_seat_by() -> Bool {
@@ -998,11 +1016,13 @@ test fn the_reattach_reads_back_the_attempt_under_the_key_the_door_takes_its_sea
 test fn the_walk_starts_at_each_roster_host_in_turn() -> Bool {
   let roster = remote_build_pinned_candidates(pin: none)
   let n = count(roster)
-  let firsts = [0, 1, 2, 3, 4, 5] |> map(o => match remote_build_candidates_starting_at(candidates: roster, offset: o) |> first { Present { value: c } => c.host as String  Absent => "" })
+  let offsets = fold(roster, init: [], f: (acc, _) => concat(acc, [count(acc)]))
+  let firsts = offsets |> map(o => match remote_build_candidates_starting_at(candidates: roster, offset: o) |> first { Present { value: c } => c.host as String  Absent => "" })
   n > 1
+    && count(offsets) == n
     && roster |> all(c => firsts |> any(h => h == c.host as String))
-    && [0, 1, 2, 3, 4, 5] |> all(o => count(remote_build_candidates_starting_at(candidates: roster, offset: o)) == n)
-    && [0, 1, 2, 3, 4, 5] |> all(o => roster |> all(c => remote_build_candidates_starting_at(candidates: roster, offset: o) |> any(d => d.host == c.host)))
+    && offsets |> all(o => count(remote_build_candidates_starting_at(candidates: roster, offset: o)) == n)
+    && offsets |> all(o => roster |> all(c => remote_build_candidates_starting_at(candidates: roster, offset: o) |> any(d => d.host == c.host)))
 }
 
 test fn the_walk_keeps_roster_order_after_its_start() -> Bool {

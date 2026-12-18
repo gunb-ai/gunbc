@@ -7,61 +7,12 @@ use v1_compiler::cli_run::stage0_command;
 use im::HashMap;
 use std::rc::Rc;
 use v1_compiler::cli_run;
-use v1_compiler::v1_compiler_compile;
 use v1_compiler::v1_compiler_compile::PipelineResult;
 use v1_compiler::v1_std_core::{
     byte_to_line_col, diagnostic_to_message, diagnostic_to_span, source_line_at, NewlineIndex,
 };
 
-/// cargo's build-output dir (a `target` dir beside a `Cargo.toml`) is realization output, not
-/// source: a corpus copy materialized under it must never enter a module index alongside the
-/// tree it was copied from. A source root passed FROM inside `target/` is still walked -- only
-/// DESCENT into the output dir is refused.
-fn is_cargo_target_output_dir(parent: &std::path::Path, child: &std::path::Path) -> bool {
-    child.file_name().and_then(|n| n.to_str()) == Some("target")
-        && parent.join("Cargo.toml").is_file()
-}
-
-/// Recursively find all .dag files under a directory.
-/// Fail-closed: panics on unreadable directory entries.
-///
-/// THE GUARD BELOW IS RESTORED FROM THE COPY THIS CUT DELETES: `cli_run`'s `collect_dag_files`
-/// carried the target-dir refusal and this one did not, so the dying copy was the SAFER one.
-/// Deleting `cli_run` without moving the guard would have lowered safety by deletion -- the one
-/// outcome delete-first must not produce.
-///
-/// Without it, a whole-root compile (the no-`--entry` branch, which calls this) walks into
-/// `target/` and ingests emitted or materialized `.dag` as SOURCE beside the tree it was copied
-/// from: duplicate module paths, resolved by collision panic or silent shadowing.
-///
-/// RUNG, HONESTLY: this restores a guard, it does not prove a live bug -- `find target -name
-/// '*.dag'` returns 0 in this worktree today. The hazard is evidenced by the deleted code's own
-/// comment naming its case: a corpus copy under `target/func_env_semantic_baseline_corpus/dag/**`.
-fn collect_dag_files(
-    dir: &std::path::Path,
-    files: &mut Vec<cli_run::derived_row_roster::AcquiredDag>,
-) {
-    let mut entries: Vec<_> = std::fs::read_dir(dir)
-        .unwrap_or_else(|e| panic!("failed to read dir {:?}: {}", dir, e))
-        .map(|e| e.unwrap_or_else(|e| panic!("failed to read dir entry in {:?}: {}", dir, e)))
-        .collect();
-    entries.sort_by_key(|e| e.file_name());
-    let mut here = Vec::new();
-    for entry in entries {
-        let path = entry.path();
-        if path.is_dir() {
-            if is_cargo_target_output_dir(dir, &path) {
-                continue;
-            }
-            collect_dag_files(&path, files);
-        } else if path.extension().map(|e| e == "dag").unwrap_or(false) {
-            here.push(path);
-        }
-    }
-    files.extend(
-        cli_run::derived_row_roster::acquire_dir_files(dir, here).unwrap_or_else(|e| panic!("{e}")),
-    );
-}
+mod gunbc_cli_dispatch_host_generated;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DependencyPoolIndex {
@@ -328,7 +279,6 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
     fn retained_host_kernel(
         &self,
         source_roots: Vec<String>,
-        source_dir: Option<String>,
         output_dir: String,
         target: String,
         dependency_pool_index: String,
@@ -388,7 +338,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
             (None, false) => Some(cli_run::CompileSubject::PrimaryRoot(
                 source_roots[0].clone(),
             )),
-            // `--source-dir` (no source roots at all) keeps the legacy flat scan below.
+            // No subject: neither `--entry` nor `--source-root`. Refused below.
             (None, true) => None,
         };
         if let Some(subject) = cli_subject {
@@ -491,9 +441,12 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         // `--source-root` invocation routes through the transaction above, so keeping the
         // code would be a second authority kept warm for nothing (gunbc.design_argument::replacement_migration, delete-first).
         //
-        // WHAT REMAINS BELOW IS THE `--source-dir` FLAT SCAN AND NOTHING ELSE: a legacy
-        // subject with no source roots, index or dependency pool, which the transaction's
-        // two subjects do not describe. The remaining fork in this handler, named.
+        // WHAT STOOD BELOW -- THE `--source-dir` FLAT SCAN, the last fork in this handler --
+        // IS DELETED TOO: a legacy subject with no source roots, index or dependency pool,
+        // which the transaction's two subjects never described. Its grammar row is deleted
+        // from `gunbc.cli_dispatch_surface` in the same change, so the flag is refused by the
+        // generated surface before this host is reached, and this handler now has exactly two
+        // exits: the transaction above, or the up-front refusal it ends with.
         //
         // THE CENSUS BEHIND "ONE COMPILATION CONCEPT", AT CALL-SITE GRAIN RATHER THAN FILE
         // GRAIN, because a file-grain claim is not checkable and this one was overstated
@@ -501,10 +454,11 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         // `compile_to_resolved_with_options` / `emit_resolved_for_target`) outside
         // `cli_run::compile_emission`, in non-test code:
         //
-        //   - main.rs, this handler, the `--source-dir` arm (3 sites) -- the legacy flat
-        //     scan above. A FORK, declared: no root, index or pool for the transaction to
-        //     model; terminal form is a third subject or the flag's deletion, and nothing in
-        //     the repository passes `--source-dir` today.
+        //   - main.rs, this handler: THE `--source-dir` ARM AND THE PIPELINE IT DROVE ARE
+        //     DELETED, not disabled. The flag's grammar row is deleted from
+        //     `gunbc.cli_dispatch_surface` in the same change, so clap refuses `--source-dir`
+        //     as an unknown option before this host is reached -- the fork this census listed
+        //     is gone rather than newly modelled, and this handler has no third subject.
         //   - cli_run compile-clean oracle (2 sites) -- deliberately index- and
         //     cache-independent; it exists to disagree with the via-index path.
         //   - cli_run synthesized-resolved emit (1 site) -- emits a `ResolvedPipelineResult`
@@ -523,120 +477,15 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         //
         // NOT a claim that nothing else compiles: test files and witness bins call the
         // kernel directly too, outside this census by scope, not because they were checked.
-        let compile_subject = match &source_dir {
-            Some(dir) => format!("compile of {dir}"),
-            None => "compile".to_string(),
-        };
-        let sources = if let Some(dir) = source_dir {
-            // Legacy: flat directory scan (backward compatibility)
-            let mut dag_paths = Vec::new();
-            collect_dag_files(std::path::Path::new(&dir), &mut dag_paths);
-            let mut sources = Vec::new();
-            for source in &dag_paths {
-                let path = source.path();
-                let content = source
-                    .read()
-                    .unwrap_or_else(|e| panic!("failed to read {:?}: {}", path, e));
-                let filename = path.file_name().unwrap().to_string_lossy().to_string();
-                sources.push(Rc::new(v1_compiler_compile::SourceFile {
-                    path: filename,
-                    content,
-                }));
-            }
-            eprintln!(
-                "compiling {} .dag files from {} (target: {})",
-                sources.len(),
-                dir,
-                target
-            );
-            sources
-        } else {
-            eprintln!("error: provide --source-root or --source-dir");
-            std::process::exit(1);
-        };
-
-        let pipeline_options = v1_compiler_compile::default_compile_pipeline_options();
-        if render_targets.len() == 1 {
-            // The --source-dir route writes a PARTITIONED CARGO WORKSPACE through
-            // `write_output_files` -> `write_emitted_workspace`, which supersedes the standalone
-            // crate root and population manifest by path. A workspace-writing consumer must request
-            // `WorkspaceFinalFiles` so the emitter does not render the two discarded bodies
-            // (gunbc.recurring_failure_mode a_producer_renders_an_output_its_consumer_discards).
-            let resolved = v1_compiler_compile::compile_to_resolved_with_options(
-                Rc::new(sources.into()),
-                pipeline_options.clone(),
-            );
-            let result = v1_compiler_compile::emit_resolved_for_target_in_output_form(
-                resolved,
-                render_targets[0].clone(),
-                v1_compiler::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
-            );
-            if let Some(message) = v1_compiler_compile::stage0_self_compile_refusal_message(
-                compile_subject.clone(),
-                result.clone(),
-            ) {
-                eprintln!("{message}");
-                std::process::exit(1);
-            }
-            if let Err(refusal) = write_output_files(&output_dir, &result) {
-                refusal.verdict().apply();
-            }
-            eprintln!(
-                "compiled: {} files emitted, {} diagnostics",
-                result.files.len(),
-                result.diagnostics.len()
-            );
-            render_diagnostics(&result);
-            if has_blocking_diagnostics(result.diagnostics.as_ref()) {
-                std::process::exit(1);
-            }
-        } else {
-            let resolved = v1_compiler_compile::compile_to_resolved_with_options(
-                Rc::new(sources.into()),
-                pipeline_options.clone(),
-            );
-            let mut total_files = 0usize;
-            let mut total_diagnostics = 0usize;
-            for render_target in render_targets {
-                let name = v1_compiler::cli_run::render_target_name(&render_target);
-                // Multi-target --source-dir writes each target as a partitioned workspace, so it
-                // requests `WorkspaceFinalFiles` too -- same discarded-body rule as the single-target
-                // branch above (a_producer_renders_an_output_its_consumer_discards).
-                let result = v1_compiler_compile::emit_resolved_for_target_in_output_form(
-                    resolved.clone(),
-                    render_target,
-                    v1_compiler::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
-                );
-                if let Some(message) = v1_compiler_compile::stage0_self_compile_refusal_message(
-                    format!("{compile_subject} [{name}]"),
-                    result.clone(),
-                ) {
-                    eprintln!("{message}");
-                    std::process::exit(1);
-                }
-                let target_output_dir = format!("{}/{}", output_dir, name);
-                if let Err(refusal) = write_output_files(&target_output_dir, &result) {
-                    refusal.verdict().apply();
-                }
-                eprintln!(
-                    "compiled[{}]: {} files emitted, {} diagnostics",
-                    name,
-                    result.files.len(),
-                    result.diagnostics.len()
-                );
-                render_diagnostics(&result);
-                total_files += result.files.len();
-                total_diagnostics += result.diagnostics.len();
-                if has_blocking_diagnostics(result.diagnostics.as_ref()) {
-                    std::process::exit(1);
-                }
-            }
-            eprintln!(
-                "compiled: {} files emitted, {} diagnostics",
-                total_files, total_diagnostics
-            );
-        }
-        std::process::exit(0)
+        // THE `--source-dir` FLAT SCAN, ITS compile_subject AND THE PIPELINE IT DROVE ARE
+        // DELETED, NOT DISABLED. The flag's grammar row is deleted from
+        // `gunbc.cli_dispatch_surface` in the same change, so clap refuses `--source-dir` as
+        // an unknown option before this host is reached: there is no longer a subjectless
+        // invocation that could compile a directory with no root, index or dependency pool.
+        // Reaching here means neither `--entry` nor `--source-root` was given, and the
+        // transaction above is the only compilation this handler knows.
+        eprintln!("error: provide --source-root");
+        std::process::exit(1);
     }
 
     fn stage0_verb(
@@ -645,14 +494,12 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         source_roots: Vec<String>,
         wet: bool,
     ) -> ! {
-        stage0_command::finish(stage0_command::stage0(
-            self.dry_run,
-            stage0_command::Stage0Request {
-                operation_and_paths,
-                source_roots,
-                wet,
-            },
-        ))
+        gunbc_cli_dispatch_host_generated::stage0_verb_host_body(
+            self,
+            operation_and_paths,
+            source_roots,
+            wet,
+        )
     }
 
     // `gunbc compiler-identity` (remote-compile-reuses-the-compiler-build L2a). Prints the whole-source-
@@ -1021,14 +868,6 @@ fn blocking_diagnostic_count(
         .iter()
         .filter(|d| matches!(classify_diagnostic(d), DiagnosticSeverity::Blocking))
         .count()
-}
-
-fn has_blocking_diagnostics(
-    diagnostics: &im::Vector<Rc<v1_compiler::v1_std_core::ErrorNode>>,
-) -> bool {
-    diagnostics
-        .iter()
-        .any(|d| matches!(classify_diagnostic(d), DiagnosticSeverity::Blocking))
 }
 
 fn render_diagnostics(result: &PipelineResult) {

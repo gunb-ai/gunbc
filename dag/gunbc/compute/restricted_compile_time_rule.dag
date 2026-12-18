@@ -9,8 +9,10 @@ import product.host_identity { HostIdentity }
 import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_intended_hosts, remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile_intended }
 import gunbc.fabric.fabric_executor_class { executor_host_architecture, HostArchitecture, HostArchitectureKnown, HostArchitectureUnclassified }
 import extdeps.toolchain.types { Architecture, Aarch64, X86_64, architecture_diagnostic_name }
-import gunbc.fleet.fleet_fan_tier_policy { host_selected_clock_cap, cooling_subject_for }
-import gunbc.fleet.fleet_cpu_heat_rejection { ProcessorKnown, ProcessorUnread }
+import gunbc.fleet.fleet_fan_tier_policy { cooling_subject_for }
+import gunbc.fleet.fleet_cpu_heat_rejection { ProcessorKnown, ProcessorUnread, host_clock_ceiling }
+import extdeps.cpu.types { CpuModelCatalogRow }
+import extdeps.external_authority { CitedToAuthority, TranscribedUncited, ObservedByReceipt }
 import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum, restricted_compile_slow_commands }
 import std.decl_ref { DeclarationRef }
 import std.list { first_where }
@@ -98,17 +100,25 @@ fn restricted_compile_host_admitted_measuring(host: HostIdentity) -> Bool {
 }
 
 fn restricted_compile_host_clock(host: HostIdentity) -> Hertz? {
-  match host_selected_clock_cap(host: host) {
-    Present { value: cap } => Present { value: cap }
+  match host_clock_ceiling(host: host) {
+    Present { value: ceiling } => Present { value: ceiling }
     Absent =>
       match cooling_subject_for(host: host) {
         Absent => Absent
         Present { value: s } =>
           match s.processor {
-            ProcessorKnown { cpu } => Present { value: cpu.nominal_sustained_per_thread_hz }
+            ProcessorKnown { cpu } => restricted_compile_rated_base_clock(cpu: cpu)
             ProcessorUnread { read_obligation: _ } => Absent
           }
       }
+  }
+}
+
+fn restricted_compile_rated_base_clock(cpu: CpuModelCatalogRow) -> Hertz? {
+  match cpu.nominal_clock_standing {
+    CitedToAuthority { authority: _ } => Present { value: cpu.nominal_sustained_per_thread_hz }
+    ObservedByReceipt { observed: _ } => Present { value: cpu.nominal_sustained_per_thread_hz }
+    TranscribedUncited { read_obligation: _ } => Absent
   }
 }
 
@@ -342,7 +352,7 @@ fn restricted_compile_seconds_refusal(name: String, derived: RestrictedCompileSe
     RestrictedCompileSecondsDerived { seconds: _, clock: _ } => Absent
     RestrictedCompileSecondsUnclocked { clock } =>
       match clock {
-        RestrictedCompileHostUnclocked { host } => Present { value: join([name, ": intended host ", host as String, " has no clock (no selected cap and no known processor)"], "") }
+        RestrictedCompileHostUnclocked { host } => Present { value: join([name, ": intended host ", host as String, " has no clock: no ceiling is read in gunbc.fleet.cpu_freq_cap_boot_state, and no rated base clock is cited for its processor"], "") }
         _ => Present { value: concat(name, ": no intended host to take a clock from") }
       }
     RestrictedCompileSecondsAboveLeaseMaximum { seconds, maximum } =>

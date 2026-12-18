@@ -1,15 +1,17 @@
 module gunbc.planning.piece.roadmap_return_to_principal_records_acceptance
 
-import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.roadmap_operator_attested_acceptance { roadmap_operator_attested_acceptance }
+
+data roadmap_return_to_acceptance_witness_module: NewModule = new_module(path: "test.claim.roadmap.roadmap_return_to_acceptance_witness")
 
 data roadmap_return_to_principal_records_acceptance: Piece = Piece {
   id: pid(s: "roadmap-return-to-principal-records-acceptance"),
   identity: minted(s: "rn_01M7NPVR91VNF088PHY2G7X5PK"),
   owner: PlanningOwner,
   name: "A claim's return_to principal can record acceptance of that claim's node",
-  produces: [creates(module_path: "test.claim.roadmap.roadmap_return_to_acceptance_witness")],
+  produces: [creates(module_path: roadmap_return_to_acceptance_witness_module)],
   delivers: [],
   needs: [roadmap_operator_attested_acceptance.id],
-  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_return_to_acceptance_witness")],
+  checks: [owed_tests(module_path: roadmap_return_to_acceptance_witness_module)],
 }
