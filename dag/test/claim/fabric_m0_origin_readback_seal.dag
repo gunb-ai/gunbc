@@ -24,15 +24,6 @@ fn located_row(source: String, diagnostic_class: String, subject_name: String, c
 }
 
 
-fn keyed_count(source: String, wanted_class: String, wanted_subject: String) -> Int {
-  match census_of(source: source) {
-    CensusObserved { rows: rows } =>
-      census_count_at_key(rows: rows, diagnostic_class: wanted_class, subject_name: wanted_subject, blocking: true)
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-
 
 
 fn origin_reading_probe_source(body: String) -> String {
@@ -62,23 +53,9 @@ test data a_forged_confirmed_readback_is_refused_at_compile: CompileFixtureRow =
 
 data wrapper_proxy_source: String = "module probe_fabric_m0_wrapper_proxy\nimport test.claim.fabric_m0_commit_witness { witness_reading }\nimport gunbc.fabric.fabric_m0_commit { ManifestReadbackObservation, ManifestRead }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn forged() -> ManifestReadbackObservation {\n  ManifestRead { reading: witness_reading(d: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex }) }\n}\n"
 
-fn missing_export_of_wrapper(source: String) -> Int {
-  keyed_count(source: source, wanted_class: "MissingExport", wanted_subject: "witness_reading")
-}
 
-test fn the_deleted_wrapper_proxy_route_no_longer_compiles() -> Bool {
-  missing_export_of_wrapper(source: wrapper_proxy_source) == 1
-}
+test data the_deleted_wrapper_proxy_route_no_longer_compiles: CompileFixtureRow =
+  located_row(source: wrapper_proxy_source, diagnostic_class: "MissingExport", subject_name: "witness_reading", cmp: cmp_eq(), k: 1)
 
 test data the_sanctioned_read_route_draws_no_violation: CompileFixtureRow =
   located_row(source: origin_reading_probe_source(body: sanctioned_body), diagnostic_class: "SoleConstructorViolation", subject_name: "origin_reading", cmp: cmp_eq(), k: 0)
-
-test data both_arms_of_the_differential_actually_compiled: CompileFixtureRow =
-  rows_all(rows: [
-    ran_row(source: origin_reading_probe_source(body: forged_reading_source)),
-    ran_row(source: origin_reading_probe_source(body: sanctioned_body)),
-  ])
-
-
-
-

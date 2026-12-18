@@ -30,10 +30,6 @@ data broken_outside_source: String = "module probe_fan_legal\nimport std.types {
 
 data legal_outside_source: String = "module probe_fan_legal\nimport std.types { Int }\nimport gunbc.fleet.fleet_fan_converge { FleetFanReadReceipt }\nfn takes(r: FleetFanReadReceipt) -> Int { r.attempt }\n"
 
-fn fan_census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
 test fn a_census_that_cannot_run_is_unobserved_not_clean() -> Bool {
   match clean_verdict(source: moduleless_source, expect_clean: false) {
     CensusUnobserved { cause: _ } => true
@@ -42,3 +38,6 @@ test fn a_census_that_cannot_run_is_unobserved_not_clean() -> Bool {
   }
 }
 
+fn blocked_with(source: String, class: String) -> ProcessExit {
+  census_exit(census_verdict(census: blocking_class_census(source: source, wanted_class: class), holds: fn(n) { n >= 1 }))
+}
