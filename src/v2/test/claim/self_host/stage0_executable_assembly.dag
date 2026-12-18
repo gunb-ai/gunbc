@@ -162,7 +162,8 @@ test fn w_every_declared_module_lands_in_exactly_one_arm() -> Bool {
     roster: probe_retention_roster
   )
   let owners = census.owners
-  (length(xs: census.refusals) == 0)
+  let no_refusals = length(xs: census.refusals) == 0
+  no_refusals
     && any(xs: owners, predicate: fn(o) { probe_owner_is_partitioned(owner: o, module_basename: "probe_rt", package_name: "probe-foundation") })
     && any(xs: owners, predicate: fn(o) { probe_owner_is_partitioned(owner: o, module_basename: "probe_types", package_name: "probe-core") })
     && any(xs: owners, predicate: fn(o) { probe_owner_is_host_shell_emitted(owner: o, module_basename: "probe_unpartitioned") })
@@ -536,7 +537,8 @@ fn probe_basename_occurrences(module_basename: String, xs: List<String>) -> Int 
 test fn w_live_wet_registrations_own_their_declared_modules() -> Bool {
   let rows = stage0_live_wet_lib_module_registrations()
   let declared = stage0_lib_declared_module_basenames()
-  (length(xs: rows) > 0)
+  let population_is_live = length(xs: rows) > 0
+  population_is_live
     && fold(
          rows,
          init: true,
