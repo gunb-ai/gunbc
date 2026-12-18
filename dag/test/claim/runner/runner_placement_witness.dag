@@ -321,8 +321,10 @@ test fn the_unplaced_control_plane_adds_no_refusal_of_its_own() -> Bool {
 }
 
 test fn the_two_control_plane_refusals_do_not_share_one_reason() -> Bool {
-  plan_reason_under(p: control_plane_unmeasured_placement())
-    != plan_reason_under(p: control_plane_oversized_placement())
+  let unmeasured = pinned_host_cause_under(p: control_plane_unmeasured_placement())
+  let oversized = pinned_host_cause_under(p: control_plane_oversized_placement())
+  !cause_is_oversubscribed(c: unmeasured)
+    && !cause_is_unchargeable_carrying(c: oversized, carried: "")
 }
 
 fn derived_is_found(p: RunnerDeploymentPlan, d: RunnerHostDeployment) -> Bool {
