@@ -757,7 +757,7 @@ impl DemandAcquisition {
     }
 
     pub(crate) fn read(&self, name: &str) -> LayoutReadAnswer {
-        let cached = self.reads.borrow().get(name).cloned();
+        let cached = Default::default();
         if let Some((answer, facts)) = cached {
             read_set_replay(&facts);
             return answer;
