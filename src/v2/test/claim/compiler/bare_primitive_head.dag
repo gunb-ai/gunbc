@@ -1,14 +1,5 @@
 module v2.test.claim.compiler.bare_primitive_head
 
-// Witness for the bare-primitive-head parity repair in v2.compiler.resolve
-// (resolve_primitive_authority_path_optional, consulted from resolve_atom_unscoped_unbound).
-// A bare call head naming a DECLARED primitive is admitted by its declared contract, with no import and
-// no v2 name list. The four rows below fix the ground the arm must hold; the real-path red and green are
-// the step-1 control module //v2/test/claim/parse/expression_bodied_fn_decl_parse:all, quoted in the PR
-// body: at main it refuses 8/8 at PREPARE with resolve_reason_unbound_symbol at
-// dag/std/primitive_projection.dag bytes 348..354 "concat", the chain terminating at
-// resolve_reason_declarer_refused @ <node occurrence #1559 "normalize">.
-
 import v2.compiler.resolve { ResolvedTree }
 import v2.compiler.infer { infer }
 import v2.test.claim.body_let_annotation { bla_assemble_with_peers, bla_q_artifact, bla_r_artifact, bla_source }
@@ -26,18 +17,15 @@ fn bph_primitives_peer(rows: String) -> DagSourceReadWitness {
   bla_source(src: rows, artifact: bla_q_artifact, cu: ^body_let_annotation_q_cu)
 }
 
-// A declared string primitive: the row's declared type is std.primitives.PrimitiveContract and its authored
-// name: literal is the head the subject calls bare. This is the shape of dag/std/primitives.dag:100.
 data bph_concat_row: String = "module std.primitives\n\ntype PrimitiveContract {\n  name: String\n}\n\ndata concat_contract: PrimitiveContract = {\n  name: \"concat\"\n}\n"
 
-// Same path, disagreeing spelling: the arm must not admit on the path alone.
 data bph_concat_row_disagreeing: String = "module std.primitives\n\ntype PrimitiveContract {\n  name: String\n}\n\ndata concat_contract: PrimitiveContract = {\n  name: \"join\"\n}\n"
 
-// Same path, wrong declared type: not a contract row at all, so the authority is absent.
 data bph_concat_row_wrong_type: String = "module std.primitives\n\ntype Label {\n  name: String\n}\n\ndata concat_contract: Label = {\n  name: \"concat\"\n}\n"
 
-// A module that declares and imports nothing named concat: it imports only std.types for String.
-data bph_subject: String = "module p\n\nimport std.types { String }\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
+data bph_subject_no_import: String = "module p\n\nimport std.types { String }\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
+
+data bph_subject_local_concat: String = "module p\n\nimport std.types { String }\n\nfn concat(a: String) -> String {\n  a\n}\n\nfn join(a: String, b: String) -> String {\n  concat(a)\n}\n"
 
 fn bph_reason(o: Outcome<ResolvedTree>) -> Symbol {
   match o {
@@ -50,17 +38,14 @@ fn bph_reason(o: Outcome<ResolvedTree>) -> Symbol {
   }
 }
 
-fn bph_assemble(peer_rows: String) -> Symbol {
-  bph_reason(o: bla_assemble_with_peers(p_src: bph_subject, peers: [bph_primitives_peer(rows: peer_rows)]))
+fn bph_assemble(peer_rows: String, subject: String) -> Symbol {
+  bph_reason(o: bla_assemble_with_peers(p_src: subject, peers: [bph_primitives_peer(rows: peer_rows)]))
 }
 
-// The repair's contract: the head is no longer refused as unbound. What the route decides afterwards is the
-// next boundary's business and is quoted verbatim in the PR body rather than asserted here.
 test fn bare_primitive_head_is_admitted_without_importing_its_module() -> Bool {
-  bph_assemble(peer_rows: bph_concat_row) != ^resolve_reason_unbound_symbol
+  bph_assemble(peer_rows: bph_concat_row, subject: bph_subject_no_import) != ^resolve_reason_unbound_symbol
 }
 
-// The arm stays narrow: a head with no declared contract at its authority path is still unbound.
 test fn bare_head_naming_no_declared_authority_stays_unbound() -> Bool {
   bph_reason(o: bla_assemble_with_peers(
     p_src: "module p\n\nimport std.types { String }\n\nfn join(a: String, b: String) -> String {\n  nonesuch_primitive_head(a, b)\n}\n",
@@ -68,14 +53,15 @@ test fn bare_head_naming_no_declared_authority_stays_unbound() -> Bool {
   )) == ^resolve_reason_unbound_symbol
 }
 
-// Spelling is read from the declared row, not from the path alone: a row whose name: field disagrees does not
-// admit the head, whether the route refuses it as the disagreement or as unbound.
 test fn contract_row_with_disagreeing_spelling_does_not_admit() -> Bool {
-  let reason = bph_assemble(peer_rows: bph_concat_row_disagreeing)
+  let reason = bph_assemble(peer_rows: bph_concat_row_disagreeing, subject: bph_subject_no_import)
   reason == ^resolve_reason_primitive_row_name_disagrees || reason == ^resolve_reason_unbound_symbol
 }
 
-// A row at the contract path whose declared type is not std.primitives.PrimitiveContract is no authority.
 test fn contract_path_with_wrong_declared_type_does_not_admit() -> Bool {
-  bph_assemble(peer_rows: bph_concat_row_wrong_type) == ^resolve_reason_unbound_symbol
+  bph_assemble(peer_rows: bph_concat_row_wrong_type, subject: bph_subject_no_import) == ^resolve_reason_unbound_symbol
+}
+
+test fn local_declaration_named_like_the_primitive_beats_the_primitive() -> Bool {
+  bph_assemble(peer_rows: bph_concat_row, subject: bph_subject_local_concat) == ^accepted
 }
