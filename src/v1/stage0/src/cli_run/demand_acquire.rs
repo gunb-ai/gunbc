@@ -3112,8 +3112,8 @@ mod tests {
             source.content, content,
             "the read through the link did not return the referent's bytes"
         );
-        let link_key = super::module_index_path_key(&link);
-        let referent_key = super::module_index_path_key(&referent);
+        let link_key = crate::cli_run::module_index_path_key(&link);
+        let referent_key = crate::cli_run::module_index_path_key(&referent);
         assert!(
             facts
                 .facts
@@ -3168,7 +3168,7 @@ mod tests {
         ordinary
             .expect("the governed layout read of the ordinary module")
             .expect("the ordinary module stands at its layout path");
-        let plain_key = super::module_index_path_key(&plain);
+        let plain_key = crate::cli_run::module_index_path_key(&plain);
         assert_eq!(
             ordinary_facts.disk_observed(&plain_key),
             0,
