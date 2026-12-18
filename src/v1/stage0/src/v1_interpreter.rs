@@ -15357,6 +15357,75 @@ mod key_retention_call_entry_tests {
     }
 
     #[test]
+    #[test]
+    fn ztemp_dump_r12i() {
+        let mut root = std::env::current_dir().expect("cwd");
+        loop {
+            if root.join("dag/std/algebra.dag").exists() { break; }
+            root = root.parent().expect("ancestor").to_path_buf();
+        }
+        let roots = crate::cli_run::default_source_roots();
+        let (graph, indices) = crate::cli_run::resolve_required_lane_graph(
+            &roots,
+            root.join("dag/std/algebra.dag").to_str().expect("utf8"),
+        )
+        .expect("algebra resolves");
+        let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
+        fn show_node_inferred(n: &Rc<Node>, depth: usize) {
+            let pad = "  ".repeat(depth);
+            let inf = match n.inferred.as_deref() {
+                Some(crate::v1_std_core::InferredNode::Resolved { node: t, .. }) => {
+                    format!("Resolved[{};children={}]", t.name, t.children.len())
+                }
+                Some(_) => "Other".to_string(),
+                None => "None".to_string(),
+            };
+            println!("{pad}node name={} children={} inferred={}", n.name, n.children.len(), inf);
+            if let Some(crate::v1_std_core::InferredNode::Resolved { node: t, .. }) = n.inferred.as_deref() {
+                let pad2 = "  ".repeat(depth + 1);
+                println!("{pad2}ty name={} children={} decl={:?}", t.name, t.children.len(),
+                    t.declaration.as_ref().map(|d| crate::std_decl_ref::declaration_ref_display_key(d.clone())));
+                if depth < 3 {
+                    for c in t.children.iter() {
+                        show_node_inferred(c, depth + 2);
+                    }
+                }
+            }
+            if depth < 4 {
+                for c in n.children.iter() {
+                    show_node_inferred(c, depth + 1);
+                }
+            }
+        }
+        for name in ["std::algebra::map_from_entries", "std::algebra::map_entry_insert", "std::algebra::map_insert"] {
+            println!("==== D6 {name} ====");
+            let f = match ctx.lookup_fn(name) {
+                Some(f) => f.clone(),
+                None => { println!("lookup missing"); continue; }
+            };
+            let g = crate::v1_std_core::item_generic_param_names(f.clone(), ctx.si());
+            println!("generics={:?}", g);
+            let body = match f.body.clone() {
+                Some(b) => b,
+                None => { println!("no body"); continue; }
+            };
+            let kg = crate::v1_compiler_infer::map_key_retention_write_key_generics(
+                body.clone(), Rc::new(g.iter().cloned().collect::<Vec<String>>()), ctx.si());
+            println!("key_generics={:?}", kg);
+            println!("demand={:?}", super::key_retention_demand_for_call(&ctx, &f));
+            for prm in f.params.iter() {
+                let pty = crate::v1_std_core::param_node_type_expr(prm.clone());
+                let tn = crate::v1_compiler_infer::map_key_retention_type_binder_names(pty.clone(), kRc::new(g.iter().cloned().collect::<Vec<String>>()));
+                let chain = crate::v1_compiler_infer::map_key_retention_keyed_chain_binder(
+                    pty.clone(), Rc::new(g.iter().cloned().collect::<Vec<String>>()), ctx.si(), 2);
+                println!("  param {} type.name={} tbn={:?} chain={:?}",
+                    crate::v1_std_core::authored_name_at(ctx.si(), prm.clone()), pty.name, tn, chain);
+            }
+            println!("  body:");
+            show_node_inferred(&body, 2);
+        }
+    }
+
     fn entry_record_only_carries_the_key_demand() {
         let (value, _peak) = kgr_run("kgr_entry_only_put_arises_and_answers");
         assert!(
