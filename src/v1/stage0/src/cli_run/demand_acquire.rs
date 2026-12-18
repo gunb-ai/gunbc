@@ -169,7 +169,7 @@ pub(crate) fn read_set_record(kind: &str, path: &str) {
 /// Record a source file and the links it was reached through, with the digest of the bytes that
 /// were consumed bound to the file the chain ends at.
 pub(crate) fn read_set_record_consumed(path: &str, content: &str) {
-    read_set_record_chain("file", path, Some(content));
+    read_set_record_link(path);
 }
 
 /// Record a followed link, the one file fact a route may record without the bytes behind it. Ordinary
