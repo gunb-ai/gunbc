@@ -4315,7 +4315,6 @@ const WITNESS_LAYER_ROOTS_DATA_NAME: &str = "witness_layer_roots";
 /// (`non_executing_witness_module_prefixes_restoration`). An unreadable or empty roster exempts nothing.
 const NON_EXECUTING_WITNESS_MODULE_PREFIXES_DATA_NAME: &str =
     "non_executing_witness_module_prefixes";
-const WITNESS_DISCOVERY_SCAN_DIRS_DATA_NAME: &str = "witness_discovery_scan_dirs";
 const WITNESS_EXCLUSION_FRONTIER_DATA_NAME: &str = "witness_exclusion_frontier";
 /// The v2 entry roster the emission phase compiles — one `.dag` row, so re-deciding
 /// which entry the gate compiles is an authoring change, never a Rust edit.
@@ -4443,12 +4442,6 @@ pub(crate) fn string_list_data_from_ci_layer_roots_source(
     string_list_data_from_module_source(CI_LAYER_ROOTS_AUTHORITY_REL, content, data_name, false)
 }
 
-/// Project the `witness_discovery_scan_dirs` `List<String>` literal out of the ci_layer_roots
-/// authority.
-pub(crate) fn witness_discovery_scan_dirs_from_source(content: &str) -> Vec<String> {
-    string_list_data_from_ci_layer_roots_source(content, WITNESS_DISCOVERY_SCAN_DIRS_DATA_NAME)
-}
-
 /// Project the `non_executing_witness_module_prefixes` `List<String>` literal out of the ci_layer_roots
 /// authority.
 pub(crate) fn non_executing_witness_module_prefixes_from_source(content: &str) -> Vec<String> {
@@ -4474,14 +4467,6 @@ pub fn non_executing_witness_module_prefixes() -> Vec<String> {
 pub(crate) struct WitnessExclusionRowRaw {
     pub pattern: String,
     pub classification: String,
-}
-
-/// Witness discovery scan dirs, read live from `gunbc.ci.ci_layer_roots.witness_discovery_scan_dirs`.
-pub(crate) fn witness_discovery_scan_dirs() -> Vec<String> {
-    static SCAN_DIRS: OnceLock<Vec<String>> = OnceLock::new();
-    SCAN_DIRS
-        .get_or_init(|| witness_discovery_scan_dirs_from_source(ci_layer_roots_authority_content()))
-        .clone()
 }
 
 pub(crate) fn default_source_roots() -> Vec<String> {
@@ -22800,17 +22785,6 @@ mod module_path_index_tests {
         assert!(
             refused,
             "an exclusion row claiming DiscoverySelection must refuse loudly (fail-closed)"
-        );
-    }
-
-    #[test]
-    fn reader_follows_synthetic_authority_scan_dirs() {
-        let synthetic = "module gunbc.ci.ci_layer_roots\n\n\
-             data witness_discovery_scan_dirs: List<String> = [\"scan/a\", \"scan/b\"]\n";
-        assert_eq!(
-            witness_discovery_scan_dirs_from_source(synthetic),
-            vec!["scan/a".to_string(), "scan/b".to_string()],
-            "the scan-dir reader must FOLLOW the authority, not a hardcoded copy"
         );
     }
 
