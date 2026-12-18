@@ -1027,10 +1027,15 @@ mod tests {
     // lexical chain never sees it, and only a physical walk moves the axis.
     #[test]
     fn the_config_discovery_follows_the_physical_build_directory() {
+        // The config must sit on an ancestor the LEXICAL path never names: `base/alias` resolves
+        // through the symlink, so a config under the link target is still reachable lexically.
+        // Only a config ABOVE the physical target (in `x`, the target's real parent) separates
+        // the physical walk from a lexical walk of `base/alias/runner`.
         let base = scratch("p1-physical");
-        let phys = base.join("phys/runner");
+        let x = scratch("p1-physical-x");
+        let phys = x.join("physroot/runner");
         std::fs::create_dir_all(&phys).unwrap();
-        std::os::unix::fs::symlink(base.join("phys"), base.join("alias")).unwrap();
+        std::os::unix::fs::symlink(x.join("physroot"), base.join("alias")).unwrap();
         let build = base.join("alias/runner");
         let workspace = write_subject_tree(
             "p1-physical-subject",
@@ -1044,9 +1049,9 @@ mod tests {
                 .map(|(_, v)| v.clone())
                 .expect("build_configuration axis")
         };
-        std::fs::create_dir_all(base.join("phys/.cargo")).unwrap();
+        std::fs::create_dir_all(x.join(".cargo")).unwrap();
         std::fs::write(
-            base.join("phys/.cargo/config.toml"),
+            x.join(".cargo/config.toml"),
             "[profile.release]\nopt-level = 3\n",
         )
         .unwrap();
@@ -1057,6 +1062,7 @@ mod tests {
             "a config on the PHYSICAL ancestors of the build directory must move the axis"
         );
         let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&x);
     }
 
     // ROUND-2 CONTROL (review P1-2): the cargo identity must be observed where the build runs.
