@@ -2,17 +2,18 @@ module test.claim.compute.restricted_compile_claims_witness
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
-import gunbc.compute.work_request { WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, UnitMemoryGrantExceeded, UnitEndedWithoutResult, work_refusal_detail, work_outcome_ending }
+import gunbc.compute.work_request { WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, UnitMemoryGrantExceeded, UnitTimeGrantExceeded, UnitEndedWithoutResult, work_refusal_detail, work_refusal_kind_word, work_outcome_ending }
+import gunbc.compute.restricted_compile_units { restricted_compile_claim_recorded_line }
 import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximums, restricted_compile_claim_trace_line }
-import std.algebra { string_contains }
+import std.algebra { string_contains, skip }
 import gunbc.compute.remote_build { RemoteClaimModule, remote_build_claim_module_operation }
 import gunbc.compute.remote_build_wire { remote_build_restricted_words_refusal }
 import gunbc.target_invocation { ClaimRouteEvalStepStanding, ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged }
 import gunbc.compute.restricted_compile_serve {
   RestrictedClaimRunMember, RestrictedClaimModuleDecided, RestrictedClaimRunOutcomes, RestrictedClaimRunNoResult, RestrictedClaimRunDecided, RestrictedClaimRunEndedWithoutAnswer,
-  RestrictedClaimRunCutShort, RestrictedClaimRunCutShortUnread, restricted_claim_members_claims_text,
+  RestrictedClaimRunCutShort, RestrictedClaimRunCutShortUnread, RestrictedClaimRunRunnerEnded, restricted_compile_runner_ended, restricted_claim_members_claims_text,
   restricted_claim_run_outcomes, restricted_claim_outcome_is_stored, restricted_claim_attempt_identity,
-  RestrictedUnitEndingRead, RestrictedUnitEndingUnread, restricted_unit_ending_of_markers, restricted_unit_ending_refusal,
+  RestrictedUnitEndingRead, RestrictedUnitEndingUnread, restricted_unit_ending_of_markers, restricted_unit_ending_refusal, RestrictedUnitTimeGrant,
 }
 
 fn w_member(entry: String, functions: List<String>, labels: List<String>, identity: String) -> RestrictedClaimRunMember {
@@ -41,6 +42,20 @@ data w_ag_unjudged: String = "//test/claim/a_witness:g HELD outcome=Pass eval_st
 data w_ag_bare: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1"
 data w_bh_unobserved: String = "//test/claim/b_witness:h UNOBSERVED outcome=HostEffectRefused detail=\"NewOwnerOnly\" eval_steps=10 cpu_ms=8"
 
+fn w_recorded(labels: List<String>, status: Int) -> String {
+  join(concat(
+    if status == 0 { [] as List<String> } else { [concat("Command exited with non-zero status ", to_string(value: status))] },
+    [restricted_compile_claim_recorded_line(labels: labels), "\tMaximum resident set size (kbytes): 4200000", concat("\tExit status: ", to_string(value: status))],
+  ), "\n")
+}
+
+fn w_killed_by(labels: List<String>, signal: Int) -> String {
+  join([concat("Command terminated by signal ", to_string(value: signal)), restricted_compile_claim_recorded_line(labels: labels), "\tMaximum resident set size (kbytes): 5300000", "\tExit status: 0"], "\n")
+}
+
+fn w_ra(status: Int) -> String { w_recorded(labels: ["//test/claim/a_witness:f", "//test/claim/a_witness:g"], status: status) }
+fn w_rb(status: Int) -> String { w_recorded(labels: ["//test/claim/b_witness:h"], status: status) }
+
 fn w_body(lines: List<String>) -> String {
   join(concat([w_build_output], lines), "\n")
 }
@@ -61,6 +76,7 @@ fn w_is_no_result(o: RestrictedClaimRunOutcomes?) -> Bool {
       RestrictedClaimRunDecided { modules: _ } => false
       RestrictedClaimRunCutShort { finished: _, killed: _, not_run: _ } => false
       RestrictedClaimRunCutShortUnread { ending: _, reason: _ } => true
+      RestrictedClaimRunRunnerEnded { runner: _ } => true
     }
   }
 }
@@ -69,6 +85,7 @@ fn w_outcome_word(o: WorkOutcome) -> String {
   match o {
     WorkSucceeded { identity: _, outputs: _, log_path: _ } => if restricted_claim_outcome_is_stored(o: o) { "stored" } else { "succeeded-not-stored" }
     WorkFailed { identity: _, exit_code, log_path: _ } => concat("failed:", to_string(value: exit_code))
+    WorkRefusedByInfrastructure { identity: _, cause } => concat("refused:", work_refusal_kind_word(r: cause))
     _ => "other"
   }
 }
@@ -87,6 +104,7 @@ fn w_decided_words(o: RestrictedClaimRunOutcomes?) -> String {
       RestrictedClaimRunCutShort { finished, killed, not_run } =>
         join(["finished [", w_modules_words(modules: finished), "] killed ", killed.entry, " not-run [", join(map(not_run, m => m.entry), "; "), "]"], "")
       RestrictedClaimRunCutShortUnread { ending: _, reason } => concat("cut-short-unread: ", reason)
+      RestrictedClaimRunRunnerEnded { runner: _ } => "runner-ended"
     }
   }
 }
@@ -113,43 +131,44 @@ fn w_standing_words(o: RestrictedClaimRunOutcomes?) -> String {
 }
 
 test fn every_claim_held_under_success_stores_each_module() -> Bool {
-  w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
+  w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_held, w_rb(status: 0)], service_result: "success", exit_code: "exited", exit_status: "0"))
     == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag stored 1"
 }
 
 test fn a_claim_that_did_not_hold_fails_its_module_and_is_not_stored() -> Bool {
-  w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_bh_held], service_result: "exit-code", exit_code: "exited", exit_status: "123"))
+  w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_ra(status: 1), w_bh_held, w_rb(status: 0)], service_result: "exit-code", exit_code: "exited", exit_status: "123"))
     == "dag/test/claim/a_witness.dag failed:1 2; dag/test/claim/b_witness.dag stored 1"
-    && w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_unobserved], service_result: "exit-code", exit_code: "exited", exit_status: "123"))
+    && w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_unobserved, w_rb(status: 2)], service_result: "exit-code", exit_code: "exited", exit_status: "123"))
       == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag failed:2 1"
 }
 
 test fn a_held_claim_whose_standing_blocks_fails_its_module_unstored() -> Bool {
-  let decided = w_outcomes(lines: [w_af_held, w_ag_blocked, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0")
+  let decided = w_outcomes(lines: [w_af_held, w_ag_blocked, w_ra(status: 0), w_bh_held, w_rb(status: 0)], service_result: "success", exit_code: "exited", exit_status: "0")
   w_decided_words(o: decided) == "dag/test/claim/a_witness.dag failed:1 2; dag/test/claim/b_witness.dag stored 1"
     && w_standing_words(o: decided) == "admits blocks; admits"
 }
 
 test fn a_held_claim_that_was_not_judged_is_not_stored() -> Bool {
-  let bare = w_outcomes(lines: [w_af_held, w_ag_bare, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0")
+  let bare = w_outcomes(lines: [w_af_held, w_ag_bare, w_ra(status: 0), w_bh_held, w_rb(status: 0)], service_result: "success", exit_code: "exited", exit_status: "0")
   w_decided_words(o: bare) == "dag/test/claim/a_witness.dag failed:2 2; dag/test/claim/b_witness.dag stored 1"
     && w_standing_words(o: bare) == "admits unjudged; admits"
-    && w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_unjudged, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
+    && w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_unjudged, w_ra(status: 0), w_bh_held, w_rb(status: 0)], service_result: "success", exit_code: "exited", exit_status: "0"))
       == "dag/test/claim/a_witness.dag failed:2 2; dag/test/claim/b_witness.dag stored 1"
 }
 
 test fn a_claim_that_did_not_hold_carries_no_standing() -> Bool {
-  w_standing_words(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_bh_held], service_result: "exit-code", exit_code: "exited", exit_status: "123")) == "admits none; admits"
+  w_standing_words(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_ra(status: 1), w_bh_held, w_rb(status: 0)], service_result: "exit-code", exit_code: "exited", exit_status: "123")) == "admits none; admits"
 }
 
 test fn a_label_answered_twice_or_not_at_all_is_no_result() -> Bool {
-  w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
-    && w_is_no_result(o: w_outcomes(lines: [w_af_held, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
-    && w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held, "//test/claim/c_witness:k HELD outcome=Pass eval_steps=1 cpu_ms=1"], service_result: "success", exit_code: "exited", exit_status: "0"))
+  w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_held, w_bh_held, w_rb(status: 0)], service_result: "success", exit_code: "exited", exit_status: "0"))
+    && w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ra(status: 0), w_bh_held, w_rb(status: 0)], service_result: "success", exit_code: "exited", exit_status: "0"))
+    && w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_held, w_rb(status: 0), "//test/claim/c_witness:k HELD outcome=Pass eval_steps=1 cpu_ms=1"], service_result: "success", exit_code: "exited", exit_status: "0"))
+    && !w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_held, w_rb(status: 0)], service_result: "success", exit_code: "exited", exit_status: "0"))
 }
 
 test fn a_killed_claim_run_is_no_result() -> Bool {
-  let lines = [w_af_held, w_ag_held, w_bh_held]
+  let lines = [w_af_held, w_ag_held, w_ra(status: 0), w_bh_held, w_rb(status: 0)]
   w_is_no_result(o: w_outcomes(lines: lines, service_result: "signal", exit_code: "killed", exit_status: "KILL"))
     && w_is_no_result(o: w_outcomes(lines: lines, service_result: "oom-kill", exit_code: "killed", exit_status: "KILL"))
     && w_is_no_result(o: w_outcomes(lines: lines, service_result: "timeout", exit_code: "killed", exit_status: "TERM"))
@@ -157,12 +176,17 @@ test fn a_killed_claim_run_is_no_result() -> Bool {
     && !w_is_no_result(o: w_outcomes(lines: lines, service_result: "success", exit_code: "exited", exit_status: "0"))
 }
 
+fn w_time() -> RestrictedUnitTimeGrant {
+  RestrictedUnitTimeGrant { per_command_seconds: 932, elapsed_upper_seconds: Present { value: 1292 } }
+}
+
 fn w_refusal_of(service_result: String, exit_code: String, exit_status: String) -> WorkInfrastructureRefusal? {
-  match w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held], service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
+  match w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_held, w_rb(status: 0)], service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
     Present { value: o } => match o {
+      RestrictedClaimRunRunnerEnded { runner } => Present { value: restricted_compile_runner_ended(runner: runner) }
       RestrictedClaimRunEndedWithoutAnswer { ending } =>
         match w_members() |> first {
-          Present { value: m } => Present { value: restricted_unit_ending_refusal(ending: ending, op: m.op, limits: restricted_compile_limit_maximums()) }
+          Present { value: m } => Present { value: restricted_unit_ending_refusal(ending: ending, op: m.op, limits: restricted_compile_limit_maximums(), time: w_time()) }
           Absent => none
         }
       _ => none
@@ -183,20 +207,46 @@ data w_launch_check_cause: String = "the unit exited 0 and its ending could not 
 
 test fn a_run_killed_at_its_memory_grant_is_answered_as_the_grant_exceeded() -> Bool {
   let oom = w_refusal_of(service_result: "oom-kill", exit_code: "killed", exit_status: "TERM")
-  let timeout = w_cause_of(r: w_refusal_of(service_result: "timeout", exit_code: "killed", exit_status: "TERM"))
   let wrapper = w_cause_of(r: w_refusal_of(service_result: "exit-code", exit_code: "exited", exit_status: "125"))
+  let wrapper_word = match w_refusal_of(service_result: "exit-code", exit_code: "exited", exit_status: "125") { Present { value: c } => work_refusal_kind_word(r: c)  Absent => "none" }
   let refused = match oom { Present { value: c } => WorkRefusedByInfrastructure { identity: "identity-a", cause: c }  Absent => WorkSucceeded { identity: "identity-a", outputs: [], log_path: "" } }
   (match oom { Present { value: c } => match c { UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling } => grant_was_ceiling  _ => false }  Absent => false })
     && w_cause_reports_the_kill(cause: w_cause_of(r: oom))
     && !w_cause_reports_the_kill(cause: w_launch_check_cause)
     && work_outcome_ending(o: refused) == "refused_by_infrastructure" && !restricted_claim_outcome_is_stored(o: refused)
-    && string_contains(s: timeout, pattern: "result timeout") && string_contains(s: timeout, pattern: "signal(TERM)") && !string_contains(s: timeout, pattern: "exited") && !w_cause_reports_the_kill(cause: timeout)
-    && string_contains(s: wrapper, pattern: "exit(125)") && !w_cause_reports_the_kill(cause: wrapper)
+    && wrapper_word == "command-runner-ended" && string_contains(s: wrapper, pattern: "exited 125: a command it ran was killed by a signal") && !w_cause_reports_the_kill(cause: wrapper)
 }
 
 test fn an_ending_that_disagrees_with_the_lines_is_no_result() -> Bool {
-  w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
-    && w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held], service_result: "exit-code", exit_code: "exited", exit_status: "123"))
+  w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_ra(status: 1), w_bh_held, w_rb(status: 0)], service_result: "success", exit_code: "exited", exit_status: "0"))
+    && w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_held, w_rb(status: 0)], service_result: "exit-code", exit_code: "exited", exit_status: "123"))
+    && string_contains(s: w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_ra(status: 0), w_bh_held, w_rb(status: 0)], service_result: "exit-code", exit_code: "exited", exit_status: "123")), pattern: "exited 0 as GNU time recorded it, and its claim lines say it should have exited 1")
+    && string_contains(s: w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held, w_rb(status: 0)], service_result: "exit-code", exit_code: "exited", exit_status: "123")), pattern: "has 0 endings recorded by GNU time, not one")
+}
+
+data w_no_observation_line: String = "gunbc test: //test/claim/b_witness:h refused: dag/test/claim/b_witness.dag:3:1: name 'h_input' not found in scope"
+
+test fn each_module_is_answered_by_its_own_recorded_exit_not_the_runners() -> Bool {
+  let trace_a = restricted_compile_claim_trace_line(labels: ["//test/claim/a_witness:f", "//test/claim/a_witness:g"])
+  let trace_b = restricted_compile_claim_trace_line(labels: ["//test/claim/b_witness:h"])
+  let no_observation = w_outcomes(lines: [trace_a, w_af_held, w_ag_failed, w_ra(status: 1), trace_b, w_no_observation_line, w_rb(status: 2)], service_result: "exit-code", exit_code: "exited", exit_status: "123")
+  let silent = w_outcomes(lines: [trace_a, w_af_held, w_ag_held, w_ra(status: 0), trace_b, w_rb(status: 1)], service_result: "exit-code", exit_code: "exited", exit_status: "123")
+  let killed = w_outcomes(lines: [trace_a, w_af_held, w_ag_held, w_ra(status: 0), trace_b, w_killed_by(labels: ["//test/claim/b_witness:h"], signal: 6)], service_result: "exit-code", exit_code: "exited", exit_status: "123")
+  let cause_b = match no_observation {
+    Present { value: o } => match o {
+      RestrictedClaimRunDecided { modules } => match modules |> skip(n: 1) |> first {
+        Present { value: m } => match m.outcome { WorkRefusedByInfrastructure { identity: _, cause } => work_refusal_detail(r: cause)  _ => "" }
+        Absent => ""
+      }
+      _ => ""
+    }
+    Absent => ""
+  }
+  w_decided_words(o: no_observation) == "dag/test/claim/a_witness.dag failed:1 2; dag/test/claim/b_witness.dag refused:claim-module-made-no-observation 0"
+    && string_contains(s: cause_b, pattern: "gunbc test exited 2 for dag/test/claim/b_witness.dag")
+    && string_contains(s: cause_b, pattern: w_no_observation_line) && !string_contains(s: cause_b, pattern: "Maximum resident set size")
+    && w_decided_words(o: silent) == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag refused:command-ended-without-verdict 0"
+    && w_decided_words(o: killed) == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag refused:command-killed-by-signal 0"
 }
 
 test fn the_attempt_identity_is_the_set_of_member_identities() -> Bool {
@@ -245,7 +295,11 @@ data w_c: String = "dag/test/claim/c_witness.dag"
 data w_ck_held: String = "//test/claim/c_witness:k HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits"
 
 fn w_oom(lines: List<String>) -> RestrictedClaimRunOutcomes? {
-  match restricted_unit_ending_of_markers(service_result: "oom-kill", exit_code: "killed", exit_status: "KILL") {
+  w_stopped(service_result: "oom-kill", exit_status: "KILL", lines: lines)
+}
+
+fn w_stopped(service_result: String, exit_status: String, lines: List<String>) -> RestrictedClaimRunOutcomes? {
+  match restricted_unit_ending_of_markers(service_result: service_result, exit_code: "killed", exit_status: exit_status) {
     RestrictedUnitEndingUnread { reason: _ } => none
     RestrictedUnitEndingRead { ending } => Present { value: restricted_claim_run_outcomes(members: w_three(), body: w_body(lines: lines), ending: ending) }
   }
@@ -258,28 +312,29 @@ test fn the_claims_file_is_one_line_per_module() -> Bool {
 
 test fn a_run_killed_in_its_second_module_keeps_the_first_and_names_the_second() -> Bool {
   let expected = concat(concat("finished [", w_a), " stored 2] killed dag/test/claim/b_witness.dag not-run [dag/test/claim/c_witness.dag]")
-  w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b)])) == expected
-    && w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b), w_bh_held])) == expected
+  w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_ra(status: 0), w_trace(entry: w_b)])) == expected
+    && w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_ra(status: 0), w_trace(entry: w_b), w_bh_held])) == expected
 }
 
 test fn the_killed_module_is_the_last_one_that_started() -> Bool {
-  w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_failed, w_trace(entry: w_b), w_bh_held, w_trace(entry: w_c)]))
+  w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_failed, w_ra(status: 1), w_trace(entry: w_b), w_bh_held, w_rb(status: 0), w_trace(entry: w_c)]))
     == "finished [dag/test/claim/a_witness.dag failed:1 2; dag/test/claim/b_witness.dag stored 1] killed dag/test/claim/c_witness.dag not-run []"
     && w_decided_words(o: w_oom(lines: [w_trace(entry: w_a)]))
       == "finished [] killed dag/test/claim/a_witness.dag not-run [dag/test/claim/b_witness.dag; dag/test/claim/c_witness.dag]"
 }
 
 test fn a_finished_module_with_an_incomplete_answer_makes_the_answer_unread() -> Bool {
-  w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_trace(entry: w_b)]))
-    && w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_ag_held, w_trace(entry: w_b)]))
-    && string_contains(s: w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_trace(entry: w_b)])), pattern: "did not answer each of its labels once")
+  w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ra(status: 0), w_trace(entry: w_b)]))
+    && w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_ag_held, w_ra(status: 0), w_trace(entry: w_b)]))
+    && w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b)]))
+    && string_contains(s: w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ra(status: 0), w_trace(entry: w_b)])), pattern: "a module that ran to its end is not read: a requested label is not answered by exactly one located line")
 }
 
 test fn trace_lines_out_of_order_or_an_answer_from_an_unstarted_module_is_unread() -> Bool {
   w_is_no_result(o: w_oom(lines: [w_trace(entry: w_b), w_bh_held]))
     && w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_a)]))
     && w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b), w_ck_held]))
-    && !w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b)]))
+    && !w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_ra(status: 0), w_trace(entry: w_b)]))
 }
 
 test fn a_kill_before_any_module_or_another_ending_is_not_read_by_module() -> Bool {
@@ -291,4 +346,23 @@ test fn a_kill_before_any_module_or_another_ending_is_not_read_by_module() -> Bo
         _ => false
       }
     }
+}
+
+test fn a_run_stopped_at_its_time_grant_names_the_module_and_the_grant() -> Bool {
+  let timeout = w_refusal_of(service_result: "timeout", exit_code: "killed", exit_status: "TERM")
+  let cause = w_cause_of(r: timeout)
+  let signalled = w_cause_of(r: w_refusal_of(service_result: "signal", exit_code: "killed", exit_status: "TERM"))
+  (match timeout {
+    Present { value: c } => work_refusal_kind_word(r: c) == "time-grant-exceeded" && match c {
+      UnitTimeGrantExceeded { class: _, granted_seconds_per_command, elapsed_upper_seconds } =>
+        granted_seconds_per_command == 932 && match elapsed_upper_seconds { Present { value: e } => e == 1292  Absent => false }
+      _ => false
+    }
+    Absent => false
+  })
+    && string_contains(s: cause, pattern: "stopped at its time grant") && !w_cause_reports_the_kill(cause: cause)
+    && string_contains(s: signalled, pattern: "result signal") && string_contains(s: signalled, pattern: "signal(TERM)") && !string_contains(s: signalled, pattern: "time grant")
+    && w_decided_words(o: w_stopped(service_result: "timeout", exit_status: "TERM", lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_ra(status: 0), w_trace(entry: w_b)]))
+      == concat(concat("finished [", w_a), " stored 2] killed dag/test/claim/b_witness.dag not-run [dag/test/claim/c_witness.dag]")
+    && w_is_no_result(o: w_stopped(service_result: "signal", exit_status: "TERM", lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b)]))
 }
