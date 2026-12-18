@@ -4814,6 +4814,13 @@ fn inhabitance_arm_judgeable_concrete_nominal(n: Node, scope: InferScope) -> Boo
   if type_node_is_callable(n: n) { return false }
   if is_kernel_type(name: name) { return false }
   if qualified_last_segment(name: name) == "Optional" { return false }
+  // Collections are not this arm's business either way. Whether two collection heads are interchangeable
+  // (FreeMonoid and List, say) is a modelled relation owned elsewhere, and an element or keyed collection also
+  // carries its element type in children rather than in a declaration of its own. The pre-existing head helper
+  // nominal_product_head_name below already refuses to name such a head; this arm abstains on the same test
+  // rather than inventing a second, stricter answer for the same shape.
+  if node_is_element_collection(n: n, source_indices: source_indices) { return false }
+  if node_is_keyed_collection(n: n, source_indices: source_indices) { return false }
   if n.connective == Disj { return false }
   if (n.params |> count) > 0 { return false }
   if match n.inferred { Present { value: TypeVariable { id: _ } } => true _ => false } { return false }
