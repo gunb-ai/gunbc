@@ -744,7 +744,11 @@ fn serve_issue_detail_response_over(
         }
         let recents = roadmap_recent_claimed_assignees(envs: all_envelopes)
         let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
-        let observed = belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id })
+        let observed = belt_workflow_attempts_observe_scoped(
+          instance: instance,
+          node_lookup: fn(lookup_node_id) { belt_lookup_node_in_projection(proj: plan, node_id: lookup_node_id) },
+          scope: WorkflowAttemptsOneNode { node_id: node_id },
+        )
         let attempts = match observed {
           WorkflowAttemptsObserved { attempts: a } => a
           WorkflowAttemptsRefused { reason: _ } => []
