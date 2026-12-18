@@ -66,6 +66,7 @@ import v2.std.text { String }
 import v2.test.lens_common.checked_program_fixture {
   ClaimSourceFixture,
   claim_checked_program,
+  claim_resolved,
   claim_source_fixture
 }
 import v2.extdeps.languages.python { python_emitted_add_fn_node }
@@ -687,6 +688,33 @@ test fn grounded_mint_admits_a_generic_alias_over_its_own_binder() -> Bool {
       )
     )
   )
+}
+
+fn cpa_binder_alias_match_source() -> String {
+  "module cpa_match_over_binder_alias_scrutinee\n\ntype Same<T> = T\n\ntype Choice = Left { value: Int } | Right\n\nfn pick(v: Same<Choice>) -> Int {\n  match v {\n    Left { value: n } => n\n    Right => 0\n  }\n}\n"
+}
+
+fn cpa_binder_alias_match_fixture() -> ClaimSourceFixture {
+  cpa_source_of(
+    source: cpa_binder_alias_match_source(),
+    unit: ^cpa_match_over_binder_alias_scrutinee_cu,
+    subject: ^pick
+  )
+}
+
+test fn grounded_mint_resolves_a_match_over_a_binder_alias_scrutinee() -> Bool {
+  cpa_accepted(o: claim_resolved(fixture: cpa_binder_alias_match_fixture()))
+}
+
+test fn grounded_mint_refuses_a_match_over_a_binder_alias_scrutinee() -> Bool {
+  cpa_refused_with(
+    o: claim_checked_program(fixture: cpa_binder_alias_match_fixture()),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_admits_a_match_over_a_binder_alias_scrutinee() -> Bool {
+  cpa_accepted(o: claim_checked_program(fixture: cpa_binder_alias_match_fixture()))
 }
 
 test fn grounded_mint_admits_an_authored_empty_record() -> Bool {
