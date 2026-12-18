@@ -1509,13 +1509,8 @@ fn read_layout_module(
     // twice, and a set-shaped receipt could not see it
     // (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once). A DISTINCT file in
     // another root is untouched by this and still reaches the duplicate rule below.
-    let mut consulted_governed: std::collections::HashSet<String> =
-        std::collections::HashSet::new();
     for root in source_roots {
         let held = if source_root_is_governed_layout(root) {
-            if !consulted_governed.insert(governed_root_key(root)) {
-                continue;
-            }
             read_governed_layout_module(std::slice::from_ref(root), name)?
         } else {
             custom
