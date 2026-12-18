@@ -54,7 +54,7 @@ test fn kti_forwarded_binder_is_a_non_literal_instance() -> Bool {
 }
 
 test fn kti_non_generic_call_carries_no_instances() -> Bool {
-  match kti_inferred(src: "module p\n\nfn callee(only_arg: Int) -> Int {\n  only_arg\n}\n\nfn consumer() -> Int {\n  callee(only_arg: 3)\n}\n")) {
+  match kti_inferred(src: "module p\n\nfn callee(only_arg: Int) -> Int {\n  only_arg\n}\n\nfn consumer() -> Int {\n  callee(only_arg: 3)\n}\n") {
     Absent => false
     Present { value: inferred } =>
       match cref_the_call_to(root: inferred.root, name: ^callee) {
@@ -69,7 +69,7 @@ test fn kti_non_generic_call_carries_no_instances() -> Bool {
 }
 
 test fn kti_kinded_read_inhabits_its_kind() -> Bool {
-  match kti_inferred(src: kti_prelude())) {
+  match kti_inferred(src: kti_prelude()) {
     Present { value: _ } => true
     Absent => false
   }
@@ -80,14 +80,14 @@ fn kti_return_pair_src(ret: String) -> String {
 }
 
 test fn kti_kinded_read_accepted_at_its_kind_in_the_minimal_pair() -> Bool {
-  match kti_inferred(src: kti_return_pair_src(ret: "Resolution"))) {
+  match kti_inferred(src: kti_return_pair_src(ret: "Resolution")) {
     Present { value: _ } => true
     Absent => false
   }
 }
 
 test fn kti_kinded_read_where_int_is_required_refuses() -> Bool {
-  match kti_inferred(src: kti_return_pair_src(ret: "Int"))) {
+  match kti_inferred(src: kti_return_pair_src(ret: "Int")) {
     Present { value: _ } => false
     Absent => true
   }
