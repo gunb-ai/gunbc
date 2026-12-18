@@ -1,14 +1,19 @@
 module gunbc.planning.piece.supermicro_h11_fan_actuation
 
-import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, seed_tests, owed_tests, NewModule, new_module }
+
+data supermicro_h11_fan_actuation_witness_module: NewModule = new_module(path: "test.claim.fleet.supermicro_h11_fan_actuation_witness")
 
 data supermicro_h11_fan_actuation: Piece = Piece {
   id: pid(s: "supermicro-h11-fan-actuation"),
+  identity: minted(s: "rn_KAA274MTYN5V64MQ7R8YV873N7"),
+  owner: FleetOwner,
   name: "The fleet check writes H11SSL fan mode with zone duty, reapplied at boot",
-  produces: [creates(module_path: "test.claim.fleet.supermicro_h11_fan_actuation_witness")],
+  produces: [creates(module_path: supermicro_h11_fan_actuation_witness_module)],
+  delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.fleet.supermicro_h11_fan_actuation_witness"),
+    owed_tests(module_path: supermicro_h11_fan_actuation_witness_module),
     seed_tests(module_path: "test.claim.supermicro_oem_fan_witness", anchor: "the_set_arguments_are_constructed_and_read_back"),
   ],
 }

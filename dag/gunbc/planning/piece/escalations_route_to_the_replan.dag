@@ -1,13 +1,18 @@
 module gunbc.planning.piece.escalations_route_to_the_replan
 
-import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, changes, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.disproved_premise_is_a_submission_outcome { disproved_premise_is_a_submission_outcome }
 import gunbc.planning.piece.owed_replan_refuses_dispatch { owed_replan_refuses_dispatch }
 
+data roadmap_escalation_replay_witness_module: NewModule = new_module(path: "test.claim.roadmap.roadmap_escalation_replay_witness")
+
 data escalations_route_to_the_replan: Piece = Piece {
   id: pid(s: "escalations-route-to-the-replan"),
+  identity: minted(s: "rn_DF87RNRPRBWQ0KXDERLLVWCPBJ"),
+  owner: PlanningOwner,
   name: "A criterion-meeting escalation reaches the node's owner, never a new attempt",
-  produces: [creates(module_path: "test.claim.roadmap.roadmap_escalation_replay_witness"), changes(module_path: "gunbc.roadmap.roadmap_attempt_continuation", decl_name: "continuation_next_attempt")],
+  produces: [creates(module_path: roadmap_escalation_replay_witness_module), changes(module_path: "gunbc.roadmap.roadmap_attempt_continuation", decl_name: "continuation_next_attempt")],
+  delivers: [],
   needs: [disproved_premise_is_a_submission_outcome.id, owed_replan_refuses_dispatch.id],
-  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_escalation_replay_witness")],
+  checks: [owed_tests(module_path: roadmap_escalation_replay_witness_module)],
 }

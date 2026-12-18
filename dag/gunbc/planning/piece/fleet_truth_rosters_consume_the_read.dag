@@ -1,15 +1,20 @@
 module gunbc.planning.piece.fleet_truth_rosters_consume_the_read
 
-import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, ModelOwner, creates, seed_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.fleet_truth_per_host_read { fleet_truth_per_host_read }
+
+data fleet_truth_roster_admission_witness_module: NewModule = new_module(path: "test.claim.fleet.fleet_truth_roster_admission_witness")
 
 data fleet_truth_rosters_consume_the_read: Piece = Piece {
   id: pid(s: "fleet-truth-rosters-consume-the-read"),
+  identity: minted(s: "rn_FTTHBL2H9F36L05V7532GS61R4"),
+  owner: ModelOwner,
   name: "Either roster refuses a host whose read is missing or divergent",
-  produces: [creates(module_path: "test.claim.fleet.fleet_truth_roster_admission_witness")],
+  produces: [creates(module_path: fleet_truth_roster_admission_witness_module)],
+  delivers: [],
   needs: [fleet_truth_per_host_read.id],
   checks: [
-    owed_tests(module_path: "test.claim.fleet.fleet_truth_roster_admission_witness"),
+    owed_tests(module_path: fleet_truth_roster_admission_witness_module),
     seed_tests(module_path: "test.claim.fleet.fleet_host_truth_read_witness", anchor: "RED_a_clean_host_does_not_carry_a_drifted_one_onto_the_roster"),
   ],
 }

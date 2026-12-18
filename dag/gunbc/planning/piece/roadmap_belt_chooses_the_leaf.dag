@@ -1,12 +1,17 @@
 module gunbc.planning.piece.roadmap_belt_chooses_the_leaf
 
-import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, changes, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.roadmap_dispatch_carries_leaf { roadmap_dispatch_carries_leaf }
+
+data roadmap_belt_offered_leaf_witness_module: NewModule = new_module(path: "test.claim.roadmap.roadmap_belt_offered_leaf_witness")
 
 data roadmap_belt_chooses_the_leaf: Piece = Piece {
   id: pid(s: "roadmap-belt-chooses-the-leaf"),
+  identity: minted(s: "rn_GJ35W73MVK37T0VAMJD1Z4RKE0"),
+  owner: PlanningOwner,
   name: "The belt threads the one offered leaf into timer launch, claim, brief",
-  produces: [creates(module_path: "test.claim.roadmap.roadmap_belt_offered_leaf_witness"), changes(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_dispatch_leaf_declaration_parse")],
+  produces: [creates(module_path: roadmap_belt_offered_leaf_witness_module), changes(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_dispatch_leaf_declaration_parse")],
+  delivers: [],
   needs: [roadmap_dispatch_carries_leaf.id],
-  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_belt_offered_leaf_witness")],
+  checks: [owed_tests(module_path: roadmap_belt_offered_leaf_witness_module)],
 }

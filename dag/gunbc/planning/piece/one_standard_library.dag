@@ -1,14 +1,19 @@
 module gunbc.planning.piece.one_standard_library
 
-import gunbc.planning.piece { Piece, pid, creates, native_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, native_tests, owed_tests, NewModule, new_module }
+
+data one_standard_library_witness_module: NewModule = new_module(path: "test.claim.one_standard_library_witness")
 
 data one_standard_library: Piece = Piece {
   id: pid(s: "one-standard-library"),
+  identity: minted(s: "rn_MC7EJBANKKA6XYYEQJTXDVK1D9"),
+  owner: SelfHostOwner,
   name: "The retained compiler closures hold one declaration per concept",
-  produces: [creates(module_path: "test.claim.one_standard_library_witness")],
+  produces: [creates(module_path: one_standard_library_witness_module)],
+  delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.one_standard_library_witness"),
+    owed_tests(module_path: one_standard_library_witness_module),
     native_tests(module_path: "v2.test.claim.compiler.kernel_value_type_roster_witness", anchor: "kvr_every_kernel_value_type_is_denoted_by_its_own_identity_holds"),
   ],
 }

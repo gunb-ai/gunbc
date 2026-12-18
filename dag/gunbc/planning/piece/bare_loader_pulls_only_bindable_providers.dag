@@ -1,13 +1,18 @@
 module gunbc.planning.piece.bare_loader_pulls_only_bindable_providers
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, NamespaceOwner, creates, owed_tests, NewModule, new_module }
+
+data bare_loader_bindable_provider_witness_module: NewModule = new_module(path: "test.claim.bare_loader_bindable_provider_witness")
 
 data bare_loader_pulls_only_bindable_providers: Piece = Piece {
   id: pid(s: "bare-loader-pulls-only-bindable-providers"),
+  identity: minted(s: "rn_WOP6C3U9VLSBX57Z6ULMV1TLIR"),
+  owner: NamespaceOwner,
   name: "The pool loader pulls a bare-name provider only when the resolver can bind it",
-  produces: [creates(module_path: "test.claim.bare_loader_bindable_provider_witness")],
+  produces: [creates(module_path: bare_loader_bindable_provider_witness_module)],
+  delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.bare_loader_bindable_provider_witness"),
+    owed_tests(module_path: bare_loader_bindable_provider_witness_module),
   ],
 }

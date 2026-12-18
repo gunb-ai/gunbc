@@ -1,14 +1,19 @@
 module gunbc.planning.piece.provider_expansion_acquires_unchanged_bytes_once
 
-import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, seed_tests, owed_tests, NewModule, new_module }
+
+data provider_expansion_single_acquisition_witness_module: NewModule = new_module(path: "test.claim.provider_expansion_single_acquisition_witness")
 
 data provider_expansion_acquires_unchanged_bytes_once: Piece = Piece {
   id: pid(s: "provider-expansion-acquires-unchanged-bytes-once"),
+  identity: minted(s: "rn_U73KPKA44AS5UGQTB0VGRGKUGQ"),
+  owner: SelfHostOwner,
   name: "Provider expansion acquires a file with unchanged bytes once per run",
-  produces: [creates(module_path: "test.claim.provider_expansion_single_acquisition_witness")],
+  produces: [creates(module_path: provider_expansion_single_acquisition_witness_module)],
+  delivers: [],
   needs: [],
   checks: [
     seed_tests(module_path: "test.claim.generated_provider_step", anchor: "two_declarations_one_module_acquire_the_module_once"),
-    owed_tests(module_path: "test.claim.provider_expansion_single_acquisition_witness"),
+    owed_tests(module_path: provider_expansion_single_acquisition_witness_module),
   ],
 }

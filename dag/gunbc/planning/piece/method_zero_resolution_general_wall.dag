@@ -1,12 +1,17 @@
 module gunbc.planning.piece.method_zero_resolution_general_wall
 
-import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, changes, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.method_receiver_normalization { method_receiver_normalization }
+
+data zero_resolution_general_wall_witness_module: NewModule = new_module(path: "test.claim.zero_resolution_general_wall_witness")
 
 data method_zero_resolution_general_wall: Piece = Piece {
   id: pid(s: "method-zero-resolution-general-wall"),
+  identity: minted(s: "rn_M25FZG43IT6MSBIWBQBONOUSZM"),
+  owner: CompilerGuaranteeOwner,
   name: "A call whose callee resolves nowhere refuses, located, on every compile path",
-  produces: [creates(module_path: "test.claim.zero_resolution_general_wall_witness"), changes(module_path: "v1.compiler.infer_method", decl_name: "resolve_builtin_call_type")],
+  produces: [creates(module_path: zero_resolution_general_wall_witness_module), changes(module_path: "v1.compiler.infer_method", decl_name: "resolve_builtin_call_type")],
+  delivers: [],
   needs: [method_receiver_normalization.id],
-  checks: [owed_tests(module_path: "test.claim.zero_resolution_general_wall_witness")],
+  checks: [owed_tests(module_path: zero_resolution_general_wall_witness_module)],
 }

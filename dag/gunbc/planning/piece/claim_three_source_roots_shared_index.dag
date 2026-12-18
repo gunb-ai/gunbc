@@ -1,14 +1,19 @@
 module gunbc.planning.piece.claim_three_source_roots_shared_index
 
-import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, seed_tests, owed_tests, NewModule, new_module }
+
+data claim_three_root_shared_index_witness_module: NewModule = new_module(path: "test.claim.claim_three_root_shared_index_witness")
 
 data claim_three_source_roots_shared_index: Piece = Piece {
   id: pid(s: "claim-three-source-roots-shared-index"),
+  identity: minted(s: "rn_5ERZMZ9M7AMFBRAMW98VFMWEYW"),
+  owner: SelfHostOwner,
   name: "A three-root claim run with an inner fixture compile shares the index",
-  produces: [creates(module_path: "test.claim.claim_three_root_shared_index_witness")],
+  produces: [creates(module_path: claim_three_root_shared_index_witness_module)],
+  delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.claim_three_root_shared_index_witness"),
+    owed_tests(module_path: claim_three_root_shared_index_witness_module),
     seed_tests(module_path: "test.claim.multi_module_compile_fixture_witness", anchor: "valid_two_module_program_compiles"),
   ],
 }

@@ -1,14 +1,19 @@
 module gunbc.planning.piece.heal_mirror_convergence_under_unbuildable_checkout
 
-import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CiControlOwner, creates, seed_tests, owed_tests, NewModule, new_module }
+
+data heal_mirror_convergence_witness_module: NewModule = new_module(path: "test.claim.heal_mirror_convergence_witness")
 
 data heal_mirror_convergence_under_unbuildable_checkout: Piece = Piece {
   id: pid(s: "heal-mirror-convergence-under-unbuildable-checkout"),
+  identity: minted(s: "rn_01M8629XZJZ9KFZDFNS3AE6BFF"),
+  owner: CiControlOwner,
   name: "Heal converges a mirror when the checkout cannot build its own regenerator",
-  produces: [creates(module_path: "test.claim.heal_mirror_convergence_witness")],
+  produces: [creates(module_path: heal_mirror_convergence_witness_module)],
+  delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.heal_mirror_convergence_witness"),
+    owed_tests(module_path: heal_mirror_convergence_witness_module),
     seed_tests(module_path: "test.claim.heal_check_witness", anchor: "a_mirror_destination_is_checked_before_it_is_written"),
   ],
 }
