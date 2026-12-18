@@ -309,13 +309,6 @@ fn fleet_lease_mkdir_shape_words(base_root: NonEmptyStr) -> List<String> {
   ["--", fleet_lease_stage_dir_pattern(base_root: base_root)]
 }
 
-// Grant-shape probe operands (side-chat #17857 P1-1). The constrained ln/mkdir grants admit a fixed
-// operand shape with `*` in the name slots; `sudo -n -l <cmd> <args…>` verifies that the rendered
-// policy authorizes an exact argv WITHOUT executing it (sudo(8) -l). The check runs against these
-// NAMED REPRESENTATIVE operands — one name token substituted into each `*` slot, built from the same
-// named shape parts (path-name infix, lock suffix, stage infix) as the rendered rule, so the probe
-// exercises the grant's real operand grammar. sudo -l performs no mutation, so the representative
-// names are never created; they only need to be legal values of the exact slot shape.
 data fleet_lease_grant_probe_operand: NonEmptyStr = "grant-shape-probe"
 
 fn fleet_lease_probe_lock_operand(base_root: NonEmptyStr) -> String {
