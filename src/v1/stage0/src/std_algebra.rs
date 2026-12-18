@@ -647,7 +647,7 @@ pub fn concat_roster_signature() -> Rc<AlgebraFieldTemplate> {
     CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
 }
 
-pub fn length_roster_signature() -> Rc<AlgebraFieldTemplate> {
+pub fn count_roster_signature() -> Rc<AlgebraFieldTemplate> {
     thread_local! {
             static CACHED: Rc<AlgebraFieldTemplate> = {
                 Rc::new(AlgebraFieldTemplate {
@@ -680,8 +680,8 @@ pub fn map<T: Clone, U: Clone>(
     list_map(xs, f)
 }
 
-pub fn all<T: Clone>(xs: Rc<FreeMonoid<T>>, predicate: impl Fn(T) -> bool + Clone) -> bool {
-    for_all(xs, predicate)
+pub fn all<T: Clone>(xs: Rc<FreeMonoid<T>>, f: impl Fn(T) -> bool + Clone) -> bool {
+    for_all(xs, f)
 }
 
 pub fn any<T: Clone>(xs: Rc<FreeMonoid<T>>, predicate: impl Fn(T) -> bool + Clone) -> bool {
@@ -1985,7 +1985,7 @@ pub fn free_monoid_collection_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
         fold_roster_signature(),
         any_roster_signature(),
         all_roster_signature(),
-        length_roster_signature(),
+        count_roster_signature(),
         collection_first_shape(),
         Rc::new(AlgebraFieldTemplate {
             name: "last".to_string(),
@@ -2919,6 +2919,10 @@ pub fn non_empty<T: Clone>(xs: Rc<FreeMonoid<T>>) -> bool {
         true => false,
         false => true,
     }
+}
+
+pub fn count<T: Clone>(xs: Rc<FreeMonoid<T>>) -> i64 {
+    fold_list(xs, 0, |acc, item| v1_rt::int_add(acc.clone(), 1))
 }
 
 pub fn length<T: Clone>(xs: Rc<FreeMonoid<T>>) -> i64 {

@@ -14,7 +14,7 @@ pub use crate::extdeps_languages_rust_capabilities::{
 use crate::extdeps_uri::UriScheme::Https;
 pub use crate::extdeps_uri::{Uri, UriScheme};
 pub use crate::std_algebra::{
-    collection_join_shape, concat_roster_signature, length_roster_signature, list_flat_map,
+    collection_join_shape, concat_roster_signature, count_roster_signature, list_flat_map,
     map_lookup, map_roster_signature,
 };
 use crate::std_decl_ref::DeclField::WholeDeclaration;

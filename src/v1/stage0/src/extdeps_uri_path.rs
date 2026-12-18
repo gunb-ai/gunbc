@@ -8,7 +8,7 @@ use self::UrlPathToken::*;
 pub use crate::extdeps_external_authority::ExternalAuthority;
 use crate::extdeps_uri::UriScheme::Https;
 pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_algebra::{concat_roster_signature, length_roster_signature, list_head, skip};
+pub use crate::std_algebra::{concat_roster_signature, count_roster_signature, list_head, skip};
 pub use crate::std_host_text::string_split_on;
 pub use crate::std_optional::Optional;
 pub use crate::std_types::List;

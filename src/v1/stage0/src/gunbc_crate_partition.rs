@@ -18,7 +18,7 @@ use crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::{
 };
 pub use crate::gunbc_rust_emitted_edge::{EmittedEdge, EmittedEdgeProvenance, EmittedEdgeTarget};
 pub use crate::std_algebra::{
-    concat_roster_signature, length_roster_signature, list_push, map_lookup, map_roster_signature,
+    concat_roster_signature, count_roster_signature, list_push, map_lookup, map_roster_signature,
 };
 use crate::std_decl_ref::DeclField::WholeDeclaration;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};

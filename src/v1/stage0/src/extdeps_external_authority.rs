@@ -7,7 +7,7 @@ use self::ScopeFinding::*;
 use crate::extdeps_uri::UriScheme::File;
 pub use crate::extdeps_uri::{Uri, UriScheme};
 pub use crate::std_algebra::{
-    concat_roster_signature, length_roster_signature, map_roster_signature,
+    concat_roster_signature, count_roster_signature, map_roster_signature,
 };
 pub use crate::std_decl_ref::declaration_ref_eq;
 pub use crate::std_decl_ref::{decl_ref, DeclarationRef};

@@ -2,7 +2,7 @@
 // Source module: std.graph
 
 pub use crate::std_algebra::{
-    concat_roster_signature, length_roster_signature, list_flat_map, list_head, list_push,
+    concat_roster_signature, count_roster_signature, list_flat_map, list_head, list_push,
     map_lookup, map_roster_signature, skip,
 };
 pub use crate::std_optional::Optional;
