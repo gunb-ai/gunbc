@@ -5104,7 +5104,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name).expect(name)
+            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
         };
         let bare = eval("bare");
         let qualified = eval("qualified");
@@ -5132,7 +5132,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name).expect(name)
+            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
         };
         assert_eq!(eval("literal_true"), Value::Bool(true));
         assert_eq!(eval("literal_false"), Value::Bool(false));
@@ -5165,7 +5165,7 @@ mod cross_claim_memo_tests {
                 result.source_indices.clone(),
                 ExecutionMode::Hermetic,
             );
-            super::run_in_context(&ctx, name).expect(name)
+            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
         };
         assert_eq!(eval("left_none"), eval("right_none"));
     }
@@ -5199,7 +5199,7 @@ mod cross_claim_memo_tests {
             result.source_indices.clone(),
             ExecutionMode::Hermetic,
         );
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e) => {
                 let msg = format!("{e}");
                 assert!(
@@ -5232,7 +5232,7 @@ mod cross_claim_memo_tests {
         ]));
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
                 assert!(
                     operation.contains("ReadKey"),
@@ -5364,7 +5364,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e @ InterpError::RecordRefusedCredentialOperation { .. }) => {
                 assert!(!format!("{e}").contains("FAKE-SECRET-MARKER"), "{e}");
             }
@@ -5396,7 +5396,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
                 assert!(operation.contains("PrintToken"), "{operation}")
             }
@@ -5418,7 +5418,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
-        match super::run_in_context(&ctx, "witness") {
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e @ InterpError::RestUrlRefusedCredentialPosition { .. }) => {
                 let shown = format!("{e}");
                 assert!(shown.contains(want), "position {want:?} not named: {shown}");
@@ -5476,7 +5476,7 @@ mod cross_claim_memo_tests {
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
-        let outcome = super::run_in_context(&ctx, "witness");
+        let outcome = super::run_in_context_with_args(&ctx, "witness", &[]);
         let request = server
             .join()
             .expect("stub thread")
@@ -7476,11 +7476,12 @@ fn demand_share_site(ctx: &InterpContext, node: &Rc<Node>) -> Option<DemandShare
     share.by_call.entry(ptr).or_insert(None).clone()
 }
 
-/// One root of evaluation: a claim. Entering resets the demand share's per-root counts; leaving,
-/// on success, refusal or unwind, releases every value the share and the eval-frame memo stored.
+/// One root of evaluation: a claim. Entering with no root open resets the per-root counts and
+/// leaving releases them; entering inside an open root joins it, resetting and releasing neither.
 pub struct DemandShareRoot<'a> {
     ctx: &'a InterpContext,
     label: String,
+    joined: bool,
 }
 
 impl<'a> DemandShareRoot<'a> {
@@ -7492,6 +7493,13 @@ impl<'a> DemandShareRoot<'a> {
     /// Enter a root whose producer `traced` (`owner.decl`) has its body entries counted.
     fn enter_tracing(ctx: &'a InterpContext, label: &str, traced: Option<&str>) -> Self {
         let mut share = ctx.demand_share.borrow_mut();
+        if share.root_open {
+            return DemandShareRoot {
+                ctx,
+                label: label.to_string(),
+                joined: true,
+            };
+        }
         share.root_open = true;
         share.values.clear();
         share.producers.clear();
@@ -7505,12 +7513,16 @@ impl<'a> DemandShareRoot<'a> {
         DemandShareRoot {
             ctx,
             label: label.to_string(),
+            joined: false,
         }
     }
 }
 
 impl Drop for DemandShareRoot<'_> {
     fn drop(&mut self) {
+        if self.joined {
+            return;
+        }
         let Ok(mut share) = self.ctx.demand_share.try_borrow_mut() else {
             return;
         };
@@ -9225,7 +9237,7 @@ pub fn run_with_options(
     execution_mode: ExecutionMode,
 ) -> InterpResult<Value> {
     let ctx = InterpContext::new(graph, source_indices, execution_mode);
-    run_in_context(&ctx, entry_fn)
+    run_in_context_with_args(&ctx, entry_fn, &[])
 }
 
 pub fn evaluate_entry(
@@ -9237,11 +9249,7 @@ pub fn evaluate_entry(
     run_in_context_with_args(ctx, entry_fn, args)
 }
 
-pub fn run_in_context(ctx: &InterpContext, entry_fn: &str) -> InterpResult<Value> {
-    run_in_context_with_args(ctx, entry_fn, &[])
-}
-
-pub fn run_in_context_with_args(
+fn run_in_context_with_args(
     ctx: &InterpContext,
     entry_fn: &str,
     args: &[(Option<String>, Value)],
@@ -9293,7 +9301,7 @@ pub fn declared_parameter_type_exprs(
 }
 
 /// Peak parent-chain depth observed across `call_function` frames in the last
-/// `run_in_context*` invocation (test witness for lexical-base scoping).
+/// `run_in_context_with_args` invocation (test witness for lexical-base scoping).
 #[cfg(any(test, feature = "interp_test_witness"))]
 pub fn call_env_depth_peak_snapshot() -> usize {
     CALL_ENV_DEPTH_PEAK.with(|peak| peak.get())
@@ -9418,7 +9426,7 @@ fn record_raise_frame(result: &InterpResult<Value>, fn_node: &Rc<Node>, depth: u
     }
 }
 
-/// Take the raise path of the error that just escaped `run_in_context`, leaving none behind.
+/// Take the raise path of the error that just escaped `run_in_context_with_args`, leaving none behind.
 /// Call it immediately after the evaluation returns `Err`, on the same thread.
 pub fn take_raise_path() -> RaisePath {
     RAISE_PATH.with(|p| {
@@ -14072,7 +14080,7 @@ mod recorded_primitive_disposition_tests {
 
 #[cfg(test)]
 mod imported_seam_builtin_record_tests {
-    use super::{run_in_context, run_in_context_with_args, ExecutionMode, Value};
+    use super::{run_in_context_with_args, ExecutionMode, Value};
     use std::rc::Rc;
 
     // THE FIXTURE, AND WHY IT EXISTS. A `data` item whose initializer calls a head that is both a
@@ -14140,9 +14148,10 @@ mod imported_seam_builtin_record_tests {
     fn a_data_item_calling_an_imported_seam_builtin_evaluates_through_its_record() {
         in_big_stack(|| {
             let ctx = tree_context(IMPORTED_SEAM_FIXTURE);
-            let through_data_item = run_in_context(
+            let through_data_item = run_in_context_with_args(
                 &ctx,
                 &format!("{IMPORTED_SEAM_MODULE}.chars_of_ab_count"),
+                &[],
             )
             .expect(
                 "the imported seam call must be REALIZED through the declaration the record names",
@@ -14153,9 +14162,12 @@ mod imported_seam_builtin_record_tests {
                 "the data item's `chars(text: \"ab\")` must produce two characters"
             );
 
-            let at_the_call_site =
-                run_in_context(&ctx, &format!("{IMPORTED_SEAM_MODULE}.chars_of_cd_count"))
-                    .expect("the same head written at the call site takes the same path");
+            let at_the_call_site = run_in_context_with_args(
+                &ctx,
+                &format!("{IMPORTED_SEAM_MODULE}.chars_of_cd_count"),
+                &[],
+            )
+            .expect("the same head written at the call site takes the same path");
             assert_eq!(
                 int_of(&at_the_call_site),
                 2,
@@ -33880,7 +33892,7 @@ mod evaluator_step_work_measure_tests {
             ctx.arm_eval_deadline(ms);
         }
         let before = evaluator_steps();
-        let value = run_in_context(&ctx, &format!("fixture.{module}.total"))
+        let value = run_in_context_with_args(&ctx, &format!("fixture.{module}.total"), &[])
             .expect("fixture must evaluate");
         std::hint::black_box(value);
         evaluator_steps().wrapping_sub(before)
@@ -35821,7 +35833,7 @@ mod demand_share_tests {
         with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
             for _root in 0..2 {
                 let root = DemandShareRoot::enter(ctx, "all_have");
-                let value = run_in_context(ctx, "share_fix.all_have").expect("runs");
+                let value = run_in_context_with_args(ctx, "share_fix.all_have", &[]).expect("runs");
                 drop(root);
                 assert!(matches!(value, Value::Bool(true)), "got {value:?}");
                 let counts = demand_share_producer_counts(ctx, "share_fix.roster");
@@ -35838,12 +35850,66 @@ mod demand_share_tests {
         });
     }
 
+    #[test]
+    fn a_nested_enter_joins_the_open_root_and_keeps_the_outer_table() {
+        with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
+            ctx.eval_call_memo.borrow_mut().enabled = false;
+            let outer = DemandShareRoot::enter(ctx, "outer_root");
+            run_in_context_with_args(ctx, "share_fix.all_have", &[]).expect("outer runs");
+            let after_outer = demand_share_producer_counts(ctx, "share_fix.roster");
+            assert_eq!(
+                after_outer,
+                DemandShareProducerCounts {
+                    produced: 1,
+                    served: 2,
+                    observed: 0
+                },
+                "the outer root produces roster once and serves the other two demands"
+            );
+            let inner = DemandShareRoot::enter(ctx, "inner_root");
+            run_in_context_with_args(ctx, "share_fix.all_have", &[]).expect("inner runs");
+            assert_eq!(
+                demand_share_producer_counts(ctx, "share_fix.roster"),
+                DemandShareProducerCounts {
+                    produced: 1,
+                    served: 4,
+                    observed: 0
+                },
+                "the nested enter joins the open root instead of resetting the outer table"
+            );
+            drop(inner);
+            run_in_context_with_args(ctx, "share_fix.all_have", &[]).expect("outer runs again");
+            assert_eq!(
+                demand_share_producer_counts(ctx, "share_fix.roster"),
+                DemandShareProducerCounts {
+                    produced: 1,
+                    served: 6,
+                    observed: 0
+                },
+                "the nested drop released nothing the outer root had stored"
+            );
+            drop(outer);
+            let next = DemandShareRoot::enter(ctx, "next_root");
+            run_in_context_with_args(ctx, "share_fix.all_have", &[]).expect("next root runs");
+            drop(next);
+            assert_eq!(
+                demand_share_producer_counts(ctx, "share_fix.roster"),
+                DemandShareProducerCounts {
+                    produced: 1,
+                    served: 2,
+                    observed: 0
+                },
+                "an independent root still opens a fresh table"
+            );
+        });
+    }
+
     // A call whose argument is a parameter has no key in this slice, so it is never shared.
     #[test]
     fn a_call_on_a_parameter_is_not_keyed() {
         with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
             let root = DemandShareRoot::enter(ctx, "param_root");
-            let value = run_in_context(ctx, "share_fix.param_root").expect("runs");
+            let value = run_in_context_with_args(ctx, "share_fix.param_root", &[]).expect("runs");
             drop(root);
             assert!(matches!(value, Value::Int(12)), "got {value:?}");
             assert_eq!(
@@ -35865,8 +35931,8 @@ mod demand_share_tests {
             fn twice() -> List<Int> { concat(roster(), roster()) }\n";
         with_ctx(&[("share_a.dag", a), ("share_b.dag", b)], |ctx| {
             let root = DemandShareRoot::enter(ctx, "both");
-            let from_a = run_in_context(ctx, "share_a.twice").expect("a runs");
-            let from_b = run_in_context(ctx, "share_b.twice").expect("b runs");
+            let from_a = run_in_context_with_args(ctx, "share_a.twice", &[]).expect("a runs");
+            let from_b = run_in_context_with_args(ctx, "share_b.twice", &[]).expect("b runs");
             drop(root);
             assert_eq!(
                 ints(&from_a),
@@ -35908,7 +35974,7 @@ mod demand_share_tests {
             ] {
                 let before = effect_observations(ctx);
                 let root = DemandShareRoot::enter(ctx, entry);
-                run_in_context(ctx, entry).expect("runs");
+                run_in_context_with_args(ctx, entry, &[]).expect("runs");
                 drop(root);
                 assert_eq!(
                     effect_observations(ctx) - before,
@@ -35941,7 +36007,7 @@ mod demand_share_tests {
         with_ctx(&[("share_order.dag", ordered)], |ctx| {
             let before = effect_observations(ctx);
             let root = DemandShareRoot::enter_tracing(ctx, "ordered", Some("share_order.echo"));
-            run_in_context(ctx, "share_order.ordered").expect("runs");
+            run_in_context_with_args(ctx, "share_order.ordered", &[]).expect("runs");
             drop(root);
             assert_eq!(effect_observations(ctx) - before, 2, "two clock readings");
             assert_eq!(
@@ -36013,7 +36079,8 @@ mod demand_share_tests {
                     ctx.eval_call_memo.borrow_mut().enabled = memo;
                     let root = DemandShareRoot::enter(ctx, "inside_then_after");
                     let value =
-                        run_in_context(ctx, "frame_consumer.inside_then_after").expect("runs");
+                        run_in_context_with_args(ctx, "frame_consumer.inside_then_after", &[])
+                            .expect("runs");
                     drop(root);
                     let Value::List(items) = &value else {
                         panic!("not a list: {value:?}");
@@ -36057,7 +36124,8 @@ mod demand_share_tests {
         with_ctx(&[("share_reach.dag", algebra)], |ctx| {
             let root =
                 DemandShareRoot::enter_tracing(ctx, "total_twice", Some("share_reach.total"));
-            let value = run_in_context(ctx, "share_reach.total_twice").expect("runs");
+            let value =
+                run_in_context_with_args(ctx, "share_reach.total_twice", &[]).expect("runs");
             drop(root);
             assert!(matches!(value, Value::Int(4)), "got {value:?}");
             assert_eq!(

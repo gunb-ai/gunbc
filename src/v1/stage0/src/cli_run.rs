@@ -2947,7 +2947,7 @@ mod cli_run_arg_channel_tests {
         CliArgAdmission,
     };
     use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
-    use crate::v1_interpreter::{run_in_context_with_args, ExecutionMode, InterpContext, Value};
+    use crate::v1_interpreter::{evaluate_entry, ExecutionMode, InterpContext, Value};
     use std::rc::Rc;
 
     fn spec(items: &[&str]) -> Vec<String> {
@@ -3190,8 +3190,7 @@ mod cli_run_arg_channel_tests {
         let bound =
             bind_run_args_for_entry(&ctx, "bind_probe", &[("n".to_string(), "2".to_string())])
                 .expect("kernel Int --arg n=2 must bind");
-        let got =
-            run_in_context_with_args(&ctx, "bind_probe", &bound).expect("bound Int 2 must execute");
+        let got = evaluate_entry(&ctx, "bind_probe", &bound).expect("bound Int 2 must execute");
         assert!(
             matches!(got, Value::Int(2)),
             "specimen: execute bind_probe after --arg n=2 must yield Int 2, got {got:?}"
@@ -13344,7 +13343,7 @@ pub fn run_witness_verdict_diagnostic(
     ctx: &v1_interpreter::InterpContext,
     function: &str,
 ) -> String {
-    match v1_interpreter::run_in_context(ctx, function) {
+    match v1_interpreter::evaluate_entry(ctx, function, &[]) {
         Ok(Value::Str(ref s)) => s.to_string(),
         Ok(other) => format!(
             "witness_verdict_diagnostic_refused: {function} returned {}, expected String",
@@ -14066,13 +14065,6 @@ mod budget_completion_tests {
             }
         ));
     }
-}
-
-pub fn run_value(
-    ctx: &v1_interpreter::InterpContext,
-    function: &str,
-) -> Result<v1_interpreter::Value, String> {
-    v1_interpreter::run_in_context(ctx, function).map_err(|e| format!("{}", e))
 }
 
 /// adhoc-c328b166-bca residual-hunt instrumentation dump: printed periodically
@@ -18142,31 +18134,6 @@ fn collect_node_values(
     })
 }
 
-fn call_test_claim_fn_bool(
-    ctx: &v1_interpreter::InterpContext,
-    fn_name: &str,
-    claim: &v1_interpreter::Value,
-    frontier: &v1_interpreter::Value,
-    claim_param: &str,
-) -> Result<Option<bool>, String> {
-    if !ctx.item_registry.contains_key(fn_name) {
-        return Ok(None);
-    }
-    let args = [
-        (Some(claim_param.to_string()), claim.clone()),
-        (Some("frontier".to_string()), frontier.clone()),
-    ];
-    match v1_interpreter::run_in_context_with_args(ctx, fn_name, &args) {
-        Ok(v1_interpreter::Value::Bool(b)) => Ok(Some(b)),
-        Ok(other) => Err(format!(
-            "{} returned `{}`, expected Bool",
-            fn_name,
-            ctx.format_value(&other)
-        )),
-        Err(e) => Err(format!("{}: {}", fn_name, e)),
-    }
-}
-
 fn list_value_from_vec(items: Vec<v1_interpreter::Value>) -> v1_interpreter::Value {
     v1_interpreter::list_value(items)
 }
@@ -18190,131 +18157,6 @@ fn list_value_from_vec(items: Vec<v1_interpreter::Value>) -> v1_interpreter::Val
 // 2026-07-16 when its last consumer (compile-clean scoping) regrounded onto the same
 // import-closure realization; the fn-arrow chain was deleted with the C2 entry_selection
 // module in read-set convergence P0 (gunbc.plans.read_set_convergence).
-
-fn live_tree_disposition_value(
-    ctx: &v1_interpreter::InterpContext,
-    reads_live_tree: bool,
-) -> v1_interpreter::Value {
-    v1_interpreter::Value::Variant {
-        type_name: ctx.sym("LiveTreeDisposition"),
-        variant_name: ctx.sym(if reads_live_tree {
-            "ReadsLiveTree"
-        } else {
-            "SubstrateInputsOnly"
-        }),
-        fields: Rc::new(Vec::new()),
-    }
-}
-
-fn call_floor_row_would_skip(
-    ctx: &v1_interpreter::InterpContext,
-    reads_live_tree: bool,
-    changed_paths: &[String],
-    frontier_nodes: &[v1_interpreter::Value],
-    touches_frontier: bool,
-    function_edited: bool,
-    entry_file_touched: bool,
-    runtime_data_dependency_touched: bool,
-) -> Result<bool, String> {
-    if !ctx.item_registry.contains_key("floor_row_would_skip") {
-        return Err("floor_row_would_skip missing from floor runner context".to_string());
-    }
-    let paths: Vec<v1_interpreter::Value> =
-        changed_paths.iter().map(|s| str_value(s.clone())).collect();
-    let args = [
-        (
-            Some("reads_live_tree".to_string()),
-            live_tree_disposition_value(ctx, reads_live_tree),
-        ),
-        (
-            Some("changed_paths".to_string()),
-            list_value_from_vec(paths),
-        ),
-        (
-            Some("frontier_nodes".to_string()),
-            list_value_from_vec(frontier_nodes.to_vec()),
-        ),
-        (
-            Some("touches_frontier".to_string()),
-            v1_interpreter::Value::Bool(touches_frontier),
-        ),
-        (
-            Some("function_edited".to_string()),
-            v1_interpreter::Value::Bool(function_edited),
-        ),
-        (
-            Some("entry_file_touched".to_string()),
-            v1_interpreter::Value::Bool(entry_file_touched),
-        ),
-        (
-            Some("runtime_data_dependency_touched".to_string()),
-            v1_interpreter::Value::Bool(runtime_data_dependency_touched),
-        ),
-    ];
-    match v1_interpreter::run_in_context_with_args(ctx, "floor_row_would_skip", &args) {
-        Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
-        Ok(other) => Err(format!(
-            "floor_row_would_skip returned `{}`, expected Bool",
-            ctx.format_value(&other)
-        )),
-        Err(e) => Err(format!("floor_row_would_skip: {e}")),
-    }
-}
-
-fn call_floor_row_precompute_would_skip(
-    ctx: &v1_interpreter::InterpContext,
-    live_row_count: usize,
-    changed_paths: &[String],
-    frontier_node_count: usize,
-    edited_test_fn_count: usize,
-    touched_entry_file_count: usize,
-    touched_runtime_dependency_entry_count: usize,
-) -> Result<bool, String> {
-    if !ctx
-        .item_registry
-        .contains_key("floor_row_precompute_would_skip")
-    {
-        return Err(
-            "floor_row_precompute_would_skip missing from floor runner context".to_string(),
-        );
-    }
-    let paths: Vec<v1_interpreter::Value> =
-        changed_paths.iter().map(|s| str_value(s.clone())).collect();
-    let args = [
-        (
-            Some("live_row_count".to_string()),
-            v1_interpreter::Value::Int(live_row_count as i64),
-        ),
-        (
-            Some("changed_paths".to_string()),
-            list_value_from_vec(paths),
-        ),
-        (
-            Some("frontier_node_count".to_string()),
-            v1_interpreter::Value::Int(frontier_node_count as i64),
-        ),
-        (
-            Some("edited_test_fn_count".to_string()),
-            v1_interpreter::Value::Int(edited_test_fn_count as i64),
-        ),
-        (
-            Some("touched_entry_file_count".to_string()),
-            v1_interpreter::Value::Int(touched_entry_file_count as i64),
-        ),
-        (
-            Some("touched_runtime_dependency_entry_count".to_string()),
-            v1_interpreter::Value::Int(touched_runtime_dependency_entry_count as i64),
-        ),
-    ];
-    match v1_interpreter::run_in_context_with_args(ctx, "floor_row_precompute_would_skip", &args) {
-        Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
-        Ok(other) => Err(format!(
-            "floor_row_precompute_would_skip returned `{}`, expected Bool",
-            ctx.format_value(&other)
-        )),
-        Err(e) => Err(format!("floor_row_precompute_would_skip: {e}")),
-    }
-}
 
 // TOMBSTONE (ROADMAP `2-host-scaffold-classifier-defork`, resolved 2026-07-11): the
 // Rust entry-text classifier (`witness_test_fn_uses_live_host_scan` +
