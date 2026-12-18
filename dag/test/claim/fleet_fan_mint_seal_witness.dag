@@ -22,6 +22,20 @@ fn total_row(source: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
   )
 }
 
+fn blocking_class(source: String, wanted_class: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_filtered(
+      class_is(wanted_class),
+      subject_any(),
+      severity_blocking(),
+    ),
+    cmp: cmp,
+    k: k,
+    measure: measure_occurrences(),
+  )
+}
+
 data literal_source: String = "module probe_fan_literal\nimport gunbc.fleet.fleet_fan_converge { FleetFanObserved, FleetFanReadReceipt, FleetFanReading }\nimport gunbc.machine_intake.fan_observe { FanObserveHost }\nfn forged(s: FanObserveHost, r: FleetFanReadReceipt, x: FleetFanReading) -> FleetFanObserved {\n  FleetFanObserved { subject: s, receipt: r, reading: x }\n}\n"
 
 data direct_mint_source: String = "module probe_fan_direct_mint\nimport gunbc.fleet.fleet_fan_converge { FleetFanObserved, FleetFanReadReceipt, FleetFanReading, fleet_fan_observed }\nimport gunbc.machine_intake.fan_observe { FanObserveHost }\nfn forged(s: FanObserveHost, r: FleetFanReadReceipt, x: FleetFanReading) -> FleetFanObserved {\n  fleet_fan_observed(subject: s, receipt: r, reading: x)\n}\n"
@@ -68,5 +82,3 @@ test data witness_converged_evidence_mint_call_is_refused: CompileFixtureRow =
 
 test data witness_a_broken_outside_module_is_not_clean: CompileFixtureRow =
   total_row(source: broken_outside_source, cmp: cmp_at_least(), k: 1)
-
-
