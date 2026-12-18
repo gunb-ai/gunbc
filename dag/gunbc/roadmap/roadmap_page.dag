@@ -2205,15 +2205,19 @@ fn acceptance_standing_markup(standing: RoadmapIssueAcceptanceStanding) -> Fragm
   ])
 }
 
-fn issue_detail_nodes(proj: RoadmapAuthorityProjection) -> List<RoadmapNode> {
+fn issue_detail_nodes_from(declared: List<RoadmapNode>, proj: RoadmapAuthorityProjection) -> List<RoadmapNode> {
   match proj {
     RoadmapAuthorityProjectionRefused { detail: _ } => []
     RoadmapAuthorityProjected { doc, accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
       concat(doc_all_nodes(doc: doc),
-        filter(declared_roadmap_nodes(), n =>
+        filter(declared, n =>
           any(accepted, a => (a as String) == (n.node as String))
             || any(withheld, w => (w as String) == (n.node as String))))
   }
+}
+
+fn issue_detail_nodes(proj: RoadmapAuthorityProjection) -> List<RoadmapNode> {
+  issue_detail_nodes_from(declared: declared_roadmap_nodes(), proj: proj)
 }
 
 fn issue_detail_node_exists(proj: RoadmapAuthorityProjection, node_id: String) -> Bool {
