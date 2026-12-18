@@ -1,8 +1,22 @@
 module test.claim.generic_argument_order_witness
 
 import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_verdict_all, total_blocking_census, census_exit}
 import std.process { ProcessExit }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  rows_all,
+  selector_all_blocking,
+  selector_all_rows,
+  selector_classes,
+  severity_blocking,
+  severity_either,
+  single_module_fixture,
+}
 
 data left_bound_lambda_source: String = "module test.claim.gar_left_bound\nimport std.types { Int }\nfn gar_bind<T, R>(o: T, f: fn(T) -> R) -> R { f(o) }\nfn probe() -> Int { gar_bind(o: 1, f: fn(v) { v }) }\n"
 
@@ -20,40 +34,32 @@ data empty_list_before_its_binding_lambda_source: String = "module test.claim.ga
 
 data lambda_return_joins_present_and_absent_source: String = "module test.claim.gar_present_absent\nimport std.types { Int, Bool }\nimport std.optional { Optional, Absent, Present }\nfn gar_apply<T, U>(x: T, f: fn(T) -> U) -> U { f(x) }\nfn probe(c: Bool) -> Int? {\n  let r = gar_apply(x: 1, f: fn(v) { if c { Present { value: v } } else { Absent } })\n  r\n}\n"
 
-test fn a_lambda_whose_return_alone_binds_the_result_may_join_present_and_absent() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: lambda_return_joins_present_and_absent_source), holds: fn(n) { n == 0 }))
-}
+test data a_lambda_whose_return_alone_binds_the_result_may_join_present_and_absent: CompileFixtureRow =
+    gar_total_eq_row(source: lambda_return_joins_present_and_absent_source, k: 0)
 
-test fn an_empty_list_at_a_parameter_only_a_later_lambda_binds_is_accepted() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: empty_list_before_its_binding_lambda_source), holds: fn(n) { n == 0 }))
-}
+test data an_empty_list_at_a_parameter_only_a_later_lambda_binds_is_accepted: CompileFixtureRow =
+    gar_total_eq_row(source: empty_list_before_its_binding_lambda_source, k: 0)
 
-test fn a_lambda_after_the_argument_that_binds_its_parameter_is_accepted() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: left_bound_lambda_source), holds: fn(n) { n == 0 }))
-}
+test data a_lambda_after_the_argument_that_binds_its_parameter_is_accepted: CompileFixtureRow =
+    gar_total_eq_row(source: left_bound_lambda_source, k: 0)
 
-test fn a_lambda_before_the_argument_that_binds_its_parameter_is_accepted_under_the_final_context() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: right_bound_lambda_source), holds: fn(n) { n == 0 }))
-}
+test data a_lambda_before_the_argument_that_binds_its_parameter_is_accepted_under_the_final_context: CompileFixtureRow =
+    gar_total_eq_row(source: right_bound_lambda_source, k: 0)
 
-test fn a_nested_left_bound_bind_chain_is_accepted() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: nested_left_bound_chain_source), holds: fn(n) { n == 0 }))
-}
+test data a_nested_left_bound_bind_chain_is_accepted: CompileFixtureRow =
+    gar_total_eq_row(source: nested_left_bound_chain_source, k: 0)
 
-test fn a_twenty_deep_left_bound_bind_chain_is_accepted() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: deep_left_bound_chain_source), holds: fn(n) { n == 0 }))
-}
+test data a_twenty_deep_left_bound_bind_chain_is_accepted: CompileFixtureRow =
+    gar_total_eq_row(source: deep_left_bound_chain_source, k: 0)
 
-test fn an_inner_generic_settled_only_by_a_later_argument_refuses() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: blocking_class_census(source: inner_generic_settled_by_later_argument_source, wanted_class: "TypeMismatch"), holds: fn(n) { n == 1 }),
-    census_verdict(census: total_blocking_census(source: inner_generic_settled_by_later_argument_source), holds: fn(n) { n == 1 }),
+test data an_inner_generic_settled_only_by_a_later_argument_refuses: CompileFixtureRow =
+  rows_all(rows: [
+    gar_class_row(source: inner_generic_settled_by_later_argument_source, wanted_class: "TypeMismatch", at_least: false, k: 1),
+    gar_total_eq_row(source: inner_generic_settled_by_later_argument_source, k: 1),
   ])
-}
 
-test fn an_inner_generic_settled_by_a_later_argument_stays_accepted_when_consistent() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: inner_generic_compatible_control_source), holds: fn(n) { n == 0 }))
-}
+test data an_inner_generic_settled_by_a_later_argument_stays_accepted_when_consistent: CompileFixtureRow =
+    gar_total_eq_row(source: inner_generic_compatible_control_source, k: 0)
 
 data deep_declared_fold_in_init_source: String = "module test.claim.gar_deep_declared_fold\nimport std.types { Int, List }\nfn fold<T, A>(xs: List<T>, init: A, f: fn(A, T) -> A) -> A { init }\nfn gar_step(acc: Int, x: Int) -> Int { acc }\nfn probe() -> Int { fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: 0, f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step) }\n"
 
@@ -67,26 +73,71 @@ data local_fold_value_empty_list_source: String = "module test.claim.gar_local_f
 
 data local_apply_value_empty_list_source: String = "module test.claim.gar_local_apply_value\nimport std.types { Int, List }\nfn probe(apply: fn(Int, List<Int>, Int) -> Int) -> Int { apply(1, [], 0) }\n"
 
-test fn a_twenty_deep_declared_fold_in_init_is_accepted() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: deep_declared_fold_in_init_source), holds: fn(n) { n == 0 }))
+test data a_twenty_deep_declared_fold_in_init_is_accepted: CompileFixtureRow =
+    gar_total_eq_row(source: deep_declared_fold_in_init_source, k: 0)
+
+test data a_twenty_deep_named_step_fold_in_init_is_accepted: CompileFixtureRow =
+    gar_total_eq_row(source: deep_named_step_fold_in_init_source, k: 0)
+
+test data a_named_step_fold_types_an_empty_init_under_its_expected_type: CompileFixtureRow =
+    gar_total_eq_row(source: named_step_fold_empty_init_source, k: 0)
+
+test data a_declared_fold_whose_init_disagrees_with_its_step_refuses: CompileFixtureRow =
+    gar_class_row(source: declared_fold_wrong_init_source, wanted_class: "TypeMismatch", at_least: true, k: 1)
+
+test data a_local_function_value_named_fold_types_an_empty_list_argument_as_any_local_callee: CompileFixtureRow =
+    gar_total_eq_row(source: local_fold_value_empty_list_source, k: 0)
+
+test data a_local_function_value_named_apply_accepts_the_same_call: CompileFixtureRow =
+
+fn gar_total_eq_row(source: String, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: k,
+    measure: measure_occurrences(),
+  )
 }
 
-test fn a_twenty_deep_named_step_fold_in_init_is_accepted() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: deep_named_step_fold_in_init_source), holds: fn(n) { n == 0 }))
+fn gar_total_ge_row(source: String, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(),
+    k: k,
+    measure: measure_occurrences(),
+  )
 }
 
-test fn a_named_step_fold_types_an_empty_init_under_its_expected_type() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: named_step_fold_empty_init_source), holds: fn(n) { n == 0 }))
+fn gar_rows_ge_row(source: String, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_all_rows(),
+    cmp: cmp_at_least(),
+    k: k,
+    measure: measure_occurrences(),
+  )
 }
 
-test fn a_declared_fold_whose_init_disagrees_with_its_step_refuses() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: declared_fold_wrong_init_source, wanted_class: "TypeMismatch"), holds: fn(n) { n >= 1 }))
+fn gar_class_row(source: String, wanted_class: String, at_least: Bool, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_classes(classes: [wanted_class], severity: severity_blocking()),
+    cmp: if at_least { cmp_at_least() } else { cmp_eq() },
+    k: k,
+    measure: measure_occurrences(),
+  )
 }
 
-test fn a_local_function_value_named_fold_types_an_empty_list_argument_as_any_local_callee() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: local_fold_value_empty_list_source), holds: fn(n) { n == 0 }))
+fn gar_anyclass_row(source: String, wanted_class: String, at_least: Bool, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_classes(classes: [wanted_class], severity: severity_either()),
+    cmp: if at_least { cmp_at_least() } else { cmp_eq() },
+    k: k,
+    measure: measure_occurrences(),
+  )
 }
 
-test fn a_local_function_value_named_apply_accepts_the_same_call() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: local_apply_value_empty_list_source), holds: fn(n) { n == 0 }))
-}
+    gar_total_eq_row(source: local_apply_value_empty_list_source, k: 0)
