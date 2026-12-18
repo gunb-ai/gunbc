@@ -63,6 +63,14 @@ pub(crate) struct AcquiredReads {
     /// second acquisition of unchanged bytes this spine forbids
     /// (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once).
     pub disk_observed: std::collections::BTreeMap<(String, String), usize>,
+    /// How many times each fact was RECORDED by a route, per `(kind, path)`. [`AcquiredReads::facts`]
+    /// is a set, so it cannot show that the same file was acquired twice; this is what makes
+    /// multiplicity visible, and its readers are this spine's controls (the settle controls, which
+    /// must refuse a second acquisition of unchanged bytes). A cached answer replays its facts
+    /// through [`read_set_replay`], which enters them without re-reading anything, so a replay is
+    /// not an acquisition and does not raise this count. It is not written to the read-set receipt
+    /// text: no consumer reads it there, and the receipt's format is not this spine's to change.
+    pub acquisitions: std::collections::BTreeMap<(String, String), usize>,
 }
 
 impl AcquiredReads {
@@ -85,6 +93,15 @@ impl AcquiredReads {
     pub(crate) fn disk_observed(&self, path: &str) -> usize {
         self.disk_observed
             .get(&("file".to_string(), path.to_string()))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// How many times a route recorded the `(kind, path)` fact: one per acquisition. A replay of a
+    /// cached answer's facts is not an acquisition and is not counted here.
+    pub(crate) fn acquisitions(&self, kind: &str, path: &str) -> usize {
+        self.acquisitions
+            .get(&(kind.to_string(), path.to_string()))
             .copied()
             .unwrap_or(0)
     }
@@ -172,19 +189,6 @@ pub(crate) fn read_set_record_consumed(path: &str, content: &str) {
     read_set_record_chain("file", path, Some(content));
 }
 
-/// Record a followed link, the one file fact a route may record without the bytes behind it. Ordinary
-/// source reads arrive through [`read_set_record_consumed`]; a route that reaches this with a file it
-/// read itself is refused by [`read_set_record_to`]'s guard the moment it tries the bytes-less entry.
-pub(crate) fn read_set_record_link(path: &str) {
-    let out = std::env::var("GUNBC_READ_SET_OUT")
-        .ok()
-        .filter(|o| !o.is_empty());
-    if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
-        return;
-    }
-    read_set_record_followed_link(out, path);
-}
-
 fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
     let out = std::env::var("GUNBC_READ_SET_OUT")
         .ok()
@@ -268,6 +272,7 @@ fn read_set_record_followed_link(out: Option<String>, path: &str) {
 }
 
 fn read_set_record_observed(out: Option<String>, kind: &str, path: &str, consumed: Option<&str>) {
+    read_set_note_acquisition(kind, path);
     let held = read_fact_frame_open() || read_set_collecting();
     let observation = match kind {
         "dir" if held => Some(super::resolved_program_store::observe_directory(
@@ -301,6 +306,24 @@ fn read_set_note_disk_observation(path: &str) {
     if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
         if let Some(reads) = slot.as_mut() {
             *reads.disk_observed.entry(key).or_insert(0) += 1;
+        }
+    }
+}
+
+/// Note that a route recorded a fact, into every open frame and the collector, so a run can say how
+/// many times it acquired what it acquired. The single record point is [`read_set_record_observed`];
+/// [`read_set_replay`] deliberately does not come through here, because replaying the facts a cached
+/// answer was produced from reads nothing.
+fn read_set_note_acquisition(kind: &str, path: &str) {
+    let key = (kind.to_string(), path.to_string());
+    READ_FACT_FRAMES.with(|frames| {
+        for frame in frames.borrow_mut().iter_mut() {
+            *frame.acquisitions.entry(key.clone()).or_insert(0) += 1;
+        }
+    });
+    if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
+        if let Some(reads) = slot.as_mut() {
+            *reads.acquisitions.entry(key).or_insert(0) += 1;
         }
     }
 }
@@ -543,13 +566,18 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
     // ONE READ-THEN-RECORD ROUTE: the bytes are read first and the fact is recorded with them in
     // hand, so digesting the file never opens it a second time. Recording before the read made the
     // recorder observe the bytes from disk and then read them again for the caller. A file this route
-    // could not read is not a file it consumed, so the failure records nothing.
+    // could not read is not a file it consumed, so it is never a file fact -- but the path was still
+    // consulted, and the receipt's contract covers paths a resolve never got in, so the refusal
+    // leaves a probe behind like the two arms above it.
     match std::fs::read_to_string(path) {
         Ok(content) => {
             read_set_record_consumed(rel, &content);
             Ok(Some(content))
         }
-        Err(error) => Err(error),
+        Err(error) => {
+            read_set_record("probe", rel);
+            Err(error)
+        }
     }
 }
 
@@ -1445,6 +1473,17 @@ fn custom_root_census_walk(
     Ok(by_module)
 }
 
+/// The identity a governed root is consulted under: its canonical path when that resolves, so two
+/// spellings of one root are one authority, and the spelling itself when the directory is not there
+/// to canonicalise.
+fn governed_root_key(root: &str) -> String {
+    Path::new(root)
+        .canonicalize()
+        .ok()
+        .map(|actual| actual.to_string_lossy().into_owned())
+        .unwrap_or_else(|| root.to_string())
+}
+
 /// ONE MODULE'S SOURCE UNDER THE POOL ROOTS, BY SOURCE-ROOT AUTHORITY: each root, in order, is asked
 /// whether it holds `name` -- a governed root through the layout path (`read_governed_layout_module`),
 /// a custom root through the custom census (only a file that lies under that root). The first root
@@ -1460,8 +1499,18 @@ fn read_layout_module(
     duplicates: CustomRootDuplicate,
 ) -> Result<Option<std::rc::Rc<crate::v1_compiler_compile::SourceFile>>, String> {
     let mut owner: Option<Rc<v1_compiler_compile::SourceFile>> = None;
+    // ONE CONSULT PER GOVERNED ROOT: a root listed twice is the same authority, so it is asked once.
+    // Asking it twice and collapsing identical paths afterwards acquired the same unchanged file
+    // twice, and a set-shaped receipt could not see it
+    // (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once). A DISTINCT file in
+    // another root is untouched by this and still reaches the duplicate rule below.
+    let mut consulted_governed: std::collections::HashSet<String> =
+        std::collections::HashSet::new();
     for root in source_roots {
         let held = if source_root_is_governed_layout(root) {
+            if !consulted_governed.insert(governed_root_key(root)) {
+                continue;
+            }
             read_governed_layout_module(std::slice::from_ref(root), name)?
         } else {
             custom
@@ -2772,12 +2821,187 @@ mod tests {
         );
     }
 
+    /// CONTROL FOR `gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once`, the
+    /// case allocation identity cannot see: the SAME governed root supplied twice under
+    /// `CustomRootDuplicate::Refuse`. Every listed governed root used to be asked in turn and the
+    /// identical path collapsed afterwards, so the provider's file was read twice while the first
+    /// allocation survived and `disk_observed` stayed zero -- both of those assertions pass on the
+    /// double read, because `AcquiredReads::facts` is a set. `AcquiredReads::acquisitions` is what
+    /// makes the multiplicity visible, and `read_layout_module` collapses an already-consulted
+    /// governed root before reading it.
+    ///
+    /// What each assertion discriminates:
+    /// - the duplicate rule still refuses a DISTINCT file: nothing here weakens `Refuse`;
+    /// - the provider's file absent from round one and present in round two: provider expansion, not
+    ///   a seed, acquired it;
+    /// - `acquisitions("file", provider)` is one: a route that asks the same governed root twice
+    ///   acquires that file twice and lands here at two;
+    /// - `disk_observed` zero: the digest came from the bytes the acquisition consumed;
+    /// - a cached read replays and acquires NOTHING: a replay of facts a cached answer was produced
+    ///   from is not an acquisition, and counting one would make this control lie.
+    ///
+    /// No clock and no wall-time counter appears here.
+    #[test]
+    fn the_same_governed_root_supplied_twice_acquires_the_provider_once() {
+        type Acquired = Rc<v1_compiler_compile::SourceFile>;
+        use crate::cli_run::provider_acquire::tests::supplied;
+        let ws = crate::cli_run::process_workspace_root();
+        let pid = std::process::id();
+        let entry_name = format!("test.fixture.pe_duproot_entry_{pid}");
+        let provider_name = format!("test.fixture.pe_duproot_provider_{pid}");
+        let entry_file = ws.join(format!("dag/test/fixture/pe_duproot_entry_{pid}.dag"));
+        let provider_file = ws.join(format!("dag/test/fixture/pe_duproot_provider_{pid}.dag"));
+        std::fs::write(
+            &entry_file,
+            format!(
+                "module {entry_name}\ntype Cell {{ value: Int }}\ndata late: Cell = Cell {{ value: 7 }}\nfn pick() -> Int {{ late.value }}\n"
+            ),
+        )
+        .expect("the entry fixture");
+        std::fs::write(
+            &provider_file,
+            format!("module {provider_name}\nfn first_route() -> Int {{ 11 }}\n"),
+        )
+        .expect("the provider fixture");
+        struct DupRootFixtures {
+            entry: std::path::PathBuf,
+            provider: std::path::PathBuf,
+        }
+        impl Drop for DupRootFixtures {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.entry);
+                let _ = std::fs::remove_file(&self.provider);
+            }
+        }
+        let _fixtures = DupRootFixtures {
+            entry: entry_file,
+            provider: provider_file,
+        };
+        // ONE ROOT, LISTED TWICE: the same authority, so the same unchanged file is owed once.
+        let governed = ws.join("dag").to_string_lossy().into_owned();
+        let roots = [governed.clone(), governed];
+        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        let source = session.read(&entry_name).unwrap().unwrap();
+        let options = v1_compiler_compile::default_compile_pipeline_options();
+        let rounds: std::cell::RefCell<Vec<Vec<Acquired>>> = std::cell::RefCell::new(Vec::new());
+        let (run, facts) = super::with_read_facts(|| {
+            session
+                .settle_with(
+                    &entry_name,
+                    &source,
+                    &options,
+                    |_| {},
+                    |files, options| {
+                        rounds.borrow_mut().push(files.to_vec());
+                        let names: Vec<_> = files
+                            .iter()
+                            .map(|f| super::extract_module_path(&f.content).unwrap())
+                            .collect();
+                        let resolved = session.frontend.borrow_mut().compile(files, options);
+                        let owed = if names.iter().any(|n| n == &provider_name) {
+                            Rc::new(im::Vector::new())
+                        } else {
+                            supplied(&provider_name, "first_route")
+                        };
+                        Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+                            provider_demands: owed,
+                            ..(*resolved).clone()
+                        })
+                    },
+                )
+                .expect("a duplicated governed root must not refuse the run")
+        });
+        let observed = rounds.borrow();
+        assert_eq!(
+            observed
+                .iter()
+                .map(|round| round.len())
+                .collect::<Vec<_>>()
+                .as_slice(),
+            [1, 2].as_slice(),
+            "the run must owe the provider in its first round and compile against it in its second"
+        );
+        let provider = observed
+            .iter()
+            .flatten()
+            .find(|f| super::extract_module_path(&f.content).as_deref() == Some(&provider_name))
+            .cloned()
+            .expect("provider expansion must have acquired the provider's file");
+        assert!(
+            observed[0]
+                .iter()
+                .all(|f| super::extract_module_path(&f.content).as_deref() != Some(&provider_name)),
+            "the provider's file must enter the run through provider expansion"
+        );
+        assert_eq!(
+            facts.acquisitions("file", &provider.path),
+            1,
+            "the governed root listed twice acquired the unchanged file {} {} times",
+            provider.path,
+            facts.acquisitions("file", &provider.path)
+        );
+        assert_eq!(
+            facts.disk_observed(&provider.path),
+            0,
+            "the governed acquisition route digested {} from disk instead of from the bytes it read",
+            provider.path
+        );
+        assert!(!run.0.is_empty(), "the settle must hand back its closure");
+        // A cached answer replays the facts it was produced from and acquires nothing: a replay is
+        // not a second acquisition, and this control would lie if it counted as one.
+        let (replayed, replay_facts) = super::with_read_facts(|| session.read(&provider_name));
+        assert!(
+            replayed.is_ok_and(|held| held.is_some()),
+            "the cached read must still answer for the provider"
+        );
+        assert_eq!(
+            replay_facts.acquisitions("file", &provider.path),
+            0,
+            "reading a provider the session already holds acquired its unchanged file again"
+        );
+    }
+
+    /// CONTROL FOR THE RECEIPT'S COVERAGE OF UNADMITTED PATHS: a regular file the route could not
+    /// read into a string is not a file it consumed, so it is never a file fact -- but it was
+    /// consulted, and the receipt's contract covers paths a resolve never got in. RED: an arm that
+    /// returns the io error without recording leaves no probe, and the second assertion fails.
+    #[test]
+    fn a_regular_file_that_cannot_be_read_still_stays_in_the_receipt() {
+        let ws = crate::cli_run::process_workspace_root();
+        let rel = format!("dag/test/fixture/pe_unreadable_{}.dag", std::process::id());
+        let file = ws.join(&rel);
+        // A regular file whose bytes are not valid UTF-8: present, regular, and unreadable as source.
+        std::fs::write(&file, [0xff_u8, 0xfe, 0x00, 0x41]).expect("the unreadable fixture");
+        let (answer, facts) = super::with_read_facts(|| {
+            super::read_source_snapshot(std::path::Path::new(&file), &rel)
+        });
+        assert!(
+            answer.is_err(),
+            "a regular file holding invalid UTF-8 must refuse the read: {rel}"
+        );
+        assert!(
+            facts.facts.contains(&("probe".to_string(), rel.clone())),
+            "a path this route consulted but could not read must still be accounted as a probe: {rel}"
+        );
+        assert!(
+            !facts.facts.iter().any(|(_, p)| p == &rel),
+            "a file nobody read entered the receipt as a file fact: {rel}"
+        );
+        assert_eq!(
+            facts.acquisitions("probe", &rel),
+            1,
+            "the consulted path was recorded as a probe {} times",
+            facts.acquisitions("probe", &rel)
+        );
+        let _ = std::fs::remove_file(&file);
+    }
+
     /// CONTROL FOR THE RECORDING GUARD: a file fact is recorded with the bytes the route consumed,
     /// so a route holding no bytes has nothing to account for and the recorder refuses it. The one
     /// entry allowed to record a file it never read is the followed link, and it is a distinct
-    /// constructor (`read_set_record_link` over `read_set_record_followed_link`), not a flag on this
-    /// one. RED: dropping the guard in `read_set_record_to` admits the bytes-less fact, its digest is
-    /// taken from disk, and both assertions here fail -- the refusal and the empty frame.
+    /// constructor (`read_set_record_followed_link`, reached only from the ancestor walk), not a flag
+    /// on this one. RED: dropping the guard in `read_set_record_to` admits the bytes-less fact, its
+    /// digest is taken from disk, and both assertions here fail -- the refusal and the empty frame.
     #[test]
     fn a_file_fact_recorded_without_the_bytes_consumed_is_refused() {
         let ws = crate::cli_run::process_workspace_root();
@@ -2807,46 +3031,90 @@ mod tests {
         let _ = std::fs::remove_file(&file);
     }
 
-    /// CONTROL FOR THE LINK EXCEPTION: the walk that followed a link saw the link, never the bytes
-    /// behind it, so its file fact is the one whose digest legitimately comes from disk -- and it is
-    /// the only route that lands in `disk_observed`. An ordinary read of the same file, recorded with
-    /// the bytes in hand, is never counted. RED: routing an ordinary source read through the link
-    /// entry makes the second count assertion fail, which is the second acquisition of unchanged bytes
-    /// this spine forbids.
+    /// CONTROL FOR THE LINK EXCEPTION: a real symlink is acquired, so the walk of
+    /// `read_set_record_chain` is what follows it -- the only production route allowed to record a
+    /// file fact without the bytes behind it. The link itself is the fact whose digest legitimately
+    /// comes from disk (`disk_observed` names it), while the terminal referent keeps the digest of
+    /// the bytes the route consumed and is never counted there. An ordinary file recorded with the
+    /// bytes in hand lands in neither count.
+    ///
+    /// REDS: making the followed-link branch record the terminal referent without its bytes moves
+    /// the referent into `disk_observed` and fails the third assertion; routing an ordinary read
+    /// through that branch fails the first.
     #[test]
     fn a_followed_link_is_the_only_file_fact_whose_digest_comes_from_disk() {
         let ws = crate::cli_run::process_workspace_root();
-        let rel = format!(
-            "dag/test/fixture/pe_followed_link_{}.dag",
-            std::process::id()
-        );
-        let file = ws.join(&rel);
-        std::fs::write(
-            &file,
-            format!(
-                "module test.fixture.pe_followed_link_{}\nfn held() -> Int {{ 2 }}\n",
-                std::process::id()
-            ),
-        )
-        .expect("the followed-link fixture");
-        let ((), linked) = super::with_read_facts(|| super::read_set_record_link(&rel));
+        let pid = std::process::id();
+        let referent_name = format!("pe_link_referent_{pid}.dag");
+        let referent_rel = format!("dag/test/fixture/{referent_name}");
+        let link_name = format!("pe_link_{pid}.dag");
+        let link_rel = format!("dag/test/fixture/{link_name}");
+        let referent = ws.join(&referent_rel);
+        let link = ws.join(&link_rel);
+        let content = format!("module test.fixture.pe_link_{pid}\nfn held() -> Int {{ 2 }}\n");
+        std::fs::write(&referent, &content).expect("the link's referent fixture");
+        std::os::unix::fs::symlink(&referent_name, &link)
+            .expect("a real symlink in the fixture root");
         assert!(
-            linked.facts.contains(&("file".to_string(), rel.clone())),
-            "a followed link must still be accounted as a file fact: {rel}"
+            std::fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink()),
+            "the fixture must be a real link, not a regular file: {link_rel}"
+        );
+
+        let ((), facts) =
+            super::with_read_facts(|| super::read_set_record_consumed(&link_rel, &content));
+        let link_key = super::module_index_path_key(&link);
+        let referent_key = super::module_index_path_key(&referent);
+        // The walk saw the link and never read behind it: that is the one disk-taken digest.
+        assert!(
+            facts
+                .facts
+                .contains(&("file".to_string(), link_key.clone())),
+            "the followed link itself must be accounted as a file fact: {link_key}"
         );
         assert_eq!(
-            linked.disk_observed(&rel),
+            facts.disk_observed(&link_key),
             1,
-            "the followed link's digest must be taken from the referent on disk: {rel}"
+            "the followed link's digest must be taken from the referent on disk: {link_key}"
         );
-        let ((), consumed) =
-            super::with_read_facts(|| super::read_set_record_consumed(&rel, "module m\n"));
         assert_eq!(
-            consumed.disk_observed(&rel),
-            0,
-            "an ordinary read recorded with the bytes it consumed digested {rel} from disk"
+            facts.acquisitions("file", &link_key),
+            1,
+            "the walk recorded the followed link {link_key} more than once"
         );
-        let _ = std::fs::remove_file(&file);
+        // The chain ends at a file whose bytes the route holds, so its digest is of those bytes and
+        // the route never opened it a second time to hash it.
+        assert!(
+            facts
+                .facts
+                .contains(&("file".to_string(), referent_key.clone())),
+            "the file the link points at must be accounted for too: {referent_key}"
+        );
+        assert_eq!(
+            facts.disk_observed(&referent_key),
+            0,
+            "the link's referent was digested from disk instead of from the bytes the route consumed: {referent_key}"
+        );
+        assert!(
+            facts
+                .observed("file", &referent_key)
+                .is_some_and(|o| o.starts_with("sha256:")),
+            "the referent's fact must carry the digest of the bytes consumed, not {}",
+            facts.observed("file", &referent_key).unwrap_or("nothing")
+        );
+        let ((), ordinary) =
+            super::with_read_facts(|| super::read_set_record_consumed(&referent_rel, &content));
+        assert_eq!(
+            ordinary.disk_observed(&referent_key),
+            0,
+            "an ordinary read recorded with the bytes it consumed digested {referent_key} from disk"
+        );
+        assert_eq!(
+            ordinary.acquisitions("file", &referent_key),
+            1,
+            "one read of {referent_key} recorded {ordinary:?} file facts"
+        );
+        let _ = std::fs::remove_file(&link);
+        let _ = std::fs::remove_file(&referent);
     }
 
     /// CONTROL FOR THE COMPILE PROVIDER LOOP: `host_text_crossing_entry_witness` imports only
