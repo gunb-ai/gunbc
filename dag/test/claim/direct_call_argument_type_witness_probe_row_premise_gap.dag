@@ -1,0 +1,85 @@
+module test.claim.direct_call_argument_type_witness_probe_row_premise_gap
+
+import gunbc.compile_diagnostic_census {
+  compile_dag_diagnostic_census,
+  CompileDiagnosticCensus,
+  CensusObserved,
+  CensusNotRunnable,
+}
+import gunbc.compile_census_probe {
+  blocking_class_census,
+  total_blocking_census,
+  census_premise,
+  census_verdict,
+  census_exit,
+  CensusVerdict,
+  worst_census_verdict,
+}
+import gunbc.guarantee_measurement { GuaranteeProbeId }
+import gunbc.guarantee_probe_corpus {
+  active_probe_row,
+  direct_call_arg_type_ordinary_module_red_probe,
+  direct_call_arg_type_v2_green_control_probe,
+  direct_call_arg_type_v2_module_red_probe,
+  probe_row_expectation_holds,
+}
+import std.types { String, List }
+import std.process { ProcessExit }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.optional { Absent, Present }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data direct_call_arg_type_v2_red_source: String = "module v2.probe_direct_call_arg_type_red\nfn takes_int(n: Int) -> Int { n }\nfn f() -> Int { takes_int(n: \"not an int\") }\n"
+
+data direct_call_arg_type_ordinary_red_source: String = "module probe_direct_call_arg_type_red\nfn takes_int(n: Int) -> Int { n }\nfn f() -> Int { takes_int(n: \"not an int\") }\n"
+
+data direct_call_arg_type_v2_green_source: String = "module v2.probe_direct_call_arg_type_green\nfn takes_int(n: Int) -> Int { n }\nfn f() -> Int { takes_int(n: 7) }\n"
+
+
+fn direct_call_arg_type_census_of(source: String) -> CompileDiagnosticCensus {
+  compile_dag_diagnostic_census(source)
+}
+
+fn source_blocking_type_mismatch_verdict(source: String) -> CensusVerdict {
+  census_verdict(census: blocking_class_census(source: source, wanted_class: "TypeMismatch"), holds: fn(n) { n >= 1 })
+}
+
+fn source_zero_blocking_diagnostics_verdict(source: String) -> CensusVerdict {
+  census_verdict(census: total_blocking_census(source: source), holds: fn(n) { n == 0 })
+}
+
+fn probe_row_premise(census: CompileDiagnosticCensus, probe: GuaranteeProbeId) -> CensusVerdict {
+  match active_probe_row(probe: probe) {
+    Present { value: row } => census_premise(name: "the rostered probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row))
+    Absent => census_premise(name: "the probe row is active", holds: false)
+  }
+}
+
+fn census_gated_verdict(census: CompileDiagnosticCensus, verdicts: List<CensusVerdict>) -> CensusVerdict {
+  match census {
+    CensusNotRunnable { cause: cause } => CensusUnobserved { cause: cause }
+    CensusObserved { rows: _ } => worst_census_verdict(verdicts: verdicts)
+  }
+}
+
+test fn direct_call_arg_type_v2_module_red_refuses_blocking_type_mismatch() -> ProcessExit {
+  let census = direct_call_arg_type_census_of(source: direct_call_arg_type_v2_red_source)
+  census_exit(census_gated_verdict(census: census, verdicts: [
+    probe_row_premise(census: census, probe: direct_call_arg_type_v2_module_red_probe),
+    source_blocking_type_mismatch_verdict(source: direct_call_arg_type_v2_red_source)
+  ]))
+}
+
+test fn direct_call_arg_type_ordinary_module_red_refuses_blocking_type_mismatch() -> ProcessExit {
+  let census = direct_call_arg_type_census_of(source: direct_call_arg_type_ordinary_red_source)
+  census_exit(census_gated_verdict(census: census, verdicts: [
+    probe_row_premise(census: census, probe: direct_call_arg_type_ordinary_module_red_probe),
+    source_blocking_type_mismatch_verdict(source: direct_call_arg_type_ordinary_red_source)
+  ]))
+}
+
+test fn direct_call_arg_type_v2_green_control_has_zero_diagnostics() -> ProcessExit {
+  let census = direct_call_arg_type_census_of(source: direct_call_arg_type_v2_green_source)
+  census_exit(census_gated_verdict(census: census, verdicts: [probe_row_premise(census: census, probe: direct_call_arg_type_v2_green_control_probe)]))
+}
