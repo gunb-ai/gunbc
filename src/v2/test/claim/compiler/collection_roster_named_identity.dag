@@ -349,12 +349,15 @@ fn crni_lower_direct_route(src: String, head_path: String) -> Bool {
       std.algebra.fold(
         xs: v2.std.node.node_subtree_nodes(root: tree.root),
         init: false,
-        f: fn(found, n) {
+        f: fn(found, m) {
           found
-            || (match v2.compiler.fold_lowering.fold_call_head_declaration_path(fold_call: n) {
-                 std.optional.Present { value: p } =>
-                   p == head_path
-                     && (match v2.compiler.body_lowering_fold.body_lower_try_fold_loop(node: n) {
+            || (match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: m) {
+                 std.optional.Present { value: c } =>
+                   (match v2.compiler.fold_lowering.fold_call_head_declaration_path(fold_call: c) {
+                      std.optional.Present { value: p } => p == head_path
+                      std.optional.Absent => false
+                    })
+                     && (match v2.compiler.body_lowering_fold.body_lower_try_fold_loop(node: m) {
                           v2.std.diagnostic.Accepted { value: std.optional.Present { value: _ } } => true
                           _ => false
                         })
