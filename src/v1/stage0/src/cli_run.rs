@@ -20039,11 +20039,13 @@ mod workspace_entry_boundary_tests {
         let restored = std::env::set_current_dir(&previous);
         let _ = std::fs::remove_dir_all(&scratch);
         restored.expect("control restores the process cwd");
-        assert!(
-            loaded.is_ok(),
-            "an entry anchored by the one anchoring rule must resolve through the one route while \
-             the process cwd is elsewhere; the load refused with {loaded:?}"
-        );
+        match loaded {
+            Ok(_) => {}
+            Err(refusal) => panic!(
+                "an entry anchored by the one anchoring rule must resolve through the one route \
+                 while the process cwd is elsewhere; the load refused with {refusal}"
+            ),
+        }
     }
 }
 
