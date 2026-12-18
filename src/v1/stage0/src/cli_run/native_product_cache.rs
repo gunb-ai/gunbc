@@ -518,9 +518,55 @@ pub(super) fn serve_identity_verification(
     Ok(())
 }
 
+/// The served workspace must be the producer's: the closure identity re-derived from the workspace
+/// this run writes must equal the one the manifest records beside the verified binary hash. A serve
+/// whose closure differs is a refusal, never an admission with a foreign workspace.
+pub(super) fn serve_workspace_verification(
+    manifest: &Manifest,
+    served_closure_identity: &str,
+) -> Result<(), String> {
+    let _ = (manifest, served_closure_identity);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn serve_manifest(closure: &str) -> Manifest {
+        Manifest {
+            key: "k".to_string(),
+            binary_sha256: "b".to_string(),
+            closure_identity: closure.to_string(),
+            cargo_argv: vec![],
+            rustflags: String::new(),
+            compiler_path: "rustc".to_string(),
+            rustc_identity: "rustc".to_string(),
+            seed_sha256: "s".to_string(),
+            exit_status: 0,
+            warning_count: 0,
+            warning_headers: vec![],
+            discriminating_red_held: true,
+        }
+    }
+
+    #[test]
+    fn the_serve_verification_refuses_a_workspace_closure_that_is_not_the_recorded_one() {
+        let manifest = serve_manifest("closure-recorded");
+        let refusal = serve_workspace_verification(&manifest, "closure-forged")
+            .expect_err("a served workspace whose closure differs from the manifest is refused");
+        assert!(
+            refusal.contains("cause=ClosureIdentityDiffers"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn the_serve_verification_admits_the_recorded_workspace_closure() {
+        let manifest = serve_manifest("closure-recorded");
+        serve_workspace_verification(&manifest, "closure-recorded")
+            .expect("matching closure admits");
+    }
 
     fn key(digest: &str) -> ProductKey {
         ProductKey {

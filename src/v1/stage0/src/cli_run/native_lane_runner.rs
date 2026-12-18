@@ -7090,3 +7090,245 @@ mod native_served_restore_tests {
         );
     }
 }
+
+/// Controls for the SERVED restore: a product admitted from the native product store must carry the
+/// evidence its required consumers owe — the emitted workspace, written by this run under the closure
+/// identity the manifest records, and the parse-compiler identity derived from those served emitted
+/// inputs. A serve whose workspace closure differs from the manifest falls to the cold path, counted
+/// once, with the entry left in place. The fresh rule was withdrawn by
+/// gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01.
+///
+/// Run LOCALLY (seed cargo suite, `-- --ignored`); the required lane runs none of these (declared drop
+/// gunbc.rung_drop::v1_required_lanes_withdrawn).
+mod native_served_workspace_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    static SERVE_ENV: Mutex<()> = Mutex::new(());
+
+    fn temp_store(tag: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let id = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "native_served_workspace_{}_{}_{}",
+            tag,
+            std::process::id(),
+            id
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create store dir");
+        dir
+    }
+
+    fn receipt_lines(root: &Path) -> Vec<String> {
+        let mut lines = Vec::new();
+        for path in root
+            .parent()
+            .map(|p| p.join("receipt.jsonl"))
+            .into_iter()
+            .chain(std::iter::once(root.join("receipt.jsonl")))
+        {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                lines.extend(text.lines().map(|line| line.to_string()));
+            }
+        }
+        lines
+    }
+
+    /// Seed one product entry for `entry` under a bound store: emit the real subject once, hash a
+    /// committed product binary, and record the manifest a producer run would have written — with
+    /// the REAL served closure identity unless `forged_closure` replaces it. The store environment
+    /// stays bound for the caller's prepare.
+    fn seed_product_store(
+        roots: &[String],
+        entry: &str,
+        forged_closure: Option<&str>,
+    ) -> (
+        PathBuf,
+        PathBuf,
+        super::super::native_product_cache::ProductKey,
+    ) {
+        let store = temp_store(entry);
+        std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", &store);
+        let root = super::super::native_product_cache::store_root().expect("bound store root");
+        let workspace = super::super::process_workspace_root();
+        let request = super::super::CompileRequest::entry(
+            roots,
+            entry,
+            true,
+            crate::v1_compiler_artifact::RenderTarget::Rust,
+            crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
+        );
+        let mut prepared = match super::super::emission::prepare(
+            &request,
+            super::super::IndexResidency::SharedProcessPool,
+        ) {
+            Ok(prepared) => prepared,
+            Err(_) => panic!("seed preparation"),
+        };
+        let key =
+            super::super::native_product_cache::derive_key(&prepared.sources, entry, &workspace)
+                .expect("seed key");
+        let run = prepared.emit();
+        assert!(
+            matches!(
+                run.disposition,
+                super::super::CompileDisposition::Completed { .. }
+            ),
+            "seed emission completed"
+        );
+        let probe_root = super::super::lane_emit_compile_probe_root().expect("seed probe root");
+        let emitted =
+            super::super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
+                .expect("seed crate");
+        drop(run);
+        drop(probe_root);
+        let closure_identity = match forged_closure {
+            Some(forged) => forged.to_string(),
+            None => emitted_closure_identity(&emitted).expect("seed closure"),
+        };
+        let product_binary = store.join("producer-product-binary");
+        std::fs::write(&product_binary, b"seeded-product-bytes").expect("seed product binary");
+        let binary_sha256 = sha256_file(&product_binary).expect("seed product hash");
+        let (compiler_path, rustc_identity) =
+            super::super::emitted_closure_compile_host::resolve_local_compiler(&workspace)
+                .expect("seed compiler");
+        let manifest = super::super::native_product_cache::Manifest {
+            key: key.digest.clone(),
+            binary_sha256,
+            closure_identity,
+            cargo_argv: vec!["cargo".to_string(), "build".to_string()],
+            rustflags: String::new(),
+            compiler_path,
+            rustc_identity,
+            seed_sha256: "1".repeat(64),
+            exit_status: 0,
+            warning_count: 0,
+            warning_headers: vec![],
+            discriminating_red_held: true,
+        };
+        super::super::native_product_cache::commit(&root, &key, &product_binary, &manifest)
+            .expect("seed commit");
+        (store, root, key)
+    }
+
+    #[test]
+    #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
+    fn a_served_cli_restore_admits_the_identity_publishing_operation() {
+        let _serial = SERVE_ENV
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
+        let (_store, _root, _key) = seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, None);
+        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+        let prepared = outcome.expect("served restore");
+        assert!(
+            prepared.restored,
+            "the preparation came from the store, not a fresh build"
+        );
+        let served = prepared
+            .emitted_crate_dir
+            .as_ref()
+            .expect("the served restore writes the producer's workspace");
+        assert!(
+            served.join("src").exists(),
+            "the served workspace carries its sources"
+        );
+        assert!(
+            !prepared.parse_compiler_identity.is_empty(),
+            "the served restore derives the parse identity from the served emitted inputs"
+        );
+        assert_eq!(
+            cli_product_hit_refusal(&prepared),
+            None,
+            "the identity-publishing operation admits the served product"
+        );
+    }
+
+    #[test]
+    #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
+    fn a_served_self_host_restore_admits_the_calibration_operation() {
+        let _serial = SERVE_ENV
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let roots = crate::instrument_registry_generated::self_host_source_roots();
+        let (_store, _root, _key) = seed_product_store(&roots, NATIVE_COMPILE_ENTRY, None);
+        let outcome = prepare_emitted_compiler(&roots);
+        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+        let prepared = outcome.expect("served restore");
+        assert!(
+            prepared.restored,
+            "the preparation came from the store, not a fresh build"
+        );
+        let served = prepared
+            .emitted_crate_dir
+            .as_ref()
+            .expect("the served restore writes the producer's workspace");
+        assert!(
+            served.join("src").exists(),
+            "the served workspace carries its sources"
+        );
+        let product = native_hit_product_from_preparation(
+            &prepared,
+            NativeProductConsumer::SelfHostCalibration,
+        );
+        assert_eq!(
+            native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &product),
+            None,
+            "the calibration operation admits the served product and runs its suite live"
+        );
+    }
+
+    #[test]
+    #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
+    fn a_served_restore_falls_cold_and_counts_once_when_the_closure_is_not_the_recorded_one() {
+        let _serial = SERVE_ENV
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
+        let (_store, root, key) = seed_product_store(
+            &roots,
+            V2_NATIVE_CLI_ENTRY,
+            Some("closure-not-the-served-workspace"),
+        );
+        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+        let prepared =
+            outcome.expect("an incompatible serve falls to the cold path, not a refusal");
+        assert!(
+            !prepared.restored,
+            "the entry built cold instead of serving a foreign workspace"
+        );
+        let lines = receipt_lines(&root);
+        let refused: Vec<&String> = lines
+            .iter()
+            .filter(|line| {
+                line.contains(&key.digest)
+                    && line.contains("\"outcome\":\"refused\"")
+                    && line.contains("cause=ClosureIdentityDiffers")
+            })
+            .collect();
+        assert_eq!(
+            refused.len(),
+            1,
+            "the incompatible entry is counted exactly once with its cause: {lines:?}"
+        );
+        let hits: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"hit\""))
+            .collect();
+        assert!(
+            hits.is_empty(),
+            "an incompatible entry is never counted as a hit: {lines:?}"
+        );
+        assert!(
+            matches!(
+                super::super::native_product_cache::lookup(&root, &key),
+                super::super::native_product_cache::Lookup::Hit { .. }
+            ),
+            "the entry stays in place; a read does not mutate the store"
+        );
+    }
+}
