@@ -24,9 +24,6 @@ pub enum Commands {
         /// Module imports are resolved transitively from these roots.
         #[arg(long = "source-root")]
         source_roots: Vec<String>,
-        /// Legacy: single source directory (all .dag files loaded, no import resolution)
-        #[arg(long)]
-        source_dir: Option<String>,
         #[arg(long)]
         output_dir: String,
         /// Target language: rust, python, go, dag, or + separated set such as rust+dag
@@ -228,7 +225,6 @@ pub trait CliDispatchHost {
     fn retained_host_kernel(
         &self,
         source_roots: Vec<String>,
-        source_dir: Option<String>,
         output_dir: String,
         target: String,
         dependency_pool_index: String,
@@ -273,7 +269,6 @@ pub fn dispatch<H: CliDispatchHost>(
         (
             Commands::Compile {
                 source_roots,
-                source_dir,
                 output_dir,
                 target,
                 dependency_pool_index,
@@ -284,7 +279,6 @@ pub fn dispatch<H: CliDispatchHost>(
             _,
         ) => __gunbc_dispatch_executor_0.retained_host_kernel(
             source_roots,
-            source_dir,
             output_dir,
             target,
             dependency_pool_index,
