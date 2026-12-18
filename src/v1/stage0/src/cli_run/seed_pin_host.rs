@@ -976,7 +976,7 @@ fn rewrite_pinned_bin_section(manifest: &str) -> Result<String, String> {
             let name_is = |wanted: &str| -> bool {
                 lines[from..to].iter().any(|line| {
                     let trimmed = line.trim();
-                    trimmed == format!("name = "{wanted}"")
+                    trimmed == format!("name = \"{wanted}\"")
                         || trimmed == format!("name = '{wanted}'")
                 })
             };

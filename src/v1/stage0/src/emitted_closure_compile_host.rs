@@ -1528,7 +1528,7 @@ fn closure_modules_from_seeds(seeds: Vec<(PathBuf, PathBuf)>) -> Result<Vec<Stri
         }
         let content =
             std::fs::read_to_string(&file).map_err(|e| format!("read {}: {e}", file.display()))?;
-        let file_dir = file.parent().unwrap_or(src_dir).to_path_buf();
+        let file_dir = file.parent().unwrap_or(src_dir.as_path()).to_path_buf();
         for decl in declared_mod_decls(&content, true) {
             let child = match &decl.path {
                 Some(rel) => file_dir.join(rel),
