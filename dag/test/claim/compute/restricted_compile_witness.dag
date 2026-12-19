@@ -33,7 +33,7 @@ import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts,
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums, restricted_compile_cpu_ceiling_of,
   restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText, RestrictedCompileUnitsRendering,
-  restricted_compile_command_line, restricted_compile_service_template_name, restricted_compile_socket_unit_name,
+  restricted_compile_command_line, restricted_compile_command_line_naming_own_unit, restricted_compile_service_template_name, restricted_compile_socket_unit_name,
   RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_standing_of,
   restricted_compile_start_step_names, restricted_compile_empty_root, restricted_compile_tree_receipt_member, restricted_compile_approved_net_dev,
   restricted_compile_unit_of_attribution, restricted_compile_slice_unit_name, restricted_compile_command_seconds_maximum,
@@ -61,7 +61,7 @@ import extdeps.toolchain.types { TargetTriple, Aarch64, UnknownVendor, Linux, Gn
 import gunbc.compute.restricted_compile_serve {
   restricted_compile_standing_for_host,
   restricted_compile_answer_reading, RestrictedCompileAnswered, RestrictedCompileStartRefused, RestrictedCompileNoResult, restricted_compile_answer_succeeded,
-  restricted_unit_ending_wire, restricted_unit_over_memory_grant,
+  restricted_unit_ending_wire, restricted_unit_over_memory_grant, RestrictedUnitMemoryRead, RestrictedUnitMemoryUnread,
   restricted_compile_declared_files, restricted_compile_checkout_steps, restricted_compile_checkout_order_admitted, CheckoutMakeSourceDirectory, CheckoutGitStep,
   RestrictedCompileDiskReading, restricted_compile_disk_admission, RestrictedCompileDiskAdmitted, RestrictedCompileDiskBelowFloor, RestrictedCompileDiskUnread,
   restricted_compile_failed_answer_text, restricted_compile_start_refusal_text,
@@ -578,7 +578,7 @@ fn w_no_result(text: String, size: Int) -> Bool {
   match restricted_compile_answer_reading(text: text, size_bytes: size, limits: restricted_compile_limit_maximums()) {
     RestrictedCompileNoResult { reason: _ } => true
     RestrictedCompileStartRefused { step: _, detail: _ } => false
-    RestrictedCompileAnswered { invocation: _, body: _, ending: _ } => false
+    RestrictedCompileAnswered { invocation: _, body: _, ending: _, memory: _ } => false
   }
 }
 
@@ -606,13 +606,63 @@ test fn w_answer_requires_both_markers() -> Bool {
     && w_no_result(text: good, size: restricted_compile_limit_maximums().output_bytes)
 }
 
+test fn the_unit_reads_its_own_memory_after_it_stops_and_before_its_end_markers() -> Bool {
+  let service = w_unit_text(units: w_units(limits: restricted_compile_limit_maximums()), name: restricted_compile_service_template_name)
+  string_contains(s: service, pattern: join([
+    "ExecStopPost=/usr/bin/echo gunbc-unit-memory",
+    "ExecStopPost=-/usr/bin/cat -- /sys/fs/cgroup/gunbcbuild.slice/%n/memory.peak /sys/fs/cgroup/gunbcbuild.slice/%n/memory.events.local",
+    "ExecStopPost=/usr/bin/printenv SERVICE_RESULT EXIT_CODE EXIT_STATUS",
+    "",
+  ], "\n"))
+    && (match restricted_compile_command_line_naming_own_unit(words: ["/usr/bin/cat", "/sys/fs/cgroup/%n/memory.peak"]) { Present { value: l } => l as String == "/usr/bin/cat /sys/fs/cgroup/%n/memory.peak"  Absent => false })
+    && (match restricted_compile_command_line_naming_own_unit(words: ["/usr/bin/cat", "/sys/fs/cgroup/%i/memory.peak"]) { Present { value: _ } => false  Absent => true })
+    && (match restricted_compile_command_line_naming_own_unit(words: ["/usr/bin/cat", "$HOME/%n"]) { Present { value: _ } => false  Absent => true })
+    && (match restricted_compile_command_line(words: ["/usr/bin/cat", "/sys/fs/cgroup/%n/memory.peak"]) { Present { value: _ } => false  Absent => true })
+}
+
+data w_events_quiet: List<String> = ["low 0", "high 0", "max 0", "oom 0", "oom_kill 0", "oom_group_kill 0"]
+data w_events_killed: List<String> = ["low 0", "high 0", "max 12", "oom 1", "oom_kill 1", "oom_group_kill 0"]
+
+fn w_stopped_answer(lines: List<String>) -> String {
+  join(w_opened(lines: concat(concat(w_all_labels(), concat([w_invocation], lines)), ["oom-kill", "killed", "KILL", ""])), "\n")
+}
+
+fn w_memory_of(text: String) -> String {
+  match restricted_compile_answer_reading(text: text, size_bytes: string_length(s: text), limits: restricted_compile_limit_maximums()) {
+    RestrictedCompileAnswered { invocation: _, body, ending, memory } =>
+      if !restricted_unit_over_memory_grant(ending: ending) {
+        "not-the-oom-ending"
+      } else {
+        match memory {
+          RestrictedUnitMemoryRead { peak, events } => join(["read ", to_string(value: byte_size_count(b: peak)), " oom=", nat_to_decimal_string(value: events.oom), " body=", body], "")
+          RestrictedUnitMemoryUnread { reason } => join(["unread ", reason, " body=", body], "")
+        }
+      }
+    RestrictedCompileStartRefused { step: _, detail: _ } => "start-refused"
+    RestrictedCompileNoResult { reason } => concat("no-result ", reason)
+  }
+}
+
+test fn the_answer_reads_the_units_own_memory_only_from_its_one_label() -> Bool {
+  let read = w_memory_of(text: w_stopped_answer(lines: concat(["compiling", "gunbc-unit-memory", "12884901888"], w_events_killed)))
+  let forged = w_memory_of(text: w_stopped_answer(lines: concat(concat(concat(["gunbc-unit-memory", "1"], w_events_quiet), ["compiling", "gunbc-unit-memory", "12884901888"]), w_events_killed)))
+  let unprinted = w_memory_of(text: w_stopped_answer(lines: ["compiling", "gunbc-unit-memory"]))
+  let unlabelled = w_memory_of(text: w_stopped_answer(lines: ["compiling"]))
+  let half = w_memory_of(text: w_stopped_answer(lines: concat(["compiling", "gunbc-unit-memory"], w_events_killed)))
+  read == "read 12884901888 oom=1 body=compiling"
+    && starts_with(s: forged, prefix: "unread the memory label appears 2 times in the answer") && string_contains(s: forged, pattern: "body=gunbc-unit-memory\n1\nlow 0")
+    && starts_with(s: unprinted, prefix: "unread the unit's stop command printed neither") && ends_with(s: unprinted, suffix: "body=compiling")
+    && starts_with(s: unlabelled, prefix: "unread the answer carries no memory label") && ends_with(s: unlabelled, suffix: "body=compiling")
+    && starts_with(s: half, prefix: "unread the first line after the memory label is not the unit's memory.peak in bytes: low 0")
+}
+
 test fn the_end_markers_read_as_the_managers_ending() -> Bool {
   let max = restricted_compile_limit_maximums()
   let killed = join(w_opened(lines: concat(w_all_labels(), [w_invocation, "compiling", "oom-kill", "killed", "TERM", ""])), "\n")
   let killed_numbered = join(w_opened(lines: concat(w_all_labels(), [w_invocation, "compiling", "oom-kill", "killed", "0", ""])), "\n")
   let exited_named = join(w_opened(lines: concat(w_all_labels(), [w_invocation, "compiling", "success", "exited", "TERM", ""])), "\n")
   (match restricted_compile_answer_reading(text: killed, size_bytes: string_length(s: killed), limits: max) {
-    RestrictedCompileAnswered { invocation: _, body: _, ending } =>
+    RestrictedCompileAnswered { invocation: _, body: _, ending, memory: _ } =>
       restricted_unit_ending_wire(ending: ending) == "oom-kill signal(TERM)" && restricted_unit_over_memory_grant(ending: ending)
     _ => false
   })

@@ -33,7 +33,7 @@ import gunbc.compute.restricted_compile_serve {
   restricted_claim_run_outcomes, restricted_claim_module_labels, restricted_compile_claims_document, restricted_compile_claims_ending, restricted_compile_failed_answer_text,
   restricted_unit_ending_refusal, RestrictedUnitTimeGrant, restricted_claim_module_decided, restricted_claim_located_verdicts,
 }
-import gunbc.compute.work_request { WorkRefusedByInfrastructure, WorkInfrastructureRefusal, ClaimModuleNotRun, ClaimModuleMadeNoObservation, work_outcome_wire_unresolved }
+import gunbc.compute.work_request { UnitMemoryPeakUnread, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, ClaimModuleNotRun, ClaimModuleMadeNoObservation, work_outcome_wire_unresolved }
 import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximums, restricted_compile_claim_trace_line, restricted_compile_claim_recorded_line }
 import std.algebra { string_contains, skip, take_prefix }
 import std.process { ExitSuccess, ExitFailure }
@@ -217,7 +217,7 @@ fn w_serve_stopped(asked: List<RemoteClaimModule>, kill: String?, kill_result: S
       Present { value: killed } => w_answer_of(
         results: concat(
           map(ran |> filter(m => m.entry != killed_entry), m => w_held_as_the_host_decides(m: m, failed: failed, unobserved: unobserved, over_budget: over_budget, unjudged: unjudged)),
-          concat([w_refused(m: killed, cause: restricted_unit_ending_refusal(ending: e, op: killed.op, limits: restricted_compile_limit_maximums(), time: RestrictedUnitTimeGrant { per_command_seconds: 932, elapsed_upper_seconds: Present { value: 1292 } }))],
+          concat([w_refused(m: killed, cause: restricted_unit_ending_refusal(ending: e, op: killed.op, limits: restricted_compile_limit_maximums(), time: RestrictedUnitTimeGrant { per_command_seconds: 932, elapsed_upper_seconds: Present { value: 1292 } }, peak: UnitMemoryPeakUnread { reason: "the fixture supplies no memory reading" }))],
             map(members |> filter(m => !any(ran, r => r.entry == m.entry)), m => w_refused(m: m, cause: ClaimModuleNotRun { killed_entry: killed.entry })))),
         body: body,
       )
@@ -376,7 +376,7 @@ test fn a_module_killed_at_the_memory_limit_reads_as_too_big_for_the_builds_memo
   w_modules_words(run: run) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag too-big"]
     && remote_test_exit_status(run: run) == 2
     && match run.modules |> skip(n: 1) |> first {
-      Present { value: m } => match m.reading { RemoteTestTooBigForMemory { entry: _, cause } => string_contains(s: cause, pattern: "OOM-killed at its memory grant")  _ => false }
+      Present { value: m } => match m.reading { RemoteTestTooBigForMemory { entry: _, cause } => string_contains(s: cause, pattern: "OOM-killed (its manager ended it with result oom-kill)")  _ => false }
       Absent => false
     }
 }

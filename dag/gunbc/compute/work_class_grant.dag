@@ -6,7 +6,7 @@ import std.measure { ByteSize, Kibibyte, kibibyte, kibibyte_count, byte_size_cou
 import std.optional { Present, Absent }
 import std.decl_ref { DeclarationRef, decl_ref }
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_memory_max }
-import gunbc.compute.work_request { WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, TestGateSubject, CargoProfile, cargo_profile_wire, work_operation_canonical }
+import gunbc.compute.work_request { UnitMemoryPeakReading, UnitMemoryPeakAtMost, UnitMemoryPeakUnread, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, TestGateSubject, CargoProfile, cargo_profile_wire, work_operation_canonical }
 import extdeps.systemd.systemd_run {
   SystemdRunWaitSummary, SystemdMemoryPeakReading, MemoryPeakRead, MemoryPeakUnparseable, MemoryPeakNotReported, systemd_formatted_bytes_upper,
   MemoryPeakFormatNotGrounded, summary_format_standing_wire,
@@ -87,18 +87,29 @@ fn work_class_summary_peak_upper(summary: SystemdRunWaitSummary) -> Kibibyte? {
   }
 }
 
+fn work_class_summary_peak_unread_reason(summary: SystemdRunWaitSummary) -> String {
+  match summary.memory_peak {
+    MemoryPeakUnparseable { text } => join(["the Memory peak line did not parse: ", text], "")
+    MemoryPeakNotReported { absence } => summary_absence_wire(a: absence)
+    MemoryPeakFormatNotGrounded { standing } => summary_format_standing_wire(s: standing)
+    MemoryPeakRead { peak: _ } => "the peak was read but produced no upper bound"
+  }
+}
+
+fn work_class_summary_peak_reading(summary: SystemdRunWaitSummary) -> UnitMemoryPeakReading {
+  match work_class_summary_peak_upper(summary: summary) {
+    Present { value: upper } => UnitMemoryPeakAtMost { upper: upper }
+    Absent => UnitMemoryPeakUnread { reason: work_class_summary_peak_unread_reason(summary: summary) }
+  }
+}
+
 type WorkClassPeakSampleReading
   = PeakSampleTaken { class: WorkClass, sample: WorkClassPeakSample }
   | PeakSampleNotTaken { reason: String }
 
 fn work_class_peak_sample(summary: SystemdRunWaitSummary, work_identity: String, op: WorkOperation, host: String, observed_at: EpochSecs?) -> WorkClassPeakSampleReading {
   match work_class_summary_peak_upper(summary: summary) {
-    Absent => PeakSampleNotTaken { reason: match summary.memory_peak {
-      MemoryPeakUnparseable { text } => join(["the Memory peak line did not parse: ", text], "")
-      MemoryPeakNotReported { absence } => summary_absence_wire(a: absence)
-      MemoryPeakFormatNotGrounded { standing } => summary_format_standing_wire(s: standing)
-      MemoryPeakRead { peak: _ } => "the peak was read but produced no upper bound"
-    } }
+    Absent => PeakSampleNotTaken { reason: work_class_summary_peak_unread_reason(summary: summary) }
     Present { value: upper } =>
       match observed_at {
         Absent => PeakSampleNotTaken { reason: "the clock could not be read as epoch seconds" }

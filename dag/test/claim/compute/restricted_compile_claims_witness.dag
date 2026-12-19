@@ -2,7 +2,7 @@ module test.claim.compute.restricted_compile_claims_witness
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
-import gunbc.compute.work_request { WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, UnitMemoryGrantExceeded, UnitTimeGrantExceeded, UnitEndedWithoutResult, work_refusal_detail, work_refusal_kind_word, work_outcome_ending }
+import gunbc.compute.work_request { UnitMemoryPeakUnread, WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, UnitMemoryGrantExceeded, UnitTimeGrantExceeded, UnitEndedWithoutResult, work_refusal_detail, work_refusal_kind_word, work_outcome_ending }
 import gunbc.compute.restricted_compile_units { restricted_compile_claim_recorded_line }
 import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximums, restricted_compile_claim_trace_line }
 import std.algebra { string_contains, skip }
@@ -186,7 +186,7 @@ fn w_refusal_of(service_result: String, exit_code: String, exit_status: String) 
       RestrictedClaimRunRunnerEnded { runner } => Present { value: restricted_compile_runner_ended(runner: runner) }
       RestrictedClaimRunEndedWithoutAnswer { ending } =>
         match w_members() |> first {
-          Present { value: m } => Present { value: restricted_unit_ending_refusal(ending: ending, op: m.op, limits: restricted_compile_limit_maximums(), time: w_time()) }
+          Present { value: m } => Present { value: restricted_unit_ending_refusal(ending: ending, op: m.op, limits: restricted_compile_limit_maximums(), time: w_time(), peak: UnitMemoryPeakUnread { reason: "the fixture supplies no memory reading" }) }
           Absent => none
         }
       _ => none
@@ -200,7 +200,7 @@ fn w_cause_of(r: WorkInfrastructureRefusal?) -> String {
 }
 
 fn w_cause_reports_the_kill(cause: String) -> Bool {
-  string_contains(s: cause, pattern: "OOM-killed at its memory grant") && !string_contains(s: cause, pattern: "exited")
+  string_contains(s: cause, pattern: "OOM-killed (its manager ended it with result oom-kill)") && !string_contains(s: cause, pattern: "exited")
 }
 
 data w_launch_check_cause: String = "the unit exited 0 and its ending could not be classified, so it is neither reported as failed nor as grant-exceeded: the unit ended oom-kill killed TERM, which is not a claim run that answered"
@@ -210,7 +210,7 @@ test fn a_run_killed_at_its_memory_grant_is_answered_as_the_grant_exceeded() -> 
   let wrapper = w_cause_of(r: w_refusal_of(service_result: "exit-code", exit_code: "exited", exit_status: "125"))
   let wrapper_word = match w_refusal_of(service_result: "exit-code", exit_code: "exited", exit_status: "125") { Present { value: c } => work_refusal_kind_word(r: c)  Absent => "none" }
   let refused = match oom { Present { value: c } => WorkRefusedByInfrastructure { identity: "identity-a", cause: c }  Absent => WorkSucceeded { identity: "identity-a", outputs: [], log_path: "" } }
-  (match oom { Present { value: c } => match c { UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling } => grant_was_ceiling  _ => false }  Absent => false })
+  (match oom { Present { value: c } => match c { UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling } => grant_was_ceiling  _ => false }  Absent => false })
     && w_cause_reports_the_kill(cause: w_cause_of(r: oom))
     && !w_cause_reports_the_kill(cause: w_launch_check_cause)
     && work_outcome_ending(o: refused) == "refused_by_infrastructure" && !restricted_claim_outcome_is_stored(o: refused)
