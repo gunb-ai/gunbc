@@ -12460,7 +12460,24 @@ fn push_key_retention_frame(
             .as_deref()
             .or(node.inferred.as_deref())
             .and_then(|i| match i {
-                crate::v1_std_core::InferredNode::Resolved { node: ty, .. } => Some(ty.clone()),
+                crate::v1_std_core::InferredNode::Resolved { node: ty, .. } => {
+                    // Structural classification of the source_b annotation: an
+                    // annotated node that is a MEMBER tree (a product/declaration
+                    // whose direct children are carried under NamedField
+                    // resolution refs) is not a type tree, and source_b has
+                    // nothing to say about the binder — one rule for every
+                    // non-type node. The checker stamps this shape on a record
+                    // literal whose expected owner is not yet known
+                    // (v1_compiler_infer.rs, the ExprRecordLit resolved_node
+                    // fallback to raw_resolved); the call's instantiation then
+                    // lives only in the plan's declared_type/substitution_basis,
+                    // which source_a and source_c read.
+                    if key_retention_is_member_tree(&ty) {
+                        None
+                    } else {
+                        Some(ty.clone())
+                    }
+                }
                 _ => None,
             })
     };
@@ -12676,6 +12693,16 @@ fn carried_declaration_ref(n: &Rc<Node>, hops: i64) -> CarriedRef {
             _ => return CarriedRef::NoRef,
         }
     }
+}
+
+fn key_retention_is_member_tree(node: &Rc<Node>) -> bool {
+    node.children.iter().any(|child| {
+        matches!(
+            carried_declaration_ref(child, 8),
+            CarriedRef::Ref(reference)
+                if crate::std_decl_ref::declaration_ref_is_named_field(reference.clone())
+        )
+    })
 }
 
 fn key_retention_type_identity_eq(a: &Rc<Node>, b: &Rc<Node>, fuel: usize) -> bool {
