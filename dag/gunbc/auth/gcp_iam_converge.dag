@@ -130,11 +130,15 @@ fn gcp_iam_observe_dedicated_federation() -> DedicatedFederation {
   }
 }
 
+fn arrival_federation_targets() -> List<DedicatedFederation> {
+  map(arrival_federation_pairs(), pair => arrival_dedicated_federation(pair: pair))
+}
+
 data gcp_iam_converge_targets: List<DedicatedFederation> = concat(
   map(provisioned_boot_federations(), f => boot_dedicated_federation(f: f)),
   concat(
     concat(concat([namecheap_dedicated_federation(), fleet_convergence_federation(), printer_dedicated_federation(), hetzner_cloud_control_federation()], concat(fleet_run_scoped_new_federations(), host_run_scoped_federations())), native_product_federations()),
-    concat(map(arrival_federation_pairs(), pair => arrival_dedicated_federation(pair: pair)), [review_sheet_converge_dedicated_federation()]),
+    concat(arrival_federation_targets(), [review_sheet_converge_dedicated_federation()]),
   ),
 )
 
