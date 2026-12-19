@@ -3931,7 +3931,10 @@ mod tests {
         std::fs::create_dir_all(&cargo_dir).expect("create .cargo");
         std::fs::write(cargo_dir.join("config.toml"), config).expect("write config");
         for (path, body) in files {
-            let target = root.join(path);
+            // CARGO RESOLVES AN INCLUDE RELATIVE TO THE CONFIG FILE THAT NAMES IT, so the
+            // planted include sits beside the config, in .cargo/ - the same base the
+            // collector uses (the physical config's parent).
+            let target = cargo_dir.join(path);
             std::fs::create_dir_all(target.parent().expect("parent")).expect("dirs");
             std::fs::write(&target, body).expect("write include");
         }
@@ -3947,7 +3950,8 @@ mod tests {
         );
         let first = probe_build_configuration_for_key_with_roots(&root, None)
             .expect("a resolvable include must mint, not refuse");
-        std::fs::write(root.join("prof.toml"), "opt-level = 9").expect("move include bytes");
+        std::fs::write(root.join(".cargo").join("prof.toml"), "opt-level = 9")
+            .expect("move include bytes");
         let second = probe_build_configuration_for_key_with_roots(&root, None)
             .expect("the moved include must still mint");
         assert_ne!(
@@ -3965,7 +3969,8 @@ mod tests {
         );
         let first = probe_build_configuration_for_key_with_roots(&root, None)
             .expect("a scalar include must mint");
-        std::fs::write(root.join("prof.toml"), "[net]\nretry = 7").expect("move bytes");
+        std::fs::write(root.join(".cargo").join("prof.toml"), "[net]\nretry = 7")
+            .expect("move bytes");
         let second = probe_build_configuration_for_key_with_roots(&root, None)
             .expect("the moved scalar include must still mint");
         assert_ne!(first, second, "the scalar include's bytes must be folded");
