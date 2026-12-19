@@ -108,7 +108,7 @@ import gunbc.auth.arrival_federation_pair {
   arrival_lane_service_account_for_dispatch,
   bmc_secret_versions_read_pair,
 }
-import gunbc.auth.bmc_secret_versions_receipt { bmc_secret_versions_receipt_artifact_name, bmc_secret_versions_receipt_file_name }
+import gunbc.auth.bmc_secret_versions_receipt { bmc_secret_versions_receipt_artifact_name, bmc_secret_versions_receipt_file_name, bmc_secret_versions_receipt_output }
 import gunbc.machine_intake.arrival_subject { arrival_converge_subject_options }
 import gunbc.review_sheet_federation {
   review_sheet_converge_environment, review_sheet_converge_provider_resource, review_sheet_converge_service_account,
@@ -6773,6 +6773,11 @@ fn fleet_converge_bmc_secret_versions_read_step() -> Outcome<Step> {
   )
 }
 
+data fleet_converge_bmc_secret_versions_receipt_upload_if: String = join([
+  fleet_converge_gcp_iam_converge_step_if,
+  " && steps.", fleet_converge_bmc_secret_versions_read_step_id as String, ".outputs.", bmc_secret_versions_receipt_output, " == 'present'",
+], "")
+
 fn fleet_converge_bmc_secret_versions_receipt_upload_step() -> Step {
   UsesStep {
     name: Present { value: join(["Publish the ", bmc_secret_versions_read_pair.unit as String, " BMC secret-versions receipt (the artifact the accessor pin cites)"], "") },
@@ -6788,7 +6793,7 @@ fn fleet_converge_bmc_secret_versions_receipt_upload_step() -> Step {
       )
     },
     env: none,
-    if_condition: Present { value: fleet_converge_gcp_iam_converge_step_if },
+    if_condition: Present { value: fleet_converge_bmc_secret_versions_receipt_upload_if },
     continue_on_error: none,
     timeout_minutes: Present { value: gunbc_ci_aux_step_timeout_minutes }
   }
