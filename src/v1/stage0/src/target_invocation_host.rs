@@ -5227,9 +5227,8 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
         // so every refusal the body would reach WITHOUT the probe is hoisted, not one of them by
         // hand-maintained copy. `reading_outcome` is the single enumeration of that decision; the
         // body repeats it after the prelude as defence in depth.
-        if let Some(refused) = reading_outcome(&classes, options) {
-            return refused;
-        }
+        // MUTATION STUB (red/18210-early-gate-removed): the all-bound arm's
+        // hoisted pure decision is gone; refusals happen only in the body.
     } else if let Some(refused) = unanimous_promotion_refusal(&classes, options) {
         return refused;
     }
