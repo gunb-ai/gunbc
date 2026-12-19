@@ -737,7 +737,8 @@ fn serve_issue_detail_response_over(
       body: join(["Issue history unavailable at ", step, ": ", reason, ". No revision-pinned mutations are available."], ""))
     AllEventsRead { envelopes: all_envelopes } => {
       let plan = roadmap_plan_projection_of_read(read: shared)
-      match issue_route_answer(proj: plan, node_id: node_id) {
+      let detail_nodes = issue_detail_nodes(proj: plan)
+      match issue_route_answer(proj: plan, detail_nodes: detail_nodes, node_id: node_id) {
     RouteRefused { detail: d } => serve_text_response(status: 503, content_type: text_plain_utf8,
       body: join(["issue not answerable for ", node_id, ": the authority projection is refused: ", d, "\n"], ""))
     RouteUnknown => serve_page_response_with_status(page: issue_detail_not_found_page(node_id: node_id, viewer: ""), status: 404)
@@ -758,7 +759,6 @@ fn serve_issue_detail_response_over(
         }
         let recents = roadmap_recent_claimed_assignees(envs: all_envelopes)
         let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
-        let detail_nodes = issue_detail_nodes(proj: plan)
         let observed = belt_workflow_attempts_observe_scoped(
           instance: instance,
           node_lookup: fn(lookup_node_id) { issue_detail_sealed_node_lookup(plan: plan, detail_nodes: detail_nodes, lookup_node_id: lookup_node_id) },
@@ -1385,12 +1385,14 @@ fn serve_issue_comment_response_over(
     deployment_policy: roadmap_deployment_access_policy, csrf_presented: issue_form_field(body: request.body, name: "csrf"),
     observed_at: fn() { human_write_observed_at(security: request.security) }) {
     Deny { refusal } => serve_text_response(status: 403, content_type: text_plain_utf8, body: access_refusal_reason(refusal: refusal))
-    Permit =>
-      match issue_route_answer(proj: plan(), node_id: node_id) {
+    Permit => {
+      let proj = plan()
+      match issue_route_answer(proj: proj, detail_nodes: issue_detail_nodes(proj: proj), node_id: node_id) {
         RouteRefused { detail: d } => serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["comment refused: ", node_id, ": the authority projection is refused: ", d, "\n"], ""))
         RouteUnknown => serve_text_response(status: 404, content_type: text_plain_utf8, body: "issue not found")
         RouteAnswered => serve_issue_comment_permitted(instance: instance, request: request, node_id: node_id, observed_at: human_write_observed_at(security: request.security))
       }
+    }
   }
 }
 

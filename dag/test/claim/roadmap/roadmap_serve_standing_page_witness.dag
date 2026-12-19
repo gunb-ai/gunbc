@@ -7,7 +7,7 @@ import gunbc.roadmap.roadmap_authority {
   RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
   RoadmapAcceptanceReceiptsProjection, RoadmapAcceptanceReceiptsProjected,
   RoadmapAcceptanceReceiptsProjectionRefused,
-  nid, roadmap_node, carrier, ticket, declared_roadmap_nodes,
+  nid, roadmap_node, carrier, ticket, fields, declared_roadmap_nodes,
 }
 import gunbc.roadmap.roadmap_model {
   RoadmapNode, RoadmapAcceptanceReceipt,
@@ -31,7 +31,7 @@ import gunbc.roadmap.roadmap_serve_standing {
 }
 import gunbc.roadmap.roadmap_page {
   acceptance_standing_markup,
-  issue_detail_nodes, issue_detail_node_exists,
+  issue_detail_nodes, issue_detail_nodes_from,
   issue_route_answer, RouteAnswered, RouteUnknown, RouteRefused,
   issue_frontier_state, FrontierActive, FrontierAccepted, FrontierWithheld, FrontierUndeclared, FrontierRefused,
   issue_current_row_standing,
@@ -120,7 +120,8 @@ test fn a_voided_standing_is_rendered_naming_its_word_its_cause_and_both_digests
 
 test fn a_refused_plan_is_answered_by_the_refusal_not_by_an_absence() -> Bool {
   let plan = plan_refused()
-  (match issue_route_answer(proj: plan, node_id: specimen_id) {
+  let admission_control_row = roadmap_node(identity: "admission-control", id: "admission-control-other", owner: "owner-a", carriers: carrier("dag/gunbc/roadmap/roadmap_serve.dag"), line: ticket(fields("fixture admission control row")))
+  (match issue_route_answer(proj: plan, detail_nodes: issue_detail_nodes_from(declared: [admission_control_row], proj: plan), node_id: specimen_id) {
     RouteRefused { detail } => detail == fixture_plan_refusal
     _ => false
   })
@@ -128,7 +129,7 @@ test fn a_refused_plan_is_answered_by_the_refusal_not_by_an_absence() -> Bool {
     FrontierRefused { detail } => detail == fixture_plan_refusal
     _ => false
   })
-  && !issue_detail_node_exists(proj: plan, node_id: specimen_id)
+  && !any(issue_detail_nodes_from(declared: [admission_control_row], proj: plan), n => (n.node as String) == specimen_id)
   && count(issue_detail_nodes(proj: plan)) == 0
 }
 

@@ -2224,20 +2224,20 @@ fn issue_detail_nodes(proj: RoadmapAuthorityProjection) -> List<RoadmapNode> {
   }
 }
 
-fn issue_detail_node_exists(proj: RoadmapAuthorityProjection, node_id: String) -> Bool {
-  any(issue_detail_nodes(proj: proj), n => (n.node as String) == node_id)
-}
-
 type RoadmapIssueRouteAnswer
   = RouteAnswered
   | RouteUnknown
   | RouteRefused { detail: String }
 
-fn issue_route_answer(proj: RoadmapAuthorityProjection, node_id: String) -> RoadmapIssueRouteAnswer {
+fn issue_route_answer(
+  proj: RoadmapAuthorityProjection,
+  detail_nodes: List<RoadmapNode>,
+  node_id: String,
+) -> RoadmapIssueRouteAnswer {
   match proj {
     RoadmapAuthorityProjectionRefused { detail: detail } => RouteRefused { detail: detail }
     RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
-      if issue_detail_node_exists(proj: proj, node_id: node_id) { RouteAnswered } else { RouteUnknown }
+      if any(detail_nodes, n => (n.node as String) == node_id) { RouteAnswered } else { RouteUnknown }
   }
 }
 
