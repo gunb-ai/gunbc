@@ -2200,19 +2200,35 @@ test fn witness_lease_adoption_binding_verify_accepts_only_the_exact_row() -> Bo
 }
 
 
+fn w_ws85_run_token() -> String {
+  let raw = match Filesystem.Read(path: "/home/briansrls/.worktrees/gunbc/wise-seal-85-steps/ws85-run-token") {
+    Present { value: t } => t as String
+    Absent => ""
+  }
+  if raw == "" || string_contains(s: raw, pattern: "/") {
+    "WS85-RUN-TOKEN-MISSING"
+  } else {
+    raw
+  }
+}
+
+fn w_lease_root() -> String {
+  concat(concat(w_lease_tmp(), "/run-"), w_ws85_run_token())
+}
+
 fn w_lease_adopt_dir(claim: String) -> String {
-  concat(w_lease_tmp(), "/adopt-", claim)
+  concat(w_lease_root(), "/adopt-", claim)
 }
 
 fn w_lease_adopt_setup(claim: String) -> Bool {
   w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
-    arguments: ["-c", "rm -rf \"$1\" && mkdir -p \"$1\" && chmod 0755 \"$1\" && rm -rf \"$2\" \"$2\".stage.*", "sh", w_lease_adopt_dir(claim: claim), w_lease_adopt_lock(claim: claim) as String],
+    arguments: ["-c", "[ ! -e \"$1\" ] && mkdir -p \"$1\" && chmod 0755 \"$1\" && rm -rf \"$2\" \"$2\".stage.*", "sh", w_lease_adopt_dir(claim: claim), w_lease_adopt_lock(claim: claim) as String],
   ))
 }
 
 fn w_lease_adopt_lock(claim: String) -> NonEmptyStr {
-  concat(concat(w_lease_tmp(), deployment_execution_lease_path_name_infix as String), concat("adopt-", concat(claim, deployment_execution_lease_lock_suffix as String))) as NonEmptyStr
+  concat(concat(w_lease_root(), deployment_execution_lease_path_name_infix as String), concat("adopt-", concat(claim, deployment_execution_lease_lock_suffix as String))) as NonEmptyStr
 }
 
 fn w_lease_adopt_owners() -> List<NonEmptyStr> {
@@ -2277,9 +2293,14 @@ fn w_lease_adopt_stub_script(log: String, stub: String) -> String {
 fn w_lease_adopt_sudo_stub(claim: String) -> Bool {
   let stub = concat(w_lease_adopt_dir(claim: claim), "/sudo-stub")
   let log = concat(w_lease_adopt_dir(claim: claim), "/sudo.log")
-  w_exec_ok(w_argv(
+  let script = w_lease_adopt_stub_script(log: log, stub: stub)
+  let wrote = match Filesystem.Write(path: stub, content: script) {
+    Present { value: _ } => true
+    Absent => false
+  }
+  wrote && w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
-    arguments: ["-c", w_lease_adopt_stub_script(log: log, stub: stub), "sh"],
+    arguments: ["-c", "chmod 0755 \"$1\"", "sh", stub],
   ))
 }
 
