@@ -45,3 +45,24 @@ fn resolvectl_link_dns_ipv4_servers(stdout: String) -> List<Ipv4Address> {
     Ipv4ParseFailed { error: _ } => []
   })
 }
+
+data resolvectl_dns_argv: List<String> = ["resolvectl", "dns"]
+
+fn resolvectl_dns_servers_after(line: String, tag: String) -> List<Ipv4Address> {
+  match split(s: line, delimiter: tag) |> get(1) {
+    Absent => []
+    Present { value: rest } => resolvectl_link_dns_ipv4_servers(stdout: rest)
+  }
+}
+
+fn resolvectl_dns_tagged_ipv4_servers(stdout: String, tag: String) -> List<Ipv4Address> {
+  flat_map(split(s: stdout, delimiter: "\n"), l => resolvectl_dns_servers_after(line: l, tag: tag))
+}
+
+fn resolvectl_dns_global_ipv4_servers(stdout: String) -> List<Ipv4Address> {
+  resolvectl_dns_tagged_ipv4_servers(stdout: stdout, tag: "Global:")
+}
+
+fn resolvectl_dns_link_ipv4_servers(stdout: String, device: NonEmptyStr) -> List<Ipv4Address> {
+  resolvectl_dns_tagged_ipv4_servers(stdout: stdout, tag: join(["(", device as String, "):"], ""))
+}
