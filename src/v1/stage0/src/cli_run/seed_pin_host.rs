@@ -1151,7 +1151,12 @@ fn write_pin_identity(dir: &Path) -> Result<(), String> {
 /// `verify_pin_identity`: it admits one known generation, not a fallback path. It retires --
 /// becomes unreachable and should be deleted -- once the first manifest-writing `seed advance`
 /// output is merged; after that every live pin carries PIN_IDENTITY.txt.
-const LEGACY_PREMANIFEST_PIN_TREE: &str = "cde5b8067129e86d0220be704b7b5d8a60909cac";
+// Named generation refreshed 2026-12-19: the branch's own earlier seeded advances (e.g.
+// 991f84bfb83, 2026-12-16) moved the pin past cde5b8067129 before this manifest mechanism
+// existed, so the constant names the live pre-manifest generation at this head. Retires when
+// the first manifest-writing `seed advance` output merges (then every live pin carries
+// PIN_IDENTITY.txt and this branch is unreachable).
+const LEGACY_PREMANIFEST_PIN_TREE: &str = "9450d971efe506aa2b5036c3467b48983b10d818";
 
 fn legacy_premanifest_pin_admitted(pin: &Path) -> bool {
     let toplevel = match run_captured("git", &["rev-parse", "--show-toplevel"], Some(pin)) {
