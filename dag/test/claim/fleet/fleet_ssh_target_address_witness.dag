@@ -1,4 +1,5 @@
 module test.claim.fleet.fleet_ssh_target_address_witness
+import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 import std.types { String, Bool, Int, List, NonEmptyStr, Port }
@@ -19,7 +20,7 @@ import gunbc.fleet.fleet_known_hosts_anchor {
   fleet_known_hosts_registry_identity, fleet_ssh_multiplex_control_path,
 }
 import gunbc.fleet.fleet_ssh_locus { fleet_locus_ssh_target, fleet_automation_principal_login }
-import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for, fleet_reach_probe_targets }
+import gunbc.fleet.fleet_reach_endpoint { provider_guest_endpoint_for, fleet_probe_endpoint_for, fleet_reach_probe_targets }
 import test.claim.typed_remote_file_write_fleet_ssh_fixture { fleet_ssh_execution_context_hermetic_witness_fixture }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -217,14 +218,29 @@ test fn every_recorded_host_is_enrolled_at_its_recorded_endpoint() -> Bool {
   all(w_recorded_hosts, r => any(fleet_reach_probe_targets, h => (h as String) == r.host) && fleet_probe_endpoint_for(host: r.host) == r.endpoint)
 }
 
-test fn the_key_and_password_argv_differ_for_every_enrolled_host() -> Bool {
+fn uses_provider_address(host: HostIdentity) -> Bool {
+  match provider_guest_endpoint_for(host: host as String) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+test fn key_and_password_argv_differ_for_enrolled_provider_guests() -> Bool {
+  distinct_authentication_argv(hosts: filter(fleet_reach_probe_targets, host => uses_provider_address(host: host)))
+}
+
+test fn key_and_password_argv_differ_for_enrolled_owned_hosts() -> Bool {
+  distinct_authentication_argv(hosts: filter(fleet_reach_probe_targets, host => !uses_provider_address(host: host)))
+}
+
+fn distinct_authentication_argv(hosts: List<HostIdentity>) -> Bool {
   match fleet_ssh_execution_context_hermetic_witness_fixture() {
     Absent => false
     Present { value: ctx } =>
       match portable_remote_words(raws: ["hostname"]) {
         Absent => false
         Present { value: words } =>
-          all(fleet_reach_probe_targets, host =>
+          count(hosts) > 0 && all(hosts, host =>
             match fleet_locus_ssh_target(host: host) {
               SshTargetResolved { target: target } => {
                 let leg = FleetBareWordLeg { target: target, words: words, kind: ProbeLeg }
