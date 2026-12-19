@@ -11,7 +11,7 @@ use self::OccurrenceTransportRefusal::*;
 use self::OccurrenceTransportValidation::*;
 use self::ReferencePosition::*;
 pub use crate::std_algebra::{
-    collection_concat_shape, is_prefix_of, list_reverse, map_lookup, FreeMonoid,
+    concat_roster_signature, is_prefix_of, list_reverse, map_lookup, FreeMonoid,
 };
 pub use crate::std_content_hash::Fnv1a64Structural;
 use crate::std_dissolution::DissolutionCondition::*;

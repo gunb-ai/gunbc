@@ -23,12 +23,12 @@ import v2.std.model_core { AlgebraInhabitanceDecl }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data fmb_kernel: String = "module p\n\nimport std.algebra { collection_concat_shape }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
+data fmb_kernel: String = "module p\n\nimport std.algebra { concat_roster_signature }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
 fn fmb_binds_row(tree: ResolvedTree) -> Bool {
   fold(node_subtree_nodes(root: tree.root), init: false, f: fn(acc, n) {
     acc || (match declaration_reference_path_optional(node: n) {
-      Present { value: p } => qualified_name_to_dotted_string(qn: p) == "std.algebra.collection_concat_shape"
+      Present { value: p } => qualified_name_to_dotted_string(qn: p) == "std.algebra.concat"
       Absent => false
     })
   })
