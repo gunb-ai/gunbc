@@ -100,14 +100,6 @@ fn type_arg_display_spelling(n: Node, env: TypeEnv) -> String {
   }
 }
 
-// One rule, the native one: a type argument that forwards one of the enclosing declaration's own
-// parameters is admitted exactly where the forwarder's binder declares the same kind as the position
-// it is forwarded into. A binder with no declared kind refuses, and so does a binder that declares a
-// different kind. The test is the same in every position a binder can be forwarded (fn signature,
-// type-declaration field, alias right-hand side): it asks only whether the argument names one of the
-// enclosing declaration's binders and, if so, what kind that binder declares. When the argument names a
-// parameter of an enclosing declaration whose binders are not in view, this keeps the seed's existing
-// test that the name is bound as a generic parameter.
 fn forwarded_type_parameter_inhabits_kind(name: String, kind_name: String, env: TypeEnv, binders: List<Node>) -> Bool {
   match binders |> filter(b => node_authored_or_own_name(n: b, env: env) == name) |> first {
     Present { value: binder } =>
@@ -413,8 +405,6 @@ fn resolve_node(n: Node, env: TypeEnv, module_name: String) -> NodeResolveResult
   resolve_node_bounded(n: n, env: env, module_name: module_name, depth: 0, masked: true, binders: [])
 }
 
-// The same resolution for a type expression written inside a declaration's own body: the declaration's
-// parameters come along, so a type argument that forwards one of them is judged by that binder's kind.
 fn resolve_node_in_declaration(n: Node, env: TypeEnv, module_name: String, binders: List<Node>) -> NodeResolveResult {
   resolve_node_bounded(n: n, env: env, module_name: module_name, depth: 0, masked: true, binders: binders)
 }

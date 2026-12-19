@@ -1,11 +1,5 @@
 module test.claim.forwarded_parameter_kind_seed_witness
 
-// The seed's one forwarded-parameter rule, judged as fixture source through the seed's real compile.
-// A type argument that forwards one of the enclosing declaration's own parameters is admitted exactly
-// where the forwarder's binder declares the same kind as the position it is forwarded into: an unkinded
-// forwarder refuses, a wrong-kind forwarder refuses, a same-kind forwarder is admitted - in every
-// position a binder can be forwarded. Each fixture below carries its own kinds and its own kinded
-// generic declaration, so a row pins the rule and nothing else.
 
 import gunbc.compile_diagnostic_census {
   CompileDiagnosticCensusRow,
@@ -32,8 +26,6 @@ fn kind_mismatch_blocking_count(source: String) -> Int {
   }
 }
 
-// The shared surface every fixture below re-declares: two kinds, an unrelated kind, a bodyless type,
-// and one kinded generic declaration whose parameter position is what a forwarder is judged against.
 fn prelude() -> String {
   "import std.types { Int, String }\n\ntype Quantity\n  = Seconds\n  | Meters\n\ntype Scale\n  = One\n  | Milli\n\ntype Phantom\ntype Kinded<Q: Quantity> = Phantom\n\n"
 }
@@ -66,8 +58,6 @@ fn alias_rhs_same_kind_source() -> String {
   concat(concat("module fwdprobe.alias_rhs_same_kind\n\n", prelude()), "type Alias<Q: Quantity> = Kinded<Q>\n\n")
 }
 
-// A same-kind forwarder is the accepted case. In a type-declaration field position the seed judged this
-// by name only and refused it, which is the gap this rule closes: the red runs here.
 test fn a_same_kind_forwarder_in_a_type_declaration_field_is_admitted() -> Bool {
   kind_mismatch_blocking_count(source: field_same_kind_source()) == 0
 }
@@ -92,8 +82,6 @@ test fn a_wrong_kind_forwarder_in_a_fn_signature_refuses() -> Bool {
   kind_mismatch_blocking_count(source: fn_param_wrong_kind_source()) >= 1
 }
 
-// Alias right-hand sides were checked: a same-kind forwarder there is the case the seed already
-// admitted by its own binding, and this row pins that the single rule did not take it away.
 test fn a_same_kind_forwarder_on_an_alias_right_hand_side_is_admitted() -> Bool {
   kind_mismatch_blocking_count(source: alias_rhs_same_kind_source()) == 0
 }
