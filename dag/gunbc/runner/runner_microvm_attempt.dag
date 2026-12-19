@@ -7,7 +7,7 @@ import std.types { String, NonEmptyStr, Bool, List }
 import std.disposition { ConstructionMechanism, SingleAuthority }
 import extdeps.systemd { SystemdUnitProperty, SliceProperty, PartOf }
 import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
 import gunbc.runner.runner_microvm_slot_unit { microvm_slot_unit_instance_name }
 import gunbc.fabric.fabric_cell_converge {
   fabric_cell_attempt_root_path, fabric_cell_slice_name,
@@ -49,7 +49,7 @@ fn runner_microvm_attempt_slice_property(attempt: MicroVmAttempt) -> SystemdRunP
 fn runner_microvm_attempt_part_of_property(attempt: MicroVmAttempt) -> SystemdRunProperty {
   NamedUnitSetting {
     property: PartOf,
-    value: microvm_slot_unit_instance_name(slot_instance: runner_slot_instance_name(slot: attempt.slot) as String),
+    value: microvm_slot_unit_instance_name(slot_instance: runner_slot_storage_key(slot: attempt.slot) as String),
   }
 }
 
@@ -99,7 +99,7 @@ fn bind_owned_attempt(attempt: MicroVmAttempt, owned: Bool) -> MicroVmCellBindin
     VmUnboundCellNotOwned {
       cause: join([
         "the fabric cell for ",
-        runner_slot_instance_name(slot: attempt.slot),
+        runner_slot_storage_key(slot: attempt.slot),
         " is not owned, so no guest may consume it; a VM launched here would run outside every limit the cell carries",
       ], ""),
     }

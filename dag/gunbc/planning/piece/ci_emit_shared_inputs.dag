@@ -1,6 +1,8 @@
 module gunbc.planning.piece.ci_emit_shared_inputs
 
-import gunbc.planning.piece { Piece, pid, minted, CiPerformanceOwner, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CiPerformanceOwner, creates, changes, owed_tests, NewModule, new_module }
+
+data ci_emit_shared_inputs_marker_scope_witness_module: NewModule = new_module(path: "test.claim.ci_emit_shared_inputs_marker_scope_witness")
 
 data ci_emit_shared_inputs: Piece = Piece {
   id: pid(s: "ci-emit-shared-inputs"),
@@ -13,9 +15,9 @@ data ci_emit_shared_inputs: Piece = Piece {
     changes(module_path: "v1.compiler.emit_rust", decl_name: "shared_type_consistency_diagnostics"),
     changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_module_full"),
     changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_module_phantom_zst_markers"),
-    creates(module_path: "test.claim.ci_emit_shared_inputs_marker_scope_witness"),
+    creates(module_path: ci_emit_shared_inputs_marker_scope_witness_module),
   ],
   delivers: [],
   needs: [],
-  checks: [owed_tests(module_path: "test.claim.ci_emit_shared_inputs_marker_scope_witness")],
+  checks: [owed_tests(module_path: ci_emit_shared_inputs_marker_scope_witness_module)],
 }

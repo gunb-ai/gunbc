@@ -74,8 +74,6 @@ fn compile_clean_source_roots() -> List<String> {
   concat(witness_layer_roots, ["src/v1"])
 }
 
-data witness_discovery_scan_dirs: List<String> = ["dag/test/claim", "src/v2/test/claim/manual", "src/v2/test/claim/emit"]
-
 type WitnessExclusionRow {
   pattern: String
   classification: WitnessConsumerCadence
@@ -90,6 +88,10 @@ data excl_bin_wet_dissolve: DissolutionCondition = unbound_dissolution(descripti
 data excl_immutable_pin_no_ci_wet_lane_reason: String = "ioctl-set IMMUTABLE leaked-hold composition (test.claim.materialization_store_local_immutable_pin_wet_witness): pin G, second acquire/release, reuse leaked G. Needs CAP_LINUX_IMMUTABLE. No required wet lane grants that cap, so the file is BinWitnessWet and named in gunbc.rung_drop.edited_bin_witness_wet_rows_not_executed_by_ci_population: a changed identity is DeclinedNoCiWetLane, not PlannedAsChangedWitness without a terminal. The executing floor wall for the no-hole reclaim half is reclaim_stops_before_a_later_generation_when_an_earlier_delete_fails_by_real_execution on the LocalRepoWetLane sibling file."
 
 data excl_immutable_pin_no_ci_wet_lane_dissolve: DissolutionCondition = unbound_dissolution(description: "a required wet lane grants CAP_LINUX_IMMUTABLE, or an unlink-refusal construction that needs none; then this file re-enrolls on local_repo_wet_schedule as ExpectedToHold, this exclusion flips to LocalRepoWetLane or deletes, and the pattern leaves edited_bin_witness_wet_rows_not_executed_by_ci_population")
+
+data excl_claim_run_route_load_reason: String = "SUBSTANTIATED per-row (authored 2026-12-17 beside the route it covers): every fn in this file boots the compiled `gunbc` seed as a SUBPROCESS — once through `gunbc run --entry <e> --function <f>` and once through `gunbc test --local --wet //test/claim/<fixture>:<fn>` — and compares the `[pre-entry]` population and phase rows the one load route prints for the same entry on both verbs. The CI in-process claim route can neither spawn the CLI nor observe the route's pre-entry receipt, so no dry classification can carry these arms; the wet bin_wet lane is their only executed home. It stays out of the hermetic CI corpus exactly as run_verdict_exit_status_witness.dag does for the same reason."
+
+data excl_claim_run_route_load_dissolve: DissolutionCondition = unbound_dissolution(description: "the load route becomes observable in-process — a CI call into the claim route can read the same pre-entry population and phase rows that `gunbc run` emits for the same entry, so the agreement between the two verbs can be asserted without spawning the CLI.")
 
 data excl_run_verdict_exit_status_reason: String = "SUBSTANTIATED per-row (found 2026-08-16, PR #8286 CI red, run 31922786399, batch 3 discovery-corpus, 3 of 9782): every fn in this file invokes the compiled `gunbc` seed as a SUBPROCESS and reads the status of that process, so the hermetic envelope refuses them — 'no mock_response for operation Run' and 'for operation IsExecutable', the class excl_install_media_reason names. The refusal is correct and the file cannot be made hermetic: the subject IS the process exit status, which no in-process assertion can observe, and mocking the invocation would let the witness pass against a fabricated status — precisely the defect it exists to detect. The file was authored into dag/test/claim/ and so was swept into unshrunk hermetic discovery by path; the witnesses were right and the enrolment was wrong. Per DESIGN 'witness cost derives from purpose', this row alone would only remove them from hermetic discovery, which is NOT an executing consumer — so all four fns are ALSO enrolled in bin_witness_wet_entries below, which is their real per-PR executing consumer under WitnessHasExecutingConsumer standing. Size is derived, not chosen: three subprocess invocations of a three-constructor fixture, one per arm of the driver's verdict map, plus one subprocess invocation of the same fixture through the `gunbc test` route to verify the `PASS` line it prints for a succeeding ProcessExit claim (added as a `gunbc run --claim-run` invocation in the PR that fixed the claim-run verdict printer, and moved to the `gunbc test` route when the claim-execution cutover deleted that flag)."
 
@@ -277,12 +279,6 @@ data witness_exclusion_frontier: List<WitnessExclusionRow> = [
     classification: OfflineLocalRecipe,
     reason: "SUBSTANTIATED per-row (codex review 44306 on PR 7407, replacing the grandfathered excl_predates_per_row_reason this row inherited): every fn in this file performs genuinely live filesystem effects — Filesystem.Write/Read/Delete/List against a real store root — which is precisely the integration-style class the operator's 2026-07-11 hermetic-floor posture rules out of regular CI (see wet_integration_offline_note; the floor runs hermetic/mocked behavior checks). Hermetic mode does not merely skip them, it REFUSES: with no mock_response for Write the run stops rather than fabricating Unit, so there is no hermetic dual to discover for the put/delete/list path. The two remaining routes were both checked and neither is available today. Per-PR enrollment contradicts the operator posture above. Enrollment in the falsifier wet cadence would be enrollment into a roster that does not run — std.witness_admission witness_cadence_has_scheduled_route returns false for FalsifierSelfHostWet, the rows are an INTERIM unscheduled home owned by the #7199 lane, and falsifier-alert.yml used to alert on exactly that non-execution before it too was deleted at 611fd02770/#8283 (this reason formerly cited falsifier_self_host_wet_cadence_active as false; that flag is deleted, and it in fact read TRUE, so the reason was right about the state and wrong about its evidence); adding a row there would satisfy a coverage argument while executing nowhere, which is the coverage-by-illusion this repo already treats as a lie. So the honest state is: excluded, with the reason stated rather than inherited, and the gap counted.",
     dissolution: unbound_dissolution(description: "the wet lane un-darkens and admits live-filesystem integration rows under its own budget — std.witness_admission witness_cadence_has_scheduled_route(FalsifierSelfHostWet) returns true because an agreed executor exists, or a build-verification workflow enrolls the wet rosters — at which point this file's fns enroll there as declared execution rows and this exclusion deletes. Same trigger as the four wet_integration_offline_note rows; this row joins that class rather than minting a second one. Local recipe until then: gunbc test //test/claim/artifact_store_fs_witness:<fn> ... --wet (store roots under /tmp must pre-exist; Filesystem.Write does not create parents).")
-  },
-  WitnessExclusionRow {
-    pattern: "direct_rust_door_write_compile_witness.dag",
-    classification: OfflineLocalRecipe,
-    reason: "wet-integration class (wet_integration_offline_note posture), substantiated per-row: direct_rust_door_emit_write_compile_holds runs gunbc.instruments.direct_rust_door_transport.run_direct_rust_door_emit_write_compile_smoke, which performs live shell.Mktemp.Dir, Filesystem.Write, and cargo.Build.BuildManifest effects with no hermetic mock_response coverage. Hermetic discovery REFUSES rather than fabricating Unit, so per-PR discovery cannot exercise the write-to-disk + compile receipt. Ingest-path provenance and closing-contract witnesses live in src/v2/test/claim/long/ (5s budget rule); fast closure witnesses stay per-PR in src/v2/test/claim/self_host/.",
-    dissolution: unbound_dissolution(description: "the wet lane un-darkens and admits live cargo compile smokes under its own budget; this witness enrolls there as a declared execution row and this exclusion deletes. Local recipe until then: gunbc test //test/claim/direct_rust_door_write_compile_witness:direct_rust_door_emit_write_compile_holds --wet")
   },
   WitnessExclusionRow {
     pattern: "fleet_revision_relation_wet_matrix.dag",
@@ -650,6 +646,11 @@ data witness_exclusion_frontier: List<WitnessExclusionRow> = [
     classification: BinWitnessWet,
     reason: excl_clap_surface_reason,
     dissolution: excl_clap_surface_dissolve},
+  WitnessExclusionRow {
+    pattern: "claim_run_loads_through_the_run_route_wet_witness.dag",
+    classification: BinWitnessWet,
+    reason: excl_claim_run_route_load_reason,
+    dissolution: excl_claim_run_route_load_dissolve},
   WitnessExclusionRow {
     pattern: "run_verdict_exit_status_witness.dag",
     classification: BinWitnessWet,
@@ -1511,6 +1512,10 @@ data bin_witness_wet_entries: List<ScheduleWitnessEntry> = [
   bin_wet(entry: "dag/test/claim/gunbc_test_clap_surface_witness.dag", f: "a_source_root_does_not_license_a_non_claim_operand"),
   bin_wet(entry: "dag/test/claim/gunbc_test_clap_surface_witness.dag", f: "an_absolute_root_outside_the_checkout_refuses_without_unwinding"),
   bin_wet(entry: "dag/test/claim/run_verdict_exit_status_witness.dag", f: "run_failure_verdict_reaches_nonzero_exit"),
+  bin_wet(entry: "dag/test/claim/claim_run_loads_through_the_run_route_wet_witness.dag", f: "both_verbs_report_the_route_receipt_for_the_selected_entry"),
+  bin_wet(entry: "dag/test/claim/claim_run_loads_through_the_run_route_wet_witness.dag", f: "both_verbs_derive_the_same_store_beside_the_same_binary"),
+  bin_wet(entry: "dag/test/claim/claim_run_loads_through_the_run_route_wet_witness.dag", f: "run_verb_reports_its_store_beside_the_binary"),
+  bin_wet(entry: "dag/test/claim/claim_run_loads_through_the_run_route_wet_witness.dag", f: "test_verb_reports_its_store_beside_the_binary"),
   bin_wet(entry: "dag/test/claim/run_verdict_exit_status_witness.dag", f: "run_success_verdict_reaches_zero_exit"),
   bin_wet(entry: "dag/test/claim/run_verdict_exit_status_witness.dag", f: "run_non_process_exit_return_refuses"),
   bin_wet(entry: "dag/test/claim/run_verdict_exit_status_witness.dag", f: "claim_run_process_exit_success_prints_pass_line"),
@@ -1914,12 +1919,6 @@ data falsifier_substrate_long_lane_rows: List<SubstrateLongLaneRow> = [
     dissolution: unbound_dissolution(description: "same as witness_type_fn_module_grafts row")
   },
   SubstrateLongLaneRow {
-    entry: "dag/test/claim/witness_execution_class_live_census.dag",
-    function: "witness_live_roster_census_holds",
-    reason: "~150s measured single-walk eval (valiant-boar-65, 2026-08-08): the CI-0 live-roster classification census — a full floor_discovery_producer walk over witness_discovery_scan_dirs (~1k file reads through the interpreted producer) joined against the enrolled bundle plan. Corpus-breadth census, not a fixture-shaped defect (DESIGN witness-cost ruling: the census is irreducible, the mechanism never is); the mechanism fixtures stay per-PR in witness_execution_class_test",
-    dissolution: unbound_dissolution(description: "witness realization lands the census natively or the interpreted walk drops under gunbc_ci_fast_lane_witness_eval_budget on a measured run — then re-enroll per-PR discovery and delete this row")
-  },
-  SubstrateLongLaneRow {
     entry: "src/v2/test/claim/long/wave1_gate1_d_mvp_subsumption_witness.dag",
     function: "wave1_gate1_d_census_subsumption_witness_holds",
     reason: "134526ms measured witness wall on a cold run (27x a 5s fast-lane budget, test-decomposition-wcf-cut.md Class C, merry-ibex-306 2026-07-25): the fn builds 10 ingested_fixture_arrows fixtures through a real tokenize->parse_module->normalize->resolve pass each, across two aggregator checks (well-formedness, behavior-kind) — genuine corpus breadth, not a fixture-shaped defect. The mechanism-only sibling (self_host/wave1_gate1_d_mvp_subsumption_witness.dag table_fixture check_fns, measured eval_self=0.000ms) is already covered by the source-root *_test.dag discovery walk (gunbc.commit_workflow wave1_gate1_d_census_class_c_split_note) — no explicit per-PR roster row for it",
@@ -2041,8 +2040,4 @@ fn witness_layer_source_flags(roots: List<String>) -> String {
 
 fn witness_layer_source_flags_rooted(roots: List<String>) -> String {
   source_roots_shell_flags(roots: roots, style: SourceRootRooted { root_var: "$ROOT" })
-}
-
-fn witness_layer_scan_flags() -> String {
-  fold(witness_discovery_scan_dirs, init: "", f: (acc, d) => concat(acc, concat(" --scan-dir ", d)))
 }

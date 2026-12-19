@@ -1,10 +1,10 @@
 module test.claim.fabric.fabric_writer_identity_observe_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
 
 import std.types { Bool, String, NonEmptyStr }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.fabric_storage { FabricStoreUnreachable }
 import extdeps.tailscale.identity { TailnetUser, TailnetIdentityAbsent }
-import product.host_identity { HostIdentity }
 import gunbc.fabric.fabric_storage_client { FabricStorageServed, FabricStorageLocalFiles, FabricStorageBindingUnplaced }
 import gunbc.fabric.fabric_storage_file_store { fabric_storage_slots }
 import test.claim.fabric.fabric_storage_fixture { fabric_wet_run, fabric_fixture_instance }
@@ -28,10 +28,10 @@ test fn the_receipt_renders_each_reading_and_only_a_served_reading_grounds_the_r
  fabric_wet_run(members: fabric_storage_slots, instance: fabric_fixture_instance(root: shell.Mktemp.Dir().path as String), body: fn(ops) {
 
   let served = FabricStorageServed { endpoint: "https://srv1.example.ts.net:10000/fabric-storage" as NonEmptyStr }
-  let present = FabricWriterIdentityReceipt { host: "srv2" as HostIdentity, binding: served, read: FabricIdentityPresented { identity: TailnetUser { login: "srv2@example.ts.net" as NonEmptyStr } }, observed_at: "2026-09-21T06:00:00Z" as NonEmptyStr }
-  let absent = FabricWriterIdentityReceipt { host: "srv3" as HostIdentity, binding: served, read: FabricIdentityPresented { identity: TailnetIdentityAbsent }, observed_at: "2026-09-21T06:00:00Z" as NonEmptyStr }
-  let local = FabricWriterIdentityReceipt { host: "srv1" as HostIdentity, binding: FabricStorageLocalFiles { operations: ops }, read: FabricIdentityUnproxied, observed_at: "2026-09-21T06:00:00Z" as NonEmptyStr }
-  let unread = FabricWriterIdentityReceipt { host: "srv4" as HostIdentity, binding: FabricStorageBindingUnplaced, read: FabricIdentityReadRefused { fault: FabricStoreUnreachable { detail: "the fabric DB is unplaced" as NonEmptyStr } }, observed_at: "2026-09-21T06:00:00Z" as NonEmptyStr }
+  let present = FabricWriterIdentityReceipt { host: operator_host_srv2, binding: served, read: FabricIdentityPresented { identity: TailnetUser { login: "srv2@example.ts.net" as NonEmptyStr } }, observed_at: "2026-09-21T06:00:00Z" as NonEmptyStr }
+  let absent = FabricWriterIdentityReceipt { host: operator_host_srv3, binding: served, read: FabricIdentityPresented { identity: TailnetIdentityAbsent }, observed_at: "2026-09-21T06:00:00Z" as NonEmptyStr }
+  let local = FabricWriterIdentityReceipt { host: operator_host_srv1, binding: FabricStorageLocalFiles { operations: ops }, read: FabricIdentityUnproxied, observed_at: "2026-09-21T06:00:00Z" as NonEmptyStr }
+  let unread = FabricWriterIdentityReceipt { host: operator_host_srv4, binding: FabricStorageBindingUnplaced, read: FabricIdentityReadRefused { fault: FabricStoreUnreachable { detail: "the fabric DB is unplaced" as NonEmptyStr } }, observed_at: "2026-09-21T06:00:00Z" as NonEmptyStr }
   let t = fabric_writer_identity_receipt_text(r: present)
   t.contains("fabric_writer_identity host=srv2\n") && t.contains("binding=served https://srv1.example.ts.net:10000/fabric-storage\n") && t.contains("identity=present srv2@example.ts.net\n")
     && fabric_writer_identity_receipt_text(r: absent).contains("identity=absent\n")

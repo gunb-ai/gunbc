@@ -891,22 +891,21 @@ fn import_prefixed_owner_dotted(
 }
 
 fn declared_paths_from_roots(roots: FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>) -> FreeMonoid<String> {
-  match v2.compiler.name_resolve.resolution_context(
-    lm: dag_language_model(),
-    roots: roots,
-    index: v2.std.cross_tree.resolution.source_root_index_empty(),
-    active_roots: Empty,
-    policy: v2.std.resolution_policy.default_name_resolution_policy()
-  ) {
-    Accepted { value: ctx, diagnostics: _ } =>
+  match v2.compiler.name_resolve.validate_module_roots(roots: roots) {
+    Rejected { diagnostics: _ } => no_declared_paths
+    Accepted { value: validated, diagnostics: _ } =>
       fold_list(
-        xs: std.algebra.map_support_keys(m: ctx.symbol_index.entries),
+        xs: std.algebra.map_support_keys(
+          m: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
+            index: v2.std.symbol_index.empty_symbol_index(),
+            roots: v2.compiler.normalized_tree.normalized_tree_roots_to_binding_sources(roots: validated.roots)
+          ).entries
+        ),
         empty: no_declared_paths,
         cons: fn(acc, key) {
           list_snoc_item(xs: acc, item: qualified_name_to_dotted_string(qn: key))
         }
       )
-    Rejected { diagnostics: _ } => no_declared_paths
   }
 }
 

@@ -1,4 +1,5 @@
 module test.claim.runner.runner_host_withdraw_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
 
 import std.types { Bool, String, List, NonEmptyStr }
 import std.optional { Absent, Present }
@@ -16,7 +17,6 @@ import gunbc.host_command_model { ssh_session_exec_portable_words_operation }
 import gunbc.process_environment_model { ModeledVariable, environment_binding }
 import gunbc.wall_clock_model { ModeledWallClock, wall_clock_bindings }
 import gunbc.filesystem_model { ModeledFilesystem, filesystem_bindings }
-import product.host_identity { HostIdentity }
 import gunbc.runner.runner_host_file_converge { runner_host_file_subject, RunnerHostFileSubject, RunnerHostFileSubjectAdmitted, RunnerHostFileSubjectRefused, RunnerSlotTreeTarget }
 import gunbc.runner.runner_slot_job_role { CiJobSlot }
 import extdeps.systemd { ControlGroup, TasksCurrent, systemd_unit_property_wire }
@@ -319,7 +319,7 @@ fn withdraw_subject(sj: RunnerHostFileSubject) -> RunnerHostFileSubject {
 }
 
 fn withdraw_run<T>(initial: WithdrawWorld, busy_override: Bool, body: fn(SshTarget, FleetSshExecutionContext, RunnerHostFileSubject) -> T) -> WithdrawRun<T> {
-  match runner_host_file_subject(host: "srv3" as HostIdentity) {
+  match runner_host_file_subject(host: operator_host_srv3) {
     RunnerHostFileSubjectRefused { cause: c } => WithdrawRunEnded { cause: concat("subject refused: ", c) }
     RunnerHostFileSubjectAdmitted { subject: sj } => match fleet_ssh_execution_context_hermetic_witness_fixture() {
       Absent => WithdrawRunEnded { cause: "the fleet witness context could not be sealed" }
@@ -521,6 +521,6 @@ test fn the_withdrawal_worlds_show_block_parses_through_the_slot_reader() -> Boo
 }
 
 test fn the_fixture_units_lie_inside_the_scope_the_declared_host_derives() -> Bool {
-  let scope = map(host_drain_unit_scope(host: "srv3" as HostIdentity), x => x as String)
+  let scope = map(host_drain_unit_scope(host: operator_host_srv3), x => x as String)
   all(map(admitted_slots(), s => u(n: s.n) as String), n => any(scope, x => x == n))
 }

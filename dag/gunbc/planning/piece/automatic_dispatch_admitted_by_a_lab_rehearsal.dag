@@ -1,6 +1,7 @@
 module gunbc.planning.piece.automatic_dispatch_admitted_by_a_lab_rehearsal
 
-import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, creates }
+import gunbc.planning.result.lab_dispatch_ends_in_predeclared_outcome { lab_dispatch_ends_in_predeclared_outcome, roadmap_automatic_dispatch_rehearsal_witness_module }
 import gunbc.planning.piece.dispatched_claims_close_with_one_terminal_entry { dispatched_claims_close_with_one_terminal_entry }
 import gunbc.planning.piece.acceptance_is_a_stage_of_every_dispatched_node { acceptance_is_a_stage_of_every_dispatched_node }
 import gunbc.planning.piece.owed_replan_refuses_dispatch { owed_replan_refuses_dispatch }
@@ -13,8 +14,8 @@ data automatic_dispatch_admitted_by_a_lab_rehearsal: Piece = Piece {
   identity: minted(s: "rn_GP4GX7JC65SUP5PRBYMAX5861S"),
   owner: HarnessOwner,
   name: "Each node the lab dispatches automatically ends in its predeclared outcome",
-  produces: [creates(module_path: "test.claim.roadmap.roadmap_automatic_dispatch_rehearsal_witness")],
-  delivers: [],
+  produces: [creates(module_path: roadmap_automatic_dispatch_rehearsal_witness_module)],
+  delivers: [lab_dispatch_ends_in_predeclared_outcome.id],
   needs: [dispatched_claims_close_with_one_terminal_entry.id, acceptance_is_a_stage_of_every_dispatched_node.id, owed_replan_refuses_dispatch.id, escalations_route_to_the_replan.id, dispatch_brief_asks_for_the_finding.id, merged_unaccepted_work_bounds_new_starts.id],
-  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_automatic_dispatch_rehearsal_witness")],
+  checks: [],
 }

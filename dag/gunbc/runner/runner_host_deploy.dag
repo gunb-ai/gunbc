@@ -1,6 +1,7 @@
 module gunbc.runner.runner_host_deploy
 
 import gunbc.ci.ci_fleet { fleet_host_is_image_baked }
+import gunbc.runner.runner_machine_name { runner_host_label }
 import std.types { NonEmptyStr, String, Int, List, Bool }
 import extdeps.exec.command { ArgvCommand, shell_command_render, env_prefixed_command }
 import extdeps.sudo.elevation { sudo_preserve_environment_command }
@@ -24,9 +25,10 @@ import extdeps.container.nvidia_container_toolkit {
   nvidia_container_toolkit_apt_repo_stable,
   nvidia_container_toolkit_packages,
 }
+import gunbc.fleet.fleet_intent_network { srv1_host_lan_endpoint, srv2_host_lan_endpoint, srv3_host_lan_endpoint }
 import gunbc.fleet.fleet_intent { fleet_intent_known_hosts }
-import product.host_identity { HostIdentity }
-import gunbc.build_cache.build_cache_instance { runner_slot_index_suffix, RunnerSlotIdentity }
+import product.host_identity { HostIdentity, host_identity_eq }
+import gunbc.build_cache.build_cache_instance { runner_slot_instance_name, RunnerSlotIdentity }
 import gunbc.runner.runner_unit { runner_unit_name_of_registration }
 import gunbc.runner.runner_slot_allocation {
   gunbc_runner_committed_width,
@@ -42,7 +44,7 @@ import gunbc.fleet.fleet_host_key_enrollment { fleet_name_at_ssh_port }
 import gunbc.hostname_allocation { fleet_machine_registry, canonical_hostname_in_roster }
 import gunbc.fleet.fleet_posix_accounts {
   DeployRunnerPrincipal,
-  fleet_posix_root_user,
+  fleet_posix_root_user, fleet_posix_operator_user,
   fleet_posix_ci_runner_user,
   fleet_posix_runner_listener_login,
 }
@@ -66,7 +68,7 @@ data gunbc_ci_github_app: GithubAppRunnerConfig = GithubAppRunnerConfig {
 }
 
 type RunnerHostSpec {
-  host_label: NonEmptyStr
+  host: HostIdentity
   ssh_target: NonEmptyStr
   runner_user: NonEmptyStr
   unit_user: NonEmptyStr
@@ -75,7 +77,7 @@ type RunnerHostSpec {
 }
 
 type RunnerHostDeploy {
-  host_label: NonEmptyStr
+  host: HostIdentity
   ssh_target: NonEmptyStr
   runner_user: NonEmptyStr
   unit_user: NonEmptyStr
@@ -86,7 +88,7 @@ type RunnerHostDeploy {
 
 fn runner_host_spec_of(deploy: RunnerHostDeploy) -> RunnerHostSpec {
   RunnerHostSpec {
-    host_label: deploy.host_label,
+    host: deploy.host,
     ssh_target: deploy.ssh_target,
     runner_user: deploy.runner_user,
     unit_user: deploy.unit_user,
@@ -102,14 +104,25 @@ data runner_group_id_env_name: String = "RUNNER_GROUP_ID"
 data legacy_root_listener_principal: DeployRunnerPrincipal = DeployRunnerPrincipal { unit_user: fleet_posix_root_user.name, job_user: fleet_posix_ci_runner_user.name }
 data gunbc_runner_listener_principal: DeployRunnerPrincipal = DeployRunnerPrincipal { unit_user: fleet_posix_runner_listener_login, job_user: fleet_posix_ci_runner_user.name }
 
-data srv1_runner_host_spec: RunnerHostSpec = RunnerHostSpec {
-  host_label: "srv1",
-  ssh_target: "briansrls@192.168.1.203",
-  runner_user: "briansrls",
-  unit_user: legacy_root_listener_principal.unit_user,
-  job_user: legacy_root_listener_principal.job_user,
-  app: gunbc_ci_github_app,
+fn runner_install_spec(host: HostIdentity, endpoint: NonEmptyStr, login: NonEmptyStr, principal: DeployRunnerPrincipal) -> RunnerHostSpec {
+  RunnerHostSpec {
+    host: host,
+    ssh_target: join([login as String, "@", endpoint as String], "") as NonEmptyStr,
+    runner_user: login,
+    unit_user: principal.unit_user,
+    job_user: principal.job_user,
+    app: gunbc_ci_github_app,
+  }
 }
+
+fn legacy_runner_install_spec(host: HostIdentity, address: NonEmptyStr) -> RunnerHostSpec {
+  runner_install_spec(host: host, endpoint: address, login: fleet_posix_operator_user.name, principal: legacy_root_listener_principal)
+}
+
+data srv1_runner_host_spec: RunnerHostSpec = legacy_runner_install_spec(host: operator_host_srv1, address: srv1_host_lan_endpoint.address)
+data srv2_runner_host_spec: RunnerHostSpec = legacy_runner_install_spec(host: operator_host_srv2, address: srv2_host_lan_endpoint.address)
+data srv3_runner_host_spec: RunnerHostSpec = legacy_runner_install_spec(host: operator_host_srv3, address: srv3_host_lan_endpoint.address)
+data srv4_runner_host_spec: RunnerHostSpec = legacy_runner_install_spec(host: operator_host_srv4, address: "192.168.1.196")
 
 type RunnerHostDeployAdmission
   = RunnerHostDeployAdmitted { deploy: RunnerHostDeploy }
@@ -117,81 +130,64 @@ type RunnerHostDeployAdmission
   | RunnerHostDeployWidthRefused { spec: RunnerHostSpec, host: HostIdentity, cause: String }
 
 fn runner_host_zero_width_slot_identities(spec: RunnerHostSpec) -> List<RunnerSlotIdentity> {
-  host_committed_identities_at(host: spec.host_label as HostIdentity, committed: 0)
+  host_committed_identities_at(host: spec.host, committed: 0)
 }
 
-fn runner_host_deploy_of(host: HostIdentity, spec: RunnerHostSpec) -> RunnerHostDeployAdmission {
-  runner_host_deploy_from_width(host: host, spec: spec, resolved: gunbc_runner_committed_width(host: host))
+fn runner_host_deploy_of(spec: RunnerHostSpec) -> RunnerHostDeployAdmission {
+  runner_host_deploy_from_width(spec: spec, resolved: gunbc_runner_committed_width(host: spec.host))
 }
 
-fn runner_host_deploy_from_width(host: HostIdentity, spec: RunnerHostSpec, resolved: RunnerWidthResolution) -> RunnerHostDeployAdmission {
+fn runner_host_deploy_from_width(spec: RunnerHostSpec, resolved: RunnerWidthResolution) -> RunnerHostDeployAdmission {
   match resolved {
     RunnerWidthUnresolved { cause: c } =>
       RunnerHostDeployWidthRefused {
         spec: spec,
-        host: host,
+        host: spec.host,
         cause: runner_width_unresolved_cause_text(cause: c),
       }
     RunnerWidthDerived { slots: width } =>
       if width > 0 {
-        runner_host_deploy_admitted_at_width(host: host, spec: spec, width: width)
+        runner_host_deploy_admitted_at_width(spec: spec, width: width)
       } else {
         RunnerHostDeployZeroWidthAdmitted { spec: spec }
       }
   }
 }
 
-fn runner_host_deploy_admitted_at_width(host: HostIdentity, spec: RunnerHostSpec, width: Int) -> RunnerHostDeployAdmission {
-  RunnerHostDeployAdmitted {
-    deploy: RunnerHostDeploy {
-      host_label: spec.host_label,
-      ssh_target: spec.ssh_target,
-      runner_user: spec.runner_user,
-      unit_user: spec.unit_user,
-      job_user: spec.job_user,
-      app: spec.app,
-      runner_count: width,
-    },
+fn runner_host_deploy_admitted_at_width(spec: RunnerHostSpec, width: Int) -> RunnerHostDeployAdmission {
+  match runner_host_label(host: spec.host) {
+    Absent => RunnerHostDeployWidthRefused {
+      spec: spec,
+      host: spec.host,
+      cause: "no runner slots can be deployed without an admitted fleet hostname",
+    }
+    Present { value: _ } => RunnerHostDeployAdmitted {
+      deploy: RunnerHostDeploy {
+        host: spec.host,
+        ssh_target: spec.ssh_target,
+        runner_user: spec.runner_user,
+        unit_user: spec.unit_user,
+        job_user: spec.job_user,
+        app: spec.app,
+        runner_count: width,
+      },
+    }
   }
 }
 
-fn admitted_deploy_or_refusal(host: HostIdentity, spec: RunnerHostSpec) -> RunnerHostDeployResolution {
-  match runner_host_deploy_of(host: host, spec: spec) {
+fn admitted_deploy_or_refusal(spec: RunnerHostSpec) -> RunnerHostDeployResolution {
+  match runner_host_deploy_of(spec: spec) {
     RunnerHostDeployAdmitted { deploy: d } => RunnerHostDeployFound { deploy: d }
     RunnerHostDeployZeroWidthAdmitted { spec: sp } => RunnerHostDeployZeroWidth { spec: sp }
     RunnerHostDeployWidthRefused { spec: _, host: h, cause: c } => RunnerHostDeployRefused { host: h, cause: c }
   }
 }
 
-data srv2_runner_host_spec: RunnerHostSpec = RunnerHostSpec {
-  host_label: "srv2",
-  ssh_target: "briansrls@192.168.1.201",
-  runner_user: "briansrls",
-  unit_user: legacy_root_listener_principal.unit_user,
-  job_user: legacy_root_listener_principal.job_user,
-  app: gunbc_ci_github_app,
-}
-data srv3_runner_host_spec: RunnerHostSpec = RunnerHostSpec {
-  host_label: "srv3",
-  ssh_target: "briansrls@192.168.1.221",
-  runner_user: "briansrls",
-  unit_user: legacy_root_listener_principal.unit_user,
-  job_user: legacy_root_listener_principal.job_user,
-  app: gunbc_ci_github_app,
-}
-
-data srv4_runner_host_spec: RunnerHostSpec = RunnerHostSpec {
-  host_label: "srv4",
-  ssh_target: "briansrls@192.168.1.196",
-  runner_user: "briansrls",
-  unit_user: legacy_root_listener_principal.unit_user,
-  job_user: legacy_root_listener_principal.job_user,
-  app: gunbc_ci_github_app,
-}
-
-fn srv14_runner_host_spec() -> RunnerHostSpec? {
-  match runner_host_ssh_identity(host: operator_host_srv14) {
-    Present { value: identity } => Present { value: srv14_runner_spec(ssh_target_host: identity) }
+fn tailnet_runner_install_spec(host: HostIdentity, login: NonEmptyStr) -> RunnerHostSpec? {
+  match runner_host_ssh_identity(host: host) {
+    Present { value: endpoint } => Present { value: runner_install_spec(
+      host: host, endpoint: endpoint as NonEmptyStr, login: login, principal: gunbc_runner_listener_principal,
+    ) }
     Absent => Absent
   }
 }
@@ -208,18 +204,6 @@ fn runner_host_ssh_identity(host: HostIdentity) -> String? {
   }
 }
 
-fn srv14_runner_spec(ssh_target_host: String) -> RunnerHostSpec {
-  RunnerHostSpec {
-    host_label: "srv14",
-    ssh_target: join(["ubuntu@", ssh_target_host], "") as NonEmptyStr,
-    runner_user: "ubuntu",
-    unit_user: gunbc_runner_listener_principal.unit_user,
-    job_user: gunbc_runner_listener_principal.job_user,
-    app: gunbc_ci_github_app,
-  }
-}
-
-
 type RunnerHostDeployResolution
   = RunnerHostDeployFound { deploy: RunnerHostDeploy }
   | RunnerHostDeployUnmodeled { host: HostIdentity }
@@ -233,7 +217,7 @@ fn runner_host_deploy_for(host: HostIdentity) -> RunnerHostDeployResolution {
     RunnerHostDeployRefused { host: host, cause: runner_host_realized_by_image_cause }
   } else {
     match runner_host_spec_for(host: host) {
-      RunnerHostSpecFound { spec: s } => admitted_deploy_or_refusal(host: host, spec: s)
+      RunnerHostSpecFound { spec: s } => admitted_deploy_or_refusal(spec: s)
       RunnerHostSpecAbsent { host: h } => RunnerHostDeployUnmodeled { host: h }
     }
   }
@@ -251,21 +235,11 @@ type RunnerHostSpecLookup
   = RunnerHostSpecFound { spec: RunnerHostSpec }
   | RunnerHostSpecAbsent { host: HostIdentity }
 
-type RunnerHostSpecRow {
-  host: HostIdentity
-  spec: RunnerHostSpec
-}
-
-fn runner_host_spec_rows() -> List<RunnerHostSpecRow> {
+fn runner_host_spec_rows() -> List<RunnerHostSpec> {
   concat(
-    [
-      RunnerHostSpecRow { host: operator_host_srv1, spec: srv1_runner_host_spec },
-      RunnerHostSpecRow { host: operator_host_srv2, spec: srv2_runner_host_spec },
-      RunnerHostSpecRow { host: operator_host_srv3, spec: srv3_runner_host_spec },
-      RunnerHostSpecRow { host: operator_host_srv4, spec: srv4_runner_host_spec },
-    ],
-    match srv14_runner_host_spec() {
-      Present { value: s } => [RunnerHostSpecRow { host: operator_host_srv14, spec: s }]
+    [srv1_runner_host_spec, srv2_runner_host_spec, srv3_runner_host_spec, srv4_runner_host_spec],
+    match tailnet_runner_install_spec(host: operator_host_srv14, login: "ubuntu") {
+      Present { value: s } => [s]
       Absent => []
     },
   )
@@ -278,8 +252,8 @@ fn runner_job_user_session_on(host: HostIdentity) -> Bool {
 }
 
 fn runner_host_spec_for(host: HostIdentity) -> RunnerHostSpecLookup {
-  match filter(runner_host_spec_rows(), r => (r.host as String) == (host as String)).first() {
-    Present { value: r } => RunnerHostSpecFound { spec: r.spec }
+  match filter(runner_host_spec_rows(), r => host_identity_eq(a: r.host, b: host)).first() {
+    Present { value: r } => RunnerHostSpecFound { spec: r }
     Absent => RunnerHostSpecAbsent { host: host }
   }
 }
@@ -352,7 +326,7 @@ data runner_host_gpu_container_toolchain_rows: List<RunnerHostGpuContainerToolch
 ]
 
 fn runner_host_gpu_container_toolchain_for(host: HostIdentity) -> RunnerHostGpuContainerToolchainLookup {
-  match filter(runner_host_gpu_container_toolchain_rows, r => (r.host as String) == (host as String)).first() {
+  match filter(runner_host_gpu_container_toolchain_rows, r => host_identity_eq(a: r.host, b: host)).first() {
     Present { value: r } => RunnerHostGpuToolchainFound { host: host, toolchain: r.toolchain }
     Absent => RunnerHostGpuToolchainAbsent { host: host }
   }
@@ -393,22 +367,22 @@ type RunnerCommandOrRefusal
   = RunnerCommandReady { command: ArgvCommand }
   | RunnerCommandRefused { host_label: NonEmptyStr, reason: NonEmptyStr }
 
-fn fleet_intent_enrolls_host_label(label: NonEmptyStr) -> Bool {
+fn fleet_intent_enrolls_host(host: HostIdentity) -> Bool {
   fold(
     fleet_intent_known_hosts,
     init: false,
-    f: (acc, h) => acc || (h.identity as String) == (label as String),
+    f: (acc, h) => acc || host_identity_eq(a: h.identity, b: host),
   )
 }
 
 fn admit_runner_host(deploy: RunnerHostDeploy) -> RunnerHostAdmission {
-  if fleet_intent_enrolls_host_label(label: deploy.host_label) {
+  if fleet_intent_enrolls_host(host: deploy.host) {
     RunnerHostEnrolled { deploy: deploy }
   } else {
     RunnerHostUnenrolled {
-      host_label: deploy.host_label,
+      host_label: deploy.host as NonEmptyStr,
       reason: concat(
-        concat("runner_host_deploy: host '", deploy.host_label as String),
+        concat("runner_host_deploy: host '", deploy.host as String),
         "' is absent from gunbc.fleet.fleet_intent.fleet_intent_known_hosts; it takes no fleet work until it is an intent row with a converge receipt. Enrolling it is what gives runner_deployment_plan the host RAM to check the slot caps against. Fail-closed, no unenrolled install.",
       ) as NonEmptyStr,
     }
@@ -418,7 +392,7 @@ fn admit_runner_host(deploy: RunnerHostDeploy) -> RunnerHostAdmission {
 fn runner_host_installer_command_argv(deploy: RunnerHostDeploy, installer_path: NonEmptyStr, pem_src_path: NonEmptyStr) -> ArgvCommand {
   env_prefixed_command(
     bindings: [
-      EnvSet { name: "CTRL_RUNNER_HOST_LABEL", value: deploy.host_label as String },
+      EnvSet { name: "CTRL_RUNNER_HOST_LABEL", value: deploy.host as String },
       EnvSet { name: "CTRL_RUNNER_USER", value: deploy.runner_user as String },
       EnvSet { name: runner_job_user_env_name, value: deploy.job_user as String },
       EnvSet { name: "CTRL_RUNNER_APP_PEM_SRC", value: pem_src_path as String },
@@ -449,7 +423,7 @@ fn runner_host_installer_command(
 }
 
 fn runner_instance_name(deploy: RunnerHostDeploy, index: Int) -> String {
-  join([deploy.host_label as String, "-", runner_slot_index_suffix(index: index)], "")
+  runner_slot_instance_name(slot: RunnerSlotIdentity { host: deploy.host, slot_index: index })
 }
 
 fn runner_index_seq(n: Int) -> List<Int> {
@@ -462,13 +436,13 @@ fn runner_index_seq(n: Int) -> List<Int> {
 
 fn runner_instance_names(deploy: RunnerHostDeploy) -> List<String> {
   map(
-    host_fleet_slot_indices(host: deploy.host_label as HostIdentity, committed: deploy.runner_count),
+    host_fleet_slot_indices(host: deploy.host, committed: deploy.runner_count),
     i => runner_instance_name(deploy: deploy, index: i as Int)
   )
 }
 
 fn runner_slot_identities_of(deploy: RunnerHostDeploy) -> List<RunnerSlotIdentity> {
-  host_committed_identities_at(host: deploy.host_label as HostIdentity, committed: deploy.runner_count)
+  host_committed_identities_at(host: deploy.host, committed: deploy.runner_count)
 }
 
 fn runner_enable_command_argv(deploy: RunnerHostDeploy) -> ArgvCommand {

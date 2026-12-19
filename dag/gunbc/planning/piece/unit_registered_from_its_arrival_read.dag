@@ -1,0 +1,21 @@
+module gunbc.planning.piece.unit_registered_from_its_arrival_read
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests, NewModule, new_module }
+import gunbc.planning.piece.arrival_read_from_its_first_site_lease { arrival_read_from_its_first_site_lease }
+import gunbc.planning.piece.fleet_admission_hand_lists_fold { fleet_admission_hand_lists_fold }
+
+data unit_registered_from_its_arrival_read_unit_registration_module: NewModule = new_module(path: "gunbc.fleet.unit_registration")
+data unit_registered_from_its_arrival_read_witness_module: NewModule = new_module(path: "test.claim.fleet.unit_registration_witness")
+
+data unit_registered_from_its_arrival_read: Piece = Piece {
+  id: pid(s: "unit-registered-from-its-arrival-read"),
+  identity: minted(s: "rn_8HW5FY3JDFSV450XDYWSJSCQRP"),
+  owner: FleetOwner,
+  name: "Registering an arrival is one step: identity, board serial, board and name draw",
+  produces: [creates(module_path: unit_registered_from_its_arrival_read_unit_registration_module), creates(module_path: unit_registered_from_its_arrival_read_witness_module)],
+  delivers: [],
+  needs: [arrival_read_from_its_first_site_lease.id, fleet_admission_hand_lists_fold.id],
+  checks: [
+    owed_tests(module_path: unit_registered_from_its_arrival_read_witness_module),
+  ],
+}

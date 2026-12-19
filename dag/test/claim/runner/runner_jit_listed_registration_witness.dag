@@ -1,5 +1,6 @@
 module test.claim.runner.runner_jit_listed_registration_witness
 
+import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
 import gunbc.host.host_boot_id { host_boot_id_of_capture_run }
 import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
 import std.types { Bool, Int, List, NonEmptyStr, String }
@@ -127,8 +128,12 @@ test fn the_attempt_arm_is_the_qualification_routes_own_spelling() -> Bool {
     Present { value: m } =>
       match host_unit_slot_for(host: controlled(m: m), purpose: AttemptSlot { attempt: "q-1" }, workflow: service_slot_selected_workflow(), receipt: ReceiptAbsent) {
         HostUnitSlotBound { slot: s } =>
-          (s.unit as String) == (ephemeral_slot_unit(host: m.host, attempt: "q-1") as String)
-            && s.labels == ephemeral_slot_labels(host: m.host, attempt: "q-1")
+          match canonical_hostname_for_fleet_slot(fleet_slot: m.host) {
+            Absent => false
+            Present { value: name } =>
+              s.unit == ephemeral_slot_unit(name: name, attempt: "q-1")
+                && s.labels == ephemeral_slot_labels(name: name, attempt: "q-1")
+          }
         HostUnitSlotRefused { refusal: _ } => false
       }
   }
