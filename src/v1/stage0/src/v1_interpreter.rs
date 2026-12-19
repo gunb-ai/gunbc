@@ -274,27 +274,6 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-#[cfg(any(test, feature = "interp_test_witness"))]
-thread_local! {
-    static CALL_ENV_DEPTH_PEAK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Default-off: when `interp_test_witness` is compiled in, the hook is a guarded no-op (one
-/// relaxed atomic load per `eval_call`) until a test arms it.
-#[cfg(any(test, feature = "interp_test_witness"))]
-static CALL_ENV_DEPTH_WITNESS_ARMED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-fn call_env_depth_witness_enabled() -> bool {
-    CALL_ENV_DEPTH_WITNESS_ARMED.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn arm_call_env_depth_witness_for_test() {
-    CALL_ENV_DEPTH_WITNESS_ARMED.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
 fn with_lexical_base_env<R>(base: &Rc<Env>, f: impl FnOnce() -> R) -> R {
     LEXICAL_BASE_ENV.with(|cell| {
         let prev = cell.borrow_mut().take();
@@ -310,10 +289,6 @@ fn with_lexical_base_env<R>(base: &Rc<Env>, f: impl FnOnce() -> R) -> R {
             }
         }
         let _guard = LexicalBaseGuard { prev };
-        #[cfg(any(test, feature = "interp_test_witness"))]
-        if call_env_depth_witness_enabled() {
-            CALL_ENV_DEPTH_PEAK.with(|peak| peak.set(0));
-        }
         f()
     })
 }
@@ -324,20 +299,6 @@ fn lexical_base_env(caller_env: &Rc<Env>) -> Rc<Env> {
             .clone()
             .unwrap_or_else(|| Env::root(caller_env))
     })
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-fn record_call_env_depth(env: &Env) {
-    if !call_env_depth_witness_enabled() {
-        return;
-    }
-    let depth = env.chain_depth();
-    CALL_ENV_DEPTH_PEAK.with(|peak| {
-        let current = peak.get();
-        if depth > current {
-            peak.set(depth);
-        }
-    });
 }
 
 // ── THE CHECKER'S RECORDED CALL TARGET, AND THE TIER LEDGER THAT RETIRES THE NAME SEARCH ──────
@@ -360,8 +321,8 @@ fn record_call_env_depth(env: &Env) {
 // survives with a non-zero count is a second answerer that has not been retired. (The tiers named
 // above are gone from the CALL ladder only: a bare name used as a VALUE still resolves by spelling in
 // `eval_var`, through `InterpContext::lookup_fn_from` — `site_resolved_fn` then the bare slot — which
-// `census_value_reference` counts on this same ledger and the value-reference follow-up node cuts.) Same default-off
-// discipline as the call-env-depth witness above: compiled only under `interp_test_witness`, and at
+// `census_value_reference` counts on this same ledger and the value-reference follow-up node cuts.)
+// The ledger is compiled only under `interp_test_witness`, and at
 // run time inert until `GUNBC_CALL_TARGET_TRACE=<ledger path>` is set.
 fn recorded_call_semantics(node: &Rc<Node>) -> Option<Rc<crate::v1_std_core::CallSemantics>> {
     match node.expr_data.as_ref() {
@@ -2049,15 +2010,6 @@ impl Env {
         }
         current
     }
-
-    #[cfg(any(test, feature = "interp_test_witness"))]
-    pub fn chain_depth(&self) -> usize {
-        1 + self
-            .parent
-            .as_ref()
-            .map(|parent| parent.chain_depth())
-            .unwrap_or(0)
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -3291,17 +3243,6 @@ fn value_from_portable_ctx(ctx: &InterpContext, portable: &PortableValue) -> Val
     })
 }
 
-thread_local! {
-    /// The most recent typed store refusal, retained for the warm path's line-stop message.
-    static CROSS_CLAIM_LAST_UNPORTABLE: RefCell<Option<(String, ServeCacheValueNotPortable)>> =
-        const { RefCell::new(None) };
-}
-
-/// The most recent typed store refusal `(producer bare name, refusal)`, taken (cleared).
-pub fn cross_claim_take_last_unportable() -> Option<(String, ServeCacheValueNotPortable)> {
-    CROSS_CLAIM_LAST_UNPORTABLE.with(|c| c.borrow_mut().take())
-}
-
 #[derive(Default)]
 struct CrossClaimPureMemo {
     /// Hash-bucketed like the eval-frame memo, served ONLY after the stored argument row
@@ -3343,9 +3284,6 @@ struct CrossClaimPureMemo {
     bytes: usize,
     /// Derived-share fills declined below the declared cost floor (recomputed, not retained).
     below_cost_floor: u64,
-    /// Stores refused because the value failed TOTAL reification (`ServeCacheValueNotPortable`).
-    /// Counted, and the most recent refusal is retained for the warm path's diagnostics.
-    unportable_refusals: u64,
 }
 
 /// One retained call: its argument row in portable form, each composite argument's content digest
@@ -3564,26 +3502,6 @@ fn portable_value_size_bytes(v: &PortableValue) -> usize {
     })
 }
 
-/// Observes cross-claim memo traffic for the floor's shared-fill ledger. Installed by
-/// required-floor preparation; `None` outside it. The interpreter nets fill CPU via
-/// `record_shared_artifact_fill_cpu_nanos`; the observer carries the ledger rows and wall
-/// clock, which live in `cli_run`.
-pub struct CrossClaimShareObserver {
-    /// Called when an admitted call MAY become a fill — before it computes. Paired with
-    /// exactly one `on_fill` or `on_fill_abandon`, so a nesting ledger on the other side
-    /// (the floor's shared-fill child stack) stays balanced.
-    pub on_fill_begin: Box<dyn Fn()>,
-    /// (producer name, inclusive fill wall nanos, SELF fill wall nanos — inclusive minus
-    /// stored descendants) — called once per store that landed. CPU is netted inside the
-    /// interpreter (`record_shared_artifact_fill_cpu_nanos`) and appears nowhere here.
-    pub on_fill: Box<dyn Fn(&str, u128, u128)>,
-    /// The admitted call computed but did not store (effects, unportable value, cap,
-    /// duplicate key) — closes the `on_fill_begin`.
-    pub on_fill_abandon: Box<dyn Fn()>,
-    /// producer name — called once per served hit.
-    pub on_hit: Box<dyn Fn(&str)>,
-}
-
 thread_local! {
     static CROSS_CLAIM_PURE_MEMO: RefCell<CrossClaimPureMemo> =
         RefCell::new(CrossClaimPureMemo::default());
@@ -3595,8 +3513,6 @@ thread_local! {
     /// fn in the subject). Nodes are kept alive by `CROSS_CLAIM_FN_KEEPALIVE` at install.
     static CROSS_CLAIM_PURE_ROSTER: RefCell<std::collections::HashSet<usize>> =
         RefCell::new(std::collections::HashSet::new());
-    static CROSS_CLAIM_SHARE_OBSERVER: RefCell<Option<CrossClaimShareObserver>> =
-        const { RefCell::new(None) };
     /// Producers admitted by the DERIVED share (`v2.workflow.floor_pure_producer_share`
     /// `derive_cross_claim_share`): fn nodes whose admission is not the producer but specific
     /// call sites of it, so a call from any other site -- whose argument row the derivation never
@@ -3669,20 +3585,8 @@ pub fn clear_cross_claim_pure_memos() {
     CROSS_CLAIM_NET_ONLY_SITES.with(|n| n.borrow_mut().clear());
     CROSS_CLAIM_COST_FLOOR_STEPS.with(|c| c.set(0));
     CROSS_CLAIM_COST_FLOOR_CPU_NANOS.with(|c| c.set(0));
-    CROSS_CLAIM_STORE_DECLINES.with(|d| d.borrow_mut().clear());
     CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS.with(|c| c.set(0));
     CROSS_CLAIM_FILL_NS_PER_STEP_CEILING.with(|c| c.set(0));
-    CROSS_CLAIM_SHARE_OBSERVER.with(|o| *o.borrow_mut() = None);
-    // The prepared effect inputs are tier state too, and for the sharpest reason: a carry that
-    // outlived its subject would serve a later, differently-prepared evaluation a value acquired
-    // from ANOTHER COMMIT — a stale serve the key cannot catch, because the key represents the
-    // carried content and the carried content would be exactly what is wrong.
-    CROSS_CLAIM_PREPARED_INPUT.with(|m| m.borrow_mut().clear());
-    CROSS_CLAIM_PREPARED_INPUT_PRESENT.with(|p| p.set(false));
-    CROSS_CLAIM_IMPLICIT_CARRY.with(|m| m.borrow_mut().clear());
-    // The retained refusal is tier state too: leaving it across a reset is how a stale path
-    // outlives the store that produced it (review 57554).
-    CROSS_CLAIM_LAST_UNPORTABLE.with(|c| *c.borrow_mut() = None);
 }
 
 /// Install the declared producer roster as RESOLVED fn nodes (the caller resolves each
@@ -3700,8 +3604,7 @@ pub fn install_cross_claim_pure_share_roster<I: IntoIterator<Item = Rc<Node>>>(n
 }
 
 /// Install the DERIVED share: each producer node is admitted at the listed call sites only.
-/// Adds to whatever the roster install admitted (carried-input producers keep their own
-/// admission); the site set replaces any previous derivation's.
+/// Roster admissions survive replacement of the derived site set.
 pub fn install_cross_claim_derived_share<I: IntoIterator<Item = Rc<Node>>>(
     nodes: I,
     sites: std::collections::HashSet<(String, i64, i64)>,
@@ -3725,7 +3628,7 @@ pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc
     let previous: Vec<usize> =
         CROSS_CLAIM_SITE_GATED.with(|g| g.borrow().iter().copied().collect());
     // A SITE GATE MAY ONLY NARROW WHAT THE DERIVATION ALONE ADMITS. A producer already admitted
-    // without a gate -- a carried-input producer on the roster, or the built-in `prepare_grammar`
+    // without a gate -- a producer on the roster, or the built-in `prepare_grammar`
     // arm admitted by name -- keeps every call site: gating it would withdraw an admission the
     // derivation never granted, which is how floor probe 37114012751 made 59 claims each
     // re-prepare the grammar.
@@ -3812,7 +3715,7 @@ fn cross_claim_fill_below_cost_floor(guard: &CrossClaimFillGuard) -> bool {
 
 /// Publish one completed admitted fill: retain it in the tier, or -- at a net-only site -- net its
 /// cost from the paying claim without retaining the value. The cost floor applies to both: a fill
-/// below it is neither retained nor netted. Every declined outcome is counted by producer.
+/// below it is neither retained nor netted.
 fn publish_cross_claim_fill(
     ctx: &InterpContext,
     call_node: &Node,
@@ -3827,10 +3730,6 @@ fn publish_cross_claim_fill(
         if let Some(guard) = fill_guard {
             if cross_claim_fill_below_cost_floor(guard) {
                 CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().below_cost_floor += 1);
-                note_cross_claim_store_outcome(
-                    func_name,
-                    &CrossClaimStoreOutcome::RefusedBelowCostFloor,
-                );
                 retire_cross_claim_site_below_cost_floor(fn_node, call_node);
             } else {
                 guard.mark_stored();
@@ -3839,44 +3738,9 @@ fn publish_cross_claim_fill(
         return;
     }
     let outcome = store_cross_claim_pure_memo(ctx, fn_node, func_name, args, value, fill_guard);
-    note_cross_claim_store_outcome(func_name, &outcome);
     if outcome == CrossClaimStoreOutcome::RefusedBelowCostFloor {
         retire_cross_claim_site_below_cost_floor(fn_node, call_node);
     }
-}
-
-/// Install the shared-fill observer for the cross-claim tier. `None` uninstalls.
-pub fn install_cross_claim_share_observer(observer: Option<CrossClaimShareObserver>) {
-    CROSS_CLAIM_SHARE_OBSERVER.with(|o| *o.borrow_mut() = observer);
-}
-
-thread_local! {
-    /// Every store the tier DECLINED for an admitted fill, by (producer, cause): the fill ran and
-    /// was not retained, so its cost stayed on the paying claim. Counted here so a claim that pays
-    /// for an admitted identity is explained by the run's own log rather than inferred.
-    static CROSS_CLAIM_STORE_DECLINES: RefCell<std::collections::BTreeMap<(String, &'static str), u64>> =
-        const { RefCell::new(std::collections::BTreeMap::new()) };
-}
-
-/// The declined stores of admitted fills on this thread, as (producer, cause, count).
-pub fn cross_claim_store_declines() -> Vec<(String, &'static str, u64)> {
-    CROSS_CLAIM_STORE_DECLINES.with(|d| {
-        d.borrow()
-            .iter()
-            .map(|((producer, cause), n)| (producer.clone(), *cause, *n))
-            .collect()
-    })
-}
-
-fn note_cross_claim_store_outcome(func_name: &str, outcome: &CrossClaimStoreOutcome) {
-    if outcome.is_servable() || matches!(outcome, CrossClaimStoreOutcome::NotAdmitted) {
-        return;
-    }
-    CROSS_CLAIM_STORE_DECLINES.with(|d| {
-        *d.borrow_mut()
-            .entry((func_name.to_string(), outcome.cause()))
-            .or_insert(0) += 1;
-    });
 }
 
 /// Derived-share fills declined below the cost floor on this thread — receipt fodder only.
@@ -3908,14 +3772,6 @@ fn cross_claim_pure_admitted(fn_node: &Rc<Node>, func_name: &str) -> bool {
         || CROSS_CLAIM_PURE_ROSTER.with(|r| r.borrow().contains(&(Rc::as_ptr(fn_node) as usize)))
 }
 
-fn cross_claim_observe_hit(func_name: &str) {
-    CROSS_CLAIM_SHARE_OBSERVER.with(|o| {
-        if let Some(obs) = o.borrow().as_ref() {
-            (obs.on_hit)(func_name);
-        }
-    });
-}
-
 thread_local! {
     /// One accumulator per admitted fill in flight, innermost last, holding the inclusive CPU
     /// of STORED fills completed inside it. Enrolled producers compose (a full target model
@@ -3935,8 +3791,7 @@ struct CrossClaimFillFrame {
 }
 
 /// RAII scope for one admitted call that missed the cross-claim memo. Every path out of the
-/// call — store, non-store, error — runs `Drop`, which keeps the child stack and the
-/// observer's begin/record/abandon protocol balanced by construction.
+/// call runs Drop to keep the child stack balanced.
 struct CrossClaimFillGuard {
     func_name: String,
     cpu_started: u128,
@@ -3959,11 +3814,6 @@ impl CrossClaimFillGuard {
                 stored_children_wall: 0,
                 stored_children_steps: 0,
             })
-        });
-        CROSS_CLAIM_SHARE_OBSERVER.with(|o| {
-            if let Some(obs) = o.borrow().as_ref() {
-                (obs.on_fill_begin)();
-            }
         });
         CrossClaimFillGuard {
             func_name: func_name.to_string(),
@@ -4002,7 +3852,6 @@ impl Drop for CrossClaimFillGuard {
             // Net SELF time only: stored descendants already netted their own inclusive time.
             record_shared_artifact_fill_cpu_nanos(inclusive_cpu.saturating_sub(children_cpu));
             record_shared_artifact_fill_eval_steps(inclusive_steps.saturating_sub(children_steps));
-            let self_wall = inclusive_wall.saturating_sub(children_wall);
             CROSS_CLAIM_FILL_FRAMES.with(|s| {
                 if let Some(parent) = s.borrow_mut().last_mut() {
                     parent.stored_children_cpu =
@@ -4011,11 +3860,6 @@ impl Drop for CrossClaimFillGuard {
                         parent.stored_children_wall.saturating_add(inclusive_wall);
                     parent.stored_children_steps =
                         parent.stored_children_steps.saturating_add(inclusive_steps);
-                }
-            });
-            CROSS_CLAIM_SHARE_OBSERVER.with(|o| {
-                if let Some(obs) = o.borrow().as_ref() {
-                    (obs.on_fill)(&self.func_name, inclusive_wall, self_wall);
                 }
             });
         } else {
@@ -4029,11 +3873,6 @@ impl Drop for CrossClaimFillGuard {
                         parent.stored_children_wall.saturating_add(children_wall);
                     parent.stored_children_steps =
                         parent.stored_children_steps.saturating_add(children_steps);
-                }
-            });
-            CROSS_CLAIM_SHARE_OBSERVER.with(|o| {
-                if let Some(obs) = o.borrow().as_ref() {
-                    (obs.on_fill_abandon)();
                 }
             });
         }
@@ -4082,13 +3921,6 @@ fn try_cross_claim_pure_memo(
     if !cross_claim_pure_admitted(fn_node, func_name) {
         return None;
     }
-    // A nullary call of a producer bound to a carried input is keyed on that input's CONTENT,
-    // so the entry a claim serves is the one preparation stored for THIS carrier and no other.
-    let carried_key_args = cross_claim_key_args(fn_node, args);
-    let args: &[(Option<String>, Value)] = match &carried_key_args {
-        Some(rows) => rows,
-        None => args,
-    };
     let args_hash = cross_claim_args_hash(ctx, args)?;
     let memo_key = (Rc::as_ptr(fn_node) as usize, args_hash);
     // Hash first, then the argument row itself, so a hash collision cannot alias: each argument
@@ -4114,9 +3946,7 @@ fn try_cross_claim_pure_memo(
         Some(None)
     });
     CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().lookup_arg_reifies += reifies);
-    let value = value.flatten()?;
-    cross_claim_observe_hit(func_name);
-    Some(value)
+    value.flatten()
 }
 
 /// Store a just-computed admitted call. Fill cost is recorded (netted from the paying claim,
@@ -4144,12 +3974,7 @@ pub enum CrossClaimStoreOutcome {
     RefusedArgsNotHashable,
     /// The argument row failed TOTAL reification.
     RefusedArgsNotPortable,
-    /// The VALUE failed TOTAL reification. THE LOCATED REFUSAL IS CARRIED ON THE VARIANT, not
-    /// a side channel: review 57554 found that reading `CROSS_CLAIM_LAST_UNPORTABLE` for EVERY
-    /// non-servable outcome decorated a byte-budget or entry-cap refusal with a stale path/kind
-    /// from an earlier producer (only this arm writes the slot, nothing clears it) — one cause
-    /// carrying another's evidence, the fabrication this type removes. Binding the detail to
-    /// its arm makes the mismatch UNCONSTRUCTIBLE, not guarded (gunbc.design_argument::fail_closed).
+    /// Only a portability refusal carries a path and kind.
     RefusedValueNotPortable(ServeCacheValueNotPortable),
     /// The key population is at `CROSS_CLAIM_PURE_MEMO_ENTRY_CAP`.
     RefusedEntryCap,
@@ -4217,13 +4042,6 @@ fn store_cross_claim_pure_memo(
             return CrossClaimStoreOutcome::RefusedBelowCostFloor;
         }
     }
-    // The same substitution the lookup makes, in the same place in the fold, so a warm and a
-    // serve cannot disagree about what the key represents.
-    let carried_key_args = cross_claim_key_args(fn_node, args);
-    let args: &[(Option<String>, Value)] = match &carried_key_args {
-        Some(rows) => rows,
-        None => args,
-    };
     let Some(args_hash) = cross_claim_args_hash(ctx, args) else {
         return CrossClaimStoreOutcome::RefusedArgsNotHashable;
     };
@@ -4233,21 +4051,9 @@ fn store_cross_claim_pure_memo(
     };
     let portable = match portable_value_from_ctx_at(ctx, result, &mut String::new()) {
         Ok(p) => p,
-        Err(refusal) => {
-            // TOTAL publication check: the first origin-bound child refuses the whole store,
-            // typed and located, and is retained so the warm path can stop the line with the
-            // exact path instead of a bare "not stored".
-            CROSS_CLAIM_LAST_UNPORTABLE
-                .with(|c| *c.borrow_mut() = Some((func_name.to_string(), refusal.clone())));
-            CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().unportable_refusals += 1);
-            return CrossClaimStoreOutcome::RefusedValueNotPortable(refusal);
-        }
+        Err(refusal) => return CrossClaimStoreOutcome::RefusedValueNotPortable(refusal),
     };
-    // The evaluated value's content identity, recorded for the caller BEFORE the presence
-    // check, so an `AlreadyPresent` warm still reports what THIS evaluation produced.
     let value_digest = portable_value_digest(&portable);
-    CROSS_CLAIM_LAST_STORE_DIGEST
-        .with(|d| *d.borrow_mut() = Some((func_name.to_string(), value_digest.clone())));
     let outcome = CROSS_CLAIM_PURE_MEMO.with(|m| {
         let mut m = m.borrow_mut();
         if let Some(bucket) = m.map.get(&memo_key) {
@@ -4314,57 +4120,6 @@ fn store_cross_claim_pure_memo(
         }
     }
     outcome
-}
-
-thread_local! {
-    static CROSS_CLAIM_LAST_STORE_DIGEST: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
-}
-
-/// The portable-form digest of the value the most recent cross-claim store evaluated for
-/// `func_name`, taken (and cleared) so a later caller can never read an earlier producer's
-/// identity. `None` when that store refused before the value was reified.
-pub fn take_cross_claim_store_digest(func_name: &str) -> Option<String> {
-    CROSS_CLAIM_LAST_STORE_DIGEST.with(|d| match d.borrow_mut().take() {
-        Some((name, digest)) if name == func_name => Some(digest),
-        _ => None,
-    })
-}
-
-/// ONE PREPARED EFFECT INPUT, ACQUIRED ONCE AND CARRIED.
-///
-/// The floor acquires a committed carrier's content at PREPARATION and binds it for the
-/// prepared subject's lifetime, so the pure fold over it is a warm row: nullary from the row's
-/// point of view, because the input is bound before any claim runs. This is NOT a memo of an
-/// effect. Hermetic evaluation already classifies a readonly `Filesystem.Read`/`List` of a path
-/// `hermetic_checkout_input_disposition` confirms under the checkout root as INPUT ACCESS rather
-/// than a host effect, so the value is a function of the commit the run prepared and is constant
-/// across the whole subject; anything that wall cannot confirm is refused there and is therefore
-/// never carryable here.
-///
-/// `digest` is the carried CONTENT IDENTITY, minted through the same fnv1a64 structural family
-/// as `std.content_hash.content_hash_atom` (`v1_rt::atom_identity_hash` / `hash_combine`) — not
-/// a `DefaultHasher` hex wearing that carrier. `variant` is the outermost variant name when the
-/// carried value is one, carried for the floor's phase line so a run whose carrier REFUSED is
-/// diagnosable rather than silent: the floor never reads a domain type, but it can print which
-/// arm it carried, and "all seven claims refused identically" then reads as a carrier problem
-/// instead of a corpus one.
-#[derive(Clone)]
-pub struct PreparedEffectInputCarry {
-    pub identity: String,
-    pub digest: String,
-    pub variant: Option<String>,
-    value: Value,
-}
-
-impl PreparedEffectInputCarry {
-    /// The carried value's own disposition, for the receipt: the outermost variant name, or the
-    /// value's shape when it is not a variant. Never an interpretation of what the arm MEANS.
-    pub fn disposition(&self) -> String {
-        match &self.variant {
-            Some(v) => v.clone(),
-            None => "not-a-variant".to_string(),
-        }
-    }
 }
 
 /// A structural digest over the portable form — total, like the reification it walks, so no
@@ -4457,247 +4212,6 @@ fn portable_value_digest(v: &PortableValue) -> String {
                 ),
             ),
         }
-    })
-}
-
-thread_local! {
-    /// ACQUISITION fn node -> the value acquired once at preparation. A claim's call of that
-    /// declaration is served this value instead of re-dispatching the read. Keyed on RESOLVED
-    /// NODE IDENTITY like every other admission here, so a bare-name homonym in another module
-    /// is a different declaration and is never served.
-    static CROSS_CLAIM_PREPARED_INPUT: RefCell<HashMap<usize, Rc<PreparedEffectInputCarry>>> =
-        RefCell::new(HashMap::new());
-    /// Whether ANY prepared input is installed on this thread. `eval_call` consults the carry on
-    /// every nullary call, and a `RefCell` borrow plus a hash lookup per call is a cost-shape
-    /// defect on the interpreter's hottest path when the usual answer is "none installed" —
-    /// gunbc.design_argument::how_to_work's bare-minimum-cost rule, which is not priced per site. A `Cell<bool>`
-    /// read answers the common case without touching the map, and is set only where the map is.
-    static CROSS_CLAIM_PREPARED_INPUT_PRESENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// PRODUCER fn node -> the carried input its value depends on, for rows whose producer
-    /// reaches the acquisition INSIDE itself (`ImplicitAcquisition`). The carried content is
-    /// folded into the key on both the warm and the serve, so such an entry is content-keyed
-    /// exactly as a parameterised one is — an entry stored under the EMPTY argument row would
-    /// serve a stale value the moment the carrier changed, which is the defect this map exists
-    /// to make unwritable.
-    ///
-    /// IT HOLDS THE ACQUISITION NODE AND NOT THE CARRY, and the difference is a real stale serve
-    /// rather than a style preference: an earlier cut stored a CLONE of the carry here, so
-    /// re-binding the acquisition to a different content left this map pointing at the old value,
-    /// the key stayed the same, and the producer was SERVED a value derived from the PREVIOUS
-    /// carrier. Its own control caught it before this landed
-    /// (`a_changed_carrier_content_is_not_served_the_value_derived_from_the_old_one`). One
-    /// authority for the carried value — the acquisition's binding — read through at every key
-    /// derivation.
-    static CROSS_CLAIM_IMPLICIT_CARRY: RefCell<HashMap<usize, usize>> =
-        RefCell::new(HashMap::new());
-}
-
-/// Acquire one prepared effect input: evaluate the NULLARY acquisition once in `ctx`, reify its
-/// value totally, and return the carry. Every failure is typed and located and none of them has
-/// an empty default — an unreadable or absent carrier reaches this as an evaluation error or as
-/// the domain's OWN refusal arm, and in the second case the refusal is what gets carried, so
-/// every claim receives the identical typed value it would have computed for itself.
-pub fn acquire_prepared_effect_input(
-    ctx: &InterpContext,
-    qualified_fn: &str,
-) -> Result<PreparedEffectInputCarry, String> {
-    with_active_ctx(ctx, || {
-        let fn_node = ctx
-            .lookup_fn(qualified_fn)
-            .ok_or_else(|| format!("no declaration named '{qualified_fn}' in this frame"))?
-            .clone();
-        if !fn_node.params.is_empty() {
-            return Err(format!(
-                "'{qualified_fn}' takes {} parameter(s): a prepared effect input must be NULLARY, \
-                 because a carried input WITH arguments is a different concept and must not \
-                 arrive under this one",
-                fn_node.params.len()
-            ));
-        }
-        let env = Env::empty();
-        let value = with_lexical_base_env(&env, || call_function(ctx, &fn_node, &[], &env))
-            .map_err(|e| format!("{qualified_fn}: {e}"))?;
-        // TOTAL reification is the portability check AND the identity walk in one pass: a value
-        // carrying any origin-bound child refuses here, located, rather than being discovered
-        // when a later claim is handed something frame-bound.
-        let portable =
-            portable_value_from_ctx_at(ctx, &value, &mut String::new()).map_err(|r| {
-                format!(
-                    "{qualified_fn}: the acquired value is not portable at path {} (kind {})",
-                    if r.path_into_value.is_empty() {
-                        "<root>".to_string()
-                    } else {
-                        r.path_into_value.clone()
-                    },
-                    r.encountered_kind
-                )
-            })?;
-        let variant = match &value {
-            Value::Variant { variant_name, .. } => Some(ctx.resolve(*variant_name).to_string()),
-            _ => None,
-        };
-        Ok(PreparedEffectInputCarry {
-            identity: qualified_fn.to_string(),
-            digest: portable_value_digest(&portable),
-            variant,
-            value,
-        })
-    })
-}
-
-/// Bind an acquired input to its acquisition node for the prepared subject's lifetime. Cleared
-/// with the tier by `clear_cross_claim_pure_memos`, because a carry outliving its subject would
-/// serve a later, differently-prepared evaluation a value acquired from another commit.
-pub fn install_prepared_effect_input(acquisition_node: &Rc<Node>, carry: PreparedEffectInputCarry) {
-    let carry = Rc::new(carry);
-    CROSS_CLAIM_PREPARED_INPUT.with(|m| {
-        m.borrow_mut()
-            .insert(Rc::as_ptr(acquisition_node) as usize, carry);
-    });
-    CROSS_CLAIM_PREPARED_INPUT_PRESENT.with(|p| p.set(true));
-    keep_cross_claim_fn(acquisition_node);
-}
-
-/// Declare that a producer's value depends on an already-installed carried input, for the
-/// `ImplicitAcquisition` shape.
-pub fn install_carried_input_producer(
-    producer_node: &Rc<Node>,
-    acquisition_node: &Rc<Node>,
-) -> Result<(), String> {
-    if !prepared_effect_input_is_bound(acquisition_node) {
-        return Err(
-            "the carried input named by this row is not installed; acquire it first".to_string(),
-        );
-    }
-    CROSS_CLAIM_IMPLICIT_CARRY.with(|m| {
-        m.borrow_mut().insert(
-            Rc::as_ptr(producer_node) as usize,
-            Rc::as_ptr(acquisition_node) as usize,
-        );
-    });
-    keep_cross_claim_fn(producer_node);
-    keep_cross_claim_fn(acquisition_node);
-    Ok(())
-}
-
-/// Whether an acquisition node currently has a carried value bound. The tier's lifetime is one
-/// prepared subject, and this is how a caller (or a control) asks whether that is still true —
-/// the binding must be gone once the tier is cleared, or a later differently-prepared evaluation
-/// could be served a value acquired from another commit.
-pub fn prepared_effect_input_is_bound(acquisition_node: &Rc<Node>) -> bool {
-    prepared_input_for(acquisition_node).is_some()
-}
-
-fn prepared_input_for(fn_node: &Rc<Node>) -> Option<Rc<PreparedEffectInputCarry>> {
-    if !CROSS_CLAIM_PREPARED_INPUT_PRESENT.with(|p| p.get()) {
-        return None;
-    }
-    CROSS_CLAIM_PREPARED_INPUT.with(|m| m.borrow().get(&(Rc::as_ptr(fn_node) as usize)).cloned())
-}
-
-/// The CURRENT carried value a producer's key depends on, read through its acquisition's binding
-/// rather than from a snapshot taken at install.
-fn implicit_carry_for(fn_node: &Rc<Node>) -> Option<Rc<PreparedEffectInputCarry>> {
-    let acquisition = CROSS_CLAIM_IMPLICIT_CARRY
-        .with(|m| m.borrow().get(&(Rc::as_ptr(fn_node) as usize)).copied())?;
-    CROSS_CLAIM_PREPARED_INPUT.with(|m| m.borrow().get(&acquisition).cloned())
-}
-
-/// The KEY ARGUMENT ROW for a call: the caller's own arguments, except that a nullary call of a
-/// producer declared to depend on a carried input is keyed on that input's CONTENT. The value
-/// passed to the call is untouched — the producer is nullary and stays nullary; only the key
-/// learns what the call read.
-fn cross_claim_key_args(
-    fn_node: &Rc<Node>,
-    args: &[(Option<String>, Value)],
-) -> Option<Vec<(Option<String>, Value)>> {
-    if !args.is_empty() {
-        return None;
-    }
-    implicit_carry_for(fn_node)
-        .map(|carry| vec![(Some(carry.identity.clone()), carry.value.clone())])
-}
-
-/// Evaluate one carried-input warm row at preparation and seed the tier under its content key.
-///
-/// THE EFFECT WALL, and it is the check that separates "its only input is this carrier" from
-/// "we hope its only input is this carrier": with the carry installed, an `ImplicitAcquisition`
-/// producer's warm must dispatch NO effect. One that still reaches the world has a second input
-/// the key does not represent, so a stored value would be servable under a key that cannot see
-/// what it depended on — the stale serve this row kind exists to make unwritable. The floor
-/// refuses the row rather than storing it.
-pub fn warm_cross_claim_carried_input_producer(
-    ctx: &InterpContext,
-    qualified_fn: &str,
-    acquisition_fn: &str,
-    parameter: Option<&str>,
-) -> Result<CrossClaimStoreOutcome, String> {
-    with_active_ctx(ctx, || {
-        let fn_node = ctx
-            .lookup_fn(qualified_fn)
-            .ok_or_else(|| format!("no declaration named '{qualified_fn}' in this frame"))?
-            .clone();
-        let bare = qualified_fn.rsplit('.').next().unwrap_or(qualified_fn);
-        if !cross_claim_pure_admitted(&fn_node, bare) {
-            return Err(format!(
-                "'{qualified_fn}' did not resolve to an installed cross-claim roster identity"
-            ));
-        }
-        let acquisition_node = ctx
-            .lookup_fn(acquisition_fn)
-            .ok_or_else(|| format!("no declaration named '{acquisition_fn}' in this frame"))?
-            .clone();
-        let carry = prepared_input_for(&acquisition_node).ok_or_else(|| {
-            format!(
-                "'{acquisition_fn}' has no acquired value installed; a carried-input warm row \
-                 must be bound to its prepared input before it is warmed"
-            )
-        })?;
-        // THE TWO SHAPES DIFFER ONLY IN WHERE THE CONTENT ENTERS THE KEY, which is exactly the
-        // distinction the roster's `CarriedInputDependence` names. `BoundParameter` passes the
-        // carried value as the producer's own argument, so the ordinary key already represents
-        // it and a claim making the same call keys identically. `ImplicitAcquisition` calls the
-        // producer nullary and lets `cross_claim_key_args` fold the carried content into the key
-        // on the warm and on every serve — one substitution, made in one place, so a warm and a
-        // serve cannot disagree about what the key represents.
-        let call_args: Vec<(Option<String>, Value)> = match parameter {
-            Some(param) => vec![(Some(param.to_string()), carry.value.clone())],
-            None => {
-                if implicit_carry_for(&fn_node).is_none() {
-                    return Err(format!(
-                        "'{qualified_fn}' has no installed carried input; an \
-                         ImplicitAcquisition row must be bound to its prepared input before it \
-                         is warmed"
-                    ));
-                }
-                Vec::new()
-            }
-        };
-        let guard = CrossClaimFillGuard::enter(bare);
-        let env = Env::empty();
-        let effects_before = ctx.effect_observation_count.get();
-        let value = with_lexical_base_env(&env, || call_function(ctx, &fn_node, &call_args, &env))
-            .map_err(|e| format!("{qualified_fn}: {e}"))?;
-        let dispatched = ctx
-            .effect_observation_count
-            .get()
-            .saturating_sub(effects_before);
-        if dispatched != 0 {
-            return Err(format!(
-                "PreparedEffectInputProducerStillDispatchesEffect producer={qualified_fn} \
-                 effects={dispatched} — with its carried input installed this producer still \
-                 reached the world, so it has an input the stored key does not represent; the \
-                 row is refused rather than stored under a key that cannot see what it read"
-            ));
-        }
-        Ok(store_cross_claim_pure_memo(
-            ctx,
-            &fn_node,
-            bare,
-            &call_args,
-            &value,
-            Some(&guard),
-        ))
     })
 }
 
@@ -6104,8 +5618,7 @@ mod cross_claim_memo_tests {
     // THE SITE GATE OF THE DERIVED SHARE. A derived producer is admitted at the call sites the
     // derivation judged closed and nowhere else: the same producer called from another site has an
     // argument row nobody judged, so it must stay outside the tier. The discriminating pair varies
-    // only the call site; the control is a producer admitted without a gate (a carried-input
-    // producer), which is unaffected by any site set.
+    // only the call site. A producer admitted by roster is unaffected by the site set.
     #[test]
     fn a_derived_producer_is_admitted_only_at_its_admitted_sites() {
         use super::{
@@ -6354,13 +5867,7 @@ mod cross_claim_memo_tests {
 
     // RED (review 57554): A CAUSE MUST NEVER CARRY ANOTHER CAUSE'S EVIDENCE. The located
     // path/kind lives on the RefusedValueNotPortable arm, so a later byte-budget or entry-cap
-    // refusal has nothing to borrow. `CROSS_CLAIM_LAST_UNPORTABLE` is written ONLY by the
-    // unportable arm and cleared by nothing, so a runner reading it for every non-servable
-    // outcome printed a stale `path=.produced_decl_support.render kind=OriginBoundNode` beside
-    // a ByteBudgetExceeded cause.
-    //
-    // ORDER is the discriminator: the unportable refusal happens FIRST and populates the slot;
-    // the budget refusal must still report no detail.
+    // refusal has nothing to borrow from the earlier failure.
     #[test]
     fn a_budget_refusal_after_an_unportable_one_carries_no_borrowed_detail() {
         use super::{store_cross_claim_pure_memo, CrossClaimStoreOutcome};
@@ -7019,27 +6526,6 @@ impl Default for EvalCallMemo {
 }
 
 const EVAL_CALL_MEMO_ENTRY_CAP: usize = 1_000_000;
-
-// THE EVAL-FRAME MEMO'S PROCESS-WIDE HITS AND MISSES, for the required floor's receipt. The
-// per-context counters (eval_call_memo_counters) die with each context, and the floor runs many;
-// a process total is what a whole-floor before/after comparison reads. Maintained at the same two
-// points as the per-context counters, so the two cannot disagree about what a hit is.
-static EVAL_CALL_MEMO_PROCESS: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64) = (
-    std::sync::atomic::AtomicU64::new(0),
-    std::sync::atomic::AtomicU64::new(0),
-);
-
-/// Process-wide eval-frame memo (hits, misses) since start.
-pub fn eval_call_memo_process_counts() -> (u64, u64) {
-    (
-        EVAL_CALL_MEMO_PROCESS
-            .0
-            .load(std::sync::atomic::Ordering::Relaxed),
-        EVAL_CALL_MEMO_PROCESS
-            .1
-            .load(std::sync::atomic::Ordering::Relaxed),
-    )
-}
 
 fn eval_call_memo_env_default() -> bool {
     std::env::var("GUNBC_EVAL_MEMO")
@@ -8274,21 +7760,6 @@ impl PreparedScopeIndexes {
     }
 }
 
-thread_local! {
-    /// How many times the immutable index set has been constructed. The acceptance bar is
-    /// `full interpreter index constructions <= distinct prepared scope identities`; this
-    /// counter makes the per-claim rebuild observable rather than inferred from a profile.
-    static SCOPE_INDEX_CONSTRUCTIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-pub fn scope_index_construction_count() -> u64 {
-    SCOPE_INDEX_CONSTRUCTIONS.with(|c| c.get())
-}
-
-pub fn reset_scope_index_construction_count() {
-    SCOPE_INDEX_CONSTRUCTIONS.with(|c| c.set(0));
-}
-
 pub struct InterpContext {
     /// The heavy maps, SHARED across every claim this scope serves. The four `Rc` handles
     /// below are cloned per frame because cloning a handle is free; these three are behind one
@@ -8678,7 +8149,6 @@ impl InterpContext {
         module_order: Option<&[String]>,
         fragments: Option<&ScopeFragmentCache>,
     ) -> Rc<PreparedScopeIndexes> {
-        SCOPE_INDEX_CONSTRUCTIONS.with(|c| c.set(c.get() + 1));
         let first_write_wins = module_order.is_some();
         // Derive each module's authored entries once. Alias precedence is graph order even
         // when the caller supplies a different function order (or a subset of modules).
@@ -9292,13 +8762,6 @@ pub fn declared_parameter_type_exprs(
     )
 }
 
-/// Peak parent-chain depth observed across `call_function` frames in the last
-/// `run_in_context*` invocation (test witness for lexical-base scoping).
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn call_env_depth_peak_snapshot() -> usize {
-    CALL_ENV_DEPTH_PEAK.with(|peak| peak.get())
-}
-
 // Both helpers classify the node they evaluate, not the bare-name registry entry, so the kind can
 // no longer describe a different declaration from the node (see `eval_var`'s slow path). THAT IS
 // ALL THIS REPAIRS HERE, stated because the rung is the minimum across paths: unlike `eval_var`,
@@ -9623,31 +9086,8 @@ fn call_function_guarded(
     // Grow the host stack in slices so DEEP-but-bounded chains below the limit
     // never abort the process between guard checks.
     stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || {
-        call_function_dispatch(ctx, fn_node, args, env)
+        call_function_inner(ctx, fn_node, args, env)
     })
-}
-
-fn call_function_dispatch(
-    ctx: &InterpContext,
-    fn_node: &Rc<Node>,
-    args: &[(Option<String>, Value)],
-    env: &Rc<Env>,
-) -> InterpResult<Value> {
-    if !residual_hunt_forensics_enabled() {
-        return call_function_inner(ctx, fn_node, args, env);
-    }
-    let started = std::time::Instant::now();
-    DAG_PROF_CHILD_STACK.with(|s| s.borrow_mut().push(0));
-    let result = call_function_inner(ctx, fn_node, args, env);
-    let elapsed = started.elapsed().as_nanos() as u64;
-    let child_nanos = DAG_PROF_CHILD_STACK.with(|s| s.borrow_mut().pop().unwrap_or(0));
-    DAG_PROF_CHILD_STACK.with(|s| {
-        if let Some(parent) = s.borrow_mut().last_mut() {
-            *parent += elapsed;
-        }
-    });
-    record_dag_fn_self_time(&fn_node.name, elapsed.saturating_sub(child_nanos));
-    result
 }
 
 /// THE SCOPE A DEFAULT IS READ IN: the module that WROTE the declaration, never the module that is
@@ -10084,13 +9524,9 @@ fn call_function_inner(
             msg: format!("'{}' has no body", fn_node.name),
         })?;
 
-    let _dag_fn_guard = DagFnGuard::enter(fn_node.name.as_str());
-
     let (_bound_facts, bindings) = bind_call_arguments(ctx, fn_node, args, env)?;
 
     let call_env = Env::extend(&lexical_base_env(env), bindings);
-    #[cfg(any(test, feature = "interp_test_witness"))]
-    record_call_env_depth(&call_env);
 
     demand_share_note_body_entry(ctx, fn_node);
     // The fn body's final expression is a tail position (TAIL FRAME REUSE).
@@ -10572,8 +10008,6 @@ fn eval_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
         });
     }
 
-    let idx = expr_variant_index(&node.expr_data);
-    EVAL_COUNTS.with(|c| c.borrow_mut()[idx] += 1);
     let saved_children = CHILD_NANOS.replace(0);
     let start = Instant::now();
     let result = stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, || {
@@ -10587,7 +10021,6 @@ fn eval_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
             *m.borrow_mut().entry(subject).or_insert(0) += self_time;
         });
     }
-    EVAL_SELF_NANOS.with(|c| c.borrow_mut()[idx] += self_time);
     CHILD_NANOS.set(saved_children + gross);
     result
 }
@@ -13218,7 +12651,6 @@ fn match_pattern(
                                     let field_val = match field_name.as_str() {
                                         "head" => head.clone(),
                                         "tail" => {
-                                            record_list_cons_tail_split(items.len());
                                             let mut rest = (**items).clone();
                                             let tail = list_value(rest.split_off(1));
                                             // PRODUCER 2 OF THE CONTRACT — the front-drop a
@@ -14289,15 +13721,8 @@ fn eval_data_declaration(
     body: &Rc<Node>,
 ) -> InterpResult<Value> {
     let key = Rc::as_ptr(fn_node) as usize;
-    let profile_on = eval_profile_enabled();
-    if profile_on {
-        DATA_EVAL_LOOKUPS.with(|c| c.set(c.get() + 1));
-    }
     if let Some(v) = ctx.data_cache.borrow().get(&key).cloned() {
         return Ok(v);
-    }
-    if profile_on {
-        DATA_EVAL_EVALS.with(|c| c.set(c.get() + 1));
     }
     let v = eval_expr(body, &Env::empty(), ctx)?;
     if data_value_reach_is_pure(ctx, fn_node, body) {
@@ -14576,28 +14001,6 @@ fn eval_call_unshared(
         }
     };
 
-    // A PREPARED EFFECT INPUT IS SERVED BEFORE EVERY OTHER TIER, and it sits HERE rather than in
-    // `eval_pure_named_call` for a reason that decides correctness: a declaration that reaches the
-    // world may declare `uses`, and a fn with non-empty `uses` never reaches the pure path at all.
-    // Serving it one tier down would leave exactly the acquisitions this mechanism exists for
-    // re-dispatching their read per claim while the receipt said they were carried.
-    //
-    // It is deliberately NOT the pure memo: that tier refuses to store any call that dispatched an
-    // effect, which is correct and stays. This is a different admission — a roster-declared
-    // binding, resolved to a node, installed for one prepared subject — and what it serves is the
-    // value the run already acquired from a committed checkout input, so the claim receives
-    // exactly what its own read would have returned.
-    if args.is_empty() {
-        if let Some(carry) = prepared_input_for(&fn_node) {
-            // NAMED APART IN THE LEDGER, because it is a different mechanism from a share hit and
-            // a reader counting `cross_claim_pure_share` rows must not read a carried-input serve
-            // as a rostered producer's hit. The row is still RECORDED — a carry invisible to the
-            // receipt would be a mechanism nobody could measure.
-            cross_claim_observe_hit(&format!("prepared-effect-input/{func_name}"));
-            return Ok(carry.value.clone());
-        }
-    }
-
     if let Some(result) = try_witness_evaluation_dispatch(ctx, node, &fn_node, &args, env) {
         return result;
     }
@@ -14806,10 +14209,6 @@ fn eval_fold_list_native(
     let items = free_monoid_to_vec(xs).ok_or_else(|| InterpError::TypeError {
         msg: format!("fold_list expects a list, got {}", xs.type_label()),
     })?;
-    if items.len() > 1000 {
-        record_big_fold_dag_site(cons, items.len());
-    }
-    record_fold_caller(items.len(), items.first(), "left");
     let mut acc = (*empty).clone();
     for item in items {
         acc = apply_closure(*cons, &[acc, item], env, ctx)?;
@@ -14834,7 +14233,6 @@ fn eval_fold_list_right_native(
     let items = free_monoid_to_vec(xs).ok_or_else(|| InterpError::TypeError {
         msg: format!("fold_list_right expects a list, got {}", xs.type_label()),
     })?;
-    record_fold_caller(items.len(), items.first(), "right");
     let mut acc = (*empty).clone();
     for item in items.into_iter().rev() {
         acc = apply_closure(*snoc, &[acc, item], env, ctx)?;
@@ -16089,81 +15487,6 @@ fn eval_recompute_decl_site(fn_node: &Rc<Node>) -> String {
     format!("{}:{}", fn_node.span.file, fn_node.span.start)
 }
 
-/// Print the recompute-trace ledger to stderr. No-op unless GUNBC_RECOMPUTE_TRACE=1.
-/// Report-only: ranked re-evaluated pure calls (count >= 2), the unkeyed-coverage disclosure,
-/// and totals; never alters the run's outcome.
-pub fn print_eval_recompute_trace(ctx: &InterpContext) {
-    if !eval_recompute_trace_enabled() {
-        return;
-    }
-    let t = ctx.eval_recompute_trace.borrow();
-    let totals = trace_totals(&t);
-    let mut duplicated: Vec<(&EvalRecomputeEntry, u128)> = t
-        .map
-        .values()
-        .filter(|e| e.count >= 2)
-        .map(|e| (e, entry_wasted_ns(e)))
-        .collect();
-    duplicated.sort_by(|a, b| b.1.cmp(&a.1));
-    eprintln!(
-        "[recompute-trace] keyed_calls={} unkeyed_calls={} overflow_calls={} distinct_keys={} duplicated_keys={} wasted_ms={} (durations inclusive of callees)",
-        totals.keyed_calls,
-        totals.unkeyed_calls,
-        totals.overflow_calls,
-        totals.distinct_keys,
-        totals.duplicated_keys,
-        totals.wasted_ns_total / 1_000_000
-    );
-    eprintln!(
-        "[recompute-trace] gap: single_site_keys={} wasted_ms={} (same call expression re-hit — value-coincident/loop-borne, memoize/Share territory) | multi_site_keys={} wasted_ms={} (cross-site duplicate demand — static rewire candidates)",
-        totals.single_site_keys,
-        totals.wasted_ns_single_site / 1_000_000,
-        totals.multi_site_keys,
-        totals.wasted_ns_multi_site / 1_000_000
-    );
-    for (e, wasted_ns) in duplicated.iter().take(20) {
-        let site_labels: Vec<&str> = e
-            .sites
-            .iter()
-            .take(2)
-            .map(|(_, label)| label.as_str())
-            .collect();
-        eprintln!(
-            "[recompute-trace] dup fn={} count={} total_ms={} wasted_ms={} sites={}{} @{}",
-            e.fn_name,
-            e.count,
-            e.total_ns / 1_000_000,
-            wasted_ns / 1_000_000,
-            e.sites.len(),
-            if e.sites.len() >= EVAL_RECOMPUTE_SITE_CAP {
-                "+"
-            } else {
-                ""
-            },
-            site_labels.join(" @")
-        );
-    }
-    let mut unkeyed: Vec<(&EvalRecomputePartialKey, &(u64, u128, Rc<str>, String))> =
-        t.unkeyed_by_fn.iter().collect();
-    unkeyed.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
-    for (key, (count, ns, name, site)) in unkeyed.iter().take(10) {
-        eprintln!(
-            "[recompute-trace] partial fn={} calls={} total_ms={} unkeyable_positions={}/{} @{} (upper bound: rows agreeing on every KEYED position may still be distinct work)",
-            name,
-            count,
-            ns / 1_000_000,
-            key.unkeyable_positions,
-            key.args.len(),
-            site
-        );
-    }
-    let (hits, misses, overflow) = eval_call_memo_counters(ctx);
-    eprintln!(
-        "[recompute-trace] eval-memo: hits={} misses={} overflow={} (verified-hit serve; a hit still counts as a demand above)",
-        hits, misses, overflow
-    );
-}
-
 // Everything a re-evaluated key cost beyond one evaluation's amortized share.
 fn entry_wasted_ns(e: &EvalRecomputeEntry) -> u128 {
     e.total_ns - e.total_ns / u128::from(e.count)
@@ -16652,24 +15975,6 @@ pub struct EvalRecomputeTotals {
     pub memo_overflow: u64,
 }
 
-impl EvalRecomputeTotals {
-    pub fn absorb(&mut self, o: &EvalRecomputeTotals) {
-        self.keyed_calls += o.keyed_calls;
-        self.unkeyed_calls += o.unkeyed_calls;
-        self.overflow_calls += o.overflow_calls;
-        self.distinct_keys += o.distinct_keys;
-        self.duplicated_keys += o.duplicated_keys;
-        self.single_site_keys += o.single_site_keys;
-        self.multi_site_keys += o.multi_site_keys;
-        self.wasted_ns_total += o.wasted_ns_total;
-        self.wasted_ns_single_site += o.wasted_ns_single_site;
-        self.wasted_ns_multi_site += o.wasted_ns_multi_site;
-        self.memo_hits += o.memo_hits;
-        self.memo_misses += o.memo_misses;
-        self.memo_overflow += o.memo_overflow;
-    }
-}
-
 fn trace_totals(t: &EvalRecomputeTrace) -> EvalRecomputeTotals {
     let mut out = EvalRecomputeTotals {
         keyed_calls: t.keyed_calls,
@@ -16693,15 +15998,6 @@ fn trace_totals(t: &EvalRecomputeTrace) -> EvalRecomputeTotals {
             out.wasted_ns_multi_site += w;
         }
     }
-    out
-}
-
-pub fn eval_recompute_totals(ctx: &InterpContext) -> EvalRecomputeTotals {
-    let mut out = trace_totals(&ctx.eval_recompute_trace.borrow());
-    let m = ctx.eval_call_memo.borrow();
-    out.memo_hits = m.hits;
-    out.memo_misses = m.misses;
-    out.memo_overflow = m.overflow;
     out
 }
 
@@ -16802,9 +16098,6 @@ fn eval_call_memo_get(
         for (stored_args, value) in bucket {
             if eval_call_memo_args_match(stored_args, args) {
                 mm.hits += 1;
-                EVAL_CALL_MEMO_PROCESS
-                    .0
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 return Some(value.clone());
             }
         }
@@ -16824,9 +16117,6 @@ fn eval_call_memo_put(
     // store is still a miss — overflow ⊆ misses, and hits + misses == keyed Ok-resulting calls
     // through the memo path, including under overflow. `misses` is NOT "entries stored".
     m.misses += 1;
-    EVAL_CALL_MEMO_PROCESS
-        .1
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if m.map.len() >= EVAL_CALL_MEMO_ENTRY_CAP && !m.map.contains_key(&key) {
         m.overflow += 1;
         return;
@@ -17515,9 +16805,6 @@ pub(crate) fn record_field_wire_key(ctx: &InterpContext, type_name: &str, field:
 }
 
 fn lookup_type_item_across_modules(ctx: &InterpContext, type_name: &str) -> Option<Rc<Node>> {
-    if eval_profile_enabled() {
-        TYPE_LOOKUP_CALLS.with(|c| c.set(c.get() + 1));
-    }
     ctx.indexes.type_items.get(type_name).cloned()
 }
 
@@ -17748,9 +17035,6 @@ fn cast_target_seed_name_uncached(ctx: &InterpContext, target: Rc<Node>) -> Stri
 }
 
 fn cast_target_underlying_kernel_uncached(ctx: &InterpContext, seed: String) -> String {
-    if eval_profile_enabled() {
-        CAST_KERNEL_CALLS.with(|c| c.set(c.get() + 1));
-    }
     let mut current = seed;
     let mut seen = BTreeSet::new();
 
@@ -18106,13 +17390,7 @@ fn eval_algebra_method(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    if !residual_hunt_forensics_enabled() {
-        return eval_algebra_method_inner(method, receiver, args, env, ctx);
-    }
-    let started = std::time::Instant::now();
-    let result = eval_algebra_method_inner(method, receiver, args, env, ctx);
-    record_builtin_time_inclusive(method, true, started.elapsed().as_nanos() as u64);
-    result
+    eval_algebra_method_inner(method, receiver, args, env, ctx)
 }
 
 /// Handler bodies for algebra method dispatch. Roster authority is
@@ -20353,186 +19631,6 @@ fn namespace_structural_observation_admissions_value(
 /// the compiler's verdict, and a compile that never ran must never arrive as
 /// `FixtureCompileCompleted` with an empty diagnostic list (gunbc.design_argument::fail_closed — could-not-measure
 /// conflated with passing).
-
-fn occurrence_id_value(
-    id: crate::std_occurrence_identity::OccurrenceId,
-    ctx: &InterpContext,
-) -> Value {
-    Value::Record {
-        type_name: ctx.sym("OccurrenceId"),
-        fields: Rc::new(sorted_fields(vec![(
-            ctx.sym("value"),
-            Value::Int(id.value),
-        )])),
-    }
-}
-
-fn authored_source_span_value(span: &crate::std_types::SourceSpan, ctx: &InterpContext) -> Value {
-    Value::Record {
-        type_name: ctx.sym("SourceSpan"),
-        fields: Rc::new(sorted_fields(vec![
-            (ctx.sym("file"), str_value(span.file.clone())),
-            (ctx.sym("start"), Value::Int(span.start)),
-            (ctx.sym("end"), Value::Int(span.end)),
-        ])),
-    }
-}
-
-fn occurrence_containment_path_value(
-    path: &crate::std_occurrence_identity::OccurrenceContainmentPath,
-    ctx: &InterpContext,
-) -> Value {
-    Value::Record {
-        type_name: ctx.sym("OccurrenceContainmentPath"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("ancestors"),
-                list_value(
-                    path.ancestors
-                        .iter()
-                        .copied()
-                        .map(|id| occurrence_id_value(id, ctx))
-                        .collect::<Vec<_>>(),
-                ),
-            ),
-            (ctx.sym("terminal"), occurrence_id_value(path.terminal, ctx)),
-        ])),
-    }
-}
-
-fn occurrence_transport_value(
-    transport: &crate::std_occurrence_identity::OccurrenceTransport,
-    ctx: &InterpContext,
-) -> Value {
-    let projection = |p: &crate::std_occurrence_identity::OccurrenceProjection| Value::Record {
-        type_name: ctx.sym("OccurrenceProjection"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("occurrence"),
-                occurrence_id_value(p.occurrence, ctx),
-            ),
-            (ctx.sym("authored_name"), str_value(p.authored_name.clone())),
-            (
-                ctx.sym("diagnostic_span"),
-                authored_source_span_value(p.diagnostic_span.as_ref(), ctx),
-            ),
-        ])),
-    };
-    let index_entry = |e: &crate::std_occurrence_identity::OccurrenceIndexEntry| Value::Record {
-        type_name: ctx.sym("OccurrenceIndexEntry"),
-        fields: Rc::new(sorted_fields(vec![
-            (ctx.sym("projection"), projection(e.projection.as_ref())),
-            (
-                ctx.sym("containment"),
-                occurrence_containment_path_value(e.containment.as_ref(), ctx),
-            ),
-        ])),
-    };
-    let declaration = |d: &crate::std_occurrence_identity::DeclarationOccurrence| Value::Record {
-        type_name: ctx.sym("DeclarationOccurrence"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("occurrence"),
-                occurrence_id_value(d.occurrence, ctx),
-            ),
-            (
-                ctx.sym("containment"),
-                occurrence_containment_path_value(d.containment.as_ref(), ctx),
-            ),
-            (
-                ctx.sym("category"),
-                occurrence_category_value(&d.category, ctx),
-            ),
-            (
-                ctx.sym("diagnostic_span"),
-                authored_source_span_value(d.diagnostic_span.as_ref(), ctx),
-            ),
-        ])),
-    };
-    let reference = |r: &crate::std_occurrence_identity::ReferenceOccurrence| Value::Record {
-        type_name: ctx.sym("ReferenceOccurrence"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("occurrence"),
-                occurrence_id_value(r.occurrence, ctx),
-            ),
-            (
-                ctx.sym("containment"),
-                occurrence_containment_path_value(r.containment.as_ref(), ctx),
-            ),
-            (
-                ctx.sym("category"),
-                occurrence_category_value(&r.category, ctx),
-            ),
-            (
-                ctx.sym("diagnostic_span"),
-                authored_source_span_value(r.diagnostic_span.as_ref(), ctx),
-            ),
-        ])),
-    };
-    Value::Record {
-        type_name: ctx.sym("OccurrenceTransport"),
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("index"),
-                Value::Record {
-                    type_name: ctx.sym("OccurrenceIndex"),
-                    fields: Rc::new(sorted_fields(vec![(
-                        ctx.sym("entries"),
-                        list_value(
-                            transport
-                                .index
-                                .entries
-                                .iter()
-                                .map(|e| index_entry(e.as_ref()))
-                                .collect::<Vec<_>>(),
-                        ),
-                    )])),
-                },
-            ),
-            (
-                ctx.sym("declarations"),
-                list_value(
-                    transport
-                        .declarations
-                        .iter()
-                        .map(|d| declaration(d.as_ref()))
-                        .collect::<Vec<_>>(),
-                ),
-            ),
-            (
-                ctx.sym("references"),
-                list_value(
-                    transport
-                        .references
-                        .iter()
-                        .map(|r| reference(r.as_ref()))
-                        .collect::<Vec<_>>(),
-                ),
-            ),
-        ])),
-    }
-}
-
-fn occurrence_category_value(
-    category: &crate::std_occurrence_identity::OccurrenceCategory,
-    ctx: &InterpContext,
-) -> Value {
-    use crate::std_occurrence_identity::OccurrenceCategory;
-    Value::Variant {
-        type_name: ctx.sym("OccurrenceCategory"),
-        variant_name: ctx.sym(match category {
-            OccurrenceCategory::LexicalValueOccurrence => "LexicalValueOccurrence",
-            OccurrenceCategory::TypeOccurrence => "TypeOccurrence",
-            OccurrenceCategory::CallableOccurrence => "CallableOccurrence",
-            OccurrenceCategory::ConstructorOccurrence => "ConstructorOccurrence",
-            OccurrenceCategory::NamespaceSegmentOccurrence => "NamespaceSegmentOccurrence",
-            OccurrenceCategory::FieldOccurrence => "FieldOccurrence",
-            OccurrenceCategory::MethodOccurrence => "MethodOccurrence",
-        }),
-        fields: Rc::new(vec![]),
-    }
-}
 
 fn argv_materialization_value(
     result: Result<Vec<String>, ArgvRefusalCause>,
@@ -27741,15 +26839,7 @@ fn eval_builtin(
     args: &[(Option<String>, Value)],
     ctx: &InterpContext,
 ) -> InterpResult<Option<Value>> {
-    if !residual_hunt_forensics_enabled() {
-        return eval_builtin_inner(name, args, ctx);
-    }
-    let started = std::time::Instant::now();
-    let result = eval_builtin_inner(name, args, ctx);
-    if matches!(result, Ok(Some(_))) {
-        record_builtin_time_inclusive(name, false, started.elapsed().as_nanos() as u64);
-    }
-    result
+    eval_builtin_inner(name, args, ctx)
 }
 
 /// Handler bodies for free-call builtin dispatch. Roster authority is
@@ -29044,231 +28134,8 @@ thread_local! {
     static FLATTEN_COUNTERS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
 }
 
-/// Process-global (not thread-local): a background dump thread reads this
-/// concurrently with the interpreting thread, so this map must be visible
-/// across threads rather than per-thread like `FLATTEN_COUNTERS` above.
-static FLATTEN_BY_SITE: std::sync::Mutex<
-    Option<std::collections::HashMap<(&'static str, u32), (u64, u64)>>,
-> = std::sync::Mutex::new(None);
-
 pub fn flatten_counters_snapshot() -> (u64, u64) {
     FLATTEN_COUNTERS.with(|c| c.get())
-}
-
-/// Per-call-site attribution for the `free_monoid_to_vec` O(n) materialization cost, keyed by
-/// the immediate caller's `file:line` (`#[track_caller]`). Residual-hunt instrumentation for
-/// adhoc-c328b166-bca's follow-on (datetime.dag still DNF after the three parse-stage fixes)
-/// -- MEASURE FIRST before any cut.
-pub fn flatten_by_site_snapshot() -> Vec<(&'static str, u32, u64, u64)> {
-    let guard = FLATTEN_BY_SITE.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|((file, line), (calls, total))| (*file, *line, *calls, *total))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-/// adhoc-c328b166-bca follow-on: `flatten_by_site_snapshot` attributes big materializations
-/// to the interpreter-internal call site, always `eval_fold_list_native` for the residual
-/// whale -- useless granularity. This keys the same signal by the fold closure's .dag source
-/// span, so the dump names the v2-level fold owning the cost.
-static BIG_FOLD_BY_DAG_SITE: std::sync::Mutex<
-    Option<std::collections::HashMap<String, (u64, u64)>>,
-> = std::sync::Mutex::new(None);
-
-fn record_big_fold_dag_site(closure: &Value, items: usize) {
-    let key = match closure {
-        Value::Closure { body, .. } => format!("{}:{}", body.span.file, body.span.start),
-        Value::Fn { node } => format!("fn@{}:{}", node.span.file, node.span.start),
-        other => format!("non-closure:{}", other.type_label()),
-    };
-    let mut guard = BIG_FOLD_BY_DAG_SITE.lock().unwrap();
-    let map = guard.get_or_insert_with(std::collections::HashMap::new);
-    let entry = map.entry(key).or_insert((0, 0));
-    entry.0 += 1;
-    entry.1 += items as u64;
-}
-
-pub fn big_fold_by_dag_site_snapshot() -> Vec<(String, u64, u64)> {
-    let guard = BIG_FOLD_BY_DAG_SITE.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|(site, (calls, total))| (site.clone(), *calls, *total))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-/// adhoc-c328b166-bca follow-on: inclusive wall-time per native builtin (function-style and
-/// method-style dispatch), to localize the residual whale in native code the fold counters
-/// cannot see (the medium-fixture run showed ~10 minutes of frozen fold counters and climbing
-/// RSS). Inclusive: a fold's time contains its closure applies.
-static BUILTIN_TIME: std::sync::Mutex<Option<std::collections::HashMap<String, (u64, u64)>>> =
-    std::sync::Mutex::new(None);
-
-fn record_builtin_time_inclusive(name: &str, method_style: bool, nanos: u64) {
-    let key = if method_style {
-        format!("m:{}", name)
-    } else {
-        name.to_string()
-    };
-    let mut guard = BUILTIN_TIME.lock().unwrap();
-    let map = guard.get_or_insert_with(std::collections::HashMap::new);
-    let entry = map.entry(key).or_insert((0, 0));
-    entry.0 += 1;
-    entry.1 += nanos;
-}
-
-pub fn builtin_time_snapshot() -> Vec<(String, u64, u64)> {
-    let guard = BUILTIN_TIME.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|(name, (calls, nanos))| (name.clone(), *calls, *nanos))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-// adhoc-c328b166-bca follow-on: self-time profile per .dag function. The builtin-time table
-// showed native builtins near zero while wall-clock climbed, so the residual whale is
-// tree-walk residency inside .dag bodies; this names them. Self-time = inclusive minus child
-// call_function frames (closure applies inside a body attribute to that body).
-thread_local! {
-    static DAG_PROF_CHILD_STACK: std::cell::RefCell<Vec<u64>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-static DAG_FN_SELF_TIME: std::sync::Mutex<Option<std::collections::HashMap<String, (u64, u64)>>> =
-    std::sync::Mutex::new(None);
-
-fn record_dag_fn_self_time(name: &str, self_nanos: u64) {
-    let mut guard = DAG_FN_SELF_TIME.lock().unwrap();
-    let map = guard.get_or_insert_with(std::collections::HashMap::new);
-    if let Some(entry) = map.get_mut(name) {
-        entry.0 += 1;
-        entry.1 += self_nanos;
-    } else {
-        map.insert(name.to_string(), (1, self_nanos));
-    }
-}
-
-pub fn dag_fn_self_time_snapshot() -> Vec<(String, u64, u64)> {
-    let guard = DAG_FN_SELF_TIME.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|(name, (calls, nanos))| (name.clone(), *calls, *nanos))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-// SCAFFOLD (adhoc-c328b166-bca residual hunt, nimble-otter-476): the innermost `.dag`
-// function name, pushed on each `call_function` entry (RAII-popped). `fold_list` is a builtin
-// dispatched WITHOUT its own `call_function` frame, so the stack top names the `.dag`
-// function CONTAINING the fold_list call -- the O(n^2) re-fold caller the datetime DNF hunt
-// is chasing. Gated behind `GUNBC_FLATTEN_SITE_DUMP_SECS`; no push/pop otherwise.
-// dissolve-on: as the recorders above -- delete with the residual-hunt work item, not a
-// permanent profiler.
-thread_local! {
-    static CURRENT_DAG_FN: std::cell::RefCell<Vec<Rc<str>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-pub(crate) struct DagFnGuard(bool);
-impl DagFnGuard {
-    pub(crate) fn enter(name: &str) -> Self {
-        if residual_hunt_forensics_enabled() {
-            CURRENT_DAG_FN.with(|s| s.borrow_mut().push(Rc::from(name)));
-            DagFnGuard(true)
-        } else {
-            DagFnGuard(false)
-        }
-    }
-}
-impl Drop for DagFnGuard {
-    fn drop(&mut self) {
-        if self.0 {
-            CURRENT_DAG_FN.with(|s| {
-                s.borrow_mut().pop();
-            });
-        }
-    }
-}
-
-fn current_dag_fn() -> String {
-    CURRENT_DAG_FN.with(|s| {
-        s.borrow()
-            .last()
-            .map(|r| r.to_string())
-            .unwrap_or_else(|| "<none>".to_string())
-    })
-}
-
-/// Caller attribution for LARGE left-folds (`eval_fold_list_native`, the datetime driver:
-/// ~5k-element lists folded thousands of times), keyed by the `.dag` function containing the
-/// `fold_list` call. Tuple = (calls, total_items, max_len, sample element `type_label`) --
-/// the element type answers clever-koi's deep-clone-vs-Rc-bump axis (Str => deep,
-/// Variant/List => Rc-bump).
-static FOLD_CALLER_STATS: std::sync::Mutex<
-    Option<std::collections::HashMap<String, (u64, u64, u64, &'static str)>>,
-> = std::sync::Mutex::new(None);
-
-fn record_fold_caller(items_len: usize, sample_elem: Option<&Value>, kind: &'static str) {
-    if !residual_hunt_forensics_enabled() || items_len < 100 {
-        return;
-    }
-    let caller = format!("{} [{}]", current_dag_fn(), kind);
-    let tl = sample_elem
-        .map(|v| v.type_label_public())
-        .unwrap_or("<empty>");
-    let mut guard = FOLD_CALLER_STATS.lock().unwrap();
-    let m = guard.get_or_insert_with(std::collections::HashMap::new);
-    let e = m.entry(caller).or_insert((0, 0, 0, tl));
-    e.0 += 1;
-    e.1 += items_len as u64;
-    if items_len as u64 > e.2 {
-        e.2 = items_len as u64;
-    }
-    e.3 = tl;
-}
-
-pub fn fold_caller_snapshot() -> Vec<(String, u64, u64, u64, &'static str)> {
-    let guard = FOLD_CALLER_STATS.lock().unwrap();
-    match guard.as_ref() {
-        Some(m) => m
-            .iter()
-            .map(|(k, (c, t, mx, tl))| (k.clone(), *c, *t, *mx, *tl))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-/// SCAFFOLD (adhoc-c328b166-bca residual hunt): the recorders below are opt-in, gated on the
-/// dump's env var (`GUNBC_FLATTEN_SITE_DUMP_SECS`), read once via OnceLock so the unset
-/// production path pays one relaxed load per call, not a mutex lock or HashMap/HashSet write.
-/// dissolve-on: the residual-hunt work item closes (adhoc-c328b166-bca) -- delete these
-/// recorders and their call sites, not a permanent profiler.
-#[cfg(any(test, feature = "test_hooks"))]
-static FORCE_FORENSICS_FOR_TEST: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-#[cfg(any(test, feature = "test_hooks"))]
-pub fn set_call_frequency_forensics_for_test(enabled: bool) {
-    FORCE_FORENSICS_FOR_TEST.store(enabled, std::sync::atomic::Ordering::Relaxed);
-}
-
-fn residual_hunt_forensics_enabled() -> bool {
-    #[cfg(any(test, feature = "test_hooks"))]
-    if FORCE_FORENSICS_FOR_TEST.load(std::sync::atomic::Ordering::Relaxed) {
-        return true;
-    }
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("GUNBC_FLATTEN_SITE_DUMP_SECS").is_ok())
 }
 
 fn record_flatten(items: usize) {
@@ -29278,171 +28145,12 @@ fn record_flatten(items: usize) {
     });
 }
 
-fn record_flatten_site(items: usize, loc: &'static std::panic::Location<'static>) {
-    if !residual_hunt_forensics_enabled() {
-        return;
-    }
-    let mut guard = FLATTEN_BY_SITE.lock().unwrap();
-    let m = guard.get_or_insert_with(std::collections::HashMap::new);
-    let entry = m.entry((loc.file(), loc.line())).or_insert((0, 0));
-    entry.0 += 1;
-    entry.1 += items as u64;
-}
-
-/// Hypothesis-B instrumentation (adhoc-c328b166-bca residual hunt): every `Cons { head, tail
-/// }` match against a native `Value::List` clones the receiver and `split_off(1)`s it for
-/// `tail`. `im::Vector` makes this O(log n) once tree-ified, not the O(n) `free_monoid_to_vec`
-/// disease -- but `list_tail`'s call volume across a memoized parse (one per position, via
-/// `parse_current_position`) could still sum superlinear. `calls` and `receiver_len_sum`
-/// answer that by execution instead of reading `im`'s source.
-static LIST_CONS_TAIL_SPLIT: (std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64) = (
-    std::sync::atomic::AtomicU64::new(0),
-    std::sync::atomic::AtomicU64::new(0),
-);
-
-fn record_list_cons_tail_split(receiver_len: usize) {
-    if !residual_hunt_forensics_enabled() {
-        return;
-    }
-    LIST_CONS_TAIL_SPLIT
-        .0
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    LIST_CONS_TAIL_SPLIT
-        .1
-        .fetch_add(receiver_len as u64, std::sync::atomic::Ordering::Relaxed);
-}
-
-pub fn list_cons_tail_split_snapshot() -> (u64, u64) {
-    (
-        LIST_CONS_TAIL_SPLIT
-            .0
-            .load(std::sync::atomic::Ordering::Relaxed),
-        LIST_CONS_TAIL_SPLIT
-            .1
-            .load(std::sync::atomic::Ordering::Relaxed),
-    )
-}
-
-pub const EXPR_VARIANT_COUNT: usize = 23;
-
-fn expr_variant_index(d: &ExprData) -> usize {
-    match d {
-        ExprData::NoExprData => 0,
-        ExprData::ExprLiteral { .. } => 1,
-        ExprData::ExprError { .. } => 2,
-        ExprData::ExprVar { .. } => 3,
-        ExprData::ExprFieldAccess { .. } => 4,
-        ExprData::ExprCall { .. } => 5,
-        ExprData::ExprMethodCall { .. } => 6,
-        ExprData::ExprMatch => 7,
-        ExprData::ExprIf => 8,
-        ExprData::ExprLet => 9,
-        ExprData::ExprRecordLit { .. } => 10,
-        ExprData::ExprListLit => 11,
-        ExprData::ExprBinOp { .. } => 12,
-        ExprData::ExprUnaryOp { .. } => 13,
-        ExprData::ExprLambda => 14,
-        ExprData::ExprStringInterp => 15,
-        ExprData::ExprBlock => 16,
-        ExprData::ExprCast => 17,
-        ExprData::ExprForEach => 18,
-        ExprData::ExprIndex => 19,
-        ExprData::ExprSlice => 20,
-        ExprData::ExprReturn => 21,
-        ExprData::ExprElaboratedLiteral { .. } => 22,
-    }
-}
-
-pub fn expr_variant_name(i: usize) -> &'static str {
-    const NAMES: [&str; EXPR_VARIANT_COUNT] = [
-        "NoExprData",
-        "ExprLiteral",
-        "ExprError",
-        "ExprVar",
-        "ExprFieldAccess",
-        "ExprCall",
-        "ExprMethodCall",
-        "ExprMatch",
-        "ExprIf",
-        "ExprLet",
-        "ExprRecordLit",
-        "ExprListLit",
-        "ExprBinOp",
-        "ExprUnaryOp",
-        "ExprLambda",
-        "ExprStringInterp",
-        "ExprBlock",
-        "ExprCast",
-        "ExprForEach",
-        "ExprIndex",
-        "ExprSlice",
-        "ExprReturn",
-        "ExprElaboratedLiteral",
-    ];
-    NAMES.get(i).copied().unwrap_or("?")
-}
-
 thread_local! {
-    static EVAL_COUNTS: RefCell<[u64; EXPR_VARIANT_COUNT]> =
-        const { RefCell::new([0; EXPR_VARIANT_COUNT]) };
-    static EVAL_SELF_NANOS: RefCell<[u128; EXPR_VARIANT_COUNT]> =
-        const { RefCell::new([0; EXPR_VARIANT_COUNT]) };
     static ACTIVE_SUBJECT: RefCell<Option<String>> = const { RefCell::new(None) };
     static SUBJECT_SELF_NANOS: RefCell<HashMap<String, u128>> = RefCell::new(HashMap::new());
     static CHILD_NANOS: Cell<u128> = const { Cell::new(0) };
     static PROFILE_FLAG: Cell<Option<bool>> = const { Cell::new(None) };
     static MEMO_VERIFY_FLAG: Cell<Option<bool>> = const { Cell::new(None) };
-    /// DIAGNOSTIC (2026-08-10 wedge RCA, behind GUNBC_INTERP_PROFILE=1 only). `ExprCast`
-    /// measured 72.9% of daily-page render self-time at ~38.5us/cast; suspected shape: a cast
-    /// resolves its target by SCANNING every item of every module, extracting source text per
-    /// item, once per alias-chain hop. These three counters make the multiplier observable:
-    /// kernel-walk calls, lookups it drives, items those lookups touch.
-    static CAST_KERNEL_CALLS: Cell<u64> = const { Cell::new(0) };
-    static TYPE_LOOKUP_CALLS: Cell<u64> = const { Cell::new(0) };
-    static TYPE_LOOKUP_ITEMS: Cell<u64> = const { Cell::new(0) };
-
-    /// DIAGNOSTIC (2026-09-05 floor-cost-w3 investigation, behind GUNBC_INTERP_PROFILE=1
-    /// only). SUSPECTED: `data` declarations are re-evaluated per claim because each fresh
-    /// `InterpContext` initialises an empty `data_cache` (`InterpContext::over_scope_indexes`,
-    /// field `data_cache: HashMap::new()`), and required-floor builds one `InterpContext` per
-    /// claim (noted "FRESH PER CLAIM" at the `InterpContext` allocation in
-    /// `required_floor_runner.rs`). The suspected shape: a claim whose call graph
-    /// reaches a `data` declaration pays the cost of evaluating its initialiser (List<String>
-    /// with 233 strings, a `phase_board_from_census_identities` fold over them, etc.) on the
-    /// first access, then caches it in the per-claim cache — only for the next claim to repeat
-    /// it. DATA_EVAL_LOOKUPS and DATA_EVAL_EVALS make the multiplier observable.
-    ///
-    /// NEGATIVE RESULT: #10544's after-artifact (run 33958329744 vs parent 33956318599) showed
-    /// the ~65ms floor in self_host_compile_phase_frontier_witness was the **type_index**, not
-    /// data_cache — module total went 2,140 -> 269 ms with these counters uninvolved. The
-    /// data_cache mechanism is real but was not the dominant cost in this module. A residual gap
-    /// in that same module (three claims at ~73ms on ~95k steps) and a 4.96ms probe scan vs
-    /// ~55ms observed floor on #10544 remain unassigned. These counters exist to settle that
-    /// class of question directly, not to establish a saving.
-    static DATA_EVAL_LOOKUPS: Cell<u64> = const { Cell::new(0) };
-    static DATA_EVAL_EVALS: Cell<u64> = const { Cell::new(0) };
-}
-
-/// Diagnostic counters for the cast cost center. Zero-cost when profiling is off.
-pub fn cast_lookup_counters() -> (u64, u64, u64) {
-    (
-        CAST_KERNEL_CALLS.with(|c| c.get()),
-        TYPE_LOOKUP_CALLS.with(|c| c.get()),
-        TYPE_LOOKUP_ITEMS.with(|c| c.get()),
-    )
-}
-
-/// Diagnostic counters for the data-eval cost center. One thread-local read and an Option match
-/// per data-declaration access when profiling is off — not compiled out, same cost pattern as
-/// the cast counters above (whose own "Zero-cost" doc comment is incorrect in the same way and
-/// is pre-existing; not corrected here).
-/// `(data_eval_lookups, data_eval_evals)` — the gap between lookups and evals is the
-/// per-cache-hit saving that would be lost per-claim if the cache were shared across frames.
-pub fn data_eval_counters() -> (u64, u64) {
-    (
-        DATA_EVAL_LOOKUPS.with(|c| c.get()),
-        DATA_EVAL_EVALS.with(|c| c.get()),
-    )
 }
 
 /// Verification mode for the pointer-keyed cast memo (see cast_target_names). Off by default;
@@ -29574,10 +28282,6 @@ climb deletes the redundant lower-rung PRODUCTION handling and never the evidenc
 envelope-invariance red, its size control and the fill-netting arm stay enrolled as the \
 executing proof that the measure is still invariant wherever it comes to be computed.";
 
-pub fn subject_self_nanos_snapshot() -> HashMap<String, u128> {
-    SUBJECT_SELF_NANOS.with(|m| m.borrow().clone())
-}
-
 pub fn eval_subject_set(subject_key: String) {
     ACTIVE_SUBJECT.with(|s| *s.borrow_mut() = Some(subject_key));
 }
@@ -29620,22 +28324,7 @@ pub fn performance_receipt_from_witness(
     }
 }
 
-#[derive(Clone)]
-pub struct EvalProfile {
-    pub counts: [u64; EXPR_VARIANT_COUNT],
-    pub self_nanos: [u128; EXPR_VARIANT_COUNT],
-}
-
-pub fn eval_profile_snapshot() -> EvalProfile {
-    EvalProfile {
-        counts: EVAL_COUNTS.with(|c| *c.borrow()),
-        self_nanos: EVAL_SELF_NANOS.with(|c| *c.borrow()),
-    }
-}
-
 pub fn eval_profile_reset() {
-    EVAL_COUNTS.with(|c| *c.borrow_mut() = [0; EXPR_VARIANT_COUNT]);
-    EVAL_SELF_NANOS.with(|c| *c.borrow_mut() = [0; EXPR_VARIANT_COUNT]);
     eval_subject_timing_reset();
     CHILD_NANOS.set(0);
 }
@@ -29844,7 +28533,6 @@ pub fn list_value_items(ctx: &InterpContext, val: &Value) -> Option<Vec<Value>> 
 }
 
 pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
-    let site = std::panic::Location::caller();
     let mut out = Vec::new();
     let mut cur = val.clone();
     let monoid_syms = active_ctx().and_then(free_monoid_ctx_syms);
@@ -29853,13 +28541,11 @@ pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
             Value::List(items) => {
                 out.extend(items.iter().cloned());
                 record_flatten(out.len());
-                record_flatten_site(out.len(), site);
                 return Some(out);
             }
             Value::Str(s) => {
                 out.extend(s.chars().map(char_value));
                 record_flatten(out.len());
-                record_flatten_site(out.len(), site);
                 return Some(out);
             }
             Value::Variant {
@@ -29870,7 +28556,6 @@ pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
                 let (empty_sym, cons_sym, head_sym, tail_sym) = monoid_syms?;
                 if *variant_name == empty_sym {
                     record_flatten(out.len());
-                    record_flatten_site(out.len(), site);
                     return Some(out);
                 }
                 if *variant_name == cons_sym {

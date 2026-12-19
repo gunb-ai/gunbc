@@ -2543,18 +2543,11 @@ pub(crate) fn pool_roots_abs(pool_roots: &[String]) -> Vec<String> {
     pool_roots.iter().map(|r| anchor_source_root(r)).collect()
 }
 
-#[cfg(test)]
-pub(crate) fn import_resolution_facts_call_count_for_test() -> usize {
-    IMPORT_RESOLUTION_FACTS_CALL_COUNT.load(std::sync::atomic::Ordering::SeqCst)
-}
-
 pub(crate) fn import_resolution_facts_with_observation(
     pool_roots: &[String],
     importer_roots: &[String],
     exclude_substrings: &[String],
 ) -> ImportResolutionObservation {
-    #[cfg(test)]
-    IMPORT_RESOLUTION_FACTS_CALL_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let declared: HashSet<String> = build_module_path_index(&pool_roots_abs(pool_roots))
         .into_iter()
         .map(|(k, _)| k)
@@ -2640,8 +2633,6 @@ pub fn import_resolution_facts(
 }
 
 pub fn module_declaration_facts(pool_roots: &[String]) -> Vec<ModuleDeclarationFactRaw> {
-    #[cfg(test)]
-    MODULE_DECLARATION_FACTS_CALL_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let abs_pool_roots = pool_roots_abs(pool_roots);
     let mut out: Vec<ModuleDeclarationFactRaw> = build_module_path_index(&abs_pool_roots)
         .into_iter()
