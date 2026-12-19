@@ -24,12 +24,9 @@ import extdeps.rust.cargo_build_service {
   cargo_program_word_text
 }
 import extdeps.tools.gnu_coreutils { cat_program }
-import gunbc.instruments.multi_module_compile_fixture { fixture_source }
-import gunbc.compile_diagnostic_census {
-  compile_dag_diagnostic_census,
-  CensusObserved,
-  CensusNotRunnable,
-  census_rows_of_class
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture, inline_fixture_module_at,
+  row_count, selector_filtered, class_is, subject_contains, severity_either, cmp_at_least, measure_rows,
 }
 import test.claim.native_effect_realization_admission_witness { fx_run, refused_naming, admitted }
 
@@ -110,38 +107,38 @@ test fn the_argv_module_and_the_service_read_one_cargo_identity() -> Bool {
   cargo_program().invocation == cargo_build_program().invocation
 }
 
-test fn a_compiler_route_entry_reaching_an_unlisted_shell_service_refuses() -> Bool {
-  refused_naming(o: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_spawn_source, peers: [fixture_source("nefx/spawn.dag", fx_spawn_service_source)]),
-    marker: concat("service nefx.spawn Spawner ", fx_declared_set_ruling_marker))
+test fn a_compiler_route_entry_reaching_an_unlisted_shell_service_refuses() -> CompileFixtureRow {
+  refused_naming(fixture: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_spawn_source, peers: [inline_fixture_module_at(path: "nefx/spawn.dag", content: fx_spawn_service_source)]),
+    subject: concat("service nefx.spawn Spawner ", fx_declared_set_ruling_marker))
 }
 
-test fn the_real_cargo_build_service_is_refused_on_the_compiler_route_until_its_binding_lands() -> Bool {
-  let c = compile_dag_diagnostic_census(source: fx_cli_real_cargo_source)
-  match c {
-    CensusObserved { rows: rows } =>
-      (census_rows_of_class(rows: rows, wanted: "NativeEffectRealizationRefused")
-        |> filter(r => string_contains(s: r.subject_name, pattern: "cargo_build_service CargoBuild")) |> count) > 0
-    CensusNotRunnable { cause: cause } => false
-  }
+test data the_real_cargo_build_service_is_refused_on_the_compiler_route_until_its_binding_lands: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: fx_cli_real_cargo_source)),
+    selector: selector_filtered(class_filter: class_is("NativeEffectRealizationRefused"), subject_filter: subject_contains(subject_substring: "cargo_build_service CargoBuild"), severity: severity_either()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_rows(),
+  )
+
+
+test data the_census_path_observes_a_real_excluded_service: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: fx_cli_real_clock_source)),
+    selector: selector_filtered(class_filter: class_is("NativeEffectRealizationRefused"), subject_filter: subject_contains(subject_substring: "extdeps.clock Clock"), severity: severity_either()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_rows(),
+  )
+
+
+test fn a_compiler_route_entry_reaching_a_homonym_of_the_admitted_service_refuses() -> CompileFixtureRow {
+  refused_naming(fixture: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_homonym_cargo_build_source,
+    peers: [inline_fixture_module_at(path: "nefx/other.dag", content: fx_homonym_cargo_build_source)]),
+    subject: concat("service nefx.other CargoBuild ", fx_declared_set_ruling_marker))
 }
 
-test fn the_census_path_observes_a_real_excluded_service() -> Bool {
-  let c = compile_dag_diagnostic_census(source: fx_cli_real_clock_source)
-  match c {
-    CensusObserved { rows: rows } =>
-      (census_rows_of_class(rows: rows, wanted: "NativeEffectRealizationRefused")
-        |> filter(r => string_contains(s: r.subject_name, pattern: "extdeps.clock Clock")) |> count) > 0
-    CensusNotRunnable { cause: cause } => false
-  }
-}
-
-test fn a_compiler_route_entry_reaching_a_homonym_of_the_admitted_service_refuses() -> Bool {
-  refused_naming(o: fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_homonym_cargo_build_source,
-    peers: [fixture_source("nefx/other.dag", fx_homonym_cargo_build_source)]),
-    marker: concat("service nefx.other CargoBuild ", fx_declared_set_ruling_marker))
-}
-
-test fn the_claim_route_still_admits_the_docker_cli_sibling() -> Bool {
-  admitted(o: fx_run(entry_path: "nefx/claim.dag", entry_source: fx_claim_docker_source,
-    peers: [fixture_source("extdeps/docker/cli_service.dag", fx_docker_cli_service_source)]))
+test fn the_claim_route_still_admits_the_docker_cli_sibling() -> CompileFixtureRow {
+  admitted(fixture: fx_run(entry_path: "nefx/claim.dag", entry_source: fx_claim_docker_source,
+    peers: [inline_fixture_module_at(path: "extdeps/docker/cli_service.dag", content: fx_docker_cli_service_source)]))
 }
