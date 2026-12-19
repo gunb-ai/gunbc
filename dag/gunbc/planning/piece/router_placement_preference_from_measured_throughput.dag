@@ -1,0 +1,27 @@
+module gunbc.planning.piece.router_placement_preference_from_measured_throughput
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
+
+data router_placement_preference_module: NewModule = new_module(path: "gunbc.serving.router_placement_preference")
+
+data router_placement_preference_witness_module: NewModule = new_module(path: "test.claim.serving.router_placement_preference_witness")
+
+data router_placement_preference_from_measured_throughput: Piece = Piece {
+  id: pid(s: "router-placement-preference-from-measured-throughput"),
+  identity: minted(s: "rn_34XVY86PV5BAK7D3BXQX21GGJ2"),
+  owner: FleetOwner,
+  name: "The router prefers rows by a std.decision selection over each replica's measured turn throughput; an unmeasured row is undecided, never ranked by a default",
+  produces: [
+    creates(module_path: router_placement_preference_module),
+    changes(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_upstream_value"),
+    changes(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_access_lines"),
+    creates(module_path: router_placement_preference_witness_module),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    owed_tests(module_path: router_placement_preference_witness_module),
+    seed_tests(module_path: "test.claim.realization_selection_witness", anchor: "missing_power_reading_needs_evidence_never_zero_watts"),
+    seed_tests(module_path: "test.claim.realization_selection_witness", anchor: "two_survivors_without_policy_need_policy_not_first_element"),
+  ],
+}
