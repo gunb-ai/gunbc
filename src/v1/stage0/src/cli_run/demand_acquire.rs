@@ -3252,39 +3252,40 @@ mod tests {
     fn a_governed_corpus_spelled_relative_alone_from_a_nested_directory_is_one_authority() {
         let ws = crate::cli_run::process_workspace_root();
         let _nested = enter_nested_cwd();
-        // The two preconditions this control depends on, asserted rather than assumed: standing
-        // in the workspace would make the relative spelling resolve on its own, and an absolute
-        // spelling of the corpus elsewhere in the roster would make the supplied spelling stop
-        // mattering.
-        assert_ne!(ws, std::env::current_dir().expect("the nested directory"));
-        let corpus = ws.join("dag/test/fixture/demand_acquire/provider_body.dag");
-        assert!(!corpus.starts_with(&std::env::current_dir().expect("the nested directory")));
-        let roots = vec![ws
-            .join("dag/test/fixture/demand_acquire")
-            .strip_prefix(std::env::current_dir().expect("the nested directory"))
-            .expect("the corpus is beneath the workspace")
-            .display()
-            .to_string()];
+        // The same two preconditions the paired control asserts, so that what separates the two is
+        // only the second spelling: the process must not be standing in the workspace, and the
+        // relative spelling must not resolve from where it speaks.
+        let spoken_from = std::env::current_dir().expect("the working directory of the nested leg");
+        assert!(
+            spoken_from.starts_with(&ws) && spoken_from != ws,
+            "this control speaks from a directory beneath the workspace, found {}",
+            spoken_from.display()
+        );
+        assert!(
+            std::fs::canonicalize("dag").is_err(),
+            "the relative spelling must not resolve from where this control speaks, or the single \
+             spelling proves nothing about an identity that depends on where the process stands"
+        );
+        let roots = vec!["dag".to_string()];
         one_provider_acquired_once_through(&roots, "nested_rel_alone");
     }
 
     /// CONTROL FOR THE P1 ROOT IDENTITY, CANONICALIZATION: the corpus reached ONLY through a
-    /// symbolic link standing beside the workspace, with no real spelling of it in the roster.
-    /// The alias is under no root, so an identity that keeps the supplied spelling is never
-    /// admitted, the real corpus is never reached, and nothing is read at all.
+    /// symbolic link standing outside it, with no real spelling of it in the roster. The alias is
+    /// under no root, so an identity that keeps the supplied spelling is never admitted, the real
+    /// corpus is never reached, and nothing is read at all. The alias is the crate's own fixture,
+    /// which removes its directory on `Drop`.
     /// `18187-root-identity-without-canonicalization-r1` is its red.
     #[test]
     fn a_governed_corpus_reached_through_a_symlink_alone_is_one_authority() {
         let ws = crate::cli_run::process_workspace_root();
-        let alias = ws.join(format!(
-            "target/18187-alias-alone-{}-dag",
-            std::process::id()
-        ));
-        let _guard = PathCleanup(alias.clone());
-        let _ = std::fs::remove_dir_all(&alias);
-        std::os::unix::fs::symlink(ws.join("dag"), &alias).expect("the corpus alias");
-        assert!(!alias.starts_with(&ws.join("dag")));
-        let roots = vec![alias.display().to_string()];
+        let alias = GovernedRootAlias::create("alone");
+        assert!(
+            !alias.link.starts_with(ws.join("dag")),
+            "the alias must not stand inside the corpus it speaks for, or a real spelling of the \
+             corpus is present by accident and the control says nothing about canonicalization"
+        );
+        let roots = vec![alias.link.to_string_lossy().into_owned()];
         one_provider_acquired_once_through(&roots, "alias_alone");
     }
 
