@@ -295,13 +295,14 @@ pub(super) fn program_scope(
     entry_file: &str,
     functions: &[String],
 ) -> Result<ProgramScope, String> {
+    // BOTH SIDES OF THE REFUSAL PASS THROUGH THE RELATION TOO, as in containment: a store reached
+    // through a symlink and a root spoken as a symlink are still the two directories they are.
+    let store_identity =
+        super::demand_acquire::canonical_under_workspace(workspace_root, store_root);
     for root in source_roots {
-        let anchored = if Path::new(root).is_absolute() {
-            PathBuf::from(root)
-        } else {
-            workspace_root.join(root)
-        };
-        if store_root.starts_with(&anchored) {
+        let identity =
+            super::demand_acquire::canonical_under_workspace(workspace_root, Path::new(root));
+        if store_identity.starts_with(&identity) {
             return Err(format!(
                 "the store root {} lies inside the source root {root}. The store must sit outside \
                  every --source-root: a store inside the closure it keys can never be hit, because \
@@ -316,7 +317,12 @@ pub(super) fn program_scope(
     field(&mut h, workspace_root.to_string_lossy().as_bytes());
     h.update((source_roots.len() as u64).to_le_bytes());
     for root in source_roots {
-        field(&mut h, root.as_bytes());
+        field(
+            &mut h,
+            super::demand_acquire::canonical_under_workspace(workspace_root, Path::new(root))
+                .to_string_lossy()
+                .as_bytes(),
+        );
     }
     field(&mut h, admission.as_bytes());
     field(&mut h, entry_file.as_bytes());
