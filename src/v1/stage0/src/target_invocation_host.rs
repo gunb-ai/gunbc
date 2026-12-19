@@ -4664,8 +4664,7 @@ fn run_claim_selection(
     };
     let scopes = claim_selection_scopes(patterns);
     let (members, standings) = match acquisition.and_then(|acquisition| {
-        let store = cli_run::resolved_program_store_beside_running_binary()
-            .map_err(|refusal| refusal.to_string())?;
+        let store: Option<std::path::PathBuf> = None;
         let members = cli_run::run_claims(
             &acquisition,
             &scopes,
