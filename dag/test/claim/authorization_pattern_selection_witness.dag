@@ -21,7 +21,7 @@ import gunbc.auth.privileged_effect_registry {
   unrostered_unreasoned_divergences, rostered_but_not_diverging, follow_up_sites,
   reasoned_divergences, reasoned_divergences_with_fired_triggers,
   site_verdict, SiteVerdict, DivergenceReason, Conforms, DivergesWithReason, Diverges, SiteNotDecidable,
-  interim_gcp_iam_adapter_unlanded,
+  interim_gcp_iam_adapter_unlanded, secret_copy_wet_site,
   mtcollins1_boot_effect, privileged_effect_interlocks, privileged_effect_interlock_hold, interlocked_sites_missing_from_registry, rulings_without_a_rostered_interlock,
   ruling_roots_missing_from_registry, registry_sites_outside_ruling_roots,
   runner_lifecycle_scope_ruling, runner_lifecycle_operator_ruling, OperatorScopeRuling, ruling_discharge_for,
@@ -868,5 +868,14 @@ test fn only_the_restricted_compile_start_selects_the_approved_rule_grant_and_it
 }
 
 test fn the_secret_copy_entry_selects_the_approval_route_and_states_the_unlanded_adapter() -> Bool {
-  row_diverges_for_exactly(key: "gunbc.tools.secret_copy::secret_copy_wet", expected: interim_gcp_iam_adapter_unlanded, selects_approved: true)
+  match site_verdict(row: secret_copy_wet_site) {
+    v => selected_approved(s: v.selection)
+      && match v.conformance {
+        DivergesWithReason { reason: r } => (r.statement as String) == (interim_gcp_iam_adapter_unlanded.statement as String)
+        Conforms => false
+        Diverges => false
+        SiteNotDecidable { standing: _ } => false
+      }
+  }
+    && any(privileged_effect_registry, r => (r.site.decl_name as String) == "secret_copy_wet")
 }
