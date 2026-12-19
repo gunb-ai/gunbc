@@ -3241,6 +3241,21 @@ mod tests {
         one_provider_acquired_once_through(&roots, "nested_rel");
     }
 
+    /// A fixture written into the walked corpus for one control, removed whether the control passes
+    /// or fails. A control that clears its own fixture on the success path leaves it standing when it
+    /// fails, and the corpus here is walked whole by other tests: a droppings file is a fact about the
+    /// tree that the next test has no way to know about. Dropping is silent about a file the control
+    /// never managed to write.
+    struct CorpusFixture {
+        path: std::path::PathBuf,
+    }
+
+    impl Drop for CorpusFixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+
     /// CONTROL FOR THE RECEIPT'S COVERAGE OF UNADMITTED PATHS: a regular file the route could not
     /// read into a string is not a file it consumed, so it is never a file fact -- but it was
     /// consulted, and the receipt's contract covers paths a resolve never got in. RED: an arm that
@@ -3248,8 +3263,33 @@ mod tests {
     #[test]
     fn a_regular_file_that_cannot_be_read_still_stays_in_the_receipt() {
         let ws = crate::cli_run::process_workspace_root();
-        let rel = format!("dag/test/fixture/pe_unreadable_{}.dag", std::process::id());
-        let file = ws.join(&rel);
+        // OUTSIDE EVERY GOVERNED ROOT. This fixture's whole content is bytes no source parser can
+        // take, and the corpus is walked whole by other controls: one standing file of these is
+        // enough to refuse their index build, in any run that fails before its own cleanup. It lives
+        // under the build directory instead, which is no source root and is never committed, and a
+        // Drop guard takes the directory with it whether this control passes or fails.
+        let dir = ws.join("target").join(format!(
+            "gunbc-demand-acquire-unreadable-{}-{}",
+            std::process::id(),
+            FIXTURE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).expect("the directory holding the unreadable fixture");
+        struct UnreadableFixture {
+            dir: PathBuf,
+        }
+        impl Drop for UnreadableFixture {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.dir);
+            }
+        }
+        let _fixture = UnreadableFixture { dir: dir.clone() };
+        let file = dir.join("consulted_but_unreadable.dag");
+        let rel = String::from(
+            file.strip_prefix(&ws)
+                .expect("the consulted path is under the workspace")
+                .to_str()
+                .expect("the consulted path is text"),
+        );
         // A regular file whose bytes are not valid UTF-8: present, regular, and unreadable as source.
         std::fs::write(&file, [0xff_u8, 0xfe, 0x00, 0x41]).expect("the unreadable fixture");
         let (answer, facts) = super::with_read_facts(|| {
@@ -3273,20 +3313,21 @@ mod tests {
             "the consulted path was recorded as a probe {} times",
             facts.acquisitions("probe", &rel)
         );
-        let _ = std::fs::remove_file(&file);
     }
 
     /// CONTROL FOR THE RECORDING GUARD: a file fact is recorded with the bytes the route consumed,
     /// so a route holding no bytes has nothing to account for and the recorder refuses it. The one
     /// entry allowed to record a file it never read is the followed link, and it is a distinct
     /// constructor (`read_set_record_followed_link`, reached only from the ancestor walk), not a flag
-    /// on this one. RED: dropping the guard in `read_set_record_to` admits the bytes-less fact, its
-    /// digest is taken from disk, and both assertions here fail -- the refusal and the empty frame.
+    /// on this one. RED: dropping the guard in `read_set_record_to` admits the bytes-less fact, so the
+    /// first assertion here fails -- that is the refusal the guard carries. The second, that the refused
+    /// record stayed out of the read set, is never reached, because the panic lands at the first.
     #[test]
     fn a_file_fact_recorded_without_the_bytes_consumed_is_refused() {
         let ws = crate::cli_run::process_workspace_root();
         let rel = format!("dag/test/fixture/pe_bytes_less_{}.dag", std::process::id());
         let file = ws.join(&rel);
+        let _fixture = CorpusFixture { path: file.clone() };
         std::fs::write(
             &file,
             format!(
@@ -3308,7 +3349,6 @@ mod tests {
             !facts.facts.iter().any(|(_, p)| p == &rel),
             "the refused record still entered the read set for {rel}"
         );
-        let _ = std::fs::remove_file(&file);
     }
 
     /// CONTROL FOR THE LINK EXCEPTION: the one path-derived read of a layout module acquires a
