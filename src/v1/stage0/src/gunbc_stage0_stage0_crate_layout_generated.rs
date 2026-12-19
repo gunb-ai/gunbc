@@ -21,7 +21,7 @@ pub fn stage0_crate_layout_generated_note() -> String {
 pub fn generated_pub_mod_block() -> String {
     thread_local! {
         static CACHED: String = {
-            "\n#[macro_use]\npub mod v1_interpreter_dispatch_generated;\npub mod gunbc_file_transport_generated;\npub mod v1_interpreter;\npub mod cli_run;\npub mod codex_app_server_stdio_session;\npub mod coproduct_reflection;\npub mod data_initializer_identity;\npub mod closure_identity;\npub mod recorded_fixture;\npub mod memory_governor;\npub mod module_path_index;\npub mod process_group;\npub mod std_logic;\npub mod evaluation_budget_consequence_generated;\npub mod release_locus_seed_constants_generated;\npub mod native_route_seed_boundary_generated;\npub mod instrument_registry_generated;\npub mod gunbc_cli_dispatch_generated;".to_string()
+            "\n#[macro_use]\npub mod v1_interpreter_dispatch_generated;\npub mod gunbc_file_transport_generated;\npub mod v1_interpreter;\npub mod cli_run;\npub mod codex_app_server_stdio_session;\npub mod coproduct_reflection;\npub mod data_initializer_identity;\npub mod closure_identity;\npub mod recorded_fixture;\npub mod memory_governor;\npub mod module_path_index;\npub mod process_group;\npub mod std_logic;\npub mod evaluation_budget_consequence_generated;\npub mod release_locus_seed_constants_generated;\npub mod native_route_seed_boundary_generated;\npub mod instrument_registry_generated;\n#[rustfmt::skip]\npub mod gunbc_cli_dispatch_generated;".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())

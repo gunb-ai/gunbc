@@ -838,7 +838,6 @@ pub mod codex_app_server_stdio_session;
 pub mod coproduct_reflection;
 pub mod data_initializer_identity;
 pub mod evaluation_budget_consequence_generated;
-pub mod gunbc_cli_dispatch_generated;
 pub mod gunbc_file_transport_generated;
 pub mod instrument_registry_generated;
 pub mod memory_governor;
@@ -849,6 +848,8 @@ pub mod recorded_fixture;
 pub mod release_locus_seed_constants_generated;
 pub mod std_logic;
 pub mod v1_interpreter;
+#[rustfmt::skip]
+pub mod gunbc_cli_dispatch_generated;
 
 pub struct NonEmptyVec<T>(Vec<T>);
 
