@@ -58,6 +58,7 @@ fn route_selecting(
         // fixture store. This control is about an unreadable source, not about a mode.
         v1_compiler::v1_interpreter::ExecutionMode::Hermetic,
         None,
+        None,
     )
     .map(|members| {
         members
