@@ -24,8 +24,8 @@ import gunbc.fleet.fleet_machine_unit_binding {
   MachineUnitAdmission,
   MachineUnitEvidence,
   admit_machine_units,
+  fleet_machine_unit_admission,
   fleet_machine_unit_evidence,
-  machine_unit_standing,
   machine_unit_standing_in,
 }
 import gunbc.machine_intake.subject {
@@ -549,7 +549,7 @@ fn machine_transition_route(t: MachineTransition) -> MachineTransitionRoute {
           },
           TransitionLeg {
             what: "read the successor's own bindings and enrollment, never the retired machine's",
-            producer: real_producer(module_path: "gunbc.fleet.fleet_machine_unit_binding", decl: "machine_unit_standing", detail: "keyed by handle, so the retired machine's entry is unreachable from the new handle"),
+            producer: real_producer(module_path: "gunbc.fleet.fleet_machine_unit_binding", decl: "machine_unit_standing_in", detail: "keyed by handle, so the retired machine's entry is unreachable from the new handle"),
           },
         ],
       }
@@ -570,7 +570,7 @@ fn reprovision_delivery_legs(machine: HostIdentity) -> List<TransitionLeg> {
     ]
     Present { value: e } =>
       match e.backing {
-        OwnedMachine { provisioning: p, unit: _ } =>
+        OwnedMachine { provisioning: p } =>
           concat(
             match p.delivery {
               RamImageBoot => [
@@ -660,8 +660,8 @@ fn admitted_enrollment_for(machine: HostIdentity) -> HostEnrollmentIntent? {
   filter(fleet_enrollments, e => host_identity_eq(a: e.host, b: machine)).first()
 }
 
-fn machine_unit_key(machine: HostIdentity) -> UnitKey? {
-  match machine_unit_standing(machine: machine) {
+fn machine_unit_key(admission: MachineUnitAdmission, machine: HostIdentity) -> UnitKey? {
+  match machine_unit_standing_in(admission: admission, machine: machine) {
     Absent => Absent
     Present { value: u } =>
       match u {
@@ -837,7 +837,7 @@ fn admit_rebind(
   held_receipts: List<MachineIntakeSubject>,
 ) -> MachineTransitionAdmission {
   let after = admit_machine_units(evidence: evidence_with_board_replaced(machine: machine, replacement: replacement))
-  match machine_unit_key(machine: machine) {
+  match machine_unit_key(admission: fleet_machine_unit_admission, machine: machine) {
     Absent => TransitionRefused { transition: transition, cause: RebindWithoutCurrentBinding { machine: machine } }
     Present { value: superseded } =>
       match machine_unit_standing_in(admission: after, machine: machine) {

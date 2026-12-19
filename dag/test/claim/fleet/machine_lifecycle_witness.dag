@@ -50,7 +50,8 @@ import gunbc.host.physical_machine_binding {
 }
 import gunbc.fleet.fleet_machine_unit_binding {
   MachineUnitEvidence,
-  machine_unit_standing,
+  fleet_machine_unit_admission,
+  machine_unit_standing_in,
 }
 import gunbc.fleet.fleet_host_identity {
   operator_host_183527,
@@ -203,7 +204,7 @@ fn real_ref(module_path: String, decl: String) -> DeclarationRef {
 }
 
 fn current_unit_key() -> String {
-  match machine_unit_standing(machine: operator_host_mtcollins1) {
+  match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_mtcollins1) {
     Absent => ""
     Present { value: u } =>
       match u {
@@ -240,7 +241,7 @@ test fn fixture_board_swap_rebinds_the_handle() -> Bool {
 }
 
 test fn the_old_receipt_refuses_at_the_physical_binding_admission() -> Bool {
-  match machine_unit_standing(machine: operator_host_mtcollins1) {
+  match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_mtcollins1) {
     Absent => false
     Present { value: standing } =>
       match physical_machine_admission(
@@ -677,7 +678,7 @@ data route_citation_keys: List<RouteCitationKey> = [
   RouteCitationKey { home: "gunbc.fleet.fleet_host_backing", decl: "backing_converge_realization" },
   RouteCitationKey { home: "gunbc.fleet.fleet_host_backing", decl: "provisioning_over_bmc_via_ram_image" },
   RouteCitationKey { home: "gunbc.fleet.fleet_machine_unit_binding", decl: "admit_machine_units" },
-  RouteCitationKey { home: "gunbc.fleet.fleet_machine_unit_binding", decl: "machine_unit_standing" },
+  RouteCitationKey { home: "gunbc.fleet.fleet_machine_unit_binding", decl: "machine_unit_standing_in" },
   RouteCitationKey { home: "gunbc.fleet.fleet_naming", decl: "linux_hostname" },
   RouteCitationKey { home: "gunbc.fleet.site_pxe_edge_converge", decl: "site_pxe_edge_request_admission" },
   RouteCitationKey { home: "gunbc.fleet.machine_lifecycle", decl: "machine_is_retired" },
