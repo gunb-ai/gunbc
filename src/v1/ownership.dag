@@ -17,7 +17,7 @@ import v1.std.core {
   method_receiver, method_arg_nodes,
   foreach_collection, foreach_body,
   param_node_type_expr,
-  expr_var_name_at, expr_call_func_at, expr_method_name_at, field_access_field_at, authored_name_at,
+  expr_var_name_at, expr_call_func_at, expr_method_name_at, field_access_field_at, authored_name_at, find_child_named,
   NewlineIndex
 }
 
@@ -197,7 +197,7 @@ fn walk_expr(accum: UsageAccum, texpr: Node, in_tail: Bool, si: Map<String, Newl
       let fname = expr_call_func_at(texpr: texpr, source_indices: si)
       let called = record_use(accum: accum, name: fname, kind: Invoked, site: "callee", binding_kind: none, span_start: texpr.span.start)
       if fname == "fold" {
-        let init_arg = texpr.children |> filter(a => authored_name_at(source_indices: si, node: a) == "init") |> first
+        let init_arg = find_child_named(n: texpr, name: "init", source_indices: si)
         let threaded_accum = match init_arg {
           Present { value: ia } =>
             let ia_val = arg_value(n: ia)
