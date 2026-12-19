@@ -8,26 +8,54 @@ The lab runs the dashboard and the standings refresh through the interpreter. It
 
 For an operator-driven move, replace the four missing-function probes, the bundle return-value check and the two compile checks with the gate below. Use a candidate containing the gate and the new seed. A script with a hardcoded entry list ignores `CHECK_ENTRIES`. Running the old loops as well would retain their cost.
 
-The gate can also run in a rehearsal checkout. Preparation must use the **actual directory and root spellings the unit will use**. A successful rehearsal in another worktree does not prewarm the installed unit. An in-place move needs the admitted checkout in position first. Keep the existing idle and writer protections around any change to a shared checkout.
+The gate can run in the candidate checkout before the idle check. Preparation must use the **actual directory and root spellings the unit will use**. A successful rehearsal in another worktree does not prewarm the installed unit. Keep the deployment lease and writer protections around changes to a shared checkout.
 
-Run as the service owner. Supply the absolute path to the verified staged binary beside the installed binary as `CANDIDATE` and the absolute unit working directory as `SOURCE`. The [lab directory plan](../../dag/gunbc/roadmap/roadmap_dashboard_instance.dag) provisions `resolved-programs` (0711) beside the binary and `resolved-programs/service` (0700) inside it, both owned by the service. A separate account invoking the shared binary can run without using that private store. The release-pair path creates a private store beside its dedicated executable.
+Run as the service owner. Supply the absolute path to the verified staged binary beside the installed binary as `CANDIDATE` and the clean checkout of the candidate revision as `GATE_SOURCE`. The [lab directory plan](../../dag/gunbc/roadmap/roadmap_dashboard_instance.dag) provisions `resolved-programs` (0711) beside the binary and `resolved-programs/service` (0700) inside it, both owned by the service. A separate account invoking the shared binary can run without using that private store. The release-pair path creates a private store beside its dedicated executable.
+
+```bash
+set -euo pipefail
+: "${CANDIDATE:?verified staged binary}" "${GATE_SOURCE:?candidate checkout}"
+systemd-run --user --scope --quiet -pMemoryMax=17179869184 -pMemorySwapMax=0 -pRuntimeMaxSec=1800 \
+  /usr/bin/env -C "$GATE_SOURCE" -u GUNBC_WORKSPACE_ROOT "$CANDIDATE" \
+  run --source-root dag --source-root src/v2 \
+  --entry dag/gunbc/live_deploy/dashboard_release_gate.dag --function dashboard_release_gate_cli
+```
+
+The gate checks declared entry paths, ingress handlers, the belt pass bound and the route table. It requires a successful planning projection and nonempty daily, dispatch, JavaScript and health responses. A nonzero exit stops the move. No error text counts as success.
+
+## Defer a busy move
+
+For the hand-operated srv1 lab move, replace the outer unbounded polling loop with the following one-shot check. Run it before touching the checkout and again before switching. Exit 75 means to defer and retry later. Keep the inner trigger drain, writer exclusion and checks under the deployment lease. An idle observation alone cannot prevent another worker from starting.
+
+```bash
+set -euo pipefail
+busy_units=$(timeout 30 /usr/bin/systemctl list-units --type=service \
+  --state=active,activating,reloading,deactivating --plain --no-legend --no-pager --full \
+  'gunbc-attempt-*.service' 'gunbc-srv1-lab-codex-feedback-v0-*.service' 'gunbc-lab-*.service') || {
+  echo 'Cannot observe lab activity, deferring the move' >&2
+  exit 75
+}
+if [[ -n "$busy_units" ]]; then
+  printf 'Lab move deferred while these units are busy\n%s\n' "$busy_units" >&2
+  exit 75
+fi
+```
+
+The modeled fixed route also defers on busy or unobservable units. The release-pair route can gate and prepare the candidate in its own directory while the old revision serves. It checks for blockers before publication and restart, excluding only the delivery unit itself from the matching services.
+
+## Prepare the installed invocations
+
+For the fixed route, run this step after the admitted checkout is in position and before renaming the staged binary. Use the same candidate bytes as the gate. Set `SOURCE` to the absolute unit working directory. When gating in the installed checkout, `GATE_SOURCE` and `SOURCE` are the same directory.
 
 ```bash
 set -euo pipefail
 : "${CANDIDATE:?verified staged binary}" "${SOURCE:?unit working directory}"
-systemd-run --user --scope --quiet -pMemoryMax=17179869184 -pMemorySwapMax=0 -pRuntimeMaxSec=1800 \
-  /usr/bin/env -C "$SOURCE" -u GUNBC_WORKSPACE_ROOT "$CANDIDATE" \
-  run --source-root dag --source-root src/v2 \
-  --entry dag/gunbc/live_deploy/dashboard_release_gate.dag --function dashboard_release_gate_cli
-
 systemd-run --user --scope --quiet -pMemoryMax=17179869184 -pMemorySwapMax=0 -pRuntimeMaxSec=3600 \
   /usr/bin/env -C "$SOURCE" -u GUNBC_WORKSPACE_ROOT "$CANDIDATE" \
   stage0 prepare-programs --source-root dag --source-root src/v2 \
   dag/gunbc/roadmap/roadmap_ingress.dag roadmap_ingress \
   dag/gunbc/roadmap/roadmap_belt_tick_cli.dag belt_observe_once_cli
 ```
-
-The gate checks declared entry paths, ingress handlers, the belt pass bound and the route table. It requires a successful planning projection and nonempty daily, dispatch, JavaScript and health responses. A nonzero exit stops the move. No error text counts as success.
 
 The fixed-binary route prepares both programs. The selected release pair prepares ingress in its own release directory. The standings unit still runs from the fixed checkout. Warming it in a release directory would produce a different key.
 

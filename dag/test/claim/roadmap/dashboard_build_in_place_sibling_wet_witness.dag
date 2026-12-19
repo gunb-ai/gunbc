@@ -11,7 +11,10 @@ import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Dev }
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, dashboard_instance_apply_workdir }
-import gunbc.roadmap.roadmap_dashboard_instance_apply { dashboard_rename_verified_serve_binary, dashboard_installed_receipt_matches }
+import gunbc.roadmap.roadmap_dashboard_instance_apply {
+  dashboard_rename_verified_serve_binary, dashboard_installed_receipt_matches, dashboard_prepared_source_status,
+}
+import gunbc.roadmap.roadmap_dashboard_instance_observe { dashboard_exec_ok, dashboard_exec_refused }
 import gunbc.live_deploy.serve_binary_build {
   ServeBinaryBuild, BuildFromGitCheckout,
   serve_binary_build_target_dir_under, serve_binary_built_path, serve_binary_staged_path, serve_binary_previous_path,
@@ -127,4 +130,17 @@ test fn reusing_the_installed_seed_requires_its_revision_and_its_bytes() -> Bool
     && !dashboard_installed_receipt_matches(body: body, desired: previous, installed: digest)
     && !dashboard_installed_receipt_matches(body: body, desired: rev_b() as CommitSha, installed: "")
     && !dashboard_installed_receipt_matches(body: "", desired: rev_b() as CommitSha, installed: digest)
+}
+
+test fn new_and_reused_seeds_require_a_clean_checkout_still_at_the_admitted_revision() -> Bool {
+  let current = dashboard_exec_ok(stdout: rev_b())
+  let moved = dashboard_exec_ok(stdout: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+  let clean = dashboard_exec_ok(stdout: "")
+  let dirty = dashboard_exec_ok(stdout: " M dashboard.dag")
+  let unreadable = dashboard_exec_refused(detail: "git status failed")
+  dashboard_prepared_source_status(revision: rev_b(), head: current, admitted: current, status: clean).success
+    && !dashboard_prepared_source_status(revision: rev_b(), head: moved, admitted: current, status: clean).success
+    && !dashboard_prepared_source_status(revision: rev_b(), head: current, admitted: moved, status: clean).success
+    && !dashboard_prepared_source_status(revision: rev_b(), head: current, admitted: current, status: dirty).success
+    && !dashboard_prepared_source_status(revision: rev_b(), head: current, admitted: current, status: unreadable).success
 }

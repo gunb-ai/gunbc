@@ -4,7 +4,9 @@ import std.types { String, NonEmptyStr, Bool, CommitSha, Int, GitRef, FilePath }
 import std.optional { Optional, Present, Absent }
 import extdeps.shell
 import gunbc.resolved_program_store_root { resolved_program_store_root }
-import gunbc.live_deploy.dashboard_release_programs { SelectedPairBinary, dashboard_release_commands }
+import gunbc.live_deploy.dashboard_release_programs {
+  SelectedPairBinary, dashboard_release_commands, dashboard_lab_busy_command, dashboard_lab_idle_refusal, dashboard_lab_serve_unit,
+}
 import extdeps.exec.command { ArgvCommand, LocalExec }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import extdeps.filesystem.filesystem_io {
@@ -601,6 +603,19 @@ fn exec_prepare_then_publish(
   }
 }
 
+fn exec_lab_idle_refusal(serve_unit: NonEmptyStr) -> Optional<NonEmptyStr> {
+  if serve_unit != dashboard_lab_serve_unit() {
+    Absent
+  } else {
+    match run_shell_command_capture(command: dashboard_lab_busy_command(), transport: LocalExec) {
+      ProcessRefused { exit_code: _, stderr } =>
+        Present { value: concat("cannot observe lab activity, deferring the move: ", stderr) as NonEmptyStr }
+      ProcessOutputPresent { text } => dashboard_lab_idle_refusal(placement: SelectedPairBinary, success: true, stdout: text)
+      ProcessOutputAbsent => Absent
+    }
+  }
+}
+
 fn exec_stage_then_switch(
   base_root: String,
   serve_binary: String,
@@ -611,17 +626,20 @@ fn exec_stage_then_switch(
   serve_unit: NonEmptyStr,
   port: Int
 ) -> ContinuationRun {
-  exec_stage_then_switch_at(
-    boundary: HostLive {},
-    base_root: base_root,
-    serve_binary: serve_binary,
-    head: head,
-    expected_digest: expected_digest,
-    decision: decision,
-    restart_script: restart_script,
-    serve_unit: serve_unit,
-    port: port,
-  )
+  match exec_lab_idle_refusal(serve_unit: serve_unit) {
+    Present { value } => ContinuationRefused { cause: value }
+    Absent => exec_stage_then_switch_at(
+      boundary: HostLive {},
+      base_root: base_root,
+      serve_binary: serve_binary,
+      head: head,
+      expected_digest: expected_digest,
+      decision: decision,
+      restart_script: restart_script,
+      serve_unit: serve_unit,
+      port: port,
+    )
+  }
 }
 
 fn exec_stage_then_switch_at(
@@ -875,20 +893,27 @@ fn exec_restart_then_observe_at(
   reason: NonEmptyStr
 ) -> ContinuationRun {
   let selection = pair_invocation_selection(base_root: base_root, head: head, digest: expected_digest)
-  if !boundary_restart(boundary: boundary, restart_script: restart_script) {
-    ContinuationRefused { cause: concat("the restart of the serve unit was refused (", concat(reason, ") — kept, not restarted (fail-closed)")) as NonEmptyStr }
-  } else {
-    match boundary_post_restart(boundary: boundary, unit: serve_unit, selection: selection, port: port) {
-      ActivationVerdictRun { verdict: ActivatedWithRevision { revision: revision } } =>
-        ActivationCredited { revision: revision, restarted: true }
-      ActivationVerdictRun { verdict: ActivationUndetermined { reason: why } } =>
-        ActivationPending { reason: why, restarted: true }
-      ActivationVerdictRun { verdict: ActivationPendingReadiness { reason: why } } =>
-        ActivationPending { reason: why, restarted: true }
-      ActivationVerdictRun { verdict: Refused { cause: cause } } => ContinuationRefused { cause: cause }
-      ActivationCrossInvocation { cause: cause } => ContinuationRefused { cause: cause }
-      ActivationUnobservable { cause: cause } =>
-        ActivationPending { reason: concat("the restarted unit had not yet produced an identity-bearing observation: ", cause) as NonEmptyStr, restarted: true }
+  let deferred = match boundary {
+    HostLive {} => exec_lab_idle_refusal(serve_unit: serve_unit)
+    _ => Absent
+  }
+  match deferred {
+    Present { value } => ContinuationRefused { cause: value }
+    Absent => if !boundary_restart(boundary: boundary, restart_script: restart_script) {
+      ContinuationRefused { cause: concat("the restart of the serve unit was refused (", concat(reason, ") — kept, not restarted (fail-closed)")) as NonEmptyStr }
+    } else {
+      match boundary_post_restart(boundary: boundary, unit: serve_unit, selection: selection, port: port) {
+        ActivationVerdictRun { verdict: ActivatedWithRevision { revision: revision } } =>
+          ActivationCredited { revision: revision, restarted: true }
+        ActivationVerdictRun { verdict: ActivationUndetermined { reason: why } } =>
+          ActivationPending { reason: why, restarted: true }
+        ActivationVerdictRun { verdict: ActivationPendingReadiness { reason: why } } =>
+          ActivationPending { reason: why, restarted: true }
+        ActivationVerdictRun { verdict: Refused { cause: cause } } => ContinuationRefused { cause: cause }
+        ActivationCrossInvocation { cause: cause } => ContinuationRefused { cause: cause }
+        ActivationUnobservable { cause: cause } =>
+          ActivationPending { reason: concat("the restarted unit had not yet produced an identity-bearing observation: ", cause) as NonEmptyStr, restarted: true }
+      }
     }
   }
 }

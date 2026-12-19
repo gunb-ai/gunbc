@@ -1,9 +1,11 @@
 module test.claim.live_deploy.dashboard_release_programs_witness
 
 import std.types { Bool, List, String, NonEmptyStr }
+import std.optional { Present, Absent }
 import extdeps.exec.command { argv_words }
 import gunbc.live_deploy.dashboard_release_programs {
   DashboardProgramPlacement, FixedDashboardBinary, SelectedPairBinary, dashboard_release_commands,
+  dashboard_lab_busy_command, dashboard_lab_idle_refusal, dashboard_lab_serve_unit,
 }
 import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse, DirectoryOwnerOnly }
 import gunbc.owned_directory { OwnedDirectoryDeclared, ForeignOwnershipRefuses }
@@ -75,4 +77,41 @@ test fn an_in_place_build_checks_out_the_admitted_revision_first() -> Bool {
     _ => []
   })
   order == ["checkout", "install"]
+}
+
+test fn the_idle_probe_lists_transitional_work_without_matching_the_serve_unit() -> Bool {
+  (dashboard_lab_serve_unit() as String) == "gunbc-srv1-lab-codex-feedback-v0.service"
+    && argv_words(command: dashboard_lab_busy_command()) == [
+      "/usr/bin/systemctl", "list-units", "--type=service", "--state=active,activating,reloading,deactivating",
+      "--plain", "--no-legend", "--no-pager", "--full",
+      "gunbc-attempt-*.service", "gunbc-srv1-lab-codex-feedback-v0-*.service", "gunbc-lab-*.service",
+    ]
+}
+
+fn can_switch(placement: DashboardProgramPlacement, success: Bool, rows: String) -> Bool {
+  match dashboard_lab_idle_refusal(placement: placement, success: success, stdout: rows) {
+    Present { value: _ } => false
+    Absent => true
+  }
+}
+
+test fn a_busy_or_unobservable_lab_defers_both_routes() -> Bool {
+  let attempt = "gunbc-attempt-x.service loaded active running Worker"
+  let belt = "gunbc-srv1-lab-codex-feedback-v0-belt.service loaded activating start Belt"
+  let refresh = "gunbc-srv1-lab-codex-feedback-v0-belt-standings-refresh.service loaded deactivating stop Refresh"
+  all([FixedDashboardBinary, SelectedPairBinary], route =>
+    can_switch(placement: route, success: true, rows: "")
+    && !can_switch(placement: route, success: false, rows: "")
+    && !can_switch(placement: route, success: true, rows: attempt)
+    && !can_switch(placement: route, success: true, rows: belt)
+    && !can_switch(placement: route, success: true, rows: refresh))
+}
+
+test fn only_pair_delivery_can_ignore_its_own_oneshot() -> Bool {
+  let delivery = "  gunbc-srv1-lab-codex-feedback-v0-pair-delivery.service loaded activating start Delivery\n"
+  let other = "gunbc-attempt-w.service loaded active running Worker\n"
+  can_switch(placement: SelectedPairBinary, success: true, rows: delivery)
+    && !can_switch(placement: FixedDashboardBinary, success: true, rows: delivery)
+    && !can_switch(placement: SelectedPairBinary, success: true, rows: concat(delivery, other))
+    && !can_switch(placement: SelectedPairBinary, success: true, rows: concat("gunbc-lab-also-", delivery))
 }
