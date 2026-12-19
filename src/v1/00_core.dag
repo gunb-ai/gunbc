@@ -239,6 +239,7 @@ type CompilerDiagnostic
   | KernelMintDeclarationAmbiguousAtImport { name: String, module_path: String, importing_module: String, row_count: Int, span: SourceSpan }
   | UnresolvedType     { name: String, span: SourceSpan }
   | UnresolvedQualifiedReference { path: String, span: SourceSpan }
+  | FullPathAnnotationDirectRead { qualified_name: String, detail: String, span: SourceSpan }
   | TypeRefMeasureBindingDisagreement { name: String, production_route: String, span: SourceSpan }
   | UnitVariantPhantomIdentityEvidenceUnavailable { name: String, span: SourceSpan }
   | TypeMismatch       { expected: String, got: String, span: SourceSpan }
@@ -468,6 +469,7 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> SourceSpan {
     KernelMintDeclarationAmbiguousAtImport { name: _, module_path: _, importing_module: _, row_count: _, span: s } => s
     UnresolvedType     { name: _, span: s }                    => s
     UnresolvedQualifiedReference { path: _, span: s } => s
+    FullPathAnnotationDirectRead { qualified_name: _, detail: _, span: s } => s
     TypeRefMeasureBindingDisagreement { name: _, production_route: _, span: s } => s
     UnitVariantPhantomIdentityEvidenceUnavailable { name: _, span: s } => s
     TypeMismatch       { expected: _, got: _, span: s }        => s
@@ -570,6 +572,7 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
     KernelMintDeclarationAmbiguousAtImport { name: n, module_path: m, importing_module: i, row_count: c, span: _ } => concat("import of '", n, "' from module '", m, "' (imported by '", i, "') cannot be judged against the kernel mint: ", to_string(value: c), " kernel_mint_declaration_rows bind that minted name, so the owning declaration is undecidable and the import is refused rather than bound to a guessed module.")
     UnresolvedType     { name: n, span: _ }                       => concat("unresolved type '", n, "'")
     UnresolvedQualifiedReference { path: p, span: _ } => concat("unresolved qualified reference '", p, "': nothing in scope binds its root and no loaded module declares the path")
+    FullPathAnnotationDirectRead { qualified_name: q, detail: d, span: _ } => concat(concat("full-path annotation reference '", q), concat("' refused by the declaration-census direct read: ", d))
     TypeRefMeasureBindingDisagreement { name: n, production_route: r, span: _ } => concat("type reference '", n, "' resolves in production through ", r, ", but the N1a measure's binding authority finds no binding for it here: its qualifier is neither an ancestor of this module nor a module this module imports. The two routes disagree; the measure refuses rather than reading a production binding as unresolved.")
     UnitVariantPhantomIdentityEvidenceUnavailable { name: n, span: _ } => concat("unit-variant marker identity evidence unavailable for '", n, "'")
     TypeMismatch       { expected: e, got: g, span: _ }           => concat("type mismatch: expected '", e, "', got '", g, "'")
@@ -741,6 +744,7 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     KernelMintDeclarationAmbiguousAtImport { name: _, module_path: _, importing_module: _, row_count: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     UnresolvedType { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     UnresolvedQualifiedReference { path: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    FullPathAnnotationDirectRead { qualified_name: _, detail: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     TypeRefMeasureBindingDisagreement { name: _, production_route: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     UnitVariantPhantomIdentityEvidenceUnavailable { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     TypeMismatch { expected: _, got: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }

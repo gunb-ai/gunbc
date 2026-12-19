@@ -16446,6 +16446,84 @@ fn census_duplicate_provider_diagnostics(module_nodes: List<Node>, source_indice
 }
 
 
+fn annotation_full_path_direct_read_diagnostics(module_nodes: List<Node>, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+  let census = fold(module_nodes, init: empty_map(), f: (acc, module_node) =>
+    let module_path = authored_name_at(source_indices: source_indices, node: module_node)
+    fold(module_items(n: module_node), init: acc, f: (a, item) =>
+      let name = authored_name_at(source_indices: source_indices, node: item)
+      if name == "" || contains(name, ".") {
+        a
+      } else {
+        map_insert(a, concat(module_path, ".", name), item)
+      }
+    )
+  )
+  module_nodes |> flat_map(module_node =>
+    let module_path = authored_name_at(source_indices: source_indices, node: module_node)
+    module_items(n: module_node) |> flat_map(item =>
+      concat(
+        annotation_node_reference_errors(census: census, module_name: module_path, item: item, source_indices: source_indices),
+        concat(
+          item.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_path, param: p, source_indices: source_indices)),
+          item.children |> flat_map(c => concat(
+            annotation_node_reference_errors(census: census, module_name: module_path, item: c, source_indices: source_indices),
+            c.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_path, param: p, source_indices: source_indices))
+          ))
+        )
+      )
+    )
+  )
+}
+
+fn annotation_node_reference_errors(census: Map<String, Node>, module_name: String, item: Node, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+  match item.type_annotation {
+    Absent => []
+    Present { value: te } => annotation_type_expr_reference_errors(census: census, module_name: module_name, expr: te, source_indices: source_indices)
+  }
+}
+
+fn annotation_type_expr_reference_errors(census: Map<String, Node>, module_name: String, expr: Node, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+  let here = annotation_reference_errors(census: census, module_name: module_name, name: authored_name_at(source_indices: source_indices, node: expr), span: expr.span)
+  let in_params = expr.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_name, param: p, source_indices: source_indices))
+  let in_children = expr.children |> flat_map(c => annotation_param_reference_errors(census: census, module_name: module_name, param: c, source_indices: source_indices))
+  concat(here, concat(in_params, in_children))
+}
+
+fn annotation_param_reference_errors(census: Map<String, Node>, module_name: String, param: Node, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+  let nested = match param.type_annotation {
+    Absent => []
+    Present { value: ann } => annotation_reference_errors(census: census, module_name: module_name, name: authored_name_at(source_indices: source_indices, node: ann), span: ann.span)
+  }
+  concat([], nested)
+}
+
+fn annotation_reference_errors(census: Map<String, Node>, module_name: String, name: String, span: SourceSpan) -> List<ErrorNode> {
+  if name == "" || !contains(name, ".") {
+    []
+  } else {
+    match v1.compiler.infer_env.read_full_path_type(census: census, qualified_name: name) {
+      v1.compiler.infer_env.FptFound { decl: _ } => []
+      v1.compiler.infer_env.FptMissing { qualified_name: qualified_name } => [make_error_node(
+        diagnostic: FullPathAnnotationDirectRead {
+          qualified_name: qualified_name,
+          detail: "no declaration is listed under this full path in the declaration census; a same-last-segment name declared elsewhere does not answer it",
+          span: span
+        },
+        module_name: module_name
+      )]
+      v1.compiler.infer_env.FptWrongKind { qualified_name: qualified_name, found_kind: found_kind } => [make_error_node(
+        diagnostic: FullPathAnnotationDirectRead {
+          qualified_name: qualified_name,
+          detail: concat("it names a ", concat(found_kind, ", not a type")),
+          span: span
+        },
+        module_name: module_name
+      )]
+    }
+  }
+}
+
+
 fn symbol_index_with_bare_fill(closure: SymbolIndex, tree: SymbolIndex) -> SymbolIndex {
   let global2 = map_merge(tree.global_bare, closure.global_bare)
   let services2 = map_merge(tree.services, closure.services)
@@ -19829,7 +19907,7 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
     graph: TypedGraph {
       modules: modules,
       item_registry: analysed_registry,
-      diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: graph.modules |> map(rm => rm.module), source_indices: source_indices), concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(realization: realization, provider_roots: provider_roots, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices)))
+      diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: graph.modules |> map(rm => rm.module), source_indices: source_indices), concat(annotation_full_path_direct_read_diagnostics(module_nodes: graph.modules |> map(rm => rm.module), source_indices: source_indices), concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(realization: realization, provider_roots: provider_roots, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices))))
     },
     provider_demands: group_provider_demands(demands: flat_map(demand_chunks, c => c))
   }

@@ -759,6 +759,66 @@ fn node_with_inferred_carried(n: Node, inferred: InferredNode?) -> Node {
   }
 }
 
+type FullPathTypeRead
+  = FptFound { decl: Node }
+  | FptMissing { qualified_name: String }
+  | FptWrongKind { qualified_name: String, found_kind: String }
+
+fn census_declaration_kind_label(n: Node) -> String {
+  match n.module_item_kind {
+    ModuleItemFunction => "function"
+    ModuleItemDataValue => "data value"
+    ModuleItemService => "service"
+    ModuleItemResource => "resource"
+    ModuleItemUnrecognized => "unrecognized module item"
+    NotAModuleItem => "non-declaration node"
+    ModuleItemTypeDeclaration =>
+      if n.connective == Disj { "variant" } else { "type" }
+  }
+}
+
+fn is_type_denoting_census_declaration(n: Node) -> Bool {
+  match n.module_item_kind {
+    ModuleItemTypeDeclaration => true
+    _ => false
+  }
+}
+
+fn read_full_path_type(census: Map<String, Node>, qualified_name: String) -> FullPathTypeRead {
+  match map_get(census, qualified_name) {
+    Present { value: decl } =>
+      if is_type_denoting_census_declaration(n: decl) {
+        FptFound { decl: decl }
+      } else {
+        FptWrongKind {
+          qualified_name: qualified_name,
+          found_kind: census_declaration_kind_label(n: decl)
+        }
+      }
+    Absent =>
+      let owner_path = qualified_all_but_last(name: qualified_name)
+      let arm_name = qualified_last_segment(name: qualified_name)
+      match map_get(census, owner_path) {
+        Present { value: owner } =>
+          if owner.connective == Disj
+            && any(own_children(n: owner), c => own_child_name(c) == arm_name) {
+            FptFound { decl: owner }
+          } else {
+            FptMissing { qualified_name: qualified_name }
+          }
+        Absent => FptMissing { qualified_name: qualified_name }
+      }
+  }
+}
+
+fn own_children(n: Node) -> List<Node> {
+  n.children
+}
+
+fn own_child_name(c: Node) -> String {
+  c.name
+}
+
 fn lookup_qualified_module_projection(env: TypeEnv, name: String) -> TypeBinding? {
   match symbol_index_lookup(index: env.symbol_index, qualified_name: name) {
     Present { value: resolved } =>
