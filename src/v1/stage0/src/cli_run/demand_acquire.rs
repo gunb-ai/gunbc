@@ -199,10 +199,12 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
     read_set_record_to(out.clone(), kind, path, consumed);
     let root = workspace_root();
     let original = root.join(path);
-    if original
-        .canonicalize()
-        .is_ok_and(|actual| actual == original)
+    if consumed.is_some()
+        && original
+            .canonicalize()
+            .is_ok_and(|actual| actual == original)
     {
+        read_set_record_followed_link(out, &super::module_index_path_key(&original));
         return;
     }
 
