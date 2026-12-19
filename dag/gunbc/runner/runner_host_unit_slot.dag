@@ -1,5 +1,6 @@
 module gunbc.runner.runner_host_unit_slot
 
+import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
 import gunbc.runner.runner_user_session_receipt { RunnerUserSessionReceiptInput }
 import gunbc.runner.runner_user_session_receipt_observed { runner_user_session_receipt_observed }
 import std.types { Bool, Int, List, NonEmptyStr, String }
@@ -127,20 +128,31 @@ fn host_unit_listener_wait(listener_unit: NonEmptyStr, user: NonEmptyStr, root: 
 }
 
 fn host_unit_slot_for(host: HostControlStanding, purpose: HostUnitSlotPurpose, workflow: NonEmptyStr, receipt: RunnerUserSessionReceiptInput) -> HostUnitSlotStanding {
-  match host {
-    HostControlled { controlled: b } =>
-      host_unit_slot_over(host: host, purpose: purpose, workflow: workflow, registration_labels: runner_evidence_gated_registration_labels(host: b.host, receipt: receipt))
-    HostControlRefused { refusal: r } => HostUnitSlotRefused { refusal: HostUnitSlotHostNotControlled { refusal: r } }
-  }
+  host_unit_slot_with_service_labels(
+    host: host, purpose: purpose, workflow: workflow,
+    service_labels: identity => runner_evidence_gated_registration_labels(host: identity, receipt: receipt),
+  )
 }
 
 fn host_unit_slot_over(host: HostControlStanding, purpose: HostUnitSlotPurpose, workflow: NonEmptyStr, registration_labels: RunnerRegistrationLabelsResolution) -> HostUnitSlotStanding {
+  host_unit_slot_with_service_labels(
+    host: host, purpose: purpose, workflow: workflow,
+    service_labels: identity => registration_labels,
+  )
+}
+
+fn host_unit_slot_with_service_labels(
+  host: HostControlStanding,
+  purpose: HostUnitSlotPurpose,
+  workflow: NonEmptyStr,
+  service_labels: fn(HostIdentity) -> RunnerRegistrationLabelsResolution,
+) -> HostUnitSlotStanding {
   match host {
     HostControlled { controlled: b } =>
       match actions_runner_binary_artifact_for_arch(binary_release: host_unit_slot_runner_release, arch: Aarch64) {
         Absent => HostUnitSlotRefused { refusal: HostUnitSlotRunnerBinaryUnpublished { binary_release: host_unit_slot_runner_release } }
         Present { value: artifact } =>
-          match purpose_spelling(host: b.host, purpose: purpose, registration_labels: registration_labels) {
+          match purpose_spelling(host: b.host, purpose: purpose, service_labels: service_labels) {
             PurposeLabelsRefused { host: h, cause: c } => HostUnitSlotRefused { refusal: HostUnitSlotRegistrationLabelsRefused { host: h, cause: c } }
             PurposeSpelled { unit: unit, labels: labels } =>
               match ephemeral_slot_command(unit: unit, desired: gunbc_runner_slot_desired(), command_argv: host_unit_slot_listener_argv(root: host_unit_slot_root(unit: unit))) {
@@ -169,11 +181,15 @@ type PurposeSpelling
   = PurposeSpelled { unit: NonEmptyStr, labels: List<String> }
   | PurposeLabelsRefused { host: HostIdentity, cause: NonEmptyStr }
 
-fn purpose_spelling(host: HostIdentity, purpose: HostUnitSlotPurpose, registration_labels: RunnerRegistrationLabelsResolution) -> PurposeSpelling {
+fn purpose_spelling(host: HostIdentity, purpose: HostUnitSlotPurpose, service_labels: fn(HostIdentity) -> RunnerRegistrationLabelsResolution) -> PurposeSpelling {
   match purpose {
     AttemptSlot { attempt: a } =>
-      PurposeSpelled { unit: ephemeral_slot_unit(host: host, attempt: a), labels: ephemeral_slot_labels(host: host, attempt: a) }
-    ServiceSlot { boot: i, index: n } => service_purpose_spelling(host: host, boot_id: i.boot_id, index: n, registration_labels: registration_labels)
+      match canonical_hostname_for_fleet_slot(fleet_slot: host) {
+        Absent => PurposeLabelsRefused { host: host, cause: "the fleet registry supplies no unambiguous qualification runner hostname" as NonEmptyStr }
+        Present { value: name } =>
+          PurposeSpelled { unit: ephemeral_slot_unit(name: name, attempt: a), labels: ephemeral_slot_labels(name: name, attempt: a) }
+      }
+    ServiceSlot { boot: i, index: n } => service_purpose_spelling(host: host, boot_id: i.boot_id, index: n, registration_labels: service_labels(host))
   }
 }
 
