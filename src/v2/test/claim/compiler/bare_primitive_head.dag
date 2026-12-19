@@ -1,0 +1,67 @@
+module v2.test.claim.compiler.bare_primitive_head
+
+import v2.compiler.resolve { ResolvedTree }
+import v2.compiler.infer { infer }
+import v2.test.claim.body_let_annotation { bla_assemble_with_peers, bla_q_artifact, bla_r_artifact, bla_source }
+import v2.test.claim.compiler.infer_fold_member_instance { fmi_infer_tree }
+import v2.compiler.source_authority { DagSourceReadWitness }
+
+import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
+import v2.std.node { Symbol, symbol_intern_lexeme }
+import std.types { Bool, List }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn bph_primitives_peer(rows: String) -> DagSourceReadWitness {
+  bla_source(src: rows, artifact: bla_q_artifact, cu: ^body_let_annotation_q_cu)
+}
+
+data bph_concat_row: String = "module std.primitives\n\ntype PrimitiveContract {\n  name: String\n}\n\ndata concat_contract: PrimitiveContract = {\n  name: \"concat\"\n}\n"
+
+data bph_concat_row_disagreeing: String = "module std.primitives\n\ntype PrimitiveContract {\n  name: String\n}\n\ndata concat_contract: PrimitiveContract = {\n  name: \"join\"\n}\n"
+
+data bph_concat_row_wrong_type: String = "module std.primitives\n\ntype Label {\n  name: String\n}\n\ndata concat_contract: Label = {\n  name: \"concat\"\n}\n"
+
+data bph_subject_no_import: String = "module p\n\nimport std.types { String }\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
+
+data bph_subject_local_concat: String = "module p\n\nimport std.types { String }\n\nfn concat(a: String) -> String {\n  a\n}\n\nfn join(a: String, b: String) -> String {\n  concat(a)\n}\n"
+
+fn bph_reason(o: Outcome<ResolvedTree>) -> Symbol {
+  match o {
+    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+    Accepted { value: tree, diagnostics: _ } =>
+      match fmi_infer_tree(tree: tree) {
+        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+        Accepted { value: _, diagnostics: _ } => ^accepted
+      }
+  }
+}
+
+fn bph_assemble(peer_rows: String, subject: String) -> Symbol {
+  bph_reason(o: bla_assemble_with_peers(p_src: subject, peers: [bph_primitives_peer(rows: peer_rows)]))
+}
+
+test fn bare_primitive_head_is_admitted_without_importing_its_module() -> Bool {
+  bph_assemble(peer_rows: bph_concat_row, subject: bph_subject_no_import) != ^resolve_reason_unbound_symbol
+}
+
+test fn bare_head_naming_no_declared_authority_stays_unbound() -> Bool {
+  bph_reason(o: bla_assemble_with_peers(
+    p_src: "module p\n\nimport std.types { String }\n\nfn join(a: String, b: String) -> String {\n  nonesuch_primitive_head(a, b)\n}\n",
+    peers: [bph_primitives_peer(rows: bph_concat_row)]
+  )) == ^resolve_reason_unbound_symbol
+}
+
+test fn contract_row_with_disagreeing_spelling_does_not_admit() -> Bool {
+  let reason = bph_assemble(peer_rows: bph_concat_row_disagreeing, subject: bph_subject_no_import)
+  reason == ^resolve_reason_primitive_row_name_disagrees || reason == ^resolve_reason_unbound_symbol
+}
+
+test fn contract_path_with_wrong_declared_type_does_not_admit() -> Bool {
+  bph_assemble(peer_rows: bph_concat_row_wrong_type, subject: bph_subject_no_import) == ^resolve_reason_unbound_symbol
+}
+
+test fn local_declaration_named_like_the_primitive_beats_the_primitive() -> Bool {
+  bph_assemble(peer_rows: bph_concat_row, subject: bph_subject_local_concat) == ^accepted
+}
