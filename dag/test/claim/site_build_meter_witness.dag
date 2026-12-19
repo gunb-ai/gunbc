@@ -79,7 +79,7 @@ fn fx_agent_active() -> List<WorkflowSegment> {
 }
 
 fn fx_view(rounds: HarnessRoundLedger, provider: ProviderExecutionState, handoff: CandidateHandoffState, segments: List<WorkflowSegment>) -> BuildMeterView {
-  build_meter_view_of(node_id: "node", attempt_key: "0cfc18886a3d3b10", segments: segments, rounds: rounds, provider: provider, handoff: handoff, stale: false)
+  build_meter_view_of(item: "node", node_id: "node", attempt_key: "0cfc18886a3d3b10", segments: segments, rounds: rounds, provider: provider, handoff: handoff, stale: false)
 }
 
 fn fx_running() -> ProviderExecutionState {
@@ -175,7 +175,7 @@ test fn a_failure_kind_is_decided_by_stage_and_state() -> Bool {
 test fn the_pose_follows_activity_and_staleness_is_its_own_fact() -> Bool {
   let rounds = RoundsObserved { rounds: [fx_round(step: 1, tool_calls: Present { value: 2 }, files_changed: Present { value: 1 })] }
   let pose = fn(provider) { build_meter_pose_key(pose: fx_view(rounds: rounds, provider: provider, handoff: HandoffAwaitingWorker, segments: fx_agent_active()).pose) }
-  let stale = build_meter_view_of(node_id: "node", attempt_key: "k", segments: fx_agent_active(), rounds: rounds, provider: fx_running(), handoff: HandoffAwaitingWorker, stale: true)
+  let stale = build_meter_view_of(item: "node", node_id: "node", attempt_key: "k", segments: fx_agent_active(), rounds: rounds, provider: fx_running(), handoff: HandoffAwaitingWorker, stale: true)
   pose(fx_running()) == "working"
     && pose(ProviderAwaitingSeat { detail: "group B is full" }) == "waiting"
     && pose(ProviderNotStarted) == "idle"
@@ -401,7 +401,7 @@ test fn typed_operations_replace_the_proxies_for_their_round() -> Bool {
     fx_round(step: 3, tool_calls: Present { value: 1 }, files_changed: Present { value: 5 }),
   ] }
   let typed = [BuildMeterRoundOperations { step: 2, operations: [BuildMeterToolCount { tool: WriteFileTool, count: 1 }, BuildMeterToolCount { tool: RunCommandTool, count: 1 }, BuildMeterToolCount { tool: ReadFileTool, count: 0 }] }]
-  let view = build_meter_view_of(node_id: "node", attempt_key: "0cfc18886a3d3b10", segments: fx_agent_active(), rounds: rounds, provider: fx_running(), handoff: HandoffAwaitingWorker, stale: false, typed: typed)
+  let view = build_meter_view_of(item: "node", node_id: "node", attempt_key: "0cfc18886a3d3b10", segments: fx_agent_active(), rounds: rounds, provider: fx_running(), handoff: HandoffAwaitingWorker, stale: false, typed: typed)
   let h = fx_html(view: view)
   mark_words(view: view) == ["write1/changed-paths", "write1/typed+run1/typed", "run1/tool-calls+write1/changed-paths"]
     && has(s: h, pattern: "<title>Round 2: write 1 (typed), run 1 (typed); tokens 1000 in, 300 out</title>")
@@ -606,4 +606,9 @@ test fn the_meter_holds_a_new_scene_for_the_dwell() -> Bool {
     && has(s: js, pattern: join(["}, ", to_string(build_meter_change_ms), ")"], ""))
     && has(s: change, pattern: "window.matchMedia('(prefers-reduced-motion: reduce)').matches")
     && has(s: change, pattern: "canvas.replaceChild(art, drawn)")
+}
+
+test fn witness_meter_destination_addresses_the_item_name_not_the_identity() -> Bool {
+  let v = build_meter_view_of(item: "named-item", node_id: "rnfx_named-item", attempt_key: "k", segments: fx_agent_active(), rounds: RoundsObserved { rounds: [] }, provider: fx_running(), handoff: HandoffAwaitingWorker, stale: false)
+  v.destination == "/issue/named-item#work"
 }
