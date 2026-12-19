@@ -95,7 +95,6 @@ fn diag_line_col_of(source: &str, file: &str, byte: i64) -> (i64, i64) {
     (lc.line, lc.col)
 }
 
-/// Every standalone occurrence of `token` in `source`, as (line, column) pairs.
 fn standalone_token_sites(source: &str, file: &str, token: &str) -> Vec<(i64, i64)> {
     let mut sites = Vec::new();
     let bytes: Vec<char> = source.chars().collect();
@@ -115,8 +114,6 @@ fn standalone_token_sites(source: &str, file: &str, token: &str) -> Vec<(i64, i6
     sites
 }
 
-/// The span of the first occurrence of `needle` at or after `from`, in CHAR offsets, as the
-/// compiler counts them. Derived from the fixture text, never hand-counted.
 fn fixture_span(source: &str, file: &str, needle: &str, from: usize) -> Rc<SourceSpan> {
     let byte = source[from..].find(needle).unwrap_or_else(|| {
         panic!("fixture source must contain {needle:?} at or after offset {from}")
@@ -452,24 +449,6 @@ fn constructor_owner_ruling_walls() {
     );
 }
 
-/// AMBIGUITY REFUSALS ARE SITED AT THE REFERENCE, NOT AT THE MODULE HEAD
-/// (node://adhoc-c4f2b004-dfc slice 1, `compiler-closure-names-homed-and-types-merged`).
-///
-/// A bare spelling resolved through a scope carrying two declarers is refused by the emitter's
-/// reference-derived pass. That pass walks authored NODES, and until this change it dropped every
-/// node on the way into a refusal: the candidate walk collapsed to names, `unique_strings`
-/// collapsed them further, and the row's carrier had no field for a site -- so the refusal was
-/// stamped with the MODULE node's span, byte zero of the file, and readers of a 336-source closure
-/// were handed `entry.dag:1:1` for a read the compiler had held in hand. The sibling advisory of
-/// the same walk (`UnlistedImportUse`, raised at resolve time from the node) was correctly located
-/// in the very same compile, which is what pins the defect to the carrier rather than to the
-/// resolver or to the renderer.
-///
-/// Two specimens, because the walk has two producers of the ambiguous leaf and each reads a
-/// different node family: a bare reference in a FUNCTION SIGNATURE, and a bare reference in a
-/// DATA ANNOTATION plus its record literal. Each asserts the class still refuses (the fix must not
-/// silence it), the exact authored token, and -- the RED this case was written against -- that the
-/// answer is not the module head.
 fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
     let peer_a =
         "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
@@ -479,20 +458,8 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
     let signature_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field }\n\ndata entry_leaf: Int = entry_probe(Leaf { field: 1 })\n";
     let data_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { 0 }\n";
 
-    // SHAPE-MATCHED TO THE REPORTED OCCURRENCE: the real refusal is a bare spelling nested inside a
-    // generic application in a PARAMETER annotation -- dag/gunbc/auth/oidc_id_token_verification.dag
-    // `fn der_tlv(tag: Int, content: List<UInt8>) -> DerOctets`, where UInt8 is declared in both
-    // dag/std/integer.dag and src/v2/std/integer.dag. A bare read in that position is sited by two
-    // producers with different granularity, so this shape is pinned separately from the two above:
-    // the refusal must land on the token, not on the enclosing declaration's first column.
     let generic_parameter_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(xs: List<Leaf>) -> Int { 0 }\n\ndata entry_count: Int = entry_probe([])\n";
 
-    // The expected sites are DERIVED from the fixture text, never hand-counted: every standalone
-    // spelling of `Leaf` in the entry module is a token the walk could legitimately have been
-    // holding, and the refusal must land on one of them, on that token's exact bytes. Which one
-    // is the first witness the walk met, in the walk's own order -- the case does not pin a
-    // walk-internal ordering it does not own, and it does not accept anything that is not the
-    // token itself.
     for (label, entry) in [
         (
             "bare_read_in_a_signature_alongside_a_record_literal_call_argument",
@@ -556,25 +523,6 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
     }
 }
 
-/// THE REFUSAL IS LOST AT A CONSUMING POSITION - PINNED, NOT ENDORSED
-/// (node://adhoc-c4f2b004-dfc slice 1; pinned to
-/// `gunbc.recurring_failure_mode::a_bare_type_name_binds_the_wrong_declaration`).
-///
-/// Two specimens, byte-identical to the fixtures whose readings are recorded in
-/// `deep-hawk-342-evidence/logs/fx_MAINb_E2.log` and `fx_MAINb_E4.log`: the ambiguous spelling is
-/// authored in a position whose value is ALSO consumed - as the argument of direct calls in a function
-/// body, or as a `data` annotation whose value is later passed to both peers. On main's own binary and
-/// on this head's binary those modules raise NO ambiguous-reference row at all, and the compile refuses
-/// terminally instead with a self-equal inhabitance comparison, `declared 'Product(Leaf)', produced
-/// 'Product(Leaf)'`, whose two renderings are the same text for two distinct declarations (that second
-/// fact is its own row,
-/// `gunbc.recurring_failure_mode::two_distinct_declarations_render_under_one_display_name`).
-///
-/// THIS IS AN EXPECTED-RED PIN, AND IT IS NOT AN ENDORSEMENT. It asserts today's behaviour so the
-/// silence stays visible: when the binding row's trigger lands, ambiguity rows return, these assertions
-/// stop holding, and THE AUTHOR OF THAT FIX UPDATES THIS ARM AND THE ROW IN THE SAME CHANGE. The arm is
-/// never deleted to make a suite green. The self-equal rendering keeps its own trigger and stays open
-/// after the binding fix, so this arm pins both facts and names which one survives.
 fn ambiguous_name_at_a_consuming_position_loses_the_refusal_pinned_by_the_binding_row() {
     let peer_a =
         "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
@@ -645,19 +593,6 @@ fn ambiguous_name_at_a_consuming_position_loses_the_refusal_pinned_by_the_bindin
     }
 }
 
-/// A BARE READ IN A SIGNATURE REFUSES AT ITS OWN TOKEN EVEN WHEN A LOCAL BINDER SHARES THE NAME
-/// (node://adhoc-c4f2b004-dfc slice 1, approved re-scope, authored from the probe reading recorded in
-/// `deep-hawk-342-evidence/logs/probe_PC.log` rather than asserted blind).
-///
-/// The specimen authors the ambiguous spelling three times: as a parameter annotation in a signature,
-/// as a LOCAL BINDER (`let Leaf: Int = 41`) inside another function, and as a record-literal
-/// construction in a call argument. A same-name local binder is precisely the shape that could steal
-/// the reference-derived walk's binding for the bare read, so this is the position-sensitive case: a
-/// binder that shadows a globally ambiguous name must not swallow the refusal. It does not - the
-/// refusals the compiler reports are sited on authored `Leaf` tokens of the entry module, on the
-/// token's exact bytes, never at the module head. The record-literal occurrence in a consuming
-/// position is the class the arm above pins as a known defect; the assertions here concern only the
-/// refusals that ARE reported, so this arm neither pre-judges nor duplicates that class.
 fn ambiguous_bare_name_beside_a_same_name_local_binder_is_refused_at_its_own_token() {
     let peer_a =
         "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
@@ -672,11 +607,6 @@ fn ambiguous_bare_name_beside_a_same_name_local_binder_is_refused_at_its_own_tok
     );
 }
 
-/// The shared assertions of the position-sensitive arms: the class still refuses, no refusal is
-/// stamped with the module head, every sited span is exactly the bare spelling, and every site is an
-/// authored occurrence of that spelling in the entry module. The COUNT of rows the walk emits for one
-/// module is walk-internal and is deliberately not pinned here - multiplicity is the per-token arm's
-/// to hold, and an exactly-one count would let a walk-internal regrouping break a siting case.
 fn position_siting_assertions(label: &str, peer_a: &str, peer_b: &str, entry: &str) {
     let sites = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
     assert!(
@@ -725,16 +655,6 @@ fn position_siting_assertions(label: &str, peer_a: &str, peer_b: &str, entry: &s
     }
 }
 
-/// EVERY REFUSAL IS SITED AT ITS OWN AUTHORED TOKEN, AND NEVER AT THE MODULE HEAD
-/// (node://adhoc-c4f2b004-dfc slice 1, `compiler-closure-names-homed-and-types-merged`).
-///
-/// The case above refuses ONE ambiguous spelling. This one authors the same ambiguous spelling at
-/// two separate occurrences, so the siting rule is shown to be a rule about tokens and not a
-/// one-per-module coincidence: every refusal the compiler reports must land on a standalone
-/// authored `Leaf` token of the entry module, on that token's exact bytes, and no refusal may be
-/// stamped with the module head. How many rows the walk emits for repeated spellings inside one
-/// module is walk-internal and deliberately NOT pinned here -- the count is reported by the probe
-/// and pinned separately once the walk's own granularity is known.
 fn ambiguous_reference_refusals_are_sited_per_token() {
     let peer_a =
         "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
@@ -792,13 +712,6 @@ fn ambiguous_reference_refusals_are_sited_per_token() {
     }
 }
 
-/// A LOCAL BINDER NAMED LIKE AN AMBIGUOUS GLOBAL IS NOT AN AMBIGUITY
-/// (node://adhoc-c4f2b004-dfc slice 1, `compiler-closure-names-homed-and-types-merged`).
-///
-/// Bare names are lexical: a parameter or a `let` that spells the same name two modules also
-/// exports must still bind to the local scope, and must not be refused because two modules export
-/// that spelling. This is the negative control that keeps the refusal a refusal of an unresolved
-/// BARE READ, and stops it from reaching into scope-bound occurrences.
 fn ambiguous_global_name_shadowed_by_local_binder_compiles_clean() {
     let peer_a =
         "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
@@ -841,18 +754,6 @@ fn ambiguous_global_name_shadowed_by_local_binder_compiles_clean() {
     }
 }
 
-/// AN UNSITED AMBIGUOUS LEAF IS A WALK DEFECT, NOT AN AMBIGUITY IN THE PROGRAM
-/// (node://adhoc-c4f2b004-dfc slice 1, `compiler-closure-names-homed-and-types-merged`).
-///
-/// The site a refusal is sited at is carried BY THE ROW the walk produces
-/// (`ReferenceDerivedCandidateRow::occurrence`), so the row is where the invariant lives: a
-/// `CandidateLeafAmbiguous` row with no occurrence cannot have come from an authored reference,
-/// only from a walk that dropped the node it was holding. Such a row must be refused as an
-/// internal compiler error -- the author did not write an ambiguity, the compiler lost a witness --
-/// and must not be laundered into an `AmbiguousReference` at whatever span happens to be at hand.
-/// Both halves are asserted from ONE row shape and ONE disposition, so the branch is shown to be
-/// driven by the occurrence and by nothing else. The authored-token side end to end is covered by
-/// `ambiguous_reference_refusal_is_sited_at_the_occurrence`.
 fn unsited_ambiguous_leaf_is_refused_as_a_walk_defect() {
     let module_span = Rc::new(SourceSpan {
         file: "fixture/consumer.dag".to_string(),
@@ -926,26 +827,6 @@ fn unsited_ambiguous_leaf_is_refused_as_a_walk_defect() {
     );
 }
 
-/// WHEN TWO PRODUCERS SITE THE SAME REFERENCE, THE NARROWEST SPAN THAT SPELLS IT WINS
-/// (node://adhoc-c4f2b004-dfc slice 1, `compiler-closure-names-homed-and-types-merged`).
-///
-/// More than one walk can site the same bare spelling in one module: `group_unlisted_type_names`
-/// folds the resolver's `UnlistedImportUse` witnesses, `collect_value_ref_occurrences` walks the
-/// expression tree, `signature_leaves_bound_to_another_declaration_occurrences` walks signature
-/// type nodes. Their spans are not equally precise, and they are not all spans OF THE THING NAMED:
-/// a producer that has a declaration in hand but not the token offers the declaration's own span,
-/// whose first two bytes are the `fn` keyword. So the rule is stated in the index itself, in two
-/// clauses, and no caller has to know the walks' order: a witness counts only if the source text
-/// under its span is exactly the name (`v1.std.core.source_text_at`), and among those the narrowest
-/// span in the same file is the site, a tie keeping the first. Length alone is not precision -- the
-/// keyword span is shorter than the token it was mistaken for, which is how a 2-byte `fn` came to be
-/// reported as the site of a 4-byte `UInt8` before this clause existed.
-///
-/// Both orders are run: order must not be observable. The case also pins that the rule is siting
-/// only -- the key set is exactly the names the producers offered, so a span can be rejected without
-/// a candidate being dropped -- and that a name with no spelling witness is left UNSITED rather than
-/// given a plausible-looking site, which is the precondition `unsited_ambiguous_leaf_is_refused_as_a_walk_defect`
-/// turns into an internal compiler error.
 fn siting_prefers_the_narrowest_span_independent_of_producer_order() {
     let file = "fixture/consumer.dag";
     let source = "module fixture.consumer\n\nfn use_bits(width: UInt8, m: MachineWidth) -> Int { width.bits + m.bits }\n";
