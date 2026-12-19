@@ -1,0 +1,14 @@
+module test.claim.cli_dispatch_surface_fixed_point
+
+import std.live_tree { LiveTreeDisposition }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.generated_artifact { GunbcCliDispatchGeneratedRsArtifact, artifact_path }
+import gunbc.cli_dispatch_surface_emit_production { gunbc_cli_dispatch_generated_rs_expected_content }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+test fn committed_dispatch_carrier_equals_renderer_raw_output() -> Bool {
+  let expected = gunbc_cli_dispatch_generated_rs_expected_content()
+  let read = Filesystem.Read(path: artifact_path(a: GunbcCliDispatchGeneratedRsArtifact))
+  read.success && expected != "" && read.content == expected
+}

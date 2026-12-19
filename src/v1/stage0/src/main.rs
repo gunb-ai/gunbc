@@ -520,7 +520,8 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
     // subject compiler identity for the submitted tree and the observed toolchain, computed by the ONE
     // shared derivation `cli_run::compiler_identity_for_subject`. derive-never-pass-in: it reads the tree
     // and the toolchain and mints the identity; there is no input through which a caller supplies it.
-    // The trait method is added to the generated dispatch mirror by the heal route.
+    // The trait method is declared on the generated dispatch carrier, which `heal_repair` regenerates
+    // from the checkout's `gunbc.cli_dispatch_surface` rows via the checkout-interpreted tooling renderer.
     fn compiler_identity_verb(&self, subject_root: String, toolchain: String) -> ! {
         match v1_compiler::cli_run::compiler_identity_for_subject(
             std::path::Path::new(&subject_root),

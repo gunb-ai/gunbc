@@ -103,17 +103,6 @@ pub mod extdeps_version_semver;
     suspicious_double_ref_op,
     clippy::all
 )]
-pub mod gunbc_cli_dispatch_generated;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
 pub mod gunbc_cli_dispatch_surface;
 #[allow(
     unused_imports,
@@ -859,6 +848,8 @@ pub mod recorded_fixture;
 pub mod release_locus_seed_constants_generated;
 pub mod std_logic;
 pub mod v1_interpreter;
+#[rustfmt::skip]
+pub mod gunbc_cli_dispatch_generated;
 
 pub struct NonEmptyVec<T>(Vec<T>);
 
