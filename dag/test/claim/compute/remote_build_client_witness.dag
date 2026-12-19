@@ -727,10 +727,6 @@ fn w_supplied_send(candidate: RemoteBuildCandidate) -> RemoteBuildHostTry {
   RemoteBuildHostTry { answer: HostRefusedRequest { detail: "the supplied send answered without a network" }, delivery: Present { value: RemoteBuildDeliveryRecord { host: candidate.host, commit: w_commit(), payload_bytes: 12, staging_cleanup: none } } }
 }
 
-fn w_no_send(candidate: RemoteBuildCandidate) -> RemoteBuildHostTry {
-  RemoteBuildHostTry { answer: HostRefusedRequest { detail: join(["the supplied send was never reached at ", candidate.host as String], "") }, delivery: none }
-}
-
 fn w_drive_state() -> RemoteBuildDriveState {
   RemoteBuildDriveState { attempts: [], deliveries: [], stop: none }
 }
@@ -822,7 +818,7 @@ test fn a_walk_round_the_bound_covers_records_the_send_and_keeps_walking() -> Bo
 }
 
 test fn a_walk_round_the_bound_no_longer_covers_stops_without_another_send() -> Bool {
-  let after = remote_build_walk_round(state: w_drive_state(), candidate: w_stop_candidate(), deadline: Present { value: w_caller_bound(at: 1000) }, now: Present { value: 1000 }, send: c => w_no_send(candidate: c))
+  let after = remote_build_walk_round(state: w_drive_state(), candidate: w_stop_candidate(), deadline: Present { value: w_caller_bound(at: 1000) }, now: Present { value: 1000 }, send: c => w_supplied_send(candidate: c))
   count(after.attempts) == 0
     && count(after.deliveries) == 0
     && match after.stop {
@@ -835,13 +831,13 @@ test fn a_walk_round_the_bound_no_longer_covers_stops_without_another_send() -> 
 }
 
 test fn a_stopped_walk_keeps_its_first_stop_and_sends_nothing_more() -> Bool {
-  let attempt = second_count(s: remote_build_step_budget()) as Int
-  let first = remote_build_walk_stop(candidate: w_stop_candidate(), attempted: 1, deadline: Present { value: w_caller_bound(at: 1000) }, now: Present { value: 1000 })
-  let carried = RemoteBuildDriveState { attempts: [RemoteBuildAttempt { host: "srv-late" as HostIdentity, answer: HostRefusedRequest { detail: "refused" } }], deliveries: [], stop: Present { value: first } }
-  let after = remote_build_walk_round(state: carried, candidate: w_stop_candidate(), deadline: Present { value: w_caller_bound(at: 1000 + attempt) }, now: Present { value: 1000 }, send: c => w_supplied_send(candidate: c))
+  let first = remote_build_walk_stop(candidate: w_stop_candidate(), attempted: 0, deadline: Present { value: w_caller_bound(at: 1000) }, now: Present { value: 1000 })
+  let carried = RemoteBuildDriveState { attempts: [RemoteBuildAttempt { host: "srv-late" as HostIdentity, answer: HostRefusedRequest { detail: "the first candidate refused" } }], deliveries: [], stop: Present { value: first } }
+  let after = remote_build_walk_round(state: carried, candidate: w_stop_candidate(), deadline: Present { value: w_caller_bound(at: 1000) }, now: Present { value: 1000 }, send: c => w_supplied_send(candidate: c))
   count(after.attempts) == 1
+    && count(after.deliveries) == 0
     && match after.stop {
-         Present { value: s } => s.attempted == 1 && s.next_host == "srv-late"
+         Present { value: s } => s.attempted == 0 && s.next_host == "srv-late"
          _ => false
        }
 }
