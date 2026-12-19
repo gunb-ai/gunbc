@@ -20021,17 +20021,6 @@ mod construction_authority_graph_tests {
 
 #[cfg(test)]
 mod workspace_entry_boundary_tests {
-    /// Restores the process cwd when dropped, so the control cannot leave the harness standing in a
-    /// scratch directory if an assertion below panics. A control that leaked the cwd would become
-    /// the order-dependent global state it exists to retire.
-    struct RestoreCwd(std::path::PathBuf);
-
-    impl Drop for RestoreCwd {
-        fn drop(&mut self) {
-            let _ = std::env::set_current_dir(&self.0);
-        }
-    }
-
     /// THE POSITIVE CONTROL FOR THE ONE ANCHORING RULE: `gunbc run` and `gunbc test` resolve a
     /// workspace-root-relative entry through `WorkspaceRootRelativeEntry::anchored`, which takes the
     /// workspace root AS A PARAMETER and reads no cwd -- so independence from where the process
@@ -20039,42 +20028,53 @@ mod workspace_entry_boundary_tests {
     /// `run_claims` used to join the same path a second time itself, and the entry boundary resolved
     /// path-shaped entries on its own; both copies are deleted, so exactly one place turns an entry
     /// into something the one load route can consume.
+    ///
+    /// THE CONTROL MOVES NOTHING. It exercises the rule against a root that is not the process cwd
+    /// rather than by moving the process, so it holds no process-global state that a test running
+    /// beside it could read: no `set_current_dir`, and therefore no restore that a concurrent reader
+    /// could observe half-applied.
     #[test]
     fn workspace_entry_boundary_cwd_independence_positive_control() {
-        // THE ROOT IS BOUND BEFORE THE PROCESS MOVES. The control hands `anchored` the same root
-        // production discovery hands it (`process_workspace_root`), and resolves it first so nothing
-        // in this test can initialise the checkout-root authority from the scratch directory.
-        let root = super::process_workspace_root();
-        let previous =
-            std::env::current_dir().expect("control reads the process cwd it must not depend on");
-        let scratch = std::env::temp_dir().join(format!(
-            "gunbc-workspace-entry-boundary-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&scratch).expect("control prepares its scratch cwd");
-        std::env::set_current_dir(&scratch).expect("control moves off the workspace root");
-        let _restore = RestoreCwd(previous);
-        // THE RULE, EXERCISED AWAY FROM THE CHECKOUT. Should the anchoring rule ever go back to
-        // reading the process cwd, this assertion fails with the process standing in a directory
-        // that is neither the workspace root nor the entry's parent -- the red this control carries.
-        // THE CONTROL IS NOT VACUOUS: the process has really left the workspace root, so a rule that
-        // anchored on the cwd would have to answer differently from here.
-        assert_ne!(
-            std::env::current_dir()
-                .expect("control reads the process cwd it must not depend on")
-                .as_path(),
-            root.as_path(),
-            "the control never left the workspace root, so it could not tell an anchoring rule that \
-             reads the process cwd from one that does not"
-        );
         let entry = super::FLOOR_DISCOVERY_PRODUCER_ENTRY;
-        let anchored = entry.anchored(&root);
+        let handed = std::env::temp_dir();
+        let stood = std::env::current_dir()
+            .expect("the control reads the process cwd only to prove it is not the handed root");
+        // NON-VACUOUS BY CONSTRUCTION: the root handed to the rule is a different directory from the
+        // one the process stands in, so a rule that read the cwd would have to answer differently,
+        // and the two assertions below would disagree. If a harness ever runs this test with the
+        // process already standing in the handed root, the control says so instead of passing quietly.
+        assert_ne!(
+            stood.as_path(),
+            handed.as_path(),
+            "the process already stands in the root this control hands the rule, so the control could \
+             not tell an anchoring rule that reads the process cwd from one that does not"
+        );
+        // THE RULE USES WHAT IT WAS HANDED. Production discovery hands `anchored` the root from
+        // `process_workspace_root`, resolved here before any assertion so nothing in this test can
+        // initialise the checkout-root authority from anywhere else.
+        let root = super::process_workspace_root();
         assert_eq!(
-            anchored,
+            entry.anchored(&handed),
+            handed.join(entry.0).to_string_lossy().to_string(),
+            "the one anchoring rule did not join the root it was handed ({}) to the entry's own \
+             spelling ({}), so the entry is anchored on something other than its parameter",
+            handed.display(),
+            entry.0
+        );
+        // AND THE RED: a rule that read the process cwd would answer THIS instead, and the control
+        // fails with both spellings printed.
+        assert_ne!(
+            entry.anchored(&handed),
+            stood.join(entry.0).to_string_lossy().to_string(),
+            "the one anchoring rule answered as if it had read the process cwd ({}), which is the \
+             behaviour this control exists to retire",
+            stood.display()
+        );
+        assert_eq!(
+            entry.anchored(&root),
             root.join(entry.0).to_string_lossy().to_string(),
-            "the one anchoring rule resolved the production entry against the process cwd (now {}) \
-             instead of joining the workspace root it was handed ({}) to the entry's own spelling ({})",
-            scratch.display(),
+            "the one anchoring rule did not join the workspace root production discovery hands it ({}) \
+             to the entry's own spelling ({})",
             root.display(),
             entry.0
         );
@@ -20095,7 +20095,6 @@ mod workspace_entry_boundary_tests {
             "the entry boundary rewrote a caller's path-shaped spelling, so the one route would be \
              handed an anchored path it was never given"
         );
-        std::fs::remove_dir_all(&scratch).ok();
     }
 }
 

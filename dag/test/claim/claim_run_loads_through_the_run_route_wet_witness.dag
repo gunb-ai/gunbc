@@ -123,8 +123,16 @@ fn one_store_path_reported(stderr: String) -> Bool {
 }
 
 fn names_the_store_leaf(path: String) -> Bool {
-  string_contains(s: path, pattern: concat("/", store_leaf)) &&
-    !string_contains(s: path, pattern: concat(store_leaf, "/"))
+  let parts = string_split_on(s: path, delimiter: "/")
+  length(xs: parts) > 2 &&
+    match list_head(xs: parts) {
+      Present { value: head } => head == ""
+      Absent => false
+    } &&
+    match list_at_optional(xs: parts, index: length(xs: parts) - 1) {
+      Present { value: last } => last == store_leaf
+      Absent => false
+    }
 }
 
 test fn both_verbs_report_the_route_receipt_for_the_selected_entry() -> Bool {
@@ -268,4 +276,49 @@ test fn both_verbs_derive_the_same_store_beside_the_same_binary() -> Bool {
     settled_a_closure(row: test_selected) &&
     same_loaded_closure(left: sole_row(rows: run_rows), right: test_selected) &&
     string_contains(s: test_verb.stderr, pattern: route_phase_marker)
+}
+
+test fn run_verb_reports_its_store_beside_the_binary() -> Bool {
+  let toplevel = git.Inspect.Toplevel()
+  let run_verb = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "run",
+      "--entry", subject_entry,
+      "--function", subject_run_function,
+      "--source-root", "dag",
+      "--source-root", "src/v2"
+    ],
+    stderr_capture: Complete
+  )
+  run_verb.exit_code == 0 &&
+    one_store_path_reported(stderr: run_verb.stderr) &&
+    names_the_store_leaf(path: reported_store_path(stderr: run_verb.stderr)) &&
+    !string_contains(s: run_verb.stderr, pattern: store_reuse_marker) &&
+    !string_contains(s: run_verb.stderr, pattern: store_commit_refusal_marker) &&
+    !string_contains(s: run_verb.stderr, pattern: store_occupied_marker)
+}
+
+test fn test_verb_reports_its_store_beside_the_binary() -> Bool {
+  let toplevel = git.Inspect.Toplevel()
+  let test_verb = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--wet",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      subject_claim_label
+    ],
+    stderr_capture: Complete
+  )
+  test_verb.exit_code == 0 &&
+    one_store_path_reported(stderr: test_verb.stderr) &&
+    names_the_store_leaf(path: reported_store_path(stderr: test_verb.stderr)) &&
+    !string_contains(s: test_verb.stderr, pattern: store_reuse_marker) &&
+    !string_contains(s: test_verb.stderr, pattern: store_commit_refusal_marker) &&
+    !string_contains(s: test_verb.stderr, pattern: store_occupied_marker)
 }
