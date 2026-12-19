@@ -93,12 +93,6 @@ use crate::v1_std_core::{
 };
 use serde::Serialize;
 
-pub(crate) fn compile_clean_resolve_has_hard_errors(
-    result: &v1_compiler_compile::ResolvedPipelineResult,
-) -> bool {
-    compile_clean_pipeline_has_hard_errors(result.diagnostics.as_ref())
-}
-
 /// Read the policy row from its entire entry closure, including reference-only providers.
 pub fn compile_clean_unlisted_import_use_blocks_from_policy() -> Result<bool, String> {
     compile_clean_policy_blocks_at(
@@ -159,10 +153,6 @@ pub(crate) fn compile_clean_unlisted_import_use_blocks_cached() -> Result<bool, 
     })
 }
 
-pub(crate) fn compile_clean_policy_read_refuses_gate() -> bool {
-    compile_clean_unlisted_import_use_blocks_cached().is_err()
-}
-
 /// Single authority (gunbc.design_argument::single_authority, gunbc.design_argument::self_hosting): whether a diagnostic blocks compile-clean.
 /// `UnlistedImportUse` is governed by `gunbc.compile_clean_diagnostic_policy` (issue 11);
 /// all other classes delegate to `00_core.dag` `is_interpreter_blocking_diagnostic`.
@@ -177,70 +167,6 @@ pub fn compile_clean_diagnostic_is_hard(d: &Rc<ErrorNode>) -> bool {
         }
         _ => crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()),
     }
-}
-
-pub fn compile_clean_pipeline_has_hard_errors(diagnostics: &im::Vector<Rc<ErrorNode>>) -> bool {
-    if compile_clean_policy_read_refuses_gate() {
-        return true;
-    }
-    diagnostics.iter().any(compile_clean_diagnostic_is_hard)
-}
-
-/// `gunbc.ci.ci_layer_roots.compile_clean_source_roots` — witness pool + `src/v1` for cross-tree
-/// import resolution in compile-clean scope disposition (not the gate receipt pool).
-pub(crate) fn compile_clean_source_roots() -> Vec<String> {
-    let mut roots = witness_layer_roots();
-    if !roots.iter().any(|r| r == "src/v1") {
-        roots.push("src/v1".to_string());
-    }
-    roots
-}
-
-// ---------------------------------------------------------------------------
-// Class B import-closure gate affected-set skip (#7835).
-//
-// `run_class_b_import_closure_gate` costs ~2.3 min wall per cold run; skip when the
-// merge-base diff is provably disjoint from the gate's input closure (declared-import
-// pool ∪ witness layer ∪ perturbation fixtures ∪ gate transport modules). Same shape as
-// regen_floor_skip_label_for_ci: skip only on a
-// non-empty diff proven disjoint; run on empty diff, departed non-docs paths, and any
-// observation/closure failure (fail-closed — regen shape: still RUN the gate, but the two
-// failure arms carry grep-countable labels distinct from structural run_class_b_gate).
-// Gated to pull_request events — push-to-main runs the full gate as the cold control.
-// ---------------------------------------------------------------------------
-
-fn unlisted_import_rows_from_resolved(
-    result: &v1_compiler_compile::ResolvedPipelineResult,
-) -> Result<Vec<UnlistedImportCensusRow>, String> {
-    use crate::v1_std_core::CompilerDiagnostic;
-    let graph = result
-        .graph
-        .clone()
-        .ok_or_else(|| "compile-clean census: compilation produced no graph".to_string())?;
-    let mut rows = Vec::new();
-    for d in result.diagnostics.iter() {
-        let CompilerDiagnostic::UnlistedImportUse { name, .. } = d.diagnostic.as_ref() else {
-            continue;
-        };
-        let (binding_source, definer_module) =
-            classify_unlisted_import_binding_source(&graph, &d.module_name, name);
-        rows.push(UnlistedImportCensusRow {
-            file: diagnostic_decl_file_for_census(d),
-            position: diagnostic_to_span(d.diagnostic.clone()).start,
-            referenced_name: name.clone(),
-            referencing_module: d.module_name.clone(),
-            definer_module,
-            binding_source,
-        });
-    }
-    rows.sort_by(|a, b| {
-        a.file
-            .cmp(&b.file)
-            .then_with(|| a.position.cmp(&b.position))
-            .then_with(|| a.referenced_name.cmp(&b.referenced_name))
-            .then_with(|| a.referencing_module.cmp(&b.referencing_module))
-    });
-    Ok(rows)
 }
 
 /// `(class, name)` key for histogram aggregation over hard diagnostics.
