@@ -28,8 +28,28 @@ fn cited_population() -> List<std.decl_ref.DeclarationRef> {
     |> map(o => ref_or_unnamed(ref: o))
 }
 
+fn cited_module_names() -> List<String> {
+  std.algebra.fold_list(
+    xs: cited_population() |> map(ref => ref.module_path as String),
+    empty: [],
+    cons: fn(acc, name) {
+      if acc |> any(seen => seen == name) {
+        acc
+      } else {
+        std.algebra.list_append(left: acc, right: [name])
+      }
+    })
+}
+
 fn seed_pool() -> List<v2.lens.module_graph.ModuleDeclarationFact> {
-  v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["src/v1"])
+  std.algebra.fold_list(
+    xs: cited_module_names(),
+    empty: [],
+    cons: fn(acc, name) {
+      std.algebra.list_append(
+        left: acc,
+        right: v2.lens.module_graph.module_declaration_facts_via_read(module_name: name))
+    })
 }
 
 fn module_declared_live(facts: List<v2.lens.module_graph.ModuleDeclarationFact>, module_path: String) -> Bool {

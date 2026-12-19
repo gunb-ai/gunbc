@@ -1798,77 +1798,58 @@ fn is_match_option_descent(val: Node, param_name: String, vars: Map<String, Bool
   }
 }
 
+fn is_children_list_access(val: Node, param_name: String, vars: Map<String, Bool>, si: Map<String, NewlineIndex>) -> Bool {
+  match val.expr_data {
+    ExprFieldAccess =>
+      let base = field_access_base(texpr: val)
+      let field = field_access_field_at(texpr: val, source_indices: si)
+      is_children_list_field(field_name: field)
+      && match base.expr_data {
+        ExprVar { binding_kind: _ } =>
+          let bname = expr_var_name_at(texpr: base, source_indices: si)
+          bname == param_name || set_has(m: vars, key: bname)
+        _ => false
+      }
+    _ => false
+  }
+}
+
+fn is_basic_let_descent(val: Node, param_name: String, vars: Map<String, Bool>, check_child: Bool, check_list: Bool, si: Map<String, NewlineIndex>) -> Bool {
+  is_descent_arg(expr: val, param_name: param_name, descent_vars: vars, check_child: check_child, check_list: check_list, si: si)
+  || is_if_option_descent(val: val, param_name: param_name, vars: vars, check_child: check_child, check_list: check_list, si: si)
+  || is_children_list_access(val: val, param_name: param_name, vars: vars, si: si)
+}
+
+fn is_let_descent(val: Node, param_name: String, vars: Map<String, Bool>, check_child: Bool, check_list: Bool, si: Map<String, NewlineIndex>) -> Bool {
+  let wrapped = if is_tree_size_preserving_wrapper(expr: val, si: si) {
+    is_descent_arg(expr: wrapper_inner_arg(expr: val), param_name: param_name, descent_vars: vars, check_child: check_child, check_list: check_list, si: si)
+  } else { false }
+  let extracted = if is_sub_value_extractor(expr: val, si: si) {
+    let inner = extractor_inner_arg(expr: val)
+    is_descent_arg(expr: inner, param_name: param_name, descent_vars: vars, check_child: check_child, check_list: check_list, si: si)
+    || match inner.expr_data {
+      ExprVar { binding_kind: _ } => expr_var_name_at(texpr: inner, source_indices: si) == param_name
+      _ => false
+    }
+  } else { false }
+  let passthrough = if is_list_passthrough_call(expr: val, si: si) {
+    match list_passthrough_inner_arg(expr: val, si: si) {
+      Present { value: inner } =>
+        is_descent_arg(expr: inner, param_name: param_name, descent_vars: vars, check_child: check_child, check_list: check_list, si: si)
+      Absent => false
+    }
+  } else { false }
+  is_basic_let_descent(val: val, param_name: param_name, vars: vars, check_child: check_child, check_list: check_list, si: si)
+  || is_match_option_descent(val: val, param_name: param_name, vars: vars, check_child: check_child, check_list: check_list, si: si)
+  || wrapped || extracted || passthrough
+  || (check_list && is_tokens_consuming_call(expr: val, param_name: param_name, vars: vars, si: si))
+}
+
 fn collect_descent_vars(body: Node, param_name: String, vars: Map<String, Bool>, check_child: Bool, check_list: Bool, si: Map<String, NewlineIndex>) -> Map<String, Bool> {
   match body.expr_data {
     ExprLet =>
       let val = let_value(texpr: body)
-      let is_direct_descent = (check_child && is_child_descent_expr(expr: val, param_name: param_name, vars: vars, si: si))
-        || (check_list && is_list_shrink_expr(expr: val, param_name: param_name, si: si))
-      let is_descent_var = match val.expr_data {
-        ExprVar { binding_kind: _ } => set_has(m: vars, key: expr_var_name_at(texpr: val, source_indices: si))
-        _ => false
-      }
-
-      let is_option_descent = is_if_option_descent(val: val, param_name: param_name, vars: vars, check_child: check_child, check_list: check_list, si: si)
-
-      let is_match_descent = is_match_option_descent(val: val, param_name: param_name, vars: vars, check_child: check_child, check_list: check_list, si: si)
-
-      let is_wrapped_descent = if is_tree_size_preserving_wrapper(expr: val, si: si) {
-        let inner = wrapper_inner_arg(expr: val)
-        let inner_is_descent = (check_child && is_child_descent_expr(expr: inner, param_name: param_name, vars: vars, si: si))
-          || (check_list && is_list_shrink_expr(expr: inner, param_name: param_name, si: si))
-        let inner_is_var = match inner.expr_data {
-          ExprVar { binding_kind: _ } => set_has(m: vars, key: expr_var_name_at(texpr: inner, source_indices: si))
-          _ => false
-        }
-        inner_is_descent || inner_is_var
-      } else { false }
-
-      let is_extraction_descent = if is_sub_value_extractor(expr: val, si: si) {
-        let inner = extractor_inner_arg(expr: val)
-        let inner_is_descent = (check_child && is_child_descent_expr(expr: inner, param_name: param_name, vars: vars, si: si))
-          || (check_list && is_list_shrink_expr(expr: inner, param_name: param_name, si: si))
-        let inner_is_var = match inner.expr_data {
-          ExprVar { binding_kind: _ } => set_has(m: vars, key: expr_var_name_at(texpr: inner, source_indices: si))
-          _ => false
-        }
-        let inner_is_param = match inner.expr_data {
-          ExprVar { binding_kind: _ } => expr_var_name_at(texpr: inner, source_indices: si) == param_name
-          _ => false
-        }
-        inner_is_descent || inner_is_var || inner_is_param
-      } else { false }
-
-      let is_children_list = match val.expr_data {
-        ExprFieldAccess =>
-          let base = field_access_base(texpr: val)
-          let field = field_access_field_at(texpr: val, source_indices: si)
-          is_children_list_field(field_name: field)
-          && match base.expr_data {
-            ExprVar { binding_kind: _ } =>
-              let bname = expr_var_name_at(texpr: base, source_indices: si)
-              bname == param_name || set_has(m: vars, key: bname)
-            _ => false
-          }
-        _ => false
-      }
-
-      let is_passthrough_descent = if is_list_passthrough_call(expr: val, si: si) {
-        match list_passthrough_inner_arg(expr: val, si: si) {
-          Present { value: inner } =>
-            (check_child && is_child_descent_expr(expr: inner, param_name: param_name, vars: vars, si: si))
-            || (check_list && is_list_shrink_expr(expr: inner, param_name: param_name, si: si))
-            || match inner.expr_data {
-              ExprVar { binding_kind: _ } => set_has(m: vars, key: expr_var_name_at(texpr: inner, source_indices: si))
-              _ => false
-            }
-          Absent => false
-        }
-      } else { false }
-
-      let is_consuming_helper = check_list && is_tokens_consuming_call(expr: val, param_name: param_name, vars: vars, si: si)
-      let val_is_descent = is_direct_descent || is_descent_var || is_option_descent || is_match_descent || is_wrapped_descent || is_extraction_descent || is_children_list || is_passthrough_descent || is_consuming_helper
-      let next_vars = if val_is_descent {
+      let next_vars = if is_let_descent(val: val, param_name: param_name, vars: vars, check_child: check_child, check_list: check_list, si: si) {
         map_insert(vars, let_binding_name_at(texpr: body, source_indices: si), true)
       } else { vars }
 
@@ -1937,28 +1918,7 @@ fn all_self_calls_descend_inc(body: Node, func_name: String, param_name: String,
     ExprLet =>
       let val = let_value(texpr: body)
       let val_ok = all_self_calls_descend_inc(body: val, func_name: func_name, param_name: param_name, vars: vars, check_child: check_child, check_list: check_list, si: si)
-      let is_direct = (check_child && is_child_descent_expr(expr: val, param_name: param_name, vars: vars, si: si))
-        || (check_list && is_list_shrink_expr(expr: val, param_name: param_name, si: si))
-      let is_var = match val.expr_data {
-        ExprVar { binding_kind: _ } => set_has(m: vars, key: expr_var_name_at(texpr: val, source_indices: si))
-        _ => false
-      }
-      let is_option = is_if_option_descent(val: val, param_name: param_name, vars: vars, check_child: check_child, check_list: check_list, si: si)
-
-      let is_children_list = match val.expr_data {
-        ExprFieldAccess =>
-          let base = field_access_base(texpr: val)
-          let field = field_access_field_at(texpr: val, source_indices: si)
-          is_children_list_field(field_name: field)
-          && match base.expr_data {
-            ExprVar { binding_kind: _ } =>
-              let bname = expr_var_name_at(texpr: base, source_indices: si)
-              bname == param_name || set_has(m: vars, key: bname)
-            _ => false
-          }
-        _ => false
-      }
-      let next_vars = if is_direct || is_var || is_option || is_children_list {
+      let next_vars = if is_basic_let_descent(val: val, param_name: param_name, vars: vars, check_child: check_child, check_list: check_list, si: si) {
         map_insert(vars, let_binding_name_at(texpr: body, source_indices: si), true)
       } else { vars }
       let body_ok = match let_body(texpr: body) {
@@ -2208,71 +2168,7 @@ fn collect_evidence_incremental(body: Node, func_name: String, param_name: Strin
     ExprLet =>
       let val = let_value(texpr: body)
       let val_ev = collect_evidence_incremental(body: val, func_name: func_name, param_name: param_name, vars: vars, check_child: check_child, check_list: check_list, branching_only: branching_only, si: si)
-      let is_direct = (check_child && is_child_descent_expr(expr: val, param_name: param_name, vars: vars, si: si))
-        || (check_list && is_list_shrink_expr(expr: val, param_name: param_name, si: si))
-      let is_var = match val.expr_data {
-        ExprVar { binding_kind: _ } => set_has(m: vars, key: expr_var_name_at(texpr: val, source_indices: si))
-        _ => false
-      }
-      let is_option = is_if_option_descent(val: val, param_name: param_name, vars: vars, check_child: check_child, check_list: check_list, si: si)
-
-      let is_match_descent = is_match_option_descent(val: val, param_name: param_name, vars: vars, check_child: check_child, check_list: check_list, si: si)
-
-      let is_wrapped = if is_tree_size_preserving_wrapper(expr: val, si: si) {
-        let inner = wrapper_inner_arg(expr: val)
-        let inner_d = (check_child && is_child_descent_expr(expr: inner, param_name: param_name, vars: vars, si: si))
-          || (check_list && is_list_shrink_expr(expr: inner, param_name: param_name, si: si))
-        let inner_v = match inner.expr_data {
-          ExprVar { binding_kind: _ } => set_has(m: vars, key: expr_var_name_at(texpr: inner, source_indices: si))
-          _ => false
-        }
-        inner_d || inner_v
-      } else { false }
-
-      let is_extraction = if is_sub_value_extractor(expr: val, si: si) {
-        let inner = extractor_inner_arg(expr: val)
-        let inner_d = (check_child && is_child_descent_expr(expr: inner, param_name: param_name, vars: vars, si: si))
-          || (check_list && is_list_shrink_expr(expr: inner, param_name: param_name, si: si))
-        let inner_v = match inner.expr_data {
-          ExprVar { binding_kind: _ } => set_has(m: vars, key: expr_var_name_at(texpr: inner, source_indices: si))
-          _ => false
-        }
-        let inner_p = match inner.expr_data {
-          ExprVar { binding_kind: _ } => expr_var_name_at(texpr: inner, source_indices: si) == param_name
-          _ => false
-        }
-        inner_d || inner_v || inner_p
-      } else { false }
-
-      let is_children_list = match val.expr_data {
-        ExprFieldAccess =>
-          let base = field_access_base(texpr: val)
-          let field = field_access_field_at(texpr: val, source_indices: si)
-          is_children_list_field(field_name: field)
-          && match base.expr_data {
-            ExprVar { binding_kind: _ } =>
-              let bname = expr_var_name_at(texpr: base, source_indices: si)
-              bname == param_name || set_has(m: vars, key: bname)
-            _ => false
-          }
-        _ => false
-      }
-
-      let is_passthrough = if is_list_passthrough_call(expr: val, si: si) {
-        match list_passthrough_inner_arg(expr: val, si: si) {
-          Present { value: inner } =>
-            (check_child && is_child_descent_expr(expr: inner, param_name: param_name, vars: vars, si: si))
-            || (check_list && is_list_shrink_expr(expr: inner, param_name: param_name, si: si))
-            || match inner.expr_data {
-              ExprVar { binding_kind: _ } => set_has(m: vars, key: expr_var_name_at(texpr: inner, source_indices: si))
-              _ => false
-            }
-          Absent => false
-        }
-      } else { false }
-
-      let is_consuming_helper = check_list && is_tokens_consuming_call(expr: val, param_name: param_name, vars: vars, si: si)
-      let next_vars = if is_direct || is_var || is_option || is_match_descent || is_wrapped || is_extraction || is_children_list || is_passthrough || is_consuming_helper {
+      let next_vars = if is_let_descent(val: val, param_name: param_name, vars: vars, check_child: check_child, check_list: check_list, si: si) {
         map_insert(vars, let_binding_name_at(texpr: body, source_indices: si), true)
       } else { vars }
       let body_ev = match let_body(texpr: body) {
@@ -2471,7 +2367,7 @@ fn construct_termination_proof(func_name: String, body: Node, params: List<Node>
       let self_set = seed_bool_map(key: func_name)
       let func_entry = FuncEntry { name: func_name, body: body, params: params, span: body.span, is_tail_recursive: false }
       let func_index = seed_func_entry_map(key: func_name, value: func_entry)
-      construct_scc_termination_proof(members: [func_name], func_index: func_index, scc_name_set: self_set, si: si)
+      construct_scc_termination_proof(members: [func_name], func_index: func_index, scc_name_set: self_set, si: si, measure_params: build_scc_measure_params(members: [func_name], func_index: func_index, si: si))
   }
 }
 
@@ -2842,67 +2738,7 @@ fn collect_scc_child_edges(body: Node, caller: String, param_name: String, desce
     ExprLet =>
       let val = let_value(texpr: body)
       let val_edges = collect_scc_child_edges(body: val, caller: caller, param_name: param_name, descent_vars: descent_vars, target_set: target_set, check_child: check_child, check_list: check_list, scc_measure_params: scc_measure_params, si: si)
-      let is_direct = (check_child && is_child_descent_expr(expr: val, param_name: param_name, vars: descent_vars, si: si))
-        || (check_list && is_list_shrink_expr(expr: val, param_name: param_name, si: si))
-      let is_var = match val.expr_data {
-        ExprVar { binding_kind: _ } => set_has(m: descent_vars, key: expr_var_name_at(texpr: val, source_indices: si))
-        _ => false
-      }
-      let is_option = is_if_option_descent(val: val, param_name: param_name, vars: descent_vars, check_child: check_child, check_list: check_list, si: si)
-      let is_match_descent = is_match_option_descent(val: val, param_name: param_name, vars: descent_vars, check_child: check_child, check_list: check_list, si: si)
-      let is_wrapped = if is_tree_size_preserving_wrapper(expr: val, si: si) {
-        let inner = wrapper_inner_arg(expr: val)
-        let inner_d = (check_child && is_child_descent_expr(expr: inner, param_name: param_name, vars: descent_vars, si: si))
-          || (check_list && is_list_shrink_expr(expr: inner, param_name: param_name, si: si))
-        let inner_v = match inner.expr_data {
-          ExprVar { binding_kind: _ } => set_has(m: descent_vars, key: expr_var_name_at(texpr: inner, source_indices: si))
-          _ => false
-        }
-        inner_d || inner_v
-      } else { false }
-      let is_extraction = if is_sub_value_extractor(expr: val, si: si) {
-        let inner = extractor_inner_arg(expr: val)
-        let inner_d = (check_child && is_child_descent_expr(expr: inner, param_name: param_name, vars: descent_vars, si: si))
-          || (check_list && is_list_shrink_expr(expr: inner, param_name: param_name, si: si))
-        let inner_v = match inner.expr_data {
-          ExprVar { binding_kind: _ } => set_has(m: descent_vars, key: expr_var_name_at(texpr: inner, source_indices: si))
-          _ => false
-        }
-        let inner_p = match inner.expr_data {
-          ExprVar { binding_kind: _ } => expr_var_name_at(texpr: inner, source_indices: si) == param_name
-          _ => false
-        }
-        inner_d || inner_v || inner_p
-      } else { false }
-      let is_children_list = match val.expr_data {
-        ExprFieldAccess =>
-          let base = field_access_base(texpr: val)
-          let field = field_access_field_at(texpr: val, source_indices: si)
-          is_children_list_field(field_name: field)
-          && match base.expr_data {
-            ExprVar { binding_kind: _ } =>
-              let bname = expr_var_name_at(texpr: base, source_indices: si)
-              bname == param_name || set_has(m: descent_vars, key: bname)
-            _ => false
-          }
-        _ => false
-      }
-
-      let is_passthrough = if is_list_passthrough_call(expr: val, si: si) {
-        match list_passthrough_inner_arg(expr: val, si: si) {
-          Present { value: inner } =>
-            (check_child && is_child_descent_expr(expr: inner, param_name: param_name, vars: descent_vars, si: si))
-            || (check_list && is_list_shrink_expr(expr: inner, param_name: param_name, si: si))
-            || match inner.expr_data {
-              ExprVar { binding_kind: _ } => set_has(m: descent_vars, key: expr_var_name_at(texpr: inner, source_indices: si))
-              _ => false
-            }
-          Absent => false
-        }
-      } else { false }
-
-      let is_consuming_helper = check_list && is_tokens_consuming_call(expr: val, param_name: param_name, vars: descent_vars, si: si)
-      let next_vars = if is_direct || is_var || is_option || is_match_descent || is_wrapped || is_extraction || is_children_list || is_passthrough || is_consuming_helper {
+      let next_vars = if is_let_descent(val: val, param_name: param_name, vars: descent_vars, check_child: check_child, check_list: check_list, si: si) {
         map_insert(descent_vars, let_binding_name_at(texpr: body, source_indices: si), true)
       } else { descent_vars }
       let body_edges = match let_body(texpr: body) {
@@ -2986,18 +2822,22 @@ fn count_unknown_proof_edges(edges: List<ProofEdge>) -> Int {
   ) |> count
 }
 
-fn collect_scc_proof_edges_for_dim(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, check_child: Bool, check_list: Bool, si: Map<String, NewlineIndex>) -> List<ProofEdge> {
-  let measure_params = build_scc_measure_params(members: members, func_index: func_index, si: si)
+fn best_scc_param_edges(entry: FuncEntry, caller: String, scc_name_set: Map<String, Bool>, measure_params: Map<String, Map<String, String>>, check_child: Bool, check_list: Bool, si: Map<String, NewlineIndex>) -> Map<String, DescentEvidence> {
+  let seed: Map<String, DescentEvidence> = empty_map()
+  entry.params |> fold(init: seed, f: (best, p) =>
+    let pname = param_node_name_at(n: p, source_indices: si)
+    let vars = collect_descent_vars(body: entry.body, param_name: pname, vars: empty_map(), check_child: check_child, check_list: check_list, si: si)
+    let edges = collect_scc_child_edges(body: entry.body, caller: caller, param_name: pname, descent_vars: vars, target_set: scc_name_set, check_child: check_child, check_list: check_list, scc_measure_params: measure_params, si: si)
+    let candidate = edges |> fold(init: seed, f: (bm, pe) => merge_edge_evidence(acc_map: bm, pe: pe))
+    pick_best_param_edges(current: best, candidate: candidate)
+  )
+}
+
+fn collect_scc_proof_edges_for_dim(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, check_child: Bool, check_list: Bool, si: Map<String, NewlineIndex>, measure_params: Map<String, Map<String, String>>) -> List<ProofEdge> {
   members |> flat_map(name =>
     match map_get(func_index, name) {
       Present { value: entry } =>
-        let best_map = entry.params |> fold(init: empty_map(), f: (best, p) =>
-          let pname = param_node_name_at(n: p, source_indices: si)
-          let descent_vars = collect_descent_vars(body: entry.body, param_name: pname, vars: empty_map(), check_child: check_child, check_list: check_list, si: si)
-          let param_edges = collect_scc_child_edges(body: entry.body, caller: name, param_name: pname, descent_vars: descent_vars, target_set: scc_name_set, check_child: check_child, check_list: check_list, scc_measure_params: measure_params, si: si)
-          let param_map = param_edges |> fold(init: empty_map(), f: (bm, pe) => merge_edge_evidence(acc_map: bm, pe: pe))
-          pick_best_param_edges(current: best, candidate: param_map)
-        )
+        let best_map = best_scc_param_edges(entry: entry, caller: name, scc_name_set: scc_name_set, measure_params: measure_params, check_child: check_child, check_list: check_list, si: si)
         map_keys(best_map) |> map(callee =>
           let ev = match map_get(best_map, callee) { Present { value: e } => e   Absent => DescentUnknown }
           ProofEdge { caller: name, callee: callee, evidence: [ev] }
@@ -3022,27 +2862,12 @@ fn pick_best_param_edges(current: Map<String, DescentEvidence>, candidate: Map<S
   else { current }
 }
 
-fn collect_scc_independent_dim_edges(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, NewlineIndex>) -> List<ProofEdge> {
-  let measure_params = build_scc_measure_params(members: members, func_index: func_index, si: si)
+fn collect_scc_independent_dim_edges(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, NewlineIndex>, measure_params: Map<String, Map<String, String>>) -> List<ProofEdge> {
   members |> flat_map(name =>
     match map_get(func_index, name) {
       Present { value: entry } =>
-        let tree_edge_seed: Map<String, DescentEvidence> = empty_map()
-        let tree_edge_map = entry.params |> fold(init: tree_edge_seed, f: (best_map, p) =>
-          let pname = param_node_name_at(n: p, source_indices: si)
-          let tree_vars = collect_descent_vars(body: entry.body, param_name: pname, vars: empty_map(), check_child: true, check_list: false, si: si)
-          let param_edges = collect_scc_child_edges(body: entry.body, caller: name, param_name: pname, descent_vars: tree_vars, target_set: scc_name_set, check_child: true, check_list: false, scc_measure_params: measure_params, si: si)
-          let param_map = param_edges |> fold(init: empty_map(), f: (bm, pe) => merge_edge_evidence(acc_map: bm, pe: pe))
-          pick_best_param_edges(current: best_map, candidate: param_map)
-        )
-        let list_edge_seed: Map<String, DescentEvidence> = empty_map()
-        let list_edge_map = entry.params |> fold(init: list_edge_seed, f: (best_map, p) =>
-          let pname = param_node_name_at(n: p, source_indices: si)
-          let list_vars = collect_descent_vars(body: entry.body, param_name: pname, vars: empty_map(), check_child: false, check_list: true, si: si)
-          let param_edges = collect_scc_child_edges(body: entry.body, caller: name, param_name: pname, descent_vars: list_vars, target_set: scc_name_set, check_child: false, check_list: true, scc_measure_params: measure_params, si: si)
-          let param_map = param_edges |> fold(init: empty_map(), f: (bm, pe) => merge_edge_evidence(acc_map: bm, pe: pe))
-          pick_best_param_edges(current: best_map, candidate: param_map)
-        )
+        let tree_edge_map = best_scc_param_edges(entry: entry, caller: name, scc_name_set: scc_name_set, measure_params: measure_params, check_child: true, check_list: false, si: si)
+        let list_edge_map = best_scc_param_edges(entry: entry, caller: name, scc_name_set: scc_name_set, measure_params: measure_params, check_child: false, check_list: true, si: si)
 
         let all_keys = concat(map_keys(tree_edge_map), map_keys(list_edge_map))
         let unique_seed: Map<String, Bool> = empty_map()
@@ -3062,23 +2887,15 @@ fn collect_scc_parser_proof_edges(members: List<String>, func_index: Map<String,
   edges |> map(pe => progress_edge_to_proof_edge(pe: pe))
 }
 
-fn collect_scc_tree_parser_dim_edges(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, NewlineIndex>) -> List<ProofEdge> {
+fn collect_scc_tree_parser_dim_edges(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, NewlineIndex>, measure_params: Map<String, Map<String, String>>) -> List<ProofEdge> {
   let all_parser_edges = collect_parser_edges_for_scc(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si)
   if (all_parser_edges |> count) == 0 {
     []
   } else {
-    let measure_params = build_scc_measure_params(members: members, func_index: func_index, si: si)
     members |> flat_map(name =>
       match map_get(func_index, name) {
         Present { value: entry } =>
-          let tree_edge_seed: Map<String, DescentEvidence> = empty_map()
-          let tree_edge_map = entry.params |> fold(init: tree_edge_seed, f: (best_map, p) =>
-            let pname = param_node_name_at(n: p, source_indices: si)
-            let tree_vars = collect_descent_vars(body: entry.body, param_name: pname, vars: empty_map(), check_child: true, check_list: false, si: si)
-            let param_edges = collect_scc_child_edges(body: entry.body, caller: name, param_name: pname, descent_vars: tree_vars, target_set: scc_name_set, check_child: true, check_list: false, scc_measure_params: measure_params, si: si)
-            let param_map = param_edges |> fold(init: empty_map(), f: (bm, pe) => merge_edge_evidence(acc_map: bm, pe: pe))
-            pick_best_param_edges(current: best_map, candidate: param_map)
-          )
+          let tree_edge_map = best_scc_param_edges(entry: entry, caller: name, scc_name_set: scc_name_set, measure_params: measure_params, check_child: true, check_list: false, si: si)
           let my_parser_edges = all_parser_edges |> filter(pe => pe.caller == name)
           let parser_edge_map = my_parser_edges |> fold(init: empty_map(), f: (bm, pe) => merge_edge_evidence(acc_map: bm, pe: pe))
 
@@ -3097,7 +2914,6 @@ fn collect_scc_tree_parser_dim_edges(members: List<String>, func_index: Map<Stri
 }
 
 fn collect_scc_cx_l2_tree_edges(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, NewlineIndex>) -> List<ProofEdge> {
-  let measure_params = build_scc_measure_params(members: members, func_index: func_index, si: si)
   members |> flat_map(name =>
     match map_get(func_index, name) {
       Present { value: entry } =>
@@ -3186,7 +3002,7 @@ fn scc_descending_param(members: List<String>, func_index: Map<String, FuncEntry
   )
 }
 
-fn construct_scc_termination_proof(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, NewlineIndex>) -> TerminationProof? {
+fn construct_scc_termination_proof(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, NewlineIndex>, measure_params: Map<String, Map<String, String>>) -> TerminationProof? {
 
   let cx_l2_edges = collect_scc_cx_l2_tree_edges(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si)
   let cx_l2_all_known = cx_l2_edges |> all(e =>
@@ -3200,7 +3016,7 @@ fn construct_scc_termination_proof(members: List<String>, func_index: Map<String
   if cx_l2_all_known && (cx_l2_edges |> count) > 0 && proof_has_non_descending_cycle(proof: cx_l2_proof, members: members, edges: cx_l2_edges) == false {
     Present { value: cx_l2_proof }
   } else {
-  let tree_edges = collect_scc_proof_edges_for_dim(members: members, func_index: func_index, scc_name_set: scc_name_set, check_child: true, check_list: false, si: si)
+  let tree_edges = collect_scc_proof_edges_for_dim(members: members, func_index: func_index, scc_name_set: scc_name_set, check_child: true, check_list: false, si: si, measure_params: measure_params)
   let tree_all_known = tree_edges |> all(e =>
     match e.evidence |> first {
       Present { value: DescentUnknown } => false
@@ -3211,7 +3027,7 @@ fn construct_scc_termination_proof(members: List<String>, func_index: Map<String
   if tree_all_known && (tree_edges |> count) > 0 && proof_has_non_descending_cycle(proof: tree_proof, members: members, edges: tree_edges) == false {
     Present { value: tree_proof }
   } else {
-    let list_edges = collect_scc_proof_edges_for_dim(members: members, func_index: func_index, scc_name_set: scc_name_set, check_child: false, check_list: true, si: si)
+    let list_edges = collect_scc_proof_edges_for_dim(members: members, func_index: func_index, scc_name_set: scc_name_set, check_child: false, check_list: true, si: si, measure_params: measure_params)
     let list_all_known = list_edges |> all(e =>
       match e.evidence |> first {
         Present { value: DescentUnknown } => false
@@ -3234,7 +3050,7 @@ fn construct_scc_termination_proof(members: List<String>, func_index: Map<String
       if parser_all_known && (parser_edges |> count) > 0 && proof_has_non_descending_cycle(proof: parser_proof, members: members, edges: parser_edges) == false {
         Present { value: parser_proof }
       } else {
-        let lex_edges = collect_scc_independent_dim_edges(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si)
+        let lex_edges = collect_scc_independent_dim_edges(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si, measure_params: measure_params)
 
         let lex_all_known = lex_edges |> all(e =>
           match e.evidence |> first {
@@ -3247,7 +3063,7 @@ fn construct_scc_termination_proof(members: List<String>, func_index: Map<String
           Present { value: lex_proof }
         } else {
 
-          let tree_parser_edges = collect_scc_tree_parser_dim_edges(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si)
+          let tree_parser_edges = collect_scc_tree_parser_dim_edges(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si, measure_params: measure_params)
           let tp_all_known = tree_parser_edges |> all(e =>
             match e.evidence |> first {
               Present { value: ev } => match ev { DescentUnknown => false  _ => true }
@@ -3271,12 +3087,12 @@ fn classify_scc_recursion_pattern(members: List<String>, func_index: Map<String,
   let scc_name_set = members |> fold(init: empty_map(), f: (acc, name) =>
     map_insert(acc, name, true)
   )
-  let proof = construct_scc_termination_proof(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si)
+  let scc_measure_params = build_scc_measure_params(members: members, func_index: func_index, si: si)
+  let proof = construct_scc_termination_proof(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si, measure_params: scc_measure_params)
   match proof {
     Present { value: p } =>
       lower_call_pattern(pattern: proof_to_call_pattern(proof: p))
     Absent =>
-      let scc_measure_params = build_scc_measure_params(members: members, func_index: func_index, si: si)
       match classify_parser_scc_recursion_pattern(members: members, func_index: func_index, si: si) {
         Present { value: parser_target } => parser_target
         Absent =>

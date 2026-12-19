@@ -1,10 +1,10 @@
-//! Host memory budget authority and scheduler-hold observation mirrors.
+//! Host memory budgets, admission, stall detection and cgroup binding.
 //!
 //! The AIMD admission controller that lived here is deleted. The fixed-width scheduler that
 //! replaced it (`derived_realization_schedule`) is deleted too, with the discovery-corpus path
 //! that was its only consumer.
 
-// CLIPPY ROSTER -- 12 finding(s) this module trips today, listed one lint per line with
+// CLIPPY ROSTER -- 3 finding(s) this module trips today, listed one lint per line with
 // its count. Until this commit the generated crate root allowed `clippy::all` plus six
 // rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
 // warnings` decided nothing here; the root now excuses only the generated modules it
@@ -13,191 +13,12 @@
 // site is repaired, and a lint not named below reds the build, which is the whole point.
 #![allow(
     clippy::single_element_loop,  // 1
-    dead_code,  // 11
+    dead_code,  // 2
 )]
 
+use crate::gunbc_host_memory_policy as policy;
 use std::path::{Path, PathBuf};
 
-fn governor_emoji() -> bool {
-    std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
-}
-
-fn mirror_ci_tenths_text(tenths: u64) -> String {
-    format!("{}.{}", tenths / 10, tenths % 10)
-}
-
-fn mirror_ci_human_bytes(bytes: u64) -> String {
-    let tenths = (bytes.saturating_mul(10)) / 1_073_741_824;
-    format!("{} GiB", mirror_ci_tenths_text(tenths))
-}
-
-pub(crate) fn mirror_ci_human_percent(bp: u64) -> String {
-    format!("{}%", mirror_ci_tenths_text(bp / 10))
-}
-
-fn render_governor_info_line(text: &str, emoji: bool) -> String {
-    let glyph = if emoji { "🕐" } else { "◷" };
-    format!("{glyph} {text}")
-}
-
-fn render_governor_done_line(text: &str, emoji: bool) -> String {
-    // Glyph discipline (operator live-log 2026-07-25): a receipt is *data*, not an
-    // outcome — StatusPulse, never the Done/success glyph.
-    render_governor_info_line(text, emoji)
-}
-
-/// Multiplicative-decrease divisor is 2 (halve), additive increase is +1 — classic AIMD.
-/// The remaining thresholds are POLICY (like TCP's), not measurements of any workload:
-/// they scale with the budget or are dimensionless, so no per-corpus constant returns.
-/// Admission holds when `memory.current` exceeds this fraction of the budget.
-const HIGH_WATER_NUM: u64 = 4;
-const HIGH_WATER_DEN: u64 = 5;
-/// Admission holds when PSI memory `some avg10` exceeds this percentage — the kernel is
-/// already stalling tasks on reclaim, i.e. the buffer is absorbing overshoot right now.
-const PSI_HOLD_AVG10: f64 = 10.0;
-/// Admission holds when swap usage grew at least this much since the previous sample —
-/// growth (not absolute level) is the "actively creeping above physical" signal.
-const SWAP_GROWTH_HOLD_BYTES: u64 = 8 * 1024 * 1024;
-/// Admissions stop once `memory.current` exceeds this fraction of the budget — the
-/// maturation reserve (TCP's ssthresh): admitted demand matures MINUTES after admission
-/// at ~7× its digest-time footprint (runs 29181858455/29183064852/29183727188 — a share
-/// measured at index-build time read 0.48GiB where the mature share was ~3.5GiB), so
-/// the other half of the pipe is reserved for in-flight growth the signals cannot see
-/// yet. Dimensionless policy, like the high-water fraction — no workload constant.
-const ADMIT_CEILING_NUM: u64 = 1;
-const ADMIT_CEILING_DEN: u64 = 2;
-/// Poll cadence while holding for admission.
-const HOLD_POLL: std::time::Duration = std::time::Duration::from_millis(150);
-
-/// One sample of the memory signals. `None` means the file/field was unreadable — the
-/// corresponding check is inert for this sample (never a fabricated value).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct MemorySignals {
-    pub current_bytes: Option<u64>,
-    pub swap_current_bytes: Option<u64>,
-    pub psi_some_avg10: Option<f64>,
-    pub events_high: Option<u64>,
-    pub events_oom_kill: Option<u64>,
-}
-
-/// Why an admission was not granted this poll.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum HoldReason {
-    /// The AIMD window is full — normal arithmetic, not a memory event (uncounted).
-    WindowFull { active: usize, target: usize },
-    /// `memory.current` is past the high-water fraction of the budget.
-    CurrentHighWater { current: u64, high_water: u64 },
-    /// PSI memory `some avg10` is past the hold threshold.
-    PsiPressure { avg10: f64 },
-    /// Swap usage grew since the last sample — overshoot is landing in the buffer.
-    SwapGrowth { delta: u64 },
-    /// A previously admitted worker has not yet paid its front-loaded admission cost
-    /// (its whole-tree index build): admitting more before that demand lands would let
-    /// the window outrun the memory signal (the slow-start overshoot that killed CI run
-    /// 29180195694 — 16 index builds admitted on skip-speed completions before any of
-    /// them allocated). Pacing arithmetic, not a memory event.
-    AwaitFirstCost { undigested: usize },
-    /// Admitting one more worker of the RUN-MEASURED share would cross the high-water
-    /// line. Worker demand matures minutes after admission (run 29183064852: the creep
-    /// back-off fired within one poll of high-water and the box still died 2 minutes
-    /// later — 10GiB of margin consumed in 33s by already-admitted growth), so reactive
-    /// arms alone always act too late; this gate is the predictive complement, priced by
-    /// the first worker's own measured cost, never an authored constant.
-    InsufficientHeadroom {
-        current: u64,
-        share: u64,
-        high_water: u64,
-    },
-    /// `memory.current` is past the admission ceiling (half the budget): the maturation
-    /// reserve is spoken for. Existing workers run on; new demand waits until in-flight
-    /// demand finishes maturing (or drains).
-    AdmissionCeiling { current: u64, ceiling: u64 },
-}
-
-impl HoldReason {
-    fn describe(&self) -> String {
-        // Internal diagnostic text retained for tests/debug; log projection goes through
-        // `render_governor_hold_line_mirror` (ci_hold_cause_text authority).
-        match self {
-            HoldReason::WindowFull { active, target } => {
-                format!("window full (active={active} target={target})")
-            }
-            HoldReason::CurrentHighWater {
-                current,
-                high_water,
-            } => format!("memory.current {current} > high-water {high_water}"),
-            HoldReason::PsiPressure { avg10 } => {
-                format!("psi some avg10={avg10} > {PSI_HOLD_AVG10}")
-            }
-            HoldReason::SwapGrowth { delta } => {
-                format!("swap grew {delta} bytes since last sample")
-            }
-            HoldReason::AwaitFirstCost { undigested } => {
-                format!("pacing: {undigested} admitted worker(s) yet to pay first cost")
-            }
-            HoldReason::InsufficientHeadroom {
-                current,
-                share,
-                high_water,
-            } => format!(
-                "headroom: current {current} + measured worker share {share} > high-water {high_water}"
-            ),
-            HoldReason::AdmissionCeiling { current, ceiling } => format!(
-                "admission ceiling: current {current} > {ceiling} (half the budget is the maturation reserve)"
-            ),
-        }
-    }
-    fn emit_hold_line(&self, old_target: usize, new_target: usize) -> String {
-        let base = render_governor_hold_line_mirror(self, governor_emoji());
-        if old_target != new_target {
-            format!("{base} — target_width {old_target}→{new_target}")
-        } else {
-            base
-        }
-    }
-    fn is_memory_creep(&self) -> bool {
-        !matches!(
-            self,
-            HoldReason::WindowFull { .. }
-                | HoldReason::AwaitFirstCost { .. }
-                | HoldReason::InsufficientHeadroom { .. }
-                | HoldReason::AdmissionCeiling { .. }
-        )
-    }
-}
-
-/// Mirror of `gunbc.observation_ci_render.ci_hold_cause_text` over the seed's HoldReason
-/// (lockstep with SchedulerHold). Proven byte-equal to the seed oracle for the two
-/// narrated arms (PsiPressure, CurrentHighWater); other variants share the model's
-/// generic "blocked on scheduler admission" text.
-pub fn mirror_ci_hold_cause_text(hold: &HoldReason) -> String {
-    match hold {
-        HoldReason::CurrentHighWater {
-            current,
-            high_water,
-        } => format!(
-            "blocked on the memory high-water line ({} of {})",
-            mirror_ci_human_bytes(*current),
-            mirror_ci_human_bytes(*high_water)
-        ),
-        HoldReason::PsiPressure { avg10 } => {
-            // avg10 is percent with one decimal; basis points = percent × 100.
-            let bp = (*avg10 * 100.0).round() as u64;
-            format!(
-                "blocked on memory reclaim (pressure {})",
-                mirror_ci_human_percent(bp)
-            )
-        }
-        _ => "blocked on scheduler admission".to_string(),
-    }
-}
-
-/// Mirror of `gunbc.observation_seed_render.seed_governor_hold_line` —
-/// `ci_hold_cause_text ∘ StatusBlocked ∘ ci_render_line`.
-pub fn render_governor_hold_line_mirror(hold: &HoldReason, emoji: bool) -> String {
-    let glyph = if emoji { "⏳" } else { "◷" };
-    format!("{glyph} {}", mirror_ci_hold_cause_text(hold))
-}
 /// SEED MIRROR of `gunbc.runner.runner_slot_desired` `gunbc_runner_slot_desired` — the declared
 /// per-slot throttle line (field `memory_high`). A mirror, not an independent value: it may only
 /// move toward its authority row. Joined by `test.claim.seed_mirror_constant_lens_witness`.
@@ -450,7 +271,10 @@ pub fn whole_corpus_compile_admission(
         }
         WholeCorpusCompileDemandsRead::Read { location, rows } => (location, rows),
     };
-    if !rows.is_empty() && !rows.iter().any(|r| r.root.repository == root.repository) {
+    if policy::foreign_demand_projection(
+        !rows.is_empty(),
+        rows.iter().any(|r| r.root.repository == root.repository),
+    ) {
         return WholeCorpusCompileAdmission::RefusedDemandsForAnotherRepository {
             root: root.clone(),
             location: location.clone(),
@@ -479,12 +303,11 @@ pub fn whole_corpus_compile_admission(
             };
         }
     };
-    let source = source.as_str();
-    if budget_bytes < required_bytes {
+    if !policy::compile_budget_sufficient(budget_bytes, required_bytes, |a, b| a < b) {
         WholeCorpusCompileAdmission::RefusedBudgetBelowDeclaredDemand {
             budget_bytes,
             required_bytes,
-            source: source.to_string(),
+            source,
         }
     } else {
         WholeCorpusCompileAdmission::Admitted {
@@ -577,31 +400,11 @@ pub fn whole_corpus_compile_refusal_diagnostic(
     }
 }
 
-/// SEED MIRROR of `gunbc.host.memory_stall_refusal` `memory_stall_major_fault_rate_per_minute_threshold`.
-/// POLICY, like the AIMD thresholds above: two orders of magnitude over healthy background
-/// (a warm resolve sustains ~0 majflt/min), an order under the measured treadmill (a
-/// thrashing swapless VM refaults thousands per second — the 2026-08-30 default-VM
-/// specimens, `memory_stall_observed_receipt_note`).
-pub const MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD: u64 = 6000;
-
-/// SEED MIRROR of `gunbc.host.memory_stall_refusal` `memory_stall_verdict_window_minimum_wall_ms`.
-/// What makes the rate a rate rather than a spike detector: no verdict below this much wall,
-/// so a cold-start refault burst can never refuse a run that then progresses.
-pub const MEMORY_STALL_VERDICT_WINDOW_MINIMUM_WALL_MS: u64 = 30000;
-
-/// SEED MIRROR of `gunbc.host.memory_stall_refusal` `memory_stall_progress_cpu_share_floor`.
-/// The progress half of the refusal's conjunction, forced by this verdict's own first CI
-/// execution (`memory_stall_admitted_under_pressure_receipt_note`): the floor runner
-/// sustained 12431 majflt/min through a 13-minute CPU-bound typecheck under a memory.high
-/// reclaim throttle — over the rate line and demonstrably completing, so rate alone
-/// over-refuses. A window is a treadmill only if the process's own USER CPU is also below
-/// this share of the wall — utime alone, never stime, because the measured treadmill
-/// (invocation dd090164-9f2b-45fe-93bc-789cdd4ef9c4: 178795 majflt/min, utime 0.8% of
-/// wall, stime 34%) shows the kernel billing its reclaim labour to the faulting process
-/// as system time, so a utime+stime share reads a pure treadmill as one-third computing.
-/// Declared in BASIS POINTS (the `std.measure` `BasisPoint` carrier the authority row
-/// uses): 2000 bp = 20%.
-pub const MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS: u64 = 2000;
+// The seed measures u64 counters. Only compare their saturated Nat projections to
+// the generated thresholds, retaining the original measurements for diagnostics.
+fn stall_count(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
 
 /// Seed mirror of `gunbc.host.memory_stall_refusal` `MemoryStallObservation`: one windowed
 /// sample of the process's own eviction/readmission behaviour — its major-fault counter
@@ -659,22 +462,20 @@ pub fn memory_stall_self_cpu_share_basis_points(o: &MemoryStallObservation) -> u
 /// `memory_stall_admitted_under_pressure_receipt_note`); CPU share is what the "not
 /// computing" claim in the refusal actually measures.
 pub fn memory_stall_verdict(o: MemoryStallObservation) -> MemoryStallVerdict {
-    if o.window_wall_ms < MEMORY_STALL_VERDICT_WINDOW_MINIMUM_WALL_MS {
+    if policy::stall_window_open(stall_count(o.window_wall_ms)) {
         return MemoryStallVerdict::StallWindowOpen {
             window_wall_ms: o.window_wall_ms,
-            minimum_wall_ms: MEMORY_STALL_VERDICT_WINDOW_MINIMUM_WALL_MS,
+            minimum_wall_ms: policy::stall_minimum_wall_ms() as u64,
         };
     }
     let rate = memory_stall_major_faults_per_minute(&o);
     let cpu_share_bp = memory_stall_self_cpu_share_basis_points(&o);
-    if rate > MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD
-        && cpu_share_bp < MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS
-    {
+    if policy::stall_is_page_thrash(stall_count(rate), stall_count(cpu_share_bp)) {
         MemoryStallVerdict::StallRefusedPageThrash {
             major_faults_per_minute: rate,
-            threshold_per_minute: MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD,
+            threshold_per_minute: policy::stall_faults_per_minute() as u64,
             self_cpu_share_basis_points: cpu_share_bp,
-            cpu_share_floor_basis_points: MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS,
+            cpu_share_floor_basis_points: policy::stall_cpu_floor_basis_points() as u64,
             observation: o,
         }
     } else {
@@ -723,62 +524,11 @@ pub fn memory_stall_refusal_pressure_text(v: &MemoryStallVerdict) -> String {
     }
 }
 
-/// ONE READING OF A SLOT'S CUMULATIVE COUNTERS, taken by an observer outside the subject and
-/// supplied, as read, to `gunbc.host.memory_stall_refusal` `SupervisedSlotReading`. This is host
-/// observation only: the window between two readings, the PSI parse, the verdict and every line it
-/// prints are the authority's (`supervised_subject_window_between` and the fns after it), evaluated
-/// by the seed through the interpreter -- nothing here restates them. The three counters are
-/// required together: a reading missing any is `SlotStallReading::Unreadable`, never a zero.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SlotStallCounters {
-    /// `memory.stat` `pgmajfault`.
-    pub major_faults: u64,
-    /// `cpu.stat` `user_usec` (present whether or not the cpu controller is enabled).
-    pub user_usec: u64,
-    /// `memory.events` `high` + `max`.
-    pub envelope_events: u64,
-    /// `memory.pressure`, uncut; empty when the file is absent, which the authority's `parse_psi`
-    /// answers as unparseable rather than as zero pressure.
-    pub pressure_body: String,
-    /// `memory.current`, for the heartbeat only.
-    pub memory_current: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SlotStallReading {
-    Read(SlotStallCounters),
-    Unreadable { cause: String },
-}
-
-/// Read the slot counters from one cgroup directory.
-pub fn read_slot_stall_counters(dir: &Path) -> SlotStallReading {
-    let read = |file: &str| std::fs::read_to_string(dir.join(file));
-    let field = |file: &str, key: &str| -> Result<u64, String> {
-        let body = read(file).map_err(|e| format!("read {}/{file}: {e}", dir.display()))?;
-        memory_events_field(&body, key)
-            .ok_or_else(|| format!("{}/{file} carries no `{key}` field", dir.display()))
-    };
-    let counters = (|| -> Result<SlotStallCounters, String> {
-        Ok(SlotStallCounters {
-            major_faults: field("memory.stat", "pgmajfault")?,
-            user_usec: field("cpu.stat", "user_usec")?,
-            envelope_events: field("memory.events", "high")?
-                .saturating_add(field("memory.events", "max")?),
-            pressure_body: read("memory.pressure").unwrap_or_default(),
-            memory_current: read_cgroup_u64(dir, "memory.current"),
-        })
-    })();
-    match counters {
-        Ok(c) => SlotStallReading::Read(c),
-        Err(cause) => SlotStallReading::Unreadable { cause },
-    }
-}
-
 /// This process's cumulative major-fault count — `/proc/self/stat` majflt, proc.5 field 12
 /// (index 9 after the comm field, whose parentheses force the split on the LAST `)` —
 /// the same parse discipline as `v1_rt::trace_process_tree_cpu_ms`). `None` where the file
 /// is absent or unparsable (Darwin has no procfs): the stall check is inert for that
-/// sample, never a fabricated zero — the documented `MemorySignals` discipline above.
+/// sample and never fabricates a zero.
 pub fn self_major_faults() -> Option<u64> {
     let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
     let after_comm = stat.rsplit(')').next()?;
@@ -810,23 +560,7 @@ pub fn self_user_cpu_ms() -> Option<u64> {
 /// `label.contains("memory.max") || label.contains("memory.high")` — one string doing two jobs,
 /// so a reworded diagnostic silently moved the verdict, and the operator's own env override was
 /// classified degraded.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HostBudgetSource {
-    CgroupMemoryHigh {
-        cgroup_dir: String,
-    },
-    CgroupMemoryMax {
-        cgroup_dir: String,
-    },
-    /// cgroup-v1 `memory.stat` `hierarchical_memory_limit` — the kernel's minimum of
-    /// `memory.limit_in_bytes` over the cgroup and every ancestor (the OOM line). Mirror of
-    /// `BudgetSourceCgroupV1HierarchicalMemoryLimit`; parse authority
-    /// `extdeps.linux.cgroup_v1_memory` `cgroup_v1_hierarchical_memory_limit`.
-    CgroupV1HierarchicalMemoryLimit {
-        cgroup_dir: String,
-    },
-    DarwinPhysicalMemory,
-}
+pub use crate::v1_rt::HostBudgetJoinSource as HostBudgetSource;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostBudgetObservation {
@@ -834,26 +568,15 @@ pub struct HostBudgetObservation {
     pub bytes: u64,
 }
 
-impl HostBudgetSource {
-    /// Mirror of `host_budget_source_label`.
-    pub fn label(&self) -> String {
-        match self {
-            HostBudgetSource::CgroupMemoryHigh { cgroup_dir } => {
-                format!("cgroup memory.high ({cgroup_dir})")
-            }
-            HostBudgetSource::CgroupMemoryMax { cgroup_dir } => {
-                format!("cgroup memory.max ({cgroup_dir})")
-            }
-            HostBudgetSource::CgroupV1HierarchicalMemoryLimit { cgroup_dir } => {
-                format!("cgroup v1 memory.stat hierarchical_memory_limit ({cgroup_dir})")
-            }
-            HostBudgetSource::DarwinPhysicalMemory => "sysctl hw.memsize".to_string(),
-        }
-    }
+pub trait HostBudgetSourceExt {
+    fn bounds_this_process(&self) -> bool;
+    fn is_degraded(&self) -> bool;
+}
 
+impl HostBudgetSourceExt for HostBudgetSource {
     /// Mirror of `host_budget_source_bounds_this_process` — true when the thing measured is
     /// something THIS process cannot exceed, rather than a fact about the machine.
-    pub fn bounds_this_process(&self) -> bool {
+    fn bounds_this_process(&self) -> bool {
         match self {
             HostBudgetSource::CgroupMemoryMax { .. }
             | HostBudgetSource::CgroupV1HierarchicalMemoryLimit { .. } => true,
@@ -864,7 +587,7 @@ impl HostBudgetSource {
     }
 
     /// Mirror of `host_budget_source_is_degraded`.
-    pub fn is_degraded(&self) -> bool {
+    fn is_degraded(&self) -> bool {
         matches!(self, HostBudgetSource::DarwinPhysicalMemory)
     }
 }
@@ -975,21 +698,6 @@ pub(crate) fn host_budget_with_external_executor(
     }
 }
 
-/// The refusal reason. Mirror of `host_budget_unreadable_on_kernel`: an operator declaration
-/// cannot repair a missing observation because it supplies a planning request, not enforcement.
-pub fn host_budget_unreadable_reason() -> String {
-    format!(
-        "no cgroup memory.high, memory.max or v1 hierarchical_memory_limit binds this process and GUNBC_MEMORY_BUDGET_BYTES \
-         cannot verify one (target_os={}), so the planning allowance is UNKNOWN. Refusing rather than \
-         admitting against the widest signal available: a host-shared reading is a number \
-         about the MACHINE, not about this slot, and admitting against one is the rc=137 \
-         SIGKILL this arm exists to prevent (BuildBuddy receipt 2026-08-30, \
-         gunbc.host.host_budget_source host_budget_source_seed_mirror_disposition). The executor must \
-         expose an enforceable limit; GUNBC_MEMORY_BUDGET_BYTES may only request a lower planning ceiling.",
-        std::env::consts::OS
-    )
-}
-
 /// Typed view of `v1_rt::resolve_host_budget_join`. That function is the one composer
 /// (`gunbc.host.host_budget_source`); this maps its result onto `HostBudgetResolution` so
 /// existing governor consumers keep a typed source. Tests plant observations here
@@ -1015,13 +723,17 @@ pub fn resolve_host_budget(
             },
         )
     });
-    match crate::v1_rt::resolve_host_budget_join(
+    typed_budget(crate::v1_rt::resolve_host_budget_join(
         env_override,
         cgroup_high,
         cgroup_max,
         v1,
         darwin_physical,
-    ) {
+    ))
+}
+
+fn typed_budget(join: crate::v1_rt::HostBudgetJoin) -> HostBudgetResolution {
+    match join {
         crate::v1_rt::HostBudgetJoin::Resolved {
             effective_bytes,
             requested_bytes,
@@ -1031,20 +743,7 @@ pub fn resolve_host_budget(
             effective_bytes,
             requested_bytes,
             observation: HostBudgetObservation {
-                source: match source {
-                    crate::v1_rt::HostBudgetJoinSource::CgroupMemoryHigh { cgroup_dir } => {
-                        HostBudgetSource::CgroupMemoryHigh { cgroup_dir }
-                    }
-                    crate::v1_rt::HostBudgetJoinSource::CgroupMemoryMax { cgroup_dir } => {
-                        HostBudgetSource::CgroupMemoryMax { cgroup_dir }
-                    }
-                    crate::v1_rt::HostBudgetJoinSource::CgroupV1HierarchicalMemoryLimit {
-                        cgroup_dir,
-                    } => HostBudgetSource::CgroupV1HierarchicalMemoryLimit { cgroup_dir },
-                    crate::v1_rt::HostBudgetJoinSource::DarwinPhysicalMemory => {
-                        HostBudgetSource::DarwinPhysicalMemory
-                    }
-                },
+                source,
                 bytes: observed_bytes,
             },
         },
@@ -1069,27 +768,13 @@ pub fn read_host_budget_resolution() -> HostBudgetResolution {
         .and_then(|s| s.trim().parse::<u64>().ok());
     let cgroup_high = crate::v1_rt::host_budget_tightest_cgroup("memory.high");
     let cgroup_max = crate::v1_rt::host_budget_tightest_cgroup("memory.max");
-    let cgroup_v1_limit = crate::v1_rt::host_budget_cgroup_v1().map(|(dir, v)| {
-        (
-            dir,
-            match v {
-                crate::v1_rt::HostBudgetCgroupV1::Limited(bytes) => {
-                    CgroupV1MemoryLimitValue::Limited(bytes)
-                }
-                crate::v1_rt::HostBudgetCgroupV1::Unlimited => CgroupV1MemoryLimitValue::Unlimited,
-                crate::v1_rt::HostBudgetCgroupV1::Unparseable(body) => {
-                    CgroupV1MemoryLimitValue::Unparseable(body)
-                }
-            },
-        )
-    });
-    let joined = resolve_host_budget(
+    let joined = typed_budget(crate::v1_rt::resolve_host_budget_join(
         env_override,
         cgroup_high,
         cgroup_max,
-        cgroup_v1_limit,
+        crate::v1_rt::host_budget_cgroup_v1(),
         crate::v1_rt::host_budget_darwin_physical(),
-    );
+    ));
     host_budget_with_external_executor(
         joined,
         &crate::cli_run::user_work_scope::user_work_scope_standing(),
@@ -1135,12 +820,6 @@ pub fn binding_cap_cgroup_dir() -> Option<PathBuf> {
     tightest_cgroup_dir_for("memory.max")
 }
 
-/// The cgroup directory whose `memory.high` is the TIGHTEST along the same walk — the
-/// reclaim-throttle (speed) line, distinct from `memory.max` (the kill line).
-pub fn binding_high_cgroup_dir() -> Option<PathBuf> {
-    tightest_cgroup_dir_for("memory.high")
-}
-
 /// Leaf→root walk shared by the binding-dir readers: the directory carrying the smallest
 /// numeric value of `limit_file` (non-numeric `max` = unset).
 pub fn tightest_cgroup_dir_for(limit_file: &str) -> Option<PathBuf> {
@@ -1163,29 +842,6 @@ pub fn leaf_cgroup_dir() -> Option<PathBuf> {
         .find_map(|l| l.strip_prefix("0::"))
         .map(|p| p.trim().trim_start_matches('/').to_string())?;
     Some(Path::new("/sys/fs/cgroup").join(rel))
-}
-
-/// `memory.events`-style content: whitespace-separated `key value` lines. Pure over the
-/// file content so the parse carries its own unit tests.
-pub fn memory_events_field(content: &str, field: &str) -> Option<u64> {
-    content.lines().find_map(|l| {
-        let mut it = l.split_whitespace();
-        match (it.next(), it.next()) {
-            (Some(k), Some(v)) if k == field => v.parse().ok(),
-            _ => None,
-        }
-    })
-}
-
-/// PSI `memory.pressure` content: extract `avg10` from the `some` line
-/// (`some avg10=1.23 avg60=... total=...`).
-pub fn memory_pressure_some_avg10(content: &str) -> Option<String> {
-    let line = content
-        .lines()
-        .find(|l| l.split_whitespace().next() == Some("some"))?;
-    line.split_whitespace()
-        .find_map(|t| t.strip_prefix("avg10="))
-        .map(|v| v.to_string())
 }
 
 /// The cgroup-v1 memory controller's directory for this process: the `cgroup` mount whose super
@@ -1219,7 +875,14 @@ pub fn cgroup_v1_hierarchical_limit_from_stat(
     memory_stat: &str,
     page_size: u64,
 ) -> CgroupV1MemoryLimitValue {
-    match crate::v1_rt::host_budget_cgroup_v1_from_stat(memory_stat, page_size) {
+    cgroup_v1_value(crate::v1_rt::host_budget_cgroup_v1_from_stat(
+        memory_stat,
+        page_size,
+    ))
+}
+
+fn cgroup_v1_value(value: crate::v1_rt::HostBudgetCgroupV1) -> CgroupV1MemoryLimitValue {
+    match value {
         crate::v1_rt::HostBudgetCgroupV1::Limited(bytes) => {
             CgroupV1MemoryLimitValue::Limited(bytes)
         }
@@ -1240,41 +903,8 @@ pub fn cgroup_v1_hierarchical_limit_under(
     mountinfo: &str,
     page_size: u64,
 ) -> Option<(String, CgroupV1MemoryLimitValue)> {
-    crate::v1_rt::host_budget_cgroup_v1_under(fs_root, self_cg, mountinfo, page_size).map(
-        |(dir, v)| {
-            (
-                dir,
-                match v {
-                    crate::v1_rt::HostBudgetCgroupV1::Limited(bytes) => {
-                        CgroupV1MemoryLimitValue::Limited(bytes)
-                    }
-                    crate::v1_rt::HostBudgetCgroupV1::Unlimited => {
-                        CgroupV1MemoryLimitValue::Unlimited
-                    }
-                    crate::v1_rt::HostBudgetCgroupV1::Unparseable(body) => {
-                        CgroupV1MemoryLimitValue::Unparseable(body)
-                    }
-                },
-            )
-        },
-    )
-}
-
-pub fn read_cgroup_v1_hierarchical_limit() -> Option<(String, CgroupV1MemoryLimitValue)> {
-    crate::v1_rt::host_budget_cgroup_v1().map(|(dir, v)| {
-        (
-            dir,
-            match v {
-                crate::v1_rt::HostBudgetCgroupV1::Limited(bytes) => {
-                    CgroupV1MemoryLimitValue::Limited(bytes)
-                }
-                crate::v1_rt::HostBudgetCgroupV1::Unlimited => CgroupV1MemoryLimitValue::Unlimited,
-                crate::v1_rt::HostBudgetCgroupV1::Unparseable(body) => {
-                    CgroupV1MemoryLimitValue::Unparseable(body)
-                }
-            },
-        )
-    })
+    crate::v1_rt::host_budget_cgroup_v1_under(fs_root, self_cg, mountinfo, page_size)
+        .map(|(dir, value)| (dir, cgroup_v1_value(value)))
 }
 
 pub fn read_cgroup_u64(dir: &Path, file: &str) -> Option<u64> {
@@ -1399,43 +1029,31 @@ pub fn cgroup_bind_decision(
             };
         }
     }
-    if !memory_controller_available {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::MemoryControllerUnavailable,
-        };
-    }
-    if !cgroup_tree_writable {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
-        };
-    }
-    let Some(machine) = machine_memory else {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::MachineMemoryUnreadable,
-        };
+    use policy::MemoryBindCheck::*;
+    let check = policy::memory_bind_check(
+        bound,
+        machine_memory,
+        current_usage,
+        |a, b| a < b,
+        memory_controller_available,
+        cgroup_tree_writable,
+    );
+    let cause = match check.as_ref() {
+        BindControllerMissing => CgroupBindRefusalCause::MemoryControllerUnavailable,
+        BindTreeReadOnly => CgroupBindRefusalCause::CgroupTreeNotWritable,
+        BindMachineUnknown => CgroupBindRefusalCause::MachineMemoryUnreadable,
+        BindAtOrAboveMachine { machine } => CgroupBindRefusalCause::RequestNotBelowMachineMemory {
+            requested: bound,
+            machine: *machine,
+        },
+        BindUsageUnknown => CgroupBindRefusalCause::CurrentUsageUnreadable,
+        BindAtOrBelowUsage { current } => CgroupBindRefusalCause::RequestNotAboveCurrentUsage {
+            requested: bound,
+            current: *current,
+        },
+        BindInRange => return CgroupBindDecision::Applicable { bound },
     };
-    if bound >= machine {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::RequestNotBelowMachineMemory {
-                requested: bound,
-                machine,
-            },
-        };
-    }
-    let Some(current) = current_usage else {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::CurrentUsageUnreadable,
-        };
-    };
-    if bound <= current {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::RequestNotAboveCurrentUsage {
-                requested: bound,
-                current,
-            },
-        };
-    }
-    CgroupBindDecision::Applicable { bound }
+    CgroupBindDecision::Refused { cause }
 }
 
 /// This process's own resident set in bytes, from `/proc/self/status` `VmRSS`.
@@ -2384,7 +2002,7 @@ mod tests {
         assert_eq!(memory_stall_refusal_pressure_text(&slow), "");
 
         let burst = memory_stall_verdict(MemoryStallObservation {
-            window_wall_ms: MEMORY_STALL_VERDICT_WINDOW_MINIMUM_WALL_MS - 1,
+            window_wall_ms: policy::stall_minimum_wall_ms() as u64 - 1,
             major_faults_in_window: 1_000_000,
             self_user_cpu_ms_in_window: 0,
             cache_evictions_in_window: 0,
@@ -2401,7 +2019,7 @@ mod tests {
     fn the_refusal_is_tight_at_both_declared_lines() {
         let at_rate_line = memory_stall_verdict(MemoryStallObservation {
             window_wall_ms: 60_000,
-            major_faults_in_window: MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD,
+            major_faults_in_window: policy::stall_faults_per_minute() as u64,
             self_user_cpu_ms_in_window: 0,
             cache_evictions_in_window: 0,
             cache_readmissions_in_window: 0,
@@ -2412,7 +2030,7 @@ mod tests {
         ));
         let over_rate_line = memory_stall_verdict(MemoryStallObservation {
             window_wall_ms: 60_000,
-            major_faults_in_window: MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD + 1,
+            major_faults_in_window: policy::stall_faults_per_minute() as u64 + 1,
             self_user_cpu_ms_in_window: 0,
             cache_evictions_in_window: 0,
             cache_readmissions_in_window: 0,
@@ -2424,7 +2042,7 @@ mod tests {
         let at_cpu_floor = memory_stall_verdict(MemoryStallObservation {
             window_wall_ms: 100_000,
             major_faults_in_window: 100_000,
-            self_user_cpu_ms_in_window: MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS * 10,
+            self_user_cpu_ms_in_window: policy::stall_cpu_floor_basis_points() as u64 * 10,
             cache_evictions_in_window: 0,
             cache_readmissions_in_window: 0,
         });
@@ -2435,8 +2053,7 @@ mod tests {
         let under_cpu_floor = memory_stall_verdict(MemoryStallObservation {
             window_wall_ms: 100_000,
             major_faults_in_window: 100_000,
-            self_user_cpu_ms_in_window: MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS * 10
-                - 10,
+            self_user_cpu_ms_in_window: policy::stall_cpu_floor_basis_points() as u64 * 10 - 10,
             cache_evictions_in_window: 0,
             cache_readmissions_in_window: 0,
         });
@@ -2486,6 +2103,17 @@ mod tests {
                 bound: 10_737_418_240
             }
         );
+    }
+
+    #[test]
+    fn generated_policy_preserves_the_full_unsigned_byte_range() {
+        let bound = u64::MAX - 1;
+        assert_eq!(
+            cgroup_bind_decision(Some(&req(bound)), None, Some(u64::MAX), Some(1), true, true),
+            CgroupBindDecision::Applicable { bound }
+        );
+        assert!(policy::compile_budget_sufficient(bound, 1, |a, b| a < b));
+        assert!(!policy::compile_budget_sufficient(1, bound, |a, b| a < b));
     }
 
     /// RED — the default remote runner, unsized: the bound asked for is larger than the whole

@@ -14,7 +14,8 @@ import gunbc.host.host_memory_observation {
   HostFixedOverheadMeasured, srv14_strata_engine_residency_at_read, gunbc_ci_srv14_host_fixed_overhead,
 }
 import gunbc.serving.serving_host_memory { ServingMemoryRead, ServingMemoryUnread, ServingMemoryAssumed }
-import gunbc.fleet.fleet_host_budget { host_allocation_verdict, HostAllocationConserves, HostAllocationOversubscribed, HostAllocationUnchargeable }
+import gunbc.fleet.fleet_host_budget { host_allocation_verdict, HostAllocationConserves, HostAllocationOversubscribed, HostAllocationUnchargeable, HostAllocationAdmittedUnderDeclaredOvercommit }
+import gunbc.runner.runner_slot_desired { NoBuildPoolOvercommitDeclared }
 import gunbc.fabric.fabric_control_plane_charge { ControlPlaneNotPlaced }
 import gunbc.live_deploy.served_slice_charge { ServedDeploymentNotPlaced }
 
@@ -61,11 +62,13 @@ test fn the_conservation_tree_charges_a_serving_reservation() -> Bool {
     control_plane: ControlPlaneNotPlaced,
     served_deployment: ServedDeploymentNotPlaced,
     serving: Present { value: byte_size(0) },
-    build_pool: byte_size(0)
+    build_pool: byte_size(0),
+    build_pool_overcommit: NoBuildPoolOvercommitDeclared
   ) {
     HostAllocationConserves => true
     HostAllocationOversubscribed => false
     HostAllocationUnchargeable { cause: _ } => false
+    HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
   }
   let charged = match host_allocation_verdict(
     host: byte_size(128 * 1073741824),
@@ -77,11 +80,13 @@ test fn the_conservation_tree_charges_a_serving_reservation() -> Bool {
     control_plane: ControlPlaneNotPlaced,
     served_deployment: ServedDeploymentNotPlaced,
     serving: Present { value: byte_size(112 * 1073741824) },
-    build_pool: byte_size(0)
+    build_pool: byte_size(0),
+    build_pool_overcommit: NoBuildPoolOvercommitDeclared
   ) {
     HostAllocationConserves => false
     HostAllocationOversubscribed => true
     HostAllocationUnchargeable { cause: _ } => false
+    HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
   }
   fits && charged
 }
@@ -97,11 +102,13 @@ test fn the_conservation_tree_refuses_an_unmeasured_serving_reservation() -> Boo
     control_plane: ControlPlaneNotPlaced,
     served_deployment: ServedDeploymentNotPlaced,
     serving: Absent,
-    build_pool: byte_size(0)
+    build_pool: byte_size(0),
+    build_pool_overcommit: NoBuildPoolOvercommitDeclared
   ) {
     HostAllocationConserves => false
     HostAllocationOversubscribed => false
     HostAllocationUnchargeable { cause: _ } => true
+    HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
   }
 }
 

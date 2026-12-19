@@ -1,16 +1,24 @@
 module gunbc.planning.piece.compiler_closure_names_homed_and_types_merged
 
-import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, NamespaceOwner, creates, seed_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.native_seven_names_homed { native_seven_names_homed }
 import gunbc.planning.piece.declaration_identity_switchover { declaration_identity_switchover }
+import gunbc.planning.piece.one_standard_library { one_standard_library }
+
+data compiler_closures_are_import_free_module: NewModule = new_module(path: "v2.test.claim.compiler_closures_are_import_free")
 
 data compiler_closure_names_homed_and_types_merged: Piece = Piece {
   id: pid(s: "compiler-closure-names-homed-and-types-merged"),
+  identity: minted(s: "rn_T8N6SCYHTV6MAJQDQW7KVNG5G3"),
+  owner: NamespaceOwner,
   name: "Both compiler closures use only declared names spelled by their paths",
-  produces: [creates(module_path: "v2.test.claim.compiler_closures_are_import_free")],
-  needs: [native_seven_names_homed.id, declaration_identity_switchover.id],
+  produces: [
+    creates(module_path: compiler_closures_are_import_free_module),
+  ],
+  delivers: [],
+  needs: [native_seven_names_homed.id, declaration_identity_switchover.id, one_standard_library.id],
   checks: [
-    owed_tests(module_path: "v2.test.claim.compiler_closures_are_import_free"),
+    owed_tests(module_path: compiler_closures_are_import_free_module),
     seed_tests(module_path: "test.claim.roster_import_sweep_native_control_witness", anchor: "the_binding_row_binds_the_entry_to_the_native_claim_program_producer"),
   ],
 }

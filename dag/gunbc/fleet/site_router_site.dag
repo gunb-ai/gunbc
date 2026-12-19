@@ -1,0 +1,48 @@
+module gunbc.fleet.site_router_site
+
+import std.types { Bool, List, NonEmptyStr, String }
+import product.placement_supply { PhysicalAssetIdentity }
+import extdeps.network.ipv4 {
+  Ipv4InterfaceAddress, ipv4_address, ipv4_network_of, render_ipv4_address, render_ipv4_cidr, render_ipv4_prefix,
+  ipv4_interface_addresses_overlap,
+}
+import gunbc.fleet.fleet_asset_identity { router_01 }
+
+type SiteRouterSite {
+  router: PhysicalAssetIdentity
+  lan: Ipv4InterfaceAddress
+}
+
+fn site_router_lan_prefix(site: SiteRouterSite) -> NonEmptyStr {
+  render_ipv4_prefix(p: ipv4_network_of(a: site.lan))
+}
+
+fn site_router_lan_interface_address(site: SiteRouterSite) -> NonEmptyStr {
+  render_ipv4_cidr(addr: site.lan.address, prefix: site.lan.prefix)
+}
+
+fn site_router_lan_host(site: SiteRouterSite) -> NonEmptyStr {
+  render_ipv4_address(addr: site.lan.address)
+}
+
+fn site_router_lan_rest_base(site: SiteRouterSite) -> String {
+  concat("http://", site_router_lan_host(site: site) as String)
+}
+
+data site_router_01: SiteRouterSite = SiteRouterSite {
+  router: router_01,
+  lan: Ipv4InterfaceAddress { address: ipv4_address(octet1: 10, octet2: 57, octet3: 165, octet4: 1), prefix: 24 },
+}
+
+data site_routers: List<SiteRouterSite> = [site_router_01]
+
+fn site_router_lans_overlap(a: SiteRouterSite, b: SiteRouterSite) -> Bool {
+  ipv4_interface_addresses_overlap(a: a.lan, b: b.lan)
+}
+
+fn site_router_lan_overlaps(site: SiteRouterSite, sites: List<SiteRouterSite>) -> List<PhysicalAssetIdentity> {
+  map(
+    filter(sites, s => (s.router as String) != (site.router as String) && site_router_lans_overlap(a: site, b: s)),
+    s => s.router,
+  )
+}

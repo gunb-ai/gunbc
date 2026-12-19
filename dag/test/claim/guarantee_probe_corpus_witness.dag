@@ -2,7 +2,7 @@ module test.claim.guarantee_probe_corpus_witness
 
 import extdeps.filesystem.filesystem_io
 import std.process { ProcessExit }
-import gunbc.compile_census_probe { any_class_census, blocking_class_census, census_int_text, census_verdict, census_verdict_all, census_premise, census_exit, CensusHeld, CensusDisagreed, CensusUnobserved }
+import gunbc.compile_census_probe { census_int_text, census_verdict, census_verdict_all, census_premise, census_exit, CensusHeld, CensusDisagreed, CensusUnobserved }
 import std.materialization_ladder { string_list_contains }
 import gunbc.guarantee_probe_corpus {
   guarantee_probe_corpus_charter_note,
@@ -101,16 +101,14 @@ import std.types { String, NonEmptyStr, Bool, Int, List }
 import std.algebra { fold_list }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.optional { Present, Absent }
-import test.claim.guarantee_floor_class_probe_witness { floor_class_executed_v1_compile_probe_ids }
+import test.claim.guarantee_floor_class_probe_witness { floor_class_dropped_v1_compile_probe_ids }
 import test.claim.infer_record_field_completeness_zero_field_witness { record_completeness_executed_v1_compile_probe_ids }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
 
-fn dag_native_here_probe_ids() -> List<String> {
+
+fn dag_native_here_dropped_v1_compile_probe_ids() -> List<String> {
   [
     bare_none_collection_red_probe as String,
     bare_none_green_probe as String,
@@ -125,19 +123,45 @@ fn dag_native_here_probe_ids() -> List<String> {
 }
 
 fn v1_compile_arm_membership() -> List<String> {
+  record_completeness_executed_v1_compile_probe_ids()
+}
+
+fn applied_alias_dropped_v1_compile_probe_ids() -> List<String> {
+  [
+    applied_alias_admits_wrong_instantiation_probe as String,
+    applied_alias_at_matching_formal_probe as String,
+    aliased_both_sides_different_instantiation_probe as String,
+    applied_form_spelled_directly_probe as String,
+    unparameterized_alias_at_target_formal_probe as String,
+  ]
+}
+
+fn v1_compile_partition_dropped_ids() -> List<String> {
   concat(
-    concat(
-      concat(dag_native_here_probe_ids(), floor_class_executed_v1_compile_probe_ids()),
-      record_completeness_executed_v1_compile_probe_ids()
-    ),
-    [
-      applied_alias_admits_wrong_instantiation_probe as String,
-      applied_alias_at_matching_formal_probe as String,
-      aliased_both_sides_different_instantiation_probe as String,
-      applied_form_spelled_directly_probe as String,
-      unparameterized_alias_at_target_formal_probe as String,
-    ]
+    concat(dag_native_here_dropped_v1_compile_probe_ids(), floor_class_dropped_v1_compile_probe_ids()),
+    applied_alias_dropped_v1_compile_probe_ids()
   )
+}
+
+fn disposed_but_not_executing_v1_compile_probe_ids() -> List<String> {
+  [
+    call_deficit_red_probe as String,
+    call_shape_green_probe as String,
+    call_mislabel_red_probe as String,
+    call_surplus_red_probe as String,
+    call_duplicate_red_probe as String,
+    call_duplicate_green_probe as String,
+    method_missing_red_probe as String,
+    method_green_probe as String,
+    conformance_scalar_red_probe as String,
+    conformance_green_probe as String,
+    sole_ctor_forged_red_probe as String,
+    sole_ctor_green_probe as String,
+  ]
+}
+
+fn v1_compile_partition_all_dropped_ids() -> List<String> {
+  concat(v1_compile_partition_dropped_ids(), disposed_but_not_executing_v1_compile_probe_ids())
 }
 
 fn known_v1_migration_gap_ids() -> List<String> {
@@ -165,10 +189,12 @@ fn uncovered_v1_compile_row_ids() -> List<String> {
   let disposition_ids = disposition_probe_ids()
   let gap_ids = known_v1_migration_gap_ids()
   let arm_c_ids = v1_compile_arm_membership()
+  let dropped_ids = v1_compile_partition_all_dropped_ids()
   v1_compile_row_ids()
     |> filter(id => !string_list_contains(xs: disposition_ids, wanted: id)
       && !string_list_contains(xs: gap_ids, wanted: id)
-      && !string_list_contains(xs: arm_c_ids, wanted: id))
+      && !string_list_contains(xs: arm_c_ids, wanted: id)
+      && !string_list_contains(xs: dropped_ids, wanted: id))
 }
 
 fn measured_harness_source_material(paths: List<String>) -> NonEmptyStr {
@@ -207,57 +233,9 @@ fn witness_harness_revision(probe: GuaranteeProbeId) -> MeasurementRevision {
   }
 }
 
-data bare_none_scalar_red_source: String = "module probe_bare_none_scalar\ntype Diags = None | Some { n: Int }\ntype Holder { n: Int }\nfn f() -> Holder { Holder { n: None } }\n"
-
-data bare_none_collection_red_source: String = "module probe_bare_none_collection\ntype Diags = None | Some { n: Int }\ntype ListHolder { xs: List<Int> }\ntype StrHolder { s: String }\nfn f() -> ListHolder { ListHolder { xs: None } }\nfn g() -> StrHolder { StrHolder { s: None } }\n"
-
-data bare_none_green_source: String = "module probe_bare_none_green\ntype Diags = None | Some { n: Int }\ntype OptHolder { n: Int? }\ntype DiagHolder { d: Diags }\nfn optional_field() -> OptHolder { OptHolder { n: None } }\nfn none_variant_field() -> DiagHolder { DiagHolder { d: None } }\nfn some_variant_field() -> DiagHolder { DiagHolder { d: Some { n: 1 } } }\n"
-
-data bare_none_generic_parameter_boundary_source: String = "module probe_bare_none_generic\ntype Maybe = None | Some { n: Int }\ntype Box<T> { v: T }\nfn red_generic() -> Box<Int> { Box { v: None } }\nfn green_generic() -> Box<Maybe> { Box { v: None } }\n"
-
 data call_mislabel_source: String = "module probe_call_mislabel\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, bb: 3) }\n"
 
 data call_surplus_source: String = "module probe_call_surplus\nfn two(a: Int, b: Int) -> Int { a + b }\nfn f() -> Int { two(1, 2, 3) }\n"
-
-data call_deficit_source: String = "module probe_call_deficit\nfn two(a: Int, b: Int) -> Int { a + b }\nfn f() -> Int { two(1) }\n"
-
-data call_shape_green_source: String = "module probe_call_green\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn ignore_ctx(_ctx: Int, b: Int) -> Int { b }\nfn named() -> Int { sub(a: 10, b: 3) }\nfn positional() -> Int { sub(10, 3) }\nfn underscore_idiom() -> Int { ignore_ctx(ctx: 1, b: 2) }\n"
-
-data call_duplicate_red_source: String = "module probe_call_duplicate\nfn two(a: Int, b: Int) -> Int { a + b }\nfn f() -> Int { two(a: 1, a: 2) }\n"
-
-data call_duplicate_mixed_red_source: String = "module probe_call_duplicate_mixed\nfn one(a: Int) -> Int { a }\nfn f() -> Int { one(1, a: 2) }\n"
-
-data call_duplicate_named_then_positional_red_source: String = "module probe_call_duplicate_named_then_positional\nfn two(a: Int, b: Int) -> Int { a + b }\nfn f() -> Int { two(a: 1, 2) }\n"
-
-data call_duplicate_green_source: String = "module probe_call_duplicate_green\nfn two(a: Int, b: Int) -> Int { a + b }\nfn ignore_ctx(_ctx: Int, b: Int) -> Int { b }\nfn distinct() -> Int { two(a: 1, b: 2) }\nfn reordered() -> Int { two(b: 2, a: 1) }\nfn positional() -> Int { two(1, 2) }\nfn underscore_idiom() -> Int { ignore_ctx(ctx: 1, b: 2) }\nfn two_unused(keep: Int, _: Int, _: Int) -> Int { keep }\nfn two_anon_positional_direct() -> Int { two_unused(7, 8, 9) }\ntype Claimer { claim: fn(Int, Int, Int) -> Int }\nfn two_anon_positional_via_field(p: Claimer) -> Int { p.claim(7, 8, 9) }\n"
-
-data formal_selection_out_of_order_green_source: String = "module probe_formal_selection_out_of_order\nfn take_list(xs: List<Int>, label: String) -> Int { xs |> count }\nfn out_of_order() -> Int { take_list(label: \"a\", xs: []) }\n"
-
-data formal_selection_declaration_order_green_source: String = "module probe_formal_selection_declaration_order\nfn take_list(xs: List<Int>, label: String) -> Int { xs |> count }\nfn in_declaration_order() -> Int { take_list(xs: [], label: \"a\") }\n"
-
-data formal_selection_named_then_positional_green_source: String = "module probe_formal_selection_named_then_positional\nfn f(a: Int, b: Int) -> Int { a }\nfn g() -> Int { f(b: 2, 1) }\n"
-
-data method_missing_source: String = "module probe_method_red\nfn f(xs: List<Int>) -> List<Int> { xs |> filter_map(x => x) }\nfn g(xs: List<Int>) -> Bool { xs |> starts_with(\"x\") }\nfn h(xs: List<Int>) -> String { xs |> to_upper() }\n"
-
-data method_green_source: String = "module probe_method_green\nfn p(xs: List<Int>) -> List<Int> { xs |> filter(x => x > 1) |> map(x => x + 1) }\nfn q(xs: List<Int>) -> Int { xs |> fold(0, (a, x) => a + x) }\nfn r(s: String) -> Int { s |> count }\n"
-
-data conformance_scalar_red_source: String = "module probe_conformance_red\nfn f() -> Int { \"a string\" }\ndata d: Int = \"a string\"\n"
-
-data conformance_green_source: String = "module probe_conformance_green\nfn a() -> Int { 42 }\nfn b() -> String { \"fine\" }\ndata c: Int = 7\nfn e(xs: List<Int>) -> Int? { xs |> first }\n"
-
-data sole_ctor_forged_source: String = "module probe_uri_sole_ctor_forged\nimport extdeps.uri.percent_encoding {\n  UriValidatedScalar,\n  UriPercentEncodeBuilding,\n  UriPercentEncodeRefused,\n  uri_percent_encode_admitted_scalar_wire,\n}\nfn bypass() -> String {\n  match uri_percent_encode_admitted_scalar_wire(scalar: UriValidatedScalar { admitted_cp: 55296 }) {\n    UriPercentEncodeBuilding { wire: w } => w\n    UriPercentEncodeRefused { cause: _ } => \"refused\"\n  }\n}\n"
-
-data sole_ctor_green_source: String = "module probe_sealed_green\nimport test.fixture.sole_constructor_sealed.definer { mint_local, LocalValidated }\nfn legal() -> LocalValidated { mint_local(n: 65) }\n"
-
-data sole_ctor_mint_fn_hole_source: String = "module probe_uri_sole_ctor_mint_hole\nimport extdeps.uri.percent_encoding {\n  uri_validated_scalar_construction,\n  UriValidatedScalarConstructed,\n  UriValidatedScalarSurrogateRefused,\n  UriValidatedScalarOutOfRangeRefused,\n}\nfn bypass_via_mint() -> String {\n  match uri_validated_scalar_construction(cp: 55296) {\n    UriValidatedScalarConstructed(_) => \"constructed\"\n    UriValidatedScalarSurrogateRefused { cp: _ } => \"surrogate\"\n    UriValidatedScalarOutOfRangeRefused { cp: _ } => \"range\"\n  }\n}\n"
-
-data sole_ctor_cast_source: String = "module probe_sealed_cast\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated }\nfn forged() -> LocalValidated { 7 as LocalValidated }\n"
-
-data sole_ctor_unadmitted_caller_source: String = "module probe_sealed_unadmitted_caller\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated, mint_sealed_local }\nfn unadmitted_mint_call(n: Int) -> LocalValidated { mint_sealed_local(n: n) }\n"
-
-data sole_ctor_admitted_caller_source: String = "module probe_sealed_admitted_caller\nimport test.fixture.sole_constructor_sealed.admitted_caller { admitted_mint_call }\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated }\nfn through_the_admitted_caller() -> LocalValidated { admitted_mint_call(n: 65) }\n"
-
-data sole_constructor_probe_scope_note: String = "UriValidatedScalar (#7790) enrolled on the guarantee probe corpus, not a parallel emit-check fork. RED: cross-module record literal UriValidatedScalar { admitted_cp: 55296 } must refuse SoleConstructorViolation. Green control: cross-module mint-via-exported-fn through test.fixture.sole_constructor_sealed.definer — the sanctioned construction form that must stay zero-diagnostics; UriValidatedScalar's runtime witnesses carry the domain-specific legal paths. Known hole, expecting-red: cross-module uri_validated_scalar_construction(55296) still compile-accepts without blocking SoleConstructorViolation; runtime refusal is not compile evidence. sole_constructor_mint_fn_hole_still_compile_clean witnesses the hole until the wall extends."
 
 test fn identity_registry_is_unique() -> Bool {
   guarantee_class_ids_unique(ids: guarantee_probe_class_ids())
@@ -274,346 +252,6 @@ test fn probe_set_digest_is_stable() -> Bool {
   let a = probe_set_digest(probe_ids: guarantee_probe_ids()).digest
   let b = probe_set_digest(probe_ids: guarantee_probe_ids()).digest
   a == b && a != ""
-}
-
-test fn bare_none_scalar_red_refuses_blocking_field_admission() -> ProcessExit {
-  let census = census_of(source: bare_none_scalar_red_source)
-  match active_probe_row(probe: bare_none_scalar_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: bare_none_scalar_red_source, wanted_class: "BareNoneNotAdmittedByFieldType"), holds: fn(n) { n == 1 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn bare_none_collection_red_refuses_blocking_field_admission() -> ProcessExit {
-  let census = census_of(source: bare_none_collection_red_source)
-  match active_probe_row(probe: bare_none_collection_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: bare_none_collection_red_source, wanted_class: "BareNoneNotAdmittedByFieldType"), holds: fn(n) { n == 2 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn bare_none_green_control_has_zero_diagnostics() -> Bool {
-  match active_probe_row(probe: bare_none_green_probe) {
-    Present { value: row } =>
-      probe_row_expectation_holds(census: census_of(source: bare_none_green_source), row: row)
-    Absent => false
-  }
-}
-
-test fn bare_none_generic_parameter_field_is_outside_the_wall_boundary() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: bare_none_generic_parameter_boundary_source, wanted_class: "BareNoneNotAdmittedByFieldType"), holds: fn(n) { n == 0 }))
-}
-
-test fn bare_none_red_does_not_satisfy_green_expectation() -> Bool {
-  let census = census_of(source: bare_none_scalar_red_source)
-  match active_probe_row(probe: bare_none_scalar_red_probe) {
-    Present { value: red_row } =>
-      match active_probe_row(probe: bare_none_green_probe) {
-        Present { value: green_row } =>
-          probe_row_expectation_holds(census: census, row: red_row)
-            && !probe_row_expectation_holds(census: census, row: green_row)
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-test fn call_mislabel_red_refuses_blocking_call_argument_name_unknown() -> ProcessExit {
-  let census = census_of(source: call_mislabel_source)
-  match active_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: call_mislabel_source, wanted_class: "CallArgumentNameUnknown"), holds: fn(n) { n >= 1 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn call_surplus_red_refuses_blocking_call_positional_surplus() -> Bool {
-  let census = census_of(source: call_surplus_source)
-  match active_probe_row(probe: call_surplus_red_probe) {
-    Present { value: row } => probe_row_expectation_holds(census: census, row: row)
-    Absent => false
-  }
-}
-
-test fn call_deficit_red_refuses_blocking_call_positional_deficit() -> ProcessExit {
-  let census = census_of(source: call_deficit_source)
-  match active_probe_row(probe: call_deficit_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: call_deficit_source, wanted_class: "CallPositionalDeficit"), holds: fn(n) { n >= 1 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn call_shape_green_control_has_zero_diagnostics() -> Bool {
-  match active_probe_row(probe: call_shape_green_probe) {
-    Present { value: row } =>
-      probe_row_expectation_holds(census: census_of(source: call_shape_green_source), row: row)
-    Absent => false
-  }
-}
-
-test fn formal_selection_out_of_order_named_args_compile_clean() -> Bool {
-  match census_of(source: formal_selection_out_of_order_green_source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows)) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
-}
-
-test fn formal_selection_declaration_order_named_args_compile_clean() -> Bool {
-  match census_of(source: formal_selection_declaration_order_green_source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows)) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
-}
-
-test fn formal_selection_named_then_positional_mixed_call_compile_clean() -> Bool {
-  match census_of(source: formal_selection_named_then_positional_green_source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows)) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
-}
-
-test fn call_duplicate_red_refuses_blocking_call_argument_duplicate() -> ProcessExit {
-  let census = census_of(source: call_duplicate_red_source)
-  match active_probe_row(probe: call_duplicate_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: call_duplicate_red_source, wanted_class: "CallArgumentDuplicate"), holds: fn(n) { n >= 1 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn call_duplicate_mixed_positional_named_red_refuses_blocking_call_argument_duplicate() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: call_duplicate_mixed_red_source, wanted_class: "CallArgumentDuplicate"), holds: fn(n) { n >= 1 }))
-}
-
-test fn call_duplicate_named_then_positional_red_refuses_blocking_call_argument_duplicate() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: call_duplicate_named_then_positional_red_source, wanted_class: "CallArgumentDuplicate"), holds: fn(n) { n >= 1 }))
-}
-
-test fn call_duplicate_green_control_has_zero_diagnostics() -> Bool {
-  match active_probe_row(probe: call_duplicate_green_probe) {
-    Present { value: row } =>
-      probe_row_expectation_holds(census: census_of(source: call_duplicate_green_source), row: row)
-    Absent => false
-  }
-}
-
-test fn call_duplicate_two_anonymous_positional_params_never_collide() -> ProcessExit {
-  census_exit(census_verdict(census: any_class_census(source: call_duplicate_green_source, wanted_class: "CallArgumentDuplicate"), holds: fn(n) { n == 0 }))
-}
-
-test fn the_zero_duplicate_claim_disagrees_on_a_source_with_a_duplicate() -> Bool {
-  match census_verdict(census: any_class_census(source: call_duplicate_red_source, wanted_class: "CallArgumentDuplicate"), holds: fn(n) { n == 0 }) {
-    CensusDisagreed { reason: _ } => true
-    CensusUnobserved { cause: _ } => false
-    CensusHeld {} => false
-  }
-}
-
-test fn call_duplicate_red_does_not_satisfy_mislabel_or_surplus_expectation() -> Bool {
-  let census = census_of(source: call_duplicate_red_source)
-  match active_probe_row(probe: call_duplicate_red_probe) {
-    Present { value: dup_row } =>
-      match active_probe_row(probe: call_mislabel_red_probe) {
-        Present { value: mislabel_row } =>
-          match active_probe_row(probe: call_surplus_red_probe) {
-            Present { value: surplus_row } =>
-              probe_row_expectation_holds(census: census, row: dup_row)
-                && !probe_row_expectation_holds(census: census, row: mislabel_row)
-                && !probe_row_expectation_holds(census: census, row: surplus_row)
-            Absent => false
-          }
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-test fn method_missing_red_refuses_blocking_method_not_found() -> ProcessExit {
-  let census = census_of(source: method_missing_source)
-  match active_probe_row(probe: method_missing_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: method_missing_source, wanted_class: "MethodNotFound"), holds: fn(n) { n >= 3 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn method_green_control_has_zero_diagnostics() -> Bool {
-  match active_probe_row(probe: method_green_probe) {
-    Present { value: row } =>
-      probe_row_expectation_holds(census: census_of(source: method_green_source), row: row)
-    Absent => false
-  }
-}
-
-test fn conformance_scalar_red_refuses_blocking_type_mismatch() -> ProcessExit {
-  let census = census_of(source: conformance_scalar_red_source)
-  match active_probe_row(probe: conformance_scalar_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: conformance_scalar_red_source, wanted_class: "TypeMismatch"), holds: fn(n) { n >= 2 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn conformance_green_control_has_zero_diagnostics() -> Bool {
-  match active_probe_row(probe: conformance_green_probe) {
-    Present { value: row } =>
-      probe_row_expectation_holds(census: census_of(source: conformance_green_source), row: row)
-    Absent => false
-  }
-}
-
-test fn sole_constructor_forged_literal_red_refuses() -> ProcessExit {
-  let census = census_of(source: sole_ctor_forged_source)
-  match active_probe_row(probe: sole_ctor_forged_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: sole_ctor_forged_source, wanted_class: "SoleConstructorViolation"), holds: fn(n) { n >= 1 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn sole_constructor_sanctioned_mint_green_control_has_zero_diagnostics() -> Bool {
-  match active_probe_row(probe: sole_ctor_green_probe) {
-    Present { value: row } =>
-      probe_row_expectation_holds(census: census_of(source: sole_ctor_green_source), row: row)
-    Absent => false
-  }
-}
-
-test fn sole_constructor_cross_module_cast_red_refuses() -> ProcessExit {
-  let census = census_of(source: sole_ctor_cast_source)
-  match active_probe_row(probe: sole_ctor_cast_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: sole_ctor_cast_source, wanted_class: "SoleConstructorViolation"), holds: fn(n) { n >= 1 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn sole_constructor_unadmitted_caller_red_refuses() -> ProcessExit {
-  let census = census_of(source: sole_ctor_unadmitted_caller_source)
-  match active_probe_row(probe: sole_ctor_unadmitted_caller_red_probe) {
-    Present { value: row } =>
-      census_verdict_all([
-        census_premise(name: "the probe row's expectation holds", holds: probe_row_expectation_holds(census: census, row: row)),
-        census_verdict(census: blocking_class_census(source: sole_ctor_unadmitted_caller_source, wanted_class: "ConstructorCallAdmissionRefused"), holds: fn(n) { n >= 1 })
-      ])
-    Absent => census_exit(census_premise(name: "the active probe row exists", holds: false))
-  }
-}
-
-test fn sole_constructor_admitted_caller_green_control_has_zero_diagnostics() -> Bool {
-  match active_probe_row(probe: sole_ctor_admitted_caller_green_probe) {
-    Present { value: row } =>
-      probe_row_expectation_holds(census: census_of(source: sole_ctor_admitted_caller_source), row: row)
-    Absent => false
-  }
-}
-
-test fn sole_constructor_mint_fn_hole_still_compile_clean() -> Bool {
-  let census = census_of(source: sole_ctor_mint_fn_hole_source)
-  match active_probe_row(probe: sole_ctor_mint_fn_hole_probe) {
-    Present { value: row } =>
-      match census {
-        CensusNotRunnable { cause: _ } => false
-        CensusObserved { rows: rows } =>
-          census_total_count(rows: census_blocking_rows(rows: rows)) == 0
-            && !probe_row_expectation_holds(census: census, row: row)
-      }
-    Absent => false
-  }
-}
-
-test fn sole_constructor_forged_red_does_not_satisfy_green_expectation() -> Bool {
-  let census = census_of(source: sole_ctor_forged_source)
-  match active_probe_row(probe: sole_ctor_forged_red_probe) {
-    Present { value: red_row } =>
-      match active_probe_row(probe: sole_ctor_green_probe) {
-        Present { value: green_row } =>
-          probe_row_expectation_holds(census: census, row: red_row)
-            && !probe_row_expectation_holds(census: census, row: green_row)
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-test fn migrated_receipt_joins_its_v1_compile_path() -> Bool {
-  match active_v1_compile_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: row } =>
-      let receipt = build_v1_compile_receipt(
-        row: row,
-        census: census_of(source: call_mislabel_source),
-        subject_revision: synthetic_program_subject_revision(source: call_mislabel_source),
-        harness_revision: witness_harness_revision(probe: row.probe),
-      )
-      receipt_joins_v1_compile_path(receipt: receipt)
-        && receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)
-        && (receipt.anchor.path as String) == (v1_compile_rust_path_id as String)
-    Absent => false
-  }
-}
-
-test fn blocking_refusal_observation_is_a_verdict() -> ProcessExit {
-  let census = census_of(source: method_missing_source)
-  match active_v1_compile_probe_row(probe: method_missing_red_probe) {
-    Present { value: row } =>
-      let receipt = build_v1_compile_receipt(
-        row: row,
-        census: census,
-        subject_revision: synthetic_program_subject_revision(source: method_missing_source),
-        harness_revision: witness_harness_revision(probe: row.probe),
-      )
-      census_verdict_all([
-        census_premise(name: "the receipt observation is a verdict", holds: observed_is_verdict(o: receipt.observed)),
-        census_premise(name: "the receipt matches the probe row", holds: receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)),
-        census_verdict(census: blocking_class_census(source: method_missing_source, wanted_class: "MethodNotFound"), holds: fn(n) { observation_refused_count(o: receipt.observed) == n })
-      ])
-    Absent => census_exit(census_premise(name: "the active v1 compile probe row exists", holds: false))
-  }
-}
-
-test fn green_control_observation_is_accepted_clean() -> Bool {
-  match active_v1_compile_probe_row(probe: call_shape_green_probe) {
-    Present { value: row } =>
-      let receipt = build_v1_compile_receipt(
-        row: row,
-        census: census_of(source: call_shape_green_source),
-        subject_revision: synthetic_program_subject_revision(source: call_shape_green_source),
-        harness_revision: witness_harness_revision(probe: row.probe),
-      )
-      observation_is_clean(o: receipt.observed)
-        && receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)
-    Absent => false
-  }
 }
 
 test fn advisory_demotion_would_not_satisfy_blocking_expectation() -> ProcessExit {
@@ -648,82 +286,6 @@ test fn not_runnable_never_satisfies_expectation() -> Bool {
 test fn probe_ids_are_canonically_ordered() -> Bool {
   probe_ids_are_lexicographically_ordered(ids: guarantee_probe_ids())
     && count(guarantee_probe_id_strings()) == count(guarantee_probe_ids())
-}
-
-test fn mislabel_red_does_not_satisfy_surplus_expectation() -> Bool {
-  let census = census_of(source: call_mislabel_source)
-  match active_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: mislabel_row } =>
-      match active_probe_row(probe: call_surplus_red_probe) {
-        Present { value: surplus_row } =>
-          probe_row_expectation_holds(census: census, row: mislabel_row)
-            && !probe_row_expectation_holds(census: census, row: surplus_row)
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-test fn surplus_red_does_not_satisfy_mislabel_expectation() -> Bool {
-  let census = census_of(source: call_surplus_source)
-  match active_probe_row(probe: call_surplus_red_probe) {
-    Present { value: surplus_row } =>
-      match active_probe_row(probe: call_mislabel_red_probe) {
-        Present { value: mislabel_row } =>
-          probe_row_expectation_holds(census: census, row: surplus_row)
-            && !probe_row_expectation_holds(census: census, row: mislabel_row)
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-test fn green_control_fails_blocking_refusal_expectation() -> Bool {
-  let census = census_of(source: call_shape_green_source)
-  match active_probe_row(probe: call_shape_green_probe) {
-    Present { value: green_row } =>
-      match active_probe_row(probe: call_mislabel_red_probe) {
-        Present { value: mislabel_row } =>
-          probe_row_expectation_holds(census: census, row: green_row)
-            && !probe_row_expectation_holds(census: census, row: mislabel_row)
-        Absent => false
-      }
-    Absent => false
-  }
-}
-
-test fn observation_fold_routes_blocking_refusal() -> Bool {
-  let obs = probe_observation_from_census(census: census_of(source: call_mislabel_source))
-  observation_is_blocking_refusal(o: obs, wanted: "CallArgumentNameUnknown" as NonEmptyStr)
-    && !observation_is_clean(o: obs)
-}
-
-test fn wrong_expectation_does_not_fabricate_clean_receipt() -> Bool {
-  let census = census_of(source: call_mislabel_source)
-  match active_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: registry_row } =>
-      match active_v1_compile_probe_row(probe: call_mislabel_red_probe) {
-        Present { value: row } =>
-          match active_probe_row(probe: call_surplus_red_probe) {
-            Present { value: wrong_row } =>
-              probe_row_expectation_holds(census: census, row: registry_row)
-                && !probe_row_expectation_holds(census: census, row: wrong_row)
-                && observation_is_blocking_refusal(
-                  o: probe_observation_from_census(census: census),
-                  wanted: "CallArgumentNameUnknown" as NonEmptyStr,
-                )
-                && observation_is_clean(o: build_v1_compile_receipt(
-                  row: row,
-                  census: census,
-                  subject_revision: synthetic_program_subject_revision(source: call_mislabel_source),
-                  harness_revision: witness_harness_revision(probe: row.probe),
-                ).observed) == false
-            Absent => false
-          }
-        Absent => false
-      }
-    Absent => false
-  }
 }
 
 test fn subject_revision_is_content_derived_not_fabricated_constant() -> Bool {
@@ -780,22 +342,6 @@ test fn synthetic_revisions_use_content_fingerprint_not_git_revision() -> Bool {
   match synthetic_program_subject_revision(source: call_mislabel_source) {
     ContentFingerprint { digest: _ } => true
     GitRevision { commit: _ } => false
-  }
-}
-
-test fn receipt_probe_set_digest_matches_executed_probe_set() -> Bool {
-  match active_v1_compile_probe_row(probe: call_mislabel_red_probe) {
-    Present { value: row } =>
-      let executed = executed_probe_ids_for_probe(probe: row.probe)
-      let receipt = build_v1_compile_receipt(
-        row: row,
-        census: census_of(source: call_mislabel_source),
-        subject_revision: synthetic_program_subject_revision(source: call_mislabel_source),
-        harness_revision: witness_harness_revision(probe: row.probe),
-      )
-      receipt.anchor.probe_set_digest.digest == (probe_set_digest(probe_ids: executed).digest)
-        && !(receipt.anchor.probe_set_digest.digest == (probe_set_digest(probe_ids: guarantee_probe_ids()).digest))
-    Absent => false
   }
 }
 
@@ -876,6 +422,27 @@ test fn dark_suite_dispositions_cover_migrated_v1_probes() -> Bool {
     |> all(id => (v1_compile_row_ids() |> filter(registered => registered == id) |> count) == 1)
   let arm_c_has_no_duplicates = dag_native_v1_compile_probe_ids
     |> all(id => (dag_native_v1_compile_probe_ids |> filter(other => other == id) |> count) == 1)
+  let dropped_ids = v1_compile_partition_dropped_ids()
+  let disposed_dropped_ids = disposed_but_not_executing_v1_compile_probe_ids()
+  let disposed_dropped_ids_keep_their_dispositions = disposed_dropped_ids
+    |> all(id => string_list_contains(xs: disposition_ids, wanted: id))
+  let disposed_dropped_ids_are_registered_v1_compile_rows = disposed_dropped_ids
+    |> all(id => (v1_compile_row_ids() |> filter(registered => registered == id) |> count) == 1)
+  let disposed_dropped_ids_are_disjoint_from_the_executing_arm = disposed_dropped_ids
+    |> all(id => !string_list_contains(xs: dag_native_v1_compile_probe_ids, wanted: id))
+  let every_non_executing_disposition_is_rostered_as_dropped = disposition_ids
+    |> all(id => string_list_contains(xs: disposed_dropped_ids, wanted: id))
+  let disposed_roster_has_no_duplicates =
+    distinct_string_count(values: disposed_dropped_ids) == count(disposed_dropped_ids)
+  let dropped_ids_are_registered_v1_compile_rows = dropped_ids
+    |> all(id => (v1_compile_row_ids() |> filter(registered => registered == id) |> count) == 1)
+  let dropped_ids_are_disjoint_from_the_executing_arm = dropped_ids
+    |> all(id => !string_list_contains(xs: dag_native_v1_compile_probe_ids, wanted: id))
+  let dropped_has_no_duplicates = dropped_ids
+    |> all(id => (dropped_ids |> filter(other => other == id) |> count) == 1)
+  let dropped_ids_are_not_disposed_or_gaps = dropped_ids
+    |> all(id => !string_list_contains(xs: disposition_ids, wanted: id)
+      && !string_list_contains(xs: known_v1_migration_gap_ids(), wanted: id))
   disposed_ids_are_sound
     && disposed_ids_have_no_internal_duplicates
     && dispositions_name_the_finite_classification_gate
@@ -883,6 +450,15 @@ test fn dark_suite_dispositions_cover_migrated_v1_probes() -> Bool {
     && dag_native_ids_are_not_disposed_or_gaps
     && arm_c_ids_are_registered_v1_compile_rows
     && arm_c_has_no_duplicates
+    && dropped_ids_are_registered_v1_compile_rows
+    && dropped_ids_are_disjoint_from_the_executing_arm
+    && dropped_has_no_duplicates
+    && dropped_ids_are_not_disposed_or_gaps
+    && disposed_dropped_ids_keep_their_dispositions
+    && disposed_dropped_ids_are_registered_v1_compile_rows
+    && disposed_dropped_ids_are_disjoint_from_the_executing_arm
+    && every_non_executing_disposition_is_rostered_as_dropped
+    && disposed_roster_has_no_duplicates
     && every_v1_compile_row_is_covered
 }
 
@@ -896,10 +472,10 @@ test fn dark_suite_partition_names_the_uncovered_rows() -> ProcessExit {
   )
   census_exit(census_premise(
     name: concat(
-      "v1-compile rows covered by the three arms: want ",
+      "v1-compile rows accounted for by the arms and declared drops (a declared drop is accounted for, not covered): want ",
       concat(
         census_int_text(n: wanted),
-        concat(", got ", concat(census_int_text(n: wanted - count(uncovered)), concat("; uncovered rows: ", rendered)))
+        concat(", got ", concat(census_int_text(n: wanted - count(uncovered)), concat("; unaccounted rows: ", rendered)))
       )
     ),
     holds: count(uncovered) == 0

@@ -1,15 +1,29 @@
 module gunbc.planning.piece.ci_front_end_inputs
 
-import gunbc.planning.piece { Piece, pid, creates, native_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CiPerformanceOwner, creates, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.ci_reference_target_parse { ci_reference_target_parse }
+
+data shared_input_view_module: NewModule = new_module(path: "test.claim.shared_input_view")
+
+data shared_input_view_route_control_module: NewModule = new_module(path: "test.claim.shared_input_view_route_control")
+
+data live_context_overlay_identity_module: NewModule = new_module(path: "test.claim.live_context_overlay_identity")
 
 data ci_front_end_inputs: Piece = Piece {
   id: pid(s: "ci-front-end-inputs"),
-  name: "Layout, reference, parse checks read one shared live input view",
-  produces: [creates(module_path: "v2.test.claim.cli.shared_input_view")],
+  identity: minted(s: "rn_BPRYU2IAROXP6QQHJ4HBO3FZKE"),
+  owner: CiPerformanceOwner,
+  name: "Reference check reads its walk and verdict inputs through one shared view",
+  produces: [
+    creates(module_path: shared_input_view_module),
+    creates(module_path: shared_input_view_route_control_module),
+    creates(module_path: live_context_overlay_identity_module),
+  ],
+  delivers: [],
   needs: [ci_reference_target_parse.id],
   checks: [
-    owed_tests(module_path: "v2.test.claim.cli.shared_input_view"),
-    native_tests(module_path: "v2.test.claim.cli.reference_check", anchor: "an_unread_module_carries_the_readers_cause_holds"),
+    owed_tests(module_path: shared_input_view_module),
+    owed_tests(module_path: shared_input_view_route_control_module),
+    owed_tests(module_path: live_context_overlay_identity_module),
   ],
 }

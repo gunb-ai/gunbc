@@ -18,7 +18,7 @@ import gunbc.compute.remote_build_client {
   RemoteTestRequest, RemoteTestSend, RemoteTestNotSent, remote_test_request_of, remote_test_claim_modules, RemoteTestTooBigForMemory, RemoteTestNotRun,
   RemoteBuildRan, RemoteBuildRequestResult, ReattachNotOpened, RemoteBuildRun, remote_test_receipt_json,
   RemoteBuildDriven, remote_build_request_result_of_driven, remote_build_no_capacity_wait,
-  RemoteTestReading, RemoteTestClaimsRead, RemoteTestNoReading, remote_test_reading_termination,
+  RemoteTestReading, RemoteTestClaimsRead, RemoteTestNoReading, remote_test_exit_reason,
   remote_test_exit_status, RemoteBuildNotSent, remote_build_operator_cli_dispatch,
   RemoteTestRounds, RemoteTestRound, RemoteTestModuleReading, remote_test_rounds, remote_test_not_sent_rounds,
   RemoteTestPacking, RemoteTestPacked, RemoteTestModuleOverOperandBound, remote_test_packs, RemoteTestClaim, remote_test_claim_json,
@@ -136,10 +136,11 @@ fn w_member_of(m: RemoteClaimModule) -> List<RestrictedClaimRunMember> {
   }
 }
 
-fn w_module_lines(m: RestrictedClaimRunMember, failed: List<String>, unobserved: List<String>, over_budget: List<String>) -> List<String> {
+fn w_module_lines(m: RestrictedClaimRunMember, failed: List<String>, unobserved: List<String>, over_budget: List<String>, unjudged: List<String>) -> List<String> {
   map(m.labels, l => if any(failed, f => f == l) { concat(l, " DID-NOT-HOLD outcome=Fail eval_steps=3 cpu_ms=1") }
     else if any(unobserved, u => u == l) { concat(l, " UNOBSERVED outcome=HostEffectRefused eval_steps=3 cpu_ms=1") }
     else if any(over_budget, o => o == l) { concat(l, " HELD outcome=Pass eval_steps=300 cpu_ms=1 eval_step_budget=100 eval_step_standing=blocks") }
+    else if any(unjudged, u => u == l) { concat(l, " HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_standing=unjudged") }
     else { concat(l, " HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits") })
 }
 
@@ -176,14 +177,14 @@ type WRan {
 }
 
 fn w_serve(asked: List<RemoteClaimModule>, kill: String?, failed: List<String>, unobserved: List<String>) -> RemoteBuildHostAnswer? {
-  w_serve_judged(asked: asked, kill: kill, failed: failed, unobserved: unobserved, over_budget: [])
+  w_serve_judged(asked: asked, kill: kill, failed: failed, unobserved: unobserved, over_budget: [], unjudged: [])
 }
 
-fn w_serve_judged(asked: List<RemoteClaimModule>, kill: String?, failed: List<String>, unobserved: List<String>, over_budget: List<String>) -> RemoteBuildHostAnswer? {
+fn w_serve_judged(asked: List<RemoteClaimModule>, kill: String?, failed: List<String>, unobserved: List<String>, over_budget: List<String>, unjudged: List<String>) -> RemoteBuildHostAnswer? {
   let members = flat_map(asked, m => w_member_of(m: m))
   let killed_entry = match kill { Present { value: k } => k  Absent => "" }
   let ran = fold(members, init: WRan { members: [], stopped: false }, f: (acc, m) => if acc.stopped { acc } else { WRan { members: append(acc.members, items: [m]), stopped: m.entry == killed_entry } }).members
-  let lines = flat_map(ran, m => concat([restricted_compile_claim_trace_line(labels: m.labels)], if m.entry == killed_entry { [] } else { w_module_lines(m: m, failed: failed, unobserved: unobserved, over_budget: over_budget) }))
+  let lines = flat_map(ran, m => concat([restricted_compile_claim_trace_line(labels: m.labels)], if m.entry == killed_entry { [] } else { w_module_lines(m: m, failed: failed, unobserved: unobserved, over_budget: over_budget, unjudged: unjudged) }))
   let body = join(concat(["   Compiling v1-compiler v0.1.0"], lines), "\n")
   let all_held = count(failed) == 0 && count(unobserved) == 0
   let ending = if any(members, m => m.entry == killed_entry) {
@@ -207,7 +208,7 @@ fn w_serve_judged(asked: List<RemoteClaimModule>, kill: String?, failed: List<St
 fn w_result_of(op: RemoteBuildOperation, answer: RemoteBuildHostAnswer?) -> List<RemoteBuildRequestResult> {
   match answer {
     Absent => []
-    Present { value: a } => [remote_build_request_result_of_driven(operation: op, driven: RemoteBuildDriven { step: RemoteBuildAnswered { host: "srv-probe" as HostIdentity, answer: a }, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() })]
+    Present { value: a } => [remote_build_request_result_of_driven(operation: op, driven: RemoteBuildDriven { step: RemoteBuildAnswered { host: "srv-probe" as HostIdentity, answer: a }, passed: [], deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() })]
   }
 }
 
@@ -224,7 +225,11 @@ fn w_rounds(selections: List<ClaimModuleMatch>, kill: String?, failed: List<Stri
 }
 
 fn w_over_budget_rounds(selections: List<ClaimModuleMatch>, over_budget: List<String>) -> RemoteTestRounds {
-  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve_judged(asked: w_op_modules(op: op), kill: none, failed: [], unobserved: [], over_budget: over_budget)))))
+  w_judged_rounds(selections: selections, failed: [], unobserved: [], over_budget: over_budget, unjudged: [])
+}
+
+fn w_judged_rounds(selections: List<ClaimModuleMatch>, failed: List<String>, unobserved: List<String>, over_budget: List<String>, unjudged: List<String>) -> RemoteTestRounds {
+  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve_judged(asked: w_op_modules(op: op), kill: none, failed: failed, unobserved: unobserved, over_budget: over_budget, unjudged: unjudged)))))
 }
 
 fn w_reading_word(r: RemoteTestReading) -> String {
@@ -261,9 +266,20 @@ fn w_read_claim(run: RemoteTestRounds, label: String) -> List<RemoteTestClaim> {
   flat_map(run.modules, m => match m.reading { RemoteTestClaimsRead { claims } => claims |> filter(c => c.label == label)  _ => [] as List<RemoteTestClaim> })
 }
 
-test fn a_held_claim_over_its_eval_step_budget_reads_as_exit_2_with_its_standing() -> Bool {
+fn w_receipt(run: RemoteTestRounds) -> String {
+  serialize_json(v: remote_test_receipt_json(run: run))
+}
+
+fn w_summary(run: RemoteTestRounds) -> String {
+  match remote_test_exit_reason(run: run, receipt_path: "r.json", document: "{}").split(sep: "\n") |> first {
+    Present { value: line } => line
+    Absent => ""
+  }
+}
+
+test fn a_held_claim_over_its_eval_step_budget_reads_as_exit_1_named_over_budget() -> Bool {
   let over = w_over_budget_rounds(selections: w_two_modules(), over_budget: ["//test/claim/a_witness:g"])
-  remote_test_exit_status(run: over) == 2
+  remote_test_exit_status(run: over) == 1
     && w_modules_words(run: over) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag claims:1"]
     && count(w_read_claim(run: over, label: "//test/claim/a_witness:g")) == 1
     && match w_read_claim(run: over, label: "//test/claim/a_witness:g") |> first {
@@ -272,7 +288,31 @@ test fn a_held_claim_over_its_eval_step_budget_reads_as_exit_2_with_its_standing
         && string_contains(s: serialize_json(v: remote_test_claim_json(c: c)), pattern: "\"verdict\": \"HELD\", \"eval_step_standing\": \"blocks\", \"eval_steps\": 300, \"eval_step_budget\": 100")
       Absent => false
     }
+    && string_contains(s: w_receipt(run: over), pattern: "\"outcome\": \"OVER-EVAL-STEP-BUDGET\", \"verdicts\": {\"HELD\": 3, \"DID-NOT-HOLD\": 0, \"UNOBSERVED\": 0}, \"over_eval_step_budget\": [{\"label\": \"//test/claim/a_witness:g\", \"eval_steps\": 300, \"eval_step_budget\": 100}], \"eval_steps_unjudged\": [], \"modules_without_reading\": [], \"exit\": \"1\"")
+    && w_summary(run: over) == "gunbc remote test: OVER-EVAL-STEP-BUDGET (exit 1) -- 3 claims: 3 HELD, 0 DID-NOT-HOLD, 0 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
     && remote_test_exit_status(run: w_over_budget_rounds(selections: w_two_modules(), over_budget: [])) == 0
+}
+
+test fn a_claim_that_did_not_hold_outranks_one_over_its_budget() -> Bool {
+  let both = w_judged_rounds(selections: w_two_modules(), failed: ["//test/claim/a_witness:f"], unobserved: [], over_budget: ["//test/claim/a_witness:g"], unjudged: [])
+  let failed = w_judged_rounds(selections: w_two_modules(), failed: ["//test/claim/a_witness:f"], unobserved: [], over_budget: [], unjudged: [])
+  remote_test_exit_status(run: both) == 1
+    && w_summary(run: both) == "gunbc remote test: DID-NOT-HOLD (exit 1) -- 3 claims: 2 HELD, 1 DID-NOT-HOLD, 0 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
+    && remote_test_exit_status(run: failed) == 1
+    && string_contains(s: w_receipt(run: failed), pattern: "\"outcome\": \"DID-NOT-HOLD\", \"verdicts\": {\"HELD\": 2, \"DID-NOT-HOLD\": 1, \"UNOBSERVED\": 0}, \"over_eval_step_budget\": [], ")
+}
+
+test fn an_over_budget_claim_outranks_an_unobserved_one() -> Bool {
+  let run = w_judged_rounds(selections: w_two_modules(), failed: [], unobserved: ["//test/claim/b_witness:h"], over_budget: ["//test/claim/a_witness:g"], unjudged: [])
+  remote_test_exit_status(run: run) == 1
+    && w_summary(run: run) == "gunbc remote test: OVER-EVAL-STEP-BUDGET (exit 1) -- 3 claims: 2 HELD, 0 DID-NOT-HOLD, 1 UNOBSERVED; over the eval-step budget: //test/claim/a_witness:g 300 > 100; receipt r.json"
+}
+
+test fn a_held_claim_the_build_did_not_judge_reads_as_exit_2_unobserved() -> Bool {
+  let run = w_judged_rounds(selections: w_two_modules(), failed: [], unobserved: [], over_budget: [], unjudged: ["//test/claim/a_witness:g"])
+  remote_test_exit_status(run: run) == 2
+    && string_contains(s: w_receipt(run: run), pattern: "\"outcome\": \"UNOBSERVED\", \"verdicts\": {\"HELD\": 3, \"DID-NOT-HOLD\": 0, \"UNOBSERVED\": 0}, \"over_eval_step_budget\": [], \"eval_steps_unjudged\": [\"//test/claim/a_witness:g\"], ")
+    && w_summary(run: run) == "gunbc remote test: UNOBSERVED (exit 2) -- 3 claims: 3 HELD, 0 DID-NOT-HOLD, 0 UNOBSERVED; eval steps unjudged: //test/claim/a_witness:g; receipt r.json"
 }
 
 fn w_standing_read(document: String) -> String {

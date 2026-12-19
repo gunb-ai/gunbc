@@ -1,11 +1,20 @@
 module gunbc.planning.piece.boot_nic_from_observation
 
-import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, changes, creates, seed_tests, owed_tests, NewModule, new_module }
+
+data observed_boot_nic_binding_witness_module: NewModule = new_module(path: "test.claim.host.observed_boot_nic_binding_witness")
 
 data boot_nic_from_observation: Piece = Piece {
   id: pid(s: "boot-nic-from-observation"),
+  identity: minted(s: "rn_SNK7NNRMGFRQBN5P25JEN5XYA4"),
+  owner: FleetOwner,
   name: "The install client's boot NIC is derived from the controller's or edge's reading",
-  produces: [changes(module_path: "gunbc.host.network_install", decl_name: "network_install_client_bindings")],
+  produces: [changes(module_path: "gunbc.host.network_install", decl_name: "network_install_client_bindings"), creates(module_path: observed_boot_nic_binding_witness_module)],
+  delivers: [],
   needs: [],
-  checks: [seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_bobo_s_derived_request_binds_his_nic_exactly_once"), seed_tests(module_path: "test.claim.bmc.redfish_network_boot_witness", anchor: "ethernet_interface_without_a_published_mac_leaves_it_absent")],
+  checks: [
+    owed_tests(module_path: observed_boot_nic_binding_witness_module),
+    seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_bobo_s_derived_request_binds_his_nic_exactly_once"),
+    seed_tests(module_path: "test.claim.host.network_install_ci_witness", anchor: "w_the_admitted_binding_carries_bobo_s_bound_mac_from_his_nic_row"),
+  ],
 }

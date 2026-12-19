@@ -24,8 +24,8 @@ import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.compute.host_capacity { compute_root }
 import extdeps.filesystem.filesystem_io {
   Filesystem, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
-  filesystem_listing_observation, filesystem_listing_entry_names, listed_entry_presence,
-  FilesystemEntryAbsent, FilesystemEntryListed, FilesystemEntryPresenceIndeterminate, FilesystemEntrySubjectRefused,
+  filesystem_listing_observation, filesystem_listing_entry_names,
+  filesystem_listing_absence, FilesystemDirectoryListingAbsent, FilesystemDirectoryListingUnreadable,
 }
 
 type ComputeProducerLeaseDeclaration { member: NonEmptyStr }
@@ -38,24 +38,24 @@ type ComputeProducerLeasesReading
   = ComputeProducerLeasesReady { leases: ComputeProducerLeases }
   | ComputeProducerLeasesUnready { detail: String }
 
-fn compute_producer_leases(instance: HostDashboardInstance) -> ComputeProducerLeasesReading {
-  let parent = compute_root(instance: instance) as String
-  let dir = join([parent, "/", compute_lease_slots.member as String], "")
-  let leases = ComputeProducerLeases { root: dir as NonEmptyStr }
-  match listed_entry_presence(directory: parent, name: compute_lease_slots.member as String) {
-    FilesystemEntryAbsent(_) => ComputeProducerLeasesReady { leases: leases }
-    FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => ComputeProducerLeasesUnready { detail: join(["the compute root is not admissible: ", c], "") }
-    FilesystemEntryPresenceIndeterminate { cause: c } => ComputeProducerLeasesUnready { detail: c }
-    FilesystemEntryListed { directory: _, name: _ } => compute_producer_leases_listed(leases: leases)
-  }
+fn compute_producer_leases_root(instance: HostDashboardInstance) -> ComputeProducerLeases {
+  ComputeProducerLeases { root: join([compute_root(instance: instance) as String, "/", compute_lease_slots.member as String], "") as NonEmptyStr }
 }
 
-fn compute_producer_leases_listed(leases: ComputeProducerLeases) -> ComputeProducerLeasesReading {
+fn compute_producer_leases(instance: HostDashboardInstance) -> ComputeProducerLeasesReading {
+  let listing = Filesystem.List(path: compute_producer_leases_root(instance: instance).root as String)
+  compute_producer_leases_of_listing(instance: instance, success: listing.success, entries: listing.entries, error: listing.error, error_kind: listing.error_kind)
+}
+
+fn compute_producer_leases_of_listing(instance: HostDashboardInstance, success: Bool, entries: String, error: String, error_kind: String) -> ComputeProducerLeasesReading {
+  let leases = compute_producer_leases_root(instance: instance)
   let dir = leases.root as String
-  let listing = Filesystem.List(path: dir)
-  match filesystem_listing_observation(directory: dir, success: listing.success, entries: listing.entries, error: listing.error) {
+  match filesystem_listing_observation(directory: dir, success: success, entries: entries, error: error) {
     FilesystemDirectorySubjectRefused { directory: _, cause: c } => ComputeProducerLeasesUnready { detail: join(["the leases directory is not admissible: ", c], "") }
-    FilesystemDirectoryListingRefused { directory: _, error: e } => ComputeProducerLeasesUnready { detail: join(["the leases directory could not be listed: ", e], "") }
+    FilesystemDirectoryListingRefused { directory: _, error: e } => match filesystem_listing_absence(directory: dir, error: e, error_kind: error_kind) {
+      FilesystemDirectoryListingAbsent { directory: _ } => ComputeProducerLeasesReady { leases: leases }
+      FilesystemDirectoryListingUnreadable { directory: _, error: err, error_kind: kind } => ComputeProducerLeasesUnready { detail: join(["the leases directory could not be listed (error_kind ", kind, "): ", err], "") }
+    }
     FilesystemDirectoryListed(admitted) =>
       compute_producer_leases_screened(leases: leases, legacy: filesystem_listing_entry_names(listing: admitted) |> filter(n => !compute_producer_lease_entry_is_slot(name: n)))
   }

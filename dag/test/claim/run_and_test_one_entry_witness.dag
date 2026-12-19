@@ -1,0 +1,20 @@
+module test.claim.run_and_test_one_entry_witness
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.types { Int, Bool }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data broken_row: Int = 1 / 0
+
+fn step(n: Int = 7) -> Int { if n == 7 { 7 } else { step() } }
+
+fn reads_broken() -> Int { broken_row }
+
+test fn a_tail_transfer_is_never_served_as_a_value() -> Bool {
+  step(n: 0) == 7 && step() == 7
+}
+
+test fn a_data_row_on_a_branch_not_taken_is_never_evaluated() -> Bool {
+  if 1 == 2 { reads_broken() == 0 } else { true }
+}

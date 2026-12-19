@@ -45,6 +45,9 @@ import gunbc.fabric.fabric_source_snapshot {
   snapshot_identity_refusal_detail, admit_relative_source_path, RelativePathRefused, RelativePathAdmitted, snapshot_path_inside_composition,
 }
 import product.fabric.work { isolation_material }
+import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey, DemandKey, fabric_identity_key }
+import product.fabric.execution { Attempt, ExecutionAttemptLineage, InitialAttempt, InfrastructureRetry }
+import product.fabric.demand { ObservationReceiptRef }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_null_sha1_object_id, git_object_id_wire_hex }
 import extdeps.systemd { SystemdUnitProperty, ExecStopProperty, ExecStopPostProperty, BindPathsProperty, systemd_unit_property_wire }
 import extdeps.systemd.systemd_run {
@@ -82,6 +85,7 @@ import std.durable_compare_and_set { CasGeneration, cas_generation_count }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
 import gunbc.compute.attempt_lifecycle {
   AttemptRecord, AttemptOwner, DispatchOwned, DirectInvocation, OwnerUnrecorded, AttemptState, AttemptReserved, AttemptLaunching, AttemptTerminal, AttemptVerdict, AttemptWorkEnded, AttemptRecovered,
+  attempt_record_reference,
   UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedFailure, UnitTerminatedCauseUnknown,
   UnitStillRunning, UnitLifecycleUnknown, unit_lifecycle_ended, unit_lifecycle_wire,
   attempt_verdict_wire,
@@ -132,7 +136,7 @@ import gunbc.cli_invoke { invocation_words_bare }
 import gunbc.instruments.claim_operand {
   ClaimOperand,
   ClaimOperandUnnameable,
-  claim_identity_operand,
+  validation_identity_operand, native_validation_entry, seed_claim_source_roots,
 }
 import extdeps.bazel.label { render_label }
 import gunbc.compute.vm {
@@ -208,6 +212,7 @@ import gunbc.compute.work_request {
   work_outcome_wire, work_outcome_wire_refused_after_run, work_outcome_ended_after_execution, work_outcome_ended_log, work_outcome_ending, work_outcome_ending_of, work_operation_canonical, work_outcome_identity, StoredOutcomeRead, StoredOutcomeFound, StoredOutcomeUnreadable, stored_outcome_decode, stored_outcome_is_success,
 }
 import gunbc.systemd_unit_names { compute_unit_name, compute_unit_identity_from_name }
+
 
 
 fn compute_reserve_termed(instance: HostDashboardInstance, reference: NonEmptyStr, term_expires_at: EpochSecs, request: Kibibyte) -> ComputeReservation {
@@ -366,19 +371,53 @@ fn compute_digest_batch(directory: String, paths: List<String>) -> SubjectDigest
   }
 }
 
-fn compute_digest_batches(directory: String, paths: List<String>) -> SubjectDigestsReading {
+type DigestBatchPlan {
+  batch: List<String>,
+  remaining: List<String>
+}
+
+fn digest_batch_plan(paths: List<String>) -> DigestBatchPlan {
+  DigestBatchPlan { batch: take_prefix(paths, 200), remaining: skip(xs: paths, n: 200) }
+}
+
+fn digest_batch_merged(accumulated: List<Digest>, reading: SubjectDigestsReading) -> List<Digest> {
+  match reading {
+    SubjectDigestsRefused { detail: _ } => accumulated
+    SubjectDigestsRead { digests } => concat(accumulated, digests)
+  }
+}
+
+fn digest_batch_fold(accumulated: List<Digest>, reading: SubjectDigestsReading) -> SubjectDigestsReading {
+  match reading {
+    SubjectDigestsRefused { detail } => SubjectDigestsRefused { detail: detail }
+    SubjectDigestsRead { digests: head } => SubjectDigestsRead { digests: digest_batch_merged(accumulated: accumulated, reading: reading) }
+  }
+}
+
+fn compute_digest_batches_from(directory: String, paths: List<String>, accumulated: List<Digest>) -> SubjectDigestsReading {
   if count(paths) == 0 {
-    SubjectDigestsRead { digests: [] }
+    SubjectDigestsRead { digests: accumulated }
   } else {
-    match compute_digest_batch(directory: directory, paths: take_prefix(paths, 200)) {
-      SubjectDigestsRefused { detail } => SubjectDigestsRefused { detail: detail }
+    let plan = digest_batch_plan(paths: paths)
+    match compute_digest_batch(directory: directory, paths: plan.batch) {
+      SubjectDigestsRefused { detail } =>
+        digest_batch_fold(accumulated: accumulated, reading: SubjectDigestsRefused { detail: detail })
       SubjectDigestsRead { digests: head } =>
-        match compute_digest_batches(directory: directory, paths: skip(xs: paths, n: 200)) {
-          SubjectDigestsRefused { detail } => SubjectDigestsRefused { detail: detail }
-          SubjectDigestsRead { digests: rest } => SubjectDigestsRead { digests: concat(head, rest) }
+        if count(plan.remaining) == 0 {
+          digest_batch_fold(accumulated: accumulated, reading: SubjectDigestsRead { digests: head })
+        } else {
+          compute_digest_batches_from(
+            directory: directory,
+            paths: plan.remaining,
+            accumulated: digest_batch_merged(accumulated: accumulated, reading: SubjectDigestsRead { digests: head })
+          )
         }
     }
   }
+}
+
+fn compute_digest_batches(directory: String, paths: List<String>) -> SubjectDigestsReading {
+  compute_digest_batches_from(directory: directory, paths: paths, accumulated: [])
 }
 
 fn compute_source_file(path: String, digest: Digest) -> SnapshotSourceFile {
@@ -495,17 +534,6 @@ fn compute_manifest_of_files(directory: String, paths: List<String>) -> SubjectM
             SubjectToolchainText { text } => SubjectManifestRead { manifest: manifest, build_manifest: build_manifest, files: files, toolchain_file: text }
           }
       }
-  }
-}
-
-fn compute_resolve_worktree_subject(instance: HostDashboardInstance, worktree: String) -> SubjectResolution {
-  match compute_directory_manifest(instance: instance, directory: worktree) {
-    SubjectManifestRefused { detail } => SubjectResolutionRefused { detail: detail }
-    SubjectManifestRead { manifest, build_manifest, files: _, toolchain_file } => SubjectResolved {
-      subject: WorkSubject { manifest: manifest, provenance: WorktreeProvenance { path: worktree } },
-      build_subject: WorkSubject { manifest: build_manifest, provenance: WorktreeProvenance { path: worktree } },
-      toolchain_file: toolchain_file,
-    }
   }
 }
 
@@ -713,6 +741,18 @@ type ComputeClaimArgv
   = ComputeClaimArgvBuilt { argv: List<String> }
   | ComputeClaimArgvRefused { entry: String, function: String, reason: String }
 
+fn compute_claim_test_args(entry: String, operands: List<String>, hermetic: Bool, roots: List<String>) -> List<String> {
+  if native_validation_entry(entry: entry) {
+    concat(["test"], operands)
+  } else {
+    let mode = if hermetic { HermeticBatch } else { WetBatch }
+    concat(
+      invocation_words_bare(words: gunbc_test_batch_invocation_words(operands: operands, mode: mode, source_roots: roots)),
+      invocation_words_bare(words: gunbc_test_batch_hermetic_spelling(mode: mode)),
+    )
+  }
+}
+
 fn compute_claim_argv(
   layout: ComputeLayout,
   dependency: ComputeDependency,
@@ -729,15 +769,11 @@ fn compute_claim_argv(
     ComputeClaimOperandsBuilt { operands: operands } => ComputeClaimArgvBuilt {
       argv: concat(
         [compute_dependency_program(dependency: dependency, bin: GunbcDriver)],
-        invocation_words_bare(
-          words: gunbc_test_batch_invocation_words(
-            operands: operands,
-            mode: if hermetic { HermeticBatch } else { WetBatch },
-            source_roots: compute_source_roots(checkout: CheckoutAt { root: layout.checkout })
-          )
-        ),
-        invocation_words_bare(
-          words: gunbc_test_batch_hermetic_spelling(mode: if hermetic { HermeticBatch } else { WetBatch })
+        compute_claim_test_args(
+          entry: entry as String,
+          operands: operands,
+          hermetic: hermetic,
+          roots: map(seed_claim_source_roots(), root => compute_checkout_path(checkout: CheckoutAt { root: layout.checkout }, relative: root)),
         ),
       ),
     }
@@ -749,28 +785,33 @@ type ComputeClaimOperands
   | ComputeClaimOperandsRefused { entry: NonEmptyStr, function: NonEmptyStr, reason: NonEmptyStr }
 
 fn compute_claim_operands(entry: NonEmptyStr, functions: NonEmptyStr) -> ComputeClaimOperands {
-  fold(
-    functions.split(delimiter: ","),
-    init: ComputeClaimOperandsBuilt { operands: [] },
-    f: (acc, name) => match acc {
-      ComputeClaimOperandsRefused { entry: e, function: f, reason: r } => ComputeClaimOperandsRefused {
-        entry: e,
-        function: f,
-        reason: r,
-      }
-      ComputeClaimOperandsBuilt { operands: built } => match claim_identity_operand(
-        entry: entry as String,
-        function: name as String
-      ) {
-        ClaimOperand { label: label } => ComputeClaimOperandsBuilt { operands: concat(built, [label]) }
-        ClaimOperandUnnameable { entry: e, function: f, reason: r } => ComputeClaimOperandsRefused {
+  let names = functions.split(delimiter: ",")
+  if native_validation_entry(entry: entry as String) && count(names) != 1 {
+    ComputeClaimOperandsRefused { entry: entry, function: functions, reason: "native tests require one target pattern per invocation" }
+  } else {
+    fold(
+      names,
+      init: ComputeClaimOperandsBuilt { operands: [] },
+      f: (acc, name) => match acc {
+        ComputeClaimOperandsRefused { entry: e, function: f, reason: r } => ComputeClaimOperandsRefused {
           entry: e,
           function: f,
           reason: r,
         }
+        ComputeClaimOperandsBuilt { operands: built } => match validation_identity_operand(
+          entry: entry as String,
+          function: name as String
+        ) {
+          ClaimOperand { label: label } => ComputeClaimOperandsBuilt { operands: concat(built, [label]) }
+          ClaimOperandUnnameable { entry: e, function: f, reason: r } => ComputeClaimOperandsRefused {
+            entry: e,
+            function: f,
+            reason: r,
+          }
+        }
       }
-    }
-  )
+    )
+  }
 }
 
 type ComputeCommandArgv
@@ -943,6 +984,7 @@ fn compute_path_virtualization_properties(layout: ComputeLayout, path_virtualiza
       [NamedUnitSetting { property: BindPathsProperty, value: join([layout.checkout, ":", checkout_at, " ", layout.target_dir, ":", target_at], "") as NonEmptyStr }]
   }
 }
+
 
 type ComputeUnitRun {
   exec: ComputeExec
@@ -1616,16 +1658,41 @@ type AttemptGate
 
 data compute_launch_window_seconds: Seconds = compute_pre_launch_ceiling_seconds
 
-fn compute_attempt_record(identity: String, reference: NonEmptyStr, granted: Kibibyte, now: EpochSecs, owner: AttemptOwner) -> AttemptRecord {
+fn compute_attempt_record(
+  principal: NonEmptyStr,
+  work_key: NonEmptyStr,
+  attempt_key: NonEmptyStr,
+  lineage: ExecutionAttemptLineage<NonEmptyStr>,
+  granted: Kibibyte,
+  now: EpochSecs,
+  owner: AttemptOwner,
+) -> AttemptRecord {
+  let unit = compute_unit_name(identity_hex: work_key as String) as String
   AttemptRecord {
-    identity: identity,
-    reference: reference as String,
-    unit: compute_unit_name(identity_hex: identity) as String,
+    attempt: Attempt {
+      id: FabricIdentity { principal: principal, key: attempt_key as ExecutionAttemptKey },
+      work: FabricIdentity { principal: principal, key: work_key as WorkKey },
+      lineage: lineage,
+      created_at: to_string(value: now),
+    },
+    unit: unit,
     granted: granted,
     opened_at: now,
     launch_deadline: now + compute_launch_window_seconds,
     state: AttemptReserved,
     owner: owner,
+  }
+}
+
+fn compute_initial_lineage(principal: NonEmptyStr, work_key: NonEmptyStr) -> ExecutionAttemptLineage<NonEmptyStr> {
+  InitialAttempt { initiating_demand: FabricIdentity { principal: principal, key: work_key as DemandKey } }
+}
+
+fn compute_ceiling_retry_lineage(principal: NonEmptyStr, prior: Attempt<NonEmptyStr>) -> ExecutionAttemptLineage<NonEmptyStr> {
+  let prior_key = fabric_identity_key(id: prior.id)
+  InfrastructureRetry {
+    prior_attempt: prior.id,
+    cause_receipt: join([prior_key as String, "#oom-kill"], "") as ObservationReceiptRef,
   }
 }
 
@@ -1649,7 +1716,12 @@ fn compute_open_attempt(instance: HostDashboardInstance, identity: String, refer
   match now_epoch_seconds() {
     Absent => AttemptGateRefused { detail: "the host clock could not be read as epoch seconds, and an attempt's opened_at and launch deadline are both instants -- a fabricated one would make this attempt look expired to recovery the moment it is written" }
     Present { value: now } => {
-      let record = compute_attempt_record(identity: identity, reference: reference, granted: granted, now: now, owner: owner)
+      let record = compute_attempt_record(
+        principal: instance.host_identity,
+        work_key: identity as NonEmptyStr,
+        attempt_key: reference,
+        lineage: compute_initial_lineage(principal: instance.host_identity, work_key: identity as NonEmptyStr),
+        granted: granted, now: now, owner: owner)
       compute_seat_gate(instance: instance, owner: owner, record: record, what: "opening the attempt", step: seat => attempt_open(store: seat.slots, record: record))
     }
   }
@@ -1883,7 +1955,7 @@ fn compute_begin_launch(instance: HostDashboardInstance, gate: AttemptGate) -> A
   match gate {
     AttemptGateRefused { detail: d } => AttemptGateRefused { detail: d }
     AttemptGateReady { record: rec, generation: g } =>
-      compute_seat_gate(instance: instance, owner: rec.owner, record: rec, what: "the launch", step: seat => attempt_begin_launch(store: seat.slots, reference: rec.reference as NonEmptyStr, expected: g))
+      compute_seat_gate(instance: instance, owner: rec.owner, record: rec, what: "the launch", step: seat => attempt_begin_launch(store: seat.slots, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g))
   }
 }
 
@@ -1898,14 +1970,14 @@ fn compute_settle_attempt(instance: HostDashboardInstance, gate: AttemptGate, ve
     AttemptGateReady { record: rec, generation: g } =>
       match compute_seat_store(instance: instance, seat: compute_seat_of(owner: rec.owner)) {
       ComputeSeatStoreUnready { detail: d } =>
-        AttemptNotSettled { detail: join(["the attempt slot for ", rec.reference, " could not be closed: the seat's attempt store is not ready (", d, "); the attempt stays open in the store"], "") }
+        AttemptNotSettled { detail: join(["the attempt slot for ", attempt_record_reference(r: rec), " could not be closed: the seat's attempt store is not ready (", d, "); the attempt stays open in the store"], "") }
       ComputeSeatStoreReady { store: seat } =>
-      match attempt_terminate(store: seat.slots, reference: rec.reference as NonEmptyStr, expected: g, verdict: verdict, detail: detail) {
+      match attempt_terminate(store: seat.slots, reference: attempt_record_reference(r: rec) as NonEmptyStr, expected: g, verdict: verdict, detail: detail) {
         AttemptAdvanced { state: _, generation: _ } => AttemptSettled
         AttemptLostRace { expected: e, observed: o } =>
-          AttemptNotSettled { detail: join(["the attempt slot for ", rec.reference, " could not be closed: expected ", e, " and it holds ", o, "; the attempt stays open in the store and the seat's settlement is recorded only here"], "") }
+          AttemptNotSettled { detail: join(["the attempt slot for ", attempt_record_reference(r: rec), " could not be closed: expected ", e, " and it holds ", o, "; the attempt stays open in the store and the seat's settlement is recorded only here"], "") }
         AttemptTransitionRefused { detail: d } =>
-          AttemptNotSettled { detail: join(["the attempt slot for ", rec.reference, " could not be closed: ", d, "; the attempt stays open in the store"], "") }
+          AttemptNotSettled { detail: join(["the attempt slot for ", attempt_record_reference(r: rec), " could not be closed: ", d, "; the attempt stays open in the store"], "") }
       }
       }
   }
@@ -2235,6 +2307,7 @@ fn compute_superseded_lease_note(layout: ComputeLayout, why: String) -> String {
     "): its term passed and another producer reclaimed it, so the target at ", layout.target_dir, " is left to that producer\n",
   ], "")
 }
+
 
 type ComputeStore {
   root: MaterializationStoreRoot
@@ -2709,7 +2782,7 @@ fn compute_reserve_and_run(
     AttemptGateReady { record: rec, generation: g } =>
       compute_reserve_opened(
         instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op,
-        dependency: dependency, realization: realization, grant: grant, reference: rec.reference as NonEmptyStr, opened: AttemptGateReady { record: rec, generation: g }, term_expires_at: term_expires_at)
+        dependency: dependency, realization: realization, grant: grant, reference: attempt_record_reference(r: rec) as NonEmptyStr, opened: AttemptGateReady { record: rec, generation: g }, term_expires_at: term_expires_at)
   }
   }
 }
@@ -2783,6 +2856,7 @@ fn compute_refused_after_open_after_run(
 }
 
 
+
 data compute_reservation_ordinal_limit: Int = 4096
 
 fn compute_reservation_reference(identity: String, owner: AttemptOwner, ordinal: Int) -> NonEmptyStr {
@@ -2801,7 +2875,12 @@ fn compute_open_attempt_minted(instance: HostDashboardInstance, identity: String
     match now_epoch_seconds() {
       Absent => AttemptGateRefused { detail: "the host clock could not be read as epoch seconds, and an attempt's opened_at and launch deadline are both instants -- a fabricated one would make this attempt look expired to recovery the moment it is written" }
       Present { value: now } => {
-        let record = compute_attempt_record(identity: identity, reference: reference, granted: granted, now: now, owner: owner)
+        let record = compute_attempt_record(
+          principal: instance.host_identity,
+          work_key: identity as NonEmptyStr,
+          attempt_key: reference,
+          lineage: compute_initial_lineage(principal: instance.host_identity, work_key: identity as NonEmptyStr),
+          granted: granted, now: now, owner: owner)
         match compute_seat_store(instance: instance, seat: compute_seat_of(owner: owner)) {
         ComputeSeatStoreUnready { detail: d } => AttemptGateRefused { detail: join(["opening the attempt was refused: the seat's attempt store is not ready: ", d], "") }
         ComputeSeatStoreReady { store: seat } =>
@@ -2818,7 +2897,20 @@ fn compute_open_attempt_minted(instance: HostDashboardInstance, identity: String
 
 fn compute_open_retry_attempt(instance: HostDashboardInstance, identity: String, reference: NonEmptyStr, granted: Kibibyte, first: AttemptGate) -> AttemptGate {
   match first {
-    AttemptGateReady { record: r, generation: _ } => compute_open_attempt(instance: instance, identity: identity, reference: reference, granted: granted, owner: r.owner)
+    AttemptGateReady { record: r, generation: _ } => {
+      match now_epoch_seconds() {
+        Absent => AttemptGateRefused { detail: "the host clock could not be read as epoch seconds, and an attempt's opened_at and launch deadline are both instants -- a fabricated one would make this attempt look expired to recovery the moment it is written" }
+        Present { value: now } => {
+          let record = compute_attempt_record(
+            principal: instance.host_identity,
+            work_key: identity as NonEmptyStr,
+            attempt_key: reference,
+            lineage: compute_ceiling_retry_lineage(principal: instance.host_identity, prior: r.attempt),
+            granted: granted, now: now, owner: r.owner)
+          compute_seat_gate(instance: instance, owner: r.owner, record: record, what: "opening the retry attempt", step: seat => attempt_open(store: seat.slots, record: record))
+        }
+      }
+    }
     AttemptGateRefused { detail: d } => AttemptGateRefused { detail: join(["the first attempt's gate was not open, so no owner was recorded for the retry to inherit: ", d], "") }
   }
 }
@@ -3112,7 +3204,7 @@ fn compute_run_leased(
         AttemptGateReady { record: rec2, generation: g2 } =>
           compute_spawn_and_collect(
             instance: instance, commit: commit, layout: layout, identity: identity, op: op, dependency: dependency, realization: realization,
-            granted: granted, grant_was_ceiling: grant_was_ceiling, reference: rec2.reference, launched: AttemptGateReady { record: rec2, generation: g2 }, expires_at: expires_at)
+            granted: granted, grant_was_ceiling: grant_was_ceiling, reference: attempt_record_reference(r: rec2) as NonEmptyStr, launched: AttemptGateReady { record: rec2, generation: g2 }, expires_at: expires_at)
       }
   }
 }
@@ -3210,6 +3302,7 @@ fn compute_select_realization(op: WorkOperation, required: IsolationProfile) -> 
     }
   }
 }
+
 
 type ComputeVmGuestWords
   = VmGuestWords { workdir: String, words: List<String> }

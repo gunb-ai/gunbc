@@ -178,7 +178,7 @@ fn rcch_b1_candidate(k: v2.std.qualified_name.QualifiedName) -> v2.std.symbol_in
     path: k,
     node: v2.std.node.node_synthetic(
       kind: v2.std.node.TypeNode {
-        connective: v2.std.node.Atom { identity: symbol_intern_lexeme(lexeme: "rcch.candidate.node") }
+        connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: "rcch.candidate.node") }
       },
       children: []
     )
@@ -313,6 +313,20 @@ fn rcch_f1_read(roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.Normal
   )
 }
 
+fn rcch_f1_cause(rendered: String) -> String {
+  let tail = std.algebra.fold_list(
+    xs: std.host_text.string_split_on(s: rendered, delimiter: "cause:"),
+    empty: "",
+    cons: fn(a, seg) { if a == "" { seg } else { a + "cause:" + seg } }
+  )
+  let _x = tail
+  if std.algebra.string_contains(s: tail, pattern: "not found") || std.algebra.string_contains(s: tail, pattern: "not_found") || std.algebra.string_contains(s: tail, pattern: "module_not_indexed") {
+    "located-missing"
+  } else {
+    "other-cause"
+  }
+}
+
 fn rcch_visibility_markers_identity_v() -> Bool {
   match rcch_bounded_context() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -326,12 +340,32 @@ fn rcch_visibility_markers_identity_v() -> Bool {
             cons: fn(acc, t) {
               match v2.extdeps.languages.dag.qualified_name_from_module_node(root: t.root) {
                 v2.std.diagnostic.Rejected { diagnostics: _ } => acc + 1
-                v2.std.diagnostic.Accepted { value: module, diagnostics: _ } =>
-                  if rcch_f1_read(roots: b.roots.roots, home: module) == rcch_f1_read(roots: f.roots.roots, home: module) {
+                v2.std.diagnostic.Accepted { value: module, diagnostics: _ } => {
+                  let rb = rcch_f1_read(roots: b.roots.roots, home: module)
+                  let rf = rcch_f1_read(roots: f.roots.roots, home: module)
+                  let dotted = v2.std.qualified_name.qualified_name_to_dotted_string(qn: module)
+                  let full_complete = std.algebra.string_contains(s: rf, pattern: "ReadComplete")
+                  let bounded_complete = std.algebra.string_contains(s: rb, pattern: "ReadComplete")
+                  if rb == rf {
                     acc
+                  } else if full_complete && !bounded_complete {
+                    let _d1 = rcch_mark(field: "f1_bounded_refusal", value: dotted + ";" + rcch_f1_cause(rb))
+                    acc
+                  } else if !full_complete && !bounded_complete {
+                    let _d2 = rcch_mark(field: "f1_both_refused", value: dotted)
+                    if std.algebra.string_contains(s: rb, pattern: "resolve_module_not_found") {
+                      acc
+                    } else {
+                      let _d2b = rcch_mark(field: "f1_bounded_cause_offclass", value: rb)
+                      acc + 1
+                    }
                   } else {
+                    let _d3 = rcch_mark(field: "f1_bad_root", value: dotted)
+                    let _d4 = rcch_mark(field: "f1_rb", value: rb)
+                    let _d5 = rcch_mark(field: "f1_rf", value: rf)
                     acc + 1
                   }
+                }
               }
             }
           )

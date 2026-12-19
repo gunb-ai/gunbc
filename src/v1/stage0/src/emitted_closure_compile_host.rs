@@ -1535,20 +1535,12 @@ pub(crate) fn closure_modules(lib_rs: &Path) -> Result<Vec<String>, String> {
     Ok(modules)
 }
 
-/// The subset of the crate's `lib.rs` declarations compiled into the seed BINARY: a `mod` item
-/// whose attribute run carries `#[cfg(test)]` is never in it, so reporting it as seed membership
-/// makes the regen model refuse its generated mirror (`NonSeedGeneratedOutput` over
-/// `SeedEmbedded`). Top-level only: the seed partition rows own the nested files.
-pub(crate) fn binary_modules(lib_rs: &Path) -> Result<Vec<String>, String> {
-    let content = std::fs::read_to_string(lib_rs).map_err(|e| e.to_string())?;
-    Ok(declared_modules(&content, false))
-}
-
 struct ModDecl {
     name: String,
     path: Option<String>,
 }
 
+#[cfg(test)]
 fn declared_modules(content: &str, include_test_only: bool) -> Vec<String> {
     declared_mod_decls(content, include_test_only)
         .into_iter()
@@ -1883,6 +1875,10 @@ pub fn run_emit_compile_entry(
         entry,
         true,
         crate::v1_compiler_artifact::RenderTarget::Rust,
+        // This route writes the probe crate through `write_probe_crate` -> `write_emitted_workspace`
+        // (a partitioned workspace), which supersedes the standalone crate root and population manifest
+        // by path; state the workspace form so the emitter does not render bodies it discards.
+        crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
     );
     match &run.disposition {
         CompileDisposition::Refused { phase, cause } => {
@@ -2136,9 +2132,18 @@ pub(crate) fn fixture_closure_rustc_verdict(
         Ok(sources) => sources,
         Err(cause) => return FixtureClosureOutcome::CrateNotWritten { cause },
     };
-    let result = crate::v1_compiler_compile::compile_sources(
+    // The fixture's emission is written as a partitioned workspace by `write_probe_crate_files`, so
+    // the request states `WorkspaceFinalFiles` -- a workspace-writing consumer must not receive the
+    // two bodies it discards (a_producer_renders_an_output_its_consumer_discards). This mirrors the
+    // required route, which reaches `write_probe_crate_files` through a `WorkspaceFinalFiles` run.
+    let resolved = crate::v1_compiler_compile::compile_to_resolved_with_options(
         std::rc::Rc::new(sources.into()),
+        crate::v1_compiler_compile::default_compile_pipeline_options(),
+    );
+    let result = crate::v1_compiler_compile::emit_resolved_for_target_in_output_form(
+        resolved,
         crate::v1_compiler_artifact::RenderTarget::Rust,
+        crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
     );
     let hard: Vec<String> = result
         .diagnostics

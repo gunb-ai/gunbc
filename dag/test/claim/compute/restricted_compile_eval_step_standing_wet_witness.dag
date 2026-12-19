@@ -16,7 +16,7 @@ import gunbc.compute.restricted_compile_serve {
   RestrictedUnitEndingRead, RestrictedUnitEndingUnread, restricted_unit_ending_of_markers, restricted_claim_run_outcomes,
 }
 import gunbc.compute.work_request { WorkSucceeded, WorkFailed }
-import gunbc.target_invocation { ClaimRouteEvalStepStanding, ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged }
+import gunbc.target_invocation { ClaimRouteEvalStepStanding, ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged, claim_route_judgement, ClaimJudgedHeld, ClaimJudgedHeldOverEvalStepBudget }
 import v2.workflow.required_floor { claim_eval_step_budget_for_identity, corpus_census_eval_step_allowance, CensusAllowanceDerived, CensusAllowanceRefused }
 import extdeps.filesystem.filesystem_io { Filesystem }
 
@@ -56,9 +56,17 @@ fn w_standing(v: RestrictedClaimVerdict) -> String {
   }
 }
 
+fn w_judged(v: RestrictedClaimVerdict) -> String {
+  match claim_route_judgement(verdict: v.verdict, standing: v.eval_step_standing) {
+    ClaimJudgedHeld => "held"
+    ClaimJudgedHeldOverEvalStepBudget { eval_steps, budget_steps } => if eval_steps > budget_steps { "held-over-budget" } else { "held-over-budget-within" }
+    _ => "other"
+  }
+}
+
 fn w_label_standing(verdicts: List<RestrictedClaimVerdict>, label: String) -> String {
   let answered = verdicts |> filter(c => c.label == label)
-  if count(answered) == 1 { join(map(answered, c => w_standing(v: c)), "") } else { "unanswered" }
+  if count(answered) == 1 { join(map(answered, c => join([w_standing(v: c), w_judged(v: c)], " ")), "") } else { "unanswered" }
 }
 
 fn w_module_words(o: RestrictedClaimRunOutcomes?, labels: List<String>) -> String {
@@ -86,9 +94,9 @@ test fn the_built_route_judges_each_held_claim_by_the_floors_budget() -> Bool {
     Present { value: stdout } =>
       w_module_words(o: w_decided(entry: fixture, functions: ["holds_within_its_budget", "holds_over_its_budget"], labels: labels, stdout: stdout), labels: labels)
         == join([
-          "failed:2",
-          join(["admits", w_budget(identity: "test.claim.compute.eval_step_standing_fixture.holds_within_its_budget"), "within"], " "),
-          join(["blocks", w_budget(identity: "test.claim.compute.eval_step_standing_fixture.holds_over_its_budget"), "over"], " "),
+          "failed:1",
+          join(["admits", w_budget(identity: "test.claim.compute.eval_step_standing_fixture.holds_within_its_budget"), "within", "held"], " "),
+          join(["blocks", w_budget(identity: "test.claim.compute.eval_step_standing_fixture.holds_over_its_budget"), "over", "held-over-budget"], " "),
         ], ", ")
   }
 }
@@ -108,8 +116,8 @@ test fn the_built_route_judges_a_census_identity_by_its_allowance() -> Bool {
     Present { value: stdout } => {
       let words = w_module_words(o: w_decided(entry: "dag/test/claim/action_use_admission_witness.dag", functions: ["census_fleet_converge_uses_are_modeled_and_executed_exactly"], labels: [label], stdout: stdout), labels: [label])
       allowance != "unread" && allowance != "refused" && allowance != w_budget(identity: identity)
-        && (words == join(["succeeded", join(["admits", allowance, "within"], " ")], ", ")
-          || words == join(["failed:2", join(["blocks", allowance, "over"], " ")], ", "))
+        && (words == join(["succeeded", join(["admits", allowance, "within", "held"], " ")], ", ")
+          || words == join(["failed:1", join(["blocks", allowance, "over", "held-over-budget"], " ")], ", "))
     }
   }
 }

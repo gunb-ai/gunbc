@@ -253,6 +253,7 @@ import gunbc.roadmap.roadmap_belt_obligation {
 import gunbc.roadmap.dashboard_provider_readiness { dashboard_provider_readiness_json }
 import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_instance_health_schema,
+  dashboard_instance_dispatch_start_requires_operator_session,
   HostDashboardInstance,
   srv1_live_dashboard_instance,
   srv1_lab_dashboard_instance,
@@ -614,7 +615,7 @@ fn serve_dispatch_handler_response_over(
   request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>,
   observed_at: fn() -> Timestamp,
 ) -> ServeHttpResponse {
-  serve_after_human_write(request: request, authorization_policy: write_authorization_policy_for(deployment: instance.deployment), route_path: "/dispatch" as NonEmptyStr, action: ServeActionDispatchNode, observed_at: observed_at, proceed: fn() {
+  let proceed = fn() {
     let node_id = path_param_value(params: params, name: "node_id")
     if node_id == "" {
       serve_text_response(
@@ -654,7 +655,12 @@ fn serve_dispatch_handler_response_over(
           }
       }
     }
-  })
+  }
+  if dashboard_instance_dispatch_start_requires_operator_session(instance: instance) {
+    serve_after_human_write(request: request, authorization_policy: write_authorization_policy_for(deployment: instance.deployment), route_path: "/dispatch" as NonEmptyStr, action: ServeActionDispatchNode, observed_at: observed_at, proceed: proceed)
+  } else {
+    proceed()
+  }
 }
 
 fn serve_publish_handler_response_for_instance(

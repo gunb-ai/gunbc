@@ -1,0 +1,59 @@
+module test.claim.cli_build_slice_identity_verb_witness
+
+import std.types { Bool, List, String }
+import gunbc.cli_dispatch_surface {
+  gunbc_cli_subcommands, gunbc_cli_generated_dispatch_subcommands, modeled_subcommand_bound_fields,
+  CliSubcommandRow, CliOptionRow,
+  CliArmRealization, CliInvokesBootstrapDagOperation, CliInvokesBoundTargetProducer,
+  CliDelegatesToHostFn, CliRetainedHostKernel, CliRefusesUnwired, CliKnownOperationNoRealization,
+  CliOptionArity, CliRequired, CliAtMostOne, CliRepeated,
+  CliOptionValue, CliTextValue, CliToggleValue, CliPortValue, CliMillisecondValue,
+}
+
+fn slice_rows() -> List<CliSubcommandRow> {
+  gunbc_cli_subcommands() |> filter(sub => sub.verb == "build-slice-identity")
+}
+
+fn delegates_to(sub: CliSubcommandRow, symbol: String) -> Bool {
+  match sub.realization {
+    CliDelegatesToHostFn { symbol: s } => s == symbol
+    CliInvokesBootstrapDagOperation { binding: _ } => false
+    CliInvokesBoundTargetProducer => false
+    CliRetainedHostKernel => false
+    CliRefusesUnwired { successor: _ } => false
+    CliKnownOperationNoRealization { operation: _ } => false
+  }
+}
+
+fn is_required_text(option: CliOptionRow) -> Bool {
+  let required = match option.arity {
+    CliRequired => true
+    CliAtMostOne => false
+    CliRepeated => false
+  }
+  let text = match option.value {
+    CliTextValue { text_default: d } => d == none
+    CliToggleValue => false
+    CliPortValue { port_default: _ } => false
+    CliMillisecondValue { millisecond_default: _ } => false
+  }
+  required && text
+}
+
+test fn the_build_slice_identity_verb_delegates_to_its_one_host_function() -> Bool {
+  let rows = slice_rows()
+  (rows |> count) == 1 && (rows |> all(sub => delegates_to(sub: sub, symbol: "build_slice_identity_verb")))
+}
+
+test fn the_build_slice_identity_verb_is_carried_by_the_generated_dispatch() -> Bool {
+  (gunbc_cli_generated_dispatch_subcommands() |> filter(sub => sub.verb == "build-slice-identity") |> count) == 1
+}
+
+test fn the_build_slice_identity_verb_takes_only_the_checkout() -> Bool {
+  let rows = slice_rows()
+  (rows |> count) == 1 && (rows |> all(sub =>
+    (sub.operands |> count) == 0
+      && modeled_subcommand_bound_fields(sub: sub) == ["checkout"]
+      && (sub.options |> all(o => o.long == "checkout" && is_required_text(option: o)))
+  ))
+}

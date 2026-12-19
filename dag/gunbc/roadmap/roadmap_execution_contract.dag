@@ -3,7 +3,7 @@ module gunbc.roadmap.roadmap_execution_contract
 import std.types { String, NonEmptyStr, List, FilePath, Bool, Int }
 import std.optional { Present, Absent }
 import gunbc.ensure { EnsurePolicy }
-import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, validation_identity_operand }
+import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, seed_claim_source_roots, validation_test_args, validation_identity_operand }
 import gunbc.target_invocation { ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_verdict_of_exit }
 import extdeps.languages.json.emit {
   JsonValue,
@@ -361,16 +361,13 @@ fn attempt_path_scope_identity_json(scope: AttemptPathScope) -> JsonValue {
 }
 
 fn claim_source_root_args(layout: ClaimSourceRootLayout) -> List<String> {
-  match layout {
-    PublicWorktreeLayout =>
-      ["--source-root", "dag", "--source-root", "src/v2"]
+  let roots = seed_claim_source_roots()
+  let paths = match layout {
+    PublicWorktreeLayout => roots
     PinnedPublicPlusLocalRoot { public_prefix } =>
-      [
-        "--source-root", join([public_prefix as String, "/dag"], ""),
-        "--source-root", join([public_prefix as String, "/src/v2"], ""),
-        "--source-root", "dag",
-      ]
+      concat(map(roots, path => join([public_prefix as String, "/", path], "")), ["dag"])
   }
+  flat_map(paths, root => ["--source-root", root])
 }
 
 fn contract_source_roots(contract: WorkItemExecutionContract) -> ClaimSourceRootLayout {
@@ -460,9 +457,10 @@ fn validation_operation_command(
               ValidationCommandBuilt { command: ModeledValidationCommand {
                 label: "gunbc-claim" as NonEmptyStr,
                 program: realization.executable,
-                args: concat(
-                  concat(["test"], claim_source_root_args(layout: source_roots)),
-                  [claim_label],
+                args: validation_test_args(
+                  entry: entry as String,
+                  label: claim_label,
+                  source_root_args: claim_source_root_args(layout: source_roots),
                 ),
               } }
             ClaimOperandUnnameable { entry: e, function: f, reason: r } =>

@@ -1,6 +1,8 @@
 module test.claim.runner.runner_revision_job_unit_witness
 
 import gunbc.runner.runner_host_deploy { runner_host_spec_of }
+import product.host_identity { HostIdentity }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
 import std.types { String, NonEmptyStr, Bool, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.systemd.unit_file { serialize_systemd_unit_file }
@@ -31,9 +33,9 @@ fn install_plan() -> List<MicrovmControllerInstallStep> {
   }
 }
 
-fn deploy_on(host: NonEmptyStr) -> RunnerHostDeploy {
+fn deploy_on(host: HostIdentity) -> RunnerHostDeploy {
   RunnerHostDeploy {
-    host_label: host,
+    host: host,
     ssh_target: "x@invalid.example",
     runner_user: "r",
     unit_user: "r",
@@ -45,8 +47,8 @@ fn deploy_on(host: NonEmptyStr) -> RunnerHostDeploy {
 
 
 test fn the_start_grant_is_exact_and_on_the_revision_job_host_only() -> Bool {
-  let on_srv1 = revision_job_start_operations(spec: runner_host_spec_of(deploy: deploy_on(host: srv1_revision_job_slot().host as NonEmptyStr)))
-  let on_srv3 = revision_job_start_operations(spec: runner_host_spec_of(deploy: deploy_on(host: "srv3")))
+  let on_srv1 = revision_job_start_operations(spec: runner_host_spec_of(deploy: deploy_on(host: srv1_revision_job_slot().host)))
+  let on_srv3 = revision_job_start_operations(spec: runner_host_spec_of(deploy: deploy_on(host: operator_host_srv3)))
   on_srv1.length() == 1
     && on_srv3.length() == 0
     && (executor_privileged_operation_sudoers_command(op: SystemdStartUnit { unit: revision_job_runner_unit_instance_name(slot_instance: "srv1-14") }) as String)

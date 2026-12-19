@@ -14,7 +14,7 @@ import gunbc.roadmap.roadmap_priority { DerivedPriority, issue_priority_of, road
 import gunbc.site.choice { site_choice_list, site_compact_choice, site_choice_input }
 import gunbc.site.dependency_graph { DependencyGraphItem, dependency_graph_interactive }
 
-import gunbc.planning.plan { plan }
+import gunbc.planning.plan { plan, results }
 import gunbc.planning.ledger { GoalStanding, goal_ledger }
 import gunbc.principal_mention { principal_mention_read, principal_mention_markdown }
 import extdeps.uri { uri_wire }
@@ -2717,7 +2717,7 @@ fn roadmap_page_launch(
 
 fn goal_standing_markup(row: GoalStanding) -> Fragment {
   let summary = join([
-    row.goal.name, " · ", to_string(value: row.accepted), " of ", to_string(value: row.total),
+    row.name, " · ", to_string(value: row.accepted), " of ", to_string(value: row.total),
     " accepted · ", to_string(value: count(row.ready)), " unblocked · ", to_string(value: row.owed),
     " awaiting tests · ", to_string(value: row.approvals), " awaiting approval",
   ], "")
@@ -2734,7 +2734,7 @@ fn goals_ledger_markup(accepted: List<RoadmapNodeId>, withheld: List<RoadmapNode
   let done = fold(accepted, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
   let held = fold(withheld, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
   let mismatched = fold(receipt_mismatched, init: empty_set(), f: (acc, id) => set_insert(acc, id as String))
-  let rows = goal_ledger(given: plan, done: done, withheld: held, mismatched: mismatched)
+  let rows = goal_ledger(given: plan, results: results, done: done, withheld: held, mismatched: mismatched)
   el_class("section", "goals-ledger", concat([el("h2", [txt("Goals")])], map(rows, row => goal_standing_markup(row: row))))
 }
 

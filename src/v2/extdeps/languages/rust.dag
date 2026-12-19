@@ -374,6 +374,14 @@ import v2.std.text {
   String
 }
 import extdeps.languages.rust.emit {
+  rust_impl_prefix,
+  rust_dyn_prefix,
+  rust_move_prefix,
+  rust_fn_trait_name,
+  rust_type_arg_open,
+  rust_type_arg_close,
+  rust_return_arrow,
+  rust_param_separator,
   rust_enum_derives,
   rust_enum_derives_copy,
   rust_struct_derives,
@@ -2310,13 +2318,21 @@ fn rust_ident_lex_rule() -> LexRule {
   }
 }
 
-fn rust_staging_match_additional_lex_rules() -> List<LexRule> {
+fn rust_match_form_lex_rules() -> List<LexRule> {
   [
     rust_lex_rule(token_class: ^rust_token_unwired_match, text: "match "),
-    rust_lex_rule(token_class: ^rust_token_unwired_fat_arrow, text: " => "),
-    rust_lex_rule(token_class: ^rust_token_kw_true, text: "true"),
-    rust_lex_rule(token_class: ^rust_token_kw_false, text: "false")
+    rust_lex_rule(token_class: ^rust_token_unwired_fat_arrow, text: " => ")
   ]
+}
+
+fn rust_staging_match_additional_lex_rules() -> List<LexRule> {
+  list_append(
+    left: rust_match_form_lex_rules(),
+    right: [
+      rust_lex_rule(token_class: ^rust_token_kw_true, text: "true"),
+      rust_lex_rule(token_class: ^rust_token_kw_false, text: "false")
+    ]
+  )
 }
 
 fn rust_staging_lex_rules() -> LexRuleSet {
@@ -2346,15 +2362,15 @@ fn rust_value_expression_family_lex_rules() -> List<LexRule> {
     rust_lex_rule(token_class: ^rust_token_semicolon, text: "; "),
     rust_lex_rule(token_class: ^rust_token_kw_true, text: "true"),
     rust_lex_rule(token_class: ^rust_token_kw_false, text: "false"),
-    rust_lex_rule(token_class: ^rust_token_kw_impl, text: "impl "),
-    rust_lex_rule(token_class: ^rust_token_kw_dyn, text: "dyn "),
-    rust_lex_rule(token_class: ^rust_token_kw_move, text: "move "),
-    rust_lex_rule(token_class: ^rust_token_fn_trait, text: "Fn"),
+    rust_lex_rule(token_class: ^rust_token_kw_impl, text: rust_impl_prefix),
+    rust_lex_rule(token_class: ^rust_token_kw_dyn, text: rust_dyn_prefix),
+    rust_lex_rule(token_class: ^rust_token_kw_move, text: rust_move_prefix),
+    rust_lex_rule(token_class: ^rust_token_fn_trait, text: rust_fn_trait_name),
     rust_lex_rule(token_class: ^rust_token_box, text: "Box"),
     rust_lex_rule(token_class: ^rust_token_path_sep, text: "::"),
     rust_lex_rule(token_class: ^rust_token_box_new, text: "new"),
-    rust_lex_rule(token_class: ^rust_token_fn_type_lt, text: "<"),
-    rust_lex_rule(token_class: ^rust_token_fn_type_gt, text: ">"),
+    rust_lex_rule(token_class: ^rust_token_fn_type_lt, text: rust_type_arg_open),
+    rust_lex_rule(token_class: ^rust_token_fn_type_gt, text: rust_type_arg_close),
     rust_lex_rule(token_class: ^rust_token_vec_open, text: "vec!["),
     rust_lex_rule(token_class: ^rust_token_list_close, text: "]")
   ]
@@ -2368,12 +2384,12 @@ fn rust_fn_add_lex_rules() -> LexRuleSet {
         rust_ident_lex_rule(),
         rust_lex_rule(token_class: ^rust_token_ty_i32, text: "i32"),
         rust_lex_rule(token_class: ^rust_token_plus, text: " + "),
-        rust_lex_rule(token_class: ^rust_token_arrow, text: " -> "),
+        rust_lex_rule(token_class: ^rust_token_arrow, text: rust_return_arrow),
         rust_lex_rule(token_class: ^rust_token_lbrace, text: " { "),
         rust_lex_rule(token_class: ^rust_token_rbrace, text: " }"),
         rust_lex_rule(token_class: ^rust_token_lparen, text: "("),
         rust_lex_rule(token_class: ^rust_token_rparen, text: ")"),
-        rust_lex_rule(token_class: ^rust_token_comma, text: ", "),
+        rust_lex_rule(token_class: ^rust_token_comma, text: rust_param_separator),
         rust_lex_rule(token_class: ^rust_token_colon, text: ": "),
         rust_lex_rule(token_class: ^rust_token_dot, text: "."),
         rust_lex_rule(token_class: ^rust_token_pipe, text: " | "),
@@ -2389,8 +2405,11 @@ fn rust_fn_add_lex_rules() -> LexRuleSet {
 fn rust_production_lex_rules() -> LexRuleSet {
   LexRuleSet {
     rules: list_append(
-      left: rust_fn_add_lex_rules().rules,
-      right: rust_value_expression_family_lex_rules()
+      left: list_append(
+        left: rust_fn_add_lex_rules().rules,
+        right: rust_value_expression_family_lex_rules()
+      ),
+      right: rust_match_form_lex_rules()
     ),
     modes: []
   }
@@ -2733,7 +2752,7 @@ fn rust_decl_general_lex_rules() -> LexRuleSet {
       rust_lex_rule(token_class: ^rust_token_generic_gt, text: ">"),
       rust_lex_rule(token_class: ^rust_token_lbrace, text: " { "),
       rust_lex_rule(token_class: ^rust_token_colon, text: ": "),
-      rust_lex_rule(token_class: ^rust_token_comma, text: ", "),
+      rust_lex_rule(token_class: ^rust_token_comma, text: rust_param_separator),
       rust_lex_rule(token_class: ^rust_token_rbrace, text: " }"),
       rust_ident_lex_rule()
     ],
@@ -4722,13 +4741,13 @@ fn rust_sg2_lex_rules() -> LexRuleSet {
       rust_ident_lex_rule(),
       rust_lex_rule(token_class: ^rust_token_lt, text: "<"),
       rust_lex_rule(token_class: ^rust_token_gt, text: ">"),
-      rust_lex_rule(token_class: ^rust_token_comma, text: ", "),
+      rust_lex_rule(token_class: ^rust_token_comma, text: rust_param_separator),
       rust_lex_rule(token_class: ^rust_token_colon, text: ": "),
       rust_lex_rule(token_class: ^rust_token_lbrace, text: " { "),
       rust_lex_rule(token_class: ^rust_token_rbrace, text: " }"),
       rust_lex_rule(token_class: ^rust_token_lparen, text: "("),
       rust_lex_rule(token_class: ^rust_token_rparen, text: ")"),
-      rust_lex_rule(token_class: ^rust_token_arrow, text: " -> "),
+      rust_lex_rule(token_class: ^rust_token_arrow, text: rust_return_arrow),
       rust_lex_rule(token_class: ^rust_token_pipe, text: " | ")
     ],
     modes: []
