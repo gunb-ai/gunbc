@@ -4,12 +4,21 @@ import extdeps.shell
 import std.types { Bool, Int, NonEmptyStr, String }
 import std.measure { kibibyte }
 import gunbc.compute.host_capacity { ComputeReservation, ComputeReserved, compute_release }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.process { ExitSuccess, ExitFailure }
+import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.restricted_compile_serve {
   restricted_compile_attempt, RestrictedCompileAttempt, RestrictedCompileAttemptOpened, RestrictedCompileAttemptUnopened,
   restricted_compile_reservation_reference,
+  restricted_compile_producer, restricted_compile_producer_release, RestrictedCompileProducer, RestrictedCompileProducerHeld, RestrictedCompileProducerRefused,
+}
+import gunbc.compute.remote_build {
+  HostWorkInFlight, remote_build_answer_from_exit, remote_build_reattach_opens, remote_build_reattach_reading, remote_build_delivery_of,
+  ReattachStillRunning, ReattachSettled, ReattachBehindCapacity,
 }
 import test.claim.compute.host_capacity_wet_witness {
-  fresh_root, subject_at, reserve_with_room, reserved_amount, is_ledger_refusal, released, one_gibibyte_in_kibibytes,
+  fresh_root, subject_at, reserve_with_room, reserved_amount, is_ledger_refusal, released, one_gibibyte_in_kibibytes, instance_at,
 }
 
 fn attempt_ordinal(a: RestrictedCompileAttempt) -> Int {
@@ -52,6 +61,58 @@ test fn a_released_attempt_does_not_refuse_the_next_one_for_its_identity_by_real
     && attempt_ordinal(a: second) == 2 && attempt_reserved(a: second) == one_gibibyte_in_kibibytes && second_back
     && is_ledger_refusal(r: reserve_with_room(subject: subject, appropriation: app, request: req, reference: id))
     && is_ledger_refusal(r: reserve_with_room(subject: subject, appropriation: app, request: req, reference: restricted_compile_reservation_reference(identity: id, ordinal: 1)))
+  let removed = shell.Remove.RecursiveForce(path: root)
+  verdict && removed.success
+}
+
+fn producer_held_then_released(p: RestrictedCompileProducer) -> Bool {
+  match p {
+    RestrictedCompileProducerHeld { leases, hold } =>
+      match restricted_compile_producer_release(leases: leases, hold: hold) {
+        Absent => true
+        Present { value: _ } => false
+      }
+    RestrictedCompileProducerRefused { response: _ } => false
+  }
+}
+
+fn producer_answers_an_attach(p: RestrictedCompileProducer, identity: String) -> Bool {
+  match p {
+    RestrictedCompileProducerHeld { leases: _, hold: _ } => false
+    RestrictedCompileProducerRefused { response } =>
+      match response {
+        CliWireUnprintable { cause: _ } => false
+        CliWirePrintable { bytes, exit } =>
+          match remote_build_answer_from_exit(exit_code: match exit { ExitSuccess => 0  ExitFailure { code, reason: _ } => code }, stdout: bytes, stderr: "") {
+            HostWorkInFlight { receipt } => {
+              let a = HostWorkInFlight { receipt: receipt }
+              remote_build_reattach_opens(a: a)
+                && string_contains(s: receipt, pattern: identity)
+                && match remote_build_reattach_reading(open: remote_build_delivery_of(a: a), a: a).reading {
+                  ReattachStillRunning => true
+                  ReattachSettled => false
+                  ReattachBehindCapacity => false
+                }
+            }
+            _ => false
+          }
+      }
+  }
+}
+
+test fn a_second_request_for_an_identity_in_flight_attaches_and_starts_no_second_build_by_real_execution() -> Bool {
+  let root = fresh_root()
+  let instance = instance_at(root: root)
+  let id = "wet-in-flight-identity"
+  let first = restricted_compile_producer(instance: instance, identity: id, holder: "/wet/first-request", term: 600)
+  let second = restricted_compile_producer(instance: instance, identity: id, holder: "/wet/second-request", term: 600)
+  let other = restricted_compile_producer(instance: instance, identity: "wet-other-identity", holder: "/wet/other-request", term: 600)
+  let second_attached = producer_answers_an_attach(p: second, identity: id)
+  let other_built = producer_held_then_released(p: other)
+  let first_released = producer_held_then_released(p: first)
+  let third = restricted_compile_producer(instance: instance, identity: id, holder: "/wet/third-request", term: 600)
+  let third_released = producer_held_then_released(p: third)
+  let verdict = root != "" && second_attached && other_built && first_released && third_released
   let removed = shell.Remove.RecursiveForce(path: root)
   verdict && removed.success
 }
