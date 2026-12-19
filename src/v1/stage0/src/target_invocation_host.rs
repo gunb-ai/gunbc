@@ -7604,8 +7604,12 @@ mod registry_rows_identity_tests {
     use crate::v1_interpreter::Value;
     use std::collections::BTreeMap;
 
-    /// One row as the identity join reads it: producer variant name, entry and function.
-    type RowReading = (String, Option<String>, Option<String>);
+    /// One row as the identity join reads it: producer variant name, entry, function and fixture.
+    /// `fixture` is part of the identity: production dispatches on it (`run_producer` hands
+    /// `(entry, fixture)` to `run_interpreted_serve_parity_witness`, whose canned arm and expected
+    /// verdict differ per fixture), and the parity witnesses all share one entry and differ ONLY by
+    /// fixture -- omitting it makes twenty distinct producers compare equal.
+    type RowReading = (String, Option<String>, Option<String>, Option<String>);
 
     fn text(
         ctx: &crate::v1_interpreter::InterpContext,
@@ -7686,7 +7690,8 @@ mod registry_rows_identity_tests {
             else {
                 panic!("{label}: producer is not a variant")
             };
-            let (entry, function) = if ctx.sym_eq(*variant_name, "CliWireProgramProducer") {
+            let (entry, function, fixture) = if ctx.sym_eq(*variant_name, "CliWireProgramProducer")
+            {
                 let Some(Value::Record { fields: target, .. }) = ctx.field(producer, "target")
                 else {
                     panic!("{label}: CliWire target missing")
@@ -7702,11 +7707,15 @@ mod registry_rows_identity_tests {
                 let name = text(&ctx, declaration, "decl_name").expect("declaration name");
                 let path = cli_run::source_layout_lookup::module_storage_relative(&module)
                     .expect("repository entry path");
-                (Some(path), Some(name))
+                (Some(path), Some(name), None)
             } else {
-                (text(&ctx, producer, "entry"), None)
+                (
+                    text(&ctx, producer, "entry"),
+                    None,
+                    text(&ctx, producer, "fixture"),
+                )
             };
-            let reading = (ctx.resolve(*variant_name), entry, function);
+            let reading = (ctx.resolve(*variant_name), entry, function, fixture);
             assert!(
                 rows.insert(label.clone(), reading).is_none(),
                 "duplicate row {label}"
@@ -7722,15 +7731,17 @@ mod registry_rows_identity_tests {
             .next()
             .unwrap()
             .to_string();
-        let (entry, function) = match producer {
+        let (entry, function, fixture) = match producer {
             TargetProducer::NativeClaimProgram { entry }
             | TargetProducer::NativeServeProgram { entry }
-            | TargetProducer::InterpretedServeProgram { entry } => (Some(entry.to_string()), None),
-            TargetProducer::InterpretedServeParityWitness { entry, .. } => {
-                (Some(entry.to_string()), None)
+            | TargetProducer::InterpretedServeProgram { entry } => {
+                (Some(entry.to_string()), None, None)
+            }
+            TargetProducer::InterpretedServeParityWitness { entry, fixture } => {
+                (Some(entry.to_string()), None, Some(fixture.to_string()))
             }
             TargetProducer::CliWireProgram { entry, function } => {
-                (Some(entry.to_string()), Some(function.to_string()))
+                (Some(entry.to_string()), Some(function.to_string()), None)
             }
             TargetProducer::SelfHost
             | TargetProducer::V2NativeCli
@@ -7741,9 +7752,9 @@ mod registry_rows_identity_tests {
             | TargetProducer::TypedGraphExclusiveBytesFloorSubject
             | TargetProducer::SelfHostBehavioralEquivalence
             | TargetProducer::SelfHostFrontier
-            | TargetProducer::CardinalityRealization => (None, None),
+            | TargetProducer::CardinalityRealization => (None, None, None),
         };
-        (format!("{kind}Producer"), entry, function)
+        (format!("{kind}Producer"), entry, function, fixture)
     }
 
     /// Every disagreement, each naming its label; empty when the two populations agree by identity.
@@ -7815,6 +7826,33 @@ mod registry_rows_identity_tests {
             2,
             "a kind change must also be named"
         );
+    }
+
+    /// RED: the twenty parity witnesses share one entry and differ ONLY by `fixture`, which
+    /// production dispatches on (`run_producer` -> `run_interpreted_serve_parity_witness(entry,
+    /// fixture)`; canned arm and expected verdict are per-fixture). A fixture-only change is the
+    /// silent hazard: with `fixture` absent from the reading it compares equal and nothing reports
+    /// it. The check must fail and name that label.
+    #[test]
+    fn a_mutated_parity_fixture_fails_by_name() {
+        let rows = read_rows();
+        let mut registry = instrument_registry();
+        let at = registry
+            .iter()
+            .position(|(_, p)| matches!(p, TargetProducer::InterpretedServeParityWitness { .. }))
+            .expect("a parity-witness arm");
+        let victim = render_label(&registry[at].0);
+        let entry = match &registry[at].1 {
+            TargetProducer::InterpretedServeParityWitness { entry, .. } => *entry,
+            _ => unreachable!("matched above"),
+        };
+        registry[at].1 = TargetProducer::InterpretedServeParityWitness {
+            entry,
+            fixture: "fixture-mutated-control",
+        };
+        let found = mismatches(&registry, rows);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(&victim), "{found:?}");
     }
 }
 
