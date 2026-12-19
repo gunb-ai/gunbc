@@ -330,3 +330,104 @@ fn an_unreadable_operand_refuses_before_any_host_effect() {
         "a classification refusal must not pay for the user-work re-exec; output: {t}"
     );
 }
+
+/// THE PURE ROOT REFUSAL REFUSES BEFORE ANY HOST EFFECT (round 4, review P1). A blank
+/// `--source-root` value is decided from the argv alone -- production refuses it in
+/// `admitted_source_roots`, which round 3 left after the prelude, so this invocation entered the
+/// user-work re-exec and the cgroup bind only to be refused. The pure half now runs in the early
+/// gate (shared with the body's check, one source for the sentence); walkability, a filesystem
+/// read, stays inside the envelope. `red/18210-blank-root-late` drops the hoisted half and this
+/// control goes red on the prelude notes.
+#[test]
+fn the_blank_source_root_refuses_before_any_host_effect() {
+    let out = gunbc(&[
+        "test",
+        "--local",
+        "--dry-run",
+        "--source-root",
+        "  ",
+        "//test/claim/x:all",
+    ]);
+    let t = text(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "a refused request exits 2; output: {t}"
+    );
+    assert!(
+        t.contains("--source-root") && t.contains("was given without a value"),
+        "the refusal must be the ROOT-specific one, not a selection miss; output: {t}"
+    );
+    assert!(
+        !t.contains("memory-cgroup-bind:"),
+        "an argv-decidable root refusal must not pay for the cgroup prelude; output: {t}"
+    );
+    assert!(
+        !t.contains("user_work_scope:"),
+        "an argv-decidable root refusal must not pay for the user-work re-exec; output: {t}"
+    );
+}
+
+/// AN UNBOUND EXACT LABEL MUST NOT REACH THE PROBE WITH A DOOMED COMBINATION (round 4, review P1
+/// second sentence). `--wet --dry-run` refuses under every class promotion could produce AND the
+/// blank root refuses under none-of-them: the unanimity arm, whose per-class decision now includes
+/// the shared pure root check, refuses before the prelude, so the census probe -- which would walk
+/// the blank root -- never runs outside the envelope.
+#[test]
+fn a_doomed_combination_with_an_unbound_label_refuses_before_the_probe() {
+    const CANARY: &str =
+        "//test/manual/roadmap_launch_canary_oracle:roadmap_launch_canary_oracle_completed";
+    let out = gunbc(&[
+        "test",
+        "--local",
+        "--wet",
+        "--dry-run",
+        "--source-root",
+        "  ",
+        CANARY,
+    ]);
+    let t = text(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "a refused request exits 2; output: {t}"
+    );
+    assert!(
+        t.contains("--dry-run"),
+        "the promoted reading's mode refusal is the reported one; output: {t}"
+    );
+    assert!(
+        !t.contains("memory-cgroup-bind:"),
+        "a combination refused under every promotion outcome is decidable pre-prelude; output: {t}"
+    );
+    assert!(
+        !t.contains("user_work_scope:"),
+        "the promotion probe must not run outside the envelope for a doomed request; output: {t}"
+    );
+}
+
+/// THE SINGLE-OPERAND REFUSALS ARE PURE AND REFUSE BEFORE ANY HOST EFFECT (round 4 scan): the
+/// native route names its one pattern from the argv, so a second one is refused without the
+/// prelude. Production reached this only at the route dispatch, after the bind.
+#[test]
+fn two_native_patterns_refuse_before_any_host_effect() {
+    let out = gunbc(&["test", "--local", "//v2/alpha:one", "//v2/beta:two"]);
+    let t = text(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "a refused request exits 2; output: {t}"
+    );
+    assert!(
+        t.contains("one operand per invocation") && t.contains("named 2"),
+        "the single-operand refusal must name the route and the count; output: {t}"
+    );
+    assert!(
+        !t.contains("memory-cgroup-bind:"),
+        "a count-decidable refusal must not pay for the cgroup prelude; output: {t}"
+    );
+    assert!(
+        !t.contains("user_work_scope:"),
+        "a count-decidable refusal must not pay for the user-work re-exec; output: {t}"
+    );
+}

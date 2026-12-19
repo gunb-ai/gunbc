@@ -5105,15 +5105,27 @@ impl TestInvocationOptions {
     /// so `default_roots` is a parameter here rather than something the route adds later -- an option
     /// given leaves the defaults nowhere to reappear. The control that makes that readable gives one
     /// root and asserts no default is among the granted roots.
+    /// THE PURE HALF of `admitted_source_roots`: a spelled root that is blank refuses from the argv
+    /// alone, so the early admission can refuse it before the prelude, and `reading_outcome` carries
+    /// the answer into BOTH arms of the early gate (all-bound and unanimous). Walkability is the
+    /// envelope half and stays with the route. One source for the sentence: `admitted_source_roots`
+    /// calls this, so the early refusal and the body's cannot drift.
+    fn blank_source_root_refusal(&self) -> Option<String> {
+        self.source_roots
+            .iter()
+            .any(|r| r.trim().is_empty())
+            .then(|| {
+                "--source-root was given without a value; a root is a directory the module index walks"
+                    .to_string()
+            })
+    }
+
     fn admitted_source_roots(&self, default_roots: &[String]) -> Result<Vec<String>, String> {
         if self.source_roots.is_empty() {
             return Ok(default_roots.to_vec());
         }
-        if self.source_roots.iter().any(|r| r.trim().is_empty()) {
-            return Err(
-                "--source-root was given without a value; a root is a directory the module index walks"
-                    .to_string(),
-            );
+        if let Some(reason) = self.blank_source_root_refusal() {
+            return Err(reason);
         }
         // `gunbc.target_invocation` `test_source_root_not_walkable`: a root the walk cannot read refuses
         // here rather than reaching the route, because an unreadable root selects no claims and the batch
@@ -5191,7 +5203,9 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
     //     refusal, which round 2 found being discarded and re-reported after the prelude -- return
     //     here, before any host effect.
     //   * When every exact label in the batch is registry-bound, promotion cannot move any operand:
-    //     the option, mixed-batch and claim-mode refusals are pure too and run here.
+    //     the body's OWN pure decision (`reading_outcome`: option, mixed-batch, claim-mode,
+    //     blank-root, single-operand, unknown-bound-subject) runs here -- every refusal the body
+    //     would reach without the probe, from one enumeration rather than a hand-kept copy (round 4).
     //   * When an exact label is UNBOUND, the batch's class is the probe's answer. A combination
     //     refused under EVERY class promotion could produce (e.g. `--wet --dry-run`, refused on the
     //     claim batch AND on a non-claim batch) is still decidable and is refused here; only
@@ -5208,19 +5222,13 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
         .iter()
         .all(|label| instrument_registry_binds(label))
     {
-        if let Some(refused) = claim_route_option_refusal(&classes, options) {
+        // THE BODY'S OWN PURE DECISION for a finished class reading (round 4): option, mixed-batch,
+        // claim-mode, blank-root, single-operand and unknown-bound-subject refusals all run here,
+        // so every refusal the body would reach WITHOUT the probe is hoisted, not one of them by
+        // hand-maintained copy. `reading_outcome` is the single enumeration of that decision; the
+        // body repeats it after the prelude as defence in depth.
+        if let Some(refused) = reading_outcome(&classes, options) {
             return refused;
-        }
-        if let Some(refused) = mixed_batch_refusal_if_mixed(&classes) {
-            return refused;
-        }
-        if !classes.claim.is_empty() {
-            if let Err(reason) = options.admitted_execution_mode() {
-                return InvocationOutcome {
-                    termination: Termination::Refused,
-                    message: format!("gunbc test: {reason}"),
-                };
-            }
         }
     } else if let Some(refused) = unanimous_promotion_refusal(&classes, options) {
         return refused;
@@ -6005,13 +6013,23 @@ fn reading_outcome(
         return Some(refused);
     }
     if !reading.claim.is_empty() {
-        return match options.admitted_execution_mode() {
-            Ok(_) => None,
-            Err(reason) => Some(InvocationOutcome {
+        if let Err(reason) = options.admitted_execution_mode() {
+            return Some(InvocationOutcome {
                 termination: Termination::Refused,
                 message: format!("gunbc test: {reason}"),
-            }),
-        };
+            });
+        }
+        // THE PURE HALF of the root admission, shared with the body's `admitted_source_roots`
+        // (round 4, review P1): a blank spelled root is decided from the argv, so it refuses here
+        // and never pays for the prelude. Walkability stays with the body, inside the envelope --
+        // it reads the filesystem, which is what the envelope bounds.
+        if let Some(reason) = options.blank_source_root_refusal() {
+            return Some(InvocationOutcome {
+                termination: Termination::Refused,
+                message: format!("gunbc test: {reason}"),
+            });
+        }
+        return None;
     }
     if !reading.native.is_empty() {
         return if reading.native.len() != 1 {
@@ -6028,6 +6046,24 @@ fn reading_outcome(
             "instrument registry",
             reading.exact.len(),
         ));
+    }
+    // A registry-bound label with no producer row is decided from the generated table alone --
+    // pure, like the fold -- so it belongs to the early gate too (round 4 scan). Unreachable while
+    // `instrument_registry_binds` and the rows agree, and hoisted anyway so the scan has no
+    // "kept there just in case" entries; the body's dispatch keeps its own defensive arm.
+    if !reading.exact.is_empty()
+        && instrument_registry_binds(&reading.exact[0])
+        && !instrument_registry()
+            .iter()
+            .any(|(candidate, _)| render_label(candidate) == render_label(&reading.exact[0]))
+    {
+        let refusal = InvocationRefusal::TargetIsUnknown {
+            target: render_label(&reading.exact[0]),
+        };
+        return Some(InvocationOutcome {
+            termination: Termination::Refused,
+            message: invocation_refusal_rendered(&refusal),
+        });
     }
     None
 }
