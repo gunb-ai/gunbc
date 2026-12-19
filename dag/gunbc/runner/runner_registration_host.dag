@@ -1,0 +1,42 @@
+module gunbc.runner.runner_registration_host
+
+import std.types { NonEmptyStr, String, Bool, List }
+import gunbc.runner.runner_incarnation { parse_jit_registration_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_prefix_for_name, runner_slot_instance_from_prefix }
+import gunbc.hostname_allocation { HostnameAllocation, allocated_canonical_hostname }
+import product.host_identity { HostIdentity }
+
+fn registration_belongs_to_allocation(runner: String, machine: HostnameAllocation) -> Bool {
+  let prefix = runner_slot_prefix_for_name(name: allocated_canonical_hostname(allocation: machine) as String)
+  if !starts_with(s: runner, prefix: prefix) {
+    false
+  } else {
+    let rest = substring(s: runner, start: string_length(s: prefix), end: string_length(s: runner))
+    match split(s: rest, delimiter: "-").first() {
+      Absent => false
+      Present { value: token } =>
+        match parse_int(s: token) {
+          Absent => false
+          Present { value: index } =>
+            if index <= 0 {
+              false
+            } else {
+              let instance = runner_slot_instance_from_prefix(prefix: prefix, index: index)
+              runner == instance || match parse_jit_registration_name(name: runner, slot_instance: instance) {
+                Present { value: _ } => true
+                Absent => false
+              }
+            }
+        }
+    }
+  }
+}
+
+fn host_from_runner_in(runner: NonEmptyStr, machines: List<HostnameAllocation>) -> HostIdentity? {
+  let matches = filter(machines, m => registration_belongs_to_allocation(runner: runner as String, machine: m))
+  if count(matches) != 1 {
+    none
+  } else {
+    map(matches, m => m.fleet_slot).first()
+  }
+}

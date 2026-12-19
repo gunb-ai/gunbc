@@ -234,19 +234,29 @@ data fleet_machine_bobo: HostnameAllocation = HostnameAllocation {
     next_name: Absent,
   }
 
+data fleet_machine_mtcollins1: HostnameAllocation = HostnameAllocation {
+  fleet_slot: operator_host_mtcollins1,
+  name: LegacyHostname { label: "mtcollins1" as DnsLabel },
+  next_name: Present { value: DrawnHumanName {
+    name: FirstOnly { first: "connor" as DnsLabel },
+    draw: HumanNameDraw { entropy: 374329216198 },
+  } },
+}
+
+fn ssh_host_key_secret_id_of_name(name: DnsLabel) -> NonEmptyStr {
+  concat(name as String, "-ssh-host-key") as NonEmptyStr
+}
+
+fn bmc_owner_secret_id_of_name(name: DnsLabel) -> NonEmptyStr {
+  concat("bmc-", name as String, "-gunbc") as NonEmptyStr
+}
+
 data fleet_machine_registry: List<HostnameAllocation> = [
   fleet_machine_srv1,
   fleet_machine_srv2,
   fleet_machine_srv3,
   fleet_machine_srv4,
-  HostnameAllocation {
-    fleet_slot: operator_host_mtcollins1,
-    name: LegacyHostname { label: "mtcollins1" as DnsLabel },
-    next_name: Present { value: DrawnHumanName {
-      name: FirstOnly { first: "connor" as DnsLabel },
-      draw: HumanNameDraw { entropy: 374329216198 },
-    } },
-  },
+  fleet_machine_mtcollins1,
   HostnameAllocation {
     fleet_slot: operator_host_183527,
     name: DrawnHumanName {

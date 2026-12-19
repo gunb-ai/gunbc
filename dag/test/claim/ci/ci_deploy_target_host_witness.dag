@@ -57,6 +57,17 @@ test fn witness_srv2_hostname_refused_for_srv1_deploy() -> Bool {
   )
 }
 
+test fn deploy_requires_a_complete_runner_unit_for_the_allocated_machine() -> Bool {
+  let proof = deploy_target_proof_from_access(access: ci_deploy_srv1_access)
+  deploy_target_host_apply_permitted(
+    proof: proof, observed_hostname: "", observed_runner_name: "actions-runner@srv1-01.service"
+  ) && !deploy_target_host_apply_permitted(
+    proof: proof, observed_hostname: "", observed_runner_name: "actions-runner@srv1-west-01.service"
+  ) && !deploy_target_host_apply_permitted(
+    proof: proof, observed_hostname: "", observed_runner_name: "other@srv1-01.service"
+  )
+}
+
 test fn witness_srv12_runner_name_refused_for_srv1_deploy() -> Bool {
   deploy_local_apply_refused_for_observed_host(
     host: ci_deploy_srv1_access.host.identity,
