@@ -278,6 +278,30 @@ test fn an_unbridged_seam_call_emits_the_located_refusal_not_a_name_bridge() -> 
   )
 }
 
+fn unrostered_self_call_definition_fixture() -> String {
+  "module test.claim.host_seam_unrostered_self_call\nimport std.types { String }\nfn unrostered_self_call_seam(x: String) -> String { unrostered_self_call_seam(x: x) }\nfn probe(x: String) -> String { unrostered_self_call_seam(x: x) }\n"
+}
+
+test fn an_unrostered_self_call_definition_refuses_as_not_a_host_seam() -> CompileFixtureRow {
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(unrostered_self_call_definition_fixture())),
+    "src/test_claim_host_seam_unrostered_self_call.rs",
+    [
+      "panic!(\"unrealized host seam 'test.claim.host_seam_unrostered_self_call.unrostered_self_call_seam'",
+      "not a host seam",
+      "std.primitive_projection",
+      "extdeps.languages.rust.emit rust_host_bridge_shapes"
+    ],
+    [
+      "rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers",
+      "lower the",
+      "recursion. Give it a row in",
+      "compile_error!(",
+      "loop {"
+    ]
+  )
+}
+
 test fn a_call_shape_with_no_declaration_yields_no_decision() -> Bool {
   match rust_host_seam_call_decision_with_rows(
     call_shape: CarriesNoDeclaration,
@@ -285,6 +309,19 @@ test fn a_call_shape_with_no_declaration_yields_no_decision() -> Bool {
   ) {
     Absent => true
     _ => false
+  }
+}
+
+test fn a_definition_with_modeled_projection_row_keeps_its_bridge() -> Bool {
+  match rust_seam_bridge_for_declaration(
+    declaration: seam_decl(module_path: "std.algebra", decl_name: "map_insert")
+  ) {
+    Present { value: bridge } =>
+      bridge.bridge_name == "rc_map_insert"
+        && extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(
+          declaration: seam_decl(module_path: "std.algebra", decl_name: "map_insert")
+        ) == ""
+    Absent => false
   }
 }
 
@@ -427,6 +464,38 @@ test fn a_stranger_spelling_reaches_no_bridge_on_the_production_selection() -> B
     NotAHostSeam { declaration: refused_declaration } =>
       declaration_ref_eq(a: refused_declaration, b: stranger)
         && rust_host_bridge_exists_by_runtime_name(runtime_name: "contains")
+    _ => false
+  }
+}
+
+test fn an_absent_bridge_row_routes_the_missing_realization_message_through_the_definition_route() -> Bool {
+  let stranded = seam_decl(module_path: "test.fixture.stranded", decl_name: "no_bridge_row")
+  let rows = [seam_row_for(primitive_name: "no_such_bridge_identity_zz", declaration: stranded)]
+  let decision = rust_host_seam_bridge_decision(declaration: stranded, projection_rows: rows)
+  match decision {
+    HostSeamRealizationAbsent { declaration: refused, primitive: missing } =>
+      declaration_ref_eq(a: refused, b: stranded)
+        && extdeps.languages.rust.emit.rust_host_seam_selection_refusal_reason(selection: decision)
+          == rust_host_seam_missing_realization_refusal_message(declaration: refused, primitive: missing)
+    _ => false
+  }
+}
+
+test fn an_unrostered_declaration_routes_the_missing_roster_row_message_through_the_definition_route() -> Bool {
+  let stranger = seam_decl(module_path: "test.fixture.stranger", decl_name: "contains")
+  let refusal = extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(declaration: stranger)
+  match rust_host_seam_bridge_selection(declaration: stranger) {
+    NotAHostSeam { declaration: refused_declaration } =>
+      declaration_ref_eq(a: refused_declaration, b: stranger)
+        && refusal
+          == extdeps.languages.rust.emit.rust_host_seam_unrostered_self_call_refusal_message(
+            declaration: stranger
+          )
+        && string_contains(s: refusal, pattern: "test.fixture.stranger.contains")
+        && string_contains(s: refusal, pattern: "not a host seam")
+        && string_contains(s: refusal, pattern: "std.primitive_projection")
+        && !string_contains(s: refusal, pattern: "lower the")
+        && !string_contains(s: refusal, pattern: "or delete its consumers")
     _ => false
   }
 }
