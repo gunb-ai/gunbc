@@ -574,16 +574,9 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
     // could not read is not a file it consumed, so it is never a file fact -- but the path was still
     // consulted, and the receipt's contract covers paths a resolve never got in, so the refusal
     // leaves a probe behind like the two arms above it.
-    match std::fs::read_to_string(path) {
-        Ok(content) => {
-            read_set_record_consumed(rel, &content);
-            Ok(Some(content))
-        }
-        Err(error) => {
-            read_set_record("probe", rel);
-            Err(error)
-        }
-    }
+    read_set_record("file", rel);
+    let content = std::fs::read_to_string(path)?;
+    Ok(Some(content))
 }
 
 fn read_entry(path: &str) -> Result<(String, Rc<SourceFile>), EntryResolveRefusal> {
