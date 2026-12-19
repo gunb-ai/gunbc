@@ -36816,26 +36816,12 @@ pub fn annotation_full_path_direct_read_diagnostics(
                     })
             },
         );
-        let known_module_paths = module_nodes.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, bool>(),
-            |a: Rc<HashMap<String, bool>>, module_node: Rc<Node>| {
-                let module_path = crate::v1_std_core::authored_name_at(
-                    source_indices.clone(),
-                    module_node.clone(),
-                );
-                if (module_path.clone() == "".to_string()) {
-                    a.clone()
-                } else {
-                    v1_rt::rc_map_insert(a.clone(), module_path.clone(), true)
-                }
-            },
-        );
         Rc::new({
             let mut __result = Vec::new();
             for module_node in module_nodes.iter().cloned() {
                 __result.extend((*{
             let module_path = crate::v1_std_core::authored_name_at(source_indices.clone(), module_node.clone());
-Rc::new({ let mut __result = Vec::new(); for item in crate::v1_std_core::module_items(module_node.clone()).iter().cloned() { __result.extend((*v1_rt::concat(annotation_node_reference_errors(census.clone(), known_module_paths.clone(), module_path.clone(), item.clone()), v1_rt::concat(Rc::new({ let mut __result = Vec::new(); for p in item.params.clone().iter().cloned() { __result.extend((*annotation_param_reference_errors(census.clone(), known_module_paths.clone(), module_path.clone(), p.clone())).iter().cloned()); } __result }), Rc::new({ let mut __result = Vec::new(); for c in item.children.clone().iter().cloned() { __result.extend((*v1_rt::concat(annotation_node_reference_errors(census.clone(), known_module_paths.clone(), module_path.clone(), c.clone()), Rc::new({ let mut __result = Vec::new(); for p in c.params.clone().iter().cloned() { __result.extend((*annotation_param_reference_errors(census.clone(), known_module_paths.clone(), module_path.clone(), p.clone())).iter().cloned()); } __result }))).iter().cloned()); } __result })))).iter().cloned()); } __result })
+Rc::new({ let mut __result = Vec::new(); for item in crate::v1_std_core::module_items(module_node.clone()).iter().cloned() { __result.extend((*v1_rt::concat(annotation_node_reference_errors(census.clone(), module_path.clone(), item.clone()), v1_rt::concat(Rc::new({ let mut __result = Vec::new(); for p in item.params.clone().iter().cloned() { __result.extend((*annotation_param_reference_errors(census.clone(), module_path.clone(), p.clone())).iter().cloned()); } __result }), Rc::new({ let mut __result = Vec::new(); for c in item.children.clone().iter().cloned() { __result.extend((*v1_rt::concat(annotation_node_reference_errors(census.clone(), module_path.clone(), c.clone()), Rc::new({ let mut __result = Vec::new(); for p in c.params.clone().iter().cloned() { __result.extend((*annotation_param_reference_errors(census.clone(), module_path.clone(), p.clone())).iter().cloned()); } __result }))).iter().cloned()); } __result })))).iter().cloned()); } __result })
 }).iter().cloned());
             }
             __result
@@ -36845,31 +36831,23 @@ Rc::new({ let mut __result = Vec::new(); for item in crate::v1_std_core::module_
 
 pub fn annotation_node_reference_errors(
     census: Rc<HashMap<String, Rc<Node>>>,
-    known_module_paths: Rc<HashMap<String, bool>>,
     module_name: String,
     item: Rc<Node>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     match item.type_annotation.clone() {
         std::option::Option::None => Rc::new(vec![]),
-        Some(te) => annotation_type_expr_reference_errors(
-            census,
-            known_module_paths,
-            module_name,
-            te.clone(),
-        ),
+        Some(te) => annotation_type_expr_reference_errors(census, module_name, te.clone()),
     }
 }
 
 pub fn annotation_type_expr_reference_errors(
     census: Rc<HashMap<String, Rc<Node>>>,
-    known_module_paths: Rc<HashMap<String, bool>>,
     module_name: String,
     expr: Rc<Node>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     {
         let here = annotation_reference_errors(
             census.clone(),
-            known_module_paths.clone(),
             module_name.clone(),
             expr.name.clone(),
             expr.span.clone(),
@@ -36880,7 +36858,6 @@ pub fn annotation_type_expr_reference_errors(
                 __result.extend(
                     (*annotation_param_reference_errors(
                         census.clone(),
-                        known_module_paths.clone(),
                         module_name.clone(),
                         p.clone(),
                     ))
@@ -36896,7 +36873,6 @@ pub fn annotation_type_expr_reference_errors(
                 __result.extend(
                     (*annotation_param_reference_errors(
                         census.clone(),
-                        known_module_paths.clone(),
                         module_name.clone(),
                         c.clone(),
                     ))
@@ -36915,20 +36891,15 @@ pub fn annotation_type_expr_reference_errors(
 
 pub fn annotation_param_reference_errors(
     census: Rc<HashMap<String, Rc<Node>>>,
-    known_module_paths: Rc<HashMap<String, bool>>,
     module_name: String,
     param: Rc<Node>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     {
         let nested = match param.type_annotation.clone() {
             std::option::Option::None => Rc::new(vec![]),
-            Some(ann) => annotation_reference_errors(
-                census,
-                known_module_paths,
-                module_name,
-                ann.name.clone(),
-                ann.span.clone(),
-            ),
+            Some(ann) => {
+                annotation_reference_errors(census, module_name, ann.name.clone(), ann.span.clone())
+            }
         };
         v1_rt::concat(Rc::new(vec![]), nested.clone())
     }
@@ -36936,7 +36907,6 @@ pub fn annotation_param_reference_errors(
 
 pub fn annotation_reference_errors(
     census: Rc<HashMap<String, Rc<Node>>>,
-    known_module_paths: Rc<HashMap<String, bool>>,
     module_name: String,
     name: String,
     span: Rc<SourceSpan>,
@@ -36944,11 +36914,7 @@ pub fn annotation_reference_errors(
     if ((name.clone() == "".to_string()) || !v1_rt::contains(name.clone(), ".".to_string())) {
         Rc::new(vec![])
     } else {
-        {
-            let prefix = crate::v1_compiler_infer_env::qualified_all_but_last(name.clone());
-            match v1_rt::map_get(&known_module_paths, prefix.clone()) {
-    std::option::Option::None => Rc::new(vec![]),
-    Some(_) => match (*crate::v1_compiler_infer_env::read_full_path_type(census, name.clone())).clone() {
+        match (*crate::v1_compiler_infer_env::read_full_path_type(census, name.clone())).clone() {
     crate::v1_compiler_infer_env::FullPathTypeRead::FptFound { decl: _, .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_env::FullPathTypeRead::FptMissing { qualified_name: qualified_name, .. } => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::FullPathAnnotationDirectRead {
     qualified_name: qualified_name.clone(),
@@ -36960,9 +36926,7 @@ pub fn annotation_reference_errors(
     detail: v1_rt::concat("it names a ".to_string(), v1_rt::concat(found_kind.clone(), ", not a type".to_string())),
     span: span.clone(),
 }), module_name.clone())]),
-},
 }
-        }
     }
 }
 
