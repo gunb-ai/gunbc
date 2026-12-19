@@ -23,7 +23,7 @@ import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_current_a
 import gunbc.machine_intake.mtcollins1_bmc_secure_observation {
   mtcollins1_bmc_secure_standing, mtcollins1_intake_subject,
 }
-import gunbc.fleet.fleet_machine_unit_binding { machine_unit_standing }
+import gunbc.fleet.fleet_machine_unit_binding { fleet_machine_unit_admission, machine_unit_standing_in }
 import gunbc.host.physical_machine_binding {
   PhysicalMachineAdmitted, physical_machine_admission,
 }
@@ -302,7 +302,7 @@ fn mtcollins1_managed_host_admission() -> ManagedHostAdmission? {
           match access_controller_host(access: mtcollins1_current_access_standing) {
             Absent => none
             Present { value: access_host } =>
-              match machine_unit_standing(machine: operator_host_mtcollins1) {
+              match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_mtcollins1) {
                 Absent => none
                 Present { value: unit_standing } =>
               match physical_machine_admission(
