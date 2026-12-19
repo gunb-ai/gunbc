@@ -1,0 +1,52 @@
+module gunbc.integration_concern.claim_eval_step_standings_resolves_outside_the_one_load_route
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.optional { Absent }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, HomeUnresolved, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged }
+
+data claim_eval_step_standings_resolves_outside_the_one_load_route: IntegrationConcern = IntegrationConcern {
+  identity: "claim_eval_step_standings_resolves_outside_the_one_load_route",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v1_compiler.target_invocation_host", decl_name: "claim_eval_step_standings"),
+    requirement: "every subject a `gunbc test` claim run loads is loaded by the one load route, cli_run::load_entry_for_functions, so a claim run reads one anchored spelling per entry, reports one population receipt per load, and can be audited by watching that route alone; today the eval-step standing reader for held claims resolves its own subject and builds its own evaluation context beside the route",
+    standing: RequirementEstablished {
+      by: CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "load_entry_for_functions") },
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1_compiler.target_invocation_host", decl_name: "claim_eval_step_standings"),
+    tail: [
+      decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "resolve_path"),
+      decl_ref(module_path: "v1_compiler.cli_run.claim_execution", decl_name: "make_eval_context"),
+      decl_ref(module_path: "v1_compiler.cli_run", decl_name: "load_entry_for_functions"),
+    ],
+  },
+  question: "claim_eval_step_standings anchors the required-floor standing entry with cli_run::process_workspace_root, calls DemandAcquisition::resolve_path over REQUIRED_FLOOR_STANDING_FUNCTIONS, and builds its context with cli_run::make_eval_context, so it resolves and evaluates a subject the way the route does without going through the route. Is the reason it cannot take the route that the standing needs several named functions from one entry while the route's receipt is per selected entry, or only that it predates the route? If it took the route with the standing functions as its named functions, would its population receipt be an observation worth having on the claim run's stderr, or would it read as a phantom selected entry to the witnesses that count receipts?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "8bb83d126ff2e27f6a2f2e3521ca0998507e2c0a",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.target_invocation_host", decl_name: "claim_eval_step_standings") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "resolve_path") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.claim_execution", decl_name: "make_eval_context") },
+        ],
+      },
+      account: "While cutting the second entry loader over (piece run-and-test-load-through-one-route), the deletion of cli_run::resolve_workspace_entry left every selected-entry load on cli_run::load_entry_for_functions, and the audit of the remaining resolve callers found this one: it reads src/v2/workflow/required_floor.dag through DemandAcquisition::resolve_path and evaluates the standing functions in a context make_eval_context builds, so a claim run's stderr carries no receipt for that load. It is an auxiliary budget reader, not a claim loader, so the piece's claim that no host loads a selected entry outside the route holds with it named; the gap is that this reader still resolves beside the route.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: HomeUnresolved { question: "the route, if the standing subject is an ordinary multi-function load and the reader's own resolve is only history; or the standing reader itself, if a standing load must stay receipt-free so the receipt count per claim run keeps naming only selected entries" },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1_compiler.target_invocation_host", decl_name: "claim_eval_step_standings"),
+        control: Absent,
+        statement: "the eval-step standing of a held claim is still judged from the required floor's own chain, and a standing subject that will not resolve makes every held claim Unjudged with its cause on stderr rather than a guessed budget",
+      },
+    ],
+    next: climbs_when(capability: "the reason the standing reader resolves beside the route is established, and either it loads through cli_run::load_entry_for_functions with the standing functions as its named functions and its receipt is admitted into what the claim-route witnesses count, or it is stated in gunbc.run_demand_acquire_seed_growth as a reader that stays outside the route by decision"),
+  },
+}
