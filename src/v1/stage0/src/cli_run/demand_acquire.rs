@@ -711,14 +711,20 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
     // could not read is not a file it consumed, so it is never a file fact -- but the path was still
     // consulted, and the receipt's contract covers paths a resolve never got in, so the refusal
     // leaves a probe behind like the two arms above it.
-    match std::fs::read_to_string(path) {
-        Ok(content) => {
+    match acquire_row_bytes(path, || {
+        std::fs::read_to_string(path).map_err(|e| e.to_string())
+    }) {
+        Ok(RowAcquisition::Read(content)) => {
             read_set_record_consumed(rel, &content);
             Ok(Some(content))
         }
-        Err(error) => {
+        Ok(RowAcquisition::AlreadyAcquired(content)) => {
+            read_set_record_already_acquired(rel, &content);
+            Ok(Some(content))
+        }
+        Err(message) => {
             read_set_record("probe", rel);
-            Err(error)
+            Err(Error::new(ErrorKind::Other, message))
         }
     }
 }
@@ -1415,12 +1421,30 @@ fn layout_modules_beneath(
         for acquired in files {
             let path = acquired.path();
             let rel = super::module_index_path_key(path);
-            let content = acquired
-                .read()
-                .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-            if !acquired.is_derived() {
-                read_set_record_consumed(&rel, &content);
-            }
+            // A WALK OVER A ROOT'S FILES IS ONE OF THE ROUTES TO A FILE, so it asks the one table that
+            // remembers what this run already acquired. Two roots naming one custom directory walk the
+            // same physical row under two spellings, and a walk that read it twice left the disk a
+            // second time for bytes that had not changed -- an acquisition the piece says happens once
+            // per run. When the bytes are already held the fact still enters the ledger, through the
+            // constructor that does not raise a second acquisition, so a walk never becomes a route that
+            // accounts for nothing.
+            let content =
+                match acquire_row_bytes(path, || acquired.read().map_err(|e| format!("{e}")))
+                    .map_err(|e| format!("failed to read {}: {e}", path.display()))?
+                {
+                    RowAcquisition::Read(content) => {
+                        if !acquired.is_derived() {
+                            read_set_record_consumed(&rel, &content);
+                        }
+                        content
+                    }
+                    RowAcquisition::AlreadyAcquired(content) => {
+                        if !acquired.is_derived() {
+                            read_set_record_already_acquired(&rel, &content);
+                        }
+                        content
+                    }
+                };
             let Some(declared) = extract_module_path(&content) else {
                 return Err(format!(
                     "cause=ClaimSourceWithoutModule path={rel} -- a source under a selected \
@@ -1573,12 +1597,30 @@ fn custom_root_census_walk(
         for acquired in files {
             let path = acquired.path();
             let rel = super::module_index_path_key(path);
-            let content = acquired
-                .read()
-                .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-            if !acquired.is_derived() {
-                read_set_record_consumed(&rel, &content);
-            }
+            // A WALK OVER A ROOT'S FILES IS ONE OF THE ROUTES TO A FILE, so it asks the one table that
+            // remembers what this run already acquired. Two roots naming one custom directory walk the
+            // same physical row under two spellings, and a walk that read it twice left the disk a
+            // second time for bytes that had not changed -- an acquisition the piece says happens once
+            // per run. When the bytes are already held the fact still enters the ledger, through the
+            // constructor that does not raise a second acquisition, so a walk never becomes a route that
+            // accounts for nothing.
+            let content =
+                match acquire_row_bytes(path, || acquired.read().map_err(|e| format!("{e}")))
+                    .map_err(|e| format!("failed to read {}: {e}", path.display()))?
+                {
+                    RowAcquisition::Read(content) => {
+                        if !acquired.is_derived() {
+                            read_set_record_consumed(&rel, &content);
+                        }
+                        content
+                    }
+                    RowAcquisition::AlreadyAcquired(content) => {
+                        if !acquired.is_derived() {
+                            read_set_record_already_acquired(&rel, &content);
+                        }
+                        content
+                    }
+                };
             let Some(name) = extract_module_path(&content) else {
                 if population == CustomRootPopulation::ClaimSources
                     && path.starts_with(super::claim_root_of(&anchored))
@@ -1621,13 +1663,25 @@ fn custom_root_census_walk(
     }
     Ok(by_module)
 }
+/// THE FIRST HALF OF THE RELATION BELOW: a path spoken relative to the run is anchored at the directory
+/// the run speaks from -- the workspace, never the process working directory, which under `cargo test` is
+/// the crate's own directory and would make one root mean two directories.
+pub(crate) fn workspace_anchored(anchored_at: &Path, path: &Path) -> std::path::PathBuf {
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        anchored_at.join(path)
+    }
+}
+
 /// THE ONE CANONICAL-PATH RELATION THE WHOLE ACQUISITION ROUTE USES. A path -- a source root, a
 /// candidate file, a row file, a store root -- is first anchored at the directory the run speaks from
 /// and then canonicalized when it resolves, so an absolute spelling, a relative one spoken from a
 /// nested directory, and a symlink standing for the same directory are ONE identity. Every decision
 /// that asks "which directory is this, and does this path belong to it" consumes this one function and
 /// nothing else: `read_layout_module` collapsing an already-consulted governed root, `under_source_roots`
-/// deciding whether a file lies under a root (BOTH sides now, not the root alone),
+/// deciding whether a file lies under a root (where its bytes resolve is one of the two spellings the
+/// gate asks, and the root side is always this identity),
 /// `resolved_program_store::program_scope` keying the running-program closure, and the derived-row roster
 /// keying a physical row so a second route to the same unchanged bytes is the same acquisition. They used
 /// to ask four different questions -- the collapse canonicalized the supplied spelling while containment
@@ -1638,11 +1692,7 @@ fn custom_root_census_walk(
 /// identity. `source_root_is_governed_layout` already asks canonical equality, so it agrees with this
 /// relation for every root that exists.
 pub(crate) fn canonical_under_workspace(anchored_at: &Path, path: &Path) -> std::path::PathBuf {
-    let anchored = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        anchored_at.join(path)
-    };
+    let anchored = workspace_anchored(anchored_at, path);
     std::fs::canonicalize(&anchored).unwrap_or(anchored)
 }
 
@@ -1838,19 +1888,25 @@ pub(super) fn read_derived_roster_module_under(
 
 pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
     let ws = workspace_root();
-    // BOTH SIDES OF THIS TEST PASS THROUGH THE ONE CANONICAL-PATH RELATION. The candidate is anchored
-    // at the workspace and canonicalized where it resolves, exactly as the root is; comparing a lexical
-    // candidate against a canonical root was the second identity, and it suppressed a provider reached
-    // through a root spelled as a symlink standing for a custom directory: the census kept the file the
-    // walk had found under that root, containment refused it under the root's own resolved path, and the
-    // module vanished -- taking its duplicate with it. A followed link still keeps its own route: the
-    // kind a file is RECORDED under is decided by `symlink_metadata` on the supplied spelling in
-    // `read_set_record_chain`, which this gate never touches; this function only answers whether the
-    // file lies under some root.
-    let candidate = canonical_under_workspace(&ws, abs);
-    source_roots
-        .iter()
-        .any(|root| candidate.starts_with(source_root_identity(root)))
+    // TWO SPELLINGS OF THE ONE CANDIDATE, BOTH ANCHORED AT THE WORKSPACE AND NEVER AT THE PROCESS CWD,
+    // and both compared against the root's ONE canonical identity. They answer two different questions,
+    // and a file is refused only when NEITHER holds. The anchored spelling is WHERE THE LAYOUT PUT THE
+    // MODULE: a governed module whose bytes a symlink carries out of the corpus is still the module the
+    // layout names at that path, and canonicalizing the candidate alone (a candidate canonicalized while
+    // the root was only anchored, or both canonicalized) threw that module out, because its resolved
+    // referent sits under the build directory and its located path was never asked. The canonical
+    // spelling is WHERE THE BYTES ARE: a custom corpus reached through a root spelled as a symlink
+    // standing for it was kept by the census under the alias spelling and then refused under the root's
+    // own resolved path, so the provider vanished from both roots and took its duplicate refusal with it
+    // -- and that refusal is order-dependent, which is how it hid. A followed link keeps its own route
+    // either way: the kind a file is RECORDED under is decided by `symlink_metadata` on the supplied
+    // spelling in `read_set_record_chain`, which this gate never touches.
+    let anchored = workspace_anchored(&ws, abs);
+    let resolved = canonical_under_workspace(&ws, abs);
+    source_roots.iter().any(|root| {
+        let identity = source_root_identity(root);
+        anchored.starts_with(&identity) || resolved.starts_with(&identity)
+    })
 }
 
 fn module_graph_facts_from_acquired(
@@ -3720,8 +3776,11 @@ mod tests {
              first corpus's stored program hands back providers the second never admitted"
         );
         // THE REFUSAL ASKS THE SAME IDENTITY: a store planted inside the corpus is inside that root
-        // whoever spells it, alias included.
-        let planted = first.join("store");
+        // whoever spells it, alias included. The alias stands for the SECOND corpus by now -- that is the
+        // retarget the assertion above just made -- so the corpus this store is planted in is the second
+        // one: a store inside a corpus no root names any more is not inside any root, and refusing it
+        // would prove nothing about the identity under test.
+        let planted = second.join("store");
         fs::create_dir_all(&planted).expect("the planted store");
         let refusal = program_scope(
             "v1-compiler",
