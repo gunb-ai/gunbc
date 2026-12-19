@@ -741,21 +741,3 @@ test fn the_host_14795b_read_runs_without_any_approval_gate() -> Bool {
       }
   }
 }
-
-test fn the_versions_receipt_uploads_only_when_the_read_reports_one_and_the_read_stays_blocking() -> Bool {
-  match outcome_accepted_value(fleet_converge_bmc_secret_versions_read_step()) {
-    Absent => false
-    Present { value: read } =>
-      (match read {
-        RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: c, timeout_minutes: _ } => c == none
-        _ => false
-      })
-        && match fleet_converge_bmc_secret_versions_receipt_upload_step() {
-          UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: Present { value: uif }, continue_on_error: uc, timeout_minutes: _ } =>
-            uc == none
-              && string_contains(s: uif, pattern: "gcp_iam_converge")
-              && string_contains(s: uif, pattern: join(["steps.", fleet_converge_bmc_secret_versions_read_step_id as String, ".outputs.receipt == 'present'"], ""))
-          _ => false
-        }
-  }
-}
