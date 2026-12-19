@@ -27,10 +27,12 @@ import gunbc.compute.compute_seat_term { compute_reservation_term_seconds }
 
 import extdeps.ssh.known_hosts { known_hosts_host_field }
 import std.measure { Second, second, second_count, measure_le }
+import std.integer { int_to_decimal_string }
+import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
 import std.algebra { string_contains, skip, take_prefix }
 import gunbc.compute.remote_build {
   RemoteBuildSourceRef, remote_build_source_ref_name, RemoteCompileEntry, RemoteRunClaims, RemoteClaimModule,
-  RemoteBuildRequest, RemoteBuildRunSnapshot,
+  RemoteBuildRequest, RemoteBuildRunSnapshot, RemoteBuildCandidate,
   remote_build_execution_requirements,
   HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildAnswered, RemoteBuildNoHostAvailable, RemoteBuildAttempt,
   HostLegOverran, HostOutcomeUnknown, remote_build_answer_moves_on,
@@ -85,6 +87,11 @@ import gunbc.compute.remote_build_client {
   remote_build_client_source_ref,
   remote_build_client_target, remote_build_step_served, remote_build_run_served, remote_build_attempt_json,
   RemoteBuildRun, RemoteBuildRan, RemoteBuildNotSent, RemoteBuildRequestResult,
+  RemoteBuildReattachReceipt, ReattachWalkStoppedWithinCallerBound, remote_build_walk_stop, RemoteBuildWalkStop,
+  remote_build_walk_stop_text, remote_build_attempt_affordable,
+  remote_build_walk_round, remote_build_walk_stop_driven,
+  RemoteBuildWalked, RemoteBuildWaitedWalk, RemoteBuildDriveState, RemoteBuildHostTry, RemoteBuildDeliveryRecord,
+  RemoteTestRounds, RemoteTestRound, remote_test_summary_line, remote_build_walk_reattach,
   remote_build_snapshot_commit_args,
   RemoteBuildClientJobRoot, JobRootReady, JobRootRefused, remote_build_client_job_root_decision,
   remote_build_client_job_root, remote_build_client_job_root_child,
@@ -695,7 +702,8 @@ test fn a_caller_bound_too_short_for_one_attempt_sends_nothing_and_says_so() -> 
   let short = remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + 30 }, candidates: 1)
   let exact = match remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + attempt }, candidates: 1) { Absent => true  Present { value: _ } => false }
   let unclocked = match remote_build_walk_refusal(now: none, caller: Present { value: 5000 }, candidates: 1) { Absent => false  Present { value: _ } => true }
-  let two = match remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + attempt }, candidates: 2) { Absent => false  Present { value: _ } => true }
+  let two = match remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + attempt }, candidates: 7) { Absent => true  Present { value: _ } => false }
+  let seven_short = match remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + 30 }, candidates: 7) { Absent => false  Present { value: _ } => true }
   match short {
     Absent => false
     Present { value: detail } => {
@@ -705,8 +713,262 @@ test fn a_caller_bound_too_short_for_one_attempt_sends_nothing_and_says_so() -> 
         && exact
         && unclocked
         && two
+        && seven_short
+        && detail.contains("one attempt at a candidate needs ")
     }
   }
+}
+
+fn w_walked_with(attempts: List<RemoteBuildAttempt>) -> RemoteBuildWalked {
+  RemoteBuildWalked { step: RemoteBuildNoHostAvailable { attempts: attempts }, passed: [], deliveries: [] }
+}
+
+fn w_not_sent_attempts(n: Int) -> List<RemoteBuildAttempt> {
+  match n {
+    0 => []
+    _ => concat([RemoteBuildAttempt { host: "srv-late" as HostIdentity, answer: HostUnreachable { detail: "the host did not answer, so nothing was sent" } }], w_not_sent_attempts(n - 1))
+  }
+}
+
+fn w_refused_send(candidate: RemoteBuildCandidate) -> RemoteBuildHostTry {
+  RemoteBuildHostTry { answer: HostUnreachable { detail: join(["the host ", candidate.host as String, " did not answer, so nothing was sent"], "") }, delivery: none }
+}
+
+fn w_stop_of(state: RemoteBuildDriveState) -> RemoteBuildWalkStop {
+  match state.stop {
+    Present { value: s } => s
+    Absent => remote_build_walk_stop(candidate: w_stop_candidate(), attempts: state.attempts, deadline: none, now: none)
+  }
+}
+
+fn w_stopped_waited(stop: RemoteBuildWalkStop?) -> RemoteBuildWaitedWalk {
+  match stop {
+    Present { value: s } => RemoteBuildWaitedWalk { walked: w_walked_with(s.attempts), capacity: remote_build_no_capacity_wait(), stop: Present { value: s } }
+    Absent => RemoteBuildWaitedWalk { walked: w_walked_with([]), capacity: remote_build_no_capacity_wait(), stop: none }
+  }
+}
+
+fn w_supplied_send(candidate: RemoteBuildCandidate) -> RemoteBuildHostTry {
+  RemoteBuildHostTry { answer: HostRefusedRequest { detail: "the supplied send answered without a network" }, delivery: Present { value: RemoteBuildDeliveryRecord { host: candidate.host, commit: w_commit(), payload_bytes: 12, staging_cleanup: none } } }
+}
+
+fn w_drive_state() -> RemoteBuildDriveState {
+  RemoteBuildDriveState { attempts: [], deliveries: [], stop: none }
+}
+
+fn w_stop_candidate() -> RemoteBuildCandidate {
+  RemoteBuildCandidate { host: "srv-late" as HostIdentity, instance: remote_build_serving_instance(host: "srv-late" as HostIdentity) }
+}
+
+fn w_stopped_result(reattach: RemoteBuildReattachReceipt) -> RemoteBuildRequestResult {
+  remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: RemoteBuildNoHostAvailable { attempts: [] }, passed: [], deliveries: [], reattach: reattach, standing: none, capacity: remote_build_no_capacity_wait() })
+}
+
+fn w_stopped_rounds(reattach: RemoteBuildReattachReceipt) -> RemoteTestRounds {
+  RemoteTestRounds { rounds: [RemoteTestRound { packs: [], run: RemoteBuildRan { commit: "c", snapshot: "s", source_ref: "r", results: [w_stopped_result(reattach: reattach)] }, modules: [] }], modules: [] }
+}
+
+fn w_caller_bound(at: EpochSecs) -> RemoteBuildWaitDeadline {
+  RemoteBuildWaitDeadline { at: at, bound_by: WaitBoundByCaller }
+}
+
+test fn a_bound_that_covers_one_attempt_admits_the_first_send() -> Bool {
+  let attempt = second_count(s: remote_build_step_budget()) as Int
+  let exact = match remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + attempt }, candidates: 7) { Absent => true  Present { value: _ } => false }
+  let roomy = match remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + attempt + 1 }, candidates: 7) { Absent => true  Present { value: _ } => false }
+  exact && roomy
+}
+
+test fn the_refused_before_send_answer_names_the_bound_and_the_shortfall() -> Bool {
+  let attempt = second_count(s: remote_build_step_budget()) as Int
+  match remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + 30 }, candidates: 7) {
+    Absent => false
+    Present { value: detail } =>
+      detail.contains("nothing was sent")
+        && detail.contains("the caller's bound leaves ")
+        && detail.contains(int_to_decimal_string(value: 30))
+        && detail.contains("one attempt at a candidate needs ")
+        && detail.contains(int_to_decimal_string(value: attempt))
+        && detail.contains("7 candidate(s)")
+  }
+}
+
+test fn the_refused_before_send_answer_renders_its_detail_on_the_cli_line() -> Bool {
+  match remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + 30 }, candidates: 7) {
+    Absent => false
+    Present { value: detail } => {
+      let line = remote_test_summary_line(run: w_stopped_rounds(reattach: ReattachNotSentWithinCallerBound { detail: detail }), receipt_path: "receipt.json")
+      line.contains("cause: nothing was sent: ")
+        && line.contains("nothing was sent, and the walk has 7 candidate(s)")
+    }
+  }
+}
+
+test fn the_walk_stop_names_how_far_it_got() -> Bool {
+  let attempt = second_count(s: remote_build_step_budget()) as Int
+  let stop = remote_build_walk_stop(candidate: w_stop_candidate(), attempts: w_not_sent_attempts(2), deadline: Present { value: w_caller_bound(at: 1900) }, now: Present { value: 1000 })
+  let text = remote_build_walk_stop_text(stop: stop)
+  text.contains("2 attempted candidate(s)")
+    && text.contains("srv-late")
+    && text.contains(int_to_decimal_string(value: 900))
+    && text.contains(int_to_decimal_string(value: attempt))
+    && stop.needs == attempt
+    && match stop.leaves {
+         Present { value: l } => l == 900
+         Absent => false
+       }
+}
+
+test fn an_accepted_send_ends_the_walk_rather_than_leaving_it_to_stop() -> Bool {
+  let roster = [RemoteBuildCandidate { host: "srv-early" as HostIdentity, instance: remote_build_serving_instance(host: "srv-early" as HostIdentity) }, w_stop_candidate()]
+  let accepted = [RemoteBuildAttempt { host: "srv-early" as HostIdentity, answer: HostWorkInFlight { receipt: "seat-1" } }]
+  let proven_not_sent = [RemoteBuildAttempt { host: "srv-early" as HostIdentity, answer: HostUnreachable { detail: "no route to the host" } }]
+  match remote_build_next_step(candidates: roster, attempts: accepted) {
+    RemoteBuildAnswered { host: h, answer: _ } => h == ("srv-early" as HostIdentity)
+    _ => false
+  }
+    && match remote_build_next_step(candidates: roster, attempts: proven_not_sent) {
+         RemoteBuildTryHost { candidate } => candidate.host == ("srv-late" as HostIdentity)
+         _ => false
+       }
+}
+
+test fn a_walk_stop_before_any_send_claims_no_open_outcome() -> Bool {
+  let stop = remote_build_walk_stop(candidate: w_stop_candidate(), attempts: [], deadline: Present { value: w_caller_bound(at: 1900) }, now: Present { value: 1000 })
+  let driven = remote_build_walk_stop_driven(waited: w_stopped_waited(stop: Present { value: stop }), capacity: remote_build_no_capacity_wait())
+  match driven.standing {
+    Absent => true
+    _ => false
+  }
+    && remote_build_standing_word(d: driven.standing) == "no-window"
+    && remote_build_walk_stop_text(stop: stop).contains("0 attempted candidate(s)")
+}
+
+test fn a_walk_stop_after_only_proven_not_sent_attempts_claims_no_open_build() -> Bool {
+  let attempt = second_count(s: remote_build_step_budget()) as Int
+  let walked_once = remote_build_walk_round(state: w_drive_state(), candidate: w_stop_candidate(), deadline: Present { value: w_caller_bound(at: 1000 + attempt) }, now: Present { value: 1000 }, send: c => w_refused_send(candidate: c))
+  let after = remote_build_walk_round(
+    state: RemoteBuildDriveState { attempts: walked_once.attempts, deliveries: walked_once.deliveries, stop: walked_once.stop },
+    candidate: w_stop_candidate(),
+    deadline: Present { value: w_caller_bound(at: 1000) },
+    now: Present { value: 1000 },
+    send: c => w_refused_send(candidate: c),
+  )
+  count(after.attempts) == 1
+    && match after.stop {
+         Present { value: s } => count(s.attempts) == 1
+         _ => false
+       }
+    && match w_stopped_waited(stop: after.stop).walked.step {
+         RemoteBuildNoHostAvailable { attempts } => count(attempts) == 1
+         _ => false
+       }
+    && match remote_build_walk_stop_driven(waited: w_stopped_waited(stop: after.stop), capacity: remote_build_no_capacity_wait()).standing {
+         Absent => true
+         _ => false
+       }
+    && remote_build_standing_word(d: remote_build_walk_stop_driven(waited: w_stopped_waited(stop: after.stop), capacity: remote_build_no_capacity_wait()).standing) == "no-window"
+    && !remote_build_walk_stop_text(stop: w_stop_of(after)).contains("may have been accepted")
+    && remote_build_walk_stop_text(stop: w_stop_of(after)).contains("1 attempted candidate(s)")
+}
+
+test fn a_walk_round_the_bound_covers_records_the_send_and_keeps_walking() -> Bool {
+  let attempt = second_count(s: remote_build_step_budget()) as Int
+  let after = remote_build_walk_round(state: w_drive_state(), candidate: w_stop_candidate(), deadline: Present { value: w_caller_bound(at: 1000 + attempt) }, now: Present { value: 1000 }, send: c => w_supplied_send(candidate: c))
+  count(after.attempts) == 1
+    && count(after.deliveries) == 1
+    && match after.stop { Absent => true  _ => false }
+}
+
+test fn a_walk_round_the_bound_no_longer_covers_stops_without_another_send() -> Bool {
+  let after = remote_build_walk_round(state: w_drive_state(), candidate: w_stop_candidate(), deadline: Present { value: w_caller_bound(at: 1000) }, now: Present { value: 1000 }, send: c => w_supplied_send(candidate: c))
+  count(after.attempts) == 0
+    && count(after.deliveries) == 0
+    && match after.stop {
+         Present { value: s } => count(s.attempts) == 0
+           && s.next_host == "srv-late"
+           && match s.leaves {
+                Present { value: l } => l == 0
+                Absent => false
+              }
+           && s.needs == (second_count(s: remote_build_step_budget()) as Int)
+         _ => false
+       }
+}
+
+test fn a_stopped_walk_keeps_its_first_stop_and_sends_nothing_more() -> Bool {
+  let first = remote_build_walk_stop(candidate: w_stop_candidate(), attempts: w_not_sent_attempts(2), deadline: Present { value: w_caller_bound(at: 1000) }, now: Present { value: 1000 })
+  let carried = RemoteBuildDriveState { attempts: w_not_sent_attempts(1), deliveries: [], stop: Present { value: first } }
+  let after = remote_build_walk_round(state: carried, candidate: w_stop_candidate(), deadline: Present { value: w_caller_bound(at: 1000) }, now: Present { value: 1000 }, send: c => w_supplied_send(candidate: c))
+  count(after.attempts) == 1
+    && count(after.deliveries) == 0
+    && match after.stop {
+         Present { value: s } => count(s.attempts) == 2 && s.next_host == "srv-late"
+         _ => false
+       }
+}
+
+test fn the_walk_stop_driven_answer_carries_the_walk_and_claims_no_open_build() -> Bool {
+  let attempts = w_not_sent_attempts(2)
+  let stop = remote_build_walk_stop(candidate: w_stop_candidate(), attempts: attempts, deadline: Present { value: w_caller_bound(at: 1900) }, now: Present { value: 1000 })
+  let driven = remote_build_walk_stop_driven(
+    waited: RemoteBuildWaitedWalk { walked: w_walked_with(attempts), capacity: remote_build_no_capacity_wait(), stop: Present { value: stop } },
+    capacity: remote_build_no_capacity_wait(),
+  )
+  match driven.standing {
+    Absent => true
+    _ => false
+  }
+    && count(driven.deliveries) == 0
+    && match driven.reattach {
+         ReattachWalkStoppedWithinCallerBound { detail } => detail.contains("2 attempted candidate(s)") && !detail.contains("may have been accepted")
+         _ => false
+       }
+}
+
+test fn a_walk_stop_with_an_unread_clock_names_the_clock_and_never_a_zero_reading() -> Bool {
+  let stop = remote_build_walk_stop(candidate: w_stop_candidate(), attempts: w_not_sent_attempts(1), deadline: Present { value: w_caller_bound(at: 1900) }, now: none)
+  let text = remote_build_walk_stop_text(stop: stop)
+  match stop.leaves {
+    Absent => true
+    _ => false
+  }
+    && text.contains("the client clock could not be read")
+    && !text.contains("leaves 0 s")
+    && text.contains("srv-late")
+}
+
+test fn the_walk_stop_receipt_carries_its_window_and_detail() -> Bool {
+  let stop = remote_build_walk_stop(candidate: w_stop_candidate(), attempts: w_not_sent_attempts(1), deadline: Present { value: w_caller_bound(at: 1900) }, now: Present { value: 1000 })
+  let receipt = serialize_json(v: remote_build_reattach_json(r: remote_build_walk_reattach(stop: Present { value: stop })))
+  receipt.contains("\"window\": \"walk-stopped-within-caller-bound\"")
+    && receipt.contains("srv-late")
+    && !receipt.contains("\"window\": \"not-opened\"")
+}
+
+test fn a_walk_that_never_stopped_reports_the_plain_not_opened_window() -> Bool {
+  serialize_json(v: remote_build_reattach_json(r: remote_build_walk_reattach(stop: none))).contains("\"window\": \"not-opened\"")
+}
+
+test fn the_next_attempt_is_admitted_only_when_the_remainder_covers_it() -> Bool {
+  let attempt = second_count(s: remote_build_step_budget()) as Int
+  remote_build_attempt_affordable(deadline: Present { value: w_caller_bound(at: 1000 + attempt) }, now: Present { value: 1000 })
+    && !remote_build_attempt_affordable(deadline: Present { value: w_caller_bound(at: 1000 + attempt - 1) }, now: Present { value: 1000 })
+    && remote_build_attempt_affordable(deadline: none, now: Present { value: 1000 })
+}
+
+test fn an_unreadable_clock_admits_no_attempt_once_a_bound_is_declared() -> Bool {
+  let attempt = second_count(s: remote_build_step_budget()) as Int
+  remote_build_attempt_affordable(deadline: none, now: none)
+    && !remote_build_attempt_affordable(deadline: Present { value: w_caller_bound(at: 1000 + attempt) }, now: none)
+}
+
+test fn the_walk_stop_line_carries_its_cause_on_the_cli_line() -> Bool {
+  let stop = remote_build_walk_stop(candidate: w_stop_candidate(), attempts: w_not_sent_attempts(3), deadline: Present { value: w_caller_bound(at: 1900) }, now: Present { value: 1000 })
+  let line = remote_test_summary_line(run: w_stopped_rounds(reattach: remote_build_walk_reattach(stop: Present { value: stop })), receipt_path: "receipt.json")
+  line.contains("cause: the walk stopped: ")
+    && line.contains("3 attempted candidate(s)")
+    && line.contains("srv-late")
 }
 
 test fn a_wait_bound_that_cannot_be_honoured_refuses_rather_than_being_dropped() -> Bool {
