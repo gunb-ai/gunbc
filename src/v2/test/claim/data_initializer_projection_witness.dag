@@ -174,18 +174,6 @@ fn krp_row_count_for(rows: List<DeclFact>, wanted: String) -> Int {
   )
 }
 
-fn krp_row_of(rows: List<DeclFact>, wanted: String) -> Optional<DeclFact> {
-  match rows {
-    Empty => optional_absent()
-    Cons { head: row, tail: rest } =>
-      if row.qualified_name == wanted {
-        optional_present(value: row)
-      } else {
-        krp_row_of(rows: rest, wanted: wanted)
-      }
-  }
-}
-
 fn krp_row_matches(expectation: KrpExpectation, rows: List<DeclFact>) -> Bool {
   match data_initializer_projection_row_for_qualified_path(
     facts: rows,
@@ -193,7 +181,8 @@ fn krp_row_matches(expectation: KrpExpectation, rows: List<DeclFact>) -> Bool {
   ) {
     Absent => false
     Present { value: row } =>
-      decl_fact_is_data_item(fact: row)
+      row.qualified_name == expectation.member
+        && decl_fact_is_data_item(fact: row)
         && row.rel_path == krp_subject_repository_path
         && data_initializer_is_plain_record_projection(node: row.node)
         && krp_is_path(
