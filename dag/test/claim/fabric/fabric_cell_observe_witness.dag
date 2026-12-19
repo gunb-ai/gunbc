@@ -3,7 +3,7 @@ module test.claim.fabric.fabric_cell_observe_witness
 import std.types { Bool, String, List, Int, NonEmptyStr }
 import std.algebra { length }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv4 }
 import product.host_identity { HostIdentity }
 import gunbc.fabric.fabric_cell_converge {
@@ -84,7 +84,7 @@ fn observe_slot() -> RunnerSlotIdentity {
 }
 
 fn observe_root_entries() -> List<String> {
-  [runner_slot_instance_name(slot: observe_slot())]
+  [runner_slot_storage_key(slot: observe_slot())]
 }
 
 fn enumerated(ns: FabricCellNamespace, entries: List<String>) -> FabricCellNamespaceProbeEntry {
@@ -414,7 +414,7 @@ fn converged_host_probe(slots: List<RunnerSlotIdentity>) -> FabricCellHostProbe 
     host: operator_host_srv1,
     namespaces: concat(
       [
-        enumerated(ns: FabricCellsRootNamespace, entries: map(slots, s => runner_slot_instance_name(slot: s))),
+        enumerated(ns: FabricCellsRootNamespace, entries: map(slots, s => runner_slot_storage_key(slot: s))),
         enumerated(ns: FabricCellSliceNamespace, entries: map(slots, s => fabric_cell_slice_name(slot: s))),
       ],
       map(slots, s => enumerated(ns: FabricCellChildNamespace { slot: s }, entries: ["attempts"])),
@@ -894,7 +894,7 @@ test fn witness_observer_unexpected_slice_unit_is_conserved_as_a_subject() -> Bo
 
 test fn witness_observer_committed_slice_is_the_same_subject_as_its_cell() -> Bool {
   match fabric_cell_discovered_subjects(probe: probe_with_namespaces(ns: [
-    enumerated(ns: FabricCellsRootNamespace, entries: [runner_slot_instance_name(slot: observe_slot())]),
+    enumerated(ns: FabricCellsRootNamespace, entries: [runner_slot_storage_key(slot: observe_slot())]),
     enumerated(ns: FabricCellSliceNamespace, entries: [fabric_cell_slice_name(slot: observe_slot())]),
   ])) {
     DiscoveryRefused { host: _, cause: _ } => false

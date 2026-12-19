@@ -1,0 +1,19 @@
+module gunbc.planning.piece.altrad8ud_pre_os_verdict_from_its_controller
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, changes, creates, owed_tests, NewModule, new_module }
+import gunbc.planning.piece.arrival_read_from_its_first_site_lease { arrival_read_from_its_first_site_lease }
+
+data altrad8ud_pre_os_verdict_from_its_controller_witness_module: NewModule = new_module(path: "test.claim.machine_intake.altrad8ud_pre_os_verdict_witness")
+
+data altrad8ud_pre_os_verdict_from_its_controller: Piece = Piece {
+  id: pid(s: "altrad8ud-pre-os-verdict-from-its-controller"),
+  identity: minted(s: "rn_Q7PCAHWWA1Y4ZVXFVWVGFC16C8"),
+  owner: FleetOwner,
+  name: "An ALTRAD8UD that does not boot reports where it stopped from its own controller",
+  produces: [changes(module_path: "gunbc.machine_intake.pre_os_bringup_verdict", decl_name: "pre_os_bringup_verdict"), creates(module_path: altrad8ud_pre_os_verdict_from_its_controller_witness_module)],
+  delivers: [],
+  needs: [arrival_read_from_its_first_site_lease.id],
+  checks: [
+    owed_tests(module_path: altrad8ud_pre_os_verdict_from_its_controller_witness_module),
+  ],
+}

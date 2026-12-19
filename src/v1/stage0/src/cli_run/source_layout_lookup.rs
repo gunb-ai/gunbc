@@ -13,7 +13,8 @@
 #![allow(dead_code)]
 
 /// Relative path of the file that stores `module`, or a refusal if the name is
-/// not a dotted identifier sequence (or is the elided `v2` namespace alone).
+/// not a dotted identifier sequence of at least two segments (a namespace alone
+/// is a directory of its tree and has no file of its own, elided root or not).
 pub(crate) fn module_storage_relative(module: &str) -> Result<String, String> {
     if module.is_empty() {
         return Err(
@@ -29,13 +30,12 @@ pub(crate) fn module_storage_relative(module: &str) -> Result<String, String> {
             "a module name is a nonempty dotted sequence of identifier segments (letters, digits and underscore, not starting with a digit)".to_string(),
         );
     }
+    if segments.len() == 1 {
+        return Err(format!(
+            "the namespace {module} is a directory of its tree and has no file of its own"
+        ));
+    }
     if segments[0] == "v2" {
-        if segments.len() == 1 {
-            return Err(
-                "the namespace v2 is a directory of its tree and has no file of its own"
-                    .to_string(),
-            );
-        }
         return Ok(format!("src/v2/{}.dag", segments[1..].join("/")));
     }
     Ok(format!("dag/{}.dag", segments.join("/")))
@@ -80,6 +80,59 @@ mod tests {
     #[test]
     fn v2_namespace_alone_has_no_file() {
         assert!(module_storage_relative("v2").is_err());
+    }
+
+    #[test]
+    fn any_namespace_alone_has_no_file() {
+        for namespace in ["std", "gunbc", "test", "fx", "extdeps"] {
+            let refusal = module_storage_relative(namespace);
+            assert!(
+                refusal.is_err(),
+                "the seed layout answers a position {namespace:?}, which is a namespace directory"
+            );
+            assert_eq!(
+                refusal.unwrap_err(),
+                format!("the namespace {namespace} is a directory of its tree and has no file of its own")
+            );
+        }
+    }
+
+    #[test]
+    fn a_dotted_name_still_answers_its_position_after_the_namespace_refusal() {
+        assert_eq!(
+            module_storage_relative("std.coercion").unwrap(),
+            "dag/std/coercion.dag"
+        );
+        assert_eq!(
+            module_storage_relative("v2.std.text").unwrap(),
+            "src/v2/std/text.dag"
+        );
+    }
+
+    #[test]
+    fn both_layout_projections_refuse_a_namespace_alone() {
+        let lookup = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../dag/gunbc/source_layout.dag"
+        ));
+        assert!(
+            lookup.contains("if !contains(module, \".\")"),
+            "gunbc.source_layout layout_module_storage_path must refuse a name with no dot"
+        );
+        let authority = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../src/v2/compiler/source_authority.dag"
+        ));
+        assert!(
+            authority.contains("segment_count(segments: segments) == 1"),
+            "v2.compiler.source_authority module_file must refuse a single-segment name"
+        );
+        for name in ["std", "gunbc", "v2"] {
+            assert!(
+                module_storage_relative(name).is_err(),
+                "the seed lookup must agree with both projections on {name:?}"
+            );
+        }
     }
 
     #[test]

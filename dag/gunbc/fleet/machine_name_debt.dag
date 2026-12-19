@@ -1,0 +1,57 @@
+module gunbc.fleet.machine_name_debt
+
+import std.types { Bool, Int, List, Map, String }
+import std.optional { Absent, Present }
+import std.algebra { string_contains }
+import std.content_hash { sha256_hex_of_text }
+import gunbc.hostname_allocation { allocation_reserved_forms, fleet_machine_registry }
+
+data reserved_machine_forms: List<String> = flat_map(fleet_machine_registry, m => allocation_reserved_forms(allocation: m))
+
+fn runner_resource_spells_machine(value: String, forms: List<String>) -> Bool {
+  if value == "" || string_contains(s: value, pattern: " ") || string_contains(s: value, pattern: "\n") {
+    false
+  } else {
+    let component_text = fold(["@", "/", ":", ".", "_", "="], init: value, f: (text, delimiter) =>
+      join(split(s: text, delimiter: delimiter), "-"))
+    let bounded = join(["-", component_text, "-"], "")
+    any(forms, form => string_contains(s: bounded, pattern: join(["-", form, "-"], "")))
+  }
+}
+
+type MachineNameCopy {
+  home: String
+  declaration: String
+  digest: String
+}
+
+fn machine_name_copy(home: String, declaration: String, value: String) -> MachineNameCopy {
+  MachineNameCopy {
+    home: home,
+    declaration: declaration,
+    digest: sha256_hex_of_text(text: value),
+  }
+}
+
+fn copy_key(site: MachineNameCopy) -> String {
+  join([site.home, site.declaration, site.digest], "/")
+}
+
+fn copy_count(counts: Map<String, Int>, key: String) -> Int {
+  match map_get(counts, key) {
+    Absent => 0
+    Present { value: n } => n
+  }
+}
+
+fn copy_counts(sites: List<MachineNameCopy>) -> Map<String, Int> {
+  fold(sites, init: empty_map(), f: (counts, site) =>
+    map_insert(counts, copy_key(site: site), copy_count(counts: counts, key: copy_key(site: site)) + 1))
+}
+
+fn increased_machine_name_copies(base: List<MachineNameCopy>, candidate: List<MachineNameCopy>) -> List<MachineNameCopy> {
+  let previous = copy_counts(sites: base)
+  let current = copy_counts(sites: candidate)
+  filter(candidate, site =>
+    copy_count(counts: current, key: copy_key(site: site)) > copy_count(counts: previous, key: copy_key(site: site)))
+}

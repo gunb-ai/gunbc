@@ -6,17 +6,21 @@ import std.measure { ByteSize, byte_size, byte_size_count, hardware_thread_count
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import product.host_identity { HostIdentity }
 import extdeps.cpu { cpu_facts_threads }
-import gunbc.fabric.fabric_control_plane_charge { FabricControlPlanePlacement, FabricControlPlaneEnvelope, ControlPlaneUnplaced, ControlPlaneStaticPinned, ControlPlaneEnvelopeDeclared, ControlPlaneEnvelopeUnmeasured, host_fabric_control_plane_claim_under }
+import gunbc.fabric.fabric_control_plane_charge { FabricControlPlanePlacement, FabricControlPlaneEnvelope, ControlPlaneUnplaced, ControlPlaneStaticPinned, ControlPlaneEnvelopeDeclared, ControlPlaneEnvelopeUnmeasured, host_fabric_control_plane_claim_under, ControlPlaneNotPlaced }
 import gunbc.live_deploy.served_slice_charge { ServedDeploymentNotPlaced }
+import extdeps.github.actions { SelfHosted }
 import gunbc.host.host_converge { fleet_converge_policy_from }
 import gunbc.ci.ci_floor_measurement { gunbc_ci_runner_cgroup_memory_cap }
 import gunbc.ci.ci_fleet { ComputeOffer, fleet_intent_offers }
-import gunbc.ci.ci_runner_placement { evaluate_operating_point, host_cpu_allocation, host_deployment_refusal_text, host_usable_ram_or_refusal, operating_curve, plan_derived_deployments, plan_derived_run_total, plan_refused_hosts, RefusedHostDeployment, require_complete_fleet_plan, resolve_session_slice, runner_deployment_plan, RunnerDeploymentPlan, runner_deployment_plan_under_placement, RunnerHostDeployment, runner_host_deployment_for, runner_image_baked_deployment_plan, samples_covered, SessionHostReservation, session_reservation_plan, session_slice_of, workload_class_cpu_weight, HostRunnerDeploymentRefusal, HostRunnerDeploymentStanding, HostRunnerDeploymentDerived, HostRunnerDeploymentRefused, ZeroRunnerWidth, SessionReservationUnestablished, HostCpuAllocationResolution, HostCpuAllocationRefused, SessionOperatingPointSet, Regime1WorstCase, BatchLatencyTolerant, InteractiveLatencySensitive }
+import gunbc.ci.ci_runner_placement { evaluate_operating_point, host_cpu_allocation, host_deployment_refusal_text, host_usable_ram_or_refusal, operating_curve, plan_derived_deployments, plan_derived_run_total, plan_refused_hosts, RefusedHostDeployment, require_complete_fleet_plan, resolve_session_slice, runner_deployment_plan, RunnerDeploymentPlan, runner_deployment_plan_under_placement, RunnerHostDeployment, runner_host_deployment_for, runner_image_baked_deployment_plan, samples_covered, SessionHostReservation, session_reservation_plan, session_slice_of, workload_class_cpu_weight, HostRunnerDeploymentRefusal, HostRunnerDeploymentStanding, MemoryConserves, MemoryAdmittedUnderDeclaredOvercommit, HostRunnerDeploymentDerived, HostRunnerDeploymentRefused, ZeroRunnerWidth, SessionReservationUnestablished, HostCpuAllocationResolution, HostCpuAllocationRefused, HostCpuAllocationDerived, HostCpuAllocation, RunnerCpuBoundary, CapacityQuota, SessionOperatingPointSet, Regime1WorstCase, BatchLatencyTolerant, InteractiveLatencySensitive }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import gunbc.fleet.fleet_host_budget { host_allocation_verdict, host_cpu_reserve_threads, HostAllocationVerdict }
+import gunbc.fleet.fleet_host_budget { host_allocation_verdict, host_cpu_reserve_threads, HostAllocationVerdict, HostAllocationConserves, HostAllocationOversubscribed, HostAllocationUnchargeable, HostAllocationAdmittedUnderDeclaredOvercommit }
+import gunbc.runner.runner_slot_desired { NoBuildPoolOvercommitDeclared, BuildPoolOvercommitDeclared, BuildPoolOvercommitStanding, host_build_pool_reservation, host_build_pool_overcommit, host_build_pool_overcommit_cites }
+import gunbc.rung_drop.srv1_restricted_pool_overcommits_its_tenants_caps { srv1_restricted_pool_overcommits_its_tenants_caps }
+import std.decl_ref { DeclarationRef, decl_ref }
 import gunbc.fleet.fleet_intent { compute_host_primary_cpu, PrimaryCpuMeasured, PrimaryCpuAbsentFromSurvey, PrimaryCpuCensusUnread }
 import gunbc.runner.runner_slot_allocation { committed_width_of, RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved, gunbc_runner_committed_width, gunbc_runner_slice_cap_for_width, host_cpu_admitted_width, host_width_facts }
-import gunbc.runner.runner_deploy_emit { expected_runner_deploy_manifest, expected_runner_deploy_manifest_json, manifest_host_doc, manifest_host_fields, runner_deploy_drifted, runner_deploy_manifest_json_for, runner_deploy_protocol, session_host_doc }
+import gunbc.runner.runner_deploy_emit { expected_runner_deploy_manifest, expected_runner_deploy_manifest_json, manifest_host_doc, manifest_host_fields, runner_deploy_drifted, runner_deploy_drifted_against, runner_deploy_manifest_json_for, runner_deploy_protocol, session_host_doc }
 import std.serialize { serialize_record_doc }
 import std.languages { json_record_knobs }
 import test.claim.host.host_allocation_conservation { conserves_at_width }
@@ -39,13 +43,20 @@ fn runner_count_is_the_derived_width(host: HostIdentity, count: Int) -> Bool {
   }
 }
 
+fn memory_admission_is_honest(h: RunnerHostDeployment) -> Bool {
+  match h.memory_admission {
+    MemoryConserves => conserves_at_width(host: h.identity, slots: h.runner_count)
+    MemoryAdmittedUnderDeclaredOvercommit { drop: d } => host_build_pool_overcommit_cites(host: h.identity, drop: d)
+  }
+}
+
 test fn witness_live_plan_is_conservation_sound() -> Bool {
   let hosts = live_derived()
   hosts.length() > 0
     && plan_derived_run_total(p: live_plan()) == fold(hosts, init: 0, f: (n, h) => n + h.runner_count)
     && all(hosts, h =>
         runner_count_is_the_derived_width(host: h.identity, count: h.runner_count)
-          && conserves_at_width(host: h.identity, slots: h.runner_count)
+          && memory_admission_is_honest(h: h)
           && match host_cpu_admitted_width(host: h.identity) {
             CpuWidthDerived { slots: n } => h.runner_count <= n
             CpuWidthOfferAbsent { host: _ } => false
@@ -126,8 +137,9 @@ test fn witness_curve_has_full_coverage_option() -> Bool {
 }
 
 test fn witness_manifest_drift_red_receipt() -> Bool {
-  !runner_deploy_drifted(committed: expected_runner_deploy_manifest())
-    && runner_deploy_drifted(committed: concat(expected_runner_deploy_manifest(), "x"))
+  let expected = expected_runner_deploy_manifest()
+  !runner_deploy_drifted_against(committed: expected, expected: expected)
+    && runner_deploy_drifted_against(committed: concat(expected, "x"), expected: expected)
 }
 
 test fn witness_session_cpu_weight_exceeds_runner_cpu_weight() -> Bool {
@@ -216,22 +228,71 @@ fn control_plane_oversized_placement() -> FabricControlPlanePlacement {
   }
 }
 
-fn plan_reason_under(p: FabricControlPlanePlacement) -> String {
-  fold(
-    plan_refused_hosts(p: runner_deployment_plan_under_placement(control_plane_placement: p)),
-    init: "",
-    f: (acc, r) => concat(acc, concat(" ", host_deployment_refusal_text(c: r.cause)))
-  )
+fn pinned_host_cause_in(plan: RunnerDeploymentPlan) -> HostRunnerDeploymentRefusal? {
+  match runner_host_deployment_for(p: plan, host: operator_host_srv1) {
+    HostRunnerDeploymentDerived { deployment: _ } => Absent
+    HostRunnerDeploymentRefused { refusal: r } => Present { value: r.cause }
+  }
+}
+
+fn pinned_host_cause_under(p: FabricControlPlanePlacement) -> HostRunnerDeploymentRefusal? {
+  pinned_host_cause_in(plan: runner_deployment_plan_under_placement(control_plane_placement: p))
+}
+
+fn cause_is_unchargeable_carrying(c: HostRunnerDeploymentRefusal?, carried: String) -> Bool {
+  match c {
+    Absent => false
+    Present { value: cause } => match cause {
+      HostAllocationUnchargeableOnHost { cause: t } => t.contains(carried)
+      _ => false
+    }
+  }
+}
+
+fn cause_is_oversubscribed(c: HostRunnerDeploymentRefusal?) -> Bool {
+  match c {
+    Absent => false
+    Present { value: cause } => match cause {
+      HostAllocationOversubscribedOnHost { cause: _ } => true
+      _ => false
+    }
+  }
 }
 
 test fn an_unmeasured_control_plane_reports_unmeasured_and_not_over_commitment() -> Bool {
-  let r = plan_reason_under(p: control_plane_unmeasured_placement())
-  r.contains("unchargeable") && !r.contains("over-committed")
+  cause_is_unchargeable_carrying(
+    c: pinned_host_cause_under(p: control_plane_unmeasured_placement()),
+    carried: "the first-canary bundle has not been measured",
+  )
 }
 
 test fn an_oversized_control_plane_reports_over_commitment_and_not_unmeasured() -> Bool {
-  let r = plan_reason_under(p: control_plane_oversized_placement())
-  r.contains("over-committed") && !r.contains("unchargeable")
+  cause_is_oversubscribed(c: pinned_host_cause_under(p: control_plane_oversized_placement()))
+}
+
+fn supplied_refusal(host: HostIdentity, cause: HostRunnerDeploymentRefusal) -> HostRunnerDeploymentStanding {
+  HostRunnerDeploymentRefused { refusal: RefusedHostDeployment { host: host, cause: cause } }
+}
+
+test fn a_sibling_hosts_unchargeable_refusal_does_not_change_the_pinned_hosts_reading() -> Bool {
+  let plan = RunnerDeploymentPlan {
+    hosts: [
+      supplied_refusal(host: operator_host_srv2, cause: HostAllocationUnchargeableOnHost { cause: "supplied sibling: unchargeable" }),
+      supplied_refusal(host: operator_host_srv1, cause: HostAllocationOversubscribedOnHost { cause: "supplied pinned host: over-committed" }),
+    ],
+  }
+  cause_is_oversubscribed(c: pinned_host_cause_in(plan: plan))
+    && !cause_is_unchargeable_carrying(c: pinned_host_cause_in(plan: plan), carried: "unchargeable")
+}
+
+test fn a_ruled_zero_width_host_refuses_as_zero_width_not_as_unchargeable() -> Bool {
+  match runner_host_deployment_for(p: live_plan(), host: operator_host_srv2) {
+    HostRunnerDeploymentRefused { refusal: r } => match r.cause {
+      ZeroRunnerWidth => true
+      _ => false
+    }
+    HostRunnerDeploymentDerived { deployment: _ } => false
+  }
 }
 
 fn verdict_under_supplied_budget(p: FabricControlPlanePlacement) -> HostAllocationVerdict {
@@ -245,7 +306,8 @@ fn verdict_under_supplied_budget(p: FabricControlPlanePlacement) -> HostAllocati
     control_plane: host_fabric_control_plane_claim_under(host: operator_host_srv1, placement: p),
     served_deployment: ServedDeploymentNotPlaced,
     serving: Present { value: byte_size(0) },
-    build_pool: byte_size(0)
+    build_pool: byte_size(0),
+    build_pool_overcommit: NoBuildPoolOvercommitDeclared
   )
 }
 
@@ -254,9 +316,11 @@ test fn the_unplaced_control_plane_adds_no_refusal_of_its_own() -> Bool {
     HostAllocationConserves => true
     HostAllocationOversubscribed => false
     HostAllocationUnchargeable { cause: _ } => false
+    HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
   }
   let unmeasured = match verdict_under_supplied_budget(p: control_plane_unmeasured_placement()) {
     HostAllocationUnchargeable { cause: _ } => true
+    HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
     HostAllocationConserves => false
     HostAllocationOversubscribed => false
   }
@@ -264,8 +328,10 @@ test fn the_unplaced_control_plane_adds_no_refusal_of_its_own() -> Bool {
 }
 
 test fn the_two_control_plane_refusals_do_not_share_one_reason() -> Bool {
-  plan_reason_under(p: control_plane_unmeasured_placement())
-    != plan_reason_under(p: control_plane_oversized_placement())
+  let unmeasured = pinned_host_cause_under(p: control_plane_unmeasured_placement())
+  let oversized = pinned_host_cause_under(p: control_plane_oversized_placement())
+  !cause_is_oversubscribed(c: unmeasured)
+    && !cause_is_unchargeable_carrying(c: oversized, carried: "")
 }
 
 fn derived_is_found(p: RunnerDeploymentPlan, d: RunnerHostDeployment) -> Bool {
@@ -376,6 +442,96 @@ test fn converge_admits_a_derived_host_while_another_is_refused() -> Bool {
   }
 }
 
+fn names_the_srv1_overcommit_drop(d: DeclarationRef) -> Bool {
+  (d.module_path as String) == "gunbc.rung_drop.srv1_restricted_pool_overcommits_its_tenants_caps"
+    && (d.decl_name as String) == (srv1_restricted_pool_overcommits_its_tenants_caps.identity as String)
+}
+
+test fn srv1_derives_under_the_declared_overcommit_and_names_it() -> Bool {
+  match runner_host_deployment_for(p: live_plan(), host: operator_host_srv1) {
+    HostRunnerDeploymentRefused { refusal: _ } => false
+    HostRunnerDeploymentDerived { deployment: d } => match d.memory_admission {
+      MemoryAdmittedUnderDeclaredOvercommit { drop: drop } => names_the_srv1_overcommit_drop(d: drop)
+      MemoryConserves => false
+    }
+  }
+}
+
+fn supplied_oversubscribed_by_the_pool(overcommit: BuildPoolOvercommitStanding, pool: ByteSize) -> HostAllocationVerdict {
+  host_allocation_verdict(
+    host: byte_size(100000000000),
+    overhead: byte_size(10000000000),
+    headroom: byte_size(5000000000),
+    runner_pool: byte_size(20000000000),
+    session_pool: byte_size(20000000000),
+    compile_pool: byte_size(0),
+    control_plane: ControlPlaneNotPlaced,
+    served_deployment: ServedDeploymentNotPlaced,
+    serving: Present { value: byte_size(0) },
+    build_pool: pool,
+    build_pool_overcommit: overcommit
+  )
+}
+
+fn supplied_drop() -> DeclarationRef {
+  decl_ref(module_path: "gunbc.rung_drop.srv1_restricted_pool_overcommits_its_tenants_caps", decl_name: "srv1_restricted_pool_overcommits_its_tenants_caps")
+}
+
+fn is_admitted_naming(v: HostAllocationVerdict, k: fn(DeclarationRef) -> Bool) -> Bool {
+  match v {
+    HostAllocationAdmittedUnderDeclaredOvercommit { drop: d } => k(d)
+    HostAllocationConserves => false
+    HostAllocationOversubscribed => false
+    HostAllocationUnchargeable { cause: _ } => false
+  }
+}
+
+fn is_oversubscribed(v: HostAllocationVerdict) -> Bool {
+  match v {
+    HostAllocationOversubscribed => true
+    HostAllocationConserves => false
+    HostAllocationUnchargeable { cause: _ } => false
+    HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
+  }
+}
+
+test fn the_declared_overcommit_admits_only_the_named_pool_and_only_the_pools_excess() -> Bool {
+  let pool = byte_size(60000000000)
+  let named = supplied_oversubscribed_by_the_pool(overcommit: BuildPoolOvercommitDeclared { drop: supplied_drop(), pool: pool }, pool: pool)
+  let unnamed = supplied_oversubscribed_by_the_pool(overcommit: NoBuildPoolOvercommitDeclared, pool: pool)
+  let other_pool = supplied_oversubscribed_by_the_pool(overcommit: BuildPoolOvercommitDeclared { drop: supplied_drop(), pool: byte_size(50000000000) }, pool: pool)
+  let excess_beyond_the_pool = host_allocation_verdict(
+    host: byte_size(100000000000),
+    overhead: byte_size(10000000000),
+    headroom: byte_size(5000000000),
+    runner_pool: byte_size(90000000000),
+    session_pool: byte_size(20000000000),
+    compile_pool: byte_size(0),
+    control_plane: ControlPlaneNotPlaced,
+    served_deployment: ServedDeploymentNotPlaced,
+    serving: Present { value: byte_size(0) },
+    build_pool: pool,
+    build_pool_overcommit: BuildPoolOvercommitDeclared { drop: supplied_drop(), pool: pool }
+  )
+  is_admitted_naming(v: named, k: d => names_the_srv1_overcommit_drop(d: d))
+    && is_oversubscribed(v: unnamed)
+    && is_oversubscribed(v: other_pool)
+    && is_oversubscribed(v: excess_beyond_the_pool)
+}
+
+test fn only_srv1s_ruled_pool_carries_a_declared_overcommit() -> Bool {
+  let srv1 = match host_build_pool_overcommit(host: operator_host_srv1) {
+    BuildPoolOvercommitDeclared { drop: d, pool: p } =>
+      names_the_srv1_overcommit_drop(d: d) && byte_size_count(b: p) == byte_size_count(b: host_build_pool_reservation(host: operator_host_srv1))
+    NoBuildPoolOvercommitDeclared => false
+  }
+  let others = all([operator_host_srv2, operator_host_srv3, operator_host_srv4], h => match host_build_pool_overcommit(host: h) {
+    NoBuildPoolOvercommitDeclared => true
+    BuildPoolOvercommitDeclared { drop: _, pool: _ } => false
+  })
+  srv1 && others
+}
+
 test fn srv1_derives_with_the_shakedown_slot_charged_at_its_real_size() -> Bool {
   match runner_host_deployment_for(p: live_plan(), host: operator_host_srv1) {
     HostRunnerDeploymentDerived { deployment: d } =>
@@ -450,31 +606,34 @@ fn expected_allocation_for(offer: ComputeOffer) -> HostCpuAllocationResolution {
   }
 }
 
-fn every_derived_host_carries(supplied: fn(RunnerHostDeployment) -> RunnerHostDeployment) -> Bool {
-  let plan = live_plan()
-  let checked = flat_map(fleet_intent_offers, o => match runner_host_deployment_for(p: plan, host: o.supply.physical.identity) {
-    HostRunnerDeploymentDerived { deployment: d } => [deployment_carries_allocation(d: supplied(d), expected: expected_allocation_for(offer: o))]
-    HostRunnerDeploymentRefused { refusal: _ } => []
+test fn every_derived_host_carries_the_fold_as_its_cpu_quota() -> Bool {
+  let offers = fleet_intent_offers
+  let checked = flat_map(plan_derived_deployments(p: live_plan()), d => match filter(offers, o => (o.supply.physical.identity as String) == (d.identity as String)).first() {
+    Present { value: o } => [deployment_carries_allocation(d: d, expected: expected_allocation_for(offer: o))]
+    Absent => [false]
   })
   length(checked) > 0 && all(checked, ok => ok)
 }
 
-test fn every_derived_host_carries_the_fold_as_its_cpu_quota() -> Bool {
-  every_derived_host_carries(supplied: d => d)
+fn supplied_deployment_with_cpu_boundary(boundary: RunnerCpuBoundary) -> RunnerHostDeployment {
+  RunnerHostDeployment {
+    identity: operator_host_srv3,
+    memory_admission: MemoryConserves,
+    runner_count: 4,
+    runner_slice_cap: byte_size(0),
+    per_runner_memory_cap: byte_size(0),
+    per_runner_memory_swap_cap: byte_size(0),
+    per_runner_memory_high_cap: byte_size(0),
+    per_runner_tasks_max: 1,
+    per_runner_cpu_boundary: boundary,
+    sessions_cpu_cap: hardware_thread_count(count: 8),
+    runner: SelfHosted { labels: ["self-hosted"] },
+    workload_class: BatchLatencyTolerant,
+  }
 }
 
 test fn a_bypassed_join_with_a_constant_quota_fails_the_claim() -> Bool {
-  !every_derived_host_carries(supplied: d => RunnerHostDeployment {
-    identity: d.identity,
-    runner_count: d.runner_count,
-    runner_slice_cap: d.runner_slice_cap,
-    per_runner_memory_cap: d.per_runner_memory_cap,
-    per_runner_memory_swap_cap: d.per_runner_memory_swap_cap,
-    per_runner_memory_high_cap: d.per_runner_memory_high_cap,
-    per_runner_tasks_max: d.per_runner_tasks_max,
-    per_runner_cpu_boundary: CapacityQuota { threads: hardware_thread_count(count: 1) },
-    sessions_cpu_cap: d.sessions_cpu_cap,
-    runner: d.runner,
-    workload_class: d.workload_class,
-  })
+  let expected = HostCpuAllocationDerived { allocation: HostCpuAllocation { sessions_cpu_cap: hardware_thread_count(count: 8), per_slot: hardware_thread_count(count: 6) } }
+  deployment_carries_allocation(d: supplied_deployment_with_cpu_boundary(boundary: CapacityQuota { threads: hardware_thread_count(count: 6) }), expected: expected)
+    && !deployment_carries_allocation(d: supplied_deployment_with_cpu_boundary(boundary: CapacityQuota { threads: hardware_thread_count(count: 1) }), expected: expected)
 }

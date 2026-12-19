@@ -1602,25 +1602,22 @@ fn nested_calls_and_value_reads_respect_local_binders_and_argument_labels() {
 }
 
 #[test]
-fn input_membership_depends_on_each_occurrence_before_deduplication() {
+fn authored_type_reads_include_parameters_and_nested_return_types() {
     let dir = scratch_root("interface_positions");
     author(
         &dir,
         "reader.dag",
         "module probe.reader\n\n\
-         fn both(x: Tag) -> Tag { x }\n\
+         fn both(x: Tag) -> Other { x }\n\
          fn produce_tag() -> Tag { value }\n\
-         fn factory() -> fn(Tag) -> Tag { identity }\n",
+         fn factory() -> fn(Tag) -> Other { identity }\n",
     );
     let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
     let record = plant(&sweep.index, "probe.reader");
     let both = ("both".into(), "Tag".into());
     let output = ("produce_tag".into(), "Tag".into());
     let factory = ("factory".into(), "Tag".into());
-    assert!(record.interface_references.contains(&both));
-    assert!(record.interface_references.contains(&output));
-    assert!(record.interface_references.contains(&factory));
-    assert!(record.input_interface_references.contains(&both));
-    assert!(!record.input_interface_references.contains(&output));
-    assert!(record.input_interface_references.contains(&factory));
+    assert!(record.authored_type_references.contains(&both));
+    assert!(record.authored_type_references.contains(&output));
+    assert!(record.authored_type_references.contains(&factory));
 }

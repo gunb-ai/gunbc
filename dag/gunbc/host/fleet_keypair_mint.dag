@@ -1,5 +1,6 @@
 module gunbc.host.fleet_keypair_mint
 
+import gunbc.hostname_allocation { allocated_canonical_hostname, fleet_machine_mtcollins1 }
 import std.types { Bool, FilePath, List, NonEmptyStr, Secret, String }
 import std.optional { Present, Absent }
 import std.algebra { trim }
@@ -52,16 +53,16 @@ data boot_medium_reader_keypair_mint_subject: FleetKeypairMintSubject = FleetKey
 }
 
 data mtcollins1_host_keypair_mint_subject: FleetKeypairMintSubject = FleetKeypairMintSubject {
-  lane: "mtcollins1 ssh host key" as NonEmptyStr,
+  lane: concat(allocated_canonical_hostname(allocation: fleet_machine_mtcollins1) as String, " ssh host key") as NonEmptyStr,
   privkey_secret: mtcollins1_ssh_host_key_secret,
-  comment: "mtcollins1-ssh-host-key",
-  mint_dir: "/dev/shm/gunbc-mtcollins1-ssh-host-key-mint",
+  comment: mtcollins1_ssh_host_key_secret.secret as String,
+  mint_dir: concat("/dev/shm/gunbc-", mtcollins1_ssh_host_key_secret.secret as String, "-mint"),
   key_file_name: "key" as NonEmptyStr,
   mint_target: gunbc_run_step_target(
     module: "gunbc.host.mtcollins1_ssh_host_key_mint",
     function: "mtcollins1_host_key_mint_wet",
   ),
-  receipt_path: "target/mtcollins1-ssh-host-key-mint.txt",
+  receipt_path: concat("target/", mtcollins1_ssh_host_key_secret.secret as String, "-mint.txt"),
   receipt_prefix: "host_key" as NonEmptyStr,
 }
 
