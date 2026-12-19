@@ -2,7 +2,7 @@ module test.claim.host_seam_eval_realization
 
 import std.types { Bool, Int, List, String }
 import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { Cons, Empty, PartialFunction, list_append, list_at_optional, list_snoc_item }
+import std.algebra { Cons, Empty, list_append, list_at_optional, list_snoc_item }
 import std.optional { Absent, Optional, Present }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
 import std.primitive_projection {
@@ -39,16 +39,15 @@ import v2.compiler.eval {
   v2_eval_host_seam_selection,
   v2_eval_realize_bytes_octets
 }
-import v2.compiler.infer { InferredFacts, infer }
+import v2.compiler.infer { InferredFacts }
 import v2.extdeps.runtimes.v2_evaluator {
   v2_eval_int_runtime_value,
   v2_eval_runtime_value_as_int,
   v2_evaluator_interpretation
 }
 import v2.std.cardinality { RankingComponent }
-import v2.compiler.checked_program { CheckedProgram, admit_checked_program, admit_grounded_program }
-import v2.compiler.inferred_tree { ObligatedInferredTree }
-import v2.compiler.refinement_discharge { discharge_refinement_obligations }
+import v2.compiler.checked_program { CheckedProgram }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root }
 import v2.std.diagnostic {
   Accepted,
   DeclarerRefused,
@@ -91,7 +90,6 @@ import v2.test.lens_common.infer_fixture {
   claim_inferred_facts_from_nodes,
   claim_int_literal,
   claim_minted_atom,
-  claim_resolved_tree_without_declarations
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
@@ -446,66 +444,9 @@ fn seam_arrow_with_unreadable_binder() -> Node {
   )
 }
 
-fn seam_facts_with(node: Node, denotation: Optional<Node>) -> InferredFacts {
-  let base = claim_inferred_facts_from_nodes(
-    resolved: node,
-    algebra: node,
-    descent: Holds {
-      value: v2.std.cardinality.LexicographicDescent {
-        non_increasing: [],
-        strictly_decreasing: RankingComponent { measured: ^host_seam_eval_realization_descent }
-      }
-    }
-  )
-  InferredFacts {
-    grounding: base.grounding,
-    descent: base.descent,
-    denotation: denotation,
-    type_instances: [],
-    refinement_carrier: none
-  }
-}
 
-fn seam_checked_program_over_facts(
-  root: Node,
-  facts: PartialFunction<Node, InferredFacts>
-) -> Outcome<CheckedProgram> {
-  bind_outcome(
-    o: infer(tree: claim_resolved_tree_without_declarations(root: root)),
-    f: fn(obligated) {
-      bind_outcome(
-        o: admit_grounded_program(root: root, facts: facts),
-        f: fn(grounded) {
-          bind_outcome(
-            o: discharge_refinement_obligations(
-              t: ObligatedInferredTree {
-                root: root,
-                facts: facts,
-                obligations: obligated.obligations
-              },
-              grounded: grounded
-            ),
-            f: fn(complete) { admit_checked_program(grounded: grounded, discharged: complete) }
-          )
-        }
-      )
-    }
-  )
-}
-
-fn seam_program(callee: Node, arrow: Node, call: Node) -> Outcome<CheckedProgram> {
-  seam_checked_program_over_facts(
-    root: call,
-    facts: PartialFunction {
-      lookup: fn(n) {
-        if node_equal_ignoring_provenance(a: n, b: callee) {
-          seam_facts_with(node: n, denotation: Present { value: arrow })
-        } else {
-          seam_facts_with(node: n, denotation: Present { value: n })
-        }
-      }
-    }
-  )
+fn seam_program(call: Node) -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: call)
 }
 
 fn dynamic_call(callee: Node, arrow: Node, args: List<RuntimeValue>) -> Outcome<RuntimeValue> {
@@ -539,7 +480,7 @@ fn dynamic_call_site(
 ) -> Outcome<RuntimeValue> {
   let interpretation = v2_evaluator_interpretation()
   bind_outcome(
-    o: seam_program(callee: callee, arrow: arrow, call: call),
+    o: seam_program(call: call),
     f: fn(program) {
       eval(
         program: program,
@@ -550,20 +491,15 @@ fn dynamic_call_site(
   )
 }
 
-fn minted_seam_program(callee: Node, call: Node) -> Outcome<CheckedProgram> {
-  seam_checked_program_over_facts(
-    root: call,
-    facts: PartialFunction {
-      lookup: fn(n) { seam_facts_with(node: n, denotation: Present { value: n }) }
-    }
-  )
+fn minted_seam_program(call: Node) -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: call)
 }
 
 fn dynamic_call_unbound_callee(callee: Node, args: List<RuntimeValue>) -> Outcome<RuntimeValue> {
   let interpretation = v2_evaluator_interpretation()
   let call = seam_call_node_with_actuals(callee: callee, args: args)
   bind_outcome(
-    o: minted_seam_program(callee: callee, call: call),
+    o: minted_seam_program(call: call),
     f: fn(program) {
       eval(
         program: program,
