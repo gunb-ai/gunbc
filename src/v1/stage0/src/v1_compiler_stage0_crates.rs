@@ -6,6 +6,7 @@ use self::Stage0CrateBoundaryEmitRefusalCause::*;
 use self::Stage0CrateKind::*;
 use self::Stage0CrateLibEmitOutcome::*;
 use self::Stage0CratePlanOutcome::*;
+use self::Stage0DirectRenderAdmission::*;
 use self::Stage0EmitShellReexportsOutcome::*;
 use self::Stage0ModuleOwnerRefusalCause::*;
 use self::Stage0PackageCrateDirLookup::*;
@@ -195,6 +196,27 @@ impl Stage0ModuleOwnerRefusalCause {
             Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerAmbiguous {
                 module_basename: __val,
                 ..
+            } => __val.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum Stage0DirectRenderAdmission {
+    Stage0DirectRenderModulesAdmitted,
+    Stage0DirectRenderModuleRefused {
+        cause: Rc<Stage0ModuleOwnerRefusalCause>,
+    },
+}
+impl Stage0DirectRenderAdmission {
+    pub fn cause(&self) -> Rc<Stage0ModuleOwnerRefusalCause> {
+        match self {
+            Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted => {
+                panic!("no cause on unit variant")
+            }
+            Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused {
+                cause: __val, ..
             } => __val.clone(),
         }
     }
@@ -916,10 +938,49 @@ pub fn stage0_layered_core_reexport_lines_outcome(
 })
 }
 
+pub fn stage0_direct_render_admission(
+    modules: Rc<Vec<String>>,
+    package_name: String,
+    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+) -> Rc<Stage0DirectRenderAdmission> {
+    modules.iter().cloned().fold(Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted), |acc: Rc<Stage0DirectRenderAdmission>, module_basename: String| match (*acc).clone() {
+    crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted => match (*crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_partition_module_owner_package_name(module_basename.clone(), crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_generated_partition_rows_to_owner_inputs(rows.clone()))).clone() {
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: owner, .. } => if (owner.clone() == package_name.clone()) {
+        Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted)
+    } else {
+        Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused {
+    cause: Rc::new(Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerAmbiguous {
+    module_basename: module_basename.clone(),
+    packages: Rc::new(vec![package_name.clone(), owner.clone()]),
+}),
+})
+    },
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerMissing { module_basename: missing_module, .. } => Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused {
+    cause: Rc::new(Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerMissing {
+    module_basename: missing_module.clone(),
+}),
+}),
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerAmbiguous { module_basename: ambiguous_module, packages: owner_packages, .. } => Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused {
+    cause: Rc::new(Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerAmbiguous {
+    module_basename: ambiguous_module.clone(),
+    packages: owner_packages.clone(),
+}),
+}),
+},
+    crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused { cause: cause, .. } => Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused {
+    cause: cause.clone(),
+}),
+})
+}
+
 pub fn render_stage0_layered_core_lib_outcome(
     spec: Rc<Stage0CrateSpec>,
 ) -> Rc<Stage0CrateLibEmitOutcome> {
-    match (*stage0_layered_core_reexport_lines_outcome(spec.clone())).clone() {
+    match (*stage0_direct_render_admission(spec.modules.clone(), spec.package_name.clone(), spec.partition_rows.clone())).clone() {
+    crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused { cause: cause, .. } => Rc::new(Stage0CrateLibEmitOutcome::Stage0CrateLibEmitRefused {
+    cause: cause.clone(),
+}),
+    crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted => match (*stage0_layered_core_reexport_lines_outcome(spec.clone())).clone() {
     crate::v1_compiler_stage0_crates::Stage0ReexportLinesOutcome::Stage0ReexportLinesIdentUnbound { package_name: package_name, .. } => Rc::new(Stage0CrateLibEmitOutcome::Stage0CrateLibEmitIdentUnbound {
     package_name: package_name.clone(),
 }),
@@ -929,6 +990,7 @@ pub fn render_stage0_layered_core_lib_outcome(
     content: render_stage0_layered_core_lib(spec.clone(), idents.clone()),
 }),
 }),
+},
 }
 }
 
@@ -1099,24 +1161,21 @@ pub fn partition_facade_wrapper_reexports_outcome(
 
 pub fn emit_stage0_crate_lib_outcome(spec: Rc<Stage0CrateSpec>) -> Rc<Stage0CrateLibEmitOutcome> {
     match spec.kind.clone() {
-        crate::v1_compiler_stage0_crates::Stage0CrateKind::FoundationCrate => {
-            Rc::new(Stage0CrateLibEmitOutcome::Stage0CrateLibEmitOk {
-                file: Rc::new(TextFile {
-                    path: v1_rt::concat(spec.crate_dir.clone(), "/src/lib.rs".to_string()),
-                    content: render_stage0_foundation_lib(spec.clone()),
-                }),
-            })
-        }
-        crate::v1_compiler_stage0_crates::Stage0CrateKind::LayeredCoreCrate => {
-            render_stage0_layered_core_lib_outcome(spec.clone())
-        }
-        crate::v1_compiler_stage0_crates::Stage0CrateKind::EmitCoreCrate => {
-            render_stage0_emit_core_lib_outcome(spec.clone())
-        }
-        crate::v1_compiler_stage0_crates::Stage0CrateKind::FacadeCrate => {
-            render_partition_facade_lib_outcome(spec.clone())
-        }
-    }
+    crate::v1_compiler_stage0_crates::Stage0CrateKind::FoundationCrate => match (*stage0_direct_render_admission(spec.modules.clone(), spec.package_name.clone(), spec.partition_rows.clone())).clone() {
+    crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused { cause: cause, .. } => Rc::new(Stage0CrateLibEmitOutcome::Stage0CrateLibEmitRefused {
+    cause: cause.clone(),
+}),
+    crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted => Rc::new(Stage0CrateLibEmitOutcome::Stage0CrateLibEmitOk {
+    file: Rc::new(TextFile {
+    path: v1_rt::concat(spec.crate_dir.clone(), "/src/lib.rs".to_string()),
+    content: render_stage0_foundation_lib(spec.clone()),
+}),
+}),
+},
+    crate::v1_compiler_stage0_crates::Stage0CrateKind::LayeredCoreCrate => render_stage0_layered_core_lib_outcome(spec.clone()),
+    crate::v1_compiler_stage0_crates::Stage0CrateKind::EmitCoreCrate => render_stage0_emit_core_lib_outcome(spec.clone()),
+    crate::v1_compiler_stage0_crates::Stage0CrateKind::FacadeCrate => render_partition_facade_lib_outcome(spec.clone()),
+}
 }
 
 pub fn stage0_crate_plan_outcome() -> Rc<Stage0CratePlanOutcome> {
