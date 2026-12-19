@@ -172,9 +172,9 @@ pub use crate::v1_std_core::{
     expr_method_name_at, expr_var_name_at, field_access_base, field_access_field_at,
     field_binding_name_at, field_binding_pattern, field_from_key_property_name,
     field_init_node_name_at, field_init_node_value, field_init_operation_modifier,
-    find_child_named, foreach_body, foreach_collection, foreach_variable_at, if_condition,
-    if_else_branch, if_then_branch, index_base, index_expr, is_compiler_error, is_file_transport,
-    is_rest_transport, is_shell_transport, is_undeclared_transport, lambda_body,
+    find_child_named, find_field_init_named, foreach_body, foreach_collection, foreach_variable_at,
+    if_condition, if_else_branch, if_then_branch, index_base, index_expr, is_compiler_error,
+    is_file_transport, is_rest_transport, is_shell_transport, is_undeclared_transport, lambda_body,
     lambda_param_names_at, let_binding_name_at, let_body, let_value, make_error_node,
     match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver, module_imports,
     module_items, operation_modifier_name, param_node_default_value, param_node_name_at,
@@ -5703,20 +5703,11 @@ pub fn child_from_key(
     ch: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
-    match Rc::new({
-        let mut __result = Vec::new();
-        for p in ch.properties.clone().iter().cloned() {
-            if (crate::v1_std_core::field_init_node_name_at(p.clone(), source_indices.clone())
-                == field_from_key_property_name())
-            {
-                __result.push(p);
-            }
-        }
-        __result
-    })
-    .first()
-    .cloned()
-    {
+    match crate::v1_std_core::find_field_init_named(
+        ch.properties.clone(),
+        field_from_key_property_name(),
+        source_indices,
+    ) {
         Some(prop) => match (*crate::v1_std_core::field_init_node_value(prop.clone())
             .expr_data
             .clone())

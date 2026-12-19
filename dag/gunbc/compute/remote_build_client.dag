@@ -70,7 +70,7 @@ import gunbc.compute.remote_build_placement {
   remote_build_survey, remote_build_survey_probe, remote_build_placement_order, remote_build_placed_step, remote_build_placed_passed,
 }
 import gunbc.compute.remote_build_wire { remote_build_claims_word, remote_build_claims_operand_limit, remote_build_claim_standing_members, remote_build_claim_eval_steps_key, remote_build_claim_standing_of, RemoteBuildClaimStandingOf, RemoteBuildClaimStandingMalformed }
-import gunbc.compute.work_request { work_refusal_word_read }
+import gunbc.compute.work_request { work_refusal_word_read, WorkRefusalBuildEnvironmentMovedRead, work_refusal_build_environment_moved_word, work_ending_wire, WorkEndedRefusedByInfrastructure }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_field, json_field_string, FieldAbsent, FieldRead, FieldMalformed }
 import gunbc.target_invocation {
   ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_verdict_of_word, claim_route_verdict_word, invocation_exit_status,
@@ -1060,6 +1060,75 @@ type RemoteBuildRequestResult {
   reattach: RemoteBuildReattachReceipt
   standing: RemoteBuildDelivery?
   capacity: RemoteBuildCapacityWaits
+  environment: RemoteBuildEnvironmentRetry
+}
+
+type RemoteBuildEnvironmentRetry
+  = EnvironmentRetryNotTaken
+  | EnvironmentMovedSentAgain { first_host: HostIdentity }
+
+type RemoteBuildEnvironmentDriven {
+  driven: RemoteBuildDriven
+  retry: RemoteBuildEnvironmentRetry
+}
+
+fn remote_build_environment_retry(first: RemoteBuildDriven, again: fn(Bool) -> RemoteBuildDriven) -> RemoteBuildEnvironmentDriven {
+  match first.step {
+    RemoteBuildAnswered { host, answer } =>
+      if remote_build_answer_names_a_moved_environment(a: answer) {
+        RemoteBuildEnvironmentDriven { driven: remote_build_driven_after_a_moved_environment(first: first, second: again(true)), retry: EnvironmentMovedSentAgain { first_host: host } }
+      } else {
+        RemoteBuildEnvironmentDriven { driven: first, retry: EnvironmentRetryNotTaken }
+      }
+    _ => RemoteBuildEnvironmentDriven { driven: first, retry: EnvironmentRetryNotTaken }
+  }
+}
+
+fn remote_build_driven_after_a_moved_environment(first: RemoteBuildDriven, second: RemoteBuildDriven) -> RemoteBuildDriven {
+  RemoteBuildDriven { step: second.step, passed: second.passed, deliveries: concat(first.deliveries, second.deliveries), reattach: second.reattach, standing: second.standing, capacity: second.capacity }
+}
+
+fn remote_build_request_result_settled(operation: RemoteBuildOperation, first: RemoteBuildDriven, again: fn(Bool) -> RemoteBuildDriven) -> RemoteBuildRequestResult {
+  let settled = remote_build_environment_retry(first: first, again: again)
+  remote_build_request_result_of_driven(operation: operation, driven: settled.driven, environment: settled.retry)
+}
+
+fn remote_build_answer_names_a_moved_environment(a: RemoteBuildHostAnswer) -> Bool {
+  match a {
+    HostWorkFailed { receipt } =>
+      match receipt.split(sep: "\n") |> first {
+        Absent => false
+        Present { value: line } => match parse_json_document(s: line) {
+          JsonDocumentUnreadable { gap: _ } => false
+          JsonDocumentParsed { value: doc } =>
+            remote_build_outcome_names_a_moved_environment(outcome: doc)
+              || match remote_test_field_array(obj: doc, key: "modules") {
+                   Present { value: modules } => any(modules, m => match json_field(obj: m, key: "outcome") { FieldRead { value } => remote_build_outcome_names_a_moved_environment(outcome: value)  _ => false })
+                   Absent => false
+                 }
+        }
+      }
+    _ => false
+  }
+}
+
+fn remote_build_outcome_names_a_moved_environment(outcome: JsonValue) -> Bool {
+  remote_test_field_is(obj: outcome, key: "ending", text: work_ending_wire(e: WorkEndedRefusedByInfrastructure))
+    && match remote_test_field_string(obj: outcome, key: "refusal") {
+         Present { value: word } => match work_refusal_word_read(word: word) { WorkRefusalBuildEnvironmentMovedRead => true  _ => false }
+         Absent => false
+       }
+}
+
+fn remote_build_environment_retry_json(r: RemoteBuildEnvironmentRetry) -> JsonValue {
+  match r {
+    EnvironmentRetryNotTaken => json_object(members: [json_kv(key: "retries", value: json_int(n: 0))])
+    EnvironmentMovedSentAgain { first_host } => json_object(members: [
+      json_kv(key: "retries", value: json_int(n: 1)),
+      json_kv(key: "cause", value: json_string(s: work_refusal_build_environment_moved_word as String)),
+      json_kv(key: "first_host", value: json_string(s: first_host as String)),
+    ])
+  }
 }
 
 type RemoteBuildRun
@@ -1183,14 +1252,18 @@ fn remote_build_run_with(worktree: String, context: FleetSshExecutionContext, sn
   remote_build_ran(snapshot: snapshot, source: source, results: results)
 }
 
-fn remote_build_request_result_of_driven(operation: RemoteBuildOperation, driven: RemoteBuildDriven) -> RemoteBuildRequestResult {
-  RemoteBuildRequestResult { operation: operation, step: driven.step, passed: driven.passed, deliveries: driven.deliveries, reattach: driven.reattach, standing: driven.standing, capacity: driven.capacity }
+fn remote_build_request_result_of_driven(operation: RemoteBuildOperation, driven: RemoteBuildDriven, environment: RemoteBuildEnvironmentRetry = EnvironmentRetryNotTaken) -> RemoteBuildRequestResult {
+  RemoteBuildRequestResult { operation: operation, step: driven.step, passed: driven.passed, deliveries: driven.deliveries, reattach: driven.reattach, standing: driven.standing, capacity: driven.capacity, environment: environment }
 }
 
 fn remote_build_request_results(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> List<RemoteBuildRequestResult> {
   operations |> map(op => {
-    let driven = remote_build_drive(context: context, worktree: worktree, request: RemoteBuildRequest { snapshot: snapshot, source: source, operation: op, requirements: requirements }, pin: pin, caller_deadline: caller_deadline)
-    remote_build_request_result_of_driven(operation: op, driven: driven)
+    let request = RemoteBuildRequest { snapshot: snapshot, source: source, operation: op, requirements: requirements }
+    remote_build_request_result_settled(
+      operation: op,
+      first: remote_build_drive(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline),
+      again: _ => remote_build_drive(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline),
+    )
   })
 }
 
@@ -1356,6 +1429,7 @@ fn remote_build_request_result_members(x: RemoteBuildRequestResult) -> List<Json
   let tail = [
     json_kv(key: "deliveries", value: json_array(elements: map(x.deliveries, remote_build_delivery_json))),
     json_kv(key: "reattach", value: remote_build_reattach_json(r: x.reattach)),
+    json_kv(key: "environment_retry", value: remote_build_environment_retry_json(r: x.environment)),
   ]
   concat(concat(concat(head, mid), tail), remote_build_capacity_wait_members(c: x.capacity))
 }
@@ -1810,6 +1884,7 @@ fn remote_test_module_answer(asked: RemoteClaimModule, answered: JsonValue) -> R
       Present { value: word } => match work_refusal_word_read(word: word) {
         WorkRefusalMemoryGrantExceededRead => RemoteTestModuleOverMemory { entry: entry, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
         WorkRefusalClaimModuleNotRunRead => RemoteTestModuleNotRun { entry: entry }
+        WorkRefusalBuildEnvironmentMovedRead => RemoteTestModuleRefusal { entry: entry, word: word, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
         WorkRefusalWordUnmapped { word: raw } => RemoteTestModuleRefusal { entry: entry, word: raw, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
       }
     }
