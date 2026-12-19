@@ -1,0 +1,24 @@
+module gunbc.planning.piece.owed_tests_not_pinned_before_the_attempt_writes_them
+
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
+
+data owed_test_oracle_witness_module: NewModule = new_module(path: "test.claim.planning.owed_test_oracle_witness")
+
+data owed_tests_not_pinned_before_the_attempt_writes_them: Piece = Piece {
+  id: pid(s: "owed-tests-not-pinned-before-the-attempt-writes-them"),
+  identity: minted(s: "rn_BBAZ7LOB9PH7T7B2JE4AS1NXQ7"),
+  owner: PlanningOwner,
+  name: "An owed test is pinned once its attempt writes it, not required before it starts",
+  produces: [
+    creates(module_path: owed_test_oracle_witness_module),
+    changes(module_path: "gunbc.roadmap.roadmap_execution_contract", decl_name: "ValidationOperation"),
+    changes(module_path: "gunbc.planning.plan_as_roadmap", decl_name: "validations_of"),
+    changes(module_path: "gunbc.roadmap.roadmap_validation_oracle", decl_name: "validation_oracle_scope"),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    owed_tests(module_path: owed_test_oracle_witness_module),
+    seed_tests(module_path: "test.claim.planning.projection_witness", anchor: "every_agent_piece_names_one_validation_per_check_on_a_runnable_route"),
+  ],
+}
