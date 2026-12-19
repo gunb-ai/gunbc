@@ -4,7 +4,7 @@ import gunbc.fabric.fabric_storage_binding { fabric_storage_binding_for, fabric_
 
 import std.types { String, Bool, Int, NonEmptyStr, List, EpochSecs }
 import std.nat { Nat, nat_range_inclusive }
-import std.measure { Count, One, Measure }
+import std.measure {Count, One, Measure, Quantity, Scale}
 import product.host_identity { HostIdentity }
 import std.fabric_storage {
   FabricObject, FabricObjectRef, fabric_object_ref_wire, fabric_object_ref_of_wire,
@@ -252,13 +252,13 @@ fn seat_attempt_end(state: SeatAttemptState) -> SeatAcquisition {
   }
 }
 
-type SeatStandingObservation<Q, S>
+type SeatStandingObservation<Q: Quantity, S: Scale>
   = SeatRoomObserved { headroom: Measure<Q, S, Nat>, generation: Nat }
   | SeatFullObserved { generation: Nat }
   | SeatStandingUnobserved { step: String, reason: String }
   | SeatStandingStoreRefused { cause: EventLogRefusal }
 
-fn fabric_seat_observe<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, at: EpochSecs, budget: Nat) -> SeatStandingObservation<Q, S> {
+fn fabric_seat_observe<Q: Quantity, S: Scale>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, at: EpochSecs, budget: Nat) -> SeatStandingObservation<Q, S> {
   match event_log_read_partition(store: store, partition: partition, budget: budget) {
     PartitionReadRefused { cause: c } => SeatStandingStoreRefused { cause: c }
     PartitionReadOk { head: _, walk: walk } =>
@@ -296,7 +296,7 @@ type SeatTermScan
   | OneTermForReference { acquired_at: EpochSecs }
   | MoreThanOneTermForReference { count: Int }
 
-fn seat_term_scan<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr) -> SeatTermScan {
+fn seat_term_scan<Q: Quantity, S: Scale>(pool: Pool<Q, S>, reference: NonEmptyStr) -> SeatTermScan {
   fold(
     pool.terms,
     init: NoTermForReference,
@@ -313,7 +313,7 @@ fn seat_term_scan<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr) -> SeatTermSca
   )
 }
 
-fn fabric_seat_acquisition_of<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, budget: Nat) -> SeatAcquisitionObservation {
+fn fabric_seat_acquisition_of<Q: Quantity, S: Scale>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, budget: Nat) -> SeatAcquisitionObservation {
   match event_log_read_partition(store: store, partition: partition, budget: budget) {
     PartitionReadRefused { cause: c } => SeatAcquisitionStoreRefused { cause: c }
     PartitionReadOk { head: _, walk: walk } =>
@@ -337,11 +337,11 @@ fn fabric_seat_acquisition_of<Q, S>(store: FabricStorageBinding, partition: Part
   }
 }
 
-fn seat_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, budget: Nat, attempt: Nat) -> SeatStep {
+fn seat_attempt<Q: Quantity, S: Scale>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, budget: Nat, attempt: Nat) -> SeatStep {
   seat_attempt_on(read: event_log_read_partition(store: store, partition: partition, budget: budget), store: store, partition: partition, root: root, actor: actor, request: request, policy: policy, attempt: attempt)
 }
 
-fn seat_attempt_on<Q, S>(read: PartitionRead<PoolEvent>, store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, attempt: Nat) -> SeatStep {
+fn seat_attempt_on<Q: Quantity, S: Scale>(read: PartitionRead<PoolEvent>, store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, attempt: Nat) -> SeatStep {
   match read {
     PartitionReadRefused { cause: c } => SeatStepDone { outcome: SeatStoreRefused { cause: c, attempts_used: attempt } }
     PartitionReadOk { head: head, walk: walk } =>
@@ -374,7 +374,7 @@ fn seat_attempt_on<Q, S>(read: PartitionRead<PoolEvent>, store: FabricStorageBin
   }
 }
 
-fn fabric_seat_acquire<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, attempts: Nat, budget: Nat) -> SeatAcquisition {
+fn fabric_seat_acquire<Q: Quantity, S: Scale>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, attempts: Nat, budget: Nat) -> SeatAcquisition {
   if root.release_law != policy.release_law {
     SeatAcquireRefused {
       step: "release-law",
@@ -463,7 +463,7 @@ fn pool_transition_head_word(head: HeadExpectation) -> NonEmptyStr {
   }
 }
 
-fn pool_transition_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, at: EpochSecs, payload: fn(NonEmptyStr) -> PoolEvent, budget: Nat) -> PoolTransition? {
+fn pool_transition_attempt<Q: Quantity, S: Scale>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, at: EpochSecs, payload: fn(NonEmptyStr) -> PoolEvent, budget: Nat) -> PoolTransition? {
   match event_log_read_partition(store: store, partition: partition, budget: budget) {
     PartitionReadRefused { cause: c } => Present { value: PoolTransitionStoreRefused { step: "store", reason: event_log_refusal_wire(cause: c) } }
     PartitionReadOk { head: head, walk: walk } =>
@@ -502,7 +502,7 @@ fn pool_transition_attempt<Q, S>(store: FabricStorageBinding, partition: Partiti
   }
 }
 
-fn fabric_pool_transition<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, at: EpochSecs, payload: fn(NonEmptyStr) -> PoolEvent, attempts: Nat, budget: Nat) -> PoolTransition {
+fn fabric_pool_transition<Q: Quantity, S: Scale>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, at: EpochSecs, payload: fn(NonEmptyStr) -> PoolEvent, attempts: Nat, budget: Nat) -> PoolTransition {
   let st = fold(nat_range_inclusive(lo: 1, hi: attempts), init: PoolTransitionState { done: none }, f: (acc, _i) =>
     match acc.done {
       Present { value: _ } => acc
@@ -561,11 +561,11 @@ fn seat_release_end(state: SeatReleaseState) -> SeatRelease {
   }
 }
 
-fn seat_release_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs, budget: Nat) -> SeatReleaseStep {
+fn seat_release_attempt<Q: Quantity, S: Scale>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs, budget: Nat) -> SeatReleaseStep {
   seat_release_attempt_on(read: event_log_read_partition(store: store, partition: partition, budget: budget), store: store, partition: partition, root: root, reference: reference, reason: reason, at: at)
 }
 
-fn seat_release_attempt_on<Q, S>(read: PartitionRead<PoolEvent>, store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs) -> SeatReleaseStep {
+fn seat_release_attempt_on<Q: Quantity, S: Scale>(read: PartitionRead<PoolEvent>, store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs) -> SeatReleaseStep {
   match read {
     PartitionReadRefused { cause: c } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "store", reason: event_log_refusal_wire(cause: c) } }
     PartitionReadOk { head: head, walk: walk } =>
@@ -605,7 +605,7 @@ fn seat_release_attempt_on<Q, S>(read: PartitionRead<PoolEvent>, store: FabricSt
   }
 }
 
-fn fabric_seat_release<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs, attempts: Nat, budget: Nat) -> SeatRelease {
+fn fabric_seat_release<Q: Quantity, S: Scale>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs, attempts: Nat, budget: Nat) -> SeatRelease {
   seat_release_end(state: fold(nat_range_inclusive(lo: 1, hi: attempts), init: seat_release_start(), f: (acc, i) =>
     match acc.done {
       Present { value: _ } => acc
