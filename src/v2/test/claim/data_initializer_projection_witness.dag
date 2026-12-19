@@ -1,4 +1,4 @@
-module test.claim.decl_facts_projection_via_keyed_read
+module v2.test.claim.data_initializer_projection_witness
 
 import std.algebra { Cons, Empty, fold_list }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
@@ -306,8 +306,6 @@ fn krp_route_of() -> KrpRoute {
   }
 }
 
-data krp_route_value: KrpRoute = krp_route_of()
-
 fn krp_outcome_of(route: KrpRoute) -> Optional<ResolvedInitializerProjectionOutcome> {
   match route.program {
     Absent => optional_absent()
@@ -322,35 +320,9 @@ fn krp_outcome_of(route: KrpRoute) -> Optional<ResolvedInitializerProjectionOutc
   }
 }
 
-data krp_outcome_value: Optional<ResolvedInitializerProjectionOutcome> = krp_outcome_of(route: krp_route_value)
-
-fn krp_carrier_of(outcome: Optional<ResolvedInitializerProjectionOutcome>) -> Optional<ResolvedInitializerProjections> {
-  match outcome {
-    Absent => optional_absent()
-    Present { value: produced } =>
-      match produced {
-        ResolvedInitializerProjectionsRefused { refusal: _ } => optional_absent()
-        ResolvedInitializerProjectionsProduced { projections: projections } =>
-          optional_present(value: projections)
-      }
-  }
-}
-
-data krp_projections_value: Optional<ResolvedInitializerProjections> = krp_carrier_of(outcome: krp_outcome_value)
-
-fn krp_rows_of(projections: Optional<ResolvedInitializerProjections>) -> List<DeclFact> {
-  match projections {
-    Absent => []
-    Present { value: carrier } => resolved_initializer_projection_rows(projections: carrier)
-  }
-}
-
-data krp_rows_value: List<DeclFact> = krp_rows_of(projections: krp_projections_value)
-
-
-fn krp_route_is_the_keyed_read() -> Bool {
-  krp_is(o: krp_route_value.keyed_read_at, want: krp_subject_repository_path)
-    && krp_is(o: krp_route_value.acquired_path, want: krp_subject_repository_path)
+fn krp_route_is_the_keyed_read(route: KrpRoute) -> Bool {
+  krp_is(o: route.keyed_read_at, want: krp_subject_repository_path)
+    && krp_is(o: route.acquired_path, want: krp_subject_repository_path)
 }
 
 fn krp_carrier_is_attributed(carrier: ResolvedInitializerProjections) -> Bool {
@@ -411,13 +383,18 @@ fn krp_rows_carry_their_content(rows: List<DeclFact>) -> Bool {
 }
 
 test fn w_keyed_read_hands_the_resolved_initializer_projection_as_compiler_output() -> Bool {
-  let route_ok = krp_route_is_the_keyed_read()
-  match krp_projections_value {
+  let route = krp_route_of()
+  match krp_outcome_of(route: route) {
     Absent => false
-    Present { value: carrier } =>
-      route_ok
-        && krp_carrier_is_attributed(carrier: carrier)
-        && krp_rows_are_exactly_the_data_members(rows: krp_rows_value)
-        && krp_rows_carry_their_content(rows: krp_rows_value)
+    Present { value: outcome } =>
+      match outcome {
+        ResolvedInitializerProjectionsRefused { refusal: _ } => false
+        ResolvedInitializerProjectionsProduced { projections: carrier } =>
+          let rows = resolved_initializer_projection_rows(projections: carrier)
+          krp_route_is_the_keyed_read(route: route)
+            && krp_carrier_is_attributed(carrier: carrier)
+            && krp_rows_are_exactly_the_data_members(rows: rows)
+            && krp_rows_carry_their_content(rows: rows)
+      }
   }
 }
