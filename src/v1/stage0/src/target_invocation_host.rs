@@ -31,8 +31,13 @@
 
 use crate::cli_run;
 use crate::instrument_registry_generated::{
-    emitted_crate_workspace_source_roots, heads_reading_differential_source_roots,
-    self_host_source_roots, v2_native_cli_source_roots,
+    claim_route_universe, emitted_crate_workspace_source_roots,
+    heads_reading_differential_source_roots, self_host_source_roots, v2_native_cli_source_roots,
+    ClaimRouteVerdict, TargetProducer, CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY,
+    CLAIM_ROUTE_EVAL_STEP_STANDING_KEY, CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_ADMITS,
+    CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_BLOCKS, CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_UNJUDGED,
+    CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING, CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD,
+    CLAIM_ROUTE_VERDICT_WORD_HELD, CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
 };
 
 /// The label subset `extdeps.bazel.label` admits, and its refusal vocabulary, mirrored.
@@ -249,55 +254,7 @@ pub fn parse_target_pattern(text: &str) -> Result<TargetPattern, TargetPatternRe
         .map_err(TargetPatternRefusal::PatternLabelRefused)
 }
 
-/// `gunbc.target_binding` `TargetProducer`, narrowed to the members this seam realizes today.
-/// Adding one is a row in `instrument_registry` and an arm here; it is not a new route.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TargetProducer {
-    SelfHost,
-    V2NativeCli,
-    V2NativeFrontier,
-    EmittedCrateWorkspace,
-    HeadsReadingDifferential,
-    TypedGraphExclusiveBytes,
-    TypedGraphExclusiveBytesFloorSubject,
-    SelfHostBehavioralEquivalence,
-    SelfHostFrontier,
-    CardinalityRealization,
-    /// `NativeClaimProgramProducer { entry, deadline }`: the entry is carried so a second program
-    /// of the same shape is a registry row, never another variant. The Millisecond deadline is
-    /// read from `gunbc.instrument_targets` `native_claim_child_deadline_count` at spawn.
-    NativeClaimProgram {
-        entry: &'static str,
-    },
-    /// `NativeServeProgramProducer { entry }`: generic over its entry on the same rule.
-    NativeServeProgram {
-        entry: &'static str,
-    },
-    /// `InterpretedServeProgramProducer { entry }`: the interpreted realization of a served program
-    /// -- `gunbc run` of the entry's own admit function, serving over the stored resolved program
-    /// (gunbc.interpreted_serve_parity_probe_plan). Generic over its entry on the same rule; the
-    /// reader module and the boot budget come from the binding row, never from a branch here.
-    InterpretedServeProgram {
-        entry: &'static str,
-    },
-    /// `InterpretedServeParityWitnessProducer { entry, fixture }`: the canned-byte witness beside the
-    /// instrument -- canned bytes of the two boots fed through the SAME reader judgment, so the
-    /// instrument's answer is shown to DISCRIMINATE. No door is spawned; the stem's canned arms and
-    /// the verdict that disagreement must earn live in
-    /// `test.claim.serving.demand_serve_program_image_parity_wet_witness`.
-    InterpretedServeParityWitness {
-        entry: &'static str,
-        fixture: &'static str,
-    },
-    /// Generated from a CliWireProgramProducer declaration: wet interpreter eval of a CliWireResponse
-    /// fold. Generic over entry and function so a second such instrument is a registry row.
-    CliWireProgram {
-        entry: &'static str,
-        function: &'static str,
-    },
-}
-/// Modules this producer evaluates by name at spawn. Parallel to
-/// `REQUIRED_FLOOR_RUNTIME_AUTHORITY_MODULES`: listing here is what makes that by-name
+/// Modules this producer evaluates by name at spawn. Listing here is what makes that by-name
 /// evaluation legitimate rather than an undeclared reach. Not a floor-subject seed — the floor
 /// list must not grow this module's closure.
 const NATIVE_CLAIM_RUNTIME_AUTHORITY_MODULES: [&str; 1] = ["gunbc.instrument_targets"];
@@ -4026,21 +3983,6 @@ fn claim_route_empty_selection_note(patterns: &[TargetPattern]) -> String {
     }
 }
 
-/// `gunbc.discovery_census` `claim_route_universe`, mirrored: `//test/claim/...`, the subtree
-/// `site_label` maps every `test.claim.*` claim into. An operand contained in it (and not in the
-/// native universe, which is asked first) belongs to the claim route.
-pub fn claim_route_universe() -> TargetPattern {
-    TargetPattern::SubtreeTargets(vec!["test".to_string(), "claim".to_string()])
-}
-
-/// `gunbc.target_invocation` `ClaimRouteVerdict`, mirrored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ClaimRouteVerdict {
-    ClaimHeld,
-    ClaimDidNotHold,
-    ClaimUnobserved,
-}
-
 /// The claim-runner protocol's own "the subject was not reached" exit code. A claim that returns a
 /// typed `ProcessExit::ExitFailure` carries a protocol verdict, not an OS status: code 1 (and any
 /// other code) is the runner's definite refusal -- an observation that did not hold -- while code 2
@@ -4219,9 +4161,9 @@ fn claim_route_fold(
         }
         let verdict = claim_route_verdict(&m.outcome);
         let word = match verdict {
-            ClaimRouteVerdict::ClaimHeld => "HELD",
-            ClaimRouteVerdict::ClaimDidNotHold => "DID-NOT-HOLD",
-            ClaimRouteVerdict::ClaimUnobserved => "UNOBSERVED",
+            ClaimRouteVerdict::ClaimHeld => CLAIM_ROUTE_VERDICT_WORD_HELD,
+            ClaimRouteVerdict::ClaimDidNotHold => CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD,
+            ClaimRouteVerdict::ClaimUnobserved => CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
         };
         // THE ONE LINE, per the ruled schema:
         //   <label> <VERDICT> outcome=<kind> [cause=<token>] [code=<n>] [at=<file:line:col>] [detail="<quoted>"] eval_steps=<n> cpu_ms=<n>
@@ -4293,7 +4235,7 @@ fn claim_route_fold(
     for pattern in claim_route_unmatched_operands(patterns, members) {
         let rendered = render_target_pattern(pattern);
         lines.push(format!(
-            "{rendered} UNOBSERVED outcome=OperandSelectedNothing detail={} eval_steps=0 cpu_ms=0",
+            "{rendered} {CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED} outcome={CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING} detail={} eval_steps=0 cpu_ms=0",
             quote_detail("the operand selected no discovered claim")
         ));
         unmatched.push(rendered);
@@ -4373,13 +4315,15 @@ enum ClaimEvalStepStanding {
 /// `claim_route_eval_step_standing_word_admits`, `_blocks` and `_unjudged`.
 fn claim_eval_step_standing_fields(standing: &ClaimEvalStepStanding) -> String {
     match standing {
-        ClaimEvalStepStanding::Admits { budget_steps } => {
-            format!(" eval_step_budget={budget_steps} eval_step_standing=admits")
-        }
-        ClaimEvalStepStanding::Blocks { budget_steps } => {
-            format!(" eval_step_budget={budget_steps} eval_step_standing=blocks")
-        }
-        ClaimEvalStepStanding::Unjudged => " eval_step_standing=unjudged".to_string(),
+        ClaimEvalStepStanding::Admits { budget_steps } => format!(
+            " {CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY}={budget_steps} {CLAIM_ROUTE_EVAL_STEP_STANDING_KEY}={CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_ADMITS}"
+        ),
+        ClaimEvalStepStanding::Blocks { budget_steps } => format!(
+            " {CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY}={budget_steps} {CLAIM_ROUTE_EVAL_STEP_STANDING_KEY}={CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_BLOCKS}"
+        ),
+        ClaimEvalStepStanding::Unjudged => format!(
+            " {CLAIM_ROUTE_EVAL_STEP_STANDING_KEY}={CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_UNJUDGED}"
+        ),
     }
 }
 
@@ -7724,11 +7668,24 @@ mod registry_rows_identity_tests {
             .to_string();
         let (entry, function) = match producer {
             TargetProducer::NativeClaimProgram { entry }
-            | TargetProducer::NativeServeProgram { entry } => (Some(entry.to_string()), None),
+            | TargetProducer::NativeServeProgram { entry }
+            | TargetProducer::InterpretedServeProgram { entry }
+            | TargetProducer::InterpretedServeParityWitness { entry, .. } => {
+                (Some(entry.to_string()), None)
+            }
             TargetProducer::CliWireProgram { entry, function } => {
                 (Some(entry.to_string()), Some(function.to_string()))
             }
-            _ => (None, None),
+            TargetProducer::SelfHost
+            | TargetProducer::V2NativeCli
+            | TargetProducer::V2NativeFrontier
+            | TargetProducer::EmittedCrateWorkspace
+            | TargetProducer::HeadsReadingDifferential
+            | TargetProducer::TypedGraphExclusiveBytes
+            | TargetProducer::TypedGraphExclusiveBytesFloorSubject
+            | TargetProducer::SelfHostBehavioralEquivalence
+            | TargetProducer::SelfHostFrontier
+            | TargetProducer::CardinalityRealization => (None, None),
         };
         (format!("{kind}Producer"), entry, function)
     }
