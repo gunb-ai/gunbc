@@ -15,7 +15,7 @@ import gunbc.durable_cas_file_store { admit_cas_attempt_for_derived_payload, Der
 import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
 import gunbc.workspace_reservation_record { WorkspaceReservationPlan, workspace_reservation_plan_json, workspace_reservation_plan_reservation }
 import gunbc.runner.runner_microvm_slot_unit_identity { microvm_slot_unit_instance_name }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 import extdeps.systemd { InvocationIDProperty, MainPID, systemd_unit_property_wire }
 import std.durable_exclusive_hold { HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable }
 import gunbc.systemd_unit_invocation_liveness {
@@ -44,7 +44,7 @@ fn workspace_current_acquisition_invocation(plan: WorkspaceReservationPlan) -> U
   uses fs: Filesystem
 {
   let reservation = workspace_reservation_plan_reservation(plan: plan)
-  let unit = microvm_slot_unit_instance_name(slot_instance: runner_slot_instance_name(slot: reservation.slot))
+  let unit = microvm_slot_unit_instance_name(slot_instance: runner_slot_storage_key(slot: reservation.slot))
   let before = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: InvocationIDProperty))
   let main = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: MainPID))
   let own = Filesystem.Read(path: "/proc/self/stat")
@@ -183,7 +183,7 @@ type WorkspacePriorActorStanding
 fn workspace_slot_invocation_reading(plan: WorkspaceReservationPlan) -> UnitInvocationObservation
   uses fs: Filesystem
 {
-  let unit = microvm_slot_unit_instance_name(slot_instance: runner_slot_instance_name(slot: workspace_reservation_plan_reservation(plan: plan).slot))
+  let unit = microvm_slot_unit_instance_name(slot_instance: runner_slot_storage_key(slot: workspace_reservation_plan_reservation(plan: plan).slot))
   let observed = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: InvocationIDProperty))
   let boot = Filesystem.Read(path: kernel_boot_id_path)
   let stat = Filesystem.Read(path: proc_stat_path)
@@ -195,7 +195,7 @@ fn workspace_slot_invocation_reading(plan: WorkspaceReservationPlan) -> UnitInvo
 }
 
 fn workspace_slot_unit(plan: WorkspaceReservationPlan) -> NonEmptyStr {
-  microvm_slot_unit_instance_name(slot_instance: runner_slot_instance_name(slot: workspace_reservation_plan_reservation(plan: plan).slot)) as NonEmptyStr
+  microvm_slot_unit_instance_name(slot_instance: runner_slot_storage_key(slot: workspace_reservation_plan_reservation(plan: plan).slot)) as NonEmptyStr
 }
 
 fn workspace_prior_actor_standing(recorded: UnitRunIdentity, plan: WorkspaceReservationPlan, slot: UnitInvocationObservation) -> WorkspacePriorActorStanding {

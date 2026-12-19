@@ -1,6 +1,7 @@
 module gunbc.planning.piece.aws_spot_serving
 
-import gunbc.planning.piece { Piece, pid, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner }
+import gunbc.planning.result.aws_spot_fills_stranded_demand { aws_spot_fills_stranded_demand }
 import gunbc.planning.piece.aws_spot_fast_start_image { aws_spot_fast_start_image }
 import gunbc.planning.piece.aws_spot_general_purpose_cards { aws_spot_general_purpose_cards }
 import gunbc.planning.piece.aws_spot_interruption_drain { aws_spot_interruption_drain }
@@ -13,8 +14,11 @@ import gunbc.planning.piece.aws_spot_unattended { aws_spot_unattended }
 
 data aws_spot_serving: Piece = Piece {
   id: pid(s: "aws-spot-serving"),
+  identity: minted(s: "rn_TVCWPMJTHGSWZCWNXNK89HHADE"),
+  owner: FleetOwner,
   name: "AWS spot cards fill stranded demand as rented rows of the srv1 router",
   produces: [],
+  delivers: [aws_spot_fills_stranded_demand.id],
   needs: [aws_spot_fast_start_image.id, aws_spot_general_purpose_cards.id, aws_spot_interruption_drain.id, aws_spot_launch_and_boot.id, aws_spot_plan_pass_live.id, aws_spot_principals_and_regional_resources.id, aws_spot_router_enrollment.id, aws_spot_settlement_observed.id, aws_spot_unattended.id],
-  checks: [seed_tests(module_path: "test.claim.fleet.flex_aws_pass_witness", anchor: "an_incomplete_inventory_launches_nothing")],
+  checks: [],
 }

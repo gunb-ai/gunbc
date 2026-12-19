@@ -3,7 +3,7 @@ module gunbc.instruments.instrument_dispatch_workflow
 import gunbc.ci.workflow_artifact_upload { workflow_artifact_upload_with, AbsenceRefused }
 import std.types { Bool, Int, List, String }
 import std.algebra { list_append, list_map, length }
-import std.optional { Present }
+import std.optional { Present, Absent }
 import v2.std.diagnostic { Outcome, Accepted, Rejected, bind_outcome, outcome_accepted, sequence_outcome, StageDiagnosticPolicy, ShortCircuit, diagnostics_reason_lexemes }
 import v2.std.node { Node }
 import extdeps.bazel.label { Label, render_label }
@@ -47,7 +47,8 @@ import gunbc.instrument_targets {
 import gunbc.instruments.compute_run_unit_cold { compute_run_unit_cold_job_memory_demand }
 import gunbc.instruments.serving_benchmark_run { serving_benchmark_run_plan }
 import gunbc.runner.runner_registration_labels { gunbc_gpu_docker_label }
-import gunbc.runner.runner_slot_allocation { runner_host_label, runner_label_set_union }
+import gunbc.runner.runner_machine_name { runner_host_label }
+import gunbc.runner.runner_slot_allocation { runner_label_set_union }
 import v2.workflow.bash_emit { bash_emit_stmts }
 import v2.extdeps.languages.bash_build {
   BracketQuoted,
@@ -172,16 +173,20 @@ type InstrumentDispatchRunnerRequirement {
 }
 
 fn instrument_dispatch_runner_requirements() -> List<InstrumentDispatchRunnerRequirement> {
-  [
-    InstrumentDispatchRunnerRequirement {
-      label: serving_benchmark_run_label(),
-      runner_labels: [gunbc_gpu_docker_label, runner_host_label(host: serving_benchmark_run_plan.host)],
-    },
-  ]
+  match runner_host_label(host: serving_benchmark_run_plan.host) {
+    Absent => []
+    Present { value: name } => [
+      InstrumentDispatchRunnerRequirement {
+        label: serving_benchmark_run_label(),
+        runner_labels: [gunbc_gpu_docker_label, name],
+      },
+    ]
+  }
 }
 
 fn instrument_dispatch_runner_requirements_are_dispatchable() -> Bool {
-  instrument_dispatch_labels_are_dispatchable(labels: list_map(xs: instrument_dispatch_runner_requirements(), f: fn(r) { r.label }))
+  count(instrument_dispatch_runner_requirements()) > 0
+    && instrument_dispatch_labels_are_dispatchable(labels: list_map(xs: instrument_dispatch_runner_requirements(), f: fn(r) { r.label }))
 }
 
 fn instrument_dispatch_runner_requirements_are_realizable() -> Bool {

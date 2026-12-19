@@ -49,11 +49,15 @@ import v2.std.diagnostic {
   Outcome,
   Rejected,
   Unavailable,
-  node_locus
+  node_locus,
+  bind_outcome
 }
 import v2.std.node { Node }
 import v2.std.witness { Violates, Witness }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.test.lens_common.orchestration_emit_fixture {
+  orch_fixture_emitted_root
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -72,9 +76,11 @@ fn orch_emit_bash(root: Node, target: TargetModel) -> Outcome<Medium<String>> {
 }
 
 test fn orch_run_bare_emits_command_holds() -> Bool {
-  match orch_emit_bash(
-    root: bash_word_pass_emitted,
-    target: bash_word_pass_target_model(spelling: "cargo build -p v1-compiler --release --bins")
+  match bind_outcome(
+    o: orch_fixture_emitted_root(node: bash_word_pass_emitted),
+    f: fn(root) {
+      orch_emit_bash(root: root, target: bash_word_pass_target_model(spelling: "cargo build -p v1-compiler --release --bins"))
+    }
   ) {
     Accepted { value: source, diagnostics: dg } =>
       (source.carried == "cargo build -p v1-compiler --release --bins") && (dg == None)
@@ -83,13 +89,15 @@ test fn orch_run_bare_emits_command_holds() -> Bool {
 }
 
 test fn orch_run_env_prefix_derived_from_intent_holds() -> Bool {
-  match orch_emit_bash(
-    root: bash_stmt_env_prefixed_emitted,
-    target: bash_stmt_env_prefixed_target_model(
+  match bind_outcome(
+    o: orch_fixture_emitted_root(node: bash_stmt_env_prefixed_emitted),
+    f: fn(root) {
+      orch_emit_bash(root: root, target: bash_stmt_env_prefixed_target_model(
       name: "CARGO_BUILD_JOBS",
       value: "1",
       command: "cargo build -p v1-compiler --release --bins"
-    )
+    ))
+    }
   ) {
     Accepted { value: source, diagnostics: dg } =>
       (source.carried == "CARGO_BUILD_JOBS=1 cargo build -p v1-compiler --release --bins")
@@ -99,13 +107,15 @@ test fn orch_run_env_prefix_derived_from_intent_holds() -> Bool {
 }
 
 test fn orch_run_env_value_has_teeth_holds() -> Bool {
-  match orch_emit_bash(
-    root: bash_stmt_env_prefixed_emitted,
-    target: bash_stmt_env_prefixed_target_model(
+  match bind_outcome(
+    o: orch_fixture_emitted_root(node: bash_stmt_env_prefixed_emitted),
+    f: fn(root) {
+      orch_emit_bash(root: root, target: bash_stmt_env_prefixed_target_model(
       name: "CARGO_BUILD_JOBS",
       value: "2",
       command: "cargo build -p v1-compiler --release --bins"
-    )
+    ))
+    }
   ) {
     Accepted { value: source, diagnostics: _ } =>
       source.carried != "CARGO_BUILD_JOBS=1 cargo build -p v1-compiler --release --bins"
@@ -114,12 +124,14 @@ test fn orch_run_env_value_has_teeth_holds() -> Bool {
 }
 
 test fn orch_run_env_unset_emits_env_u_holds() -> Bool {
-  match orch_emit_bash(
-    root: bash_stmt_env_unset_emitted,
-    target: bash_stmt_env_unset_target_model(
+  match bind_outcome(
+    o: orch_fixture_emitted_root(node: bash_stmt_env_unset_emitted),
+    f: fn(root) {
+      orch_emit_bash(root: root, target: bash_stmt_env_unset_target_model(
       name: "RUSTC_WRAPPER",
       command: "cargo build -p v1-compiler --release --bins"
-    )
+    ))
+    }
   ) {
     Accepted { value: source, diagnostics: dg } =>
       (source.carried == "env -u RUSTC_WRAPPER cargo build -p v1-compiler --release --bins")
@@ -131,7 +143,12 @@ test fn orch_run_env_unset_emits_env_u_holds() -> Bool {
 test fn orch_bash_test_str_empty_row_holds() -> Bool {
   match bash_test_str_empty_target_model(operand: "\"$1\"") {
     Accepted { value: target, diagnostics: _ } =>
-      match orch_emit_bash(root: bash_test_str_empty_emitted, target: target) {
+      match bind_outcome(
+    o: orch_fixture_emitted_root(node: bash_test_str_empty_emitted),
+    f: fn(root) {
+      orch_emit_bash(root: root, target: target)
+    }
+  ) {
         Accepted { value: source, diagnostics: dg } =>
           (source.carried == "[ -z \"$1\" ]") && (dg == None)
         Rejected { diagnostics: _ } => false
@@ -143,7 +160,12 @@ test fn orch_bash_test_str_empty_row_holds() -> Bool {
 test fn orch_bash_test_str_nonempty_row_holds() -> Bool {
   match bash_test_str_nonempty_target_model(operand: "\"$ctrl_pin\"") {
     Accepted { value: target, diagnostics: _ } =>
-      match orch_emit_bash(root: bash_test_str_nonempty_emitted, target: target) {
+      match bind_outcome(
+    o: orch_fixture_emitted_root(node: bash_test_str_nonempty_emitted),
+    f: fn(root) {
+      orch_emit_bash(root: root, target: target)
+    }
+  ) {
         Accepted { value: source, diagnostics: dg } =>
           (source.carried == "[ -n \"$ctrl_pin\" ]") && (dg == None)
         Rejected { diagnostics: _ } => false
@@ -158,7 +180,12 @@ test fn orch_bash_log_matches_grep_row_holds() -> Bool {
     source: "\"$BUILD_LOG\""
   ) {
     Accepted { value: target, diagnostics: _ } =>
-      match orch_emit_bash(root: bash_log_matches_grep_emitted, target: target) {
+      match bind_outcome(
+    o: orch_fixture_emitted_root(node: bash_log_matches_grep_emitted),
+    f: fn(root) {
+      orch_emit_bash(root: root, target: target)
+    }
+  ) {
         Accepted { value: source, diagnostics: dg } =>
           (source.carried == "grep -qiE 'EAGAIN|Resource temporarily unavailable' \"$BUILD_LOG\"")
             && (dg == None)
@@ -171,7 +198,12 @@ test fn orch_bash_log_matches_grep_row_holds() -> Bool {
 test fn orch_bash_stmt_if_row_holds() -> Bool {
   match bash_stmt_if_target_model(cond: "[ -z \"$1\" ]", body: "verdict=absent") {
     Accepted { value: target, diagnostics: _ } =>
-      match orch_emit_bash(root: bash_stmt_if_emitted, target: target) {
+      match bind_outcome(
+    o: orch_fixture_emitted_root(node: bash_stmt_if_emitted),
+    f: fn(root) {
+      orch_emit_bash(root: root, target: target)
+    }
+  ) {
         Accepted { value: source, diagnostics: dg } =>
           (source.carried == "if [ -z \"$1\" ]; then verdict=absent; fi") && (dg == None)
         Rejected { diagnostics: _ } => false
@@ -186,7 +218,12 @@ test fn orch_bash_stmt_if_block_row_holds() -> Bool {
     body: "verdict=absent\necho \"$verdict\""
   ) {
     Accepted { value: target, diagnostics: _ } =>
-      match orch_emit_bash(root: bash_stmt_if_block_emitted, target: target) {
+      match bind_outcome(
+    o: orch_fixture_emitted_root(node: bash_stmt_if_block_emitted),
+    f: fn(root) {
+      orch_emit_bash(root: root, target: target)
+    }
+  ) {
         Accepted { value: source, diagnostics: dg } =>
           (source.carried == "if [ -z \"$1\" ]; then\nverdict=absent\necho \"$verdict\"\nfi") && (dg == None)
         Rejected { diagnostics: _ } => false
@@ -202,7 +239,12 @@ test fn orch_bash_stmt_if_else_block_row_holds() -> Bool {
     else_body: "verdict=present\necho \"$verdict\""
   ) {
     Accepted { value: target, diagnostics: _ } =>
-      match orch_emit_bash(root: bash_stmt_if_else_block_emitted, target: target) {
+      match bind_outcome(
+    o: orch_fixture_emitted_root(node: bash_stmt_if_else_block_emitted),
+    f: fn(root) {
+      orch_emit_bash(root: root, target: target)
+    }
+  ) {
         Accepted { value: source, diagnostics: dg } =>
           (source.carried == "if [ -z \"$1\" ]; then\nverdict=absent\necho \"$verdict\"\nelse\nverdict=present\necho \"$verdict\"\nfi") && (dg == None)
         Rejected { diagnostics: _ } => false
@@ -212,9 +254,11 @@ test fn orch_bash_stmt_if_else_block_row_holds() -> Bool {
 }
 
 test fn orch_bash_stmt_andor_row_holds() -> Bool {
-  match orch_emit_bash(
-    root: bash_stmt_andor_emitted,
-    target: bash_stmt_andor_target_model(left: "[ -z \"$1\" ]", op: "&&", right: "[ -n \"$2\" ]")
+  match bind_outcome(
+    o: orch_fixture_emitted_root(node: bash_stmt_andor_emitted),
+    f: fn(root) {
+      orch_emit_bash(root: root, target: bash_stmt_andor_target_model(left: "[ -z \"$1\" ]", op: "&&", right: "[ -n \"$2\" ]"))
+    }
   ) {
     Accepted { value: source, diagnostics: dg } =>
       (source.carried == "[ -z \"$1\" ] && [ -n \"$2\" ]") && (dg == None)
@@ -223,12 +267,14 @@ test fn orch_bash_stmt_andor_row_holds() -> Bool {
 }
 
 test fn orch_bash_cmdsubst_assign_row_holds() -> Bool {
-  match orch_emit_bash(
-    root: bash_stmt_assign_emitted,
-    target: orch_cmdsubst_assign_target_model(
+  match bind_outcome(
+    o: orch_fixture_emitted_root(node: bash_stmt_assign_emitted),
+    f: fn(root) {
+      orch_emit_bash(root: root, target: orch_cmdsubst_assign_target_model(
       name: "dag_pin",
       body: "converge_read_gunbc_host_pin \"$checkout\""
-    )
+    ))
+    }
   ) {
     Accepted { value: source, diagnostics: dg } =>
       (source.carried == "dag_pin=\"$(converge_read_gunbc_host_pin \"$checkout\")\"")

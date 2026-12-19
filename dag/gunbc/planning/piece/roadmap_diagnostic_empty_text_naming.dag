@@ -1,11 +1,16 @@
 module gunbc.planning.piece.roadmap_diagnostic_empty_text_naming
 
-import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, creates, changes, owed_tests, NewModule, new_module }
+
+data roadmap_event_cli_empty_text_refusal_module: NewModule = new_module(path: "test.claim.roadmap.roadmap_event_cli_empty_text_refusal")
 
 data roadmap_diagnostic_empty_text_naming: Piece = Piece {
   id: pid(s: "roadmap-diagnostic-empty-text-naming"),
+  identity: minted(s: "rn_DR6E31UXY0JDE941H1PWZG0NRS"),
+  owner: HarnessOwner,
   name: "An empty event text refuses by naming the text, not the kind",
-  produces: [changes(module_path: "gunbc.roadmap.roadmap_event_cli", decl_name: "roadmap_event_kind_from_words"), creates(module_path: "test.claim.roadmap.roadmap_event_cli_empty_text_refusal")],
+  produces: [changes(module_path: "gunbc.roadmap.roadmap_event_cli", decl_name: "roadmap_event_kind_from_words"), creates(module_path: roadmap_event_cli_empty_text_refusal_module)],
+  delivers: [],
   needs: [],
-  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_event_cli_empty_text_refusal")],
+  checks: [owed_tests(module_path: roadmap_event_cli_empty_text_refusal_module)],
 }

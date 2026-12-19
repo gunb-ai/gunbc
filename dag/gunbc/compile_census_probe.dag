@@ -1,27 +1,11 @@
 module gunbc.compile_census_probe
 
+
 import std.types { Bool, Int, List, String }
 import std.optional { Present, Absent }
 import std.process { ProcessExit, ExitFailure, ExitSuccess }
 import gunbc.compile_diagnostic_census { CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable, census_blocking_rows, census_rows_of_class, census_blocking_rows_of_class, census_blocking_rows_of_class_at_subject, census_total_count }
 
-type ProbeCensusRows {
-  rows: List<CompileDiagnosticCensusRow>
-}
-
-fn census_rows_for(source: String) -> ProbeCensusRows? {
-  match total_rows_census(source: source) {
-    CensusObserved { rows: rows } => Present { value: ProbeCensusRows { rows: rows } }
-    CensusNotRunnable { cause: _ } => none
-  }
-}
-
-fn total_rows_census(source: String) -> CompileDiagnosticCensus {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => CensusObserved { rows: rows }
-    CensusNotRunnable { cause: cause } => CensusNotRunnable { cause: cause }
-  }
-}
 
 fn blocking_census_from(census: CompileDiagnosticCensus) -> CompileDiagnosticCensus {
   match census {
@@ -36,29 +20,6 @@ fn blocking_subject_census_from(census: CompileDiagnosticCensus, wanted_class: S
       CensusObserved { rows: census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: wanted_class, wanted_subject: wanted_subject) }
     CensusNotRunnable { cause: cause } => CensusNotRunnable { cause: cause }
   }
-}
-
-fn total_blocking_census(source: String) -> CompileDiagnosticCensus {
-  blocking_census_from(census: total_rows_census(source: source))
-}
-
-fn blocking_class_census(source: String, wanted_class: String) -> CompileDiagnosticCensus {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      CensusObserved { rows: census_blocking_rows_of_class(rows: rows, wanted: wanted_class) }
-    CensusNotRunnable { cause: cause } => CensusNotRunnable { cause: cause }
-  }
-}
-
-fn any_class_census(source: String, wanted_class: String) -> CompileDiagnosticCensus {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => CensusObserved { rows: census_rows_of_class(rows: rows, wanted: wanted_class) }
-    CensusNotRunnable { cause: cause } => CensusNotRunnable { cause: cause }
-  }
-}
-
-fn blocking_subject_census(source: String, wanted_class: String, wanted_subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census_from(census: total_rows_census(source: source), wanted_class: wanted_class, wanted_subject: wanted_subject)
 }
 
 type CensusVerdict
@@ -167,32 +128,4 @@ fn census_delta_verdict(red: CompileDiagnosticCensus, control: CompileDiagnostic
 
 fn census_ran(census: CompileDiagnosticCensus) -> CensusVerdict {
   census_verdict(census: census, holds: fn(n) { true })
-}
-
-fn deleted_callable_route_verdicts(census: CompileDiagnosticCensus, baseline: String, deleted_callable: String) -> ProcessExit {
-  census_verdict_all([
-    census_verdict(
-      census: blocking_subject_census_from(census: census, wanted_class: "MissingExport", wanted_subject: deleted_callable),
-      holds: fn(n) { n == 1 },
-    ),
-    census_delta_verdict(red: blocking_census_from(census: census), control: total_blocking_census(source: baseline), holds: fn(n) { n >= 1 }),
-  ])
-}
-
-fn deleted_callable_route_is_gone(source: String, baseline: String, deleted_callable: String) -> ProcessExit {
-  deleted_callable_route_verdicts(census: total_rows_census(source: source), baseline: baseline, deleted_callable: deleted_callable)
-}
-
-fn retained_callable_route_verdicts(census: CompileDiagnosticCensus, baseline: String, callable: String) -> ProcessExit {
-  census_verdict_all([
-    census_verdict(
-      census: blocking_subject_census_from(census: census, wanted_class: "MissingExport", wanted_subject: callable),
-      holds: fn(n) { n == 0 },
-    ),
-    census_delta_verdict(red: blocking_census_from(census: census), control: total_blocking_census(source: baseline), holds: fn(n) { n <= 0 }),
-  ])
-}
-
-fn retained_callable_route_resolves(source: String, baseline: String, callable: String) -> ProcessExit {
-  retained_callable_route_verdicts(census: total_rows_census(source: source), baseline: baseline, callable: callable)
 }

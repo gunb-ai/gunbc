@@ -53,8 +53,8 @@ import gunbc.compute.remote_build_serve_principal { remote_build_serve_principal
 import gunbc.compute.work_request {
   WorkSubject, GitTreeProvenance, WorkOperation, CompileEntry, WorkToolchainIdentity, AdmittedToolchain, work_toolchain_observed_restricted,
   work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, rustc_verbose_host_triple,
-  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitEndedWithoutResult, ClaimModuleNotRun, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
-  work_outcome_wire,
+  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitEndedWithoutResult, ClaimModuleNotRun, StoreUnavailable, BuildEnvironmentMoved, BuildEnvironmentUnreread, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
+  work_outcome_wire, work_refusal_detail,
 }
 import gunbc.compute.work_provider_local {
   ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec, compute_digest_batches, SubjectDigestsRead, SubjectDigestsRefused,
@@ -99,6 +99,7 @@ import gunbc.compute.restricted_compile_source {
   restricted_compile_archive_check, RestrictedCompileArchiveMatches, RestrictedCompileArchiveMismatch,
   restricted_compile_tree_receipt_text, restricted_compile_link_exception_paths,
 }
+import gunbc.live_deploy.release_locus { ReleaseReceiptMint, ReleaseReceiptMinted, ReleaseReceiptMintRefused }
 import gunbc.compute.restricted_compile_source_subject {
   RestrictedCompileSourceSubject, restricted_compile_source_subject_request,
   restricted_compile_source_subject_read, RestrictedCompileSourceSubjectFound, RestrictedCompileSourceSubjectAbsent, RestrictedCompileSourceSubjectRefused,
@@ -730,8 +731,7 @@ fn restricted_compile_derived(instance: HostDashboardInstance, work: RemoteBuild
                   RestrictedCompileSubjectRefused { text } => restricted_compile_refused(text: text)
                   RestrictedCompileSubjectDerived { subject: derived } => {
                     let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance))
-                    let unchanged = match after { RestrictedCompileEnvironmentRead { digest } => digest.hex == before.hex  RestrictedCompileEnvironmentUnread { reason: _ } => false }
-                    if !unchanged {
+                    if !restricted_compile_environment_unchanged(standing: restricted_compile_environment_standing(before: before, after: after)) {
                       restricted_compile_cannot_serve(text: "the build environment changed or could not be read again while the submitted tree was derived")
                     } else {
                       match restricted_compile_source_subject_commit(store: store, request: subject_request, subject: derived) {
@@ -1058,7 +1058,48 @@ fn restricted_compile_run_ended_without_result(run: RestrictedCompileRun, unit: 
   restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: unit, cause: op => restricted_unit_ending_refusal(ending: ending, op: op, limits: limits), detail: concat("the unit ended ", restricted_unit_ending_wire(ending: ending)))
 }
 
-data restricted_compile_environment_moved_text: String = "the build environment changed or could not be read again, so the result's key is not the one it was built under"
+type RestrictedCompileEnvironmentStanding
+  = EnvironmentUnchanged
+  | EnvironmentMovedDuringBuild { before: String, after: String }
+  | EnvironmentUnreadAfterBuild { reason: String }
+
+fn restricted_compile_environment_standing(before: Sha256Digest, after: RestrictedCompileEnvironment) -> RestrictedCompileEnvironmentStanding {
+  match after {
+    RestrictedCompileEnvironmentRead { digest } => if digest.hex == before.hex { EnvironmentUnchanged } else { EnvironmentMovedDuringBuild { before: before.hex, after: digest.hex } }
+    RestrictedCompileEnvironmentUnread { reason } => EnvironmentUnreadAfterBuild { reason: reason }
+  }
+}
+
+fn restricted_compile_environment_unchanged(standing: RestrictedCompileEnvironmentStanding) -> Bool {
+  match standing {
+    EnvironmentUnchanged => true
+    _ => false
+  }
+}
+
+type RestrictedCompileSettled {
+  result: ProvideResult
+  consumption: String
+}
+
+fn restricted_compile_settled_result(identity: String, subject: WorkSubject, op: WorkOperation, outcome: WorkOutcome, document: String, environment: RestrictedCompileEnvironmentStanding, commit: fn(Bool) -> RestrictedCompileStoreCommit) -> RestrictedCompileSettled {
+  match environment {
+    EnvironmentUnchanged => {
+      let stored = commit(true)
+      RestrictedCompileSettled { result: restricted_compile_stored_result(identity: identity, subject: subject, op: op, outcome: outcome, document: document, stored: stored), consumption: restricted_compile_stored_consumption(stored: stored) }
+    }
+    EnvironmentMovedDuringBuild { before, after } => restricted_compile_environment_refused(identity: identity, subject: subject, op: op, cause: BuildEnvironmentMoved { before: before, after: after })
+    EnvironmentUnreadAfterBuild { reason } => restricted_compile_environment_refused(identity: identity, subject: subject, op: op, cause: BuildEnvironmentUnreread { reason: reason })
+  }
+}
+
+fn restricted_compile_environment_refused(identity: String, subject: WorkSubject, op: WorkOperation, cause: WorkInfrastructureRefusal) -> RestrictedCompileSettled {
+  let refused = WorkRefusedByInfrastructure { identity: identity, cause: cause }
+  RestrictedCompileSettled {
+    result: ProvideFresh { outcome: refused, document: work_outcome_wire(o: refused, subject: subject, op: op), host_record: HostRecordWritten },
+    consumption: concat("; not stored: ", work_refusal_detail(r: cause)),
+  }
+}
 
 fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWork, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: List<String>, build_manifest: Sha256Digest, ordinal: Int, before: Sha256Digest, store: ComputeStore) -> RestrictedCompileBuilt {
   let request_dir = join([src, "/", restricted_compile_request_dir_member as String], "")
@@ -1071,24 +1112,31 @@ fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWo
   let wrote_identity = Filesystem.Write(path: concat(request_dir, "/identity"), content: restricted_compile_identity_file_text(build_manifest_hex: build_manifest.hex as NonEmptyStr))
   let wrote_path = Filesystem.Write(path: concat(request_dir, "/path"), content: restricted_compile_run_path_text(run: run))
   let wrote_claims = Filesystem.Write(path: concat(request_dir, "/claims"), content: restricted_compile_run_claims_text(run: run))
-  let wrote_receipt = Filesystem.Write(path: join([src, "/", restricted_compile_tree_receipt_member()], ""), content: restricted_compile_tree_receipt_text(commit_hex: git_object_id_wire_hex(oid: work.commit), build_manifest_hex: build_manifest.hex as NonEmptyStr))
-  let wrote_list = Filesystem.Write(path: list_path, content: restricted_compile_member_list_text(members: members))
-  if !(match made { ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_identity.success || !wrote_path.success || !wrote_claims.success || !wrote_receipt.success || !wrote_list.success {
-    restricted_compile_run_unprepared(run: run, detail: "the request files could not be written")
-  } else {
-    let create = argv_words(command: tar_create_from_list_fixed_metadata_command(archive: archive, from_directory: src, member_list: list_path, mode: restricted_compile_archive_mode as String))
-    let listed = argv_words(command: tar_list_sizes_command(archive: archive))
-    match compute_exec(program: env, workdir: scratch, args: create) {
-      ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_run_unprepared(run: run, detail: concat("the archive could not be made: ", stderr))
-      ComputeExecOk { stdout: _, stderr: _ } =>
-        match compute_exec(program: env, workdir: scratch, args: listed) {
-          ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_run_unprepared(run: run, detail: concat("the archive could not be listed: ", stderr))
-          ComputeExecOk { stdout: listing, stderr: _ } =>
-            match restricted_compile_archive_check(listing: listing, members: members) {
-              RestrictedCompileArchiveMismatch { reason } => restricted_compile_run_unprepared(run: run, detail: concat("the archive is not the keyed list: ", reason))
-              RestrictedCompileArchiveMatches => restricted_compile_transfer(instance: instance, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, ordinal: ordinal, before: before, store: store, archive: archive, answer: answer)
+  let receipt_mint = restricted_compile_tree_receipt_text(commit_hex: git_object_id_wire_hex(oid: work.commit), build_manifest_hex: build_manifest.hex as NonEmptyStr)
+  match receipt_mint {
+    ReleaseReceiptMintRefused { cause } =>
+      restricted_compile_run_unprepared(run: run, detail: concat("the tree receipt mint refused the pair it was handed: ", cause))
+    ReleaseReceiptMinted { body } => {
+      let wrote_receipt = Filesystem.Write(path: join([src, "/", restricted_compile_tree_receipt_member()], ""), content: body)
+      let wrote_list = Filesystem.Write(path: list_path, content: restricted_compile_member_list_text(members: members))
+      if !(match made { ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_identity.success || !wrote_path.success || !wrote_claims.success || !wrote_receipt.success || !wrote_list.success {
+        restricted_compile_run_unprepared(run: run, detail: "the request files could not be written")
+      } else {
+        let create = argv_words(command: tar_create_from_list_fixed_metadata_command(archive: archive, from_directory: src, member_list: list_path, mode: restricted_compile_archive_mode as String))
+        let listed = argv_words(command: tar_list_sizes_command(archive: archive))
+        match compute_exec(program: env, workdir: scratch, args: create) {
+          ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_run_unprepared(run: run, detail: concat("the archive could not be made: ", stderr))
+          ComputeExecOk { stdout: _, stderr: _ } =>
+            match compute_exec(program: env, workdir: scratch, args: listed) {
+              ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_run_unprepared(run: run, detail: concat("the archive could not be listed: ", stderr))
+              ComputeExecOk { stdout: listing, stderr: _ } =>
+                match restricted_compile_archive_check(listing: listing, members: members) {
+                  RestrictedCompileArchiveMismatch { reason } => restricted_compile_run_unprepared(run: run, detail: concat("the archive is not the keyed list: ", reason))
+                  RestrictedCompileArchiveMatches => restricted_compile_transfer(instance: instance, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, ordinal: ordinal, before: before, store: store, archive: archive, answer: answer)
+                }
             }
         }
+      }
     }
   }
 }
@@ -1105,7 +1153,7 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedC
       let reading = if read.success { restricted_compile_answer_reading(text: read.content, size_bytes: size, limits: limits) } else { RestrictedCompileNoResult { reason: "the answer file could not be read" } }
       let build_unit = if read.success { restricted_compile_answer_unit(text: read.content) } else { none }
       let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance))
-      let unchanged = match after { RestrictedCompileEnvironmentRead { digest } => digest.hex == before.hex  RestrictedCompileEnvironmentUnread { reason: _ } => false }
+      let environment = restricted_compile_environment_standing(before: before, after: after)
       match reading {
         RestrictedCompileNoResult { reason } => restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: compute_exec_exit_code(e: ran), cause: concat("the transfer returned no ending of the build unit: ", reason) }, detail: reason)
         RestrictedCompileStartRefused { step, detail } =>
@@ -1122,8 +1170,8 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedC
               } else {
                 let outcome = WorkSucceeded { identity: identity, outputs: [], log_path: restricted_compile_stored_log_locator }
                 let document = work_outcome_wire(o: outcome, subject: subject, op: op)
-                let stored = if !unchanged { RestrictedCompileNotStored { detail: restricted_compile_environment_moved_text } } else { restricted_compile_store_commit(store: store, request: request, document: document, log: read.content) }
-                RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildSettled { result: restricted_compile_stored_result(identity: identity, subject: subject, op: op, outcome: outcome, document: document, stored: stored) }, consumption: concat(consumption, restricted_compile_stored_consumption(stored: stored)) }
+                let settled = restricted_compile_settled_result(identity: identity, subject: subject, op: op, outcome: outcome, document: document, environment: environment, commit: _ => restricted_compile_store_commit(store: store, request: request, document: document, log: read.content))
+                RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildSettled { result: settled.result }, consumption: concat(consumption, settled.consumption) }
               }
             RestrictedClaimRunSet { subject, toolchain, identity: _, members, attached } =>
               match restricted_claim_run_outcomes(members: members, body: body, ending: ending) {
@@ -1131,14 +1179,14 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedC
                 RestrictedClaimRunNoResult { exit_status, reason } =>
                   restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: exit_status, cause: reason }, detail: reason, output: body)
                 RestrictedClaimRunDecided { modules } => {
-                  let results = map(modules, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m))
+                  let results = map(modules, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, environment: environment, decided: m))
                   RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedClaimsSettled { modules: concat(attached, results), output: body }, consumption: concat(consumption, join(map(results, r => r.consumption), "")) }
                 }
                 RestrictedClaimRunCutShortUnread { ending: e, reason } =>
                   restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => restricted_unit_ended_without_result(ending: e), detail: reason, output: body)
                 RestrictedClaimRunCutShort { finished, killed, not_run } => {
                   let results = concat(
-                    map(finished, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m)),
+                    map(finished, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, environment: environment, decided: m)),
                     concat(
                       [restricted_claim_module_refused(subject: subject, member: killed, cause: restricted_unit_ending_refusal(ending: ending, op: killed.op, limits: limits))],
                       map(not_run, m => restricted_claim_module_refused(subject: subject, member: m, cause: ClaimModuleNotRun { killed_entry: killed.entry })),
@@ -1352,15 +1400,15 @@ fn restricted_claim_module_decided(member: RestrictedClaimRunMember, located: Li
   }
 }
 
-fn restricted_claim_module_settled(subject: WorkSubject, toolchain: AdmittedToolchain, store: ComputeStore, unchanged: Bool, decided: RestrictedClaimModuleDecided) -> RestrictedClaimModuleResult {
+fn restricted_claim_module_settled(subject: WorkSubject, toolchain: AdmittedToolchain, store: ComputeStore, environment: RestrictedCompileEnvironmentStanding, decided: RestrictedClaimModuleDecided) -> RestrictedClaimModuleResult {
   let m = decided.member
   let document = work_outcome_wire(o: decided.outcome, subject: subject, op: m.op)
   if !restricted_claim_outcome_is_stored(o: decided.outcome) {
     RestrictedClaimModuleResult { entry: m.entry, result: ProvideFresh { outcome: decided.outcome, document: document, host_record: HostRecordWritten }, verdicts: decided.verdicts, consumption: "" }
   } else {
     let request = ComputeWorkRequest { subject: subject, operation: m.op, toolchain: toolchain, isolation: compute_shared_os_isolation }
-    let stored = if !unchanged { RestrictedCompileNotStored { detail: restricted_compile_environment_moved_text } } else { restricted_compile_store_commit(store: store, request: request, document: document, log: join(map(decided.verdicts, v => v.line), "\n")) }
-    RestrictedClaimModuleResult { entry: m.entry, result: restricted_compile_stored_result(identity: m.identity, subject: subject, op: m.op, outcome: decided.outcome, document: document, stored: stored), verdicts: decided.verdicts, consumption: restricted_compile_stored_consumption(stored: stored) }
+    let settled = restricted_compile_settled_result(identity: m.identity, subject: subject, op: m.op, outcome: decided.outcome, document: document, environment: environment, commit: _ => restricted_compile_store_commit(store: store, request: request, document: document, log: join(map(decided.verdicts, v => v.line), "\n")))
+    RestrictedClaimModuleResult { entry: m.entry, result: settled.result, verdicts: decided.verdicts, consumption: settled.consumption }
   }
 }
 

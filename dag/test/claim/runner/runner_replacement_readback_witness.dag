@@ -1,6 +1,6 @@
 module test.claim.runner.runner_replacement_readback_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
-import product.host_identity { HostIdentity }
 import std.optional { Absent, Present }
 import std.types { Bool, List, NonEmptyStr, String }
 import extdeps.github.ci_runner { GitHubSelfHostedRunnerRegistration, GitHubRunnerOnline, GitHubRunnerOffline }
@@ -538,7 +538,7 @@ test fn the_observe_pass_notice_never_announces_a_retirement_it_did_not_read() -
 }
 
 fn srv1_subject() -> RunnerHostFileSubject? {
-  match runner_host_file_subject(host: "srv1" as HostIdentity) {
+  match runner_host_file_subject(host: operator_host_srv1) {
     RunnerHostFileSubjectAdmitted { subject: subject } => Present { value: subject }
     _ => Absent
   }
@@ -669,7 +669,7 @@ test fn the_drain_leg_drains_the_retirees_once_the_kept_slots_have_run_a_job() -
   match srv1_subject() {
     Absent => false
     Present { value: subject } =>
-      let incoming = replacement_incoming_for_host(host: "srv1" as HostIdentity)
+      let incoming = replacement_incoming_for_host(host: operator_host_srv1)
       match incoming {
         IncomingUnresolved { cause: _ } => false
         _ =>
@@ -689,7 +689,7 @@ test fn the_drain_leg_holds_while_a_slot_the_host_is_bringing_up_has_never_run_a
       match first(subject.desired_units) {
         Absent => false
         Present { value: bringing } =>
-          let incoming = replacement_incoming_for_host(host: "srv1" as HostIdentity)
+          let incoming = replacement_incoming_for_host(host: operator_host_srv1)
           let wanted = wanted_units(subject: subject, incoming: incoming)
           let dropped = bringing as String
           any(wanted, w => w == dropped)
@@ -709,7 +709,7 @@ test fn the_drain_leg_waits_when_only_one_kept_slot_has_run_a_job() -> Bool {
       match first(subject.desired_units) {
         Absent => false
         Present { value: silent } =>
-          let incoming = replacement_incoming_for_host(host: "srv1" as HostIdentity)
+          let incoming = replacement_incoming_for_host(host: operator_host_srv1)
           let wanted = wanted_units(subject: subject, incoming: incoming)
           let silent_name = silent as String
           any(wanted, w => w == silent_name)

@@ -19,8 +19,8 @@ use crate::std_algebra::AlgebraTypeTemplate::{
 };
 use crate::std_algebra::ContainerSource::{Named, SameAsReceiver};
 pub use crate::std_algebra::{
-    algebra_carriers, algebra_templates_for_profile, kernel_algebra_profile, AlgebraFieldTemplate,
-    AlgebraProfile, AlgebraTypeTemplate, ContainerSource,
+    algebra_carriers, algebra_templates_for_profile, kernel_algebra_profile, list_at_optional,
+    AlgebraFieldTemplate, AlgebraProfile, AlgebraTypeTemplate, ContainerSource,
 };
 use crate::std_coercion::ArithmeticCarrierSelection::{
     ArithmeticCarrierAmbiguous, ArithmeticCarrierSelected, ArithmeticCarrierUndecided,
@@ -3441,62 +3441,61 @@ pub fn node_type_equals(
     }
 }
 
+pub fn callable_parameters_agree(
+    left: Rc<Vec<Rc<Node>>>,
+    right: Rc<Vec<Rc<Node>>>,
+    agree: impl Fn(Rc<Node>, Rc<Node>) -> bool + Clone,
+) -> bool {
+    (((left.clone().len() as i64) == (right.clone().len() as i64)) && {
+        let mut __all = true;
+        for pair in Rc::new(
+            left.clone()
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
+                .collect::<Vec<_>>(),
+        )
+        .iter()
+        .cloned()
+        {
+            if !(match v1_rt::list_get_optional(&right, pair.0.clone()) {
+                Some(other) => agree(pair.1.clone(), other.clone()),
+                std::option::Option::None => false,
+            }) {
+                __all = false;
+                break;
+            }
+        }
+        __all
+    })
+}
+
 pub fn callable_signatures_agree(
     left: Rc<Node>,
     right: Rc<Node>,
     agree: impl Fn(Rc<Node>, Rc<Node>) -> bool + Clone,
 ) -> bool {
-    if ((left.params.clone().len() as i64) != (right.params.clone().len() as i64)) {
+    if !callable_parameters_agree(left.params.clone(), right.params.clone(), |a, b| {
+        agree(
+            crate::v1_std_core::param_node_type_expr(a),
+            crate::v1_std_core::param_node_type_expr(b),
+        )
+    }) {
         false
     } else {
-        {
-            let params_agree = {
-                let mut __all = true;
-                for pair in Rc::new(
-                    left.params
-                        .clone()
-                        .iter()
-                        .cloned()
-                        .enumerate()
-                        .map(|(i, v)| (i as i64, v))
-                        .collect::<Vec<_>>(),
-                )
-                .iter()
-                .cloned()
-                {
-                    if !(match right.params.clone().get((pair.0.clone()) as usize).cloned() {
-                        Some(right_param) => agree(
-                            crate::v1_std_core::param_node_type_expr(pair.1.clone()),
-                            crate::v1_std_core::param_node_type_expr(right_param.clone()),
-                        ),
-                        std::option::Option::None => false,
-                    }) {
-                        __all = false;
-                        break;
-                    }
-                }
-                __all
-            };
-            if (params_agree.clone() == false) {
-                false
-            } else {
-                match left.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::Resolved { node: left_ret, .. }) => {
-                        match right.inferred.clone().as_deref().cloned() {
-                            Some(crate::v1_std_core::InferredNode::Resolved {
-                                node: right_ret,
-                                ..
-                            }) => agree(left_ret.clone(), right_ret.clone()),
-                            std::option::Option::None => false,
-                            _ => false,
-                        }
-                    }
-                    std::option::Option::None => {
-                        (right.inferred.clone() == std::option::Option::None)
-                    }
+        match left.inferred.clone().as_deref().cloned() {
+            Some(crate::v1_std_core::InferredNode::Resolved { node: left_ret, .. }) => {
+                match right.inferred.clone().as_deref().cloned() {
+                    Some(crate::v1_std_core::InferredNode::Resolved {
+                        node: right_ret, ..
+                    }) => agree(left_ret.clone(), right_ret.clone()),
+                    std::option::Option::None => false,
                     _ => false,
                 }
             }
+            std::option::Option::None => (right.inferred.clone() == std::option::Option::None),
+            _ => false,
         }
     }
 }
