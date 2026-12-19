@@ -4,9 +4,10 @@ import std.types { Bool, String, List, Int, NonEmptyStr, EpochSecs }
 import gunbc.systemd_unit_invocation_liveness { HolderLivenessUnobservable }
 import std.algebra { length }
 import std.optional { Present, Absent }
+import std.measure { second_count }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.http.header_dump { HeaderDumpRead }
-import gunbc.harness.harness_turn { HarnessPostOutcome, harness_post_drew_no_response, harness_request_pending_cause, harness_route_is_fleet_engine, harness_busy_retry_after }
+import gunbc.harness.harness_turn { HarnessPostOutcome, harness_post_drew_no_response, harness_request_pending_cause, harness_route_is_fleet_engine, harness_busy_retry_after, harness_wait_while_busy }
 import gunbc.harness.harness_transport_retry_policy { harness_transport_retry_policy_now, transport_retry_next_delivery_at }
 import gunbc.harness.harness_session_recovery {
   UnexplainedEngineRefusal, SessionValidation, SessionValidated, SessionInterrupted, SessionUnresumable, SessionRecoveryMalformed, SessionRecoveryUnreadable, SessionRecovery, SessionRecoveryNone, SessionRecoveryPending, SessionRecoveryRequestPending,
@@ -588,4 +589,28 @@ test fn every_listed_lifecycle_variant_is_written_and_read_through_the_one_decod
     && count(witness_lifecycle_variants |> filter(t => !lifecycle_variant_is_read(t: t))) == 0
     && unfamiliar_refuses
     && unfamiliar_undecoded
+}
+
+
+test fn the_first_non_busy_answer_stops_reposting() -> Bool {
+  let done = HarnessPostOutcome { body: "ok", success: true, headers: none, fault: none }
+  let reply = harness_wait_while_busy(
+    access: BackendAdmittedBySeat,
+    first: posted_with_headers(status_line: "429 Too Many Requests", extra: "Retry-After: 2\r\n"),
+    repeat_post: fn() { done },
+    pause: duration => second_count(s: duration) == 2,
+  )
+  reply.posted.success && reply.posts == 2 && reply.waited == 2
+}
+
+test fn a_failed_sleep_or_an_exhausted_budget_keeps_the_busy_response() -> Bool {
+  let busy = posted_with_headers(status_line: "429 Too Many Requests", extra: "Retry-After: 600\r\n")
+  let refused = harness_wait_while_busy(
+    access: BackendAdmittedBySeat, first: busy, repeat_post: fn() { busy }, pause: duration => false,
+  )
+  let bounded = harness_wait_while_busy(
+    access: BackendAdmittedBySeat, first: busy, repeat_post: fn() { busy }, pause: duration => true,
+  )
+  refused.posts == 1 && refused.waited == 0 && refused.posted == busy
+    && bounded.posts == 2 && bounded.waited == 600 && bounded.posted == busy
 }

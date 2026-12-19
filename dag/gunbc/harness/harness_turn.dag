@@ -1170,28 +1170,48 @@ fn harness_busy_retry_after(access: HarnessBackendAccess, posted: HarnessPostOut
 }
 
 fn harness_post_json_waiting_while_busy(config: HarnessTurnConfig, header_file: NonEmptyStr?) -> HarnessBusyWait {
+  harness_wait_while_busy(
+    access: config.backend_access,
+    first: harness_post_json(config: config, header_file: header_file),
+    repeat_post: fn() { harness_post_json(config: config, header_file: header_file) },
+    pause: duration => sleep_delay_seconds_second_carrier_projection(duration: duration),
+  )
+}
+
+fn harness_wait_while_busy(
+  access: HarnessBackendAccess,
+  first: HarnessPostOutcome,
+  repeat_post: fn() -> HarnessPostOutcome,
+  pause: fn(Second) -> Bool,
+) -> HarnessBusyWait {
+  let initial = HarnessBusyWait { posted: first, waited: 0, posts: 1, stopped: none }
   let window = second_count(s: harness_busy_wait_window) as Int
-  fold(nat_range_inclusive(lo: 1, hi: second_count(s: harness_busy_wait_window)), init: HarnessBusyWait { posted: harness_post_json(config: config, header_file: header_file), waited: 0, posts: 1, stopped: none }, f: (acc, _) =>
-    match acc.stopped {
-      Present { value: _ } => acc
-      Absent => match harness_busy_retry_after(access: config.backend_access, posted: acc.posted) {
-        Absent => acc
-        Present { value: ra } =>
-          if acc.waited + ra > window {
-            HarnessBusyWait { posted: acc.posted, waited: acc.waited, posts: acc.posts, stopped: Present { value: "the wait window ended" } }
-          } else if !sleep_delay_seconds_second_carrier_projection(duration: second(count: ra)) {
-            HarnessBusyWait { posted: acc.posted, waited: acc.waited, posts: acc.posts, stopped: Present { value: "the retry delay did not elapse (sleep failed)" } }
-          } else {
-            HarnessBusyWait { posted: harness_post_json(config: config, header_file: header_file), waited: acc.waited + ra, posts: acc.posts + 1, stopped: none }
+  match harness_busy_retry_after(access: access, posted: first) {
+    Absent => initial
+    Present { value: _ } =>
+      fold(nat_range_inclusive(lo: 1, hi: second_count(s: harness_busy_wait_window)), init: initial, f: (acc, _) =>
+        match acc.stopped {
+          Present { value: _ } => acc
+          Absent => match harness_busy_retry_after(access: access, posted: acc.posted) {
+            Absent => HarnessBusyWait { posted: acc.posted, waited: acc.waited, posts: acc.posts, stopped: Present { value: "the busy response ended" } }
+            Present { value: ra } =>
+              if ra > window - acc.waited {
+                HarnessBusyWait { posted: acc.posted, waited: acc.waited, posts: acc.posts, stopped: Present { value: "the wait window ended" } }
+              } else if !pause(second(count: ra)) {
+                HarnessBusyWait { posted: acc.posted, waited: acc.waited, posts: acc.posts, stopped: Present { value: "sleep failed" } }
+              } else {
+                HarnessBusyWait { posted: repeat_post(), waited: acc.waited + ra, posts: acc.posts + 1, stopped: none }
+              }
           }
-      }
-    })
+        })
+  }
 }
 
 fn harness_busy_wait_text(waited: HarnessBusyWait) -> String {
-  if waited.posts < 2 { "" } else {
-    join(["the request was posted ", to_string(value: waited.posts), " times over ", to_string(value: waited.waited), " s, obeying each busy answer's Retry-After",
-      match waited.stopped { Present { value: why } => join([", until ", why], "") Absent => "" }, "; "], "")
+  match waited.stopped {
+    Absent => if waited.posts == 1 { "" } else { "the worker exhausted its busy retry budget. " }
+    Present { value: why } =>
+      join(["the worker posted ", to_string(value: waited.posts), " times and waited ", to_string(value: waited.waited), " seconds until ", why, ". "], "")
   }
 }
 
@@ -1258,38 +1278,43 @@ fn harness_response_headers_path(config: HarnessTurnConfig) -> String {
   join([config.request_scratch_path as String, ".response.headers"], "")
 }
 
+data harness_seat_empty_header_file: NonEmptyStr = "/dev/null"
+
 fn harness_post_json(config: HarnessTurnConfig, header_file: NonEmptyStr?) -> HarnessPostOutcome {
-  match header_file {
-    Absent => {
-      let posted = http.Client.PostJsonFromFile(
-        url: config.backend_url as NonEmptyStr,
-        request_body_file: config.request_scratch_path as String as NonEmptyStr,
-        max_seconds: to_string(value: second_count(s: config.request_deadline)) as NonEmptyStr,
-      )
-      HarnessPostOutcome { body: posted.body, success: posted.success, headers: none, fault: none }
-    }
-    Present { value: hf } =>
-      match config.backend_access {
-        BackendAdmittedByOperatorEndpoint { header_file: _ } => harness_post_json_pinned(config: config, hf: hf)
-        BackendAdmittedBySeat => harness_post_json_with_header(config: config, hf: hf)
-        BackendAdmittedByHostedQuota { header_file: _, quota: _ } => harness_post_json_with_header(config: config, hf: hf)
-      }
+  match config.backend_access {
+    BackendAdmittedByOperatorEndpoint { header_file: hf } => harness_post_json_pinned(config: config, hf: hf)
+    _ => harness_post_capturing_headers(
+      url: config.backend_url as NonEmptyStr,
+      request: config.request_scratch_path as NonEmptyStr,
+      response_headers: harness_response_headers_path(config: config) as NonEmptyStr,
+      header_file: header_file,
+      deadline: config.request_deadline,
+    )
   }
 }
 
-fn harness_post_json_with_header(config: HarnessTurnConfig, hf: NonEmptyStr) -> HarnessPostOutcome {
+fn harness_post_capturing_headers(
+  url: NonEmptyStr,
+  request: NonEmptyStr,
+  response_headers: NonEmptyStr,
+  header_file: NonEmptyStr?,
+  deadline: Second,
+) -> HarnessPostOutcome {
   let posted = http.Client.PostJsonFromFileWithHeaderFile(
-    url: config.backend_url as NonEmptyStr,
-    request_body_file: config.request_scratch_path as String as NonEmptyStr,
-    header_file: hf,
-    response_headers_file: harness_response_headers_path(config: config) as NonEmptyStr,
-    max_seconds: to_string(value: second_count(s: config.request_deadline)) as NonEmptyStr,
+    url: url,
+    request_body_file: request,
+    header_file: match header_file {
+      Present { value: hf } => hf
+      Absent => harness_seat_empty_header_file
+    },
+    response_headers_file: response_headers,
+    max_seconds: to_string(value: second_count(s: deadline)) as NonEmptyStr,
   )
-  let dump = Filesystem.Read(path: harness_response_headers_path(config: config))
+  let dump = Filesystem.Read(path: response_headers as String)
   HarnessPostOutcome {
     body: posted.body,
     success: posted.success,
-    headers: Present { value: if dump.success { HeaderDumpRead { text: dump.content } } else { HeaderDumpUnread { cause: join(["the curl header dump ", harness_response_headers_path(config: config), " could not be read: ", dump.error], "") } } },
+    headers: Present { value: if dump.success { HeaderDumpRead { text: dump.content } } else { HeaderDumpUnread { cause: join(["could not read the response headers at ", response_headers, " ", dump.error], "") } } },
     fault: none,
   }
 }
