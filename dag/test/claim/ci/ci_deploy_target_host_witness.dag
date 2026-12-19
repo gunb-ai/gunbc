@@ -30,7 +30,7 @@ import gunbc.runner.runner_slot_allocation { runner_labels_satisfy_selector }
 import gunbc.runner.runner_registration_labels {
   deploy_registration_labels_in_roster, runner_evidence_gated_registration_labels, RegistrationLabelsResolved, RegistrationLabelsRefused,
 }
-import gunbc.hostname_allocation { HostnameAllocation, LegacyHostname, fleet_machine_srv1, fleet_machine_srv4 }
+import gunbc.hostname_allocation { allocated_canonical_hostname, HostnameAllocation, LegacyHostname, fleet_machine_srv1, fleet_machine_srv4 }
 import extdeps.dns.domain_name { DnsLabel }
 import std.optional { Absent }
 import product.host_identity { HostIdentity }
@@ -58,13 +58,14 @@ test fn witness_srv2_hostname_refused_for_srv1_deploy() -> Bool {
 }
 
 test fn deploy_requires_a_complete_runner_unit_for_the_allocated_machine() -> Bool {
+  let name = allocated_canonical_hostname(allocation: fleet_machine_srv1) as String
   let proof = deploy_target_proof_from_access(access: ci_deploy_srv1_access)
   deploy_target_host_apply_permitted(
-    proof: proof, observed_hostname: "", observed_runner_name: "actions-runner@srv1-01.service"
+    proof: proof, observed_hostname: "", observed_runner_name: concat("actions-runner@", name, "-01.service")
   ) && !deploy_target_host_apply_permitted(
-    proof: proof, observed_hostname: "", observed_runner_name: "actions-runner@srv1-west-01.service"
+    proof: proof, observed_hostname: "", observed_runner_name: concat("actions-runner@", name, "-west-01.service")
   ) && !deploy_target_host_apply_permitted(
-    proof: proof, observed_hostname: "", observed_runner_name: "other@srv1-01.service"
+    proof: proof, observed_hostname: "", observed_runner_name: concat("other@", name, "-01.service")
   )
 }
 

@@ -1,5 +1,6 @@
 module test.claim.runner.runner_qualification_dispatch_witness
 
+import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
 import std.nat { nat_to_decimal_string }
 import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
 import extdeps.github.workflow_runs { GitHubWorkflowRunId }
@@ -211,7 +212,10 @@ test fn the_real_mint_admits_the_attempt_through_the_sealed_subject() -> Bool {
                   _ => false
                 })
                 && (s.host as String) == (h.host as String)
-                && (expected.registered_runner as String) == (ephemeral_slot_unit(host: h.host, attempt: attempt) as String)
+                && (match canonical_hostname_for_fleet_slot(fleet_slot: h.host) {
+                  Absent => false
+                  Present { value: name } => (expected.registered_runner as String) == (ephemeral_slot_unit(name: name, attempt: attempt) as String)
+                })
                 && (expected.floor_job_name as String) == "qualification floor"
                 && (expected.revision as String) == (revision as String)
                 && count(map_keys(rendered_dispatch_values(spec: qualification_floor_dispatch_spec(attempt: s.attempt, revision: s.pin.revision, host: s.host)))) == 4
@@ -220,7 +224,10 @@ test fn the_real_mint_admits_the_attempt_through_the_sealed_subject() -> Bool {
                   Absent => false
                 })
                 && (match map_get(rendered_dispatch_values(spec: qualification_floor_dispatch_spec(attempt: s.attempt, revision: s.pin.revision, host: s.host)), qualification_attempt_dispatch_input.name) {
-                  Present { value: v } => v == (attempt as String) && (ephemeral_slot_labels(host: h.host, attempt: attempt) |> any(l => l == v))
+                  Present { value: v } => v == (attempt as String) && (match canonical_hostname_for_fleet_slot(fleet_slot: h.host) {
+                    Absent => false
+                    Present { value: name } => any(ephemeral_slot_labels(name: name, attempt: attempt), l => l == v)
+                  })
                   Absent => false
                 })
                 && (match qualification_dispatch_effect(subject: s) {
