@@ -956,7 +956,6 @@ fn native_claim_child_deadline_from_binding(
             Some("entry".to_string()),
             crate::v1_interpreter::str_value(entry),
         )],
-        true,
     ) {
         Ok(value) => value,
         Err(cause) => {
@@ -1032,7 +1031,7 @@ fn run_cardinality_realization() -> InvocationOutcome {
         Ok(resolved) => resolved,
         Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
     };
-    let plan_value = match crate::v1_interpreter::run_in_context_with_args(&ctx, PLAN, &[], true) {
+    let plan_value = match crate::v1_interpreter::run_in_context_with_args(&ctx, PLAN, &[]) {
         Ok(value) => value,
         Err(cause) => return unreached(format!("instrument_plan failed: {cause}")),
     };
@@ -1246,7 +1245,6 @@ fn run_cardinality_realization() -> InvocationOutcome {
         &ctx,
         STANDING,
         &[(Some("observations".to_string()), observations)],
-        true,
     ) {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
         Err(cause) => return unreached(format!("the standing failed: {cause}")),
@@ -1344,16 +1342,15 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
             crate::v1_interpreter::Value::Int(status),
         ),
     ];
-    let standing =
-        match crate::v1_interpreter::run_in_context_with_args(&ctx, STANDING, &args, true) {
-            Ok(value) => cli_run::classify_exit(&value, &ctx),
-            Err(cause) => {
-                return InvocationOutcome {
-                    termination: Termination::SubjectUnreached,
-                    message: format!("{label_name}: the report reader failed: {cause}"),
-                }
+    let standing = match crate::v1_interpreter::run_in_context_with_args(&ctx, STANDING, &args) {
+        Ok(value) => cli_run::classify_exit(&value, &ctx),
+        Err(cause) => {
+            return InvocationOutcome {
+                termination: Termination::SubjectUnreached,
+                message: format!("{label_name}: the report reader failed: {cause}"),
             }
-        };
+        }
+    };
     let (termination, verdict) = match standing {
         cli_run::ExitClass::Success => (Termination::ObservationHeld, "held".to_string()),
         cli_run::ExitClass::Failure { code: 1, reason } => (
@@ -1440,7 +1437,6 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
                 Some("entry".to_string()),
                 crate::v1_interpreter::str_value(entry),
             )],
-            true,
         )
         .map_err(|cause| format!("{BINDINGS} {function} failed: {cause}"))
     };
@@ -1539,7 +1535,6 @@ fn read_interpreted_serve_binding(entry: &str) -> Result<(String, u64), String> 
                 Some("entry".to_string()),
                 crate::v1_interpreter::str_value(entry),
             )],
-            true,
         )
         .map_err(|cause| format!("{BINDINGS} {function} failed: {cause}"))
     };
@@ -1705,12 +1700,11 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                 Some("entry".to_string()),
                 crate::v1_interpreter::str_value(entry),
             )],
-            true,
         )
         .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
     };
     let ask_plain = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[], true)
+        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[])
             .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
     };
     // A READER FUNCTION THAT TAKES ONE ARGUMENT, then three: the template a subject is bound for, and the
@@ -1725,7 +1719,6 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                     Some("template".to_string()),
                     crate::v1_interpreter::str_value(argument),
                 )],
-                true,
             )
             .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
         };
@@ -1747,7 +1740,6 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                     crate::v1_interpreter::Value::Int(status2),
                 ),
             ],
-            true,
         ) {
             Ok(value) => present_value(&ctx, &value)
                 .and_then(|v| text(v))
@@ -1777,7 +1769,6 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                     crate::v1_interpreter::str_value(store),
                 ),
             ],
-            true,
         )
         .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
     };
@@ -1873,7 +1864,6 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                 crate::v1_interpreter::Value::Int(wall_limit_ms),
             ),
         ],
-        true,
     ) {
         Ok(value) => match one_string(value, "the announcement suffix") {
             Ok(suffix) => suffix,
@@ -2026,7 +2016,6 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                             crate::v1_interpreter::str_value(&body),
                         ),
                     ],
-                    true,
                 );
                 match binding {
                     Err(cause) => {
@@ -2103,7 +2092,6 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                     ),
                 ),
             ],
-            true,
         )
         .map_err(|cause| format!("{READER} {DISPOSITION_ROWS} failed: {cause}"))),
         "the disposition rows"
@@ -2188,7 +2176,6 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                 crate::v1_interpreter::str_value(&arms),
             ),
         ],
-        true,
     );
     let standing = match judgment {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
@@ -2305,7 +2292,6 @@ fn interpreted_serve_accepted_report(
             (Some("boot2_statuses".to_string()), statuses(boot2)),
             (Some("boot2_bodies".to_string()), bodies(boot2)),
         ],
-        true,
     ) {
         Ok(crate::v1_interpreter::Value::Str(ref text)) => text.to_string(),
         Ok(_) => "<the reader's report answered something other than a String>".to_string(),
@@ -2447,7 +2433,7 @@ fn run_interpreted_serve_parity_witness(
                 .into_iter()
                 .map(|(name, value)| (Some(name.to_string()), value)),
         );
-        crate::v1_interpreter::run_in_context_with_args(&wctx, function, &args, true)
+        crate::v1_interpreter::run_in_context_with_args(&wctx, function, &args)
     };
     let expectation = match ask_witness(EXPECT, vec![]) {
         Ok(crate::v1_interpreter::Value::Int(n)) => n,
@@ -2614,7 +2600,7 @@ fn run_interpreted_serve_parity_witness(
         } else {
             vec![]
         };
-        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &args, true)
+        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &args)
     };
     let as_strings = |value: &crate::v1_interpreter::Value| -> Vec<String> {
         match value {
@@ -2738,7 +2724,6 @@ fn run_interpreted_serve_parity_witness(
                 crate::v1_interpreter::str_value(&arms),
             ),
         ],
-        true,
     );
     let standing = match judgment {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
@@ -2789,7 +2774,7 @@ fn run_interpreted_serve_parity_witness(
             .into_iter()
             .map(|(name, value)| (Some(name.to_string()), value))
             .collect();
-        match crate::v1_interpreter::run_in_context_with_args(&ctx, function, &spelled, true) {
+        match crate::v1_interpreter::run_in_context_with_args(&ctx, function, &spelled) {
             Ok(value) => Ok(render_interpreted_serve_surface_value(&ctx, &value)),
             Err(cause) => Err(unreached(format!(
                 "{READER} {function} failed on the canned arm: {cause}"
@@ -3478,7 +3463,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         }
     };
     let read = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[], true)
+        crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[])
             .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
     };
     let text = |value: &crate::v1_interpreter::Value| -> Option<String> {
@@ -3501,7 +3486,6 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         &ctx,
         PHASES,
         &[(Some("declared".to_string()), declared_value)],
-        true,
     );
     match &refusals {
         Ok(crate::v1_interpreter::Value::List(items)) if items.is_empty() => {}
@@ -3543,7 +3527,6 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
                 Some("peer_port".to_string()),
                 crate::v1_interpreter::Value::Int(peer_port),
             )],
-            true,
         )
         .map_err(|cause| {
             format!("{label_name}: {READER} native_serve_probe_requests failed: {cause}")
@@ -3564,7 +3547,6 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
                 Some("silent_port".to_string()),
                 crate::v1_interpreter::Value::Int(silent_port),
             )],
-            true,
         )
         .map_err(|cause| {
             format!("{label_name}: {READER} native_serve_probe_deadline_requests failed: {cause}")
@@ -3635,7 +3617,6 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
                 Some("socket_path".to_string()),
                 crate::v1_interpreter::str_value(path),
             )],
-            true,
         )
         .map_err(|cause| {
             format!("{label_name}: {READER} native_serve_probe_unix_launch_argv failed: {cause}")
@@ -3793,16 +3774,15 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
             )),
         ),
     ];
-    let standing =
-        match crate::v1_interpreter::run_in_context_with_args(&ctx, STANDING, &args, true) {
-            Ok(value) => cli_run::classify_exit(&value, &ctx),
-            Err(cause) => {
-                return InvocationOutcome {
-                    termination: Termination::SubjectUnreached,
-                    message: format!("{label_name}: the probe reader failed: {cause}"),
-                }
+    let standing = match crate::v1_interpreter::run_in_context_with_args(&ctx, STANDING, &args) {
+        Ok(value) => cli_run::classify_exit(&value, &ctx),
+        Err(cause) => {
+            return InvocationOutcome {
+                termination: Termination::SubjectUnreached,
+                message: format!("{label_name}: the probe reader failed: {cause}"),
             }
-        };
+        }
+    };
     let (termination, verdict) = match standing {
         cli_run::ExitClass::Success => (Termination::ObservationHeld, "held".to_string()),
         cli_run::ExitClass::Failure { code: 1, reason } => (
@@ -4578,13 +4558,8 @@ fn claim_eval_step_standing_of(
 ) -> Result<ClaimEvalStepStanding, String> {
     use crate::v1_interpreter::{run_in_context_with_args, str_value, Value};
     let call = |function: &str, args: &[(Option<String>, Value)]| {
-        run_in_context_with_args(
-            ctx,
-            &format!("v2.workflow.required_floor.{function}"),
-            args,
-            false,
-        )
-        .map_err(|e| format!("{function}: {e}"))
+        run_in_context_with_args(ctx, &format!("v2.workflow.required_floor.{function}"), args)
+            .map_err(|e| format!("{function}: {e}"))
     };
     let named = |name: &str, value: Value| (Some(name.to_string()), value);
     let budget = claim_eval_step_budget_of(ctx, identity, &call)?;
@@ -4679,6 +4654,8 @@ fn run_claim_selection(
     };
     let scopes = claim_selection_scopes(patterns);
     let (members, standings) = match acquisition.and_then(|acquisition| {
+        let store = cli_run::resolved_program_store_beside_running_binary()
+            .map_err(|refusal| refusal.to_string())?;
         let members = cli_run::run_claims(
             &acquisition,
             &scopes,
@@ -4686,6 +4663,7 @@ fn run_claim_selection(
             &claim_selected,
             execution_mode,
             fixture_store,
+            store.as_deref(),
         )?;
         let standings = if eval_step_standing {
             claim_eval_step_standings(&acquisition, &members)
@@ -6150,7 +6128,7 @@ fn typed_graph_exclusive_bytes_over(
         Some("readings".to_string()),
         crate::v1_interpreter::list_value(readings),
     )];
-    let report = match crate::v1_interpreter::run_in_context_with_args(&ctx, REPORT, &args, true) {
+    let report = match crate::v1_interpreter::run_in_context_with_args(&ctx, REPORT, &args) {
         Ok(v) => v,
         Err(cause) => {
             return InvocationOutcome {
@@ -6987,6 +6965,7 @@ mod claim_route_result_contract_tests {
             &|_, _| true,
             crate::v1_interpreter::ExecutionMode::Hermetic,
             None,
+            None,
         )
         .expect("the scratch corpus must resolve to a collection, not a route refusal")
     }
@@ -7003,6 +6982,7 @@ mod claim_route_result_contract_tests {
             module_selected,
             &|_, _| true,
             crate::v1_interpreter::ExecutionMode::Hermetic,
+            None,
             None,
         )
     }
@@ -7624,8 +7604,12 @@ mod registry_rows_identity_tests {
     use crate::v1_interpreter::Value;
     use std::collections::BTreeMap;
 
-    /// One row as the identity join reads it: producer variant name, entry and function.
-    type RowReading = (String, Option<String>, Option<String>);
+    /// One row as the identity join reads it: producer variant name, entry, function and fixture.
+    /// `fixture` is part of the identity: production dispatches on it (`run_producer` hands
+    /// `(entry, fixture)` to `run_interpreted_serve_parity_witness`, whose canned arm and expected
+    /// verdict differ per fixture), and the parity witnesses all share one entry and differ ONLY by
+    /// fixture -- omitting it makes twenty distinct producers compare equal.
+    type RowReading = (String, Option<String>, Option<String>, Option<String>);
 
     fn text(
         ctx: &crate::v1_interpreter::InterpContext,
@@ -7687,7 +7671,7 @@ mod registry_rows_identity_tests {
         )
         .expect("resolve instrument_bindings");
         let value =
-            crate::v1_interpreter::run_in_context_with_args(&ctx, "instrument_bindings", &[], true)
+            crate::v1_interpreter::run_in_context_with_args(&ctx, "instrument_bindings", &[])
                 .expect("instrument_bindings");
         let Value::List(bindings) = &value else {
             panic!("instrument_bindings is not a List")
@@ -7706,7 +7690,8 @@ mod registry_rows_identity_tests {
             else {
                 panic!("{label}: producer is not a variant")
             };
-            let (entry, function) = if ctx.sym_eq(*variant_name, "CliWireProgramProducer") {
+            let (entry, function, fixture) = if ctx.sym_eq(*variant_name, "CliWireProgramProducer")
+            {
                 let Some(Value::Record { fields: target, .. }) = ctx.field(producer, "target")
                 else {
                     panic!("{label}: CliWire target missing")
@@ -7722,11 +7707,15 @@ mod registry_rows_identity_tests {
                 let name = text(&ctx, declaration, "decl_name").expect("declaration name");
                 let path = cli_run::source_layout_lookup::module_storage_relative(&module)
                     .expect("repository entry path");
-                (Some(path), Some(name))
+                (Some(path), Some(name), None)
             } else {
-                (text(&ctx, producer, "entry"), None)
+                (
+                    text(&ctx, producer, "entry"),
+                    None,
+                    text(&ctx, producer, "fixture"),
+                )
             };
-            let reading = (ctx.resolve(*variant_name), entry, function);
+            let reading = (ctx.resolve(*variant_name), entry, function, fixture);
             assert!(
                 rows.insert(label.clone(), reading).is_none(),
                 "duplicate row {label}"
@@ -7742,15 +7731,30 @@ mod registry_rows_identity_tests {
             .next()
             .unwrap()
             .to_string();
-        let (entry, function) = match producer {
+        let (entry, function, fixture) = match producer {
             TargetProducer::NativeClaimProgram { entry }
-            | TargetProducer::NativeServeProgram { entry } => (Some(entry.to_string()), None),
-            TargetProducer::CliWireProgram { entry, function } => {
-                (Some(entry.to_string()), Some(function.to_string()))
+            | TargetProducer::NativeServeProgram { entry }
+            | TargetProducer::InterpretedServeProgram { entry } => {
+                (Some(entry.to_string()), None, None)
             }
-            _ => (None, None),
+            TargetProducer::InterpretedServeParityWitness { entry, fixture } => {
+                (Some(entry.to_string()), None, Some(fixture.to_string()))
+            }
+            TargetProducer::CliWireProgram { entry, function } => {
+                (Some(entry.to_string()), Some(function.to_string()), None)
+            }
+            TargetProducer::SelfHost
+            | TargetProducer::V2NativeCli
+            | TargetProducer::V2NativeFrontier
+            | TargetProducer::EmittedCrateWorkspace
+            | TargetProducer::HeadsReadingDifferential
+            | TargetProducer::TypedGraphExclusiveBytes
+            | TargetProducer::TypedGraphExclusiveBytesFloorSubject
+            | TargetProducer::SelfHostBehavioralEquivalence
+            | TargetProducer::SelfHostFrontier
+            | TargetProducer::CardinalityRealization => (None, None, None),
         };
-        (format!("{kind}Producer"), entry, function)
+        (format!("{kind}Producer"), entry, function, fixture)
     }
 
     /// Every disagreement, each naming its label; empty when the two populations agree by identity.
@@ -7822,6 +7826,33 @@ mod registry_rows_identity_tests {
             2,
             "a kind change must also be named"
         );
+    }
+
+    /// RED: the twenty parity witnesses share one entry and differ ONLY by `fixture`, which
+    /// production dispatches on (`run_producer` -> `run_interpreted_serve_parity_witness(entry,
+    /// fixture)`; canned arm and expected verdict are per-fixture). A fixture-only change is the
+    /// silent hazard: with `fixture` absent from the reading it compares equal and nothing reports
+    /// it. The check must fail and name that label.
+    #[test]
+    fn a_mutated_parity_fixture_fails_by_name() {
+        let rows = read_rows();
+        let mut registry = instrument_registry();
+        let at = registry
+            .iter()
+            .position(|(_, p)| matches!(p, TargetProducer::InterpretedServeParityWitness { .. }))
+            .expect("a parity-witness arm");
+        let victim = render_label(&registry[at].0);
+        let entry = match &registry[at].1 {
+            TargetProducer::InterpretedServeParityWitness { entry, .. } => *entry,
+            _ => unreachable!("matched above"),
+        };
+        registry[at].1 = TargetProducer::InterpretedServeParityWitness {
+            entry,
+            fixture: "fixture-mutated-control",
+        };
+        let found = mismatches(&registry, rows);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with(&victim), "{found:?}");
     }
 }
 
@@ -8530,6 +8561,7 @@ mod test_batch_admission_controls {
             &module_selected,
             &claim_selected,
             crate::v1_interpreter::ExecutionMode::Hermetic,
+            None,
             None,
         ) {
             Ok(members) => members,

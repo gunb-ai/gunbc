@@ -1,6 +1,6 @@
 module gunbc.planning.piece.bobo_pxe_install_dispatch
 
-import gunbc.planning.piece { Piece, pid, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, seed_tests }
 import gunbc.planning.piece.bobo_live_hpm_check_and_evidence { bobo_live_hpm_check_and_evidence }
 import gunbc.planning.piece.srv4_site_pxe_edge_live_source_row { srv4_site_pxe_edge_live_source_row }
 import gunbc.planning.piece.operator_boot_or_reset_go { operator_boot_or_reset_go }
@@ -14,8 +14,11 @@ import gunbc.planning.piece.install_eligible_preflight { install_eligible_prefli
 
 data bobo_pxe_install_dispatch: Piece = Piece {
   id: pid(s: "bobo-pxe-install-dispatch"),
+  identity: minted(s: "rn_6MZT4XQK9RV2J7YDHNC8WB3FP5"),
+  owner: FleetOwner,
   name: "srv15 is installed by one dispatched network install over the PXE edge",
   produces: [],
+  delivers: [],
   needs: [bobo_live_hpm_check_and_evidence.id, srv4_site_pxe_edge_live_source_row.id, operator_boot_or_reset_go.id, install_target_designated_or_unformatted.id, install_refusal_through_generated_workflow.id, install_subject_owns_secured_controller.id, install_attempt_observed_and_resumable.id, install_holds_one_store_and_edge_reconciles_attempts.id, bobo_openbmc_boot_power_route_admitted.id, install_eligible_preflight.id],
   checks: [seed_tests(module_path: "test.claim.host.network_install_witness", anchor: "w_a_disk_that_is_not_the_one_dispatched_refuses")],
 }

@@ -179,12 +179,7 @@ pub fn run_claim_measured(
     } else {
         None
     };
-    // ONE CLAIM IS ONE DEMAND-SHARE ROOT: a value shared by demand key lives for this evaluation
-    // and is released on every exit, so a second claim starts from an empty table.
-    let outcome = {
-        let _root = v1_interpreter::DemandShareRoot::enter(ctx, function);
-        run_claim(ctx, function)
-    };
+    let outcome = run_claim(ctx, function);
     drop(cache_namespace);
     // CPU consumed by THIS (witness-eval) thread — the budget metric, so the completion-side
     // check matches the cooperative stride-poll and neither fires on cold-I/O or contention
@@ -291,27 +286,6 @@ pub fn run_claim_measured(
     (outcome, receipt)
 }
 
-/// Run a witness companion that returns `String` divergence detail (Lane B agreement loudness).
-/// Empty string = no divergence detail (clean companion **or** companion not declared).
-/// Non-empty refusal sentinel on wrong type / non-missing interpreter error — never silent
-/// None when a companion *is* declared (review 41847, gunbc.design_argument::fail_closed). A missing companion
-/// (`NoSuchFunction` from the `_holds` → `_failure_receipt` naming convention) is
-/// "not declared", not a refused receipt — the auto-derived name must not invent a
-/// required loudness hook for every Bool(false) witness. This arm used to name a second
-/// variant, `NoMainFunction`, because `run_in_context` reported EVERY missing named
-/// function that way; that variant is deleted and the one honest arm now covers it.
-pub fn run_claim_failure_receipt(ctx: &v1_interpreter::InterpContext, function: &str) -> String {
-    match v1_interpreter::run_in_context(ctx, function, false) {
-        Ok(Value::Str(ref s)) => s.to_string(),
-        Ok(other) => format!(
-            "failure_receipt_refused: {function} returned {}, expected String",
-            ctx.format_value(&other)
-        ),
-        Err(v1_interpreter::InterpError::NoSuchFunction { .. }) => String::new(),
-        Err(e) => format!("failure_receipt_refused: {function}: {e}"),
-    }
-}
-
 /// THE UNWIND BOUNDARY. `catch_unwind` sits here, around the evaluation and nothing else, because
 /// this is the seam that already turns "what the evaluator did" into "which terminal the claim
 /// reached" — every other non-verdict is classified on the lines below, and a panic classified
@@ -332,7 +306,7 @@ pub(crate) fn run_claim_evaluation(
     function: &str,
 ) -> Result<v1_interpreter::InterpResult<v1_interpreter::Value>, (String, PanicPayloadKind)> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        v1_interpreter::run_in_context(ctx, function, false)
+        v1_interpreter::evaluate_entry(ctx, function, &[])
     }))
     .map_err(classify_claim_panic)
 }

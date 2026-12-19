@@ -19,6 +19,7 @@
 // warn so `-D warnings` still judges them here. A name moves from this list to the
 // allow list above only with a counted site, never silently.
 #![warn(
+    unused_imports,
     clippy::assertions_on_constants,
     clippy::clone_on_copy,
     clippy::cloned_ref_to_slice_refs,
@@ -44,58 +45,15 @@
 )]
 
 use super::*;
-use im::HashMap;
-use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::collections::HashSet;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
+use crate::v1_compiler_compile;
 /// The two grounds on which the floor removes an enrolled identity from a roster BEFORE the
 /// fold. The authority is `v1.compiler.expected_red_roster_join`; this alias only shortens the
 /// path at the suppression site, which is the one place both grounds are decided.
-use crate::v1_compiler_expected_red_roster_join::ExpectedRedSuppressionGround as SuppressionGround;
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
-
-use crate::coproduct_reflection::{decl_facts_corpus_walk, DeclFactRaw};
-use crate::module_path_index::{
-    parse_module_binding, ModuleBindingOutcome, ModuleBindingRefusal, ParsedModuleBinding,
-};
-use crate::std_node::compiler_recursive_types;
-use crate::std_syntax::LiteralValue;
-use crate::std_types::{kernel_type_set, SourceSpan};
-use crate::v1_compiler_compile;
-use crate::v1_compiler_infer;
-use crate::v1_compiler_infer_env::{
-    lookup_binding_by_name, lookup_type_by_name, qualified_all_but_last, symbol_index_insert,
-    symbol_index_lookup, GlobalBareLookupState, SymbolIndex, TypeEnv,
-};
-use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
-use crate::v1_compiler_infer_lookup::global_bare_callable_node;
-use crate::v1_compiler_infer_method::infer_builtin_call_type;
-use crate::v1_compiler_infer_sigs::{lookup_resolved_sig, ResolvedFuncEnv, ResolvedFuncSig};
-use crate::v1_compiler_normalize;
-use crate::v1_compiler_parse;
-use crate::v1_compiler_resolve;
-use crate::v1_compiler_tokenize;
 use crate::v1_interpreter;
 use crate::v1_interpreter::str_value;
-use crate::v1_interpreter::Value;
-use crate::v1_rt;
-use crate::v1_std_core::{
-    arg_name_at, arg_value, arm_body, arm_pattern, authored_name_at, block_stmts,
-    build_newline_index, byte_to_line_col, diagnostic_to_message, diagnostic_to_span,
-    empty_intern_table, empty_node_list, expr_call_func_at, expr_method_name_at, expr_var_name_at,
-    field_access_base, field_access_field_at, field_init_node_name_at, field_init_node_value,
-    has_child_named, inferred_to_node, intern, is_error_diagnostic,
-    is_interpreter_blocking_diagnostic, let_binding_name_at, let_value, make_error_node,
-    match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver, module_items, no_span,
-    param_node_name_at, param_node_type_expr, Cardinality, CompilerDiagnostic, Connective,
-    ErrorNode, ExprData, ExprErrorKind, InferredNode, InternTable, MatchPattern, NewlineIndex,
-    Node,
-};
-use serde::Serialize;
 
 /// Why the discovery authority's per-file fold produced no roster. Three causes, three repairs: a
 /// source's test-marked declarations could not be READ (it does not parse, so which of its
@@ -191,20 +149,18 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
                 str_value(source.content.clone()),
             ),
         ];
-        let outcome =
-            v1_interpreter::run_in_context_with_args(frame, DISCOVER_SOURCE, &args, false)
-                .map_err(|e| FloorDiscoveryFoldRefusal::Unevaluable {
-                    source: Some(repo_path),
-                    function: "discover_floor_rows_for_source",
-                    error: e.to_string(),
-                })?;
+        let outcome = v1_interpreter::run_in_context_with_args(frame, DISCOVER_SOURCE, &args)
+            .map_err(|e| FloorDiscoveryFoldRefusal::Unevaluable {
+                source: Some(repo_path),
+                function: "discover_floor_rows_for_source",
+                error: e.to_string(),
+            })?;
         outcomes.push(outcome);
     }
     let finalized = v1_interpreter::run_in_context_with_args(
         frame,
         FINALIZE_DISCOVERY,
         &[(Some("outcomes".to_string()), list_value_from_vec(outcomes))],
-        false,
     )
     .map_err(|e| FloorDiscoveryFoldRefusal::Unevaluable {
         source: None,
@@ -231,7 +187,7 @@ pub(crate) fn floor_diff_comparison_readout() -> Result<FreezeBaselineComparison
     use v1_interpreter::Value;
     let ctx = floor_diff_context()?;
     let result =
-        v1_interpreter::run_in_context(&ctx, "floor_observe_diff_comparison_readout_for_ci", false)
+        v1_interpreter::run_in_context(&ctx, "floor_observe_diff_comparison_readout_for_ci")
             .map_err(|e| format!("floor_observe_diff_comparison_readout_for_ci: {e}"))?;
     let str_field = |fields: &_, name: &str| -> Result<String, String> {
         match ctx.field(fields, name) {
@@ -306,9 +262,8 @@ pub(crate) fn floor_diff_comparison_readout() -> Result<FreezeBaselineComparison
 pub(crate) fn floor_diff_baseline_readout() -> Result<(String, String), String> {
     use v1_interpreter::Value;
     let ctx = floor_diff_context()?;
-    let result =
-        v1_interpreter::run_in_context(&ctx, "floor_observe_diff_baseline_readout_for_ci", false)
-            .map_err(|e| format!("floor_observe_diff_baseline_readout_for_ci: {e}"))?;
+    let result = v1_interpreter::run_in_context(&ctx, "floor_observe_diff_baseline_readout_for_ci")
+        .map_err(|e| format!("floor_observe_diff_baseline_readout_for_ci: {e}"))?;
     match &result {
         Value::Variant {
             variant_name,
@@ -371,7 +326,6 @@ fn local_repo_wet_schedule(
     let value = v1_interpreter::run_in_context(
         hermetic,
         "v2.workflow.local_repo_wet_terminal.local_repo_wet_schedule",
-        false,
     )
     .map_err(|e| format!("local_repo_wet_schedule: {e}"))?;
     let items = floor_decode_list(hermetic, Some(&value))
@@ -514,7 +468,6 @@ fn local_repo_wet_join_premises(
     let value = v1_interpreter::run_in_context(
         hermetic,
         "v2.workflow.local_repo_wet_terminal.local_repo_wet_premise_roster",
-        false,
     )
     .map_err(|e| format!("local_repo_wet_premise_roster: {e}"))?;
     let items = floor_decode_list(hermetic, Some(&value))
@@ -875,7 +828,7 @@ pub(crate) fn floor_decode_module_prefix_roster(
     hermetic: &v1_interpreter::InterpContext,
     qualified_name: &str,
 ) -> Result<Vec<String>, String> {
-    let value = v1_interpreter::run_in_context(hermetic, qualified_name, false)
+    let value = v1_interpreter::run_in_context(hermetic, qualified_name)
         .map_err(|e| format!("{qualified_name}: {e}"))?;
     let items = floor_decode_list(hermetic, Some(&value))
         .map_err(|why| format!("{qualified_name} decode: {why}"))?;

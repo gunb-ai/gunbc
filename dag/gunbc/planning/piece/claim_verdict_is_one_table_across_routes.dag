@@ -1,16 +1,21 @@
 module gunbc.planning.piece.claim_verdict_is_one_table_across_routes
 
-import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, native_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CiControlOwner, creates, changes, seed_tests, native_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.claim_result_contract { claim_result_contract }
+
+data claim_verdict_route_agreement_witness_module: NewModule = new_module(path: "test.claim.claim_verdict_route_agreement_witness")
 
 data claim_verdict_is_one_table_across_routes: Piece = Piece {
   id: pid(s: "claim-verdict-is-one-table-across-routes"),
+  identity: minted(s: "rn_1I2BY9CX3OHQON7AP8YL3JOZZC"),
+  owner: CiControlOwner,
   name: "Every route maps a claim outcome to its verdict through one rule",
-  produces: [changes(module_path: "gunbc.target_invocation", decl_name: "claim_route_termination"), creates(module_path: "test.claim.claim_verdict_route_agreement_witness")],
+  produces: [changes(module_path: "gunbc.target_invocation", decl_name: "claim_route_termination"), creates(module_path: claim_verdict_route_agreement_witness_module)],
+  delivers: [],
   needs: [claim_result_contract.id],
   checks: [
     seed_tests(module_path: "test.claim.target_invocation_witness", anchor: "the_claim_route_termination_maps_to_the_three_exit_statuses"),
     native_tests(module_path: "v2.test.claim.native_route_member_termination", anchor: "a_wholly_passing_population_is_held"),
-    owed_tests(module_path: "test.claim.claim_verdict_route_agreement_witness"),
+    owed_tests(module_path: claim_verdict_route_agreement_witness_module),
   ],
 }

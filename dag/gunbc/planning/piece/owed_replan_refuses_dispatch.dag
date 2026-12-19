@@ -1,12 +1,17 @@
 module gunbc.planning.piece.owed_replan_refuses_dispatch
 
-import gunbc.planning.piece { Piece, pid, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, changes, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.replan_criterion_and_decision_modeled { replan_criterion_and_decision_modeled }
+
+data roadmap_owed_replan_witness_module: NewModule = new_module(path: "test.claim.roadmap.roadmap_owed_replan_witness")
 
 data owed_replan_refuses_dispatch: Piece = Piece {
   id: pid(s: "owed-replan-refuses-dispatch"),
+  identity: minted(s: "rn_JFLWHLU000XXTPHLLDNTI51JGW"),
+  owner: PlanningOwner,
   name: "A node owing a replan is refused dispatch until its decision is recorded",
-  produces: [creates(module_path: "test.claim.roadmap.roadmap_owed_replan_witness"), changes(module_path: "gunbc.roadmap.roadmap_readiness", decl_name: "node_readiness_gaps")],
+  produces: [creates(module_path: roadmap_owed_replan_witness_module), changes(module_path: "gunbc.roadmap.roadmap_readiness", decl_name: "node_readiness_gaps")],
+  delivers: [],
   needs: [replan_criterion_and_decision_modeled.id],
-  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_owed_replan_witness")],
+  checks: [owed_tests(module_path: roadmap_owed_replan_witness_module)],
 }

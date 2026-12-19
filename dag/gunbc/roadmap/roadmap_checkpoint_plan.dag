@@ -3,12 +3,13 @@ module gunbc.roadmap.roadmap_checkpoint_plan
 import gunbc.roadmap.roadmap_alignment_verdict { AlignmentVerdict, Aligned, Misaligned, ExtremelyMisaligned, CatastrophicallyMisaligned, RoutedConflict }
 import std.types { String, Int, List, NonEmptyStr }
 import std.content_hash { content_hash_atom }
+import gunbc.planning.result { Result }
 import gunbc.roadmap.roadmap_alignment {
   AlignmentChainLink,
   AlignmentResolvedChain,
   AlignmentLevel,
   RootPrinciplesLevel,
-  ProjectIntentLevel,
+  ResultIntentLevel,
   TaskContractLevel,
   AlignmentCadenceState,
   AlignmentCheckpointIdentity,
@@ -19,7 +20,7 @@ import gunbc.roadmap.roadmap_alignment {
 
 type AlignmentProbeLevel
   = ProbePrinciples
-  | ProbeProject { link: AlignmentChainLink }
+  | ProbeResult { results: List<Result> }
   | ProbeTask { link: AlignmentChainLink }
 
 type AlignmentProbeObligation {
@@ -89,17 +90,17 @@ fn probe_plan_outstanding_guidance(verdict: AlignmentVerdict?) -> List<String> {
 fn probe_plan_obligation_key(checkpoint_digest: String, level: AlignmentProbeLevel, root_module: String, root_decl: String) -> String {
   let kind = match level {
     ProbePrinciples => "principles"
-    ProbeProject { link: _ } => "project"
+    ProbeResult { results: _ } => "result"
     ProbeTask { link: _ } => "task"
   }
   let subject_a = match level {
     ProbePrinciples => root_module
-    ProbeProject { link } => link.node_id
+    ProbeResult { results: reached } => join(map(reached, r => r.id as String), ",")
     ProbeTask { link } => link.node_id
   }
   let subject_b = match level {
     ProbePrinciples => root_decl
-    ProbeProject { link: _ } => ""
+    ProbeResult { results: _ } => ""
     ProbeTask { link: _ } => ""
   }
   content_hash_atom(value: join([
@@ -141,7 +142,7 @@ fn checkpoint_probe_obligations(
       f: fn(acc, level) {
         let probe_level = match level {
           RootPrinciplesLevel => ProbePrinciples
-          ProjectIntentLevel { link } => ProbeProject { link: link }
+          ResultIntentLevel { results: reached } => ProbeResult { results: reached }
           TaskContractLevel { link } => ProbeTask { link: link }
         }
         let leaf_distance = total - 1 - acc.position

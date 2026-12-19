@@ -1,13 +1,17 @@
 module gunbc.planning.piece.restricted_operation_memory_is_derived_from_its_own_work
 
-import gunbc.planning.piece { Piece, pid, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner }
+import gunbc.planning.result.restricted_memory_limit_is_measured { restricted_memory_limit_is_measured }
 import gunbc.planning.piece.remote_compile_reuses_the_compiler_build { remote_compile_reuses_the_compiler_build }
 import gunbc.planning.piece.claim_route_resolves_on_the_demand_path { claim_route_resolves_on_the_demand_path }
 
 data restricted_operation_memory_is_derived_from_its_own_work: Piece = Piece {
   id: pid(s: "restricted-operation-memory-is-derived-from-its-own-work"),
+  identity: minted(s: "rn_XN4H11Z1CH784V4M4B4CJ23D7E"),
+  owner: FleetOwner,
   name: "The restricted operation's memory limit is derived from its own measured work",
   produces: [],
+  delivers: [restricted_memory_limit_is_measured.id],
   needs: [remote_compile_reuses_the_compiler_build.id, claim_route_resolves_on_the_demand_path.id],
-  checks: [seed_tests(module_path: "test.claim.compute.restricted_compile_claims_witness", anchor: "a_run_killed_at_its_memory_grant_is_answered_as_the_grant_exceeded"), seed_tests(module_path: "test.claim.compute.restricted_compile_witness", anchor: "the_memory_limit_is_whole_granules_rounded_up")],
+  checks: [],
 }

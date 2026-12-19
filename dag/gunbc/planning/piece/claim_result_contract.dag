@@ -1,11 +1,14 @@
 module gunbc.planning.piece.claim_result_contract
 
-import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, changes, seed_tests }
 
 data claim_result_contract: Piece = Piece {
   id: pid(s: "claim-result-contract"),
+  identity: minted(s: "rn_E730R1GNB3TG65E6TWZKBWEKAJ"),
+  owner: HarnessOwner,
   name: "Each selected claim gets one located outcome that decides the exit status",
   produces: [changes(module_path: "gunbc.target_invocation", decl_name: "claim_route_verdict_exit")],
+  delivers: [],
   needs: [],
   checks: [
     seed_tests(module_path: "test.claim.target_invocation_witness", anchor: "an_unobserved_claim_cannot_be_decoded_as_a_pass_or_a_failure"),

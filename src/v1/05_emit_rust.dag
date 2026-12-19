@@ -60,7 +60,7 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
   ExprCast, ExprForEach, ExprIndex, ExprSlice, ExprReturn, make_expr_node, FieldSummary,
   StoredField, EnumAccessor, OptionalUnwrap, TupleFirst, TupleSecond, OptionalValue,
   VarBindingKind, LocalValueBinding, FunctionValueBinding, VariantValueBinding,
-  MatchBoundBinding, CallTargetIdentity, DeclaredCallableIdentity, RuntimePrimitiveCall, SourceDeclarationCall, CallableTargetUndetermined, LocallyBoundCall,
+  MatchBoundBinding, CallTargetIdentity, DeclaredCallableIdentity, callable_identity, RuntimePrimitiveCall, SourceDeclarationCall, CallableTargetUndetermined, LocallyBoundCall,
   CallSemantics, PlainCallSemantics, ResolvedDirectCallSemantics, ResolvedCallFormal, LookupCallSemantics, FunctionValueCallSemantics, MethodSemantics,
   PlainMethodSemantics, AlgebraMethodSemantics, ServiceMethodSemantics, MatchPattern,
   field_binding_pattern, TextFile, ErrorNode, make_error_node, InternalError,
@@ -73,7 +73,7 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
   service_config_auth_input, service_config_auth_source, service_config_endpoint,
   expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at,
   expr_method_name_at, let_binding_name_at, record_lit_type_name_at, arg_name_at, arg_value,
-  arm_body, arm_pattern, arm_guard, field_init_node_name_at, field_init_node_value,
+  arm_body, arm_pattern, arm_guard, find_field_init_named, field_init_node_name_at, field_init_node_value,
   record_lit_named_field_value_optional,
   find_property, make_arg_node, make_named_expr_node, let_value, let_body, lambda_body,
   field_from_key_property_name,
@@ -124,6 +124,9 @@ import gunbc.cli_dispatch_surface {
   CliArmRealization,
   BootstrapSuccessorOperation,
   CliBootstrapDagOperationBinding,
+  CliBootstrapSourceOrigin,
+  CallerWorktreeSources,
+  RunningBinarySources,
   CliDelegatesToHostFn,
   CliInvokesBootstrapDagOperation,
   CliInvokesBoundTargetProducer,
@@ -252,7 +255,7 @@ import v1.compiler.infer {
   InferScope,
   build_params_scope, extend_scope,
   build_emit_graph_info,
-  build_value_ref_graph_info,
+  emit_graph_info_from_declarations,
   imported_owner_of_bare_ref,
   declared_return_type_node,
   match_unguarded_absent_arm_index, optional_match_arm_sees_present_value,
@@ -264,11 +267,11 @@ import v1.compiler.infer {
   caller_resource_requirements, established_resource_binding
 }
 import v1.compiler.infer_emit_info {
-  EmitGraphInfo, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key,
+  EmitGraphInfo, EmitDeclarations, ValueRefIndex, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key,
   lookup_emit_type_summary, empty_emit_graph_info,
   DataVariantSpellingRefused, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf,
   TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared, resolve_type_decl_reference,
-  emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type,
+  emit_info_with_fold_binding, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type,
   is_enum_in_summaries, find_variant_parent, is_known_variant,
   variant_belongs_to_enum, variant_summary_key,
   collect_type_node_import_surface_names
@@ -333,13 +336,13 @@ import v1.compiler.emit_core_support {
 }
 
 fn render_rust_applied_via_emit_info(n: Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
-  render_rust_applied_type_shared(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.variant_to_enum, env: emit_info.fn_type_env)
+  render_rust_applied_type_shared(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: emit_info.fn_type_env)
 }
 
 fn render_rust_type(n: Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   if is_host_text_carrier_type(n: n, source_indices: source_indices) { return rust_carrier_optional_wrap(n: n, rendered: "String") }
   if is_host_optional_carrier_type(n: n, source_indices: source_indices, env: emit_info.fn_type_env) {
-    return render_rust_optional_carrier_applied(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.variant_to_enum, env: emit_info.fn_type_env)
+    return render_rust_optional_carrier_applied(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: emit_info.fn_type_env)
   }
   if is_host_diagnostics_carrier_type(n: n, source_indices: source_indices) {
     return render_rust_diagnostics_carrier_applied(shared_types: shared_types)
@@ -352,7 +355,7 @@ fn render_rust_type(n: Node, shared_types: v1.compiler.infer_emit_info.SharedTyp
 }
 
 fn render_rust_arrow_position(n: Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
-  render_rust_fn_sig_type(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.variant_to_enum, env: emit_info.fn_type_env)
+  render_rust_fn_sig_type(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: emit_info.fn_type_env)
 }
 
 fn rust_type_node_is_arrow(n: Node) -> Bool {
@@ -360,7 +363,7 @@ fn rust_type_node_is_arrow(n: Node) -> Bool {
 }
 
 fn render_rust_arrow_type(n: Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
-  render_rust_arrow_type_in_scope(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.variant_to_enum, env: emit_info.fn_type_env)
+  render_rust_arrow_type_in_scope(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: emit_info.fn_type_env)
 }
 
 fn render_rust_arrow_type_in_scope(n: Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
@@ -395,7 +398,7 @@ fn rust_overlayless_alias_leaf_requires_peel(env: TypeEnv, n: Node) -> Bool {
 fn render_rust_type_without_applied_binding(n: Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   if is_host_text_carrier_type(n: n, source_indices: source_indices) { return rust_carrier_optional_wrap(n: n, rendered: "String") }
   if is_host_optional_carrier_type(n: n, source_indices: source_indices, env: emit_info.fn_type_env) {
-    return render_rust_optional_carrier_applied(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.variant_to_enum, env: emit_info.fn_type_env)
+    return render_rust_optional_carrier_applied(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: emit_info.fn_type_env)
   }
   if is_host_diagnostics_carrier_type(n: n, source_indices: source_indices) {
     return render_rust_diagnostics_carrier_applied(shared_types: shared_types)
@@ -876,7 +879,7 @@ fn rust_peel_all_rc_type_node(type_node: Node, source_indices: Map<String, Newli
 
 fn rust_witness_type_arg_admit_rendered(rendered: String, emit_info: EmitGraphInfo) -> String? {
   if rendered == "_" || rendered == "" { none }
-  else if map_contains_key(emit_info.variant_to_enum, rendered) { none }
+  else if map_contains_key(emit_info.value_refs.variant_to_enum, rendered) { none }
   else if string_length(s: rendered) == 1 && rust_is_uppercase_letter(c: rendered) && !type_var_in_fn_generic_scope(id: rendered, generic_param_names: emit_info.fn_generic_param_names) { none }
   else if rust_fold_rendered_type_has_any_spurious_generic(type_str: rendered, generic_param_names: emit_info.fn_generic_param_names) { none }
   else { Present { value: rendered } }
@@ -915,7 +918,7 @@ fn rust_witness_type_arg_render(type_node: Node, shared_types: v1.compiler.infer
 }
 
 fn rust_witness_type_arg_from_holds_value_field(fields: List<Node>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
-  match fields |> filter(f => field_init_node_name_at(n: f, source_indices: source_indices) == "value") |> first {
+  match find_field_init_named(fields: fields, name: "value", source_indices: source_indices) {
     Present { value: f } =>
       let val_rt = resolved_type(n: field_init_node_value(n: f))
       match rust_witness_carrier_from_type_node(type_node: val_rt, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices) {
@@ -1999,7 +2002,7 @@ fn rust_screaming_snake_string_policy() -> RustEnumWireSerde {
 }
 
 fn field_value_by_name(record: Node, field_name: String, source_indices: Map<String, NewlineIndex>) -> Node? {
-  match record.children |> filter(fi => field_init_node_name_at(n: fi, source_indices: source_indices) == field_name) |> first {
+  match find_field_init_named(fields: record.children, name: field_name, source_indices: source_indices) {
     Present { value: fi } => Present { value: field_init_node_value(n: fi) }
     Absent => none
   }
@@ -2590,8 +2593,8 @@ fn item_lookup_of_optional(found: ItemInfo?) -> ItemLookup {
   }
 }
 
-fn lookup_item_by_leaf(leaf: String, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo) -> ItemLookup {
-  match map_get(emit_info.item_leaf_owner_modules, leaf) {
+fn lookup_item_by_leaf(leaf: String, registry: Map<String, ItemInfo>, refs: ValueRefIndex) -> ItemLookup {
+  match map_get(refs.item_leaf_owner_modules, leaf) {
     Present { value: owner } =>
       match owner {
         SingleOwner { module: m } =>
@@ -2602,15 +2605,15 @@ fn lookup_item_by_leaf(leaf: String, registry: Map<String, ItemInfo>, emit_info:
   }
 }
 
-fn lookup_item_for_value_ref(resolved_name: String, self_module: String, binding_kind: VarBindingKind?, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo) -> ItemLookup {
+fn lookup_item_for_value_ref(resolved_name: String, self_module: String, binding_kind: VarBindingKind?, registry: Map<String, ItemInfo>, refs: ValueRefIndex) -> ItemLookup {
   match binding_kind {
     Present { value: LocalValueBinding } => ItemNotFound
     Present { value: MatchBoundBinding } => ItemNotFound
-    _ => lookup_item_for_declared_value_ref(resolved_name: resolved_name, self_module: self_module, registry: registry, emit_info: emit_info)
+    _ => lookup_item_for_declared_value_ref(resolved_name: resolved_name, self_module: self_module, registry: registry, refs: refs)
   }
 }
 
-fn lookup_item_for_declared_value_ref(resolved_name: String, self_module: String, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo) -> ItemLookup {
+fn lookup_item_for_declared_value_ref(resolved_name: String, self_module: String, registry: Map<String, ItemInfo>, refs: ValueRefIndex) -> ItemLookup {
   let qualifier = value_ref_qualifier_prefix(name: resolved_name)
   let leaf = value_ref_qualified_leaf(name: resolved_name)
   if qualifier != "" {
@@ -2618,9 +2621,9 @@ fn lookup_item_for_declared_value_ref(resolved_name: String, self_module: String
   } else {
     match lookup_item_by_identity(registry: registry, id: DeclaredCallableIdentity { owner_module_path: self_module, decl_name: leaf }) {
       Present { value: info } => ItemFound { info: info }
-      Absent => match imported_owner_of_bare_ref(import_index: emit_info.bare_import_owner_index, module_name: self_module, leaf: leaf) {
+      Absent => match imported_owner_of_bare_ref(import_index: refs.bare_import_owner_index, module_name: self_module, leaf: leaf) {
         Present { value: owner } => item_lookup_of_optional(found: lookup_item_by_identity(registry: registry, id: DeclaredCallableIdentity { owner_module_path: owner, decl_name: leaf }))
-        Absent => lookup_item_by_leaf(leaf: leaf, registry: registry, emit_info: emit_info)
+        Absent => lookup_item_by_leaf(leaf: leaf, registry: registry, refs: refs)
       }
     }
   }
@@ -2630,9 +2633,8 @@ fn emit_qualified_value_ref_crate_ident(leaf: String, info: ItemInfo, registry: 
   concat("crate::", module_to_filename(name: info.module_name), "::", emit_import_name(owner_module: info.module_name, n: leaf, registry: registry))
 }
 
-fn ambiguous_leaf_value_ref_diagnostics(typed: ResolvedGraph, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
-  let emit_info = build_value_ref_graph_info(modules: typed.modules, registry: typed.item_registry)
-  typed.modules |> flat_map(tm => ambiguous_leaf_value_ref_diagnostics_in_module(tm: tm, emit_info: emit_info, registry: typed.item_registry, source_indices: source_indices))
+fn ambiguous_leaf_value_ref_diagnostics(typed: ResolvedGraph, refs: ValueRefIndex, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+  typed.modules |> flat_map(tm => ambiguous_leaf_value_ref_diagnostics_in_module(tm: tm, refs: refs, registry: typed.item_registry, source_indices: source_indices))
 }
 
 fn shared_type_consistency_diagnostics(typed: ResolvedGraph, shared_types: v1.compiler.infer_emit_info.SharedTypes, type_summaries: TypeSummaryIndex, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
@@ -2673,7 +2675,7 @@ fn shared_type_first_declaring_site(typed: ResolvedGraph, leaf: String, source_i
   )
 }
 
-fn ambiguous_leaf_value_ref_diagnostics_in_module(tm: TypedModule, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+fn ambiguous_leaf_value_ref_diagnostics_in_module(tm: TypedModule, refs: ValueRefIndex, registry: Map<String, ItemInfo>, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
   let module_name = authored_name_at(source_indices: source_indices, node: tm.module)
   let value_ref_nodes = concat(
     tm.items |> flat_map(item => item.children |> flat_map(child => ambiguous_leaf_value_ref_nodes(node: child, source_indices: source_indices))),
@@ -2682,7 +2684,7 @@ fn ambiguous_leaf_value_ref_diagnostics_in_module(tm: TypedModule, emit_info: Em
       Absent => []
     })
   )
-  value_ref_nodes |> flat_map(node => ambiguous_leaf_value_ref_refusal_for_node(node: node, module_name: module_name, registry: registry, emit_info: emit_info, source_indices: source_indices))
+  value_ref_nodes |> flat_map(node => ambiguous_leaf_value_ref_refusal_for_node(node: node, module_name: module_name, registry: registry, refs: refs, source_indices: source_indices))
 }
 
 fn ambiguous_leaf_value_ref_nodes(node: Node, source_indices: Map<String, NewlineIndex>) -> List<Node> {
@@ -2697,7 +2699,7 @@ fn ambiguous_leaf_value_ref_nodes(node: Node, source_indices: Map<String, Newlin
   concat(here, node.children |> flat_map(c => ambiguous_leaf_value_ref_nodes(node: c, source_indices: source_indices)), nested_body)
 }
 
-fn ambiguous_leaf_value_ref_refusal_for_node(node: Node, module_name: String, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+fn ambiguous_leaf_value_ref_refusal_for_node(node: Node, module_name: String, registry: Map<String, ItemInfo>, refs: ValueRefIndex, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
   match node.expr_data {
     ExprVar { binding_kind: binding_kind } =>
       match classify_value_ref(
@@ -2705,7 +2707,7 @@ fn ambiguous_leaf_value_ref_refusal_for_node(node: Node, module_name: String, re
         module_name: module_name,
         binding_kind: binding_kind,
         registry: registry,
-        emit_info: emit_info,
+        refs: refs,
         source_indices: source_indices
       ) {
         ValueRefRoutingItem { resolved_name: resolved_name, name: name, lookup: lookup } =>
@@ -3046,7 +3048,7 @@ fn type_summary_declarer_is_marked(type_summaries: TypeSummaryIndex, key: String
 }
 
 fn shared_type_declaration_is_marked_shared(module_path: String, name: String, emit_info: EmitGraphInfo) -> Bool {
-  match type_summary_decided(index: emit_info.type_summaries, key: type_decl_identity(owner_module: module_path, decl_name: name)) {
+  match type_summary_decided(index: emit_info.value_refs.type_summaries, key: type_decl_identity(owner_module: module_path, decl_name: name)) {
     Present { value: summary } => type_summary_is_marked_shared(summary: summary, recursive_type_set: emit_info.recursive_type_set, target_needs_sharing: sharing_for_target(target: Rust).needs_sharing)
     Absent => set_contains(emit_info.shared_types.leaf_shared, name)
   }
@@ -3197,10 +3199,13 @@ type EmitRustContext {
   closure_source_indices: Map<String, NewlineIndex>
 }
 
-fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
-  let base_info = build_emit_graph_info(modules: typed.modules, registry: typed.item_registry)
+fn build_emit_rust_context(typed: ResolvedGraph, declarations: EmitDeclarations?) -> EmitRustContext {
+  let base_info = match declarations {
+    Present { value: built } => emit_graph_info_from_declarations(modules: typed.modules, built: built)
+    Absent => build_emit_graph_info(modules: typed.modules, registry: typed.item_registry)
+  }
   let ownership = build_ownership_results(modules: typed.modules)
-  let shared = build_shared_types(type_summaries: base_info.type_summaries, recursive_type_set: base_info.recursive_type_set, target: Rust, type_decl_items: base_info.type_decl_items)
+  let shared = build_shared_types(type_summaries: base_info.value_refs.type_summaries, recursive_type_set: base_info.recursive_type_set, target: Rust, type_decl_items: base_info.type_decl_items)
   let closure_source_indices = merged_module_source_indices(modules: typed.modules)
   let clone_bounded = v1_clone_bounded_type_params(
     type_decl_items: base_info.type_decl_items,
@@ -3218,30 +3223,31 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
     source_indices: closure_source_indices
   )
   let data_items = build_data_item_index(modules: typed.modules)
-  let module_index = build_module_index(modules: typed.modules, leaf_owner_modules: base_info.item_leaf_owner_modules)
+  let module_index = build_module_index(modules: typed.modules, leaf_owner_modules: base_info.value_refs.item_leaf_owner_modules)
   let ctor_tag_bounds = v1_fn_constructor_tag_bound_table(fn_decl_identity_items: base_info.fn_decl_identity_items, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
   let ctor_tag_operands = v1_fn_ctor_tag_operand_type_table(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
   let call_forwarding = v1_fn_call_forwarding_relation(fn_decl_identity_items: base_info.fn_decl_identity_items, fn_decl_items: base_info.fn_decl_items, source_indices: closure_source_indices)
   let ctor_tag_impl_all = v1_constructor_tag_impl_type_names(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
   let ctor_tag_impl_types = ctor_tag_impl_all
   let ctor_tag_impl_refusals = ctor_tag_impl_all |> filter(x => starts_with(s: x, prefix: "refuse:"))
+  let map_key_bound_build = v1_fn_map_key_bound_table(fn_decl_items: base_info.fn_decl_items, fn_leaf_identity: base_info.fn_decl_leaf_identity, forwarding: call_forwarding, type_decl_items: base_info.type_decl_items, type_bounds: map_key_bounded, source_indices: closure_source_indices)
+  let equality_bound_build = v1_fn_equality_bound_table(fn_decl_items: base_info.fn_decl_items, fn_leaf_identity: base_info.fn_decl_leaf_identity, forwarding: call_forwarding, source_indices: closure_source_indices)
+  let bound_fixpoint_refusals = concat(map_key_bound_build.refusals, equality_bound_build.refusals)
   let emit_info = EmitGraphInfo {
-    item_leaf_owner_modules: base_info.item_leaf_owner_modules,
-    bare_import_owner_index: base_info.bare_import_owner_index,
-    type_summaries: base_info.type_summaries,
+    value_refs: base_info.value_refs,
     type_decl_items: base_info.type_decl_items,
     data_variant_wire_spellings: build_data_variant_wire_spellings(modules: typed.modules, data_items: data_items, module_index: module_index),
     fn_decl_items: base_info.fn_decl_items,
     fn_decl_identity_items: base_info.fn_decl_identity_items,
     fn_decl_leaf_identity: base_info.fn_decl_leaf_identity,
-    fn_map_key_bounds: v1_fn_map_key_bound_table(fn_decl_items: base_info.fn_decl_items, fn_leaf_identity: base_info.fn_decl_leaf_identity, forwarding: call_forwarding, type_decl_items: base_info.type_decl_items, type_bounds: map_key_bounded, source_indices: closure_source_indices),
-    fn_equality_bounds: v1_fn_equality_bound_table(fn_decl_items: base_info.fn_decl_items, fn_leaf_identity: base_info.fn_decl_leaf_identity, forwarding: call_forwarding, source_indices: closure_source_indices),
+    fn_map_key_bounds: map_key_bound_build.table,
+    fn_equality_bounds: equality_bound_build.table,
     fn_call_forwarding: call_forwarding,
     fn_call_forwarding_sites: [],
     fn_constructor_tag_bounds: ctor_tag_bounds,
     fn_ctor_tag_operand_table: ctor_tag_operands,
     constructor_tag_impl_types: ctor_tag_impl_types,
-    constructor_tag_impl_refusals: ctor_tag_impl_refusals,
+    constructor_tag_impl_refusals: concat(ctor_tag_impl_refusals, bound_fixpoint_refusals),
     fn_constructor_tag_params: [],
     fn_ctor_tag_operand_types: [],
     recursive_type_set: base_info.recursive_type_set,
@@ -3252,7 +3258,6 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
     moved_argument_index: ownership.moved_argument_index,
     movable: empty_set(),
     moved_argument_occurrences: empty_set(),
-    variant_to_enum: base_info.variant_to_enum,
     owned_bindings: empty_set(),
     read_only_params_index: ownership.read_only_params_index,
     read_only_params: empty_set(),
@@ -3270,7 +3275,7 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
     dying_base_sites: empty_map()
   }
   let registry = typed.item_registry
-  let anonymous_record_diags = typed.modules |> flat_map(tm => tm.items |> flat_map(item => ambiguous_anonymous_record_literal_diagnostics(n: item, type_summaries: emit_info.type_summaries, source_indices: tm.type_env.source_indices, module_name: authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module))))
+  let anonymous_record_diags = typed.modules |> flat_map(tm => tm.items |> flat_map(item => ambiguous_anonymous_record_literal_diagnostics(n: item, type_summaries: emit_info.value_refs.type_summaries, source_indices: tm.type_env.source_indices, module_name: authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module))))
   let effectful_recursion_diags = typed.modules |> flat_map(tm => effectful_self_recursion_diagnostics(tm: tm, registry: registry))
   let svc_module_map = typed.modules |> fold(init: empty_map(), f: (acc, tm) =>
     let svc_items = tm.items |> filter(item => item.module_item_kind == ModuleItemService)
@@ -3298,7 +3303,7 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
 }
 
 fn emit_rust_reference_derived_rows(typed: ResolvedGraph) -> List<ReferenceDerivedCandidateRow> {
-  let ctx = build_emit_rust_context(typed: typed)
+  let ctx = build_emit_rust_context(typed: typed, declarations: none)
   typed.modules |> flat_map(tm => emit_module_full_with_dispositions(typed_module: tm, ctx: ctx, typed_modules: typed.modules).reference_rows)
 }
 
@@ -3307,11 +3312,11 @@ fn emit_rust_reference_derived_census(typed: ResolvedGraph) -> ReferenceDerivedC
 }
 
 fn emit_rust(typed: ResolvedGraph) -> EmitResult {
-  emit_rust_selected(typed: typed, selection: RenderEveryModule, partition_rows: generated_partition_crate_rows(), output_form: StandaloneAssembly)
+  emit_rust_selected(typed: typed, declarations: none, selection: RenderEveryModule, partition_rows: generated_partition_crate_rows(), output_form: StandaloneAssembly)
 }
 
-fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection, partition_rows: List<GeneratedPartitionCrateRow>, output_form: RustEmitOutputForm) -> EmitResult {
-  let ctx = build_emit_rust_context(typed: typed)
+fn emit_rust_selected(typed: ResolvedGraph, declarations: EmitDeclarations?, selection: RustModuleRenderSelection, partition_rows: List<GeneratedPartitionCrateRow>, output_form: RustEmitOutputForm) -> EmitResult {
+  let ctx = build_emit_rust_context(typed: typed, declarations: declarations)
   let emit_info = ctx.emit_info
   let registry = ctx.registry
   let data_items = ctx.data_items
@@ -3336,7 +3341,7 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
   if symbol_collisions |> count > 0 {
     return EmitResult { files: [], diagnostics: symbol_collisions, emitted_edges: [], rust_crates: [] }
   }
-  let shared_consistency_diags = shared_type_consistency_diagnostics(typed: typed, shared_types: shared_types, type_summaries: emit_info.type_summaries, source_indices: ctx.closure_source_indices)
+  let shared_consistency_diags = shared_type_consistency_diagnostics(typed: typed, shared_types: shared_types, type_summaries: emit_info.value_refs.type_summaries, source_indices: ctx.closure_source_indices)
   if shared_consistency_diags |> count > 0 {
     return EmitResult { files: [], diagnostics: shared_consistency_diags, emitted_edges: [], rust_crates: [] }
   }
@@ -3390,6 +3395,7 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
   }
   let main_file = emit_main_rs(modules: typed.modules, has_services: has_services, crate_name: crate_name, effects: native_effects, ingress: native_ingress)
   let cli_dispatch_file = if has_pipeline { [emit_gunbc_cli_dispatch_generated(crate_name: crate_name)] } else { [] }
+  let cli_host_boundary_file = if has_pipeline { [emit_gunbc_cli_dispatch_host_generated()] } else { [] }
   let rt_file = emit_v2_rt_module()
   let compiler_tests_file = if has_pipeline { [emit_compiler_tests_module()] } else { [] }
   let shared_codec_impls_file = [emit_shared_codec_impls_module(
@@ -3427,6 +3433,7 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
     all_mod_paths,
     shared_codec_impls_file |> map(f => f.path),
     compiler_tests_file |> map(f => f.path),
+    cli_host_boundary_file |> map(f => f.path),
     test_file_paths
   )
   let head_files = match output_form {
@@ -3444,11 +3451,12 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
     StandaloneAssembly => [emit_emitted_population_manifest(paths: emitted_paths)]
     WorkspaceFinalFiles => []
   }
-  let emitted_files = concat(head_files, all_mod_files, shared_codec_impls_file, compiler_tests_file, test_files)
+  let emitted_files = concat(head_files, all_mod_files, shared_codec_impls_file, compiler_tests_file, cli_host_boundary_file, test_files)
   let files = concat(emitted_files, manifest_files)
   let module_files_with_tests = concat(all_mod_files, compiler_tests_file)
   let module_basenames = module_files_with_tests |> fold(init: empty_map(), f: (acc, f) => map_insert(acc, rust_emitted_module_basename(path: f.path), true))
-  let inline_edges = module_files_with_tests |> flat_map(f => emitted_inline_path_edges(file: f, module_basenames: module_basenames))
+  let generated_fragment_files = concat(concat(concat(v2_std_text_stub, v2_std_integer_stub), [rt_file]), concat(concat(dry_run_file, cli_dispatch_file), compiler_tests_file))
+  let inline_edges = emitted_fragment_edges(emissions: published_module_emissions, generated_files: generated_fragment_files, module_basenames: module_basenames)
   EmitResult {
     files: files,
     diagnostics: module_refusals,
@@ -3465,22 +3473,40 @@ fn rust_line_is_use_declaration(line: String) -> Bool {
   starts_with(s: line, prefix: "use ") || starts_with(s: line, prefix: "pub use ") || starts_with(s: line, prefix: "pub(crate) use ")
 }
 
-fn emitted_inline_path_edges(file: TextFile, module_basenames: Map<String, Bool>) -> List<EmittedEdge> {
-  let from = rust_emitted_module_basename(path: file.path)
-  let code = rust_code_outside_string_literals(s: file.content
+fn emitted_fragment_crate_targets(content: String) -> List<String> {
+  let code = rust_code_outside_string_literals(s: content
     |> split(delimiter: "\n")
     |> filter(line => {
       let t = trim(line)
       !starts_with(s: t, prefix: "//") && !rust_line_is_use_declaration(line: t)
     })
     |> join(separator: "\n"))
-  let targets = rust_identifier_tokens(s: replace(code, "crate::", " @crate@"))
+  let spellings = rust_identifier_tokens(s: replace(code, "crate::", " @crate@"))
     |> filter(t => starts_with(s: t, prefix: "@crate@"))
     |> map(t => replace(t, "@crate@", ""))
-  unique_strings(items: targets)
-    |> filter(t => t != from && emit_map_has(m: module_basenames, key: t))
+  unique_strings(items: spellings)
+}
+
+fn fragment_crate_targets_for(fragments: List<String>) -> List<String> {
+  unique_strings(items: fragments |> flat_map(f => emitted_fragment_crate_targets(content: f)))
+}
+
+fn inline_path_edges_from_targets(from: String, targets: List<String>, module_basenames: Map<String, Bool>) -> List<EmittedEdge> {
+  targets |> filter(t => t != from && emit_map_has(m: module_basenames, key: t))
     |> map(t => inline_path_reference_edge(from: from, to_module: t))
 }
+
+fn emitted_inline_path_edges(file: TextFile, module_basenames: Map<String, Bool>) -> List<EmittedEdge> {
+  let from = rust_emitted_module_basename(path: file.path)
+  inline_path_edges_from_targets(targets: emitted_fragment_crate_targets(content: file.content), from: from, module_basenames: module_basenames)
+}
+
+fn emitted_fragment_edges(emissions: List<ModuleEmission>, generated_files: List<TextFile>, module_basenames: Map<String, Bool>) -> List<EmittedEdge> {
+  let from_published = emissions |> flat_map(e => inline_path_edges_from_targets(targets: e.fragment_crate_targets, from: rust_emitted_module_basename(path: e.file.path), module_basenames: module_basenames))
+  let from_generated = generated_files |> flat_map(f => emitted_inline_path_edges(file: f, module_basenames: module_basenames))
+  concat(from_published, from_generated)
+}
+
 
 fn rust_module_emit_path(module_name: String) -> String {
   concat(rust_source_root(), rust_module_emit_filename(module_name: module_name), rust_source_ext())
@@ -3529,11 +3555,11 @@ fn module_reference_candidate_names(typed_module: TypedModule, ctx: EmitRustCont
   let emit_info = ctx.emit_info
   let this_module_name = authored_name_at(source_indices: source_indices, node: typed_module.module)
   let items = typed_module.items
-  let value_names = unique_strings(items: items |> flat_map(item => collect_value_ref_names(n: item, source_indices: source_indices, type_summaries: emit_info.type_summaries, variant_to_enum: emit_info.variant_to_enum)))
+  let value_names = unique_strings(items: items |> flat_map(item => collect_value_ref_names(n: item, source_indices: source_indices, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum)))
   let item_emit_surface_names = items |> flat_map(item => collect_item_emit_surface_names(item: item, source_indices: source_indices, signature_names: collect_item_type_surface_names(item: item, source_indices: source_indices), emit_info: emit_info))
   let type_surface_names = unique_strings(items: item_emit_surface_names)
   let field_surface_names = collect_items_field_import_surface_names(surface_names: item_emit_surface_names, emit_info: emit_info)
-  let variant_payload_structs = expand_variant_payload_struct_imports(names: type_surface_names, type_summaries: emit_info.type_summaries, variant_to_enum: emit_info.variant_to_enum)
+  let variant_payload_structs = expand_variant_payload_struct_imports(names: type_surface_names, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum)
   let realized_surface_names = unique_strings(items: items |> flat_map(item => collect_item_realized_surface_names(item: item, shared_types: emit_info.shared_types, source_indices: source_indices, emit_info: emit_info)))
   let unlisted_type_names = match map_get(ctx.unlisted_type_names_by_module, this_module_name) {
     Present { value: v } => v
@@ -3721,81 +3747,6 @@ fn emit_lib_rs_from_paths(all_module_paths: List<String>, has_compiler_tests: Bo
   TextFile { path: concat(rust_source_root(), "lib", rust_source_ext()), content: concat(content, "\n") }
 }
 
-fn emit_module(typed_module: TypedModule, registry: Map<String, ItemInfo>) -> TextFile {
-  let base_info = build_emit_graph_info(modules: [typed_module], registry: registry)
-  let shared = build_shared_types(type_summaries: base_info.type_summaries, recursive_type_set: base_info.recursive_type_set, target: Rust, type_decl_items: base_info.type_decl_items)
-  let clone_bounded = v1_clone_bounded_type_params(
-    type_decl_items: base_info.type_decl_items,
-    source_indices: merged_module_source_indices(modules: [typed_module])
-  )
-  let map_key_required = v1_map_key_required_type_names(
-    seed_type_exprs: v1_map_key_seed_type_exprs(modules: [typed_module], type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module])),
-    extra_seed_names: hand_maintained_map_key_required_type_names,
-    type_decl_items: base_info.type_decl_items,
-    source_indices: merged_module_source_indices(modules: [typed_module])
-  )
-  let map_key_bounded = v1_map_key_bounded_type_params(type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
-  let clone_impl_required = v1_clone_impl_required_type_params(
-    type_decl_items: base_info.type_decl_items,
-    source_indices: merged_module_source_indices(modules: [typed_module])
-  )
-  let data_items = build_data_item_index(modules: [typed_module])
-  let module_index = build_module_index(modules: [typed_module], leaf_owner_modules: base_info.item_leaf_owner_modules)
-  let ctor_tag_bounds = v1_fn_constructor_tag_bound_table(fn_decl_identity_items: base_info.fn_decl_identity_items, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
-  let ctor_tag_operands = v1_fn_ctor_tag_operand_type_table(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
-  let call_forwarding = v1_fn_call_forwarding_relation(fn_decl_identity_items: base_info.fn_decl_identity_items, fn_decl_items: base_info.fn_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
-  let ctor_tag_impl_all = v1_constructor_tag_impl_type_names(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
-  let ctor_tag_impl_types = ctor_tag_impl_all
-  let ctor_tag_impl_refusals = ctor_tag_impl_all |> filter(x => starts_with(s: x, prefix: "refuse:"))
-  let emit_info = EmitGraphInfo {
-    item_leaf_owner_modules: base_info.item_leaf_owner_modules,
-    bare_import_owner_index: base_info.bare_import_owner_index,
-    type_summaries: base_info.type_summaries,
-    type_decl_items: base_info.type_decl_items,
-    data_variant_wire_spellings: build_data_variant_wire_spellings(modules: [typed_module], data_items: data_items, module_index: module_index),
-    fn_decl_items: base_info.fn_decl_items,
-    fn_decl_identity_items: base_info.fn_decl_identity_items,
-    fn_decl_leaf_identity: base_info.fn_decl_leaf_identity,
-    fn_map_key_bounds: v1_fn_map_key_bound_table(fn_decl_items: base_info.fn_decl_items, fn_leaf_identity: base_info.fn_decl_leaf_identity, forwarding: call_forwarding, type_decl_items: base_info.type_decl_items, type_bounds: map_key_bounded, source_indices: merged_module_source_indices(modules: [typed_module])),
-    fn_equality_bounds: v1_fn_equality_bound_table(fn_decl_items: base_info.fn_decl_items, fn_leaf_identity: base_info.fn_decl_leaf_identity, forwarding: call_forwarding, source_indices: merged_module_source_indices(modules: [typed_module])),
-    fn_call_forwarding: call_forwarding,
-    fn_call_forwarding_sites: [],
-    fn_constructor_tag_bounds: ctor_tag_bounds,
-    fn_ctor_tag_operand_table: ctor_tag_operands,
-    constructor_tag_impl_types: ctor_tag_impl_types,
-    constructor_tag_impl_refusals: ctor_tag_impl_refusals,
-    fn_constructor_tag_params: [],
-    fn_ctor_tag_operand_types: [],
-    recursive_type_set: base_info.recursive_type_set,
-    fielded_variants: base_info.fielded_variants,
-    positional_payload_variants: base_info.positional_payload_variants,
-    shared_types: shared,
-    ownership_index: base_info.ownership_index,
-    moved_argument_index: base_info.moved_argument_index,
-    movable: base_info.movable,
-    moved_argument_occurrences: base_info.moved_argument_occurrences,
-    variant_to_enum: base_info.variant_to_enum,
-    owned_bindings: empty_set(),
-    read_only_params_index: base_info.read_only_params_index,
-    read_only_params: empty_set(),
-    clone_bounded_type_params: clone_bounded,
-    map_key_required_type_names: map_key_required,
-    clone_impl_required_type_params: clone_impl_required,
-    map_key_bounded_type_params: map_key_bounded,
-        fn_generic_param_names: base_info.fn_generic_param_names,
-    fn_type_env: base_info.fn_type_env,
-    fn_return_type: none,
-    expected_type: none,
-    tco_cursor_params: [],
-    tco_cursor_tails: empty_map(),
-    trmc_out: false,
-    dying_base_sites: empty_map()
-  }
-  let shared_types = emit_info.shared_types
-  let export_sets = build_module_export_sets(modules: [typed_module])
-  emit_module_full(typed_module: typed_module, registry: registry, emit_info: emit_info, shared_types: shared_types, svc_module_map: empty_map(), data_items: data_items, export_sets: export_sets, typed_modules: [typed_module], module_index: module_index, unlisted_type_names: []).file
-}
-
 fn build_module_export_sets(modules: List<TypedModule>) -> Map<String, Map<String, Bool>> {
   modules |> fold(init: empty_map(), f: (acc, tm) =>
     let m_name = authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module)
@@ -3917,8 +3868,8 @@ fn record_lit_ref_names(n: Node, source_indices: Map<String, NewlineIndex>, type
 }
 
 fn collect_items_field_import_surface_names(surface_names: List<String>, emit_info: EmitGraphInfo) -> List<String> {
-  let type_summaries = emit_info.type_summaries
-  let variant_to_enum = emit_info.variant_to_enum
+  let type_summaries = emit_info.value_refs.type_summaries
+  let variant_to_enum = emit_info.value_refs.variant_to_enum
   unique_strings(items: surface_names
       |> flat_map(type_name =>
         let summary_lookup = match type_summary_decided(index: type_summaries, key: type_name) {
@@ -4086,11 +4037,11 @@ fn collect_rc_pattern_prelude_parent_enums(pattern: MatchPattern, rc_analysis: R
         fbs |> flat_map(fb =>
           let fb_name = field_binding_name_at(n: fb, source_indices: source_indices)
           if fb_name == "0" {
-            let payload_scrut = positional_payload_scrut_type(parent_enum: pattern_parent_enum(name: bare_n, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries), variant_name: bare_n, field_binding: fb, emit_info: emit_info, source_indices: source_indices)
+            let payload_scrut = positional_payload_scrut_type(parent_enum: pattern_parent_enum(name: bare_n, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.value_refs.type_summaries), variant_name: bare_n, field_binding: fb, emit_info: emit_info, source_indices: source_indices)
             let inner_analysis = analyze_rc_pattern(pattern: field_binding_pattern(n: fb), scrut_type: payload_scrut, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
             collect_rc_pattern_prelude_parent_enums(pattern: field_binding_pattern(n: fb), rc_analysis: inner_analysis, scrut_type: payload_scrut, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info)
           } else if field_needs_rc_ref(field_name: fb_name, rc_analysis: rc_analysis) {
-            collect_pattern_rc_prelude_parent_enums(pattern: field_binding_pattern(n: fb), scrut_type: "", type_summaries: emit_info.type_summaries)
+            collect_pattern_rc_prelude_parent_enums(pattern: field_binding_pattern(n: fb), scrut_type: "", type_summaries: emit_info.value_refs.type_summaries)
           } else { [] }
         )
       }
@@ -4108,7 +4059,7 @@ fn collect_match_pattern_parent_enums(expr: Node, source_indices: Map<String, Ne
         let arm_pat = arm_pattern(n: arm)
         let rc_analysis = analyze_rc_pattern(pattern: arm_pat, scrut_type: scrut_type, shared_types: emit_info.shared_types, emit_info: emit_info, source_indices: source_indices)
         concat(
-          match arm_resolved_parent_enum(arm: arm, scrut_type: scrut_type, type_summaries: emit_info.type_summaries) {
+          match arm_resolved_parent_enum(arm: arm, scrut_type: scrut_type, type_summaries: emit_info.value_refs.type_summaries) {
             Present { value: parent } => if parent != "" { [parent] } else { [] }
             Absent => []
           },
@@ -4173,8 +4124,8 @@ fn collect_record_lit_field_struct_surfaces(parent: Node, field_init: Node, sour
 }
 
 fn collect_value_emit_type_surface_names(n: Node, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> List<String> {
-  let variant_to_enum = emit_info.variant_to_enum
-  let type_summaries = emit_info.type_summaries
+  let variant_to_enum = emit_info.value_refs.variant_to_enum
+  let type_summaries = emit_info.value_refs.type_summaries
   let self_names = match n.expr_data {
     ExprRecordLit { parent_enum: _ } =>
       record_lit_ref_names(n: n, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)
@@ -4340,7 +4291,7 @@ fn reference_derived_candidate_disposition(name: String, this_module_name: Strin
       Absent => CandidateVariantParentUnresolved
     }
   } else {
-  match lookup_item_by_leaf(leaf: name, registry: registry, emit_info: emit_info) {
+  match lookup_item_by_leaf(leaf: name, registry: registry, refs: emit_info.value_refs) {
     ItemLeafAmbiguous { leaf: _ } => CandidateLeafAmbiguous
     ItemFound { info: info } =>
       if info.module_name == this_module_name {
@@ -4513,12 +4464,12 @@ fn canonical_string_set(items: List<String>) -> List<String> {
 
 fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: List<ItemTypeSurfaceRow>, unlisted_type_names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, local_type_names: List<String>, already_imported_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, shared_types: v1.compiler.infer_emit_info.SharedTypes, emitted_source: String, applied_type_argument_names: List<String>) -> ReferenceDerivedUseLinePlan {
   {
-    let value_names = unique_strings(items: items |> flat_map(item => collect_value_ref_names(n: item, source_indices: source_indices, type_summaries: emit_info.type_summaries, variant_to_enum: emit_info.variant_to_enum)))
+    let value_names = unique_strings(items: items |> flat_map(item => collect_value_ref_names(n: item, source_indices: source_indices, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum)))
     let item_emit_surface_names = item_type_surface_rows |> flat_map(row => collect_item_emit_surface_names(item: row.item, source_indices: source_indices, signature_names: row.names, emit_info: emit_info))
     let type_surface_names = unique_strings(items: item_emit_surface_names)
     let type_position_set = type_surface_names |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
     let field_surface_names = collect_items_field_import_surface_names(surface_names: item_emit_surface_names, emit_info: emit_info)
-    let variant_payload_structs = expand_variant_payload_struct_imports(names: type_surface_names, type_summaries: emit_info.type_summaries, variant_to_enum: emit_info.variant_to_enum)
+    let variant_payload_structs = expand_variant_payload_struct_imports(names: type_surface_names, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum)
     let realized_surface_names = unique_strings(items: items |> flat_map(item => collect_item_realized_surface_names(item: item, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info)))
     let emitted_source_tokens = rust_identifier_tokens(s: rust_qualified_segments_marked(s: rust_code_outside_string_literals(s: emitted_source)))
     let emitted_source_token_set = emitted_source_tokens
@@ -4549,7 +4500,7 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
         [ReferenceDerivedCandidateRow {
           module_name: this_module_name,
           name: name,
-          disposition: reference_derived_candidate_disposition(emit_info: emit_info, name: name, this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, type_summaries: emit_info.type_summaries, variant_to_enum: emit_info.variant_to_enum, in_type_position: emit_map_has(m: type_position_set, key: name))
+          disposition: reference_derived_candidate_disposition(emit_info: emit_info, name: name, this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum, in_type_position: emit_map_has(m: type_position_set, key: name))
         }]
       }
     )
@@ -4576,7 +4527,7 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
       let block_lines = emit_specific_import_use_lines(import_module: provider, mod_name: module_to_filename(name: provider), filtered_names: names, type_position_names: applied_type_argument_names, emit_info: emit_info, registry: registry, local_names: local_type_names, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, module_env: plan_module_env)
       let emitted_here = block_lines |> flat_map(l => imported_names_in_use_line(line: l.text))
       let fallback = names |> flat_map(nm =>
-        if (emitted_here |> any(e => e == nm)) || (is_known_variant(variant_to_enum: emit_info.variant_to_enum, name: nm) && !emit_map_has(m: type_position_set, key: nm)) {
+        if (emitted_here |> any(e => e == nm)) || (is_known_variant(variant_to_enum: emit_info.value_refs.variant_to_enum, name: nm) && !emit_map_has(m: type_position_set, key: nm)) {
           []
         } else if provider_proven_exports_symbol(name: nm, provider_module: provider, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
           [RustUseLine { target_module: module_to_filename(name: provider), text: concat(rust_visibility_prefix(), concat("use crate::", concat(module_to_filename(name: provider), concat("::", concat(emit_import_name(owner_module: provider, n: nm, registry: registry), ";"))))) }]
@@ -4697,7 +4648,7 @@ fn qualified_type_reference_rows(names: List<String>, this_module_name: String, 
       if qualifier == this_module_name || candidate_path_is_kernel_home(name: name, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
         []
       } else {
-        match lookup_item_by_leaf(leaf: leaf, registry: registry, emit_info: emit_info) {
+        match lookup_item_by_leaf(leaf: leaf, registry: registry, refs: emit_info.value_refs) {
           ItemNotFound => [ReferenceDerivedCandidateRow { module_name: this_module_name, name: name, disposition: CandidateRegistryAbsent }]
           ItemLeafAmbiguous { leaf: _ } =>
             match lookup_item_by_identity(registry: registry, id: DeclaredCallableIdentity { owner_module_path: qualifier, decl_name: leaf }) {
@@ -4729,6 +4680,7 @@ fn registry_row_is_type_declared_in(info: ItemInfo, module_name: String) -> Bool
 
 type ModuleEmission {
   file: TextFile
+  fragment_crate_targets: List<String>,
   reference_rows: List<ReferenceDerivedCandidateRow>
   emitted_edges: List<EmittedEdge>
   module_refusals: List<ErrorNode>
@@ -4752,50 +4704,7 @@ fn emit_module_full_with_dispositions(typed_module: TypedModule, ctx: EmitRustCo
 fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, shared_types: v1.compiler.infer_emit_info.SharedTypes, svc_module_map: Map<String, String>, data_items: Map<String, Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, unlisted_type_names: List<String>) -> ModuleEmission {
   let m = typed_module.module
   let scope = module_emit_scope(typed_module: typed_module)
-  let emit_info = EmitGraphInfo {
-    item_leaf_owner_modules: emit_info.item_leaf_owner_modules,
-    bare_import_owner_index: emit_info.bare_import_owner_index,
-    type_summaries: emit_info.type_summaries,
-    type_decl_items: emit_info.type_decl_items,
-    data_variant_wire_spellings: emit_info.data_variant_wire_spellings,
-    fn_decl_items: emit_info.fn_decl_items,
-    fn_decl_identity_items: emit_info.fn_decl_identity_items,
-    fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity,
-    fn_map_key_bounds: emit_info.fn_map_key_bounds,
-    fn_equality_bounds: emit_info.fn_equality_bounds,
-    fn_call_forwarding: emit_info.fn_call_forwarding,
-    fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites,
-    recursive_type_set: emit_info.recursive_type_set,
-    fielded_variants: emit_info.fielded_variants,
-    positional_payload_variants: emit_info.positional_payload_variants,
-    shared_types: emit_info.shared_types,
-    ownership_index: emit_info.ownership_index,
-    moved_argument_index: emit_info.moved_argument_index,
-    movable: emit_info.movable,
-    moved_argument_occurrences: emit_info.moved_argument_occurrences,
-    variant_to_enum: emit_info.variant_to_enum,
-    owned_bindings: emit_info.owned_bindings,
-    read_only_params_index: emit_info.read_only_params_index,
-    read_only_params: emit_info.read_only_params,
-    clone_bounded_type_params: emit_info.clone_bounded_type_params,
-    map_key_required_type_names: emit_info.map_key_required_type_names,
-    clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
-    map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
-    fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
-    constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
-              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
-    fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
-    fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
-    fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
-        fn_generic_param_names: emit_info.fn_generic_param_names,
-    fn_type_env: scope.type_env,
-    fn_return_type: emit_info.fn_return_type,
-    expected_type: emit_info.expected_type,
-    tco_cursor_params: emit_info.tco_cursor_params,
-    tco_cursor_tails: emit_info.tco_cursor_tails,
-    trmc_out: emit_info.trmc_out,
-    dying_base_sites: emit_info.dying_base_sites
-  }
+  let emit_info = emit_info_with_fn_type_context(emit_info: emit_info, generic_param_names: emit_info.fn_generic_param_names, env: scope.type_env)
   let module_contract_imports = contracts_imports_for_module(module_name: authored_name(env: scope.type_env, node: m), typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index)
   let phantom_zst_marker_list = collect_phantom_zst_markers(items: typed_module.items, env: scope.type_env, emit_info: emit_info)
   let scoped_data_items = augment_scoped_data_item_index_with_imports(
@@ -4836,9 +4745,9 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
       i.module_item_kind == ModuleItemDataValue
       && authored_name_at(source_indices: scope.type_env.source_indices, node: i) == "wire_contract")
     |> first
-  let items_str = typed_module.items
+  let item_fragments = typed_module.items
     |> map(item => emit_typed_item(item: item, module_name: authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire_contract_item: wire_contract_item, data_items: scoped_data_items, module_items: wire_context_items, imports: wire_context_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, svc_module_map: svc_module_map))
-    |> join(separator: "\n\n")
+  let items_str = item_fragments |> join(separator: "\n\n")
   let prelude = emit_prelude(module_name: this_module_name)
   let rendered_imports = emit_imports(imports: module_imports(n: m), emit_info: emit_info, registry: registry, local_names: local_type_names, export_sets: export_sets, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index, supplement_items: typed_module.items, module_env: Present { value: scope.type_env }, from_module: rust_module_emit_filename(module_name: this_module_name), applied_type_argument_names: applied_type_argument_names)
   let imports_str = rendered_imports.text
@@ -4905,6 +4814,8 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
   let ctor_tag_refusal_owner = concat(" instantiated at ", authored_name(env: scope.type_env, node: m), ".")
   let ctor_tag_refusal_lines = emit_info.constructor_tag_impl_refusals |> filter(r => string_contains(s: r, pattern: ctor_tag_refusal_owner)) |> map(r => concat("compile_error!(\"", r, "\");"))
   let ctor_tag_refusal_section = if ctor_tag_refusal_lines |> count == 0 { "" } else { concat("\n\n", ctor_tag_refusal_lines |> join(separator: "\n")) }
+  let bound_fixpoint_refusal_lines = v1_emit_bound_fixpoint_refusal_lines(module_authored_name: authored_name(env: scope.type_env, node: m), refusals: emit_info.constructor_tag_impl_refusals)
+  let bound_fixpoint_refusal_section = if bound_fixpoint_refusal_lines |> count == 0 { "" } else { concat("\n\n", bound_fixpoint_refusal_lines |> join(separator: "\n")) }
   let phantom_zst_markers = emit_module_phantom_zst_markers(markers: phantom_zst_marker_list)
   let phantom_section = if phantom_zst_markers == "" { "" } else { concat("\n\n", phantom_zst_markers) }
   let module_emit_path = rust_module_emit_path(module_name: authored_name(env: scope.type_env, node: m))
@@ -4914,10 +4825,13 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
   let content = concat("// Generated by v1 compiler -- do not edit.\n",
     "// Source module: ", authored_name(env: scope.type_env, node: m), "\n\n",
     module_attrs, prelude, imports_section, svc_imports_str, local_uses_str, "\n\n",
-    coproduct_wire_contract_validation_section, items_str, phantom_section, ctor_tag_refusal_section, "\n")
+    coproduct_wire_contract_validation_section, items_str, phantom_section, ctor_tag_refusal_section, bound_fixpoint_refusal_section, "\n")
   ModuleEmission {
     file: TextFile { path: module_emit_path, content: content },
     reference_rows: reference_plan.rows,
+    fragment_crate_targets: fragment_crate_targets_for(fragments: concat(
+      concat(concat([module_attrs, prelude, imports_section, svc_imports_str], [local_uses_str, coproduct_wire_contract_validation_section]),
+      concat(item_fragments, [phantom_section, ctor_tag_refusal_section])))),
     emitted_edges: concat(
       rust_prelude_emitted_edges(module: this_mod_endpoint),
       declared_import_edges(from: this_mod_endpoint, imports: module_imports(n: m), source_indices: scope.type_env.source_indices, module_index: module_index),
@@ -5978,14 +5892,14 @@ fn import_name_is_kernel_grounded_constructor(name: String, import_module: Strin
 }
 
 fn emit_specific_import_use_lines(import_module: String, mod_name: String, filtered_names: List<String>, type_position_names: List<String>, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, local_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, module_env: TypeEnv?) -> List<RustUseLine> {
-  let type_summaries = emit_info.type_summaries
+  let type_summaries = emit_info.value_refs.type_summaries
   let deduped_names = unique_strings(items: filtered_names
     |> filter(n => local_names |> all(ln => ln != n))
     |> filter(n => !import_name_resolves_to_host_realized_kernel_scalar(name: n, module_env: module_env)
       || imported_name_is_resource_declaration(name: n, import_module: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index))
     |> filter(n => !import_name_is_kernel_grounded_constructor(name: n, import_module: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)))
   let direct_type_names = unique_strings(items: deduped_names |> filter(n =>
-    (is_known_variant(variant_to_enum: emit_info.variant_to_enum, name: n) &&
+    (is_known_variant(variant_to_enum: emit_info.value_refs.variant_to_enum, name: n) &&
       imported_name_is_resource_declaration(name: n, import_module: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)) ||
     ((type_position_names |> any(name => name == n)) &&
       match module_env {
@@ -5997,15 +5911,15 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
   if deduped_names |> count == 0 {
     []
   } else {
-    let import_module_enums = import_module_enum_scope(import_module: import_module, registry: registry, type_summaries: type_summaries, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum)
+    let import_module_enums = import_module_enum_scope(import_module: import_module, registry: registry, type_summaries: type_summaries, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum)
     let imported_enums = remaining_names |> filter(n => import_module_enums |> any(e => e == n))
     let classifications = deduped_names |> fold(init: empty_map(), f: (acc, n) =>
-      map_insert(acc, n, classify_import_name(n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums))
+      map_insert(acc, n, classify_import_name(n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums))
     )
     let top_level = remaining_names |> filter(n =>
-      if import_name_is_graph_type(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+      if import_name_is_graph_type(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
         true
-      } else if is_known_variant(variant_to_enum: emit_info.variant_to_enum, name: n) {
+      } else if is_known_variant(variant_to_enum: emit_info.value_refs.variant_to_enum, name: n) {
         import_module_enums |> any(e => e == n)
       } else if imported_name_is_non_emittable_type(name: n, import_module: import_module, typed_modules: typed_modules, registry: registry, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
         false
@@ -6014,20 +5928,20 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
       } else { true }
     )
     let all_parents = remaining_names |> map(n =>
-      import_name_variant_parent(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums)
+      import_name_variant_parent(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums)
     ) |> filter(p => p != "")
     let parent_list = unique_strings(items: all_parents)
     let parent_walks = if parent_list |> count == 0 {
       empty_map()
     } else {
       deduped_names |> fold(init: empty_map(), f: (acc, n) =>
-        map_insert(acc, n, extend_import_name_walks(row: classify_import_name(n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums), n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index))
+        map_insert(acc, n, extend_import_name_walks(row: classify_import_name(n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums), n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index))
       )
     }
     let non_variant_top = top_level |> filter(n =>
-      if import_name_variant_parent(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) != "" {
+      if import_name_variant_parent(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) != "" {
         false
-      } else if is_known_variant(variant_to_enum: emit_info.variant_to_enum, name: n)
+      } else if is_known_variant(variant_to_enum: emit_info.value_refs.variant_to_enum, name: n)
         && authored_import_binds_provider_declaration(name: n, import_module: import_module, module_env: module_env, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) == false {
         import_module_enums |> any(e => e == n)
       } else { true }
@@ -6037,7 +5951,7 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
 
     let local_parent_names = parent_list |> filter(p =>
       deduped_names |> any(n =>
-        match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+        match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
           Present { value: found } => found == p
           Absent => false
         }
@@ -6047,7 +5961,7 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
       direct_names |> all(n => n != p)
     ) |> filter(p =>
       deduped_names |> any(n =>
-        match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+        match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
           Present { value: found } => found == p
           Absent => false
         }
@@ -6073,10 +5987,10 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
     )
     let parent_defining_mods = unique_strings(items: remote_parent_list |> map(p =>
       let rep_variant = deduped_names |> filter(n =>
-        match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+        match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
           Present { value: found } => found == p
           Absent =>
-            match import_name_reexport_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+            match import_name_reexport_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
               Present { value: found } => found == p
               Absent => false
             }
@@ -6090,10 +6004,10 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
     let parent_main_lines = parent_defining_mods |> flat_map(def_mod =>
       let group = remote_parent_list |> filter(p =>
         let rep_variant = deduped_names |> filter(n =>
-          match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+          match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
             Present { value: found } => found == p
             Absent =>
-              match import_name_reexport_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+              match import_name_reexport_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
                 Present { value: found } => found == p
                 Absent => false
               }
@@ -6115,15 +6029,15 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
       let variants = deduped_names |> filter(n =>
         if n == "None" || n == "Some" {
           false
-        } else if import_name_is_graph_type(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+        } else if import_name_is_graph_type(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
           false
         } else if import_module_enums |> any(e => e == n) {
           false
         } else {
-          match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+          match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
             Present { value: found } => found == parent
             Absent =>
-              match import_name_reexport_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+              match import_name_reexport_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
                 Present { value: found } => found == parent
                 Absent =>
                   match find_variant_parent(type_summaries: type_summaries, variant_name: n, scope_enums: [parent]) {
@@ -6436,7 +6350,7 @@ fn emit_imports(imports: List<Node>, emit_info: EmitGraphInfo, registry: Map<Str
         concat([RustUseLine { target_module: mod_name, text: wildcard_line }], specific_lines)
       } else {
         let specific_names = mod_imports |> flat_map(imp => import_specific_names_at(n: imp, source_indices: source_indices))
-        let synth_for_module = module_data_field_struct_import_names(items: supplement_items, type_summaries: emit_info.type_summaries, import_module: import_module, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
+        let synth_for_module = module_data_field_struct_import_names(items: supplement_items, type_summaries: emit_info.value_refs.type_summaries, import_module: import_module, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
         let merged_specific = unique_strings(items: concat(specific_names, synth_for_module))
         emit_specific_import_use_lines(
           import_module: import_module,
@@ -6594,7 +6508,6 @@ fn rust_kernel_grounded_type_decl(module_name: String, item_text: String) -> Str
 
 fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo, wire_contract_item: Node?, data_items: Map<String, List<Node>>, module_items: List<Node>, imports: List<Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, svc_module_map: Map<String, String>) -> String {
   let env = scope.type_env
-  let qualified_name = concat(module_name, ".", authored_name(env: env, node: item))
   let item_text = authored_name(env: env, node: item)
   match item.module_item_kind {
     ModuleItemTypeDeclaration =>
@@ -6632,7 +6545,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
                 export_sets: export_sets,
                 typed_modules: typed_modules,
                 module_index: module_index,
-                variant_to_enum: emit_info.variant_to_enum), ";")
+                variant_to_enum: emit_info.value_refs.variant_to_enum), ";")
           }
         }
       } else if is_type_decl_item(item: item, source_indices: env.source_indices) {
@@ -6677,7 +6590,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
                     export_sets: export_sets,
                     typed_modules: typed_modules,
                   module_index: module_index,
-                  variant_to_enum: emit_info.variant_to_enum)
+                  variant_to_enum: emit_info.value_refs.variant_to_enum)
                 }
                 concat(
                   rust_visibility_prefix(),
@@ -6702,6 +6615,8 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
     ModuleItemFunction =>
       match item.body {
         Present { value: fn_body } => {
+          let id = DeclaredCallableIdentity { owner_module_path: module_name, decl_name: item_text }
+          let qualified_name = callable_identity(id: id)
           let fn_movable = match map_get(emit_info.ownership_index, qualified_name) {
             Present { value: m } => m
             Absent => empty_set()
@@ -6710,8 +6625,8 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             Present { value: m } => m
             Absent => empty_set()
           }
-          let item_is_tco = is_tco_eligible(id: DeclaredCallableIdentity { owner_module_path: module_name, decl_name: authored_name(env: env, node: item) }, body: fn_body, registry: registry, source_indices: env.source_indices)
-            || is_trmc_eligible(body: fn_body, fn_name: authored_name(env: env, node: item), emit_info: emit_info, si: env.source_indices)
+          let item_is_tco = is_tco_eligible(id: id, body: fn_body, registry: registry, source_indices: env.source_indices)
+            || is_trmc_eligible(body: fn_body, fn_name: item_text, emit_info: emit_info, si: env.source_indices)
           let fn_read_only = if item_is_tco { empty_set() } else {
             match map_get(emit_info.read_only_params_index, qualified_name) {
               Present { value: m } => m
@@ -6722,9 +6637,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             analyze_dying_base_sites(params: item.params, body: fn_body, si: env.source_indices)
           }
           let fn_emit_info = EmitGraphInfo {
-            item_leaf_owner_modules: emit_info.item_leaf_owner_modules,
-            bare_import_owner_index: emit_info.bare_import_owner_index,
-            type_summaries: emit_info.type_summaries,
+            value_refs: emit_info.value_refs,
             type_decl_items: emit_info.type_decl_items,
             data_variant_wire_spellings: emit_info.data_variant_wire_spellings,
             fn_decl_items: emit_info.fn_decl_items,
@@ -6733,7 +6646,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             fn_map_key_bounds: emit_info.fn_map_key_bounds,
             fn_equality_bounds: emit_info.fn_equality_bounds,
             fn_call_forwarding: emit_info.fn_call_forwarding,
-            fn_call_forwarding_sites: match map_get(emit_info.fn_call_forwarding, type_decl_identity(owner_module: module_name, decl_name: item_text)) {
+            fn_call_forwarding_sites: match map_get(emit_info.fn_call_forwarding, qualified_name) {
               Present { value: row_for_this_declaration } => row_for_this_declaration.sites
               Absent => []
             },
@@ -6745,7 +6658,6 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             moved_argument_index: emit_info.moved_argument_index,
             movable: fn_movable,
             moved_argument_occurrences: fn_moved_arguments,
-            variant_to_enum: emit_info.variant_to_enum,
             owned_bindings: empty_set(),
             read_only_params_index: emit_info.read_only_params_index,
             read_only_params: fn_read_only,
@@ -6756,11 +6668,11 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
             constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
               constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
-            fn_constructor_tag_params: match map_get(emit_info.fn_constructor_tag_bounds, type_decl_identity(owner_module: module_name, decl_name: item_text)) {
+            fn_constructor_tag_params: match map_get(emit_info.fn_constructor_tag_bounds, qualified_name) {
               Present { value: ctor_row } => ctor_row
               Absent => []
             },
-            fn_ctor_tag_operand_types: match map_get(emit_info.fn_ctor_tag_operand_table, type_decl_identity(owner_module: module_name, decl_name: item_text)) {
+            fn_ctor_tag_operand_types: match map_get(emit_info.fn_ctor_tag_operand_table, qualified_name) {
               Present { value: op_row } => op_row
               Absent => []
             },
@@ -6775,7 +6687,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             dying_base_sites: fn_dying_base_sites
           }
 
-          let is_effectful = match lookup_item_by_identity(registry: registry, id: DeclaredCallableIdentity { owner_module_path: module_name, decl_name: authored_name(env: env, node: item) }) {
+          let is_effectful = match lookup_item_by_identity(registry: registry, id: id) {
             Present { value: info } => item_is_effectful_callee(info: info)
             Absent => false
           }
@@ -7124,7 +7036,7 @@ fn rust_phantom_marker_inner(unused: List<String>) -> String {
 fn rust_phantom_field_name() -> String { "_phantom" }
 
 fn type_has_fn_fields(name: String, emit_info: EmitGraphInfo) -> Bool {
-  match type_summary_decided(index: emit_info.type_summaries, key: name) {
+  match type_summary_decided(index: emit_info.value_refs.type_summaries, key: name) {
     Present { value: ts } => ts.has_fn_fields
     Absent => false
   }
@@ -7160,7 +7072,7 @@ fn emit_sealed_struct_accessors(name: String, type_params: String, generic_param
   if children |> count == 0 { return "" }
   let accessor_fns = children |> map(child =>
     let fname = authored_name(env: env, node: child)
-    let ty = render_rust_field_type_with_applied_binding(field: child, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.variant_to_enum, env: env)
+    let ty = render_rust_field_type_with_applied_binding(field: child, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: env)
     let sharing = language_spec(target: Rust).sharing
     let body = apply_type_template1(template: sharing.clone_value, arg0: concat("self.", emit_ident(name: fname, target: Rust)))
     concat("    pub fn ", emit_ident(name: fname, target: Rust), "(&self) -> ", ty, " {\n        ", body, "\n    }")
@@ -7231,7 +7143,7 @@ fn rust_field_carrier_final_type(rt_field: Node, ty: String, recursive_types: Se
 fn emit_struct_field_from_child(struct_name: String, child: Node, generic_param_names: List<String>, recursive_types: Set<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, sealed: Bool, env: TypeEnv, emit_info: EmitGraphInfo) -> String {
   let rt_child = resolved_type(n: child)
   let ty = if generic_param_names |> count > 0 {
-    render_rust_decl_type(n: rt_child, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.variant_to_enum, env: env)
+    render_rust_decl_type(n: rt_child, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: env)
   } else if is_product_type(n: rt_child) && rt_child.ident_span != none && rt_child.children |> count > 2 {
     let rt_child_name = authored_name_at(source_indices: env.source_indices, node: rt_child)
     match lookup_type_by_name(env: env, name: rt_child_name) {
@@ -7252,7 +7164,7 @@ fn emit_struct_field_from_child(struct_name: String, child: Node, generic_param_
   let final_ty = rust_field_carrier_final_type(rt_field: rt_child, ty: ty, recursive_types: recursive_types, shared_types: shared_types, source_indices: env.source_indices, env: env)
   let needs_serde = struct_needs_serde(name: struct_name, emit_info: emit_info)
   let rename_attr = if !needs_serde { "" } else {
-    match child.properties |> filter(p => field_init_node_name_at(n: p, source_indices: env.source_indices) == field_from_key_property_name) |> first {
+    match find_field_init_named(fields: child.properties, name: field_from_key_property_name, source_indices: env.source_indices) {
       Present { value: prop } => match field_init_node_value(n: prop).expr_data {
         ExprLiteral { value: lv } => match lv {
           LitStr { value: key } => concat("    ", apply_type_template1(template: rust_serde_rename_template_text(), arg0: key), "\n")
@@ -7334,8 +7246,8 @@ fn emit_enum_shared_accessors(name: String, type_params: String, generic_param_n
   let first_fielded = (fielded |> first).value
   let shared = all_shared |> filter(fname =>
     let types = fielded |> map(variant =>
-      match variant.children |> filter(f => authored_name(env: env, node: f) == fname) |> first {
-        Present { value: f } => render_rust_field_type_with_applied_binding(field: f, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.variant_to_enum, env: env)
+      match find_child_named(n: variant, name: fname, source_indices: env.source_indices) {
+        Present { value: f } => render_rust_field_type_with_applied_binding(field: f, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: env)
         Absent => ""
       }
     )
@@ -7347,8 +7259,8 @@ fn emit_enum_shared_accessors(name: String, type_params: String, generic_param_n
   )
   if shared |> count == 0 { return "" }
   let accessor_fns = shared |> map(fname =>
-    let ty = match first_fielded.children |> filter(f => authored_name(env: env, node: f) == fname) |> first {
-      Present { value: f } => render_rust_field_type_with_applied_binding(field: f, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.variant_to_enum, env: env)
+    let ty = match find_child_named(n: first_fielded, name: fname, source_indices: env.source_indices) {
+      Present { value: f } => render_rust_field_type_with_applied_binding(field: f, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: env)
       Absent => "compile_error!(\"enum shared accessor missing field metadata\")"
     }
     let arms = children |> map(child =>
@@ -7360,7 +7272,7 @@ fn emit_enum_shared_accessors(name: String, type_params: String, generic_param_n
       } else if variant_is_synthetic_positional_payload(fields: child.children, source_indices: env.source_indices) {
         concat("            ", variant_path, "(_) => panic!(\"no ", fname, " on positional-payload variant\"),")
       } else {
-        let arm_field_boxed = match child.children |> filter(f => authored_name(env: env, node: f) == fname) |> first {
+        let arm_field_boxed = match find_child_named(n: child, name: fname, source_indices: env.source_indices) {
           Present { value: f } => needs_box_wrapping(n: resolved_type(n: f), recursive_types: recursive_types, shared_types: shared_types, source_indices: env.source_indices)
           Absent => false
         }
@@ -7594,7 +7506,7 @@ fn emit_variant_from_child(child: Node, enum_name: String, generic_param_names: 
     } else {
       let field_lines = child.children |> map(f =>
         let rt_f = resolved_type(n: f)
-        let ty = render_rust_field_type_with_applied_binding(field: f, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.variant_to_enum, env: env)
+        let ty = render_rust_field_type_with_applied_binding(field: f, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: env)
         let final_ty = rust_field_carrier_final_type(rt_field: rt_f, ty: ty, recursive_types: recursive_types, shared_types: shared_types, source_indices: env.source_indices, env: env)
         emit_rust_field_definition(authored: authored_name(env: env, node: f), final_ty: final_ty, rename_attr: "", indent: "        ", visibility: "", needs_serde: true)
       )
@@ -7604,7 +7516,7 @@ fn emit_variant_from_child(child: Node, enum_name: String, generic_param_names: 
   } else {
     let field_lines = child.children |> map(f =>
       let rt_f = resolved_type(n: f)
-      let ty = render_rust_field_type_with_applied_binding(field: f, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.variant_to_enum, env: env)
+      let ty = render_rust_field_type_with_applied_binding(field: f, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: env)
       let final_ty = rust_field_carrier_final_type(rt_field: rt_f, ty: ty, recursive_types: recursive_types, shared_types: shared_types, source_indices: env.source_indices, env: env)
       emit_rust_field_definition(authored: authored_name(env: env, node: f), final_ty: final_ty, rename_attr: "", indent: "        ", visibility: "", needs_serde: true)
     )
@@ -8339,7 +8251,7 @@ fn v1_fn_map_key_bound_table(
   type_decl_items: TypeDeclIndex,
   type_bounds: Map<String, Set<String>>,
   source_indices: Map<String, NewlineIndex>
-) -> Map<String, List<String>> {
+) -> BoundTableBuild {
   let names = sorted_map_keys(fn_decl_items)
   let seed = names |> fold(init: empty_map(), f: (acc, n) =>
     match map_get(fn_decl_items, n) {
@@ -8357,7 +8269,12 @@ fn v1_fn_map_key_bound_table(
       Absent => acc
     }
   )
-  v1_fn_bound_fixpoint(names: names, fn_decl_items: fn_decl_items, fn_leaf_identity: fn_leaf_identity, forwarding: forwarding, source_indices: source_indices, table: seed, fuel: names |> count)
+  let outcome = v1_fn_bound_fixpoint(names: names, fn_decl_items: fn_decl_items, fn_leaf_identity: fn_leaf_identity, forwarding: forwarding, source_indices: source_indices, table: seed, fuel: names |> count)
+  match outcome {
+    BoundFixpointSettled { table: settled_table, recomputations: _, traversals: _, visits: _ } => BoundTableBuild { table: settled_table, refusals: [] }
+    BoundFixpointUnsettled { table: partial_table, dirty_callers: unsettled, recomputations: _, traversals: _, visits: _ } =>
+      BoundTableBuild { table: partial_table, refusals: [bound_fixpoint_exhaustion_refusal(kind_label: "map-key", fn_leaf_identity: fn_leaf_identity, dirty_callers: unsettled)] }
+  }
 }
 
 fn v1_fn_equality_bound_table(
@@ -8365,7 +8282,7 @@ fn v1_fn_equality_bound_table(
   fn_leaf_identity: Map<String, String>,
   forwarding: Map<String, FnCallForwarding>,
   source_indices: Map<String, NewlineIndex>
-) -> Map<String, List<String>> {
+) -> BoundTableBuild {
   let names = sorted_map_keys(fn_decl_items)
   let seed = names |> fold(init: empty_map(), f: (acc, n) =>
     match map_get(fn_decl_items, n) {
@@ -8380,7 +8297,12 @@ fn v1_fn_equality_bound_table(
       Absent => acc
     }
   )
-  v1_fn_bound_fixpoint(names: names, fn_decl_items: fn_decl_items, fn_leaf_identity: fn_leaf_identity, forwarding: forwarding, source_indices: source_indices, table: seed, fuel: names |> count)
+  let outcome = v1_fn_bound_fixpoint(names: names, fn_decl_items: fn_decl_items, fn_leaf_identity: fn_leaf_identity, forwarding: forwarding, source_indices: source_indices, table: seed, fuel: names |> count)
+  match outcome {
+    BoundFixpointSettled { table: settled_table, recomputations: _, traversals: _, visits: _ } => BoundTableBuild { table: settled_table, refusals: [] }
+    BoundFixpointUnsettled { table: partial_table, dirty_callers: unsettled, recomputations: _, traversals: _, visits: _ } =>
+      BoundTableBuild { table: partial_table, refusals: [bound_fixpoint_exhaustion_refusal(kind_label: "equality", fn_leaf_identity: fn_leaf_identity, dirty_callers: unsettled)] }
+  }
 }
 
 fn v1_ctor_tag_param_ctx(param_nodes: List<Node>, seed: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
@@ -8879,6 +8801,475 @@ fn v1_fn_bound_total(table: Map<String, List<String>>) -> Int {
   map_values(table) |> fold(init: 0, f: (acc, l) => acc + (l |> count))
 }
 
+type BoundFixpointCaller {
+  generic_param_names: List<String>
+  sites: List<CallForwardingSite>
+}
+
+type BoundFixpointSweep {
+  table: Map<String, List<String>>
+  current: List<String>
+  next: List<String>
+  recomputations: Int
+  traversals: Int
+  visits: Map<String, Int>
+}
+
+type BoundFixpointOutcome
+  = BoundFixpointSettled { table: Map<String, List<String>>, recomputations: Int, traversals: Int, visits: Map<String, Int> }
+  | BoundFixpointUnsettled { table: Map<String, List<String>>, dirty_callers: List<String>, recomputations: Int, traversals: Int, visits: Map<String, Int> }
+
+type BoundFixpointStats {
+  table: Map<String, List<String>>
+  recomputations: Int
+  naive_recomputations: Int
+  traversals: Int
+  settled: Bool
+  dirty_callers: List<String>
+  visits: Map<String, Int>
+}
+
+type BoundTableBuild {
+  table: Map<String, List<String>>
+  refusals: List<String>
+}
+
+fn bound_fixpoint_last_dot_index(s: String, pos: Int, found: Int) -> Int {
+  if pos >= string_length(s: s) {
+    found
+  } else {
+    let next_found = if substring(s: s, start: pos, end: pos + 1) == "." { pos } else { found }
+    bound_fixpoint_last_dot_index(s: s, pos: pos + 1, found: next_found)
+  }
+}
+
+fn bound_fixpoint_identity_module(identity: String) -> String {
+  let last_dot = bound_fixpoint_last_dot_index(s: identity, pos: 0, found: 0 - 1)
+  if last_dot < 0 { "" } else { substring(s: identity, start: 0, end: last_dot) }
+}
+
+fn bound_fixpoint_owner_tag(fn_leaf_identity: Map<String, String>, d: String) -> String {
+  let identity = match map_get(fn_leaf_identity, d) {
+    Present { value: identity } => identity
+    Absent => d
+  }
+  concat("[module=", concat(bound_fixpoint_identity_module(identity: identity), concat("] [owner=", concat(identity, "]"))))
+}
+
+fn bound_fixpoint_exhaustion_refusal(kind_label: String, fn_leaf_identity: Map<String, String>, dirty_callers: List<String>) -> String {
+  let owner_tags = dirty_callers |> map(d => bound_fixpoint_owner_tag(fn_leaf_identity: fn_leaf_identity, d: d)) |> join(separator: " ")
+  concat("bound fixpoint: ", concat(kind_label, concat(" dependency-driven fixpoint exhausted its fuel with unsettled callers still queued: ", concat(owner_tags, ". Each [module=..] token is the exact owning module and each [owner=..] token is a <module>.<name> declaration identity whose bound was still changing when the fuel ran out."))))
+}
+
+fn v1_emit_bound_fixpoint_refusal_lines(module_authored_name: String, refusals: List<String>) -> List<String> {
+  let module_token = concat("[module=", concat(module_authored_name, "]"))
+  refusals |> filter(r => starts_with(s: r, prefix: "bound fixpoint: ") && string_contains(s: r, pattern: module_token)) |> map(r => concat("compile_error!(\"", concat(r, "\");")))
+}
+
+fn v1_fn_bound_forwarding_sites_for(
+  name: String,
+  fn_leaf_identity: Map<String, String>,
+  forwarding: Map<String, FnCallForwarding>
+) -> List<CallForwardingSite> {
+  match map_get(fn_leaf_identity, name) {
+    Present { value: incumbent_identity } =>
+      match map_get(forwarding, incumbent_identity) {
+        Present { value: forwarding_for_incumbent } => forwarding_for_incumbent.sites
+        Absent => []
+      }
+    Absent => []
+  }
+}
+
+fn v1_fn_bound_build_callers(
+  names: List<String>,
+  fn_decl_items: Map<String, Node>,
+  fn_leaf_identity: Map<String, String>,
+  forwarding: Map<String, FnCallForwarding>,
+  source_indices: Map<String, NewlineIndex>
+) -> Map<String, BoundFixpointCaller> {
+  names |> fold(init: empty_map(), f: (acc, n) =>
+    match map_get(fn_decl_items, n) {
+      Present { value: item } =>
+        match item.body {
+          Absent => acc
+          Present { value: _ } =>
+            let sites = v1_fn_bound_forwarding_sites_for(name: n, fn_leaf_identity: fn_leaf_identity, forwarding: forwarding)
+            if (sites |> count) == 0 {
+              acc
+            } else {
+              let generics = function_type_params(params: item.params) |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
+              map_insert(acc, n, BoundFixpointCaller { generic_param_names: generics, sites: sites })
+            }
+        }
+      Absent => acc
+    }
+  )
+}
+
+fn v1_fn_bound_forwarded_for_caller(caller: BoundFixpointCaller, callee_bounds: Map<String, List<String>>) -> List<String> {
+  v1_call_forwarding_bound_param_names_from_relation(
+    generic_param_names: caller.generic_param_names,
+    sites: caller.sites,
+    callee_bounds: callee_bounds
+  )
+}
+
+fn bound_param_reverse_key(callee_name: String, callee_param: String) -> String {
+  concat(callee_name, concat(".", callee_param))
+}
+
+fn bound_fixpoint_actual_is_caller_generic(caller_generic_param_names: List<String>, actual: String) -> Bool {
+  caller_generic_param_names |> any(g => g == actual)
+}
+
+fn bound_fixpoint_positional_dependent_slots(callee_slots: List<String>, actual_slots: List<String>, caller_generic_param_names: List<String>) -> List<String> {
+  callee_slots |> enumerate |> flat_map(pair =>
+    match actual_slots |> skip(pair.first) |> first {
+      Present { value: actual_slot } =>
+        if bound_fixpoint_actual_is_caller_generic(caller_generic_param_names: caller_generic_param_names, actual: actual_slot) {
+          [pair.second]
+        } else {
+          []
+        }
+      Absent => []
+    }
+  )
+}
+
+fn v1_fn_bound_site_dependent_callee_params(site: CallForwardingSite, caller_generic_param_names: List<String>) -> List<String> {
+  site.pairings |> flat_map(p =>
+    let top = if bound_fixpoint_actual_is_caller_generic(caller_generic_param_names: caller_generic_param_names, actual: p.arg_type_name) {
+      [p.callee_param_type_name]
+    } else {
+      []
+    }
+    let type_args =
+      if (p.callee_param_type_arg_names |> count) > 0 && (p.callee_param_type_arg_names |> count) == (p.arg_type_arg_names |> count) {
+        bound_fixpoint_positional_dependent_slots(callee_slots: p.callee_param_type_arg_names, actual_slots: p.arg_type_arg_names, caller_generic_param_names: caller_generic_param_names)
+      } else {
+        []
+      }
+    let arrows =
+      if p.has_actual {
+        bound_fixpoint_positional_dependent_slots(callee_slots: p.callee_arrow_names, actual_slots: p.arg_arrow_names, caller_generic_param_names: caller_generic_param_names)
+      } else {
+        []
+      }
+    concat(top, concat(type_args, arrows))
+  )
+}
+
+fn v1_fn_bound_consumers(callers: Map<String, BoundFixpointCaller>) -> Map<String, List<String>> {
+  sorted_map_keys(callers) |> fold(init: empty_map(), f: (acc, caller_name) =>
+    match map_get(callers, caller_name) {
+      Absent => acc
+      Present { value: caller } =>
+        caller.sites |> fold(init: acc, f: (inner, site) =>
+          v1_fn_bound_site_dependent_callee_params(site: site, caller_generic_param_names: caller.generic_param_names) |> fold(init: inner, f: (i2, callee_param) =>
+            let key = bound_param_reverse_key(callee_name: site.callee_name, callee_param: callee_param)
+            match map_get(i2, key) {
+              Absent => map_insert(i2, key, [caller_name])
+              Present { value: prior } =>
+                if (prior |> any(p => p == caller_name)) { i2 } else { map_insert(i2, key, concat(prior, [caller_name])) }
+            }
+          )
+        )
+    }
+  )
+}
+
+fn bound_fixpoint_initial_dirty(order: List<String>) -> Map<String, Bool> {
+  order |> fold(init: empty_map(), f: (acc, n) => map_insert(acc, n, true))
+}
+
+fn bound_fixpoint_ranks_go(rest: List<String>, index: Int, acc: Map<String, Int>) -> Map<String, Int> {
+  match rest |> first {
+    Absent => acc
+    Present { value: head } => bound_fixpoint_ranks_go(rest: rest |> skip(1), index: index + 1, acc: map_insert(acc, head, index))
+  }
+}
+
+fn bound_fixpoint_ranks(order: List<String>) -> Map<String, Int> {
+  bound_fixpoint_ranks_go(rest: order, index: 0, acc: empty_map())
+}
+
+fn bound_fixpoint_rank(ranks: Map<String, Int>, name: String) -> Int {
+  match map_get(ranks, name) {
+    Present { value: r } => r
+    Absent => 0
+  }
+}
+
+fn bound_fixpoint_insert_sorted_go(ranks: Map<String, Int>, rank: Int, list: List<String>, name: String) -> List<String> {
+  match list |> first {
+    Absent => [name]
+    Present { value: head } =>
+      let head_rank = bound_fixpoint_rank(ranks: ranks, name: head)
+      if head_rank == rank {
+        list
+      } else {
+        if head_rank > rank { concat([name], list) } else { concat([head], bound_fixpoint_insert_sorted_go(ranks: ranks, rank: rank, list: list |> skip(1), name: name)) }
+      }
+  }
+}
+
+fn bound_fixpoint_insert_sorted(ranks: Map<String, Int>, list: List<String>, name: String) -> List<String> {
+  bound_fixpoint_insert_sorted_go(ranks: ranks, rank: bound_fixpoint_rank(ranks: ranks, name: name), list: list, name: name)
+}
+
+fn bound_fixpoint_schedule(ranks: Map<String, Int>, state: BoundFixpointSweep, cursor: String, dependent: String) -> BoundFixpointSweep {
+  if bound_fixpoint_rank(ranks: ranks, name: dependent) > bound_fixpoint_rank(ranks: ranks, name: cursor) {
+    BoundFixpointSweep {
+      table: state.table,
+      current: bound_fixpoint_insert_sorted(ranks: ranks, list: state.current, name: dependent),
+      next: state.next,
+      recomputations: state.recomputations,
+      traversals: state.traversals,
+      visits: state.visits
+    }
+  } else {
+    BoundFixpointSweep {
+      table: state.table,
+      current: state.current,
+      next: bound_fixpoint_insert_sorted(ranks: ranks, list: state.next, name: dependent),
+      recomputations: state.recomputations,
+      traversals: state.traversals,
+      visits: state.visits
+    }
+  }
+}
+
+fn bound_fixpoint_union_sorted(left: List<String>, right: List<String>) -> List<String> {
+  let seeded = left |> fold(init: empty_map(), f: (acc, n) => map_insert(acc, n, true))
+  let merged = right |> fold(init: seeded, f: (acc, n) => map_insert(acc, n, true))
+  sorted_map_keys(merged)
+}
+
+fn v1_fn_bound_sweep_round(
+  callers: Map<String, BoundFixpointCaller>,
+  consumers: Map<String, List<String>>,
+  ranks: Map<String, Int>,
+  state: BoundFixpointSweep
+) -> BoundFixpointSweep {
+  match state.current |> first {
+    Absent => state
+    Present { value: head } =>
+      let stepped = BoundFixpointSweep {
+        table: state.table,
+        current: state.current |> skip(1),
+        next: state.next,
+        recomputations: state.recomputations,
+        traversals: state.traversals + 1,
+        visits: state.visits
+      }
+      match map_get(callers, head) {
+        Absent => v1_fn_bound_sweep_round(callers: callers, consumers: consumers, ranks: ranks, state: stepped)
+        Present { value: caller } =>
+          let prior_visits = match map_get(stepped.visits, head) {
+            Present { value: v } => v
+            Absent => 0
+          }
+          let visited = BoundFixpointSweep {
+            table: stepped.table,
+            current: stepped.current,
+            next: stepped.next,
+            recomputations: stepped.recomputations + 1,
+            traversals: stepped.traversals,
+            visits: map_insert(stepped.visits, head, prior_visits + 1)
+          }
+          let forwarded = v1_fn_bound_forwarded_for_caller(caller: caller, callee_bounds: visited.table)
+          let existing = match map_get(visited.table, head) {
+            Present { value: e } => e
+            Absent => []
+          }
+          let merged = v1_union_bound_param_names(base: existing, extra: forwarded)
+          if (merged |> count) == (existing |> count) {
+            v1_fn_bound_sweep_round(callers: callers, consumers: consumers, ranks: ranks, state: visited)
+          } else {
+            let grew = BoundFixpointSweep {
+              table: map_insert(visited.table, head, merged),
+              current: visited.current,
+              next: visited.next,
+              recomputations: visited.recomputations,
+              traversals: visited.traversals,
+              visits: visited.visits
+            }
+            let added = merged |> filter(m => !(existing |> any(e => e == m)))
+            let scheduled = added |> fold(init: grew, f: (a2, param) =>
+              let key = bound_param_reverse_key(callee_name: head, callee_param: param)
+              let dependents = match map_get(consumers, key) {
+                Present { value: c } => c
+                Absent => []
+              }
+              dependents |> fold(init: a2, f: (a3, dep) => bound_fixpoint_schedule(ranks: ranks, state: a3, cursor: head, dependent: dep))
+            )
+            v1_fn_bound_sweep_round(callers: callers, consumers: consumers, ranks: ranks, state: scheduled)
+          }
+      }
+  }
+}
+
+fn v1_fn_bound_sweep_loop(
+  callers: Map<String, BoundFixpointCaller>,
+  consumers: Map<String, List<String>>,
+  ranks: Map<String, Int>,
+  state: BoundFixpointSweep,
+  fuel: Int
+) -> BoundFixpointOutcome {
+  if (state.current |> count) == 0 {
+    if (state.next |> count) == 0 {
+      return BoundFixpointSettled { table: state.table, recomputations: state.recomputations, traversals: state.traversals, visits: state.visits }
+    }
+    return v1_fn_bound_sweep_loop(
+      callers: callers,
+      consumers: consumers,
+      ranks: ranks,
+      state: BoundFixpointSweep {
+        table: state.table,
+        current: state.next,
+        next: [],
+        recomputations: state.recomputations,
+        traversals: state.traversals,
+        visits: state.visits
+      },
+      fuel: fuel
+    )
+  }
+  if fuel <= 0 {
+    return BoundFixpointUnsettled { table: state.table, dirty_callers: bound_fixpoint_union_sorted(left: state.current, right: state.next), recomputations: state.recomputations, traversals: state.traversals, visits: state.visits }
+  }
+  let swept = v1_fn_bound_sweep_round(callers: callers, consumers: consumers, ranks: ranks, state: state)
+  v1_fn_bound_sweep_loop(
+    callers: callers,
+    consumers: consumers,
+    ranks: ranks,
+    state: swept,
+    fuel: fuel - 1
+  )
+}
+
+fn v1_fn_bound_sweep(
+  callers: Map<String, BoundFixpointCaller>,
+  consumers: Map<String, List<String>>,
+  order: List<String>,
+  dirty: Map<String, Bool>,
+  table: Map<String, List<String>>,
+  visits: Map<String, Int>,
+  fuel: Int,
+  recomputations: Int
+) -> BoundFixpointOutcome {
+  let ranks = bound_fixpoint_ranks(order: order)
+  let initial_current = order |> filter(n => match map_get(dirty, n) {
+    Present { value: _ } => true
+    Absent => false
+  })
+  v1_fn_bound_sweep_loop(
+    callers: callers,
+    consumers: consumers,
+    ranks: ranks,
+    state: BoundFixpointSweep {
+      table: table,
+      current: initial_current,
+      next: [],
+      recomputations: recomputations,
+      traversals: 0,
+      visits: visits
+    },
+    fuel: fuel
+  )
+}
+
+fn v1_fn_bound_fold_reference(
+  order: List<String>,
+  callers: Map<String, BoundFixpointCaller>,
+  table: Map<String, List<String>>,
+  fuel: Int,
+  recomputations: Int
+) -> BoundFixpointStats {
+  if fuel <= 0 {
+    return BoundFixpointStats { table: table, recomputations: 0, naive_recomputations: recomputations, traversals: 0, settled: false, dirty_callers: [], visits: empty_map() }
+  }
+  let next = order |> fold(init: table, f: (acc, n) =>
+    match map_get(callers, n) {
+      Absent => acc
+      Present { value: caller } =>
+        let forwarded = v1_fn_bound_forwarded_for_caller(caller: caller, callee_bounds: acc)
+        let existing = match map_get(acc, n) {
+          Present { value: e } => e
+          Absent => []
+        }
+        let merged = v1_union_bound_param_names(base: existing, extra: forwarded)
+        if (merged |> count) > 0 { map_insert(acc, n, merged) } else { acc }
+    }
+  )
+  if v1_fn_bound_total(table: next) == v1_fn_bound_total(table: table) {
+    BoundFixpointStats { table: next, recomputations: 0, naive_recomputations: recomputations + (order |> count), traversals: 0, settled: true, dirty_callers: [], visits: empty_map() }
+  } else {
+    v1_fn_bound_fold_reference(order: order, callers: callers, table: next, fuel: fuel - 1, recomputations: recomputations + (order |> count))
+  }
+}
+
+fn v1_fn_bound_fixpoint_recomputation_stats(
+  callers: Map<String, BoundFixpointCaller>,
+  seed: Map<String, List<String>>,
+  fuel: Int
+) -> BoundFixpointStats {
+  let order = sorted_map_keys(callers)
+  let consumers = v1_fn_bound_consumers(callers: callers)
+  let outcome = v1_fn_bound_sweep(callers: callers, consumers: consumers, order: order, dirty: bound_fixpoint_initial_dirty(order), table: seed, visits: empty_map(), fuel: fuel, recomputations: 0)
+  let naive = v1_fn_bound_fold_reference(order: order, callers: callers, table: seed, fuel: fuel, recomputations: 0)
+  match outcome {
+    BoundFixpointSettled { table: settled_table, recomputations: settled_recomputations, traversals: settled_traversals, visits: settled_visits } =>
+      BoundFixpointStats { table: settled_table, recomputations: settled_recomputations, naive_recomputations: naive.naive_recomputations, traversals: settled_traversals, settled: true, dirty_callers: [], visits: settled_visits }
+    BoundFixpointUnsettled { table: partial_table, dirty_callers: unsettled_callers, recomputations: unsettled_recomputations, traversals: unsettled_traversals, visits: unsettled_visits } =>
+      BoundFixpointStats { table: partial_table, recomputations: unsettled_recomputations, naive_recomputations: naive.naive_recomputations, traversals: unsettled_traversals, settled: false, dirty_callers: unsettled_callers, visits: unsettled_visits }
+  }
+}
+
+fn v1_fn_bound_fold_table(
+  callers: Map<String, BoundFixpointCaller>,
+  seed: Map<String, List<String>>,
+  fuel: Int
+) -> Map<String, List<String>> {
+  v1_fn_bound_fold_reference(order: sorted_map_keys(callers), callers: callers, table: seed, fuel: fuel, recomputations: 0).table
+}
+
+fn v1_fn_bound_fixpoint_total_generics(callers: Map<String, BoundFixpointCaller>) -> Int {
+  sorted_map_keys(callers) |> fold(init: 0, f: (acc, n) =>
+    match map_get(callers, n) {
+      Absent => acc
+      Present { value: c } => acc + (c.generic_param_names |> count)
+    }
+  )
+}
+
+type BoundSeedCorrectionProbe {
+  fold_table: Map<String, List<String>>
+  fold_recomputations: Int
+  sweep_table: Map<String, List<String>>
+  sweep_settled: Bool
+}
+
+fn v1_fn_bound_seed_correction_probe(
+  callers: Map<String, BoundFixpointCaller>,
+  seed: Map<String, List<String>>,
+  fuel: Int
+) -> BoundSeedCorrectionProbe {
+  let order = sorted_map_keys(callers)
+  let consumers = v1_fn_bound_consumers(callers: callers)
+  let round_bound = (order |> count) + v1_fn_bound_fixpoint_total_generics(callers: callers) + 2
+  let bumped = if fuel > round_bound { fuel } else { round_bound }
+  let naive = v1_fn_bound_fold_reference(order: order, callers: callers, table: seed, fuel: fuel, recomputations: 0)
+  let swept = v1_fn_bound_sweep(callers: callers, consumers: consumers, order: order, dirty: bound_fixpoint_initial_dirty(order), table: seed, visits: empty_map(), fuel: bumped, recomputations: 0)
+  match swept {
+    BoundFixpointSettled { table: settled_table, recomputations: _, traversals: _, visits: _ } =>
+      BoundSeedCorrectionProbe { fold_table: naive.table, fold_recomputations: naive.naive_recomputations, sweep_table: settled_table, sweep_settled: true }
+    BoundFixpointUnsettled { table: partial_table, dirty_callers: _, recomputations: _, traversals: _, visits: _ } =>
+      BoundSeedCorrectionProbe { fold_table: naive.table, fold_recomputations: naive.naive_recomputations, sweep_table: partial_table, sweep_settled: false }
+  }
+}
+
 fn v1_fn_bound_fixpoint(
   names: List<String>,
   fn_decl_items: Map<String, Node>,
@@ -8887,47 +9278,20 @@ fn v1_fn_bound_fixpoint(
   source_indices: Map<String, NewlineIndex>,
   table: Map<String, List<String>>,
   fuel: Int
-) -> Map<String, List<String>> {
-  if fuel <= 0 {
-    return table
-  }
-  let next = names |> fold(init: table, f: (acc, n) =>
-    match map_get(fn_decl_items, n) {
-      Present { value: item } =>
-        match item.body {
-          Absent => acc
-          Present { value: _ } =>
-            let generics = function_type_params(params: item.params) |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
-            let sites = match map_get(fn_leaf_identity, n) {
-              Present { value: incumbent_identity } =>
-                match map_get(forwarding, incumbent_identity) {
-                  Present { value: forwarding_for_incumbent } => forwarding_for_incumbent.sites
-                  Absent => []
-                }
-              Absent => []
-            }
-            let forwarded = v1_call_forwarding_bound_param_names_from_relation(
-              generic_param_names: generics,
-              sites: sites,
-              callee_bounds: acc
-            )
-            let existing = match map_get(acc, n) {
-              Present { value: e } => e
-              Absent => []
-            }
-            let merged = v1_union_bound_param_names(base: existing, extra: forwarded)
-            if (merged |> count) > 0 { map_insert(acc, n, merged) } else { acc }
-        }
-      Absent => acc
-    }
+) -> BoundFixpointOutcome {
+  let callers = v1_fn_bound_build_callers(
+    names: names,
+    fn_decl_items: fn_decl_items,
+    fn_leaf_identity: fn_leaf_identity,
+    forwarding: forwarding,
+    source_indices: source_indices
   )
-  if v1_fn_bound_total(table: next) == v1_fn_bound_total(table: table) {
-    next
-  } else {
-    v1_fn_bound_fixpoint(names: names, fn_decl_items: fn_decl_items, fn_leaf_identity: fn_leaf_identity, forwarding: forwarding, source_indices: source_indices, table: next, fuel: fuel - 1)
-  }
+  let order = sorted_map_keys(callers)
+  let consumers = v1_fn_bound_consumers(callers: callers)
+  let round_bound = (order |> count) + v1_fn_bound_fixpoint_total_generics(callers: callers) + 2
+  let fuel_used = if fuel > round_bound { fuel } else { round_bound }
+  v1_fn_bound_sweep(callers: callers, consumers: consumers, order: order, dirty: bound_fixpoint_initial_dirty(order), table: table, visits: empty_map(), fuel: fuel_used, recomputations: 0)
 }
-
 fn rust_body_is_bare_self_call(name: String, body: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   match body.expr_data {
     ExprCall { call_semantics: _, descent_evidence: _ } =>
@@ -8997,6 +9361,23 @@ fn unrealized_seam_emission_refusal(scope_module: String, primitive_name: String
       concat(concat(declared.owner_module_path, "."), declared.decl_name)),
       " whose body re-enters the primitive: give it a row in std.primitive_projection projecting the declaration to the primitive, with a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes beside its body in v1.runtime_rust, or delete this call"))
   )
+}
+
+type BoundForwardingRows {
+  equality_forwarding_param_names: List<String>
+  map_key_forwarding_param_names: List<String>
+}
+
+fn v1_fn_signature_bound_forwarding_rows(
+  generic_param_names: List<String>,
+  sites: List<CallForwardingSite>,
+  fn_equality_bounds: Map<String, List<String>>,
+  fn_map_key_bounds: Map<String, List<String>>
+) -> BoundForwardingRows {
+  BoundForwardingRows {
+    equality_forwarding_param_names: v1_call_forwarding_bound_param_names_from_relation(generic_param_names: generic_param_names, sites: sites, callee_bounds: fn_equality_bounds),
+    map_key_forwarding_param_names: v1_call_forwarding_bound_param_names_from_relation(generic_param_names: generic_param_names, sites: sites, callee_bounds: fn_map_key_bounds)
+  }
 }
 
 fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> String {
@@ -9079,14 +9460,15 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
     generic_param_names: generic_param_names,
     source_indices: si
   )
-  let call_forwarding_eq_param_names = v1_call_forwarding_bound_param_names_from_relation(
+  let bound_forwarding_rows = v1_fn_signature_bound_forwarding_rows(
     generic_param_names: generic_param_names,
     sites: call_forwarding_sites,
-    callee_bounds: emit_info.fn_equality_bounds
+    fn_equality_bounds: emit_info.fn_equality_bounds,
+    fn_map_key_bounds: emit_info.fn_map_key_bounds
   )
   let eq_param_names = v1_union_bound_param_names(
     base: self_eq_param_names,
-    extra: call_forwarding_eq_param_names
+    extra: bound_forwarding_rows.equality_forwarding_param_names
   )
   let constructor_tag_param_names = emit_info.fn_constructor_tag_params
   let map_key_param_names = v1_union_bound_param_names(
@@ -9098,11 +9480,7 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
       type_bounds: emit_info.map_key_bounded_type_params,
       source_indices: si
     ),
-    extra: v1_call_forwarding_bound_param_names_from_relation(
-      generic_param_names: generic_param_names,
-      sites: call_forwarding_sites,
-      callee_bounds: emit_info.fn_map_key_bounds
-    )
+    extra: bound_forwarding_rows.map_key_forwarding_param_names
   )
   let set_element_param_names = v1_fn_signature_set_element_param_names(
     signature_type_exprs: list_push(value_params |> map(p => param_node_type_expr(n: p)), inferred),
@@ -9145,8 +9523,8 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
   } else {
     emit_type_params(params: type_params, source_indices: si)
   }
-  let params_str = emit_params(params: value_params, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: si, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env, static_fn_param_names: static_fn_param_names)
-  let ret_str = emit_inferred(inferred: inferred, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
+  let params_str = emit_params(params: value_params, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: si, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env, static_fn_param_names: static_fn_param_names)
+  let ret_str = emit_inferred(inferred: inferred, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env)
   let body_scope = build_params_scope(scope: scope, params: value_params)
   let depth = 0
   let realized_seam = rust_host_seam_is_realized(module_path: scope.module_name, name: name, body: body, source_indices: si)
@@ -9177,7 +9555,7 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
       make_indent(level: 1), "v1_rt::", emit_ident(name: rust_seam_bridge_symbol(module_path: scope.module_name, name: name), target: Rust), "()\n}")
   }
   if use_tco {
-    let tco_params_str = emit_tco_params(params: value_params, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
+    let tco_params_str = emit_tco_params(params: value_params, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env)
     let loop_emit_info = with(body_emit_info, { trmc_out: use_trmc })
     let cursor_plan = tco_cursor_plan(body: body, fn_name: name, params: value_params, emit_info: loop_emit_info, si: si)
     let cursor_emit_info = with(loop_emit_info, { tco_cursor_params: cursor_plan.params, tco_cursor_tails: cursor_plan.tails })
@@ -9355,8 +9733,8 @@ fn emit_func_def(
     Present { value: info } => info.service_names
     Absent => []
   }
-  let params_str = emit_func_params(params: params, uses: uses, service_names: service_names, shared_types: shared_types, source_indices: scope.type_env.source_indices, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
-  let ret_str = emit_func_inferred(inferred: inferred, shared_types: shared_types, source_indices: scope.type_env.source_indices, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
+  let params_str = emit_func_params(params: params, uses: uses, service_names: service_names, shared_types: shared_types, source_indices: scope.type_env.source_indices, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
+  let ret_str = emit_func_inferred(inferred: inferred, shared_types: shared_types, source_indices: scope.type_env.source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env)
   let body_scope = build_params_scope(scope: with(scope, { caller_decl_name: name }), params: params)
   let si = scope.type_env.source_indices
   let body_scope = fold(uses, init: body_scope, f: (s, u) =>
@@ -9364,8 +9742,8 @@ fn emit_func_def(
   )
   let use_tco = is_tco_eligible(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si)
   if use_tco {
-    let value_params = emit_tco_params(params: params, generic_param_names: [], shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
-    let effect_params = emit_func_params(params: [], uses: uses, service_names: service_names, shared_types: shared_types, source_indices: si, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
+    let value_params = emit_tco_params(params: params, generic_param_names: [], shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env)
+    let effect_params = emit_func_params(params: [], uses: uses, service_names: service_names, shared_types: shared_types, source_indices: si, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
     let all_params = [value_params, effect_params] |> filter(part => part != "") |> join(separator: ", ")
     let loop_body = emit_typed_tco_body(texpr: body, fn_name: name, params: params, registry: registry, scope: body_scope, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
     return concat(rust_visibility_prefix(), rust_items().async_prefix, rust_items().func_keyword, " ", emit_ident(name: name, target: Rust),
@@ -9869,7 +10247,7 @@ fn variant_pattern_shape_str(qualified: String, rust_name: String, resolved_pare
 
 fn variant_pattern_parent_unresolved(name: String, parent_enum: String?, scrut_type: String, emit_info: EmitGraphInfo) -> Bool {
   let bare_name = qualified_last_segment(name: name)
-  let resolved_parent = pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries)
+  let resolved_parent = pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.value_refs.type_summaries)
   resolved_parent == none && !is_optional_variant_name(name: bare_name)
 }
 
@@ -9895,10 +10273,10 @@ fn unresolved_variant_pattern_refusal(name: String, scrut_type: String) -> Strin
 
 fn unresolved_pattern_consulted_leaf(name: String, parent_enum: String?, scrut_type: String, emit_info: EmitGraphInfo) -> String? {
   let bare_name = qualified_last_segment(name: name)
-  match pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries) {
+  match pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.value_refs.type_summaries) {
     Present { value: enum_name } => Present { value: enum_name }
     Absent =>
-      match type_summary_decided(index: emit_info.type_summaries, key: bare_name) {
+      match type_summary_decided(index: emit_info.value_refs.type_summaries, key: bare_name) {
         Present { value: _ } => Present { value: bare_name }
         Absent => none
       }
@@ -9990,7 +10368,7 @@ fn emit_variant_pattern(name: String, parent_enum: String?, parent_identity: Var
 
 fn emit_resolved_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   let bare_name = qualified_last_segment(name: name)
-  let resolved_parent = pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries)
+  let resolved_parent = pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.value_refs.type_summaries)
   let host_option = host_option_arm_reading(identity: parent_identity, bare_name: bare_name, inferred_parent: parent_enum, resolved_parent: resolved_parent)
   let binding_ambiguous = host_option == HostOptionArmBindingAmbiguous
   if binding_ambiguous {
@@ -10144,7 +10522,7 @@ fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: v
           }
         } else { empty_rc_pattern_analysis() }
       } else {
-        let resolved_parent = pattern_parent_enum(name: bare_n, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries)
+        let resolved_parent = pattern_parent_enum(name: bare_n, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.value_refs.type_summaries)
         let matches_rc_variant = match pid {
           VariantParentIdentified { key: key } =>
             match key {
@@ -10279,7 +10657,7 @@ fn emit_variant_pattern_rc_aware(name: String, parent_enum: String?, parent_iden
 
 fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, rc_analysis: RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   let bare_name = qualified_last_segment(name: name)
-  let resolved_parent = pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries)
+  let resolved_parent = pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.value_refs.type_summaries)
   let host_option = host_option_arm_reading(identity: parent_identity, bare_name: bare_name, inferred_parent: parent_enum, resolved_parent: resolved_parent)
   let binding_ambiguous = host_option == HostOptionArmBindingAmbiguous
   if binding_ambiguous {
@@ -10409,7 +10787,7 @@ fn variant_pattern_shape_for(name: String, parent_enum: String?, scrut_type: Str
 
 fn resolved_variant_pattern_shape_for(name: String, parent_enum: String?, scrut_type: String, emit_info: EmitGraphInfo) -> String {
   let bare_name = qualified_last_segment(name: name)
-  let resolved_parent = pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries)
+  let resolved_parent = pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.value_refs.type_summaries)
   let optional_variant = is_optional_variant_name(name: bare_name)
     && (is_optional_parent(parent_enum: resolved_parent) || resolved_parent == none)
   let rust_name = if optional_variant {
@@ -10438,7 +10816,7 @@ fn collect_pattern_rc_variant_guards(pattern: MatchPattern, rc_analysis: RcPatte
           }
         } else { "" }
       } else {
-        let resolved_parent = pattern_parent_enum(name: bare_n, parent_enum: parent_enum, scrut_type: "", type_summaries: emit_info.type_summaries)
+        let resolved_parent = pattern_parent_enum(name: bare_n, parent_enum: parent_enum, scrut_type: "", type_summaries: emit_info.value_refs.type_summaries)
         let parts = fbs |> flat_map(fb =>
           let fb_name = field_binding_name_at(n: fb, source_indices: source_indices)
           if fb_name == "0" {
@@ -10516,10 +10894,10 @@ fn rust_as_ref_let_is_irrefutable(pattern: MatchPattern, emit_info: EmitGraphInf
   else {
     match pattern {
       VariantPattern { name: n, parent_enum: parent, field_bindings: _, parent_identity: _ } =>
-        let resolved = pattern_parent_enum(name: qualified_last_segment(name: n), parent_enum: parent, scrut_type: "", type_summaries: emit_info.type_summaries)
+        let resolved = pattern_parent_enum(name: qualified_last_segment(name: n), parent_enum: parent, scrut_type: "", type_summaries: emit_info.value_refs.type_summaries)
         match resolved {
           Present { value: enum_name } =>
-            match type_summary_decided(index: emit_info.type_summaries, key: enum_name) {
+            match type_summary_decided(index: emit_info.value_refs.type_summaries, key: enum_name) {
               Present { value: summary } => (sorted_map_keys(summary.variant_name_set) |> count) <= 1
               Absent => false
             }
@@ -10545,7 +10923,7 @@ fn rc_pattern_preludes(pattern: MatchPattern, rc_analysis: RcPatternAnalysis, sh
           }
         } else { "" }
       } else {
-        let resolved_parent = pattern_parent_enum(name: bare_n, parent_enum: parent_enum, scrut_type: "", type_summaries: emit_info.type_summaries)
+        let resolved_parent = pattern_parent_enum(name: bare_n, parent_enum: parent_enum, scrut_type: "", type_summaries: emit_info.value_refs.type_summaries)
         let preludes = fbs |> flat_map(fb =>
           let fb_name = field_binding_name_at(n: fb, source_indices: source_indices)
           if fb_name == "0" {
@@ -10675,7 +11053,7 @@ fn freemonoid_empty_from_variant_parent(leaf_name: String, enum_name: String) ->
 }
 
 fn freemonoid_empty_from_emit_info(leaf_name: String, emit_info: EmitGraphInfo) -> Bool {
-  leaf_name == "Empty" && match map_get(emit_info.variant_to_enum, "Empty") {
+  leaf_name == "Empty" && match map_get(emit_info.value_refs.variant_to_enum, "Empty") {
     Present { value: p } => qualified_last_segment(name: p) == "FreeMonoid"
     Absent => false
   }
@@ -10689,9 +11067,9 @@ fn emit_freemonoid_empty_variant_body() -> String {
   "vec![]"
 }
 
-fn effective_variant_parent_from_enum_lookup(leaf_name: String, rt: Node, binding_kind: VarBindingKind?, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
+fn effective_variant_parent_from_enum_lookup(leaf_name: String, rt: Node, binding_kind: VarBindingKind?, refs: ValueRefIndex, source_indices: Map<String, NewlineIndex>) -> String? {
   let rt_name = authored_name_at(source_indices: source_indices, node: rt)
-  if rt.ident_span != none && rt_name != leaf_name && match variant_belongs_to_enum(type_summaries: emit_info.type_summaries, variant_name: leaf_name, enum_name: rt_name) {
+  if rt.ident_span != none && rt_name != leaf_name && match variant_belongs_to_enum(type_summaries: refs.type_summaries, variant_name: leaf_name, enum_name: rt_name) {
     QuestionDecided { value: v } => v
     _ => false
   } {
@@ -10701,21 +11079,21 @@ fn effective_variant_parent_from_enum_lookup(leaf_name: String, rt: Node, bindin
   }
 }
 
-fn effective_variant_parent_from_resolved(leaf_name: String, rt: Node, binding_kind: VarBindingKind?, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
+fn effective_variant_parent_from_resolved(leaf_name: String, rt: Node, binding_kind: VarBindingKind?, refs: ValueRefIndex, source_indices: Map<String, NewlineIndex>) -> String? {
   match rt.return_cardinality {
     CardOptional =>
-      if is_optional_variant_name(name: leaf_name) { Present { value: "Optional" } } else { effective_variant_parent_from_enum_lookup(leaf_name: leaf_name, rt: rt, binding_kind: binding_kind, emit_info: emit_info, source_indices: source_indices) }
-    _ => effective_variant_parent_from_enum_lookup(leaf_name: leaf_name, rt: rt, binding_kind: binding_kind, emit_info: emit_info, source_indices: source_indices)
+      if is_optional_variant_name(name: leaf_name) { Present { value: "Optional" } } else { effective_variant_parent_from_enum_lookup(leaf_name: leaf_name, rt: rt, binding_kind: binding_kind, refs: refs, source_indices: source_indices) }
+    _ => effective_variant_parent_from_enum_lookup(leaf_name: leaf_name, rt: rt, binding_kind: binding_kind, refs: refs, source_indices: source_indices)
   }
 }
 
-fn effective_variant_parent(name: String, binding_kind: VarBindingKind?, resolved_type: InferredNode?, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
+fn effective_variant_parent(name: String, binding_kind: VarBindingKind?, resolved_type: InferredNode?, refs: ValueRefIndex, source_indices: Map<String, NewlineIndex>) -> String? {
   match binding_kind {
     Present { value: LocalValueBinding } => none
     Present { value: MatchBoundBinding } => none
     _ => {
       let leaf_name = value_ref_qualified_leaf(name: name)
-      let cached = match map_get(emit_info.variant_to_enum, leaf_name) {
+      let cached = match map_get(refs.variant_to_enum, leaf_name) {
         Present { value: p } => if p != "" { Present { value: qualified_last_segment(name: p) } } else { none }
         Absent => none
       }
@@ -10724,7 +11102,7 @@ fn effective_variant_parent(name: String, binding_kind: VarBindingKind?, resolve
         Absent =>
           match resolved_type {
             Present { value: Resolved { node: rt } } =>
-              effective_variant_parent_from_resolved(leaf_name: leaf_name, rt: rt, binding_kind: binding_kind, emit_info: emit_info, source_indices: source_indices)
+              effective_variant_parent_from_resolved(leaf_name: leaf_name, rt: rt, binding_kind: binding_kind, refs: refs, source_indices: source_indices)
             _ => variant_parent_from_binding_kind(binding_kind: binding_kind)
           }
       }
@@ -10753,7 +11131,7 @@ fn emit_value_ref_ident(name: String, self_module: String, registry: Map<String,
     let leaf = value_ref_qualified_leaf(name: name)
     let qualifier = value_ref_qualifier_prefix(name: name)
     if qualifier != "" {
-      match lookup_item_for_declared_value_ref(resolved_name: name, self_module: self_module, registry: registry, emit_info: emit_info) {
+      match lookup_item_for_declared_value_ref(resolved_name: name, self_module: self_module, registry: registry, refs: emit_info.value_refs) {
         ItemFound { info: info } =>
           emit_qualified_value_ref_crate_ident(leaf: leaf, info: info, registry: registry, emit_info: emit_info)
         ItemLeafAmbiguous { leaf: ambiguous_leaf } => ambiguous_leaf_module_refusal(leaf: ambiguous_leaf)
@@ -10761,7 +11139,7 @@ fn emit_value_ref_ident(name: String, self_module: String, registry: Map<String,
           emit_error_expr(message: "qualified value reference missing exact registry row — refuse authored qualifier", target: Rust)
       }
     } else {
-      match lookup_item_by_leaf(leaf: leaf, registry: registry, emit_info: emit_info) {
+      match lookup_item_by_leaf(leaf: leaf, registry: registry, refs: emit_info.value_refs) {
         ItemFound { info: info } =>
           emit_qualified_value_ref_crate_ident(leaf: leaf, info: info, registry: registry, emit_info: emit_info)
         ItemLeafAmbiguous { leaf: ambiguous_leaf } => ambiguous_leaf_module_refusal(leaf: ambiguous_leaf)
@@ -10789,7 +11167,7 @@ fn emit_none_keyword_for_resolved_type(resolved_type: InferredNode?) -> String {
 fn emit_var_ref(name: String, binding_kind: VarBindingKind?, resolved_type: InferredNode?, shared_types: v1.compiler.infer_emit_info.SharedTypes, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>, module_name: String) -> String {
   let resolved_name = value_ref_normalize_self_module(name: name, module_name: module_name)
   let leaf_name = value_ref_qualified_leaf(name: resolved_name)
-  let variant_parent = effective_variant_parent(name: resolved_name, binding_kind: binding_kind, resolved_type: resolved_type, emit_info: emit_info, source_indices: source_indices)
+  let variant_parent = effective_variant_parent(name: resolved_name, binding_kind: binding_kind, resolved_type: resolved_type, refs: emit_info.value_refs, source_indices: source_indices)
   if (leaf_name == "none" || leaf_name == "None") && variant_parent == none { emit_none_keyword_for_resolved_type(resolved_type: resolved_type) }
   else if leaf_name == "true" || leaf_name == "false" { emit_keyword(key: leaf_name, target: Rust) }
   else if rust_native_variant_spelling_of_binding(binding_kind: binding_kind, leaf_name: leaf_name) != none {
@@ -10815,7 +11193,7 @@ fn emit_var_ref(name: String, binding_kind: VarBindingKind?, resolved_type: Infe
           rust_shared_wrap_ctor(inner_expr: body)
         } else { body }
       Absent =>
-        match lookup_item_for_value_ref(resolved_name: resolved_name, self_module: module_name, binding_kind: binding_kind, registry: registry, emit_info: emit_info) {
+        match lookup_item_for_value_ref(resolved_name: resolved_name, self_module: module_name, binding_kind: binding_kind, registry: registry, refs: emit_info.value_refs) {
           ItemLeafAmbiguous { leaf: ambiguous_leaf } => ambiguous_leaf_module_refusal(leaf: ambiguous_leaf)
           ItemFound { info: info } =>
             {
@@ -10860,10 +11238,10 @@ type ValueRefRouting
   | ValueRefVariant { leaf_name: String, enum_name: String }
   | ValueRefRoutingItem { resolved_name: String, name: String, lookup: ItemLookup }
 
-fn classify_value_ref(texpr: Node, module_name: String, binding_kind: VarBindingKind?, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> ValueRefRouting {
+fn classify_value_ref(texpr: Node, module_name: String, binding_kind: VarBindingKind?, registry: Map<String, ItemInfo>, refs: ValueRefIndex, source_indices: Map<String, NewlineIndex>) -> ValueRefRouting {
   let n = expr_var_name_at(texpr: texpr, source_indices: source_indices)
   let leaf_name = value_ref_qualified_leaf(name: n)
-  let variant_parent = effective_variant_parent(name: n, binding_kind: binding_kind, resolved_type: texpr.inferred, emit_info: emit_info, source_indices: source_indices)
+  let variant_parent = effective_variant_parent(name: n, binding_kind: binding_kind, resolved_type: texpr.inferred, refs: refs, source_indices: source_indices)
   if (leaf_name == "none" || leaf_name == "None") && variant_parent == none {
     ValueRefKeywordNone
   } else if leaf_name == "true" || leaf_name == "false" {
@@ -10875,7 +11253,7 @@ fn classify_value_ref(texpr: Node, module_name: String, binding_kind: VarBinding
         Present { value: enum_name } => ValueRefVariant { leaf_name: leaf_name, enum_name: enum_name }
         Absent =>
           let resolved_name = value_ref_normalize_self_module(name: n, module_name: module_name)
-          ValueRefRoutingItem { resolved_name: resolved_name, name: n, lookup: lookup_item_for_value_ref(resolved_name: resolved_name, self_module: module_name, binding_kind: binding_kind, registry: registry, emit_info: emit_info) }
+          ValueRefRoutingItem { resolved_name: resolved_name, name: n, lookup: lookup_item_for_value_ref(resolved_name: resolved_name, self_module: module_name, binding_kind: binding_kind, registry: registry, refs: refs) }
       }
     }
   }
@@ -10885,7 +11263,7 @@ fn emit_typed_expr_base(texpr: Node, registry: Map<String, ItemInfo>, scope: Inf
   let si = scope.type_env.source_indices
   match texpr.expr_data {
     ExprVar { binding_kind: binding_kind } =>
-      match classify_value_ref(texpr: texpr, module_name: scope.module_name, binding_kind: binding_kind, registry: registry, emit_info: emit_info, source_indices: si) {
+      match classify_value_ref(texpr: texpr, module_name: scope.module_name, binding_kind: binding_kind, registry: registry, refs: emit_info.value_refs, source_indices: si) {
         ValueRefKeywordNone => emit_none_keyword_for_resolved_type(resolved_type: texpr.inferred)
         ValueRefKeywordBool { leaf_name: leaf_name } => emit_keyword(key: leaf_name, target: Rust)
         ValueRefNative { spelling: spelling } => spelling
@@ -11425,7 +11803,7 @@ fn emit_rust_expr_record_lit(expr: Node, registry: Map<String, ItemInfo>, scope:
 
       let concrete_peel_would_erase_optional_ctor = is_optional_variant_name(name: variant_name)
         && match variant_belongs_to_enum(
-          type_summaries: emit_info.type_summaries,
+          type_summaries: emit_info.value_refs.type_summaries,
           variant_name: variant_name,
           enum_name: authored_name_at(source_indices: si, node: expanded_rt)
         ) {
@@ -11651,7 +12029,7 @@ fn is_enum_type_name(type_name: String, type_summaries: TypeSummaryIndex) -> Typ
 
 fn contextual_variant_parent_from_type_name(variant_name: String, resolved_type: Node, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
   let rt_name = authored_name_at(source_indices: source_indices, node: resolved_type)
-  if resolved_type.ident_span != none && rt_name != variant_name && match variant_belongs_to_enum(type_summaries: emit_info.type_summaries, variant_name: variant_name, enum_name: rt_name) {
+  if resolved_type.ident_span != none && rt_name != variant_name && match variant_belongs_to_enum(type_summaries: emit_info.value_refs.type_summaries, variant_name: variant_name, enum_name: rt_name) {
     QuestionDecided { value: v } => v
     _ => false
   } {
@@ -11672,7 +12050,7 @@ fn contextual_variant_parent_absent(variant_name: String, resolved_type: Node, e
 fn contextual_variant_parent(variant_name: String, parent_enum: String?, resolved_type: Node, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
   match parent_enum {
     Present { value: explicit_parent } =>
-      if match variant_belongs_to_enum(type_summaries: emit_info.type_summaries, variant_name: variant_name, enum_name: explicit_parent) {
+      if match variant_belongs_to_enum(type_summaries: emit_info.value_refs.type_summaries, variant_name: variant_name, enum_name: explicit_parent) {
         QuestionDecided { value: v } => v
         _ => false
       } {
@@ -11705,7 +12083,7 @@ fn discriminant_zero_field_variant_tag(arg: Node, scope: InferScope, emit_info: 
         match record_lit_type_name_at(texpr: arg, source_indices: scope.type_env.source_indices) {
           Present { value: tn } =>
             let last = qualified_last_segment(name: tn)
-            if last != "" && is_known_variant(variant_to_enum: emit_info.variant_to_enum, name: last) {
+            if last != "" && is_known_variant(variant_to_enum: emit_info.value_refs.variant_to_enum, name: last) {
               Present { value: last }
             } else { none }
           Absent => none
@@ -12589,121 +12967,16 @@ fn emit_rust_fold_method_call(method_call_node: Node, fold_accumulator_type: Nod
     Present { value: a } => arg_value(n: a)
     Absent => type_variable_node(id: "")
   }
-  let acc_param_name = match fold_lambda_node.expr_data {
-    ExprLambda => match lambda_param_names_at(texpr: fold_lambda_node, source_indices: scope.type_env.source_indices) |> first {
-      Present { value: n } => n
-      Absent => ""
-    }
-    _ => ""
-  }
   let fold_proof = analyze_single_fold(method_call: method_call_node, si: scope.type_env.source_indices)
   let structural_unwrap = fold_proof.eligible && fold_proof.body_constructs_acc && fold_proof.safe_field_moves
   let structural_move = fold_proof.eligible && fold_proof.whole_acc_single_use
   let acc_unwrap = structural_unwrap && v1.compiler.infer_emit_info.reference_is_shared_type(n: acc_type_node, leaf: acc_type_name, shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env, family: "fold_acc_unwrap")
-  let fold_emit_info = if acc_unwrap {
+  let fold_emit_info = if acc_unwrap || structural_move {
     match fold_lambda_node.expr_data {
       ExprLambda =>
-        let ps = lambda_param_names_at(texpr: fold_lambda_node, source_indices: scope.type_env.source_indices)
-        match ps |> first {
+        match lambda_param_names_at(texpr: fold_lambda_node, source_indices: scope.type_env.source_indices) |> first {
           Present { value: acc_name } =>
-            EmitGraphInfo {
-              item_leaf_owner_modules: emit_info.item_leaf_owner_modules,
-              bare_import_owner_index: emit_info.bare_import_owner_index,
-              type_summaries: emit_info.type_summaries,
-              type_decl_items: emit_info.type_decl_items,
-              data_variant_wire_spellings: emit_info.data_variant_wire_spellings,
-              fn_decl_items: emit_info.fn_decl_items,
-              fn_decl_identity_items: emit_info.fn_decl_identity_items,
-              fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity,
-              fn_map_key_bounds: emit_info.fn_map_key_bounds,
-              fn_equality_bounds: emit_info.fn_equality_bounds,
-              fn_call_forwarding: emit_info.fn_call_forwarding,
-              fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites,
-              recursive_type_set: emit_info.recursive_type_set,
-              fielded_variants: emit_info.fielded_variants,
-              positional_payload_variants: emit_info.positional_payload_variants,
-              shared_types: emit_info.shared_types,
-              ownership_index: emit_info.ownership_index,
-              moved_argument_index: emit_info.moved_argument_index,
-              movable: emit_info.movable,
-              moved_argument_occurrences: emit_info.moved_argument_occurrences,
-              variant_to_enum: emit_info.variant_to_enum,
-              owned_bindings: set_insert(emit_info.owned_bindings, acc_name),
-              read_only_params_index: emit_info.read_only_params_index,
-              read_only_params: emit_info.read_only_params,
-              clone_bounded_type_params: emit_info.clone_bounded_type_params,
-              map_key_required_type_names: emit_info.map_key_required_type_names,
-              clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
-              map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
-              fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
-              constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
-              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
-              fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
-            fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
-            fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
-                            fn_generic_param_names: emit_info.fn_generic_param_names,
-              fn_type_env: emit_info.fn_type_env,
-              fn_return_type: emit_info.fn_return_type,
-              expected_type: emit_info.expected_type,
-              tco_cursor_params: emit_info.tco_cursor_params,
-              tco_cursor_tails: emit_info.tco_cursor_tails,
-              trmc_out: emit_info.trmc_out,
-              dying_base_sites: emit_info.dying_base_sites
-            }
-          Absent => emit_info
-        }
-      _ => emit_info
-    }
-  } else if structural_move {
-    match fold_lambda_node.expr_data {
-      ExprLambda =>
-        let ps = lambda_param_names_at(texpr: fold_lambda_node, source_indices: scope.type_env.source_indices)
-        match ps |> first {
-          Present { value: acc_name } =>
-            EmitGraphInfo {
-              item_leaf_owner_modules: emit_info.item_leaf_owner_modules,
-              bare_import_owner_index: emit_info.bare_import_owner_index,
-              type_summaries: emit_info.type_summaries,
-              type_decl_items: emit_info.type_decl_items,
-              data_variant_wire_spellings: emit_info.data_variant_wire_spellings,
-              fn_decl_items: emit_info.fn_decl_items,
-              fn_decl_identity_items: emit_info.fn_decl_identity_items,
-              fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity,
-              fn_map_key_bounds: emit_info.fn_map_key_bounds,
-              fn_equality_bounds: emit_info.fn_equality_bounds,
-              fn_call_forwarding: emit_info.fn_call_forwarding,
-              fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites,
-              recursive_type_set: emit_info.recursive_type_set,
-              fielded_variants: emit_info.fielded_variants,
-              positional_payload_variants: emit_info.positional_payload_variants,
-              shared_types: emit_info.shared_types,
-              ownership_index: emit_info.ownership_index,
-              moved_argument_index: emit_info.moved_argument_index,
-              movable: set_insert(emit_info.movable, acc_name),
-              moved_argument_occurrences: emit_info.moved_argument_occurrences,
-              variant_to_enum: emit_info.variant_to_enum,
-              owned_bindings: emit_info.owned_bindings,
-              read_only_params_index: emit_info.read_only_params_index,
-              read_only_params: emit_info.read_only_params,
-              clone_bounded_type_params: emit_info.clone_bounded_type_params,
-              map_key_required_type_names: emit_info.map_key_required_type_names,
-              clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
-              map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
-              fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
-              constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
-              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
-              fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
-            fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
-            fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
-                            fn_generic_param_names: emit_info.fn_generic_param_names,
-              fn_type_env: emit_info.fn_type_env,
-              fn_return_type: emit_info.fn_return_type,
-              expected_type: emit_info.expected_type,
-              tco_cursor_params: emit_info.tco_cursor_params,
-              tco_cursor_tails: emit_info.tco_cursor_tails,
-              trmc_out: emit_info.trmc_out,
-              dying_base_sites: emit_info.dying_base_sites
-            }
+            emit_info_with_fold_binding(emit_info: emit_info, name: acc_name, unwrap: acc_unwrap)
           Absent => emit_info
         }
       _ => emit_info
@@ -13709,7 +13982,7 @@ fn emit_typed_match(scrutinee: Node, arms: List<Node>, registry: Map<String, Ite
       } else { authored_name_at(source_indices: scope.type_env.source_indices, node: rt) }
     _ => ""
   }
-  if arms_are_freemonoid_coproduct(arms: arms, scrut_type: scrut_type, type_summaries: emit_info.type_summaries) {
+  if arms_are_freemonoid_coproduct(arms: arms, scrut_type: scrut_type, type_summaries: emit_info.value_refs.type_summaries) {
     return emit_native_freemonoid_match(scrut_str: scrut_str, arms: arms, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   }
   let rc_match = analyze_rc_match(scrutinee: scrutinee, arms: arms, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: scope.type_env.source_indices)
@@ -13948,7 +14221,7 @@ fn rust_struct_field_type_node_variant_aware(scope: InferScope, emit_info: EmitG
   match rust_struct_field_type_node(scope: scope, struct_name: struct_name, field_name: field_name) {
     Present { value: n } => Present { value: n }
     Absent =>
-      match map_get(emit_info.variant_to_enum, struct_name) {
+      match map_get(emit_info.value_refs.variant_to_enum, struct_name) {
         Present { value: enum_name } =>
           if enum_name == "" { none } else {
             match lookup_type_by_name(env: scope.type_env, name: enum_name) {
@@ -14118,7 +14391,7 @@ fn emit_field_value_with_context(field_value: Node, struct_node: Node, outer_typ
           }
           let corrected_parent = match expected_type {
             Present { value: et } =>
-              if match variant_belongs_to_enum(type_summaries: emit_info.type_summaries, variant_name: variant_name, enum_name: et) {
+              if match variant_belongs_to_enum(type_summaries: emit_info.value_refs.type_summaries, variant_name: variant_name, enum_name: et) {
                 QuestionDecided { value: v } => v
                 _ => false
               } {
@@ -14310,7 +14583,7 @@ fn record_lit_variant_parent(variant_surface_name: String, bare_parent_enum: Str
       let rt_is_type_var = if resolved_type.inferred != none { is_type_variable(inferred: resolved_type.inferred.value) } else { false }
       let rt_name = qualified_last_segment(name: authored_name_at(source_indices: si, node: resolved_type))
       if resolved_type.ident_span != none && rt_name != variant_surface_name && !rt_is_type_var && rt_name != "Error"
-        && match variant_belongs_to_enum(type_summaries: emit_info.type_summaries, variant_name: variant_surface_name, enum_name: rt_name) {
+        && match variant_belongs_to_enum(type_summaries: emit_info.value_refs.type_summaries, variant_name: variant_surface_name, enum_name: rt_name) {
           QuestionDecided { value: v } => v
           _ => false
         } {
@@ -14331,7 +14604,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
     Present { value: sn } => Present { value: sn }
     Absent =>
       let rt_name = authored_name_at(source_indices: scope.type_env.source_indices, node: resolved_type)
-      if resolved_type.ident_span != none && (type_summary_decided(index: emit_info.type_summaries, key: rt_name) != none) {
+      if resolved_type.ident_span != none && (type_summary_decided(index: emit_info.value_refs.type_summaries, key: rt_name) != none) {
         Present { value: rt_name }
       } else { none }
   }
@@ -14361,7 +14634,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
               }
               let fval0 = emit_typed_expr(texpr: field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info_with_expected_type(emit_info: emit_info, expected_type: fexpect0), fuel: 1024)
               let single_field_names = fields |> map(ff => field_init_node_name_at(n: ff, source_indices: scope.type_env.source_indices))
-              let single_candidates = anonymous_record_struct_candidates(field_names: single_field_names, field_type_hints: empty_map(), type_summaries: emit_info.type_summaries)
+              let single_candidates = anonymous_record_struct_candidates(field_names: single_field_names, field_type_hints: empty_map(), type_summaries: emit_info.value_refs.type_summaries)
               if single_candidates |> count == 1 {
                 match single_candidates |> first {
                   Present { value: cand } =>
@@ -14391,7 +14664,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
               _ => acc
             }
           )
-          let resolution_candidates = anonymous_record_struct_candidates(field_names: lit_field_names, field_type_hints: field_type_hints, type_summaries: emit_info.type_summaries)
+          let resolution_candidates = anonymous_record_struct_candidates(field_names: lit_field_names, field_type_hints: field_type_hints, type_summaries: emit_info.value_refs.type_summaries)
           if resolution_candidates |> count == 1 {
             match resolution_candidates |> first {
               Present { value: cand } =>
@@ -14429,13 +14702,13 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
       if keyed_container_has_target_inhabitant(container_name: tn, target: Rust) {
         return "panic!(\"record-shaped carrier has no realization in the selected Rust target inhabitant\")"
       }
-      let tn_is_known_struct = (type_summary_decided(index: emit_info.type_summaries, key: tn) != none)
+      let tn_is_known_struct = (type_summary_decided(index: emit_info.value_refs.type_summaries, key: tn) != none)
       let ctor_name = if tn_is_known_struct { tn }
         else {
           let resolved_struct = resolve_node(n: resolved_type, env: scope.type_env, module_name: scope.module_name).resolved
           if (resolved_struct.connective == Conj) {
             let resolved_field_names = resolved_struct.children |> map(c => authored_name_at(source_indices: si, node: c))
-            match find_unique_struct_name_by_fields(field_names: resolved_field_names, type_summaries: emit_info.type_summaries) {
+            match find_unique_struct_name_by_fields(field_names: resolved_field_names, type_summaries: emit_info.value_refs.type_summaries) {
               Present { value: canonical } => if (canonical != tn) { canonical } else { tn }
               Absent => tn
             }
@@ -14445,11 +14718,11 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
       let effective_parent = record_lit_variant_parent(variant_surface_name: variant_surface_name, bare_parent_enum: bare_parent_enum, resolved_type: resolved_type, emit_info: emit_info, si: si)
       let host_freemonoid_cons = record_lit_is_host_freemonoid_cons(tn: tn, effective_parent: effective_parent)
       if host_freemonoid_cons {
-        let head_val = match fields |> filter(f => field_init_node_name_at(n: f, source_indices: si) == "head") |> first {
+        let head_val = match find_field_init_named(fields: fields, name: "head", source_indices: si) {
           Present { value: f } => emit_typed_expr(texpr: field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
           Absent => "compile_error!(\"FreeMonoid Cons missing head field\")"
         }
-        let tail_val = match fields |> filter(f => field_init_node_name_at(n: f, source_indices: si) == "tail") |> first {
+        let tail_val = match find_field_init_named(fields: fields, name: "tail", source_indices: si) {
           Present { value: f } => emit_typed_expr(texpr: field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
           Absent => "compile_error!(\"FreeMonoid Cons missing tail field\")"
         }
@@ -15200,7 +15473,7 @@ fn trmc_cons_tail_call(n: Node, fn_name: String, emit_info: EmitGraphInfo, si: M
       let names = n.children |> map(f => field_init_node_name_at(n: f, source_indices: si))
       let shaped = carrier_cons && (names |> count) == 2 && names |> any(x => x == "head") && names |> any(x => x == "tail")
       if !shaped { none } else {
-        match n.children |> filter(f => field_init_node_name_at(n: f, source_indices: si) == "tail") |> first {
+        match find_field_init_named(fields: n.children, name: "tail", source_indices: si) {
           Present { value: tf } =>
             let tv = field_init_node_value(n: tf)
             match tv.expr_data {
@@ -15216,7 +15489,7 @@ fn trmc_cons_tail_call(n: Node, fn_name: String, emit_info: EmitGraphInfo, si: M
 }
 
 fn trmc_cons_head(n: Node, si: Map<String, NewlineIndex>) -> Node? {
-  match n.children |> filter(f => field_init_node_name_at(n: f, source_indices: si) == "head") |> first {
+  match find_field_init_named(fields: n.children, name: "head", source_indices: si) {
     Present { value: hf } => Present { value: field_init_node_value(n: hf) }
     Absent => none
   }
@@ -15362,7 +15635,7 @@ fn tco_match_scrut_type_name(scrutinee: Node, si: Map<String, NewlineIndex>) -> 
 }
 
 fn tco_match_is_freemonoid(scrutinee: Node, arms: List<Node>, emit_info: EmitGraphInfo, si: Map<String, NewlineIndex>) -> Bool {
-  arms_are_freemonoid_coproduct(arms: arms, scrut_type: tco_match_scrut_type_name(scrutinee: scrutinee, si: si), type_summaries: emit_info.type_summaries)
+  arms_are_freemonoid_coproduct(arms: arms, scrut_type: tco_match_scrut_type_name(scrutinee: scrutinee, si: si), type_summaries: emit_info.value_refs.type_summaries)
 }
 
 fn cursor_scrutinee_is(scrutinee: Node, param: String, si: Map<String, NewlineIndex>) -> Bool {
@@ -15554,7 +15827,7 @@ fn emit_rust_tco_match(frame: TcoFrame, fn_name: String, params: List<Node>, reg
         emit_typed_expr(texpr: s, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
       }
       let tco_scrut_type = tco_match_scrut_type_name(scrutinee: s, si: tco_si)
-      if arms_are_freemonoid_coproduct(arms: arm_list, scrut_type: tco_scrut_type, type_summaries: emit_info.type_summaries) {
+      if arms_are_freemonoid_coproduct(arms: arm_list, scrut_type: tco_scrut_type, type_summaries: emit_info.value_refs.type_summaries) {
         emit_native_freemonoid_tco_match(scrut_str: scrut_str, cursor_param: cursor_of_scrutinee, arms: arm_list, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info)
       } else {
       let rc_match = analyze_rc_match(scrutinee: s, arms: arm_list, scrut_type: tco_scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: frame.scope.type_env.source_indices)
@@ -16114,8 +16387,8 @@ fn emit_rest_client_init(transport: Node, source_indices: Map<String, NewlineInd
 fn emit_rest_basic_auth_line(transport: Node, source_indices: Map<String, NewlineIndex>) -> String {
   match transport_auth_basic(t: transport, source_indices: source_indices) {
     Present { value: b } => {
-      let user_field = b.children |> filter(fi => field_init_node_name_at(n: fi, source_indices: source_indices) == "username") |> first
-      let pass_field = b.children |> filter(fi => field_init_node_name_at(n: fi, source_indices: source_indices) == "password") |> first
+      let user_field = find_field_init_named(fields: b.children, name: "username", source_indices: source_indices)
+      let pass_field = find_field_init_named(fields: b.children, name: "password", source_indices: source_indices)
       match user_field {
         Present { value: uf } => match pass_field {
           Present { value: pf } => {
@@ -16302,7 +16575,7 @@ fn has_response_200_property(op_node: Node, source_indices: Map<String, NewlineI
 }
 
 fn operation_response_200_resolved_type(op_node: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> Node? {
-  match op_node.properties |> filter(p => field_init_node_name_at(n: p, source_indices: source_indices) == "response_200") |> first {
+  match find_field_init_named(fields: op_node.properties, name: "response_200", source_indices: source_indices) {
     Present { value: p } => {
       let v = field_init_node_value(n: p)
       match v.inferred {
@@ -17353,7 +17626,7 @@ fn emit_data_def_body(type_node: Node, value: Node, registry: Map<String, ItemIn
         ExprListLit => true
         ExprVar { binding_kind: bk } =>
           let vname = expr_var_name_at(texpr: value, source_indices: scope.type_env.source_indices)
-          match effective_variant_parent(name: vname, binding_kind: bk, resolved_type: value.inferred, emit_info: emit_info, source_indices: scope.type_env.source_indices) {
+          match effective_variant_parent(name: vname, binding_kind: bk, resolved_type: value.inferred, refs: emit_info.value_refs, source_indices: scope.type_env.source_indices) {
             Present { value: enum_name } => variant_ref_self_wraps(name: vname, enum_name: enum_name, shared_types: shared_types, parent_identity: variant_binding_parent_identity(bk))
             Absent => value_inferred_type_is_rc_wrapped(value: value, shared_types: shared_types, scope: scope, emit_info: emit_info)
           }
@@ -17503,19 +17776,53 @@ fn emit_candidate_cli_host_method(sub: CliSubcommandRow, method: String) -> Stri
 fn emit_candidate_stage0_host_method(sub: CliSubcommandRow, method: String) -> String {
   let fields = modeled_subcommand_bound_fields(sub: sub)
   let sig_fields = fields |> map(field => concat("        ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
-  let request_fields = fields |> map(field => concat("                ", concat(field, ",\n"))) |> join(separator: "")
   concat(
     "    fn ", method, "(\n",
     "        &self,\n",
     sig_fields,
     "    ) -> ! {\n",
-    "        stage0_command::finish(stage0_command::stage0(\n",
-    "            self.dry_run,\n",
-    "            stage0_command::Stage0Request {\n",
-    request_fields,
-    "            },\n",
-    "        ))\n",
+    "        gunbc_cli_dispatch_host_generated::", method, "_host_body(\n",
+    "            self,\n",
+    concat(fields |> map(field => concat("            ", concat(field, ",\n"))) |> join(separator: "")),
+    "        )\n",
     "    }\n")
+}
+
+fn emit_stage0_host_boundary_function(sub: CliSubcommandRow, method: String) -> String {
+  let fields = modeled_subcommand_bound_fields(sub: sub)
+  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let request_fields = fields |> map(field => concat("            ", concat(field, ",\n"))) |> join(separator: "")
+  concat(
+    "pub fn ", method, "_host_body(\n",
+    "    host: &RetainedCliHost,\n",
+    param_fields,
+    ") -> ! {\n",
+    "    stage0_command::finish(stage0_command::stage0(\n",
+    "        host.dry_run,\n",
+    "        stage0_command::Stage0Request {\n",
+    request_fields,
+    "        },\n",
+    "    ))\n",
+    "}\n")
+}
+
+fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
+  gunbc_cli_generated_dispatch_subcommands() |> flat_map(sub => match cli_dispatch_host_method_name(sub: sub) {
+    Present { value: method } => if method == "stage0_verb" { [emit_stage0_host_boundary_function(sub: sub, method: method)] } else { [] }
+    Absent => []
+  }) |> join(separator: "\n")
+}
+
+fn emit_gunbc_cli_dispatch_host_generated() -> TextFile {
+  TextFile {
+    path: concat(rust_source_root(), "gunbc_cli_dispatch_host_generated", rust_source_ext()),
+    content: concat(
+      "// Generated by v1 compiler -- do not edit.\n",
+      "// Authority: gunbc.cli_dispatch_surface.\n\n",
+      "use super::*;\n\n",
+      emit_gunbc_cli_dispatch_host_boundary_methods()
+    )
+  }
 }
 
 fn emit_candidate_invoke_bound_host_method(sub: CliSubcommandRow, method: String) -> String {
@@ -17581,7 +17888,7 @@ fn emit_candidate_compile_host_method(params: String) -> String {
     "            (None, true) => None,\n",
     "        };\n",
     "        if subject.is_none() {\n",
-    "            eprintln!(\"REFUSED: emitted compiler requires --source-root; --source-dir remains a seed-retained host boundary\");\n",
+    "            eprintln!(\"REFUSED: emitted compiler requires --source-root\");\n",
     "            std::process::exit(2);\n",
     "        }\n",
     "        let run = cli_run::compile_emission(&cli_run::CompileRequest {\n",
@@ -18947,7 +19254,8 @@ fn emit_retained_host_main_mod_uses(crate_name: String, pipeline_module: String)
     "    CompilerDiagnostic,\n",
     "}", ";\n",
     "use ", crate_name, "::cli_run;\n",
-    "use ", crate_name, "::cli_run::stage0_command;\n")
+    "use ", crate_name, "::cli_run::stage0_command;\n",
+    "\nmod gunbc_cli_dispatch_host_generated;\n")
 }
 
 fn emit_direct_ingest_driver_main_rs(crate_name: String, pipeline_module: String) -> TextFile {
@@ -21302,8 +21610,16 @@ fn cli_option_rust_type(opt: CliOptionRow) -> String {
   }
 }
 
+fn bootstrap_dag_operation_launcher(origin: CliBootstrapSourceOrigin) -> String {
+  match origin {
+    CallerWorktreeSources {} => "run_bootstrap_dag_operation"
+    RunningBinarySources {} => "run_bootstrap_dag_operation_from_running_binary"
+  }
+}
+
 fn emit_bootstrap_dag_operation_match_arm(sub: CliSubcommandRow, binding: CliBootstrapDagOperationBinding, crate_name: String) -> String {
   let operation = admitted_bootstrap_operation_declaration(identity: binding.operation)
+  let launcher = bootstrap_dag_operation_launcher(origin: binding.source_origin)
   let fields = modeled_subcommand_bound_fields(sub: sub)
   let binds = fields |> join(separator: ", ")
   let roots = binding.source_roots |> map(root => concat("\"", root, "\".to_string()")) |> join(separator: ", ")
@@ -21317,7 +21633,7 @@ fn emit_bootstrap_dag_operation_match_arm(sub: CliSubcommandRow, binding: CliBoo
       "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");"
     } else { concat(
       "(Commands::", sub.variant, " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n",
-      "        (Commands::", sub.variant, " { ", binds, " }, false) => crate::cli_run::run_bootstrap_dag_operation(\n",
+      "        (Commands::", sub.variant, " { ", binds, " }, false) => crate::cli_run::", launcher, "(\n",
       "            &[", roots, "],\n",
       "            &crate::cli_run::bootstrap_declaration_entry(\"", operation.module_path, "\"),\n",
       "            \"", operation.module_path, "\",\n",

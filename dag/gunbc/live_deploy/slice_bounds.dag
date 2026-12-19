@@ -11,9 +11,8 @@ import std.measure {
 }
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
 import gunbc.live_deploy.serving_child_observations {
-  serving_child_residency, user_work_request_footprint_of, user_work_serving_census_headroom,
+  serving_child_engine_bound, user_work_request_footprint_of, user_work_serving_census_headroom,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 data live_deploy_slice_memory_max: ByteSize = byte_size(56908316672)
 
@@ -60,7 +59,7 @@ data user_work_slot_memory_max: ByteSize = byte_size(23622320128)
 fn user_work_slice_memory_max_of(slots: Nat) -> ByteSize {
   let footprint = user_work_request_footprint_of(
     unit_memory_max: user_work_slot_memory_max,
-    child_residency: serving_child_residency(host: operator_host_srv1),
+    child_residency: serving_child_engine_bound.bytes,
   )
   measure_add(
     a: byte_size(byte_size_count(b: footprint) * slots),
