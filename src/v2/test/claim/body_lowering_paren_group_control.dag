@@ -1,18 +1,26 @@
 module v2.test.claim.body_lowering_paren_group_control
 
 import std.types { Bool, String, List }
+import std.algebra { Cons, Empty }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Present }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-fn subject_first_match(xs: List<String>) -> String? {
-  filter(xs, v => v == "ab").first()
+fn subject_matched(xs: List<String>) -> List<String> {
+  filter(xs, v => v == "ab")
+}
+
+fn subject_exactly_one_hit(hits: List<String>) -> Bool {
+  match hits {
+    Cons { head: h, tail: t } =>
+      match t {
+        Empty => h == "ab"
+        Cons { head: _, tail: _ } => false
+      }
+    Empty => false
+  }
 }
 
 test fn subject_selects_match() -> Bool {
-  match subject_first_match(xs: ["zz", "ab", "cc"]) {
-    Present { value: v } => v == "ab"
-    Absent => false
-  }
+  subject_exactly_one_hit(hits: subject_matched(xs: ["zz", "ab", "cc"]))
 }
