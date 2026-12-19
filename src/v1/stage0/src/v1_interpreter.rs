@@ -12854,25 +12854,15 @@ fn establish_at_operation_boundary(
                                                 concrete,
                                             );
                                     }
-                                    None => {
-                                        let demanded = crate::v1_compiler_infer::is_map_key_write_operation_spelling(name.to_string())
-                                            || primitive
-                                                .map(|p| {
-                                                    crate::v1_compiler_infer::is_map_key_write_operation_spelling(
-                                                        p.to_string(),
-                                                    )
-                                                })
-                                                .unwrap_or(false);
-                                        if demanded {
-                                            return Err(InterpError::TypeError {
-                                                msg: format!(
-                                                    "key retention refused at operation '{}': no frame answers the declaring identity {} of the map key's binder, and the key argument answers nothing",
-                                                    name,
-                                                    crate::std_decl_ref::declaration_ref_display_key(carried.clone()),
-                                                ),
-                                            });
-                                        }
-                                    }
+                                    // Unanswered here is not reachable in an evaluated program: every
+                                    // key argument the evaluator reaches is checker-resolved
+                                    // (compile.analyses completes before eval), so its annotation
+                                    // answers through a frame or a concrete type -- the control
+                                    // map_write_with_a_checker_annotated_binder_key_answers_the_write
+                                    // pins that route. Nothing to establish from an unanswered
+                                    // binder: leave the operation's realization evidence as the
+                                    // checker set it.
+                                    None => {}
                                 }
                             }
                         }
@@ -15453,49 +15443,24 @@ mod key_retention_call_entry_tests {
         );
     }
 
-    fn kgr_try_run(entry: &str) -> Result<Value, String> {
-        let mut root = std::env::current_dir().expect("a test process has a working directory");
-        loop {
-            if root.join("dag/gunbc/http_ingress.dag").exists()
-                && root.join("src/v1/04_infer.dag").exists()
-            {
-                break;
-            }
-            root = root
-                .parent()
-                .expect("an ancestor holds the corpus")
-                .to_path_buf();
-        }
-        let roots = crate::cli_run::default_source_roots();
-        let (graph, indices) = crate::cli_run::resolve_required_lane_graph(
-            &roots,
-            root.join("dag/test/fixture/generic_key_retention.dag")
-                .to_str()
-                .expect("the fixture path is utf-8"),
-        )
-        .unwrap_or_else(|e| panic!("generic_key_retention fixture must resolve: {e}"));
-        let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
-        super::key_retention_probe_reset();
-        let outcome = run_in_context(&ctx, entry, false).map_err(|e| format!("{e}"));
-        assert_eq!(
-            super::key_retention_frames_installed(),
-            0,
-            "every installed frame popped with its call -- guards balance even on the refusing path"
-        );
-        outcome
-    }
-
     #[test]
-    fn map_write_with_a_binder_key_no_frame_answers_refuses_at_the_operation() {
-        match kgr_try_run("kgr_unanswered_key_write_probe") {
-            Ok(value) => panic!(
-                "a map write whose key binder no frame answers must refuse, not answer: {value:?}"
-            ),
-            Err(err) => assert!(
-                err.contains("key retention refused at operation"),
-                "the refusal must come from the operation-boundary judgment, not elsewhere: {err}"
-            ),
-        }
+    fn map_write_with_a_checker_annotated_binder_key_answers_the_write() {
+        // Positive control for the deleted operation-boundary arm: the map's key TYPE carries the
+        // callee binder's ref and no frame answers it (the fn is undemanded), yet the key ARGUMENT
+        // carries the checker's resolved annotation (List<Int> flows through the relay and
+        // unify_generics into the list_head result), so the write must ANSWER and the map must
+        // work -- no refusal anywhere. This observation is the construction argument's witness:
+        // an evaluated program never reaches the arm, so the arm came out (manager ruling,
+        // 2026-12-19).
+        let (value, peak) = kgr_run("kgr_unanswered_key_write_probe");
+        assert!(
+            matches!(value, Value::Bool(true)),
+            "the key-argument annotation must answer the binder-keyed write: {value:?}"
+        );
+        assert_eq!(
+            peak, 0,
+            "an undemanded write installs no retention frame: the answer came from the checker's stamp"
+        );
     }
 
     #[test]
