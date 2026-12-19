@@ -19,6 +19,7 @@
 // warn so `-D warnings` still judges them here. A name moves from this list to the
 // allow list above only with a counted site, never silently.
 #![warn(
+    unused_imports,
     clippy::assertions_on_constants,
     clippy::clone_on_copy,
     clippy::cloned_ref_to_slice_refs,
@@ -44,58 +45,15 @@
 )]
 
 use super::*;
-use im::HashMap;
-use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::collections::HashSet;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
+use crate::v1_compiler_compile;
 /// The two grounds on which the floor removes an enrolled identity from a roster BEFORE the
 /// fold. The authority is `v1.compiler.expected_red_roster_join`; this alias only shortens the
 /// path at the suppression site, which is the one place both grounds are decided.
-use crate::v1_compiler_expected_red_roster_join::ExpectedRedSuppressionGround as SuppressionGround;
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
-
-use crate::coproduct_reflection::{decl_facts_corpus_walk, DeclFactRaw};
-use crate::module_path_index::{
-    parse_module_binding, ModuleBindingOutcome, ModuleBindingRefusal, ParsedModuleBinding,
-};
-use crate::std_node::compiler_recursive_types;
-use crate::std_syntax::LiteralValue;
-use crate::std_types::{kernel_type_set, SourceSpan};
-use crate::v1_compiler_compile;
-use crate::v1_compiler_infer;
-use crate::v1_compiler_infer_env::{
-    lookup_binding_by_name, lookup_type_by_name, qualified_all_but_last, symbol_index_insert,
-    symbol_index_lookup, GlobalBareLookupState, SymbolIndex, TypeEnv,
-};
-use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
-use crate::v1_compiler_infer_lookup::global_bare_callable_node;
-use crate::v1_compiler_infer_method::infer_builtin_call_type;
-use crate::v1_compiler_infer_sigs::{lookup_resolved_sig, ResolvedFuncEnv, ResolvedFuncSig};
-use crate::v1_compiler_normalize;
-use crate::v1_compiler_parse;
-use crate::v1_compiler_resolve;
-use crate::v1_compiler_tokenize;
 use crate::v1_interpreter;
 use crate::v1_interpreter::str_value;
-use crate::v1_interpreter::Value;
-use crate::v1_rt;
-use crate::v1_std_core::{
-    arg_name_at, arg_value, arm_body, arm_pattern, authored_name_at, block_stmts,
-    build_newline_index, byte_to_line_col, diagnostic_to_message, diagnostic_to_span,
-    empty_intern_table, empty_node_list, expr_call_func_at, expr_method_name_at, expr_var_name_at,
-    field_access_base, field_access_field_at, field_init_node_name_at, field_init_node_value,
-    has_child_named, inferred_to_node, intern, is_error_diagnostic,
-    is_interpreter_blocking_diagnostic, let_binding_name_at, let_value, make_error_node,
-    match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver, module_items, no_span,
-    param_node_name_at, param_node_type_expr, Cardinality, CompilerDiagnostic, Connective,
-    ErrorNode, ExprData, ExprErrorKind, InferredNode, InternTable, MatchPattern, NewlineIndex,
-    Node,
-};
-use serde::Serialize;
 
 /// Why the discovery authority's per-file fold produced no roster. Three causes, three repairs: a
 /// source's test-marked declarations could not be READ (it does not parse, so which of its
@@ -573,11 +531,7 @@ fn local_repo_wet_join_premises(
     Ok(())
 }
 
-/// Per-witness selection detail (the `SKIP`/`SKIP-RESOLVE`/`PREDICT` lines and the
-/// per-resolve `[binding-fork-ledger]` census) is opt-in. The default floor output is the
-/// upfront `[affected-set]` categorization plus the final `[measurement]` tally — a wide
-/// corpus otherwise streams one skip line per unaffected witness (~1.7k lines), drowning the
-/// signal. The counts survive on `DiscoverySummary`; only the per-row narration is gated.
+/// Enable detailed floor selection and binding diagnostics.
 pub(crate) fn floor_verbose() -> bool {
     std::env::var("GUNBC_FLOOR_VERBOSE")
         .map(|v| v == "1" || v == "true")

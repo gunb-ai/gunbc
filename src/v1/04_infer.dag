@@ -63,7 +63,7 @@ import v1.std.core { leaf_node_with_span, make_pattern_binder_declaration_node, 
   make_expr_node, make_named_expr_node, make_expr_error_node,
   expr_var_name_at, field_access_base, field_access_field_at, FieldAccessSpine, field_access_spine, expr_call_func_at, expr_method_name_at, let_binding_name_at, foreach_variable_at, lambda_param_names_at, record_lit_type_name_at,
   qualified_last_segment, type_name_compatible,
-  make_arg_node, make_arm_node, arm_pattern, arm_guard, arm_body, make_field_init_node, field_init_node_name_at, field_init_node_value,
+  make_arg_node, make_arm_node, arm_pattern, arm_guard, arm_body, make_field_init_node, find_field_init_named, field_init_node_name_at, field_init_node_value,
   service_config_field_for_property_name, service_config_field_property_name, ServiceConfigField, SvcEndpoint, SvcAuth, SvcAuthInput, SvcAuthSource, SvcRateLimit, make_text_part_node, make_interp_part_node,
   map_children, arg_value, arg_name_at,
   has_inferred, is_compiler_error, InferredNode, Resolved, CompilerError, TypeVariable,
@@ -188,7 +188,7 @@ import std.termination {
   proportional_divisor_from_int_at_least_two,
   OneStep
 }
-import std.algebra { list_snoc_item, AlgebraProfile, FreeMonoidCollectionProfile, FinitelySupportedFunctionProfile, FinitePowerSetProfile, algebra_carriers, carrier_spelling_row_present, FreeSemigroup, CollectionSizeEffect, ShrinkEffect, FreeMonoid, Empty, Cons, carrier_container_equality_rows, kernel_carrier_admits_numeral, NamedTemplate, ReceiverSelf }
+import std.algebra { list_at_optional, list_find_first, list_snoc_item, AlgebraProfile, FreeMonoidCollectionProfile, FinitelySupportedFunctionProfile, FinitePowerSetProfile, algebra_carriers, carrier_spelling_row_present, FreeSemigroup, CollectionSizeEffect, ShrinkEffect, FreeMonoid, Empty, Cons, carrier_container_equality_rows, kernel_carrier_admits_numeral, NamedTemplate, ReceiverSelf }
 import v1.compiler.infer_resolve {
   node_with_declaration, resolve_node, resolve_node_bounded, resolve_item_types, reference_with_declaration, fn_type_param_names, expand_nominal_alias_rhs, preserve_nominal_brand_on_resolve,
   resolve_generic_use_decl, generic_declaration_application,
@@ -579,6 +579,14 @@ fn classify_field_recursion(field_node: Node, parent_name: String, recursive_typ
   } else { none }
 }
 
+fn inductive_field_named(fields: List<InductiveField>, name: String) -> InductiveField? {
+  list_find_first(xs: fields, predicate: fn(f) { f.field_name == name })
+}
+
+fn first_list_recursion_field(fields: List<InductiveField>) -> InductiveField? {
+  list_find_first(xs: fields, predicate: fn(f) { match f.shape { ListRecursion => true  _ => false } })
+}
+
 fn collect_fields_inductive(fields: List<Node>, parent_name: String, variant_name: String, recursive_type_set: Set<String>, acc: Map<String, List<InductiveField>>, source_indices: Map<String, NewlineIndex>) -> Map<String, List<InductiveField>> {
   fields |> fold(init: acc, f: (field_acc, field_node) =>
     match classify_field_recursion(field_node: field_node, parent_name: parent_name, recursive_type_set: recursive_type_set, source_indices: source_indices) {
@@ -632,7 +640,7 @@ fn resolved_callable_type(func_params: List<Node>, ret: Node) -> Node {
 }
 
 fn namespace_root_from_properties(properties: List<Node>, name: String, source_indices: Map<String, NewlineIndex>) -> String {
-  match properties |> filter(p => field_init_node_name_at(n: p, source_indices: source_indices) == "namespace_root") |> first {
+  match find_field_init_named(fields: properties, name: "namespace_root", source_indices: source_indices) {
     Present { value: ns_prop } =>
       match expr_literal_string_optional(expr: field_init_node_value(n: ns_prop)) {
         Present { value: root } => root
@@ -906,7 +914,7 @@ fn declared_field_is_required(sf: Node) -> Bool {
 fn bare_variant_reference_missing_field_diagnostics(scope: InferScope, name: String, span: SourceSpan, owner: Node?) -> List<ErrorNode> {
   match owner {
     Present { value: owner_node } =>
-      match owner_node.children |> filter(v => authored_name_at(source_indices: scope.type_env.source_indices, node: v) == qualified_last_segment(name: name)) |> first {
+      match find_child_named(n: owner_node, name: qualified_last_segment(name: name), source_indices: scope.type_env.source_indices) {
         Present { value: variant_node } =>
           variant_node.children
             |> filter(sf => declared_field_is_required(sf: sf))
@@ -1570,7 +1578,7 @@ fn record_lit_expected_fields(type_name: String?, scope: InferScope) -> List<Nod
         Absent =>
           match variant_owner_node(scope: scope, name: tn) {
             Present { value: parent } =>
-              match parent.children |> filter(v => authored_name_at(source_indices: scope.type_env.source_indices, node: v) == tn) |> first {
+              match find_child_named(n: parent, name: tn, source_indices: scope.type_env.source_indices) {
                 Present { value: variant } => variant.children
                 Absent => []
               }
@@ -1670,7 +1678,7 @@ fn record_lit_variant_from_expected(type_name: String?, expected: Node?, scope: 
     Present { value: tn } =>
       match record_lit_expected_coproduct(expected: expected, scope: scope) {
         Present { value: coproduct } =>
-          coproduct.children |> filter(v => authored_name_at(source_indices: scope.type_env.source_indices, node: v) == qualified_last_segment(name: tn)) |> first
+          find_child_named(n: coproduct, name: qualified_last_segment(name: tn), source_indices: scope.type_env.source_indices)
         Absent => none
       }
     Absent => none
@@ -1731,7 +1739,7 @@ fn record_lit_expected_instantiation(type_name: String?, expected: Node?, scope:
                   let si = scope.type_env.source_indices
                   let names_the_declaration = type_name_compatible(a: authored_name_at(source_indices: si, node: exp), b: tn)
                   let constructed_variant = if (names_the_declaration || decl.connective != Disj) { none } else {
-                    decl.children |> filter(v => authored_name_at(source_indices: si, node: v) == qualified_last_segment(name: tn)) |> first
+                    find_child_named(n: decl, name: qualified_last_segment(name: tn), source_indices: si)
                   }
                   let template_fields_opt = if names_the_declaration { Present { value: decl.children } } else {
                     match constructed_variant {
@@ -5433,45 +5441,10 @@ fn direct_call_structured_record_literal_resolved_type_mismatch(
 
 type CallArgumentFormalSelection = CallArgumentFormalSelected { formal_index: Int, formal: Node } | CallArgumentFormalUnavailable
 
-fn call_argument_label_selects_formal_index(label: String, formal_index: Int, value_params: List<Node>, source_indices: Map<String, NewlineIndex>) -> Bool {
-  match value_params |> enumerate |> filter(candidate => call_param_caller_labels(param_name: authored_name_at(source_indices: source_indices, node: candidate.second)) |> any(caller_label => caller_label == label)) |> first {
-    Present { value: named } => named.first == formal_index
-    Absent => false
-  }
-}
-
-fn call_formal_claimed_by_a_label(formal_index: Int, arguments: List<Node>, value_params: List<Node>, source_indices: Map<String, NewlineIndex>) -> Bool {
-  arguments |> any(other =>
-    match arg_name_at(n: other, source_indices: source_indices) {
-      Present { value: label } => call_argument_label_selects_formal_index(label: label, formal_index: formal_index, value_params: value_params, source_indices: source_indices)
-      Absent => false
-    })
-}
-
-fn call_argument_positional_rank(arguments: List<Node>, argument_index: Int, source_indices: Map<String, NewlineIndex>) -> Int {
-  arguments |> enumerate |> filter(other =>
-    other.first < argument_index
-      && match arg_name_at(n: other.second, source_indices: source_indices) {
-           Present { value: _ } => false
-           Absent => true
-         }) |> count
-}
-
-fn call_argument_formal_at_position(arguments: List<Node>, value_params: List<Node>, argument_index: Int, source_indices: Map<String, NewlineIndex>) -> CallArgumentFormalSelection {
-  match value_params |> enumerate |> filter(candidate => !call_formal_claimed_by_a_label(formal_index: candidate.first, arguments: arguments, value_params: value_params, source_indices: source_indices)) |> skip(call_argument_positional_rank(arguments: arguments, argument_index: argument_index, source_indices: source_indices)) |> first {
-    Present { value: positional } => CallArgumentFormalSelected { formal_index: positional.first, formal: positional.second }
-    Absent => CallArgumentFormalUnavailable
-  }
-}
-
-fn select_formal_for_call_argument(argument: Node, argument_index: Int, arguments: List<Node>, value_params: List<Node>, source_indices: Map<String, NewlineIndex>) -> CallArgumentFormalSelection {
-  match arg_name_at(n: argument, source_indices: source_indices) {
-    Present { value: label } => match value_params |> enumerate |> filter(candidate => call_param_caller_labels(param_name: authored_name_at(source_indices: source_indices, node: candidate.second)) |> any(caller_label => caller_label == label)) |> first {
-      Present { value: named } => CallArgumentFormalSelected { formal_index: named.first, formal: named.second }
-      Absent => call_argument_formal_at_position(arguments: arguments, value_params: value_params, argument_index: argument_index, source_indices: source_indices)
-    }
-    Absent => call_argument_formal_at_position(arguments: arguments, value_params: value_params, argument_index: argument_index, source_indices: source_indices)
-  }
+type CallSelectionFold {
+  positional_rank: Int
+  selections: List<CallArgumentFormalSelection>
+  claimants: Map<Int, List<CallArgumentClaimant>>
 }
 
 type CallArgumentClaimant {
@@ -5485,29 +5458,63 @@ type CallArgumentFormalCorrespondence {
 }
 
 fn build_call_argument_formal_correspondence(arguments: List<Node>, value_params: List<Node>, source_indices: Map<String, NewlineIndex>) -> CallArgumentFormalCorrespondence {
-  let selections = arguments |> enumerate |> map(pair =>
-    select_formal_for_call_argument(argument: pair.second, argument_index: pair.first, arguments: arguments, value_params: value_params, source_indices: source_indices))
-  let claimant_seed: Map<Int, List<CallArgumentClaimant>> = empty_map()
-  let claimants = fold(
-    arguments |> enumerate,
-    init: claimant_seed,
-    f: (acc, pair) =>
-      match selections |> skip(pair.first) |> first {
-        Present { value: selection } => match selection {
-          CallArgumentFormalSelected { formal_index: selected, formal: _ } => map_insert(acc, selected, concat(match map_get(acc, selected) {
-            Present { value: existing } => existing
-            Absent => []
-          }, [CallArgumentClaimant { argument_index: pair.first, caller_label: arg_name_at(n: pair.second, source_indices: source_indices) }]))
-          CallArgumentFormalUnavailable => acc
-        }
-        Absent => acc
+  let formals = value_params |> enumerate |> map(pair => CallArgumentFormalSelected { formal_index: pair.first, formal: pair.second })
+  let label_seed: Map<String, CallArgumentFormalSelection> = empty_map()
+  let by_label = fold(formals, init: label_seed, f: (labels, selection) =>
+    match selection {
+      CallArgumentFormalSelected { formal_index: _, formal: param } =>
+        fold(call_param_caller_labels(param_name: authored_name_at(source_indices: source_indices, node: param)), init: labels, f: (acc, label) =>
+          if map_contains_key(acc, label) { acc } else { map_insert(acc, label, selection) })
+      CallArgumentFormalUnavailable => labels
+    })
+  let callers = arguments |> enumerate |> map(pair => CallArgumentClaimant {
+    argument_index: pair.first, caller_label: arg_name_at(n: pair.second, source_indices: source_indices)
+  })
+  let claimed_seed: Map<Int, Bool> = empty_map()
+  let claimed = fold(callers, init: claimed_seed, f: (acc, caller) =>
+    match caller.caller_label {
+      Present { value: label } => match map_get(by_label, label) {
+        Present { value: CallArgumentFormalSelected { formal_index: index, formal: _ } } => map_insert(acc, index, true)
+        _ => acc
       }
-  )
-  CallArgumentFormalCorrespondence { selections: selections, claimants_by_formal: claimants }
+      Absent => acc
+    })
+  let available = formals |> filter(selection => match selection {
+    CallArgumentFormalSelected { formal_index: index, formal: _ } => !map_contains_key(claimed, index)
+    CallArgumentFormalUnavailable => false
+  })
+  let result = fold(callers, init: CallSelectionFold { positional_rank: 0, selections: [], claimants: empty_map() }, f: (acc, caller) => {
+    let named = match caller.caller_label {
+      Present { value: label } => map_get(by_label, label)
+      Absent => none
+    }
+    let selection = match named {
+      Present { value: selected } => selected
+      Absent => match list_at_optional(xs: available, index: acc.positional_rank) {
+        Present { value: positional } => positional
+        Absent => CallArgumentFormalUnavailable
+      }
+    }
+    let claimants = match selection {
+      CallArgumentFormalSelected { formal_index: index, formal: _ } =>
+        let existing = match map_get(acc.claimants, index) {
+          Present { value: previous } => previous
+          Absent => []
+        }
+        map_insert(acc.claimants, index, list_push(existing, caller))
+      CallArgumentFormalUnavailable => acc.claimants
+    }
+    CallSelectionFold {
+      positional_rank: match caller.caller_label { Present { value: _ } => acc.positional_rank  Absent => acc.positional_rank + 1 },
+      selections: list_push(acc.selections, selection),
+      claimants: claimants
+    }
+  })
+  CallArgumentFormalCorrespondence { selections: result.selections, claimants_by_formal: result.claimants }
 }
 
 fn call_argument_selection_at(correspondence: CallArgumentFormalCorrespondence, argument_index: Int) -> CallArgumentFormalSelection {
-  match correspondence.selections |> skip(argument_index) |> first {
+  match list_at_optional(xs: correspondence.selections, index: argument_index) {
     Present { value: selection } => selection
     Absent => CallArgumentFormalUnavailable
   }
@@ -7587,7 +7594,7 @@ fn derive_element_provenance(coll_expr: Node, elem_type: Node, scope: InferScope
       if authored_name_at(source_indices: scope.type_env.source_indices, node: elem_type) == "" { SubValueUnknown }
       else {
         let ind_fields = inductive_fields_for(env: scope.type_env, type_name: authored_name_at(source_indices: scope.type_env.source_indices, node: elem_type))
-        let list_field = ind_fields |> filter(f => match f.shape { ListRecursion => true, _ => false }) |> first
+        let list_field = first_list_recursion_field(fields: ind_fields)
         match list_field {
           Present { value: f } => IteratedSubValue { field: f }
           Absent => SubValueUnknown
@@ -11540,7 +11547,7 @@ fn infer_record_lit_structural(occurrence_identity: NodeOccurrenceIdentity, type
   } else {
     match presence_variant_owner {
       Present { value: variant_owner } =>
-        match variant_owner.children |> filter(v => authored_name_at(source_indices: si_presence, node: v) == qualified_last_segment(name: tn_str)) |> first {
+        match find_child_named(n: variant_owner, name: qualified_last_segment(name: tn_str), source_indices: si_presence) {
           Present { value: variant_node } => variant_node.children
           Absent => []
         }
@@ -12183,7 +12190,7 @@ fn classify_binding_provenance(val: Node, scope: InferScope) -> SubValueRelation
           match map_get(scope.locals, bname) {
             Present { value: binding } =>
               let fields = inductive_fields_for(env: scope.type_env, type_name: authored_name_at(source_indices: scope.type_env.source_indices, node: binding.resolved))
-              let matching = fields |> filter(f => f.field_name == field) |> first
+              let matching = inductive_field_named(fields: fields, name: field)
               match matching {
                 Present { value: ind_field } => compose_sub_value(base: binding.provenance, field: ind_field)
                 Absent => SubValueUnknown
@@ -12233,7 +12240,7 @@ fn classify_let_value(val: Node, ctx: DescentContext) -> SubValueRelation? {
               }
               if type_name != "" {
                 let fields = inductive_fields_for(env: ctx.type_env, type_name: type_name)
-                let matching = fields |> filter(f => f.field_name == field) |> first
+                let matching = inductive_field_named(fields: fields, name: field)
                 match matching {
                   Present { value: ind_field } => Present { value: StrictSubValue { field: ind_field, factor: UnitShrink } }
                   Absent => none
@@ -12279,7 +12286,7 @@ fn classify_let_value(val: Node, ctx: DescentContext) -> SubValueRelation? {
                     }
                     if inner_type != "" {
                       let fields = inductive_fields_for(env: ctx.type_env, type_name: inner_type)
-                      let cf = fields |> filter(f => match f.shape { ListRecursion => true  _ => false }) |> first
+                      let cf = first_list_recursion_field(fields: fields)
                       match cf {
                         Present { value: ind_field } => Present { value: StrictSubValue { field: ind_field, factor: UnitShrink } }
                         Absent => none
@@ -12301,7 +12308,7 @@ fn classify_let_value(val: Node, ctx: DescentContext) -> SubValueRelation? {
             }
             if elem != "" && is_recursive_type_by_name(env: ctx.type_env, name: elem) {
               let fields = inductive_fields_for(env: ctx.type_env, type_name: elem)
-              let cf = fields |> filter(f => match f.shape { ListRecursion => true  _ => false }) |> first
+              let cf = first_list_recursion_field(fields: fields)
               match cf {
                 Present { value: ind_field } => Present { value: StrictSubValue { field: ind_field, factor: UnitShrink } }
                 Absent => none
@@ -12492,7 +12499,7 @@ fn classify_argument(arg_expr: Node, param_name: String, ctx: DescentContext) ->
               }
           }
           let fields = inductive_fields_for(env: ctx.type_env, type_name: type_name)
-          let matching = fields |> filter(f => f.field_name == field) |> first
+          let matching = inductive_field_named(fields: fields, name: field)
           match matching {
             Present { value: ind_field } => StrictSubValue { field: ind_field, factor: UnitShrink }
             Absent => SubValueUnknown
@@ -12526,7 +12533,7 @@ fn classify_argument(arg_expr: Node, param_name: String, ctx: DescentContext) ->
                   if is_child_accessor_in_model(name: callee) || is_tree_size_reducing(func_name: callee) {
                     let type_name = match map_get(ctx.param_names, param_name) { Present { value: t } => t  Absent => "" }
                     let fields = inductive_fields_for(env: ctx.type_env, type_name: type_name)
-                    let cf = fields |> filter(f => match f.shape { ListRecursion => true  _ => false }) |> first
+                    let cf = first_list_recursion_field(fields: fields)
                     match cf {
                       Present { value: ind_field } => StrictSubValue { field: ind_field, factor: UnitShrink }
                       Absent => PreservedValue
@@ -12655,7 +12662,7 @@ fn read_arg_provenance(arg_expr: Node, param_name: String, ctx: DescentContext) 
                   classify_argument(arg_expr: arg_expr, param_name: param_name, ctx: ctx)
                 _ =>
                   let fields = inductive_fields_for(env: ctx.type_env, type_name: authored_name_at(source_indices: ctx.type_env.source_indices, node: binding.resolved))
-                  let matching = fields |> filter(f => f.field_name == field) |> first
+                  let matching = inductive_field_named(fields: fields, name: field)
                   match matching {
                     Present { value: ind_field } => compose_sub_value(base: binding.provenance, field: ind_field)
                     Absent => SubValueUnknown
@@ -12789,7 +12796,7 @@ fn annotate_descent(body: Node, ctx: DescentContext) -> Node {
                 param_order: ctx.param_order, type_env: ctx.type_env,
                 sub_value_vars: if p1 != "" {
                   let source_fields = inductive_fields_for(env: ctx.type_env, type_name: source_type)
-                  let cf = source_fields |> filter(f => match f.shape { ListRecursion => true  _ => false }) |> first
+                  let cf = first_list_recursion_field(fields: source_fields)
                   let rel = match cf { Present { value: f } => IteratedSubValue { field: f }  Absent => PreservedValue }
                   if p2 != "" { map_insert(map_insert(ctx.sub_value_vars, p1, rel), p2, rel) }
                   else { map_insert(ctx.sub_value_vars, p1, rel) }
@@ -12853,7 +12860,7 @@ fn annotate_descent(body: Node, ctx: DescentContext) -> Node {
               }
               if base_type != "" {
                 let ind_fields = inductive_fields_for(env: ctx.type_env, type_name: base_type)
-                ind_fields |> filter(f => f.field_name == fname) |> first
+                inductive_field_named(fields: ind_fields, name: fname)
               } else { none }
             _ => none
           }
@@ -13153,7 +13160,7 @@ fn annotate_descent(body: Node, ctx: DescentContext) -> Node {
                     }
                 }
                 if base_type != "" {
-                  inductive_fields_for(env: ctx.type_env, type_name: base_type) |> filter(f => f.field_name == fname) |> first
+                  inductive_field_named(fields: inductive_fields_for(env: ctx.type_env, type_name: base_type), name: fname)
                 } else { none }
               _ => none
             }
@@ -13351,7 +13358,7 @@ fn classify_body_provenance(expr: Node, param_names: List<String>, param_types: 
             }
             if type_for_lookup != "" {
               let fields = inductive_fields_for(env: type_env, type_name: type_for_lookup)
-              let matching = fields |> filter(f => f.field_name == field) |> first
+              let matching = inductive_field_named(fields: fields, name: field)
               match matching {
                 Present { value: ind_field } => map_insert(acc, pname, compose_sub_value(base: base_rel, field: ind_field))
                 Absent => acc
@@ -13904,7 +13911,7 @@ fn populate_output_provenance(typed_items: List<Node>, func_env: ResolvedFuncEnv
             let ptype = resolved_type_name(n: first_param, source_indices: type_env.source_indices)
             if ptype != "" && pname != "" {
               let fields = inductive_fields_for(env: type_env, type_name: ptype)
-              let list_field = fields |> filter(f => match f.shape { ListRecursion => true  _ => false }) |> first
+              let list_field = first_list_recursion_field(fields: fields)
               match list_field {
                 Present { value: ind_field } =>
                   let relation = StrictSubValue { field: ind_field, factor: UnitShrink }
@@ -14647,7 +14654,7 @@ fn realization_wire_contract_row_target(item: Node, source_indices: Map<String, 
 }
 
 fn realization_record_field_value(record: Node, field_name: String, source_indices: Map<String, NewlineIndex>) -> Node? {
-  match record.children |> filter(fi => field_init_node_name_at(n: fi, source_indices: source_indices) == field_name) |> first {
+  match find_field_init_named(fields: record.children, name: field_name, source_indices: source_indices) {
     Present { value: fi } => Present { value: field_init_node_value(n: fi) }
     Absent => none
   }
@@ -17615,30 +17622,21 @@ fn grounded_view_spells(view: GroundedView, name: String) -> Bool {
   }
 }
 
-fn carrier_match_grounded(m: CarrierMatch) -> Bool {
-  match m {
-    GroundedCarrier => true
-    _ => false
-  }
-}
-
-fn carrier_match_unidentified(m: CarrierMatch) -> Bool {
-  match m {
-    GroundedCarrierUnidentified => true
-    _ => false
-  }
-}
-
 fn grounded_view_match(name: String, rt: Node, parent_enum: String?, ctx: GroundCtx) -> GroundedViewMatch {
-  let spelled = ctx.views |> filter(v => grounded_view_spells(view: v, name: name))
-  match spelled |> filter(v => carrier_match_grounded(m: grounded_carrier_match(rt: rt, parent_enum: parent_enum, view: v, ctx: ctx))) |> first {
-    Present { value: v } => GroundedViewFound { view: v }
-    Absent =>
-      match spelled |> filter(v => carrier_match_unidentified(m: grounded_carrier_match(rt: rt, parent_enum: parent_enum, view: v, ctx: ctx))) |> first {
-        Present { value: v } => GroundedViewUnidentified { view: v }
-        Absent => NoGroundedView
-      }
-  }
+  fold(ctx.views, init: NoGroundedView, f: (best, view) =>
+    match best {
+      GroundedViewFound { view: _ } => best
+      _ => if grounded_view_spells(view: view, name: name) {
+        match grounded_carrier_match(rt: rt, parent_enum: parent_enum, view: view, ctx: ctx) {
+          GroundedCarrier => GroundedViewFound { view: view }
+          GroundedCarrierUnidentified => match best {
+            NoGroundedView => GroundedViewUnidentified { view: view }
+            _ => best
+          }
+          NotGroundedCarrier => best
+        }
+      } else { best }
+    })
 }
 
 fn grounded_carrier_match(rt: Node, parent_enum: String?, view: GroundedView, ctx: GroundCtx) -> CarrierMatch {
@@ -17731,7 +17729,7 @@ fn ground_record_lit(n: Node, parent_enum: String?, ctx: GroundCtx) -> GroundOut
           if name == c.zero {
             GroundOut { node: grounded_int_literal(k: 0, occurrence_identity: n.occurrence_identity, span: n.span), changed: true, diagnostics: [] }
           } else {
-            match n.children |> filter(ch => field_init_node_name_at(n: ch, source_indices: si) == c.prev_field) |> first {
+            match find_field_init_named(fields: n.children, name: c.prev_field, source_indices: si) {
               Present { value: fi } =>
                 GroundOut {
                   node: grounded_successor(prev: field_init_node_value(n: fi), carrier_type: carrier_type, occurrence_identity: n.occurrence_identity, span: n.span, view: view, ctx: ctx),
@@ -17745,7 +17743,7 @@ fn ground_record_lit(n: Node, parent_enum: String?, ctx: GroundCtx) -> GroundOut
         GroundedSigned { nonnegative: _, nonnegative_payload: nnp, negative: ng, negative_payload: ngp, natural: _ } =>
           let negative = name == ng
           let payload_name = if negative { ngp } else { nnp }
-          match n.children |> filter(ch => field_init_node_name_at(n: ch, source_indices: si) == payload_name) |> first {
+          match find_field_init_named(fields: n.children, name: payload_name, source_indices: si) {
             Present { value: fi } =>
               GroundOut {
                 node: grounded_signed_construct(payload: field_init_node_value(n: fi), negative: negative, carrier_type: carrier_type, occurrence_identity: n.occurrence_identity, span: n.span, view: view, ctx: ctx),

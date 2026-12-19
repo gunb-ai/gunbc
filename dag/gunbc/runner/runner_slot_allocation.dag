@@ -1131,11 +1131,15 @@ fn runner_slot_allocation_zero_is_authorized(a: HostRunnerSlotAllocation) -> Boo
 }
 
 fn gunbc_runner_slot_allocation_wall_holds() -> Bool {
+  gunbc_runner_slot_allocation_wall_holds_over(admitted: gunbc_admitted_runner_slot_allocations())
+}
+
+fn gunbc_runner_slot_allocation_wall_holds_over(admitted: List<HostRunnerSlotAllocation>) -> Bool {
   let per_slot = gunbc_runner_slot_desired()
   (byte_size_count(b: per_slot.memory_high) == byte_size_count(b: per_slot.memory_max))
     && (byte_size_count(b: per_slot.memory_swap_max) == 0)
     && all(
-      gunbc_admitted_runner_slot_allocations(),
+      admitted,
       a =>
         runner_slot_allocation_zero_is_authorized(a)
           && gunbc_runner_slot_oversubscription_within_slice(
