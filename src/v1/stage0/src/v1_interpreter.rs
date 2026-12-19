@@ -13705,9 +13705,9 @@ mod imported_seam_builtin_record_tests {
             row.same, "n/a",
             "the record names no declaration for this call, so there is nothing for a tier's answer to match -- a `yes` here would mean the record grew a declaration the site never had in scope"
         );
-        for spelling_row in at_the_fixture
+        if let Some(spelling_row) = at_the_fixture
             .iter()
-            .filter(|row| row.tier == "native_intercept_by_spelling")
+            .find(|row| row.tier == "native_intercept_by_spelling")
         {
             panic!(
                 "a call in the fixture was answered by the by-spelling intercept: {spelling_row:?}"
@@ -23372,7 +23372,7 @@ fn decide_rest_exchange(
         let json = match serde_json::from_str::<serde_json::Value>(&body) {
             Ok(json) => json,
             Err(error) => {
-                let cause = rest_body_not_json_cause(&error.to_string(), body.as_bytes().len());
+                let cause = rest_body_not_json_cause(&error.to_string(), body.len());
                 return refused(rest_body_undecodable_value(ctx, status, cause));
             }
         };
@@ -31503,7 +31503,7 @@ mod argv_arg_limit_test {
         );
         let elapsed = start.elapsed();
         kill_escaped_stream_holder();
-        let refused = matches!(outcome, Err(_));
+        let refused = outcome.is_err();
         assert!(
             refused,
             "an outer-budget trip is a refusal, never a completion"
@@ -34478,7 +34478,7 @@ mod witness_carrier {
         ks: &[i64],
     ) {
         let xs = list_items(produced);
-        let got: Vec<i64> = xs.iter().map(|v| int_value(v)).collect();
+        let got: Vec<i64> = xs.iter().map(int_value).collect();
         assert_eq!(got, ks, "a producer returned the wrong ordered contents");
         assert!(
             has_entry(ctx, produced),
