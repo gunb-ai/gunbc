@@ -16,13 +16,11 @@
 
 use crate::v1_rt::VecCompat;
 use im::HashMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::cli_run::{collect_dag_files_tolerant, extract_module_path, repo_rel, workspace_root};
 use crate::module_path_index::parsed_dag_file::{
-    dag_parse_refusal_sentence, parse_dag_content, parse_dag_content_checked, parse_dag_file,
-    DagParseRefusal,
+    dag_parse_refusal_sentence, parse_dag_content_checked, DagParseRefusal,
 };
 use crate::v1_compiler_infer_env::lookup_binding_by_name;
 use crate::v1_compiler_infer_items::{item_kind, ItemKind};
@@ -538,25 +536,6 @@ pub fn decl_facts_for_roots_shared(pool_roots: &[String]) -> Rc<Vec<DeclFactRaw>
     facts
 }
 
-/// The same spelling for a data item the caller already holds, so the parse sweep can record it
-/// at ingestion (`declaration_index::record_from_module`) without a second rule beside this one.
-pub(crate) fn data_item_declared_type_name(
-    item: &Rc<Node>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    match item.type_annotation.as_ref() {
-        Some(ann) => {
-            let authored = authored_name_at(source_indices.clone(), ann.clone());
-            if authored.is_empty() {
-                ann.name.clone()
-            } else {
-                authored
-            }
-        }
-        None => String::new(),
-    }
-}
-
 fn edge_positional(ctx: &InterpContext, target: Value) -> Value {
     Value::Record {
         type_name: ctx.sym("Edge"),
@@ -925,7 +904,7 @@ pub(crate) fn decl_facts_of_source_checked(
 
 /// The census's reading of the same fold: `None` when the file cannot be looked at, so the walk
 /// skips it. That disposition -- render the parse diagnostic, then absence -- is
-/// `parse_dag_content`'s, restated here because the fold is shared and the census is the caller
+/// `parse_dag_content_checked`'s, restated here (the census reaches it through `decl_facts_of_source_checked`) because the fold is shared and the census is the caller
 /// for which absence IS the correct reading (it counts a population, and names its denominator).
 /// The keyed read does not come through here.
 fn decl_facts_of_source(
