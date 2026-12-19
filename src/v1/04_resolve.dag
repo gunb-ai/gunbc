@@ -850,7 +850,7 @@ fn resolve_field(field: Node, env: TypeEnv, module_name: String) -> FieldResolve
   let type_resolved = type_result.resolved
   let type_diags = concat(type_result.diagnostics, missing_generic_args_diagnostics(n: authored_type, env: env, module_name: module_name))
   let default_resolved = match field_node_default_value(n: field) {
-    Present { value: default_value } => Present { value: resolve_expr_types(texpr: default_value, env: env, module_name: module_name) }
+    Present { value: default_value } => Present { value: resolve_expr_types(texpr: default_value, env: env, module_name: module_name, binders: []) }
     Absent => none
   }
   let default_diags = match default_resolved {
@@ -892,7 +892,7 @@ fn resolve_param(param: Node, env: TypeEnv, module_name: String, binders: List<N
   let rendered_type = rendered_use_site_type(authored: authored_type, resolved: type_resolved)
   let type_diags = concat(type_result.diagnostics, missing_generic_args_diagnostics(n: authored_type, env: env, module_name: module_name))
   let default_resolved = match param_node_default_value(n: param) {
-    Present { value: default_value } => Present { value: resolve_expr_types(texpr: default_value, env: env, module_name: module_name) }
+    Present { value: default_value } => Present { value: resolve_expr_types(texpr: default_value, env: env, module_name: module_name, binders: binders) }
     Absent => none
   }
   let default_diags = match default_resolved {
@@ -926,8 +926,8 @@ fn resolve_resource_use(ru: Node, env: TypeEnv, module_name: String) -> Resource
   }
 }
 
-fn resolve_field_init(field_init: Node, env: TypeEnv, module_name: String) -> FieldInitResolveResult {
-  let value_result = resolve_expr_types(texpr: field_init_node_value(n: field_init), env: env, module_name: module_name)
+fn resolve_field_init(field_init: Node, env: TypeEnv, module_name: String, binders: List<Node>) -> FieldInitResolveResult {
+  let value_result = resolve_expr_types(texpr: field_init_node_value(n: field_init), env: env, module_name: module_name, binders: binders)
   let value_expr = value_result.expr
   let value_diags = value_result.diagnostics
   FieldInitResolveResult {
@@ -936,17 +936,17 @@ fn resolve_field_init(field_init: Node, env: TypeEnv, module_name: String) -> Fi
   }
 }
 
-fn resolve_transport_binding(transport: Node, env: TypeEnv, module_name: String) -> TransportResolveResult {
+fn resolve_transport_binding(transport: Node, env: TypeEnv, module_name: String, binders: List<Node>) -> TransportResolveResult {
   if is_undeclared_transport(t: transport, source_indices: env.source_indices) {
     TransportResolveResult { transport: transport, diagnostics: [] }
   } else {
     let prop_results = map(transport.properties, p =>
-      let val_result = resolve_expr_types(texpr: field_init_node_value(n: p), env: env, module_name: module_name)
+      let val_result = resolve_expr_types(texpr: field_init_node_value(n: p), env: env, module_name: module_name, binders: binders)
       FieldInitResolveResult { field_init: make_field_init_node(occurrence_identity: p.occurrence_identity, name: field_init_node_name_at(n: p, source_indices: env.source_indices), value: val_result.expr, span: p.span, name_span: node_name_span(n: p)), diagnostics: val_result.diagnostics }
     )
     let resolved_props = map(prop_results, pr => pr.field_init)
     let prop_diags = flat_map(prop_results, pr => pr.diagnostics)
-    let child_results = map(transport.children, c => resolve_expr_types(texpr: c, env: env, module_name: module_name))
+    let child_results = map(transport.children, c => resolve_expr_types(texpr: c, env: env, module_name: module_name, binders: binders))
     let resolved_children = map(child_results, cr => cr.expr)
     let child_diags = flat_map(child_results, cr => cr.diagnostics)
     let body_diags = match transport_request_body(t: transport, source_indices: env.source_indices) {
@@ -963,19 +963,19 @@ fn resolve_transport_binding(transport: Node, env: TypeEnv, module_name: String)
   }
 }
 
-fn resolve_expr_types(texpr: Node, env: TypeEnv, module_name: String) -> ExprResolveResult {
+fn resolve_expr_types(texpr: Node, env: TypeEnv, module_name: String, binders: List<Node>) -> ExprResolveResult {
   match texpr.expr_data {
     ExprLiteral { value: _ } => ExprResolveResult { expr: texpr, diagnostics: [] }
     ExprElaboratedLiteral { value: _, elaboration: _ } => ExprResolveResult { expr: texpr, diagnostics: [] }
     ExprError { kind: kind, message: message } =>
       ExprResolveResult {
         expr: make_expr_error_node(occurrence_identity: OccurrenceSynthetic, kind: kind, message: message, span: texpr.span),
-        diagnostics: [make_error_node(diagnostic: InternalError { message: message, span: texpr.span }, module_name: module_name)]
+        diagnostics: [make_error_node(diagnostic: InternalError { message: message, span: texpr.span }, module_name: module_name, binders: binders)]
       }
     ExprVar { binding_kind: _ } => ExprResolveResult { expr: texpr, diagnostics: [] }
     ExprFieldAccess { summary: _ } =>
       let r = match texpr.children |> first {
-        Present { value: base } => resolve_expr_types(texpr: base, env: env, module_name: module_name)
+        Present { value: base } => resolve_expr_types(texpr: base, env: env, module_name: module_name, binders: binders)
         Absent => ExprResolveResult { expr: texpr, diagnostics: [] }
       }
       ExprResolveResult { expr: map_children(node: texpr, transform: child => r.expr), diagnostics: r.diagnostics }
@@ -983,7 +983,7 @@ fn resolve_expr_types(texpr: Node, env: TypeEnv, module_name: String) -> ExprRes
 
       let arg_results = texpr.children |> map(arg_node =>
         let val = match arg_node.children |> first { Present { value: v } => v  Absent => arg_node }
-        let vr = resolve_expr_types(texpr: val, env: env, module_name: module_name)
+        let vr = resolve_expr_types(texpr: val, env: env, module_name: module_name, binders: binders)
         ExprResolveResult { expr: make_arg_node(occurrence_identity: arg_node.occurrence_identity, name: if arg_node.ident_span == none { none } else { Present { value: authored_name(env: env, node: arg_node) } }, value: vr.expr, span: arg_node.span, name_span: node_name_span(n: arg_node)), diagnostics: vr.diagnostics }
       )
       let resolved_children = arg_results |> map(r => r.expr)
@@ -995,11 +995,11 @@ fn resolve_expr_types(texpr: Node, env: TypeEnv, module_name: String) -> ExprRes
         let idx = pair.first
         let child = pair.second
         if idx == 0 {
-          let rr = resolve_expr_types(texpr: child, env: env, module_name: module_name)
+          let rr = resolve_expr_types(texpr: child, env: env, module_name: module_name, binders: binders)
           ExprResolveResult { expr: rr.expr, diagnostics: rr.diagnostics }
         } else {
           let val = match child.children |> first { Present { value: v } => v  Absent => child }
-          let vr = resolve_expr_types(texpr: val, env: env, module_name: module_name)
+          let vr = resolve_expr_types(texpr: val, env: env, module_name: module_name, binders: binders)
           ExprResolveResult { expr: make_arg_node(occurrence_identity: child.occurrence_identity, name: if child.ident_span == none { none } else { Present { value: authored_name_at(source_indices: env.source_indices, node: child) } }, value: vr.expr, span: child.span, name_span: node_name_span(n: child)), diagnostics: vr.diagnostics }
         }
       )
@@ -1012,17 +1012,17 @@ fn resolve_expr_types(texpr: Node, env: TypeEnv, module_name: String) -> ExprRes
         let idx = pair.first
         let child = pair.second
         if idx == 0 {
-          let sr = resolve_expr_types(texpr: child, env: env, module_name: module_name)
+          let sr = resolve_expr_types(texpr: child, env: env, module_name: module_name, binders: binders)
           ExprResolveResult { expr: sr.expr, diagnostics: sr.diagnostics }
         } else {
           let arm_ch = child.children
           let has_guard = arm_ch |> count == 2
           if has_guard {
-            let guard_r = match arm_ch |> first { Present { value: g } => resolve_expr_types(texpr: g, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: child, diagnostics: [] } }
-            let body_r = match arm_ch |> skip(1) |> first { Present { value: b } => resolve_expr_types(texpr: b, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: child, diagnostics: [] } }
+            let guard_r = match arm_ch |> first { Present { value: g } => resolve_expr_types(texpr: g, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: child, diagnostics: [] } }
+            let body_r = match arm_ch |> skip(1) |> first { Present { value: b } => resolve_expr_types(texpr: b, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: child, diagnostics: [] } }
             ExprResolveResult { expr: make_arm_node(occurrence_identity: child.occurrence_identity, pattern: match child.match_pattern { Present { value: p } => p  Absent => Wildcard }, guard: Present { value: guard_r.expr }, body: body_r.expr, span: child.span), diagnostics: concat(guard_r.diagnostics, body_r.diagnostics) }
           } else {
-            let body_r = match arm_ch |> first { Present { value: b } => resolve_expr_types(texpr: b, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: child, diagnostics: [] } }
+            let body_r = match arm_ch |> first { Present { value: b } => resolve_expr_types(texpr: b, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: child, diagnostics: [] } }
             ExprResolveResult { expr: make_arm_node(occurrence_identity: child.occurrence_identity, pattern: match child.match_pattern { Present { value: p } => p  Absent => Wildcard }, guard: none, body: body_r.expr, span: child.span), diagnostics: body_r.diagnostics }
           }
         }
@@ -1032,20 +1032,20 @@ fn resolve_expr_types(texpr: Node, env: TypeEnv, module_name: String) -> ExprRes
       ExprResolveResult { expr: make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprMatch, children: resolved_children, inferred: texpr.inferred, span: texpr.span), diagnostics: all_diags }
     ExprIf =>
       let ch = texpr.children
-      let cr = match ch |> first { Present { value: c } => resolve_expr_types(texpr: c, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
-      let tr = match ch |> skip(1) |> first { Present { value: t } => resolve_expr_types(texpr: t, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
-      let er = match ch |> skip(2) |> first { Present { value: e } => Present { value: resolve_expr_types(texpr: e, env: env, module_name: module_name) }  Absent => none }
+      let cr = match ch |> first { Present { value: c } => resolve_expr_types(texpr: c, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let tr = match ch |> skip(1) |> first { Present { value: t } => resolve_expr_types(texpr: t, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let er = match ch |> skip(2) |> first { Present { value: e } => Present { value: resolve_expr_types(texpr: e, env: env, module_name: module_name, binders: binders) }  Absent => none }
       let resolved_children = match er { Present { value: r } => [cr.expr, tr.expr, r.expr]  Absent => [cr.expr, tr.expr] }
       ExprResolveResult { expr: make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprIf, children: resolved_children, inferred: texpr.inferred, span: texpr.span), diagnostics: concat(cr.diagnostics, tr.diagnostics, match er { Present { value: r } => r.diagnostics  Absent => [] }) }
     ExprLet =>
       let ch = texpr.children
-      let vr = match ch |> first { Present { value: v } => resolve_expr_types(texpr: v, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
-      let br = match ch |> skip(1) |> first { Present { value: bd } => Present { value: resolve_expr_types(texpr: bd, env: env, module_name: module_name) }  Absent => none }
+      let vr = match ch |> first { Present { value: v } => resolve_expr_types(texpr: v, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let br = match ch |> skip(1) |> first { Present { value: bd } => Present { value: resolve_expr_types(texpr: bd, env: env, module_name: module_name, binders: binders) }  Absent => none }
       let resolved_children = match br { Present { value: r } => [vr.expr, r.expr]  Absent => [vr.expr] }
       let anno_resolved = if texpr.type_annotation == none {
         NodeResolveResult { resolved: unit_type, diagnostics: [] }
       } else if is_type_expr_annotation(n: texpr.type_annotation.value) {
-        resolve_node(n: texpr.type_annotation.value, env: env, module_name: module_name)
+        resolve_node_in_declaration(n: texpr.type_annotation.value, env: env, module_name: module_name, binders: binders)
       } else {
         NodeResolveResult { resolved: texpr.type_annotation.value, diagnostics: [] }
       }
@@ -1075,28 +1075,28 @@ fn resolve_expr_types(texpr: Node, env: TypeEnv, module_name: String) -> ExprRes
 
       let fi_results = texpr.children |> map(fi_node =>
         let val = match fi_node.children |> first { Present { value: v } => v  Absent => fi_node }
-        let vr = resolve_expr_types(texpr: val, env: env, module_name: module_name)
+        let vr = resolve_expr_types(texpr: val, env: env, module_name: module_name, binders: binders)
         ExprResolveResult { expr: make_field_init_node(occurrence_identity: fi_node.occurrence_identity, name: authored_name(env: env, node: fi_node), value: vr.expr, span: fi_node.span, name_span: node_name_span(n: fi_node)), diagnostics: vr.diagnostics }
       )
       let resolved_children = fi_results |> map(r => r.expr)
       let all_diags = flat_map(fi_results, r => r.diagnostics)
       ExprResolveResult { expr: make_named_expr_node(occurrence_identity: texpr.occurrence_identity, name: authored_name_at(source_indices: env.source_indices, node: texpr), expr_data: ExprRecordLit { parent_enum: pe }, children: resolved_children, inferred: texpr.inferred, span: texpr.span, name_span: node_name_span(n: texpr)), diagnostics: all_diags }
     ExprListLit =>
-      let el_results = texpr.children |> map(el => resolve_expr_types(texpr: el, env: env, module_name: module_name))
+      let el_results = texpr.children |> map(el => resolve_expr_types(texpr: el, env: env, module_name: module_name, binders: binders))
       let resolved_children = el_results |> map(r => r.expr)
       let all_diags = flat_map(el_results, r => r.diagnostics)
       ExprResolveResult { expr: make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprListLit, children: resolved_children, inferred: texpr.inferred, span: texpr.span), diagnostics: all_diags }
     ExprBinOp { op: op, algebra_field: af, operand: od } =>
       let ch = texpr.children
-      let lr = match ch |> first { Present { value: l } => resolve_expr_types(texpr: l, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
-      let rr = match ch |> skip(1) |> first { Present { value: r } => resolve_expr_types(texpr: r, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let lr = match ch |> first { Present { value: l } => resolve_expr_types(texpr: l, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let rr = match ch |> skip(1) |> first { Present { value: r } => resolve_expr_types(texpr: r, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
       ExprResolveResult { expr: make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprBinOp { op: op, algebra_field: af, operand: od }, children: [lr.expr, rr.expr], inferred: texpr.inferred, span: texpr.span), diagnostics: concat(lr.diagnostics, rr.diagnostics) }
     ExprUnaryOp { op: op } =>
-      let r = match texpr.children |> first { Present { value: o } => resolve_expr_types(texpr: o, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let r = match texpr.children |> first { Present { value: o } => resolve_expr_types(texpr: o, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
       ExprResolveResult { expr: make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprUnaryOp { op: op }, children: [r.expr], inferred: texpr.inferred, span: texpr.span), diagnostics: r.diagnostics }
     ExprLambda =>
       let lam_param_nodes = texpr.children |> skip(1)
-      let r = match texpr.children |> first { Present { value: b } => resolve_expr_types(texpr: b, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let r = match texpr.children |> first { Present { value: b } => resolve_expr_types(texpr: b, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
       ExprResolveResult { expr: make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprLambda, children: concat([r.expr], lam_param_nodes), inferred: texpr.inferred, span: texpr.span), diagnostics: r.diagnostics }
     ExprStringInterp =>
 
@@ -1106,7 +1106,7 @@ fn resolve_expr_types(texpr: Node, env: TypeEnv, module_name: String) -> ExprRes
           _ =>
             match part_node.children |> first {
               Present { value: inner } =>
-                let r = resolve_expr_types(texpr: inner, env: env, module_name: module_name)
+                let r = resolve_expr_types(texpr: inner, env: env, module_name: module_name, binders: binders)
                 ExprResolveResult { expr: make_interp_part_node(occurrence_identity: part_node.occurrence_identity, expr: r.expr, span: part_node.span), diagnostics: r.diagnostics }
               Absent => ExprResolveResult { expr: part_node, diagnostics: [] }
             }
@@ -1116,33 +1116,33 @@ fn resolve_expr_types(texpr: Node, env: TypeEnv, module_name: String) -> ExprRes
       let all_diags = flat_map(part_results, r => r.diagnostics)
       ExprResolveResult { expr: make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprStringInterp, children: resolved_children, inferred: texpr.inferred, span: texpr.span), diagnostics: all_diags }
     ExprBlock =>
-      let stmt_results = texpr.children |> map(s => resolve_expr_types(texpr: s, env: env, module_name: module_name))
+      let stmt_results = texpr.children |> map(s => resolve_expr_types(texpr: s, env: env, module_name: module_name, binders: binders))
       let resolved_children = stmt_results |> map(r => r.expr)
       let all_diags = flat_map(stmt_results, r => r.diagnostics)
       ExprResolveResult { expr: make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprBlock, children: resolved_children, inferred: texpr.inferred, span: texpr.span), diagnostics: all_diags }
     ExprCast =>
       let ch = texpr.children
-      let r = match ch |> first { Present { value: inner } => resolve_expr_types(texpr: inner, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
-      let tr = match ch |> skip(1) |> first { Present { value: target } => resolve_node(n: target, env: env, module_name: module_name)  Absent => NodeResolveResult { resolved: unit_type, diagnostics: [] } }
+      let r = match ch |> first { Present { value: inner } => resolve_expr_types(texpr: inner, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let tr = match ch |> skip(1) |> first { Present { value: target } => resolve_node_in_declaration(n: target, env: env, module_name: module_name, binders: binders)  Absent => NodeResolveResult { resolved: unit_type, diagnostics: [] } }
       ExprResolveResult { expr: make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprCast, children: [r.expr, tr.resolved], inferred: texpr.inferred, span: texpr.span), diagnostics: concat(r.diagnostics, tr.diagnostics) }
     ExprForEach =>
       let ch = texpr.children
-      let cr = match ch |> first { Present { value: c } => resolve_expr_types(texpr: c, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
-      let br = match ch |> skip(1) |> first { Present { value: b } => resolve_expr_types(texpr: b, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let cr = match ch |> first { Present { value: c } => resolve_expr_types(texpr: c, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let br = match ch |> skip(1) |> first { Present { value: b } => resolve_expr_types(texpr: b, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
       ExprResolveResult { expr: make_named_expr_node(occurrence_identity: texpr.occurrence_identity, name: foreach_variable_at(texpr: texpr, source_indices: env.source_indices), expr_data: ExprForEach, children: [cr.expr, br.expr], inferred: texpr.inferred, span: texpr.span, name_span: node_name_span(n: texpr)), diagnostics: concat(cr.diagnostics, br.diagnostics) }
     ExprIndex =>
       let ch = texpr.children
-      let br = match ch |> first { Present { value: base } => resolve_expr_types(texpr: base, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
-      let ir = match ch |> skip(1) |> first { Present { value: index } => resolve_expr_types(texpr: index, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let br = match ch |> first { Present { value: base } => resolve_expr_types(texpr: base, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let ir = match ch |> skip(1) |> first { Present { value: index } => resolve_expr_types(texpr: index, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
       ExprResolveResult { expr: make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprIndex, children: [br.expr, ir.expr], inferred: texpr.inferred, span: texpr.span), diagnostics: concat(br.diagnostics, ir.diagnostics) }
     ExprSlice =>
       let ch = texpr.children
-      let br = match ch |> first { Present { value: base } => resolve_expr_types(texpr: base, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
-      let sr = match ch |> skip(1) |> first { Present { value: start } => resolve_expr_types(texpr: start, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
-      let er = match ch |> skip(2) |> first { Present { value: end_e } => resolve_expr_types(texpr: end_e, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let br = match ch |> first { Present { value: base } => resolve_expr_types(texpr: base, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let sr = match ch |> skip(1) |> first { Present { value: start } => resolve_expr_types(texpr: start, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let er = match ch |> skip(2) |> first { Present { value: end_e } => resolve_expr_types(texpr: end_e, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
       ExprResolveResult { expr: make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprSlice, children: [br.expr, sr.expr, er.expr], inferred: texpr.inferred, span: texpr.span), diagnostics: concat(br.diagnostics, sr.diagnostics, er.diagnostics) }
     ExprReturn =>
-      let r = match texpr.children |> first { Present { value: inner } => resolve_expr_types(texpr: inner, env: env, module_name: module_name)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
+      let r = match texpr.children |> first { Present { value: inner } => resolve_expr_types(texpr: inner, env: env, module_name: module_name, binders: binders)  Absent => ExprResolveResult { expr: texpr, diagnostics: [] } }
       ExprResolveResult { expr: make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprReturn, children: [r.expr], inferred: texpr.inferred, span: texpr.span), diagnostics: r.diagnostics }
     NoExprData => ExprResolveResult { expr: texpr, diagnostics: [] }
   }
@@ -1359,7 +1359,7 @@ fn resolve_item_types(item: Node, env: TypeEnv, module_name: String) -> ItemReso
   let body_resolved = if item.body == none {
     ExprResolveResult { expr: item, diagnostics: [] }
   } else {
-    resolve_expr_types(texpr: item.body.value, env: env, module_name: module_name)
+    resolve_expr_types(texpr: item.body.value, env: env, module_name: module_name, binders: item.params)
   }
   let resolved_body = if item.body == none { none } else { Present { value: body_resolved.expr } }
   let body_diags = if item.body == none { [] } else { body_resolved.diagnostics }
@@ -1375,12 +1375,12 @@ fn resolve_item_types(item: Node, env: TypeEnv, module_name: String) -> ItemReso
   let transport_resolved = if item.transport == none {
     TransportResolveResult { transport: undeclared_transport_node(occurrence_identity: OccurrenceSynthetic, span: no_span()), diagnostics: [] }
   } else {
-    resolve_transport_binding(transport: item.transport.value, env: env, module_name: module_name)
+    resolve_transport_binding(transport: item.transport.value, env: env, module_name: module_name, binders: item.params)
   }
   let resolved_transport = if item.transport == none { none } else { Present { value: transport_resolved.transport } }
   let transport_diags = transport_resolved.diagnostics
 
-  let prop_results = map(item.properties, p => resolve_field_init(field_init: p, env: env, module_name: module_name))
+  let prop_results = map(item.properties, p => resolve_field_init(field_init: p, env: env, module_name: module_name, binders: item.params))
   let resolved_props = map(prop_results, pr => pr.field_init)
   let prop_diags = flat_map(prop_results, pr => pr.diagnostics)
 
