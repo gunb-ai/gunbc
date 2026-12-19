@@ -3961,72 +3961,6 @@ pub enum MultiModuleCompileFixtureOutcome {
     },
 }
 
-/// THE OUTCOME OF BUILDING A CLAIM SCOPE over a caller-authored fixture manifest.
-///
-/// The bare-name-ambiguity refusal lives in `claim_scope_for`, which the ordinary fixture
-/// instrument never reaches -- `compile_dag_multi_module_fixture` stops at
-/// `compile_to_resolved`. So a wall in the scope builder had a positive control that could run
-/// and a discriminating RED that could not: the fixture harness could not see it, and a corpus
-/// module authored to carry an ambiguous read would refuse the whole floor rather than sit there
-/// as a probe. gunbc.design_argument::guarantee_ladder answers exactly that shape -- a state unrepresentable in the
-/// ACCEPTED corpus may still be representable as source handed to the compiler by a FIXTURE, and
-/// a compiler is a thing whose regression probes are invalid programs.
-///
-/// THE gunbc.design_argument::consumption FRONTIER THIS TYPE CARRIED IS DISCHARGED IN THIS CHANGE, and the paragraph that
-/// declared it is replaced rather than left standing. gunbc#11143 admitted this type with its
-/// only consumers being its own witness rows, naming the consumer that would arrive (the
-/// `AmbiguousBareNameRead` refusal in `claim_scope_for`) and the trigger that would let it
-/// (the qualification batches merged and the variant-arm tier landed). Both have happened: the
-/// refusal is in this diff, below, and `dag/test/claim/bare_name_ambiguity_wall_witness.dag`
-/// is the consumer that reaches this type through `claim_scope_fixture`. A frontier that outlives
-/// its own trigger is the stale row gunbc.design_argument::guarantee_ladder (no silent regression) warns about, so it ends here rather than
-/// describing a state that no longer holds.
-///
-/// ONE DETECTOR, NOT TWO. This calls `claim_scope_for_with_memos` -- the SAME function the
-/// floor's own `claim_scope_for` entry point calls -- rather than re-deriving the ambiguity
-/// population, so a refusal a control observes IS the refusal the corpus floor would raise, out
-/// of the same `ambiguous_reads` vector -- which the wall refuses on and which no census
-/// prints, because this climb deleted the read census that used to. A second computation here, even
-/// an identical one, would be the second authority the census exists to avoid and would be free
-/// to drift.
-///
-/// What differs from the floor's call is the memo arguments, which are a caching decision and not
-/// a semantic one: `None` for the fragment cache, and a caller-built reference-closure index so
-/// this throwaway subject does not occupy one of the bounded per-subject slots the floor needs.
-/// `claim_scope_for_without_memos` is the obvious spelling for that and is NOT used -- it is
-/// `cfg(any(test, feature = "interp_test_witness"))`, so a release build has no such function.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ClaimScopeFixtureOutcome {
-    /// The harness itself could not measure: a ragged manifest, an entry naming no source, a
-    /// compile that never produced a graph. Distinct from a scope refusal so that a broken
-    /// fixture cannot render as "the scope was accepted" OR as "the wall fired".
-    InstrumentRefused { cause: String },
-    /// The manifest did not compile far enough to build a scope over. Carries the blocking
-    /// diagnostics so a control can tell "my fixture is malformed" from "the scope refused".
-    CompileRefused {
-        diagnostics: Vec<CompileDiagnosticCensusRow>,
-    },
-    /// `claim_scope_for` refused. `cause` is its typed, located message verbatim.
-    ScopeRefused { cause: String },
-    /// `claim_scope_for` accepted: the entry module resolved, its scope built, and no refusal
-    /// the scope builder raises applied.
-    ///
-    /// WHAT ACCEPTANCE MEANS ON THIS BRANCH, AND IT CHANGED HERE. On gunbc#11143 this arm was
-    /// deliberately SILENT about ambiguity: the scope builder collected the ambiguous reads (in a field this climb has since deleted)
-    /// and returned them on the accepted scope without refusing, so acceptance was compatible
-    /// with any number of ambiguous bare reads and a control asserting it established nothing
-    /// about that class. This change adds the refusal, so acceptance now DOES exclude them --
-    /// which is the whole point of the wall and is what lets the negative controls in
-    /// `bare_name_ambiguity_wall_witness_test` assert through this arm.
-    ///
-    /// The scope of that is worth stating exactly, because "no ambiguous read" is a narrower
-    /// claim than it sounds: it means no VALUE-POSITION read of a name two transitively-reached
-    /// modules declare, over the population the census measures. Type-position collisions are
-    /// explicitly outside it -- see the wall's own annotation, which names that as the adjacent
-    /// class it does not cover.
-    ScopeAccepted { module_count: i64 },
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReferenceOccurrenceBindingDisposition {
     Bound {
@@ -26287,13 +26221,14 @@ fn reference_closure_index(
 /// and the `policy_prepared` subject observe exactly the behaviour they observed before this
 /// split, because the cache path is unchanged and this function is the body it always ran.
 ///
-/// WHO NEEDS THE UNMEMOIZED FORM. A self-contained fixture subject built inside a floor claim
-/// (`claim_scope_dag_multi_module_fixture`). It is one module and is thrown away immediately, so
-/// it has no business in a cache sized and bounded for the floor's own long-lived subjects --
-/// registering it would spend one of `FLOOR_PREPARED_SUBJECTS_PER_PROCESS` on a throwaway and
-/// refuse the next real subject. Raising that bound is deliberately not the remedy: it is a
-/// stated production cost wall, and widening it to fit a test instrument is the instrument
-/// dictating production limits.
+/// WHO NEEDS THE UNMEMOIZED FORM. `reference_closure_index` itself -- the bounded per-subject
+/// memo -- is the only caller: it runs this body for the entry it does not hold. The consumer
+/// this form was carved for, the self-contained fixture subject of the retired
+/// `claim_scope_dag_multi_module_fixture`, left the tree with the L1 root-delete; the unmemoized
+/// form stays because the memo wrapper is a thin layer over this body, not a second
+/// implementation. Registering a throwaway subject is exactly what the bound above exists to
+/// keep out. Raising that bound is deliberately not the remedy: it is a stated production cost
+/// wall, and widening it to fit a test instrument is the instrument dictating production limits.
 pub(crate) fn build_reference_closure_index(
     prepared: &PreparedRepository,
 ) -> Result<Rc<ReferenceClosureIndex>, String> {
