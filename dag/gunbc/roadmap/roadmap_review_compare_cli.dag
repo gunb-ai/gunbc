@@ -302,11 +302,11 @@ fn roadmap_review_identity_cli(
         AttemptStepWithheld { withheld } => exit_failure(reason: join(["roadmap_review_identity_cli: withheld, nothing read: ", work_withheld_text(w: withheld)], ""))
         AttemptStepAdmitted { admitted: _ } => {
           let nid = node_id as RoadmapNodeId
-          match belt_review_computation_for_window(instance: instance, node_id: nid, attempt_key: attempt_key, base_sha: base_sha, head_sha: head_sha) {
+          match belt_review_computation_for_window(instance: instance, node_lookup: fn(lookup_node_id) { belt_lookup_node_for_instance(instance: instance, node_id: lookup_node_id) }, node_id: nid, attempt_key: attempt_key, base_sha: base_sha, head_sha: head_sha) {
             BeltReviewComputationRefused { reason } =>
               exit_failure(reason: join(["roadmap_review_identity_cli: the launch route could not compute the review subject, so there is no identity to compare: ", reason], ""))
             BeltReviewComputationReady { plan: launched } =>
-              match belt_review_plan_for_head(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head_sha) {
+              match belt_review_plan_for_head(instance: instance, node_lookup: fn(lookup_node_id) { belt_lookup_node_for_instance(instance: instance, node_id: lookup_node_id) }, node_id: nid, attempt_key: attempt_key, head_sha: head_sha) {
                 BeltReviewPlanRefused { reason } =>
                   exit_failure(reason: join(["roadmap_review_identity_cli: the plan-for-head route refused: ", reason], ""))
                 BeltReviewPlanned { plan: planned } => {

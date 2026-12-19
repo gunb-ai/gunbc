@@ -2,7 +2,7 @@ module gunbc.roadmap.roadmap_served_observation
 
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptLaunchIdentity, attempt_state_read_at }
 import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection_for_instance }
-import gunbc.roadmap.roadmap_page { issue_query_snapshot_for_projection }
+import gunbc.roadmap.roadmap_page { issue_query_snapshot_for_projection, issue_detail_nodes }
 import gunbc.site.markup { page_render_refusal_body }
 
 import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsObserved, StandingsUnobserved, RoadmapEventEnvelope, roadmap_acceptance_day }
@@ -340,11 +340,18 @@ fn served_observation_workflow_surface_for_instance(instance: HostDashboardInsta
 }
 
 fn served_observation_standings_surface_for_instance(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSurface {
-  served_observation_standings_surface_over_read(
-    plan: plan,
-    observed_at: observed_at,
-    identity: identity,
-    read: served_head_read_after_close(read: roadmap_standings_at_head_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))))
+  match plan {
+    RoadmapAuthorityProjectionRefused { detail: _ } =>
+      served_observation_standings_surface_over_read(
+        plan: plan, observed_at: observed_at, identity: identity,
+        read: StandingsAtHeadUnobserved { step: "plan", reason: "the plan refused; the carrier was never read" })
+    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
+      served_observation_standings_surface_over_read(
+        plan: plan,
+        observed_at: observed_at,
+        identity: identity,
+        read: served_head_read_after_close(read: roadmap_standings_at_head_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))))
+  }
 }
 
 fn served_observation_standings_surface_over_read(plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity, read: RoadmapStandingsAtHead) -> ServedObservationSurface {

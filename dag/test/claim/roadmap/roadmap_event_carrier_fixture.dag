@@ -79,17 +79,17 @@ fn roadmap_carrier_mint_cleanup_words(cleaned: Bool) -> String {
   }
 }
 
-type RoadmapCarrierScopedRun
+type RoadmapCarrierScopedRun<A>
   = RoadmapCarrierScopedMintRefused { detail: String }
-  | RoadmapCarrierScopedRan { judged: Bool, sweep: RoadmapCarrierSweep, root: String, torn_down: Bool }
+  | RoadmapCarrierScopedRan { judged: A, sweep: RoadmapCarrierSweep, root: String, torn_down: Bool }
 
-fn roadmap_carrier_run_in_scratch(scratch: RoadmapEventCarrierScratch, body: fn(RoadmapEventCarrierScratch) -> Bool) -> RoadmapCarrierScopedRun {
+fn roadmap_carrier_run_in_scratch<A>(scratch: RoadmapEventCarrierScratch, body: fn(RoadmapEventCarrierScratch) -> A) -> RoadmapCarrierScopedRun<A> {
   let judged = body(scratch)
   let sweep = roadmap_event_carrier_sweep(scratch: scratch)
   RoadmapCarrierScopedRan { judged: judged, sweep: sweep, root: scratch.path, torn_down: roadmap_carrier_teardown_is_complete(scratch: scratch, sweep: sweep) }
 }
 
-fn roadmap_event_carrier_run_scoped(template: NonEmptyStr, body: fn(RoadmapEventCarrierScratch) -> Bool) -> RoadmapCarrierScopedRun {
+fn roadmap_event_carrier_run_scoped<A>(template: NonEmptyStr, body: fn(RoadmapEventCarrierScratch) -> A) -> RoadmapCarrierScopedRun<A> {
   match roadmap_event_carrier_mint_scratch(template: template) {
     RoadmapEventCarrierMintRefused { detail: detail, arm: _arm } => RoadmapCarrierScopedMintRefused { detail: detail }
     RoadmapEventCarrierMinted { scratch: scratch } => roadmap_carrier_run_in_scratch(scratch: scratch, body: body)

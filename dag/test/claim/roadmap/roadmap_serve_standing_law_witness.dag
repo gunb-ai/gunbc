@@ -1,0 +1,305 @@
+module test.claim.roadmap.roadmap_serve_standing_law_witness
+
+import std.types { String, Bool, NonEmptyStr, List }
+import gunbc.roadmap.roadmap_authority {
+  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
+  RoadmapAcceptanceReceiptsProjection, RoadmapAcceptanceReceiptsProjected,
+  RoadmapAcceptanceReceiptsProjectionRefused,
+  nid,
+}
+import gunbc.roadmap.roadmap_serve_standing {
+  RoadmapIssueAcceptanceStanding,
+  IssueAcceptanceUndeclared, IssueAcceptanceAccountRefused, IssueAcceptanceAccepted, IssueAcceptanceOpen,
+  IssueAcceptanceWithheld, IssueAcceptanceVoided, IssueAcceptanceUnverified,
+  IssueAcceptanceRetiredWithLiveReceipt, IssueAcceptanceAcceptanceAmbiguous,
+  roadmap_issue_acceptance_standing, roadmap_issue_acceptance_standing_word,
+  roadmap_issue_acceptance_standing_sentence,
+}
+import test.claim.roadmap.roadmap_serve_standing_fixture {
+  specimen_id, neighbour_id, brief_before_edit, brief_after_edit,
+  fixture_accepted_by, fixture_accepted_on, fixture_plan_refusal, real_declared_id,
+  witness_pr_url, witness_pr_head,
+  declared_node, declared_neighbour, declared_digest_of, accepted_receipt_for,
+  receipt_of_the_pre_edit_criteria, receipt_without_executed_red, empty_document,
+  plan_projected, plan_refused, plan_with, acceptance_of, acceptance_history_refused,
+  retired_none, retired_naming, retired_refused, standing_of_accepted, no_repeats, every_arm,
+}
+
+test fn an_accepted_node_is_answered_accepted_naming_who_when_and_the_criteria_it_was_accepted_against() -> Bool {
+  let rn = declared_node(brief: brief_before_edit)
+  let s = standing_of_accepted(rn: rn)
+  roadmap_issue_acceptance_standing_word(s: s) == "accepted"
+    && string_contains(s: roadmap_issue_acceptance_standing_sentence(s: s), pattern: fixture_accepted_by)
+    && string_contains(s: roadmap_issue_acceptance_standing_sentence(s: s), pattern: fixture_accepted_on)
+    && string_contains(s: roadmap_issue_acceptance_standing_sentence(s: s), pattern: declared_digest_of(rn: rn))
+}
+
+
+test fn an_accepted_node_and_an_undeclared_one_are_answered_in_different_arms_with_different_words() -> Bool {
+  let rn = declared_node(brief: brief_before_edit)
+  let accepted = standing_of_accepted(rn: rn)
+  let unknown = roadmap_issue_acceptance_standing(
+    plan: plan_projected(withheld: [], mismatched: []),
+    nodes: [rn],
+    acceptance: acceptance_of([]),
+    retired: retired_none(),
+    node_id: "no-such-node-anywhere")
+  match accepted {
+    IssueAcceptanceAccepted { node: _, accepted_by: _, accepted_on: _, criteria_digest: _ } => true
+    _ => false
+  }
+    && match unknown {
+      IssueAcceptanceUndeclared { node } => node == "no-such-node-anywhere"
+      _ => false
+    }
+    && roadmap_issue_acceptance_standing_word(s: accepted) != roadmap_issue_acceptance_standing_word(s: unknown)
+}
+
+
+test fn a_criteria_edit_after_acceptance_is_answered_voided_and_names_both_digests() -> Bool {
+  let before = declared_node(brief: brief_before_edit)
+  let after = declared_node(brief: brief_after_edit)
+  let s = roadmap_issue_acceptance_standing(
+    plan: plan_projected(withheld: [], mismatched: [nid(s: specimen_id)]),
+    nodes: [after],
+    acceptance: acceptance_of([receipt_of_the_pre_edit_criteria(rn_before: before, rn_after: after)]),
+    retired: retired_none(),
+    node_id: specimen_id)
+  match s {
+    IssueAcceptanceVoided { node, cause, recorded_digest, declared_digest } =>
+      node == specimen_id
+        && cause == roadmap_issue_acceptance_voided_cause
+        && recorded_digest == declared_digest_of(rn: before)
+        && declared_digest == declared_digest_of(rn: after)
+        && recorded_digest != declared_digest
+    _ => false
+  }
+}
+
+
+test fn the_voided_answer_states_both_digests_in_its_sentence_and_they_are_two_different_ones() -> Bool {
+  let before = declared_node(brief: brief_before_edit)
+  let after = declared_node(brief: brief_after_edit)
+  let s = roadmap_issue_acceptance_standing(
+    plan: plan_projected(withheld: [], mismatched: [nid(s: specimen_id)]),
+    nodes: [after],
+    acceptance: acceptance_of([receipt_of_the_pre_edit_criteria(rn_before: before, rn_after: after)]),
+    retired: retired_none(),
+    node_id: specimen_id)
+  let sentence = roadmap_issue_acceptance_standing_sentence(s: s)
+  string_contains(s: sentence, pattern: "voided")
+    && string_contains(s: sentence, pattern: declared_digest_of(rn: before))
+    && string_contains(s: sentence, pattern: declared_digest_of(rn: after))
+    && string_contains(s: sentence, pattern: "the acceptance criteria changed after the acceptance was recorded")
+}
+
+
+test fn an_undeclared_id_is_answered_undeclared_and_never_open() -> Bool {
+  let rn = declared_node(brief: brief_before_edit)
+  let s = roadmap_issue_acceptance_standing(
+    plan: plan_projected(withheld: [], mismatched: []),
+    nodes: [rn, declared_neighbour()],
+    acceptance: acceptance_of([]),
+    retired: retired_none(),
+    node_id: neighbour_id)
+  let unknown = roadmap_issue_acceptance_standing(
+    plan: plan_projected(withheld: [], mismatched: []),
+    nodes: [rn],
+    acceptance: acceptance_of([]),
+    retired: retired_none(),
+    node_id: "a-name-no-plan-declares")
+  roadmap_issue_acceptance_standing_word(s: s) == "open"
+    && roadmap_issue_acceptance_standing_word(s: unknown) == "undeclared"
+}
+
+
+test fn a_declared_node_with_a_receipt_that_matches_is_never_answered_open() -> Bool {
+  let rn = declared_node(brief: brief_before_edit)
+  roadmap_issue_acceptance_standing_word(s: standing_of_accepted(rn: rn)) != "open"
+}
+
+
+test fn a_withheld_node_is_answered_withheld_and_says_the_frontier_withholds_it() -> Bool {
+  let rn = declared_node(brief: brief_before_edit)
+  let s = roadmap_issue_acceptance_standing(
+    plan: plan_projected(withheld: [nid(s: specimen_id)], mismatched: []),
+    nodes: [rn],
+    acceptance: acceptance_of([]),
+    retired: retired_none(),
+    node_id: specimen_id)
+  roadmap_issue_acceptance_standing_word(s: s) == "withheld"
+    && string_contains(s: roadmap_issue_acceptance_standing_sentence(s: s), pattern: "the frontier withholds this node")
+}
+
+
+test fn a_retired_node_carrying_a_live_receipt_is_answered_in_its_own_arm_not_voided() -> Bool {
+  let rn = declared_node(brief: brief_before_edit)
+  let s = roadmap_issue_acceptance_standing(
+    plan: plan_projected(withheld: [], mismatched: []),
+    nodes: [rn],
+    acceptance: acceptance_of([accepted_receipt_for(rn: rn)]),
+    retired: retired_naming(rn: rn),
+    node_id: specimen_id)
+  match s {
+    IssueAcceptanceRetiredWithLiveReceipt { node, cause } =>
+      node == specimen_id
+        && string_contains(s: cause, pattern: "the event log has retired this node")
+        && string_contains(s: cause, pattern: "contradicted, not averaged")
+    _ => false
+  }
+    && roadmap_issue_acceptance_standing_word(s: s) == "retired_with_live_receipt"
+}
+
+
+test fn a_duplicated_declaration_is_answered_ambiguous_with_the_count_of_rows_that_declare_it() -> Bool {
+  let first_copy = declared_node(brief: brief_before_edit)
+  let second_copy = declared_node(brief: brief_after_edit)
+  let s = roadmap_issue_acceptance_standing(
+    plan: plan_projected(withheld: [], mismatched: []),
+    nodes: [first_copy, second_copy],
+    acceptance: acceptance_of([accepted_receipt_for(rn: first_copy)]),
+    retired: retired_none(),
+    node_id: specimen_id)
+  match s {
+    IssueAcceptanceAcceptanceAmbiguous { node, cause, declarations } =>
+      node == specimen_id && declarations == 2
+        && string_contains(s: cause, pattern: "more than one row in the plan declares this node id")
+    _ => false
+  }
+}
+
+
+test fn two_live_receipts_on_one_node_are_unverified_never_averaged_into_an_acceptance() -> Bool {
+  let rn = declared_node(brief: brief_before_edit)
+  let s = roadmap_issue_acceptance_standing(
+    plan: plan_projected(withheld: [], mismatched: []),
+    nodes: [rn],
+    acceptance: acceptance_of([accepted_receipt_for(rn: rn), accepted_receipt_for(rn: rn)]),
+    retired: retired_none(),
+    node_id: specimen_id)
+  match s {
+    IssueAcceptanceUnverified { node, cause } =>
+      node == specimen_id
+        && string_contains(s: cause, pattern: "2 live acceptance receipts name this node")
+    _ => false
+  }
+}
+
+
+test fn an_acceptance_whose_red_control_was_never_executed_is_unverified_not_voided() -> Bool {
+  let rn = declared_node(brief: brief_before_edit)
+  let s = roadmap_issue_acceptance_standing(
+    plan: plan_projected(withheld: [], mismatched: [nid(s: specimen_id)]),
+    nodes: [rn],
+    acceptance: acceptance_of([receipt_without_executed_red(rn: rn)]),
+    retired: retired_none(),
+    node_id: specimen_id)
+  roadmap_issue_acceptance_standing_word(s: s) == "unverified_acceptance"
+    && string_contains(s: roadmap_issue_acceptance_standing_sentence(s: s), pattern: "evidence is incomplete")
+}
+
+
+test fn a_refused_plan_is_account_refused_and_never_answered_undeclared() -> Bool {
+  let s = roadmap_issue_acceptance_standing(
+    plan: plan_refused(),
+    nodes: [],
+    acceptance: acceptance_of([]),
+    retired: retired_none(),
+    node_id: specimen_id)
+  match s {
+    IssueAcceptanceAccountRefused { node, step, detail } =>
+      node == specimen_id && step == "plan" && detail == fixture_plan_refusal
+    _ => false
+  }
+    && roadmap_issue_acceptance_standing_word(s: s) == "account_refused"
+}
+
+
+test fn an_unreplayable_acceptance_history_refuses_the_account_rather_than_answer_open() -> Bool {
+  let rn = declared_node(brief: brief_before_edit)
+  let s = roadmap_issue_acceptance_standing(
+    plan: plan_projected(withheld: [], mismatched: []),
+    nodes: [rn],
+    acceptance: acceptance_history_refused(),
+    retired: retired_none(),
+    node_id: specimen_id)
+  match s {
+    IssueAcceptanceAccountRefused { node: _, step, detail } =>
+      step == "acceptance-history" && string_contains(s: detail, pattern: refused_history_words)
+    _ => false
+  }
+    && roadmap_issue_acceptance_standing_word(s: s) != "open"
+    && roadmap_issue_acceptance_standing_word(s: s) != "accepted"
+}
+
+
+test fn unreadable_retired_ids_refuse_the_account_rather_than_be_ignored() -> Bool {
+  let rn = declared_node(brief: brief_before_edit)
+  let s = roadmap_issue_acceptance_standing(
+    plan: plan_projected(withheld: [], mismatched: []),
+    nodes: [rn],
+    acceptance: acceptance_of([accepted_receipt_for(rn: rn)]),
+    retired: retired_refused(),
+    node_id: specimen_id)
+  match s {
+    IssueAcceptanceAccountRefused { node: _, step, detail: _ } => step == "retired-node-ids"
+    _ => false
+  }
+    && roadmap_issue_acceptance_standing_word(s: s) != "accepted"
+}
+
+
+test fn every_arm_has_its_own_word_and_no_two_arms_share_one() -> Bool {
+  let arms = every_arm()
+  let words = map(arms, a => roadmap_issue_acceptance_standing_word(s: a))
+  count(words) == 9
+    && no_repeats(values: words)
+    && string_contains(s: join(words, ","), pattern: "undeclared")
+    && string_contains(s: join(words, ","), pattern: "account_refused")
+    && string_contains(s: join(words, ","), pattern: "accepted")
+    && string_contains(s: join(words, ","), pattern: "open")
+    && string_contains(s: join(words, ","), pattern: "withheld")
+    && string_contains(s: join(words, ","), pattern: "voided")
+    && string_contains(s: join(words, ","), pattern: "unverified_acceptance")
+    && string_contains(s: join(words, ","), pattern: "retired_with_live_receipt")
+    && string_contains(s: join(words, ","), pattern: "acceptance_ambiguous")
+}
+
+
+test fn no_standing_is_answered_by_a_bare_word_that_names_nothing() -> Bool {
+  all(every_arm(), a => {
+    let sentence = roadmap_issue_acceptance_standing_sentence(s: a)
+    string_contains(s: sentence, pattern: specimen_id)
+      && count(sentence) > count(roadmap_issue_acceptance_standing_word(s: a))
+  })
+}
+
+
+test fn the_accepted_answer_names_the_pair_the_admitted_receipt_carries() -> Bool {
+  let rn = declared_node(brief: brief_before_edit)
+  let s = standing_of_accepted(rn: rn)
+  roadmap_issue_acceptance_standing_word(s: s) == "accepted"
+    && string_contains(s: roadmap_issue_acceptance_standing_sentence(s: s), pattern: fixture_accepted_by)
+    && string_contains(s: roadmap_issue_acceptance_standing_sentence(s: s), pattern: fixture_accepted_on)
+    && string_contains(s: roadmap_issue_acceptance_standing_sentence(s: s), pattern: declared_digest_of(rn: rn))
+}
+
+
+test fn combining_two_observations_answers_a_verdict_neither_observation_held_and_one_observation_answers_its_own() -> Bool {
+  let rn = declared_node(brief: brief_before_edit)
+  let plan = plan_projected(withheld: [], mismatched: [])
+  let s1 = roadmap_issue_acceptance_standing(
+    plan: plan, nodes: [rn], acceptance: acceptance_of([accepted_receipt_for(rn: rn)]),
+    retired: retired_none(), node_id: specimen_id)
+  let s2 = roadmap_issue_acceptance_standing(
+    plan: plan, nodes: [rn], acceptance: acceptance_of([]),
+    retired: retired_naming(rn: rn), node_id: specimen_id)
+  let mixed = roadmap_issue_acceptance_standing(
+    plan: plan, nodes: [rn], acceptance: acceptance_of([accepted_receipt_for(rn: rn)]),
+    retired: retired_naming(rn: rn), node_id: specimen_id)
+  roadmap_issue_acceptance_standing_word(s: s1) == "accepted"
+    && roadmap_issue_acceptance_standing_word(s: s2) == "open"
+    && roadmap_issue_acceptance_standing_word(s: mixed) == "retired_with_live_receipt"
+    && roadmap_issue_acceptance_standing_word(s: mixed) != roadmap_issue_acceptance_standing_word(s: s1)
+    && roadmap_issue_acceptance_standing_word(s: mixed) != roadmap_issue_acceptance_standing_word(s: s2)
+}
