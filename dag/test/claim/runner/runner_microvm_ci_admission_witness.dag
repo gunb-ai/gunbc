@@ -8,7 +8,7 @@ import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
 import gunbc.fabric.fabric_executor_class { ExecutorSanctioned, ExecutorUnclassified, fleet_cell_sanction }
 import gunbc.runner.runner_slot_allocation { srv1_microvm_shakedown_slot, srv1_revision_job_slot, workspace_execution_slot_identities, gunbc_runner_slot_desired_for }
 import std.measure { byte_size_count }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 import gunbc.runner.runner_microvm_attempt { microvm_attempt, MicroVmAttemptAccepted }
 import gunbc.runner.runner_microvm_cell_readiness {
   CellIncarnationAdmitted, CellRecoveryRequired, CellWithdrawn, CellNeverSettled,
@@ -80,8 +80,8 @@ test fn workspace_recovery_cannot_bypass_owner_settlement() -> Bool {
 test fn desired_workspace_transfer_withdraws_only_the_budgeted_demo_cell_from_ci() -> Bool {
   let slot = srv1_microvm_shakedown_slot()
   let other = srv1_revision_job_slot()
-  let cell = runner_slot_instance_name(slot: slot) as NonEmptyStr
-  let other_cell = runner_slot_instance_name(slot: other) as NonEmptyStr
+  let cell = runner_slot_storage_key(slot: slot) as NonEmptyStr
+  let other_cell = runner_slot_storage_key(slot: other) as NonEmptyStr
   let retired = microvm_ci_admission(executor: cell, sanction: fleet_cell_sanction(slot: slot),
     readiness: CellIncarnationAdmitted { cell: cell as CellId, generation: 1 })
   let retained = microvm_ci_admission(executor: other_cell, sanction: fleet_cell_sanction(slot: other),

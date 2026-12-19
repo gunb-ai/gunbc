@@ -13,7 +13,7 @@ import product.fabric.isolation {
 }
 import extdeps.systemd.unit_file { ExitTypeMain, ExitTypeCgroup, KillModeControlGroup, KillModeProcess }
 import gunbc.runner.runner_unit { RunnerUnitLifecycleIntent }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 import gunbc.runner.runner_microvm_attempt { MicroVmAttemptAccepted, microvm_attempt }
 import product.fabric.sanitation { CellId, CellReady, CellQuarantined, FactNotObserved, CgroupEmpty }
@@ -994,7 +994,7 @@ test fn host_withdrawal_and_recovery_required_are_not_a_cell_refusal() -> Bool {
     _ => false
   }
   let lost_slot = RunnerSlotIdentity { host: operator_host_srv1, slot_index: 1 }
-  let lost_cell = runner_slot_instance_name(slot: lost_slot) as CellId
+  let lost_cell = runner_slot_storage_key(slot: lost_slot) as CellId
   let recovery = match microvm_attempt(slot: lost_slot, attempt_id: "lost-0") {
     MicroVmAttemptAccepted { attempt: lost } =>
       match runner_microvm_admission(
