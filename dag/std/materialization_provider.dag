@@ -116,8 +116,9 @@ import std.disposition { Disposition, Terminal }
 import std.materialization_ladder { DemandNature, PureComputation, IdempotentEffect, FreshEffect }
 import product.fabric.isolation { IsolationProfile }
 import product.fabric.work { isolation_material }
+import gunbc.compute.declared_operation { declared_operation_word, declared_operation_arguments }
 import gunbc.compute.work_request {
-  WorkSubject, AdmittedToolchain, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, TestGateSubject, WorkToolchainIdentity,
+  WorkSubject, AdmittedToolchain, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, TestGateSubject, RunDeclared, WorkToolchainIdentity,
   WorkCompilerCache, CompilerCacheRelease, NoCompilerCache,
   GunbcBinary, GunbcDriver, gunbc_binary_name,
   CargoRelease, CargoDebug,
@@ -780,6 +781,11 @@ fn compute_work_operation_preimage(operation: WorkOperation) -> NonEmptyStr {
       ], "") as NonEmptyStr
     TestGateSubject { label } =>
       join([length_prefixed_encode(s: "gate"), length_prefixed_encode(s: render_label(l: label))], "") as NonEmptyStr
+    RunDeclared { row } =>
+      join(concat(
+        [length_prefixed_encode(s: "declared"), length_prefixed_encode(s: declared_operation_word(key: row) as String)],
+        declared_operation_arguments(key: row, realization: []) |> map(w => length_prefixed_encode(s: w))
+      ), "") as NonEmptyStr
   }
 }
 
@@ -793,6 +799,7 @@ fn compute_work_window_component(operation: WorkOperation) -> IdentityComponent 
         Absent => identity_text_component(content: "no-window")
       }
     TestGateSubject { label: _ } => identity_text_component(content: "no-window")
+    RunDeclared { row: _ } => identity_text_component(content: "no-window")
   }
 }
 
@@ -808,6 +815,7 @@ fn compute_work_binary_outputs(operation: WorkOperation) -> List<ArtifactOutputI
     CompileEntry { entry: _ } => []
     RunClaims { entry: _, functions: _, hermetic: _, window: _ } => []
     TestGateSubject { label: _ } => []
+    RunDeclared { row: _ } => []
   }
 }
 
@@ -817,6 +825,7 @@ fn compute_work_demand_nature(operation: WorkOperation) -> DemandNature {
     CompileEntry { entry: _ } => IdempotentEffect
     RunClaims { entry: _, functions: _, hermetic, window: _ } => if hermetic { IdempotentEffect } else { FreshEffect }
     TestGateSubject { label: _ } => FreshEffect
+    RunDeclared { row: _ } => IdempotentEffect
   }
 }
 

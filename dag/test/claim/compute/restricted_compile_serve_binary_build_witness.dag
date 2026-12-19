@@ -62,7 +62,7 @@ fn w_real_build(host: HostIdentity) -> RestrictedCompileServeBinaryBuild {
   }
 }
 
-data w_x86_bundle_root: String = "/opt/gunbc-compile/bundle/v1-416a20162f34-x86_64-unknown-linux-gnu"
+data w_x86_bundle_root: String = "/opt/gunbc-compile/bundle/v2-416a20162f34-x86_64-unknown-linux-gnu"
 
 fn w_ken_command_seconds() -> Int {
   match restricted_compile_times_for_host(host: operator_host_e2d4b7) {
@@ -81,7 +81,7 @@ test fn ken_builds_its_serve_binary_with_the_x86_64_build_row() -> Bool {
         ServeBinaryNotBuiltHere => false
         ServeBinaryBuildRefused { reason: _ } => false
         ServeBinaryBuildPlanned { scratch, command, built } =>
-          bundle.version as String == "v1-416a20162f34-x86_64-unknown-linux-gnu"
+          bundle.version as String == "v2-416a20162f34-x86_64-unknown-linux-gnu"
             && scratch == restricted_compile_serve_binary_scratch(instance: instance)
             && built == concat(scratch, "/target/release/gunbc")
             && (match command |> first { Present { value: w } => w == "systemd-run"  Absent => false })
@@ -93,7 +93,7 @@ test fn ken_builds_its_serve_binary_with_the_x86_64_build_row() -> Bool {
             && w_has_containing(words: command, part: concat(concat("RUSTC=", w_x86_bundle_root), "/rust/bin/rustc"))
             && w_has_containing(words: command, part: "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/gcc")
             && w_has_containing(words: command, part: concat("CARGO_TARGET_DIR=", concat(scratch, "/target")))
-            && !w_has_containing(words: command, part: "/opt/gunbc-compile/bundle/v1-416a20162f34/")
+            && !w_has_containing(words: command, part: "/opt/gunbc-compile/bundle/v2-416a20162f34-aarch64-unknown-linux-gnu/")
             && w_ends_with(xs: command, tail: restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits))
             && w_has(words: command, word: concat(w_x86_bundle_root, "/rust/bin/cargo"))
             && w_has(words: command, word: "--locked")

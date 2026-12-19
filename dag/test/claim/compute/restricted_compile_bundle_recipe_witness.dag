@@ -78,10 +78,12 @@ fn w_lines() -> List<String> {
 
 test fn the_steps_install_the_triples_own_std_and_vendor_with_the_lock() -> Bool {
   let lines = w_lines()
-  any(lines, l => string_contains(s: l, pattern: "/r/stage/rust-x/rust-1.93.0-x86_64-unknown-linux-gnu/install.sh --prefix=/r/stage/bundle/fx-x/rust --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu --disable-ldconfig"))
+  any(lines, l => string_contains(s: l, pattern: "/r/stage/rust-x/rust-1.93.0-x86_64-unknown-linux-gnu/install.sh --prefix=/r/stage/bundle/fx-x/rust --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu,clippy-preview,rustfmt-preview --disable-ldconfig"))
     && any(lines, l => string_contains(s: l, pattern: "CARGO_HOME=/r/stage/vendor-home cargo vendor --locked --versioned-dirs --manifest-path /r/stage/src/Cargo.toml /r/stage/vendor"))
     && any(lines, l => l == "tar -C /r/stage/vendor --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf /r/stage/crates.tar .")
     && any(lines, l => l == "rm -f /r/stage/bundle/fx-x/rust/lib/rustlib/manifest-rust-std-x86_64-unknown-linux-gnu")
+    && any(lines, l => l == "rm -f /r/stage/bundle/fx-x/rust/lib/rustlib/manifest-clippy-preview")
+    && any(lines, l => l == "rm -f /r/stage/bundle/fx-x/rust/lib/rustlib/manifest-rustfmt-preview")
     && !any(lines, l => string_contains(s: l, pattern: "rust-std-aarch64"))
 }
 

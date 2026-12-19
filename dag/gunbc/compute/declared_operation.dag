@@ -1,0 +1,72 @@
+module gunbc.compute.declared_operation
+
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.optional { Optional, Present, Absent }
+import std.algebra { skip }
+import extdeps.exec.command { ArgvCommand, argv_words }
+import extdeps.rust.cargo_build { CargoExitStatus, CargoSucceeded, CargoFailedToComplete, CargoStatusUndocumented, cargo_exit_status_of }
+import gunbc.repo.repo_self_build { repo_self_clippy_argv }
+
+type DeclaredOperationKey = ClippyAllTargets
+
+data declared_operation_keys: List<DeclaredOperationKey> = [ClippyAllTargets]
+
+fn declared_operation_word(key: DeclaredOperationKey) -> NonEmptyStr {
+  match key {
+    ClippyAllTargets => "clippy" as NonEmptyStr
+  }
+}
+
+fn declared_operation_of_word(word: String) -> DeclaredOperationKey? {
+  declared_operation_keys |> filter(k => (declared_operation_word(key: k) as String) == word) |> first
+}
+
+type DeclaredOperationProgram = CargoProgram
+
+fn declared_operation_program(key: DeclaredOperationKey) -> DeclaredOperationProgram {
+  match key {
+    ClippyAllTargets => CargoProgram
+  }
+}
+
+fn declared_operation_argv(key: DeclaredOperationKey, realization: List<String>) -> ArgvCommand {
+  match key {
+    ClippyAllTargets => repo_self_clippy_argv(realization: realization)
+  }
+}
+
+fn declared_operation_arguments(key: DeclaredOperationKey, realization: List<String>) -> List<String> {
+  skip(xs: argv_words(command: declared_operation_argv(key: key, realization: realization)), n: 1)
+}
+
+type DeclaredOperationInputs = WholeCommitTree
+
+fn declared_operation_inputs(key: DeclaredOperationKey) -> DeclaredOperationInputs {
+  match key {
+    ClippyAllTargets => WholeCommitTree
+  }
+}
+
+type DeclaredOperationReading = CargoExitReading
+
+fn declared_operation_reading(key: DeclaredOperationKey) -> DeclaredOperationReading {
+  match key {
+    ClippyAllTargets => CargoExitReading
+  }
+}
+
+type DeclaredOperationVerdict
+  = DeclaredOperationHeld
+  | DeclaredOperationRed { exit_status: Int }
+  | DeclaredOperationEndedWithoutVerdict { exit_status: Int }
+
+fn declared_operation_verdict(reading: DeclaredOperationReading, exit_status: Int) -> DeclaredOperationVerdict {
+  match reading {
+    CargoExitReading =>
+      match cargo_exit_status_of(status: exit_status) {
+        CargoSucceeded => DeclaredOperationHeld
+        CargoFailedToComplete => DeclaredOperationRed { exit_status: exit_status }
+        CargoStatusUndocumented { status } => DeclaredOperationEndedWithoutVerdict { exit_status: status }
+      }
+  }
+}

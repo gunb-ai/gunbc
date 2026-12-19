@@ -84,8 +84,9 @@ import gunbc.compute.remote_build_wire {
   remote_build_payload_stage_pool, remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_entry_admitted,
   remote_build_probe_text, remote_build_keyed_probe_words, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
 import gunbc.compute.restricted_request_attempt { restricted_request_attempt_key }
+import gunbc.compute.declared_operation { DeclaredOperationKey, declared_operation_keys, declared_operation_word, declared_operation_of_word }
 import gunbc.compute.remote_build {
-  RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteClaimModule, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
+  RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteRunDeclared, RemoteClaimModule, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
   remote_build_source_ref, remote_build_source_ref_name, remote_build_request_work, remote_build_request_words, remote_build_claim_module_words,
   RemoteBuildCandidate, remote_build_candidates, remote_build_admitted_public_keys,
   RemoteBuildHostPin, PinRostered, PinMeasuring, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
@@ -1292,6 +1293,7 @@ fn remote_build_operation_json(op: RemoteBuildOperation) -> JsonValue {
       json_kv(key: "entry", value: json_string(s: m.entry as String)),
       json_kv(key: "functions", value: json_array(elements: m.functions |> map(name => json_string(s: name as String)))),
     ]))))])
+    RemoteRunDeclared { row } => json_object(members: [json_kv(key: "declared", value: json_string(s: declared_operation_word(key: row) as String))])
   }
 }
 
@@ -1493,6 +1495,35 @@ fn remote_compile_cli_bounded(worktree: String, entry: String, receipt_path: Str
 data remote_build_operator_cli_worktree: String = "."
 data remote_build_operator_cli_compile_word: String = "compile"
 data remote_build_operator_cli_test_word: String = "test"
+data remote_build_operator_cli_cargo_word: String = "cargo"
+
+fn remote_cargo_row_words() -> String {
+  join(map(declared_operation_keys, k => declared_operation_word(key: k) as String), ", ")
+}
+
+fn remote_cargo_cli(worktree: String, row_word: String, receipt_path: String, identity_file: String? = none, host: String? = none, isolation: String? = none, wait_bound: String? = none) -> ProcessExit {
+  match declared_operation_of_word(word: row_word) {
+    Absent => ExitFailure { code: 2, reason: join(["gunbc remote cargo: the operation must be a declared row (", remote_cargo_row_words(), "); got ", row_word], "") }
+    Present { value: row } =>
+      match remote_build_cli_wait_bound(text: wait_bound) {
+        CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc remote cargo", text: text) }
+        CliWaitUnbounded => remote_cargo_cli_bounded(worktree: worktree, row: row, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, bound: none)
+        CliWaitBounded { bound } => remote_cargo_cli_bounded(worktree: worktree, row: row, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, bound: Present { value: bound })
+      }
+  }
+}
+
+fn remote_cargo_cli_bounded(worktree: String, row: DeclaredOperationKey, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: Second?) -> ProcessExit {
+  match remote_build_cli_isolation(text: isolation) {
+    Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote cargo", text: isolation) }
+    Present { value: profile } =>
+      match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
+        SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote cargo: snapshot refused at ", step, ": ", detail], "") }
+        SnapshotResolved { commit } =>
+          remote_build_exit(verb: "gunbc remote cargo", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [RemoteRunDeclared { row: row }], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound))
+      }
+  }
+}
 
 fn remote_build_cli_text_option(text: String) -> String? {
   if text == "" { none } else { Present { value: text } }
@@ -1502,7 +1533,7 @@ fn remote_build_operator_cli_refusal(operation: String) -> String {
   if operation == "gate" {
     "gunbc remote: gate is not offered remotely: the serving route admits one-file compiles and hermetic claim runs only (gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07). Run the gate locally."
   } else {
-    concat("gunbc remote: OPERATION must be compile or test; got ", operation)
+    concat("gunbc remote: OPERATION must be compile, test or cargo; got ", operation)
   }
 }
 
@@ -1527,6 +1558,8 @@ fn remote_build_operator_cli_not_sent_document(reason: String) -> String {
 fn remote_build_operator_cli_dispatch(operation: String, target: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> ProcessExit {
   if operation == remote_build_operator_cli_compile_word {
     remote_compile_cli(worktree: remote_build_operator_cli_worktree, entry: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
+  } else if operation == remote_build_operator_cli_cargo_word {
+    remote_cargo_cli(worktree: remote_build_operator_cli_worktree, row_word: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
   } else if operation == remote_build_operator_cli_test_word {
     remote_test_cli(worktree: remote_build_operator_cli_worktree, pattern: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
   } else {

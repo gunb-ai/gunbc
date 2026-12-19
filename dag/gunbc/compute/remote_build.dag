@@ -26,8 +26,9 @@ import extdeps.ssh.session { openssh_unresolved_hostname }
 import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
 import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
 import gunbc.typed_argv_exec { typed_argv_portable_argv_token }
+import gunbc.compute.declared_operation { DeclaredOperationKey, declared_operation_word, declared_operation_of_word }
 import gunbc.compute.work_request {
-  WorkOperation, CompileEntry, RunClaims,
+  WorkOperation, CompileEntry, RunClaims, RunDeclared,
   WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
@@ -56,7 +57,7 @@ import gunbc.compute.remote_build_wire {
   remote_build_ending_of_answer,
   remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_compile_word,
   remote_build_entry_admitted, remote_build_restricted_words_refusal,
-  remote_build_claims_word, remote_build_claims_operand_limit,
+  remote_build_claims_word, remote_build_claims_operand_limit, remote_build_declared_word,
 }
 import product.fabric.work {
   ExecutionRequirements, Shape, HardRequirements, CapacityClass, ControlPlaneCapacity,
@@ -80,6 +81,7 @@ import gunbc.fabric.fabric_executor_class {
 type RemoteBuildOperation
   = RemoteCompileEntry { entry: FilePath }
   | RemoteRunClaims { modules: List<RemoteClaimModule> }
+  | RemoteRunDeclared { row: DeclaredOperationKey }
 
 type RemoteClaimModule {
   entry: FilePath
@@ -90,6 +92,7 @@ fn remote_build_work_operations(op: RemoteBuildOperation) -> List<WorkOperation>
   match op {
     RemoteCompileEntry { entry } => [CompileEntry { entry: entry }]
     RemoteRunClaims { modules } => map(modules, m => remote_build_claim_module_operation(claim_module: m))
+    RemoteRunDeclared { row } => [RunDeclared { row: row }]
   }
 }
 
@@ -189,6 +192,7 @@ fn remote_build_operation_words(op: RemoteBuildOperation) -> List<String> {
     RemoteCompileEntry { entry } => [remote_build_compile_word as String, entry as String]
     RemoteRunClaims { modules } =>
       fold(modules, init: [remote_build_claims_word as String], f: fn(acc, m) { concat(acc, remote_build_claim_module_words(m: m)) })
+    RemoteRunDeclared { row } => [remote_build_declared_word as String, declared_operation_word(key: row) as String]
   }
 }
 
@@ -222,6 +226,8 @@ type RemoteBuildRequestRefusal
   | RequestOperationUnknown { word: String }
   | RequestEntryOutsideCorpus { entry: String }
   | RequestCompileTakesOneEntry { word_count: Int }
+  | RequestDeclaredTakesOneRow { word_count: Int }
+  | RequestDeclaredRowUnknown { word: String }
   | RequestClaimsNameNoFunction { entry: String }
   | RequestClaimsEntryNotAClaimModule { entry: String, reason: String }
   | RequestClaimsFunctionUnnameable { entry: String, function: String, reason: String }
@@ -298,6 +304,8 @@ fn remote_build_decode_operation(words: List<String>) -> RemoteBuildOperationDec
   let entry = remote_build_word_at(words: words, i: 1)
   if verb == (remote_build_claims_word as String) {
     remote_build_decode_claims(operands: words |> skip(n: 1))
+  } else if verb == (remote_build_declared_word as String) {
+    remote_build_decode_declared(words: words)
   } else if verb != (remote_build_compile_word as String) {
     RemoteBuildOperationRefused { cause: RequestOperationUnknown { word: verb } }
   } else if !remote_build_entry_admitted(entry: entry) {
@@ -306,6 +314,18 @@ fn remote_build_decode_operation(words: List<String>) -> RemoteBuildOperationDec
     RemoteBuildOperationDecoded { operation: RemoteCompileEntry { entry: entry as FilePath } }
   } else {
     RemoteBuildOperationRefused { cause: RequestCompileTakesOneEntry { word_count: count(words) } }
+  }
+}
+
+fn remote_build_decode_declared(words: List<String>) -> RemoteBuildOperationDecode {
+  let word = remote_build_word_at(words: words, i: 1)
+  if count(words) != 2 {
+    RemoteBuildOperationRefused { cause: RequestDeclaredTakesOneRow { word_count: count(words) } }
+  } else {
+    match declared_operation_of_word(word: word) {
+      Present { value: row } => RemoteBuildOperationDecoded { operation: RemoteRunDeclared { row: row } }
+      Absent => RemoteBuildOperationRefused { cause: RequestDeclaredRowUnknown { word: word } }
+    }
   }
 }
 
@@ -403,6 +423,8 @@ fn remote_build_request_refusal_text(cause: RemoteBuildRequestRefusal) -> String
     RequestOperationUnknown { word } => concat("unknown operation (compile or claims): ", word)
     RequestEntryOutsideCorpus { entry } => concat("the entry is not a .dag file under dag/ without '.' or '..' segments: ", entry)
     RequestCompileTakesOneEntry { word_count } => concat("compile takes exactly one entry; operation words: ", to_string(value: word_count))
+    RequestDeclaredTakesOneRow { word_count } => concat("a declared operation names exactly one row; operation words: ", to_string(value: word_count))
+    RequestDeclaredRowUnknown { word } => concat("the declared operation is not a row: ", word)
     RequestClaimsNameNoFunction { entry } => concat("a claims request names no function of the module ", entry)
     RequestClaimsEntryNotAClaimModule { entry, reason } => join(["the claims module ", entry, " is not addressable on the claim route: ", reason], "")
     RequestClaimsFunctionUnnameable { entry, function, reason } => join(["the function ", function, " of ", entry, " has no claim label: ", reason], "")

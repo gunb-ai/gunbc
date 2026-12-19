@@ -6,6 +6,7 @@ import std.algebra { string_contains }
 import extdeps.toolchain.types { TargetTriple, Aarch64, UnknownVendor, Linux, Gnu }
 import std.content_hash { Sha256Digest }
 import gunbc.output_policy { require_output_policy_flag }
+import extdeps.tools.gnu_time { gnu_time_command_being_timed_line }
 import gunbc.compute.work_request { SubmittedSourcePredatesOutputPolicy, work_refusal_detail, work_refusal_kind_word }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused,
@@ -49,9 +50,10 @@ fn w_index_of(lines: List<String>, matches: fn(String) -> Bool) -> Int {
   ).found
 }
 
-data w_probe_line: String = "ExecStart=/var/tmp/target/release/gunbc --require-output-policy build-slice-identity --checkout /tmp"
+data w_probe_words: String = "/var/tmp/target/release/gunbc --require-output-policy build-slice-identity --checkout /tmp"
+data w_probe_line: String = "ExecStart=/usr/bin/xargs -0 -a /tmp/.remote-compile/identity -I {} /usr/bin/time -v /usr/bin/env {} /var/tmp/target/release/gunbc --require-output-policy build-slice-identity --checkout /tmp"
 
-test fn the_probe_runs_right_after_the_build_and_before_the_compile_or_claims() -> Bool {
+test fn the_probe_runs_right_after_the_build_and_before_the_compile_or_claims_and_only_when_gunbc_was_built() -> Bool {
   let starts = w_exec_starts(service: w_service())
   let build = w_index_of(lines: starts, matches: l => string_contains(s: l, pattern: " build --release -p v1-compiler "))
   let label = w_index_of(lines: starts, matches: l => l == "ExecStart=/usr/bin/echo start-step output-policy")
@@ -67,6 +69,17 @@ test fn the_probe_runs_right_after_the_build_and_before_the_compile_or_claims() 
 data w_invocation: String = "0123456789abcdef0123456789abcdef"
 data w_attribution: String = "0::/gunbcbuild.slice/gunbc-compile@3-4242-2000.service"
 data w_finished: String = "    Finished `release` profile [optimized] target(s) in 2m 49s"
+
+fn w_probe_record(status: Int) -> List<String> {
+  concat(
+    if status == 0 { [] } else { [concat("Command exited with non-zero status ", to_string(value: status))] },
+    [
+      gnu_time_command_being_timed_line(command: concat(["/usr/bin/env", "GUNBC_MATERIALIZED_TREE_IDENTITY=tree:sha256:862ea8d199e1b390deda1a7b9bb7e377814f2c6ff2dea7a14fb652c04dbafd00"], split(s: w_probe_words, delimiter: " "))),
+      "\tMaximum resident set size (kbytes): 20480",
+      concat("\tExit status: ", to_string(value: status)),
+    ],
+  )
+}
 
 fn w_text(body: List<String>, markers: List<String>) -> String {
   join(concat(concat(concat([w_attribution], map(restricted_compile_start_step_names(), n => concat("start-step ", n))), concat([w_invocation], body)), concat(markers, [""])), "\n")
@@ -106,12 +119,13 @@ data w_installer_admits: List<String> = [
 ]
 
 test fn a_pre_installer_binary_is_refused_typed_naming_the_remedy() -> Bool {
-  let refused = w_text(body: concat([w_finished, "start-step output-policy"], w_pre_installer_refusal), markers: ["exit-code", "exited", "2"])
+  let refused = w_text(body: concat(concat([w_finished, "start-step output-policy"], w_pre_installer_refusal), w_probe_record(status: 2)), markers: ["exit-code", "exited", "123"])
   let detail = match w_refusal(text: refused) {
     Present { value: r } => work_refusal_detail(r: SubmittedSourcePredatesOutputPolicy { refusal: r })
     Absent => ""
   }
   w_refused_with(text: refused, pattern: "unexpected argument '--require-output-policy' found")
+    && !w_refused_with(text: refused, pattern: "Command being timed")
     && starts_with(s: detail, prefix: "merge main: submitted source predates the output-policy installer")
     && work_refusal_kind_word(r: SubmittedSourcePredatesOutputPolicy { refusal: "" }) == "submitted-source-predates-output-policy"
 }
@@ -122,9 +136,17 @@ test fn an_installer_binary_is_admitted_and_a_later_failure_stays_its_own() -> B
   let admitted_then_succeeded = w_text(body: concat(concat([w_finished, "start-step output-policy"], w_installer_admits), ["start-step run", "compiled: 1 files emitted"]), markers: ["success", "exited", "0"])
   let killed_during_the_probe = w_text(body: [w_finished, "start-step output-policy"], markers: ["signal", "killed", "KILL"])
   let failed_in_the_build = w_text(body: ["error: could not compile `v1-compiler`"], markers: ["exit-code", "exited", "101"])
+  let probe_crashed = w_text(body: concat(concat([w_finished, "start-step output-policy"], w_pre_installer_refusal), w_probe_record(status: 1)), markers: ["exit-code", "exited", "123"])
+  let probe_unrecorded = w_text(body: concat([w_finished, "start-step output-policy"], w_pre_installer_refusal), markers: ["exit-code", "exited", "123"])
+  let probe_recorded_twice = w_text(body: concat(concat(concat([w_finished, "start-step output-policy"], w_pre_installer_refusal), w_probe_record(status: 2)), w_probe_record(status: 2)), markers: ["exit-code", "exited", "123"])
+  let runner_status_read_as_the_probes = w_text(body: concat([w_finished, "start-step output-policy"], w_pre_installer_refusal), markers: ["exit-code", "exited", "2"])
   w_admitted(text: admitted_then_failed_compile)
     && w_admitted(text: admitted_then_claims_unobserved)
     && w_admitted(text: admitted_then_succeeded)
     && w_admitted(text: killed_during_the_probe)
     && w_admitted(text: failed_in_the_build)
+    && w_admitted(text: probe_crashed)
+    && w_admitted(text: probe_unrecorded)
+    && w_admitted(text: probe_recorded_twice)
+    && w_admitted(text: runner_status_read_as_the_probes)
 }

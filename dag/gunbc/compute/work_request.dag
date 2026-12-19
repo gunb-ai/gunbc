@@ -12,6 +12,7 @@ import gunbc.fabric.fabric_source_snapshot { SourceComposition, DeclaredRootsCom
 import gunbc.seed_build_inputs { seed_build_input_members }
 import v2.std.read_set { ReadSetMember, ReadSetFile, ReadSetProbe, ReadSetDir }
 import extdeps.bazel.label { Label, render_label }
+import gunbc.compute.declared_operation { DeclaredOperationKey, declared_operation_word, declared_operation_arguments }
 import extdeps.languages.json.emit {
   JsonValue, json_object, json_kv, json_string, json_int, json_array, serialize_json,
 }
@@ -172,6 +173,7 @@ type WorkOperation
   | CompileEntry { entry: FilePath }
   | RunClaims { entry: FilePath, functions: NonEmptyStr, hermetic: Bool, window: ClaimDiffWindow? }
   | TestGateSubject { label: Label }
+  | RunDeclared { row: DeclaredOperationKey }
 
 fn work_operation_kind(op: WorkOperation) -> String {
   match op {
@@ -179,6 +181,7 @@ fn work_operation_kind(op: WorkOperation) -> String {
     CompileEntry { entry: _ } => "compile"
     RunClaims { entry: _, functions: _, hermetic: _, window: _ } => "claims"
     TestGateSubject { label: _ } => "gate"
+    RunDeclared { row: _ } => "declared"
   }
 }
 
@@ -196,6 +199,7 @@ fn work_operation_canonical(op: WorkOperation) -> String {
       join(["claims:", entry as String, ":", functions as String, ":", if hermetic { "hermetic" } else { "wet" },
         match window { Present { value: w } => join([":window=", w.identity.digest as String], "")  Absent => "" }], "")
     TestGateSubject { label } => join(["gate:", render_label(l: label)], "")
+    RunDeclared { row } => join(["declared:", declared_operation_word(key: row) as String, ":", join(declared_operation_arguments(key: row, realization: []), " ")], "")
   }
 }
 
@@ -219,6 +223,7 @@ fn work_declared_outputs(op: WorkOperation) -> List<DeclaredOutput> {
     CompileEntry { entry: _ } => []
     RunClaims { entry: _, functions: _, hermetic: _, window: _ } => []
     TestGateSubject { label: _ } => []
+    RunDeclared { row: _ } => []
   }
 }
 
