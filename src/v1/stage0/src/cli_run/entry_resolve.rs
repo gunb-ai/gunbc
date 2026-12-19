@@ -2470,31 +2470,6 @@ pub fn whole_tree_resolved_ctx(
     })
 }
 
-/// Companion to a Bool witness: `emit_on_demand_family_crate_pr_native_agreement_holds`
-/// → `emit_on_demand_family_crate_pr_native_agreement_failure_receipt`.
-///
-/// Both corpus naming conventions are normalized away — `_holds` (claim witnesses) and
-/// `_passes` (historically the cheap-floor gate witnesses in
-/// `gunbc.instruments.floor_effect_gate_witness`, which stopped being Bool witnesses on 2026-12-11
-/// when the roadmap node gate-refusal-reason-survives-wrapper retype made them answer their gate's
-/// `ProcessExit`; the suffix is still normalized because the derivation is total and name-keyed, not
-/// because that population still uses it) — and so
-/// is neither: a name carrying no suffix projects to its own stem. That is the 2026-08-24
-/// change. Recognizing only `_holds` once left the gate witnesses unreachable from this
-/// channel, which is why ten consecutive `extdeps_scope_placement_gate_passes` reds reported
-/// nothing but `returned Bool(false)`; recognizing exactly two suffixes left 84.8% of the
-/// discovered roster in the same silence, for the same reason one layer out. Widening the
-/// derivation to all names cannot invent a required hook for a witness that has none: a
-/// companion that does not exist yields an empty receipt and appends nothing.
-/// Delegates suffix derivation to `gunbc.test_module_hygiene.failure_receipt_companion`
-/// (single authority — orphan reachability and claim_executor share the same rule).
-/// The projection is TOTAL — every witness name maps to a companion spelling, and the suffix
-/// gets no vote on whether something is a witness (that question belongs to floor discovery).
-/// `AuthorityRefused` is a located lookup failure and must not be rendered as a missing
-/// companion; a companion that simply does not exist surfaces as an empty receipt, appended
-/// as nothing.
-pub use test_module_hygiene_bridge::FailureReceiptCompanionLookup;
-
 pub(crate) fn resolve_entry_file_under_roots(
     source_roots: &[String],
     entry: &str,
