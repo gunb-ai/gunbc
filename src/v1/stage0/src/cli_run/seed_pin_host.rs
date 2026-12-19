@@ -686,9 +686,13 @@ pub fn seed_advance(
             Some(rest) => rest,
             None => continue,
         };
+        // The pin's own stage0 SOURCE POPULATION never travels into the candidate: host
+        // files come from the revision (step one) and mirrors come from THIS run's
+        // normalized emission (installed below). Anything of the pin's left under
+        // stage0/src would silently overwrite a fresh file with a stale frozen copy.
         if relative.starts_with("target/")
             || relative == "PIN_IDENTITY.txt"
-            || relative.ends_with("src/v1/stage0/src/main.rs")
+            || relative.starts_with("src/v1/stage0/src/")
         {
             continue;
         }
