@@ -1,7 +1,7 @@
 module gunbc.host.host_layout
 
 import extdeps.dns.domain_name { DnsLabel }
-import std.types { String, NonEmptyStr, FilePath }
+import std.types { String, NonEmptyStr, FilePath, List }
 import std.optional { Absent, Present }
 import product.host_identity { HostIdentity }
 import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
@@ -182,23 +182,23 @@ type ProviderRuntimePlacement {
 
 data srv1_codex_runtime_mutable_state_root: FilePath = "/opt/gunbc/provider-runtime/codex-state" as FilePath
 
-data srv1_provider_wire_evidence_root: FilePath = "/opt/gunbc/provider-runtime/evidence" as FilePath
+data shared_provider_wire_evidence_root: FilePath = "/opt/gunbc/provider-runtime/evidence" as FilePath
 
-fn srv1_provider_runtime_placement() -> ProviderRuntimePlacement {
+fn shared_provider_runtime_placement() -> ProviderRuntimePlacement {
   ProviderRuntimePlacement {
     runtime_release_root: srv1_codex_runtime_release_root,
     runtime_mutable_state_root: srv1_codex_runtime_mutable_state_root,
-    wire_evidence_root: srv1_provider_wire_evidence_root,
+    wire_evidence_root: shared_provider_wire_evidence_root,
   }
 }
 
+data provider_runtime_hosts: List<HostIdentity> = [
+  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4,
+]
+
 fn provider_runtime_placement_for_host(host: HostIdentity) -> ProviderRuntimePlacement? {
-  if host == operator_host_srv1
-    || host == operator_host_srv2
-    || host == operator_host_srv3
-    || host == operator_host_srv4
-  {
-    Present { value: srv1_provider_runtime_placement() }
+  if any(provider_runtime_hosts, member => member == host) {
+    Present { value: shared_provider_runtime_placement() }
   } else {
     none
   }
