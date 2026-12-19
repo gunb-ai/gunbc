@@ -15,7 +15,7 @@ import gunbc.ci.ci_fleet { ComputeOffer, fleet_intent_offers }
 import gunbc.ci.ci_runner_placement { evaluate_operating_point, host_cpu_allocation, host_deployment_refusal_text, host_usable_ram_or_refusal, operating_curve, plan_derived_deployments, plan_derived_run_total, plan_refused_hosts, RefusedHostDeployment, require_complete_fleet_plan, resolve_session_slice, runner_deployment_plan, RunnerDeploymentPlan, runner_deployment_plan_under_placement, RunnerHostDeployment, runner_host_deployment_for, runner_image_baked_deployment_plan, samples_covered, SessionHostReservation, session_reservation_plan, session_slice_of, workload_class_cpu_weight, HostRunnerDeploymentRefusal, HostRunnerDeploymentStanding, MemoryConserves, MemoryAdmittedUnderDeclaredOvercommit, HostRunnerDeploymentDerived, HostRunnerDeploymentRefused, ZeroRunnerWidth, SessionReservationUnestablished, HostCpuAllocationResolution, HostCpuAllocationRefused, HostCpuAllocationDerived, HostCpuAllocation, RunnerCpuBoundary, CapacityQuota, SessionOperatingPointSet, Regime1WorstCase, BatchLatencyTolerant, InteractiveLatencySensitive }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
 import gunbc.fleet.fleet_host_budget { host_allocation_verdict, host_cpu_reserve_threads, HostAllocationVerdict, HostAllocationConserves, HostAllocationOversubscribed, HostAllocationUnchargeable, HostAllocationAdmittedUnderDeclaredOvercommit }
-import gunbc.runner.runner_slot_desired { NoBuildPoolOvercommitDeclared, BuildPoolOvercommitDeclared, BuildPoolOvercommitStanding, host_build_pool_reservation, host_build_pool_overcommit }
+import gunbc.runner.runner_slot_desired { NoBuildPoolOvercommitDeclared, BuildPoolOvercommitDeclared, BuildPoolOvercommitStanding, host_build_pool_reservation, host_build_pool_overcommit, host_build_pool_overcommit_cites }
 import gunbc.rung_drop.srv1_restricted_pool_overcommits_its_tenants_caps { srv1_restricted_pool_overcommits_its_tenants_caps }
 import std.decl_ref { DeclarationRef, decl_ref }
 import gunbc.fleet.fleet_intent { compute_host_primary_cpu, PrimaryCpuMeasured, PrimaryCpuAbsentFromSurvey, PrimaryCpuCensusUnread }
@@ -46,11 +46,7 @@ fn runner_count_is_the_derived_width(host: HostIdentity, count: Int) -> Bool {
 fn memory_admission_is_honest(h: RunnerHostDeployment) -> Bool {
   match h.memory_admission {
     MemoryConserves => conserves_at_width(host: h.identity, slots: h.runner_count)
-    MemoryAdmittedUnderDeclaredOvercommit { drop: d } => match host_build_pool_overcommit(host: h.identity) {
-      BuildPoolOvercommitDeclared { drop: declared, pool: _ } =>
-        (d.module_path as String) == (declared.module_path as String) && (d.decl_name as String) == (declared.decl_name as String)
-      NoBuildPoolOvercommitDeclared => false
-    }
+    MemoryAdmittedUnderDeclaredOvercommit { drop: d } => host_build_pool_overcommit_cites(host: h.identity, drop: d)
   }
 }
 
