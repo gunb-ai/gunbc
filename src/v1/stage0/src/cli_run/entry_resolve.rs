@@ -1896,18 +1896,12 @@ pub(crate) fn resolve_entry_with_parse_cache_inner(
     ResolveFailure,
 > {
     resolve_stage_slot_reset();
-    set_phase(FloorPhase::Resolve, entry_file);
     let (sources, load_nanos) =
         nanos_net_of_pool_parse(|| load_sources_for_entry_with_pool(index, entry_file));
     let sources = sources?;
     resolve_stage_slot_add(|s| s.load += load_nanos);
-    resolved_graph_from_sources_with_index(
-        index,
-        sources,
-        entry_file,
-        ResolvedGraphMemoShare::Memoize,
-    )
-    .map(|(graph, si, _compile_clean_diags)| (graph, si))
+    resolved_graph_from_sources_with_index(index, sources, ResolvedGraphMemoShare::Memoize)
+        .map(|(graph, si, _compile_clean_diags)| (graph, si))
 }
 
 /// Parse one via-index source into the per-file parse memo. Annotation binding cannot
@@ -1967,7 +1961,6 @@ pub(crate) fn via_index_parse_one_source(
 pub(crate) fn resolved_graph_from_sources_with_index(
     index: &MultiEntryIndex,
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    phase_label: &str,
     memo_share: ResolvedGraphMemoShare,
 ) -> Result<
     (
@@ -1977,13 +1970,12 @@ pub(crate) fn resolved_graph_from_sources_with_index(
     ),
     ResolveFailure,
 > {
-    resolved_graph_from_sources_with_index_typed(index, sources, phase_label, memo_share)
+    resolved_graph_from_sources_with_index_typed(index, sources, memo_share)
 }
 
 pub(crate) fn resolved_graph_from_sources_with_index_typed(
     index: &MultiEntryIndex,
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    phase_label: &str,
     memo_share: ResolvedGraphMemoShare,
 ) -> Result<
     (
@@ -1993,7 +1985,6 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
     ),
     ResolveFailure,
 > {
-    let entry_file = phase_label;
     index
         .module_graph_facts
         .selection
@@ -2100,7 +2091,6 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
     }
     resolve_stage_slot_add(|s| s.normalize += normalize_started.elapsed().as_nanos());
 
-    set_phase(FloorPhase::Typecheck, entry_file);
     let reconcile_attributed_before = resolve_stage_slot_snapshot().reconcile_attributed_total();
     let reconcile_started = std::time::Instant::now();
     let (typed, provider_demands) =
@@ -2172,12 +2162,8 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
             )?;
             let typed_refusal = match extended {
                 super::provider_acquire::Extension::Extended(merged) => {
-                    let acquired = resolved_graph_from_sources_with_index_typed(
-                        index,
-                        merged,
-                        phase_label,
-                        memo_share,
-                    )?;
+                    let acquired =
+                        resolved_graph_from_sources_with_index_typed(index, merged, memo_share)?;
                     // In-process only: resolved_graph_memo lives on this one MultiEntryIndex, whose
                     // pool is immutable for the index's lifetime, so the post-acquisition graph is the
                     // answer for this subject in this run. No persisted or cross-process key is minted.

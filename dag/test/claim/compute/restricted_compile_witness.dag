@@ -26,8 +26,9 @@ import product.host_identity { HostIdentity }
 import gunbc.compute.work_request {
   WorkToolchainIdentity, WorkToolchainRequirement, work_toolchain_observed_restricted, work_toolchain_observed,
   work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain, WorkSubject, GitTreeProvenance, CompileEntry, WorkSucceeded,
+  WorkOutcome, WorkRefusedByInfrastructure, work_refusal_kind_word, work_refusal_build_environment_moved_word,
 }
-import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed }
+import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed, ProvideFresh, provide_result_document }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15, operator_host_c7692b }
 import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_units {
@@ -71,6 +72,9 @@ import gunbc.compute.restricted_compile_serve {
   restricted_compile_consumption_expectation,
   restricted_compile_reservation_reference, restricted_compile_transfer_unit,
   restricted_compile_stored_result, restricted_compile_stored_consumption, RestrictedCompileStored, RestrictedCompileNotStored, RestrictedCompileStoreCommit,
+  restricted_compile_settled_result, RestrictedCompileSettled, restricted_compile_environment_standing,
+  RestrictedCompileEnvironmentStanding, EnvironmentUnchanged, EnvironmentMovedDuringBuild, EnvironmentUnreadAfterBuild,
+  RestrictedCompileEnvironmentRead, RestrictedCompileEnvironmentUnread,
   restricted_compile_build_end_decide, RestrictedCompileBuildOver, RestrictedCompileBuildUnconfirmed,
   restricted_compile_answer_unit, restricted_compile_disk_floor_for, restricted_compile_reservation_request,
   restricted_compile_serving_program, RestrictedCompileServingProgramRead, RestrictedCompileServingProgramUnread,
@@ -82,7 +86,7 @@ import gunbc.compute.remote_build {
   RemoteBuildWork, RemoteCompileEntry,
   remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation,
 }
-import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedClaimsShape, RestrictedShapeRefused, remote_build_raw_payload_words, RemoteBuildServeEnding, ServeServed, ServeHostCannotServe }
+import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedClaimsShape, RestrictedShapeRefused, remote_build_raw_payload_words, RemoteBuildServeEnding, ServeServed, ServeHostCannotServe, ServeWorkEndedUnsuccessfully }
 import gunbc.compute.restricted_compile_setup {
   restricted_compile_start_privileged_effect, restricted_compile_start_authorization,
   restricted_compile_setup_plan, restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable, RestrictedCompileSetupStep,
@@ -988,18 +992,90 @@ fn w_is_served(e: RemoteBuildServeEnding) -> Bool {
   }
 }
 
-fn w_ending_of_stored(stored: RestrictedCompileStoreCommit) -> RemoteBuildServeEnding? {
+fn w_stored_subject() -> WorkSubject? {
   match w_oid() {
     Absent => none
     Present { value: tree } => match w_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222") {
       Absent => none
-      Present { value: manifest } => {
-        let subject = WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: tree } }
-        let outcome = WorkSucceeded { identity: "w-identity", outputs: [], log_path: "store:compute-work-log" }
-        Present { value: remote_build_ending_of_provide(r: restricted_compile_stored_result(identity: "w-identity", subject: subject, op: CompileEntry { entry: "dag/x.dag" }, outcome: outcome, document: "w-document", stored: stored)) }
-      }
+      Present { value: manifest } => Present { value: WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: tree } } }
     }
   }
+}
+
+fn w_stored_outcome() -> WorkOutcome {
+  WorkSucceeded { identity: "w-identity", outputs: [], log_path: "store:compute-work-log" }
+}
+
+fn w_ending_of_stored(stored: RestrictedCompileStoreCommit) -> RemoteBuildServeEnding? {
+  match w_stored_subject() {
+    Absent => none
+    Present { value: subject } => Present { value: remote_build_ending_of_provide(r: restricted_compile_stored_result(identity: "w-identity", subject: subject, op: CompileEntry { entry: "dag/x.dag" }, outcome: w_stored_outcome(), document: "w-document", stored: stored)) }
+  }
+}
+
+fn w_settled(environment: RestrictedCompileEnvironmentStanding, stored: RestrictedCompileStoreCommit) -> RestrictedCompileSettled? {
+  match w_stored_subject() {
+    Absent => none
+    Present { value: subject } => Present { value: restricted_compile_settled_result(identity: "w-identity", subject: subject, op: CompileEntry { entry: "dag/x.dag" }, outcome: w_stored_outcome(), document: "w-document", environment: environment, commit: _ => stored) }
+  }
+}
+
+fn w_settled_word(environment: RestrictedCompileEnvironmentStanding, stored: RestrictedCompileStoreCommit) -> String {
+  match w_settled(environment: environment, stored: stored) {
+    Absent => "unsettled"
+    Present { value: settled } => match settled.result {
+      ProvideFresh { outcome, document: _, host_record: _ } => match outcome {
+        WorkRefusedByInfrastructure { identity: _, cause } => work_refusal_kind_word(r: cause)
+        WorkSucceeded { identity: _, outputs: _, log_path: _ } => "succeeded"
+        _ => "another outcome"
+      }
+      _ => "attached"
+    }
+  }
+}
+
+fn w_settled_text(environment: RestrictedCompileEnvironmentStanding) -> String {
+  match w_settled(environment: environment, stored: RestrictedCompileStored) {
+    Absent => ""
+    Present { value: settled } => join([provide_result_document(r: settled.result), settled.consumption], "\n")
+  }
+}
+
+fn w_settled_ending(environment: RestrictedCompileEnvironmentStanding) -> RemoteBuildServeEnding? {
+  match w_settled(environment: environment, stored: RestrictedCompileStored) {
+    Absent => none
+    Present { value: settled } => Present { value: remote_build_ending_of_provide(r: settled.result) }
+  }
+}
+
+data w_before_hex: String = "3333333333333333333333333333333333333333333333333333333333333333"
+data w_after_hex: String = "4444444444444444444444444444444444444444444444444444444444444444"
+
+test fn a_build_whose_environment_moved_is_refused_as_moved_and_never_as_the_store() -> Bool {
+  let moved = EnvironmentMovedDuringBuild { before: w_before_hex, after: w_after_hex }
+  let unread = EnvironmentUnreadAfterBuild { reason: "dpkg-query exited 2" }
+  let read_standing = match w_digest(hex: w_before_hex) {
+    Absent => false
+    Present { value: before } => match w_digest(hex: w_after_hex) {
+      Absent => false
+      Present { value: after } =>
+        (match restricted_compile_environment_standing(before: before, after: RestrictedCompileEnvironmentRead { digest: before }) { EnvironmentUnchanged => true  _ => false })
+          && (match restricted_compile_environment_standing(before: before, after: RestrictedCompileEnvironmentRead { digest: after }) { EnvironmentMovedDuringBuild { before: b, after: a } => b == w_before_hex && a == w_after_hex  _ => false })
+          && (match restricted_compile_environment_standing(before: before, after: RestrictedCompileEnvironmentUnread { reason: "r" }) { EnvironmentUnreadAfterBuild { reason } => reason == "r"  _ => false })
+    }
+  }
+  read_standing
+    && w_settled_word(environment: moved, stored: RestrictedCompileStored) == (work_refusal_build_environment_moved_word as String)
+    && w_settled_word(environment: unread, stored: RestrictedCompileStored) == "build-environment-unreread"
+    && w_settled_word(environment: EnvironmentUnchanged, stored: RestrictedCompileStored) == "succeeded"
+    && w_settled_word(environment: EnvironmentUnchanged, stored: RestrictedCompileNotStored { detail: "the sweep could not hold family compute_work" }) == "store-unavailable"
+    && string_contains(s: w_settled_text(environment: moved), pattern: work_refusal_build_environment_moved_word as String)
+    && string_contains(s: w_settled_text(environment: moved), pattern: w_before_hex)
+    && string_contains(s: w_settled_text(environment: moved), pattern: w_after_hex)
+    && string_contains(s: w_settled_text(environment: moved), pattern: "send the request again")
+    && !string_contains(s: w_settled_text(environment: moved), pattern: "store-unavailable")
+    && (match w_settled_ending(environment: moved) { Present { value: ServeWorkEndedUnsuccessfully } => true  _ => false })
+    && (match w_settled_ending(environment: unread) { Present { value: ServeWorkEndedUnsuccessfully } => true  _ => false })
 }
 
 test fn an_unstored_result_is_not_served() -> Bool {

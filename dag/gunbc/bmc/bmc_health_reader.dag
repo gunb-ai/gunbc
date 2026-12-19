@@ -1,5 +1,6 @@
 module gunbc.bmc.bmc_health_reader
 
+import extdeps.dns.domain_name { DnsLabel }
 import std.types { Bool, List, NonEmptyStr, Secret, String }
 import product.host_identity { HostIdentity }
 import std.optional { Absent, Present }
@@ -22,10 +23,14 @@ import extdeps.languages.json.parse {
 
 data bmc_health_reader_username: NonEmptyStr = "gunbc_health"
 
+fn bmc_health_reader_secret_id_of_name(name: DnsLabel) -> NonEmptyStr {
+  concat("bmc-", name as String, "-health-reader") as NonEmptyStr
+}
+
 fn bmc_health_reader_secret_id(host: HostIdentity) -> NonEmptyStr? {
   match canonical_hostname_for_fleet_slot(fleet_slot: host) {
     Absent => Absent
-    Present { value: name } => Present { value: concat("bmc-", name as String, "-health-reader") as NonEmptyStr }
+    Present { value: name } => Present { value: bmc_health_reader_secret_id_of_name(name: name) }
   }
 }
 

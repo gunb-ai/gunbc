@@ -254,7 +254,22 @@ data rust_import_from_keyword: String = ""
 
 data rust_lambda_template: String = "|{0}| {1}"
 
-data rust_callable_value_wrap_template: String = "Rc::new(move {0})"
+data rust_impl_prefix: String = "impl "
+data rust_dyn_prefix: String = "dyn "
+data rust_move_prefix: String = "move "
+data rust_fn_trait_name: String = "Fn"
+
+fn rust_fn_trait_signature(params: String, result: String) -> String {
+  concat(rust_fn_trait_name, "(", params, ")", rust_return_arrow, result)
+}
+
+fn rust_callable_param_type(params: String, result: String, needs_static: Bool) -> String {
+  let lifetime = if needs_static { " + 'static" } else { "" }
+  concat(rust_impl_prefix, rust_fn_trait_signature(params: params, result: result), " + Clone", lifetime)
+}
+
+data rust_callable_type_template: String = concat("Rc<", rust_dyn_prefix, rust_fn_trait_signature(params: "\{params\}", result: "\{return\}"), ">")
+data rust_callable_value_wrap_template: String = concat("Rc::new(", rust_move_prefix, "{0})")
 
 data rust_error_expr_template: String = "panic!({0})"
 

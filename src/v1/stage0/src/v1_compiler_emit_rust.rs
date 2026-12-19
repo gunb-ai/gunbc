@@ -8,8 +8,9 @@ use crate::v1_rt;
 use crate::NonEmptyVec;
 use crate::NonEmptyBTreeSet;
 pub use crate::extdeps_languages_rust_capabilities::{phantom_opaque_carrier_derive_traits};
-pub use crate::extdeps_languages_rust_emit::{rust_trait_derive_attr_from_traits, rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration, rust_host_seam_bridge_by_declaration, rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal, rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason, rust_host_seam_call_ambiguity_refusal_reason_for_emission, rust_host_string_op_override_applies, RustHostSeamBridge, RustHostSeamCallShape, rust_host_seam_call_decision, rust_container_templates, rust_method_wraps_result, rust_method_templates, rust_machine_word_lowering, rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case, HigherOrderMethodSpec, rust_higher_order_methods, rust_value_binding_candidate, fresh_rust_value_binding_name, rust_refusing_int_target_type, rust_refusing_int_operator_helper, rust_refusing_int_negation_helper, RustHostSeamBridgeDecision};
+pub use crate::extdeps_languages_rust_emit::{rust_callable_param_type, rust_trait_derive_attr_from_traits, rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration, rust_host_seam_bridge_by_declaration, rust_host_seam_definition_refusal, rust_host_seam_call_refusal, rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason, rust_host_seam_call_ambiguity_refusal_reason_for_emission, rust_host_string_op_override_applies, RustHostSeamBridge, RustHostSeamCallShape, rust_host_seam_call_decision, rust_container_templates, rust_method_wraps_result, rust_method_templates, rust_machine_word_lowering, rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case, HigherOrderMethodSpec, rust_higher_order_methods, rust_value_binding_candidate, fresh_rust_value_binding_name, rust_refusing_int_target_type, rust_refusing_int_operator_helper, rust_refusing_int_negation_helper, RustHostSeamBridgeDecision};
 pub use crate::extdeps_languages_rust_representation::{rust_exact_type_checkpoint};
+pub use crate::extdeps_languages_rust_types::{box_template, rust_optional_template};
 pub use crate::extdeps_rust_cargo::{CargoFeature};
 pub use crate::extdeps_rust_version::{render_cargo_package_header_prefix};
 pub use crate::gunbc_cli_dispatch_surface::{admitted_bootstrap_operation_declaration, CliArmRealization, CliBootstrapDagOperationBinding, CliBootstrapSourceOrigin, CliOperandRow, CliOptionRow, CliOptionValue, CliSubcommandRow, cli_subcommand_generated_dispatch_operands, cli_subcommand_generated_dispatch_options, dispatch_local_binding_names, gunbc_cli_dispatch_executor_binding_prefix, gunbc_cli_about, gunbc_cli_binary_name, gunbc_cli_generated_dispatch_subcommands, modeled_subcommand_bound_fields, CliBootstrapExecutionClass, CliOptionArity};
@@ -144,6 +145,7 @@ use crate::v1_std_core::ParsedModuleItemKind::{ModuleItemTypeDeclaration, Module
 use crate::v1_std_core::StringPart::{Text, Interpolation};
 use crate::v1_std_core::UnaryOpKind::{Not, Neg};
 use crate::v1_std_core::VarBindingKind::{LocalValueBinding, FunctionValueBinding, VariantValueBinding, MatchBoundBinding};
+use self::RustCallablePosition::*;
 use self::WitnessCtorPathVerdict::*;
 use self::ClosedAliasPeelVerdict::*;
 use self::AliasDeclArityVerdict::*;
@@ -277,6 +279,24 @@ pub fn render_rust_arrow_type(
     )
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum RustCallablePosition {
+    RustStoredCallable,
+    RustCallableParameter { needs_static: bool },
+}
+impl RustCallablePosition {
+    pub fn needs_static(&self) -> bool {
+        match self {
+            RustCallablePosition::RustStoredCallable => panic!("no needs_static on unit variant"),
+            RustCallablePosition::RustCallableParameter {
+                needs_static: __val,
+                ..
+            } => __val.clone(),
+        }
+    }
+}
+
 pub fn render_rust_arrow_type_in_scope(
     n: Rc<Node>,
     generic_param_names: Rc<Vec<String>>,
@@ -284,6 +304,26 @@ pub fn render_rust_arrow_type_in_scope(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
+) -> String {
+    render_rust_callable_type(
+        n,
+        generic_param_names,
+        shared_types,
+        source_indices,
+        variant_to_enum,
+        env,
+        Rc::new(RustCallablePosition::RustStoredCallable),
+    )
+}
+
+pub fn render_rust_callable_type(
+    n: Rc<Node>,
+    generic_param_names: Rc<Vec<String>>,
+    shared_types: Rc<SharedTypes>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    variant_to_enum: Rc<HashMap<String, String>>,
+    env: Rc<TypeEnv>,
+    position: Rc<RustCallablePosition>,
 ) -> String {
     {
         let repr = crate::v1_compiler_coercion::target_callable(RenderTarget::Rust);
@@ -316,33 +356,48 @@ pub fn render_rust_arrow_type_in_scope(
             }
             _ => spec.void_type.clone(),
         };
-        match spec.callable_type_template.clone() {
-            Some(t) => v1_rt::replace(
-                v1_rt::replace(t.clone(), "{params}".to_string(), param_str.clone()),
-                "{return}".to_string(),
+        match (*position.clone()).clone() {
+            crate::v1_compiler_emit_rust::RustCallablePosition::RustCallableParameter {
+                needs_static: needs_static,
+                ..
+            } => crate::extdeps_languages_rust_emit::rust_callable_param_type(
+                param_str.clone(),
                 ret_str.clone(),
+                needs_static.clone(),
             ),
-            std::option::Option::None => {
-                if (ret_str.clone() == "".to_string()) {
-                    v1_rt::replace(
-                        v1_rt::replace(
-                            repr.template.clone(),
-                            v1_rt::concat(repr.return_separator.clone(), "{return}".to_string()),
-                            "".to_string(),
-                        ),
-                        "{params}".to_string(),
-                        param_str.clone(),
-                    )
-                } else {
-                    v1_rt::replace(
-                        v1_rt::replace(
-                            repr.template.clone(),
-                            "{params}".to_string(),
-                            param_str.clone(),
-                        ),
+            crate::v1_compiler_emit_rust::RustCallablePosition::RustStoredCallable => {
+                match spec.callable_type_template.clone() {
+                    Some(t) => v1_rt::replace(
+                        v1_rt::replace(t.clone(), "{params}".to_string(), param_str.clone()),
                         "{return}".to_string(),
                         ret_str.clone(),
-                    )
+                    ),
+                    std::option::Option::None => {
+                        if (ret_str.clone() == "".to_string()) {
+                            v1_rt::replace(
+                                v1_rt::replace(
+                                    repr.template.clone(),
+                                    v1_rt::concat(
+                                        repr.return_separator.clone(),
+                                        "{return}".to_string(),
+                                    ),
+                                    "".to_string(),
+                                ),
+                                "{params}".to_string(),
+                                param_str.clone(),
+                            )
+                        } else {
+                            v1_rt::replace(
+                                v1_rt::replace(
+                                    repr.template.clone(),
+                                    "{params}".to_string(),
+                                    param_str.clone(),
+                                ),
+                                "{return}".to_string(),
+                                ret_str.clone(),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -903,16 +958,13 @@ pub fn is_host_diagnostics_carrier_type(
 }
 
 pub fn render_rust_diagnostics_carrier_applied(shared_types: Rc<SharedTypes>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            "Option<".to_string(),
-            render_rust_shared_type_if_needed(
-                "NonEmptyDiagnostics".to_string(),
-                "NonEmptyDiagnostics".to_string(),
-                shared_types,
-            ),
+    crate::v1_compiler_emit_core_support::apply_type_template1(
+        rust_optional_template(),
+        render_rust_shared_type_if_needed(
+            "NonEmptyDiagnostics".to_string(),
+            "NonEmptyDiagnostics".to_string(),
+            shared_types,
         ),
-        ">".to_string(),
     )
 }
 
@@ -955,19 +1007,16 @@ pub fn render_rust_optional_carrier_applied(
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
 ) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            "Option<".to_string(),
-            render_rust_optional_carrier_inner(
-                n,
-                generic_param_names,
-                shared_types,
-                source_indices,
-                variant_to_enum,
-                env,
-            ),
+    crate::v1_compiler_emit_core_support::apply_type_template1(
+        rust_optional_template(),
+        render_rust_optional_carrier_inner(
+            n,
+            generic_param_names,
+            shared_types,
+            source_indices,
+            variant_to_enum,
+            env,
         ),
-        ">".to_string(),
     )
 }
 
@@ -3013,9 +3062,9 @@ pub fn rust_carrier_optional_wrap(n: Rc<Node>, rendered: String) -> String {
     {
         let is_optional = (n.return_cardinality.clone() == Cardinality::CardOptional);
         if is_optional.clone() {
-            v1_rt::concat(
-                v1_rt::concat("Option<".to_string(), rendered.clone()),
-                ">".to_string(),
+            crate::v1_compiler_emit_core_support::apply_type_template1(
+                rust_optional_template(),
+                rendered,
             )
         } else {
             rendered.clone()
@@ -4171,30 +4220,6 @@ pub fn rust_items() -> Rc<ItemKeywords> {
     crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Rust)
         .items
         .clone()
-}
-
-pub fn rust_ord_derives_text() -> String {
-    "#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]"
-        .to_string()
-}
-
-pub fn rust_ord_derives_copy_text() -> String {
-    "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]".to_string()
-}
-
-pub fn rust_nominal_ord_derives_for_shape(
-    name: String,
-    children: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    if crate::v1_compiler_trait_derive_emit::rust_symbol_wrapped_ord_carrier_shape_eligible(
-        children,
-        source_indices,
-    ) {
-        rust_ord_derives_text()
-    } else {
-        "".to_string()
-    }
 }
 
 pub fn rust_nominal_ord_type_decl_ord_eligible(
@@ -6317,7 +6342,7 @@ pub fn rust_phantom_zst_marker_def(vname: String, indexed: bool) -> String {
         } else {
             "".to_string()
         };
-        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]\n".to_string(), rust_visibility_prefix()), rust_items().struct_keyword.clone()), " ".to_string()), vname.clone()), index_params.clone()), ";".to_string())
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(crate::extdeps_languages_rust_capabilities::phantom_opaque_carrier_derive_traits()), "\n".to_string()), rust_visibility_prefix()), rust_items().struct_keyword.clone()), " ".to_string()), vname.clone()), index_params.clone()), ";".to_string())
     }
 }
 
@@ -18755,10 +18780,7 @@ pub fn rust_field_carrier_final_type(
             shared_types.clone(),
             source_indices.clone(),
         ) {
-            v1_rt::concat(
-                v1_rt::concat("Box<".to_string(), ty.clone()),
-                ">".to_string(),
-            )
+            crate::v1_compiler_emit_core_support::apply_type_template1(box_template(), ty.clone())
         } else {
             if (native_scalar.clone() != std::option::Option::None) {
                 ty.clone()
@@ -19830,9 +19852,9 @@ pub fn emit_variant_from_child(
                                     shared_types.clone(),
                                     env.source_indices.clone(),
                                 ) {
-                                    v1_rt::concat(
-                                        v1_rt::concat("Box<".to_string(), ty.clone()),
-                                        ">".to_string(),
+                                    crate::v1_compiler_emit_core_support::apply_type_template1(
+                                        box_template(),
+                                        ty.clone(),
                                     )
                                 } else {
                                     ty.clone()
@@ -24086,9 +24108,7 @@ pub fn emit_fn_def(
             && (use_tco.clone() == false));
         let seam_definition_refusal_reason =
             crate::extdeps_languages_rust_emit::rust_host_seam_definition_refusal_reason(
-                crate::extdeps_languages_rust_emit::rust_host_seam_bridge_selection(
-                    crate::std_decl_ref::decl_ref(scope.module_name.clone(), name.clone()),
-                ),
+                crate::std_decl_ref::decl_ref(scope.module_name.clone(), name.clone()),
             );
         if ((seam_definition_refusal_reason.clone() != "".to_string())
             && rust_body_is_bare_self_call(name.clone(), body.clone(), si.clone()))
@@ -25705,54 +25725,17 @@ pub fn emit_rust_param_type(
     fn_param_needs_static: bool,
 ) -> String {
     if rust_type_node_is_arrow(n.clone()) {
-        {
-            let param_types = Rc::new({
-                let mut __result = Vec::new();
-                for p in n.params.clone().iter().cloned() {
-                    __result.push(render_rust_fn_sig_type(
-                        crate::v1_std_core::param_node_type_expr(p.clone()),
-                        generic_param_names.clone(),
-                        shared_types.clone(),
-                        source_indices.clone(),
-                        variant_to_enum.clone(),
-                        env.clone(),
-                    ));
-                }
-                __result
-            });
-            let param_str = param_types.clone().join(&", ".to_string());
-            let ret_str = match n.inferred.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
-                    render_rust_fn_sig_type(
-                        rt.clone(),
-                        generic_param_names.clone(),
-                        shared_types.clone(),
-                        source_indices.clone(),
-                        variant_to_enum.clone(),
-                        env.clone(),
-                    )
-                }
-                _ => "()".to_string(),
-            };
-            let static_bound = if fn_param_needs_static.clone() {
-                " + 'static".to_string()
-            } else {
-                "".to_string()
-            };
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat("impl Fn(".to_string(), param_str.clone()),
-                            ") -> ".to_string(),
-                        ),
-                        ret_str.clone(),
-                    ),
-                    " + Clone".to_string(),
-                ),
-                static_bound.clone(),
-            )
-        }
+        render_rust_callable_type(
+            n.clone(),
+            generic_param_names.clone(),
+            shared_types.clone(),
+            source_indices.clone(),
+            variant_to_enum.clone(),
+            env.clone(),
+            Rc::new(RustCallablePosition::RustCallableParameter {
+                needs_static: fn_param_needs_static.clone(),
+            }),
+        )
     } else {
         render_rust_fn_sig_type(
             n.clone(),
@@ -53133,10 +53116,12 @@ pub fn cli_option_rust_type(opt: Rc<CliOptionRow>) -> String {
         };
         match opt.arity.clone() {
             crate::gunbc_cli_dispatch_surface::CliOptionArity::CliRequired => base.clone(),
-            crate::gunbc_cli_dispatch_surface::CliOptionArity::CliAtMostOne => v1_rt::concat(
-                v1_rt::concat("Option<".to_string(), base.clone()),
-                ">".to_string(),
-            ),
+            crate::gunbc_cli_dispatch_surface::CliOptionArity::CliAtMostOne => {
+                crate::v1_compiler_emit_core_support::apply_type_template1(
+                    rust_optional_template(),
+                    base.clone(),
+                )
+            }
             crate::gunbc_cli_dispatch_surface::CliOptionArity::CliRepeated => v1_rt::concat(
                 v1_rt::concat("Vec<".to_string(), base.clone()),
                 ">".to_string(),

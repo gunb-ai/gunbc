@@ -4,7 +4,7 @@ import std.types { String, NonEmptyStr }
 import std.measure { hardware_thread_count, byte_size }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, json_field_string, json_field_int, json_field_bool, FieldRead, FieldMalformed, JsonDocumentUnreadable }
 import extdeps.languages.json.emit { JsonValue, serialize_json }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 import gunbc.runner.runner_slot_allocation { workspace_execution_slot_identities }
 import gunbc.workspace_commissioning_transaction { WorkspaceCommissioningProvenance, WorkspaceCommissioningPrepared }
 import gunbc.workspace_commissioning_store { workspace_commissioning_record_text }
@@ -59,7 +59,7 @@ fn workspace_commissioning_directive_decode_with_tree(body: JsonValue, tree_dige
                                         Absent => WorkspaceCommissioningDirectiveRefused { reason: "commissioning controller digest is invalid" }
                                         Present { value: _ } => match sha256_hex_digest(hex: image_digest) {
                                           Absent => WorkspaceCommissioningDirectiveRefused { reason: "commissioning image digest is invalid" }
-                                          Present { value: _ } => match filter(workspace_execution_slot_identities(), slot => (runner_slot_instance_name(slot: slot) as String) == slot_name).first() {
+                                          Present { value: _ } => match filter(workspace_execution_slot_identities(), slot => (runner_slot_storage_key(slot: slot) as String) == slot_name).first() {
                                             Absent => WorkspaceCommissioningDirectiveRefused { reason: "commissioning slot is not designated for workspace use" }
                                             Present { value: slot } => {
                                               let provenance = WorkspaceCommissioningProvenance {
