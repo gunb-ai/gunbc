@@ -634,3 +634,23 @@ fn kgr_genuine_entry_value_only_string_write_keeps_ordinary_behaviour() -> Bool 
   }
   kept && second
 }
+
+fn kgr_unanswered_key_write<K>(keys: List<K>) -> Map<K, Int> {
+  let m = empty_map()
+  match list_head(xs: keys) {
+    Present { value: k } => map_insert(m: m, key: k, value: 1)
+    Absent => m
+  }
+}
+
+fn kgr_relay_unanswered_key_write<W>(ks: List<W>) -> Map<W, Int> {
+  kgr_unanswered_key_write(keys: ks)
+}
+
+fn kgr_unanswered_key_write_probe() -> Bool {
+  let ks = Cons { head: 7, tail: Cons { head: 9, tail: Empty } }
+  match map_lookup(m: kgr_relay_unanswered_key_write(ks: ks), key: 7) {
+    Present { value: found } => found == 1
+    Absent => false
+  }
+}
