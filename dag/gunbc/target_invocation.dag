@@ -26,129 +26,8 @@ import gunbc.invocation_termination {
   InvocationSubjectUnreached, InvocationRefused,
   invocation_exit_status,
 }
-import extdeps.bazel.target_pattern {
-  TargetPattern, SingleTarget, PackageTargets, SubtreeTargets,
-  TargetPatternParsed, TargetPatternRefused, TargetPatternRefusal,
-  parse_target_pattern, target_pattern_refusal_text, target_pattern_within,
-}
-
-type TestOperandAdmission
-  = TestOperandExactTarget { label: Label }
-  | TestOperandNativeRoute { pattern: TargetPattern }
-  | TestOperandClaimRoute { pattern: TargetPattern }
-  | TestOperandSetForm { pattern: TargetPattern }
-  | TestOperandRefused { operand: String, cause: TargetPatternRefusal }
-
-fn admit_test_operand(
-  operand: String,
-  native_universe: TargetPattern,
-  claim_universe: TargetPattern
-) -> TestOperandAdmission {
-  match parse_target_pattern(text: operand) {
-    TargetPatternRefused { cause: c } => TestOperandRefused { operand: operand, cause: c }
-    TargetPatternParsed { pattern: p } =>
-      if target_pattern_within(inner: p, outer: native_universe) {
-        TestOperandNativeRoute { pattern: p }
-      } else if target_pattern_within(inner: p, outer: claim_universe) {
-        TestOperandClaimRoute { pattern: p }
-      } else {
-        match p {
-          SingleTarget { label: l } => TestOperandExactTarget { label: l }
-          PackageTargets { package: _ } => TestOperandSetForm { pattern: p }
-          SubtreeTargets { package: _ } => TestOperandSetForm { pattern: p }
-        }
-      }
-  }
-}
-
-fn test_operand_set_form_refusal_rendered(operand: String) -> String {
-  concat(
-    concat("gunbc test: ", operand),
-    " denotes a SET of targets outside every route's universe (the native test route and the claim route); no executor enumerates that population, and a set form is never widened into another route"
-  )
-}
-
-type TestOperandSelection
-  = TestOperandsSelected { exact: List<Label>, native: List<TargetPattern>, claim: List<TargetPattern>, seen: List<String> }
-  | TestOperandsEmpty
-  | TestOperandsRefused { operand: String, cause: TestOperandFoldRefusal }
-
-type TestOperandFoldRefusal
-  = FoldPatternRefused { cause: TargetPatternRefusal }
-  | FoldSetFormOutsideEveryUniverse { pattern: TargetPattern }
-
-fn test_operands_admit_one(
-  operand: String,
-  native_universe: TargetPattern,
-  claim_universe: TargetPattern
-) -> TestOperandSelection {
-  match admit_test_operand(operand: operand, native_universe: native_universe, claim_universe: claim_universe) {
-    TestOperandExactTarget { label: l } =>
-      TestOperandsSelected { exact: [l], native: [], claim: [], seen: [operand] }
-    TestOperandNativeRoute { pattern: p } =>
-      TestOperandsSelected { exact: [], native: [p], claim: [], seen: [operand] }
-    TestOperandClaimRoute { pattern: p } =>
-      TestOperandsSelected { exact: [], native: [], claim: [p], seen: [operand] }
-    TestOperandSetForm { pattern: p } =>
-      TestOperandsRefused { operand: operand, cause: FoldSetFormOutsideEveryUniverse { pattern: p } }
-    TestOperandRefused { operand: o, cause: c } =>
-      TestOperandsRefused { operand: o, cause: FoldPatternRefused { cause: c } }
-  }
-}
-
-fn test_operands_merge(acc: TestOperandSelection, next: TestOperandSelection) -> TestOperandSelection {
-  match acc {
-    TestOperandsRefused { operand: o, cause: c } => TestOperandsRefused { operand: o, cause: c }
-    TestOperandsEmpty => next
-    TestOperandsSelected { exact: e, native: n, claim: c, seen: s } => match next {
-      TestOperandsSelected { exact: e2, native: n2, claim: c2, seen: s2 } => TestOperandsSelected {
-        exact: fold(e2, init: e, f: (a1, x) => append(a1, x)),
-        native: fold(n2, init: n, f: (a2, x) => append(a2, x)),
-        claim: fold(c2, init: c, f: (a3, x) => append(a3, x)),
-        seen: fold(s2, init: s, f: (a4, x) => append(a4, x))
-      }
-      TestOperandsEmpty => TestOperandsSelected { exact: e, native: n, claim: c, seen: s }
-      TestOperandsRefused { operand: o, cause: c2 } => TestOperandsRefused { operand: o, cause: c2 }
-    }
-  }
-}
-
-fn admit_test_operands(
-  operands: List<String>,
-  native_universe: TargetPattern,
-  claim_universe: TargetPattern
-) -> TestOperandSelection {
-  if length(operands) == 0 {
-    TestOperandsEmpty
-  } else {
-    fold(
-      operands,
-      init: TestOperandsSelected { exact: [], native: [], claim: [], seen: [] },
-      f: (acc, operand) => match acc {
-        TestOperandsRefused { operand: o, cause: c } => TestOperandsRefused { operand: o, cause: c }
-        TestOperandsEmpty =>
-          test_operands_admit_one(
-            operand: operand,
-            native_universe: native_universe,
-            claim_universe: claim_universe
-          )
-        TestOperandsSelected { exact: e, native: n, claim: c, seen: s } =>
-          if any(s, t => t == operand) {
-            TestOperandsSelected { exact: e, native: n, claim: c, seen: s }
-          } else {
-            test_operands_merge(
-              acc: acc,
-              next: test_operands_admit_one(
-                operand: operand,
-                native_universe: native_universe,
-                claim_universe: claim_universe
-              )
-            )
-          }
-      }
-    )
-  }
-}
+import extdeps.bazel.target_pattern { TargetPattern, SingleTarget, target_pattern_within }
+import gunbc.test_operands { TestOperandSelection, TestOperandsSelected, TestOperandsEmpty, TestOperandsRefused }
 
 fn admit_resolvable_exact_targets(
   selection: TestOperandSelection,
@@ -561,13 +440,6 @@ fn claim_route_batch_termination(
   unmatched_operands: List<TargetPattern>
 ) -> InvocationTermination {
   claim_route_termination(verdicts: fold(unmatched_operands, init: members, f: (acc, p) => append(acc, ClaimUnobserved)))
-}
-
-fn test_operand_refusal_rendered(operand: String, cause: TargetPatternRefusal) -> String {
-  concat(
-    concat("gunbc test: operand is not an admitted target pattern: ", operand),
-    concat("\n  cause: ", target_pattern_refusal_text(r: cause))
-  )
 }
 
 type TargetInvocationRefusal

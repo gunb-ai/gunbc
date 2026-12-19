@@ -1682,8 +1682,8 @@ mod compiler_tests {
                 let typed = graph.modules.iter().find(|m| m.module.name == "probe.if_join_identity").expect("probe module");
                 let ty = |n: &str| crate::v1_std_core::param_node_type_expr(typed.items.iter().find(|i| i.name == n).expect(n).params[0].clone());
                 let si = resolved.source_indices.clone();
-                let identical = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::applied_argument_agrees(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextNotAsked { reason: crate::v1_compiler_infer_types::TextNotAskedReason::TextNotAskedForSyntheticWitnessNodes }));
-                let compatible = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::node_type_compatible(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextNotAsked { reason: crate::v1_compiler_infer_types::TextNotAskedReason::TextNotAskedForSyntheticWitnessNodes }));
+                let identical = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::applied_argument_agrees(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: typed.type_env.clone() }));
+                let compatible = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::node_type_compatible(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: typed.type_env.clone() }));
                 let with_inferred = |n: &std::rc::Rc<crate::v1_std_core::Node>, inferred: crate::v1_std_core::InferredNode| {
                     let mut m = (**n).clone();
                     m.inferred = Some(std::rc::Rc::new(inferred));
@@ -6710,6 +6710,16 @@ mod compiler_tests {
             !receipt.contains("LeafAmbiguous"),
             "no reference in this fixture may fall to the shared spelling:\n{receipt}"
         );
+    }
+
+    #[test]
+    fn rust_callable_positions_share_the_signature() {
+        compiler_test_thread().spawn(|| {
+            let result = compile_one("callbacks.dag", "module callbacks\ntype Handler { callback: fn(Int) -> Int }\nfn invoke(f: fn(Int) -> Int, x: Int) -> Int { f(x) }\n");
+            let emitted = &result.files.iter().find(|f| f.path.ends_with("callbacks.rs")).expect("callback module").content;
+            assert!(emitted.contains("pub callback: Rc<dyn Fn(i64) -> i64>"), "{}", emitted);
+            assert!(emitted.contains("pub fn invoke(f: impl Fn(i64) -> i64 + Clone, x: i64) -> i64"), "{}", emitted);
+        }).unwrap().join().unwrap();
     }
 
     #[test]

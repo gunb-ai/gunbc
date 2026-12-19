@@ -1,0 +1,25 @@
+module gunbc.planning.piece.v1_tlc_literal_escaping
+
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, changes, seed_tests, creates, owed_tests, NewModule, new_module }
+
+data v1_tlc_literal_escaping_witness_module: NewModule = new_module(path: "test.claim.v1_tlc_literal_escaping_witness")
+
+data v1_tlc_literal_escaping: Piece = Piece {
+  id: pid(s: "v1-tlc-literal-escaping"),
+  identity: minted(s: "rn_JAPE6X5ZLN6ZKG5TEHDGM3VN3U"),
+  owner: SelfHostOwner,
+  name: "Rust literals preserve source bytes across target and seed escaping",
+  produces: [
+    changes(module_path: "extdeps.languages.rust.string_literal", decl_name: "escape_rust_cooked_string_literal_body"),
+    changes(module_path: "v1.compiler.emit_core_support", decl_name: "escape_string_literal_body"),
+    changes(module_path: "v1.compiler.emit", decl_name: "escape_rust_interp_text"),
+    creates(module_path: v1_tlc_literal_escaping_witness_module),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    seed_tests(module_path: "test.claim.rust_string_literal_escape_witness", anchor: "witness_carriage_return_becomes_backslash_r"),
+    seed_tests(module_path: "test.claim.rust_string_literal_escape_witness", anchor: "witness_double_quote_is_escaped"),
+    owed_tests(module_path: v1_tlc_literal_escaping_witness_module),
+  ],
+}

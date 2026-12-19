@@ -1303,8 +1303,8 @@ fn ct_if_join_argument_identity_is_strict_test() -> String {
     "                let typed = graph.modules.iter().find(|m| m.module.name == \"probe.if_join_identity\").expect(\"probe module\");\n",
     "                let ty = |n: &str| crate::v1_std_core::param_node_type_expr(typed.items.iter().find(|i| i.name == n).expect(n).params[0].clone());\n",
     "                let si = resolved.source_indices.clone();\n",
-    "                let identical = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::applied_argument_agrees(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextNotAsked { reason: crate::v1_compiler_infer_types::TextNotAskedReason::TextNotAskedForSyntheticWitnessNodes }));\n",
-    "                let compatible = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::node_type_compatible(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextNotAsked { reason: crate::v1_compiler_infer_types::TextNotAskedReason::TextNotAskedForSyntheticWitnessNodes }));\n",
+    "                let identical = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::applied_argument_agrees(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: typed.type_env.clone() }));\n",
+    "                let compatible = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::node_type_compatible(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: typed.type_env.clone() }));\n",
     "                let with_inferred = |n: &std::rc::Rc<crate::v1_std_core::Node>, inferred: crate::v1_std_core::InferredNode| {\n",
     "                    let mut m = (**n).clone();\n",
     "                    m.inferred = Some(std::rc::Rc::new(inferred));\n",
@@ -2487,6 +2487,20 @@ fn ct_same_leaf_type_declarations_emit_by_identity_test() -> String {
   )
 }
 
+fn ct_rust_callable_positions_test() -> String {
+  concat(
+    "    #[test]\n",
+    "    fn rust_callable_positions_share_the_signature() {\n",
+    "        compiler_test_thread().spawn(|| {\n",
+    "            let result = compile_one(\"callbacks.dag\", \"module callbacks\\ntype Handler { callback: fn(Int) -> Int }\\nfn invoke(f: fn(Int) -> Int, x: Int) -> Int { f(x) }\\n\");\n",
+    "            let emitted = &result.files.iter().find(|f| f.path.ends_with(\"callbacks.rs\")).expect(\"callback module\").content;\n",
+    "            assert!(emitted.contains(\"pub callback: Rc<dyn Fn(i64) -> i64>\"), \"{}\", emitted);\n",
+    "            assert!(emitted.contains(\"pub fn invoke(f: impl Fn(i64) -> i64 + Clone, x: i64) -> i64\"), \"{}\", emitted);\n",
+    "        }).unwrap().join().unwrap();\n",
+    "    }\n",
+    "\n")
+}
+
 fn ct_call_binding_and_qualified_slot_tests() -> String {
   concat(
     "    #[test]\n",
@@ -3114,6 +3128,7 @@ fn ct_coercion_tests() -> String {
     ct_type_reference_identity_split_test(),
     ct_declaration_field_reference_identity_test(),
     ct_same_leaf_type_declarations_emit_by_identity_test(),
+    ct_rust_callable_positions_test(),
     ct_call_binding_and_qualified_slot_tests(),
     ct_nat_beyond_the_64_bit_range_refuses_on_both_routes_test(),
     ct_declaration_and_descent_tests(),
