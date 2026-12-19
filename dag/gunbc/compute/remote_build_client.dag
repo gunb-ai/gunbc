@@ -581,7 +581,7 @@ fn remote_build_drive_from(context: FleetSshExecutionContext, worktree: String, 
         }
       }
     }
-    _ => RemoteBuildDriven { step: waited.walked.step, passed: waited.walked.passed, deliveries: waited.walked.deliveries, reattach: remote_build_walk_reattach(stop: waited.stop), standing: remote_build_walk_stop_standing(stop: waited.stop), capacity: capacity }
+    _ => remote_build_walk_stop_driven(waited: waited, capacity: capacity)
   }
 }
 
@@ -613,6 +613,26 @@ type RemoteBuildWalkOutcome {
   stop: RemoteBuildWalkStop?
 }
 
+fn remote_build_walk_round(state: RemoteBuildDriveState, candidate: RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?, now: EpochSecs?, send: fn(RemoteBuildCandidate) -> RemoteBuildHostTry) -> RemoteBuildDriveState {
+  if remote_build_attempt_affordable(deadline: deadline, now: now) {
+    let tried = send(candidate)
+    RemoteBuildDriveState {
+      attempts: concat(state.attempts, [RemoteBuildAttempt { host: candidate.host, answer: tried.answer }]),
+      deliveries: concat(state.deliveries, match tried.delivery { Absent => []  Present { value: d } => [d] }),
+      stop: state.stop,
+    }
+  } else {
+    RemoteBuildDriveState {
+      attempts: state.attempts,
+      deliveries: state.deliveries,
+      stop: match state.stop {
+        Present { value: s } => Present { value: s }
+        Absent => Present { value: remote_build_walk_stop(candidate: candidate, attempted: count(state.attempts), deadline: deadline, now: now) }
+      },
+    }
+  }
+}
+
 fn remote_build_walk(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, pin: RemoteBuildHostPin?, candidates: List<RemoteBuildCandidate>, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildWalkOutcome {
   let surveyed = remote_build_survey(
     candidates: candidates,
@@ -625,26 +645,13 @@ fn remote_build_walk(context: FleetSshExecutionContext, worktree: String, reques
   let placement = remote_build_placement_order(surveyed: surveyed)
   let state = fold(placement.order, init: RemoteBuildDriveState { attempts: [], deliveries: [], stop: none }, f: fn(acc, round) {
     match remote_build_next_step(candidates: placement.order, attempts: acc.attempts) {
-      RemoteBuildTryHost { candidate } => {
-        let now = remote_build_client_clock_secs()
-        if remote_build_attempt_affordable(deadline: deadline, now: now) {
-          let tried = remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline)
-          RemoteBuildDriveState {
-            attempts: concat(acc.attempts, [RemoteBuildAttempt { host: candidate.host, answer: tried.answer }]),
-            deliveries: concat(acc.deliveries, match tried.delivery { Absent => []  Present { value: d } => [d] }),
-            stop: acc.stop,
-          }
-        } else {
-          RemoteBuildDriveState {
-            attempts: acc.attempts,
-            deliveries: acc.deliveries,
-            stop: match acc.stop {
-              Present { value: s } => Present { value: s }
-              Absent => Present { value: remote_build_walk_stop(candidate: candidate, attempted: count(acc.attempts), deadline: deadline, now: now) }
-            },
-          }
-        }
-      }
+      RemoteBuildTryHost { candidate } => remote_build_walk_round(
+        state: acc,
+        candidate: candidate,
+        deadline: deadline,
+        now: remote_build_client_clock_secs(),
+        send: c => remote_build_send_to_host(context: context, worktree: worktree, request: request, candidate: c, deadline: deadline),
+      )
       RemoteBuildAnswered { host: _, answer: _ } => acc
       RemoteBuildNoHostAvailable { attempts: _ } => acc
     }
@@ -918,7 +925,7 @@ fn remote_build_attempt_affordable(deadline: RemoteBuildWaitDeadline?, now: Epoc
     Absent => true
     Present { value: d } =>
       match now {
-        Absent => true
+        Absent => false
         Present { value: at } => remote_build_resend_admitted(now: at, deadline: d.at)
       }
   }
@@ -948,12 +955,24 @@ fn remote_build_walk_reattach(stop: RemoteBuildWalkStop?) -> RemoteBuildReattach
   }
 }
 
-fn remote_build_walk_stop_standing(stop: RemoteBuildWalkStop?) -> RemoteBuildDelivery? {
+fn remote_build_walked_open_send(walked: RemoteBuildWalked) -> Bool {
+  match walked.step {
+    RemoteBuildNoHostAvailable { attempts } => any(attempts, a => remote_build_reattach_opens(a: a.answer))
+    RemoteBuildTryHost { candidate: _ } => false
+    RemoteBuildAnswered { host: _, answer: _ } => false
+  }
+}
+
+fn remote_build_walk_stop_standing(stop: RemoteBuildWalkStop?, walked: RemoteBuildWalked) -> RemoteBuildDelivery? {
   match stop {
     Absent => none
     Present { value: s } =>
-      if s.attempted == 0 { none } else { Present { value: Uncertain { cause: remote_build_walk_stop_text(stop: s) } } }
+      if remote_build_walked_open_send(walked: walked) { Present { value: Uncertain { cause: remote_build_walk_stop_text(stop: s) } } } else { none }
   }
+}
+
+fn remote_build_walk_stop_driven(waited: RemoteBuildWaitedWalk, capacity: RemoteBuildCapacityWaits) -> RemoteBuildDriven {
+  RemoteBuildDriven { step: waited.walked.step, passed: waited.walked.passed, deliveries: waited.walked.deliveries, reattach: remote_build_walk_reattach(stop: waited.stop), standing: remote_build_walk_stop_standing(stop: waited.stop, walked: waited.walked), capacity: capacity }
 }
 
 fn remote_build_reattach_interval() -> Second {
