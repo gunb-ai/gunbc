@@ -3111,10 +3111,7 @@ fn discovered_cargo_config_digest(
     cargo_home_override: Option<&Path>,
 ) -> Result<String, String> {
     let cargo_home: Option<PathBuf> = match cargo_home_override {
-        Some(home) => {
-            reject_unnormalized_cargo_home(home, "CARGO_HOME")?;
-            Some(home.to_path_buf())
-        }
+        Some(home) => Some(home.to_path_buf()),
         None => account_home_fallback(
             std::env::var_os("CARGO_HOME").as_deref(),
             std::env::var_os("HOME").as_deref(),
@@ -3228,7 +3225,6 @@ pub(crate) fn account_home_fallback(
     // `CARGO_HOME` names the home directory itself; `HOME` needs its `.cargo` child.
     if let Some(value) = cargo_home.filter(|h| !h.is_empty()) {
         let home_dir = PathBuf::from(value);
-        reject_unnormalized_cargo_home(&home_dir, "CARGO_HOME")?;
         return Ok(Some(if home_dir.is_relative() {
             build_location.join(home_dir)
         } else {
