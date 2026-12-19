@@ -66,6 +66,7 @@ import gunbc.live_deploy.release_pair_activation {
   ResumeRefused,
   PairReceiptObservation,
   ReceiptEstablishedAbsent,
+  ReceiptForPredecessor,
   ReceiptMatching,
   PairStableMemberObservation,
   MemberEstablishedAbsent,
@@ -765,6 +766,29 @@ test fn witness_exec_resume_absent_receipt_absent_member_completes_placement() -
   }
 }
 
+test fn an_upgrade_requires_the_receipt_of_the_selected_predecessor() -> Bool {
+  let reading = SelectorNamesTarget { target: w_locus(head: w_head_a()) }
+  let staging = StagingEstablishedAbsent { path: "/srv/w-base/current.next" as NonEmptyStr }
+  let missing = MemberEstablishedAbsent { path: "/y" as NonEmptyStr }
+  let own = ReceiptForPredecessor { locus: w_locus(head: w_head_a()) }
+  let other = ReceiptForPredecessor { locus: w_locus(head: w_head_c()) }
+  let starts = match w_resume(receipt: own, member: missing, reading: reading, staging: staging) {
+    ResumeCompletePlacement { locus } => locus == w_locus(head: w_head_b())
+    _ => false
+  }
+  let refuses = match w_resume(receipt: other, member: missing, reading: reading, staging: staging) {
+    ResumeRefused { cause: _ } => true
+    _ => false
+  }
+  let refuses_member = match w_resume(
+    receipt: own, member: MemberDisagrees { path: "/y" as NonEmptyStr }, reading: reading, staging: staging,
+  ) {
+    ResumeRefused { cause: _ } => true
+    _ => false
+  }
+  starts && refuses && refuses_member
+}
+
 test fn witness_exec_resume_absent_receipt_disagreeing_member_refuses() -> Bool {
   match w_resume(
     receipt: ReceiptEstablishedAbsent { path: "/x" as NonEmptyStr },
@@ -969,7 +993,7 @@ fn w_readlink_of(path: String) -> String {
 fn w_prepare_stage_scratch() -> Bool {
   w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
-    arguments: ["-c", "rm -rf \"$1\" && mkdir -p \"$1/serving\" && exit 0 || exit 1", "sh", w_stage_tmp()],
+    arguments: ["-c", "rm -rf \"$1\" && mkdir -p \"$1/serving\" \"$1/bin\" && exit 0 || exit 1", "sh", w_stage_tmp()],
   ))
 }
 
@@ -979,6 +1003,7 @@ test fn witness_exec_stage_refuses_unauthorized_before_any_mutation() -> Bool {
   } else {
     match exec_stage_then_switch(
       base_root: w_stage_tmp(),
+      serve_binary: concat(w_stage_tmp(), "/bin/gunbc"),
       head: w_head_b(),
       expected_digest: hex64_a(),
       decision: PublicationUnauthorized { cause: "test: ancestry refused" as NonEmptyStr },
@@ -1059,6 +1084,7 @@ test fn witness_exec_stage_refuses_mismatched_subject_before_any_mutation() -> B
     }
     match exec_stage_then_switch(
       base_root: w_stage_tmp(),
+      serve_binary: concat(w_stage_tmp(), "/bin/gunbc"),
       head: w_head_b(),
       expected_digest: hex64_a(),
       decision: foreign_root,
@@ -1070,6 +1096,7 @@ test fn witness_exec_stage_refuses_mismatched_subject_before_any_mutation() -> B
         !w_is_symlink(path: release_pair_selector_next_path(base_root: w_stage_tmp()))
           && (match exec_stage_then_switch(
             base_root: w_stage_tmp(),
+            serve_binary: concat(w_stage_tmp(), "/bin/gunbc"),
             head: w_head_b(),
             expected_digest: hex64_a(),
             decision: wrong_locus,
@@ -1091,6 +1118,7 @@ test fn witness_exec_ordinary_authorized_publication_runs_the_composed_leg() -> 
   } else {
     match exec_stage_then_switch(
       base_root: w_stage_tmp(),
+      serve_binary: concat(w_stage_tmp(), "/bin/gunbc"),
       head: w_head_b(),
       expected_digest: hex64_a(),
       decision: PublicationAuthorized {
@@ -1286,7 +1314,7 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
     arguments: [
       "-c",
       concat(
-        "mkdir -p ", locus, " ", source_dir, " ", webroot, " ", shim_dir,
+        "mkdir -p ", locus, " ", source_dir, " ", webroot, " ", shim_dir, " ", base, "/bin",
         " \"$(dirname ", release_pair_selector_path(base_root: base), ")\" && echo MKDIR"),
       "sh"],
   ))
@@ -1334,6 +1362,7 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
   let t0 = if p5 {
     exec_stage_then_switch(
       base_root: base,
+      serve_binary: concat(base, "/bin/gunbc"),
       head: w_head_b(),
       expected_digest: digest as NonEmptyStr,
       decision: PublicationAuthorized {
@@ -1453,6 +1482,8 @@ test fn witness_exec_two_ticks_composed_hermetically_through_the_production_cont
     selector_at_switch: SelectorEstablishedAbsent { path: release_pair_selector_path(base_root: w_base) as NonEmptyStr },
     staging_at_switch: StagingNamesTarget { target: w_locus(head: w_head_b()) },
     rename: ProcessOutputAbsent,
+    receipt_stage: ProcessOutputAbsent,
+    receipt_rename: ProcessOutputAbsent,
     activation: ActivationCrossInvocation { cause: "UNUSED on the publication leg: the credit-first branch is not taken" as NonEmptyStr },
     restart: ProcessOutputAbsent,
     post_restart: ActivationUnobservable { cause: "the restarted unit had not yet produced an identity-bearing observation" as NonEmptyStr },
@@ -1463,6 +1494,8 @@ test fn witness_exec_two_ticks_composed_hermetically_through_the_production_cont
     selector_at_switch: SelectorEstablishedAbsent { path: release_pair_selector_path(base_root: w_base) as NonEmptyStr },
     staging_at_switch: StagingEstablishedAbsent { path: release_pair_selector_next_path(base_root: w_base) as NonEmptyStr },
     rename: ProcessRefused { exit_code: 99, stderr: must_not_run },
+    receipt_stage: ProcessRefused { exit_code: 99, stderr: must_not_run },
+    receipt_rename: ProcessRefused { exit_code: 99, stderr: must_not_run },
     activation: ActivationVerdictRun {
       verdict: ActivationPendingReadiness { reason: "subjects agree; healthz outstanding" as NonEmptyStr },
     },
@@ -1475,6 +1508,8 @@ test fn witness_exec_two_ticks_composed_hermetically_through_the_production_cont
     selector_at_switch: SelectorEstablishedAbsent { path: release_pair_selector_path(base_root: w_base) as NonEmptyStr },
     staging_at_switch: StagingEstablishedAbsent { path: release_pair_selector_next_path(base_root: w_base) as NonEmptyStr },
     rename: ProcessRefused { exit_code: 99, stderr: must_not_run },
+    receipt_stage: ProcessRefused { exit_code: 99, stderr: must_not_run },
+    receipt_rename: ProcessRefused { exit_code: 99, stderr: must_not_run },
     activation: ActivationVerdictRun { verdict: ActivatedWithRevision { revision: w_head_b() } },
     restart: ProcessRefused { exit_code: 99, stderr: must_not_run },
     post_restart: ActivationUnobservable { cause: "UNUSED: an established activation never restarts" as NonEmptyStr },
@@ -1482,6 +1517,7 @@ test fn witness_exec_two_ticks_composed_hermetically_through_the_production_cont
   let leg0 = exec_stage_then_switch_at(
     boundary: publish_boundary,
     base_root: w_base,
+    serve_binary: concat(w_base, "/bin/gunbc"),
     head: w_head_b(),
     expected_digest: digest,
     decision: w_authorized_absent(),
@@ -2564,9 +2600,9 @@ test fn witness_operator_apply_route_retired_with_named_refusal() -> Bool {
 }
 
 test fn witness_launcher_never_read_arms_refuse_with_their_own_cause() -> Bool {
-  let absent_arm = exec_launcher_receipt_read(base_root: base(), reading: SelectorEstablishedAbsent { path: "/srv/deploy/current" as NonEmptyStr })
-  let unreadable_arm = exec_launcher_receipt_read(base_root: base(), reading: SelectorUnreadable { cause: "lookup refused" as NonEmptyStr })
-  let locus_refused_arm = exec_launcher_receipt_read(base_root: base(), reading: SelectorNamesTarget { target: foreign() as NonEmptyStr })
+  let absent_arm = exec_launcher_receipt_read(base_root: base(), serve_binary: concat(base(), "/bin/gunbc"), reading: SelectorEstablishedAbsent { path: "/srv/deploy/current" as NonEmptyStr })
+  let unreadable_arm = exec_launcher_receipt_read(base_root: base(), serve_binary: concat(base(), "/bin/gunbc"), reading: SelectorUnreadable { cause: "lookup refused" as NonEmptyStr })
+  let locus_refused_arm = exec_launcher_receipt_read(base_root: base(), serve_binary: concat(base(), "/bin/gunbc"), reading: SelectorNamesTarget { target: foreign() as NonEmptyStr })
   match absent_arm {
     FilesystemReadRefused { error: error } =>
       string_contains(s: error as String, pattern: "the receipt was not read: the selector is established absent at ")
@@ -2587,9 +2623,9 @@ test fn witness_launcher_never_read_arms_refuse_with_their_own_cause() -> Bool {
 }
 
 test fn witness_launcher_never_read_arms_are_never_fabricated_empty_reads() -> Bool {
-  let absent_arm = exec_launcher_receipt_read(base_root: base(), reading: SelectorEstablishedAbsent { path: "/srv/deploy/current" as NonEmptyStr })
-  let unreadable_arm = exec_launcher_receipt_read(base_root: base(), reading: SelectorUnreadable { cause: "lookup refused" as NonEmptyStr })
-  let locus_refused_arm = exec_launcher_receipt_read(base_root: base(), reading: SelectorNamesTarget { target: foreign() as NonEmptyStr })
+  let absent_arm = exec_launcher_receipt_read(base_root: base(), serve_binary: concat(base(), "/bin/gunbc"), reading: SelectorEstablishedAbsent { path: "/srv/deploy/current" as NonEmptyStr })
+  let unreadable_arm = exec_launcher_receipt_read(base_root: base(), serve_binary: concat(base(), "/bin/gunbc"), reading: SelectorUnreadable { cause: "lookup refused" as NonEmptyStr })
+  let locus_refused_arm = exec_launcher_receipt_read(base_root: base(), serve_binary: concat(base(), "/bin/gunbc"), reading: SelectorNamesTarget { target: foreign() as NonEmptyStr })
   let absent_is_refusal =
     match absent_arm {
       FilesystemReadRefused { error: _ } => true
@@ -2606,7 +2642,7 @@ test fn witness_launcher_never_read_arms_are_never_fabricated_empty_reads() -> B
       FilesystemReadSucceeded { content: _ } => false
     }
   let empty_read_is_distinguishable =
-    match exec_launcher_receipt_read(base_root: base(), reading: SelectorEstablishedAbsent { path: "/srv/deploy/current" as NonEmptyStr }) {
+    match exec_launcher_receipt_read(base_root: base(), serve_binary: concat(base(), "/bin/gunbc"), reading: SelectorEstablishedAbsent { path: "/srv/deploy/current" as NonEmptyStr }) {
       FilesystemReadSucceeded { content: "" } => false
       _ => true
     }

@@ -7,7 +7,14 @@ import gunbc.http_ingress { http_ingress_release_argument_prefix }
 import gunbc.live_deploy.unit_standing { exec_start_argv_of_show_value, ExecStartArgv, ExecStartUnparseable, service_unit_expectation_of, ServiceExpectationDerived, ServiceExpectationUnderivable }
 import gunbc.live_deploy.desired { DesiredDeployment, desired_deployment_for_instance_id, DesiredDeploymentFound, DesiredDeploymentUnknownInstanceId, DesiredDeploymentRosterRefused, selected_deployment_spec, instance_id_text }
 import gunbc.live_deploy.emit { live_deploy_serve_unit_file_over }
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission }
+import gunbc.live_deploy.release_locus {
+  RevisionBoundAtEmission,
+  release_locus_sibling_tree_receipt_path,
+  release_locus_sibling_tree_receipt_staged_path,
+  release_locus_tree_receipt_mint,
+  ReleaseReceiptMinted,
+  ReleaseReceiptMintRefused,
+}
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import extdeps.shell
 import extdeps.gunbc
@@ -77,6 +84,7 @@ import gunbc.roadmap.roadmap_dashboard_instance_observe {
   dashboard_target_run,
   dashboard_exec_result_of_ran,
   TargetExec,
+  TargetExecWithStdin,
   DashboardTargetRan,
   TargetRan,
   TargetNotRun,
@@ -582,8 +590,58 @@ fn dashboard_rename_verified_serve_binary(instance: HostDashboardInstance, build
     } else {
       let installed_sum = dashboard_target_digest(instance: instance, path: build.install_path)
       match serve_binary_digest_check(built_sha256: built_sum, installed_sha256: installed_sum) {
-        ServeBinaryDigestsAgree => renamed
+        ServeBinaryDigestsAgree => dashboard_swap_pair_receipt(instance: instance, build: build, built_sum: built_sum, renamed: renamed, had_previous: had_previous.success)
         ServeBinaryDigestFaulted { fault: f } => dashboard_restore_previous_after_refused_install(instance: instance, build: build, had_previous: had_previous.success, refusal: serve_binary_digest_refusal(fault: f))
+      }
+    }
+  }
+}
+
+fn dashboard_swap_pair_receipt(
+  instance: HostDashboardInstance,
+  build: ServeBinaryBuild,
+  built_sum: String,
+  renamed: DashboardExecResult,
+  had_previous: Bool
+) -> DashboardExecResult {
+  let destination = release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
+  let staged = release_locus_sibling_tree_receipt_staged_path(serve_binary: build.install_path)
+  if destination == "" {
+    dashboard_restore_previous_after_refused_install(
+      instance: instance, build: build, had_previous: had_previous,
+      refusal: ServeBinaryRefusedReceiptSwap { detail: "the declared serve binary names no parent directory, so the receipt has no sibling where the binary it describes stands" },
+    )
+  } else {
+    match release_locus_tree_receipt_mint(revision_hex: build.revision, installed_digest: built_sum, metadata_digest: "") {
+      ReleaseReceiptMintRefused { cause } =>
+        dashboard_restore_previous_after_refused_install(
+          instance: instance, build: build, had_previous: had_previous,
+          refusal: ServeBinaryRefusedReceiptSwap { detail: cause as String },
+        )
+      ReleaseReceiptMinted { body } => {
+        let staged_write = dashboard_target_run(
+          instance: instance,
+          program: "/usr/bin/tee" as FilePath,
+          args: [staged],
+          mode: TargetExecWithStdin { payload: body },
+        )
+        let staged_res = dashboard_exec_result_of_ran(ran: staged_write)
+        if !staged_res.success {
+          dashboard_restore_previous_after_refused_install(
+            instance: instance, build: build, had_previous: had_previous,
+            refusal: ServeBinaryRefusedReceiptSwap { detail: "the staged receipt write was refused" },
+          )
+        } else {
+          let swapped = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as FilePath, args: ["-f", staged, destination])
+          if !swapped.success {
+            dashboard_restore_previous_after_refused_install(
+              instance: instance, build: build, had_previous: had_previous,
+              refusal: ServeBinaryRefusedReceiptSwap { detail: "the authorized receipt rename was refused" },
+            )
+          } else {
+            renamed
+          }
+        }
       }
     }
   }

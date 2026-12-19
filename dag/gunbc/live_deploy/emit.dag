@@ -571,7 +571,7 @@ fn live_deploy_serve_unit_file_over_listener(
       ServiceGroup { name: svc.service_user },
       ServiceSlice { name: deployment_slice_unit_name(names: spec.names) },
       WorkingDirectory { path: svc.repo_root },
-    ], concat(pair_launch_environment_directives(start_path: start_path), concat(user_manager_environment_directives(uid: svc.service_uid), concat(oidc_env, [
+    ], concat(pair_launch_environment_directives(start_path: start_path, binary: fixed_serve_binary_path(binary: svc.serve_binary)), concat(user_manager_environment_directives(uid: svc.service_uid), concat(oidc_env, [
       ExecStart { command: live_deploy_serve_unit_execstart(
         svc: svc, function: function, listener: listener, revision: revision, start_path: start_path,
       ) },
@@ -616,13 +616,14 @@ fn launcher_unit_expansion_escape(text: String) -> String {
   replace(s: replace(s: text, from: "%", to: "%%"), from: "$", to: "$$")
 }
 
-fn pair_launch_environment_directives(start_path: ServeUnitStartPath) -> List<SystemdServiceDirective> {
+fn pair_launch_environment_directives(start_path: ServeUnitStartPath, binary: String) -> List<SystemdServiceDirective> {
   match start_path {
     StartPathIngress => []
     StartPathLauncher { base_root: base_root } => [
       Environment { assignment: join([
         release_pair_launch_base_root_env as String, "=", base_root as String,
       ], "") as NonEmptyStr },
+      Environment { assignment: join([release_pair_deliver_serve_binary_env as String, "=", binary], "") as NonEmptyStr },
     ]
   }
 }
