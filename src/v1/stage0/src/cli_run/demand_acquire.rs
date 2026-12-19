@@ -1491,12 +1491,7 @@ fn custom_root_census_walk(
 /// two spellings appeared in. `source_root_is_governed_layout` already asks canonical equality, so it
 /// agrees with this identity for every root that exists.
 fn source_root_identity(root: &str) -> std::path::PathBuf {
-    let anchored = Path::new(root);
-    let anchored = if anchored.is_absolute() {
-        anchored.to_path_buf()
-    } else {
-        workspace_root().join(anchored)
-    };
+    let anchored = Path::new(root).to_path_buf();
     std::fs::canonicalize(&anchored).unwrap_or(anchored)
 }
 
