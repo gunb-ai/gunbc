@@ -21010,6 +21010,12 @@ pub fn set_output_policy(decisions: [OutputDecision; 6]) {
     let _ = OUTPUT_POLICY.set(decisions);
 }
 
+/// Whether a policy was installed in this process. Absent, every channel answers its `Full`
+/// fallback, so a launcher that relies on a policy asks this rather than trusting its variable.
+pub fn output_policy_installed() -> bool {
+    OUTPUT_POLICY.get().is_some()
+}
+
 /// The installed decision for a channel. Falls back to `Full` (emit everything —
 /// the pre-funnel behavior) when no entry binary has installed a policy, so bins
 /// that don't opt in are unaffected.

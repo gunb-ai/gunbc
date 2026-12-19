@@ -12445,6 +12445,27 @@ pub fn install_output_policy_from_environment() -> Result<(), String> {
     Ok(())
 }
 
+/// The global flag a launcher passes to require that this process installed an output policy:
+/// `gunbc --require-output-policy <verb>`.
+///
+/// It exists for its POLARITY. A launcher that cannot run a shell can stop only on a command that
+/// fails, and a binary built before the installer ignores `GUNBC_OUTPUT_POLICY` and proceeds, so no
+/// invalid value can make that binary fail. This flag can: a binary that predates it refuses the
+/// unknown argument, and a binary that carries it refuses unless a policy is installed. Either way
+/// the command fails exactly when the launcher's premise -- the policy it set is honoured -- is false.
+pub const REQUIRE_OUTPUT_POLICY_FLAG: &str = "require-output-policy";
+
+/// Judge [`REQUIRE_OUTPUT_POLICY_FLAG`]: required and not installed refuses, with the reason.
+pub fn output_policy_requirement(required: bool, installed: bool) -> Result<(), String> {
+    if required && !installed {
+        Err(format!(
+            "--{REQUIRE_OUTPUT_POLICY_FLAG} refused: no output policy is installed; {INSTALLED_OUTPUT_POLICY_VARIABLE} is unset"
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 /// Decode one channel's evaluated `gunbc.output_policy.OutputDecision` variant.
 ///
 /// REFUSES an unrecognised or absent variant instead of answering `Full`. The
@@ -22300,6 +22321,7 @@ mod witness_layer_roots_compile_clean_tests {
     fn parse_failure_observation_is_not_runnable_not_seam_refusal() {
         use crate::v1_compiler_complexity::empty_complexity_report;
         let resolved = Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+            declarations: None,
             graph: None,
             diagnostics: Rc::new(im::Vector::new()),
             provider_demands: Rc::new(im::Vector::new()),
@@ -22459,6 +22481,7 @@ mod witness_layer_roots_compile_clean_tests {
                 CONSUMER.to_string(),
             ));
             let resolved = Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+                declarations: compiled.declarations.clone(),
                 graph: compiled.graph.clone(),
                 diagnostics: Rc::new(diagnostics.into()),
                 provider_demands: compiled.provider_demands.clone(),
@@ -24903,7 +24926,9 @@ mod annotation_erased_scan_projection {
 
 #[cfg(test)]
 mod output_policy_decode_tests {
-    use super::{decode_installed_output_policy, decode_output_decision};
+    use super::{
+        decode_installed_output_policy, decode_output_decision, output_policy_requirement,
+    };
     use crate::v1_interpreter;
     use crate::v1_interpreter::OutputDecision;
 
@@ -24951,6 +24976,20 @@ mod output_policy_decode_tests {
             Err(e) => e,
         };
         assert!(err.contains("progress"), "refusal names the channel: {err}");
+    }
+
+    #[test]
+    fn a_required_output_policy_refuses_only_when_none_is_installed() {
+        match output_policy_requirement(true, false) {
+            Ok(()) => panic!("a required policy with none installed must refuse"),
+            Err(e) => assert!(
+                e.contains("--require-output-policy") && e.contains("GUNBC_OUTPUT_POLICY"),
+                "the refusal names the flag and the variable: {e}"
+            ),
+        }
+        assert!(output_policy_requirement(true, true).is_ok());
+        assert!(output_policy_requirement(false, false).is_ok());
+        assert!(output_policy_requirement(false, true).is_ok());
     }
 
     /// The value the remote build unit installs (`gunbc.output_policy`

@@ -258,11 +258,25 @@ const GUNBC_BUILD_IDENTITY: &str = env!("GUNBC_BUILD_IDENTITY");
 fn cli_command() -> clap::Command {
     <v1_compiler::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command()
         .version(GUNBC_BUILD_IDENTITY)
+        .arg(
+            clap::Arg::new(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG)
+                .long(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG)
+                .help("Refuse unless an output policy was installed from GUNBC_OUTPUT_POLICY")
+                .global(true)
+                .action(clap::ArgAction::SetTrue),
+        )
 }
 
 fn parse_cli() -> v1_compiler::gunbc_cli_dispatch_generated::Cli {
     let mut command = cli_command();
     let mut matches = command.clone().get_matches();
+    if let Err(why) = v1_compiler::cli_run::output_policy_requirement(
+        matches.get_flag(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG),
+        v1_compiler::v1_interpreter::output_policy_installed(),
+    ) {
+        eprintln!("error: {why}");
+        std::process::exit(2);
+    }
     match <v1_compiler::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(
         &mut matches,
     ) {

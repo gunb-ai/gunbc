@@ -59,7 +59,8 @@ import v1.compiler.normalize { normalize_graph, NormalizeResult }
 
 import v1.compiler.infer_items { ResolvedGraph, TypedModule }
 
-import v1.compiler.infer { reconcile_scoped, DeclarationScope, EveryDeclaration, ReachableFrom }
+import v1.compiler.infer_emit_info { EmitDeclarations }
+import v1.compiler.infer { build_emit_declarations, reconcile_scoped, DeclarationScope, EveryDeclaration, ReachableFrom }
 
 import v1.compiler.infer_types { algebra_field_kind_name }
 
@@ -390,7 +391,8 @@ fn compile_bundle_error(message: String) -> ErrorNode {
   make_error_node(diagnostic: InternalError { message: message, span: no_span() }, module_name: "")
 }
 
-fn emit_artifact(typed: ResolvedGraph, artifact: Artifact, partition_rows: List<GeneratedPartitionCrateRow>) -> EmitResult {
+fn emit_artifact(emittable: EmittableGraph, artifact: Artifact, partition_rows: List<GeneratedPartitionCrateRow>) -> EmitResult {
+  let typed = emittable.graph
   let emission_refusals = concat(
     unmodeled_file_transport_diagnostics(typed: typed, target: artifact.target),
     unmodeled_shell_transport_diagnostics(typed: typed, target: artifact.target),
@@ -400,7 +402,7 @@ fn emit_artifact(typed: ResolvedGraph, artifact: Artifact, partition_rows: List<
     return EmitResult { files: [], diagnostics: emission_refusals, emitted_edges: [], rust_crates: [] }
   }
   match artifact.target {
-    Rust => emit_rust_selected(typed: typed, selection: artifact.module_selection, partition_rows: partition_rows, output_form: artifact.output_form)
+    Rust => emit_rust_selected(typed: typed, declarations: emittable.declarations, selection: artifact.module_selection, partition_rows: partition_rows, output_form: artifact.output_form)
     Python => emit_python(typed: typed)
     Go => emit_go(typed: typed)
     Dag => emit_dag_artifact(typed: typed)
@@ -1112,6 +1114,7 @@ fn validate_boundaries(plan: ArtifactPlan) -> List<ErrorNode> {
 }
 
 type EmittableGraph sole_constructor {
+  declarations: EmitDeclarations?
   graph: ResolvedGraph
 }
 
@@ -1121,14 +1124,14 @@ fn emittable_graph(resolved: ResolvedPipelineResult) -> EmittableGraph? {
     none
   } else {
     match resolved.graph {
-      Present { value: typed } => Present { value: EmittableGraph { graph: typed } }
+      Present { value: typed } => Present { value: EmittableGraph { graph: typed, declarations: resolved.declarations } }
       Absent => none
     }
   }
 }
 
 fn emittable_graph_from_graph(typed: ResolvedGraph) -> EmittableGraph {
-  EmittableGraph { graph: typed }
+  EmittableGraph { graph: typed, declarations: none }
 }
 
 fn emit_from_artifact_plan(emittable: EmittableGraph, artifact_plan: ArtifactPlan) -> EmitResult {
@@ -1136,7 +1139,6 @@ fn emit_from_artifact_plan(emittable: EmittableGraph, artifact_plan: ArtifactPla
 }
 
 fn emit_from_artifact_plan_with_partition_rows(emittable: EmittableGraph, artifact_plan: ArtifactPlan, partition_rows: List<GeneratedPartitionCrateRow>) -> EmitResult {
-  let typed = emittable.graph
   if artifact_plan.artifacts |> count == 0 {
     return EmitResult {
       files: [],
@@ -1149,7 +1151,7 @@ fn emit_from_artifact_plan_with_partition_rows(emittable: EmittableGraph, artifa
   if boundary_diags |> count > 0 {
     return EmitResult { files: [], diagnostics: boundary_diags, emitted_edges: [], rust_crates: [] }
   }
-  let results = artifact_plan.artifacts |> map(artifact => emit_artifact(typed: typed, artifact: artifact, partition_rows: partition_rows))
+  let results = artifact_plan.artifacts |> map(artifact => emit_artifact(emittable: emittable, artifact: artifact, partition_rows: partition_rows))
   let all_files = results |> flat_map(r => r.files)
   let all_diags = results |> flat_map(r => r.diagnostics)
   EmitResult { files: all_files, diagnostics: all_diags, emitted_edges: results |> flat_map(r => r.emitted_edges), rust_crates: results |> flat_map(r => r.rust_crates) }
@@ -1419,6 +1421,7 @@ fn stage0_self_compile_refusal_message(subject: String, result: PipelineResult) 
 }
 
 type ResolvedPipelineResult {
+  declarations: EmitDeclarations?
   graph: ResolvedGraph?
   diagnostics: List<ErrorNode>
   provider_demands: List<GeneratedProviderDemand>
@@ -1447,6 +1450,7 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
   match frontend.graph {
     Absent =>
       ResolvedPipelineResult {
+        declarations: none,
         graph: none,
         diagnostics: frontend.diagnostics,
         provider_demands: [],
@@ -1482,9 +1486,11 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
         } else {
           []
         }
-      let ambiguous_leaf_diags = ambiguous_leaf_value_ref_diagnostics(typed: typed, source_indices: source_indices)
+      let declarations = build_emit_declarations(modules: typed.modules, registry: typed.item_registry)
+      let ambiguous_leaf_diags = ambiguous_leaf_value_ref_diagnostics(typed: typed, refs: declarations.value_refs, source_indices: source_indices)
       let _ = trace_mark("compile.analyses.done")
       ResolvedPipelineResult {
+        declarations: declarations,
         graph: typed,
         diagnostics: concat(frontend.diagnostics, norm_diags, all_diags, test_reference_diags, ambiguous_leaf_diags),
         provider_demands: pass.provider_demands,

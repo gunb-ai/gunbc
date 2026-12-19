@@ -81,6 +81,7 @@ import gunbc.compute.remote_build_client {
   remote_compile_cli,
   remote_build_operator_cli_dispatch, remote_build_operator_cli_not_sent_document, remote_build_cli_text_option, remote_build_client_identity_file_of,
   remote_build_probe_leg_kind, remote_build_work_leg_kind, remote_build_work_leg_overrun_detail,
+  remote_build_send_leg_overrun_detail,
   remote_build_client_source_ref,
   remote_build_client_target, remote_build_step_served, remote_build_run_served, remote_build_attempt_json,
   RemoteBuildRun, RemoteBuildRan, RemoteBuildNotSent, RemoteBuildRequestResult,
@@ -462,6 +463,22 @@ test fn red_an_overran_work_leg_refuses_typed_and_stops_the_walk() -> Bool {
       pattern: join([nat_to_decimal_string(value: second_count(s: ceiling)), "s wall-clock deadline"], ""),
     )
     && string_contains(s: remote_build_answer_text(a: answer), pattern: "walk stops")
+}
+
+test fn red_the_shared_overrun_detail_carried_no_host_and_no_snapshot() -> Bool {
+  let detail = remote_build_work_leg_overrun_detail(deadline: second(count: 900))
+  !string_contains(s: detail, pattern: "srv1")
+    && !string_contains(s: detail, pattern: w_commit_hex)
+    && string_contains(s: detail, pattern: "walk stops")
+}
+
+test fn the_send_leg_overrun_refusal_names_the_host_and_the_snapshot() -> Bool {
+  let detail = remote_build_send_leg_overrun_detail(
+    deadline: second(count: 900), host: "srv1" as HostIdentity, snapshot: w_commit())
+  string_contains(s: detail, pattern: "srv1")
+    && string_contains(s: detail, pattern: w_commit_hex)
+    && string_contains(s: detail, pattern: "s wall-clock deadline")
+    && string_contains(s: detail, pattern: "walk stops")
 }
 
 fn w_request_leg_wall(d: RemoteBuildWaitDeadline?, now: EpochSecs?) -> Nat {
