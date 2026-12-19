@@ -39,15 +39,16 @@ import v2.compiler.eval {
   v2_eval_host_seam_selection,
   v2_eval_realize_bytes_octets
 }
-import v2.compiler.infer { InferredFacts }
+import v2.compiler.infer { InferredFacts, infer }
 import v2.extdeps.runtimes.v2_evaluator {
   v2_eval_int_runtime_value,
   v2_eval_runtime_value_as_int,
   v2_evaluator_interpretation
 }
 import v2.std.cardinality { RankingComponent }
-import v2.compiler.checked_program { CheckedProgram }
-import v2.test.lens_common.checked_program_fixture { checked_program_from_facts }
+import v2.compiler.checked_program { CheckedProgram, admit_checked_program, admit_grounded_program }
+import v2.compiler.inferred_tree { ObligatedInferredTree }
+import v2.compiler.refinement_discharge { discharge_refinement_obligations }
 import v2.std.diagnostic {
   Accepted,
   DeclarerRefused,
@@ -89,7 +90,8 @@ import v2.test.lens_common.infer_fixture {
   claim_callable_arrow,
   claim_inferred_facts_from_nodes,
   claim_int_literal,
-  claim_minted_atom
+  claim_minted_atom,
+  claim_resolved_tree_without_declarations
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
@@ -464,8 +466,35 @@ fn seam_facts_with(node: Node, denotation: Optional<Node>) -> InferredFacts {
   }
 }
 
+fn seam_checked_program_over_facts(
+  root: Node,
+  facts: PartialFunction<Node, InferredFacts>
+) -> Outcome<CheckedProgram> {
+  bind_outcome(
+    o: infer(tree: claim_resolved_tree_without_declarations(root: root)),
+    f: fn(obligated) {
+      bind_outcome(
+        o: admit_grounded_program(root: root, facts: facts),
+        f: fn(grounded) {
+          bind_outcome(
+            o: discharge_refinement_obligations(
+              t: ObligatedInferredTree {
+                root: root,
+                facts: facts,
+                obligations: obligated.obligations
+              },
+              grounded: grounded
+            ),
+            f: fn(complete) { admit_checked_program(grounded: grounded, discharged: complete) }
+          )
+        }
+      )
+    }
+  )
+}
+
 fn seam_program(callee: Node, arrow: Node, call: Node) -> Outcome<CheckedProgram> {
-  checked_program_from_facts(
+  seam_checked_program_over_facts(
     root: call,
     facts: PartialFunction {
       lookup: fn(n) {
@@ -522,7 +551,7 @@ fn dynamic_call_site(
 }
 
 fn minted_seam_program(callee: Node, call: Node) -> Outcome<CheckedProgram> {
-  checked_program_from_facts(
+  seam_checked_program_over_facts(
     root: call,
     facts: PartialFunction {
       lookup: fn(n) { seam_facts_with(node: n, denotation: Present { value: n }) }
