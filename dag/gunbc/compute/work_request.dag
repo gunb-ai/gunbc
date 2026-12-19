@@ -311,6 +311,31 @@ fn work_lease_expiry_stage_wire(s: WorkLeaseExpiryStage) -> String {
   }
 }
 
+type UnitMemoryPeakReading
+  = UnitMemoryPeakAtMost { upper: Kibibyte }
+  | UnitMemoryPeakAtLeast { lower: Kibibyte, source: UnitMemoryPeakLowerSource }
+  | UnitMemoryPeakUnread { reason: String }
+
+type UnitMemoryPeakLowerSource
+  = UnitOwnCgroupPeak { own_limit_reached: Bool }
+  | CommandMaxResidentSet { command: String }
+
+fn unit_memory_peak_text(peak: UnitMemoryPeakReading) -> String {
+  match peak {
+    UnitMemoryPeakAtMost { upper } => join(["its manager reported a peak of at most ", to_string(value: kibibyte_count(k: upper)), " KiB"], "")
+    UnitMemoryPeakAtLeast { lower, source } => match source {
+      UnitOwnCgroupPeak { own_limit_reached } =>
+        if own_limit_reached {
+          join(["its peak was at least the grant, ", to_string(value: kibibyte_count(k: lower)), " KiB: the unit's own memory.peak reached it or its own memory.events.local counts an oom"], "")
+        } else {
+          join(["its own memory.peak read ", to_string(value: kibibyte_count(k: lower)), " KiB, below the grant, and its own memory.events.local counts no oom, so the kill did not come from the unit's own limit but from an enclosing limit"], "")
+        }
+      CommandMaxResidentSet { command } => join(["its peak was at least ", to_string(value: kibibyte_count(k: lower)), " KiB, the largest resident set GNU time recorded for one process (", command, "), which is a lower bound and not the unit's peak"], "")
+    }
+    UnitMemoryPeakUnread { reason } => concat("its peak is unread: ", reason)
+  }
+}
+
 type WorkInfrastructureRefusal
   = ProducerInFlight { lease_path: String }
   | HostComputeCapacityFull { wire: String }
@@ -324,7 +349,7 @@ type WorkInfrastructureRefusal
   | SubjectUnresolved { detail: String }
   | ClaimRequestSubjectUnnameable { entry: String, function: String, reason: String }
   | ToolchainMismatchRefused { field: String, declared: String, observed: String }
-  | UnitMemoryGrantExceeded { class: String, granted: Kibibyte, peak_upper: Kibibyte?, grant_was_ceiling: Bool }
+  | UnitMemoryGrantExceeded { class: String, granted: Kibibyte, peak: UnitMemoryPeakReading, grant_was_ceiling: Bool }
   | UnitTimeGrantExceeded { class: String, granted_seconds_per_command: Int, elapsed_upper_seconds: Int? }
   | UnitEndingUnclassifiable { exit_code: Int, cause: String }
   | UnitCommandEndedWithoutVerdict { command: String, exit_status: Int, max_rss_kib: Int? }
@@ -421,7 +446,7 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     SubjectUnresolved { detail: _ } => "subject-unresolved"
     ClaimRequestSubjectUnnameable { entry: _, function: _, reason: _ } => "claim-subject-unnameable"
     ToolchainMismatchRefused { field: _, declared: _, observed: _ } => "toolchain-mismatch"
-    UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => work_refusal_memory_grant_exceeded_word as String
+    UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling: _ } => work_refusal_memory_grant_exceeded_word as String
     UnitTimeGrantExceeded { class: _, granted_seconds_per_command: _, elapsed_upper_seconds: _ } => work_refusal_time_grant_exceeded_word as String
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => "unit-ending-unclassifiable"
     UnitCommandEndedWithoutVerdict { command: _, exit_status: _, max_rss_kib: _ } => work_refusal_command_ended_without_verdict_word as String
@@ -510,9 +535,9 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
         }], "")
     SubmittedSourcePredatesOutputPolicy { refusal } =>
       join(["merge main: submitted source predates the output-policy installer: the gunbc built from it refused --require-output-policy under the policy the unit installs, so its answer would carry every output channel and outgrow the bound derived for the channels its reader reads; it stopped before compiling or running claims: ", refusal], "")
-    UnitMemoryGrantExceeded { class, granted, peak_upper, grant_was_ceiling } =>
-      join(["the unit was OOM-killed at its memory grant: class ", class, " was granted ", to_string(value: kibibyte_count(k: granted)),
-        " KiB and its manager reported a peak of ", match peak_upper { Present { value: k } => join(["at most ", to_string(value: kibibyte_count(k: k)), " KiB"], "")  Absent => "NOTHING (no Memory peak line was reported)" },
+    UnitMemoryGrantExceeded { class, granted, peak, grant_was_ceiling } =>
+      join(["the unit was OOM-killed (its manager ended it with result oom-kill): class ", class, " was granted ", to_string(value: kibibyte_count(k: granted)),
+        " KiB and ", unit_memory_peak_text(peak: peak),
         if grant_was_ceiling { "; the grant was this host's ceiling, so no larger reservation exists to retry under" } else { "; the grant was below the ceiling and the retry at the ceiling was not taken -- the consumption record says why" }], "")
   }
 }

@@ -74,7 +74,7 @@ fn w_text(body: List<String>, markers: List<String>) -> String {
 
 fn w_refusal(text: String) -> String? {
   match restricted_compile_answer_reading(text: text, size_bytes: string_length(s: text), bound: restricted_compile_answer_bound(shape: CompileAnswerShape)) {
-    RestrictedCompileAnswered { invocation: _, body, ending } => restricted_compile_output_policy_refusal(body: body, ending: ending)
+    RestrictedCompileAnswered { invocation: _, body, ending, memory: _ } => restricted_compile_output_policy_refusal(body: body, ending: ending)
     RestrictedCompileStartRefused { step: _, detail: _ } => Present { value: "UNEXPECTED: read as a start refusal" }
     RestrictedCompileNoResult { reason } => Present { value: concat("UNEXPECTED: no result: ", reason) }
     RestrictedCompileAnswerOverBound { bound: _, reached: _ } => Present { value: "UNEXPECTED: over bound" }

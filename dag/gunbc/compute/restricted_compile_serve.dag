@@ -8,7 +8,11 @@ import std.optional { Present, Absent }
 import std.algebra { trim, skip, take_prefix, zip_map, list_last, string_contains }
 import std.content_hash { content_hash_validate_lower_hex_length, Sha256Digest, sha256_hex_digest, sha256_hex_of_text, content_hash_of_value }
 import std.judgment_contract { output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs, length_prefixed_encode }
-import std.measure { ByteSize, byte_size, byte_size_count, kibibyte_from_byte_size_floor, second }
+import std.measure { ByteSize, byte_size, byte_size_count, Kibibyte, kibibyte, kibibyte_from_byte_size_floor, second }
+import std.nat { Nat, Zero, Succ }
+import std.types { Map }
+import std.algebra { empty_map, map_insert, map_lookup }
+import extdeps.linux.cgroup_v2_memory { CgroupMemoryEventCounters, CgroupMemoryEventsObserved, CgroupMemoryEventsUnreadable, parse_cgroup_nonnegative_bytes, parse_cgroup_memory_events }
 import std.checked_arithmetic { checked_int_to_nat }
 import extdeps.tools.coreutils_head
 import extdeps.tools.coreutils_stat
@@ -59,7 +63,7 @@ import gunbc.compute.remote_build_serve_principal { remote_build_serve_principal
 import gunbc.compute.work_request {
   WorkSubject, GitTreeProvenance, WorkOperation, CompileEntry, WorkToolchainIdentity, AdmittedToolchain, work_toolchain_observed_restricted,
   work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, rustc_verbose_host_triple,
-  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitTimeGrantExceeded, UnitEndedWithoutResult, ClaimModuleNotRun, SubmittedSourcePredatesOutputPolicy, UnitCommandEndedWithoutVerdict, UnitCommandKilledBySignal, UnitCommandRunnerEnded, ClaimModuleMadeNoObservation, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable, UnitAnswerOverOutputBound, BuildServiceUnreachable, work_outcome_wire, work_declared_source, work_claim_run_source,
+  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitMemoryPeakReading, UnitMemoryPeakAtLeast, UnitMemoryPeakUnread, UnitOwnCgroupPeak, CommandMaxResidentSet, UnitTimeGrantExceeded, UnitEndedWithoutResult, ClaimModuleNotRun, SubmittedSourcePredatesOutputPolicy, UnitCommandEndedWithoutVerdict, UnitCommandKilledBySignal, UnitCommandRunnerEnded, ClaimModuleMadeNoObservation, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable, UnitAnswerOverOutputBound, BuildServiceUnreachable, work_outcome_wire, work_declared_source, work_claim_run_source,
 }
 import gunbc.fabric.fabric_source_snapshot { SourceComposition }
 import gunbc.compute.work_provider_local {
@@ -90,7 +94,7 @@ import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, restricted_compile_bundle_root, restricted_compile_bundle_rustc, restricted_compile_bundle_cargo,
   restricted_compile_bundle_manifest, restricted_compile_transfer_command, restricted_compile_transfer_seconds, restricted_compile_unit_texts,
   RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
-  restricted_compile_request_dir_member, restricted_compile_end_marker_variables, restricted_compile_slice_unit_name,
+  restricted_compile_request_dir_member, restricted_compile_end_marker_variables, restricted_compile_memory_label, restricted_compile_slice_unit_name,
   restricted_compile_start_step_label, restricted_compile_start_step_names, restricted_compile_output_policy_step_name, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
   restricted_compile_standing_for, RestrictedCompileStanding, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_claim_trace_line,
   restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir, restricted_compile_entry_recorded_command, restricted_compile_claim_recorded_command, restricted_compile_claim_recorded_line, restricted_compile_recorded_command_is_build, restricted_compile_attribution_line_bytes,
@@ -126,7 +130,7 @@ fn restricted_compile_standing_for_host(host: HostIdentity) -> RestrictedCompile
 }
 
 type RestrictedCompileAnswer
-  = RestrictedCompileAnswered { invocation: String, body: String, ending: RestrictedUnitEnding }
+  = RestrictedCompileAnswered { invocation: String, body: String, ending: RestrictedUnitEnding, memory: RestrictedUnitMemoryReading }
   | RestrictedCompileStartRefused { step: String, detail: String }
   | RestrictedCompileNoResult { reason: String }
   | RestrictedCompileAnswerOverBound { bound: Int, reached: Int }
@@ -223,12 +227,68 @@ fn restricted_unit_elapsed_upper_seconds(launched: ClockUnixMillisRead, answered
   }
 }
 
-fn restricted_unit_ending_refusal(ending: RestrictedUnitEnding, op: WorkOperation, limits: RestrictedCompileLimits, time: RestrictedUnitTimeGrant) -> WorkInfrastructureRefusal {
+type RestrictedCompileRecordCounts {
+  counts: Map<String, Int>
+}
+
+fn restricted_compile_record_counts(reports: List<GnuTimeVerboseReport>) -> Map<String, Int> {
+  fold(reports, init: RestrictedCompileRecordCounts { counts: empty_map() }, f: (acc, r) =>
+    RestrictedCompileRecordCounts { counts: map_insert(acc.counts, r.command_line, match map_lookup(m: acc.counts, key: r.command_line) { Present { value: c } => c + 1  Absent => 1 }) }
+  ).counts
+}
+
+fn restricted_compile_recorded_once(counts: Map<String, Int>, command_line: String) -> Bool {
+  match map_lookup(m: counts, key: command_line) { Present { value: c } => c == 1  Absent => false }
+}
+
+type RestrictedCompileLargestRecord {
+  kept: GnuTimeVerboseReport?
+  kib: Int
+}
+
+fn restricted_compile_largest_single_record_rss(reports: List<GnuTimeVerboseReport>) -> GnuTimeVerboseReport? {
+  let counts = restricted_compile_record_counts(reports: reports)
+  fold(reports, init: RestrictedCompileLargestRecord { kept: none, kib: -1 }, f: (acc, r) =>
+    match r.max_rss_kib {
+      Absent => acc
+      Present { value: rss } =>
+        if restricted_compile_recorded_once(counts: counts, command_line: r.command_line) && rss > acc.kib {
+          RestrictedCompileLargestRecord { kept: Present { value: r }, kib: rss }
+        } else {
+          acc
+        }
+    }
+  ).kept
+}
+
+fn restricted_unit_memory_peak(memory: RestrictedUnitMemoryReading, body: String, limits: RestrictedCompileLimits) -> UnitMemoryPeakReading {
+  let grant = restricted_compile_memory_bytes(memory: limits.memory)
+  match memory {
+    RestrictedUnitMemoryRead { peak, events } => {
+      let own_oom = match events.oom { Zero => false  Succ { prev: _ } => true }
+      if byte_size_count(b: peak) >= byte_size_count(b: grant) || own_oom {
+        UnitMemoryPeakAtLeast { lower: kibibyte_from_byte_size_floor(b: grant), source: UnitOwnCgroupPeak { own_limit_reached: true } }
+      } else {
+        UnitMemoryPeakAtLeast { lower: kibibyte_from_byte_size_floor(b: peak), source: UnitOwnCgroupPeak { own_limit_reached: false } }
+      }
+    }
+    RestrictedUnitMemoryUnread { reason } =>
+      match restricted_compile_largest_single_record_rss(reports: gnu_time_verbose_reports(text: body)) {
+        Present { value: r } => match r.max_rss_kib {
+          Present { value: rss } => UnitMemoryPeakAtLeast { lower: kibibyte(count: rss), source: CommandMaxResidentSet { command: r.command_line } }
+          Absent => UnitMemoryPeakUnread { reason: reason }
+        }
+        Absent => UnitMemoryPeakUnread { reason: concat(reason, "; and GNU time kept no command's single record of a resident set") }
+      }
+  }
+}
+
+fn restricted_unit_ending_refusal(ending: RestrictedUnitEnding, op: WorkOperation, limits: RestrictedCompileLimits, time: RestrictedUnitTimeGrant, peak: UnitMemoryPeakReading) -> WorkInfrastructureRefusal {
   match restricted_unit_ending_class(ending: ending) {
     RestrictedUnitOverMemoryGrant => UnitMemoryGrantExceeded {
       class: work_class_wire(c: work_class_of(op: op)),
       granted: kibibyte_from_byte_size_floor(b: restricted_compile_memory_bytes(memory: limits.memory)),
-      peak_upper: none,
+      peak: peak,
       grant_was_ceiling: true,
     }
     RestrictedUnitOverTimeGrant => UnitTimeGrantExceeded {
@@ -268,6 +328,54 @@ fn restricted_compile_leading_step_names(lines: List<String>) -> List<String> {
 
 fn restricted_compile_names_are_prefix(names: List<String>, expected: List<String>) -> Bool {
   count(names) <= count(expected) && join(names, "\n") == join(take_prefix(expected, count(names)), "\n")
+}
+
+type RestrictedUnitMemoryReading
+  = RestrictedUnitMemoryRead { peak: ByteSize, events: CgroupMemoryEventCounters }
+  | RestrictedUnitMemoryUnread { reason: String }
+
+fn restricted_unit_memory_of_lines(lines: List<String>) -> RestrictedUnitMemoryReading {
+  match lines |> first {
+    Absent => RestrictedUnitMemoryUnread { reason: "the unit's stop command printed neither its own memory.peak nor its memory.events.local" }
+    Present { value: line } =>
+      match parse_cgroup_nonnegative_bytes(text: line) {
+        Absent => RestrictedUnitMemoryUnread { reason: concat("the first line after the memory label is not the unit's memory.peak in bytes: ", line) }
+        Present { value: peak } =>
+          match parse_cgroup_memory_events(body: join(lines |> skip(n: 1), "\n")) {
+            CgroupMemoryEventsUnreadable { detail } => RestrictedUnitMemoryUnread { reason: concat("the unit's memory.events.local did not read: ", detail) }
+            CgroupMemoryEventsObserved { counters } => RestrictedUnitMemoryRead { peak: peak, events: counters }
+          }
+      }
+  }
+}
+
+type RestrictedCompileLineScan {
+  at: List<Int>
+  i: Int
+}
+
+fn restricted_compile_line_positions(lines: List<String>, line: String) -> List<Int> {
+  fold(lines, init: RestrictedCompileLineScan { at: [], i: 0 }, f: (acc, l) =>
+    RestrictedCompileLineScan { at: if l == line { append(acc.at, items: [acc.i]) } else { acc.at }, i: acc.i + 1 }
+  ).at
+}
+
+type RestrictedCompileAnswerTail {
+  body: List<String>
+  memory: RestrictedUnitMemoryReading
+}
+
+fn restricted_compile_answer_tail(lines: List<String>) -> RestrictedCompileAnswerTail {
+  let marks = restricted_compile_line_positions(lines: lines, line: restricted_compile_memory_label as String)
+  match marks |> first {
+    Present { value: at } =>
+      if count(marks) == 1 {
+        RestrictedCompileAnswerTail { body: take_prefix(lines, at), memory: restricted_unit_memory_of_lines(lines: lines |> skip(n: at + 1)) }
+      } else {
+        RestrictedCompileAnswerTail { body: lines, memory: RestrictedUnitMemoryUnread { reason: join(["the memory label appears ", to_string(value: count(marks)), " times in the answer, not once, and the build writes to the same stream, so no memory reading is attributed to the unit's stop command"], "") } }
+      }
+    Absent => RestrictedCompileAnswerTail { body: lines, memory: RestrictedUnitMemoryUnread { reason: "the answer carries no memory label, so the unit's stop command did not read its own memory" } }
+  }
 }
 
 fn restricted_compile_answer_unit(text: String) -> NonEmptyStr? {
@@ -314,7 +422,8 @@ fn restricted_compile_answer_reading(text: String, size_bytes: Int, bound: Int) 
         RestrictedCompileNoResult { reason: "the answer is shorter than its two markers" }
       } else {
         let tail = lines |> skip(n: n - end_count)
-        let body = join(take_prefix(skip(xs: lines, n: 1), n - 1 - end_count), "\n")
+        let before_end = restricted_compile_answer_tail(lines: take_prefix(skip(xs: lines, n: 1), n - 1 - end_count))
+        let body = join(before_end.body, "\n")
         let service_result = restricted_compile_line_at(lines: tail, i: 0)
         let exit_code = restricted_compile_line_at(lines: tail, i: 1)
         let exit_status = restricted_compile_line_at(lines: tail, i: 2)
@@ -323,7 +432,7 @@ fn restricted_compile_answer_reading(text: String, size_bytes: Int, bound: Int) 
         } else {
           match restricted_unit_ending_of_markers(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
             RestrictedUnitEndingUnread { reason } => RestrictedCompileNoResult { reason: reason }
-            RestrictedUnitEndingRead { ending } => RestrictedCompileAnswered { invocation: opening, body: body, ending: ending }
+            RestrictedUnitEndingRead { ending } => RestrictedCompileAnswered { invocation: opening, body: body, ending: ending, memory: before_end.memory }
           }
         }
       }
@@ -359,7 +468,7 @@ fn restricted_compile_output_policy_refusal(body: String, ending: RestrictedUnit
 
 fn restricted_compile_answer_succeeded(a: RestrictedCompileAnswer) -> Bool {
   match a {
-    RestrictedCompileAnswered { invocation: _, body: _, ending } => restricted_unit_succeeded(ending: ending)
+    RestrictedCompileAnswered { invocation: _, body: _, ending, memory: _ } => restricted_unit_succeeded(ending: ending)
     RestrictedCompileStartRefused { step: _, detail: _ } => false
     RestrictedCompileNoResult { reason: _ } => false
     RestrictedCompileAnswerOverBound { bound: _, reached: _ } => false
@@ -1183,11 +1292,11 @@ fn restricted_compile_run_unprepared(run: RestrictedCompileRun, detail: String) 
   restricted_compile_run_infrastructure(run: run, transfer: TransferNeverLaunched, unit: none, cause: _ => CheckoutUnavailable { detail: detail }, detail: detail)
 }
 
-fn restricted_compile_run_ended_without_result(run: RestrictedCompileRun, unit: NonEmptyStr?, ending: RestrictedUnitEnding, limits: RestrictedCompileLimits, time: RestrictedUnitTimeGrant) -> RestrictedCompileBuilt {
-  restricted_compile_run_infrastructure(run: run, transfer: TransferReturned, unit: unit, cause: op => restricted_unit_ending_refusal(ending: ending, op: op, limits: limits, time: time), detail: concat("the unit ended ", restricted_unit_ending_wire(ending: ending)))
+fn restricted_compile_run_ended_without_result(run: RestrictedCompileRun, unit: NonEmptyStr?, ending: RestrictedUnitEnding, limits: RestrictedCompileLimits, time: RestrictedUnitTimeGrant, peak: UnitMemoryPeakReading) -> RestrictedCompileBuilt {
+  restricted_compile_run_infrastructure(run: run, transfer: TransferReturned, unit: unit, cause: op => restricted_unit_ending_refusal(ending: ending, op: op, limits: limits, time: time, peak: peak), detail: concat("the unit ended ", restricted_unit_ending_wire(ending: ending)))
 }
 
-fn restricted_compile_entry_unanswered(identity: String, subject: WorkSubject, op: WorkOperation, entry: String, unit: NonEmptyStr?, ending: RestrictedUnitEnding, limits: RestrictedCompileLimits, time: RestrictedUnitTimeGrant, body: String, consumption: String) -> RestrictedCompileBuilt? {
+fn restricted_compile_entry_unanswered(identity: String, subject: WorkSubject, op: WorkOperation, entry: String, unit: NonEmptyStr?, ending: RestrictedUnitEnding, limits: RestrictedCompileLimits, time: RestrictedUnitTimeGrant, peak: UnitMemoryPeakReading, body: String, consumption: String) -> RestrictedCompileBuilt? {
   match restricted_unit_ending_class(ending: ending) {
     RestrictedUnitAnsweredWhole => none
     RestrictedUnitCommandFailed { runner } => {
@@ -1197,9 +1306,9 @@ fn restricted_compile_entry_unanswered(identity: String, subject: WorkSubject, o
       }
       Present { value: RestrictedCompileBuilt { transfer: TransferReturned, unit: unit, ending: RestrictedCompileBuildFailed { document: work_outcome_wire(o: outcome, subject: subject, op: op), output: body }, consumption: consumption } }
     }
-    RestrictedUnitOverMemoryGrant => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, body: body, consumption: consumption) }
-    RestrictedUnitOverTimeGrant => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, body: body, consumption: consumption) }
-    RestrictedUnitStoppedOtherwise => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, body: body, consumption: consumption) }
+    RestrictedUnitOverMemoryGrant => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, peak: peak, body: body, consumption: consumption) }
+    RestrictedUnitOverTimeGrant => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, peak: peak, body: body, consumption: consumption) }
+    RestrictedUnitStoppedOtherwise => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, peak: peak, body: body, consumption: consumption) }
   }
 }
 
@@ -1270,8 +1379,8 @@ fn restricted_compile_runner_ended(runner: XargsExitStatus) -> WorkInfrastructur
   UnitCommandRunnerEnded { runner_status: xargs_exit_status_code(s: runner), meaning: xargs_exit_status_meaning(s: runner) }
 }
 
-fn restricted_compile_entry_unit_stopped(identity: String, subject: WorkSubject, op: WorkOperation, unit: NonEmptyStr?, ending: RestrictedUnitEnding, limits: RestrictedCompileLimits, time: RestrictedUnitTimeGrant, body: String, consumption: String) -> RestrictedCompileBuilt {
-  let outcome = WorkRefusedByInfrastructure { identity: identity, cause: restricted_unit_ending_refusal(ending: ending, op: op, limits: limits, time: time) }
+fn restricted_compile_entry_unit_stopped(identity: String, subject: WorkSubject, op: WorkOperation, unit: NonEmptyStr?, ending: RestrictedUnitEnding, limits: RestrictedCompileLimits, time: RestrictedUnitTimeGrant, peak: UnitMemoryPeakReading, body: String, consumption: String) -> RestrictedCompileBuilt {
+  let outcome = WorkRefusedByInfrastructure { identity: identity, cause: restricted_unit_ending_refusal(ending: ending, op: op, limits: limits, time: time, peak: peak) }
   RestrictedCompileBuilt { transfer: TransferReturned, unit: unit, ending: RestrictedCompileBuildFailed { document: work_outcome_wire(o: outcome, subject: subject, op: op), output: body }, consumption: join([consumption, "; no result: the unit ", restricted_unit_grant_stop_text(ending: ending)], "") }
 }
 
@@ -1366,7 +1475,8 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, attempt: Restric
               restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => UnitAnswerOverOutputBound { bound: bound, reached: reached }, detail: join(["the answer reached its output bound of ", to_string(value: bound), " bytes at ", to_string(value: reached), " bytes"], ""))
             RestrictedCompileStartRefused { step, detail } =>
               RestrictedCompileBuilt { transfer: transfer, unit: build_unit, ending: RestrictedCompileBuildRefusedAtStart { step: step, detail: detail }, consumption: concat("no result: the unit stopped at start step ", step) }
-            RestrictedCompileAnswered { invocation, body, ending } => {
+            RestrictedCompileAnswered { invocation, body, ending, memory } => {
+              let peak = restricted_unit_memory_peak(memory: memory, body: body, limits: limits)
               let consumption = join(["invocation ", invocation, " ended ", restricted_unit_ending_wire(ending: ending)], "")
               match restricted_compile_output_policy_refusal(body: body, ending: ending) {
                 Present { value: refusal } =>
@@ -1374,7 +1484,7 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, attempt: Restric
                 Absent =>
               match run {
                 RestrictedCompileEntryRun { entry, subject, op, identity, request } =>
-                  match restricted_compile_entry_unanswered(identity: identity, subject: subject, op: op, entry: entry as String, unit: build_unit, ending: ending, limits: limits, time: time, body: body, consumption: consumption) {
+                  match restricted_compile_entry_unanswered(identity: identity, subject: subject, op: op, entry: entry as String, unit: build_unit, ending: ending, limits: limits, time: time, peak: peak, body: body, consumption: consumption) {
                     Present { value: unanswered } => unanswered
                     Absent => {
                       let outcome = WorkSucceeded { identity: identity, outputs: [], log_path: restricted_compile_stored_log_locator }
@@ -1385,7 +1495,7 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, attempt: Restric
                   }
                 RestrictedClaimRunSet { subject, toolchain, identity: _, members, attached } =>
                   match restricted_claim_run_outcomes(members: members, body: body, ending: ending) {
-                    RestrictedClaimRunEndedWithoutAnswer { ending: e } => restricted_compile_run_ended_without_result(run: run, unit: build_unit, ending: e, limits: limits, time: time)
+                    RestrictedClaimRunEndedWithoutAnswer { ending: e } => restricted_compile_run_ended_without_result(run: run, unit: build_unit, ending: e, limits: limits, time: time, peak: peak)
                     RestrictedClaimRunNoResult { exit_status, reason } =>
                       restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: exit_status, cause: reason }, detail: reason, output: body)
                     RestrictedClaimRunDecided { modules } => {
@@ -1400,7 +1510,7 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, attempt: Restric
                       let results = concat(
                         map(finished, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m)),
                         concat(
-                          [restricted_claim_module_refused(subject: subject, member: killed, cause: restricted_unit_ending_refusal(ending: ending, op: killed.op, limits: limits, time: time))],
+                          [restricted_claim_module_refused(subject: subject, member: killed, cause: restricted_unit_ending_refusal(ending: ending, op: killed.op, limits: limits, time: time, peak: peak))],
                           map(not_run, m => restricted_claim_module_refused(subject: subject, member: m, cause: ClaimModuleNotRun { killed_entry: killed.entry })),
                         ),
                       )

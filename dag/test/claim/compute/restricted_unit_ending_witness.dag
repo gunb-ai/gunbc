@@ -6,8 +6,10 @@ import std.algebra { string_contains }
 import std.content_hash { sha256_hex_digest }
 import extdeps.git.object_store { git_object_id_from_untagged_hex }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
-import gunbc.compute.work_request { WorkSubject, GitTreeProvenance, CompileEntry, stored_outcome_decode, StoredOutcomeFound, StoredOutcomeUnreadable }
+import gunbc.compute.work_request { UnitMemoryPeakReading, UnitMemoryPeakAtMost, UnitMemoryPeakAtLeast, UnitMemoryPeakUnread, UnitOwnCgroupPeak, CommandMaxResidentSet, WorkSubject, GitTreeProvenance, CompileEntry, stored_outcome_decode, StoredOutcomeFound, StoredOutcomeUnreadable }
 import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximums, restricted_compile_entry_recorded_command }
+import gunbc.compute.restricted_compile_capacity { restricted_compile_memory_bytes }
+import std.measure { byte_size_count, kibibyte_count }
 import extdeps.tools.findutils { xargs_exit_status_word }
 import extdeps.tools.gnu_time { gnu_time_command_being_timed_line }
 import gunbc.compute.restricted_compile_serve {
@@ -15,6 +17,7 @@ import gunbc.compute.restricted_compile_serve {
   RestrictedUnitAnsweredWhole, RestrictedUnitCommandFailed, RestrictedUnitOverMemoryGrant, RestrictedUnitOverTimeGrant, RestrictedUnitStoppedOtherwise,
   restricted_unit_ending_class, RestrictedUnitTimeGrant, restricted_unit_elapsed_upper_seconds,
   restricted_compile_entry_unanswered, RestrictedCompileBuildFailed, restricted_compile_failed_answer_text,
+  restricted_unit_memory_of_lines, restricted_unit_memory_peak,
 }
 import gunbc.compute.remote_build_client { remote_build_work_refusal_word }
 import gunbc.compute.restricted_compile_setup { restricted_compile_status_recorder_finding }
@@ -81,12 +84,16 @@ fn w_entry_receipt(service_result: String, exit_code: String, exit_status: Strin
 }
 
 fn w_entry_receipt_of(service_result: String, exit_code: String, exit_status: String, body: String) -> String {
+  w_entry_receipt_with(service_result: service_result, exit_code: exit_code, exit_status: exit_status, body: body, peak: UnitMemoryPeakUnread { reason: "the fixture supplies no memory reading" })
+}
+
+fn w_entry_receipt_with(service_result: String, exit_code: String, exit_status: String, body: String, peak: UnitMemoryPeakReading) -> String {
   match w_subject() {
     Absent => "fixture-unread"
     Present { value: subject } => match w_ending(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
       Absent => "fixture-unread"
       Present { value: e } =>
-        match restricted_compile_entry_unanswered(identity: "w-identity", subject: subject, op: CompileEntry { entry: w_entry }, entry: w_entry, unit: none, ending: e, limits: restricted_compile_limit_maximums(), time: w_time(), body: body, consumption: "invocation w") {
+        match restricted_compile_entry_unanswered(identity: "w-identity", subject: subject, op: CompileEntry { entry: w_entry }, entry: w_entry, unit: none, ending: e, limits: restricted_compile_limit_maximums(), time: w_time(), peak: peak, body: body, consumption: "invocation w") {
           Absent => "answered-whole"
           Present { value: built } => match built.ending {
             RestrictedCompileBuildFailed { document, output } => restricted_compile_failed_answer_text(document: document, output: output)
@@ -211,4 +218,44 @@ test fn the_check_refuses_a_host_whose_status_recorder_does_not_run_or_report() 
   present.holds && present.subject == "command status recorder /usr/bin/time"
     && !absent.holds && string_contains(s: absent.detail, pattern: "No such file or directory")
     && !silent.holds && !other.holds && string_contains(s: other.detail, pattern: "exit status 1")
+}
+
+fn w_peak(lines: List<String>, body: String) -> UnitMemoryPeakReading {
+  restricted_unit_memory_peak(memory: restricted_unit_memory_of_lines(lines: lines), body: body, limits: restricted_compile_limit_maximums())
+}
+
+fn w_peak_words(peak: UnitMemoryPeakReading) -> String {
+  match peak {
+    UnitMemoryPeakAtMost { upper } => concat("at-most ", to_string(value: kibibyte_count(k: upper)))
+    UnitMemoryPeakAtLeast { lower, source } => match source {
+      UnitOwnCgroupPeak { own_limit_reached } => join(["own ", if own_limit_reached { "reached " } else { "below " }, to_string(value: kibibyte_count(k: lower))], "")
+      CommandMaxResidentSet { command } => join(["rss ", to_string(value: kibibyte_count(k: lower)), " ", command], "")
+    }
+    UnitMemoryPeakUnread { reason } => concat("unread ", reason)
+  }
+}
+
+data w_quiet_events: List<String> = ["low 0", "high 0", "max 0", "oom 0", "oom_kill 0", "oom_group_kill 0"]
+data w_own_oom_events: List<String> = ["low 0", "high 0", "max 3", "oom 1", "oom_kill 1", "oom_group_kill 0"]
+
+test fn the_peak_keeps_its_direction_and_names_where_it_was_read() -> Bool {
+  let grant = byte_size_count(b: restricted_compile_memory_bytes(memory: restricted_compile_limit_maximums().memory))
+  let grant_kib = to_string(value: grant / 1024)
+  let compile_line = restricted_compile_entry_recorded_command(entry: w_entry)
+  w_peak_words(peak: w_peak(lines: concat([to_string(value: grant)], w_quiet_events), body: w_body)) == concat("own reached ", grant_kib)
+    && w_peak_words(peak: w_peak(lines: concat(["1048576"], w_own_oom_events), body: w_body)) == concat("own reached ", grant_kib)
+    && w_peak_words(peak: w_peak(lines: concat(["1048576"], w_quiet_events), body: w_body)) == "own below 1024"
+    && w_peak_words(peak: w_peak(lines: [], body: w_compiled(lines: [], status: 0))) == concat("rss 5242880 ", compile_line)
+    && w_peak_words(peak: w_peak(lines: [], body: w_compiled(lines: [w_forged_record(command: compile_line, status: 0)], status: 0))) == concat("rss 900000 ", w_cargo_build_line)
+    && starts_with(s: w_peak_words(peak: w_peak(lines: [], body: w_body)), prefix: "unread the unit's stop command printed neither its own memory.peak nor its memory.events.local; and GNU time kept no")
+}
+
+test fn an_oom_kill_below_the_units_own_limit_is_reported_as_an_enclosing_kill() -> Bool {
+  let below = w_entry_receipt_with(service_result: "oom-kill", exit_code: "killed", exit_status: "KILL", body: w_body, peak: w_peak(lines: concat(["1048576"], w_quiet_events), body: w_body))
+  let reached = w_entry_receipt_with(service_result: "oom-kill", exit_code: "killed", exit_status: "KILL", body: w_body, peak: w_peak(lines: concat(["1048576"], w_own_oom_events), body: w_body))
+  w_refusal(receipt: below) == "memory-grant-exceeded" && string_contains(s: below, pattern: "own memory.peak read 1024 KiB, below the grant")
+    && string_contains(s: below, pattern: "the kill did not come from the unit's own limit but from an enclosing limit")
+    && !string_contains(s: below, pattern: "at least the grant")
+    && w_refusal(receipt: reached) == "memory-grant-exceeded" && string_contains(s: reached, pattern: "its peak was at least the grant")
+    && !string_contains(s: reached, pattern: "enclosing")
 }

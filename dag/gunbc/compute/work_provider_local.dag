@@ -117,7 +117,7 @@ import std.measure { Kibibyte, kibibyte_count, kibibyte_to_byte_size, kibibyte, 
 import gunbc.compute.work_class_grant {
   WorkClass, work_class_of, work_class_wire, WorkClassGrant, GrantAtCeiling, GrantSized, ClassRetryAfterGrantExceeded,
   work_class_grant, work_class_grant_rows, work_class_grant_amount, work_class_grant_is_ceiling, work_class_grant_wire,
-  work_class_peak_sample, work_class_peak_sample_wire, work_class_summary_peak_upper,
+  work_class_peak_sample, work_class_peak_sample_wire, work_class_summary_peak_reading,
   workload_profile_for, workload_profile_worst_case_kibibyte,
 }
 import gunbc.emitted_subject_build_gate {
@@ -3013,7 +3013,7 @@ fn compute_failed_unit_outcome(summary: SystemdRunWaitSummary, identity: String,
   match compute_unit_ending(summary: summary) {
     EndingOomKill =>
       WorkRefusedByInfrastructure { identity: identity, cause: UnitMemoryGrantExceeded {
-        class: work_class_wire(c: work_class_of(op: op)), granted: granted, peak_upper: work_class_summary_peak_upper(summary: summary), grant_was_ceiling: grant_was_ceiling,
+        class: work_class_wire(c: work_class_of(op: op)), granted: granted, peak: work_class_summary_peak_reading(summary: summary), grant_was_ceiling: grant_was_ceiling,
       } }
     EndingNotOomKill => WorkFailed { identity: identity, exit_code: exit_code, log_path: log_path }
     EndingTimedOut =>
