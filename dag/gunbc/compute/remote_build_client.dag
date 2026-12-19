@@ -1507,13 +1507,13 @@ fn remote_cargo_cli(worktree: String, row_word: String, receipt_path: String, id
     Present { value: row } =>
       match remote_build_cli_wait_bound(text: wait_bound) {
         CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc remote cargo", text: text) }
-        CliWaitUnbounded => remote_cargo_cli_bounded(worktree: worktree, row: row, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, bound: none)
+        CliWaitUnbounded => remote_cargo_cli_bounded(worktree: worktree, row: row, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation)
         CliWaitBounded { bound } => remote_cargo_cli_bounded(worktree: worktree, row: row, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, bound: Present { value: bound })
       }
   }
 }
 
-fn remote_cargo_cli_bounded(worktree: String, row: DeclaredOperationKey, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: Second?) -> ProcessExit {
+fn remote_cargo_cli_bounded(worktree: String, row: DeclaredOperationKey, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
   match remote_build_cli_isolation(text: isolation) {
     Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote cargo", text: isolation) }
     Present { value: profile } =>
