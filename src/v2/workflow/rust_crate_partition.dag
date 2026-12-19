@@ -334,14 +334,7 @@ fn stage0_module_owner_resolved_in_rows(
   rows: List<Stage0PartitionCrateRow>,
   module_basename: String
 ) -> Bool {
-  match stage0_partition_module_owner_package_name(
-    module_basename: module_basename,
-    rows: rows |> map(row => stage0_v2_partition_row_to_owner_input(row: row))
-  ) {
-    Stage0PartitionModuleOwnerOwned { package_name: _ } => true
-    Stage0PartitionModuleOwnerMissing { module_basename: _ } => false
-    Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => false
-  }
+  rows |> any(row => row.modules |> any(m => m == module_basename))
 }
 
 fn stage0_module_owner_resolved_in_module_bearing_rows(module_basename: String) -> Bool {
