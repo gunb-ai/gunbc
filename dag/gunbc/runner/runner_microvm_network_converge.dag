@@ -32,7 +32,7 @@ import gunbc.hostname_allocation {
 }
 import gunbc.runner.runner_host_deploy { RunnerHostDeploy, runner_slot_identities_of }
 import extdeps.network.ipv4 { render_ipv4_address, render_ipv4_prefix }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
 import product.host_identity { HostIdentity }
 import gunbc.executor_privileged_operation {
   ExecutorPrivilegedOperation, ReadNftRuleset, ReadConntrackExpectations,
@@ -560,14 +560,14 @@ data runner_microvm_network_receipt_dir: String = "target"
 
 fn refusal_text(r: ConvergeRefusal) -> String {
   match r {
-    SlotTapIpv6Unread { slot: s, standing: _ } => join(["slot ", runner_slot_instance_name(slot: s), ": tap disable_ipv6 could not be read"], "")
-    SlotTapIpv6Enabled { slot: s } => join(["slot ", runner_slot_instance_name(slot: s), ": tap disable_ipv6 reads 0"], "")
-    SlotAddressNotHeld { slot: s, expected: e } => join(["slot ", runner_slot_instance_name(slot: s), ": the tap does not hold ", e as String], "")
-    SlotRouteNotHeld { slot: s, expected: e } => join(["slot ", runner_slot_instance_name(slot: s), ": no route over ", e as String], "")
+    SlotTapIpv6Unread { slot: s, standing: _ } => join(["slot ", runner_slot_storage_key(slot: s), ": tap disable_ipv6 could not be read"], "")
+    SlotTapIpv6Enabled { slot: s } => join(["slot ", runner_slot_storage_key(slot: s), ": tap disable_ipv6 reads 0"], "")
+    SlotAddressNotHeld { slot: s, expected: e } => join(["slot ", runner_slot_storage_key(slot: s), ": the tap does not hold ", e as String], "")
+    SlotRouteNotHeld { slot: s, expected: e } => join(["slot ", runner_slot_storage_key(slot: s), ": no route over ", e as String], "")
     IpForwardingOff => "net.ipv4.ip_forward reads 0"
     IpForwardingUnread { reason: why } => why as String
-    SlotAddressUnread { slot: sl, reason: why } => join(["slot ", runner_slot_instance_name(slot: sl), ": ", why as String], "")
-    SlotRouteUnread { slot: sl, reason: why } => join(["slot ", runner_slot_instance_name(slot: sl), ": ", why as String], "")
+    SlotAddressUnread { slot: sl, reason: why } => join(["slot ", runner_slot_storage_key(slot: sl), ": ", why as String], "")
+    SlotRouteUnread { slot: sl, reason: why } => join(["slot ", runner_slot_storage_key(slot: sl), ": ", why as String], "")
     RulesetUnread { reason: why } => join(["the installed ruleset could not be listed: ", why as String], "")
     HelperStandingUnread { reason: why } => join(["helper standing not established: ", why as String], "")
     HelperAutoAssignmentOn => "automatic conntrack helper assignment is ON"
@@ -602,7 +602,7 @@ fn tap_ipv6_text(t: TapIpv6Standing) -> String {
 
 fn converged_slot_text(c: ConvergedSlot) -> String {
   join([
-    "# slot ", runner_slot_instance_name(slot: c.subject.slot), "\n",
+    "# slot ", runner_slot_storage_key(slot: c.subject.slot), "\n",
     "#   tap=", c.subject.tap_device as String, "\n",
     "#   guest_address=", render_ipv4_address(addr: c.subject.guest_address) as String, "\n",
     "#   host_address=", c.host_address_cidr as String, "\n",

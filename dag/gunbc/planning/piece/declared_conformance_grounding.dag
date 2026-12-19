@@ -1,15 +1,20 @@
 module gunbc.planning.piece.declared_conformance_grounding
 
-import gunbc.planning.piece { Piece, pid, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CompilerGuaranteeOwner, creates, seed_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.v1_one_type_checker { v1_one_type_checker }
+
+data declared_conformance_grounding_witness_module: NewModule = new_module(path: "test.claim.declared_conformance_grounding_witness")
 
 data declared_conformance_grounding: Piece = Piece {
   id: pid(s: "declared-conformance-grounding"),
+  identity: minted(s: "rn_WGRZFAYJ5EDVPNEQ42UAK7TD6D"),
+  owner: CompilerGuaranteeOwner,
   name: "Brands, optionality, record literals, expansion depth are judged by conformance",
-  produces: [creates(module_path: "test.claim.declared_conformance_grounding_witness")],
+  produces: [creates(module_path: declared_conformance_grounding_witness_module)],
+  delivers: [],
   needs: [v1_one_type_checker.id],
   checks: [
-    owed_tests(module_path: "test.claim.declared_conformance_grounding_witness"),
+    owed_tests(module_path: declared_conformance_grounding_witness_module),
     seed_tests(module_path: "test.claim.optional_at_required_position_witness", anchor: "an_optional_at_a_required_record_field_must_refuse"),
   ],
 }

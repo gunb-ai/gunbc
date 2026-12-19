@@ -2160,21 +2160,17 @@ fn v1_generic_declared_type_names(type_decl_items: TypeDeclIndex) -> List<String
   )
 }
 
-fn v1_clone_bounded_type_params(
+fn v1_generic_param_bounds(
   type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, NewlineIndex>,
+  seed: fn(CloneBoundRound, String, Node, Map<String, NewlineIndex>, String) -> CloneBoundRound
 ) -> Map<String, Set<String>> {
   let generic_type_names = v1_generic_declared_type_names(type_decl_items: type_decl_items)
   let seeded = generic_type_names |> fold(init: CloneBoundRound { bounds: empty_map(), added: 0 }, f: (acc, type_name) =>
     match map_get(type_decl_items.by_identity, type_name) {
       Present { value: item } =>
-        v1_clone_bound_seed_for_item(
-          round: acc,
-          type_name: type_name,
-          item: item,
-          source_indices: source_indices,
-          declaring_module: v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
-        )
+        let owner = v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
+        seed(acc, type_name, item, source_indices, owner)
       Absent => acc
     }
   )
@@ -2185,6 +2181,13 @@ fn v1_clone_bounded_type_params(
     remaining: (generic_type_names |> count) + 1,
     source_indices: source_indices
   )
+}
+
+fn v1_clone_bounded_type_params(
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> Map<String, Set<String>> {
+  v1_generic_param_bounds(type_decl_items: type_decl_items, source_indices: source_indices, seed: v1_clone_bound_seed_for_item)
 }
 
 fn v1_clone_impl_seed_for_item(
@@ -2213,27 +2216,7 @@ fn v1_clone_impl_required_type_params(
   type_decl_items: TypeDeclIndex,
   source_indices: Map<String, NewlineIndex>
 ) -> Map<String, Set<String>> {
-  let generic_type_names = v1_generic_declared_type_names(type_decl_items: type_decl_items)
-  let seeded = generic_type_names |> fold(init: CloneBoundRound { bounds: empty_map(), added: 0 }, f: (acc, type_name) =>
-    match map_get(type_decl_items.by_identity, type_name) {
-      Present { value: item } =>
-        v1_clone_impl_seed_for_item(
-          round: acc,
-          type_name: type_name,
-          item: item,
-          source_indices: source_indices,
-          declaring_module: v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
-        )
-      Absent => acc
-    }
-  )
-  v1_clone_bound_fixpoint_loop(
-    generic_type_names: generic_type_names,
-    type_decl_items: type_decl_items,
-    bounds: seeded.bounds,
-    remaining: (generic_type_names |> count) + 1,
-    source_indices: source_indices
-  )
+  v1_generic_param_bounds(type_decl_items: type_decl_items, source_indices: source_indices, seed: v1_clone_impl_seed_for_item)
 }
 
 fn v1_item_clone_bounded_param_names(
@@ -2345,27 +2328,7 @@ fn v1_map_key_bounded_type_params(
   type_decl_items: TypeDeclIndex,
   source_indices: Map<String, NewlineIndex>
 ) -> Map<String, Set<String>> {
-  let generic_type_names = v1_generic_declared_type_names(type_decl_items: type_decl_items)
-  let seeded = generic_type_names |> fold(init: CloneBoundRound { bounds: empty_map(), added: 0 }, f: (acc, type_name) =>
-    match map_get(type_decl_items.by_identity, type_name) {
-      Present { value: item } =>
-        v1_map_key_bound_seed_for_item(
-          round: acc,
-          type_name: type_name,
-          item: item,
-          source_indices: source_indices,
-          declaring_module: v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
-        )
-      Absent => acc
-    }
-  )
-  v1_clone_bound_fixpoint_loop(
-    generic_type_names: generic_type_names,
-    type_decl_items: type_decl_items,
-    bounds: seeded.bounds,
-    remaining: (generic_type_names |> count) + 1,
-    source_indices: source_indices
-  )
+  v1_generic_param_bounds(type_decl_items: type_decl_items, source_indices: source_indices, seed: v1_map_key_bound_seed_for_item)
 }
 
 fn v1_item_map_key_bounded_param_names(

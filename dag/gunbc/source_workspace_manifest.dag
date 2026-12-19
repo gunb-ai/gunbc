@@ -1,0 +1,198 @@
+module gunbc.source_workspace_manifest
+
+import std.types { Bool, List, NonEmptyStr, String }
+import std.optional { Optional, Absent, Present }
+import std.algebra { fold_list }
+import gunbc.source_layout {
+  LayoutTree, LayoutNamespaceRoot, LayoutTreeDag, LayoutTreeV2,
+  layout_namespace_roots, layout_tree_directory,
+}
+import gunbc.layout_namespace_row { LayoutNamespaceRow }
+import gunbc.layout_namespace_row.gunbc_tree { gunbc_tree }
+
+data source_workspace_manifest_file_name: NonEmptyStr = "gunbc_manifest.dag" as NonEmptyStr
+
+type ComposedWorkspace {
+  name: NonEmptyStr
+  revision: Optional<NonEmptyStr>
+  local_override: Optional<String>
+}
+
+type SourceWorkspaceManifest {
+  name: NonEmptyStr
+  trees: List<LayoutTree>
+  namespace_roots: List<LayoutNamespaceRoot>
+  namespace_rows: List<LayoutNamespaceRow>
+  composed: List<ComposedWorkspace>
+}
+
+type DirectoryContents {
+  directory: String
+  files: List<String>
+}
+
+type ManifestDiscovery
+  = ManifestFound { directory: String }
+  | ManifestNotFound { searched_from: String }
+  | ManifestSearchIncomplete { directory: String }
+
+type SourceBundleRefusal
+  = ComposedWorkspaceUnbound { name: NonEmptyStr }
+  | ComposedWorkspaceUnknown { name: NonEmptyStr }
+  | NamespaceDeclaredByTwoWorkspaces { namespace: String, first: NonEmptyStr, second: NonEmptyStr }
+
+type SourceBundleVerdict
+  = SourceBundle { directories: List<String> }
+  | SourceBundleRefused { cause: SourceBundleRefusal }
+
+type BundleStep {
+  directories: List<String>
+  resolved: List<SourceWorkspaceManifest>
+  refusal: Optional<SourceBundleRefusal>
+}
+
+data gunbc_source_workspace_manifest: SourceWorkspaceManifest = SourceWorkspaceManifest {
+  name: gunbc_tree.repository as NonEmptyStr,
+  trees: [LayoutTreeV2 {}, LayoutTreeDag {}],
+  namespace_roots: layout_namespace_roots(),
+  namespace_rows: [gunbc_tree],
+  composed: [],
+}
+
+fn manifest_tree_directories(manifest: SourceWorkspaceManifest) -> List<String> {
+  map(manifest.trees, tree => layout_tree_directory(tree: tree))
+}
+
+fn manifest_declared_namespaces(manifest: SourceWorkspaceManifest) -> List<String> {
+  flat_map(manifest.namespace_rows, row => row.namespaces)
+}
+
+fn manifest_declares_namespace(manifest: SourceWorkspaceManifest, namespace: String) -> Bool {
+  any(manifest_declared_namespaces(manifest: manifest), declared => declared == namespace)
+}
+
+fn composed_workspace_is_bound(composed: ComposedWorkspace) -> Bool {
+  match composed.revision {
+    Present { value: _ } => match composed.local_override {
+      Absent => true
+      Present { value: _ } => false
+    }
+    Absent => match composed.local_override {
+      Present { value: _ } => true
+      Absent => false
+    }
+  }
+}
+
+fn directory_contents(listings: List<DirectoryContents>, directory: String) -> Optional<List<String>> {
+  match filter(listings, listing => listing.directory == directory).first() {
+    Absent => Absent
+    Present { value: listing } => Present { value: listing.files }
+  }
+}
+
+fn discover_source_workspace_manifest(
+  from_directory: String,
+  ancestors: List<String>,
+  listings: List<DirectoryContents>
+) -> ManifestDiscovery {
+  let chain = concat([from_directory], ancestors)
+  match fold_list(
+    xs: chain,
+    empty: Absent,
+    cons: fn(verdict, directory) {
+      match verdict {
+        Present { value: _ } => verdict
+        Absent => match directory_contents(listings: listings, directory: directory) {
+          Absent => Present { value: ManifestSearchIncomplete { directory: directory } }
+          Present { value: files } =>
+            if any(files, file => file == (source_workspace_manifest_file_name as String)) {
+              Present { value: ManifestFound { directory: directory } }
+            } else {
+              Absent
+            }
+        }
+      }
+    }
+  ) {
+    Present { value: verdict } => verdict
+    Absent => ManifestNotFound { searched_from: from_directory }
+  }
+}
+
+fn named_manifest(known: List<SourceWorkspaceManifest>, name: NonEmptyStr) -> Optional<SourceWorkspaceManifest> {
+  match filter(known, candidate => candidate.name == name).first() {
+    Absent => Absent
+    Present { value: candidate } => Present { value: candidate }
+  }
+}
+
+fn composed_namespace_conflicts(resolved: List<SourceWorkspaceManifest>) -> Optional<SourceBundleRefusal> {
+  let conflicts = flat_map(resolved, left =>
+    flat_map(resolved, right =>
+      if left.name == right.name {
+        []
+      } else {
+        flat_map(manifest_declared_namespaces(manifest: left), namespace =>
+          if manifest_declares_namespace(manifest: right, namespace: namespace) {
+            [NamespaceDeclaredByTwoWorkspaces {
+              namespace: namespace,
+              first: left.name,
+              second: right.name,
+            }]
+          } else {
+            []
+          })
+      }))
+  match conflicts.first() {
+    Absent => Absent
+    Present { value: conflict } => Present { value: conflict }
+  }
+}
+
+fn manifest_source_bundle(
+  manifest: SourceWorkspaceManifest,
+  known: List<SourceWorkspaceManifest>
+) -> SourceBundleVerdict {
+  let walked = fold_list(
+    xs: manifest.composed,
+    empty: BundleStep {
+      directories: manifest_tree_directories(manifest: manifest),
+      resolved: [],
+      refusal: Absent,
+    },
+    cons: fn(step, composed) {
+      match step.refusal {
+        Present { value: _ } => step
+        Absent =>
+          if !composed_workspace_is_bound(composed: composed) {
+            BundleStep {
+              directories: step.directories,
+              resolved: step.resolved,
+              refusal: Present { value: ComposedWorkspaceUnbound { name: composed.name } },
+            }
+          } else {
+            match named_manifest(known: known, name: composed.name) {
+              Absent => BundleStep {
+                directories: step.directories,
+                resolved: step.resolved,
+                refusal: Present { value: ComposedWorkspaceUnknown { name: composed.name } },
+              }
+              Present { value: composed_manifest } => BundleStep {
+                directories: concat(step.directories, manifest_tree_directories(manifest: composed_manifest)),
+                resolved: concat(step.resolved, [composed_manifest]),
+                refusal: Absent,
+              }
+            }
+          }
+      }
+    }
+  )
+  match walked.refusal {
+    Present { value: cause } => SourceBundleRefused { cause: cause }
+    Absent => match composed_namespace_conflicts(resolved: walked.resolved) {
+      Present { value: conflict } => SourceBundleRefused { cause: conflict }
+      Absent => SourceBundle { directories: walked.directories }
+    }
+  }
+}

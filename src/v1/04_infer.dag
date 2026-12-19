@@ -66,7 +66,7 @@ import v1.std.core { leaf_node_with_span, make_pattern_binder_declaration_node, 
   make_expr_node, make_named_expr_node, make_expr_error_node,
   expr_var_name_at, field_access_base, field_access_field_at, FieldAccessSpine, field_access_spine, expr_call_func_at, expr_method_name_at, let_binding_name_at, foreach_variable_at, lambda_param_names_at, record_lit_type_name_at,
   qualified_last_segment, type_name_compatible,
-  make_arg_node, make_arm_node, arm_pattern, arm_guard, arm_body, make_field_init_node, field_init_node_name_at, field_init_node_value,
+  make_arg_node, make_arm_node, arm_pattern, arm_guard, arm_body, make_field_init_node, find_field_init_named, field_init_node_name_at, field_init_node_value,
   service_config_field_for_property_name, service_config_field_property_name, ServiceConfigField, SvcEndpoint, SvcAuth, SvcAuthInput, SvcAuthSource, SvcRateLimit, make_text_part_node, make_interp_part_node,
   map_children, arg_value, arg_name_at,
   has_inferred, is_compiler_error, InferredNode, Resolved, CompilerError, TypeVariable,
@@ -127,7 +127,7 @@ import v1.compiler.infer_types {
   bare_map_node, bare_set_node,
   callable_inferred,
   normalize_access_type_node,
-  node_type_shape, node_type_compatible, canonical_template_name, join_element_type, is_unit_like, node_type_equals, prefer_specific_type, alias_identity_in_judgment, alias_names_identity_in_judgment,
+  node_type_shape, node_type_compatible, callable_parameters_agree, canonical_template_name, join_element_type, is_unit_like, node_type_equals, prefer_specific_type, alias_identity_in_judgment, alias_names_identity_in_judgment,
   is_declared_container_alias_spelling, container_alias_canonical_spelling, structural_carrier_template_name,
   is_product_type,
   node_type_deps,
@@ -191,7 +191,7 @@ import std.termination {
   proportional_divisor_from_int_at_least_two,
   OneStep
 }
-import std.algebra { list_snoc_item, AlgebraProfile, FreeMonoidCollectionProfile, FinitelySupportedFunctionProfile, FinitePowerSetProfile, algebra_carriers, carrier_spelling_row_present, FreeSemigroup, CollectionSizeEffect, ShrinkEffect, FreeMonoid, Empty, Cons, carrier_container_equality_rows, kernel_carrier_admits_numeral, NamedTemplate, ReceiverSelf }
+import std.algebra { list_at_optional, list_find_first, list_snoc_item, AlgebraProfile, FreeMonoidCollectionProfile, FinitelySupportedFunctionProfile, FinitePowerSetProfile, algebra_carriers, carrier_spelling_row_present, FreeSemigroup, CollectionSizeEffect, ShrinkEffect, FreeMonoid, Empty, Cons, carrier_container_equality_rows, kernel_carrier_admits_numeral, NamedTemplate, ReceiverSelf }
 import v1.compiler.infer_resolve {
   node_with_declaration, resolve_node, resolve_node_bounded, resolve_item_types, reference_with_declaration, fn_type_param_names, expand_nominal_alias_rhs, preserve_nominal_brand_on_resolve,
   resolve_generic_use_decl, generic_declaration_application,
@@ -214,8 +214,8 @@ import v1.compiler.infer_sigs {
 }
 import v1.compiler.infer_emit_info {
   TypeRepr, StructRepr, EnumRepr,
-  TypeSummary, EmitGraphInfo, EmitInfoBuildState, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, empty_type_summary_index, is_enum_in_summaries,
-  empty_emit_graph_info, empty_type_env, lookup_emit_type_summary,
+  TypeSummary, EmitGraphInfo, EmitInfoBuildState, EmitDeclarations, ValueRefIndex, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, empty_type_summary_index, is_enum_in_summaries,
+  empty_type_env, lookup_emit_type_summary,
   add_emit_item_summary, derive_variant_to_enum, close_fn_fields, empty_type_decl_index, type_decl_index_with_qualified_names
 }
 import v1.compiler.infer_items {
@@ -582,6 +582,14 @@ fn classify_field_recursion(field_node: Node, parent_name: String, recursive_typ
   } else { none }
 }
 
+fn inductive_field_named(fields: List<InductiveField>, name: String) -> InductiveField? {
+  list_find_first(xs: fields, predicate: fn(f) { f.field_name == name })
+}
+
+fn first_list_recursion_field(fields: List<InductiveField>) -> InductiveField? {
+  list_find_first(xs: fields, predicate: fn(f) { match f.shape { ListRecursion => true  _ => false } })
+}
+
 fn collect_fields_inductive(fields: List<Node>, parent_name: String, variant_name: String, recursive_type_set: Set<String>, acc: Map<String, List<InductiveField>>, source_indices: Map<String, NewlineIndex>) -> Map<String, List<InductiveField>> {
   fields |> fold(init: acc, f: (field_acc, field_node) =>
     match classify_field_recursion(field_node: field_node, parent_name: parent_name, recursive_type_set: recursive_type_set, source_indices: source_indices) {
@@ -635,7 +643,7 @@ fn resolved_callable_type(func_params: List<Node>, ret: Node) -> Node {
 }
 
 fn namespace_root_from_properties(properties: List<Node>, name: String, source_indices: Map<String, NewlineIndex>) -> String {
-  match properties |> filter(p => field_init_node_name_at(n: p, source_indices: source_indices) == "namespace_root") |> first {
+  match find_field_init_named(fields: properties, name: "namespace_root", source_indices: source_indices) {
     Present { value: ns_prop } =>
       match expr_literal_string_optional(expr: field_init_node_value(n: ns_prop)) {
         Present { value: root } => root
@@ -909,7 +917,7 @@ fn declared_field_is_required(sf: Node) -> Bool {
 fn bare_variant_reference_missing_field_diagnostics(scope: InferScope, name: String, span: SourceSpan, owner: Node?) -> List<ErrorNode> {
   match owner {
     Present { value: owner_node } =>
-      match owner_node.children |> filter(v => authored_name_at(source_indices: scope.type_env.source_indices, node: v) == qualified_last_segment(name: name)) |> first {
+      match find_child_named(n: owner_node, name: qualified_last_segment(name: name), source_indices: scope.type_env.source_indices) {
         Present { value: variant_node } =>
           variant_node.children
             |> filter(sf => declared_field_is_required(sf: sf))
@@ -1365,128 +1373,64 @@ fn ground_scalar_at_declared_container(declared: Node, produced: Node, source_in
     && conformance_ground_type(n: produced, source_indices: source_indices)
 }
 
+fn declared_mismatch_diags(obligation: DeclaredTypeObligation, scope: InferScope) -> List<ErrorNode> {
+  [type_mismatch_error(
+    expected: node_type_shape(n: obligation.declared, source_indices: scope.type_env.source_indices),
+    got: node_type_shape(n: obligation.produced, source_indices: scope.type_env.source_indices),
+    span: obligation.span,
+    module_name: scope.module_name
+  )]
+}
+
 fn declared_type_conformance_diags_core(position: DeclaredTypePosition, subject: String, declared: Node, produced: Node, span: SourceSpan, scope: InferScope) -> List<ErrorNode> {
   let si = scope.type_env.source_indices
   let both_ground = conformance_ground_type(n: declared, source_indices: si)
     && conformance_ground_type(n: produced, source_indices: si)
-  let cardinality_diags = optional_at_required_obligation_diags(
-    obligation: DeclaredTypeObligation {
-      position: position, subject: subject, declared: declared, produced: produced, span: span
-    },
-    scope: scope)
+  let obligation = DeclaredTypeObligation {
+    position: position, subject: subject, declared: declared, produced: produced, span: span
+  }
+  let cardinality_diags = optional_at_required_obligation_diags(obligation: obligation, scope: scope)
   if (cardinality_diags |> count) > 0 { cardinality_diags }
   else if text_crossing_by_identity(left: declared, right: produced, env: scope.type_env) {
     [text_crossing_or_type_mismatch_error(expected: declared, got: produced, env: scope.type_env, span: span, module_name: scope.module_name)]
   }
-  else if declared_type_kernel_inhabitance_mismatch(
-      declared: declared, produced: produced, scope: scope) {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
+  else if declared_type_kernel_inhabitance_mismatch(declared: declared, produced: produced, scope: scope)
+      || nominal_product_inhabitance_refusal(declared: declared, produced: produced, scope: scope) != none
+      || value_at_never_declared_type(declared: declared, produced: produced, scope: scope) {
+    declared_mismatch_diags(obligation: obligation, scope: scope)
   }
-  else if nominal_product_inhabitance_refusal(
-      declared: declared, produced: produced, scope: scope) != none {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
-  }
-  else if value_at_never_declared_type(declared: declared, produced: produced, scope: scope) {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
-  }
-  else if product_at_scalar_declared_type(declared: declared, produced: produced, scope: scope) {
-    declared_type_obligation_diags(
-      obligation: DeclaredTypeObligation {
-        position: position, subject: subject, declared: declared, produced: produced, span: span
-      },
-      scope: scope)
-  }
-  else if structured_value_at_kernel_scalar_declared_type(declared: declared, produced: produced, position: position, scope: scope) {
-    declared_type_obligation_diags(
-      obligation: DeclaredTypeObligation {
-        position: position, subject: subject, declared: declared, produced: produced, span: span
-      },
-      scope: scope)
-  }
-  else if coproduct_declared_head_rejects_foreign_coproduct(
+  else if product_at_scalar_declared_type(declared: declared, produced: produced, scope: scope)
+      || structured_value_at_kernel_scalar_declared_type(declared: declared, produced: produced, position: position, scope: scope)
+      || coproduct_declared_head_rejects_foreign_coproduct(
       position: position,
       declared_coproduct: nominal_coproduct_head_name(n: declared, scope: scope),
       produced_coproduct: nominal_coproduct_head_name(n: produced, scope: scope),
       scope: scope) {
-    declared_type_obligation_diags(
-      obligation: DeclaredTypeObligation {
-        position: position, subject: subject, declared: declared, produced: produced, span: span
-      },
-      scope: scope)
+    declared_type_obligation_diags(obligation: obligation, scope: scope)
   }
   else if nominal_coproduct_applied_argument_conflict(
       declared: declared, produced: produced, scope: scope) {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
+    declared_mismatch_diags(obligation: obligation, scope: scope)
   }
   else if coproduct_payload_where_parent_required(
       formal: declared, actual: produced, scope: scope) {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
+    declared_mismatch_diags(obligation: obligation, scope: scope)
   }
   else if either_side_is_arrow(declared: declared, produced: produced)
       && callable_inhabitance_mismatch(declared: declared, declared_basis: declared, produced: produced, type_env: scope.type_env, source_indices: si) {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
+    declared_mismatch_diags(obligation: obligation, scope: scope)
   }
   else if product_versus_coproduct_head_mismatch(declared: declared, produced: produced, scope: scope) {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
+    declared_mismatch_diags(obligation: obligation, scope: scope)
   }
-  else if application_pair(declared: declared, produced: produced, source_indices: si) {
-    declared_type_obligation_diags(
-      obligation: DeclaredTypeObligation {
-        position: position, subject: subject, declared: declared, produced: produced, span: span
-      },
-      scope: scope)
-  }
-  else if ground_scalar_at_declared_container(declared: declared, produced: produced, source_indices: si) {
-    declared_type_obligation_diags(
-      obligation: DeclaredTypeObligation {
-        position: position, subject: subject, declared: declared, produced: produced, span: span
-      },
-      scope: scope)
+  else if application_pair(declared: declared, produced: produced, source_indices: si)
+      || ground_scalar_at_declared_container(declared: declared, produced: produced, source_indices: si) {
+    declared_type_obligation_diags(obligation: obligation, scope: scope)
   }
   else if !both_ground { [] }
   else if node_type_compatible(left: declared, right: produced, source_indices: si, text: TextJudgedIn { env: scope.type_env }) { [] }
   else {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
+    declared_mismatch_diags(obligation: obligation, scope: scope)
   }
 }
 
@@ -1572,7 +1516,7 @@ fn record_lit_expected_fields(type_name: String?, scope: InferScope) -> List<Nod
         Absent =>
           match variant_owner_node(scope: scope, name: tn) {
             Present { value: parent } =>
-              match parent.children |> filter(v => authored_name_at(source_indices: scope.type_env.source_indices, node: v) == tn) |> first {
+              match find_child_named(n: parent, name: tn, source_indices: scope.type_env.source_indices) {
                 Present { value: variant } => variant.children
                 Absent => []
               }
@@ -1672,7 +1616,7 @@ fn record_lit_variant_from_expected(type_name: String?, expected: Node?, scope: 
     Present { value: tn } =>
       match record_lit_expected_coproduct(expected: expected, scope: scope) {
         Present { value: coproduct } =>
-          coproduct.children |> filter(v => authored_name_at(source_indices: scope.type_env.source_indices, node: v) == qualified_last_segment(name: tn)) |> first
+          find_child_named(n: coproduct, name: qualified_last_segment(name: tn), source_indices: scope.type_env.source_indices)
         Absent => none
       }
     Absent => none
@@ -1733,7 +1677,7 @@ fn record_lit_expected_instantiation(type_name: String?, expected: Node?, scope:
                   let si = scope.type_env.source_indices
                   let names_the_declaration = type_name_compatible(a: authored_name_at(source_indices: si, node: exp), b: tn)
                   let constructed_variant = if (names_the_declaration || decl.connective != Disj) { none } else {
-                    decl.children |> filter(v => authored_name_at(source_indices: si, node: v) == qualified_last_segment(name: tn)) |> first
+                    find_child_named(n: decl, name: qualified_last_segment(name: tn), source_indices: si)
                   }
                   let template_fields_opt = if names_the_declaration { Present { value: decl.children } } else {
                     match constructed_variant {
@@ -5369,17 +5313,45 @@ fn declared_realizes_as_kernel_numeric(
   }
 }
 
+fn settled_product_declaration(n: Node, env: TypeEnv) -> DeclarationRef? {
+  if n.declaration == none && n.connective != Conj { return none }
+  match settled_type(n: n, source_indices: env.source_indices, env: env, fuel: 16) {
+    Present { value: settled } =>
+      let head = settled.head
+      match symbol_index_lookup(index: env.symbol_index, qualified_name: concat(head.module_path as String, ".", head.decl_name as String)) {
+        Present { value: decl } =>
+          if is_product_type(n: decl) && !is_where_refinement_type(ty: decl) { Present { value: head } } else { none }
+        Absent => none
+      }
+    Absent => none
+  }
+}
+
+fn product_declarations_agree(declared: Node, produced: Node, env: TypeEnv) -> Bool? {
+  match settled_product_declaration(n: declared, env: env) {
+    Present { value: expected } =>
+      match settled_product_declaration(n: produced, env: env) {
+        Present { value: actual } => Present { value: declaration_ref_eq(a: expected, b: actual) }
+        Absent => none
+      }
+    Absent => none
+  }
+}
+
 fn nominal_product_inhabitance_refusal(
   declared: Node,
   produced: Node,
   scope: InferScope
 ) -> InhabitanceRefusalReason? {
-  let declared_head = nominal_product_head_name(n: declared, scope: scope)
-  let produced_head = nominal_product_head_name(n: produced, scope: scope)
-  if declared_head == "" || produced_head == "" {
-    none
-  } else if nominal_product_heads_agree(
-      declared: declared, produced: produced, declared_name: declared_head, produced_name: produced_head, scope: scope) == false {
+  let heads_agree = match product_declarations_agree(declared: declared, produced: produced, env: scope.type_env) {
+    Present { value: agreed } => agreed
+    Absent =>
+      let declared_head = nominal_product_head_name(n: declared, scope: scope)
+      let produced_head = nominal_product_head_name(n: produced, scope: scope)
+      if declared_head == "" || produced_head == "" { return none }
+      nominal_product_heads_agree(declared: declared, produced: produced, declared_name: declared_head, produced_name: produced_head, scope: scope)
+  }
+  if !heads_agree {
     Present { value: RefusedDistinctProductConstructor }
   } else if applied_type_arguments_conflict(
       declared: declared, produced: produced, scope: scope) {
@@ -5553,6 +5525,7 @@ fn applied_type_arguments_conflict(
   produced: Node,
   scope: InferScope
 ) -> Bool {
+  if declared.connective != NoConnective || produced.connective != NoConnective { return false }
   let declared_args = declared.children
   let produced_args = produced.children
   if (declared_args |> count) == 0 || (declared_args |> count) != (produced_args |> count) {
@@ -6063,45 +6036,10 @@ fn direct_call_structured_record_literal_resolved_type_mismatch(
 
 type CallArgumentFormalSelection = CallArgumentFormalSelected { formal_index: Int, formal: Node } | CallArgumentFormalUnavailable
 
-fn call_argument_label_selects_formal_index(label: String, formal_index: Int, value_params: List<Node>, source_indices: Map<String, NewlineIndex>) -> Bool {
-  match value_params |> enumerate |> filter(candidate => call_param_caller_labels(param_name: authored_name_at(source_indices: source_indices, node: candidate.second)) |> any(caller_label => caller_label == label)) |> first {
-    Present { value: named } => named.first == formal_index
-    Absent => false
-  }
-}
-
-fn call_formal_claimed_by_a_label(formal_index: Int, arguments: List<Node>, value_params: List<Node>, source_indices: Map<String, NewlineIndex>) -> Bool {
-  arguments |> any(other =>
-    match arg_name_at(n: other, source_indices: source_indices) {
-      Present { value: label } => call_argument_label_selects_formal_index(label: label, formal_index: formal_index, value_params: value_params, source_indices: source_indices)
-      Absent => false
-    })
-}
-
-fn call_argument_positional_rank(arguments: List<Node>, argument_index: Int, source_indices: Map<String, NewlineIndex>) -> Int {
-  arguments |> enumerate |> filter(other =>
-    other.first < argument_index
-      && match arg_name_at(n: other.second, source_indices: source_indices) {
-           Present { value: _ } => false
-           Absent => true
-         }) |> count
-}
-
-fn call_argument_formal_at_position(arguments: List<Node>, value_params: List<Node>, argument_index: Int, source_indices: Map<String, NewlineIndex>) -> CallArgumentFormalSelection {
-  match value_params |> enumerate |> filter(candidate => !call_formal_claimed_by_a_label(formal_index: candidate.first, arguments: arguments, value_params: value_params, source_indices: source_indices)) |> skip(call_argument_positional_rank(arguments: arguments, argument_index: argument_index, source_indices: source_indices)) |> first {
-    Present { value: positional } => CallArgumentFormalSelected { formal_index: positional.first, formal: positional.second }
-    Absent => CallArgumentFormalUnavailable
-  }
-}
-
-fn select_formal_for_call_argument(argument: Node, argument_index: Int, arguments: List<Node>, value_params: List<Node>, source_indices: Map<String, NewlineIndex>) -> CallArgumentFormalSelection {
-  match arg_name_at(n: argument, source_indices: source_indices) {
-    Present { value: label } => match value_params |> enumerate |> filter(candidate => call_param_caller_labels(param_name: authored_name_at(source_indices: source_indices, node: candidate.second)) |> any(caller_label => caller_label == label)) |> first {
-      Present { value: named } => CallArgumentFormalSelected { formal_index: named.first, formal: named.second }
-      Absent => call_argument_formal_at_position(arguments: arguments, value_params: value_params, argument_index: argument_index, source_indices: source_indices)
-    }
-    Absent => call_argument_formal_at_position(arguments: arguments, value_params: value_params, argument_index: argument_index, source_indices: source_indices)
-  }
+type CallSelectionFold {
+  positional_rank: Int
+  selections: List<CallArgumentFormalSelection>
+  claimants: Map<Int, List<CallArgumentClaimant>>
 }
 
 type CallArgumentClaimant {
@@ -6110,34 +6048,69 @@ type CallArgumentClaimant {
 }
 
 type CallArgumentFormalCorrespondence {
+  by_label: Map<String, CallArgumentFormalSelection>
   selections: List<CallArgumentFormalSelection>
   claimants_by_formal: Map<Int, List<CallArgumentClaimant>>
 }
 
 fn build_call_argument_formal_correspondence(arguments: List<Node>, value_params: List<Node>, source_indices: Map<String, NewlineIndex>) -> CallArgumentFormalCorrespondence {
-  let selections = arguments |> enumerate |> map(pair =>
-    select_formal_for_call_argument(argument: pair.second, argument_index: pair.first, arguments: arguments, value_params: value_params, source_indices: source_indices))
-  let claimant_seed: Map<Int, List<CallArgumentClaimant>> = empty_map()
-  let claimants = fold(
-    arguments |> enumerate,
-    init: claimant_seed,
-    f: (acc, pair) =>
-      match selections |> skip(pair.first) |> first {
-        Present { value: selection } => match selection {
-          CallArgumentFormalSelected { formal_index: selected, formal: _ } => map_insert(acc, selected, concat(match map_get(acc, selected) {
-            Present { value: existing } => existing
-            Absent => []
-          }, [CallArgumentClaimant { argument_index: pair.first, caller_label: arg_name_at(n: pair.second, source_indices: source_indices) }]))
-          CallArgumentFormalUnavailable => acc
-        }
-        Absent => acc
+  let formals = value_params |> enumerate |> map(pair => CallArgumentFormalSelected { formal_index: pair.first, formal: pair.second })
+  let label_seed: Map<String, CallArgumentFormalSelection> = empty_map()
+  let by_label = fold(formals, init: label_seed, f: (labels, selection) =>
+    match selection {
+      CallArgumentFormalSelected { formal_index: _, formal: param } =>
+        fold(call_param_caller_labels(param_name: authored_name_at(source_indices: source_indices, node: param)), init: labels, f: (acc, label) =>
+          if map_contains_key(acc, label) { acc } else { map_insert(acc, label, selection) })
+      CallArgumentFormalUnavailable => labels
+    })
+  let callers = arguments |> enumerate |> map(pair => CallArgumentClaimant {
+    argument_index: pair.first, caller_label: arg_name_at(n: pair.second, source_indices: source_indices)
+  })
+  let claimed_seed: Map<Int, Bool> = empty_map()
+  let claimed = fold(callers, init: claimed_seed, f: (acc, caller) =>
+    match caller.caller_label {
+      Present { value: label } => match map_get(by_label, label) {
+        Present { value: CallArgumentFormalSelected { formal_index: index, formal: _ } } => map_insert(acc, index, true)
+        _ => acc
       }
-  )
-  CallArgumentFormalCorrespondence { selections: selections, claimants_by_formal: claimants }
+      Absent => acc
+    })
+  let available = formals |> filter(selection => match selection {
+    CallArgumentFormalSelected { formal_index: index, formal: _ } => !map_contains_key(claimed, index)
+    CallArgumentFormalUnavailable => false
+  })
+  let result = fold(callers, init: CallSelectionFold { positional_rank: 0, selections: [], claimants: empty_map() }, f: (acc, caller) => {
+    let named = match caller.caller_label {
+      Present { value: label } => map_get(by_label, label)
+      Absent => none
+    }
+    let selection = match named {
+      Present { value: selected } => selected
+      Absent => match list_at_optional(xs: available, index: acc.positional_rank) {
+        Present { value: positional } => positional
+        Absent => CallArgumentFormalUnavailable
+      }
+    }
+    let claimants = match selection {
+      CallArgumentFormalSelected { formal_index: index, formal: _ } =>
+        let existing = match map_get(acc.claimants, index) {
+          Present { value: previous } => previous
+          Absent => []
+        }
+        map_insert(acc.claimants, index, list_push(existing, caller))
+      CallArgumentFormalUnavailable => acc.claimants
+    }
+    CallSelectionFold {
+      positional_rank: match caller.caller_label { Present { value: _ } => acc.positional_rank  Absent => acc.positional_rank + 1 },
+      selections: list_push(acc.selections, selection),
+      claimants: claimants
+    }
+  })
+  CallArgumentFormalCorrespondence { by_label: by_label, selections: result.selections, claimants_by_formal: result.claimants }
 }
 
 fn call_argument_selection_at(correspondence: CallArgumentFormalCorrespondence, argument_index: Int) -> CallArgumentFormalSelection {
-  match correspondence.selections |> skip(argument_index) |> first {
+  match list_at_optional(xs: correspondence.selections, index: argument_index) {
     Present { value: selection } => selection
     Absent => CallArgumentFormalUnavailable
   }
@@ -6492,29 +6465,34 @@ fn callable_component_ground_mismatch(
     if (formal_part.connective == Arrow) || (instantiated.connective == Arrow) {
       conformance_ground_type(n: formal_part, source_indices: source_indices)
         || conformance_ground_type(n: instantiated, source_indices: source_indices)
-    } else if conformance_ground_type(n: formal_part, source_indices: source_indices)
-        && conformance_ground_type(n: instantiated, source_indices: source_indices) {
-      !node_type_compatible(left: formal_part, right: instantiated, source_indices: source_indices, text: TextJudgedIn { env: env })
-    } else { false }
+    } else {
+      let formal_scalar = conformance_ground_type(n: formal_part, source_indices: source_indices)
+      let actual_scalar = conformance_ground_type(n: instantiated, source_indices: source_indices)
+      if formal_scalar && actual_scalar {
+        !node_type_compatible(left: formal_part, right: instantiated, source_indices: source_indices, text: TextJudgedIn { env: env })
+      } else if formal_part.return_cardinality != Required || instantiated.return_cardinality != Required {
+        false
+      } else if formal_scalar {
+        settled_product_declaration(n: instantiated, env: env) != none
+      } else if actual_scalar {
+        settled_product_declaration(n: formal_part, env: env) != none
+      } else {
+        product_declarations_agree(declared: formal_part, produced: instantiated, env: env) == Present { value: false }
+      }
+    }
   }
 }
 
 fn callable_arrow_mismatch(formal: Node, actual: Node, subst: Map<String, Node>, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
   let f_params = callable_value_params(arrow: formal, source_indices: source_indices)
   let a_params = callable_value_params(arrow: actual, source_indices: source_indices)
-  if (f_params |> count) != (a_params |> count) { true }
-  else {
-    let params_mismatch = f_params |> enumerate |> any(pair =>
-      match a_params |> skip(pair.first) |> first {
-        Present { value: ap } => callable_component_ground_mismatch(
-          formal_part: callable_param_type(p: pair.second), actual_part: callable_param_type(p: ap),
-          subst: subst, env: env, source_indices: source_indices)
-        Absent => true
-      })
-    params_mismatch || callable_component_ground_mismatch(
+  !callable_parameters_agree(left: f_params, right: a_params, agree: (fp, ap) =>
+    !callable_component_ground_mismatch(
+      formal_part: callable_param_type(p: fp), actual_part: callable_param_type(p: ap),
+      subst: subst, env: env, source_indices: source_indices))
+    || callable_component_ground_mismatch(
       formal_part: resolved_type(n: formal), actual_part: resolved_type(n: actual),
       subst: subst, env: env, source_indices: source_indices)
-  }
 }
 
 fn callable_signature_mismatch(formal: Node, actual: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
@@ -6710,14 +6688,6 @@ fn call_param_caller_labels(param_name: String) -> List<String> {
   }
 }
 
-fn call_arg_label_matches_param(param_name: String, arg_label: String) -> Bool {
-  if param_name == "_" {
-    true
-  } else {
-    call_param_caller_labels(param_name: param_name) |> any(caller_label => caller_label == arg_label)
-  }
-}
-
 fn param_binds_positionally(p: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   match p.children |> first {
     Present { value: type_expr } =>
@@ -6726,24 +6696,37 @@ fn param_binds_positionally(p: Node, source_indices: Map<String, NewlineIndex>) 
   }
 }
 
-type CallArgBoundParamAccum {
-  bound: String?
-  pos: Int
+type CallBindingScan {
+  seen: Map<String, Bool>
+  labels: Map<String, Bool>
+  positional: List<Node>
+  duplicates: List<ErrorNode>
 }
 
-fn call_arg_bound_param_at(
-  idx: Int,
-  typed_args: List<Node>,
-  source_indices: Map<String, NewlineIndex>,
-  positionally_eligible_names: List<String>
-) -> String? {
-  typed_args |> take(idx + 1) |> fold(init: CallArgBoundParamAccum { bound: none, pos: 0 }, f: (acc, ta) =>
-    match arg_name_at(n: ta, source_indices: source_indices) {
-      Present { value: label } =>
-        (CallArgBoundParamAccum { bound: Present { value: label }, pos: acc.pos })
-      Absent =>
-        (CallArgBoundParamAccum { bound: positionally_eligible_names |> skip(acc.pos) |> first, pos: acc.pos + 1 })
-    }).bound
+fn scan_call_bindings(typed_args: List<Node>, positional_names: List<String>, func_name: String, module_name: String, source_indices: Map<String, NewlineIndex>) -> CallBindingScan {
+  let initial = CallBindingScan { seen: empty_map(), labels: empty_map(), positional: [], duplicates: [] }
+  fold(typed_args, init: initial, f: (st, arg) => {
+    let label = arg_name_at(n: arg, source_indices: source_indices)
+    let bound = match label {
+      Present { value: _ } => label
+      Absent => list_at_optional(xs: positional_names, index: st.positional |> count)
+    }
+    let duplicates = match bound {
+      Present { value: name } =>
+        if map_contains_key(st.seen, name) && !is_anonymous_bound_name(name: name) {
+          list_push(st.duplicates, make_error_node(
+            diagnostic: CallArgumentDuplicate { callee: func_name, argument: name, span: arg.span },
+            module_name: module_name))
+        } else { st.duplicates }
+      Absent => st.duplicates
+    }
+    CallBindingScan {
+      seen: match bound { Present { value: key } => map_insert(st.seen, key, true)  Absent => st.seen },
+      labels: match label { Present { value: key } => map_insert(st.labels, key, true)  Absent => st.labels },
+      positional: if label == none { list_push(st.positional, arg) } else { st.positional },
+      duplicates: duplicates
+    }
+  })
 }
 
 type CallShapeArityScan {
@@ -6755,10 +6738,11 @@ type CallShapeArityScan {
 
 fn scan_call_shape_arity(
   sig_params: List<Node>,
-  typed_args: List<Node>,
-  positional_args: List<Node>,
+  labels: Map<String, Bool>,
+  positional_count: Int,
   source_indices: Map<String, NewlineIndex>
 ) -> CallShapeArityScan {
+  let has_labels = (map_keys(labels) |> count) > 0
   fold(
     sig_params,
     init: CallShapeArityScan {
@@ -6776,55 +6760,30 @@ fn scan_call_shape_arity(
         st
       } else {
         let param_name = authored_name_at(source_indices: source_indices, node: param)
-        let named_supplied = typed_args |> any(ta =>
-          match arg_name_at(n: ta, source_indices: source_indices) {
-            Present { value: label } => call_arg_label_matches_param(param_name: param_name, arg_label: label)
-            Absent => false
-          })
-        let next_required = st.required_count + 1
-        if named_supplied {
-          CallShapeArityScan {
-            positional_slot: st.positional_slot,
-            required_count: next_required,
-            supplied_count: st.supplied_count + 1,
-            deficit_param: none
-          }
-        } else if param_binds_positionally(p: param, source_indices: source_indices) {
-          if st.positional_slot < length(xs: positional_args) {
-            CallShapeArityScan {
-              positional_slot: st.positional_slot + 1,
-              required_count: next_required,
-              supplied_count: st.supplied_count + 1,
-              deficit_param: none
-            }
-          } else {
-            CallShapeArityScan {
-              positional_slot: st.positional_slot,
-              required_count: next_required,
-              supplied_count: st.supplied_count,
-              deficit_param: Present { value: param }
-            }
-          }
-        } else {
-          CallShapeArityScan {
-            positional_slot: st.positional_slot,
-            required_count: next_required,
-            supplied_count: st.supplied_count,
-            deficit_param: Present { value: param }
-          }
+        let named = if param_name == "_" { has_labels } else {
+          call_param_caller_labels(param_name: param_name) |> any(label => map_contains_key(labels, label))
+        }
+        let positional = !named && st.positional_slot < positional_count && param_binds_positionally(p: param, source_indices: source_indices)
+        CallShapeArityScan {
+          positional_slot: if positional { st.positional_slot + 1 } else { st.positional_slot },
+          required_count: st.required_count + 1,
+          supplied_count: if named || positional { st.supplied_count + 1 } else { st.supplied_count },
+          deficit_param: if named || positional { none } else { Present { value: param } }
         }
       }
   )
 }
 
-fn direct_call_shape_diags(func_name: String, sig_params: List<Node>, typed_args: List<Node>, type_env: TypeEnv, module_name: String, call_span: SourceSpan) -> List<ErrorNode> {
+fn direct_call_shape_diags(shape_args: CallArgumentFormalCorrespondence, func_name: String, sig_params: List<Node>, typed_args: List<Node>, type_env: TypeEnv, module_name: String, call_span: SourceSpan) -> List<ErrorNode> {
   let source_indices = type_env.source_indices
   let declared_names = sig_params |> map(p => authored_name_at(source_indices: source_indices, node: p))
   let positionally_eligible_names = sig_params |> filter(p => param_binds_positionally(p: p, source_indices: source_indices)) |> map(p => authored_name_at(source_indices: source_indices, node: p))
+  let wildcard = declared_names |> any(name => name == "_")
+  let bindings = scan_call_bindings(typed_args: typed_args, positional_names: positionally_eligible_names, func_name: func_name, module_name: module_name, source_indices: source_indices)
   let unknown_label_diags = typed_args |> flat_map(ta =>
     match arg_name_at(n: ta, source_indices: source_indices) {
       Present { value: label } =>
-        if any(declared_names, pn => call_arg_label_matches_param(param_name: pn, arg_label: label)) { [] }
+        if wildcard || map_contains_key(shape_args.by_label, label) { [] }
         else {
           [make_error_node(
             diagnostic: CallArgumentNameUnknown { callee: func_name, argument: label, declared: declared_names, span: ta.span },
@@ -6832,10 +6791,10 @@ fn direct_call_shape_diags(func_name: String, sig_params: List<Node>, typed_args
         }
       Absent => []
     })
-  let positional_capacity = sig_params |> filter(p => param_binds_positionally(p: p, source_indices: source_indices)) |> count
-  let positional_args = typed_args |> filter(ta => arg_name_at(n: ta, source_indices: source_indices) == none)
+  let positional_capacity = positionally_eligible_names |> count
+  let positional_args = bindings.positional
   let surplus_diags = if (positional_args |> count) > positional_capacity {
-    match positional_args |> skip(positional_capacity) |> first {
+    match list_at_optional(xs: positional_args, index: positional_capacity) {
       Present { value: overflow } =>
         [make_error_node(
           diagnostic: CallPositionalSurplus { callee: func_name, supplied: positional_args |> count, capacity: positional_capacity, span: overflow.span },
@@ -6843,26 +6802,11 @@ fn direct_call_shape_diags(func_name: String, sig_params: List<Node>, typed_args
       Absent => []
     }
   } else { [] }
-  let duplicate_label_diags = typed_args |> enumerate |> flat_map(pair =>
-    let current_bound = call_arg_bound_param_at(idx: pair.first, typed_args: typed_args, source_indices: source_indices, positionally_eligible_names: positionally_eligible_names)
-    match current_bound {
-      Present { value: bound_name } =>
-        let earlier_dup = typed_args |> enumerate |> any(other =>
-               other.first < pair.first
-                 && call_arg_bound_param_at(idx: other.first, typed_args: typed_args, source_indices: source_indices, positionally_eligible_names: positionally_eligible_names) == current_bound)
-        if earlier_dup && !is_anonymous_bound_name(name: bound_name) {
-          [make_error_node(
-            diagnostic: CallArgumentDuplicate { callee: func_name, argument: bound_name, span: pair.second.span },
-            module_name: module_name)]
-        } else { [] }
-      Absent => []
-    })
-  let shape_arg_formal_correspondence = build_call_argument_formal_correspondence(arguments: typed_args, value_params: sig_params, source_indices: source_indices)
   let formal_identity_duplicate_diags = typed_args |> enumerate |> flat_map(pair =>
-    match call_argument_selection_at(correspondence: shape_arg_formal_correspondence, argument_index: pair.first) {
+    match call_argument_selection_at(correspondence: shape_args, argument_index: pair.first) {
       CallArgumentFormalSelected { formal_index: mine, formal: chosen } =>
         let my_label = arg_name_at(n: pair.second, source_indices: source_indices)
-        let earlier_same_formal = call_argument_claimants_for_formal(correspondence: shape_arg_formal_correspondence, formal_index: mine) |> any(claimant =>
+        let earlier_same_formal = call_argument_claimants_for_formal(correspondence: shape_args, formal_index: mine) |> any(claimant =>
                claimant.argument_index < pair.first
                  && !(claimant.caller_label == my_label))
         if earlier_same_formal {
@@ -6874,8 +6818,8 @@ fn direct_call_shape_diags(func_name: String, sig_params: List<Node>, typed_args
     })
   let arity_scan = scan_call_shape_arity(
     sig_params: sig_params,
-    typed_args: typed_args,
-    positional_args: positional_args,
+    labels: bindings.labels,
+    positional_count: positional_args |> count,
     source_indices: source_indices
   )
   let deficit_diags = match arity_scan.deficit_param {
@@ -6891,7 +6835,7 @@ fn direct_call_shape_diags(func_name: String, sig_params: List<Node>, typed_args
         module_name: module_name)]
     Absent => []
   }
-  concat(concat(concat(unknown_label_diags, surplus_diags), concat(duplicate_label_diags, deficit_diags)), formal_identity_duplicate_diags)
+  concat(concat(concat(unknown_label_diags, surplus_diags), concat(bindings.duplicates, deficit_diags)), formal_identity_duplicate_diags)
 }
 
 fn function_value_call_named_arg_diags(
@@ -7877,11 +7821,12 @@ fn annotate_pattern_parent_enums(pattern: MatchPattern, scrutinee_subject: Patte
       let parent_reading = match resolved_scrut {
         PatternResolved { node: resolved_scrut_node } =>
           let scrutinee_name = authored_name_at(source_indices: scope.type_env.source_indices, node: resolved_scrut_node)
-          let optional_cardinality_subject = resolved_scrut_node.return_cardinality == CardOptional && scrutinee_name != "Optional"
-          let optional_coproduct_subject = (scrutinee_name == "Optional" || v1.compiler.infer_patterns.scrutinee_is_std_optional_identity(n: resolved_scrut_node, env: scope.type_env)) && (variant_name == "Present" || variant_name == "Absent")
-          let witness_container_subject = is_witness_type_name(name: scrutinee_name) && (variant_name == "Holds" || variant_name == "Violates")
+          let optional_cardinality_subject = resolved_scrut_node.return_cardinality == CardOptional
+          let bare_optional_arm = (variant_name == "Present" || variant_name == "Absent")
+            && (optional_cardinality_subject || v1.compiler.infer_patterns.scrutinee_is_std_optional_identity(n: resolved_scrut_node, env: scope.type_env))
           let qualified_optional_constructor = optional_cardinality_subject && qualified_constructor_is_std_optional(variant_name: variant_name, env: scope.type_env)
-          if ((optional_cardinality_subject || optional_coproduct_subject) && (variant_name == "Present" || variant_name == "Absent")) || qualified_optional_constructor {
+          let witness_container_subject = is_witness_type_name(name: scrutinee_name) && (variant_name == "Holds" || variant_name == "Violates")
+          if bare_optional_arm || qualified_optional_constructor {
             PatternParentReading { parent_enum: Present { value: "Optional" }, identity: kernel_mint_parent_identity(minted_name: kernel_optional_mint_name) }
           } else if witness_container_subject {
             PatternParentReading { parent_enum: Present { value: "Witness" }, identity: VariantParentUnrecovered { cause: "the arm belongs to the witness wrapper, not to the scrutinee's declared coproduct" as NonEmptyStr } }
@@ -8205,7 +8150,7 @@ fn derive_element_provenance(coll_expr: Node, elem_type: Node, scope: InferScope
       if authored_name_at(source_indices: scope.type_env.source_indices, node: elem_type) == "" { SubValueUnknown }
       else {
         let ind_fields = inductive_fields_for(env: scope.type_env, type_name: authored_name_at(source_indices: scope.type_env.source_indices, node: elem_type))
-        let list_field = ind_fields |> filter(f => match f.shape { ListRecursion => true, _ => false }) |> first
+        let list_field = first_list_recursion_field(fields: ind_fields)
         match list_field {
           Present { value: f } => IteratedSubValue { field: f }
           Absent => SubValueUnknown
@@ -9540,7 +9485,17 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           Absent => error_type
         }
         let value_params_for_check = call_sig_split.value_params
+        let plan_arg_formal_correspondence = match arg_call.arg_formal_correspondence {
+          Present { value: carried } => carried
+          Absent => build_call_argument_formal_correspondence(arguments: typed_args, value_params: value_params_for_check, source_indices: scope.type_env.source_indices)
+        }
+        let shape_args = if (call_sig_split.generic_names |> count) == 0 {
+          plan_arg_formal_correspondence
+        } else {
+          build_call_argument_formal_correspondence(arguments: typed_args, value_params: sig_params, source_indices: scope.type_env.source_indices)
+        }
         let arg_shape_diags = direct_call_shape_diags(
+          shape_args: shape_args,
           func_name: func_name,
           sig_params: sig_params,
           typed_args: typed_args,
@@ -9548,10 +9503,6 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           module_name: scope.module_name,
           call_span: span
         )
-        let plan_arg_formal_correspondence = match arg_call.arg_formal_correspondence {
-          Present { value: carried } => carried
-          Absent => build_call_argument_formal_correspondence(arguments: typed_args, value_params: value_params_for_check, source_indices: scope.type_env.source_indices)
-        }
         let call_application_plan = build_call_application_plan(
           value_params: value_params_for_check,
           formals: resolved_formals,
@@ -11823,6 +11774,17 @@ fn record_field_type_diags(expected_node: Node, owner_for_params: Node?, fi_name
         position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_value, span: ar_typed.span
       },
       scope: scope)
+  } else if nominal_product_inhabitance_refusal(
+      declared: with_required_cardinality(n: expected_node), produced: got_node, scope: scope) != none {
+    [make_error_node(
+      diagnostic: DeclaredTypeNotInhabited {
+        position: declared_type_position_label(position: PositionRecordLiteralField, subject: fi_name),
+        expected: obligation_type_shape(n: expected_node, source_indices: scope.type_env.source_indices),
+        got: obligation_type_shape(n: got_node, source_indices: scope.type_env.source_indices),
+        span: ar_typed.span
+      },
+      module_name: scope.module_name
+    )]
   } else if node_type_compatible(
     left: expected_node, right: got_node, source_indices: scope.type_env.source_indices, text: TextJudgedIn { env: scope.type_env }) {
     []
@@ -11862,17 +11824,6 @@ fn record_field_type_diags(expected_node: Node, owner_for_params: Node?, fi_name
         expected: node_type_shape(n: formal_peeled, source_indices: scope.type_env.source_indices),
         got: node_type_shape(n: actual_peeled, source_indices: scope.type_env.source_indices),
         span: ar_typed.span,
-        module_name: scope.module_name
-      )]
-    } else if nominal_product_inhabitance_refusal(
-        declared: with_required_cardinality(n: expected_node), produced: got_node, scope: scope) != none {
-      [make_error_node(
-        diagnostic: DeclaredTypeNotInhabited {
-          position: declared_type_position_label(position: PositionRecordLiteralField, subject: fi_name),
-          expected: obligation_type_shape(n: expected_node, source_indices: scope.type_env.source_indices),
-          got: obligation_type_shape(n: got_node, source_indices: scope.type_env.source_indices),
-          span: ar_typed.span
-        },
         module_name: scope.module_name
       )]
     } else if expected_node.return_cardinality != CardOptional
@@ -12119,7 +12070,7 @@ fn infer_record_lit_structural(occurrence_identity: NodeOccurrenceIdentity, type
   } else {
     match presence_variant_owner {
       Present { value: variant_owner } =>
-        match variant_owner.children |> filter(v => authored_name_at(source_indices: si_presence, node: v) == qualified_last_segment(name: tn_str)) |> first {
+        match find_child_named(n: variant_owner, name: qualified_last_segment(name: tn_str), source_indices: si_presence) {
           Present { value: variant_node } => variant_node.children
           Absent => []
         }
@@ -12762,7 +12713,7 @@ fn classify_binding_provenance(val: Node, scope: InferScope) -> SubValueRelation
           match map_get(scope.locals, bname) {
             Present { value: binding } =>
               let fields = inductive_fields_for(env: scope.type_env, type_name: authored_name_at(source_indices: scope.type_env.source_indices, node: binding.resolved))
-              let matching = fields |> filter(f => f.field_name == field) |> first
+              let matching = inductive_field_named(fields: fields, name: field)
               match matching {
                 Present { value: ind_field } => compose_sub_value(base: binding.provenance, field: ind_field)
                 Absent => SubValueUnknown
@@ -12812,7 +12763,7 @@ fn classify_let_value(val: Node, ctx: DescentContext) -> SubValueRelation? {
               }
               if type_name != "" {
                 let fields = inductive_fields_for(env: ctx.type_env, type_name: type_name)
-                let matching = fields |> filter(f => f.field_name == field) |> first
+                let matching = inductive_field_named(fields: fields, name: field)
                 match matching {
                   Present { value: ind_field } => Present { value: StrictSubValue { field: ind_field, factor: UnitShrink } }
                   Absent => none
@@ -12858,7 +12809,7 @@ fn classify_let_value(val: Node, ctx: DescentContext) -> SubValueRelation? {
                     }
                     if inner_type != "" {
                       let fields = inductive_fields_for(env: ctx.type_env, type_name: inner_type)
-                      let cf = fields |> filter(f => match f.shape { ListRecursion => true  _ => false }) |> first
+                      let cf = first_list_recursion_field(fields: fields)
                       match cf {
                         Present { value: ind_field } => Present { value: StrictSubValue { field: ind_field, factor: UnitShrink } }
                         Absent => none
@@ -12880,7 +12831,7 @@ fn classify_let_value(val: Node, ctx: DescentContext) -> SubValueRelation? {
             }
             if elem != "" && is_recursive_type_by_name(env: ctx.type_env, name: elem) {
               let fields = inductive_fields_for(env: ctx.type_env, type_name: elem)
-              let cf = fields |> filter(f => match f.shape { ListRecursion => true  _ => false }) |> first
+              let cf = first_list_recursion_field(fields: fields)
               match cf {
                 Present { value: ind_field } => Present { value: StrictSubValue { field: ind_field, factor: UnitShrink } }
                 Absent => none
@@ -13071,7 +13022,7 @@ fn classify_argument(arg_expr: Node, param_name: String, ctx: DescentContext) ->
               }
           }
           let fields = inductive_fields_for(env: ctx.type_env, type_name: type_name)
-          let matching = fields |> filter(f => f.field_name == field) |> first
+          let matching = inductive_field_named(fields: fields, name: field)
           match matching {
             Present { value: ind_field } => StrictSubValue { field: ind_field, factor: UnitShrink }
             Absent => SubValueUnknown
@@ -13105,7 +13056,7 @@ fn classify_argument(arg_expr: Node, param_name: String, ctx: DescentContext) ->
                   if is_child_accessor_in_model(name: callee) || is_tree_size_reducing(func_name: callee) {
                     let type_name = match map_get(ctx.param_names, param_name) { Present { value: t } => t  Absent => "" }
                     let fields = inductive_fields_for(env: ctx.type_env, type_name: type_name)
-                    let cf = fields |> filter(f => match f.shape { ListRecursion => true  _ => false }) |> first
+                    let cf = first_list_recursion_field(fields: fields)
                     match cf {
                       Present { value: ind_field } => StrictSubValue { field: ind_field, factor: UnitShrink }
                       Absent => PreservedValue
@@ -13234,7 +13185,7 @@ fn read_arg_provenance(arg_expr: Node, param_name: String, ctx: DescentContext) 
                   classify_argument(arg_expr: arg_expr, param_name: param_name, ctx: ctx)
                 _ =>
                   let fields = inductive_fields_for(env: ctx.type_env, type_name: authored_name_at(source_indices: ctx.type_env.source_indices, node: binding.resolved))
-                  let matching = fields |> filter(f => f.field_name == field) |> first
+                  let matching = inductive_field_named(fields: fields, name: field)
                   match matching {
                     Present { value: ind_field } => compose_sub_value(base: binding.provenance, field: ind_field)
                     Absent => SubValueUnknown
@@ -13368,7 +13319,7 @@ fn annotate_descent(body: Node, ctx: DescentContext) -> Node {
                 param_order: ctx.param_order, type_env: ctx.type_env,
                 sub_value_vars: if p1 != "" {
                   let source_fields = inductive_fields_for(env: ctx.type_env, type_name: source_type)
-                  let cf = source_fields |> filter(f => match f.shape { ListRecursion => true  _ => false }) |> first
+                  let cf = first_list_recursion_field(fields: source_fields)
                   let rel = match cf { Present { value: f } => IteratedSubValue { field: f }  Absent => PreservedValue }
                   if p2 != "" { map_insert(map_insert(ctx.sub_value_vars, p1, rel), p2, rel) }
                   else { map_insert(ctx.sub_value_vars, p1, rel) }
@@ -13432,7 +13383,7 @@ fn annotate_descent(body: Node, ctx: DescentContext) -> Node {
               }
               if base_type != "" {
                 let ind_fields = inductive_fields_for(env: ctx.type_env, type_name: base_type)
-                ind_fields |> filter(f => f.field_name == fname) |> first
+                inductive_field_named(fields: ind_fields, name: fname)
               } else { none }
             _ => none
           }
@@ -13732,7 +13683,7 @@ fn annotate_descent(body: Node, ctx: DescentContext) -> Node {
                     }
                 }
                 if base_type != "" {
-                  inductive_fields_for(env: ctx.type_env, type_name: base_type) |> filter(f => f.field_name == fname) |> first
+                  inductive_field_named(fields: inductive_fields_for(env: ctx.type_env, type_name: base_type), name: fname)
                 } else { none }
               _ => none
             }
@@ -13930,7 +13881,7 @@ fn classify_body_provenance(expr: Node, param_names: List<String>, param_types: 
             }
             if type_for_lookup != "" {
               let fields = inductive_fields_for(env: type_env, type_name: type_for_lookup)
-              let matching = fields |> filter(f => f.field_name == field) |> first
+              let matching = inductive_field_named(fields: fields, name: field)
               match matching {
                 Present { value: ind_field } => map_insert(acc, pname, compose_sub_value(base: base_rel, field: ind_field))
                 Absent => acc
@@ -14483,7 +14434,7 @@ fn populate_output_provenance(typed_items: List<Node>, func_env: ResolvedFuncEnv
             let ptype = resolved_type_name(n: first_param, source_indices: type_env.source_indices)
             if ptype != "" && pname != "" {
               let fields = inductive_fields_for(env: type_env, type_name: ptype)
-              let list_field = fields |> filter(f => match f.shape { ListRecursion => true  _ => false }) |> first
+              let list_field = first_list_recursion_field(fields: fields)
               match list_field {
                 Present { value: ind_field } =>
                   let relation = StrictSubValue { field: ind_field, factor: UnitShrink }
@@ -15247,7 +15198,7 @@ fn realization_wire_contract_row_target(item: Node, source_indices: Map<String, 
 }
 
 fn realization_record_field_value(record: Node, field_name: String, source_indices: Map<String, NewlineIndex>) -> Node? {
-  match record.children |> filter(fi => field_init_node_name_at(n: fi, source_indices: source_indices) == field_name) |> first {
+  match find_field_init_named(fields: record.children, name: field_name, source_indices: source_indices) {
     Present { value: fi } => Present { value: field_init_node_value(n: fi) }
     Absent => none
   }
@@ -18308,30 +18259,21 @@ fn grounded_view_spells(view: GroundedView, name: String) -> Bool {
   }
 }
 
-fn carrier_match_grounded(m: CarrierMatch) -> Bool {
-  match m {
-    GroundedCarrier => true
-    _ => false
-  }
-}
-
-fn carrier_match_unidentified(m: CarrierMatch) -> Bool {
-  match m {
-    GroundedCarrierUnidentified => true
-    _ => false
-  }
-}
-
 fn grounded_view_match(name: String, rt: Node, parent_enum: String?, ctx: GroundCtx) -> GroundedViewMatch {
-  let spelled = ctx.views |> filter(v => grounded_view_spells(view: v, name: name))
-  match spelled |> filter(v => carrier_match_grounded(m: grounded_carrier_match(rt: rt, parent_enum: parent_enum, view: v, ctx: ctx))) |> first {
-    Present { value: v } => GroundedViewFound { view: v }
-    Absent =>
-      match spelled |> filter(v => carrier_match_unidentified(m: grounded_carrier_match(rt: rt, parent_enum: parent_enum, view: v, ctx: ctx))) |> first {
-        Present { value: v } => GroundedViewUnidentified { view: v }
-        Absent => NoGroundedView
-      }
-  }
+  fold(ctx.views, init: NoGroundedView, f: (best, view) =>
+    match best {
+      GroundedViewFound { view: _ } => best
+      _ => if grounded_view_spells(view: view, name: name) {
+        match grounded_carrier_match(rt: rt, parent_enum: parent_enum, view: view, ctx: ctx) {
+          GroundedCarrier => GroundedViewFound { view: view }
+          GroundedCarrierUnidentified => match best {
+            NoGroundedView => GroundedViewUnidentified { view: view }
+            _ => best
+          }
+          NotGroundedCarrier => best
+        }
+      } else { best }
+    })
 }
 
 fn grounded_carrier_match(rt: Node, parent_enum: String?, view: GroundedView, ctx: GroundCtx) -> CarrierMatch {
@@ -18424,7 +18366,7 @@ fn ground_record_lit(n: Node, parent_enum: String?, ctx: GroundCtx) -> GroundOut
           if name == c.zero {
             GroundOut { node: grounded_int_literal(k: 0, occurrence_identity: n.occurrence_identity, span: n.span), changed: true, diagnostics: [] }
           } else {
-            match n.children |> filter(ch => field_init_node_name_at(n: ch, source_indices: si) == c.prev_field) |> first {
+            match find_field_init_named(fields: n.children, name: c.prev_field, source_indices: si) {
               Present { value: fi } =>
                 GroundOut {
                   node: grounded_successor(prev: field_init_node_value(n: fi), carrier_type: carrier_type, occurrence_identity: n.occurrence_identity, span: n.span, view: view, ctx: ctx),
@@ -18438,7 +18380,7 @@ fn ground_record_lit(n: Node, parent_enum: String?, ctx: GroundCtx) -> GroundOut
         GroundedSigned { nonnegative: _, nonnegative_payload: nnp, negative: ng, negative_payload: ngp, natural: _ } =>
           let negative = name == ng
           let payload_name = if negative { ngp } else { nnp }
-          match n.children |> filter(ch => field_init_node_name_at(n: ch, source_indices: si) == payload_name) |> first {
+          match find_field_init_named(fields: n.children, name: payload_name, source_indices: si) {
             Present { value: fi } =>
               GroundOut {
                 node: grounded_signed_construct(payload: field_init_node_value(n: fi), negative: negative, carrier_type: carrier_type, occurrence_identity: n.occurrence_identity, span: n.span, view: view, ctx: ctx),
@@ -18983,7 +18925,12 @@ fn ground_kernel_views(items: List<Node>, env: TypeEnv, module_name: String) -> 
   }
 }
 
-fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>, program_source_closure: List<String>, program_import_facts: List<ImportFact>) -> List<Node> {
+type RealizedModuleItems {
+  items: List<Node>
+  newly_indexed: List<Node>
+}
+
+fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>, program_source_closure: List<String>, program_import_facts: List<ImportFact>) -> RealizedModuleItems {
   let scope = RealizeScope { module_name: module_name, program_source_closure: program_source_closure, program_import_facts: program_import_facts, env: env }
   let equality_keys = items |> filter(item => (item.connective == Conj || item.connective == Disj) && item.transport == none)
   let equality_rows = equality_keys |> map(item => EqualityRow { key: item })
@@ -19017,7 +18964,7 @@ fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, e
   let refusal_items = withheld_carriers |> map(k => refusal_carrier_declaration(module_name: module_name, decl_name: k.decl_name as String))
   let all_replaced = concat(replaced_names, refusal_names)
   let kept = items |> filter(item => !any(all_replaced, n => authored_name_at(source_indices: source_indices, node: item) == n))
-  concat(concat(kept, synthesized_items), refusal_items)
+  RealizedModuleItems { items: concat(concat(kept, synthesized_items), refusal_items), newly_indexed: concat(synthesized_items, refusal_items) }
 }
 
 fn refusal_carrier_declaration(module_name: String, decl_name: String) -> Node {
@@ -19919,8 +19866,9 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
   }
 
   let resolved_module_name = authored_name_at(source_indices: source_indices, node: resolved.module)
-  let module_items_out = compiler_realized_synthesized_items(items: realized_items, module_name: resolved_module_name, env: env, source_indices: source_indices, program_source_closure: program_source_closure, program_import_facts: program_import_facts)
-  let realized_index = fold(module_items_out, init: env.symbol_index, f: (index, item) =>
+  let realized_out = compiler_realized_synthesized_items(items: realized_items, module_name: resolved_module_name, env: env, source_indices: source_indices, program_source_closure: program_source_closure, program_import_facts: program_import_facts)
+  let module_items_out = realized_out.items
+  let realized_index = fold(realized_out.newly_indexed, init: env.symbol_index, f: (index, item) =>
     symbol_index_insert_decl(
       index: index,
       module_path: resolved_module_name,
@@ -20035,9 +19983,6 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
   }
 }
 
-fn typecheck_module_isolated(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable) -> TypecheckModuleResult {
-  typecheck_module(resolved: resolved, parent_index: parent_index, variant_surfaces: empty_map(), source_indices: source_indices, intern_table: intern_table, symbol_index: empty_symbol_index(), global_variant_base: empty_map(), equality_by_target: empty_map())
-}
 
 type EnvResolveResult {
   env: TypeEnv
@@ -20278,7 +20223,7 @@ fn imported_owner_of_bare_ref(import_index: Map<String, Map<String, String>>, mo
   }
 }
 
-fn emit_graph_info_build_state(modules: List<TypedModule>) -> EmitInfoBuildState {
+fn build_emit_declarations(modules: List<TypedModule>, registry: Map<String, ItemInfo>) -> EmitDeclarations {
   let qualified_names = match modules |> first {
     Present { value: m } => m.type_env.symbol_index
     Absent => empty_symbol_index()
@@ -20302,59 +20247,18 @@ fn emit_graph_info_build_state(modules: List<TypedModule>) -> EmitInfoBuildState
       }
     )
   )
-  EmitInfoBuildState { type_summaries: close_fn_fields(summaries: built_raw.type_summaries, structural_alias_fn_surface_names: built_raw.structural_alias_fn_surface_names, structural_alias_direct_fn_names: built_raw.structural_alias_direct_fn_names), type_decl_items: built_raw.type_decl_items, fn_decl_items: built_raw.fn_decl_items, fn_decl_identity_items: built_raw.fn_decl_identity_items, fn_decl_leaf_identity: built_raw.fn_decl_leaf_identity, structural_alias_fn_surface_names: built_raw.structural_alias_fn_surface_names, structural_alias_direct_fn_names: built_raw.structural_alias_direct_fn_names }
-}
-
-fn build_value_ref_graph_info(modules: List<TypedModule>, registry: Map<String, ItemInfo>) -> EmitGraphInfo {
-  let built = emit_graph_info_build_state(modules)
-  let base = empty_emit_graph_info()
-  EmitGraphInfo {
-    item_leaf_owner_modules: leaf_owner_modules_from_registry(registry: registry),
-    bare_import_owner_index: bare_import_owner_index(modules: modules, registry: registry),
-    type_summaries: built.type_summaries,
-    variant_to_enum: derive_variant_to_enum(type_summaries: built.type_summaries),
-    type_decl_items: base.type_decl_items,
-    fn_constructor_tag_bounds: base.fn_constructor_tag_bounds,
-    constructor_tag_impl_types: base.constructor_tag_impl_types,
-    constructor_tag_impl_refusals: base.constructor_tag_impl_refusals,
-    fn_constructor_tag_params: base.fn_constructor_tag_params,
-    fn_ctor_tag_operand_types: base.fn_ctor_tag_operand_types,
-    fn_ctor_tag_operand_table: base.fn_ctor_tag_operand_table,
-    data_variant_wire_spellings: base.data_variant_wire_spellings,
-    fn_decl_items: base.fn_decl_items,
-    fn_decl_identity_items: base.fn_decl_identity_items,
-    fn_decl_leaf_identity: base.fn_decl_leaf_identity,
-    fn_map_key_bounds: base.fn_map_key_bounds,
-    fn_key_retention_binders: empty_map(),
-    frame_key_retention_binders: [],
-    frame_value_params: [],
-    frame_let_inits: empty_map(),
-    fn_equality_bounds: base.fn_equality_bounds,
-    fn_call_forwarding: empty_map(),
-    fn_call_forwarding_sites: [],
-    recursive_type_set: base.recursive_type_set,
-    fielded_variants: base.fielded_variants,
-    positional_payload_variants: base.positional_payload_variants,
-    shared_types: base.shared_types,
-    ownership_index: base.ownership_index,
-    moved_argument_index: base.moved_argument_index,
-    movable: base.movable,
-    moved_argument_occurrences: base.moved_argument_occurrences,
-    owned_bindings: base.owned_bindings,
-    read_only_params_index: base.read_only_params_index,
-    read_only_params: base.read_only_params,
-    clone_bounded_type_params: base.clone_bounded_type_params,
-    map_key_required_type_names: base.map_key_required_type_names,
-    clone_impl_required_type_params: base.clone_impl_required_type_params,
-    map_key_bounded_type_params: base.map_key_bounded_type_params,
-        fn_generic_param_names: base.fn_generic_param_names,
-    fn_type_env: base.fn_type_env,
-    fn_return_type: base.fn_return_type,
-    expected_type: base.expected_type,
-    tco_cursor_params: base.tco_cursor_params,
-    tco_cursor_tails: base.tco_cursor_tails,
-    trmc_out: base.trmc_out,
-    dying_base_sites: base.dying_base_sites
+  let summaries = close_fn_fields(summaries: built_raw.type_summaries, structural_alias_fn_surface_names: built_raw.structural_alias_fn_surface_names, structural_alias_direct_fn_names: built_raw.structural_alias_direct_fn_names)
+  EmitDeclarations {
+    value_refs: ValueRefIndex {
+      item_leaf_owner_modules: leaf_owner_modules_from_registry(registry: registry),
+      bare_import_owner_index: bare_import_owner_index(modules: modules, registry: registry),
+      type_summaries: summaries,
+      variant_to_enum: derive_variant_to_enum(type_summaries: summaries)
+    },
+    type_decl_items: built_raw.type_decl_items,
+    fn_decl_items: built_raw.fn_decl_items,
+    fn_decl_identity_items: built_raw.fn_decl_identity_items,
+    fn_decl_leaf_identity: built_raw.fn_decl_leaf_identity
   }
 }
 
@@ -20372,14 +20276,14 @@ fn compute_emit_recursive_type_set(modules: List<TypedModule>) -> Set<String> {
 }
 
 fn build_emit_graph_info(modules: List<TypedModule>, registry: Map<String, ItemInfo>) -> EmitGraphInfo {
-  let built = emit_graph_info_build_state(modules)
+  emit_graph_info_from_declarations(modules: modules, built: build_emit_declarations(modules: modules, registry: registry))
+}
+
+fn emit_graph_info_from_declarations(modules: List<TypedModule>, built: EmitDeclarations) -> EmitGraphInfo {
   let all_recursive = compute_emit_recursive_type_set(modules: modules)
-  let variant_shapes = build_enum_variant_shape_sets(modules: modules, type_summaries: built.type_summaries)
-  let vtoe = derive_variant_to_enum(type_summaries: built.type_summaries)
+  let variant_shapes = build_enum_variant_shape_sets(modules: modules, type_summaries: built.value_refs.type_summaries)
   EmitGraphInfo {
-    item_leaf_owner_modules: leaf_owner_modules_from_registry(registry: registry),
-    bare_import_owner_index: bare_import_owner_index(modules: modules, registry: registry),
-    type_summaries: built.type_summaries,
+    value_refs: built.value_refs,
     type_decl_items: built.type_decl_items,
     fn_constructor_tag_bounds: empty_map(),
     constructor_tag_impl_types: empty_set(),
@@ -20407,7 +20311,6 @@ fn build_emit_graph_info(modules: List<TypedModule>, registry: Map<String, ItemI
     moved_argument_index: empty_map(),
     movable: empty_set(),
     moved_argument_occurrences: empty_set(),
-    variant_to_enum: vtoe,
     owned_bindings: empty_set(),
     read_only_params_index: empty_map(),
     read_only_params: empty_set(),

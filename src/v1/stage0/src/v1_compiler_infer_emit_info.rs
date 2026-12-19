@@ -1023,18 +1023,31 @@ pub struct FnCallForwarding {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct EmitGraphInfo {
+pub struct ValueRefIndex {
+    pub item_leaf_owner_modules: Rc<HashMap<String, Rc<LeafOwner>>>,
+    pub bare_import_owner_index: Rc<HashMap<String, Rc<HashMap<String, String>>>>,
     pub type_summaries: Rc<TypeSummaryIndex>,
+    pub variant_to_enum: Rc<HashMap<String, String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct EmitDeclarations {
+    pub value_refs: Rc<ValueRefIndex>,
+    pub type_decl_items: Rc<TypeDeclIndex>,
+    pub fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
+    pub fn_decl_identity_items: Rc<HashMap<String, Rc<Node>>>,
+    pub fn_decl_leaf_identity: Rc<HashMap<String, String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct EmitGraphInfo {
+    pub value_refs: Rc<ValueRefIndex>,
     pub type_decl_items: Rc<TypeDeclIndex>,
     pub data_variant_wire_spellings: Rc<HashMap<String, Rc<DataVariantWireSpelling>>>,
     pub fn_decl_items: Rc<HashMap<String, Rc<Node>>>,
     pub fn_decl_identity_items: Rc<HashMap<String, Rc<Node>>>,
     pub fn_decl_leaf_identity: Rc<HashMap<String, String>>,
     pub fn_map_key_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
-    pub fn_key_retention_binders: Rc<HashMap<String, Rc<HashMap<String, String>>>>,
-    pub frame_key_retention_binders: Rc<Vec<String>>,
-    pub frame_value_params: Rc<Vec<Rc<Node>>>,
-    pub frame_let_inits: Rc<HashMap<String, Rc<Node>>>,
     pub fn_equality_bounds: Rc<HashMap<String, Rc<Vec<String>>>>,
     pub fn_call_forwarding: Rc<HashMap<String, Rc<FnCallForwarding>>>,
     pub fn_call_forwarding_sites: Rc<Vec<Rc<CallForwardingSite>>>,
@@ -1046,7 +1059,6 @@ pub struct EmitGraphInfo {
     pub moved_argument_index: Rc<HashMap<String, Rc<BTreeSet<i64>>>>,
     pub movable: Rc<BTreeSet<String>>,
     pub moved_argument_occurrences: Rc<BTreeSet<i64>>,
-    pub variant_to_enum: Rc<HashMap<String, String>>,
     pub owned_bindings: Rc<BTreeSet<String>>,
     pub read_only_params_index: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
     pub read_only_params: Rc<BTreeSet<String>>,
@@ -1068,8 +1080,6 @@ pub struct EmitGraphInfo {
     pub tco_cursor_tails: Rc<HashMap<String, i64>>,
     pub trmc_out: bool,
     pub dying_base_sites: Rc<HashMap<String, String>>,
-    pub item_leaf_owner_modules: Rc<HashMap<String, Rc<LeafOwner>>>,
-    pub bare_import_owner_index: Rc<HashMap<String, Rc<HashMap<String, String>>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1085,18 +1095,17 @@ pub struct EmitInfoBuildState {
 
 pub fn empty_emit_graph_info() -> Rc<EmitGraphInfo> {
     Rc::new(EmitGraphInfo {
-        item_leaf_owner_modules: v1_rt::rc_empty_map::<String, Rc<LeafOwner>>(),
-        bare_import_owner_index: v1_rt::rc_empty_map::<String, Rc<HashMap<String, String>>>(),
-        type_summaries: empty_type_summary_index(),
+        value_refs: Rc::new(ValueRefIndex {
+            item_leaf_owner_modules: v1_rt::rc_empty_map::<String, Rc<LeafOwner>>(),
+            bare_import_owner_index: v1_rt::rc_empty_map::<String, Rc<HashMap<String, String>>>(),
+            type_summaries: empty_type_summary_index(),
+            variant_to_enum: v1_rt::rc_empty_map::<String, String>(),
+        }),
         type_decl_items: empty_type_decl_index(),
         data_variant_wire_spellings: v1_rt::rc_empty_map::<String, Rc<DataVariantWireSpelling>>(),
         fn_decl_items: v1_rt::rc_empty_map::<String, Rc<Node>>(),
         fn_decl_identity_items: v1_rt::rc_empty_map::<String, Rc<Node>>(),
         fn_map_key_bounds: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
-        fn_key_retention_binders: v1_rt::rc_empty_map::<String, Rc<HashMap<String, String>>>(),
-        frame_key_retention_binders: Rc::new(vec![]),
-        frame_value_params: Rc::new(vec![]),
-        frame_let_inits: v1_rt::rc_empty_map::<String, Rc<Node>>(),
         fn_equality_bounds: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
         fn_call_forwarding: v1_rt::rc_empty_map::<String, Rc<FnCallForwarding>>(),
         fn_decl_leaf_identity: v1_rt::rc_empty_map::<String, String>(),
@@ -1109,7 +1118,6 @@ pub fn empty_emit_graph_info() -> Rc<EmitGraphInfo> {
         moved_argument_index: v1_rt::rc_empty_map::<String, Rc<BTreeSet<i64>>>(),
         movable: v1_rt::rc_empty_set::<String>(),
         moved_argument_occurrences: v1_rt::rc_empty_set::<i64>(),
-        variant_to_enum: v1_rt::rc_empty_map::<String, String>(),
         owned_bindings: v1_rt::rc_empty_set::<String>(),
         read_only_params_index: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
         read_only_params: v1_rt::rc_empty_set::<String>(),
@@ -1134,473 +1142,214 @@ pub fn empty_emit_graph_info() -> Rc<EmitGraphInfo> {
     })
 }
 
-pub fn emit_info_with_fn_type_context(
+pub fn emit_info_with_context(
     emit_info: Rc<EmitGraphInfo>,
-    generic_param_names: Rc<Vec<String>>,
-    env: Rc<TypeEnv>,
+    fn_generic_param_names: Rc<Vec<String>>,
+    fn_type_env: Rc<TypeEnv>,
+    fn_return_type: Option<Rc<Node>>,
+    expected_type: Option<Rc<Node>>,
+    owned_bindings: Rc<BTreeSet<String>>,
+    movable: Rc<BTreeSet<String>>,
 ) -> Rc<EmitGraphInfo> {
     {
-        let __rb_0_0 = emit_info.item_leaf_owner_modules.clone();
-        let __rb_1_0 = emit_info.bare_import_owner_index.clone();
-        let __rb_2_0 = emit_info.type_summaries.clone();
-        let __rb_3_0 = emit_info.type_decl_items.clone();
-        let __rb_4_0 = emit_info.data_variant_wire_spellings.clone();
-        let __rb_5_0 = emit_info.fn_decl_items.clone();
-        let __rb_6_0 = emit_info.fn_decl_identity_items.clone();
-        let __rb_7_0 = emit_info.fn_map_key_bounds.clone();
-        let __rb_8_0 = emit_info.fn_key_retention_binders.clone();
-        let __rb_9_0 = emit_info.frame_key_retention_binders.clone();
-        let __rb_10_0 = emit_info.frame_value_params.clone();
-        let __rb_11_0 = emit_info.frame_let_inits.clone();
-        let __rb_12_0 = emit_info.fn_equality_bounds.clone();
-        let __rb_13_0 = emit_info.fn_call_forwarding.clone();
-        let __rb_14_0 = emit_info.fn_decl_leaf_identity.clone();
-        let __rb_15_0 = emit_info.fn_call_forwarding_sites.clone();
-        let __rb_16_0 = emit_info.recursive_type_set.clone();
-        let __rb_17_0 = emit_info.fielded_variants.clone();
-        let __rb_18_0 = emit_info.positional_payload_variants.clone();
-        let __rb_19_0 = emit_info.shared_types.clone();
-        let __rb_20_0 = emit_info.ownership_index.clone();
-        let __rb_21_0 = emit_info.moved_argument_index.clone();
-        let __rb_22_0 = emit_info.movable.clone();
-        let __rb_23_0 = emit_info.moved_argument_occurrences.clone();
-        let __rb_24_0 = emit_info.variant_to_enum.clone();
-        let __rb_25_0 = emit_info.owned_bindings.clone();
-        let __rb_26_0 = emit_info.read_only_params_index.clone();
-        let __rb_27_0 = emit_info.read_only_params.clone();
-        let __rb_28_0 = emit_info.clone_bounded_type_params.clone();
-        let __rb_29_0 = emit_info.map_key_required_type_names.clone();
-        let __rb_30_0 = emit_info.clone_impl_required_type_params.clone();
-        let __rb_31_0 = emit_info.map_key_bounded_type_params.clone();
-        let __rb_32_0 = emit_info.fn_constructor_tag_bounds.clone();
-        let __rb_33_0 = emit_info.constructor_tag_impl_types.clone();
-        let __rb_34_0 = emit_info.constructor_tag_impl_refusals.clone();
-        let __rb_35_0 = emit_info.fn_constructor_tag_params.clone();
-        let __rb_36_0 = emit_info.fn_ctor_tag_operand_types.clone();
-        let __rb_37_0 = emit_info.fn_ctor_tag_operand_table.clone();
-        let __rb_38_0 = generic_param_names.clone();
-        let __rb_39_0 = env.clone();
-        let __rb_40_0 = emit_info.fn_return_type.clone();
-        let __rb_41_0 = emit_info.expected_type.clone();
-        let __rb_42_0 = emit_info.tco_cursor_params.clone();
-        let __rb_43_0 = emit_info.tco_cursor_tails.clone();
-        let __rb_44_0 = emit_info.trmc_out.clone();
-        let __rb_45_0 = emit_info.dying_base_sites.clone();
+        let __rb_0_0 = emit_info.value_refs.clone();
+        let __rb_1_0 = emit_info.type_decl_items.clone();
+        let __rb_2_0 = emit_info.data_variant_wire_spellings.clone();
+        let __rb_3_0 = emit_info.fn_decl_items.clone();
+        let __rb_4_0 = emit_info.fn_decl_identity_items.clone();
+        let __rb_5_0 = emit_info.fn_map_key_bounds.clone();
+        let __rb_6_0 = emit_info.fn_equality_bounds.clone();
+        let __rb_7_0 = emit_info.fn_call_forwarding.clone();
+        let __rb_8_0 = emit_info.fn_decl_leaf_identity.clone();
+        let __rb_9_0 = emit_info.fn_call_forwarding_sites.clone();
+        let __rb_10_0 = emit_info.recursive_type_set.clone();
+        let __rb_11_0 = emit_info.fielded_variants.clone();
+        let __rb_12_0 = emit_info.positional_payload_variants.clone();
+        let __rb_13_0 = emit_info.shared_types.clone();
+        let __rb_14_0 = emit_info.ownership_index.clone();
+        let __rb_15_0 = emit_info.moved_argument_index.clone();
+        let __rb_16_0 = movable.clone();
+        let __rb_17_0 = emit_info.moved_argument_occurrences.clone();
+        let __rb_18_0 = owned_bindings.clone();
+        let __rb_19_0 = emit_info.read_only_params_index.clone();
+        let __rb_20_0 = emit_info.read_only_params.clone();
+        let __rb_21_0 = emit_info.clone_bounded_type_params.clone();
+        let __rb_22_0 = emit_info.map_key_required_type_names.clone();
+        let __rb_23_0 = emit_info.clone_impl_required_type_params.clone();
+        let __rb_24_0 = emit_info.map_key_bounded_type_params.clone();
+        let __rb_25_0 = emit_info.fn_constructor_tag_bounds.clone();
+        let __rb_26_0 = emit_info.constructor_tag_impl_types.clone();
+        let __rb_27_0 = emit_info.constructor_tag_impl_refusals.clone();
+        let __rb_28_0 = emit_info.fn_constructor_tag_params.clone();
+        let __rb_29_0 = emit_info.fn_ctor_tag_operand_types.clone();
+        let __rb_30_0 = emit_info.fn_ctor_tag_operand_table.clone();
+        let __rb_31_0 = fn_generic_param_names.clone();
+        let __rb_32_0 = fn_type_env.clone();
+        let __rb_33_0 = fn_return_type.clone();
+        let __rb_34_0 = expected_type.clone();
+        let __rb_35_0 = emit_info.tco_cursor_params.clone();
+        let __rb_36_0 = emit_info.tco_cursor_tails.clone();
+        let __rb_37_0 = emit_info.trmc_out.clone();
+        let __rb_38_0 = emit_info.dying_base_sites.clone();
         let mut __rb_h = emit_info;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
-                __rb_r.item_leaf_owner_modules = __rb_0_0;
-                __rb_r.bare_import_owner_index = __rb_1_0;
-                __rb_r.type_summaries = __rb_2_0;
-                __rb_r.type_decl_items = __rb_3_0;
-                __rb_r.data_variant_wire_spellings = __rb_4_0;
-                __rb_r.fn_decl_items = __rb_5_0;
-                __rb_r.fn_decl_identity_items = __rb_6_0;
-                __rb_r.fn_map_key_bounds = __rb_7_0;
-                __rb_r.fn_key_retention_binders = __rb_8_0;
-                __rb_r.frame_key_retention_binders = __rb_9_0;
-                __rb_r.frame_value_params = __rb_10_0;
-                __rb_r.frame_let_inits = __rb_11_0;
-                __rb_r.fn_equality_bounds = __rb_12_0;
-                __rb_r.fn_call_forwarding = __rb_13_0;
-                __rb_r.fn_decl_leaf_identity = __rb_14_0;
-                __rb_r.fn_call_forwarding_sites = __rb_15_0;
-                __rb_r.recursive_type_set = __rb_16_0;
-                __rb_r.fielded_variants = __rb_17_0;
-                __rb_r.positional_payload_variants = __rb_18_0;
-                __rb_r.shared_types = __rb_19_0;
-                __rb_r.ownership_index = __rb_20_0;
-                __rb_r.moved_argument_index = __rb_21_0;
-                __rb_r.movable = __rb_22_0;
-                __rb_r.moved_argument_occurrences = __rb_23_0;
-                __rb_r.variant_to_enum = __rb_24_0;
-                __rb_r.owned_bindings = __rb_25_0;
-                __rb_r.read_only_params_index = __rb_26_0;
-                __rb_r.read_only_params = __rb_27_0;
-                __rb_r.clone_bounded_type_params = __rb_28_0;
-                __rb_r.map_key_required_type_names = __rb_29_0;
-                __rb_r.clone_impl_required_type_params = __rb_30_0;
-                __rb_r.map_key_bounded_type_params = __rb_31_0;
-                __rb_r.fn_constructor_tag_bounds = __rb_32_0;
-                __rb_r.constructor_tag_impl_types = __rb_33_0;
-                __rb_r.constructor_tag_impl_refusals = __rb_34_0;
-                __rb_r.fn_constructor_tag_params = __rb_35_0;
-                __rb_r.fn_ctor_tag_operand_types = __rb_36_0;
-                __rb_r.fn_ctor_tag_operand_table = __rb_37_0;
-                __rb_r.fn_generic_param_names = __rb_38_0;
-                __rb_r.fn_type_env = __rb_39_0;
-                __rb_r.fn_return_type = __rb_40_0;
-                __rb_r.expected_type = __rb_41_0;
-                __rb_r.tco_cursor_params = __rb_42_0;
-                __rb_r.tco_cursor_tails = __rb_43_0;
-                __rb_r.trmc_out = __rb_44_0;
-                __rb_r.dying_base_sites = __rb_45_0;
+                __rb_r.value_refs = __rb_0_0;
+                __rb_r.type_decl_items = __rb_1_0;
+                __rb_r.data_variant_wire_spellings = __rb_2_0;
+                __rb_r.fn_decl_items = __rb_3_0;
+                __rb_r.fn_decl_identity_items = __rb_4_0;
+                __rb_r.fn_map_key_bounds = __rb_5_0;
+                __rb_r.fn_equality_bounds = __rb_6_0;
+                __rb_r.fn_call_forwarding = __rb_7_0;
+                __rb_r.fn_decl_leaf_identity = __rb_8_0;
+                __rb_r.fn_call_forwarding_sites = __rb_9_0;
+                __rb_r.recursive_type_set = __rb_10_0;
+                __rb_r.fielded_variants = __rb_11_0;
+                __rb_r.positional_payload_variants = __rb_12_0;
+                __rb_r.shared_types = __rb_13_0;
+                __rb_r.ownership_index = __rb_14_0;
+                __rb_r.moved_argument_index = __rb_15_0;
+                __rb_r.movable = __rb_16_0;
+                __rb_r.moved_argument_occurrences = __rb_17_0;
+                __rb_r.owned_bindings = __rb_18_0;
+                __rb_r.read_only_params_index = __rb_19_0;
+                __rb_r.read_only_params = __rb_20_0;
+                __rb_r.clone_bounded_type_params = __rb_21_0;
+                __rb_r.map_key_required_type_names = __rb_22_0;
+                __rb_r.clone_impl_required_type_params = __rb_23_0;
+                __rb_r.map_key_bounded_type_params = __rb_24_0;
+                __rb_r.fn_constructor_tag_bounds = __rb_25_0;
+                __rb_r.constructor_tag_impl_types = __rb_26_0;
+                __rb_r.constructor_tag_impl_refusals = __rb_27_0;
+                __rb_r.fn_constructor_tag_params = __rb_28_0;
+                __rb_r.fn_ctor_tag_operand_types = __rb_29_0;
+                __rb_r.fn_ctor_tag_operand_table = __rb_30_0;
+                __rb_r.fn_generic_param_names = __rb_31_0;
+                __rb_r.fn_type_env = __rb_32_0;
+                __rb_r.fn_return_type = __rb_33_0;
+                __rb_r.expected_type = __rb_34_0;
+                __rb_r.tco_cursor_params = __rb_35_0;
+                __rb_r.tco_cursor_tails = __rb_36_0;
+                __rb_r.trmc_out = __rb_37_0;
+                __rb_r.dying_base_sites = __rb_38_0;
             }
             None => {
                 __rb_h = Rc::new(EmitGraphInfo {
-                    item_leaf_owner_modules: __rb_0_0,
-                    bare_import_owner_index: __rb_1_0,
-                    type_summaries: __rb_2_0,
-                    type_decl_items: __rb_3_0,
-                    data_variant_wire_spellings: __rb_4_0,
-                    fn_decl_items: __rb_5_0,
-                    fn_decl_identity_items: __rb_6_0,
-                    fn_map_key_bounds: __rb_7_0,
-                    fn_key_retention_binders: __rb_8_0,
-                    frame_key_retention_binders: __rb_9_0,
-                    frame_value_params: __rb_10_0,
-                    frame_let_inits: __rb_11_0,
-                    fn_equality_bounds: __rb_12_0,
-                    fn_call_forwarding: __rb_13_0,
-                    fn_decl_leaf_identity: __rb_14_0,
-                    fn_call_forwarding_sites: __rb_15_0,
-                    recursive_type_set: __rb_16_0,
-                    fielded_variants: __rb_17_0,
-                    positional_payload_variants: __rb_18_0,
-                    shared_types: __rb_19_0,
-                    ownership_index: __rb_20_0,
-                    moved_argument_index: __rb_21_0,
-                    movable: __rb_22_0,
-                    moved_argument_occurrences: __rb_23_0,
-                    variant_to_enum: __rb_24_0,
-                    owned_bindings: __rb_25_0,
-                    read_only_params_index: __rb_26_0,
-                    read_only_params: __rb_27_0,
-                    clone_bounded_type_params: __rb_28_0,
-                    map_key_required_type_names: __rb_29_0,
-                    clone_impl_required_type_params: __rb_30_0,
-                    map_key_bounded_type_params: __rb_31_0,
-                    fn_constructor_tag_bounds: __rb_32_0,
-                    constructor_tag_impl_types: __rb_33_0,
-                    constructor_tag_impl_refusals: __rb_34_0,
-                    fn_constructor_tag_params: __rb_35_0,
-                    fn_ctor_tag_operand_types: __rb_36_0,
-                    fn_ctor_tag_operand_table: __rb_37_0,
-                    fn_generic_param_names: __rb_38_0,
-                    fn_type_env: __rb_39_0,
-                    fn_return_type: __rb_40_0,
-                    expected_type: __rb_41_0,
-                    tco_cursor_params: __rb_42_0,
-                    tco_cursor_tails: __rb_43_0,
-                    trmc_out: __rb_44_0,
-                    dying_base_sites: __rb_45_0,
+                    value_refs: __rb_0_0,
+                    type_decl_items: __rb_1_0,
+                    data_variant_wire_spellings: __rb_2_0,
+                    fn_decl_items: __rb_3_0,
+                    fn_decl_identity_items: __rb_4_0,
+                    fn_map_key_bounds: __rb_5_0,
+                    fn_equality_bounds: __rb_6_0,
+                    fn_call_forwarding: __rb_7_0,
+                    fn_decl_leaf_identity: __rb_8_0,
+                    fn_call_forwarding_sites: __rb_9_0,
+                    recursive_type_set: __rb_10_0,
+                    fielded_variants: __rb_11_0,
+                    positional_payload_variants: __rb_12_0,
+                    shared_types: __rb_13_0,
+                    ownership_index: __rb_14_0,
+                    moved_argument_index: __rb_15_0,
+                    movable: __rb_16_0,
+                    moved_argument_occurrences: __rb_17_0,
+                    owned_bindings: __rb_18_0,
+                    read_only_params_index: __rb_19_0,
+                    read_only_params: __rb_20_0,
+                    clone_bounded_type_params: __rb_21_0,
+                    map_key_required_type_names: __rb_22_0,
+                    clone_impl_required_type_params: __rb_23_0,
+                    map_key_bounded_type_params: __rb_24_0,
+                    fn_constructor_tag_bounds: __rb_25_0,
+                    constructor_tag_impl_types: __rb_26_0,
+                    constructor_tag_impl_refusals: __rb_27_0,
+                    fn_constructor_tag_params: __rb_28_0,
+                    fn_ctor_tag_operand_types: __rb_29_0,
+                    fn_ctor_tag_operand_table: __rb_30_0,
+                    fn_generic_param_names: __rb_31_0,
+                    fn_type_env: __rb_32_0,
+                    fn_return_type: __rb_33_0,
+                    expected_type: __rb_34_0,
+                    tco_cursor_params: __rb_35_0,
+                    tco_cursor_tails: __rb_36_0,
+                    trmc_out: __rb_37_0,
+                    dying_base_sites: __rb_38_0,
                 });
             }
         }
         __rb_h
     }
+}
+
+pub fn emit_info_with_fn_type_context(
+    emit_info: Rc<EmitGraphInfo>,
+    generic_param_names: Rc<Vec<String>>,
+    env: Rc<TypeEnv>,
+) -> Rc<EmitGraphInfo> {
+    emit_info_with_context(
+        emit_info.clone(),
+        generic_param_names,
+        env,
+        emit_info.fn_return_type.clone(),
+        emit_info.expected_type.clone(),
+        emit_info.owned_bindings.clone(),
+        emit_info.movable.clone(),
+    )
 }
 
 pub fn emit_info_with_fn_return(
     emit_info: Rc<EmitGraphInfo>,
     fn_return_type: Option<Rc<Node>>,
 ) -> Rc<EmitGraphInfo> {
-    {
-        let __rb_0_0 = emit_info.item_leaf_owner_modules.clone();
-        let __rb_1_0 = emit_info.bare_import_owner_index.clone();
-        let __rb_2_0 = emit_info.type_summaries.clone();
-        let __rb_3_0 = emit_info.type_decl_items.clone();
-        let __rb_4_0 = emit_info.data_variant_wire_spellings.clone();
-        let __rb_5_0 = emit_info.fn_decl_items.clone();
-        let __rb_6_0 = emit_info.fn_decl_identity_items.clone();
-        let __rb_7_0 = emit_info.fn_map_key_bounds.clone();
-        let __rb_8_0 = emit_info.fn_key_retention_binders.clone();
-        let __rb_9_0 = emit_info.frame_key_retention_binders.clone();
-        let __rb_10_0 = emit_info.frame_value_params.clone();
-        let __rb_11_0 = emit_info.frame_let_inits.clone();
-        let __rb_12_0 = emit_info.fn_equality_bounds.clone();
-        let __rb_13_0 = emit_info.fn_call_forwarding.clone();
-        let __rb_14_0 = emit_info.fn_decl_leaf_identity.clone();
-        let __rb_15_0 = emit_info.fn_call_forwarding_sites.clone();
-        let __rb_16_0 = emit_info.recursive_type_set.clone();
-        let __rb_17_0 = emit_info.fielded_variants.clone();
-        let __rb_18_0 = emit_info.positional_payload_variants.clone();
-        let __rb_19_0 = emit_info.shared_types.clone();
-        let __rb_20_0 = emit_info.ownership_index.clone();
-        let __rb_21_0 = emit_info.moved_argument_index.clone();
-        let __rb_22_0 = emit_info.movable.clone();
-        let __rb_23_0 = emit_info.moved_argument_occurrences.clone();
-        let __rb_24_0 = emit_info.variant_to_enum.clone();
-        let __rb_25_0 = emit_info.owned_bindings.clone();
-        let __rb_26_0 = emit_info.read_only_params_index.clone();
-        let __rb_27_0 = emit_info.read_only_params.clone();
-        let __rb_28_0 = emit_info.clone_bounded_type_params.clone();
-        let __rb_29_0 = emit_info.map_key_required_type_names.clone();
-        let __rb_30_0 = emit_info.clone_impl_required_type_params.clone();
-        let __rb_31_0 = emit_info.map_key_bounded_type_params.clone();
-        let __rb_32_0 = emit_info.fn_constructor_tag_bounds.clone();
-        let __rb_33_0 = emit_info.constructor_tag_impl_types.clone();
-        let __rb_34_0 = emit_info.constructor_tag_impl_refusals.clone();
-        let __rb_35_0 = emit_info.fn_constructor_tag_params.clone();
-        let __rb_36_0 = emit_info.fn_ctor_tag_operand_types.clone();
-        let __rb_37_0 = emit_info.fn_ctor_tag_operand_table.clone();
-        let __rb_38_0 = emit_info.fn_generic_param_names.clone();
-        let __rb_39_0 = emit_info.fn_type_env.clone();
-        let __rb_40_0 = fn_return_type.clone();
-        let __rb_41_0 = fn_return_type.clone();
-        let __rb_42_0 = emit_info.tco_cursor_params.clone();
-        let __rb_43_0 = emit_info.tco_cursor_tails.clone();
-        let __rb_44_0 = emit_info.trmc_out.clone();
-        let __rb_45_0 = emit_info.dying_base_sites.clone();
-        let mut __rb_h = emit_info;
-        match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.item_leaf_owner_modules = __rb_0_0;
-                __rb_r.bare_import_owner_index = __rb_1_0;
-                __rb_r.type_summaries = __rb_2_0;
-                __rb_r.type_decl_items = __rb_3_0;
-                __rb_r.data_variant_wire_spellings = __rb_4_0;
-                __rb_r.fn_decl_items = __rb_5_0;
-                __rb_r.fn_decl_identity_items = __rb_6_0;
-                __rb_r.fn_map_key_bounds = __rb_7_0;
-                __rb_r.fn_key_retention_binders = __rb_8_0;
-                __rb_r.frame_key_retention_binders = __rb_9_0;
-                __rb_r.frame_value_params = __rb_10_0;
-                __rb_r.frame_let_inits = __rb_11_0;
-                __rb_r.fn_equality_bounds = __rb_12_0;
-                __rb_r.fn_call_forwarding = __rb_13_0;
-                __rb_r.fn_decl_leaf_identity = __rb_14_0;
-                __rb_r.fn_call_forwarding_sites = __rb_15_0;
-                __rb_r.recursive_type_set = __rb_16_0;
-                __rb_r.fielded_variants = __rb_17_0;
-                __rb_r.positional_payload_variants = __rb_18_0;
-                __rb_r.shared_types = __rb_19_0;
-                __rb_r.ownership_index = __rb_20_0;
-                __rb_r.moved_argument_index = __rb_21_0;
-                __rb_r.movable = __rb_22_0;
-                __rb_r.moved_argument_occurrences = __rb_23_0;
-                __rb_r.variant_to_enum = __rb_24_0;
-                __rb_r.owned_bindings = __rb_25_0;
-                __rb_r.read_only_params_index = __rb_26_0;
-                __rb_r.read_only_params = __rb_27_0;
-                __rb_r.clone_bounded_type_params = __rb_28_0;
-                __rb_r.map_key_required_type_names = __rb_29_0;
-                __rb_r.clone_impl_required_type_params = __rb_30_0;
-                __rb_r.map_key_bounded_type_params = __rb_31_0;
-                __rb_r.fn_constructor_tag_bounds = __rb_32_0;
-                __rb_r.constructor_tag_impl_types = __rb_33_0;
-                __rb_r.constructor_tag_impl_refusals = __rb_34_0;
-                __rb_r.fn_constructor_tag_params = __rb_35_0;
-                __rb_r.fn_ctor_tag_operand_types = __rb_36_0;
-                __rb_r.fn_ctor_tag_operand_table = __rb_37_0;
-                __rb_r.fn_generic_param_names = __rb_38_0;
-                __rb_r.fn_type_env = __rb_39_0;
-                __rb_r.fn_return_type = __rb_40_0;
-                __rb_r.expected_type = __rb_41_0;
-                __rb_r.tco_cursor_params = __rb_42_0;
-                __rb_r.tco_cursor_tails = __rb_43_0;
-                __rb_r.trmc_out = __rb_44_0;
-                __rb_r.dying_base_sites = __rb_45_0;
-            }
-            None => {
-                __rb_h = Rc::new(EmitGraphInfo {
-                    item_leaf_owner_modules: __rb_0_0,
-                    bare_import_owner_index: __rb_1_0,
-                    type_summaries: __rb_2_0,
-                    type_decl_items: __rb_3_0,
-                    data_variant_wire_spellings: __rb_4_0,
-                    fn_decl_items: __rb_5_0,
-                    fn_decl_identity_items: __rb_6_0,
-                    fn_map_key_bounds: __rb_7_0,
-                    fn_key_retention_binders: __rb_8_0,
-                    frame_key_retention_binders: __rb_9_0,
-                    frame_value_params: __rb_10_0,
-                    frame_let_inits: __rb_11_0,
-                    fn_equality_bounds: __rb_12_0,
-                    fn_call_forwarding: __rb_13_0,
-                    fn_decl_leaf_identity: __rb_14_0,
-                    fn_call_forwarding_sites: __rb_15_0,
-                    recursive_type_set: __rb_16_0,
-                    fielded_variants: __rb_17_0,
-                    positional_payload_variants: __rb_18_0,
-                    shared_types: __rb_19_0,
-                    ownership_index: __rb_20_0,
-                    moved_argument_index: __rb_21_0,
-                    movable: __rb_22_0,
-                    moved_argument_occurrences: __rb_23_0,
-                    variant_to_enum: __rb_24_0,
-                    owned_bindings: __rb_25_0,
-                    read_only_params_index: __rb_26_0,
-                    read_only_params: __rb_27_0,
-                    clone_bounded_type_params: __rb_28_0,
-                    map_key_required_type_names: __rb_29_0,
-                    clone_impl_required_type_params: __rb_30_0,
-                    map_key_bounded_type_params: __rb_31_0,
-                    fn_constructor_tag_bounds: __rb_32_0,
-                    constructor_tag_impl_types: __rb_33_0,
-                    constructor_tag_impl_refusals: __rb_34_0,
-                    fn_constructor_tag_params: __rb_35_0,
-                    fn_ctor_tag_operand_types: __rb_36_0,
-                    fn_ctor_tag_operand_table: __rb_37_0,
-                    fn_generic_param_names: __rb_38_0,
-                    fn_type_env: __rb_39_0,
-                    fn_return_type: __rb_40_0,
-                    expected_type: __rb_41_0,
-                    tco_cursor_params: __rb_42_0,
-                    tco_cursor_tails: __rb_43_0,
-                    trmc_out: __rb_44_0,
-                    dying_base_sites: __rb_45_0,
-                });
-            }
-        }
-        __rb_h
-    }
+    emit_info_with_context(
+        emit_info.clone(),
+        emit_info.fn_generic_param_names.clone(),
+        emit_info.fn_type_env.clone(),
+        fn_return_type.clone(),
+        fn_return_type.clone(),
+        emit_info.owned_bindings.clone(),
+        emit_info.movable.clone(),
+    )
 }
 
 pub fn emit_info_with_expected_type(
     emit_info: Rc<EmitGraphInfo>,
     expected_type: Option<Rc<Node>>,
 ) -> Rc<EmitGraphInfo> {
-    {
-        let __rb_0_0 = emit_info.item_leaf_owner_modules.clone();
-        let __rb_1_0 = emit_info.bare_import_owner_index.clone();
-        let __rb_2_0 = emit_info.type_summaries.clone();
-        let __rb_3_0 = emit_info.type_decl_items.clone();
-        let __rb_4_0 = emit_info.data_variant_wire_spellings.clone();
-        let __rb_5_0 = emit_info.fn_decl_items.clone();
-        let __rb_6_0 = emit_info.fn_decl_identity_items.clone();
-        let __rb_7_0 = emit_info.fn_map_key_bounds.clone();
-        let __rb_8_0 = emit_info.fn_key_retention_binders.clone();
-        let __rb_9_0 = emit_info.frame_key_retention_binders.clone();
-        let __rb_10_0 = emit_info.frame_value_params.clone();
-        let __rb_11_0 = emit_info.frame_let_inits.clone();
-        let __rb_12_0 = emit_info.fn_equality_bounds.clone();
-        let __rb_13_0 = emit_info.fn_call_forwarding.clone();
-        let __rb_14_0 = emit_info.fn_decl_leaf_identity.clone();
-        let __rb_15_0 = emit_info.fn_call_forwarding_sites.clone();
-        let __rb_16_0 = emit_info.recursive_type_set.clone();
-        let __rb_17_0 = emit_info.fielded_variants.clone();
-        let __rb_18_0 = emit_info.positional_payload_variants.clone();
-        let __rb_19_0 = emit_info.shared_types.clone();
-        let __rb_20_0 = emit_info.ownership_index.clone();
-        let __rb_21_0 = emit_info.moved_argument_index.clone();
-        let __rb_22_0 = emit_info.movable.clone();
-        let __rb_23_0 = emit_info.moved_argument_occurrences.clone();
-        let __rb_24_0 = emit_info.variant_to_enum.clone();
-        let __rb_25_0 = emit_info.owned_bindings.clone();
-        let __rb_26_0 = emit_info.read_only_params_index.clone();
-        let __rb_27_0 = emit_info.read_only_params.clone();
-        let __rb_28_0 = emit_info.clone_bounded_type_params.clone();
-        let __rb_29_0 = emit_info.map_key_required_type_names.clone();
-        let __rb_30_0 = emit_info.clone_impl_required_type_params.clone();
-        let __rb_31_0 = emit_info.map_key_bounded_type_params.clone();
-        let __rb_32_0 = emit_info.fn_constructor_tag_bounds.clone();
-        let __rb_33_0 = emit_info.constructor_tag_impl_types.clone();
-        let __rb_34_0 = emit_info.constructor_tag_impl_refusals.clone();
-        let __rb_35_0 = emit_info.fn_constructor_tag_params.clone();
-        let __rb_36_0 = emit_info.fn_ctor_tag_operand_types.clone();
-        let __rb_37_0 = emit_info.fn_ctor_tag_operand_table.clone();
-        let __rb_38_0 = emit_info.fn_generic_param_names.clone();
-        let __rb_39_0 = emit_info.fn_type_env.clone();
-        let __rb_40_0 = emit_info.fn_return_type.clone();
-        let __rb_41_0 = expected_type.clone();
-        let __rb_42_0 = emit_info.tco_cursor_params.clone();
-        let __rb_43_0 = emit_info.tco_cursor_tails.clone();
-        let __rb_44_0 = emit_info.trmc_out.clone();
-        let __rb_45_0 = emit_info.dying_base_sites.clone();
-        let mut __rb_h = emit_info;
-        match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.item_leaf_owner_modules = __rb_0_0;
-                __rb_r.bare_import_owner_index = __rb_1_0;
-                __rb_r.type_summaries = __rb_2_0;
-                __rb_r.type_decl_items = __rb_3_0;
-                __rb_r.data_variant_wire_spellings = __rb_4_0;
-                __rb_r.fn_decl_items = __rb_5_0;
-                __rb_r.fn_decl_identity_items = __rb_6_0;
-                __rb_r.fn_map_key_bounds = __rb_7_0;
-                __rb_r.fn_key_retention_binders = __rb_8_0;
-                __rb_r.frame_key_retention_binders = __rb_9_0;
-                __rb_r.frame_value_params = __rb_10_0;
-                __rb_r.frame_let_inits = __rb_11_0;
-                __rb_r.fn_equality_bounds = __rb_12_0;
-                __rb_r.fn_call_forwarding = __rb_13_0;
-                __rb_r.fn_decl_leaf_identity = __rb_14_0;
-                __rb_r.fn_call_forwarding_sites = __rb_15_0;
-                __rb_r.recursive_type_set = __rb_16_0;
-                __rb_r.fielded_variants = __rb_17_0;
-                __rb_r.positional_payload_variants = __rb_18_0;
-                __rb_r.shared_types = __rb_19_0;
-                __rb_r.ownership_index = __rb_20_0;
-                __rb_r.moved_argument_index = __rb_21_0;
-                __rb_r.movable = __rb_22_0;
-                __rb_r.moved_argument_occurrences = __rb_23_0;
-                __rb_r.variant_to_enum = __rb_24_0;
-                __rb_r.owned_bindings = __rb_25_0;
-                __rb_r.read_only_params_index = __rb_26_0;
-                __rb_r.read_only_params = __rb_27_0;
-                __rb_r.clone_bounded_type_params = __rb_28_0;
-                __rb_r.map_key_required_type_names = __rb_29_0;
-                __rb_r.clone_impl_required_type_params = __rb_30_0;
-                __rb_r.map_key_bounded_type_params = __rb_31_0;
-                __rb_r.fn_constructor_tag_bounds = __rb_32_0;
-                __rb_r.constructor_tag_impl_types = __rb_33_0;
-                __rb_r.constructor_tag_impl_refusals = __rb_34_0;
-                __rb_r.fn_constructor_tag_params = __rb_35_0;
-                __rb_r.fn_ctor_tag_operand_types = __rb_36_0;
-                __rb_r.fn_ctor_tag_operand_table = __rb_37_0;
-                __rb_r.fn_generic_param_names = __rb_38_0;
-                __rb_r.fn_type_env = __rb_39_0;
-                __rb_r.fn_return_type = __rb_40_0;
-                __rb_r.expected_type = __rb_41_0;
-                __rb_r.tco_cursor_params = __rb_42_0;
-                __rb_r.tco_cursor_tails = __rb_43_0;
-                __rb_r.trmc_out = __rb_44_0;
-                __rb_r.dying_base_sites = __rb_45_0;
-            }
-            None => {
-                __rb_h = Rc::new(EmitGraphInfo {
-                    item_leaf_owner_modules: __rb_0_0,
-                    bare_import_owner_index: __rb_1_0,
-                    type_summaries: __rb_2_0,
-                    type_decl_items: __rb_3_0,
-                    data_variant_wire_spellings: __rb_4_0,
-                    fn_decl_items: __rb_5_0,
-                    fn_decl_identity_items: __rb_6_0,
-                    fn_map_key_bounds: __rb_7_0,
-                    fn_key_retention_binders: __rb_8_0,
-                    frame_key_retention_binders: __rb_9_0,
-                    frame_value_params: __rb_10_0,
-                    frame_let_inits: __rb_11_0,
-                    fn_equality_bounds: __rb_12_0,
-                    fn_call_forwarding: __rb_13_0,
-                    fn_decl_leaf_identity: __rb_14_0,
-                    fn_call_forwarding_sites: __rb_15_0,
-                    recursive_type_set: __rb_16_0,
-                    fielded_variants: __rb_17_0,
-                    positional_payload_variants: __rb_18_0,
-                    shared_types: __rb_19_0,
-                    ownership_index: __rb_20_0,
-                    moved_argument_index: __rb_21_0,
-                    movable: __rb_22_0,
-                    moved_argument_occurrences: __rb_23_0,
-                    variant_to_enum: __rb_24_0,
-                    owned_bindings: __rb_25_0,
-                    read_only_params_index: __rb_26_0,
-                    read_only_params: __rb_27_0,
-                    clone_bounded_type_params: __rb_28_0,
-                    map_key_required_type_names: __rb_29_0,
-                    clone_impl_required_type_params: __rb_30_0,
-                    map_key_bounded_type_params: __rb_31_0,
-                    fn_constructor_tag_bounds: __rb_32_0,
-                    constructor_tag_impl_types: __rb_33_0,
-                    constructor_tag_impl_refusals: __rb_34_0,
-                    fn_constructor_tag_params: __rb_35_0,
-                    fn_ctor_tag_operand_types: __rb_36_0,
-                    fn_ctor_tag_operand_table: __rb_37_0,
-                    fn_generic_param_names: __rb_38_0,
-                    fn_type_env: __rb_39_0,
-                    fn_return_type: __rb_40_0,
-                    expected_type: __rb_41_0,
-                    tco_cursor_params: __rb_42_0,
-                    tco_cursor_tails: __rb_43_0,
-                    trmc_out: __rb_44_0,
-                    dying_base_sites: __rb_45_0,
-                });
-            }
-        }
-        __rb_h
-    }
+    emit_info_with_context(
+        emit_info.clone(),
+        emit_info.fn_generic_param_names.clone(),
+        emit_info.fn_type_env.clone(),
+        emit_info.fn_return_type.clone(),
+        expected_type,
+        emit_info.owned_bindings.clone(),
+        emit_info.movable.clone(),
+    )
+}
+
+pub fn emit_info_with_fold_binding(
+    emit_info: Rc<EmitGraphInfo>,
+    name: String,
+    unwrap: bool,
+) -> Rc<EmitGraphInfo> {
+    emit_info_with_context(
+        emit_info.clone(),
+        emit_info.fn_generic_param_names.clone(),
+        emit_info.fn_type_env.clone(),
+        emit_info.fn_return_type.clone(),
+        emit_info.expected_type.clone(),
+        if unwrap.clone() {
+            v1_rt::rc_set_insert(emit_info.owned_bindings.clone(), name.clone())
+        } else {
+            emit_info.owned_bindings.clone()
+        },
+        if unwrap.clone() {
+            emit_info.movable.clone()
+        } else {
+            v1_rt::rc_set_insert(emit_info.movable.clone(), name.clone())
+        },
+    )
 }
 
 pub fn variant_has_fields(
@@ -1628,7 +1377,7 @@ pub fn lookup_emit_type_summary(
     emit_info: Rc<EmitGraphInfo>,
     type_name: String,
 ) -> Option<Rc<TypeSummary>> {
-    type_summary_decided(emit_info.type_summaries.clone(), type_name)
+    type_summary_decided(emit_info.value_refs.type_summaries.clone(), type_name)
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

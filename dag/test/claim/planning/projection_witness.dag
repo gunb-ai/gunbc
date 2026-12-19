@@ -2,14 +2,15 @@ module test.claim.planning.projection_witness
 
 import std.types { Bool, String, List }
 import std.algebra { string_contains }
+import std.judgment_contract { length_prefixed_encode }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.planning.plan { plan }
-import gunbc.planning.piece { Piece, pid, owed_tests, native_tests, approval, creates }
-import gunbc.planning.plan_identity { closed_piece_ids, piece_identities }
-import gunbc.planning.plan_as_roadmap { piece_source_hint, plan_roadmap_nodes, plan_roadmap_edges, dispatch_of, execution_of, validations_of, node_of, identity_index, parent_index }
-import gunbc.roadmap.roadmap_status { piece_ticket, line_ticket, ticket_outputs }
-import gunbc.roadmap.roadmap_model { Dispatchable, NotDispatchable, node_criteria_digest, roadmap_criteria_digest }
-import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation, NotAgentWork, OperatorExclusiveMode }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, owed_tests, native_tests, approval, creates, changes, new_module }
+import gunbc.planning.plan_identity { piece_identities }
+import gunbc.planning.plan_as_roadmap { piece_source_hint, plan_roadmap_nodes, plan_roadmap_edges, dispatch_of, execution_of, validations_of, node_of }
+import gunbc.roadmap.roadmap_status { piece_ticket, line_ticket, ticket_outputs, PlainLine, TicketLine }
+import gunbc.roadmap.roadmap_model { Dispatchable, NotDispatchable, RoadmapNode, node_criteria_digest, roadmap_criteria_digest }
+import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation, NotAgentWork, OperatorExclusiveMode, ExecutionContractUnspecified }
 import gunbc.roadmap.roadmap_readiness { readiness_contract_gaps, readiness_dispatch_gaps }
 import gunbc.instruments.claim_operand { ClaimOperandUnnameable, claim_identity_operand, validation_identity_operand, ClaimOperand }
 
@@ -18,18 +19,35 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 test fn the_declared_piece_ids_and_the_history_are_disjoint_and_all_minted() -> Bool {
   let rows = plan_roadmap_nodes()
   let live = fold(plan.pieces, init: empty_set(), f: (acc, p) => set_insert(acc, p.id as String))
-  let keys = fold(piece_identities, init: empty_set(), f: (acc, p) => set_insert(acc, p.identity))
-  count(rows) == count(plan.pieces) + count(closed_piece_ids)
-    && count(rows) == count(piece_identities)
-    && all(closed_piece_ids, id => !set_contains(live, id))
+  let closed = fold(piece_identities, init: empty_set(), f: (acc, p) => set_insert(acc, p.identity as String))
+  let keys = fold(plan.pieces, init: closed, f: (acc, p) => set_insert(acc, p.identity as String))
+  count(rows) == count(plan.pieces) + count(piece_identities)
+    && count(keys) == count(rows)
+    && all(piece_identities, row => !set_contains(live, row.id as String))
     && all(rows, n => set_contains(keys, n.identity as String))
+}
+
+fn dependency_pair_key(child: String, parent: String) -> String {
+  concat(length_prefixed_encode(child), parent)
+}
+
+test fn a_dependency_pair_key_never_borrows_a_separator_from_inside_an_id() -> Bool {
+  let pairs = fold(["a|b"], init: empty_set(), f: (acc, child) =>
+    set_insert(acc, dependency_pair_key(child, "c")))
+  set_contains(pairs, dependency_pair_key("a|b", "c"))
+    && !set_contains(pairs, dependency_pair_key("a", "b|c"))
+    && dependency_pair_key("a|b", "c") != dependency_pair_key("a", "b|c")
+    && concat("a|b", "|", "c") == concat("a", "|", "b|c")
 }
 
 test fn unaccepted_tests_gate_the_piece_and_all_dependencies_survive() -> Bool {
   let edges = plan_roadmap_edges()
+  let pairs = fold(edges, init: empty_set(), f: (acc, e) =>
+    set_insert(acc, dependency_pair_key(e.child as String, e.parent as String)))
   count(edges) == fold(plan.pieces, init: 0, f: (n, p) => n + count(p.needs))
     && any(edges, e => (e.child as String) == "ci-parse-publication-guard" && (e.parent as String) == "ci-parse-publication-proof")
-    && all(plan.pieces, p => all(p.needs, n => any(edges, e => (e.child as String) == (p.id as String) && (e.parent as String) == (n as String))))
+    && all(plan.pieces, p => all(p.needs, n =>
+      set_contains(pairs, dependency_pair_key(p.id as String, n as String))))
 }
 
 test fn every_agent_piece_names_one_validation_per_check_on_a_runnable_route() -> Bool {
@@ -49,15 +67,15 @@ test fn every_agent_piece_names_one_validation_per_check_on_a_runnable_route() -
 }
 
 test fn operator_approval_never_launches_an_agent() -> Bool {
-  let p = Piece { id: pid(s: "probe"), name: "Probe", produces: [], needs: [],
+  let p = Piece { id: pid(s: "probe"), identity: minted(s: "rnfx_PROBE"), owner: PlanningOwner, name: "Probe", produces: [], delivers: [], needs: [],
     checks: [approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal")] }
   match dispatch_of(p: p) { NotDispatchable => true  _ => false }
     && match execution_of(p: p) { NotAgentWork { mode: OperatorExclusiveMode } => true  _ => false }
 }
 
 test fn a_missing_check_is_not_ready() -> Bool {
-  let p = Piece { id: pid(s: "probe"), name: "Probe", produces: [], needs: [], checks: [] }
-  let n = node_of(p: p, identities: identity_index(), parents: parent_index(given: plan))
+  let p = Piece { id: pid(s: "probe"), identity: minted(s: "rnfx_PROBE"), owner: PlanningOwner, name: "Probe", produces: [], delivers: [], needs: [], checks: [] }
+  let n = node_of(p: p)
   count(readiness_dispatch_gaps(node: n)) > 0 && count(readiness_contract_gaps(node: n)) > 0
 }
 
@@ -68,6 +86,19 @@ test fn a_closed_receipt_keeps_its_criteria_and_cannot_dispatch() -> Bool {
       Absent => false
       Present { value: hash } => (hash.digest as String) == "b3747b95baf099cc" && count(readiness_dispatch_gaps(node: n)) > 0
     })
+}
+
+test fn the_compiler_requires_comment_refusal_and_preserves_retired_criteria() -> Bool {
+  let retired = ["parse-comment-gap-attachment", "parse-comment-gap-attachment-v2", "parse-comment-gap-agreement-control-gated"]
+  let rows = filter(plan_roadmap_nodes(), n => any(retired, id => id == (n.node as String)))
+  let edges = plan_roadmap_edges()
+  count(rows) == count(retired)
+    && all(rows, n => match n.dispatch {
+      NotDispatchable => match node_criteria_digest(rn: n) { Present { value: _ } => true  Absent => false }
+      _ => false
+    })
+    && all(edges, e => !any(retired, id => id == (e.parent as String) || id == (e.child as String)))
+    && any(edges, e => (e.child as String) == "v2-compiler-live" && (e.parent as String) == "source-carries-no-comments")
 }
 
 test fn a_module_check_does_not_widen_a_single_claim_or_allow_a_subtree() -> Bool {
@@ -97,20 +128,78 @@ test fn worker_paths_follow_the_corpus_layout_and_seed_hints_are_omitted() -> Bo
     && all(plan_roadmap_nodes(), n => all(n.carriers, c => c.path != "" && c.path != "src/v1/infer_env.dag" && c.path != "src/v1/infer_occurrence_binding.dag"))
 }
 
-test fn the_brief_for_the_symbol_index_piece_keeps_qualified_declarations_and_owed_paths() -> Bool {
+fn retired_piece_line_is_plain(node: RoadmapNode, content: String) -> Bool {
+  match node.line {
+    PlainLine { content: line_content } => line_content == content
+    _ => false
+  }
+}
+
+fn retired_piece_dispatch_is_closed(node: RoadmapNode) -> Bool {
+  match node.dispatch {
+    NotDispatchable => true
+    _ => false
+  }
+}
+
+fn retired_piece_execution_is_closed(node: RoadmapNode) -> Bool {
+  match node.execution {
+    ExecutionContractUnspecified => true
+    _ => false
+  }
+}
+
+fn retired_piece_has_no_needing_dependent(node: String) -> Bool {
+  all(plan.pieces, p => !any(p.needs, needed => (needed as String) == node))
+}
+
+test fn the_withdrawn_symbol_index_piece_projects_as_closed_without_carriers() -> Bool {
   match filter(plan_roadmap_nodes(), n => n.node == "symbol-index-declaration-identity").first() {
     Absent => false
-    Present { value: n } => match line_ticket(item: n.line) {
-      Absent => false
-      Present { value: t } =>
-        string_contains(s: ticket_outputs(t: t), pattern: "change v1.compiler.infer_env::symbol_index_track_global_bare")
-          && string_contains(s: ticket_outputs(t: t), pattern: "change v1.compiler.infer_occurrence_binding::module_path_owner_binding_decide")
-          && count(n.carriers) == 4
-          && any(n.carriers, c => c.label == "creates" && c.path == "dag/test/claim/symbol_index_declaration_identity_witness.dag")
-          && any(n.carriers, c => c.label == "creates" && c.path == "dag/test/claim/module_path_owner_decision_identity_witness.dag")
-          && any(n.carriers, c => c.label == "owed" && c.path == "dag/test/claim/symbol_index_declaration_identity_witness.dag")
-          && any(n.carriers, c => c.label == "owed" && c.path == "dag/test/claim/module_path_owner_decision_identity_witness.dag")
-          && !any(n.carriers, c => starts_with(s: c.path, prefix: "src/v1/"))
-    }
+    Present { value: node } =>
+      (node.identity as String) == "rn_AG0D1S90K5GEQ6YVEUZTL28WPW"
+        && count(node.carriers) == 0
+        && retired_piece_line_is_plain(node: node, content: "symbol-index-declaration-identity")
+        && retired_piece_dispatch_is_closed(node: node)
+        && retired_piece_execution_is_closed(node: node)
+        && any(piece_identities, row => (row.id as String) == "symbol-index-declaration-identity")
+        && retired_piece_has_no_needing_dependent(node: "symbol-index-declaration-identity")
+  }
+}
+
+fn synthetic_projection_control_piece() -> Piece {
+  Piece {
+    id: pid(s: "synthetic_projection_control"),
+    identity: minted(s: "rnfx_SYNTHETIC"),
+    owner: PlanningOwner,
+    name: "The projection control names qualified declarations and owed paths",
+    produces: [
+      changes(module_path: "v1.compiler.infer_env", decl_name: "symbol_index_track_global_bare"),
+      changes(module_path: "v1.compiler.infer_occurrence_binding", decl_name: "module_path_owner_binding_decide"),
+      creates(module_path: new_module(path: "test.claim.symbol_index_declaration_identity_witness")),
+      creates(module_path: new_module(path: "test.claim.module_path_owner_decision_identity_witness")),
+    ],
+    delivers: [],
+    needs: [],
+    checks: [
+      owed_tests(module_path: new_module(path: "test.claim.symbol_index_declaration_identity_witness")),
+      owed_tests(module_path: new_module(path: "test.claim.module_path_owner_decision_identity_witness")),
+    ],
+  }
+}
+
+test fn a_synthetic_piece_projects_qualified_declarations_and_owed_carriers() -> Bool {
+  let node = node_of(p: synthetic_projection_control_piece())
+  match node.line {
+    TicketLine { ticket: t } =>
+      string_contains(s: ticket_outputs(t: t), pattern: "change v1.compiler.infer_env::symbol_index_track_global_bare")
+        && string_contains(s: ticket_outputs(t: t), pattern: "change v1.compiler.infer_occurrence_binding::module_path_owner_binding_decide")
+        && count(node.carriers) == 4
+        && any(node.carriers, c => c.label == "creates" && c.path == "dag/test/claim/symbol_index_declaration_identity_witness.dag")
+        && any(node.carriers, c => c.label == "creates" && c.path == "dag/test/claim/module_path_owner_decision_identity_witness.dag")
+        && any(node.carriers, c => c.label == "owed" && c.path == "dag/test/claim/symbol_index_declaration_identity_witness.dag")
+        && any(node.carriers, c => c.label == "owed" && c.path == "dag/test/claim/module_path_owner_decision_identity_witness.dag")
+        && !any(node.carriers, c => starts_with(s: c.path, prefix: "src/v1/"))
+    _ => false
   }
 }

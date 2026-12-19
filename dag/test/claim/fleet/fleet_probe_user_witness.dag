@@ -1,0 +1,41 @@
+module test.claim.fleet.fleet_probe_user_witness
+
+import std.types { Bool, String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.fleet.fleet_posix_accounts {
+  fleet_automation_allocations, fleet_automation_user, AutomationAllocationApplied, AutomationAllocationPending,
+}
+import gunbc.fleet.fleet_reach_endpoint {
+  fleet_probe_remote_user_for, fleet_probe_user_among, ProbeUserKnown, PrincipalAllocationPending, ProbeUserPending,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+test fn each_probe_tracks_the_account_and_standing_of_its_allocation() -> Bool {
+  let allocations = fleet_automation_allocations()
+  count(allocations) > 0 && all(allocations, row => match row {
+    AutomationAllocationApplied { host: h, user: u, source: _ } =>
+      match fleet_probe_remote_user_for(host: h as String) {
+        ProbeUserKnown { user: name } => name == (u.name as String)
+        _ => false
+      }
+    AutomationAllocationPending { host: h, cause: c } =>
+      match fleet_probe_remote_user_for(host: h as String) {
+        PrincipalAllocationPending { allocated: name, note: why } =>
+          name == (fleet_automation_user.name as String) && why == (c as String)
+        _ => false
+      }
+  })
+}
+
+test fn absent_and_ambiguous_allocations_never_claim_an_applied_user() -> Bool {
+  let row = AutomationAllocationApplied { host: "fixture-probe", user: fleet_automation_user, source: "fixture" }
+  let absent = match fleet_probe_user_among(host: "fixture-other", allocations: [row]) {
+    PrincipalAllocationPending { allocated: _, note: _ } => true
+    _ => false
+  }
+  absent && match fleet_probe_user_among(host: "fixture-probe", allocations: [row, row]) {
+    ProbeUserPending { note: _ } => true
+    _ => false
+  }
+}

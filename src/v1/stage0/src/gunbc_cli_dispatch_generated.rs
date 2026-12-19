@@ -24,9 +24,6 @@ pub enum Commands {
         /// Module imports are resolved transitively from these roots.
         #[arg(long = "source-root")]
         source_roots: Vec<String>,
-        /// Legacy: single source directory (all .dag files loaded, no import resolution)
-        #[arg(long)]
-        source_dir: Option<String>,
         #[arg(long)]
         output_dir: String,
         /// Target language: rust, python, go, dag, or + separated set such as rust+dag
@@ -77,6 +74,16 @@ pub enum Commands {
         /// The observed toolchain identity that built the compiler
         #[arg(long)]
         toolchain: String,
+    },
+    /// Print the build-slice identity of a checkout, and the one this binary carries.
+    /// Two lines: `checkout <identity>` derived over the checkout's seed build inputs, and
+    /// `carried <identity>` stamped into this executable at build. They are the two sides of
+    /// the freshness equality `gunbc test` judges, from the one derivation that equality uses,
+    /// so a caller keys a binary store on the checkout line instead of re-spelling the hash.
+    BuildSliceIdentity {
+        /// Root of the checkout whose build slice is derived (the workspace root holding Cargo.toml)
+        #[arg(long)]
+        checkout: String,
     },
     /// Run a seed build or verification operation.
     Stage0 {
@@ -204,6 +211,13 @@ pub enum Commands {
         /// Claim-route only.
         #[arg(long)]
         eval_step_standing: bool,
+        /// Run here instead of on a remote-build serving host. Without it, //test/claim
+        /// targets run as `gunbc remote test` does, and a remote refusal is the answer:
+        /// there is no local fallback. Also local: --wet, --record, a run under
+        /// GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),
+        /// or GUNBC_TEST_ROUTE=local.
+        #[arg(long)]
+        local: bool,
     },
 }
 
@@ -211,7 +225,6 @@ pub trait CliDispatchHost {
     fn retained_host_kernel(
         &self,
         source_roots: Vec<String>,
-        source_dir: Option<String>,
         output_dir: String,
         target: String,
         dependency_pool_index: String,
@@ -227,6 +240,7 @@ pub trait CliDispatchHost {
         args: Vec<String>,
     ) -> !;
     fn compiler_identity_verb(&self, subject_root: String, toolchain: String) -> !;
+    fn build_slice_identity_verb(&self, checkout: String) -> !;
     fn stage0_verb(
         &self,
         operation_and_paths: Vec<String>,
@@ -242,6 +256,7 @@ pub trait CliDispatchHost {
         fixture_store: Option<String>,
         source_roots: Vec<String>,
         eval_step_standing: bool,
+        local: bool,
     ) -> !;
 }
 
@@ -254,7 +269,6 @@ pub fn dispatch<H: CliDispatchHost>(
         (
             Commands::Compile {
                 source_roots,
-                source_dir,
                 output_dir,
                 target,
                 dependency_pool_index,
@@ -265,7 +279,6 @@ pub fn dispatch<H: CliDispatchHost>(
             _,
         ) => __gunbc_dispatch_executor_0.retained_host_kernel(
             source_roots,
-            source_dir,
             output_dir,
             target,
             dependency_pool_index,
@@ -289,6 +302,9 @@ pub fn dispatch<H: CliDispatchHost>(
             },
             _,
         ) => __gunbc_dispatch_executor_0.compiler_identity_verb(subject_root, toolchain),
+        (Commands::BuildSliceIdentity { checkout }, _) => {
+            __gunbc_dispatch_executor_0.build_slice_identity_verb(checkout)
+        }
         (
             Commands::Stage0 {
                 operation_and_paths,
@@ -356,7 +372,7 @@ pub fn dispatch<H: CliDispatchHost>(
                 wait_bound,
             },
             false,
-        ) => crate::cli_run::run_bootstrap_dag_operation(
+        ) => crate::cli_run::run_bootstrap_dag_operation_from_running_binary(
             &["dag".to_string(), "src/v2".to_string()],
             &crate::cli_run::bootstrap_declaration_entry("gunbc.compute.remote_build_client"),
             "gunbc.compute.remote_build_client",
@@ -381,6 +397,7 @@ pub fn dispatch<H: CliDispatchHost>(
                 fixture_store,
                 source_roots,
                 eval_step_standing,
+                local,
             },
             _,
         ) => __gunbc_dispatch_executor_0.invoke_bound_target_producer(
@@ -391,6 +408,7 @@ pub fn dispatch<H: CliDispatchHost>(
             fixture_store,
             source_roots,
             eval_step_standing,
+            local,
         ),
     }
 }

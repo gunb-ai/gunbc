@@ -1,6 +1,10 @@
 module gunbc.fleet.fleet_reach_endpoint
 
 import std.types { String, NonEmptyStr, Bool, List }
+import gunbc.fleet.fleet_posix_accounts {
+  FleetAutomationAllocationStanding, AutomationAllocationApplied, AutomationAllocationPending,
+  fleet_automation_allocations, fleet_automation_user,
+}
 import product.host_identity { HostIdentity }
 import gunbc.spark.dgx_procurement {
   DgxSparkRouterBinding,
@@ -84,7 +88,7 @@ fn fleet_allocated_endpoint_or_host(host: String) -> String {
   }
 }
 
-data fleet_reach_probe_targets: List<String> = map(fleet_enrollments, e => e.host as String)
+data fleet_reach_probe_targets: List<HostIdentity> = map(fleet_enrollments, e => e.host)
 
 type FleetProbePrincipal
   = ProbeUserKnown { user: String }
@@ -92,12 +96,26 @@ type FleetProbePrincipal
   | ProbeUserPending { note: String }
 
 fn fleet_probe_remote_user_for(host: String) -> FleetProbePrincipal {
-  if host == "srv1" || host == "srv2" {
-    ProbeUserKnown { user: "gunbc-fleet" }
+  fleet_probe_user_among(host: host, allocations: fleet_automation_allocations())
+}
+
+fn fleet_probe_user_among(host: String, allocations: List<FleetAutomationAllocationStanding>) -> FleetProbePrincipal {
+  let rows = filter(allocations, row => match row {
+    AutomationAllocationApplied { host: h, user: _, source: _ } => (h as String) == host
+    AutomationAllocationPending { host: h, cause: _ } => (h as String) == host
+  })
+  if count(rows) > 1 {
+    ProbeUserPending { note: "multiple automation allocations for the probe host" }
   } else {
-    PrincipalAllocationPending {
-      allocated: "gunbc-fleet",
-      note: "account allocated but not yet created on this host (msg_8cf3d762: bootstrap actor unreachable); probe targets the allocated name so the refusal is typed at auth, never a fabricated reachable",
+    match rows.first() {
+      Present { value: AutomationAllocationApplied { host: _, user: user, source: _ } } =>
+        ProbeUserKnown { user: user.name as String }
+      Present { value: AutomationAllocationPending { host: _, cause: cause } } =>
+        PrincipalAllocationPending { allocated: fleet_automation_user.name as String, note: cause as String }
+      Absent => PrincipalAllocationPending {
+        allocated: fleet_automation_user.name as String,
+        note: "no applied automation allocation recorded for this host",
+      }
     }
   }
 }

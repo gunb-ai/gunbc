@@ -1877,7 +1877,7 @@ pub fn trace_process_tree_cpu_ms() -> Option<u64> {
 /// (+ generated mirror `v1_compiler_compile.rs`);
 /// the interpreter arm in `v1_interpreter.rs`.
 /// Same seed-side host transport class as
-/// `phase_profile.rs` / `GUNBC_FLOOR_GANTT`.
+/// the `[pre-entry]` phase receipt in `cli_run/pre_entry_phase.rs`.
 pub fn trace_mark(label: String) {
     use std::sync::{Mutex, OnceLock};
     use std::time::Instant;

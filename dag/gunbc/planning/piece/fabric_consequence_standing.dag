@@ -1,12 +1,17 @@
 module gunbc.planning.piece.fabric_consequence_standing
 
-import gunbc.planning.piece { Piece, pid, creates, changes, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.fabric_demand_objective { fabric_demand_objective }
+
+data consequence_standing_witness_module: NewModule = new_module(path: "test.claim.fabric.consequence_standing_witness")
 
 data fabric_consequence_standing: Piece = Piece {
   id: pid(s: "fabric-consequence-standing"),
+  identity: minted(s: "rn_FABRIC0CONSEQUENCE0STAND0A"),
+  owner: FleetOwner,
   name: "Every option carries a standing for every consequence its decision requires",
-  produces: [creates(module_path: "test.claim.fabric.consequence_standing_witness"), changes(module_path: "std.decision", decl_name: "DecisionSubject")],
+  produces: [creates(module_path: consequence_standing_witness_module), changes(module_path: "std.decision", decl_name: "DecisionSubject")],
+  delivers: [],
   needs: [fabric_demand_objective.id],
-  checks: [owed_tests(module_path: "test.claim.fabric.consequence_standing_witness"), seed_tests(module_path: "test.claim.decision_completeness_witness", anchor: "omitting_objective_term_cell_makes_sensitivity_closure_missing")],
+  checks: [owed_tests(module_path: consequence_standing_witness_module), seed_tests(module_path: "test.claim.decision_completeness_witness", anchor: "omitting_objective_term_cell_makes_sensitivity_closure_missing")],
 }

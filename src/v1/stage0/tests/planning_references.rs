@@ -57,42 +57,60 @@ fn only_a_unique_test_can_be_a_test_anchor() {
 fn check_live_plan() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let mut cited = BTreeMap::<String, BTreeSet<(String, bool)>>::new();
-    for path in dag_files(&root.join("dag/gunbc/planning/piece")) {
-        let module = parsed(&path);
-        let items = module_items(module.clone());
-        assert_eq!(items.len(), 1, "expected one piece in {}", module.name);
-        let piece = &items[0];
-        assert_eq!(module.name, format!("gunbc.planning.piece.{}", piece.name));
-        let record = piece.body.clone().unwrap();
-        for field in ["produces", "checks"] {
-            let list =
+    for (dir, fields) in [
+        ("piece", &["produces", "checks"][..]),
+        ("result", &["checks"][..]),
+    ] {
+        for path in dag_files(&root.join("dag/gunbc/planning").join(dir)) {
+            let module = parsed(&path);
+            let items = module_items(module.clone());
+            let rows: Vec<_> = items
+                .iter()
+                .filter(|item| module.name == format!("gunbc.planning.{dir}.{}", item.name))
+                .collect();
+            assert_eq!(rows.len(), 1, "expected one {dir} in {}", module.name);
+            let row = rows[0];
+            let record = row.body.clone().unwrap();
+            let list_of = |field: &str| {
                 record_lit_named_field_value_optional(record.clone(), field.into(), Rc::default())
-                    .unwrap();
-            if field == "checks" {
-                assert!(!list.children.is_empty(), "empty checks on {}", piece.name);
-            }
-            for call in list.children.iter() {
-                let arg = |key: &str| {
-                    call_named_arg_string_optional(call.clone(), key.into(), Rc::default()).unwrap()
-                };
-                let home = arg("module_path");
-                let test = match call.name.as_str() {
-                    "creates" | "owed_tests" => continue,
-                    "changes" | "approval" => false,
-                    "seed_tests" => {
-                        assert!(home.starts_with("test.claim."), "{home}");
-                        true
+                    .unwrap()
+            };
+            for field in fields {
+                let list = list_of(field);
+                if *field == "checks" {
+                    let delivers = dir == "piece" && !list_of("delivers").children.is_empty();
+                    assert!(
+                        delivers || !list.children.is_empty(),
+                        "empty checks on {}",
+                        row.name
+                    );
+                }
+                for call in list.children.iter() {
+                    if matches!(call.name.as_str(), "creates" | "owed_tests") {
+                        continue;
                     }
-                    "native_tests" => {
-                        assert!(home.starts_with("v2.test."), "{home}");
-                        true
-                    }
-                    other => panic!("unrecognized reference {other} in {}", piece.name),
-                };
-                cited
-                    .entry(home)
-                    .or_default()
-                    .insert((arg(if test { "anchor" } else { "decl_name" }), test));
+                    let arg = |key: &str| {
+                        call_named_arg_string_optional(call.clone(), key.into(), Rc::default())
+                            .unwrap()
+                    };
+                    let home = arg("module_path");
+                    let test = match call.name.as_str() {
+                        "changes" | "approval" => false,
+                        "seed_tests" => {
+                            assert!(home.starts_with("test.claim."), "{home}");
+                            true
+                        }
+                        "native_tests" => {
+                            assert!(home.starts_with("v2.test."), "{home}");
+                            true
+                        }
+                        other => panic!("unrecognized reference {other} in {}", row.name),
+                    };
+                    cited
+                        .entry(home)
+                        .or_default()
+                        .insert((arg(if test { "anchor" } else { "decl_name" }), test));
+                }
             }
         }
     }

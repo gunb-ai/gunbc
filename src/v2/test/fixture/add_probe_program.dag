@@ -1,0 +1,62 @@
+module v2.test.fixture.add_probe_program
+
+import extdeps.communication.medium { Lossless, Medium }
+import v2.compiler.name_resolve { Admission, ResolutionSubject }
+import v2.compiler.program_assembly { assemble_program_from_ingest }
+import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.compiler.infer { InferredTree }
+import v2.compiler.resolve { ResolvedTree }
+import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
+import v2.extdeps.languages.dag { dag_language_model }
+import std.algebra { Cons, Empty }
+import v2.std.artifact { Artifact, SourceFile }
+import v2.std.cross_tree.import_model { V2Tree }
+import v2.std.diagnostic {
+  Accepted,
+  Outcome,
+  Rejected
+}
+import v2.std.text { String }
+
+data add_probe_module_source: String = "module add_probe\n\nfn add(x: Int, y: Int) -> Int { x + y }\n"
+
+data add_probe_ingest_artifact: Artifact = Artifact {
+  kind: SourceFile,
+  id: ^add_probe_ingest_artifact,
+  file_path: "src/v2/test/fixture/add_probe_program.dag"
+}
+
+data add_probe_ingest_read: DagSourceReadWitness = DagSourceReadWitness {
+  source: Medium { carried: add_probe_module_source, fidelity: Lossless },
+  artifact: add_probe_ingest_artifact,
+  compilation_unit: ^add_probe_cu,
+  source_root: V2Tree
+}
+
+fn add_probe_ingest() -> SourceRootIngest {
+  Cons { head: add_probe_ingest_read, tail: Empty }
+}
+
+fn add_probe_admission() -> Admission {
+  Admission {
+    subject: ResolutionSubject {
+      name: Cons { head: ^add_probe, tail: Empty }
+    },
+    imports: Empty
+  }
+}
+
+fn add_probe_resolved() -> Outcome<ResolvedTree> {
+  assemble_program_from_ingest(
+    ingest: add_probe_ingest(),
+    admission: add_probe_admission(),
+    lm: dag_language_model()
+  )
+}
+
+fn add_probe_inferred() -> Outcome<InferredTree> {
+  match add_probe_resolved() {
+    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    Accepted { value: resolved, diagnostics: _ } => infer_and_discharge(tree: resolved)
+  }
+}

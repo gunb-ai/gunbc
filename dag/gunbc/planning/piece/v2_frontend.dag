@@ -1,6 +1,7 @@
 module gunbc.planning.piece.v2_frontend
 
-import gunbc.planning.piece { Piece, pid, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates }
+import gunbc.planning.result.v2_reads_names_types_its_source { v2_reads_names_types_its_source, v2_frontend_module }
 import gunbc.planning.piece.one_standard_library { one_standard_library }
 import gunbc.planning.piece.literal_elaboration { literal_elaboration }
 import gunbc.planning.piece.native_seven { native_seven }
@@ -9,8 +10,11 @@ import gunbc.planning.piece.v2_shared_type_check { v2_shared_type_check }
 
 data v2_frontend: Piece = Piece {
   id: pid(s: "v2-frontend"),
+  identity: minted(s: "rn_4DXSRQ0TDK36EBTJHKF9YFRJ3A"),
+  owner: SelfHostOwner,
   name: "v2 reads, names, types its own source",
-  produces: [creates(module_path: "test.claim.closing.v2_frontend")],
+  produces: [creates(module_path: v2_frontend_module)],
+  delivers: [v2_reads_names_types_its_source.id],
   needs: [one_standard_library.id, literal_elaboration.id, native_seven.id, occurrence_identity_allocation.id, v2_shared_type_check.id],
-  checks: [owed_tests(module_path: "test.claim.closing.v2_frontend")],
+  checks: [],
 }

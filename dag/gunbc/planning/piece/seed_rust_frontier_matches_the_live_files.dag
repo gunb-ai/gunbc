@@ -1,0 +1,17 @@
+module gunbc.planning.piece.seed_rust_frontier_matches_the_live_files
+
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, changes, native_tests, owed_tests, NewModule, new_module }
+import gunbc.planning.piece.v1_rust_source_observation { v1_rust_source_observation }
+
+data seed_rust_frontier_live_witness_module: NewModule = new_module(path: "v2.test.claim.self_host.seed_rust_frontier_live_witness")
+
+data seed_rust_frontier_matches_the_live_files: Piece = Piece {
+  id: pid(s: "seed-rust-frontier-matches-the-live-files"),
+  identity: minted(s: "rn_94FO79BCNY6P29FSDFPVSE2C0H"),
+  owner: SelfHostOwner,
+  name: "Every live seed Rust file has one frontier row, and no row names a missing file",
+  produces: [creates(module_path: seed_rust_frontier_live_witness_module), changes(module_path: "v2.compiler.self_host.seed_retention_frontier", decl_name: "seed_retention_frontier_roster")],
+  delivers: [],
+  needs: [v1_rust_source_observation.id],
+  checks: [native_tests(module_path: "v2.test.claim.self_host.seed_retention_frontier", anchor: "witness_unrostered_retained_path_refuses"), owed_tests(module_path: seed_rust_frontier_live_witness_module)],
+}

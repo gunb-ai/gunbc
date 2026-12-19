@@ -302,7 +302,9 @@ import gunbc.tailscale_join_converge { tailscale_join_converge_mode }
 import gunbc.fleet.host_credential_custody_converge { host_custody_credential_options, host_credential_custody_env_name, host_credential_custody_converge_mode }
 import gunbc.spark.credential_workflow { spark_administrator_credential_roster_hosts }
 import gunbc.fleet.fleet_runner_connectivity { fleet_hosts }
-import gunbc.runner.runner_slot_allocation { runner_host_label, revision_job_slots }
+import gunbc.runner.runner_machine_name { runner_host_label, runner_dispatch_selector }
+import gunbc.runner.runner_slot_allocation { revision_job_slots }
+import gunbc.hostname_allocation { allocated_canonical_hostname, fleet_machine_srv1 }
 import gunbc.ci.deploy_slot_tenancy { deploy_slot_runner_group_name }
 import gunbc.host.hostname_converge_step {
   gunbc_ci_hostname_converge_apply_target,
@@ -354,13 +356,13 @@ import std.types { NonEmptyStr, List, String, Int, Bool, Duration, Map }
 import gunbc.ci.ci_yaml_validate { ci_yml_parses }
 import gunbc.generated_artifact { FleetConvergeYamlArtifact, artifact_path }
 import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
-import std.optional { Present }
+import std.optional { Present, Absent }
 import gunbc.auth.github_gcp_federation { fleet_secrets_project_number }
 import gunbc.auth.gcp_operation_wait { iam_converge_token_lifetime }
 
-data fleet_converge_enrolled_host_options: List<String> = map(fleet_hosts(), h => runner_host_label(host: h))
+data fleet_converge_enrolled_host_options: List<String> = map(fleet_hosts(), h => h as String)
 
-data fleet_converge_subject_host_options: List<String> = map(fleet_enrollments, e => runner_host_label(host: e.host))
+data fleet_converge_subject_host_options: List<String> = map(fleet_enrollments, e => e.host as String)
 
 data fleet_converge_spark_target_options: List<String> = map(spark_administrator_credential_roster_hosts(), h => h as String)
 
@@ -1039,13 +1041,17 @@ fn fleet_converge_host_reset_return_receipt_upload_step() -> Step {
   }
 }
 
-data fleet_converge_host_runner_expression_body: String = "fromJSON(format('[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]', github.event.inputs.host))"
+data fleet_converge_host_runner_expression_body: String = join([
+  "fromJSON(format('[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]', ",
+  runner_dispatch_selector(hosts: fleet_hosts(), input: "github.event.inputs.host"),
+  "))",
+], "")
 
 data fleet_converge_host_runner_expression: String = join(["${{ ", fleet_converge_host_runner_expression_body, " }}"], "")
 
 data fleet_converge_deploy_slot_runner_expression: String = join([
-  "${{ github.event.inputs.host == '", runner_host_label(host: operator_host_srv1) as String, "' && fromJSON('[\"self-hosted\",\"linux\",\"arm64\",\"",
-  runner_host_label(host: operator_host_srv1) as String, "\",\"", deploy_slot_runner_group_name as String, "\"]') || ",
+  "${{ github.event.inputs.host == '", operator_host_srv1 as String, "' && fromJSON('[\"self-hosted\",\"linux\",\"arm64\",\"",
+  allocated_canonical_hostname(allocation: fleet_machine_srv1) as String, "\",\"", deploy_slot_runner_group_name as String, "\"]') || ",
   fleet_converge_host_runner_expression_body, " }}",
 ], "")
 
@@ -7265,6 +7271,14 @@ type FleetConvergeYamlGenerationOutcome
 data fleet_converge_capability_closure_refusal: String = "REFUSED gunbc.fleet.fleet_converge_workflow: a step consumes a capability that no preceding step provides (gunbc.workflow_capability_closure). No workflow yaml was emitted. Fix the step roles in ci_prelude_bound_steps_with_checkout / fleet_converge_build_job_annotations, or the order of the steps themselves."
 
 fn expected_fleet_converge_yml() -> FleetConvergeYamlGenerationOutcome {
+  if any(fleet_hosts(), host => runner_host_label(host: host) == Absent) {
+    FleetConvergeYamlGenerationRefused { reason: "a dispatch executor lacks an admitted runner hostname" }
+  } else {
+    fleet_converge_yaml_for_admitted_executors()
+  }
+}
+
+fn fleet_converge_yaml_for_admitted_executors() -> FleetConvergeYamlGenerationOutcome {
   match fleet_converge_workflow_jobs_of() {
     Accepted { value: jobs } => fleet_converge_render_jobs(jobs: jobs)
     Rejected { diagnostics: d } => FleetConvergeYamlGenerationRefused {
@@ -7512,7 +7526,7 @@ fn fleet_converge_arrival_converge_job() -> Outcome<Job> {
         outcome_accepted(value: Job {
     id: fleet_converge_mode_job_id(mode: ArrivalConverge) as String,
     name: none,
-    runner: SelfHosted { labels: ["self-hosted", "linux", "arm64", operator_host_srv1 as String] },
+    runner: SelfHosted { labels: ["self-hosted", "linux", "arm64", allocated_canonical_hostname(allocation: fleet_machine_srv1) as String] },
     environment: Present { value: fleet_converge_arrival_environment_expression() },
     steps: zesty_steps,
     needs: fleet_converge_job_needs(id: fleet_converge_mode_job_id(mode: ArrivalConverge)),

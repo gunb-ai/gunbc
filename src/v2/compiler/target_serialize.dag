@@ -2,11 +2,12 @@ module v2.compiler.target_serialize
 
 import std.types { Bool, List }
 import std.occurrence_identity {
-  OccurrenceSynthetic
+  OccurrenceSynthetic,
+  authored_occurrence_of
 }
 import v2.compiler.inferred_tree {
   InferredFacts,
-  InferredTree
+  no_inferred_facts
 }
 import v2.compiler.infer { infer_nullary_zero_param_coproduct_arm_use, infer_nullary_zero_param_coproduct_arm_declared }
 import v2.extdeps.languages.dag {
@@ -41,6 +42,7 @@ import v2.std.compilers.target_model {
   target_value_expression_conditional,
   target_project_transform_primitive_apply_in_arrow_scope,
   target_project_transform_callable_apply_in_arrow_scope,
+  ResolvedDeclarationChannel,
   target_transform_operator_child,
   target_value_expr_arrow_has_value_expression_body,
   target_value_expr_diagnostic,
@@ -195,9 +197,10 @@ import std.optional {
   optional_absent,
   optional_present
 }
-import std.algebra { list_map, list_find_first, Empty, PartialFunction, list_snoc_item, fold_list, is_empty, list_tail, list_at_optional, collection_concat_shape, collection_count_shape }
+import std.algebra { list_map, list_find_first, Empty, PartialFunction, list_snoc_item, fold_list, is_empty, list_tail, list_at_optional, collection_concat_shape, collection_count_shape, map_lookup }
 import v2.std.text {
-  String
+  String,
+  string_eq
 }
 import v2.std.grammar {
   grammar_relation_row_reverse_parse_selection,
@@ -732,11 +735,46 @@ fn serialize_concrete_syntax_tokens_to_source_string(
   )
 }
 
+fn translate_declared_callable_callee(
+  operator_child: Node,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
+) -> Outcome<Symbol> {
+  match resolved_declarations {
+    Absent =>
+      outcome_rejected(
+        d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_channel_absent, node: operator_child)
+      )
+    Present { value: channel } =>
+      match authored_occurrence_of(identity: operator_child.occurrence_id) {
+        Absent =>
+          outcome_rejected(
+            d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_unresolved, node: operator_child)
+          )
+        Present { value: occurrence } =>
+          match map_lookup(m: channel.declarations, key: occurrence) {
+            Absent =>
+              outcome_rejected(
+                d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_unresolved, node: operator_child)
+              )
+            Present { value: declaration } =>
+              if string_eq(a: declaration.module_path as String, b: channel.emitting_module) {
+                outcome_accepted(value: symbol_intern_lexeme(lexeme: declaration.decl_name as String))
+              } else {
+                outcome_rejected(
+                  d: target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_foreign_declaration, node: operator_child)
+                )
+              }
+          }
+      }
+  }
+}
+
 fn translate_project_transform_surface_or_callable_in_arrow_scope(
   arrow: Node,
   body: Node,
   operator_child: Node,
-  target: TargetModel
+  target: TargetModel,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<TargetValueExpression> {
   match operator_child.kind {
     TypeNode { connective: Atom { identity: op_sym } } =>
@@ -756,11 +794,47 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
             target: target,
             source_bool_form: dag_value_expression_projection().bool_literal_form,
             handle_transform: fn(a, b, t) {
-              translate_project_transform_in_arrow_scope(arrow: a, body: b, target: t)
+              translate_project_transform_in_arrow_scope(
+                arrow: a,
+                body: b,
+                target: t,
+                resolved_declarations: resolved_declarations
+              )
+            },
+            declared_callee: optional_absent()
+          )
+      }
+    TypeNode { connective: Conj } =>
+      match declaration_reference_path_optional(node: operator_child) {
+        Absent =>
+          outcome_rejected(
+            d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child)
+          )
+        Present { value: _ } =>
+          bind_outcome(
+            o: translate_declared_callable_callee(
+              operator_child: operator_child,
+              resolved_declarations: resolved_declarations
+            ),
+            f: fn(callee) {
+              target_project_transform_callable_apply_in_arrow_scope(
+                arrow: arrow,
+                body: body,
+                target: target,
+                source_bool_form: dag_value_expression_projection().bool_literal_form,
+                handle_transform: fn(a, b, t) {
+                  translate_project_transform_in_arrow_scope(
+                    arrow: a,
+                    body: b,
+                    target: t,
+                    resolved_declarations: resolved_declarations
+                  )
+                },
+                declared_callee: optional_present(value: callee)
+              )
             }
           )
       }
-    TypeNode { connective: Conj } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
     TypeNode { connective: Disj } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
     TypeNode { connective: Arrow } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
     TypeNode { connective: Instantiation } => outcome_rejected(d: target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
@@ -771,7 +845,8 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
 fn translate_project_transform_in_arrow_scope(
   arrow: Node,
   body: Node,
-  target: TargetModel
+  target: TargetModel,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<TargetValueExpression> {
   bind_outcome(
     o: target_transform_operator_child(node: body),
@@ -790,7 +865,8 @@ fn translate_project_transform_in_arrow_scope(
             arrow: arrow,
             body: body,
             operator_child: operator_child,
-            target: target
+            target: target,
+            resolved_declarations: resolved_declarations
           )
       }
     }
@@ -802,17 +878,6 @@ fn translate_generic_arrow_not_rendered_diagnostic(arrow: Node) -> Diagnostic {
     reason: ^translate_reason_generic_arrow_not_rendered,
     at: node_locus(node: arrow),
     correction: Unavailable { reason: ExternalContractUnknown }
-  }
-}
-
-fn serialize_facts_absent_tree(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: fn(_key) {
-        Absent
-      }
-    }
   }
 }
 
@@ -860,8 +925,8 @@ fn nullary_coproduct_arm_binding_spelling(body: Node) -> Optional<Symbol> {
   }
 }
 
-fn inferred_facts_for_projected_node(tree: InferredTree, node: Node) -> Optional<InferredFacts> {
-  tree.facts.lookup(node)
+fn inferred_facts_for_projected_node(node_facts: PartialFunction<Node, InferredFacts>, node: Node) -> Optional<InferredFacts> {
+  node_facts.lookup(node)
 }
 
 fn project_nullary_arm_binding(node: Node) -> Outcome<TargetValueExpression> {
@@ -908,41 +973,42 @@ fn project_nested_node_with_facts(
   arrow: Node,
   node: Node,
   target: TargetModel,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex,
-  patterns: List<Node>
+  patterns: List<Node>,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<TargetValueExpression> {
   match node.kind {
     TypeNode { connective: Conj } =>
-      if project_nested_pattern_without_facts(node: node, tree: tree, declarations: declarations, patterns: patterns) {
+      if project_nested_pattern_without_facts(node: node, node_facts: node_facts, declarations: declarations, patterns: patterns) {
         project_nullary_arm_binding(node: node)
       } else {
         project_value_node_from_inferred_facts(
           arrow: arrow,
           node: node,
           target: target,
-          tree: tree,
+          node_facts: node_facts,
           declarations: declarations,
           handle_transform: fn(a, b, t) {
-            project_nested_node_with_facts(arrow: a, node: b, target: t, tree: tree, declarations: declarations, patterns: patterns)
+            project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, patterns: patterns, resolved_declarations: resolved_declarations)
           }
         )
       }
-    ComputationNode { behavior: _ } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
-    TypeNode { connective: Atom { identity: _ } } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
-    TypeNode { connective: Disj } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
-    TypeNode { connective: Arrow } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
-    TypeNode { connective: Instantiation } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target)
+    ComputationNode { behavior: _ } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    TypeNode { connective: Atom { identity: _ } } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    TypeNode { connective: Disj } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    TypeNode { connective: Arrow } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    TypeNode { connective: Instantiation } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
   }
 }
 
 fn project_nested_pattern_without_facts(
   node: Node,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex,
   patterns: List<Node>
 ) -> Bool {
-  match inferred_facts_for_projected_node(tree: tree, node: node) {
+  match inferred_facts_for_projected_node(node_facts: node_facts, node: node) {
     Present { value: _ } => false
     Absent =>
       node_is_match_arm_pattern(patterns: patterns, node: node)
@@ -955,11 +1021,11 @@ fn project_value_node_from_inferred_facts(
   arrow: Node,
   node: Node,
   target: TargetModel,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex,
   handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
 ) -> Outcome<TargetValueExpression> {
-  match inferred_facts_for_projected_node(tree: tree, node: node) {
+  match inferred_facts_for_projected_node(node_facts: node_facts, node: node) {
     Present { value: facts } =>
       if infer_nullary_zero_param_coproduct_arm_use(
         node: node,
@@ -972,7 +1038,7 @@ fn project_value_node_from_inferred_facts(
           arrow: arrow,
           node: node,
           target: target,
-          tree: tree,
+          node_facts: node_facts,
           declarations: declarations,
           handle_transform: handle_transform
         )
@@ -982,7 +1048,7 @@ fn project_value_node_from_inferred_facts(
         arrow: arrow,
         node: node,
         target: target,
-        tree: tree,
+        node_facts: node_facts,
         declarations: declarations,
         handle_transform: handle_transform
       )
@@ -993,7 +1059,7 @@ fn project_occupancy_carrier_from_inferred_facts(
   arrow: Node,
   occupancy: Node,
   target: TargetModel,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex,
   handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
 ) -> Outcome<TargetValueExpression> {
@@ -1014,7 +1080,7 @@ fn project_occupancy_carrier_from_inferred_facts(
         arrow: arrow,
         node: inner,
         target: target,
-        tree: tree,
+        node_facts: node_facts,
         declarations: declarations,
         handle_transform: handle_transform
       )
@@ -1025,7 +1091,7 @@ fn project_branch_from_inferred_facts(
   arrow: Node,
   body: Node,
   target: TargetModel,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex,
   handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
 ) -> Outcome<TargetValueExpression> {
@@ -1061,7 +1127,7 @@ fn project_branch_from_inferred_facts(
                   arrow: arrow,
                   node: cond,
                   target: target,
-                  tree: tree,
+                  node_facts: node_facts,
                   declarations: declarations,
                   handle_transform: handle_transform
                 ),
@@ -1071,7 +1137,7 @@ fn project_branch_from_inferred_facts(
                       arrow: arrow,
                       node: then_arm,
                       target: target,
-                      tree: tree,
+                      node_facts: node_facts,
                       declarations: declarations,
                       handle_transform: handle_transform
                     ),
@@ -1081,7 +1147,7 @@ fn project_branch_from_inferred_facts(
                           arrow: arrow,
                           node: else_arm,
                           target: target,
-                          tree: tree,
+                          node_facts: node_facts,
                           declarations: declarations,
                           handle_transform: handle_transform
                         ),
@@ -1108,7 +1174,7 @@ fn project_value_node_structurally(
   arrow: Node,
   node: Node,
   target: TargetModel,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex,
   handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
 ) -> Outcome<TargetValueExpression> {
@@ -1118,13 +1184,13 @@ fn project_value_node_structurally(
         arrow: arrow,
         body: node,
         target: target,
-        tree: tree,
+        node_facts: node_facts,
         declarations: declarations,
         handle_transform: handle_transform
       )
     TypeNode { connective: Conj } =>
       if declaration_reference_body_marked(target: node) {
-        match inferred_facts_for_projected_node(tree: tree, node: node) {
+        match inferred_facts_for_projected_node(node_facts: node_facts, node: node) {
           Absent =>
             outcome_rejected(d: emit_declaration_reference_facts_absent_diagnostic(body: node))
           Present { value: _ } =>
@@ -1185,7 +1251,7 @@ fn project_value_node_structurally(
 fn project_arrow_body_from_inferred_facts(
   arrow: Node,
   target: TargetModel,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex,
   handle_transform: fn(Node, Node, TargetModel) -> Outcome<TargetValueExpression>
 ) -> Outcome<TargetValueExpression> {
@@ -1202,11 +1268,11 @@ fn project_arrow_body_from_inferred_facts(
             source_bool_form: dag_value_expression_projection().bool_literal_form,
             handle_transform: handle_transform
           )
-        DirectAtomBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
-        RecordConstructBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
-        DeclarationReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
-        ParameterReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
-        LexicalReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
+        DirectAtomBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        RecordConstructBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        DeclarationReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        ParameterReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        LexicalReferenceBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
         ComputationBody { behavior: Bind } =>
           target_project_bind_let(
             arrow: arrow,
@@ -1227,7 +1293,7 @@ fn project_arrow_body_from_inferred_facts(
               handle_transform: handle_transform
             )
           } else {
-            project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
+            project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
           }
         ComputationBody { behavior: Match } =>
           if target_value_expr_match_gate(node: body) {
@@ -1240,10 +1306,10 @@ fn project_arrow_body_from_inferred_facts(
               handle_transform: handle_transform
             )
           } else {
-            project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
+            project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
           }
-        ComputationBody { behavior: _ } => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
-        UnsupportedArrowBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, tree: tree, declarations: declarations, handle_transform: handle_transform)
+        ComputationBody { behavior: _ } => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
+        UnsupportedArrowBody => project_value_node_from_inferred_facts(arrow: arrow, node: body, target: target, node_facts: node_facts, declarations: declarations, handle_transform: handle_transform)
       }
   }
 }
@@ -1251,21 +1317,22 @@ fn project_arrow_body_from_inferred_facts(
 fn target_serialize_bodied_arrow_from_model(
   target: TargetModel,
   emitted: Node,
-  tree: InferredTree,
+  node_facts: PartialFunction<Node, InferredFacts>,
   declarations: SymbolIndex
 ) -> Outcome<TargetText> {
   if count(type_param_names(n: emitted)) > 0 {
     outcome_rejected(d: translate_generic_arrow_not_rendered_diagnostic(arrow: emitted))
   } else {
-    target_serialize_bodied_arrow_with_scaffolded_header(target: target, emitted: emitted, tree: tree, declarations: declarations)
+    target_serialize_bodied_arrow_with_scaffolded_header(target: target, emitted: emitted, node_facts: node_facts, declarations: declarations, resolved_declarations: optional_absent())
   }
 }
 
 fn target_serialize_bodied_arrow_with_scaffolded_header(
   target: TargetModel,
   emitted: Node,
-  tree: InferredTree,
-  declarations: SymbolIndex
+  node_facts: PartialFunction<Node, InferredFacts>,
+  declarations: SymbolIndex,
+  resolved_declarations: Optional<ResolvedDeclarationChannel>
 ) -> Outcome<TargetText> {
   bind_outcome(
     o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
@@ -1281,10 +1348,10 @@ fn target_serialize_bodied_arrow_with_scaffolded_header(
                 o: project_arrow_body_from_inferred_facts(
                   arrow: emitted,
                   target: target,
-                  tree: tree,
+                  node_facts: node_facts,
                   declarations: declarations,
                   handle_transform: fn(a, b, t) {
-                    project_nested_node_with_facts(arrow: a, node: b, target: t, tree: tree, declarations: declarations, patterns: arm_patterns)
+                    project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, patterns: arm_patterns, resolved_declarations: resolved_declarations)
                   }
                 ),
                 f: fn(expr) {
@@ -1333,7 +1400,7 @@ fn target_serialize_relation_row_with_lex_bounded(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: emitted)
     )
   } else if target_value_expr_arrow_has_value_expression_body(arrow: emitted) {
-    target_serialize_bodied_arrow_from_model(target: target, emitted: emitted, tree: serialize_facts_absent_tree(root: emitted), declarations: empty_symbol_index())
+    target_serialize_bodied_arrow_from_model(target: target, emitted: emitted, node_facts: no_inferred_facts(), declarations: empty_symbol_index())
   } else {
     bind_outcome(
       o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
@@ -1462,7 +1529,7 @@ fn target_serialize_source_from_model_bounded(
       translate_serialize_recursion_limit_exhausted_diagnostic(emitted: emitted)
     )
   } else if target_value_expr_arrow_has_value_expression_body(arrow: emitted) {
-    target_serialize_bodied_arrow_from_model(target: target, emitted: emitted, tree: serialize_facts_absent_tree(root: emitted), declarations: empty_symbol_index())
+    target_serialize_bodied_arrow_from_model(target: target, emitted: emitted, node_facts: no_inferred_facts(), declarations: empty_symbol_index())
   } else if is_dag_import_carrier(emitted: emitted) {
     bind_outcome(
       o: module_import_projection_from_target(target: target),

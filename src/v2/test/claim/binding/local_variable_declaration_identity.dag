@@ -1,0 +1,189 @@
+module v2.test.claim.binding.local_variable_declaration_identity
+
+
+fn di_verdict(ok: Bool) -> std.process.ProcessExit {
+  if ok {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "di cell refused")
+  }
+}
+
+fn di_sym(name: String) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: name)
+}
+
+fn di_qn(dotted: String) -> v2.std.qualified_name.QualifiedName {
+  v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted)
+}
+
+fn di_decl(name: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: di_sym(name: name) } },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+  }
+}
+
+fn di_fixture_power() -> std.algebra.PointwisePower<v2.std.node.Symbol> {
+  std.algebra.PointwisePower {
+    member: fn(s) {
+      s == di_sym(name: "String") || s == di_sym(name: "List") || s == di_sym(name: "Int") || s == di_sym(name: "Tag")
+    }
+  }
+}
+
+fn di_index() -> v2.std.symbol_index.SymbolIndex {
+  v2.std.symbol_index.symbol_index_insert(
+    index: v2.std.symbol_index.symbol_index_insert(
+      index: v2.std.symbol_index.symbol_index_insert(
+        index: v2.std.symbol_index.symbol_index_insert(
+          index: v2.std.symbol_index.empty_symbol_index(),
+          qualified_path: di_qn(dotted: "m.f.x"),
+          resolved: di_decl(name: "x")
+        ),
+        qualified_path: di_qn(dotted: "m.g.x"),
+        resolved: di_decl(name: "x")
+      ),
+      qualified_path: di_qn(dotted: "m.f.List"),
+      resolved: di_decl(name: "List")
+    ),
+    qualified_path: di_qn(dotted: "m.f.payload"),
+    resolved: di_decl(name: "payload")
+  )
+}
+
+fn di_context() -> v2.compiler.resolve.ResolveContext {
+  let empty = v2.compiler.resolve.empty_namespace()
+  let namespace = v2.compiler.resolve.Namespace {
+    bindings: empty.bindings,
+    canonical_symbols: di_fixture_power(),
+    symbol_index: di_index(),
+    module_qn: di_qn(dotted: "v2.test.di.subject"),
+    test_code: empty.test_code,
+    declared_in: di_qn(dotted: "v2.test.di.subject"),
+    imported_origins: empty.imported_origins,
+    module_outcomes: empty.module_outcomes
+  }
+  v2.compiler.resolve.ResolveContext {
+    scope: v2.compiler.resolve.scope_from_namespace(namespace: namespace),
+    type_scope: v2.compiler.resolve.scope_from_namespace(namespace: namespace),
+    namespace: namespace,
+    policy: v2.std.resolution_policy.default_name_resolution_policy(),
+    position: namespace.module_qn,
+    lm: v2.extdeps.languages.dag.dag_language_model(),
+    under_module_root: false,
+    declaring: v2.compiler.resolve.NotDeclaring,
+    reference_category: std.occurrence_identity.LexicalValueOccurrence
+  }
+}
+
+fn di_minted_id(value: Int) -> std.occurrence_identity.NodeOccurrenceIdentity {
+  std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: value } }
+}
+
+fn di_ref_node(leaf: String, id_value: Int) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: di_sym(name: leaf) } },
+    children: [],
+    occurrence_id: di_minted_id(value: id_value)
+  }
+}
+
+fn di_param_binding(arrow_dotted: String, leaf: String, id_value: Int) -> Optional<v2.compiler.resolve.OccurrenceResolution> {
+  let outcome = v2.compiler.resolve.resolve_frame_bound_reference(
+    ctx: di_context(),
+    n: di_ref_node(leaf: leaf, id_value: id_value),
+    canonical: di_sym(name: leaf),
+    kind: v2.compiler.resolve.ParameterFrame { arrow_path: di_qn(dotted: arrow_dotted) },
+    pending: v2.std.diagnostic.None
+  )
+  match outcome {
+    v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+      match std.algebra.list_head(xs: a.bindings) {
+        std.optional.Present { value: e } => std.optional.optional_present(value: e.record.binding)
+        std.optional.Absent => std.optional.optional_absent()
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+  }
+}
+
+fn di_recorded_target(b: v2.compiler.resolve.OccurrenceResolution) -> Optional<v2.std.qualified_name.QualifiedName> {
+  v2.compiler.resolve.resolved_declaration_path(binding: b)
+}
+
+fn di_target_of(arrow_dotted: String, leaf: String, id_value: Int) -> Optional<v2.std.qualified_name.QualifiedName> {
+  match di_param_binding(arrow_dotted: arrow_dotted, leaf: leaf, id_value: id_value) {
+    std.optional.Present { value: b } => di_recorded_target(b: b)
+    std.optional.Absent => std.optional.optional_absent()
+  }
+}
+
+fn di_target_is(target: Optional<v2.std.qualified_name.QualifiedName>, dotted: String) -> Bool {
+  match target {
+    std.optional.Present { value: p } => p == di_qn(dotted: dotted)
+    std.optional.Absent => false
+  }
+}
+
+fn di_targets_present_and_distinct(t1: Optional<v2.std.qualified_name.QualifiedName>, t2: Optional<v2.std.qualified_name.QualifiedName>) -> Bool {
+  match t1 {
+    std.optional.Present { value: v1 } =>
+      match t2 {
+        std.optional.Present { value: v2 } => v1 != v2
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+fn di_bindings_agree(a_dotted: String, a_leaf: String, a_id: Int, b_dotted: String, b_leaf: String, b_id: Int, want: Bool) -> Bool {
+  match di_param_binding(arrow_dotted: a_dotted, leaf: a_leaf, id_value: a_id) {
+    std.optional.Present { value: ba } =>
+      match di_param_binding(arrow_dotted: b_dotted, leaf: b_leaf, id_value: b_id) {
+        std.optional.Present { value: bb } => v2.compiler.resolve.occurrence_resolution_equal(a: ba, b: bb) == want
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+fn parameter_reference_carries_a_declaration_identity_holds() -> std.process.ProcessExit {
+  di_verdict(ok: !std.optional.optional_is_absent(opt: di_target_of(arrow_dotted: "m.f", leaf: "x", id_value: 1)))
+}
+
+fn parameter_identity_targets_the_recorded_parameter_path_holds() -> std.process.ProcessExit {
+  di_verdict(ok: di_target_is(target: di_target_of(arrow_dotted: "m.f", leaf: "x", id_value: 2), dotted: "m.f.x"))
+}
+
+fn two_functions_same_named_param_never_share_one_recorded_target_holds() -> std.process.ProcessExit {
+  di_verdict(ok: di_targets_present_and_distinct(
+    t1: di_target_of(arrow_dotted: "m.f", leaf: "x", id_value: 3),
+    t2: di_target_of(arrow_dotted: "m.g", leaf: "x", id_value: 4)
+  ))
+}
+
+fn same_param_two_reference_nodes_agree_holds() -> std.process.ProcessExit {
+  di_verdict(ok: di_bindings_agree(a_dotted: "m.f", a_leaf: "x", a_id: 5, b_dotted: "m.f", b_leaf: "x", b_id: 6, want: true))
+}
+
+fn different_params_same_leaf_never_agree_holds() -> std.process.ProcessExit {
+  di_verdict(ok: di_bindings_agree(a_dotted: "m.f", a_leaf: "x", a_id: 7, b_dotted: "m.g", b_leaf: "x", b_id: 8, want: false))
+}
+
+fn kernel_spelling_param_stays_declaration_targeted_holds() -> std.process.ProcessExit {
+  di_verdict(ok: di_target_is(target: di_target_of(arrow_dotted: "m.f", leaf: "List", id_value: 9), dotted: "m.f.List"))
+}
+
+fn parameter_recorded_path_is_not_the_module_scope_path_holds() -> std.process.ProcessExit {
+  let t = di_target_of(arrow_dotted: "m.f", leaf: "payload", id_value: 10)
+  di_verdict(ok: di_target_is(target: t, dotted: "m.f.payload") && !di_target_is(target: t, dotted: "m.payload"))
+}
+
+fn unbound_param_path_refuses_holds() -> std.process.ProcessExit {
+  di_verdict(ok: std.optional.optional_is_absent(opt: di_param_binding(arrow_dotted: "m.h", leaf: "y", id_value: 11)))
+}
+
+fn binding_rederives_stably_holds() -> std.process.ProcessExit {
+  di_verdict(ok: di_bindings_agree(a_dotted: "m.f", a_leaf: "x", a_id: 12, b_dotted: "m.f", b_leaf: "x", b_id: 12, want: true))
+}

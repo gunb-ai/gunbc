@@ -1,11 +1,14 @@
 module gunbc.planning.piece.aws_spot_principals_and_regional_resources
 
-import gunbc.planning.piece { Piece, pid, changes, seed_tests }
+import gunbc.planning.piece { Piece, pid, minted, OperatorOwner, changes, seed_tests }
 
 data aws_spot_principals_and_regional_resources: Piece = Piece {
   id: pid(s: "aws-spot-principals-and-regional-resources"),
+  identity: minted(s: "rn_21J64JDJX3KPYMQV61143R0MHK"),
+  owner: OperatorOwner,
   name: "The AWS principals with their regional resources exist exactly as modeled",
   produces: [changes(module_path: "gunbc.flex_aws_iam", decl_name: "render_policies")],
+  delivers: [],
   needs: [],
   checks: [seed_tests(module_path: "test.claim.flex_aws_iam_witness", anchor: "the_loop_launches_only_tagged_spot_cards_and_holds_no_iam_or_s3_write"), seed_tests(module_path: "test.claim.fleet.flex_aws_regions_witness", anchor: "only_scanned_regions_are_set_up")],
 }

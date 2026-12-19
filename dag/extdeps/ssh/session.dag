@@ -5,7 +5,8 @@ import extdeps.uri { Uri, Https }
 import extdeps.ssh.password_session { PasswordSshExecResult }
 import std.types { Bool, FilePath, Int, List, NonEmptyStr, Unit, String }
 import std.measure { Second }
-import std.optional { Absent }
+import std.optional { Present, Absent }
+import std.algebra { skip }
 import std.resources { Network }
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
@@ -23,6 +24,36 @@ fn shape_scp_copy_to_argv(
 }
 
 data ssh_client_error_exit_status: Int = 255
+
+data openssh_client_source_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "github.com/openssh/openssh-portable/blob/master/ssh.c"
+  }
+}
+
+data openssh_unresolved_hostname_phrase: NonEmptyStr = "Could not resolve hostname "
+
+data openssh_diagnostic_field_separator: NonEmptyStr = ": "
+
+fn openssh_unresolved_hostname(exit_code: Int, stderr: String) -> String? {
+  if exit_code != ssh_client_error_exit_status {
+    none
+  } else {
+    split(s: stderr, delimiter: "\n") |> flat_map(line =>
+      match split(s: line, delimiter: openssh_unresolved_hostname_phrase as String) |> skip(n: 1) |> first {
+        Absent => []
+        Present { value: rest } => {
+          let fields = split(s: rest, delimiter: openssh_diagnostic_field_separator as String)
+          match fields |> first {
+            Present { value: name } => if name.length() > 0 && count(fields) > 1 { [name] } else { [] }
+            Absent => []
+          }
+        }
+      }
+    ) |> first
+  }
+}
 
 type SshSessionExecResult {
   exit_code: Int

@@ -21,7 +21,7 @@ import extdeps.sudo.nopasswd_execute_probe {
 }
 import std.types { NonEmptyStr, List, String, Bool, Int }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7, operator_host_6ce85c }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_6ce85c }
 import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
 import std.list { first_where }
 import std.disposition { Disposition, Terminal, Scaffold, ConstructionMechanism }
@@ -187,8 +187,6 @@ data fleet_posix_kvm_group: FleetPosixGroup = FleetPosixGroup {
   ownership: HostOwnedGroup,
 }
 
-
-
 data fleet_posix_restricted_compile_user: PosixUser = PosixUser {
   name: "gunbc-compile",
   uid: 1007,
@@ -352,11 +350,9 @@ data ci_runner_sudo_binaries: List<CiRunnerSudoBinary> = [SudoAptGet, SudoInstal
 
 data ci_runner_sudoers_install_binaries: List<CiRunnerSudoBinary> = [SudoVisudo, SudoInstall]
 
-
 data fleet_posix_nologin_shell_path: NonEmptyStr = "/usr/sbin/nologin"
 
 data fleet_automation_login_shell_path: NonEmptyStr = "/bin/bash"
-
 
 data gunbc_deploy_privileged_helper_path: NonEmptyStr = "/opt/gunbc/bin/gunbc-deploy-privileged"
 
@@ -962,20 +958,31 @@ data fleet_automation_user: PosixUser = PosixUser {
   shell: LoginShellObserved { path: "/bin/bash" },
 }
 
+data fleet_automation_user_srv3: PosixUser = PosixUser {
+  name: fleet_automation_user.name,
+  uid: 1008,
+  gid: 1008,
+  shell: fleet_automation_user.shell,
+}
+
 fn fleet_automation_allocations() -> List<FleetAutomationAllocationStanding> {
   [
     AutomationAllocationApplied {
-      host: "srv1",
+      host: operator_host_srv1,
       user: fleet_automation_user,
       source: "witty-raven-412 msg_f7cbef82; password LOCKED, sudo NONE verified, authorized_keys 0600 single line"
     },
     AutomationAllocationApplied {
-      host: "srv2",
+      host: operator_host_srv2,
       user: fleet_automation_user,
       source: "witty-raven-412 msg_f7cbef82; password LOCKED, sudo NONE verified, authorized_keys 0600 single line"
     },
-    AutomationAllocationPending { host: "srv3", cause: "host unreachable from the allocating session; key refused at its address" },
-    AutomationAllocationPending { host: "srv4", cause: "no address available to the allocating session" }
+    AutomationAllocationApplied {
+      host: operator_host_srv3,
+      user: fleet_automation_user_srv3,
+      source: "crisp-wolf-74, 2026-12-14, operator-approved for site router convergence: useradd 1008:1008 /bin/bash, password LOCKED (passwd -S L), sudo NONE (sudo -l -U refused), authorized_keys 0600 single line = srv1's fleet key (SHA256:mGT7qJsh36VsVb8OPh3m8br3oHedQHxRukRkW5P0CoQ), login read back as uid=1008 on srv3"
+    },
+    AutomationAllocationPending { host: operator_host_srv4, cause: "no address available to the allocating session" }
   ]
 }
 

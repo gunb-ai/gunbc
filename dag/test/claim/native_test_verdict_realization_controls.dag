@@ -1,0 +1,542 @@
+module test.claim.native_test_verdict_realization_controls
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.algebra { Cons, Empty, contains, for_all, length, list_append, list_find_first, list_map, string_contains }
+import std.materialization_provider { EvaluationIdentity }
+import std.native_test_realization {
+  CompositionIndependenceUnadmitted,
+  EmittedFnManifestAdmitted,
+  EmittedFnManifestRefused,
+  DuplicateEmittedFn,
+  DuplicateTestBinding,
+  EmptyEmittedFnName,
+  EmptyManifest,
+  EmptyTestName,
+  PerTestEmittedFnBinding,
+  RealizationProductFormed,
+  RealizationProductIdentity,
+  RealizationProductRefused,
+  realization_product_identity_canonical,
+  verdict_lookup_key,
+  verdict_lookup_key_canonical
+}
+import std.optional { Absent, Present, Optional }
+import std.types { Bool, List, NonEmptyStr, String }
+import v2.compiler.self_host.native_test_verdict_realization {
+  BindingRefused,
+  crate_lib_text,
+  crate_manifest_lints_section,
+  emitted_rust_lint_allowance_entries,
+  lints_table_entries,
+  CargoTestLine,
+  CargoTestReported,
+  DoorEmission,
+  DoorEmissionParsed,
+  EmittedMember,
+  Packaged,
+  PackageRefused,
+  RefusedDoorMember,
+  package_for_subjects,
+  NativeTestSubjectPlan,
+  RealizationFile,
+  module_file_stem,
+  RealizationObservations,
+  TestEvaluation,
+  VerdictsBound,
+  bind_test_verdicts,
+  cargo_lines_of,
+  cargo_name_segment,
+  realization_digest_text,
+  realization_product,
+  realization_realization,
+  realization_roster,
+  realization_write_list,
+  roster_rows_of_plans,
+  source_declares_fn,
+  source_test_fn_count,
+  subject_evaluation_identity
+}
+import v2.extdeps.languages.rust { rust_emit_host_cargo_manifest }
+import v2.std.text { string_eq }
+
+
+data control_module: String = "v2.test.claim.logic.native_bool_arm_interpretation"
+data control_fixture: String = "v2.test.fixture.local_verdict_coproduct"
+data control_test: String = "bool_arms_match_the_host_values"
+data control_helper: String = "negate_by_arms"
+data control_subject_stem: String = "v2_test_claim_logic_native_bool_arm_interpretation"
+data control_subject_text: String = "pub fn bool_arms_match_the_host_values() -> bool { match negate_by_arms(true) { true => false, false => true } } pub fn negate_by_arms(b: bool) -> bool { match b { true => false, false => true } }"
+data control_fixture_text: String = "enum Verdict { True, False }"
+data control_sha_v2: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+data control_sha_seed: String = "seed-emitted-compiler"
+data control_revision: String = "0000000000000000000000000000000000000000"
+
+fn control_plan(test: String) -> NativeTestSubjectPlan {
+  NativeTestSubjectPlan { module: control_module as NonEmptyStr, test: test as NonEmptyStr, reached: [control_helper as NonEmptyStr] }
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn control_row(test: String, emitted_fn: String) -> PerTestEmittedFnBinding {
+  PerTestEmittedFnBinding { test: test as NonEmptyStr, emitted_fn: emitted_fn as NonEmptyStr }
+}
+
+fn control_members() -> List<EmittedMember> {
+  [
+    EmittedMember {
+      module: control_module as NonEmptyStr,
+      emitted: control_subject_text as NonEmptyStr,
+      references: [
+        join([control_module, ".", control_helper], "") as NonEmptyStr,
+        join([control_fixture, ".Verdict"], "") as NonEmptyStr
+      ]
+    },
+    EmittedMember {
+      module: control_fixture as NonEmptyStr,
+      emitted: control_fixture_text as NonEmptyStr,
+      references: [join([control_fixture, ".Verdict"], "") as NonEmptyStr]
+    }
+  ]
+}
+
+fn control_unreferenced_member() -> EmittedMember {
+  EmittedMember {
+    module: control_unreferenced as NonEmptyStr,
+    emitted: "fn unreached_helper(b: bool) -> bool { b }" as NonEmptyStr,
+    references: [join([control_unreferenced, ".unreached_helper"], "") as NonEmptyStr]
+  }
+}
+
+data control_unreferenced: String = "v2.test.claim.logic.unreferenced_on_purpose"
+
+fn control_refused(member: String, reason: String) -> RefusedDoorMember {
+  RefusedDoorMember { module: member as NonEmptyStr, reason: reason as NonEmptyStr }
+}
+
+fn control_emission_with(
+  members: List<EmittedMember>,
+  refused: List<RefusedDoorMember>
+) -> DoorEmission {
+  DoorEmissionParsed {
+    entry: control_module as NonEmptyStr,
+    members: control_member_names(members: members),
+    modules: members,
+    refused: refused
+  }
+}
+
+fn control_member_names(members: List<EmittedMember>) -> List<NonEmptyStr> {
+  list_map(xs: members, f: fn(m) { m.module })
+}
+
+fn control_names() -> List<NonEmptyStr> {
+  [control_module as NonEmptyStr, control_fixture as NonEmptyStr]
+}
+
+fn control_emission() -> DoorEmission {
+  control_emission_with(members: control_members(), refused: [])
+}
+
+fn control_evaluation(test: String) -> EvaluationIdentity {
+  subject_evaluation_identity(plan: control_plan(test: test), entry: control_module, members: control_names(), compiler_revision: control_revision)
+}
+
+fn control_product(door_binary_sha256: String) -> Optional<RealizationProductIdentity> {
+  match realization_product(
+    realization: realization_realization(
+      observations: RealizationObservations {
+        door_stdout: "",
+        door_binary_sha256: door_binary_sha256,
+        cargo_version: "cargo 1.90.0",
+        compiler_revision: control_revision,
+        cargo_test_stdout: "",
+        cargo_test_success: false
+      },
+      target_spelling: "rust"
+    ),
+    modules: control_members(),
+    build_configuration: "cd target/native-test-verdict-realization/sound && cargo test --offline"
+  ) {
+    RealizationProductFormed { product: p } => Present { value: p }
+    RealizationProductRefused { cause: _ } => Absent
+  }
+}
+
+fn control_line(name: String, passed: Bool) -> CargoTestLine {
+  CargoTestLine { reported_name: name as NonEmptyStr, passed: passed }
+}
+
+test fn the_roster_refuses_empty_blank_and_duplicate_bindings_and_admits_the_well_formed_one() -> Bool {
+  let empty_refuses = match realization_roster(module: control_module, rows: []) {
+    EmittedFnManifestRefused { cause: EmptyManifest } => true
+    _ => false
+  }
+  let blank_test_refuses = match realization_roster(module: control_module, rows: [control_row(test: "", emitted_fn: "t")]) {
+    EmittedFnManifestRefused { cause: EmptyTestName } => true
+    _ => false
+  }
+  let blank_fn_refuses = match realization_roster(module: control_module, rows: [control_row(test: "t", emitted_fn: "")]) {
+    EmittedFnManifestRefused { cause: EmptyEmittedFnName } => true
+    _ => false
+  }
+  let duplicate_test_refuses = match realization_roster(
+    module: control_module,
+    rows: [control_row(test: "t", emitted_fn: "a"), control_row(test: "t", emitted_fn: "b")]
+  ) {
+    EmittedFnManifestRefused { cause: DuplicateTestBinding } => true
+    _ => false
+  }
+  let duplicate_fn_refuses = match realization_roster(
+    module: control_module,
+    rows: [control_row(test: "a", emitted_fn: "x"), control_row(test: "b", emitted_fn: "x")]
+  ) {
+    EmittedFnManifestRefused { cause: DuplicateEmittedFn } => true
+    _ => false
+  }
+  let well_formed_admits = match realization_roster(module: control_module, rows: roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
+    EmittedFnManifestAdmitted { manifest: m } => length(xs: m.rows) == 1
+    _ => false
+  }
+  empty_refuses && blank_test_refuses && blank_fn_refuses && duplicate_test_refuses && duplicate_fn_refuses && well_formed_admits
+}
+
+test fn the_binding_refuses_an_unreported_row_an_unbound_line_and_an_empty_run() -> Bool {
+  match realization_roster(module: control_module, rows: roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
+    EmittedFnManifestAdmitted { manifest: roster } =>
+      match control_product(door_binary_sha256: control_sha_v2) {
+        Absent => false
+        Present { value: product } => {
+          let evaluations = [TestEvaluation { test: control_test as NonEmptyStr, emitted_fn: control_test as NonEmptyStr, evaluation: control_evaluation(test: control_test) }]
+          let reported_line = control_line(name: join(["m::native_verdict_tests::", control_test], ""), passed: true)
+          let nothing_ran = match bind_test_verdicts(
+            manifest: roster,
+            evaluations: evaluations,
+            product: product,
+            standing: CompositionIndependenceUnadmitted,
+            report: CargoTestReported { lines: [], summary: "test result: ok. 0 passed" }
+          ) {
+            BindingRefused { cause: _ } => true
+            _ => false
+          }
+          let row_unreported = match bind_test_verdicts(
+            manifest: roster,
+            evaluations: evaluations,
+            product: product,
+            standing: CompositionIndependenceUnadmitted,
+            report: CargoTestReported { lines: [control_line(name: "m::native_verdict_tests::a_different_test", passed: true)], summary: "test result: ok. 1 passed" }
+          ) {
+            BindingRefused { cause: _ } => true
+            _ => false
+          }
+          let unbound_line = match bind_test_verdicts(
+            manifest: roster,
+            evaluations: evaluations,
+            product: product,
+            standing: CompositionIndependenceUnadmitted,
+            report: CargoTestReported { lines: [reported_line, control_line(name: "m::native_verdict_tests::a_different_test", passed: true)], summary: "test result: ok. 2 passed" }
+          ) {
+            BindingRefused { cause: _ } => true
+            _ => false
+          }
+          let covered_binds = match bind_test_verdicts(
+            manifest: roster,
+            evaluations: evaluations,
+            product: product,
+            standing: CompositionIndependenceUnadmitted,
+            report: CargoTestReported { lines: [reported_line], summary: "test result: ok. 1 passed" }
+          ) {
+            VerdictsBound { receipts: receipts, keys: keys } => length(xs: receipts) == 1 && length(xs: keys) == 1
+            _ => false
+          }
+          nothing_ran && row_unreported && unbound_line && covered_binds
+        }
+      }
+    _ => false
+  }
+}
+
+test fn only_cargos_own_result_lines_are_read_as_results() -> Bool {
+  let stdout = join(
+    [
+      "running 2 tests",
+      "test m::native_verdict_tests::bool_arms_match_the_host_values ... ok",
+      "test m::native_verdict_tests::a_local_coproduct_stays_its_own_variants ... FAILED",
+      "test m::native_verdict_tests::an_ignored_one ... ignored",
+      "warning: unused variable: `bool_arms_match_the_host_values`",
+      "this note mentions a test name in prose",
+      "test result: FAILED. 1 passed; 1 failed; 1 ignored",
+      ""
+    ],
+    "\n"
+  )
+  match cargo_lines_of(stdout: stdout) {
+    Cons { head: first, tail: Cons { head: second, tail: Empty } } =>
+      string_eq(a: cargo_name_segment(name: first.reported_name as String), b: control_test)
+        && first.passed
+        && string_eq(a: cargo_name_segment(name: second.reported_name as String), b: "a_local_coproduct_stays_its_own_variants")
+        && !second.passed
+    _ => false
+  }
+}
+
+test fn a_differently_generated_product_keys_the_same_evaluation_apart() -> Bool {
+  match control_product(door_binary_sha256: control_sha_v2) {
+    Absent => false
+    Present { value: v2_product } =>
+      match control_product(door_binary_sha256: control_sha_seed) {
+        Absent => false
+        Present { value: seed_product } => {
+          let evaluation = control_evaluation(test: control_test)
+          let v2_key = verdict_lookup_key_canonical(
+            key: verdict_lookup_key(evaluation: evaluation, product: v2_product, standing: CompositionIndependenceUnadmitted)
+          ) as String
+          let seed_key = verdict_lookup_key_canonical(
+            key: verdict_lookup_key(evaluation: evaluation, product: seed_product, standing: CompositionIndependenceUnadmitted)
+          ) as String
+          !string_eq(a: v2_key, b: seed_key)
+            && string_contains(s: v2_key, pattern: realization_digest_text(value: join(["v2-native-cli@sha256:", control_sha_v2], "")))
+            && !string_contains(s: seed_key, pattern: realization_digest_text(value: join(["v2-native-cli@sha256:", control_sha_v2], "")))
+            && !string_eq(
+                 a: realization_product_identity_canonical(product: v2_product) as String,
+                 b: realization_product_identity_canonical(product: seed_product) as String
+               )
+        }
+      }
+  }
+}
+
+fn control_write_list() -> List<RealizationFile> {
+  match realization_roster(module: control_module, rows: roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
+    EmittedFnManifestAdmitted { manifest: roster } =>
+      realization_write_list(
+        crate_name: "ntr_control",
+        modules: control_members(),
+        subject_module: control_module,
+        manifest: roster
+      )
+    _ => Empty
+  }
+}
+
+fn control_file(path: String) -> Optional<String> {
+  file_at(files: control_write_list(), path: path)
+}
+
+fn control_emitted_path() -> String {
+  join(["src/", control_subject_stem, "_emitted.rs"], "")
+}
+
+fn control_test_path() -> String {
+  join(["src/", control_subject_stem, ".rs"], "")
+}
+
+test fn the_written_package_carries_one_member_file_per_module_and_one_test_target() -> Bool {
+  match control_file(path: control_emitted_path()) {
+    Absent => false
+    Present { value: _ } =>
+      match control_file(path: control_test_path()) {
+        Absent => false
+        Present { value: _ } => true
+      }
+  }
+}
+
+test fn the_written_member_file_is_the_door_bytes_verbatim() -> Bool {
+  match control_file(path: control_emitted_path()) {
+    Absent => false
+    Present { value: emitted_content } => string_eq(a: emitted_content, b: control_subject_text)
+  }
+}
+
+test fn the_written_test_target_pulls_in_the_emitted_file_and_asserts_only_the_binding() -> Bool {
+  match control_file(path: control_test_path()) {
+    Absent => false
+    Present { value: test_content } =>
+      string_contains(s: test_content, pattern: join(["include!(\"", control_subject_stem, "_emitted.rs\");"], ""))
+        && string_contains(s: test_content, pattern: join(["assert!(super::", control_test, "());"], ""))
+  }
+}
+
+test fn the_written_test_target_states_no_expectation() -> Bool {
+  match control_file(path: control_test_path()) {
+    Absent => false
+    Present { value: test_content } =>
+      !string_contains(s: test_content, pattern: " == ")
+        && !string_contains(s: test_content, pattern: "true")
+        && !string_contains(s: test_content, pattern: "false")
+  }
+}
+
+test fn the_roster_manifest_shares_the_written_target_s_write_list() -> Bool {
+  match control_file(path: "native-emitted-fn-manifest.json") {
+    Absent => false
+    Present { value: manifest_content } =>
+      string_contains(s: manifest_content, pattern: control_test)
+        && string_contains(s: manifest_content, pattern: "\"emitted_fn\"")
+  }
+}
+
+fn file_at(files: List<RealizationFile>, path: String) -> Optional<String> {
+  match list_find_first(xs: files, predicate: fn(f) { string_eq(a: f.path as String, b: path) }) {
+    Present { value: f } => Present { value: f.content }
+    Absent => Absent
+  }
+}
+
+test fn the_source_test_population_is_counted_from_the_declarations() -> Bool {
+  let two = join(["fn helper() -> bool { true }", "test fn a() -> Bool { true }", "test fn b() -> Bool { false }", ""], "\n")
+  let no_test_source = join(["fn helper() -> bool { true }", "fn other() -> bool { false }", ""], "\n")
+  source_test_fn_count(source: two) == 2 && source_test_fn_count(source: no_test_source) == 0
+}
+
+test fn a_roster_row_naming_an_undeclared_fn_is_told_from_a_declared_one() -> Bool {
+  let declared = join(["fn negate_by_arms(b: bool) -> bool { b }", "", ""], "\n")
+  let call_only = join(["fn other() -> bool { negate_by_arms(true) }", "", ""], "\n")
+  let unrelated = join(["fn helper() -> bool { true }", "", ""], "\n")
+  source_declares_fn(source: declared, name: "negate_by_arms")
+    && !source_declares_fn(source: call_only, name: "negate_by_arms")
+    && !source_declares_fn(source: unrelated, name: "negate_by_arms")
+}
+
+test fn unreferenced_members_are_not_carried_and_unreached_refusals_are_named() -> Bool {
+  let members = list_append(left: control_members(), right: [control_unreferenced_member()])
+  let refused = [control_refused(member: control_unreferenced, reason: "target_value_expr_reason_transform_shape_invalid")]
+  let emission = control_emission_with(members: members, refused: refused)
+  match package_for_subjects(emission: emission, plans: [control_plan(test: control_test)]) {
+    PackageRefused { module: _, reason: _ } => false
+    Packaged { carried: carried, recorded_refusals: recorded } =>
+      match realization_roster(module: control_module, rows: roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
+        EmittedFnManifestRefused { cause: _ } => false
+        EmittedFnManifestAdmitted { manifest: roster } =>
+          let files = realization_write_list(
+            crate_name: "ntr_control",
+            modules: carried,
+            subject_module: control_module,
+            manifest: roster
+          )
+          let stems = list_map(xs: carried, f: fn(m) { m.module as String })
+          length(xs: carried) == 2
+            && contains(xs: stems, item: control_fixture, eq: fn(a, b) { string_eq(a: a, b: b) })
+            && !(contains(xs: stems, item: control_unreferenced, eq: fn(a, b) { string_eq(a: a, b: b) }))
+            && for_all(
+              xs: files,
+              predicate: fn(f) {
+                !(string_contains(s: f.path as String, pattern: control_unreferenced))
+                  && !(string_contains(s: f.content as String, pattern: "unreached_helper"))
+              }
+            )
+            && length(xs: recorded) == 1
+            && for_all(
+              xs: recorded,
+              predicate: fn(r) {
+                string_eq(a: r.module as String, b: control_unreferenced)
+                  && string_eq(a: r.reason as String, b: "target_value_expr_reason_transform_shape_invalid")
+              }
+            )
+      }
+  }
+}
+
+test fn a_refusal_the_subject_references_refuses_located() -> Bool {
+  let members = [
+    EmittedMember {
+      module: control_module as NonEmptyStr,
+      emitted: control_subject_text as NonEmptyStr,
+      references: [
+        join([control_module, ".", control_helper], "") as NonEmptyStr,
+        join([control_fixture, ".Verdict"], "") as NonEmptyStr
+      ]
+    }
+  ]
+  let emission = control_emission_with(
+    members: members,
+    refused: [control_refused(member: control_fixture, reason: "emit_module_member_opaque_not_realized")]
+  )
+  match package_for_subjects(emission: emission, plans: [control_plan(test: control_test)]) {
+    Packaged { carried: _, recorded_refusals: _ } => false
+    PackageRefused { module: m, reason: r } =>
+      string_eq(a: m as String, b: control_fixture)
+        && string_eq(a: r as String, b: "emit_module_member_opaque_not_realized")
+  }
+}
+
+test fn a_reference_the_door_named_no_member_for_refuses_located() -> Bool {
+  let gone = "v2.test.claim.logic.never_emitted_at_all.Gone"
+  let members = [
+    EmittedMember {
+      module: control_module as NonEmptyStr,
+      emitted: control_subject_text as NonEmptyStr,
+      references: [join([control_module, ".", control_helper], "") as NonEmptyStr, gone as NonEmptyStr]
+    }
+  ]
+  let emission = control_emission_with(members: members, refused: [])
+  match package_for_subjects(emission: emission, plans: [control_plan(test: control_test)]) {
+    Packaged { carried: _, recorded_refusals: _ } => false
+    PackageRefused { module: m, reason: _ } => string_eq(a: m as String, b: gone)
+  }
+}
+
+test fn the_written_paths_use_the_step_s_own_stem_rule() -> Bool {
+  string_eq(a: module_file_stem(module: control_module), b: control_subject_stem)
+}
+
+test fn the_written_package_has_exactly_the_seven_files() -> Bool {
+  length(xs: control_write_list()) == 7
+}
+
+test fn a_file_in_the_package_carries_the_door_bytes_for_the_subject() -> Bool {
+  !(for_all(
+    xs: control_write_list(),
+    predicate: fn(f) { !(string_eq(a: f.content, b: control_subject_text)) }
+  ))
+}
+
+
+
+fn control_file_content(files: List<RealizationFile>, path: String) -> String {
+  match list_find_first(xs: files, predicate: fn(f) { string_eq(a: f.path as String, b: path) }) {
+    Present { value: f } => f.content
+    Absent => ""
+  }
+}
+
+test fn the_written_manifest_carries_the_owner_row_allowances_and_invents_none() -> Bool {
+  let entries = emitted_rust_lint_allowance_entries()
+  let toml = control_file_content(files: control_write_list(), path: "Cargo.toml")
+  length(xs: entries) >= 1
+    && for_all(xs: entries, predicate: fn(e) { string_contains(s: toml, pattern: e) })
+    && string_contains(s: toml, pattern: "[lints.rust]")
+    && !string_contains(s: toml, pattern: "dead_code")
+    && !string_contains(s: toml, pattern: "allow(warnings)")
+}
+
+test fn the_lints_table_projection_reads_entries_and_absence() -> Bool {
+  let two = lints_table_entries(
+    manifest_text: "[package]\nname = \"x\"\n\n[lints.rust]\na = \"allow\"\nb = \"warn\"\n\n[[bin]]\nname = \"x\"\n"
+  )
+  let absent = lints_table_entries(manifest_text: "[package]\nname = \"x\"\n\n[[bin]]\nname = \"x\"\n")
+  let joined = join(two, "|")
+  length(xs: two) == 2
+    && string_contains(s: joined, pattern: "a = \"allow\"")
+    && string_contains(s: joined, pattern: "b = \"warn\"")
+    && length(xs: absent) == 0
+    && string_eq(a: crate_manifest_lints_section(entries: []), b: "")
+    && string_eq(
+      a: crate_manifest_lints_section(entries: emitted_rust_lint_allowance_entries()),
+      b: crate_manifest_lints_section(entries: lints_table_entries(manifest_text: rust_emit_host_cargo_manifest))
+    )
+}
+
+test fn the_subject_module_is_declared_only_for_the_test_target_and_a_called_helper_is_not() -> Bool {
+  let lib = control_file_content(files: control_write_list(), path: "src/lib.rs")
+  string_contains(s: lib, pattern: join(["#[cfg(test)] mod ", control_subject_stem, ";"], ""))
+    && !string_contains(s: lib, pattern: join(["#[cfg(test)] mod ", module_file_stem(module: control_fixture), ";"], ""))
+    && string_contains(s: lib, pattern: join(["mod ", module_file_stem(module: control_fixture), ";"], ""))
+    && string_eq(
+      a: lib,
+      b: crate_lib_text(
+        stems: list_map(xs: control_members(), f: fn(m) { module_file_stem(m.module as String) }),
+        test_bearing_stem: control_subject_stem
+      )
+    )
+}

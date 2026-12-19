@@ -16,6 +16,8 @@ import gunbc.auth.gcp_iam_converge {
 }
 import gunbc.auth.dedicated_federation_provision { DedicatedFederation, impersonation_cells, StandingPoolImpersonation, standing_impersonation_cell }
 import gunbc.auth.gcp_secret_access { secret_access_desired_cells }
+import gunbc.fleet.site_router_credential { site_router_admin_password_ref, site_router_tailscale_auth_key_ref }
+import gunbc.fleet.fleet_asset_identity { router_01 }
 import gunbc.auth.gcp_iam_trust_roots { TrustRootCeremony, IamBootstrapApply, ApprovalMacKeyProvision, OrgAdminAppKeyAccessConverge, TrustRootCell, ceremony_trust_root_cells, CeremonyTrustRootSecret, ceremony_trust_root_secrets, ceremony_trust_root_secret }
 import gunbc.auth.gcp_iam_bootstrap_federation {
   iam_bootstrap_service_account, iam_bootstrap_service_account_id, gcp_iam_bootstrap_wif_pool_id, gcp_iam_bootstrap_wif_provider_id,
@@ -504,10 +506,27 @@ fn iam_bootstrap_delta_deny_rules() -> List<GcpDenyPolicyRule> {
 type SecretIamOwner
   = BootstrapRostered
   | CeremonyTrustRoot { reason: NonEmptyStr }
+  | OperatorCredentialOnly { reason: NonEmptyStr }
+
+type OperatorCredentialOnlySecret { secret: NonEmptyStr, reason: NonEmptyStr }
+
+data operator_credential_only_router_reason: NonEmptyStr = "a site router's admin password: placed in host custody on the router's converging host by the operator's own credential, and read there by the fleet automation account, so no service account ever reads the store" as NonEmptyStr
+
+data operator_credential_only_router_tailscale_reason: NonEmptyStr = "a site router's one-off Tailscale auth key: placed in host custody on the router's converging host by the operator's own credential, and read there by the fleet automation account to join the router's Tailscale container, so no service account ever reads the store" as NonEmptyStr
+
+fn operator_credential_only_secrets() -> List<OperatorCredentialOnlySecret> {
+  [
+    OperatorCredentialOnlySecret { secret: site_router_admin_password_ref(router: router_01).secret, reason: operator_credential_only_router_reason },
+    OperatorCredentialOnlySecret { secret: site_router_tailscale_auth_key_ref(router: router_01).secret, reason: operator_credential_only_router_tailscale_reason },
+  ]
+}
 
 fn secret_iam_owner(secret: NonEmptyStr) -> SecretIamOwner? {
   match filter(ceremony_trust_root_secrets(), t => (t.secret as String) == (secret as String)).first() {
     Present { value: t } => Present { value: CeremonyTrustRoot { reason: t.reason } }
-    Absent => if any(iam_bootstrap_delta_bindings(), b => resource_secret_name(resource: b.resource) == (secret as String)) { Present { value: BootstrapRostered } } else { none }
+    Absent => match filter(operator_credential_only_secrets(), o => (o.secret as String) == (secret as String)).first() {
+      Present { value: o } => Present { value: OperatorCredentialOnly { reason: o.reason } }
+      Absent => if any(iam_bootstrap_delta_bindings(), b => resource_secret_name(resource: b.resource) == (secret as String)) { Present { value: BootstrapRostered } } else { none }
+    }
   }
 }

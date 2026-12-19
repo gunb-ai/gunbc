@@ -13,7 +13,7 @@ import gunbc.workspace_allocation { WorkspaceReservation, workspace_reservation_
 import gunbc.runner.runner_microvm_lifecycle { AttemptIdentity }
 import gunbc.runner.runner_microvm_lifecycle_realize { AttemptLaunch, bind_attempt_console, AttemptConsoleBound }
 import gunbc.runner.runner_microvm_slot_unit { microvm_slot_unit_instance_name, microvm_controller_slice_unit_name }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 import gunbc.workspace_allocation_milestones { workspace_first_ready_at, workspace_observed_duration, workspace_milestone_store }
 import gunbc.workspace_allocation_store { workspace_read_owner, WorkspaceStoreReadOk, workspace_allocation_store }
 import gunbc.clock_read { clock_now_probed_at }
@@ -49,7 +49,7 @@ fn workspace_capture_runtime_metrics(store: WorkspaceMetricsStore, reservation: 
     AttemptConsoleBound { unit: attempt_unit, systemd_invocation: before } => match clock_now_probed_at() {
       Absent => false
       Present { value: observed_clock } => {
-        let controller = microvm_slot_unit_instance_name(slot_instance: runner_slot_instance_name(slot: reservation.slot) as String)
+        let controller = microvm_slot_unit_instance_name(slot_instance: runner_slot_storage_key(slot: reservation.slot) as String)
         let controller_before = workspace_metric_property(unit: controller, property: InvocationIDProperty)
         let attempt_sample = workspace_metric_unit(unit: attempt_unit)
         let controller_sample = workspace_metric_unit(unit: controller)

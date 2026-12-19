@@ -99,8 +99,13 @@ type CliBootstrapReceiptChannel {
   path: String
 }
 
+type CliBootstrapSourceOrigin
+  = CallerWorktreeSources {}
+  | RunningBinarySources {}
+
 type CliBootstrapDagOperationBinding {
   operation: AdmittedBootstrapOperationIdentity
+  source_origin: CliBootstrapSourceOrigin
   source_roots: List<String>
   public_operands: List<CliBootstrapOperandBinding>
   public_options: List<CliBootstrapOptionBinding>
@@ -206,6 +211,7 @@ fn gunbc_fleet_converge_operation_ref() -> DeclarationRef {
 fn gunbc_fleet_converge_operation_binding() -> CliBootstrapDagOperationBinding {
   CliBootstrapDagOperationBinding {
     operation: GunbcFleetConvergeOperation {},
+    source_origin: CallerWorktreeSources {},
     source_roots: ["dag", "src/v2"],
     public_operands: [],
     public_options: [
@@ -233,6 +239,7 @@ fn gunbc_remote_build_operation_ref() -> DeclarationRef {
 fn gunbc_remote_build_operation_binding() -> CliBootstrapDagOperationBinding {
   CliBootstrapDagOperationBinding {
     operation: GunbcRemoteBuildOperation {},
+    source_origin: RunningBinarySources {},
     source_roots: ["dag", "src/v2"],
     public_operands: [
       CliBootstrapOperandBinding { parameter: "operation", operand_field: "operation" },
@@ -252,6 +259,7 @@ fn gunbc_remote_build_operation_binding() -> CliBootstrapDagOperationBinding {
 fn gunbc_build_operation_binding() -> CliBootstrapDagOperationBinding {
   CliBootstrapDagOperationBinding {
     operation: GunbcProductBuildBootstrapOperation {},
+    source_origin: CallerWorktreeSources {},
     source_roots: ["dag", "src/v2"],
     public_operands: [
       CliBootstrapOperandBinding { parameter: "program", operand_field: "program" },
@@ -316,14 +324,6 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
             "Source root directories (searched recursively for .dag files).",
             "Module imports are resolved transitively from these roots."
           ],
-          emission: CarriedByGeneratedDispatch
-        },
-        CliOptionRow {
-          field: "source_dir",
-          long: "source-dir",
-          value: CliTextValue { text_default: none },
-          arity: CliAtMostOne,
-          doc: ["Legacy: single source directory (all .dag files loaded, no import resolution)"],
           emission: CarriedByGeneratedDispatch
         },
         CliOptionRow {
@@ -466,6 +466,30 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
         },
       ],
       realization: CliDelegatesToHostFn { symbol: "compiler_identity_verb" },
+      emission: CarriedByGeneratedDispatch
+    },
+    CliSubcommandRow {
+      verb: "build-slice-identity",
+      variant: "BuildSliceIdentity",
+      doc: [
+        "Print the build-slice identity of a checkout, and the one this binary carries.",
+        "Two lines: `checkout <identity>` derived over the checkout's seed build inputs, and",
+        "`carried <identity>` stamped into this executable at build. They are the two sides of",
+        "the freshness equality `gunbc test` judges, from the one derivation that equality uses,",
+        "so a caller keys a binary store on the checkout line instead of re-spelling the hash."
+      ],
+      operands: [],
+      options: [
+        CliOptionRow {
+          field: "checkout",
+          long: "checkout",
+          value: CliTextValue { text_default: none },
+          arity: CliRequired,
+          doc: ["Root of the checkout whose build slice is derived (the workspace root holding Cargo.toml)"],
+          emission: CarriedByGeneratedDispatch
+        },
+      ],
+      realization: CliDelegatesToHostFn { symbol: "build_slice_identity_verb" },
       emission: CarriedByGeneratedDispatch
     },
     CliSubcommandRow {
@@ -784,6 +808,20 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
             "Judge each held claim's eval steps by the required floor's step standing for",
             "its identity, read from the corpus, and print the standing on its line.",
             "Claim-route only.",
+          ],
+          emission: CarriedByGeneratedDispatch
+        },
+        CliOptionRow {
+          field: "local",
+          long: "local",
+          value: CliToggleValue {},
+          arity: CliRequired {},
+          doc: [
+            "Run here instead of on a remote-build serving host. Without it, //test/claim",
+            "targets run as `gunbc remote test` does, and a remote refusal is the answer:",
+            "there is no local fallback. Also local: --wet, --record, a run under",
+            "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),",
+            "or GUNBC_TEST_ROUTE=local.",
           ],
           emission: CarriedByGeneratedDispatch
         }
