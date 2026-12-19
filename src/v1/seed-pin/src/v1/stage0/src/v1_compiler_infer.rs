@@ -218,11 +218,11 @@ use crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::{
     QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared,
 };
 pub use crate::v1_compiler_infer_emit_info::{
-    add_emit_item_summary, close_fn_fields, derive_variant_to_enum, empty_emit_graph_info,
-    empty_type_decl_index, empty_type_summary_index, is_enum_in_summaries,
-    lookup_emit_type_summary, type_decl_index_with_qualified_names, type_summary_lookup,
-    EmitGraphInfo, EmitInfoBuildState, TypeRepr, TypeSummary, TypeSummaryIndex, TypeSummaryLookup,
-    TypeSummaryQuestion,
+    add_emit_item_summary, close_fn_fields, derive_variant_to_enum, empty_type_decl_index,
+    empty_type_summary_index, is_enum_in_summaries, lookup_emit_type_summary,
+    type_decl_index_with_qualified_names, type_summary_lookup, EmitDeclarations, EmitGraphInfo,
+    EmitInfoBuildState, TypeRepr, TypeSummary, TypeSummaryIndex, TypeSummaryLookup,
+    TypeSummaryQuestion, ValueRefIndex,
 };
 pub use crate::v1_compiler_infer_emit_info::{DataVariantWireSpelling, FnCallForwarding};
 pub use crate::v1_compiler_infer_env::empty_type_env;
@@ -45317,7 +45317,10 @@ pub fn imported_owner_of_bare_ref(
     }
 }
 
-pub fn emit_graph_info_build_state(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<EmitInfoBuildState> {
+pub fn build_emit_declarations(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+) -> Rc<EmitDeclarations> {
     {
         let qualified_names = match modules.clone().first().cloned() {
             Some(m) => m.type_env.symbol_index.clone(),
@@ -45364,75 +45367,27 @@ pub fn emit_graph_info_build_state(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<Emit
                 )
             },
         );
-        Rc::new(EmitInfoBuildState {
-            type_summaries: crate::v1_compiler_infer_emit_info::close_fn_fields(
-                built_raw.type_summaries.clone(),
-                built_raw.structural_alias_fn_surface_names.clone(),
-                built_raw.structural_alias_direct_fn_names.clone(),
-            ),
+        let summaries = crate::v1_compiler_infer_emit_info::close_fn_fields(
+            built_raw.type_summaries.clone(),
+            built_raw.structural_alias_fn_surface_names.clone(),
+            built_raw.structural_alias_direct_fn_names.clone(),
+        );
+        Rc::new(EmitDeclarations {
+            value_refs: Rc::new(ValueRefIndex {
+                item_leaf_owner_modules:
+                    crate::v1_compiler_infer_items::leaf_owner_modules_from_registry(
+                        registry.clone(),
+                    ),
+                bare_import_owner_index: bare_import_owner_index(modules.clone(), registry.clone()),
+                type_summaries: summaries.clone(),
+                variant_to_enum: crate::v1_compiler_infer_emit_info::derive_variant_to_enum(
+                    summaries.clone(),
+                ),
+            }),
             type_decl_items: built_raw.type_decl_items.clone(),
             fn_decl_items: built_raw.fn_decl_items.clone(),
             fn_decl_identity_items: built_raw.fn_decl_identity_items.clone(),
             fn_decl_leaf_identity: built_raw.fn_decl_leaf_identity.clone(),
-            structural_alias_fn_surface_names: built_raw.structural_alias_fn_surface_names.clone(),
-            structural_alias_direct_fn_names: built_raw.structural_alias_direct_fn_names.clone(),
-        })
-    }
-}
-
-pub fn build_value_ref_graph_info(
-    modules: Rc<Vec<Rc<TypedModule>>>,
-    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-) -> Rc<EmitGraphInfo> {
-    {
-        let built = emit_graph_info_build_state(modules.clone());
-        let base = crate::v1_compiler_infer_emit_info::empty_emit_graph_info();
-        Rc::new(EmitGraphInfo {
-            item_leaf_owner_modules:
-                crate::v1_compiler_infer_items::leaf_owner_modules_from_registry(registry.clone()),
-            bare_import_owner_index: bare_import_owner_index(modules.clone(), registry.clone()),
-            type_summaries: built.type_summaries.clone(),
-            variant_to_enum: crate::v1_compiler_infer_emit_info::derive_variant_to_enum(
-                built.type_summaries.clone(),
-            ),
-            type_decl_items: base.type_decl_items.clone(),
-            fn_constructor_tag_bounds: base.fn_constructor_tag_bounds.clone(),
-            constructor_tag_impl_types: base.constructor_tag_impl_types.clone(),
-            constructor_tag_impl_refusals: base.constructor_tag_impl_refusals.clone(),
-            fn_constructor_tag_params: base.fn_constructor_tag_params.clone(),
-            fn_ctor_tag_operand_types: base.fn_ctor_tag_operand_types.clone(),
-            fn_ctor_tag_operand_table: base.fn_ctor_tag_operand_table.clone(),
-            data_variant_wire_spellings: base.data_variant_wire_spellings.clone(),
-            fn_decl_items: base.fn_decl_items.clone(),
-            fn_decl_identity_items: base.fn_decl_identity_items.clone(),
-            fn_decl_leaf_identity: base.fn_decl_leaf_identity.clone(),
-            fn_map_key_bounds: base.fn_map_key_bounds.clone(),
-            fn_equality_bounds: base.fn_equality_bounds.clone(),
-            fn_call_forwarding: v1_rt::rc_empty_map::<String, Rc<FnCallForwarding>>(),
-            fn_call_forwarding_sites: Rc::new(vec![]),
-            recursive_type_set: base.recursive_type_set.clone(),
-            fielded_variants: base.fielded_variants.clone(),
-            positional_payload_variants: base.positional_payload_variants.clone(),
-            shared_types: base.shared_types.clone(),
-            ownership_index: base.ownership_index.clone(),
-            moved_argument_index: base.moved_argument_index.clone(),
-            movable: base.movable.clone(),
-            moved_argument_occurrences: base.moved_argument_occurrences.clone(),
-            owned_bindings: base.owned_bindings.clone(),
-            read_only_params_index: base.read_only_params_index.clone(),
-            read_only_params: base.read_only_params.clone(),
-            clone_bounded_type_params: base.clone_bounded_type_params.clone(),
-            map_key_required_type_names: base.map_key_required_type_names.clone(),
-            clone_impl_required_type_params: base.clone_impl_required_type_params.clone(),
-            map_key_bounded_type_params: base.map_key_bounded_type_params.clone(),
-            fn_generic_param_names: base.fn_generic_param_names.clone(),
-            fn_type_env: base.fn_type_env.clone(),
-            fn_return_type: base.fn_return_type.clone(),
-            expected_type: base.expected_type.clone(),
-            tco_cursor_params: base.tco_cursor_params.clone(),
-            tco_cursor_tails: base.tco_cursor_tails.clone(),
-            trmc_out: base.trmc_out.clone(),
-            dying_base_sites: base.dying_base_sites.clone(),
         })
     }
 }
@@ -45466,19 +45421,22 @@ pub fn build_emit_graph_info(
     modules: Rc<Vec<Rc<TypedModule>>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
 ) -> Rc<EmitGraphInfo> {
+    emit_graph_info_from_declarations(
+        modules.clone(),
+        build_emit_declarations(modules.clone(), registry),
+    )
+}
+
+pub fn emit_graph_info_from_declarations(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    built: Rc<EmitDeclarations>,
+) -> Rc<EmitGraphInfo> {
     {
-        let built = emit_graph_info_build_state(modules.clone());
         let all_recursive = compute_emit_recursive_type_set(modules.clone());
         let variant_shapes =
-            build_enum_variant_shape_sets(modules.clone(), built.type_summaries.clone());
-        let vtoe = crate::v1_compiler_infer_emit_info::derive_variant_to_enum(
-            built.type_summaries.clone(),
-        );
+            build_enum_variant_shape_sets(modules.clone(), built.value_refs.type_summaries.clone());
         Rc::new(EmitGraphInfo {
-            item_leaf_owner_modules:
-                crate::v1_compiler_infer_items::leaf_owner_modules_from_registry(registry.clone()),
-            bare_import_owner_index: bare_import_owner_index(modules.clone(), registry.clone()),
-            type_summaries: built.type_summaries.clone(),
+            value_refs: built.value_refs.clone(),
             type_decl_items: built.type_decl_items.clone(),
             fn_constructor_tag_bounds: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
             constructor_tag_impl_types: v1_rt::rc_empty_set::<String>(),
@@ -45503,7 +45461,6 @@ pub fn build_emit_graph_info(
             moved_argument_index: v1_rt::rc_empty_map::<String, Rc<BTreeSet<i64>>>(),
             movable: v1_rt::rc_empty_set::<String>(),
             moved_argument_occurrences: v1_rt::rc_empty_set::<i64>(),
-            variant_to_enum: vtoe.clone(),
             owned_bindings: v1_rt::rc_empty_set::<String>(),
             read_only_params_index: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
             read_only_params: v1_rt::rc_empty_set::<String>(),

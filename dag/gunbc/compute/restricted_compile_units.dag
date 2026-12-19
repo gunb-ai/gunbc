@@ -41,6 +41,7 @@ import extdeps.systemd.unit_file {
   slice_memory_max, slice_memory_swap_max, slice_cpu_quota, slice_tasks_max,
   serialize_systemd_unit_file,
 }
+import gunbc.output_policy { OutputChannel, Diagnostic, ClaimResult, installed_output_policy_assignment }
 import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_intended_hosts }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_restricted_compile_user }
 import gunbc.roadmap.roadmap_dashboard_instance { compute_build_memory_ceiling_default }
@@ -546,9 +547,12 @@ fn restricted_compile_build_environment(bundle: RestrictedCompileBundle, platfor
   ]
 }
 
+data restricted_compile_answer_read_channels: List<OutputChannel> = [Diagnostic, ClaimResult]
+
 fn restricted_compile_environment_assignments(bundle: RestrictedCompileBundle, platform: RestrictedCompileBundlePlatform) -> List<String> {
   concat(restricted_compile_build_environment(bundle: bundle, platform: platform, scratch: restricted_compile_scratch_dir as String), [
     join([gunbc_workspace_root_env_name, "=", restricted_compile_unpack_dir as String], ""),
+    installed_output_policy_assignment(read: restricted_compile_answer_read_channels),
   ])
 }
 
