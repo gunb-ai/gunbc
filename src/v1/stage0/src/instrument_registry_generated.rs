@@ -959,6 +959,28 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-record-version-moved".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "record-version-moved",
+                case: "parity",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-record-version-settled".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "record-version-settled",
+                case: "parity",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "native-serve-startup-refusal".to_string(),
             },
             TargetProducer::NativeServeProgram {

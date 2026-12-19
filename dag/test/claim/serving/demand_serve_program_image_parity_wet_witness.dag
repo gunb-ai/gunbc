@@ -74,6 +74,8 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
     2
   } else if fixture == "cost-red-launch-to-ready-alt-route" || fixture == "cost-red-records-lookup-row-removed" || fixture == "cost-red-records-lookup-row-twice" || fixture == "cost-red-records-load-ms-unreadable" || fixture == "cost-red-records-reuse-says-resolve" {
     1
+  } else if fixture == "record-version-settled" {
+    0
   } else {
     2
   }
@@ -86,6 +88,8 @@ fn canned_arm_note(entry: String, fixture: String) -> String {
     "clock_unix_millis_read"
   } else if fixture == "render-source-only-differs" || fixture == "render-source-refused-clock" || fixture == "render-source-far-bulk-only-differs" {
     "The member was located as the text the subject emits between its own two words"
+  } else if fixture == "record-version-settled" {
+    "was judged on the second pass"
   } else if fixture == "red-body-utf8-octet-offset" {
     "first difference at octet 37"
   } else if fixture == "red-body-oversize-tail-differs" {
@@ -110,8 +114,80 @@ fn canned_arm_lines(entry: String, fixture: String, arm: String) -> List<String>
     ["X"]
   } else {
     let paths = interpreted_serve_probe_requests_for_entry(entry: entry)
-    let answers = paths |> map(path => canned_line_for(path: path, fixture: fixture, arm: arm))
-    concat(answers, canned_receipt_lines(entry: entry, fixture: fixture, arm: arm))
+    let answers = canned_answer_lines(paths: paths, fixture: fixture, arm: arm, at: 0, so_far: [])
+    let receipts = canned_receipt_lines(entry: entry, fixture: fixture, arm: arm)
+    if fixture == "record-version-settled" {
+      concat(concat(concat(answers, receipts), ["P"]), canned_second_pass_lines(paths: paths, fixture: fixture, arm: arm, at: 0, so_far: []))
+    } else {
+      concat(answers, receipts)
+    }
+  }
+}
+
+fn canned_answer_lines(paths: List<String>, fixture: String, arm: String, at: Int, so_far: List<String>) -> List<String> {
+  if at >= paths |> length {
+    so_far
+  } else {
+    match list_at_optional(xs: paths, index: at) {
+      Absent => so_far
+      Present { value: path } =>
+        canned_answer_lines(
+          paths: paths,
+          fixture: fixture,
+          arm: arm,
+          at: at + 1,
+          so_far: concat(so_far, canned_lines_for(path: path, fixture: fixture, arm: arm)),
+        )
+    }
+  }
+}
+
+fn canned_lines_for(path: String, fixture: String, arm: String) -> List<String> {
+  let daily_path = roadmap_site_daily_url_path as String
+  if path == daily_path && fixture == "record-version-moved" && arm == "1" {
+    [canned_identity_line(value: "record-version-moved-1"), canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05"))]
+  } else if path == daily_path && fixture == "record-version-moved" && arm == "2" {
+    [canned_identity_line(value: "record-version-moved-2"), canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae06"))]
+  } else if path == daily_path && fixture == "record-version-settled" && arm == "1" {
+    [canned_identity_line(value: "settled-before-1"), canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05"))]
+  } else if path == daily_path && fixture == "record-version-settled" && arm == "2" {
+    [canned_identity_line(value: "settled-before-2"), canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae06"))]
+  } else {
+    [canned_line_for(path: path, fixture: fixture, arm: arm)]
+  }
+}
+
+fn canned_identity_line(value: String) -> String {
+  join(["H ", value], "")
+}
+
+fn canned_second_pass_lines(paths: List<String>, fixture: String, arm: String, at: Int, so_far: List<String>) -> List<String> {
+  let daily_path = roadmap_site_daily_url_path as String
+  if at >= paths |> length {
+    so_far
+  } else {
+    match list_at_optional(xs: paths, index: at) {
+      Absent => so_far
+      Present { value: path } =>
+        canned_second_pass_lines(
+          paths: paths,
+          fixture: fixture,
+          arm: arm,
+          at: at + 1,
+          so_far: concat(
+            so_far,
+            canned_second_pass_lines_for(path: path, fixture: fixture, arm: arm, daily_path: daily_path),
+          ),
+        )
+    }
+  }
+}
+
+fn canned_second_pass_lines_for(path: String, fixture: String, arm: String, daily_path: String) -> List<String> {
+  if path == daily_path {
+    [canned_identity_line(value: "settled-final"), canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05"))]
+  } else {
+    [canned_line_for(path: path, fixture: fixture, arm: arm)]
   }
 }
 

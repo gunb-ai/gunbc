@@ -372,6 +372,12 @@ fn deferral_of(handler: RoadmapServeHandler) -> Optional<String> {
     AttemptsJsonHandler => optional_absent()
     WorkflowJsonHandler => optional_absent()
     ObservationJsonHandler => optional_absent()
+    ClaimBalanceJsonHandler =>
+      optional_absent()
+    RoadmapServeReadinessHandler =>
+      optional_present(
+        value: "GET /readyz is the live readiness probe: its handler recomputes its answer per request -- the body is a statement about NOW, age and all (gunbc.roadmap.roadmap_serve_readiness) -- and a statement about now is not a served product two boots can be asked to answer identically; the boot's own readiness is witnessed by the ready route the door was armed with, not compared here",
+      )
     StandingsJsonHandler => optional_absent()
     ProjectionJsonHandler => optional_absent()
     IssueViewPreferencesReadHandler => optional_absent()
@@ -739,9 +745,17 @@ fn interpreted_serve_parity_judge(
   requests: List<String>,
   boot1_statuses: List<Int>,
   boot1_bodies: List<String>,
+  boot1_identities: List<String>,
+  boot1_reread_statuses: List<Int>,
+  boot1_reread_bodies: List<String>,
+  boot1_reread_identities: List<String>,
   boot1_receipt: String,
   boot2_statuses: List<Int>,
   boot2_bodies: List<String>,
+  boot2_identities: List<String>,
+  boot2_reread_statuses: List<Int>,
+  boot2_reread_bodies: List<String>,
+  boot2_reread_identities: List<String>,
   boot2_receipt: String,
   fresh_lines: List<String>,
   reuse_lines: List<String>,
@@ -759,9 +773,17 @@ fn interpreted_serve_parity_judge(
       requests: requests,
       boot1_statuses: boot1_statuses,
       boot1_bodies: boot1_bodies,
+      boot1_identities: boot1_identities,
+      boot1_reread_statuses: boot1_reread_statuses,
+      boot1_reread_bodies: boot1_reread_bodies,
+      boot1_reread_identities: boot1_reread_identities,
       boot1_receipt: boot1_receipt,
       boot2_statuses: boot2_statuses,
       boot2_bodies: boot2_bodies,
+      boot2_identities: boot2_identities,
+      boot2_reread_statuses: boot2_reread_statuses,
+      boot2_reread_bodies: boot2_reread_bodies,
+      boot2_reread_identities: boot2_reread_identities,
       boot2_receipt: boot2_receipt,
       fresh_lines: fresh_lines,
       reuse_lines: reuse_lines,
@@ -795,9 +817,17 @@ fn interpreted_serve_parity_judge_over(
   requests: List<String>,
   boot1_statuses: List<Int>,
   boot1_bodies: List<String>,
+  boot1_identities: List<String>,
+  boot1_reread_statuses: List<Int>,
+  boot1_reread_bodies: List<String>,
+  boot1_reread_identities: List<String>,
   boot1_receipt: String,
   boot2_statuses: List<Int>,
   boot2_bodies: List<String>,
+  boot2_identities: List<String>,
+  boot2_reread_statuses: List<Int>,
+  boot2_reread_bodies: List<String>,
+  boot2_reread_identities: List<String>,
   boot2_receipt: String,
   fresh_lines: List<String>,
   reuse_lines: List<String>,
@@ -814,9 +844,17 @@ fn interpreted_serve_parity_judge_over(
         requests: requests,
         boot1_statuses: boot1_statuses,
         boot1_bodies: boot1_bodies,
+        boot1_identities: boot1_identities,
+        boot1_reread_statuses: boot1_reread_statuses,
+        boot1_reread_bodies: boot1_reread_bodies,
+        boot1_reread_identities: boot1_reread_identities,
         boot1_receipt: boot1_receipt,
         boot2_statuses: boot2_statuses,
         boot2_bodies: boot2_bodies,
+        boot2_identities: boot2_identities,
+        boot2_reread_statuses: boot2_reread_statuses,
+        boot2_reread_bodies: boot2_reread_bodies,
+        boot2_reread_identities: boot2_reread_identities,
         boot2_receipt: boot2_receipt,
         fresh_lines: fresh_lines,
         reuse_lines: reuse_lines,
@@ -839,9 +877,17 @@ fn parity_verdict(
   requests: List<String>,
   boot1_statuses: List<Int>,
   boot1_bodies: List<String>,
+  boot1_identities: List<String>,
+  boot1_reread_statuses: List<Int>,
+  boot1_reread_bodies: List<String>,
+  boot1_reread_identities: List<String>,
   boot1_receipt: String,
   boot2_statuses: List<Int>,
   boot2_bodies: List<String>,
+  boot2_identities: List<String>,
+  boot2_reread_statuses: List<Int>,
+  boot2_reread_bodies: List<String>,
+  boot2_reread_identities: List<String>,
   boot2_receipt: String,
   fresh_lines: List<String>,
   reuse_lines: List<String>,
@@ -939,10 +985,19 @@ fn parity_verdict(
               requests: requests,
               boot1_statuses: boot1_statuses,
               boot1_bodies: boot1_bodies,
+              boot1_identities: boot1_identities,
+              boot1_reread_statuses: boot1_reread_statuses,
+              boot1_reread_bodies: boot1_reread_bodies,
+              boot1_reread_identities: boot1_reread_identities,
               boot2_statuses: boot2_statuses,
               boot2_bodies: boot2_bodies,
+              boot2_identities: boot2_identities,
+              boot2_reread_statuses: boot2_reread_statuses,
+              boot2_reread_bodies: boot2_reread_bodies,
+              boot2_reread_identities: boot2_reread_identities,
               arms: arms,
               at: 0,
+              so_far: [],
             )
           }
             }
@@ -1106,15 +1161,31 @@ fn interpreted_serve_parity_report(
   requests: List<String>,
   boot1_statuses: List<Int>,
   boot1_bodies: List<String>,
+  boot1_identities: List<String>,
+  boot1_reread_statuses: List<Int>,
+  boot1_reread_bodies: List<String>,
+  boot1_reread_identities: List<String>,
   boot2_statuses: List<Int>,
   boot2_bodies: List<String>,
+  boot2_identities: List<String>,
+  boot2_reread_statuses: List<Int>,
+  boot2_reread_bodies: List<String>,
+  boot2_reread_identities: List<String>,
 ) -> String {
   let notes = report_at(
     requests: requests,
     boot1_statuses: boot1_statuses,
     boot1_bodies: boot1_bodies,
+    boot1_identities: boot1_identities,
+    boot1_reread_statuses: boot1_reread_statuses,
+    boot1_reread_bodies: boot1_reread_bodies,
+    boot1_reread_identities: boot1_reread_identities,
     boot2_statuses: boot2_statuses,
     boot2_bodies: boot2_bodies,
+    boot2_identities: boot2_identities,
+    boot2_reread_statuses: boot2_reread_statuses,
+    boot2_reread_bodies: boot2_reread_bodies,
+    boot2_reread_identities: boot2_reread_identities,
     at: 0,
     so_far: [],
   )
@@ -1135,8 +1206,16 @@ fn report_at(
   requests: List<String>,
   boot1_statuses: List<Int>,
   boot1_bodies: List<String>,
+  boot1_identities: List<String>,
+  boot1_reread_statuses: List<Int>,
+  boot1_reread_bodies: List<String>,
+  boot1_reread_identities: List<String>,
   boot2_statuses: List<Int>,
   boot2_bodies: List<String>,
+  boot2_identities: List<String>,
+  boot2_reread_statuses: List<Int>,
+  boot2_reread_bodies: List<String>,
+  boot2_reread_identities: List<String>,
   at: Int,
   so_far: List<String>,
 ) -> List<String> {
@@ -1146,33 +1225,103 @@ fn report_at(
     match list_at_optional(xs: requests, index: at) {
       Absent => so_far
       Present { value: path } =>
-        match accepted_exception(
+        match record_version_case_row(
           at: at,
-          requests: requests,
           path: path,
-          s1: status_at(statuses: boot1_statuses, index: at),
-          b1: body_at(bodies: boot1_bodies, index: at),
-          s2: status_at(statuses: boot2_statuses, index: at),
-          b2: body_at(bodies: boot2_bodies, index: at),
+          boot1_identities: boot1_identities,
+          boot2_identities: boot2_identities,
+          boot1_reread_identities: boot1_reread_identities,
+          boot2_reread_identities: boot2_reread_identities,
         ) {
-          Absent => report_at(
+          Present { value: row } => report_at(
             requests: requests,
             boot1_statuses: boot1_statuses,
             boot1_bodies: boot1_bodies,
+            boot1_identities: boot1_identities,
+            boot1_reread_statuses: boot1_reread_statuses,
+            boot1_reread_bodies: boot1_reread_bodies,
+            boot1_reread_identities: boot1_reread_identities,
             boot2_statuses: boot2_statuses,
             boot2_bodies: boot2_bodies,
+            boot2_identities: boot2_identities,
+            boot2_reread_statuses: boot2_reread_statuses,
+            boot2_reread_bodies: boot2_reread_bodies,
+            boot2_reread_identities: boot2_reread_identities,
             at: at + 1,
-            so_far: so_far,
+            so_far: so_far |> list_push(row),
           )
-          Present { value: note } => report_at(
-            requests: requests,
-            boot1_statuses: boot1_statuses,
-            boot1_bodies: boot1_bodies,
-            boot2_statuses: boot2_statuses,
-            boot2_bodies: boot2_bodies,
-            at: at + 1,
-            so_far: so_far |> list_push(note),
-          )
+          Absent =>
+            match record_version_settled_row(
+              at: at,
+              path: path,
+              boot1_identities: boot1_identities,
+              boot2_identities: boot2_identities,
+              boot1_reread_identities: boot1_reread_identities,
+              boot2_reread_identities: boot2_reread_identities,
+            ) {
+              Present { value: settled } => report_at(
+                requests: requests,
+                boot1_statuses: boot1_statuses,
+                boot1_bodies: boot1_bodies,
+                boot1_identities: boot1_identities,
+                boot1_reread_statuses: boot1_reread_statuses,
+                boot1_reread_bodies: boot1_reread_bodies,
+                boot1_reread_identities: boot1_reread_identities,
+                boot2_statuses: boot2_statuses,
+                boot2_bodies: boot2_bodies,
+                boot2_identities: boot2_identities,
+                boot2_reread_statuses: boot2_reread_statuses,
+                boot2_reread_bodies: boot2_reread_bodies,
+                boot2_reread_identities: boot2_reread_identities,
+                at: at + 1,
+                so_far: so_far |> list_push(settled),
+              )
+              Absent =>
+                match accepted_exception(
+                  at: at,
+                  requests: requests,
+                  path: path,
+                  s1: status_at(statuses: boot1_statuses, index: at),
+                  b1: body_at(bodies: boot1_bodies, index: at),
+                  s2: status_at(statuses: boot2_statuses, index: at),
+                  b2: body_at(bodies: boot2_bodies, index: at),
+                ) {
+                  Absent => report_at(
+                    requests: requests,
+                    boot1_statuses: boot1_statuses,
+                    boot1_bodies: boot1_bodies,
+                  boot1_identities: boot1_identities,
+                  boot1_reread_statuses: boot1_reread_statuses,
+                  boot1_reread_bodies: boot1_reread_bodies,
+                  boot1_reread_identities: boot1_reread_identities,
+                    boot2_statuses: boot2_statuses,
+                    boot2_bodies: boot2_bodies,
+                  boot2_identities: boot2_identities,
+                  boot2_reread_statuses: boot2_reread_statuses,
+                  boot2_reread_bodies: boot2_reread_bodies,
+                  boot2_reread_identities: boot2_reread_identities,
+                    at: at + 1,
+                    so_far: so_far,
+                  )
+                  Present { value: note } => report_at(
+                    requests: requests,
+                    boot1_statuses: boot1_statuses,
+                    boot1_bodies: boot1_bodies,
+                  boot1_identities: boot1_identities,
+                  boot1_reread_statuses: boot1_reread_statuses,
+                  boot1_reread_bodies: boot1_reread_bodies,
+                  boot1_reread_identities: boot1_reread_identities,
+                    boot2_statuses: boot2_statuses,
+                    boot2_bodies: boot2_bodies,
+                  boot2_identities: boot2_identities,
+                  boot2_reread_statuses: boot2_reread_statuses,
+                  boot2_reread_bodies: boot2_reread_bodies,
+                  boot2_reread_identities: boot2_reread_identities,
+                    at: at + 1,
+                    so_far: so_far |> list_push(note),
+                  )
+                }
+            }
         }
     }
   }
@@ -2202,91 +2351,152 @@ fn interpreted_serve_parity_compare(
   requests: List<String>,
   boot1_statuses: List<Int>,
   boot1_bodies: List<String>,
+  boot1_identities: List<String>,
+  boot1_reread_statuses: List<Int>,
+  boot1_reread_bodies: List<String>,
+  boot1_reread_identities: List<String>,
   boot2_statuses: List<Int>,
   boot2_bodies: List<String>,
+  boot2_identities: List<String>,
+  boot2_reread_statuses: List<Int>,
+  boot2_reread_bodies: List<String>,
+  boot2_reread_identities: List<String>,
   arms: String,
   at: Int,
+  so_far: List<String>,
 ) -> ProcessExit {
+  let first = record_version_kind(
+    boot1_identities: boot1_identities,
+    boot2_identities: boot2_identities,
+    boot1_reread_identities: boot1_reread_identities,
+    boot2_reread_identities: boot2_reread_identities,
+    at: at,
+  ) == "same"
+  let statuses1 = statuses_of(first: first, live: boot1_statuses, again: boot1_reread_statuses)
+  let bodies1 = bodies_of(first: first, live: boot1_bodies, again: boot1_reread_bodies)
+  let statuses2 = statuses_of(first: first, live: boot2_statuses, again: boot2_reread_statuses)
+  let bodies2 = bodies_of(first: first, live: boot2_bodies, again: boot2_reread_bodies)
   if at >= requests |> length {
-    ExitSuccess
+    if so_far |> length == 0 {
+      ExitSuccess
+    } else {
+      ExitFailure { code: 2, reason: moved_rows_note(rows: so_far) }
+    }
   } else {
     match list_at_optional(xs: requests, index: at) {
       Absent => missing_position(at: at)
       Present { value: path } =>
-        match list_at_optional(xs: boot1_statuses, index: at) {
-          Absent => missing_position(at: at)
-          Present { value: s1 } =>
-            match list_at_optional(xs: boot2_statuses, index: at) {
+        match record_version_case_row(
+          at: at,
+          path: path,
+          boot1_identities: boot1_identities,
+          boot2_identities: boot2_identities,
+          boot1_reread_identities: boot1_reread_identities,
+          boot2_reread_identities: boot2_reread_identities,
+        ) {
+          Present { value: row } => interpreted_serve_parity_compare(
+            requests: requests,
+            boot1_statuses: boot1_statuses,
+            boot1_bodies: boot1_bodies,
+            boot1_identities: boot1_identities,
+            boot1_reread_statuses: boot1_reread_statuses,
+            boot1_reread_bodies: boot1_reread_bodies,
+            boot1_reread_identities: boot1_reread_identities,
+            boot2_statuses: boot2_statuses,
+            boot2_bodies: boot2_bodies,
+            boot2_identities: boot2_identities,
+            boot2_reread_statuses: boot2_reread_statuses,
+            boot2_reread_bodies: boot2_reread_bodies,
+            boot2_reread_identities: boot2_reread_identities,
+            arms: arms,
+            at: at + 1,
+            so_far: so_far |> list_push(row),
+          )
+          Absent =>
+            match list_at_optional(xs: statuses1, index: at) {
               Absent => missing_position(at: at)
-              Present { value: s2 } =>
-                match list_at_optional(xs: boot1_bodies, index: at) {
+              Present { value: s1 } =>
+                match list_at_optional(xs: statuses2, index: at) {
                   Absent => missing_position(at: at)
-                  Present { value: b1 } =>
-                    match list_at_optional(xs: boot2_bodies, index: at) {
+                  Present { value: s2 } =>
+                    match list_at_optional(xs: bodies1, index: at) {
                       Absent => missing_position(at: at)
-                      Present { value: b2 } =>
-                        if s1 != s2 && ! has_freshness_exception(
-                          at: at,
-                          requests: requests,
-                          path: path,
-                          s1: s1,
-                          b1: b1,
-                          s2: s2,
-                          b2: b2,
-                        ) {
-                          disagreement(
-                            at: at,
-                            path: path,
-                            verdict: join(
-                              [
-                                "answered status ",
-                                to_string(value: s1),
-                                " from the fresh start and ",
-                                to_string(value: s2),
-                                " from the stored product",
-                              ],
-                              "",
-                            ),
-                            b1: b1,
-                            b2: b2,
-                            arms: arms,
-                          )
-                        } else if b1 != b2 && ! has_clock_normalisation(
-                          at: at,
-                          path: path,
-                          s1: s1,
-                          b1: b1,
-                          s2: s2,
-                          b2: b2,
-                        ) {
-                          disagreement(
-                            at: at,
-                            path: path,
-                            verdict: join(
-                              [
-                                "answered ",
-                                to_string(value: b1 |> length),
-                                " bytes from the fresh start and ",
-                                to_string(value: b2 |> length),
-                                " bytes from the stored product",
-                                body_length_note(b1: b1, b2: b2),
-                              ],
-                              "",
-                            ),
-                            b1: b1,
-                            b2: b2,
-                            arms: arms,
-                          )
-                        } else {
-                          interpreted_serve_parity_compare(
-                            requests: requests,
-                            boot1_statuses: boot1_statuses,
-                            boot1_bodies: boot1_bodies,
-                            boot2_statuses: boot2_statuses,
-                            boot2_bodies: boot2_bodies,
-                            arms: arms,
-                            at: at + 1,
-                          )
+                      Present { value: b1 } =>
+                        match list_at_optional(xs: bodies2, index: at) {
+                          Absent => missing_position(at: at)
+                          Present { value: b2 } =>
+                            if s1 != s2 && ! has_freshness_exception(
+                              at: at,
+                              requests: requests,
+                              path: path,
+                              s1: s1,
+                              b1: b1,
+                              s2: s2,
+                              b2: b2,
+                            ) {
+                              disagreement(
+                                at: at,
+                                path: path,
+                                verdict: join(
+                                  [
+                                    "answered status ",
+                                    to_string(value: s1),
+                                    " from the fresh start and ",
+                                    to_string(value: s2),
+                                    " from the stored product",
+                                  ],
+                                  "",
+                                ),
+                                b1: b1,
+                                b2: b2,
+                                arms: arms,
+                              )
+                            } else if b1 != b2 && ! has_clock_normalisation(
+                              at: at,
+                              path: path,
+                              s1: s1,
+                              b1: b1,
+                              s2: s2,
+                              b2: b2,
+                            ) {
+                              disagreement(
+                                at: at,
+                                path: path,
+                                verdict: join(
+                                  [
+                                    "answered ",
+                                    to_string(value: b1 |> length),
+                                    " bytes from the fresh start and ",
+                                    to_string(value: b2 |> length),
+                                    " bytes from the stored product",
+                                    body_length_note(b1: b1, b2: b2),
+                                  ],
+                                  "",
+                                ),
+                                b1: b1,
+                                b2: b2,
+                                arms: arms,
+                              )
+                            } else {
+                              interpreted_serve_parity_compare(
+                                requests: requests,
+                                boot1_statuses: boot1_statuses,
+                                boot1_bodies: boot1_bodies,
+                                boot1_identities: boot1_identities,
+                                boot1_reread_statuses: boot1_reread_statuses,
+                                boot1_reread_bodies: boot1_reread_bodies,
+                                boot1_reread_identities: boot1_reread_identities,
+                                boot2_statuses: boot2_statuses,
+                                boot2_bodies: boot2_bodies,
+                                boot2_identities: boot2_identities,
+                                boot2_reread_statuses: boot2_reread_statuses,
+                                boot2_reread_bodies: boot2_reread_bodies,
+                                boot2_reread_identities: boot2_reread_identities,
+                                arms: arms,
+                                at: at + 1,
+                                so_far: so_far,
+                              )
+                            }
                         }
                     }
                 }
@@ -2294,6 +2504,184 @@ fn interpreted_serve_parity_compare(
         }
     }
   }
+}
+
+fn identity_at(identities: List<String>, index: Int) -> String {
+  match list_at_optional(xs: identities, index: index) {
+    Present { value: identity } => identity
+    Absent => ""
+  }
+}
+
+fn identity_or_none(value: String) -> String {
+  if value == "" {
+    "(no header)"
+  } else {
+    value
+  }
+}
+
+fn statuses_of(first: Bool, live: List<Int>, again: List<Int>) -> List<Int> {
+  if first {
+    live
+  } else {
+    again
+  }
+}
+
+fn bodies_of(first: Bool, live: List<String>, again: List<String>) -> List<String> {
+  if first {
+    live
+  } else {
+    again
+  }
+}
+
+fn record_version_kind(
+  boot1_identities: List<String>,
+  boot2_identities: List<String>,
+  boot1_reread_identities: List<String>,
+  boot2_reread_identities: List<String>,
+  at: Int,
+) -> String {
+  let i1 = identity_at(identities: boot1_identities, index: at)
+  let i2 = identity_at(identities: boot2_identities, index: at)
+  if i1 == i2 {
+    "same"
+  } else if i1 == "" {
+    "anomaly"
+  } else if i2 == "" {
+    "anomaly"
+  } else {
+    let r1 = identity_at(identities: boot1_reread_identities, index: at)
+    let r2 = identity_at(identities: boot2_reread_identities, index: at)
+    if r1 == r2 {
+      "settled"
+    } else {
+      "moved"
+    }
+  }
+}
+
+fn record_version_case_row(
+  at: Int,
+  path: String,
+  boot1_identities: List<String>,
+  boot2_identities: List<String>,
+  boot1_reread_identities: List<String>,
+  boot2_reread_identities: List<String>,
+) -> Optional<String> {
+  let kind = record_version_kind(
+    boot1_identities: boot1_identities,
+    boot2_identities: boot2_identities,
+    boot1_reread_identities: boot1_reread_identities,
+    boot2_reread_identities: boot2_reread_identities,
+    at: at,
+  )
+  let i1 = identity_at(identities: boot1_identities, index: at)
+  let i2 = identity_at(identities: boot2_identities, index: at)
+  let r1 = identity_at(identities: boot1_reread_identities, index: at)
+  let r2 = identity_at(identities: boot2_reread_identities, index: at)
+  let one = identity_or_none(value: i1)
+  let two = identity_or_none(value: i2)
+  if kind == "same" || kind == "settled" {
+    optional_absent()
+  } else if kind == "anomaly" {
+    optional_present(
+      value: join(
+        [
+          "request[",
+          to_string(value: at),
+          "] ",
+          path,
+          " carried a record version on ONE arm only: ",
+          one,
+          " against ",
+          two,
+          " -- one arm answered from a record the other did not, and that is not a parity to compare",
+        ],
+        "",
+      ),
+    )
+  } else {
+    optional_present(
+      value: join(
+        [
+          "request[",
+          to_string(value: at),
+          "] ",
+          path,
+          " moved record version: the arms answered under ",
+          one,
+          " and ",
+          two,
+          ", and the back-to-back re-read answered under ",
+          r1,
+          " and ",
+          r2,
+          " -- RECORD-VERSION-MOVED, compared into no verdict",
+        ],
+        "",
+      ),
+    )
+  }
+}
+
+fn record_version_settled_row(
+  at: Int,
+  path: String,
+  boot1_identities: List<String>,
+  boot2_identities: List<String>,
+  boot1_reread_identities: List<String>,
+  boot2_reread_identities: List<String>,
+) -> Optional<String> {
+  let kind = record_version_kind(
+    boot1_identities: boot1_identities,
+    boot2_identities: boot2_identities,
+    boot1_reread_identities: boot1_reread_identities,
+    boot2_reread_identities: boot2_reread_identities,
+    at: at,
+  )
+  if kind != "settled" {
+    optional_absent()
+  } else {
+    optional_present(
+      value: join(
+        [
+          "request[",
+          to_string(value: at),
+          "] ",
+          path,
+          " was judged on the second pass: the arms first answered under ",
+          identity_at(identities: boot1_identities, index: at),
+          " against ",
+          identity_at(identities: boot2_identities, index: at),
+          " and the re-read settled on ",
+          identity_at(identities: boot1_reread_identities, index: at),
+          " -- the comparison is of the two answers taken inside the re-read window",
+        ],
+        "",
+      ),
+    )
+  }
+}
+
+fn moved_rows_note(rows: List<String>) -> String {
+  join(
+    [
+      "interpreted-serve-parity: RECORD-VERSION-MOVED -- these cases kept changing record version between",
+      " the arms even after the one back-to-back re-read this instrument is allowed, so the run holds NO",
+      " OBSERVATION on them and the line refuses rather than compare:\n  ",
+      join(rows, "\n  "),
+      "\n  A version that moves between the arms' answers is rewritten by a writer outside this instrument",
+      " (the lab's own belt tick rewrites the served record on its schedule); a case that still moved after",
+      " a re-read seconds wide was rewritten twice inside it. This line names every such case, compares none",
+      " of them into a verdict, and refuses: a pass that silently skipped them would let the tick's phase",
+      " decide coverage, and a failure charged to them would let the tick's phase decide the verdict.",
+      " Refusal is not absence.",
+    ],
+    "",
+  )
 }
 
 fn missing_position(at: Int) -> ProcessExit {
