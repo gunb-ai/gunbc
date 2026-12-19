@@ -87,7 +87,11 @@ fn same_loaded_closure(left: String, right: String) -> Bool {
 }
 
 fn acquisition_ran(row: String) -> Bool {
-  row != "" && parse_int(s: field_of(row: row, key: "demand_acquired_modules=")) > 0
+  row != "" &&
+    match parse_int(s: field_of(row: row, key: "demand_acquired_modules=")) {
+      Present { value: n } => n > 0
+      Absent => false
+    }
 }
 
 fn settled_a_closure(row: String) -> Bool {
