@@ -42,14 +42,33 @@ fn layout_name_segment_is_identifier(segment: String) -> Bool {
   }
 }
 
+type LayoutCharRange {
+  first_code_point: Int
+  last_code_point: Int
+}
+
+fn layout_identifier_start_code_point_ranges() -> List<LayoutCharRange> {
+  [
+    LayoutCharRange { first_code_point: 65, last_code_point: 90 },
+    LayoutCharRange { first_code_point: 97, last_code_point: 122 },
+    LayoutCharRange { first_code_point: 95, last_code_point: 95 }
+  ]
+}
+
+fn layout_identifier_continue_code_point_ranges() -> List<LayoutCharRange> {
+  concat(layout_identifier_start_code_point_ranges(), [LayoutCharRange { first_code_point: 48, last_code_point: 57 }])
+}
+
+fn layout_code_point_is_in_ranges(cp: Int, ranges: List<LayoutCharRange>) -> Bool {
+  any(ranges, r => cp >= r.first_code_point && cp <= r.last_code_point)
+}
+
 fn layout_char_is_identifier_start(c: Char) -> Bool {
-  let cp = unicode_char_code_point(c: c)
-  (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 95
+  layout_code_point_is_in_ranges(cp: unicode_char_code_point(c: c), ranges: layout_identifier_start_code_point_ranges())
 }
 
 fn layout_char_is_identifier_continue(c: Char) -> Bool {
-  let cp = unicode_char_code_point(c: c)
-  layout_char_is_identifier_start(c: c) || (cp >= 48 && cp <= 57)
+  layout_code_point_is_in_ranges(cp: unicode_char_code_point(c: c), ranges: layout_identifier_continue_code_point_ranges())
 }
 
 fn layout_module_name_is_dotted_identifiers(name: String) -> Bool {
@@ -128,16 +147,32 @@ fn layout_governed_roots() -> List<String> {
 type LayoutDerivedRoster {
   row_namespace: String
   row_type: String
+  rows_only: Bool
+}
+
+data layout_derived_roster_rows_only_note: String = "rows_only is a policy of the row directory, not of a listing taken at judge time: when true, a `.dag` file in the directory that declares no row of row_type REFUSES the acquisition (a silently shortened ledger is the harm), and when false the directory legitimately carries helper modules beside its rows whose absence of a row is admitted. The seed's acquisition reads it through the generated projection of this roster, so the check and the roster have one authority."
+
+fn layout_row_directory_of(row_namespace: String) -> String {
+  replace(s: row_namespace, from: ".", to: "/")
+}
+
+fn layout_roster_module_of(row_namespace: String) -> String {
+  concat(row_namespace, ".roster")
+}
+
+fn layout_roster_declaration_of(row_namespace: String) -> String {
+  let last_segment = fold(std.host_text.string_split_on(s: row_namespace, delimiter: "."), init: "", f: fn(_, segment) { segment })
+  concat(last_segment, "_roster")
 }
 
 fn layout_derived_rosters() -> List<LayoutDerivedRoster> {
   [
-    LayoutDerivedRoster { row_namespace: "gunbc.recurring_failure_mode", row_type: "RecurringFailureMode" },
-    LayoutDerivedRoster { row_namespace: "gunbc.rung_drop", row_type: "RungDrop" },
-    LayoutDerivedRoster { row_namespace: "gunbc.guarantee_stall", row_type: "GuaranteeStall" },
-    LayoutDerivedRoster { row_namespace: "gunbc.layout_namespace_row", row_type: "LayoutNamespaceRow" },
-    LayoutDerivedRoster { row_namespace: "gunbc.integration_concern", row_type: "IntegrationConcern" },
-    LayoutDerivedRoster { row_namespace: "gunbc.planning.piece", row_type: "Piece" },
-    LayoutDerivedRoster { row_namespace: "gunbc.planning.result", row_type: "Result" }
+    LayoutDerivedRoster { row_namespace: "gunbc.recurring_failure_mode", row_type: "RecurringFailureMode", rows_only: true },
+    LayoutDerivedRoster { row_namespace: "gunbc.rung_drop", row_type: "RungDrop", rows_only: false },
+    LayoutDerivedRoster { row_namespace: "gunbc.guarantee_stall", row_type: "GuaranteeStall", rows_only: false },
+    LayoutDerivedRoster { row_namespace: "gunbc.layout_namespace_row", row_type: "LayoutNamespaceRow", rows_only: true },
+    LayoutDerivedRoster { row_namespace: "gunbc.integration_concern", row_type: "IntegrationConcern", rows_only: false },
+    LayoutDerivedRoster { row_namespace: "gunbc.planning.piece", row_type: "Piece", rows_only: true },
+    LayoutDerivedRoster { row_namespace: "gunbc.planning.result", row_type: "Result", rows_only: true }
   ]
 }
