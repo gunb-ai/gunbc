@@ -796,15 +796,25 @@ pub fn seed_advance(
             ))
         }
     };
-    let recheck =
-        match emit_head_with_pinned(&new_pinned_bin, checkout, &scratch, "advance-recheck") {
-            Ok(dir) => dir,
-            Err(reason) => {
-                return refused(format!(
-                    "re-emit with the advanced pin failed (the live pin is untouched): {reason}"
-                ))
-            }
-        };
+    let recheck = match emit_head_with_pinned(
+        &new_pinned_bin,
+        checkout,
+        &scratch,
+        "advance-recheck",
+    ) {
+        Ok(dir) => dir,
+        Err(reason) => {
+            let diagnosis = if reason.contains("Stage0EmittedEdgesNotCovered") {
+                " | diagnosis: the compiled emitter generations disagree on the emitted population (the pinned or staged emit predates edge declarations the candidate compiles; #18134-class drift). The designed route for this situation is the seeded advance: revision as an explicit full commit sha plus --emitted <normalized directory> from the revision-generation emit (producer: heal_repair's emit step); the candidate's self-verify judges it exactly as here."
+                        .to_string()
+            } else {
+                String::new()
+            };
+            return refused(format!(
+                    "re-emit with the advanced pin failed (the live pin is untouched): {reason}{diagnosis}"
+                ));
+        }
+    };
     let mut differences = Vec::new();
     for entry in match fs::read_dir(&recheck) {
         Ok(entries) => entries,
