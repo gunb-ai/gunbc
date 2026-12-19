@@ -160,7 +160,7 @@ pub(crate) fn acquire_row_bytes(
     let key = canonical_under_workspace(&workspace_root(), path);
     let identity = std::fs::metadata(path)
         .ok()
-        .map(|meta| (meta.size(), meta.mtime_ns()));
+        .map(|meta| (meta.size(), meta.mtime_nsec()));
     if recording {
         if let Some((size, mtime_ns)) = identity {
             let held = ACQUIRED_ROW_BYTES.with(|rows| {
@@ -3562,9 +3562,9 @@ mod tests {
                 )
             });
         assert!(
-            super::same_canonical_file(
+            crate::cli_run::same_canonical_file(
                 &provider.path,
-                &crate::cli_run::module_index_path_key(&provider_file).to_string_lossy()
+                &crate::cli_run::module_index_path_key(&provider_file),
             ),
             "the provider must be accounted as the one file it is: {}",
             provider.path
@@ -3580,9 +3580,7 @@ mod tests {
         let mut acquisitions = 0;
         let mut disk_observed = 0;
         for spelling in both {
-            let key = crate::cli_run::module_index_path_key(&spelling.join(row_name))
-                .to_string_lossy()
-                .into_owned();
+            let key = crate::cli_run::module_index_path_key(&spelling.join(row_name));
             acquisitions += facts.acquisitions("file", &key);
             disk_observed += facts.disk_observed(&key);
         }
@@ -3777,9 +3775,7 @@ mod tests {
         );
         let mut total = 0;
         for row in &rows {
-            let key = crate::cli_run::module_index_path_key(row)
-                .to_string_lossy()
-                .into_owned();
+            let key = crate::cli_run::module_index_path_key(row);
             let count = facts.acquisitions("file", &key);
             total += count;
             assert!(

@@ -305,9 +305,11 @@ pub(super) fn program_scope(
 ) -> Result<ProgramScope, String> {
     // BOTH SIDES OF THE REFUSAL PASS THROUGH THE RELATION TOO, as in containment: a store reached
     // through a symlink and a root spoken as a symlink are still the two directories they are.
-    let store_identity = super::canonical_under_workspace(workspace_root, store_root);
+    let store_identity =
+        super::demand_acquire::canonical_under_workspace(workspace_root, store_root);
     for root in source_roots {
-        let identity = super::canonical_under_workspace(workspace_root, Path::new(root));
+        let identity =
+            super::demand_acquire::canonical_under_workspace(workspace_root, Path::new(root));
         if store_identity.starts_with(&identity) {
             return Err(format!(
                 "the store root {} lies inside the source root {root}. The store must sit outside \
@@ -325,7 +327,7 @@ pub(super) fn program_scope(
     for root in source_roots {
         field(
             &mut h,
-            super::canonical_under_workspace(workspace_root, Path::new(root))
+            super::demand_acquire::canonical_under_workspace(workspace_root, Path::new(root))
                 .to_string_lossy()
                 .as_bytes(),
         );
