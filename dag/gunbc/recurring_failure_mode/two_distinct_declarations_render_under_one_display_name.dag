@@ -1,0 +1,24 @@
+module gunbc.recurring_failure_mode.two_distinct_declarations_render_under_one_display_name
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { NoRungStated, RecurringFailureMode, RungUnread }
+
+data two_distinct_declarations_render_under_one_display_name: RecurringFailureMode = RecurringFailureMode {
+  identity: "two_distinct_declarations_render_under_one_display_name" as NonEmptyStr,
+
+  rung: RungUnread { cause: NoRungStated },
+
+  receipts: [
+    "INVALID STATE: a type diagnostic names a type by its leaf name alone, so two DISTINCT declarations -- two modules each declaring a type of the same name -- render as one and the same string. HARM: a refusal that is supposed to distinguish two declarations states a contradiction the reader can neither check nor act on, and when that diagnostic stands in place of a required ambiguity refusal the compile refuses with what reads as a fabricated error, leaving the author no text to search for the fork that produced it.",
+
+    "SPECIMEN (fixture, measured by deep-hawk-342 on 2026-12-19 in node adhoc-c4f2b004-dfc of gunbc.plans.names_without_imports, heavy ticket 953): a three-file fixture whose entry imports a_probe from ambloc.a and b_probe from ambloc.b while BOTH peers declare the same record type Leaf with one Int field. At the consuming position -- a parameter typed with the bare name and a direct call argument built as a record literal -- the compile refuses with: value does not inhabit its declared type at the direct call argument for parameter 'x': declared 'Product(Leaf)', produced 'Product(Leaf)', at the entry's 5:52. The two 'Product(Leaf)' are different declarations, in ambloc.a and ambloc.b; the only text that could tell them apart, the declaring module path, is never printed. Executed evidence: log deep-hawk-342-evidence/logs/leg_t10b.out and logs/fx_MAINb_E2.log, binary sha256 e7d4c5ba03178cb80562104af10f44787056e3e25130f983eb47894200ce71ad reporting version gunbc 2b7ee40127d5a0a4606bdf6356690529b0ec51c0, tree deep-hawk-342-mainbin at that commit, fixture dirs deep-hawk-342-evidence/fx_exploratory/subj/E1 through E4.",
+
+    "DISTINGUISHING FACTS: two declarations of one leaf name, declared in two modules, reach a single diagnostic; the printed name omits the declaring module, so the diagnostic's two sides are equal in text while being unequal in identity; and the defect is independent of WHY the two met -- it is not repaired when bare-name binding picks the right declaration, so it stays open after gunbc.recurring_failure_mode::a_bare_type_name_binds_the_wrong_declaration is closed, and it would make the same unreadable refusal in any pair of same-leaf declarations.",
+
+    "NOT THIS CLASS, ROW BY ROW, because the collision is in what a diagnostic prints and not in what a name binds: gunbc.recurring_failure_mode::an_import_turns_an_ambiguous_bare_name_into_a_transitive_pick needs exactly one same-name declaration in the file's transitive closure and then binds silently at every position, while here both declarations are imported directly and bare reads do refuse; gunbc.recurring_failure_mode::a_local_variant_resolves_to_another_modules_homonym_type is a sole_constructor seal loudly refusing a foreign binding at a construction site, while here nothing refuses the ambiguous name; gunbc.recurring_failure_mode::two_declarations_share_one_decl_index_key is an identity-KEY collision in the declared-fact index, caused by the seed stripping a leading v2 segment so two modules share one key, while here the keys and module paths are distinct and only the printed name collides; gunbc.recurring_failure_mode::a_bare_type_name_binds_the_wrong_declaration is the BINDING defect -- which declaration a bare name reaches -- and its receipt for the consuming positions is filed on that row, while this row is about the rendering that makes the resulting refusal unreadable.",
+
+    "RUNG FOUND AT AND CURRENT RUNG: observable but unclassified; nothing refuses it and no check compares a diagnostic's rendered type name against the declaration identity it came from. ATTAINABLE CEILING: structurally guaranteed -- every type printed in a diagnostic prints its declaring module path, so distinct declarations cannot print identically. WHY IT CANNOT BE CLOSED ALONE: the printed name comes from shared type-rendering helpers, so changing them changes the text of every diagnostic, and claim modules and witness rows compare diagnostic text by text -- the cut must move those comparisons onto declaration identity in the same change, or it turns green claims red for the wrong reason. NEXT-RUNG TRIGGER, NAMING THE CAPABILITY: type rendering in diagnostics carries declaration identity (the declaring module path, from the same identity the resolver binds), and every claim or witness that compares diagnostic text asserts on that identity instead of on a printed leaf name.",
+  ],
+
+  evidence: [],
+}
