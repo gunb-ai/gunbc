@@ -259,18 +259,6 @@ pub struct ModuleDeclarationRecord {
     /// wanting every authored reference takes the union without knowing which channel supplied
     /// which row.
     pub authored_type_references: BTreeSet<(String, String)>,
-    /// AUTHORED TYPE REFERENCES INSIDE AN INTERFACE: the subset of the parser's type
-    /// occurrences (`authored_type_references`' source) whose span lies inside a declaration's
-    /// interface region and outside its body. Keyed `(declaration, spelling)`. This is what lets
-    /// an interface change PROPAGATE -- a product whose field is a re-branded alias has itself
-    /// changed -- while a body reference does not.
-    pub interface_references: BTreeSet<(String, String)>,
-    /// The subset of `interface_references` in an INPUT position: every interface occurrence
-    /// except those inside a function's return type, when that return type contains no function
-    /// type. A value is admitted into a type through an input position -- a constructor field, a
-    /// parameter, an alias target, or a parameter of a function a caller receives -- and only
-    /// through one. A plain return type is an output.
-    pub input_interface_references: BTreeSet<(String, String)>,
     pub declares_construction_justification: bool,
     /// Whether this module is a witness or fixture carrier. See `module_is_fixture_carrier`.
     pub is_fixture_carrier: bool,
@@ -780,209 +768,6 @@ fn authored_type_references_from_transport(
     out
 }
 
-/// One module-scope declaration's INTERFACE REGION: its item span, minus its body span when it
-/// has one. Type references are classified by their positions in this region.
-struct InterfaceRegion {
-    declaration: String,
-    file: String,
-    start: i64,
-    end: i64,
-    /// Exclude the body and caller admission roster from type reference attribution.
-    elided: Vec<(i64, i64)>,
-}
-
-/// The EXTENT of a subtree in its own file: the least start and greatest end over every span
-/// the parser stamped on it -- the node's own, its name's, and every child, parameter, type
-/// annotation, `uses` entry, property and body below it. An item's own `span` is only its
-/// keyword, so the declaration's text is the extent of its tree, not its span.
-fn subtree_extent(node: &Rc<Node>, file: &str, extent: &mut Option<(i64, i64)>) {
-    let mut widen = |span: &SourceSpan| {
-        if span.file != file || span.end <= span.start {
-            return;
-        }
-        *extent = Some(match *extent {
-            Some((start, end)) => (start.min(span.start), end.max(span.end)),
-            None => (span.start, span.end),
-        });
-    };
-    widen(&node.span);
-    if let Some(ident) = node.ident_span.as_ref() {
-        widen(ident);
-    }
-    for child in node
-        .children
-        .iter()
-        .chain(node.params.iter())
-        .chain(node.uses.iter())
-        .chain(node.properties.iter())
-        .chain(node.type_annotation.iter())
-        .chain(node.body.iter())
-    {
-        subtree_extent(child, file, extent);
-    }
-    // A declared type the parser parked in the `inferred` slot is authored text too.
-    if let Some(inferred) = node.inferred.as_ref() {
-        if let crate::v1_std_core::InferredNode::Resolved { node: parked } = inferred.as_ref() {
-            subtree_extent(parked, file, extent);
-        }
-    }
-}
-
-/// Widen each region to cover the parser's type occurrences it encloses by containment -- the
-/// transport sees authored type positions the `Node` walk can miss, and a region that stops short
-/// of its last field type would miss that reference.
-fn widen_regions_by_type_occurrences(
-    occurrences: &ModuleOccurrences<'_>,
-    regions: &mut [InterfaceRegion],
-) {
-    for (reference, projection) in projected_type_references(occurrences) {
-        let span = &projection.diagnostic_span;
-        let Some(enclosing) = enclosing_item_name(occurrences, reference) else {
-            continue;
-        };
-        for region in regions
-            .iter_mut()
-            .filter(|r| r.declaration == enclosing && r.file == span.file)
-        {
-            region.start = region.start.min(span.start);
-            region.end = region.end.max(span.end);
-        }
-    }
-}
-
-fn is_admit_callers_property(property: &Rc<Node>) -> bool {
-    property.name == "admit_callers"
-}
-
-fn interface_region(item: &Rc<Node>, declaration: &str) -> InterfaceRegion {
-    let file = item.span.file.clone();
-    let mut whole: Option<(i64, i64)> = None;
-    subtree_extent(item, &file, &mut whole);
-    let (start, end) = whole.unwrap_or((item.span.start, item.span.end));
-    // The body's own extent, and every `admit_callers:` roster's, elided only where it lies
-    // inside the item's: anything else is not part of THIS declaration and eliding it would hide
-    // interface text.
-    let mut elided: Vec<(i64, i64)> = item
-        .body
-        .iter()
-        .chain(
-            item.properties
-                .iter()
-                .filter(|p| is_admit_callers_property(p)),
-        )
-        .filter_map(|part| {
-            let mut extent: Option<(i64, i64)> = None;
-            subtree_extent(part, &file, &mut extent);
-            extent.filter(|(p_start, p_end)| *p_start >= start && *p_end <= end)
-        })
-        .collect();
-    elided.sort();
-    // Normalize overlapping exclusions so a span crossing their boundary stays excluded.
-    let mut merged: Vec<(i64, i64)> = Vec::new();
-    for (e_start, e_end) in elided {
-        match merged.last_mut() {
-            Some(last) if e_start <= last.1 => last.1 = last.1.max(e_end),
-            _ => merged.push((e_start, e_end)),
-        }
-    }
-    InterfaceRegion {
-        declaration: declaration.to_string(),
-        file,
-        start,
-        end,
-        elided: merged,
-    }
-}
-
-fn region_contains(region: &InterfaceRegion, span: &SourceSpan) -> bool {
-    span.file == region.file
-        && span.start >= region.start
-        && span.end <= region.end
-        && !region
-            .elided
-            .iter()
-            .any(|(start, end)| span.start >= *start && span.end <= *end)
-}
-
-/// A function's OUTPUT position: the extent of its declared return type, in its own file. The
-/// parser parks a function's return type on its resolved node, as it does a type's target.
-fn function_output_extent(item: &Rc<Node>) -> Option<(String, i64, i64)> {
-    if item.module_item_kind != crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction {
-        return None;
-    }
-    let returns = match item.inferred.as_ref().map(|i| i.as_ref()) {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: parked }) => parked,
-        _ => return None,
-    };
-    // A RETURNED FUNCTION'S PARAMETERS ARE INPUTS: a caller of `fn mk() -> fn(Tag) -> Int`
-    // admits a value into `Tag` through the closure it receives. Telling that function type's
-    // parameters from its result would be a variance judgment this index does not make, so a
-    // return type containing any function type is not an output at all -- the sound direction.
-    if contains_function_type(returns) {
-        return None;
-    }
-    let file = item.span.file.clone();
-    let mut extent: Option<(i64, i64)> = None;
-    subtree_extent(returns, &file, &mut extent);
-    extent.map(|(start, end)| (file, start, end))
-}
-
-/// Whether a type subtree contains a function type (`Arrow`) anywhere.
-fn contains_function_type(node: &Rc<Node>) -> bool {
-    node.connective == Connective::Arrow
-        || node
-            .children
-            .iter()
-            .chain(node.params.iter())
-            .chain(node.type_annotation.iter())
-            .any(contains_function_type)
-        || matches!(
-            node.inferred.as_ref().map(|i| i.as_ref()),
-            Some(crate::v1_std_core::InferredNode::Resolved { node: parked }) if contains_function_type(parked)
-        )
-}
-
-#[derive(Default)]
-struct InterfaceReferences {
-    all: BTreeSet<(String, String)>,
-    inputs: BTreeSet<(String, String)>,
-}
-
-/// Attribute each type occurrence by span, after widening the regions. Classify
-/// before deduplicating: `fn f(x: Tag) -> Tag` has an input even though the
-/// return position contributes the same (declaration, spelling) pair.
-fn interface_type_references(
-    occurrences: &ModuleOccurrences<'_>,
-    regions: &[InterfaceRegion],
-    output_extents: &BTreeMap<String, (String, i64, i64)>,
-) -> InterfaceReferences {
-    let mut references = InterfaceReferences::default();
-    for (_, projection) in projected_type_references(occurrences) {
-        let spelling = &projection.authored_name;
-        let span = &projection.diagnostic_span;
-        if spelling.is_empty() {
-            continue;
-        }
-        for region in regions.iter().filter(|r| region_contains(r, span)) {
-            references
-                .all
-                .insert((region.declaration.clone(), spelling.clone()));
-            let is_output =
-                output_extents
-                    .get(&region.declaration)
-                    .is_some_and(|(file, start, end)| {
-                        &span.file == file && span.start >= *start && span.end <= *end
-                    });
-            if !is_output {
-                references
-                    .inputs
-                    .insert((region.declaration.clone(), spelling.clone()));
-            }
-        }
-    }
-    references
-}
-
 #[derive(Default)]
 struct LexicalReads {
     calls: BTreeSet<(String, String)>,
@@ -1092,8 +877,6 @@ pub fn record_from_module(
     let mut declared = BTreeSet::new();
     let mut variants = BTreeSet::new();
     let mut decl_fields = BTreeMap::new();
-    let mut interface_regions: Vec<InterfaceRegion> = Vec::new();
-    let mut output_extents: BTreeMap<String, (String, i64, i64)> = BTreeMap::new();
     let mut data_decl_types: Vec<(String, String)> = Vec::new();
     for item in module_items(module.clone()).iter() {
         let name = authored_name_at(source_indices.clone(), item.clone());
@@ -1108,10 +891,6 @@ pub fn record_from_module(
                 crate::coproduct_reflection::data_item_declared_type_name(item, source_indices),
             ));
         }
-        interface_regions.push(interface_region(item, &name));
-        if let Some(extent) = function_output_extent(item) {
-            output_extents.insert(name.clone(), extent);
-        }
         if item.connective == Connective::Disj {
             for v in item.children.iter() {
                 let vname = authored_name_at(source_indices.clone(), v.clone());
@@ -1125,7 +904,6 @@ pub fn record_from_module(
     }
 
     let occurrences = module_occurrences(transport);
-    widen_regions_by_type_occurrences(&occurrences, &mut interface_regions);
     let mut reexported = BTreeSet::new();
     let mut imports = Vec::new();
     for imp in module_imports(module.clone()).iter() {
@@ -1197,7 +975,6 @@ pub fn record_from_module(
         });
     }
 
-    let interfaces = interface_type_references(&occurrences, &interface_regions, &output_extents);
     let reads = lexical_reads_from_transport(&occurrences, &declared);
     ModuleDeclarationRecord {
         referenced,
@@ -1205,8 +982,6 @@ pub fn record_from_module(
         called_occurrences: reads.calls,
         value_occurrences: reads.values,
         authored_type_references: authored_type_references_from_transport(&occurrences, &declared),
-        interface_references: interfaces.all,
-        input_interface_references: interfaces.inputs,
         declares_construction_justification: declared.contains(CONSTRUCTION_JUSTIFICATION_DECL),
         is_fixture_carrier: module_is_fixture_carrier(&module_path),
         module_path,
