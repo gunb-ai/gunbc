@@ -434,11 +434,11 @@ fn nfr_line_declares(line: &str, name: &str) -> bool {
     {
         Some(rest) => {
             rest.starts_with(name)
-                && rest.get(name.len()..).is_none_or(|tail| {
+                && rest.get(name.len()..).map_or(true, |tail| {
                     !tail
                         .chars()
                         .next()
-                        .is_some_and(|c| c.is_alphanumeric() || c == '_')
+                        .map_or(false, |c| c.is_alphanumeric() || c == '_')
                 })
         }
         None => false,
