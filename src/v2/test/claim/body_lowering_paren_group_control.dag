@@ -1,0 +1,18 @@
+module v2.test.claim.body_lowering_paren_group_control
+
+import std.types { Bool, String, List }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.optional { Absent, Present }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn subject_first_match(xs: List<String>) -> String? {
+  filter(xs, v => v == "ab").first()
+}
+
+test fn subject_selects_match() -> Bool {
+  match subject_first_match(xs: ["zz", "ab", "cc"]) {
+    Present { value: v } => v == "ab"
+    Absent => false
+  }
+}
