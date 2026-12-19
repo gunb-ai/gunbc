@@ -33,7 +33,8 @@ import gunbc.compute.remote_build_serve_front_door {
   remote_build_answer_body_is_a_receipt,
   RemoteBuildDoorAdmission, DoorAdmitted, DoorNotAdmitted, DoorPoolFull, DoorLedgerUnreadable, DoorSubjectUnresolved,
   DoorAttemptInFlight, DoorHostBelowFloor, DoorAttemptNotOpened, RemoteBuildDoorAttempt, DoorAttemptTaken, DoorAttemptNotTaken,
-  remote_build_serving_child_answer, remote_build_front_door_bounded_hand_off, RemoteBuildBound, RemoteBuildBoundRefused,
+  remote_build_serving_child_answer, remote_build_front_door_child_scope, RemoteBuildDoorLaunch, DoorLaunchReady, DoorLaunchRefused,
+  remote_build_front_door_attempt_term, DoorTermDerived, DoorTermNotDerived,
   remote_build_front_door_settle_stage, remote_build_front_door_payload_admission, DoorPayloadAdmitted, DoorPayloadRefused,
 }
 import gunbc.compute.remote_build_wire {
@@ -43,9 +44,10 @@ import gunbc.compute.remote_build_wire {
 import std.retry_law { RetryHintDelay }
 import gunbc.compute.remote_build_serve { remote_build_candidate_for_host }
 import gunbc.compute.restricted_compile_serve { restricted_compile_serve_cli }
-import gunbc.compute.restricted_request_attempt { restricted_compile_reservation_request, RestrictedRequestAttemptHeld }
+import gunbc.compute.restricted_request_attempt { restricted_compile_reservation_request, RestrictedRequestAttemptHeld, restricted_request_attempt_door_unit }
 import gunbc.compute.remote_build_serve_front_door { remote_build_serve_front_door_admission }
 import gunbc.compute.host_capacity {
+  TermUntil,
   host_capacity_subject, ComputeSubjectResolved, ComputeSubjectHostUnresolved, ComputeBuildPool,
   host_capacity_home_for_host, HostCapacityHomeFound, HostCapacityHomeUnknown,
   host_capacity_build_seat, host_capacity_pool_appropriation_carrier, restricted_compile_slots_for_host,
@@ -206,8 +208,7 @@ test fn a_work_request_hands_off_to_the_serving_entry_with_the_forced_commands_w
     principal: w_principal_admitted(),
   ) {
     FrontDoorHandOffToChild { hand_off, attempt: _ } =>
-      hand_off.program as String == "systemd-run"
-        && any(hand_off.arguments, a => a == w_bin)
+      hand_off.program as String == w_bin
         && hand_off.workdir as String == w_repo
         && any(hand_off.arguments, a => a == concat(w_repo, "/dag/gunbc/compute/restricted_compile_serve.dag"))
         && any(hand_off.arguments, a => a == "restricted_compile_serve_cli")
@@ -588,22 +589,68 @@ test fn a_work_request_takes_its_seat_at_accept_and_hands_the_attempt_to_the_chi
     })
 }
 
+fn w_door_attempt() -> RestrictedRequestAttemptHeld {
+  RestrictedRequestAttemptHeld { key: w_attempt_key as NonEmptyStr, ordinal: 3 }
+}
+
+fn w_door_scope_at(now: Int) -> RemoteBuildDoorLaunch {
+  match w_turn(raw: Present { value: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag") }, principal: w_principal_admitted()) {
+    FrontDoorHandOffToChild { hand_off, attempt } =>
+      match remote_build_front_door_attempt_term(leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds, accept_instant: w_accept_instant) {
+        DoorTermDerived { term } => remote_build_front_door_child_scope(host: w_serving_host(), attempt: attempt, hand_off: hand_off, term: term, now: now)
+        DoorTermNotDerived { detail } => DoorLaunchRefused { ending: ServeHostCannotServe, detail: detail }
+      }
+    _ => DoorLaunchRefused { ending: ServeHostCannotServe, detail: "the turn did not hand off" }
+  }
+}
+
+fn w_term_expires_at() -> Int {
+  match remote_build_front_door_attempt_term(leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds, accept_instant: w_accept_instant) {
+    DoorTermDerived { term } => match term { TermUntil { expires_at } => expires_at as Int  _ => 0 }
+    DoorTermNotDerived { detail: _ } => 0
+  }
+}
+
 test fn the_serving_child_runs_under_its_own_memory_bound() -> Bool {
   let host = w_serving_host()
   let bound = to_string(value: byte_size_count(b: serving_child_residency(host: host as HostIdentity)))
-  match w_turn(raw: Present { value: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag") }, principal: w_principal_admitted()) {
-    FrontDoorHandOffToChild { hand_off, attempt: _ } => {
+  match w_door_scope_at(now: 1700000100) {
+    DoorLaunchReady { hand_off } => {
       let args = hand_off.arguments
-      any(args, a => a == "--scope") && any(args, a => a == "--user")
+      hand_off.program as String == "systemd-run"
+        && any(args, a => a == "--scope") && any(args, a => a == "--user")
         && any(args, a => contains(haystack: a, needle: concat("MemoryMax=", bound)))
         && any(args, a => contains(haystack: a, needle: "gunbc-user-work.slice"))
+        && any(args, a => a == w_bin)
         && match first_where(args, a => a == "--") {
              Present { value: _ } => true
              Absent => false
            }
     }
+    DoorLaunchRefused { ending: _, detail: _ } => false
+  }
+}
+
+test fn the_serving_childs_scope_ends_at_its_seats_term() -> Bool {
+  let expires_at = w_term_expires_at()
+  let now = 1700000100
+  let left = expires_at - now
+  let scoped = match w_door_scope_at(now: now) {
+    DoorLaunchReady { hand_off } =>
+      left > 0
+        && any(hand_off.arguments, a => a == concat("RuntimeMaxSec=", to_string(value: left)))
+        && any(hand_off.arguments, a => a == concat("--unit=", restricted_request_attempt_door_unit(attempt: w_door_attempt()) as String))
+    DoorLaunchRefused { ending: _, detail: _ } => false
+  }
+  let later = match w_door_scope_at(now: now + 600) {
+    DoorLaunchReady { hand_off } => any(hand_off.arguments, a => a == concat("RuntimeMaxSec=", to_string(value: left - 600)))
+    DoorLaunchRefused { ending: _, detail: _ } => false
+  }
+  let spent = match w_door_scope_at(now: expires_at) {
+    DoorLaunchRefused { ending: ServeHostCannotServe, detail } => contains(haystack: detail, needle: "no time left")
     _ => false
   }
+  scoped && later && spent
 }
 
 fn w_in_flight_when_keyed(key: NonEmptyStr?) -> RemoteBuildDoorAdmission {
