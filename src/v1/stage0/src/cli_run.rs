@@ -14753,14 +14753,8 @@ pub(crate) fn load_program(
                 eprintln!(
                     "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
                 );
-                return Ok(LoadedProgram {
-                    graph: record.graph,
-                    source_indices: record.source_indices,
-                    subject: record.subject,
-                    route: LoadRoute::Stored {
-                        lookup: resolve_started.elapsed(),
-                    },
-                });
+                drop(record);
+                demand_acquire::read_set_collect_begin();
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
                 return Err(stored_entry_refusal(&entry, &cause));
