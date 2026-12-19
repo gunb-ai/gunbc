@@ -11,7 +11,9 @@ import gunbc.compute.restricted_request_attempt {
   RestrictedRequestRecordHead, RecordHeadAt, RecordHeadUnread,
   RestrictedRequestTransferStanding, TransferUnitGone, TransferUnitLive, TransferUnitUnread,
   restricted_request_transfer_standing_of, restricted_request_transfer_listing_args,
-  restricted_request_attempt_settlement, SettledByChild, SettleRelease, SettleKeepToTerm,
+  restricted_request_attempt_settlement, SettledByChild, SettleRelease, SettleKeepToTerm, SettleChildReachedItsBound,
+  restricted_request_attempt_door_unit, restricted_request_attempt_door_scope, restricted_request_door_result_args, restricted_request_door_standing_of,
+  RestrictedRequestDoorStanding, DoorEndedWithinItsBound, DoorReachedItsBound, DoorEndedOtherwise, DoorStandingUnread,
 }
 import gunbc.compute.host_capacity { TermUntil }
 
@@ -85,12 +87,54 @@ test fn the_door_lists_the_transfer_unit_the_child_launches() -> Bool {
     && (match restricted_request_transfer_standing_of(exit_code: 1, stdout: "", stderr: "Failed to connect to bus") { TransferUnitUnread { reason: _ } => true  _ => false })
 }
 
-fn w_settle(head: RestrictedRequestRecordHead, standing: RestrictedRequestTransferStanding) -> String {
-  match restricted_request_attempt_settlement(attempt: RestrictedRequestAttemptHeld { key: w_key(), ordinal: 5 }, head: head, standing: _ => standing) {
+fn w_settle_after(head: RestrictedRequestRecordHead, standing: RestrictedRequestTransferStanding, door: RestrictedRequestDoorStanding) -> String {
+  match restricted_request_attempt_settlement(attempt: RestrictedRequestAttemptHeld { key: w_key(), ordinal: 5 }, head: head, standing: _ => standing, door: _ => door) {
     SettledByChild { generation: _ } => "child"
     SettleRelease => "release"
     SettleKeepToTerm { reason: _ } => "keep"
+    SettleChildReachedItsBound { scope } => concat("bound ", scope as String)
   }
+}
+
+fn w_settle(head: RestrictedRequestRecordHead, standing: RestrictedRequestTransferStanding) -> String {
+  w_settle_after(head: head, standing: standing, door: DoorEndedWithinItsBound)
+}
+
+fn w_door_attempt() -> RestrictedRequestAttemptHeld {
+  RestrictedRequestAttemptHeld { key: w_key(), ordinal: 5 }
+}
+
+fn w_door_word(stdout: String, exit_code: Int) -> String {
+  match restricted_request_door_standing_of(attempt: w_door_attempt(), exit_code: exit_code, stdout: stdout, stderr: "Failed to connect to bus") {
+    DoorEndedWithinItsBound => "within"
+    DoorReachedItsBound { scope } => concat("bound ", scope as String)
+    DoorEndedOtherwise { scope: _, result } => concat("otherwise ", result)
+    DoorStandingUnread { scope: _, reason: _ } => "unread"
+  }
+}
+
+test fn the_doors_scope_result_reads_its_runtime_bound_from_systemd() -> Bool {
+  let scope = restricted_request_attempt_door_scope(attempt: w_door_attempt()) as String
+  let args = restricted_request_door_result_args(attempt: w_door_attempt())
+  scope == concat(restricted_request_attempt_door_unit(attempt: w_door_attempt()) as String, ".scope")
+    && any(args, a => a == scope) && any(args, a => a == "--user") && any(args, a => a == "--property=Result") && any(args, a => a == "--value")
+    && scope != (restricted_request_attempt_door_scope(attempt: RestrictedRequestAttemptHeld { key: w_key(), ordinal: 6 }) as String)
+    && w_door_word(stdout: "timeout\n", exit_code: 0) == concat("bound ", scope)
+    && w_door_word(stdout: "success\n", exit_code: 0) == "within"
+    && w_door_word(stdout: "oom-kill\n", exit_code: 0) == "otherwise oom-kill"
+    && w_door_word(stdout: "\n", exit_code: 0) == "unread"
+    && w_door_word(stdout: "timeout\n", exit_code: 1) == "unread"
+}
+
+test fn a_door_that_reached_its_bound_is_its_own_ending_whatever_the_ledger_says() -> Bool {
+  let scope = restricted_request_attempt_door_scope(attempt: w_door_attempt())
+  let bound = DoorReachedItsBound { scope: scope }
+  let word = concat("bound ", scope as String)
+  w_settle_after(head: RecordHeadAt { generation: 6 }, standing: TransferUnitGone, door: bound) == word
+    && w_settle_after(head: RecordHeadAt { generation: 5 }, standing: TransferUnitGone, door: bound) == word
+    && w_settle_after(head: RecordHeadUnread { reason: "eio" }, standing: TransferUnitLive { listing: "u" }, door: bound) == word
+    && w_settle_after(head: RecordHeadAt { generation: 5 }, standing: TransferUnitGone, door: DoorEndedOtherwise { scope: scope, result: "oom-kill" }) == "release"
+    && w_settle_after(head: RecordHeadAt { generation: 5 }, standing: TransferUnitGone, door: DoorStandingUnread { scope: scope, reason: "bus" }) == "release"
 }
 
 test fn the_door_releases_unless_the_child_settled_or_the_build_may_still_run() -> Bool {

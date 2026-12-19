@@ -11,8 +11,22 @@ import gunbc.compute.restricted_request_attempt {
   restricted_request_attempt_reference, restricted_request_open_charge_count, restricted_request_record_head,
   RequestLedgerRead, RecordHeadAt, restricted_request_attempt_key,
 }
+import std.algebra { string_contains }
+import std.process { ExitSuccess, ExitFailure }
+import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
+import gunbc.compute.restricted_compile_serve {
+  restricted_compile_producer, restricted_compile_producer_release, RestrictedCompileProducer, RestrictedCompileProducerHeld, RestrictedCompileProducerRefused,
+  restricted_compile_seated, RestrictedCompileBuilt, RestrictedCompileBuildRefusedAtStart, TransferNeverLaunched,
+}
+import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits }
+import extdeps.git.object_store { git_object_id_from_untagged_hex }
+import gunbc.compute.remote_build {
+  RemoteBuildWork, RemoteCompileEntry, remote_build_source_ref, remote_build_shared_os_isolation,
+  HostWorkInFlight, remote_build_answer_from_exit, remote_build_reattach_opens, remote_build_reattach_reading, remote_build_delivery_of,
+  ReattachStillRunning, ReattachSettled, ReattachBehindCapacity,
+}
 import test.claim.compute.host_capacity_wet_witness {
-  fresh_root, subject_at, reserve_with_room, is_ledger_refusal, released, one_gibibyte_in_kibibytes,
+  fresh_root, subject_at, reserve_with_room, is_ledger_refusal, released, one_gibibyte_in_kibibytes, instance_at,
 }
 
 fn w_open(records: String, subject: ComputeCapacitySubject, app: Kibibyte, req: Kibibyte, key: NonEmptyStr) -> RestrictedRequestAttemptOpening {
@@ -104,6 +118,96 @@ test fn a_second_open_for_a_held_attempt_takes_no_second_charge_by_real_executio
     && w_ordinal(o: first) == 1 && head_after_open
     && second_named_the_first && one_charge
     && first_back && w_ordinal(o: third) > 1 && third_back
+  let removed = shell.Remove.RecursiveForce(path: root)
+  verdict && removed.success
+}
+
+fn producer_held_then_released(p: RestrictedCompileProducer) -> Bool {
+  match p {
+    RestrictedCompileProducerHeld { leases, hold } =>
+      match restricted_compile_producer_release(leases: leases, hold: hold) {
+        Absent => true
+        Present { value: _ } => false
+      }
+    RestrictedCompileProducerRefused { response: _ } => false
+  }
+}
+
+fn producer_answers_an_attach(p: RestrictedCompileProducer, identity: String) -> Bool {
+  match p {
+    RestrictedCompileProducerHeld { leases: _, hold: _ } => false
+    RestrictedCompileProducerRefused { response } => response_reads_as_an_attach(response: response, identity: identity)
+  }
+}
+
+fn response_reads_as_an_attach(response: CliWireResponse, identity: String) -> Bool {
+  match response {
+    CliWireUnprintable { cause: _ } => false
+    CliWirePrintable { bytes, exit } =>
+      match remote_build_answer_from_exit(exit_code: match exit { ExitSuccess => 0  ExitFailure { code, reason: _ } => code }, stdout: bytes, stderr: "") {
+        HostWorkInFlight { receipt } => {
+          let a = HostWorkInFlight { receipt: receipt }
+          remote_build_reattach_opens(a: a)
+            && string_contains(s: receipt, pattern: identity)
+            && match remote_build_reattach_reading(open: remote_build_delivery_of(a: a), a: a).reading {
+              ReattachStillRunning => true
+              ReattachSettled => false
+              ReattachBehindCapacity => false
+            }
+        }
+        _ => false
+      }
+  }
+}
+
+fn wet_work() -> RemoteBuildWork? {
+  match remote_build_source_ref(id: "wet.1") {
+    Absent => none
+    Present { value: source } =>
+      match git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567") {
+        Absent => none
+        Present { value: commit } => Present { value: RemoteBuildWork { commit: commit, source: source, isolation: remote_build_shared_os_isolation, operation: RemoteCompileEntry { entry: "dag/x.dag" } } }
+      }
+  }
+}
+
+fn wet_builds_nothing() -> RestrictedCompileBuilt {
+  RestrictedCompileBuilt { transfer: TransferNeverLaunched, unit: none, ending: RestrictedCompileBuildRefusedAtStart { step: "witness", detail: "the witness builds nothing" }, consumption: "no result: the witness builds nothing" }
+}
+
+test fn a_second_request_for_an_identity_in_flight_attaches_and_starts_no_second_build_by_real_execution() -> Bool {
+  let root = fresh_root()
+  let instance = instance_at(root: root)
+  let id = "wet-in-flight-identity"
+  let first = restricted_compile_producer(instance: instance, identity: id, holder: "/wet/first-request", term: 600)
+  let second = restricted_compile_producer(instance: instance, identity: id, holder: "/wet/second-request", term: 600)
+  let other = restricted_compile_producer(instance: instance, identity: "wet-other-identity", holder: "/wet/other-request", term: 600)
+  let second_attached = producer_answers_an_attach(p: second, identity: id)
+  let other_built = producer_held_then_released(p: other)
+  let first_released = producer_held_then_released(p: first)
+  let third = restricted_compile_producer(instance: instance, identity: id, holder: "/wet/third-request", term: 600)
+  let third_released = producer_held_then_released(p: third)
+  let verdict = root != "" && second_attached && other_built && first_released && third_released
+  let removed = shell.Remove.RecursiveForce(path: root)
+  verdict && removed.success
+}
+
+test fn a_seat_asked_for_an_identity_whose_producer_holds_its_lease_answers_in_flight_by_real_execution() -> Bool {
+  let root = fresh_root()
+  let instance = instance_at(root: root)
+  let id = "wet-seated-identity"
+  let first = restricted_compile_producer(instance: instance, identity: id, holder: "/wet/first-request", term: 600)
+  let attached = match wet_work() {
+    Absent => false
+    Present { value: work } =>
+      match restricted_compile_approved_limits {
+        Absent => false
+        Present { value: limits } =>
+          response_reads_as_an_attach(response: restricted_compile_seated(instance: instance, attempt: RestrictedRequestAttemptHeld { key: w_key(), ordinal: 1 }, work: work, limits: limits, command_seconds: 60, scratch: concat(root, "/second-request"), identity: id, build: _ => wet_builds_nothing()), identity: id)
+      }
+  }
+  let first_released = producer_held_then_released(p: first)
+  let verdict = root != "" && attached && first_released
   let removed = shell.Remove.RecursiveForce(path: root)
   verdict && removed.success
 }

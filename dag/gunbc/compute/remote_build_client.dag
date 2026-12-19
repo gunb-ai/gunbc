@@ -1,7 +1,7 @@
 module gunbc.compute.remote_build_client
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
-import std.optional { Present, Absent }
+import std.optional { Optional, Present, Absent }
 import std.delivery { Answered, ProvenNotSent, Uncertain, Running, Finished }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.algebra { trim, skip, take_prefix }
@@ -70,7 +70,7 @@ import gunbc.compute.remote_build_placement {
   remote_build_survey, remote_build_survey_probe, remote_build_placement_order, remote_build_placed_step, remote_build_placed_passed,
 }
 import gunbc.compute.remote_build_wire { remote_build_claims_word, remote_build_claims_operand_limit, remote_build_claim_standing_members, remote_build_claim_eval_steps_key, remote_build_claim_standing_of, RemoteBuildClaimStandingOf, RemoteBuildClaimStandingMalformed }
-import gunbc.compute.work_request { work_refusal_memory_grant_exceeded_word, work_refusal_time_grant_exceeded_word, work_refusal_claim_module_not_run_word, work_ending_wire, WorkEndedRefusedByInfrastructure }
+import gunbc.compute.work_request { work_refusal_word_read, work_ending_wire, WorkEndedRefusedByInfrastructure }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_field, json_field_string, FieldAbsent, FieldRead, FieldMalformed }
 import gunbc.target_invocation {
   ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_verdict_of_word, claim_route_verdict_word, invocation_exit_status,
@@ -1687,62 +1687,123 @@ type RemoteTestModuleRead
   | RemoteTestModuleOverMemory { entry: String, cause: String }
   | RemoteTestModuleOverTime { entry: String, cause: String }
   | RemoteTestModuleNotRun { entry: String }
-  | RemoteTestModuleRefused { entry: String, refusal: String, cause: String }
-  | RemoteTestModuleUnread
+  | RemoteTestModuleRefusal { entry: String, word: String, cause: String }
+  | RemoteTestModuleUnread { entry: String, cause: String }
 
-fn remote_test_outcome_refused(outcome: JsonValue?) -> Bool {
-  match outcome { Present { value: o } => remote_test_field_is(obj: o, key: "ending", text: work_ending_wire(e: WorkEndedRefusedByInfrastructure))  Absent => false }
+type RemoteTestClaimDropCause
+  = DropMissingLabel
+  | DropMissingVerdict
+  | DropUnknownVerdictWord { word: String }
+  | DropStandingMalformed
+
+type RemoteTestClaimDrop { position: Int, label: String, cause: RemoteTestClaimDropCause }
+
+type RemoteTestClaimsFold
+  = RemoteTestClaimsComplete { claims: List<RemoteTestClaim> }
+  | RemoteTestClaimsEntryAbsent
+  | RemoteTestClaimsEntryMismatch { asked: String, answered: String }
+  | RemoteTestClaimsArrayAbsent
+  | RemoteTestClaimDropped { position: Int, label: String, cause: RemoteTestClaimDropCause }
+  | RemoteTestClaimsCountMismatch { asked: List<String>, answered: List<String>, read: List<String> }
+
+type RemoteTestClaimFoldStep { seen: Int, kept: List<RemoteTestClaim>, answered: List<String>, drop: Optional<RemoteTestClaimDrop> }
+
+fn remote_test_claim_dropped(step: RemoteTestClaimFoldStep, drop: RemoteTestClaimDrop) -> RemoteTestClaimFoldStep {
+  match step.drop {
+    Present { value: held } => RemoteTestClaimFoldStep { seen: step.seen + 1, kept: step.kept, answered: step.answered, drop: Present { value: held } }
+    Absent => RemoteTestClaimFoldStep { seen: step.seen + 1, kept: step.kept, answered: step.answered, drop: Present { value: drop } }
+  }
 }
 
-fn remote_test_outcome_refusal_is(outcome: JsonValue?, word: String) -> Bool {
-  match outcome { Present { value: o } => remote_test_field_is(obj: o, key: "refusal", text: word)  Absent => false }
-}
-
-fn remote_test_module_answer(asked: RemoteClaimModule, answered: JsonValue) -> RemoteTestModuleRead {
-  let outcome = match json_field(obj: answered, key: "outcome") { FieldRead { value } => Present { value: value }  FieldAbsent => none  FieldMalformed { cause: _ } => none }
-  let this_module = remote_test_field_is(obj: answered, key: "entry", text: asked.entry as String)
-  let cause = match outcome { Present { value: o } => match remote_test_field_string(obj: o, key: "cause") { Present { value: c } => c  Absent => "" }  Absent => "" }
-  if this_module && remote_test_outcome_refusal_is(outcome: outcome, word: work_refusal_memory_grant_exceeded_word as String) {
-    RemoteTestModuleOverMemory { entry: asked.entry as String, cause: cause }
-  } else if this_module && remote_test_outcome_refusal_is(outcome: outcome, word: work_refusal_time_grant_exceeded_word as String) {
-    RemoteTestModuleOverTime { entry: asked.entry as String, cause: cause }
-  } else if this_module && remote_test_outcome_refusal_is(outcome: outcome, word: work_refusal_claim_module_not_run_word as String) {
-    RemoteTestModuleNotRun { entry: asked.entry as String }
-  } else if this_module && remote_test_outcome_refused(outcome: outcome) {
-    RemoteTestModuleRefused { entry: asked.entry as String, refusal: match outcome { Present { value: o } => match remote_test_field_string(obj: o, key: "refusal") { Present { value: w } => w  Absent => "" }  Absent => "" }, cause: cause }
-  } else {
-    match remote_test_module_claims(asked: asked, answered: answered) {
-      Present { value: claims } => RemoteTestModuleClaimsRead { claims: claims }
-      Absent => RemoteTestModuleUnread
+fn remote_test_claim_fold_step(step: RemoteTestClaimFoldStep, entry: String, c: JsonValue) -> RemoteTestClaimFoldStep {
+  match remote_test_field_string(obj: c, key: "label") {
+    Absent => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: "", cause: DropMissingLabel })
+    Present { value: label } => match remote_test_field_string(obj: c, key: "verdict") {
+      Absent => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropMissingVerdict })
+      Present { value: word } => match claim_route_verdict_of_word(word: word) {
+        Absent => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropUnknownVerdictWord { word: word } })
+        Present { value: verdict } => match remote_build_claim_standing_of(claim: c) {
+          RemoteBuildClaimStandingMalformed => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropStandingMalformed })
+          RemoteBuildClaimStandingOf { standing } => RemoteTestClaimFoldStep { seen: step.seen + 1, kept: concat(step.kept, [RemoteTestClaim { entry: entry, label: label, verdict: verdict, eval_step_standing: standing }]), answered: concat(step.answered, [label]), drop: step.drop }
+        }
+      }
     }
   }
 }
 
-fn remote_test_module_claims(asked: RemoteClaimModule, answered: JsonValue) -> List<RemoteTestClaim>? {
+fn remote_test_claims_gate(step: RemoteTestClaimFoldStep, asked: RemoteClaimModule) -> RemoteTestClaimsFold {
+  match step.drop {
+    Present { value: d } => RemoteTestClaimDropped { position: d.position, label: d.label, cause: d.cause }
+    Absent => if count(step.kept) != count(asked.functions) {
+      RemoteTestClaimsCountMismatch { asked: asked.functions, answered: step.answered, read: map(step.kept, c => c.label) }
+    } else {
+      RemoteTestClaimsComplete { claims: step.kept }
+    }
+  }
+}
+
+fn remote_test_module_claims_fold(asked: RemoteClaimModule, answered: JsonValue) -> RemoteTestClaimsFold {
   let entry = asked.entry as String
   match remote_test_field_string(obj: answered, key: "entry") {
-    Absent => none
-    Present { value: e } => if e != entry { none } else {
+    Absent => RemoteTestClaimsEntryAbsent
+    Present { value: e } => if e != entry { RemoteTestClaimsEntryMismatch { asked: entry, answered: e } } else {
       match remote_test_field_array(obj: answered, key: "claims") {
-        Absent => none
-        Present { value: claims } => {
-          let read = flat_map(claims, c => match remote_test_field_string(obj: c, key: "label") {
-            Absent => []
-            Present { value: label } => match remote_test_field_string(obj: c, key: "verdict") {
-              Absent => []
-              Present { value: word } => match claim_route_verdict_of_word(word: word) {
-                Absent => []
-                Present { value: verdict } => match remote_build_claim_standing_of(claim: c) {
-                  RemoteBuildClaimStandingMalformed => []
-                  RemoteBuildClaimStandingOf { standing } => [RemoteTestClaim { entry: entry, label: label, verdict: verdict, eval_step_standing: standing }]
-                }
-              }
-            }
-          })
-          if count(read) == count(claims) && count(read) == count(asked.functions) { Present { value: read } } else { none }
-        }
+        Absent => RemoteTestClaimsArrayAbsent
+        Present { value: claims } => remote_test_claims_gate(step: fold_list(xs: claims, empty: RemoteTestClaimFoldStep { seen: 0, kept: [], answered: [], drop: none }, cons: (step, c) => remote_test_claim_fold_step(step: step, entry: entry, c: c)), asked: asked)
       }
     }
+  }
+}
+
+fn remote_test_claim_drop_line(cause: RemoteTestClaimDropCause) -> String {
+  match cause {
+    DropMissingLabel => "it declares no label"
+    DropMissingVerdict => "it declares no verdict"
+    DropUnknownVerdictWord { word } => join(["its verdict word ", word, " is not a verdict this client knows"], "")
+    DropStandingMalformed => "its eval-step standing is malformed"
+  }
+}
+
+fn remote_test_claims_fold_line(fold: RemoteTestClaimsFold) -> String {
+  match fold {
+    RemoteTestClaimsComplete { claims: _ } => "the module answered every asked function once"
+    RemoteTestClaimsEntryAbsent => "the module in the claims document names no entry, so it is not the one asked"
+    RemoteTestClaimsEntryMismatch { asked, answered } => join(["the module in the claims document is ", answered, ", not the one asked (", asked, ")"], "")
+    RemoteTestClaimsArrayAbsent => "the module in the claims document carries no claims array at all"
+    RemoteTestClaimDropped { position, label, cause } => join(["claim ", to_string(value: position), if label == "" { "" } else { join([" (", label, ")"], "") }, " was dropped: ", remote_test_claim_drop_line(cause: cause)], "")
+    RemoteTestClaimsCountMismatch { asked, answered, read } => join(["the module reads ", to_string(value: count(read)), " claims against ", to_string(value: count(answered)), " answered and ", to_string(value: count(asked)), " asked; asked [", join(asked, ", "), "] answered [", join(answered, ", "), "] read [", join(read, ", "), "]"], "")
+  }
+}
+
+fn remote_test_outcome_field(outcome: JsonValue?, key: String) -> String {
+  match outcome { Present { value: o } => match remote_test_field_string(obj: o, key: key) { Present { value: c } => c  Absent => "" }  Absent => "" }
+}
+
+fn remote_test_outcome_refusal(outcome: JsonValue?) -> String? {
+  match outcome { Present { value: o } => remote_test_field_string(obj: o, key: "refusal")  Absent => none }
+}
+
+fn remote_test_module_answer(asked: RemoteClaimModule, answered: JsonValue) -> RemoteTestModuleRead {
+  let outcome = match json_field(obj: answered, key: "outcome") { FieldRead { value } => Present { value: value }  FieldAbsent => none  FieldMalformed { cause: _ } => none }
+  let entry = asked.entry as String
+  let this_module = remote_test_field_is(obj: answered, key: "entry", text: entry)
+  let fold = remote_test_module_claims_fold(asked: asked, answered: answered)
+  if this_module {
+    match remote_test_outcome_refusal(outcome: outcome) {
+      Absent => match fold {
+        RemoteTestClaimsComplete { claims } => RemoteTestModuleClaimsRead { claims: claims }
+        _ => RemoteTestModuleUnread { entry: entry, cause: remote_test_claims_fold_line(fold: fold) }
+      }
+      Present { value: word } => match work_refusal_word_read(word: word) {
+        WorkRefusalMemoryGrantExceededRead => RemoteTestModuleOverMemory { entry: entry, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
+        WorkRefusalTimeGrantExceededRead => RemoteTestModuleOverTime { entry: entry, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
+        WorkRefusalClaimModuleNotRunRead => RemoteTestModuleNotRun { entry: entry }
+        WorkRefusalBuildEnvironmentMovedRead => RemoteTestModuleRefusal { entry: entry, word: word, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
+        WorkRefusalWordUnmapped { word: raw } => RemoteTestModuleRefusal { entry: entry, word: raw, cause: remote_test_outcome_field(outcome: outcome, key: "cause") }
+      }
+    }
+  } else {
+    RemoteTestModuleUnread { entry: entry, cause: remote_test_claims_fold_line(fold: fold) }
   }
 }
 
@@ -1828,8 +1889,8 @@ fn remote_test_answered_readings(asked: List<RemoteClaimModule>, was_served: Boo
             Present { value: k } => RemoteTestNotRun { entry: entry, killed: k }
             Absent => RemoteTestNoReading { detail: "the module is named as never started, but its request holds no single module stopped at a grant of the unit" }
           }
-          RemoteTestModuleRefused { entry, refusal, cause } => RemoteTestModuleRefusedByTheHost { entry: entry, refusal: refusal, cause: cause }
-          RemoteTestModuleUnread => RemoteTestNoReading { detail: "the module in the claims document is not the one asked, or does not answer each asked function once" }
+          RemoteTestModuleUnread { entry: _, cause } => RemoteTestNoReading { detail: cause }
+          RemoteTestModuleRefusal { entry, word, cause } => RemoteTestModuleRefusedByTheHost { entry: entry, refusal: word, cause: cause }
         } })
       }
   }
