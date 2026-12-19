@@ -3056,6 +3056,34 @@ mod cli_run_arg_channel_tests {
     }
 
     #[test]
+    fn int_parameter_requires_signed_decimal_in_range() {
+        let params = declared(&[("n", "Int")]);
+        let parse = |text: &str| bind("entry", &params, &[("n".into(), text.into())]);
+        for text in [
+            "",
+            "+",
+            "-",
+            " 1",
+            "1 ",
+            "0x10",
+            "1_0",
+            "１",
+            "9223372036854775808",
+            "-9223372036854775809",
+        ] {
+            assert!(parse(text).is_err(), "{text:?}");
+        }
+        for (text, expected) in [
+            ("+01", 1),
+            ("-0", 0),
+            ("-9223372036854775808", i64::MIN),
+            ("9223372036854775807", i64::MAX),
+        ] {
+            assert!(matches!(parse(text).unwrap()[0].1, Value::Int(n) if n == expected));
+        }
+    }
+
+    #[test]
     fn unsupported_declared_type_refuses() {
         let err = bind(
             "entry",
@@ -12780,11 +12808,6 @@ pub struct WholeTreeStrictSources {
     pub modules_excluded: usize,
 }
 
-pub fn closure_subject_for_entry(index: &MultiEntryIndex, entry: &str) -> Result<String, String> {
-    let sources = load_sources_for_entry_with_pool(index, entry)?;
-    Ok(subject_digest_for_closure(&sources))
-}
-
 /// The payload a panic carried, as text. `panic!("…")` and `panic!("{x}")` produce `&str` and
 /// `String` respectively and nothing else does in this crate; an unrecognised payload type is
 /// named as such rather than rendered as an empty message, because a blank detail field would
@@ -13498,18 +13521,6 @@ mod budget_completion_tests {
     }
 }
 
-pub fn run_value(
-    ctx: &v1_interpreter::InterpContext,
-    function: &str,
-) -> Result<v1_interpreter::Value, String> {
-    v1_interpreter::run_in_context(ctx, function).map_err(|e| format!("{}", e))
-}
-
-/// adhoc-c328b166-bca residual-hunt instrumentation dump: printed periodically
-/// (env `GUNBC_FLATTEN_SITE_DUMP_SECS`) and once, deterministically, right
-/// after a `dag run` entry returns -- the periodic dump alone races the
-/// process's natural completion and under-reports on fast runs.
-
 /// Parse repeated `--arg name=value` into named text pairs.
 ///
 /// Named-only by construction: a `.dag` entry's parameters are named, so
@@ -13530,21 +13541,6 @@ pub fn parse_run_arg_specs(raw: &[String]) -> Result<Vec<(String, String)>, Stri
         .collect()
 }
 
-fn parse_cli_decimal_int(text: &str) -> Option<i64> {
-    if text.is_empty() {
-        return None;
-    }
-    let digits = match text.as_bytes() {
-        [b'-', rest @ ..] | [b'+', rest @ ..] => rest,
-        rest => rest,
-    };
-    if digits.is_empty() || !digits.iter().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok()
-}
-
-/// Admission derived from a parameter's resolved type (or supplied in tests).
 #[derive(Clone, Debug)]
 pub enum CliArgAdmission {
     String,
@@ -13576,7 +13572,12 @@ pub fn bind_cli_arg_text(
 ) -> Result<v1_interpreter::Value, String> {
     match admission {
         CliArgAdmission::String => Ok(str_value(text)),
-        CliArgAdmission::Int => bind_cli_int(function, param, "Int", text),
+        CliArgAdmission::Int => text.parse::<i64>().map(Value::Int).map_err(|_| {
+            format!(
+                "--arg `{param}`: function `{function}` declares `{param}: Int`, \
+             but `{text}` is not a decimal integer"
+            )
+        }),
         CliArgAdmission::Bool => match text {
             "true" => Ok(Value::Bool(true)),
             "false" => Ok(Value::Bool(false)),
@@ -13611,21 +13612,6 @@ pub fn bind_cli_arg_text(
         CliArgAdmission::Unsupported { display } => {
             Err(cli_arg_no_inhabitance_route(function, param, display))
         }
-    }
-}
-
-fn bind_cli_int(
-    function: &str,
-    param: &str,
-    type_label: &str,
-    text: &str,
-) -> Result<v1_interpreter::Value, String> {
-    match parse_cli_decimal_int(text) {
-        Some(n) => Ok(Value::Int(n)),
-        None => Err(format!(
-            "--arg `{param}`: function `{function}` declares `{param}: {type_label}`, \
-             but `{text}` is not a decimal integer"
-        )),
     }
 }
 
