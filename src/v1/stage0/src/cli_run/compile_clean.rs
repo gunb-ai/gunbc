@@ -272,6 +272,9 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         }
         CompilerDiagnostic::DeclarationRealizationGap { .. } => "DeclarationRealizationGap",
         CompilerDiagnostic::DeclarationRealizationProfile { .. } => "DeclarationRealizationProfile",
+        CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused { .. } => {
+            "Stage0PartitionOwnerEmissionRefused"
+        }
     };
     let name = match d.diagnostic.as_ref() {
         CompilerDiagnostic::UnresolvedImport { module_path, .. } => module_path.clone(),
@@ -443,6 +446,10 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         // identity of the single profile row a run emits.
         CompilerDiagnostic::DeclarationRealizationGap { name, .. } => name.clone(),
         CompilerDiagnostic::DeclarationRealizationProfile { grain, .. } => grain.clone(),
+        // The module a partition refused to adopt is the identity of the refusal.
+        CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused {
+            module_basename, ..
+        } => module_basename.clone(),
     };
     (class.to_string(), name)
 }
@@ -544,6 +551,7 @@ pub fn compile_clean_diagnostic_rendered_pair(d: &Rc<ErrorNode>) -> Option<(Stri
         CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { .. } => None,
         CompilerDiagnostic::DeclarationRealizationGap { .. } => None,
         CompilerDiagnostic::DeclarationRealizationProfile { .. } => None,
+        CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused { .. } => None,
         CompilerDiagnostic::TypeParameterInValuePosition { .. } => None,
         // INTERIM hand-Rust scaffold, same marker as the pair above
         // (`CLI_RUN_COMPILE_CLEAN_DIAGNOSTIC_HISTOGRAM_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting): the
