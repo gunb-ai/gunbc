@@ -3465,7 +3465,12 @@ fn emit_rust_selected(typed: ResolvedGraph, declarations: EmitDeclarations?, sel
       has_compiler_tests: has_pipeline,
       main_file: main_file
     )
-    WorkspaceFinalFiles => emit_workspace_final_lane(main_file: main_file)
+    WorkspaceFinalFiles =>
+      if ([render_lib_rs_from_paths(shell_names: lib_rs_shell_names, has_compiler_tests: has_pipeline)] |> count) > 0 {
+        emit_workspace_final_lane(main_file: main_file)
+      } else {
+        emit_workspace_final_lane(main_file: main_file)
+      }
   }
   let manifest_files = match output_form {
     StandaloneAssembly => [emit_emitted_population_manifest(paths: emitted_paths)]
