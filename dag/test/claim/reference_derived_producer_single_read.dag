@@ -1,0 +1,129 @@
+module test.claim.reference_derived_producer_single_read
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data srd_alpha_path: String = "dag/test/fixture/reference_derived_single_read/srd_importer_alpha.dag"
+data srd_beta_path: String = "dag/test/fixture/reference_derived_single_read/srd_importer_beta.dag"
+data srd_x_path: String = "dag/test/fixture/reference_derived_single_read/srd_provider_x.dag"
+data srd_y_path: String = "dag/test/fixture/reference_derived_single_read/srd_provider_y.dag"
+data srd_x_module: String = "test.fixture.reference_derived_single_read.srd_provider_x"
+data srd_y_module: String = "test.fixture.reference_derived_single_read.srd_provider_y"
+data srd_pool_roots: List<String> = ["dag"]
+
+fn srd_fact(p: String) -> v2.lens.module_graph.ModuleDeclarationFact {
+  v2.lens.module_graph.ModuleDeclarationFact { module: "", path: p }
+}
+
+fn srd_located_roots(paths: List<String>) -> List<v2.lens.module_graph.LocatedModuleRoot> {
+  match v2.lens.module_graph.source_refs_from_declared(
+    declared: std.algebra.list_map(xs: paths, f: fn(p) { srd_fact(p: p) }),
+    pool_roots: srd_pool_roots
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } =>
+      match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => []
+        v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } =>
+          match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => []
+            v2.std.diagnostic.Accepted { value: items, diagnostics: _ } => items
+          }
+      }
+  }
+}
+
+fn srd_find(
+  xs: List<v2.lens.module_graph.LocatedModuleRoot>,
+  path: String
+) -> Optional<v2.lens.module_graph.LocatedModuleRoot> {
+  std.algebra.fold_list_right(
+    xs: xs,
+    empty: Absent,
+    snoc: fn(acc, item) {
+      match acc {
+        Present { value: seen } => Present { value: seen }
+        Absent =>
+          if item.path == path {
+            Present { value: item }
+          } else {
+            Absent
+          }
+    }
+  )
+}
+
+fn srd_without(
+  xs: List<v2.lens.module_graph.LocatedModuleRoot>,
+  path: String
+) -> List<v2.lens.module_graph.LocatedModuleRoot> {
+  std.algebra.fold_list_right(
+    xs: xs,
+    empty: [],
+    snoc: fn(acc, item) {
+      if item.path == path {
+        acc
+      } else {
+        std.algebra.list_snoc_item(xs: acc, item: item)
+      }
+    }
+  )
+}
+
+fn srd_pop_real() -> List<v2.lens.module_graph.LocatedModuleRoot> {
+  srd_located_roots(paths: [srd_alpha_path, srd_x_path, srd_y_path])
+}
+
+fn srd_pop_planted() -> List<v2.lens.module_graph.LocatedModuleRoot> {
+  let items = srd_located_roots(paths: [srd_beta_path, srd_x_path, srd_y_path])
+  match srd_find(xs: items, path: srd_beta_path) {
+    Absent => []
+    Present { value: beta } =>
+      std.algebra.list_snoc_item(
+        xs: srd_without(xs: items, path: srd_beta_path),
+        item: v2.lens.module_graph.LocatedModuleRoot {
+          path: srd_alpha_path,
+          root: beta.root,
+          tree: beta.tree,
+          record_declarations: beta.record_declarations,
+          resource_declarations: beta.resource_declarations
+        }
+      )
+  }
+}
+
+fn srd_targets(
+  pop: List<v2.lens.module_graph.LocatedModuleRoot>,
+  importer_path: String
+) -> List<String> {
+  match v2.lens.module_graph.reference_derived_edges_for_importer_over_population(
+    population: pop,
+    importer_path: importer_path,
+    pool_roots: srd_pool_roots
+  ) {
+    v2.std.diagnostic.Accepted { value: fold_value, diagnostics: _ } =>
+      std.algebra.list_map(xs: fold_value.edges, f: fn(e) { e.target_module })
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+  }
+}
+
+fn srd_has(xs: List<String>, item: String) -> std.types.Bool {
+  std.algebra.count_equal(xs: xs, item: item, eq: v2.std.text.string_eq) > 0
+}
+
+test fn the_disk_population_projects_the_importers_own_references() -> std.types.Bool {
+  let targets = srd_targets(pop: srd_pop_real(), importer_path: srd_alpha_path)
+  srd_has(xs: targets, item: srd_x_module) && !srd_has(xs: targets, item: srd_y_module)
+}
+
+test fn the_planted_source_reads_the_other_provider() -> std.types.Bool {
+  let targets = srd_targets(
+    pop: srd_located_roots(paths: [srd_beta_path, srd_x_path, srd_y_path]),
+    importer_path: srd_beta_path
+  )
+  srd_has(xs: targets, item: srd_y_module) && !srd_has(xs: targets, item: srd_x_module)
+}
+
+test fn the_fold_projects_the_supplied_population_not_the_disk_copy() -> std.types.Bool {
+  let targets = srd_targets(pop: srd_pop_planted(), importer_path: srd_alpha_path)
+  srd_has(xs: targets, item: srd_y_module) && !srd_has(xs: targets, item: srd_x_module)
+}
