@@ -14240,14 +14240,6 @@ fn eval_fold_list_right_native(
     Ok(acc)
 }
 
-fn witness_violates(diagnostic: Value, ctx: &InterpContext) -> Value {
-    Value::Variant {
-        type_name: ctx.sym("Witness"),
-        variant_name: ctx.sym("Violates"),
-        fields: Rc::new(vec![(ctx.sym("diagnostic"), diagnostic)]),
-    }
-}
-
 fn eval_recompute_str_hash(s: &str) -> u64 {
     v1_rt::str_content_hash(s)
 }
@@ -19705,46 +19697,6 @@ pub fn paint(text: &str, sgr_params: &str) -> String {
     } else {
         text.to_string()
     }
-}
-
-/// CLI output verbosity. Seed realization of `gunbc.output_policy.Verbosity`
-/// (`dag/gunbc/output_policy.dag`); precedence mirrors `resolve_verbosity` (verbose wins over
-/// quiet, default Normal). Dissolves into consuming the .dag policy when the interpreter
-/// self-hosts.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Verbosity {
-    Quiet,
-    Normal,
-    Verbose,
-}
-
-/// Read the CLI verbosity once. The env-var names are the dispatch grounded by
-/// `gunbc.output_policy.env_var_for` (verbose=`GUNBC_VERBOSE`,
-/// quiet=`GUNBC_QUIET`); the precedence mirrors `resolve_verbosity`.
-pub fn cli_verbosity() -> Verbosity {
-    thread_local! {
-        static POLICY: Cell<Option<Verbosity>> = const { Cell::new(None) };
-    }
-    POLICY.with(|c| match c.get() {
-        Some(p) => p,
-        None => {
-            let p = if std::env::var("GUNBC_VERBOSE")
-                .map(|v| v == "1")
-                .unwrap_or(false)
-            {
-                Verbosity::Verbose
-            } else if std::env::var("GUNBC_QUIET")
-                .map(|v| v == "1")
-                .unwrap_or(false)
-            {
-                Verbosity::Quiet
-            } else {
-                Verbosity::Normal
-            };
-            c.set(Some(p));
-            p
-        }
-    })
 }
 
 /// The output channels of `gunbc.output_policy.OutputChannel`, as a carrier so host-effect
@@ -29160,39 +29112,6 @@ fn expect_str_list(val: Option<&Value>, context: &str) -> InterpResult<Vec<Strin
             msg: format!("{} requires a List<String> argument", context),
         }),
     }
-}
-
-fn expect_str_list_flex(val: Option<&Value>, context: &str) -> InterpResult<Vec<String>> {
-    let Some(v) = val else {
-        return Err(InterpError::TypeError {
-            msg: format!("{} requires a List<String> argument", context),
-        });
-    };
-    let Some(items) = free_monoid_to_vec(v) else {
-        return Err(InterpError::TypeError {
-            msg: format!(
-                "{} expects a List<String> argument, got {}",
-                context,
-                v.type_label()
-            ),
-        });
-    };
-    let mut out: Vec<String> = Vec::new();
-    for item in items {
-        match item {
-            Value::Str(ref s) => out.push(s.to_string()),
-            other => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "{} expects a List<String>, got element {}",
-                        context,
-                        other.type_label()
-                    ),
-                })
-            }
-        }
-    }
-    Ok(out)
 }
 
 fn expect_int_list_flex(val: Option<&Value>, context: &str) -> InterpResult<Vec<i64>> {
