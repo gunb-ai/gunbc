@@ -388,6 +388,7 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         }
         CompilerDiagnostic::DeclarationRealizationGap { .. } => "DeclarationRealizationGap",
         CompilerDiagnostic::DeclarationRealizationProfile { .. } => "DeclarationRealizationProfile",
+        CompilerDiagnostic::FullPathAnnotationDirectRead { .. } => "FullPathAnnotationDirectRead",
     };
     let name = match d.diagnostic.as_ref() {
         CompilerDiagnostic::UnresolvedImport { module_path, .. } => module_path.clone(),
@@ -559,6 +560,11 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         // identity of the single profile row a run emits.
         CompilerDiagnostic::DeclarationRealizationGap { name, .. } => name.clone(),
         CompilerDiagnostic::DeclarationRealizationProfile { grain, .. } => grain.clone(),
+        // The subject is the FULL PATH written at the annotation: the repair is one edit at one
+        // path (gunbc.plans.names_without_imports::full-path-direct-read).
+        CompilerDiagnostic::FullPathAnnotationDirectRead { qualified_name, .. } => {
+            qualified_name.clone()
+        }
     };
     (class.to_string(), name)
 }
@@ -580,6 +586,9 @@ pub fn compile_clean_diagnostic_rendered_pair(d: &Rc<ErrorNode>) -> Option<(Stri
         CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable { .. } => None,
         CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { .. } => None,
         CompilerDiagnostic::AmbiguousReference { .. } => None,
+        // The refusal renders its own sentence at the call site (detail is author-written);
+        // there is no type-shape pair to project.
+        CompilerDiagnostic::FullPathAnnotationDirectRead { .. } => None,
         CompilerDiagnostic::SharedTypeSharingDisagreement { .. } => None,
         CompilerDiagnostic::ArityMismatch { .. } => None,
         CompilerDiagnostic::BareNoneNotAdmittedByFieldType { .. } => None,
