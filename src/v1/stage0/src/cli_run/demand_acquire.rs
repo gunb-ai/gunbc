@@ -1591,7 +1591,7 @@ pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
     let resolved = canonical_under_workspace(&ws, abs);
     source_roots.iter().any(|root| {
         let identity = source_root_identity(root);
-        anchored.starts_with(&identity) || resolved.starts_with(&identity)
+        anchored.starts_with(&identity)
     })
 }
 
