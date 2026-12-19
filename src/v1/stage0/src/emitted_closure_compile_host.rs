@@ -3353,17 +3353,7 @@ fn read_discovered_cargo_config(path: &Path, kind: &str) -> Result<Option<String
                 kind,
                 path.display()
             )),
-            Ok(body) => {
-                if cargo_config_names_top_level_include(&body) {
-                    return Err(format!(
-                        "CargoConfigIncludeUnsupported: {kind} at {} carries a top-level \
-                         include key; cargo merges the included file into this config and \
-                         this lane does not read it, so the key may not be minted over it",
-                        path.display()
-                    ));
-                }
-                Ok(Some(body))
-            }
+            Ok(body) => Ok(Some(body)),
         },
     }
 }
