@@ -116,8 +116,7 @@ pub fn parse_dag_content_checked(
 /// SIBLING PARSE-TO-`None` PATH — SILENCE REPAIRED, SIGNATURE DELIBERATELY NOT CHANGED HERE.
 ///
 /// This still collapses a parse failure into `None`, i.e. into absence, and the
-/// SIGNATURE stays that way on purpose. Its former fail-closed consumer
-/// (`decls_parse_only_from_disk`) was retired in this change (gunbc#18295) with no caller.
+/// SIGNATURE stays that way on purpose.
 /// The census is NOT a consumer of this function: `coproduct_reflection`'s
 /// `decl_facts_corpus_walk` reads through `decl_facts_of_source_checked`, which takes
 /// `parse_dag_content_checked` and performs its OWN `let Some(rows) = ... else { continue; }`
@@ -146,8 +145,7 @@ pub fn parse_dag_content_checked(
 /// answers a named key an unread file is not an absence. BOTH the keyed read and the census
 /// walk (`decl_facts_corpus_walk`) go through `decl_facts_of_source_checked` to
 /// `parse_dag_content_checked`. What still lands here is the fail-closed acquire route at
-/// `cli_run.rs` (`parse_dag_file`, which `return Err` on `None`); the former fail-closed
-/// consumer `decls_parse_only_from_disk` was retired in this change (gunbc#18295).
+/// `cli_run.rs` (`parse_dag_file`, which `return Err` on `None`).
 pub fn parse_dag_content(content: &str, filename: &str) -> Option<ParsedDagFile> {
     match parse_dag_content_checked(content, filename) {
         Ok(parsed) => Some(parsed),
