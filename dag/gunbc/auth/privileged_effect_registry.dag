@@ -1479,6 +1479,21 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     divergence_reason: Present { value: interim_gcp_iam_adapter_unlanded },
   },
   PrivilegedEffectSite {
+    site: site(module_path: "gunbc.tools.secret_copy", decl_name: "secret_copy_wet"),
+    effect: PrivilegedEffect {
+      subject: "copy one secret's single enabled version into a new container under a renamed host's secret id: ListVersions and AccessVersion on the source, CreateSecret and AddVersion on the destination, read back that the new version is ENABLED; the payload stays in-process and no receipt or log line carries it" as NonEmptyStr,
+      frequency: DeviceOnce,
+      reversibility: ReversibleByReapply,
+      surface: ApiSurface,
+      workload_identity: WorkloadIdentityUnbindable { cause: "gunbc.auth.gcp_iam_converge iam_converge_denied_permissions withholds versions.access and versions.add from every converge principal, and the operator ruled (2026-12-19) that a host rename's copy adds no new principal and does not change that deny policy" as NonEmptyStr },
+      minted_reach: MintsNoCredential,
+      billing: NoBillingConsequence,
+      witness_discharge: NoWitnessDischarge,
+    },
+    realized: RealizedOperatorSession { arm: OperatorTokenFile },
+    divergence_reason: Present { value: interim_gcp_iam_adapter_unlanded },
+  },
+  PrivilegedEffectSite {
     site: site(module_path: "gunbc.fleet.printer_delivery_wet_run", decl_name: "run"),
     effect: PrivilegedEffect {
       subject: "deliver a printer credential: read the fleet printer secret and write it to the host" as NonEmptyStr,
