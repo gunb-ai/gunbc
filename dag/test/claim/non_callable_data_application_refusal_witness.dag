@@ -1,0 +1,278 @@
+module test.claim.non_callable_data_application_refusal_witness
+
+import std.types { String, Int, List }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, RunnerFixtureManifest,
+  inline_fixture_module_at, manifest_fixture,
+  row_count, selector_all_blocking, selector_located,
+  severity_blocking, cmp_eq, measure_occurrences,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+
+data subject_home: String = "module ncfx_home\n\ndata data_name: List<String> = [\"row\"]\n\ndata data_list: List<Int> = [1, 2]\n\ndata data_fn: fn(Int) -> Bool = fn(i) { i > 0 }\n\ndata local_data: String = \"hidden\"\n\ntype Handler = fn(Int) -> Int\n\ndata h: Handler = fn(x) { x + 1 }\n\nfn nullary_true() -> Bool {\n  true\n}\n"
+
+data reader_bare: String = "module ncfx_bare\n\nimport ncfx_home { data_name }\n\nfn bare_list_data() -> List<String> {\n  data_name()\n}\n"
+
+data reader_local_shadow_noncallable: String = "module ncfx_lsnc\n\nfn shadowed_list_data(data_name: List<String>) -> Bool {\n  data_name()\n}\n"
+
+data reader_local_shadow_callable: String = "module ncfx_lsc\n\nfn shadowed_fn_data(data_name: fn(String) -> Bool) -> Bool {\n  data_name(\"row\")\n}\n"
+
+data reader_nested: String = "module ncfx_nested\n\nimport ncfx_home { data_name }\n\nfn nested_any() -> Bool {\n  any(data_name(), p => p == \"row\")\n}\n"
+
+data reader_method_form: String = "module ncfx_method\n\nimport ncfx_home { data_list }\n\nfn method_selection() -> Bool {\n  data_list.any(x => x > 0)\n}\n"
+
+data reader_bridge_form: String = "module ncfx_bridge\n\nimport ncfx_home { data_list }\n\nfn bridge_selection() -> Bool {\n  any(data_list, x => x > 0)\n}\n"
+
+data reader_stored_callable: String = "module ncfx_stored\n\nimport ncfx_home { data_fn }\n\nfn stored_callable() -> Bool {\n  data_fn(1)\n}\n"
+
+data reader_nullary_fn: String = "module ncfx_nullary\n\nimport ncfx_home { nullary_true }\n\nfn real_nullary() -> Bool {\n  nullary_true()\n}\n"
+
+data reader_stored_surplus: String = "module ncfx_surplus\n\nimport ncfx_home { data_fn }\n\nfn stored_surplus() -> Bool {\n  data_fn(1, 2)\n}\n"
+
+data reader_stored_named: String = "module ncfx_named\n\nimport ncfx_home { data_fn }\n\nfn stored_named() -> Bool {\n  data_fn(i: 1)\n}\n"
+
+data reader_stored_incompat: String = "module ncfx_incompat\n\nimport ncfx_home { data_fn }\n\nfn stored_incompat() -> Bool {\n  data_fn(\"s\")\n}\n"
+
+data reader_shadow_local: String = "module ncfx_shadow\n\nimport ncfx_home { data_fn }\n\nfn shadowed_call() -> Bool {\n  let data_fn = \"nc\"\n  data_fn(1)\n}\n"
+
+data reader_local_closure: String = "module ncfx_localclosure\n\nfn local_closure() -> Bool {\n  let f = fn(x: Int) -> Bool { x > 0 }\n  f(1)\n}\n"
+
+data home_a: String = "module ncfx_a\n\ndata pick: String = \"marker-data\"\n\ndata marker: String = \"m\"\n"
+
+data home_other: String = "module ncfx_other\n\nfn pick() -> Int {\n  41\n}\n"
+
+data reader_nameclash: String = "module ncfx_nameclash\n\nimport ncfx_a { marker }\n\nimport ncfx_other { pick }\n\nfn use_pick() -> Int {\n  pick()\n}\n"
+
+data reader_unimported: String = "module ncfx_unimported\n\ndata local_data: List<String> = [\"alpha\", \"beta\"]\n\nfn probe_case() -> List<String> {\n  local_data()\n}\n"
+
+data reader_alias_direct: String = "module ncfx_aliasd\n\nimport ncfx_home { h }\n\nfn alias_direct() -> Int {\n  h(1)\n}\n"
+
+data reader_alias_local: String = "module ncfx_aliasl\n\nimport ncfx_home { h, Handler }\n\nfn alias_local() -> Int {\n  let g: Handler = h\n  g(1)\n}\n"
+
+fn run_reader_nameclash() -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "ncfx_a.dag", content: home_a),
+    inline_fixture_module_at(path: "ncfx_other.dag", content: home_other),
+    inline_fixture_module_at(path: "ncfx_nameclash.dag", content: reader_nameclash)],
+    entry: "ncfx_nameclash.dag")
+}
+
+data reader_nameclash_keep: String = "module ncfx_nameclash2\n\nimport ncfx_a { marker }\n\nimport ncfx_other { pick }\n\nfn use_pick() -> Int {\n  let keep = marker\n  pick()\n}\n"
+
+fn run_reader_nameclash_keep() -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "ncfx_a.dag", content: home_a),
+    inline_fixture_module_at(path: "ncfx_other.dag", content: home_other),
+    inline_fixture_module_at(path: "ncfx_nameclash2.dag", content: reader_nameclash_keep)],
+    entry: "ncfx_nameclash2.dag")
+}
+
+data solo_data_applied: String = "module ncfx_solo1\n\ndata local_data: List<String> = [\"alpha\", \"beta\"]\n\nfn probe_case() -> List<String> {\n  local_data()\n}\n"
+
+data solo_cb_applied: String = "module ncfx_solo2\n\ndata cb_local: fn(Int) -> Int = fn(x) { x + 1 }\n\nfn probe_case() -> Int {\n  cb_local(1)\n}\n"
+
+data solo_bad_alias: String = "module ncfx_solo3\n\ntype Handler = List<String>\n\ndata bad: Handler = [\"x\"]\n\nfn probe_case() -> List<String> {\n  bad()\n}\n"
+
+fn run_solo(content: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [inline_fixture_module_at(path: "ncfx_solo.dag", content: content)],
+    entry: "ncfx_solo.dag")
+}
+
+data sibling_mod: String = "module ncfx_sibling\n\ndata local_data: Int = 7\n\nfn use_sibling() -> Int {\n  local_data\n}\n"
+
+fn run_reader_sibling(reader: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "ncfx_sibling.dag", content: sibling_mod),
+    inline_fixture_module_at(path: "ncfx_unimported.dag", content: reader)],
+    entry: "ncfx_unimported.dag")
+}
+
+data reader_homonym: String = "module ncfx_homonym\n\nimport ncfx_home { h }\n\ntype Handler = List<String>\n\nfn probe_case() -> Int {\n  h(1)\n}\n"
+
+fn run_reader(reader_path: String, reader: String) -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "ncfx_home.dag", content: subject_home),
+    inline_fixture_module_at(path: reader_path, content: reader)],
+    entry: reader_path)
+}
+
+test data a_bare_application_of_a_non_callable_data_value_refuses_at_its_own_occurrence: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_bare.dag", reader: reader_bare),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data the_bare_refusal_is_the_whole_blocking_census: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_bare.dag", reader: reader_bare),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data a_nested_application_refuses_at_the_inner_application: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_nested.dag", reader: reader_nested),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data the_enclosing_call_row_is_the_internal_error_function_not_found_row: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_nested.dag", reader: reader_nested),
+    selector: selector_located(diagnostic_class: "InternalError", subject_name: "function:any", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data the_nested_blocking_census_is_the_inner_refusal_plus_main_enclosing_rows: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_nested.dag", reader: reader_nested),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 3, measure: measure_occurrences())
+
+test data a_method_selection_on_a_data_value_is_admitted: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_method.dag", reader: reader_method_form),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data a_data_value_through_the_known_method_bridge_is_admitted: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_bridge.dag", reader: reader_bridge_form),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data a_stored_callable_data_application_is_not_named_by_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_stored.dag", reader: reader_stored_callable),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_fn", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data a_genuine_nullary_function_applied_is_admitted: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_nullary.dag", reader: reader_nullary_fn),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data surplus_arguments_to_a_stored_callable_are_not_named_by_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_surplus.dag", reader: reader_stored_surplus),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_fn", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data a_named_argument_to_a_stored_callable_is_not_named_by_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_named.dag", reader: reader_stored_named),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_fn", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data an_incompatible_argument_to_a_stored_callable_is_not_named_by_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_incompat.dag", reader: reader_stored_incompat),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_fn", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data a_non_callable_local_shadowing_a_callable_data_spelling_is_refused_at_the_local: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_shadow.dag", reader: reader_shadow_local),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_fn", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data a_local_closure_applied_is_admitted: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_localclosure.dag", reader: reader_local_closure),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "f", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+data reader_alias_let: String = "module ncfx_aliaslet\n\nimport ncfx_home { data_fn }\n\nfn alias_apply() -> Bool {\n  let f = data_fn\n  f(1)\n}\n"
+
+test data a_data_valued_local_alias_application_is_not_named_by_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_aliaslet.dag", reader: reader_alias_let),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "f", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data a_genuine_nullary_imported_under_a_shadowing_data_spelling_is_admitted: CompileFixtureRow =
+  row_count(
+    fixture: run_reader_nameclash(),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data an_unimported_sibling_data_value_still_refuses: CompileFixtureRow =
+  row_count(
+    fixture: run_reader_sibling(reader: reader_unimported),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "local_data", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data an_alias_typed_data_value_application_is_not_named_by_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_aliasd.dag", reader: reader_alias_direct),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "h", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data a_caller_local_alias_application_is_not_named_by_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_aliasl.dag", reader: reader_alias_local),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "g", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data a_non_callable_local_shadowing_non_callable_module_data_refuses_at_the_local: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_lsnc.dag", reader: reader_local_shadow_noncallable),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data a_callable_local_shadowing_non_callable_module_data_is_not_named_by_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_lsc.dag", reader: reader_local_shadow_callable),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "data_name", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data a_genuine_nullary_under_a_shadowing_spelling_with_a_local_marker_is_admitted: CompileFixtureRow =
+  row_count(
+    fixture: run_reader_nameclash_keep(),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data a_same_module_data_application_refuses: CompileFixtureRow =
+  row_count(
+    fixture: run_solo(solo_data_applied),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "local_data", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+test data a_same_module_stored_callable_is_not_named_by_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_solo(solo_cb_applied),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "cb_local", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data a_caller_env_alias_data_application_refuses: CompileFixtureRow =
+  row_count(
+    fixture: run_solo(solo_bad_alias),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "bad", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+
+data fn_provider_a: String = "module ncfx_fn_a\n\nfn shadowed() -> Int {\n  1\n}\n"
+
+data fn_provider_b: String = "module ncfx_fn_b\n\nfn shadowed() -> Int {\n  2\n}\n"
+
+data reader_ambiguous_fns: String = "module ncfx_ambigfn\n\nimport ncfx_fn_a { shadowed }\n\nimport ncfx_fn_b { shadowed }\n\nfn probe_case() -> Int {\n  shadowed()\n}\n"
+
+fn run_reader_ambiguous_fns() -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "ncfx_fn_a.dag", content: fn_provider_a),
+    inline_fixture_module_at(path: "ncfx_fn_b.dag", content: fn_provider_b),
+    inline_fixture_module_at(path: "ncfx_ambigfn.dag", content: reader_ambiguous_fns)],
+    entry: "ncfx_ambigfn.dag")
+}
+
+test data a_two_provider_ambiguity_of_nullary_functions_produces_no_row_of_this_class: CompileFixtureRow =
+  row_count(
+    fixture: run_reader_ambiguous_fns(),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "shadowed", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+
+test data a_caller_local_alias_homonym_does_not_defeat_callability: CompileFixtureRow =
+  row_count(
+    fixture: run_reader(reader_path: "ncfx_homonym.dag", reader: reader_homonym),
+    selector: selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "h", severity: severity_blocking()),
+    cmp: cmp_eq(), k: 0, measure: measure_occurrences())

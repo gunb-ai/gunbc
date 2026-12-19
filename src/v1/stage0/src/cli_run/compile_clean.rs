@@ -157,6 +157,7 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         CompilerDiagnostic::FieldNotFound { .. } => "FieldNotFound",
         CompilerDiagnostic::MethodNotFound { .. } => "MethodNotFound",
         CompilerDiagnostic::MethodExistenceUndecided { .. } => "MethodExistenceUndecided",
+        CompilerDiagnostic::NonCallableDataValueApplied { .. } => "NonCallableDataValueApplied",
         CompilerDiagnostic::ReceiverTypeUnestablished { .. } => "ReceiverTypeUnestablished",
         CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary { .. } => {
             "TextRepresentationUnidentifiedAtBoundary"
@@ -291,6 +292,7 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         CompilerDiagnostic::FieldNotFound { field, .. } => field.clone(),
         CompilerDiagnostic::MethodNotFound { method, .. } => method.clone(),
         CompilerDiagnostic::MethodExistenceUndecided { method, .. } => method.clone(),
+        CompilerDiagnostic::NonCallableDataValueApplied { name, .. } => name.clone(),
         CompilerDiagnostic::MethodExistenceFrontierAdmitted { method, .. } => method.clone(),
         CompilerDiagnostic::ReceiverTypeUnestablished { method, .. } => method.clone(),
         CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary { position, .. } => {
@@ -511,6 +513,7 @@ pub fn compile_clean_diagnostic_rendered_pair(d: &Rc<ErrorNode>) -> Option<(Stri
         CompilerDiagnostic::KernelMintShapeMismatch { .. } => None,
         CompilerDiagnostic::MethodExistenceFrontierAdmitted { .. } => None,
         CompilerDiagnostic::MethodExistenceUndecided { .. } => None,
+        CompilerDiagnostic::NonCallableDataValueApplied { .. } => None,
         CompilerDiagnostic::MethodNotFound { .. } => None,
         CompilerDiagnostic::MissingAnnotation { .. } => None,
         CompilerDiagnostic::MissingExport { .. } => None,
