@@ -20,7 +20,8 @@ import gunbc.fleet.fleet_known_hosts_anchor {
   fleet_known_hosts_registry_identity, fleet_ssh_multiplex_control_path,
 }
 import gunbc.fleet.fleet_ssh_locus { fleet_locus_ssh_target, fleet_automation_principal_login }
-import gunbc.fleet.fleet_reach_endpoint { provider_guest_endpoint_for, fleet_probe_endpoint_for, fleet_reach_probe_targets }
+import gunbc.hostname_allocation { fleet_machine_registry, DrawnHumanName, LegacyHostname }
+import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for, fleet_reach_probe_targets }
 import test.claim.typed_remote_file_write_fleet_ssh_fixture { fleet_ssh_execution_context_hermetic_witness_fixture }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -218,19 +219,19 @@ test fn every_recorded_host_is_enrolled_at_its_recorded_endpoint() -> Bool {
   all(w_recorded_hosts, r => any(fleet_reach_probe_targets, h => (h as String) == r.host) && fleet_probe_endpoint_for(host: r.host) == r.endpoint)
 }
 
-fn uses_provider_address(host: HostIdentity) -> Bool {
-  match provider_guest_endpoint_for(host: host as String) {
-    Present { value: _ } => true
-    Absent => false
-  }
+fn uses_drawn_name(host: HostIdentity) -> Bool {
+  any(fleet_machine_registry, row => row.fleet_slot == host && (match row.name {
+    DrawnHumanName { name: _, draw: _ } => true
+    LegacyHostname { label: _ } => false
+  }))
 }
 
-test fn key_and_password_argv_differ_for_enrolled_provider_guests() -> Bool {
-  distinct_authentication_argv(hosts: filter(fleet_reach_probe_targets, host => uses_provider_address(host: host)))
+test fn key_and_password_argv_differ_for_enrolled_drawn_names() -> Bool {
+  distinct_authentication_argv(hosts: filter(fleet_reach_probe_targets, host => uses_drawn_name(host: host)))
 }
 
-test fn key_and_password_argv_differ_for_enrolled_owned_hosts() -> Bool {
-  distinct_authentication_argv(hosts: filter(fleet_reach_probe_targets, host => !uses_provider_address(host: host)))
+test fn key_and_password_argv_differ_for_remaining_enrolled_hosts() -> Bool {
+  distinct_authentication_argv(hosts: filter(fleet_reach_probe_targets, host => !uses_drawn_name(host: host)))
 }
 
 fn distinct_authentication_argv(hosts: List<HostIdentity>) -> Bool {
