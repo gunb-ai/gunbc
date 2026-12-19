@@ -53,6 +53,7 @@ import gunbc.fleet.fleet_enrollment {
   FleetParticipation,
   HostEnrollmentIntent,
   fleet_enrollments,
+  hosts_enrolled_among,
   participation_list_contains,
 }
 import gunbc.fleet.fleet_host_backing {
@@ -63,14 +64,6 @@ import gunbc.fleet.fleet_host_backing {
   RamImageBoot,
 }
 import gunbc.runner.runner_machine_name { runner_host_label }
-import gunbc.runner.runner_host_deploy {
-  RunnerHostDeployFound,
-  RunnerHostDeployRefused,
-  RunnerHostDeployResolution,
-  RunnerHostDeployUnmodeled,
-  RunnerHostDeployZeroWidth,
-  runner_host_resolutions_among,
-}
 import gunbc.fleet.fleet_known_hosts_anchor { fleet_known_hosts_rows }
 import gunbc.bmc.bmc_health_reader { bmc_health_reader_secret_id }
 
@@ -235,7 +228,7 @@ fn retirement_artifacts(machine: HostIdentity) -> List<RetirementArtifact> {
     filter(fleet_known_hosts_rows(), k => host_identity_eq(a: k.host, b: machine)),
     k => KnownHostsRow { machine: machine, fingerprint: k.sha256_fingerprint as NonEmptyStr },
   )
-  let runner = match any(runner_population_labels(intents: fleet_enrollments), l => l == (machine as NonEmptyStr)) {
+  let runner = match any(runner_population(intents: fleet_enrollments), l => host_identity_eq(a: l, b: machine)) {
     true => match runner_host_label(host: machine) {
       Present { value: label } => [RunnerRegistration { machine: machine, label: label as NonEmptyStr }]
       Absent => [ArtifactKindUndeclared {
@@ -663,8 +656,8 @@ type TransitionEffect
       machine: HostIdentity,
       from: List<FleetParticipation>,
       to: List<FleetParticipation>,
-      runner_population_before: List<NonEmptyStr>,
-      runner_population_after: List<NonEmptyStr>,
+      runner_population_before: List<HostIdentity>,
+      runner_population_after: List<HostIdentity>,
       enrolled_population_unchanged: Bool,
     }
   | MachineRetired { machine: HostIdentity, artifacts: List<RetirementArtifact> }
@@ -701,17 +694,8 @@ fn intents_with_participation(intents: List<HostEnrollmentIntent>, machine: Host
   )
 }
 
-fn runner_population_labels(intents: List<HostEnrollmentIntent>) -> List<NonEmptyStr> {
-  map(runner_host_resolutions_among(intents: intents), r => runner_resolution_label(r: r))
-}
-
-fn runner_resolution_label(r: RunnerHostDeployResolution) -> NonEmptyStr {
-  match r {
-    RunnerHostDeployFound { deploy: d } => d.host as NonEmptyStr
-    RunnerHostDeployUnmodeled { host: h } => h as NonEmptyStr
-    RunnerHostDeployZeroWidth { spec: s } => s.host as NonEmptyStr
-    RunnerHostDeployRefused { host: h, cause: _ } => h as NonEmptyStr
-  }
+fn runner_population(intents: List<HostEnrollmentIntent>) -> List<HostIdentity> {
+  hosts_enrolled_among(intents: intents, wanted: CiRunnerParticipation)
 }
 
 fn populations_equal(a: List<HostIdentity>, b: List<HostIdentity>) -> Bool {
@@ -909,8 +893,8 @@ fn admit_participation(transition: MachineTransition, machine: HostIdentity, to:
             machine: machine,
             from: before,
             to: to,
-            runner_population_before: runner_population_labels(intents: fleet_enrollments),
-            runner_population_after: runner_population_labels(intents: changed),
+            runner_population_before: runner_population(intents: fleet_enrollments),
+            runner_population_after: runner_population(intents: changed),
             enrolled_population_unchanged: populations_equal(
               a: map(fleet_enrollments, e => e.host),
               b: map(changed, e => e.host),

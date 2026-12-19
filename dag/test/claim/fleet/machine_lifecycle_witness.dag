@@ -366,10 +366,10 @@ test fn a_participation_change_alters_only_the_runner_population() -> Bool {
           host_identity_eq(a: m, b: operator_host_srv3)
             && participation_list_contains(ps: before, wanted: CiRunnerParticipation)
             && !participation_list_contains(ps: after, wanted: CiRunnerParticipation)
-            && contains_label(r_before, operator_host_srv3)
-            && !contains_label(r_after, operator_host_srv3)
+            && contains_machine(r_before, operator_host_srv3)
+            && !contains_machine(r_after, operator_host_srv3)
             && same_members_apart_from(r_before, r_after, operator_host_srv3)
-            && contains_label(r_after, operator_host_srv1)
+            && contains_machine(r_after, operator_host_srv1)
             && enrolled_same
         _ => false
       }
@@ -399,13 +399,13 @@ test fn a_participation_change_for_a_machine_the_roster_has_no_row_for_refuses_n
     }
 }
 
-fn contains_label(labels: List<NonEmptyStr>, host: HostIdentity) -> Bool {
-  any(labels, l => (l as String) == (host as String))
+fn contains_machine(hosts: List<HostIdentity>, host: HostIdentity) -> Bool {
+  any(hosts, h => host_identity_eq(a: h, b: host))
 }
 
-fn same_members_apart_from(before: List<NonEmptyStr>, after: List<NonEmptyStr>, dropped: HostIdentity) -> Bool {
-  let kept = filter(before, l => (l as String) != (dropped as String))
-  kept.length() == after.length() && all(kept, l => any(after, a => (a as String) == (l as String)))
+fn same_members_apart_from(before: List<HostIdentity>, after: List<HostIdentity>, dropped: HostIdentity) -> Bool {
+  let kept = filter(before, h => !host_identity_eq(a: h, b: dropped))
+  kept.length() == after.length() && all(kept, h => contains_machine(hosts: after, host: h))
 }
 
 test fn a_retired_handle_cannot_be_reissued_into_the_registry() -> Bool {
