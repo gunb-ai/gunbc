@@ -6,6 +6,7 @@ import std.algebra { string_contains }
 import gunbc.compute.restricted_request_attempt { RestrictedRequestAttemptHeld }
 import gunbc.compute.remote_build_serve_front_door {
   RemoteBuildBuildService, BuildServiceListening, BuildServiceOff, remote_build_build_service_of, remote_build_door_open_attempt_listening,
+  remote_build_door_admission_listening, remote_build_restricted_probe_answer, RemoteBuildDoorAdmission, DoorAdmitted,
   RemoteBuildDoorAttempt, DoorAttemptTaken, DoorAttemptNotTaken, DoorBuildServiceOff, remote_build_door_refusal_turn,
   RemoteBuildFrontDoorTurn, FrontDoorAnswer, FrontDoorHandOffToChild,
 }
@@ -17,7 +18,8 @@ import gunbc.compute.restricted_compile_serve {
 import gunbc.compute.work_provider_local { ComputeExecOk }
 import gunbc.compute.work_request { BuildServiceUnreachable, work_refusal_detail, work_refusal_kind_word }
 import gunbc.compute.remote_build { remote_build_ending_of_refusal }
-import gunbc.compute.remote_build_wire { ServeHostCannotServe }
+import gunbc.compute.remote_build_wire { ServeHostCannotServe, ServeReady }
+import gunbc.compute.remote_build_serve_principal { RemoteBuildServePrincipalAdmitted }
 
 fn w_taken() -> RemoteBuildDoorAttempt {
   DoorAttemptTaken { attempt: RestrictedRequestAttemptHeld { key: "0000000000000000000000000000000000000000000000000000000000000000" as NonEmptyStr, ordinal: 1 } }
@@ -51,6 +53,28 @@ test fn the_door_refuses_without_taking_a_seat_while_the_build_service_is_off() 
     && w_refused_off(a: remote_build_door_open_attempt_listening(service: remote_build_build_service_of(active: false, state: "failed"), open: _ => w_taken()))
     && w_refused_off(a: remote_build_door_open_attempt_listening(service: remote_build_build_service_of(active: true, state: "activating"), open: _ => w_taken()))
     && w_is_taken(a: remote_build_door_open_attempt_listening(service: remote_build_build_service_of(active: true, state: "active\n"), open: _ => w_taken()))
+}
+
+fn w_probe(service: RemoteBuildBuildService) -> String {
+  match remote_build_restricted_probe_answer(host: "srv3", principal: RemoteBuildServePrincipalAdmitted, key: none,
+    ask_admission: (_, _) => remote_build_door_admission_listening(service: service, admit: _ => DoorAdmitted { held: 0, seats: 5 })) {
+    FrontDoorAnswer { ending, detail } => match ending {
+      ServeReady => concat("ready ", detail)
+      ServeHostCannotServe => concat("cannot-serve ", detail)
+      _ => "another-ending"
+    }
+    FrontDoorHandOffToChild { hand_off: _, attempt: _ } => "handed-off"
+  }
+}
+
+test fn the_probe_answers_cannot_serve_while_the_build_service_is_off() -> Bool {
+  let off = w_probe(service: remote_build_build_service_of(active: false, state: "inactive\n"))
+  let starting = w_probe(service: remote_build_build_service_of(active: true, state: "activating"))
+  let on = w_probe(service: remote_build_build_service_of(active: true, state: "active\n"))
+  starts_with(s: off, prefix: "cannot-serve ") && string_contains(s: off, pattern: "build service is off (gunbc-compile.socket is inactive)")
+    && string_contains(s: off, pattern: "no seat is taken") && !string_contains(s: off, pattern: "seats")
+    && starts_with(s: starting, prefix: "cannot-serve ")
+    && starts_with(s: on, prefix: "ready ") && string_contains(s: on, pattern: "the front door is ready on srv3") && string_contains(s: on, pattern: "seats 0 5")
 }
 
 fn w_never_connected(t: RestrictedCompileTransfer) -> Bool {

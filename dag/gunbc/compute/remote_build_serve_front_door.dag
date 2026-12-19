@@ -301,10 +301,21 @@ fn remote_build_build_service_observed() -> RemoteBuildBuildService {
   remote_build_build_service_of(active: observed.active, state: observed.state)
 }
 
+fn remote_build_build_service_off_refusal(state: String) -> RemoteBuildDoorRefusal {
+  DoorBuildServiceOff { unit: restricted_compile_socket_unit_name, state: state }
+}
+
 fn remote_build_door_open_attempt_listening(service: RemoteBuildBuildService, open: fn(Bool) -> RemoteBuildDoorAttempt) -> RemoteBuildDoorAttempt {
   match service {
-    BuildServiceOff { state } => DoorAttemptNotTaken { refusal: DoorBuildServiceOff { unit: restricted_compile_socket_unit_name, state: state } }
+    BuildServiceOff { state } => DoorAttemptNotTaken { refusal: remote_build_build_service_off_refusal(state: state) }
     BuildServiceListening => open(true)
+  }
+}
+
+fn remote_build_door_admission_listening(service: RemoteBuildBuildService, admit: fn(Bool) -> RemoteBuildDoorAdmission) -> RemoteBuildDoorAdmission {
+  match service {
+    BuildServiceOff { state } => DoorNotAdmitted { refusal: remote_build_build_service_off_refusal(state: state) }
+    BuildServiceListening => admit(true)
   }
 }
 
@@ -418,7 +429,7 @@ fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_ro
         accept_instant: accepted_at,
         raw_command: command,
         principal: remote_build_serve_probe_principal(host: host as HostIdentity),
-        ask_admission: (h, k) => remote_build_serve_front_door_admission(host: h, key: k),
+        ask_admission: (h, k) => remote_build_door_admission_listening(service: remote_build_build_service_observed(), admit: _ => remote_build_serve_front_door_admission(host: h, key: k)),
         open_attempt: (h, k) => remote_build_serve_front_door_open_attempt(host: h, key: k, leg_ceiling: leg_ceiling, command_seconds: command_seconds, accept_instant: accepted_at),
       ) {
         FrontDoorAnswer { ending, detail } => remote_build_serve_answer(ending: ending, text: detail)
