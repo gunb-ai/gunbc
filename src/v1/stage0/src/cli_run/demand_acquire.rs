@@ -243,7 +243,7 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
         }
     }
     if !links.is_empty() {
-        read_set_record_to(out, kind, &super::module_index_path_key(&current), consumed);
+        read_set_record_followed_link(out, &super::module_index_path_key(&current));
     }
 }
 
