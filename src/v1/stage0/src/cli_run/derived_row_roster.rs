@@ -335,62 +335,70 @@ fn row_selects_ledger(
         if refs.module_declared.contains(roster.row_type) {
             return Ok(false);
         }
-        // A WHOLE-MODULE (wildcard) import of a FOREIGN module beside a bare head makes the head's
-        // binding UNDECIDABLE at census. `import foreign.mod` (no brace list) binds the bare head
-        // exactly when foreign.mod EXPORTS the row type -- that is the compiler overlay's own arm
-        // (`interface_env_for_import`...`map_get(export_surface.str_bindings, name)`, `Absent => acc`,
-        // `src/v1/stage0/src/v1_compiler_infer.rs`). But the seed reads only THIS file's bytes and
-        // cannot observe another module's export surface: the native reader needs a resolved
-        // `Rc<TypeEnv>` that does not exist before the census (`entry_resolve::parsed_file_references_in_tree`
-        // answers before any declaration index, and the per-directory census is handed no foreign
-        // source). Enrolling would over-claim a row the compiler may bind elsewhere (a silent widen);
-        // skipping is the silent drop this census exists to avoid. Neither is guessable, so the census
-        // REFUSES -- named and located -- instead of guessing. A whole-module import OF THE LEDGER is
-        // decidable (it brings the head from the ledger, which is the census premise) and is admitted
-        // by the fold below; braced imports decide by the selections read from this file's own text. No
-        // ledger row directory carries a foreign whole-module import today, so this refuses nothing now
-        // and stops visibly the day one lands. (A census-time module->declared-names map -- the
-        // capability filed on the integration_concern row -- is what would turn this refusal into a
-        // faithful decision.)
+        // Decide the bare head's binding by the compiler's own direct-import precedence: the LAST
+        // import in source order that makes the row type visible wins, and the head binds to that
+        // import's module (later import wins, `src/v1/04_infer.dag`
+        // `direct_import_export_precedence_note`; overlay arm `interface_env_for_import` ->
+        // `map_get(export_surface.str_bindings, name)`, `Absent => acc`,
+        // `src/v1/stage0/src/v1_compiler_infer.rs`). We reuse that reading over the imports this file
+        // already parses -- no second precedence rule. An import makes the head visible DEFINITIVELY
+        // when it is a braced import whose selections name the row type (readable from this file), or
+        // a WHOLE-MODULE import of the LEDGER (the census premise is that the ledger exports its own
+        // row type). A WHOLE-MODULE import of a FOREIGN module makes the head visible exactly when that
+        // module EXPORTS the row type -- which the seed cannot observe, because it reads only this
+        // file and the native reader needs a resolved `Rc<TypeEnv>` that does not exist before the
+        // census (`entry_resolve::parsed_file_references_in_tree` answers before any declaration
+        // index, and the per-directory census is handed no foreign source). Such a foreign wildcard is
+        // therefore never decisive on its own.
+        // Walk the imports once, in precedence order, recording the highest-precedence DEFINITIVE
+        // binding (its module and position) and the highest-precedence FOREIGN-WILDCARD position. The
+        // binding is undecidable ONLY when a foreign wildcard OUTRANKS every definitive binding: then
+        // the winning position is one whose export surface we cannot read, and enrolling (over-claim a
+        // row the compiler may bind elsewhere -- a silent widen) and skipping (the silent drop this
+        // census exists to prevent) are both guesses, so the census REFUSES, named and located. When a
+        // definitive binding outranks every foreign wildcard it wins outright -- the later import takes
+        // precedence regardless of what the earlier wildcard exports -- and the row enrolls exactly when
+        // that winner is the ledger. A whole-module import OF THE LEDGER is definitive for the same
+        // reason it is decidable (it brings the head from the ledger). No ledger row directory carries
+        // a foreign whole-module import today, so this refuses nothing now and stops visibly the day
+        // one lands. (A census-time module->declared-names map -- the capability filed on the
+        // integration_concern row -- is what would turn the refusal into a faithful decision.)
         let imports = crate::v1_std_core::module_imports(tree.clone());
-        for import in imports.iter() {
-            if crate::v1_std_core::import_is_all(import.clone()) && import.name != roster.row_module
-            {
-                return Err(format!(
-                    "{rel}: bare `{}` head sits beside a foreign whole-module `import {}`; the \
-                     census reads only this file and cannot observe that module's export surface, so \
-                     it cannot tell whether the import binds the head. Bracing the ledger import to \
-                     name `{}` (or reading a census-time module->declared-names map) decides it.",
-                    roster.row_type, import.name, roster.row_type
-                ));
+        let mut last_definitive_name: Option<String> = None;
+        let mut last_definitive_index: isize = -1;
+        let mut last_foreign_wildcard_index: isize = -1;
+        let mut last_foreign_wildcard_name: Option<String> = None;
+        for (index, import) in imports.iter().enumerate() {
+            let is_all = crate::v1_std_core::import_is_all(import.clone());
+            if is_all && import.name != roster.row_module {
+                last_foreign_wildcard_index = index as isize;
+                last_foreign_wildcard_name = Some(import.name.clone());
+                continue;
+            }
+            let names_head = import
+                .children
+                .iter()
+                .any(|selected| selected.name == roster.row_type);
+            if is_all || names_head {
+                last_definitive_index = index as isize;
+                last_definitive_name = Some(import.name.clone());
             }
         }
-        // Selected binding, decided by the compiler's own direct-import precedence. An import makes
-        // the row type visible if it brings the LEDGER whole (`import_is_all`, the only whole-module
-        // import left -- a foreign one already refused above) or names the row type among its
-        // selections (a braced import). Among the visible imports the LAST in source order wins -- the
-        // compiler's import-order overlay (direct vs direct = later import wins, `src/v1/04_infer.dag`
-        // `direct_import_export_precedence_note`). We reuse that reading by folding
-        // `v1_std_core::module_imports` (the file's imports in source order, the same parse the
-        // reference census uses) and keeping the last visible import; the row enrolls only when that
-        // winning import brings the head FROM the ledger module. So an earlier ledger import shadowed
-        // by a later foreign braced import of the same name does NOT enroll -- the compiler resolves
-        // the bare head to the foreign binding, and a census that enrolled here would key a row on a
-        // name the compiler binds elsewhere. No second precedence rule: only the ordering the compiler
-        // already applies, over the selection the census already reads.
-        let winning_import = imports
-            .iter()
-            .filter(|import| {
-                crate::v1_std_core::import_is_all((**import).clone())
-                    || import
-                        .children
-                        .iter()
-                        .any(|selected| selected.name == roster.row_type)
-            })
-            .last()
-            .cloned();
-        let bound = winning_import
-            .map(|import| import.name == roster.row_module)
+        if last_foreign_wildcard_index > last_definitive_index {
+            return Err(format!(
+                "{rel}: bare `{}` head sits beside a foreign whole-module `import {}` that outranks \
+                 every definitive binding; the census reads only this file and cannot observe that \
+                 module's export surface, so it cannot tell whether the import binds the head. Qualify \
+                 the head annotation to `{}.{}`, or brace the foreign import to name its selections (or \
+                 read a census-time module->declared-names map) to decide it.",
+                roster.row_type,
+                last_foreign_wildcard_name.unwrap_or_default(),
+                roster.row_module,
+                roster.row_type,
+            ));
+        }
+        let bound = last_definitive_name
+            .map(|name| name == roster.row_module)
             .unwrap_or(false);
         return Ok(bound);
     }
@@ -1131,6 +1139,25 @@ mod tests {
         assert!(
             err.contains("export surface"),
             "the refusal states the cause: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn a_foreign_whole_module_import_before_a_braced_ledger_import_enrolls() {
+        let ws = gs_scratch("foreign_wildcard_before_ledger_enrolls");
+        author(
+            &ws,
+            "dag/gunbc/guarantee_stall/wild_then_ledger.dag",
+            "module gunbc.guarantee_stall.wild_then_ledger\n\
+             import gunbc.guarantee_rung\n\
+             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
+             data wild_then_ledger: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+        );
+        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        assert!(
+            body.contains("wild_then_ledger,"),
+            "a foreign whole-module import that is superseded by a LATER braced ledger import is not the winning position, so the head stays ledger-bound and the file enrolls rather than refusing: {body}"
         );
         let _ = std::fs::remove_dir_all(&ws);
     }
