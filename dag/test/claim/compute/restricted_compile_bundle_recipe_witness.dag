@@ -7,7 +7,7 @@ import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.content_hash { Sha256Digest, sha256_hex_digest, sha256_hex_of_text }
 import extdeps.exec.command { argv_words }
 import extdeps.toolchain.types { TargetTriple, Aarch64, X86_64, UnknownVendor, Linux, Gnu, Musl }
-import gunbc.compute.vm_guest_artifacts { rust_dist_artifact_for, rust_dist_artifact_x86_64, guest_toolchain_rust_dist_artifact }
+import gunbc.compute.vm_guest_artifacts { GuestBaseArtifact, rust_dist_artifact_for, rust_dist_artifact_x86_64, guest_toolchain_rust_dist_artifact }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileApprovedBundles, RestrictedCompileBundleBuild, RestrictedCompileBundle, restricted_compile_approved_bundles,
   RestrictedCompileBundleBuiltByTheRecipe, RestrictedCompileBundleBuiltBeforeTheRecipe,
@@ -136,12 +136,19 @@ test fn the_build_must_be_the_rows_digests() -> Bool {
     && string_contains(s: w_reason(e: restricted_compile_bundle_verdict(build: before, manifest_hex: w_hex_a, archive_hex: w_hex_b, archive: "/r/fx-a.tar")), pattern: "built before the recipe")
 }
 
-test fn the_approved_x86_64_build_is_a_recipe_build_on_its_own_pin() -> Bool {
-  (match restricted_compile_bundle_recipe_for(approved: restricted_compile_approved_bundles, triple: w_x86_64) {
+fn w_approved_recipe_build(triple: TargetTriple, version: String, pin: GuestBaseArtifact) -> Bool {
+  match restricted_compile_bundle_recipe_for(approved: restricted_compile_approved_bundles, triple: triple) {
     RestrictedCompileBundleRecipeReady { bundle, build, rust_target: _, dist } =>
-      (bundle.version as String) == "v1-416a20162f34-x86_64-unknown-linux-gnu" && dist == rust_dist_artifact_x86_64
+      (bundle.version as String) == version && dist == pin
         && match build.digests { RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: _, archive_sha256: _ } => true  RestrictedCompileBundleBuiltBeforeTheRecipe { manifest_sha256: _, archive_sha256: _, script: _ } => false }
     RestrictedCompileBundleRecipeRefused { reason: _ } => false
-  })
-    && match rust_dist_artifact_for(triple: w_aarch64) { Present { value: a } => a == guest_toolchain_rust_dist_artifact  Absent => false }
+  }
+}
+
+test fn each_approved_build_is_a_recipe_build_on_its_own_pin() -> Bool {
+  w_approved_recipe_build(triple: w_x86_64, version: "v2-416a20162f34-x86_64-unknown-linux-gnu", pin: rust_dist_artifact_x86_64)
+    && match rust_dist_artifact_for(triple: w_aarch64) {
+      Present { value: a } => a == guest_toolchain_rust_dist_artifact && w_approved_recipe_build(triple: w_aarch64, version: "v2-416a20162f34-aarch64-unknown-linux-gnu", pin: a)
+      Absent => false
+    }
 }
