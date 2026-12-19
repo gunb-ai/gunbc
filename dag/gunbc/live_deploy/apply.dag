@@ -196,7 +196,11 @@ import gunbc.live_deploy.deployment_execution_lease {
   deployment_execution_lease_entry_gate,
   deployment_execution_lease_child_role_env,
   deployment_execution_lease_self_digest_env,
+  DeploymentExecutionInstallAuthority,
+  DeploymentInstallAuthority,
+  NoInstallAuthority,
 }
+import extdeps.sudo.elevation { sudo_program }
 import std.integer { int_to_decimal_string }
 import gunbc.clock_read { clock_now_probed_at_or_unknown }
 import extdeps.languages.json.emit { serialize_json }
@@ -1227,19 +1231,79 @@ fn live_deploy_deployment_execution_gate(
       live_deploy_base_root_owner_ci_job_user,
       spec.service.service_user,
     ],
+    install_authority: DeploymentInstallAuthority {
+      elevated_program: sudo_program(),
+      owner_user: live_deploy_base_root_owner_root,
+      owner_group: live_deploy_base_root_owner_ci_job_user,
+    },
     self_digest: shell.Env.Get(name: deployment_execution_lease_self_digest_env as String).value,
   )
 }
 
 fn live_deploy_retract_prod_role_wet() -> ProcessExit {
-  live_deploy_prod_role_retract_wet_with_access(access: ci_deploy_srv1_access)
+  exit_failure(reason: "RetractionEntryRetired: live_deploy_retract_prod_role_wet reached retraction without the deployment-execution gate and has no consumer; the admitted retraction entry is live_deploy_retract_prod_role_transaction_wet (fenced through the shared deployment-execution gate)")
 }
 
-fn live_deploy_prod_role_retract_wet_with_access(access: DeployAccess) -> ProcessExit {
-  match live_deploy_prod_role_apply_selection(access: access) {
+
+
+
+data live_deploy_retraction_transaction_name: String = "live_deploy_retract_prod_role_transaction_wet"
+
+fn live_deploy_retraction_transaction_refused(
+  deployment: DesiredDeployment,
+  arm: String,
+  detail: String,
+  exit: ProcessExit,
+) -> ProcessExit {
+  live_deploy_refused_with_receipt(
+    transaction: live_deploy_retraction_transaction_name,
+    deployment: deployment,
+    arm: arm,
+    detail: detail,
+    exit: exit,
+  )
+}
+
+fn live_deploy_retract_prod_role_transaction_wet() -> ProcessExit {
+  match live_deploy_prod_role_apply_selection(access: ci_deploy_srv1_access) {
     DesiredApplyRefused { reason } => exit_failure(reason: reason)
-    DesiredApplySelected { deployment } =>
-      live_deploy_retract_wet_with_access(spec: selected_deployment_spec(row: deployment), access: access)
+    DesiredApplySelected { deployment } => live_deploy_retraction_gate_verdict_exit(
+      deployment: deployment,
+      verdict: live_deploy_deployment_execution_gate(deployment: deployment, entry_function: "live_deploy_retract_prod_role_transaction_wet"),
+    )
+  }
+}
+
+fn live_deploy_retraction_gate_verdict_exit(
+  deployment: DesiredDeployment,
+  verdict: DeploymentExecutionEntryVerdict,
+) -> ProcessExit {
+  match verdict {
+    ProceedUnlocked {} =>
+      live_deploy_retract_wet_with_access(spec: selected_deployment_spec(row: deployment), access: ci_deploy_srv1_access)
+    ChildAdmitted { inode_identity: _ } =>
+      live_deploy_retract_wet_with_access(spec: selected_deployment_spec(row: deployment), access: ci_deploy_srv1_access)
+    OuterRan {} => ExitSuccess
+    OuterHeldByOther {} =>
+      live_deploy_retraction_transaction_refused(
+        deployment: deployment,
+        arm: "DeploymentExecutionLeaseHeld",
+        detail: "another writer of this deployment held the execution lease past the bounded wait; the fenced retraction provably never started and nothing was mutated",
+        exit: exit_failure(reason: "live_deploy retraction transaction: the deployment-execution lease was held by another writer past the bounded wait — refusal receipt written, nothing mutated"),
+      )
+    OuterFailed { exit_code: code, stderr: err } => live_deploy_transaction_outer_failed_exit(
+      transaction: live_deploy_retraction_transaction_name,
+      deployment: deployment,
+      code: code,
+      err: err,
+    )
+    EntryRefused { cause: cause } =>
+      live_deploy_retraction_transaction_refused(
+        deployment: deployment,
+        arm: "DeploymentExecutionLeaseRefused",
+        detail: cause,
+        exit: exit_failure(reason: concat("live_deploy retraction transaction: the deployment-execution gate refused — no lease, no effects: ", cause)),
+      )
   }
 }
 
@@ -1601,6 +1665,7 @@ fn live_deploy_transaction_gate_verdict_exit(
         exit: exit_failure(reason: "live_deploy transaction: the deployment-execution lease was held by another writer past the bounded wait — refusal receipt written, nothing mutated"),
       )
     OuterFailed { exit_code: code, stderr: err } => live_deploy_transaction_outer_failed_exit(
+      transaction: live_deploy_transaction_name,
       deployment: deployment,
       code: code,
       err: err,
@@ -1617,6 +1682,7 @@ fn live_deploy_transaction_gate_verdict_exit(
 
 fn live_deploy_transaction_outer_failed_exit(
   deployment: DesiredDeployment,
+  transaction: String,
   code: Int,
   err: String,
 ) -> ProcessExit {
@@ -1624,7 +1690,8 @@ fn live_deploy_transaction_outer_failed_exit(
   let dir = live_deploy_apply_receipt_dir_for(instance_id: spec.instance_id as String)
   let prefix = join(
     [
-      "live_deploy transaction: the fenced continuation did not complete (exit ",
+      transaction,
+      ": the fenced continuation did not complete (exit ",
       int_to_decimal_string(value: code),
       "): ",
       err,

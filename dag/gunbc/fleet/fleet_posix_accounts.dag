@@ -9,6 +9,7 @@ import extdeps.ssh.keys { SshPublicKey }
 import extdeps.netfilter.nfct { nfct_installed_path }
 import extdeps.tools.conntrack { conntrack_installed_path }
 import extdeps.sudo.visudo { visudo_binary_path }
+import gunbc.live_deploy.deployment_execution_lease_paths { deployment_execution_lease_path_name_infix, deployment_execution_lease_lock_suffix, deployment_execution_lease_stage_infix, fleet_ci_deployment_tree_root }
 import extdeps.shadow.account_creation { useradd_binary_path, usermod_binary_path }
 import extdeps.virtualization.firecracker { kvm_device_group }
 import extdeps.netfilter.iptables_legacy { iptables_legacy_save_installed_path }
@@ -24,6 +25,7 @@ import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_6ce85c }
 import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
 import std.list { first_where }
+import std.algebra { fold_list }
 import std.disposition { Disposition, Terminal, Scaffold, ConstructionMechanism }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.effects { ExecuteEffect }
@@ -45,6 +47,15 @@ type PosixAccountDeclaredProbe {
 type PosixSudoGrant {
   command_path: NonEmptyStr
   probe: SudoNopasswdProbeKind
+  sudoers_argument_shape: String
+}
+
+fn ci_runner_sudo_binary_sudoers_argument_shape(b: CiRunnerSudoBinary) -> String {
+  match b {
+    SudoLn => concat(" ", fleet_string_join(parts: fleet_lease_ln_shape_words(base_root: fleet_ci_deployment_tree_root), sep: " "))
+    SudoMkdir => concat(" ", fleet_string_join(parts: fleet_lease_mkdir_shape_words(base_root: fleet_ci_deployment_tree_root), sep: " "))
+    _ => ""
+  }
 }
 
 fn absolute_command_path_segments(path: NonEmptyStr) -> List<String> {
@@ -248,6 +259,7 @@ fn fleet_posix_operator_sudo_grants() -> List<PosixSudoGrant> {
     PosixSudoGrant {
       command_path: fleet_hostnamectl_command_path,
       probe: NopasswdExecuteCheck { check_argv: "--version" },
+      sudoers_argument_shape: "",
     },
   ]
 }
@@ -264,6 +276,68 @@ data fleet_apt_get_binary_path: NonEmptyStr = "/usr/bin/apt-get"
 data fleet_visudo_binary_path: NonEmptyStr = visudo_binary_path
 
 data fleet_install_binary_path: NonEmptyStr = "/usr/bin/install"
+
+data fleet_ln_binary_path: NonEmptyStr = "/usr/bin/ln"
+
+fn fleet_lease_lock_pattern(base_root: NonEmptyStr) -> String {
+  concat(concat(base_root as String, deployment_execution_lease_path_name_infix as String), concat("*", deployment_execution_lease_lock_suffix as String))
+}
+
+fn fleet_lease_stage_dir_pattern(base_root: NonEmptyStr) -> String {
+  concat(fleet_lease_lock_pattern(base_root: base_root), concat(deployment_execution_lease_stage_infix as String, "*"))
+}
+
+fn fleet_lease_stage_row_pattern(base_root: NonEmptyStr) -> String {
+  concat(fleet_lease_stage_dir_pattern(base_root: base_root), "/row")
+}
+
+fn fleet_string_join(parts: List<String>, sep: String) -> String {
+  fold_list(
+    xs: parts,
+    empty: "",
+    cons: (acc, p) => if acc == "" { p as String } else { concat(concat(acc as String, sep as String), p as String) },
+  )
+}
+
+fn fleet_lease_ln_shape_words(base_root: NonEmptyStr) -> List<String> {
+  ["-T", "--", fleet_lease_stage_row_pattern(base_root: base_root), fleet_lease_lock_pattern(base_root: base_root)]
+}
+
+fn fleet_lease_mkdir_shape_words(base_root: NonEmptyStr) -> List<String> {
+  ["--", fleet_lease_stage_dir_pattern(base_root: base_root)]
+}
+
+data fleet_lease_grant_probe_operand: NonEmptyStr = "grant-shape-probe"
+
+fn fleet_lease_probe_lock_operand(base_root: NonEmptyStr) -> String {
+  concat(
+    concat(base_root as String, deployment_execution_lease_path_name_infix as String),
+    concat(fleet_lease_grant_probe_operand as String, deployment_execution_lease_lock_suffix as String),
+  )
+}
+
+fn fleet_lease_probe_stage_dir_operand(base_root: NonEmptyStr) -> String {
+  concat(
+    fleet_lease_probe_lock_operand(base_root: base_root),
+    concat(deployment_execution_lease_stage_infix as String, fleet_lease_grant_probe_operand as String),
+  )
+}
+
+fn fleet_lease_ln_grant_probe_list_argv() -> String {
+  concat(
+    "-T -- ",
+    concat(
+      concat(fleet_lease_probe_stage_dir_operand(base_root: fleet_ci_deployment_tree_root), "/row"),
+      concat(" ", fleet_lease_probe_lock_operand(base_root: fleet_ci_deployment_tree_root)),
+    ),
+  )
+}
+
+fn fleet_lease_mkdir_grant_probe_list_argv() -> String {
+  concat("-- ", fleet_lease_probe_stage_dir_operand(base_root: fleet_ci_deployment_tree_root))
+}
+
+data fleet_mkdir_binary_path: NonEmptyStr = "/usr/bin/mkdir"
 
 data fleet_systemctl_binary_path: NonEmptyStr = "/usr/bin/systemctl"
 
@@ -301,6 +375,8 @@ type CiRunnerSudoBinary
   | SudoNfct
   | SudoCp
   | SudoMv
+  | SudoLn
+  | SudoMkdir
   | SudoStat
   | SudoLs
 
@@ -320,6 +396,8 @@ fn ci_runner_sudo_binary_path(b: CiRunnerSudoBinary) -> NonEmptyStr {
     SudoNfct => fleet_nfct_binary_path
     SudoCp => fleet_cp_binary_path
     SudoMv => fleet_mv_binary_path
+    SudoLn => fleet_ln_binary_path
+    SudoMkdir => fleet_mkdir_binary_path
     SudoStat => fleet_stat_binary_path
     SudoLs => fleet_ls_binary_path
   }
@@ -331,7 +409,7 @@ fn ci_runner_sudo_binary_probe(b: CiRunnerSudoBinary) -> SudoNopasswdProbeKind {
     SudoInstall => NopasswdExecuteCheck { check_argv: "--version" }
     SudoVisudo => NopasswdExecuteCheck { check_argv: "-V" }
     SudoSystemctl => NopasswdExecuteCheck { check_argv: "--version" }
-    SudoTailscale => NopasswdGrantListCheck
+    SudoTailscale => NopasswdGrantListCheck { list_argv: "" }
     SudoRm => NopasswdExecuteCheck { check_argv: "--version" }
     SudoUseradd => NopasswdExecuteCheck { check_argv: "-D" }
     SudoUsermod => NopasswdExecuteCheck { check_argv: "--help" }
@@ -341,12 +419,14 @@ fn ci_runner_sudo_binary_probe(b: CiRunnerSudoBinary) -> SudoNopasswdProbeKind {
     SudoNfct => NopasswdExecuteCheck { check_argv: "--version" }
     SudoCp => NopasswdExecuteCheck { check_argv: "--version" }
     SudoMv => NopasswdExecuteCheck { check_argv: "--version" }
+    SudoLn => NopasswdGrantListCheck { list_argv: fleet_lease_ln_grant_probe_list_argv() }
+    SudoMkdir => NopasswdGrantListCheck { list_argv: fleet_lease_mkdir_grant_probe_list_argv() }
     SudoStat => NopasswdExecuteCheck { check_argv: "--version" }
     SudoLs => NopasswdExecuteCheck { check_argv: "--version" }
   }
 }
 
-data ci_runner_sudo_binaries: List<CiRunnerSudoBinary> = [SudoAptGet, SudoInstall, SudoVisudo, SudoSystemctl, SudoTailscale, SudoRm, SudoUseradd, SudoUsermod, SudoCp, SudoMv]
+data ci_runner_sudo_binaries: List<CiRunnerSudoBinary> = [SudoAptGet, SudoInstall, SudoVisudo, SudoSystemctl, SudoTailscale, SudoRm, SudoUseradd, SudoUsermod, SudoCp, SudoMv, SudoLn, SudoMkdir]
 
 data ci_runner_sudoers_install_binaries: List<CiRunnerSudoBinary> = [SudoVisudo, SudoInstall]
 
@@ -364,6 +444,7 @@ fn fleet_posix_ci_runner_sudo_grants() -> List<PosixSudoGrant> {
     f: b => PosixSudoGrant {
       command_path: ci_runner_sudo_binary_path(b: b),
       probe: ci_runner_sudo_binary_probe(b: b),
+      sudoers_argument_shape: ci_runner_sudo_binary_sudoers_argument_shape(b: b),
     },
   )
 }
@@ -582,7 +663,8 @@ fn fleet_posix_automation_sudo_grants() -> List<PosixSudoGrant> {
   [
     PosixSudoGrant {
       command_path: gunbc_deploy_privileged_helper_path,
-      probe: NopasswdGrantListCheck,
+      probe: NopasswdGrantListCheck { list_argv: "" },
+      sudoers_argument_shape: "",
     },
   ]
 }

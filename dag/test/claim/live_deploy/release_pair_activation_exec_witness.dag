@@ -31,7 +31,7 @@ import gunbc.live_deploy.release_pair_activation_exec {
 }
 import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.live_deploy.desired { srv1_production_desired_deployment }
+import gunbc.live_deploy.desired { srv1_production_desired_deployment, srv1_lab_desired_deployment }
 import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
 import gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
@@ -41,7 +41,7 @@ import gunbc.command_runner { run_shell_command_capture }
 import std.optional { Present, Absent }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import std.measure { second }
-import std.algebra { string_contains, list_at_optional, list_append, length }
+import std.algebra { string_contains, list_at_optional, list_append, length, fold_list }
 import gunbc.live_deploy.release_pair_activation {
   PairPublicationDecision,
   PublicationAuthorized,
@@ -72,6 +72,7 @@ import gunbc.live_deploy.release_pair_activation {
   MemberVerified,
 }
 import gunbc.live_deploy.deployment_execution_lease {
+  deployment_execution_lease_publish_operand_guard,
   deployment_execution_lease_path,
   deployment_execution_under_lease_command,
   deployment_execution_lease_outcome,
@@ -125,6 +126,7 @@ import gunbc.live_deploy.deployment_execution_lease {
   deployment_execution_under_lease_argv,
   deployment_execution_lease_verify_command,
   deployment_execution_lease_bind,
+  deployment_execution_lease_publish_claim_elevated,
   DeploymentExecutionLeaseBind,
   LeaseBound,
   BindRefused,
@@ -140,13 +142,19 @@ import gunbc.live_deploy.deployment_execution_lease {
   DeploymentExecutionLeaseBaseRoot,
   BaseRootAdmitted,
   BaseRootRefused,
-  deployment_execution_lease_publish_judgment,
-  deployment_execution_lease_publish_lock,
+  deployment_execution_lease_elevated_publish_judgment,
+  deployment_execution_lease_elevated_publish_owed,
+  deployment_execution_lease_elevated_publish_sequence,
+  deployment_execution_lease_row_src_prefix,
+  deployment_execution_lease_elevated_stage_dir,
+  deployment_execution_lease_elevated_argv,
+  DeploymentExecutionInstallAuthority,
+  DeploymentInstallAuthority,
+  NoInstallAuthority,
   DeploymentExecutionLeasePublish,
   PublishAdmitted,
   PublishRaceOccupied,
   PublishRefused,
-  deployment_execution_lease_stage_path,
   deployment_execution_lease_invocation_capture_command,
   deployment_execution_lease_invocation_capture,
   DeploymentExecutionLeaseInvocation,
@@ -156,16 +164,41 @@ import gunbc.live_deploy.deployment_execution_lease {
   deployment_execution_lease_flag_count,
   deployment_execution_lease_flag_value,
 }
-import extdeps.filesystem.filesystem_io {
-  FilesystemLinkCreateNew,
-  FilesystemLinked,
-  FilesystemLinkTargetOccupied,
-  FilesystemLinkCrossDevice,
-  FilesystemLinkRefused,
-  FilesystemLinkKindUnrecognized,
-}
 import extdeps.tools.mkdir { mkdir_parents_command }
-import gunbc.live_deploy.apply { live_deploy_prod_role_gate_verdict_exit, live_deploy_transaction_gate_verdict_exit, live_deploy_apply_prod_role_operator_wet }
+import gunbc.live_deploy.apply { live_deploy_prod_role_gate_verdict_exit, live_deploy_transaction_gate_verdict_exit, live_deploy_retraction_gate_verdict_exit, live_deploy_retraction_transaction_name, live_deploy_transaction_name, live_deploy_apply_prod_role_operator_wet, live_deploy_retract_prod_role_wet }
+import gunbc.live_deploy.deployment_execution_lease_paths {
+  deployment_execution_lease_path_name_infix,
+  deployment_execution_lease_lock_suffix,
+  deployment_execution_lease_stage_infix,
+  fleet_ci_deployment_tree_root,
+}
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_sudo_grants, fleet_lease_ln_shape_words, fleet_lease_mkdir_shape_words }
+import gunbc.fleet.fleet_posix_accounts {
+  fleet_lease_ln_grant_probe_list_argv,
+  fleet_lease_mkdir_grant_probe_list_argv,
+  fleet_lease_probe_lock_operand,
+  fleet_lease_probe_stage_dir_operand,
+}
+import extdeps.sudo.nopasswd_execute_probe { SudoNopasswdGrantListProbeShape }
+import extdeps.sudo.nopasswd_execute_probe_check_op {
+  sudo_nopasswd_grant_list_observed,
+  sudo_nopasswd_grant_list_per_command_admits_probe,
+  sudo_nopasswd_grant_list_line_admits_probe,
+}
+import gunbc.host.host_effect {
+  HostEffectTransport,
+  LocalShell,
+  HostEffectIntent,
+  NodeControlPlane,
+  HostOs,
+  host_effect_identity_evidence,
+  SudoNopasswdGrantListProbe,
+}
+import gunbc.host.host_effect_realize { realize_sudo_nopasswd_grant_list_probe_on_host }
+import gunbc.fleet.fleet_intent { srv1_host }
+import std.realization_reconcile { Converged, NotConverged }
+import gunbc.ci.ci_deploy_access { ci_deploy_srv1_local_access }
+import std.host_text { replace }
 import gunbc.live_deploy.apply_receipt {
   LiveDeployTransactionOuterFailed,
   RetainChildReceipts,
@@ -182,6 +215,7 @@ import gunbc.live_deploy.apply_receipt {
   live_deploy_transaction_refusal_schema,
   live_deploy_transaction_refusal_json,
   live_deploy_apply_receipt_dir_for,
+  live_deploy_transaction_refusal_path_for,
 }
 import extdeps.languages.json.emit { serialize_json }
 import gunbc.live_deploy.release_pair_activation {
@@ -204,6 +238,7 @@ import gunbc.live_deploy.release_pair_deliver_cli {
   release_pair_deliver_recovery_candidate,
   RecoveryTarget,
   NoRecovery,
+  release_pair_deliver_observe_and_deliver,
 }
 import gunbc.live_deploy.release_pair_activation {
   ActivatedWithRevision,
@@ -536,8 +571,6 @@ test fn witness_exec_lease_real_path_identity_reads_the_lock_file() -> Bool {
 
   if !w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", w_lease_tmp()])) {
     false
-  } else {  if !w_exec_ok(w_argv( program: w_uncataloged(name: "mkdir"), arguments: ["-p", w_lease_tmp()] )) {
-    false
   } else if !w_exec_ok(w_argv( program: w_uncataloged(name: "touch"), arguments: [w_lease_lock() as String] )) {
     false
   } else {
@@ -548,7 +581,6 @@ test fn witness_exec_lease_real_path_identity_reads_the_lock_file() -> Bool {
         LeaseAdmissionRefused { cause: _ } => false
       }
   }
-    }
 }
 
 test fn witness_exec_lease_real_discovery_admits_the_held_descriptor() -> Bool {
@@ -1875,73 +1907,74 @@ test fn witness_lease_adoption_capture_refuses_a_failing_newline_observation() -
   }
 }
 
-test fn witness_lease_adoption_publish_admits_creation_and_race() -> Bool {
-  (match deployment_execution_lease_publish_judgment(
-    write_success: true,
-    write_error: "",
-    write_error_kind: "",
-    link: FilesystemLinked { path: "/base/.gunbc-deployment-execution.srv1.dep.inst.lock" },
-  ) {
+test fn witness_lease_adoption_elevated_publish_judgment_matrix() -> Bool {
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "never started") &&
+      string_contains(s: why as String, pattern: "nothing was installed")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: false, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+    PublishRefused { cause: why } =>
+      string_contains(s: why as String, pattern: "not exclusively established") &&
+        string_contains(s: why as String, pattern: "fail-closed")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: false, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "install -d")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: false, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "owner-and-mode") &&
+      string_contains(s: why as String, pattern: "never adopted")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: false, cleanup_zero: true) {
     PublishAdmitted {} => true
     _ => false
   }) &&
-  (match deployment_execution_lease_publish_judgment(
-    write_success: true,
-    write_error: "",
-    write_error_kind: "",
-    link: FilesystemLinkTargetOccupied { path: "/base/.gunbc-deployment-execution.srv1.dep.inst.lock" },
-  ) {
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: true, cleanup_zero: true) {
     PublishRaceOccupied {} => true
     _ => false
-  })
-}
-
-test fn witness_lease_adoption_publish_refuses_stranded_stage_without_touching_it() -> Bool {
-  match deployment_execution_lease_publish_judgment(
-    write_success: false,
-    write_error: "File exists (os error 17)",
-    write_error_kind: "already_exists",
-    link: FilesystemLinked { path: "/base/lock" },
-  ) {
-    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "did not create")
-    _ => false
-  }
-}
-
-test fn witness_lease_adoption_publish_refuses_other_write_and_link_failures_located() -> Bool {
-  (match deployment_execution_lease_publish_judgment(
-    write_success: false,
-    write_error: "Permission denied (os error 13)",
-    write_error_kind: "permission_denied",
-    link: FilesystemLinked { path: "/base/lock" },
-  ) {
-    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "permission_denied")
+  }) &&
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: false, cleanup_zero: true) {
+    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "fail-closed") &&
+      !string_contains(s: why as String, pattern: "corpse")
     _ => false
   }) &&
-  (match deployment_execution_lease_publish_judgment(
-    write_success: true,
-    write_error: "",
-    write_error_kind: "",
-    link: FilesystemLinkCrossDevice { source: "/base/lock.stage.42", path: "/base/lock" },
-  ) {
-    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "cross-device")
-    _ => false
-  }) &&
-  (match deployment_execution_lease_publish_judgment(
-    write_success: true,
-    write_error: "",
-    write_error_kind: "",
-    link: FilesystemLinkKindUnrecognized { path: "/base/lock", observed: "weird", error: "x" },
-  ) {
-    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "weird")
+  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: false, cleanup_zero: false) {
+    PublishRefused { cause: why } => string_contains(s: why as String, pattern: "corpse")
     _ => false
   })
 }
 
-test fn witness_lease_adoption_stage_path_is_invocation_private() -> Bool {
-  let mine = deployment_execution_lease_stage_path(lock_path: "/base/x.lock" as NonEmptyStr, token: "4242" as NonEmptyStr)
-  let other = deployment_execution_lease_stage_path(lock_path: "/base/x.lock" as NonEmptyStr, token: "4243" as NonEmptyStr)
+test fn witness_lease_adoption_elevated_stage_dir_is_invocation_private() -> Bool {
+  let mine = deployment_execution_lease_elevated_stage_dir(lock_path: "/base/x.lock" as NonEmptyStr, token: "4242" as NonEmptyStr)
+  let other = deployment_execution_lease_elevated_stage_dir(lock_path: "/base/x.lock" as NonEmptyStr, token: "4243" as NonEmptyStr)
   mine == "/base/x.lock.stage.4242" && other != mine
+}
+
+test fn witness_lease_adoption_elevated_argv_keeps_the_sudo_row_and_the_guard() -> Bool {
+  let cmd = deployment_execution_lease_elevated_argv(
+    program: w_uncataloged(name: "/witness/bin-sudo"),
+    words: ["ln", "--", "/base/x.lock.stage.7/row", "/base/x.lock"],
+  )
+  (cmd.program.invocation as String) == "/witness/bin-sudo" &&
+    join(cmd.arguments, "|") == "-n|ln|--|/base/x.lock.stage.7/row|/base/x.lock"
+}
+
+test fn witness_lease_adoption_elevated_publish_owed_is_the_authority_fork() -> Bool {
+  !deployment_execution_lease_elevated_publish_owed(
+    first: LeaseBound {},
+    authority: DeploymentInstallAuthority { elevated_program: w_uncataloged(name: "/usr/bin/sudo"), owner_user: "root" as NonEmptyStr, owner_group: "ghrunner" as NonEmptyStr },
+  ) &&
+    !deployment_execution_lease_elevated_publish_owed(
+      first: BindRefused { cause: "no lease claim is published" as NonEmptyStr },
+      authority: NoInstallAuthority {},
+    ) &&
+    deployment_execution_lease_elevated_publish_owed(
+      first: BindRefused { cause: "no lease claim is published" as NonEmptyStr },
+      authority: DeploymentInstallAuthority { elevated_program: w_uncataloged(name: "/usr/bin/sudo"), owner_user: "root" as NonEmptyStr, owner_group: "ghrunner" as NonEmptyStr },
+    )
 }
 
 test fn witness_lease_adoption_probe_reads_kind_and_absence_from_the_kernel() -> Bool {
@@ -2174,12 +2207,12 @@ fn w_lease_adopt_dir(claim: String) -> String {
 fn w_lease_adopt_setup(claim: String) -> Bool {
   w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
-    arguments: ["-c", "rm -rf \"$1\" && mkdir -p \"$1\" && chmod 0755 \"$1\"", "sh", w_lease_adopt_dir(claim: claim)],
+    arguments: ["-c", "[ ! -e \"$1\" ] && mkdir -p \"$1\" && chmod 0755 \"$1\" && rm -rf \"$2\" \"$2\".stage.*", "sh", w_lease_adopt_dir(claim: claim), w_lease_adopt_lock(claim: claim) as String],
   ))
 }
 
 fn w_lease_adopt_lock(claim: String) -> NonEmptyStr {
-  concat(w_lease_adopt_dir(claim: claim), "/deploy-adopt.lock") as NonEmptyStr
+  concat(concat(w_lease_tmp(), deployment_execution_lease_path_name_infix as String), concat("adopt-", concat(claim, deployment_execution_lease_lock_suffix as String))) as NonEmptyStr
 }
 
 fn w_lease_adopt_owners() -> List<NonEmptyStr> {
@@ -2190,29 +2223,586 @@ fn w_lease_adopt_owners() -> List<NonEmptyStr> {
   ]
 }
 
-test fn witness_lease_adoption_real_bind_creates_on_established_absence() -> Bool {
-  if !w_lease_adopt_setup("bind") {
+fn w_lease_adopt_sudoers_policy() -> String {
+  fold_list(
+    xs: map(
+      xs: fleet_posix_ci_runner_sudo_grants(),
+      f: g =>
+        if string_contains(s: g.command_path as String, pattern: "/usr/bin/") {
+          concat(
+            concat(concat(g.command_path as String, " "), if g.sudoers_argument_shape == "" { "*" } else { g.sudoers_argument_shape as String }),
+            concat("~", concat(replace(s: g.command_path as String, from: "/usr/bin/", to: ""), concat(" ", if g.sudoers_argument_shape == "" { "*" } else { g.sudoers_argument_shape as String }))),
+          )
+        } else {
+          concat(
+            concat(g.command_path as String, " "),
+            if g.sudoers_argument_shape == "" { "*" } else { g.sudoers_argument_shape as String },
+          )
+        },
+    ),
+    empty: "",
+    cons: (acc, term) => if acc == "" { term as String } else { concat(concat(acc as String, "~"), term as String) },
+  )
+}
+
+fn w_lease_adopt_rooted_rules(base_root: NonEmptyStr) -> String {
+  let ln_shape = concat(" ", join(fleet_lease_ln_shape_words(base_root: base_root), " "))
+  let mk_shape = concat(" ", join(fleet_lease_mkdir_shape_words(base_root: base_root), " "))
+  let ln_rule = concat(concat("/usr/bin/ln ", ln_shape), concat("~", concat("ln ", ln_shape)))
+  let mk_rule = concat(concat("/usr/bin/mkdir ", mk_shape), concat("~", concat("mkdir ", mk_shape)))
+  concat(concat(ln_rule, "~"), mk_rule)
+}
+
+fn w_lease_adopt_stub_script(log: String, pol_in: String) -> String {
+  let pol = pol_in
+  let stub_loop = "; j=\"$*\"; auth=0; listed=0; POL=\""
+  let body = "\"; IFS=\"~\"; for rule in $POL; do rc=$(echo \"$rule\" | sed 's/ .*//'); rp=$(echo \"$rule\" | sed 's/^[^ ]* //; s/^ //'); if [ \"$rc\" = \"$c\" ]; then listed=1; if [ \"$rp\" = \"$rule\" ]; then auth=1; else case \"$j\" in $rp) auth=1 ;; *) auth=0 ;; esac; fi; fi; done; IFS=\" \"; "
+  let list_arm = concat(concat(concat(concat(concat(concat("if [ \"$1\" = \"-l\" ]; then shift; c=\"$1\"; shift", stub_loop), pol), body), "if [ \"$listed\" = \"0\" ]; then echo \"LIST-UNROSTERED $c $*\" >> "), log), "; exit 1; fi; if [ \"$auth\" = \"1\" ]; then echo \"LIST-OK $c $*\" >> ")
+  let list_arm_tail = concat(concat(concat(list_arm, log), "; exit 0; else echo \"LIST-REFUSED $c $*\" >> "), "")
+  let list_arm_line = concat(concat(list_arm_tail, log), "; exit 1; fi; fi")
+  let run_arm = concat(concat(concat(concat(concat(concat("c=\"$1\"; shift", stub_loop), pol), body), "if [ \"$listed\" = \"0\" ]; then echo \"REFUSED-UNROSTERED $c\" >> "), log), "; exit 8; fi; if [ \"$auth\" = \"0\" ]; then case \"$c\" in /usr/bin/ln|ln) echo \"REFUSED-LN-SHAPE $c $*\" >> ")
+  let run_arm_mid = concat(concat(run_arm, log), "; exit 8 ;; /usr/bin/mkdir|mkdir) echo \"REFUSED-MKDIR-SHAPE $c $*\" >> ")
+  let run_arm_sed = concat(concat(run_arm_mid, log), "; exit 8 ;; *) echo \"REFUSED-SUDOERS-NOMATCH $c $*\" >> ")
+  let run_arm_line = concat(concat(run_arm_sed, log), "; exit 8 ;; esac; fi")
+  join([
+    "#!/bin/sh",
+    "set -f",
+    concat("echo \"$*\" >> ", log),
+    concat(concat("if [ \"$1\" != \"-n\" ]; then echo \"REFUSED-NOT-SUDO-ROW $*\" >> ", log), "; exit 9; fi"),
+    "shift",
+    list_arm_line,
+    run_arm_line,
+    "exec \"$c\" \"$@\"",
+    "",
+  ], "\n")
+}
+
+fn w_lease_adopt_sudo_stub(claim: String, pol: String) -> Bool {
+  let stub = concat(w_lease_adopt_dir(claim: claim), "/sudo-stub")
+  let log = concat(w_lease_adopt_dir(claim: claim), "/sudo.log")
+  let script = w_lease_adopt_stub_script(log: log, pol_in: pol)
+  let wrote = Filesystem.Write(path: stub, content: script)
+  wrote.success && w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: ["-c", "chmod 0755 \"$1\"", "sh", stub],
+  ))
+}
+
+fn w_lease_adopt_stub_path(claim: String) -> String {
+  concat(w_lease_adopt_dir(claim: claim), "/sudo-stub")
+}
+
+fn w_lease_adopt_stub_log(claim: String) -> String {
+  concat(w_lease_adopt_dir(claim: claim), "/sudo.log")
+}
+
+fn w_lease_adopt_row_src(token: String) -> String {
+  concat(deployment_execution_lease_row_src_prefix as String, token)
+}
+
+fn w_lease_adopt_row_pre_clean(token: String) -> Bool {
+  w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: ["-c", "rm -f -- \"$1\"", "sh", w_lease_adopt_row_src(token: token)],
+  ))
+}
+
+fn w_lease_adopt_row_pre_seed(token: String, content: String) -> Bool {
+  w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: ["-c", "umask 077; printf '%s\\n' \"$2\" > \"$1\"", "sh", w_lease_adopt_row_src(token: token), content],
+  ))
+}
+
+fn w_lease_adopt_path_absent(path: String) -> Bool {
+  match run_shell_command_capture(
+    command: w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "[ ! -e \"$1\" ]", "sh", path]),
+    transport: LocalExec,
+  ) {
+    ProcessOutputAbsent => true
+    ProcessOutputPresent { text: _ } => true
+    ProcessRefused { exit_code: _, stderr: _ } => false
+  }
+}
+
+fn w_lease_adopt_stub_exit(claim: String, args: List<String>, wanted: Int) -> Bool {
+  match run_shell_command_capture(
+    command: w_argv(program: w_uncataloged(name: w_lease_adopt_stub_path(claim: claim)), arguments: args),
+    transport: LocalExec,
+  ) {
+    ProcessOutputAbsent => wanted == 0
+    ProcessOutputPresent { text: _ } => wanted == 0
+    ProcessRefused { exit_code: code, stderr: _ } => code == wanted
+  }
+}
+
+fn w_lease_adopt_principal_user() -> String {
+  w_exec_text(w_argv(program: w_uncataloged(name: "id"), arguments: ["-un"]))
+}
+
+fn w_lease_adopt_principal_group() -> String {
+  w_exec_text(w_argv(program: w_uncataloged(name: "id"), arguments: ["-gn"]))
+}
+
+test fn witness_lease_adoption_real_elevated_publish_creates_on_established_absence() -> Bool {
+  if !w_lease_adopt_setup(claim: "elevated-publish") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "elevated-publish", pol: concat(w_lease_adopt_sudoers_policy(), concat("~", w_lease_adopt_rooted_rules(w_lease_tmp() as NonEmptyStr)))) {
+    false
+  } else if !w_lease_adopt_row_pre_clean(token: "8242") {
+    false
+  } else if !w_lease_adopt_row_pre_clean(token: "8243") {
     false
   } else {
-    let lock = w_lease_adopt_lock("bind")
+    let lock = w_lease_adopt_lock(claim: "elevated-publish")
+    let dir = w_lease_adopt_dir(claim: "elevated-publish")
+    let stage_dir = concat(lock as String, ".stage.8242")
+    let stage = concat(stage_dir, "/row")
+    let row_src = w_lease_adopt_row_src(token: "8242")
+    let user = w_lease_adopt_principal_user()
+    let group = w_lease_adopt_principal_group()
+    let published = deployment_execution_lease_publish_claim_elevated(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: dir,
+      mint_token: "8242" as NonEmptyStr,
+      authority: DeploymentInstallAuthority {
+        elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "elevated-publish")),
+        owner_user: user as NonEmptyStr,
+        owner_group: group as NonEmptyStr,
+      },
+      allowed_base_root_owners: w_lease_adopt_owners(),
+    )
+    let recorded = w_exec_text(w_argv(
+      program: w_uncataloged(name: "cat"),
+      arguments: [w_lease_adopt_stub_log(claim: "elevated-publish")],
+    ))
+    let e0 = concat("-n mkdir -- ", stage_dir)
+    let e0b = concat(e0, "\n-n install -d -m 0700 -o ")
+    let e1 = concat(e0b, user)
+    let e2 = concat(concat(e1, " -g "), group)
+    let e3 = concat(concat(e2, " -- "), stage_dir)
+    let e4 = concat(concat(e3, "\n-n install -m 0644 -o "), user)
+    let e5 = concat(concat(e4, " -g "), group)
+    let e6 = concat(concat(e5, " -- "), row_src)
+    let e7 = concat(concat(e6, " "), stage)
+    let e8 = concat(concat(e7, "\n-n ln -T -- "), stage)
+    let e9 = concat(concat(e8, " "), lock as String)
+    let expected = concat(concat(e9, "\n-n rm -rf -- "), stage_dir)
+    let mode = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%a", lock as String]))
+    let ino_before = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
+    let reacquire = deployment_execution_lease_bind(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: dir,
+      allowed_base_root_owners: w_lease_adopt_owners(),
+    )
+    let again = deployment_execution_lease_publish_claim_elevated(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: dir,
+      mint_token: "8243" as NonEmptyStr,
+      authority: DeploymentInstallAuthority {
+        elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "elevated-publish")),
+        owner_user: user as NonEmptyStr,
+        owner_group: group as NonEmptyStr,
+      },
+      allowed_base_root_owners: w_lease_adopt_owners(),
+    )
+    let ino_after = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
+    (match published { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
+      recorded == expected &&
+      mode == "644" &&
+      (match reacquire { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
+      (match again { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
+      deployment_execution_lease_inode_shape(s: ino_before) &&
+      ino_before == ino_after &&
+      w_lease_adopt_path_absent(path: row_src)
+  }
+}
+
+test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Bool {
+  if !w_lease_adopt_setup(claim: "oneinode") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "oneinode", pol: concat(w_lease_adopt_sudoers_policy(), concat("~", w_lease_adopt_rooted_rules(w_lease_tmp() as NonEmptyStr)))) {
+    false
+  } else if !w_lease_adopt_row_pre_clean(token: "5001") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock(claim: "oneinode")
+    let dir = w_lease_adopt_dir(claim: "oneinode")
+    let published = deployment_execution_lease_publish_claim_elevated(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: dir,
+      mint_token: "5001" as NonEmptyStr,
+      authority: DeploymentInstallAuthority {
+        elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "oneinode")),
+        owner_user: w_lease_adopt_principal_user() as NonEmptyStr,
+        owner_group: w_lease_adopt_principal_group() as NonEmptyStr,
+      },
+      allowed_base_root_owners: w_lease_adopt_owners(),
+    )
+    let first = deployment_execution_lease_bind(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: dir,
+      allowed_base_root_owners: w_lease_adopt_owners(),
+    )
+    let ino_first = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
+    let second = deployment_execution_lease_bind(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: dir,
+      allowed_base_root_owners: w_lease_adopt_owners(),
+    )
+    let ino_second = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
+    let held = w_exec_ok(w_argv(
+      program: w_uncataloged(name: "flock"),
+      arguments: ["--nonblock", lock as String, "-c", "true"],
+    ))
+    let recorded = w_exec_text(w_argv(
+      program: w_uncataloged(name: "cat"),
+      arguments: [w_lease_adopt_stub_log(claim: "oneinode")],
+    ))
+    let ln_row = concat(concat(concat("-n ln -T -- ", (lock as String)), ".stage.5001/row "), (lock as String))
+    (match published { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
+      (match first { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
+      (match second { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
+      held &&
+      string_contains(s: recorded, pattern: ln_row) &&
+      deployment_execution_lease_inode_shape(s: ino_first) &&
+      deployment_execution_lease_inode_shape(s: ino_second) &&
+      ino_first == ino_second
+  }
+}
+
+test fn witness_lease_adoption_real_row_stage_failure_never_starts_the_elevated_sequence() -> Bool {
+  if !w_lease_adopt_setup(claim: "rowstage-fail") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "rowstage-fail", pol: concat(w_lease_adopt_sudoers_policy(), concat("~", w_lease_adopt_rooted_rules(w_lease_tmp() as NonEmptyStr)))) {
+    false
+  } else if !w_lease_adopt_row_pre_clean(token: "8342") {
+    false
+  } else if !w_lease_adopt_row_pre_seed(token: "8342", content: "stale-seed-never-ours") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock(claim: "rowstage-fail")
+    let dir = w_lease_adopt_dir(claim: "rowstage-fail")
+    let refused = deployment_execution_lease_publish_claim_elevated(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: dir,
+      mint_token: "8342" as NonEmptyStr,
+      authority: DeploymentInstallAuthority {
+        elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "rowstage-fail")),
+        owner_user: w_lease_adopt_principal_user() as NonEmptyStr,
+        owner_group: w_lease_adopt_principal_group() as NonEmptyStr,
+      },
+      allowed_base_root_owners: w_lease_adopt_owners(),
+    )
+    (match refused {
+      BindRefused { cause: why } => string_contains(s: why as String, pattern: "never started")
+      LeaseBound {} => false
+    }) &&
+      w_lease_adopt_path_absent(path: lock as String) &&
+      w_lease_adopt_path_absent(path: w_lease_adopt_stub_log(claim: "rowstage-fail"))
+  }
+}
+
+test fn witness_lease_adoption_real_stage_dir_mkdir_failure_publishes_nothing() -> Bool {
+  if !w_lease_adopt_setup(claim: "installdir-fail") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "installdir-fail", pol: concat(w_lease_adopt_sudoers_policy(), concat("~", w_lease_adopt_rooted_rules(w_lease_tmp() as NonEmptyStr)))) {
+    false
+  } else if !w_lease_adopt_row_pre_clean(token: "8442") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock(claim: "installdir-fail")
+    let dir = w_lease_adopt_dir(claim: "installdir-fail")
+    let stage_dir = concat(lock as String, ".stage.8442")
+    if !w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "umask 077; printf '%s\\n' blocker > \"$1\"", "sh", stage_dir],
+    )) {
+      false
+    } else {
+      let refused = deployment_execution_lease_publish_claim_elevated(
+        lock_path: lock,
+        host_identity: "srv1" as NonEmptyStr,
+        deployment_name: "dashboard" as NonEmptyStr,
+        instance_id: "srv1-live" as NonEmptyStr,
+        base_root: dir,
+        mint_token: "8442" as NonEmptyStr,
+        authority: DeploymentInstallAuthority {
+          elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "installdir-fail")),
+          owner_user: w_lease_adopt_principal_user() as NonEmptyStr,
+          owner_group: w_lease_adopt_principal_group() as NonEmptyStr,
+        },
+        allowed_base_root_owners: w_lease_adopt_owners(),
+      )
+      let recorded = w_exec_text(w_argv(
+        program: w_uncataloged(name: "cat"),
+        arguments: [w_lease_adopt_stub_log(claim: "installdir-fail")],
+      ))
+      let expected = concat("-n mkdir -- ", stage_dir)
+      (match refused {
+        BindRefused { cause: why } => string_contains(s: why as String, pattern: "not exclusively established")
+        LeaseBound {} => false
+      }) &&
+        recorded == expected &&
+        w_lease_adopt_path_absent(path: lock as String) &&
+        w_lease_adopt_path_absent(path: w_lease_adopt_row_src(token: "8442"))
+    }
+  }
+}
+
+test fn witness_lease_adoption_create_only_link_leaves_an_occupied_directory_untouched() -> Bool {
+  if !w_lease_adopt_setup(claim: "lnoccupied") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "lnoccupied", pol: concat(w_lease_adopt_sudoers_policy(), concat("~", w_lease_adopt_rooted_rules(w_lease_tmp() as NonEmptyStr)))) {
+    false
+  } else if !w_lease_adopt_row_pre_clean(token: "9242") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock(claim: "lnoccupied")
+    let dir = w_lease_adopt_dir(claim: "lnoccupied")
+    let stage_dir = concat(lock as String, ".stage.9242")
+    let stage_file = concat(stage_dir, "/row")
+    if !w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "umask 077; mkdir \"$2\"", "sh", stage_dir, lock as String],
+    )) {
+      false
+    } else {
+      let ino_before = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
+      let outcome = deployment_execution_lease_elevated_publish_sequence(
+        program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "lnoccupied")),
+        stage_dir: stage_dir as NonEmptyStr,
+        stage_file: stage_file as NonEmptyStr,
+        row_src: w_lease_adopt_row_src(token: "9242") as NonEmptyStr,
+        row: "host:dashboard:instance — ln-occupied control" as NonEmptyStr,
+        lock_path: lock,
+        owner_user: w_lease_adopt_principal_user() as NonEmptyStr,
+        owner_group: w_lease_adopt_principal_group() as NonEmptyStr,
+        mode_word: "0644" as NonEmptyStr,
+      )
+      let ino_after = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
+      let kind = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%F", lock as String]))
+      (match outcome {
+        PublishRaceOccupied {} => true
+        _ => false
+      }) &&
+        deployment_execution_lease_inode_shape(s: ino_before) &&
+        ino_before == ino_after &&
+        kind == "directory" &&
+        w_lease_adopt_path_absent(path: concat(concat(lock as String, "/"), "row")) &&
+        w_lease_adopt_path_absent(path: stage_dir)
+    }
+  }
+}
+
+test fn witness_lease_adoption_occupied_stage_is_refused_and_preserved() -> Bool {
+  if !w_lease_adopt_setup(claim: "occupied-stage") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "occupied-stage", pol: concat(w_lease_adopt_sudoers_policy(), concat("~", w_lease_adopt_rooted_rules(w_lease_tmp() as NonEmptyStr)))) {
+    false
+  } else if !w_lease_adopt_row_pre_clean(token: "9313") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock(claim: "occupied-stage")
+    let stage_dir = concat(lock as String, ".stage.9313")
+    let stage_file = concat(stage_dir, "/row")
+    let marker = concat(stage_dir, "/marker")
+    if !w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "umask 077; mkdir \"$1\" && printf keep > \"$1/marker\"", "sh", stage_dir],
+    )) {
+      false
+    } else {
+      let outcome = deployment_execution_lease_elevated_publish_sequence(
+        program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "occupied-stage")),
+        stage_dir: stage_dir as NonEmptyStr,
+        stage_file: stage_file as NonEmptyStr,
+        row_src: w_lease_adopt_row_src(token: "9313") as NonEmptyStr,
+        row: "host:dashboard:instance — occupied-stage control" as NonEmptyStr,
+        lock_path: lock,
+        owner_user: w_lease_adopt_principal_user() as NonEmptyStr,
+        owner_group: w_lease_adopt_principal_group() as NonEmptyStr,
+        mode_word: "0644" as NonEmptyStr,
+      )
+      (match outcome {
+        PublishRefused { cause: why } => string_contains(s: why as String, pattern: "not exclusively established")
+        _ => false
+      }) &&
+        w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [marker])) == "keep" &&
+        w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%F", stage_dir])) == "directory" &&
+        w_lease_adopt_path_absent(path: lock as String) &&
+        w_lease_adopt_path_absent(path: w_lease_adopt_row_src(token: "9313"))
+    }
+  }
+}
+
+test fn witness_lease_adoption_stand_in_refuses_every_unrostered_word() -> Bool {
+  if !w_lease_adopt_setup(claim: "stub-controls") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "stub-controls", pol: concat(w_lease_adopt_sudoers_policy(), concat("~", w_lease_adopt_rooted_rules(w_lease_tmp() as NonEmptyStr)))) {
+    false
+  } else {
+    let dir = w_lease_adopt_dir(claim: "stub-controls")
+    let marker = concat(dir, "/marker")
+    let dst = concat(concat(w_lease_tmp(), deployment_execution_lease_path_name_infix as String), "stub.lock")
+    let src_ok = concat(concat(dst, deployment_execution_lease_stage_infix as String), "9/row")
+    if !w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "rm -f \"$4\"; umask 077; printf '%s\\n' keep > \"$1\" && mkdir -p \"$(dirname \"$3\")\" && printf '%s\\n' row > \"$3\" && printf '%s\\n' src > \"$2\"", "sh", marker, concat(dir, "/src"), src_ok, dst],
+    )) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/chown", "root:root", marker], wanted: 8) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/tee", marker], wanted: 8) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/touch", marker], wanted: 8) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["/usr/bin/rm", "-f", marker], wanted: 9) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/mkdir", "-p", concat(dir, "/x")], wanted: 8) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/mkdir", "--", "/var/evil.ws85.stage.9"], wanted: 8) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/ln", "--", src_ok, dst], wanted: 8) {
+      false
+    } else if !w_lease_adopt_path_absent(path: dst) {
+      false
+    } else if !w_lease_adopt_stub_exit(claim: "stub-controls", args: ["-n", "/usr/bin/ln", "-T", "--", src_ok, dst], wanted: 0) {
+      false
+    } else {
+      let recorded = w_exec_text(w_argv(
+        program: w_uncataloged(name: "cat"),
+        arguments: [w_lease_adopt_stub_log(claim: "stub-controls")],
+      ))
+      string_contains(s: recorded, pattern: "REFUSED-UNROSTERED /usr/bin/chown") &&
+        string_contains(s: recorded, pattern: "REFUSED-UNROSTERED /usr/bin/tee") &&
+        string_contains(s: recorded, pattern: "REFUSED-UNROSTERED /usr/bin/touch") &&
+        string_contains(s: recorded, pattern: "REFUSED-NOT-SUDO-ROW") &&
+        string_contains(s: recorded, pattern: "REFUSED-LN-SHAPE") &&
+        string_contains(s: recorded, pattern: "REFUSED-MKDIR-SHAPE") &&
+        w_exec_ok(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%F", dst]))
+    }
+  }
+}
+
+test fn witness_lease_adoption_rendered_sudoers_lines_are_constrained() -> Bool {
+  let access = ci_deploy_srv1_local_access()
+  let ln_line = fold_list(
+    xs: access.principal.sudo_grants,
+    empty: "ABSENT",
+    cons: (acc, g) =>
+      if (g.command_path as String) == "/usr/bin/ln" {
+        concat(g.command_path as String, g.sudoers_argument_shape)
+      } else {
+        acc
+      },
+  )
+  let mkdir_line = fold_list(
+    xs: access.principal.sudo_grants,
+    empty: "ABSENT",
+    cons: (acc, g) =>
+      if (g.command_path as String) == "/usr/bin/mkdir" {
+        concat(g.command_path as String, g.sudoers_argument_shape)
+      } else {
+        acc
+      },
+  )
+  ln_line == "/usr/bin/ln -T -- /opt/gunbc/.gunbc-deployment-execution.*.lock.stage.*/row /opt/gunbc/.gunbc-deployment-execution.*.lock" &&
+    mkdir_line == "/usr/bin/mkdir -- /opt/gunbc/.gunbc-deployment-execution.*.lock.stage.*" &&
+    string_contains(s: ln_line, pattern: fleet_ci_deployment_tree_root as String) &&
+    string_contains(s: mkdir_line, pattern: fleet_ci_deployment_tree_root as String)
+}
+
+test fn witness_lease_adoption_stand_in_roster_is_the_declared_grants() -> Bool {
+  if !w_lease_adopt_setup(claim: "stub-roster") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "stub-roster", pol: concat(w_lease_adopt_sudoers_policy(), concat("~", w_lease_adopt_rooted_rules(w_lease_tmp() as NonEmptyStr)))) {
+    false
+  } else {
+    let stub_text = w_exec_text(w_argv(
+      program: w_uncataloged(name: "cat"),
+      arguments: [w_lease_adopt_stub_path(claim: "stub-roster")],
+    ))
+    let forward = fold_list(
+      xs: fleet_posix_ci_runner_sudo_grants(),
+      empty: true,
+      cons: (acc, g) =>
+        if !acc {
+          false
+        } else {
+          string_contains(s: stub_text, pattern: g.command_path as String)
+        },
+    )
+    let declared = map(xs: fleet_posix_ci_runner_sudo_grants(), f: g => g.command_path as String)
+    let reverse = fold_list(
+      xs: ["/usr/bin/apt-get", "/usr/bin/install", "/usr/sbin/visudo", "/usr/bin/systemctl", "/usr/bin/tailscale", "/usr/bin/rm", "/usr/sbin/useradd", "/usr/sbin/usermod", "/usr/bin/cp", "/usr/bin/mv", "/usr/bin/ln", "/usr/bin/mkdir"],
+      empty: true,
+      cons: (acc, wanted) =>
+        if !acc {
+          false
+        } else {
+          fold_list(
+            xs: declared,
+            empty: false,
+            cons: (seen, path) => if seen { true } else { path as String == wanted as String },
+          )
+        },
+    )
+    forward &&
+      reverse &&
+      string_contains(s: stub_text, pattern: "/usr/sbin/visudo") &&
+      string_contains(s: stub_text, pattern: "/usr/sbin/useradd") &&
+      string_contains(s: stub_text, pattern: "/usr/sbin/usermod") &&
+      string_contains(s: stub_text, pattern: "/usr/bin/ln") &&
+      !string_contains(s: stub_text, pattern: "/usr/bin/chown") &&
+      !string_contains(s: stub_text, pattern: "/usr/bin/tee") &&
+      !string_contains(s: stub_text, pattern: "/usr/bin/chmod") &&
+      !string_contains(s: stub_text, pattern: "/usr/bin/touch")
+  }
+}
+
+test fn witness_lease_adoption_real_bind_never_mints_an_absent_claim() -> Bool {
+  if !w_lease_adopt_setup("nomint") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("nomint")
     match deployment_execution_lease_bind(
       lock_path: lock,
       host_identity: "srv1" as NonEmptyStr,
       deployment_name: "dashboard" as NonEmptyStr,
       instance_id: "srv1-live" as NonEmptyStr,
-      base_root: w_lease_adopt_dir("bind"),
-      mint_token: "4242" as NonEmptyStr,
+      base_root: w_lease_adopt_dir("nomint"),
       allowed_base_root_owners: w_lease_adopt_owners(),
     ) {
-      LeaseBound {} => {
-        let read_back = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [lock as String]))
-        let mode_row = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%a", lock as String]))
-        let stage_rows = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls \"$1\" | grep -c '\\\\.stage\\\\.' || true", "sh", w_lease_adopt_dir("bind")]))
-        read_back == "gunbc-deployment-execution-lease/1 host=srv1 deployment=dashboard instance=srv1-live base=/tmp/ws85-lease-control/adopt-bind" &&
-          mode_row == "644" &&
-          stage_rows == "0"
+      BindRefused { cause: why } => {
+        let still_absent = w_exec_text(w_argv(
+          program: w_uncataloged(name: "sh"),
+          arguments: ["-c", "if [ -e \"$1\" ]; then echo present; else echo absent; fi", "sh", lock as String],
+        ))
+        string_contains(s: why as String, pattern: "never mints") && still_absent == "absent"
       }
-      BindRefused { cause: _ } => false
+      LeaseBound {} => false
     }
   }
 }
@@ -2242,8 +2832,7 @@ test fn witness_lease_adoption_real_bind_existing_lock_needs_no_directory_write(
         deployment_name: "dashboard" as NonEmptyStr,
         instance_id: "srv1-live" as NonEmptyStr,
         base_root: w_lease_adopt_dir("noexist"),
-        mint_token: "4243" as NonEmptyStr,
-        allowed_base_root_owners: w_lease_adopt_owners(),
+          allowed_base_root_owners: w_lease_adopt_owners(),
       ) {
         LeaseBound {} => {
           let after = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
@@ -2277,8 +2866,7 @@ test fn witness_lease_adoption_real_bind_refuses_a_foreign_lock_file() -> Bool {
         deployment_name: "dashboard" as NonEmptyStr,
         instance_id: "srv1-live" as NonEmptyStr,
         base_root: w_lease_adopt_dir("foreign"),
-        mint_token: "4244" as NonEmptyStr,
-        allowed_base_root_owners: w_lease_adopt_owners(),
+          allowed_base_root_owners: w_lease_adopt_owners(),
       ) {
         BindRefused { cause: why } => string_contains(s: why as String, pattern: "elsewhere")
         LeaseBound {} => false
@@ -2302,8 +2890,7 @@ test fn witness_lease_adoption_real_bind_refuses_a_directory_at_the_lock_path() 
         deployment_name: "dashboard" as NonEmptyStr,
         instance_id: "srv1-live" as NonEmptyStr,
         base_root: w_lease_adopt_dir("dirlock"),
-        mint_token: "4245" as NonEmptyStr,
-        allowed_base_root_owners: w_lease_adopt_owners(),
+          allowed_base_root_owners: w_lease_adopt_owners(),
       ) {
         BindRefused { cause: why } => {
           let inside = w_exec_text(w_argv(program: w_uncataloged(name: "ls"), arguments: ["-A", lock as String]))
@@ -2327,7 +2914,6 @@ test fn witness_lease_adoption_real_bind_refuses_writable_ground() -> Bool {
       deployment_name: "dashboard" as NonEmptyStr,
       instance_id: "srv1-live" as NonEmptyStr,
       base_root: w_lease_adopt_dir("ground"),
-      mint_token: "4246" as NonEmptyStr,
       allowed_base_root_owners: ["root", "ghrunner", "briansrls"],
     ) {
       BindRefused { cause: why } => string_contains(s: why as String, pattern: "group- or other-writable")
@@ -2340,48 +2926,12 @@ test fn witness_lease_adoption_real_bind_refuses_writable_ground() -> Bool {
       deployment_name: "dashboard" as NonEmptyStr,
       instance_id: "srv1-live" as NonEmptyStr,
       base_root: w_lease_adopt_dir("ground"),
-      mint_token: "4246" as NonEmptyStr,
       allowed_base_root_owners: ["someone-else"],
     ) {
       BindRefused { cause: why } => string_contains(s: why as String, pattern: "owned by")
       LeaseBound {} => false
     }
     writable_answer && foreign_owner_answer
-  }
-}
-
-test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Bool {
-  if !w_lease_adopt_setup("oneinode") {
-    false
-  } else {
-    let lock = w_lease_adopt_lock("oneinode")
-    let first = deployment_execution_lease_bind(
-      lock_path: lock,
-      host_identity: "srv1" as NonEmptyStr,
-      deployment_name: "dashboard" as NonEmptyStr,
-      instance_id: "srv1-live" as NonEmptyStr,
-      base_root: w_lease_adopt_dir("oneinode"),
-      mint_token: "5001" as NonEmptyStr,
-      allowed_base_root_owners: w_lease_adopt_owners(),
-    )
-    let second = deployment_execution_lease_bind(
-      lock_path: lock,
-      host_identity: "srv1" as NonEmptyStr,
-      deployment_name: "dashboard" as NonEmptyStr,
-      instance_id: "srv1-live" as NonEmptyStr,
-      base_root: w_lease_adopt_dir("oneinode"),
-      mint_token: "5002" as NonEmptyStr,
-      allowed_base_root_owners: w_lease_adopt_owners(),
-    )
-    let held = w_exec_ok(w_argv(
-      program: w_uncataloged(name: "flock"),
-      arguments: ["--nonblock", lock as String, "-c", "true"],
-    ))
-    let ino = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
-    (match first { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
-      (match second { LeaseBound {} => true BindRefused { cause: _ } => false }) &&
-      held &&
-      deployment_execution_lease_inode_shape(s: ino)
   }
 }
 
@@ -2432,6 +2982,119 @@ test fn witness_lease_adoption_fold_entry_refusal_carries_the_cause() -> Bool {
         && string_contains(s: r, pattern: "no lease, no effects")
   }
 }
+
+
+test fn witness_retraction_transaction_names_the_retraction_not_the_apply() -> Bool {
+  live_deploy_retraction_transaction_name == "live_deploy_retract_prod_role_transaction_wet" &&
+    live_deploy_retraction_transaction_name != live_deploy_transaction_name
+}
+
+test fn witness_retraction_retired_zero_argument_entry_refuses_by_name() -> Bool {
+  match live_deploy_retract_prod_role_wet() {
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r as String, pattern: "RetractionEntryRetired") &&
+        string_contains(s: r as String, pattern: "without the deployment-execution gate") &&
+        string_contains(s: r as String, pattern: live_deploy_retraction_transaction_name),
+    ExitSuccess {} => false
+  }
+}
+
+test fn witness_retraction_fold_contention_writes_the_retraction_refusal_receipt() -> Bool {
+  let deployment = srv1_lab_desired_deployment()
+  let instance_id = deployment.instance.instance_id as String
+  let dir = live_deploy_apply_receipt_dir_for(instance_id: instance_id)
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
+  let e = live_deploy_retraction_gate_verdict_exit(deployment: deployment, verdict: OuterHeldByOther {})
+  let ok = match e {
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "refusal receipt written") && string_contains(s: r, pattern: "nothing mutated")
+    ExitSuccess => false
+  }
+  let listing = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" | grep '\\.json$' || true", "sh", dir]))
+  let docs = filter(listing.split("\n"), n => n != "")
+  let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [live_deploy_transaction_refusal_path_for(instance_id: instance_id)]))
+  let classified = length(docs) == 1 &&
+    (match classify_dashboard_receipt_document(dir: dir, name: single_name_w(docs)) {
+      ReceiptDocumentRefusal { name: _ } => true
+      _ => false
+    })
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  ok && classified &&
+    string_contains(s: body, pattern: "live_deploy_retract_prod_role_transaction_wet") &&
+    string_contains(s: body, pattern: "DeploymentExecutionLeaseHeld")
+}
+
+test fn witness_retraction_fold_entry_refusal_refuses_with_no_effects() -> Bool {
+  let deployment = srv1_lab_desired_deployment()
+  let instance_id = deployment.instance.instance_id as String
+  let dir = live_deploy_apply_receipt_dir_for(instance_id: instance_id)
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
+  let e = live_deploy_retraction_gate_verdict_exit(
+    deployment: deployment,
+    verdict: EntryRefused { cause: "no lease claim is published at the derived path" },
+  )
+  let ok = match e {
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "no lease claim is published at the derived path")
+        && string_contains(s: r, pattern: "no lease, no effects")
+    ExitSuccess => false
+  }
+  let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [live_deploy_transaction_refusal_path_for(instance_id: instance_id)]))
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  ok && string_contains(s: body, pattern: "live_deploy_retract_prod_role_transaction_wet")
+}
+
+test fn witness_retraction_fold_outer_failure_keeps_child_documents_and_names_the_retraction() -> Bool {
+  let deployment = srv1_lab_desired_deployment()
+  let instance_id = deployment.instance.instance_id as String
+  let dir = live_deploy_apply_receipt_dir_for(instance_id: instance_id)
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
+  let child_doc = join([dir, "/live_deploy_receipt.json"], "")
+  let planted = Filesystem.Write(
+    path: child_doc,
+    content: serialize_json(v: live_deploy_transaction_refusal_json(r: LiveDeployTransactionRefusalReceipt {
+      schema: live_deploy_transaction_refusal_schema,
+      transaction: "live_deploy_retract_prod_role_transaction_wet",
+      target: "srv1",
+      instance_id: instance_id,
+      arm: "ChildRefusal",
+      detail: "the child decided NotConverged and said so itself",
+      completed_at: "1970-01-01T00:00:00Z",
+      receipt_identity: "",
+    })),
+  )
+  let e = live_deploy_retraction_gate_verdict_exit(
+    deployment: deployment,
+    verdict: OuterFailed { exit_code: 9, stderr: "boom" },
+  )
+  let ok = match e {
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "live_deploy_retract_prod_role_transaction_wet: the fenced continuation did not complete")
+        && string_contains(s: r, pattern: "not established")
+        && string_contains(s: r, pattern: "stand UNMODIFIED")
+    ExitSuccess => false
+  }
+  let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [child_doc]))
+  let listing = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" | grep '\\.json$' || true", "sh", dir]))
+  let docs = filter(listing.split("\n"), n => n != "")
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  planted.success && ok && string_contains(s: body, pattern: "ChildRefusal") && length(docs) == 1
+}
+
+test fn witness_pair_deliver_observe_refuses_an_unaddressable_repo_root() -> Bool {
+  match release_pair_deliver_observe_and_deliver(
+    base_root: "/nonexistent-ws85-retract",
+    serve_unit: "gunbc-ws85-nonexistent.service",
+    repo_root: "/nonexistent-ws85-retract",
+  ) {
+    ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "no dashboard instance")
+    ExitSuccess => false
+  }
+}
+
 
 test fn witness_lease_adoption_transaction_verdict_retains_child_documents() -> Bool {
   (match live_deploy_transaction_outer_failed_verdict(
@@ -2559,5 +3222,228 @@ test fn witness_operator_apply_route_retired_with_named_refusal() -> Bool {
         string_contains(s: r, pattern: "msg_1d9d597d") &&
         string_contains(s: r, pattern: "SshShell")
     ExitSuccess => false
+  }
+}
+
+
+
+fn w_lease_adopt_ln_probe() -> SudoNopasswdGrantListProbeShape {
+  SudoNopasswdGrantListProbeShape {
+    command_path: "/usr/bin/ln" as NonEmptyStr,
+    list_argv: fleet_lease_ln_grant_probe_list_argv(),
+  }
+}
+
+fn w_lease_adopt_mkdir_probe() -> SudoNopasswdGrantListProbeShape {
+  SudoNopasswdGrantListProbeShape {
+    command_path: "/usr/bin/mkdir" as NonEmptyStr,
+    list_argv: fleet_lease_mkdir_grant_probe_list_argv(),
+  }
+}
+
+fn w_lease_adopt_stub_stdout(claim: String) -> String {
+  w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "cat -- \"$1\"", "sh", w_lease_adopt_stub_log(claim: claim)]))
+}
+
+test fn witness_sudo_grant_list_per_command_admits_representative_operand() -> Bool {
+  let claim = "sudo_grant_list_per_command_admits_representative_operand"
+  if !w_lease_adopt_setup(claim: claim) {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: claim, pol: w_lease_adopt_sudoers_policy()) {
+    false
+  } else {
+    let lock = fleet_lease_probe_lock_operand(base_root: fleet_ci_deployment_tree_root)
+    let stage_dir = fleet_lease_probe_stage_dir_operand(base_root: fleet_ci_deployment_tree_root)
+    let ln_ok = w_lease_adopt_stub_exit(
+      claim: claim,
+      args: ["-n", "-l", "/usr/bin/ln", "-T", "--", concat(stage_dir, "/row"), lock],
+      wanted: 0,
+    )
+    let mkdir_ok = w_lease_adopt_stub_exit(
+      claim: claim,
+      args: ["-n", "-l", "/usr/bin/mkdir", "--", stage_dir],
+      wanted: 0,
+    )
+    let listed = w_lease_adopt_stub_stdout(claim: claim)
+    ln_ok && mkdir_ok
+      && string_contains(s: listed, pattern: "LIST-OK /usr/bin/ln")
+      && string_contains(s: listed, pattern: "LIST-OK /usr/bin/mkdir")
+  }
+}
+
+test fn witness_sudo_grant_list_version_shape_refused_and_exit_code_is_authority() -> Bool {
+  let claim = "sudo_grant_list_version_shape_refused_and_exit_code_is_authority"
+  if !w_lease_adopt_setup(claim: claim) {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: claim, pol: w_lease_adopt_sudoers_policy()) {
+    false
+  } else {
+    let refused = w_lease_adopt_stub_exit(
+      claim: claim,
+      args: ["-n", "-l", "/usr/bin/ln", "--version"],
+      wanted: 1,
+    )
+    let listed = w_lease_adopt_stub_stdout(claim: claim)
+    let refused_obs = sudo_nopasswd_grant_list_observed(
+      probe: w_lease_adopt_ln_probe(),
+      exit_code: 1,
+      query_success: false,
+      stdout: "user ALL=(root) NOPASSWD: /usr/bin/ln",
+      stderr: "sudo: a password is required",
+    )
+    let admitted_obs = sudo_nopasswd_grant_list_observed(
+      probe: w_lease_adopt_ln_probe(),
+      exit_code: 0,
+      query_success: true,
+      stdout: "refusing nobody: text carries no authority",
+      stderr: "",
+    )
+    let text_only_admit = sudo_nopasswd_grant_list_observed(
+      probe: w_lease_adopt_ln_probe(),
+      exit_code: 0,
+      query_success: true,
+      stdout: "",
+      stderr: "",
+    )
+    refused && string_contains(s: listed, pattern: "LIST-REFUSED /usr/bin/ln")
+      && !refused_obs.success && refused_obs.exit_code == 1
+      && admitted_obs.success && admitted_obs.exit_code == 0
+      && text_only_admit.success
+      && !sudo_nopasswd_grant_list_per_command_admits_probe(query_success: false, probe: w_lease_adopt_ln_probe())
+  }
+}
+
+test fn witness_sudo_rendered_rule_authorizes_traversal_guard_refuses() -> Bool {
+  let claim = "sudo_rendered_rule_authorizes_traversal_guard_refuses"
+  if !w_lease_adopt_setup(claim: claim) {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: claim, pol: w_lease_adopt_sudoers_policy()) {
+    false
+  } else {
+    let traversal_lock = "/opt/gunbc/.gunbc-deployment-execution.grant-shape-probe/.g/../../evil.lock"
+    let traversal_stage = concat(traversal_lock, concat(deployment_execution_lease_stage_infix as String, "x/../y"))
+    let rule_authorizes = w_lease_adopt_stub_exit(
+      claim: claim,
+      args: ["-n", "-l", "/usr/bin/mkdir", "--", traversal_stage],
+      wanted: 0,
+    )
+    let guard = deployment_execution_lease_publish_operand_guard(
+      stage_dir: traversal_stage,
+      stage_file: concat(traversal_stage, "row"),
+      row_src: w_lease_adopt_row_src(token: "traversal"),
+      lock_path: traversal_lock,
+    )
+    let listed = w_lease_adopt_stub_stdout(claim: claim)
+    rule_authorizes && string_contains(s: listed, pattern: "LIST-OK /usr/bin/mkdir")
+      && match guard {
+        Present { value: cause } => string_contains(s: cause as String, pattern: "outside the legal grammar")
+        Absent => false
+      }
+  }
+}
+
+test fn witness_operand_guard_refuses_dotdot_dash_prefix_and_accepts_canonical() -> Bool {
+  let lock = fleet_lease_probe_lock_operand(base_root: fleet_ci_deployment_tree_root)
+  let stage_dir = fleet_lease_probe_stage_dir_operand(base_root: fleet_ci_deployment_tree_root)
+  let stage_file = concat(stage_dir, "/row")
+  let row_src = w_lease_adopt_row_src(token: "guard-canonical")
+  let canonical_ok = match deployment_execution_lease_publish_operand_guard(
+    stage_dir: stage_dir,
+    stage_file: stage_file,
+    row_src: row_src,
+    lock_path: lock,
+  ) {
+    Absent => true
+    Present { value: _ } => false
+  }
+  let dotdot = match deployment_execution_lease_publish_operand_guard(
+    stage_dir: concat(lock, "/.g/../evil.stage.x"),
+    stage_file: concat(lock, "/.g/../evil.stage.x/row"),
+    row_src: row_src,
+    lock_path: lock,
+  ) {
+    Present { value: _ } => true
+    Absent => false
+  }
+  let foreign_prefix = match deployment_execution_lease_publish_operand_guard(
+    stage_dir: concat(lock, ".stage.ok"),
+    stage_file: concat(lock, ".stage.ok/row"),
+    row_src: "/etc/passwd",
+    lock_path: lock,
+  ) {
+    Present { value: cause } => string_contains(s: cause as String, pattern: "pinned private staging prefix")
+    Absent => false
+  }
+  let stage_escape = match deployment_execution_lease_publish_operand_guard(
+    stage_dir: "/var/tmp/evil.stage.x",
+    stage_file: "/var/tmp/evil.stage.x/row",
+    row_src: row_src,
+    lock_path: lock,
+  ) {
+    Present { value: cause } => string_contains(s: cause as String, pattern: "lock path")
+    Absent => false
+  }
+  canonical_ok && dotdot && foreign_prefix && stage_escape
+}
+
+test fn witness_sudo_grant_list_whole_listing_requires_full_rule_line() -> Bool {
+  let probe = SudoNopasswdGrantListProbeShape {
+    command_path: "/usr/bin/ln" as NonEmptyStr,
+    list_argv: "",
+  }
+  let full_rule = sudo_nopasswd_grant_list_line_admits_probe(
+    line: "runner ALL=(root) NOPASSWD: /usr/bin/ln -T -- /opt/gunbc/row /opt/gunbc/lock",
+    probe: probe,
+  )
+  let bare_path = sudo_nopasswd_grant_list_line_admits_probe(
+    line: "/usr/bin/ln",
+    probe: probe,
+  )
+  let unrelated = sudo_nopasswd_grant_list_line_admits_probe(
+    line: "runner ALL=(root) NOPASSWD: /usr/bin/mkdir -- /opt/gunbc/x",
+    probe: probe,
+  )
+  let runas_all = sudo_nopasswd_grant_list_line_admits_probe(
+    line: "runner ALL=(ALL : ALL) NOPASSWD: ALL",
+    probe: probe,
+  )
+  full_rule && !bare_path && !unrelated && runas_all
+}
+
+test fn witness_sudo_grant_list_per_command_localshell_refuses_typed() -> Bool {
+  match realize_sudo_nopasswd_grant_list_probe_on_host(
+    probe: w_lease_adopt_ln_probe(),
+    transport: LocalShell,
+    intent: HostEffectIntent {
+      target: HostOs { node: srv1_host },
+      effect: SudoNopasswdGrantListProbe { probe: w_lease_adopt_ln_probe() },
+      evidence: host_effect_identity_evidence,
+      transport: LocalShell,
+      privilege_denial: none,
+    },
+  ) {
+    NotConverged { reason: why, applied: _ } => string_contains(s: why, pattern: "typed mismatch")
+    Converged { evidence: _, applied: _ } => false
+  }
+}
+
+test fn witness_lease_adoption_stub_roots_are_not_admit_all_wrong_shaped_stage_is_refused() -> Bool {
+  if !w_lease_adopt_setup(claim: "rootshape") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "rootshape", pol: concat(w_lease_adopt_sudoers_policy(), concat("~", w_lease_adopt_rooted_rules(w_lease_tmp() as NonEmptyStr)))) {
+    false
+  } else {
+    let ok_stage = concat(w_lease_adopt_lock(claim: "rootshape") as String, concat(deployment_execution_lease_stage_infix as String, "7781"))
+    let bad_stage = concat(concat(w_lease_tmp() as String, "/.gunbc-wrong-lock-prefix"), concat(deployment_execution_lease_lock_suffix as String, concat(deployment_execution_lease_stage_infix as String, "7781")))
+    let admitted = w_lease_adopt_stub_exit(claim: "rootshape", args: ["-n", "mkdir", "--", ok_stage], wanted: 0)
+    let refused = w_lease_adopt_stub_exit(claim: "rootshape", args: ["-n", "mkdir", "--", bad_stage], wanted: 8)
+    let recorded = w_exec_text(w_argv(
+      program: w_uncataloged(name: "cat"),
+      arguments: [w_lease_adopt_stub_log(claim: "rootshape")],
+    ))
+    admitted &&
+      refused &&
+      string_contains(s: recorded, pattern: concat("-n mkdir -- ", ok_stage)) &&
+      string_contains(s: recorded, pattern: concat("REFUSED-MKDIR-SHAPE mkdir -- ", bad_stage))
   }
 }

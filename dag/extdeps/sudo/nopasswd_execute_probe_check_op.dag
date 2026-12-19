@@ -7,7 +7,7 @@ import extdeps.sudo.nopasswd_execute_probe {
 }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
-import std.algebra { length }
+import std.algebra { length, list_append, string_contains }
 import v2.extdeps.languages.bash_build {
   bash_build_command_from_lits,
   bash_build_pipe,
@@ -28,8 +28,34 @@ fn sudo_nopasswd_execute_probe_argv(probe: SudoNopasswdExecuteProbeShape) -> Lis
   ["sudo", "-n", probe.command_path as String, probe.check_argv as String]
 }
 
-fn sudo_nopasswd_grant_list_argv() -> List<String> {
-  ["sudo", "-n", "-l"]
+fn sudo_nopasswd_grant_list_argv(probe: SudoNopasswdGrantListProbeShape) -> List<String> {
+  if probe.list_argv == "" {
+    ["sudo", "-n", "-l"]
+  } else {
+    list_append(
+      left: ["sudo", "-n", "-l", probe.command_path as String],
+      right: split(s: probe.list_argv, delimiter: " "),
+    )
+  }
+}
+
+fn sudo_nopasswd_grant_list_per_command_admits_probe(query_success: Bool, probe: SudoNopasswdGrantListProbeShape) -> Bool {
+  probe.list_argv != "" && query_success
+}
+
+type SudoNopasswdGrantListObservation {
+  success: Bool
+  exit_code: Int
+}
+
+fn sudo_nopasswd_grant_list_observed(
+  probe: SudoNopasswdGrantListProbeShape,
+  exit_code: Int,
+  query_success: Bool,
+  stdout: String,
+  stderr: String,
+) -> SudoNopasswdGrantListObservation {
+  SudoNopasswdGrantListObservation { success: query_success && exit_code == 0, exit_code: exit_code }
 }
 
 data sudo_nopasswd_all_grant_runas: List<String> = ["(ALL)", "(ALL : ALL)", "(root)"]
@@ -38,18 +64,32 @@ fn sudo_nopasswd_grant_list_line_admits_probe(
   line: String,
   probe: SudoNopasswdGrantListProbeShape,
 ) -> Bool {
-  let parts = split(s: line.trim(), delimiter: "NOPASSWD:")
-  if length(xs: parts) != 2 {
+  if probe.list_argv != "" {
     false
   } else {
-    match parts.skip(n: 1).first() {
-      Present { value: second } =>
-        second.trim() == probe as String
-          || (second.trim() == "ALL" && match parts.first() {
-            Present { value: runas } => any(xs: sudo_nopasswd_all_grant_runas, predicate: r => r == runas.trim())
-            Absent => false
-          })
-      Absent => false
+    let parts = split(s: line.trim(), delimiter: "NOPASSWD:")
+    if length(xs: parts) != 2 {
+      false
+    } else {
+      match parts.skip(n: 1).first() {
+        Present { value: second } =>
+          let rule = second.trim()
+          let first_token = match split(s: rule, delimiter: " ").first() {
+            Present { value: t } => t
+            Absent => ""
+          }
+          if first_token == (probe.command_path as String) {
+            true
+          } else if rule == "ALL" {
+            match parts.first() {
+              Present { value: runas } => any(xs: sudo_nopasswd_all_grant_runas, predicate: r => string_contains(s: runas, pattern: concat("=", r)))
+              Absent => false
+            }
+          } else {
+            false
+          }
+        Absent => false
+      }
     }
   }
 }

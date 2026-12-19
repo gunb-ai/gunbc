@@ -561,6 +561,7 @@ import extdeps.sudo.nopasswd_execute_probe {
 import extdeps.sudo.nopasswd_execute_probe_check_op {
   sudo_nopasswd_execute_probe_argv,
   sudo_nopasswd_grant_list_argv,
+  sudo_nopasswd_grant_list_per_command_admits_probe,
   sudo_nopasswd_grant_list_admits_probe,
 }
 import gunbc.host.host_effect_nbd_proxy_serve {
@@ -4067,8 +4068,11 @@ fn sudo_nopasswd_grant_list_observed(
   stdout: String,
   stderr: String,
 ) -> ShellExecObserved {
-  let admitted = query_success
-    && sudo_nopasswd_grant_list_admits_probe(listing: stdout, probe: probe)
+  let admitted = if probe.list_argv != "" {
+    sudo_nopasswd_grant_list_per_command_admits_probe(query_success: query_success, probe: probe)
+  } else {
+    query_success && sudo_nopasswd_grant_list_admits_probe(listing: stdout, probe: probe)
+  }
   let observed_exit_code = if admitted {
     0
   } else if exit_code == 0 {
@@ -4116,21 +4120,27 @@ fn realize_sudo_nopasswd_grant_list_probe_on_host(
   transport: HostEffectTransport,
   intent: HostEffectIntent,
 ) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
-  let argv = sudo_nopasswd_grant_list_argv()
+  let argv = sudo_nopasswd_grant_list_argv(probe: probe)
   match transport {
-    LocalShell => {
-      let result = sudo.NopasswdGrantList.Read()
-      reconcile_shell_exec_observed(
-        observed: sudo_nopasswd_grant_list_observed(
-          probe: probe,
-          exit_code: result.exit_code,
-          query_success: result.success,
-          stdout: result.stdout,
-          stderr: result.stderr,
-        ),
-        intent: intent,
-      )
-    }
+    LocalShell =>
+      if probe.list_argv != "" {
+        NotConverged {
+          reason: "host_effect_apply: the per-command sudo grant-list probe (`sudo -n -l <command> <args…>`) travels the typed-argv SSH and fleet transports; the LocalShell transport carries only the whole-listing service read, which cannot name an argv to check — typed mismatch via total fold.",
+          applied: intent,
+        }
+      } else {
+        let result = sudo.NopasswdGrantList.Read()
+        reconcile_shell_exec_observed(
+          observed: sudo_nopasswd_grant_list_observed(
+            probe: probe,
+            exit_code: result.exit_code,
+            query_success: result.success,
+            stdout: result.stdout,
+            stderr: result.stderr,
+          ),
+          intent: intent,
+        )
+      }
     SshShell { ssh_host: h } =>
       reconcile_sudo_nopasswd_grant_list_outcome(
         probe: probe,

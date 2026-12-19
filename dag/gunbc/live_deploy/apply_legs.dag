@@ -38,6 +38,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_git_maintenance_service_unit_name, dashboard_git_maintenance_timer_unit_name,
 }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
+import gunbc.live_deploy.deployment_execution_lease_paths { fleet_ci_deployment_tree_root }
 import extdeps.git { git_absolute_git_dir_premise_argv }
 import extdeps.tools.stat { stat_default_report_command }
 import gunbc.live_deploy.emit { deployment_apply_plan, owned_directory_will_install }
@@ -784,7 +785,7 @@ fn deploy_apply_tree_plan(spec: DeploymentSpec, plan: ReleaseEffectPlan, source_
           Absent => ApplyPlanRefused { step: "convergence-readback", reason: "live-deploy apply refused: the convergence readback arguments (receipt path and plan candidate) were not admitted", }
           Present { value: readback } =>
             ApplyPlanReady { legs: [
-              host_provision(fact: HostDirectoryHolds { path: "/opt/gunbc" }, leg: apply_root_leg(step: "tree-root", argv: coreutils_install_directory_argv(mode: install_d_shared_mode, path: "/opt/gunbc"))),
+              host_provision(fact: HostDirectoryHolds { path: fleet_ci_deployment_tree_root as String }, leg: apply_root_leg(step: "tree-root", argv: coreutils_install_directory_argv(mode: install_d_shared_mode, path: fleet_ci_deployment_tree_root as String))),
               apply_owned_directory_leg(spec: spec, step: "tree-repo-root", path: spec.service.repo_root),
               apply_staged_leg(step: "tree-sync-env", dest: spec.names.tree_sync_env_path as String, payload: join(["GUNBC_TREE_SRC=", source_root, "\n"], "")),
               apply_staged_leg(step: "instance-slice", dest: deployment_slice_unit_path(names: spec.names) as String, payload: render(doc: emit_slice_unit_doc(spec: spec), proto: live_deploy_protocol)),

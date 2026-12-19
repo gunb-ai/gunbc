@@ -9,21 +9,19 @@ import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import extdeps.tools.util_linux_flock { flock_absolute_path, flock_exclusive_wait_words, flock_program }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  filesystem_link_create_new,
-  FilesystemLinked,
-  FilesystemLinkTargetOccupied,
-  FilesystemLinkCrossDevice,
-  FilesystemLinkRefused,
-  FilesystemLinkKindUnrecognized,
-}
-import extdeps.access.posix { FileMode, PermissionBits, file_mode_bits }
+import extdeps.access.posix { FileMode, PermissionBits, file_mode_octal }
 import gunbc.command_runner { process_outcome_admitted, run_shell_command_capture }
+import std.process { ExitSuccess }
+import extdeps.sudo.elevation { sudo_non_interactive_flag }
 import std.optional { Optional, Present, Absent }
 import std.list { list_member }
 import std.coercion { unicode_scalar_fold }
 import gunbc.live_deploy.spec { PairDelivery, PairDelivered, NotPairDelivered }
+import gunbc.live_deploy.deployment_execution_lease_paths {
+  deployment_execution_lease_path_name_infix,
+  deployment_execution_lease_lock_suffix,
+  deployment_execution_lease_stage_infix,
+}
 
 fn deployment_execution_lease_path(
   deployment_name: NonEmptyStr,
@@ -34,13 +32,13 @@ fn deployment_execution_lease_path(
   join(
     [
       base_root,
-      "/.gunbc-deployment-execution.",
+      deployment_execution_lease_path_name_infix as String,
       host_identity,
       ".",
       deployment_name,
       ".",
       instance_id,
-      ".lock",
+      deployment_execution_lease_lock_suffix as String,
     ],
     "",
   ) as NonEmptyStr
@@ -314,6 +312,46 @@ fn deployment_execution_lease_legal_char(cp: Int) -> Bool {
   (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 46 || cp == 95 || cp == 45 || cp == 47
 }
 
+fn deployment_execution_lease_operand_element_ok(element: String) -> Bool {
+  if element == "" {
+    false
+  } else if element == "." {
+    false
+  } else if element == ".." {
+    false
+  } else if starts_with(s: element, prefix: "-") {
+    false
+  } else {
+    true
+  }
+}
+
+fn deployment_execution_lease_operand_element_walk(es: List<String>, first: Bool) -> Bool {
+  match es {
+    Empty => first == false
+    Cons { head: h, tail: t } =>
+      if first {
+        h == "" && deployment_execution_lease_operand_element_walk(es: t, first: false)
+      } else {
+        deployment_execution_lease_operand_element_ok(element: h) && deployment_execution_lease_operand_element_walk(es: t, first: false)
+      }
+  }
+}
+
+fn deployment_execution_lease_operand_grammar_ok(s: String) -> Bool {
+  if !deployment_execution_lease_value_legal(s: s) {
+    false
+  } else if !starts_with(s: s, prefix: "/") {
+    false
+  } else if ends_with(s: s, suffix: "/") {
+    false
+  } else if string_contains(s: s, pattern: "//") {
+    false
+  } else {
+    deployment_execution_lease_operand_element_walk(es: split(s: s, delimiter: "/"), first: true)
+  }
+}
+
 type DeploymentExecutionLeaseIdentityValues
   = IdentityValuesAdmitted {}
   | IdentityValuesRefused { cause: NonEmptyStr }
@@ -347,7 +385,25 @@ data deployment_execution_lease_lock_file_mode: FileMode = FileMode {
 }
 
 fn deployment_execution_lease_stage_path(lock_path: NonEmptyStr, token: NonEmptyStr) -> String {
-  concat(concat(lock_path as String, ".stage."), token as String)
+  concat(concat(lock_path as String, deployment_execution_lease_stage_infix as String), token as String)
+}
+
+type DeploymentExecutionInstallAuthority
+  = DeploymentInstallAuthority { elevated_program: ProgramIdentity, owner_user: NonEmptyStr, owner_group: NonEmptyStr }
+  | NoInstallAuthority {}
+
+fn deployment_execution_lease_elevated_publish_owed(
+  first: DeploymentExecutionLeaseBind,
+  authority: DeploymentExecutionInstallAuthority,
+) -> Bool {
+  match first {
+    LeaseBound {} => false
+    BindRefused { cause: _ } =>
+      match authority {
+        NoInstallAuthority {} => false
+        DeploymentInstallAuthority { elevated_program: _, owner_user: _, owner_group: _ } => true
+      }
+  }
 }
 
 type DeploymentExecutionLeasePublish
@@ -355,69 +411,124 @@ type DeploymentExecutionLeasePublish
   | PublishRaceOccupied {}
   | PublishRefused { cause: NonEmptyStr }
 
-fn deployment_execution_lease_publish_judgment(
-  write_success: Bool,
-  write_error: String,
-  write_error_kind: String,
-  link: FilesystemLinkCreateNew,
+fn deployment_execution_lease_elevated_argv(program: ProgramIdentity, words: List<String>) -> ArgvCommand {
+  argv_command(program: program, arguments: list_append(left: [sudo_non_interactive_flag as String], right: words))
+}
+
+fn deployment_execution_lease_elevated_stage_dir(lock_path: NonEmptyStr, token: NonEmptyStr) -> String {
+  concat(concat(lock_path as String, deployment_execution_lease_stage_infix as String), token as String)
+}
+
+data deployment_execution_lease_row_src_prefix: NonEmptyStr = "/tmp/gunbc-deployment-execution-lease-row."
+
+fn deployment_execution_lease_row_stage_command(row_src: NonEmptyStr, row: NonEmptyStr) -> ArgvCommand {
+  argv_command(
+    program: lease_sh_program(),
+    arguments: [
+      "-c",
+      "umask 077; set -C; printf '%s\\n' \"$2\" > \"$1\"",
+      "sh",
+      row_src as String,
+      row as String,
+    ],
+  )
+}
+
+fn deployment_execution_lease_row_cleanup_command(row_src: NonEmptyStr) -> ArgvCommand {
+  argv_command(program: lease_sh_program(), arguments: ["-c", "rm -f -- \"$1\"", "sh", row_src as String])
+}
+
+fn deployment_execution_lease_elevated_publish_judgment(
+  row_stage_zero: Bool,
+  stage_made_zero: Bool,
+  install_dir_zero: Bool,
+  install_final_zero: Bool,
+  link_zero: Bool,
+  destination_present_after_link: Bool,
+  cleanup_zero: Bool,
 ) -> DeploymentExecutionLeasePublish {
-  if !write_success {
-    if write_error_kind == "already_exists" {
-      PublishRefused {
-        cause: "the private stage path is already occupied by a file this invocation did not create — a create-only writer never overwrites or unlinks a foreign stage (fail-closed; a fresh invocation derives a fresh private stage name)" as NonEmptyStr
-      }
-    } else {
-      PublishRefused {
-        cause: concat("staging the binding row was refused (host kind ", concat(write_error_kind, concat("): ", write_error))) as NonEmptyStr
-      }
-    }
+  if !row_stage_zero {
+    PublishRefused { cause: "the publishing entry could not stage the binding row create-only in its own namespace — the elevated sequence never started: nothing was installed and nothing was linked (fail-closed)" as NonEmptyStr }
+  } else if !stage_made_zero {
+    PublishRefused { cause: "the private elevated stage was not exclusively established — the rostered mkdir (no -p) refuses an existing path and a missing parent, and this route neither modifies nor recursively cleans a stage directory it did not create: the publication published nothing (fail-closed)" as NonEmptyStr }
+  } else if !install_dir_zero {
+    PublishRefused { cause: "the exclusively created private elevated stage could not be normalized to owner, group and mode 0700 by the rostered install -d — the stage this run created is refused rather than published from (fail-closed)" as NonEmptyStr }
+  } else if !install_final_zero {
+    PublishRefused { cause: "the rostered install could not publish the staged row as the identity's final candidate — with no rostered chown or chmod, that install IS the owner-and-mode act: a LEASE IDENTITY may not be published with the wrong bytes, owner or mode, and a partial publication is never adopted" as NonEmptyStr }
+  } else if link_zero {
+    PublishAdmitted {}
+  } else if destination_present_after_link {
+    PublishRaceOccupied {}
+  } else if !cleanup_zero {
+    PublishRefused { cause: "the create-only link ran but named no destination and the private stage could not be cleaned either — written down as it is: the publication published nothing and left a corpse" as NonEmptyStr }
   } else {
-    match link {
-      FilesystemLinked { path: _ } => PublishAdmitted {}
-      FilesystemLinkTargetOccupied { path: _ } => PublishRaceOccupied {}
-      FilesystemLinkCrossDevice { source: _, path: _ } =>
-        PublishRefused { cause: "the stage and the lock destination are the same directory, so the host reporting a cross-device link means the ground is not what the derivation said (fail-closed)" as NonEmptyStr }
-      FilesystemLinkRefused { path: _, kind: _, error: err } =>
-        PublishRefused { cause: concat("publishing the binding row was refused: ", err) as NonEmptyStr }
-      FilesystemLinkKindUnrecognized { path: _, observed: observed, error: _ } =>
-        PublishRefused { cause: concat("the publication refusal carries an error kind the host authority does not recognize: ", observed) as NonEmptyStr }
-    }
+    PublishRefused { cause: "the create-only link ran but named no destination — the publication published nothing (fail-closed)" as NonEmptyStr }
   }
 }
 
-fn deployment_execution_lease_publish_lock(
+fn deployment_execution_lease_elevated_publish_sequence(
+  program: ProgramIdentity,
+  stage_dir: NonEmptyStr,
+  stage_file: NonEmptyStr,
+  row_src: NonEmptyStr,
+  row: NonEmptyStr,
   lock_path: NonEmptyStr,
-  binding_row: NonEmptyStr,
-  stage_path: String,
+  owner_user: NonEmptyStr,
+  owner_group: NonEmptyStr,
+  mode_word: NonEmptyStr,
 ) -> DeploymentExecutionLeasePublish {
-  let wrote = Filesystem.WriteCreateNewWithMode(
-    path: stage_path,
-    content: concat(binding_row as String, "\n"),
-    mode: file_mode_bits(mode: deployment_execution_lease_lock_file_mode),
-  )
-  let linked = Filesystem.LinkCreateNew(source: stage_path, path: lock_path as String)
-  let judgment = deployment_execution_lease_publish_judgment(
-    write_success: wrote.success,
-    write_error: wrote.error,
-    write_error_kind: wrote.error_kind,
-    link: filesystem_link_create_new(
-      source: stage_path,
-      path: lock_path as String,
-      success: linked.success,
-      error: linked.error,
-      error_kind: linked.error_kind,
-    ),
-  )
-  let cleanup = Filesystem.Delete(path: stage_path)
-  match judgment {
-    PublishAdmitted {} => PublishAdmitted {}
-    PublishRaceOccupied {} => PublishRaceOccupied {}
-    PublishRefused { cause: cause } =>
-      if cleanup.success {
-        PublishRefused { cause: cause }
+  match deployment_execution_lease_publish_operand_guard(
+    stage_dir: stage_dir as String,
+    stage_file: stage_file as String,
+    row_src: row_src as String,
+    lock_path: lock_path as String,
+  ) {
+    Present { value: cause } => PublishRefused { cause: cause }
+    Absent => {
+  let row_stage = run_shell_command_capture(command: deployment_execution_lease_row_stage_command(row_src: row_src, row: row), transport: LocalExec)
+  if !process_outcome_admitted(outcome: row_stage) {
+    deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, stage_made_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: true)
+  } else {
+    let stage_make = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["mkdir", "--", stage_dir as String]), transport: LocalExec)
+    if !process_outcome_admitted(outcome: stage_make) {
+      let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
+      deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: false, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_src))
+    } else {
+      let install_dir = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["install", "-d", "-m", "0700", "-o", owner_user as String, "-g", owner_group as String, "--", stage_dir as String]), transport: LocalExec)
+      if !process_outcome_admitted(outcome: install_dir) {
+        let rm_stage = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: LocalExec)
+        let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
+        deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: false, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_stage) && process_outcome_admitted(outcome: rm_src))
       } else {
-        PublishRefused { cause: concat(cause, concat("; the private stage could not be removed either: ", cleanup.error)) as NonEmptyStr }
+      let install_final = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["install", "-m", mode_word as String, "-o", owner_user as String, "-g", owner_group as String, "--", row_src as String, stage_file as String]), transport: LocalExec)
+      if !process_outcome_admitted(outcome: install_final) {
+        let rm_stage = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: LocalExec)
+        let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
+        deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: process_outcome_admitted(outcome: rm_stage) && process_outcome_admitted(outcome: rm_src))
+      } else {
+        let link = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["ln", "-T", "--", stage_file as String, lock_path as String]), transport: LocalExec)
+        let probe_now = deployment_execution_lease_path_probe(
+          read: run_shell_command_capture(command: deployment_execution_lease_probe_command(path: lock_path), transport: LocalExec),
+        )
+        let rm_stage = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-rf", "--", stage_dir as String]), transport: LocalExec)
+        let rm_src = run_shell_command_capture(command: deployment_execution_lease_row_cleanup_command(row_src: row_src), transport: LocalExec)
+        deployment_execution_lease_elevated_publish_judgment(
+          row_stage_zero: true,
+          stage_made_zero: true,
+          install_dir_zero: true,
+          install_final_zero: true,
+          link_zero: process_outcome_admitted(outcome: link),
+          destination_present_after_link: match probe_now {
+            PathPresentObserved { inode_identity: _, kind: _ } => true,
+            _ => false
+          },
+          cleanup_zero: process_outcome_admitted(outcome: rm_stage) && process_outcome_admitted(outcome: rm_src),
+        )
+        }
       }
+    }
+    }
+  }
   }
 }
 
@@ -705,15 +816,35 @@ type DeploymentExecutionLeaseBind
   = LeaseBound {}
   | BindRefused { cause: NonEmptyStr }
 
+
+fn deployment_execution_lease_publish_operand_guard(
+  stage_dir: String,
+  stage_file: String,
+  row_src: String,
+  lock_path: String,
+) -> Optional<NonEmptyStr> {
+  if any([stage_dir, stage_file, row_src, lock_path], o => !deployment_execution_lease_operand_grammar_ok(s: o)) {
+    Present { value: "the production operand guard refused an operand: it carries a path element outside the legal grammar (relative path, dot, dot-dot, empty, option-dash-leading or trailing-slash element) or a character outside the value set — no privileged program ran (fail-closed)" as NonEmptyStr }
+  } else if !starts_with(s: stage_dir, prefix: lock_path) || !starts_with(s: stage_file, prefix: lock_path) {
+    Present { value: "the production operand guard refused a stage operand outside the lock path's namespace — the private elevated stage must hang off the lock path itself; no privileged program ran (fail-closed)" as NonEmptyStr }
+  } else if !starts_with(s: row_src, prefix: deployment_execution_lease_row_src_prefix as String) {
+    Present { value: "the production operand guard refused a row source outside the pinned private staging prefix — the create-only row must be staged where the gate process owns it; no privileged program ran (fail-closed)" as NonEmptyStr }
+  } else {
+    Absent
+  }
+}
+
 fn deployment_execution_lease_bind(
   lock_path: NonEmptyStr,
   host_identity: NonEmptyStr,
   deployment_name: NonEmptyStr,
   instance_id: NonEmptyStr,
   base_root: String,
-  mint_token: NonEmptyStr,
   allowed_base_root_owners: List<NonEmptyStr>,
 ) -> DeploymentExecutionLeaseBind {
+  if any([base_root, lock_path as String], o => !deployment_execution_lease_operand_grammar_ok(s: o)) {
+    BindRefused { cause: "the production operand guard refused a bind operand: it carries a path element outside the legal grammar (relative path, dot, dot-dot, empty, option-dash-leading or trailing-slash element) or a character outside the value set — no probe, privileged program or verify read ran (fail-closed)" as NonEmptyStr }
+  } else {
   match deployment_execution_lease_identity_values(
     host_identity: host_identity,
     deployment_name: deployment_name,
@@ -742,24 +873,83 @@ fn deployment_execution_lease_bind(
             PathPresentObserved { inode_identity: _, kind: _ } =>
               deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
             PathNameAbsent {} =>
-              if !deployment_execution_lease_fd_digits(s: mint_token as String) {
-                BindRefused {
-                  cause: concat("the mint token is outside the kernel-digit shape (it is the outer's validated pid — nothing else may name a private stage): ", mint_token as String) as NonEmptyStr
-                }
-              } else {
-                match deployment_execution_lease_publish_lock(
-                  lock_path: lock_path,
-                  binding_row: row,
-                  stage_path: deployment_execution_lease_stage_path(lock_path: lock_path, token: mint_token),
-                ) {
-                  PublishRefused { cause: cause } => BindRefused { cause: cause }
-                  PublishAdmitted {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
-                  PublishRaceOccupied {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
-                }
+              BindRefused {
+                cause: concat("no lease claim is published at the derived path (", concat(lock_path as String, ") — the deployment setup has not published this deployment's claim; the shared gate publishes it exactly once under the deployment's existing install privileges (sudo -n, the setup's own sudo row), and acquisition never mints (fail-closed, nothing was created)")) as NonEmptyStr
               }
           }
       }
     }
+  }
+  }
+}
+
+fn deployment_execution_lease_publish_claim_elevated(
+  lock_path: NonEmptyStr,
+  host_identity: NonEmptyStr,
+  deployment_name: NonEmptyStr,
+  instance_id: NonEmptyStr,
+  base_root: String,
+  mint_token: NonEmptyStr,
+  authority: DeploymentExecutionInstallAuthority,
+  allowed_base_root_owners: List<NonEmptyStr>,
+) -> DeploymentExecutionLeaseBind {
+  match authority {
+    NoInstallAuthority {} =>
+      BindRefused { cause: "publication is the deployment setup's act under its install privileges; this caller carries no install authority and never publishes (acquisition, not publication, is this route's business — fail-closed)" as NonEmptyStr }
+    DeploymentInstallAuthority { elevated_program: elevated_program, owner_user: owner_user, owner_group: owner_group } =>
+      match deployment_execution_lease_identity_values(
+        host_identity: host_identity,
+        deployment_name: deployment_name,
+        instance_id: instance_id,
+        base_root: base_root,
+      ) {
+        IdentityValuesRefused { cause: cause } => BindRefused { cause: cause }
+        IdentityValuesAdmitted {} => {
+          let row = deployment_execution_lease_binding_row(
+            host_identity: host_identity,
+            deployment_name: deployment_name,
+            instance_id: instance_id,
+            base_root: base_root,
+          )
+          match deployment_execution_lease_base_root_guard(
+            read: run_shell_command_capture(command: deployment_execution_lease_base_root_guard_command(base_root: base_root), transport: LocalExec),
+            base_root: base_root,
+            allowed_owners: allowed_base_root_owners,
+          ) {
+            BaseRootRefused { cause: cause } => BindRefused { cause: cause }
+            BaseRootAdmitted {} =>
+              match deployment_execution_lease_path_probe(
+                read: run_shell_command_capture(command: deployment_execution_lease_probe_command(path: lock_path), transport: LocalExec),
+              ) {
+                ProbeUnobservable { cause: cause } => BindRefused { cause: cause }
+                PathPresentObserved { inode_identity: _, kind: _ } =>
+                  deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
+                PathNameAbsent {} =>
+                  if !deployment_execution_lease_fd_digits(s: mint_token as String) {
+                    BindRefused {
+                      cause: concat("the publishing entry's pid is outside the kernel-digit shape (it is the gate's own validated self-image pid — nothing else may name the private stage): ", mint_token as String) as NonEmptyStr
+                    }
+                  } else {
+                    match deployment_execution_lease_elevated_publish_sequence(
+                      program: elevated_program,
+                      stage_dir: deployment_execution_lease_elevated_stage_dir(lock_path: lock_path, token: mint_token) as NonEmptyStr,
+                      stage_file: concat(deployment_execution_lease_elevated_stage_dir(lock_path: lock_path, token: mint_token), "/row") as NonEmptyStr,
+                      row_src: concat(deployment_execution_lease_row_src_prefix as String, mint_token) as NonEmptyStr,
+                      row: row,
+                      lock_path: lock_path,
+                      owner_user: owner_user,
+                      owner_group: owner_group,
+                      mode_word: file_mode_octal(mode: deployment_execution_lease_lock_file_mode) as NonEmptyStr,
+                    ) {
+                      PublishRefused { cause: cause } => BindRefused { cause: cause }
+                      PublishAdmitted {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
+                      PublishRaceOccupied {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
+                    }
+                  }
+              }
+          }
+        }
+      }
   }
 }
 
@@ -1323,6 +1513,7 @@ fn deployment_execution_lease_entry_gate(
   expected_entry_file: NonEmptyStr,
   expected_entry_function: NonEmptyStr,
   allowed_base_root_owners: List<NonEmptyStr>,
+  install_authority: DeploymentExecutionInstallAuthority,
   self_digest: String?,
 ) -> DeploymentExecutionEntryVerdict {
   match deployment_execution_lease_gate_decision(marker: marker, mode: mode) {
@@ -1374,15 +1565,34 @@ fn deployment_execution_lease_entry_gate(
               ) {
                 InvocationRefused { cause: cause } => EntryRefused { cause: cause }
                 InvocationCaptured { argv_tail: argv_tail } =>
-                  match deployment_execution_lease_bind(
+                  let first_bind = deployment_execution_lease_bind(
                     lock_path: lock_path,
                     host_identity: host_identity,
                     deployment_name: deployment_name,
                     instance_id: instance_id,
                     base_root: base_root as String,
-                    mint_token: pid,
                     allowed_base_root_owners: allowed_base_root_owners,
-                  ) {
+                  )
+                  let bound =
+                    match first_bind {
+                      LeaseBound {} => first_bind
+                      BindRefused { cause: _ } =>
+                        if !deployment_execution_lease_elevated_publish_owed(first: first_bind, authority: install_authority) {
+                          first_bind
+                        } else {
+                          deployment_execution_lease_publish_claim_elevated(
+                            lock_path: lock_path,
+                            host_identity: host_identity,
+                            deployment_name: deployment_name,
+                            instance_id: instance_id,
+                            base_root: base_root as String,
+                            mint_token: pid,
+                            authority: install_authority,
+                            allowed_base_root_owners: allowed_base_root_owners,
+                          )
+                        }
+                    }
+                  match bound {
                     BindRefused { cause: cause } => EntryRefused { cause: cause }
                     LeaseBound {} =>
                       match deployment_execution_under_lease_argv(

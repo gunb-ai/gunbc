@@ -23,6 +23,7 @@ import gunbc.command_runner { run_shell_command_capture, run_shell_command_obser
 import std.env_binding { EnvSet }
 import extdeps.tools.env { env_absolute_program, env_bindings_argv }
 import gunbc.live_deploy.belt_cadence { belt_tick_run_bound }
+import gunbc.live_deploy.apply { live_deploy_base_root_owner_root, live_deploy_base_root_owner_ci_job_user }
 import gunbc.live_deploy.deployment_execution_lease {
   deployment_execution_lease_path,
   deployment_execution_under_lease_argv,
@@ -30,6 +31,8 @@ import gunbc.live_deploy.deployment_execution_lease {
   LeaseAcquiredRan,
   LeaseHeldByOther,
   LeaseCommandFailed,
+  SelfImageUnobservable,
+  SelfImageObserved,
   deployment_execution_lease_admit_child,
   deployment_execution_lease_bind,
   LeaseBound,
@@ -762,6 +765,7 @@ fn release_pair_deliver_observe_and_deliver(base_root: String, serve_unit: Strin
             deployment_name: instance.deployment.name,
             instance_id: instance.instance_id,
             base_root: base_root,
+            allowed_base_root_owners: [live_deploy_base_root_owner_root, live_deploy_base_root_owner_ci_job_user],
           ) {
             BindRefused { cause: cause } =>
               exit_failure(reason: concat("pair-deliver: the deployment-execution lease refused to bind — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))

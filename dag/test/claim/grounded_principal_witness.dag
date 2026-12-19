@@ -80,7 +80,7 @@ test fn witness_ci_runner_sudo_grants_derive_privileged_commands() -> Bool {
           false
         } else {
           match c.grant.probe {
-            NopasswdGrantListCheck => true
+            NopasswdGrantListCheck { list_argv: _ } => true
             NopasswdExecuteCheck { check_argv: _ } => false
           }
         }
@@ -169,6 +169,7 @@ test fn witness_deploy_grant_refuses_outside_envelope() -> Bool {
       grant: PosixSudoGrant {
         command_path: "/usr/bin/bash" as NonEmptyStr,
         probe: NopasswdExecuteCheck { check_argv: "--version" as NonEmptyStr },
+        sudoers_argument_shape: "",
       }
     }
   ) {
@@ -230,6 +231,7 @@ test fn witness_unknown_sudo_grant_command_lint_red() -> Bool {
     g: PosixSudoGrant {
       command_path: "/usr/bin/bash" as NonEmptyStr,
       probe: NopasswdExecuteCheck { check_argv: "--version" },
+      sudoers_argument_shape: "",
     }
   )
 }
@@ -239,6 +241,7 @@ test fn witness_posix_sudo_grant_materializes_execute_grant() -> Bool {
     g: PosixSudoGrant {
       command_path: fleet_apt_get_binary_path,
       probe: NopasswdExecuteCheck { check_argv: "--help" },
+      sudoers_argument_shape: "",
     }
   )
   let expected = filesystem_position(path: ["usr", "bin", "apt-get"])
