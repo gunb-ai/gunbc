@@ -3,6 +3,12 @@ module v2.compiler.compile
 import v2.compiler.emit {
   emit,
 }
+import v2.compiler.checked_program {
+  CheckedProgram,
+  checked_program_carrier,
+  checked_program_root,
+  checked_program_subtree_of_admitted
+}
 import v2.compiler.eval {
   eval_node,
   inputs_root_only,
@@ -607,7 +613,7 @@ fn empty_lens_gate_witnesses() -> List<LensGateWitness> {
 }
 
 fn run_required_lens_gates(
-  inferred: InferredTree,
+  program: CheckedProgram,
   lenses: List<CompileLens>
 ) -> Outcome<List<LensGateWitness>> {
   bind_outcome(
@@ -621,7 +627,11 @@ fn run_required_lens_gates(
             bind_outcome_accepted(
               od: od,
               inner: bind_outcome(
-                o: apply_compile_lens(lens: lens, inferred: inferred, mode: CompileLensEnforce),
+                o: apply_compile_lens(
+                  lens: lens,
+                  inferred: checked_program_carrier(program: program),
+                  mode: CompileLensEnforce
+                ),
                 f: fn(w) {
                   outcome_accepted(
                     value: prepend_lens_gate_witness(
@@ -641,16 +651,16 @@ fn run_required_lens_gates(
 }
 
 fn run_required_lens_gates_on_subtree(
-  inferred: InferredTree,
+  program: CheckedProgram,
   lenses: List<CompileLens>
 ) -> Outcome<List<LensGateWitness>> {
   bind_outcome(
     o: fold_node(
-      n: inferred.root,
+      n: checked_program_root(program: program),
       algebra: NodeFold {
         init: fn(n0) {
           run_required_lens_gates(
-            inferred: InferredTree { root: n0, facts: inferred.facts },
+            program: checked_program_subtree_of_admitted(program: program, root: n0),
             lenses: lenses
           )
         },
@@ -671,21 +681,21 @@ fn run_required_lens_gates_on_subtree(
 }
 
 fn compile_inferred_translate(
-  inferred: InferredTree,
+  program: CheckedProgram,
   target: TargetModel
 ) -> Outcome<Medium<String>> {
-  emit(tree: inferred, target: target)
+  emit(program: program, target: target)
 }
 
 fn compile_inferred(
-  inferred: InferredTree,
+  program: CheckedProgram,
   mode: CompileMode
 ) -> Outcome<CompileOutput> {
   match mode {
     TranslateTo { target } =>
       bind_outcome(
         o: compile_inferred_translate(
-          inferred: inferred,
+          program: program,
           target: target
         ),
         f: fn(target_source) {
@@ -695,7 +705,7 @@ fn compile_inferred(
     Eval { runtime: runtime } =>
       bind_outcome(
         o: eval_node(
-          tree: inferred,
+          program: program,
           inputs: inputs_root_only(root: runtime)
         ),
         f: fn(value) {
@@ -715,8 +725,8 @@ fn compile(
 ) -> Outcome<CompileOutput> {
   bind_outcome(
     o: infer_and_discharge(tree: source),
-    f: fn(inferred) {
-      compile_inferred(inferred: inferred, mode: mode)
+    f: fn(checked) {
+      compile_inferred(program: checked, mode: mode)
     }
   )
 }
@@ -740,10 +750,10 @@ fn validate_then_compile(
 ) -> Outcome<Validated<CompileOutput>> {
   bind_outcome(
     o: infer_and_discharge(tree: source),
-    f: fn(inferred) {
+    f: fn(checked) {
       bind_outcome(
         o: run_required_lens_gates_on_subtree(
-          inferred: inferred,
+          program: checked,
           lenses: list_append(
             left: required_lenses_at_grain(grain: CompileLensSubtree),
             right: lenses_at_grain(lenses: lenses, grain: CompileLensSubtree)
@@ -752,7 +762,7 @@ fn validate_then_compile(
         f: fn(subtree_witnesses) {
           bind_outcome(
             o: run_required_lens_gates(
-              inferred: inferred,
+              program: checked,
               lenses: fold(
                 list_append(
                   left: required_lenses_at_grain(grain: CompileLensRoot),
@@ -775,7 +785,7 @@ fn validate_then_compile(
                   outcome_rejected(d: required_lens_coverage_not_closed_diagnostic(cause: cause))
                 RequiredLensCoverageClosed { roster_digest: digest, rows: rows } =>
                   bind_outcome(
-                    o: compile_inferred(inferred: inferred, mode: mode),
+                    o: compile_inferred(program: checked, mode: mode),
                     f: fn(compile_out) {
                       outcome_accepted(
                         value: validated_from_compile_output(

@@ -1,9 +1,10 @@
 module v2.workflow.orchestration_bash
 
 
-import v2.compiler.emit { emit }
+import v2.compiler.emit { emit, emit_emitted_tree }
 import v2.compiler.infer { InferredFacts, InferredTree }
 import extdeps.communication.medium { Medium }
+import v2.compiler.target_bundle_emission { TargetBundleEmissionRoot }
 import v2.extdeps.languages.bash {
   bash_word_pass_emitted,
   bash_word_pass_target_model,
@@ -61,18 +62,8 @@ import v2.test.lens_common.orchestration_emit_fixture {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-fn orch_bash_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  optional_absent()
-}
-
-fn orch_emit_bash(root: Node, target: TargetModel) -> Outcome<Medium<String>> {
-  emit(
-    tree: InferredTree {
-      root: root,
-      facts: PartialFunction { lookup: orch_bash_facts_lookup }
-    },
-    target: target
-  )
+fn orch_emit_bash(root: TargetBundleEmissionRoot, target: TargetModel) -> Outcome<Medium<String>> {
+  emit_emitted_tree(root: root, target: target)
 }
 
 test fn orch_run_bare_emits_command_holds() -> Bool {

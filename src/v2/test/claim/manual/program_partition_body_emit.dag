@@ -1,5 +1,6 @@
 module v2.test.claim.manual.program_partition_body_emit
 
+import v2.compiler.checked_program {checked_program_root}
 import std.types { List }
 import v2.compiler.program_partition {
   emit_for_target,
@@ -36,7 +37,7 @@ import v2.std.verification {
   UnifiedTestClaim
 }
 import v2.test.claim.manual.add_body_emit_typescript {
-  add_body_ts_emit_from_producer_tree,
+  add_body_ts_emit_from_producer_program,
   add_body_ts_producer_inferred_tree
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -82,7 +83,7 @@ fn program_partition_node_list_is_duplicate_free(xs: List<Node>) -> Bool {
 test fn program_partition_body_canonical_closure_enumeration_is_duplicate_free() -> Bool {
   match add_body_ts_producer_inferred_tree() {
     Accepted { value: program, diagnostics: _ } =>
-      match find_arrow_body_child(root: program.root) {
+      match find_arrow_body_child(root: checked_program_root(program: program)) {
         Accepted { value: body, diagnostics: _ } =>
           program_partition_node_list_is_duplicate_free(
             xs: node_subtree_nodes(root: body)
@@ -96,7 +97,7 @@ test fn program_partition_body_canonical_closure_enumeration_is_duplicate_free()
 test fn program_partition_body_fail_closed_facts_closure_fold_accepts() -> Bool {
   match add_body_ts_producer_inferred_tree() {
     Accepted { value: program, diagnostics: _ } =>
-      match find_arrow_body_child(root: program.root) {
+      match find_arrow_body_child(root: checked_program_root(program: program)) {
         Accepted { value: body, diagnostics: _ } =>
           match resolve_program_partition(
             program: program,
@@ -119,9 +120,9 @@ test fn program_partition_body_fail_closed_facts_closure_fold_accepts() -> Bool 
 test fn program_partition_body_emit_accepts_and_differs_from_whole() -> Bool {
   match add_body_ts_producer_inferred_tree() {
     Accepted { value: program, diagnostics: _ } =>
-      match find_arrow_body_child(root: program.root) {
+      match find_arrow_body_child(root: checked_program_root(program: program)) {
         Accepted { value: body, diagnostics: _ } =>
-          match add_body_ts_emit_from_producer_tree(target: ts_target_model()) {
+          match add_body_ts_emit_from_producer_program(target: ts_target_model()) {
             Accepted { value: whole_source, diagnostics: whole_d } =>
               match emit_for_target(
                 program: program,
@@ -147,7 +148,7 @@ test fn program_partition_body_emit_accepts_and_differs_from_whole() -> Bool {
 test fn program_partition_whole_program_emit_matches_direct() -> Bool {
   match add_body_ts_producer_inferred_tree() {
     Accepted { value: program, diagnostics: _ } =>
-      match add_body_ts_emit_from_producer_tree(target: ts_target_model()) {
+      match add_body_ts_emit_from_producer_program(target: ts_target_model()) {
         Accepted { value: direct_source, diagnostics: direct_d } =>
           match emit_for_target(
             program: program,

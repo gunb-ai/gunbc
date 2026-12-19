@@ -1,7 +1,10 @@
 module v2.test.claim.execution.long.bind_eval_by_execution
 
 
-import std.types { List, Map }
+import std.types {
+  List,
+  Map
+}
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.test.claim.complexity_gate.table_fixture_bind_subject_producer {
   table_fixture_bind_arrow_with_body,
@@ -22,17 +25,18 @@ import v2.compiler.eval {
   test_claim_run_verdict,
   test_claim_typed_input_node
 }
-import v2.compiler.inferred_tree { InferredFacts, InferredTree }
-import std.algebra { list_at_optional, map_insert }
+import v2.compiler.checked_program { CheckedProgram }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root }
+import std.algebra {
+  list_at_optional,
+  map_insert
+}
 import std.optional {
   Optional,
   Absent,
   Present,
-  optional_present,
   optional_absent
 }
-import v2.std.cardinality { termination_proof_witness_for_node }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
 import v2.extdeps.languages.dag {
   dag_int_literal_fixture_one,
   dag_int_literal_fixture_two,
@@ -53,7 +57,8 @@ import v2.std.diagnostic {
   outcome_rejected
 }
 import v2.std.machine { Byte }
-import v2.std.node { node_same_occurrence,
+import v2.std.node {
+  node_same_occurrence,
   Atom,
   Arrow,
   ComputationNode,
@@ -84,7 +89,10 @@ import v2.std.runtime {
   MatchInterpreter,
   runtime_reject_match_arm
 }
-import v2.std.witness { Holds, Witness }
+import v2.std.witness {
+  Holds,
+  Witness
+}
 import v2.std.verdict { Pass }
 import v2.std.verification {
   BoolWitness,
@@ -98,7 +106,10 @@ import v2.std.verification {
   Unit,
   manual_claim_anchor
 }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.live_tree {
+  LiveTreeDisposition,
+  SubstrateInputsOnly
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -279,27 +290,10 @@ fn bind_tree_root(call: Node, expected: Node) -> Node {
   }
 }
 
-fn bind_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  optional_present(value: claim_inferred_facts_from_nodes(
-      resolved: key,
-      algebra: bind_i64_node(),
-      descent: termination_proof_witness_for_node(n: key)
-    ))
-}
-
-fn bind_admitted_tree(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: bind_facts_lookup
-    }
-  }
-}
-
-fn bind_inferred_run_tree(callee: Node, expected: Node) -> Outcome<InferredTree> {
+fn bind_run_program(callee: Node, expected: Node) -> Outcome<CheckedProgram> {
   let call = bind_pick_call(callee: callee)
   let root = bind_tree_root(call: call, expected: expected)
-  outcome_accepted(value: bind_admitted_tree(root: root))
+  checked_program_from_root(root: root)
 }
 
 fn bind_claim(input: Node, expected: Node) -> TestClaim {
@@ -313,14 +307,14 @@ fn bind_claim(input: Node, expected: Node) -> TestClaim {
 }
 
 fn bind_subject(
-  tree: InferredTree,
+  program: CheckedProgram,
   input: Node,
   expected: Node
 ) -> TestClaimEvalSubject<Node> {
   TestClaimEvalSubject {
     claim: bind_claim(input: input, expected: expected),
     context: bind_context(),
-    tree: tree,
+    admitted: outcome_accepted(value: program),
     input: test_claim_typed_input_node(
       evaluator_input: input,
       evaluator_pin: ^bind_pick_call_pin
@@ -334,11 +328,11 @@ fn bind_run(
 ) -> Outcome<TestClaimRun<Node, RuntimeValue>> {
   let input = bind_pick_call(callee: callee)
   bind_outcome(
-    o: bind_inferred_run_tree(callee: callee, expected: expected),
-    f: fn(tree) {
+    o: bind_run_program(callee: callee, expected: expected),
+    f: fn(program) {
       outcome_accepted(
         value: run_test_claim(
-          subject: bind_subject(tree: tree, input: input, expected: expected)
+          subject: bind_subject(program: program, input: input, expected: expected)
         )
       )
     }
@@ -380,13 +374,13 @@ test fn bind_direct_runtime_holds() -> Bool {
   match table_fixture_bind_arrow_with_body() {
     Accepted { value: arrow, diagnostics: _ } => {
       let input = bind_pick_call(callee: arrow)
-      match bind_inferred_run_tree(
+      match bind_run_program(
         callee: arrow,
         expected: bind_literal_one_node()
       ) {
-        Accepted { value: tree, diagnostics: _ } =>
+        Accepted { value: program, diagnostics: _ } =>
           match eval(
-            tree: tree,
+            program: program,
             interpretation: bind_interpretation(),
             inputs: inputs_root_only(root: input)
           ) {

@@ -4,6 +4,7 @@ import std.types { List, Map }
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.compiler.emit { emit_emitted_tree }
 import extdeps.communication.medium { Medium }
+import v2.compiler.target_bundle_emission { admit_target_bundle_emission_root, TargetBundleEmissionRoot }
 import v2.compiler.target_serialize { grammar_relation_row_for_emitted, target_bundle_child, target_serialize_source_from_selected_row, target_translation_rules_budget }
 import v2.compiler.translate { translate_emitted_tree }
 import v2.std.node_query { find_named_child }
@@ -32,14 +33,17 @@ data orch_emit_unsupported_step_anchor: Node = Node {
 fn orch_emit_registry_emitted_root(
   medium: OrchestrationEmitMedium,
   construct_tag: Symbol
-) -> Outcome<Node> {
+) -> Outcome<TargetBundleEmissionRoot> {
   bind_outcome(
     o: target_bundle_child(
       target: medium.authority,
       edge_name: ^target_model_edge_orchestration_emit
     ),
     f: fn(registry) {
-      find_named_child(root: registry, name: construct_tag)
+      bind_outcome(
+        o: find_named_child(root: registry, name: construct_tag),
+        f: fn(child) { admit_target_bundle_emission_root(node: child) }
+      )
     }
   )
 }
@@ -53,7 +57,7 @@ fn orch_emit_prepare_row(
     o: orch_emit_registry_emitted_root(medium: medium, construct_tag: construct_tag),
     f: fn(emitted_root) {
       bind_outcome(
-        o: translate_emitted_tree(node: emitted_root, target: target),
+        o: translate_emitted_tree(root: emitted_root, target: target),
         f: fn(translated) {
           bind_outcome(
             o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
@@ -157,9 +161,9 @@ fn orch_emit_registry_tag_spelling(
   )
 }
 
-fn orch_emit_node_spelling(emitted_root: Node, target: TargetModel) -> Outcome<String> {
+fn orch_emit_node_spelling(emitted_root: TargetBundleEmissionRoot, target: TargetModel) -> Outcome<String> {
   bind_outcome(
-    o: emit_emitted_tree(node: emitted_root, target: target),
+    o: emit_emitted_tree(root: emitted_root, target: target),
     f: fn(m) { outcome_accepted(m.carried) }
   )
 }

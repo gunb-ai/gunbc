@@ -6,8 +6,8 @@ import v2.compiler.compile {
   run_required_lens_gates,
   CompileLensSubtree
 }
-import v2.compiler.infer { InferredTree }
-import v2.std.diagnostic { Accepted, Rejected }
+import v2.compiler.checked_program { CheckedProgram }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
 import v2.std.node {
   Atom,
   Conj,
@@ -17,11 +17,8 @@ import v2.std.node {
   Symbol,
   TypeNode,
 }
-import v2.test.lens_common.infer_fixture {
-  claim_atom_node,
-  claim_inferred_facts,
-  claim_inferred_tree
-}
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root }
+import v2.test.lens_common.infer_fixture { claim_atom_node }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import v2.std.node_query { binder_edge }
 
@@ -46,21 +43,19 @@ data unit_ar_root: Node = Node {
 
 data unit_ar_authority: Node = claim_atom_node(s: ^unit_ar_symbol)
 
-fn unit_ar_tree() -> InferredTree {
-  claim_inferred_tree(
-    root: unit_ar_root,
-    facts: claim_inferred_facts(
-      type_symbol: ^unit_ar_type_sym,
-      algebra_symbol: ^unit_ar_algebra_sym,
-      descent_symbol: ^unit_ar_descent_sym
-    )
-  )
+fn unit_ar_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: unit_ar_root)
 }
 
 test fn unit_modeling_blocked_via_always_required_lenses_holds() -> Bool {
-  match run_required_lens_gates(
-    inferred: unit_ar_tree(),
-    lenses: required_lenses_at_grain(grain: CompileLensSubtree)
+  match bind_outcome(
+    o: unit_ar_program(),
+    f: fn(program) {
+      run_required_lens_gates(
+        program: program,
+        lenses: required_lenses_at_grain(grain: CompileLensSubtree)
+      )
+    }
   ) {
     Rejected { diagnostics: r } => r.head.reason == ^unit_modeling_flat_scalar_unit_leaf_fixable
     Accepted { value: _, diagnostics: _ } => false

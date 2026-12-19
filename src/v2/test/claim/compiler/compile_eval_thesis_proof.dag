@@ -1,6 +1,7 @@
 module v2.test.claim.compiler.compile_eval_thesis_proof
 
 
+import extdeps.communication.medium { Lossless, Lossy, Medium }
 import v2.compiler.compile {
   compile,
   compile_inferred,
@@ -8,93 +9,71 @@ import v2.compiler.compile {
   EvalResult,
   TranslateResult
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
 import v2.extdeps.runtimes.v2_evaluator {
   v2_eval_bool_literal_pin,
   v2_eval_bool_true_primitive,
   v2_eval_unit_literal_pin
 }
-import extdeps.communication.medium { Lossless, Lossy, Medium }
 import std.types { Map }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_same_occurrence, Node }
-import std.optional {
-  Optional,
-  Absent,
-  Present,
-  optional_absent,
-  optional_present
+import v2.std.diagnostic {
+  Accepted,
+  Rejected
 }
+import std.live_tree {
+  LiveTreeDisposition,
+  SubstrateInputsOnly
+}
+import std.optional {
+  Absent,
+  Present
+}
+import v2.std.node { Node, node_same_occurrence }
 import v2.std.runtime {
   RuntimeValueNodeProjected,
   RuntimeValueNodeUnrepresentable,
   runtime_value_node_projection
 }
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations, claim_inferred_facts_from_nodes }
-import v2.std.witness { Holds }
+import v2.std.text { String }
+import std.types { Bool }
+import v2.test.lens_common.checked_program_fixture {
+  ClaimSourceFixture,
+  claim_checked_program,
+  claim_source_fixture
+}
+import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-fn compile_eval_thesis_termination_proof() -> v2.std.cardinality.LexicographicDescent {
-  v2.std.cardinality.LexicographicDescent {
-    non_increasing: [],
-    strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^compile_eval_thesis_descent_dimension }
-  }
+data cep_bool_source: String = "module cep_bool\n\nimport std.types { Bool }\n\ndata cep_flag: Bool = true\n"
+
+fn cep_bool_fixture() -> ClaimSourceFixture {
+  claim_source_fixture(
+    source_text: cep_bool_source,
+    file_path: "src/v2/test/claim/compiler/compile_eval_thesis_proof.dag",
+    compilation_unit: ^cep_bool_cu,
+    subject_name: ^cep_flag
+  )
 }
 
-fn compile_eval_thesis_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  if node_same_occurrence(a: key, b: v2_eval_bool_literal_pin) {
-    optional_present(value: claim_inferred_facts_from_nodes(
-        resolved: v2_eval_bool_literal_pin,
-        algebra: v2_eval_bool_literal_pin,
-        descent: Holds { value: compile_eval_thesis_termination_proof() }
-      ))
-  } else if node_same_occurrence(a: key, b: v2_eval_unit_literal_pin) {
-    optional_present(value: claim_inferred_facts_from_nodes(
-        resolved: v2_eval_unit_literal_pin,
-        algebra: v2_eval_unit_literal_pin,
-        descent: Holds { value: compile_eval_thesis_termination_proof() }
-      ))
-  } else {
-    optional_absent()
-  }
-}
-
-fn compile_eval_thesis_inferred(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: compile_eval_thesis_facts_lookup
-    }
-  }
-}
-
-fn compile_eval_thesis_expected_bool_node() -> Node {
+fn cep_expected_bool_node() -> Node {
   match runtime_value_node_projection(value: v2_eval_bool_true_primitive()) {
     RuntimeValueNodeProjected { node: n } => n
     RuntimeValueNodeUnrepresentable => v2_eval_bool_literal_pin
   }
 }
 
-fn compile_eval_thesis_medium_matches_expected(medium: Medium<Node>) -> Bool {
+fn cep_medium_matches_expected_bool(medium: Medium<Node>) -> Bool {
   match medium.fidelity {
-    Lossless => node_same_occurrence(a: medium.carried, b: compile_eval_thesis_expected_bool_node())
+    Lossless => node_same_occurrence(a: medium.carried, b: cep_expected_bool_node())
     Lossy => false
   }
 }
 
-test fn compile_eval_bool_reaches_node_value_holds() -> Bool {
-  match compile_inferred(
-    inferred: compile_eval_thesis_inferred(root: v2_eval_bool_literal_pin),
-    mode: Eval { runtime: v2_eval_bool_literal_pin }
-  ) {
-    Accepted { value: EvalResult { value: actual }, diagnostics: _ } =>
-      compile_eval_thesis_medium_matches_expected(medium: actual)
-    Accepted { value: TranslateResult { source: _ }, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => false
-  }
-}
+
+
+
+
+
 
 test fn compile_eval_bool_via_compile_entry_refuses_underived_holds() -> Bool {
   match compile(
@@ -107,12 +86,25 @@ test fn compile_eval_bool_via_compile_entry_refuses_underived_holds() -> Bool {
 }
 
 test fn compile_eval_unit_unrepresentable_red_holds() -> Bool {
-  match compile_inferred(
-    inferred: compile_eval_thesis_inferred(root: v2_eval_unit_literal_pin),
+  match compile(
+    source: claim_resolved_tree_without_declarations(root: v2_eval_unit_literal_pin),
     mode: Eval { runtime: v2_eval_unit_literal_pin }
   ) {
     Rejected { diagnostics: d } =>
       d.head.reason == ^eval_rejected_runtime_value_node_unrepresentable
     Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+test fn compile_eval_bool_reaches_node_value_holds() -> Bool {
+  match claim_checked_program(fixture: cep_bool_fixture()) {
+    Accepted { value: program, diagnostics: _ } =>
+      match compile_inferred(program: program, mode: Eval { runtime: v2_eval_bool_literal_pin }) {
+        Accepted { value: EvalResult { value: actual }, diagnostics: _ } =>
+          cep_medium_matches_expected_bool(medium: actual)
+        Accepted { value: TranslateResult { source: _ }, diagnostics: _ } => false
+        Rejected { diagnostics: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
   }
 }

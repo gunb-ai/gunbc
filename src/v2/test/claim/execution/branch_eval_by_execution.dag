@@ -8,6 +8,7 @@ import v2.test.claim.complexity_gate.table_fixture_branch_subject_producer {
   table_fixture_pick_if_arrow_with_body_swapped_arms,
   table_fixture_pick_false_if_arrow_with_body
 }
+import v2.compiler.checked_program { CheckedProgram }
 import v2.compiler.eval {
   EvalContext,
   TestClaimEvalSubject,
@@ -19,7 +20,7 @@ import v2.compiler.eval {
   test_claim_run_verdict,
   test_claim_typed_input_node
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root }
 import std.algebra { Empty, list_at_optional, map_insert }
 
 import std.optional {
@@ -29,8 +30,6 @@ import std.optional {
   optional_present,
   optional_absent
 }
-import v2.std.cardinality { termination_proof_witness_for_node }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
 import v2.extdeps.languages.dag {
   dag_int_literal_fixture_one,
   dag_int_literal_fixture_two,
@@ -351,27 +350,10 @@ fn branch_tree_root(call: Node, expected: Node) -> Node {
   }
 }
 
-fn branch_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  optional_present(value: claim_inferred_facts_from_nodes(
-      resolved: key,
-      algebra: branch_i64_node(),
-      descent: termination_proof_witness_for_node(n: key)
-    ))
-}
-
-fn branch_admitted_tree(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: branch_facts_lookup
-    }
-  }
-}
-
-fn branch_inferred_run_tree(callee: Node, expected: Node) -> Outcome<InferredTree> {
+fn branch_run_program(callee: Node, expected: Node) -> Outcome<CheckedProgram> {
   let call = branch_pick_call(callee: callee)
   let root = branch_tree_root(call: call, expected: expected)
-  outcome_accepted(value: branch_admitted_tree(root: root))
+  checked_program_from_root(root: root)
 }
 
 fn branch_claim(input: Node, expected: Node) -> TestClaim {
@@ -385,14 +367,14 @@ fn branch_claim(input: Node, expected: Node) -> TestClaim {
 }
 
 fn branch_subject(
-  tree: InferredTree,
+  program: CheckedProgram,
   input: Node,
   expected: Node
 ) -> TestClaimEvalSubject<Node> {
   TestClaimEvalSubject {
     claim: branch_claim(input: input, expected: expected),
     context: branch_context(),
-    tree: tree,
+    admitted: outcome_accepted(value: program),
     input: test_claim_typed_input_node(
       evaluator_input: input,
       evaluator_pin: ^branch_pick_call_pin
@@ -406,11 +388,11 @@ fn branch_run(
 ) -> Outcome<TestClaimRun<Node, RuntimeValue>> {
   let input = branch_pick_call(callee: callee)
   bind_outcome(
-    o: branch_inferred_run_tree(callee: callee, expected: expected),
-    f: fn(tree) {
+    o: branch_run_program(callee: callee, expected: expected),
+    f: fn(program) {
       outcome_accepted(
         value: run_test_claim(
-          subject: branch_subject(tree: tree, input: input, expected: expected)
+          subject: branch_subject(program: program, input: input, expected: expected)
         )
       )
     }
@@ -478,13 +460,13 @@ test fn branch_direct_runtime_true_holds() -> Bool {
   match table_fixture_pick_if_arrow_with_body() {
     Accepted { value: arrow, diagnostics: _ } => {
       let input = branch_pick_call(callee: arrow)
-      match branch_inferred_run_tree(
+      match branch_run_program(
         callee: arrow,
         expected: branch_literal_one_node()
       ) {
-        Accepted { value: tree, diagnostics: _ } =>
+        Accepted { value: program, diagnostics: _ } =>
           match eval(
-            tree: tree,
+            program: program,
             interpretation: branch_interpretation(),
             inputs: inputs_root_only(root: input)
           ) {

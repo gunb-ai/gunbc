@@ -22,6 +22,7 @@ import std.optional {
 }
 import v2.std.diagnostic {
   Accepted,
+  bind_outcome,
   Diagnostic,
   EmitDirective,
   ExternalContractUnknown,
@@ -36,12 +37,9 @@ import v2.std.diagnostic {
 import v2.std.node { Node }
 import v2.std.witness { Violates, Witness }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root, CheckedProgram }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn emit_directive_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  optional_absent()
-}
 
 data emit_directive_rust_error_example: EmitDirective = EmitDirective {
   severity: SeverityError,
@@ -68,22 +66,16 @@ data emit_directive_rust_other_expected: String = "eprintln!(\"cache corruption\
 data emit_directive_rust_quoted_expected: String = "eprintln!(\"say \\\"hi\\\"\")"
 
 fn emit_directive_rust_emit(d: EmitDirective) -> Outcome<Medium<String>> {
-  emit(
-    tree: InferredTree {
-      root: rust_emit_directive_emitted_call,
-      facts: PartialFunction { lookup: emit_directive_facts_lookup }
-    },
-    target: rust_emit_directive_target_model(d: d)
+  bind_outcome(
+    o: checked_program_from_root(root: rust_emit_directive_emitted_call),
+    f: fn(admitted_program) { emit(program: admitted_program, target: rust_emit_directive_target_model(d: d)) }
   )
 }
 
 fn emit_directive_bash_emit(d: EmitDirective) -> Outcome<Medium<String>> {
-  emit(
-    tree: InferredTree {
-      root: emit_directive_bash_emitted_command,
-      facts: PartialFunction { lookup: emit_directive_facts_lookup }
-    },
-    target: emit_directive_bash_target_model(d: d)
+  bind_outcome(
+    o: checked_program_from_root(root: emit_directive_bash_emitted_command),
+    f: fn(admitted_program) { emit(program: admitted_program, target: emit_directive_bash_target_model(d: d)) }
   )
 }
 

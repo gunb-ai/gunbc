@@ -36,6 +36,7 @@ import v2.std.program_segment {
   program_segment_whole_program
 }
 import v2.std.text { String }
+import v2.compiler.checked_program { checked_program_root }
 
 data compiler_closure_emit_frozen_dissolve_on: DissolutionCondition = unbound_dissolution(description: "DISSOLVE-ON: every consumer below reads v2.compiler.self_host.closure_emission instead, then this module and CompilerClosureEmitReceipt are deleted in ONE change. DIRECT CONSUMERS (call or type): v2.compiler.self_host.compiler_closure_emit_driver drive_compiler_closure_emit (calls emit_compiler_import_closure_from_ingest); v2.compiler.self_host.frontier_probe (calls emit_compiler_import_closure_from_ingest); v2.test.claim.long.self_host_module_emit_derisk (calls emit_compiler_import_closure_from_ingest); v2.test.claim.emit.closure_emit_arrow_body_refusal (calls emit_compiler_import_closure_from_ingest_located; its subject is translate's body refusal, which the new route reaches through the same emit_for_target); v2.test.claim.body_lowering.function_value_body_route (calls emit_compiler_import_closure_from_ingest_located). v2.workflow.product_receipt_stage, which named the type CompilerClosureEmitReceipt and drove drive_compiler_closure_emit, was deleted with the whole-repository ingest-gate family (source layout cutover C3), so drive_compiler_closure_emit has no caller left and the driver module stays only for closure_emit_population_admission, which v2.test.claim.self_host.ref_transport_coverage still exercises. LIVE CITATIONS, restated against the new route in the same change: gunbc.recurring_failure_mode closure_emit_renders_an_arrow_without_its_body; gunbc.rung_drop self_host_emit_derisk_claim_unobserved. v2.test.claim.execution.self_host_compiler_closure_emit is NOT a consumer: it reads the static record v2.test.fixture.compiler_closure_scope_receipt. TRIGGER: that cutover change landing. A consumer added here before then is a defect, not a cutover." as NonEmptyStr)
 
@@ -133,12 +134,15 @@ fn emit_compiler_import_closure_from_assembled(
     f: fn(resolved) {
       bind_outcome(
         o: infer_and_discharge(tree: resolved),
-        f: fn(inferred) {
-          let closure = compiler_import_closure(root: inferred.root)
-          if compiler_import_closure_is_acyclic(root: inferred.root, closure: closure) {
+        f: fn(checked) {
+          let closure = compiler_import_closure(root: checked_program_root(program: checked))
+          if compiler_import_closure_is_acyclic(
+            root: checked_program_root(program: checked),
+            closure: closure
+          ) {
             bind_outcome(
               o: emit_for_target(
-                program: inferred,
+                program: checked,
                 segment: program_segment_whole_program(),
                 target: target,
                 boundary: partition_boundary_fail_closed()
@@ -147,15 +151,21 @@ fn emit_compiler_import_closure_from_assembled(
                 outcome_accepted(
                   value: CompilerClosureEmitReceipt {
                     closure_size: compiler_closure_frontier_count(closure: closure),
-                    layer_count: compiler_closure_layer_count(root: inferred.root),
-                    ready_size: compiler_closure_ready_count(root: inferred.root),
+                    layer_count: compiler_closure_layer_count(
+                      root: checked_program_root(program: checked)
+                    ),
+                    ready_size: compiler_closure_ready_count(
+                      root: checked_program_root(program: checked)
+                    ),
                     source: source
                   }
                 )
               }
             )
           } else {
-            outcome_rejected(d: compiler_closure_cyclic_diagnostic(root: inferred.root))
+            outcome_rejected(
+              d: compiler_closure_cyclic_diagnostic(root: checked_program_root(program: checked))
+            )
           }
         }
       )

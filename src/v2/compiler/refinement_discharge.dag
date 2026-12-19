@@ -1,10 +1,20 @@
 module v2.compiler.refinement_discharge
 
+import std.algebra { Cons, Empty, list_snoc_item }
 import std.types { List }
-import std.algebra { Cons, Empty }
-import v2.compiler.inferred_tree { InferredTree, ObligatedInferredTree, RefinementObligation }
-import v2.compiler.eval { eval, inputs_root_only }
+import v2.compiler.checked_program {
+  CheckedProgram,
+  DischargeComplete,
+  GroundedProgram,
+  admit_checked_program,
+  admit_grounded_program,
+  checked_program_carrier,
+  checked_program_enriched,
+  discharge_complete_mint
+}
+import v2.compiler.eval { eval_grounded, inputs_root_only }
 import v2.compiler.infer { infer, infer_record_refinement_carriers }
+import v2.compiler.inferred_tree { ObligatedInferredTree, RefinementObligation }
 import v2.compiler.resolve { ResolvedTree }
 import v2.extdeps.runtimes.v2_evaluator { v2_eval_runtime_bool_is_true, v2_evaluator_interpretation }
 import v2.std.diagnostic {
@@ -22,27 +32,35 @@ import v2.std.diagnostic {
   outcome_rejected
 }
 import v2.std.node { Node }
-import v2.std.runtime { RuntimeValue }
 
-fn discharge_refinement_obligations(t: ObligatedInferredTree) -> Outcome<InferredTree> {
-  let tree = InferredTree { root: t.root, facts: t.facts }
-  discharge_each(tree: tree, remaining: t.obligations)
+fn discharge_refinement_obligations(t: ObligatedInferredTree, grounded: GroundedProgram) -> Outcome<DischargeComplete> {
+  discharge_each(grounded: grounded, remaining: t.obligations, discharged: [])
 }
 
-fn discharge_each(tree: InferredTree, remaining: List<RefinementObligation>) -> Outcome<InferredTree> {
+fn discharge_each(
+  grounded: GroundedProgram,
+  remaining: List<RefinementObligation>,
+  discharged: List<RefinementObligation>
+) -> Outcome<DischargeComplete> {
   match remaining {
-    Empty => outcome_accepted(tree)
+    Empty => outcome_accepted(value: discharge_complete_mint(discharged: discharged))
     Cons { head: o, tail: rest } =>
       bind_outcome(
-        o: discharge_one(tree: tree, obligation: o),
-        f: fn(_) { discharge_each(tree: tree, remaining: rest) }
+        o: discharge_one(grounded: grounded, obligation: o),
+        f: fn(_) {
+          discharge_each(
+            grounded: grounded,
+            remaining: rest,
+            discharged: list_snoc_item(xs: discharged, item: o)
+          )
+        }
       )
   }
 }
 
-fn discharge_one(tree: InferredTree, obligation: RefinementObligation) -> Outcome<Bool> {
-  match eval(
-    tree: tree,
+fn discharge_one(grounded: GroundedProgram, obligation: RefinementObligation) -> Outcome<Bool> {
+  match eval_grounded(
+    program: grounded,
     interpretation: v2_evaluator_interpretation(),
     inputs: inputs_root_only(root: obligation.application)
   ) {
@@ -78,15 +96,29 @@ fn refinement_obligation_undischargeable_diagnostic(site: Node) -> Diagnostic {
   }
 }
 
-fn infer_and_discharge(tree: ResolvedTree) -> Outcome<InferredTree> {
+fn infer_and_discharge(tree: ResolvedTree) -> Outcome<CheckedProgram> {
   bind_outcome(
     o: infer(tree: tree),
     f: fn(obligated) {
       bind_outcome(
-        o: discharge_refinement_obligations(t: obligated),
-        f: fn(inferred) {
-          outcome_accepted(
-            value: infer_record_refinement_carriers(index: tree.resolved_declarations, tree: inferred)
+        o: admit_grounded_program(root: obligated.root, facts: obligated.facts),
+        f: fn(grounded) {
+          bind_outcome(
+            o: discharge_refinement_obligations(t: obligated, grounded: grounded),
+            f: fn(complete) {
+              bind_outcome(
+                o: admit_checked_program(grounded: grounded, discharged: complete),
+                f: fn(checked) {
+                  checked_program_enriched(
+                    program: checked,
+                    facts: infer_record_refinement_carriers(
+                      index: tree.resolved_declarations,
+                      tree: checked_program_carrier(program: checked)
+                    ).facts
+                  )
+                }
+              )
+            }
           )
         }
       )

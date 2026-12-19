@@ -148,49 +148,6 @@ const NATIVE_PROJECTION_SAME_NAMED_WITNESS: &str = "projection_same_named_value"
 const CLI_DOOR_EMITTED_WITNESS: &str = "native_cli_door_probe_value";
 const CLI_DOOR_EMITTED_VALUE: &str = "606060";
 
-/// THE REFUSAL THE EMIT PROBE PINNED UNTIL THE RENDERING LANDED, NOW THE REGRESSION IT NAMES
-/// (gunbc.design_argument::guarantee_ladder (dissolution on climb)). From gunbc#12207 the door's translate refused the fixture's member body at
-/// the type-expression projection (`v2.compiler.translate` `translate_type_expression_arrow_project`)
-/// rather than dropping it, and the probe expected that refusal by name. The door now renders the
-/// module member by member through the Rust target's declared rows (`v2.compiler.emit_produced`
-/// `emit_produced_module`, routed from `v2.compiler.program_partition`), so an exit 0 carrying the
-/// name, the value and Rust the compiler accepts is the admitting arm, and a refusal with THIS
-/// determining reason is reported as `NativeCliDoorBodyRefusalReturned`.
-const CLI_DOOR_EMIT_BODY_REFUSAL: &str = "translate_arrow_body_not_a_type_expression";
-
-/// THE LIMITATION THE EMIT PROBE USED TO PIN, NOW THE REGRESSION IT NAMES.
-///
-/// SUPERSEDED AS THE PIN 2026-09-23 (gunbc.design_argument::guarantee_ladder (dissolution on climb)): once v2 lowered and grounded a `data`
-/// declaration the door got past this refusal (it then stopped at `CLI_DOOR_EMIT_BODY_REFUSAL`, and now emits), so
-/// a refusal with THIS determining reason is reported as `NativeCliDoorGroundingLimitationReturned`. What the rest of this paragraph records
-/// is why the constant exists and what the refusal looked like while it held.
-///
-/// The built door COULD NOT EMIT A CLOSURE. Measured on the artifact this preparation produced:
-/// over the fixture root it refuses with a chain of `infer_grounding_not_derived` ADVISORIES whose
-/// LAST link -- the fatal -- is `translate_rejected_grounding_not_derived`; over
-/// the real corpus it answers a LOCATED `parse_g0_tokens_remain` at
-/// `dag/extdeps/access/posix_effective_principal_read_op.dag`, whose bytes at that offset are the
-/// `service ... { operation ... }` form. Those are COMPILER LIMITATIONS in the emitted front end,
-/// not defects in this instrument, and `v2.cli.compile_cli` already records the same shape measured
-/// at gunbc#11507 on three different entries.
-///
-/// SO THE PROBE EXPECTS RED, AND IT IS ENROLLED RATHER THAN DELETED (gunbc.design_argument::guarantee_ladder (dissolution on climb)). A probe
-/// that is removed because its subject cannot pass yet leaves nothing to notice when the subject
-/// starts passing. This one pins the limitation by its CAUSE, so the day the door can ground a
-/// closure the probe stops matching and this instrument REFUSES -- which is the signal to flip it
-/// into a permanent regression control asserting the door emits. It is deliberately NOT satisfied
-/// by any non-zero exit: a door that refused for some other reason, or crashed, would establish
-/// nothing about the limitation this row pins.
-/// THIS CONSTANT PINNED THE ADVISORY UNTIL 2026-09-21, AND THE SUBSTRING DECODER HID IT. It read
-/// `infer_grounding_not_derived` -- what the chain is FULL of, and never the fatal. The original
-/// measurement printed only the chain's HEAD, so the tail was never seen: exactly the error
-/// `v2.cli.compile_cli`'s own annotation warns about ("the head is not the cause"), kept invisible
-/// by a `contains()` that matched the advisory anywhere in the line. Decoding the LAST link
-/// surfaced it on the first real run against the built binary. The corpus already held the answer:
-/// `v2.test.claim.translate_underived_refusal` `translate_refused_canonical_grounding` asserts BOTH
-/// halves -- the fatal is `translate_rejected_grounding_not_derived`, and it is NOT the advisory.
-const CLI_DOOR_EMIT_LIMITATION: &str = "translate_rejected_grounding_not_derived";
-
 /// THE EXACT STATUS A CLI REFUSAL TAKES, AND ANY-NONZERO IS NOT IT.
 ///
 /// `v2.cli.compile_cli` `v2_cli_exit` maps every `CliRunRefused` through `std.process`
@@ -2630,9 +2587,6 @@ enum CliEmitProbeVerdict {
     /// The one admitting arm: exit 0, and the text names the declaration, carries its value, and a
     /// Rust compiler accepts it. The door rendered the fixture's module and its member's body.
     EmissionHolds { stdout_bytes: usize },
-    /// The door refused with the body refusal this probe pinned before the rendering landed: the
-    /// module or its member is being refused at the type-expression projection again.
-    BodyRefusalReturned { locus: String },
     /// Exit 0 without all three of name, value and valid Rust. Emitting SOMETHING is not emitting
     /// this subject: an empty program exits 0, and so did the record rendering that dropped the value.
     EmittedWithoutSubstance {
@@ -2641,9 +2595,6 @@ enum CliEmitProbeVerdict {
         carries_value: bool,
         rust_verdict: Result<(), String>,
     },
-    /// The door refused with the limitation this probe used to pin. The grounding frontier is back
-    /// in front of the fixture.
-    GroundingLimitationReturned { locus: String },
     /// A non-zero status that is not the one a CLI refusal takes -- 101 for a panic, say.
     UnexpectedExitCode { status: i32 },
     /// No exit status at all: killed by a signal. NOT a refusal, and the reason this partition
@@ -2660,9 +2611,6 @@ enum CliEmitProbeVerdict {
     /// under a refusal, or a refused arm whose reason is not the rendered one. Two representations of
     /// one fact that differ are not a termination this door takes.
     CarrierContradictsRendering { carried: String, rendered: String },
-    /// The pinned member refusal rendered on stderr with NO carrier on stdout. The door writes every
-    /// member's arm when a member refuses, so this is the door losing its output, not the regression.
-    MemberRefusalCarrierMissing { locus: String },
     /// A refusal whose stdout is neither empty nor the door's `ClosureEmission` carrier holding the
     /// fixture member's arm: bytes the door's contract does not produce.
     StdoutNotEmpty { stdout_bytes: usize },
@@ -2924,29 +2872,10 @@ fn adjudicate_cli_emit_probe(
                 };
             }
         }
-        // A BODY REFUSAL IS A MEMBER'S REFUSAL, AND A MEMBER'S REFUSAL ARRIVES WITH THE CARRIER. By the
-        // door's contract it is `CliEmitted` -- every member's arm on stdout -- plus the located chain
-        // on stderr. An empty stdout beside that rendering is the door dropping its own output (the
-        // shape the pre-fix main produced), so it is refused here and never read as the pinned cause.
-        None if rendering.determining_reason == CLI_DOOR_EMIT_BODY_REFUSAL => {
-            return CliEmitProbeVerdict::MemberRefusalCarrierMissing {
-                locus: rendering.determining_locus,
-            };
-        }
         None => {}
     }
     match Some(rendering) {
         None => CliEmitProbeVerdict::RefusalNotRendered,
-        Some(rendering) if rendering.determining_reason == CLI_DOOR_EMIT_BODY_REFUSAL => {
-            CliEmitProbeVerdict::BodyRefusalReturned {
-                locus: rendering.determining_locus,
-            }
-        }
-        Some(rendering) if rendering.determining_reason == CLI_DOOR_EMIT_LIMITATION => {
-            CliEmitProbeVerdict::GroundingLimitationReturned {
-                locus: rendering.determining_locus,
-            }
-        }
         Some(rendering) => CliEmitProbeVerdict::DeterminingReasonDiffers {
             determining: rendering.determining_reason,
             locus: rendering.determining_locus,
@@ -2958,13 +2887,6 @@ fn adjudicate_cli_emit_probe(
 fn cli_emit_probe_refusal(verdict: &CliEmitProbeVerdict, run: &CliDoorRun) -> String {
     match verdict {
         CliEmitProbeVerdict::EmissionHolds { .. } => String::new(),
-        CliEmitProbeVerdict::BodyRefusalReturned { locus } => format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorBodyRefusalReturned — the built CLI refused the \
-             fixture with `{CLI_DOOR_EMIT_BODY_REFUSAL}` at {locus}. The door rendered this fixture \
-             once the Rust target's rows rendered a module and its members' bodies, so the body is \
-             being refused at the type-expression projection again. stderr: {}",
-            run.stderr.trim()
-        ),
         CliEmitProbeVerdict::EmittedWithoutSubstance {
             stdout_bytes,
             names_declaration,
@@ -2978,14 +2900,6 @@ fn cli_emit_probe_refusal(verdict: &CliEmitProbeVerdict, run: &CliDoorRun) -> St
              ({rust_verdict:?}). This is closure_emit_renders_an_arrow_without_its_body returning: \
              the door reported success over text that lost the program's substance. stdout: {}",
             run.stdout.trim()
-        ),
-        CliEmitProbeVerdict::GroundingLimitationReturned { locus } => format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorGroundingLimitationReturned — the built CLI refused \
-             the fixture with `{CLI_DOOR_EMIT_LIMITATION}` at {locus}. It emitted this fixture once \
-             v2 lowered a `data` declaration to a named member and infer grounded its literal \
-             payload and empty domain, so the grounding frontier has come back in front of it. \
-             stderr: {}",
-            run.stderr.trim()
         ),
         CliEmitProbeVerdict::UnexpectedExitCode { status } => format!(
             "V2-NATIVE REFUSAL cause=NativeCliDoorUnexpectedExitCode — the built CLI exited \
@@ -3014,13 +2928,6 @@ fn cli_emit_probe_refusal(verdict: &CliEmitProbeVerdict, run: &CliDoorRun) -> St
              `<reason> @ <locus>`. A truncated or malformed render has no determining reason to \
              compare and must not be decoded as though it were complete. stderr: {}",
             run.status,
-            run.stderr.trim()
-        ),
-        CliEmitProbeVerdict::MemberRefusalCarrierMissing { locus } => format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorMemberRefusalCarrierMissing — the built CLI \
-             rendered the member refusal `{CLI_DOOR_EMIT_BODY_REFUSAL}` at {locus} with an EMPTY \
-             stdout; a member's refusal is written with the ClosureEmission carrier, so the door \
-             dropped its own output. stderr: {}",
             run.stderr.trim()
         ),
         CliEmitProbeVerdict::CarrierContradictsRendering { carried, rendered } => format!(
@@ -3052,26 +2959,27 @@ fn cli_emit_probe_refusal(verdict: &CliEmitProbeVerdict, run: &CliDoorRun) -> St
 /// 2026-09-23 to admit exit 0 plus the declaration's name, and that emission had dropped the value;
 /// gunbc#12207 re-pinned it to the body refusal. The Rust target's rows now render the module and
 /// its member's body, so the arm admits exit 0 only when the text names the declaration, carries its
-/// value and is Rust the build's own compiler accepts, and `CLI_DOOR_EMIT_BODY_REFUSAL` is the
-/// regression it reports. The paragraphs below record the probe's history as a pinned refusal.
+/// value and is Rust the build's own compiler accepts. The causes this probe once pinned by name are
+/// deleted, not re-pinned: a determining reason no producer emits is a control that can never go
+/// red, and the door's own refusal for an unpinned reason is
+/// `NativeCliDoorRefusedForAnUnpinnedReason`. The paragraphs below record the probe's history.
 ///
-/// AND THE FIRST THING IT ESTABLISHED WAS THAT THE DOOR DOES NOT EMIT, which is the point rather
-/// than a disappointment. An entrypoint-execution control exists to find out what the program
-/// actually does, and on its first real run it found a limitation the instrument had been silently
-/// carrying: the emitted front end cannot ground a closure. The probe is enrolled around that fact
-/// instead of being tuned until it passes.
+/// HISTORY, NOT THE CURRENT ARM. On its first real run this probe established that the door did not
+/// emit, and it was enrolled around that limitation rather than tuned until it passed. The
+/// limitation has since lifted: the door emits this fixture and the build's own compiler accepts the
+/// text, which is what the CI door step reports. The two refusal causes that pinned the limitation
+/// are deleted here for the reason given above.
 ///
-/// WHAT THE PAIR ESTABLISHES, AND IT IS NOT WHAT AN EARLIER DRAFT OF THIS COMMENT CLAIMED. The
-/// door CANNOT EMIT yet, so there is no arm here that ends in a successful emission. What the pair
-/// does establish is that THE BUILT BINARY'S ENTRYPOINT EXECUTES: the `cli_no_entry` arm reaches a
+/// WHAT THE PAIR ESTABLISHES. The emit arm admits the fixture's emission; the pair also establishes
+/// that THE BUILT BINARY'S ENTRYPOINT EXECUTES: the `cli_no_entry` arm reaches a
 /// LOCATED refusal that only this program's own `.dag` fold can produce, which means the process
 /// started, read argv, parsed it, decided, rendered its own cause and set its own exit status.
 /// That is the inhabitance claim `v2.test.claim.cli.v2_native_cli` cannot make, because its rows supply
 /// argv and ingest rather than running the program.
 ///
 /// TWO SPAWNS, ONE BINARY, DIFFERING IN ONE ARGUMENT. The emit probe hands the door a complete
-/// argv and pins the named limitation that stops it (`CLI_DOOR_EMIT_LIMITATION`). The refusal
-/// control removes ONLY `--entry` and requires `cli_no_entry`'s located sentence. One argument
+/// argv and admits the emission the door now produces. The refusal control removes ONLY `--entry`
+/// and requires `cli_no_entry`'s located sentence. One argument
 /// differs, so the second arm's cause is information about THAT argument rather than about the door
 /// being broken in general — and the two causes being DIFFERENT is itself the evidence that the
 /// door is deciding rather than failing uniformly.
@@ -6028,13 +5936,14 @@ mod cli_emit_probe_tests {
         ));
     }
 
-    fn located_pinned_refusal() -> String {
-        // THE REAL SHAPE, transcribed from the built binary's own stderr: a run of
-        // `infer_grounding_not_derived` ADVISORIES and a final
-        // `translate_rejected_grounding_not_derived` FATAL. The advisory in front is what makes this
-        // fixture discriminating -- a decoder matching anywhere in the chain would accept it while
-        // pinning the wrong symbol, which is the defect the first real run exposed.
-        "REFUSED: the closure did not emit; diagnostic chain: infer_grounding_not_derived @ <node occurrence #15> -> infer_grounding_not_derived @ <synthetic node occurrence> -> translate_rejected_grounding_not_derived @ <synthetic node occurrence> | FATAL AT <synthetic node occurrence>"
+    fn located_fatal_chain() -> String {
+        // THE REAL SHAPE, transcribed from the built binary's own stderr at head 6a4b6874f5a: a run
+        // of `infer_grounding_not_derived` ADVISORIES and a final `grounded_program_facts_absent`
+        // FATAL. The advisory in front is what makes this fixture discriminating -- a decoder
+        // matching anywhere in the chain would accept it while pinning the wrong symbol, which is
+        // the defect the first real run exposed. The reader is `cli_refusal_determining_reason`;
+        // the rows that use it decide on termination, not on the reason.
+        "REFUSED: the closure did not emit; diagnostic chain: infer_grounding_not_derived @ <node occurrence #15> -> infer_grounding_not_derived @ <synthetic node occurrence> -> grounded_program_facts_absent @ <synthetic node occurrence> | FATAL AT <synthetic node occurrence>"
             .to_string()
     }
 
@@ -6047,31 +5956,6 @@ mod cli_emit_probe_tests {
 
     fn adjudicate_with_rust(r: &CliDoorRun) -> CliEmitProbeVerdict {
         adjudicate_cli_emit_probe(r, &|_| Ok(()))
-    }
-
-    /// THE SHAPE OF THE BODY REFUSAL THE PROBE PINNED UNTIL THE RENDERING LANDED: one located link whose reason is the body refusal, in the
-    /// rendering the door's fold produced when run over the fixture's declaration (`v2_cli_run`,
-    /// gunbc#12207). The byte range is illustrative -- the adjudication reads the reason and requires a
-    /// locus, and does not compare offsets.
-    fn located_body_refusal() -> String {
-        format!(
-            "REFUSED: the closure did not emit; diagnostic chain: {CLI_DOOR_EMIT_BODY_REFUSAL} @ fixtures/native_cli_door/dag/gunbc/native_cli_door_probe.dag bytes 43..47 | FATAL AT fixtures/native_cli_door/dag/gunbc/native_cli_door_probe.dag bytes 43..47"
-        )
-    }
-
-    /// REFUSED: the body refusal this probe pinned before the rendering landed -- the regression.
-    #[test]
-    fn the_old_body_refusal_is_a_regression() {
-        match adjudicate(&run(
-            Some(1),
-            &carrier_refused(CLI_DOOR_EMIT_BODY_REFUSAL),
-            &located_body_refusal(),
-        )) {
-            CliEmitProbeVerdict::BodyRefusalReturned { locus } => {
-                assert!(locus.contains("native_cli_door_probe.dag bytes 43..47"));
-            }
-            other => panic!("expected BodyRefusalReturned, got {other:?}"),
-        }
     }
 
     /// REFUSED: THE EMISSION #12197 ADMITTED -- exit 0 and the declaration's NAME, with the value
@@ -6152,21 +6036,6 @@ mod cli_emit_probe_tests {
         ));
     }
 
-    /// REFUSED: the grounding limitation the probe pinned before #12197.
-    /// A member refusal writes the carrier AND fails the process; the determining reason is still
-    /// read from the rendered chain on stderr, so the old body refusal is still the regression.
-    #[test]
-    fn a_member_refusal_carrying_the_carrier_is_judged_by_its_rendered_reason() {
-        match adjudicate(&run(
-            Some(1),
-            &carrier_refused(CLI_DOOR_EMIT_BODY_REFUSAL),
-            &located_body_refusal(),
-        )) {
-            CliEmitProbeVerdict::BodyRefusalReturned { .. } => {}
-            other => panic!("expected BodyRefusalReturned, got {other:?}"),
-        }
-    }
-
     /// REFUSED: the carrier's arm names a DIFFERENT refusal than the one stderr renders, so a refusal
     /// cannot pass by rendering the pinned cause over a carrier that says otherwise.
     #[test]
@@ -6174,8 +6043,8 @@ mod cli_emit_probe_tests {
         assert!(matches!(
             adjudicate(&run(
                 Some(1),
-                &carrier_refused(CLI_DOOR_EMIT_LIMITATION),
-                &located_body_refusal(),
+                &carrier_refused("parse_g0_tokens_remain"),
+                &located_fatal_chain(),
             )),
             CliEmitProbeVerdict::CarrierContradictsRendering { .. }
         ));
@@ -6185,23 +6054,8 @@ mod cli_emit_probe_tests {
     #[test]
     fn an_emitted_arm_under_a_refusal_fails() {
         assert!(matches!(
-            adjudicate(&run(
-                Some(1),
-                &carrier("fn x() {}"),
-                &located_body_refusal()
-            )),
+            adjudicate(&run(Some(1), &carrier("fn x() {}"), &located_fatal_chain())),
             CliEmitProbeVerdict::CarrierContradictsRendering { .. }
-        ));
-    }
-
-    /// REFUSED: status 1, EMPTY stdout, and the located body refusal on stderr -- exactly what the
-    /// door produced before its main wrote the fold's text on every status. It must not pass as the
-    /// pinned body refusal.
-    #[test]
-    fn a_body_refusal_without_its_carrier_is_not_the_pinned_arm() {
-        assert!(matches!(
-            adjudicate(&run(Some(1), "", &located_body_refusal())),
-            CliEmitProbeVerdict::MemberRefusalCarrierMissing { .. }
         ));
     }
 
@@ -6237,28 +6091,18 @@ mod cli_emit_probe_tests {
         assert!(matches!(
             adjudicate_with_rust(&run(
                 Some(0),
-                &carrier_refused(CLI_DOOR_EMIT_BODY_REFUSAL),
+                &carrier_refused("parse_g0_tokens_remain"),
                 ""
             )),
             CliEmitProbeVerdict::EmittedWithoutSubstance { .. }
         ));
     }
 
-    #[test]
-    fn the_old_grounding_refusal_is_a_regression() {
-        match adjudicate(&run(Some(1), "", &located_pinned_refusal())) {
-            CliEmitProbeVerdict::GroundingLimitationReturned { locus } => {
-                assert_eq!(locus, "<synthetic node occurrence>");
-            }
-            other => panic!("expected GroundingLimitationReturned, got {other:?}"),
-        }
-    }
-
     /// REFUSED: the same output with a SIGNAL. Byte-identical stderr; only the termination differs.
     #[test]
     fn the_same_output_with_a_signal_fails() {
         assert!(matches!(
-            adjudicate(&run(None, "", &located_pinned_refusal())),
+            adjudicate(&run(None, "", &located_fatal_chain())),
             CliEmitProbeVerdict::TerminatedBySignal
         ));
     }
@@ -6268,7 +6112,7 @@ mod cli_emit_probe_tests {
     #[test]
     fn the_same_output_with_an_unexpected_code_fails() {
         assert!(matches!(
-            adjudicate(&run(Some(101), "", &located_pinned_refusal())),
+            adjudicate(&run(Some(101), "", &located_fatal_chain())),
             CliEmitProbeVerdict::UnexpectedExitCode { status: 101 }
         ));
     }
@@ -6277,11 +6121,11 @@ mod cli_emit_probe_tests {
     #[test]
     fn a_different_determining_reason_fails() {
         // THE PINNED REASON SITS IN A NON-FINAL LINK. This is the control's whole point: the fatal
-        // is the LAST link, so a record that mentions `translate_rejected_grounding_not_derived`
+        // is the LAST link, so a record that mentions `grounded_program_facts_absent`
         // earlier and ends somewhere else must REFUSE. Using the old advisory here tested nothing
         // about the current pin -- it could not distinguish "reads the last link" from "matches the
         // pinned word anywhere".
-        let stderr = "REFUSED: the closure did not emit; diagnostic chain: translate_rejected_grounding_not_derived @ <synthetic node occurrence> -> parse_g0_tokens_remain @ dag/extdeps/access/posix_effective_principal_read_op.dag bytes 1295..1302 | FATAL AT dag/extdeps/access/posix_effective_principal_read_op.dag bytes 1295..1302";
+        let stderr = "REFUSED: the closure did not emit; diagnostic chain: grounded_program_facts_absent @ <synthetic node occurrence> -> parse_g0_tokens_remain @ dag/extdeps/access/posix_effective_principal_read_op.dag bytes 1295..1302 | FATAL AT dag/extdeps/access/posix_effective_principal_read_op.dag bytes 1295..1302";
         match adjudicate(&run(Some(1), "", stderr)) {
             CliEmitProbeVerdict::DeterminingReasonDiffers { determining, locus } => {
                 assert_eq!(determining, "parse_g0_tokens_remain");
@@ -6296,7 +6140,7 @@ mod cli_emit_probe_tests {
     /// this parsed as a complete record with a fatal location nobody wrote.
     #[test]
     fn a_record_truncated_after_the_fatal_marker_fails() {
-        let stderr = "REFUSED: the closure did not emit; diagnostic chain: translate_rejected_grounding_not_derived @ <synthetic node occurrence> | FATAL AT ";
+        let stderr = "REFUSED: the closure did not emit; diagnostic chain: grounded_program_facts_absent @ <synthetic node occurrence> | FATAL AT ";
         assert!(matches!(
             adjudicate(&run(Some(1), "", stderr)),
             CliEmitProbeVerdict::RefusalNotRendered
@@ -6308,7 +6152,7 @@ mod cli_emit_probe_tests {
     /// the probe cannot claim to have read the fatal from a record that disagrees with itself.
     #[test]
     fn a_contradicting_fatal_location_fails() {
-        let stderr = "REFUSED: the closure did not emit; diagnostic chain: translate_rejected_grounding_not_derived @ <synthetic node occurrence> | FATAL AT other.dag bytes 1..2";
+        let stderr = "REFUSED: the closure did not emit; diagnostic chain: grounded_program_facts_absent @ <synthetic node occurrence> | FATAL AT other.dag bytes 1..2";
         assert!(matches!(
             adjudicate(&run(Some(1), "", stderr)),
             CliEmitProbeVerdict::RefusalNotRendered
@@ -6319,7 +6163,7 @@ mod cli_emit_probe_tests {
     /// line mentioning it, followed by an unframed chain, satisfied the old check.
     #[test]
     fn a_stray_refused_prefix_with_an_unframed_chain_fails() {
-        let stderr = "note: the child said REFUSED: earlier\n                      the closure did not emit; diagnostic chain: translate_rejected_grounding_not_derived @ <synthetic node occurrence> | FATAL AT <synthetic node occurrence>";
+        let stderr = "note: the child said REFUSED: earlier\n                      the closure did not emit; diagnostic chain: grounded_program_facts_absent @ <synthetic node occurrence> | FATAL AT <synthetic node occurrence>";
         assert!(matches!(
             adjudicate(&run(Some(1), "", stderr)),
             CliEmitProbeVerdict::RefusalNotRendered
@@ -6330,7 +6174,7 @@ mod cli_emit_probe_tests {
     /// delimiter is absent, so this decoded as complete before the delimiter was required.
     #[test]
     fn a_truncated_render_without_the_fatal_delimiter_fails() {
-        let stderr = "REFUSED: the closure did not emit; diagnostic chain: translate_rejected_grounding_not_derived @ <synthetic node occurrence>";
+        let stderr = "REFUSED: the closure did not emit; diagnostic chain: grounded_program_facts_absent @ <synthetic node occurrence>";
         assert!(matches!(
             adjudicate(&run(Some(1), "", stderr)),
             CliEmitProbeVerdict::RefusalNotRendered
@@ -6340,7 +6184,7 @@ mod cli_emit_probe_tests {
     /// REFUSED: a MALFORMED render -- an unlocated last link is not the current contract.
     #[test]
     fn an_unlocated_last_link_fails() {
-        let stderr = "REFUSED: the closure did not emit; diagnostic chain: translate_rejected_grounding_not_derived | FATAL AT <synthetic node occurrence>";
+        let stderr = "REFUSED: the closure did not emit; diagnostic chain: grounded_program_facts_absent | FATAL AT <synthetic node occurrence>";
         assert!(matches!(
             adjudicate(&run(Some(1), "", stderr)),
             CliEmitProbeVerdict::RefusalNotRendered
@@ -6398,11 +6242,7 @@ mod cli_emit_probe_tests {
     #[test]
     fn a_refusal_carrying_stdout_fails() {
         assert!(matches!(
-            adjudicate(&run(
-                Some(1),
-                "some emitted text",
-                &located_pinned_refusal()
-            )),
+            adjudicate(&run(Some(1), "some emitted text", &located_fatal_chain())),
             CliEmitProbeVerdict::StdoutNotEmpty { .. }
         ));
     }

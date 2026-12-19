@@ -2,7 +2,11 @@ module v2.test.lens_effect.effect_depends_on
 
 import std.types { List }
 import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.infer { InferredFacts, InferredTree }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root, CheckedProgram }
+import v2.compiler.infer {
+  InferredFacts,
+  InferredTree
+}
 import v2.compiler.eval {
   EvalContext,
   TestClaimEvalSubject,
@@ -24,8 +28,24 @@ import v2.std.dependency {
   DependencyView,
   EffectDependsOn
 }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, None, diagnostics_singleton }
-import v2.std.node { Atom, ComputationNode, Edge, Authored, Node, Symbol, TypeNode, Value, NotADeclaration }
+import v2.std.diagnostic {
+  Accepted,
+  Outcome,
+  Rejected,
+  None,
+  diagnostics_singleton
+}
+import v2.std.node {
+  Atom,
+  ComputationNode,
+  Edge,
+  Authored,
+  Node,
+  Symbol,
+  TypeNode,
+  Value,
+  NotADeclaration
+}
 import v2.std.runtime {
   BindInterpreter,
   BranchInterpreter,
@@ -51,7 +71,10 @@ import v2.std.verification {
   Unit,
   manual_claim_anchor
 }
-import v2.std.witness { Violates, Witness }
+import v2.std.witness {
+  Violates,
+  Witness
+}
 import v2.test.lens_common.infer_fixture {
   claim_atom_node,
   claim_inferred_facts,
@@ -85,6 +108,10 @@ fn effect_claim_facts() -> InferredFacts {
 
 fn effect_claim_tree() -> InferredTree {
   claim_inferred_tree(root: effect_root, facts: effect_claim_facts())
+}
+
+fn effect_claim_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: effect_root)
 }
 
 type LensEffectClaim {
@@ -239,7 +266,7 @@ data claim_lens_effect_depends_on_runtime_verdict: TestClaim = EqualsClaim {
 data subject_lens_effect_depends_on_runtime_verdict: TestClaimEvalSubject<Node> = eval_test_claim_subject(
   claim: claim_lens_effect_depends_on_runtime_verdict,
   context: effect_context(),
-  tree: effect_claim_tree(),
+  admitted: effect_claim_program(),
   evaluator_pin: ^effect_evaluator_pin
 )
 

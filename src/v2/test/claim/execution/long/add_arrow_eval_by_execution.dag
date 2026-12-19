@@ -11,6 +11,9 @@ import v2.compiler.parse { parse_module }
 import v2.test.claim.complexity_gate.table_fixture_add_subject_producer {
   table_fixture_add_arrow_with_body
 }
+import v2.compiler.checked_program { CheckedProgram }
+import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root }
 import v2.compiler.eval {
   EvalContext,
   TestClaimEvalSubject,
@@ -26,7 +29,6 @@ import v2.extdeps.runtimes.v2_evaluator {
   v2_eval_allocate_literal,
   v2_evaluator_interpretation
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
 import v2.compiler.normalize { normalize }
 import v2.compiler.resolve { resolve }
 import v2.compiler.tokenize { tokenize }
@@ -39,16 +41,10 @@ import std.optional {
   Absent,
   Optional,
   Present,
-  optional_present,
   optional_absent
 }
 import v2.std.compilers.lexing { Token, TokenStream }
 import v2.std.grammar { ParseTree }
-import v2.std.cardinality {
-  RankingComponent,
-  termination_proof_witness_for_node
-}
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
 import v2.std.diagnostic {
   Accepted,
   Diagnostic,
@@ -106,7 +102,6 @@ import v2.std.runtime {
   ValueInterpreter,
   runtime_reject_match_arm
 }
-import v2.std.witness { Holds, Witness }
 import v2.std.verdict { Pass }
 import v2.std.verification {
   BoolWitness,
@@ -293,7 +288,7 @@ fn add_arrow_eval_parse_tokens(tokens: TokenStream) -> Outcome<ParseTree> {
   )
 }
 
-fn add_arrow_source_ingested_add_infers() -> Outcome<InferredTree> {
+fn add_arrow_source_ingested_add_infers() -> Outcome<CheckedProgram> {
   let lm = dag_language_model()
   bind_outcome(
     o: tokenize(text: ingested_add_module_source, file: ^add_arrow_eval_source_file, rules: lm.lex),
@@ -307,7 +302,7 @@ fn add_arrow_source_ingested_add_infers() -> Outcome<InferredTree> {
               bind_outcome(
                 o: resolve(tree: normalized, lm: lm),
                 f: fn(resolved) {
-                  outcome_accepted(value: add_arrow_eval_admitted_tree(root: resolved.root))
+                  infer_and_discharge(tree: resolved)
                 }
               )
             }
@@ -383,35 +378,18 @@ fn add_arrow_eval_tree_root(call: Node, expected: Node) -> Node {
   }
 }
 
-fn add_arrow_eval_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  optional_present(value: claim_inferred_facts_from_nodes(
-      resolved: key,
-      algebra: add_arrow_eval_i64_node(),
-      descent: termination_proof_witness_for_node(n: key)
-    ))
-}
-
-fn add_arrow_eval_admitted_tree(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: add_arrow_eval_facts_lookup
-    }
-  }
-}
-
-fn add_arrow_eval_inferred_run_tree(
+fn add_arrow_eval_run_program(
   callee: Node,
   left_lex: String,
   right_lex: String,
   expected_lex: String
-) -> Outcome<InferredTree> {
+) -> Outcome<CheckedProgram> {
   match add_arrow_eval_add_call_optional(callee: callee, left_lex: left_lex, right_lex: right_lex) {
     Present { value: call } =>
       match add_arrow_eval_int_literal_optional(lexeme: expected_lex) {
         Present { value: expected } => {
           let root = add_arrow_eval_tree_root(call: call, expected: expected)
-          outcome_accepted(value: add_arrow_eval_admitted_tree(root: root))
+          checked_program_from_root(root: root)
         }
         Absent =>
           outcome_rejected(
@@ -439,11 +417,11 @@ fn add_arrow_eval_claim(input: Node, expected: Node) -> TestClaim {
   }
 }
 
-fn add_arrow_eval_subject(tree: InferredTree, input: Node, expected: Node) -> TestClaimEvalSubject<Node> {
+fn add_arrow_eval_subject(program: CheckedProgram, input: Node, expected: Node) -> TestClaimEvalSubject<Node> {
   TestClaimEvalSubject {
     claim: add_arrow_eval_claim(input: input, expected: expected),
     context: add_arrow_eval_context(),
-    tree: tree,
+    admitted: outcome_accepted(value: program),
     input: test_claim_typed_input_node(
       evaluator_input: input,
       evaluator_pin: ^add_arrow_eval_add_call_pin
@@ -466,16 +444,16 @@ fn add_arrow_eval_run(
       match add_arrow_eval_int_literal_optional(lexeme: expected_lex) {
         Present { value: expected } =>
           bind_outcome(
-            o: add_arrow_eval_inferred_run_tree(
+            o: add_arrow_eval_run_program(
               callee: callee,
               left_lex: left_lex,
               right_lex: right_lex,
               expected_lex: expected_lex
             ),
-            f: fn(tree) {
+            f: fn(program) {
               outcome_accepted(
                 value: run_test_claim(
-                  subject: add_arrow_eval_subject(tree: tree, input: call_node, expected: expected)
+                  subject: add_arrow_eval_subject(program: program, input: call_node, expected: expected)
                 )
               )
             }
@@ -626,7 +604,7 @@ test fn add_arrow_eval_source_pipeline_admits_add_holds() -> Bool {
 test fn add_arrow_eval_canonical_tree_infers_holds() -> Bool {
   match table_fixture_add_arrow_with_body() {
     Accepted { value: arrow, diagnostics: _ } =>
-      match add_arrow_eval_inferred_run_tree(
+      match add_arrow_eval_run_program(
         callee: arrow,
         left_lex: "2",
         right_lex: "3",
@@ -648,15 +626,15 @@ test fn add_arrow_eval_direct_runtime_holds() -> Bool {
     Accepted { value: arrow, diagnostics: _ } =>
       match add_arrow_eval_add_call_optional(callee: arrow, left_lex: "2", right_lex: "3") {
         Present { value: call_node } =>
-          match add_arrow_eval_inferred_run_tree(
+          match add_arrow_eval_run_program(
             callee: arrow,
             left_lex: "2",
             right_lex: "3",
             expected_lex: "5"
           ) {
-            Accepted { value: tree, diagnostics: _ } =>
+            Accepted { value: program, diagnostics: _ } =>
               match eval(
-                tree: tree,
+                program: program,
                 interpretation: v2_evaluator_interpretation(),
                 inputs: inputs_root_only(root: call_node)
               ) {
@@ -760,15 +738,15 @@ fn add_arrow_excess_actual_executes_to_five() -> Bool {
     Accepted { value: arrow, diagnostics: _ } =>
       match add_arrow_excess_actual_call_optional(callee: arrow) {
         Present { value: call_node } =>
-          match add_arrow_eval_inferred_run_tree(
+          match add_arrow_eval_run_program(
             callee: arrow,
             left_lex: "2",
             right_lex: "3",
             expected_lex: "5"
           ) {
-            Accepted { value: tree, diagnostics: _ } =>
+            Accepted { value: program, diagnostics: _ } =>
               match eval(
-                tree: tree,
+                program: program,
                 interpretation: v2_evaluator_interpretation(),
                 inputs: inputs_root_only(root: call_node)
               ) {
@@ -790,14 +768,17 @@ test fn add_arrow_excess_actual_red_holds() -> Bool {
 
 test fn add_arrow_eval_lazy_arm_branch_suppression_holds() -> Bool {
   let branch = add_arrow_eval_lazy_arm_branch_node()
-  let tree = add_arrow_eval_admitted_tree(root: branch)
-  match eval(
-    tree: tree,
-    interpretation: add_arrow_eval_lazy_arm_interpretation(),
-    inputs: inputs_root_only(root: branch)
-  ) {
-    Accepted { value: v, diagnostics: _ } =>
-      add_arrow_eval_runtime_int_equals(value: v, n: 5)
+  match checked_program_from_root(root: branch) {
+    Accepted { value: program, diagnostics: _ } =>
+      match eval(
+        program: program,
+        interpretation: add_arrow_eval_lazy_arm_interpretation(),
+        inputs: inputs_root_only(root: branch)
+      ) {
+        Accepted { value: v, diagnostics: _ } =>
+          add_arrow_eval_runtime_int_equals(value: v, n: 5)
+        Rejected { diagnostics: _ } => false
+      }
     Rejected { diagnostics: _ } => false
   }
 }
@@ -832,45 +813,22 @@ fn add_arrow_eval_lazy_arm_loop_node() -> Node {
   }
 }
 
-fn add_arrow_eval_loop_admitted_tree(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: fn(key) {
-        match key.kind {
-          ComputationNode { behavior: Loop } =>
-            Present {
-              value: claim_inferred_facts_from_nodes(
-                resolved: key,
-                algebra: add_arrow_eval_i64_node(),
-                descent: Holds {
-                  value: v2.std.cardinality.LexicographicDescent {
-                    non_increasing: [],
-                    strictly_decreasing: v2.std.cardinality.RankingComponent {
-                      measured: ^add_arrow_eval_loop_measure_literal
-                    }
-                  }
-                }
-              )
-            }
-          _ =>
-            add_arrow_eval_facts_lookup(key: key)
-        }
-      }
-    }
-  }
-}
-
 test fn add_arrow_eval_lazy_arm_loop_suppression_holds() -> Bool {
   let loop_node = add_arrow_eval_lazy_arm_loop_node()
-  let tree = add_arrow_eval_loop_admitted_tree(root: loop_node)
-  match eval(
-    tree: tree,
-    interpretation: add_arrow_eval_lazy_arm_loop_interpretation(),
-    inputs: inputs_root_only(root: loop_node)
-  ) {
-    Accepted { value: v, diagnostics: _ } =>
-      add_arrow_eval_runtime_int_equals(value: v, n: 5)
+  match checked_program_from_root(root: loop_node) {
+    Accepted { value: program, diagnostics: _ } =>
+      match eval(
+        program: program,
+        interpretation: add_arrow_eval_lazy_arm_loop_interpretation(),
+        inputs: inputs_root_only(root: loop_node)
+      ) {
+        Accepted { value: v, diagnostics: _ } =>
+          add_arrow_eval_runtime_int_equals(value: v, n: 5)
+        Rejected { diagnostics: _ } => false
+      }
     Rejected { diagnostics: _ } => false
   }
 }
+
+
+

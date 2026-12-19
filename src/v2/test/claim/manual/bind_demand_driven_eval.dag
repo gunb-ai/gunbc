@@ -1,9 +1,16 @@
 module v2.test.claim.manual.bind_demand_driven_eval
 
 
-import std.types { List, Map }
+import std.types {
+  List,
+  Map
+}
 import v2.std.arrow_signature { declared_signature }
-import std.occurrence_identity { OccurrenceMinted, OccurrenceSynthetic }
+import std.occurrence_identity {
+  OccurrenceMinted,
+  OccurrenceSynthetic
+}
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root }
 import v2.compiler.eval {
   EvalContext,
   TestClaimEvalSubject,
@@ -15,8 +22,6 @@ import v2.compiler.eval {
   test_claim_run_verdict,
   test_claim_typed_input_node
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
 import v2.extdeps.languages.dag {
   dag_int_literal_magnitude_int_from_node,
   dag_int_literal_node_from_lexeme,
@@ -26,16 +31,18 @@ import v2.extdeps.runtimes.v2_evaluator {
   v2_evaluator_interpretation,
   v2_evaluator_interpretation_structure_witness
 }
-import v2.std.cardinality { termination_proof_witness_for_node }
 import std.algebra { map_insert }
 import std.optional {
   Optional,
   Absent,
   Present,
-  optional_present,
   optional_absent
 }
-import v2.std.witness { Holds, Witness, map_get_checked }
+import v2.std.witness {
+  Holds,
+  Witness,
+  map_get_checked
+}
 import v2.std.diagnostic {
   Accepted,
   Diagnostic,
@@ -45,11 +52,13 @@ import v2.std.diagnostic {
   Rejected,
   Unavailable,
   node_locus,
+  bind_outcome,
   outcome_accepted,
   outcome_rejected
 }
 import v2.std.machine { Byte }
-import v2.std.node { node_same_occurrence,
+import v2.std.node {
+  node_same_occurrence,
   Atom,
   Arrow,
   Bind,
@@ -94,7 +103,10 @@ import v2.std.verification {
   Unit,
   manual_claim_anchor
 }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.live_tree {
+  LiveTreeDisposition,
+  SubstrateInputsOnly
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -339,46 +351,36 @@ fn bind_eval_tree_root(call: Node, expected: Node) -> Node {
   }
 }
 
-fn bind_eval_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  optional_present(value: claim_inferred_facts_from_nodes(
-      resolved: key,
-      algebra: bind_eval_i64(),
-      descent: termination_proof_witness_for_node(n: key)
-    ))
-}
-
-fn bind_eval_admitted_tree(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: bind_eval_facts_lookup }
-  }
-}
-
 fn bind_eval_run(body: Node, expected: Node) -> Outcome<TestClaimRun<Node, RuntimeValue>> {
   let arrow = bind_eval_arrow_with_body(body: body)
   let call = bind_eval_pick_call(callee: arrow)
   let root = bind_eval_tree_root(call: call, expected: expected)
-  let tree = bind_eval_admitted_tree(root: root)
-  outcome_accepted(
-    value: run_test_claim(
-      subject: TestClaimEvalSubject {
-        claim: CompilesClaim {
-          label: "manual/bind_demand_driven_eval: demand-driven Bind eval acceptance",
-          anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
-          input: call,
-          expected_value: expected,
-          classification: TestClassification { tier: Tier1, layer: Unit }
-        },
-        context: bind_eval_context(),
-        tree: tree,
-        input: test_claim_typed_input_node(
-          evaluator_input: call,
-          evaluator_pin: ^bind_eval_pick_call_pin
+  bind_outcome(
+    o: checked_program_from_root(root: root),
+    f: fn(program) {
+      outcome_accepted(
+        value: run_test_claim(
+          subject: TestClaimEvalSubject {
+            claim: CompilesClaim {
+              label: "manual/bind_demand_driven_eval: demand-driven Bind eval acceptance",
+              anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
+              input: call,
+              expected_value: expected,
+              classification: TestClassification { tier: Tier1, layer: Unit }
+            },
+            context: bind_eval_context(),
+            admitted: outcome_accepted(value: program),
+            input: test_claim_typed_input_node(
+              evaluator_input: call,
+              evaluator_pin: ^bind_eval_pick_call_pin
+            )
+          }
         )
-      }
-    )
+      )
+    }
   )
 }
+
 
 fn bind_eval_run_passes(run: Outcome<TestClaimRun<Node, RuntimeValue>>) -> Bool {
   match run {
@@ -483,15 +485,18 @@ test fn bind_eval_minted_occurrence_equal_reference_reads_holds() -> Bool {
 
 test fn bind_eval_unbound_reference_refuses_holds() -> Bool {
   let ref_node = bind_eval_atom(s: ^bind_eval_unbound_ref_sym)
-  let tree = bind_eval_admitted_tree(root: ref_node)
-  match eval_with_context(
-    tree: tree,
-    context: bind_eval_context(),
-    inputs: inputs_root_only(root: ref_node)
-  ) {
-    Rejected { diagnostics: d } =>
-      d.head.reason == ^eval_rejected_runtime_binding_lookup_miss
-    Accepted { value: _, diagnostics: _ } => false
+  match checked_program_from_root(root: ref_node) {
+    Accepted { value: program, diagnostics: _ } =>
+      match eval_with_context(
+        program: program,
+        context: bind_eval_context(),
+        inputs: inputs_root_only(root: ref_node)
+      ) {
+        Rejected { diagnostics: d } =>
+          d.head.reason == ^eval_rejected_runtime_binding_lookup_miss
+        Accepted { value: _, diagnostics: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
   }
 }
 
@@ -505,14 +510,17 @@ fn bind_eval_default_context() -> EvalContext {
 
 test fn bind_eval_unbound_reference_default_algebra_refuses_holds() -> Bool {
   let ref_node = bind_eval_atom(s: ^bind_eval_unbound_ref_sym)
-  let tree = bind_eval_admitted_tree(root: ref_node)
-  match eval_with_context(
-    tree: tree,
-    context: bind_eval_default_context(),
-    inputs: inputs_root_only(root: ref_node)
-  ) {
-    Rejected { diagnostics: d } =>
-      d.head.reason == ^eval_rejected_runtime_binding_lookup_miss
-    Accepted { value: _, diagnostics: _ } => false
+  match checked_program_from_root(root: ref_node) {
+    Accepted { value: program, diagnostics: _ } =>
+      match eval_with_context(
+        program: program,
+        context: bind_eval_default_context(),
+        inputs: inputs_root_only(root: ref_node)
+      ) {
+        Rejected { diagnostics: d } =>
+          d.head.reason == ^eval_rejected_runtime_binding_lookup_miss
+        Accepted { value: _, diagnostics: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
   }
 }

@@ -21,9 +21,10 @@ import v2.extdeps.languages.rust {
 import v2.extdeps.languages.rust_fixtures {
   rust_add_target_model_staging
 }
-import v2.test.claim.manual.rust_add_emit_translate { rust_add_inferred_tree }
 import v2.test.claim.manual.eval_runtime { eval_add_subgraph_node }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root }
+import v2.compiler.checked_program { CheckedProgram }
 import v2.std.cardinality { RankingComponent }
 
 import std.optional {
@@ -196,31 +197,8 @@ fn emit_eval_context(
   )
 }
 
-fn emit_eval_generic_facts(node: Node) -> InferredFacts {
-  claim_inferred_facts_from_nodes(
-    resolved: node,
-    algebra: rust_emit_host_runtime_primitive_type_node(),
-    descent: Holds {
-      value: v2.std.cardinality.LexicographicDescent {
-        non_increasing: [],
-        strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^emit_eval_generic_descent }
-      }
-    }
-  )
-}
-
-fn emit_eval_composed_facts(node: Node) -> Optional<InferredFacts> {
-  match rust_add_inferred_tree.facts.lookup(node) {
-    Present { value: f } => optional_present(value: f)
-    Absent => optional_present(value: emit_eval_generic_facts(node: node))
-  }
-}
-
-fn emit_eval_subject_tree() -> InferredTree {
-  InferredTree {
-    root: rust_fixture_emitted_add_fn,
-    facts: PartialFunction { lookup: emit_eval_composed_facts }
-  }
+fn emit_eval_subject_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: rust_fixture_emitted_add_fn)
 }
 
 fn emit_eval_claim(rhs_result_node: Node) -> TestClaim {
@@ -240,7 +218,7 @@ fn emit_eval_subject(
   eval_test_claim_subject(
     claim: emit_eval_claim(rhs_result_node: eval_add_subgraph_node),
     context: emit_eval_context(call_primitive: call_primitive, call_primitive_identity: call_primitive_identity),
-    tree: emit_eval_subject_tree(),
+    admitted: emit_eval_subject_program(),
     evaluator_pin: ^emit_eval_evaluator_pin
   )
 }

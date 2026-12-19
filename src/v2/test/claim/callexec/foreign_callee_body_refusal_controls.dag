@@ -1,5 +1,6 @@
 module v2.test.claim.callexec.foreign_callee_body_refusal_controls
 
+import v2.compiler.checked_program {checked_program_carrier}
 import std.algebra { Cons, Empty, PartialFunction }
 import v2.compiler.inferred_tree { DerivedGrounding, InferredFacts, InferredTree }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
@@ -23,6 +24,7 @@ import v2.extdeps.languages.dag { dag_string_literal_node }
 import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
 import v2.std.constraints { CanonicalGrounding, CanonicalGroundingWitness }
 import v2.std.diagnostic {
+  bind_outcome,
   Accepted,
   NonEmptyDiagnostics,
   diagnostics_reason_lexemes,
@@ -55,6 +57,7 @@ import v2.std.qualified_name { QualifiedName, declaration_reference_node, qualif
 import v2.std.runtime { RuntimePrimitive, RuntimeValue }
 import v2.std.cardinality { RankingComponent }
 import v2.std.witness { Holds, StructuralPropertyWitness }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root, CheckedProgram }
 import v2.test.lens_common.infer_fixture {
   ClaimParam,
   claim_callable_arrow,
@@ -159,20 +162,8 @@ fn fc_facts_for(node: Node, reference: Node, declaration: Node) -> InferredFacts
   }
 }
 
-fn fc_facts_map(reference: Node, declaration: Node) -> PartialFunction<Node, InferredFacts> {
-  PartialFunction {
-    lookup: fn(node) {
-      if well_formed(n: node) {
-        Present { value: fc_facts_for(node: node, reference: reference, declaration: declaration) }
-      } else {
-        Absent
-      }
-    }
-  }
-}
-
 type FcCase {
-  tree: InferredTree
+  admitted: Outcome<CheckedProgram>
   reference: Node
   call: Node
 }
@@ -184,7 +175,7 @@ fn fc_case(grafted: Bool, callee_path: QualifiedName) -> FcCase {
   let members = fc_member_edges(callee: ^fc_callee, declaration: declaration, call: call)
   let root = if grafted { fc_grafted_root(members: members) } else { fc_unnamed_root(members: members) }
   FcCase {
-    tree: InferredTree { root: root, facts: fc_facts_map(reference: reference, declaration: declaration) },
+    admitted: checked_program_from_root(root: root),
     reference: reference,
     call: call
   }
@@ -222,10 +213,7 @@ fn fc_seam_case() -> FcCase {
   }
   let members = fc_member_edges(callee: ^string_length, declaration: declaration, call: call)
   FcCase {
-    tree: InferredTree {
-      root: fc_grafted_root(members: members),
-      facts: fc_facts_map(reference: reference, declaration: declaration)
-    },
+    admitted: checked_program_from_root(root: fc_grafted_root(members: members)),
     reference: reference,
     call: call
   }
@@ -233,10 +221,15 @@ fn fc_seam_case() -> FcCase {
 
 fn fc_eval_of(subject: FcCase) -> Optional<Outcome<RuntimeValue>> {
   optional_present(
-    value: eval(
-      tree: subject.tree,
-      interpretation: v2_evaluator_interpretation(),
-      inputs: inputs_root_only(root: subject.call)
+    value: bind_outcome(
+      o: subject.admitted,
+      f: fn(admitted_program) {
+        eval(
+          program: admitted_program,
+          interpretation: v2_evaluator_interpretation(),
+          inputs: inputs_root_only(root: subject.call)
+        )
+      }
     )
   )
 }
@@ -308,10 +301,14 @@ fn fc_path_leaf(qn: QualifiedName) -> Symbol {
 }
 
 fn fc_the_grafted_tree_derives_the_caller_module_claim() -> Bool {
-  match eval_consulted_tree_module(tree: fc_foreign().tree) {
+  match fc_foreign().admitted {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: admitted_program, diagnostics: _ } =>
+  match eval_consulted_tree_module(tree: checked_program_carrier(program: admitted_program)) {
     Present { value: m } => m == fc_caller_module()
     Absent => false
   }
+    }
 }
 
 test fn fc_the_grafted_tree_derives_the_caller_module_holds() -> Bool {
@@ -319,10 +316,14 @@ test fn fc_the_grafted_tree_derives_the_caller_module_holds() -> Bool {
 }
 
 fn fc_the_unnamed_tree_derives_no_module_claim() -> Bool {
-  match eval_consulted_tree_module(tree: fc_foreign_unnamed().tree) {
+  match fc_foreign_unnamed().admitted {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: admitted_program, diagnostics: _ } =>
+  match eval_consulted_tree_module(tree: checked_program_carrier(program: admitted_program)) {
     Absent => true
     Present { value: _ } => false
   }
+    }
 }
 
 test fn fc_the_unnamed_tree_derives_no_module_holds() -> Bool {
@@ -342,10 +343,14 @@ test fn fc_the_foreign_callee_names_the_other_module_holds() -> Bool {
 
 fn fc_the_foreign_callee_denotation_reaches_eval_claim() -> Bool {
   let subject = fc_foreign()
-  match eval_callee_declaration_optional(tree: subject.tree, callee: subject.reference) {
+  match subject.admitted {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: admitted_program, diagnostics: _ } =>
+  match eval_callee_declaration_optional(tree: checked_program_carrier(program: admitted_program), callee: subject.reference) {
     Present { value: _ } => true
     Absent => false
   }
+    }
 }
 
 test fn fc_the_foreign_callee_denotation_reaches_eval_holds() -> Bool {

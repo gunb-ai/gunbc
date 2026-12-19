@@ -3,7 +3,6 @@ module v2.test.claim.emit.rust_field_access_emit
 
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredFacts, InferredTree }
 import v2.extdeps.languages.dag {
   dag_arrow_with_body_node,
   dag_field_access_arrow_domain_conj_node,
@@ -16,7 +15,6 @@ import v2.extdeps.languages.rust_fixtures {
   rust_field_access_target_model_staging
 }
 import extdeps.communication.medium { Medium }
-import std.types { Map }
 import std.optional {
   Optional,
   Present,
@@ -44,7 +42,10 @@ import v2.std.node {
   Transform,
   NotADeclaration
 }
-import v2.std.witness { Violates, Witness }
+import v2.test.lens_common.checked_program_fixture {
+  checked_program_from_root,
+  emit_program
+}
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -83,19 +84,8 @@ fn rust_field_access_emit_wrong_field_root() -> Node {
   )
 }
 
-fn rust_field_access_emit_facts_miss(key: Node) -> Optional<InferredFacts> {
-  optional_absent()
-}
-
-fn rust_field_access_emit_inferred_tree_for(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: rust_field_access_emit_facts_miss }
-  }
-}
-
 fn rust_field_access_emit_from_root(root: Node, target: TargetModel) -> Outcome<Medium<String>> {
-  emit(tree: rust_field_access_emit_inferred_tree_for(root: root), target: target)
+  emit_program(program: checked_program_from_root(root: root), target: target)
 }
 
 test fn rust_field_access_emit_get_accepts() -> Bool {

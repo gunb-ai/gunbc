@@ -1,7 +1,7 @@
 module v2.compiler.emit_module
 
 import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredTree }
+import v2.compiler.checked_program { CheckedProgram }
 import v2.compiler.target_carriers { emit_module_decl_separator, target_source_medium }
 import std.content_hash { ContentHash }
 import std.decl_ref { DeclarationRef, decl_ref }
@@ -43,11 +43,11 @@ fn emit_module_separator_fragment() -> EmissionContribution {
 }
 
 fn emit_module_decl_contribution(
-  tree: InferredTree,
+  program: CheckedProgram,
   target: TargetModel
 ) -> Outcome<EmissionContribution> {
   bind_outcome(
-    o: emit(tree: tree, target: target),
+    o: emit(program: program, target: target),
     f: fn(medium) {
       outcome_accepted(
         value: EmissionSourceComposition {
@@ -103,7 +103,7 @@ fn emit_contribution_composition<T>(
 }
 
 fn emit_module_contribution(
-  decls: List<InferredTree>,
+  decls: List<CheckedProgram>,
   target: TargetModel
 ) -> Outcome<EmissionContribution> {
   emit_contribution_composition(
@@ -112,11 +112,13 @@ fn emit_module_contribution(
       module_path: "v2.compiler.emit_module",
       decl_name: "emit_module_contribution"
     ),
-    contribution_of: fn(tree) { emit_module_decl_contribution(tree: tree, target: target) }
+    contribution_of: fn(program) {
+      emit_module_decl_contribution(program: program, target: target)
+    }
   )
 }
 
-fn emit_module_text(decls: List<InferredTree>, target: TargetModel) -> Outcome<String> {
+fn emit_module_text(decls: List<CheckedProgram>, target: TargetModel) -> Outcome<String> {
   bind_outcome(
     o: emit_module_contribution(decls: decls, target: target),
     f: fn(contribution) {
@@ -125,7 +127,7 @@ fn emit_module_text(decls: List<InferredTree>, target: TargetModel) -> Outcome<S
   )
 }
 
-fn emit_module(decls: List<InferredTree>, target: TargetModel) -> Outcome<Medium<String>> {
+fn emit_module(decls: List<CheckedProgram>, target: TargetModel) -> Outcome<Medium<String>> {
   bind_outcome(
     o: emit_module_text(decls: decls, target: target),
     f: fn(joined) {
@@ -135,7 +137,7 @@ fn emit_module(decls: List<InferredTree>, target: TargetModel) -> Outcome<Medium
 }
 
 type EmitFamilyMember {
-  tree: InferredTree,
+  program: CheckedProgram,
   target: TargetModel
 }
 
@@ -147,7 +149,7 @@ fn emit_family_contribution(members: List<EmitFamilyMember>) -> Outcome<Emission
       decl_name: "emit_family_contribution"
     ),
     contribution_of: fn(member) {
-      emit_module_decl_contribution(tree: member.tree, target: member.target)
+      emit_module_decl_contribution(program: member.program, target: member.target)
     }
   )
 }

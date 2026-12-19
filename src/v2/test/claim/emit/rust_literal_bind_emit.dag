@@ -7,7 +7,6 @@ import v2.test.claim.complexity_gate.table_fixture_bind_subject_producer {
   table_fixture_bind_wrong_value_arrow_with_body
 }
 import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredFacts, InferredTree }
 import v2.extdeps.languages.rust_fixtures {
   rust_literal_emit_string_refusal_note,
   rust_bind_bool_literal_arrow_node,
@@ -23,7 +22,6 @@ import v2.extdeps.languages.rust_fixtures {
   rust_bind_literal_target_model
 }
 import extdeps.communication.medium { Medium }
-import std.types { Map }
 import std.optional {
   Optional,
   Present,
@@ -48,27 +46,19 @@ import v2.std.diagnostic {
   bind_outcome,
   node_locus
 }
-import v2.std.node { Conj, Disj, Node, TypeNode }
-import v2.std.witness { Violates, Witness }
 import v2.std.algebra_structure_signature { free_monoid_type_node }
 import v2.std.compilers.target_model { char_kernel_type_node }
+import v2.test.lens_common.checked_program_fixture {
+  checked_program_from_root,
+  emit_program
+}
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.node { Conj, Disj, Node, TypeNode }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-fn rust_literal_bind_facts_miss(key: Node) -> Optional<InferredFacts> {
-  optional_absent()
-}
-
-fn rust_literal_bind_inferred_tree_for(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: rust_literal_bind_facts_miss }
-  }
-}
-
 fn rust_literal_bind_emit_from_root(root: Node, target: TargetModel) -> Outcome<Medium<String>> {
-  emit(tree: rust_literal_bind_inferred_tree_for(root: root), target: target)
+  emit_program(program: checked_program_from_root(root: root), target: target)
 }
 
 fn rust_literal_bind_int_emit_from_producer(target: TargetModel) -> Outcome<Medium<String>> {

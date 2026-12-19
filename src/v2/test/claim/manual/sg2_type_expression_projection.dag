@@ -1,7 +1,6 @@
 module v2.test.claim.manual.sg2_type_expression_projection
 
 import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.translate { translate_type_expression_project, target_bundle_child_optional_type_expr_projection, translate, ProjectionAbsent }
 import v2.compiler.target_serialize { target_serialize_source_from_model }
 import v2.extdeps.languages.rust {
   rust_target_model,
@@ -36,19 +35,20 @@ import v2.std.compilers.target_model {
   type_expr_projection_bundle_shape_for_connective,
   type_expr_projection_row_shape_witness_gate
 }
-import std.algebra { Cons, Empty }
 import v2.std.node { Arrow }
 import v2.test.claim.manual.rust_add_emit_translate {
-  rust_add_inferred_tree,
+  rust_add_program,
   rust_add_target_model
 }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node { Atom, Node, Symbol, TypeNode, content_hash }
 import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import v2.extdeps.languages.rust_fixtures {
   rust_sg2_type_expression_projection_target_model
 }
+import std.algebra { Cons, Empty }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.compiler.translate { ProjectionAbsent, target_bundle_child_optional_type_expr_projection, translate, translate_type_expression_project }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node { Atom, Node, TypeNode, content_hash }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 data sg2_fail_text: String = ""
@@ -218,9 +218,13 @@ fn sg2_rust_add_projection_absent() -> Bool {
 }
 
 test fn sg2_rust_add_translate_fallback_accepts() -> Bool {
-  match translate(tree: rust_add_inferred_tree, target: rust_add_target_model) {
+  match rust_add_program() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: admitted_program, diagnostics: _ } =>
+  match translate(program: admitted_program, target: rust_add_target_model) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
+    }
   }
 }
 

@@ -1,7 +1,10 @@
 module v2.test.claim.execution.rust_emit_host_call_equals_eval
 
 
-import std.types { List, Map }
+import std.types {
+  List,
+  Map
+}
 import v2.compiler.emit_host {
   emit_host_octets_byte_string,
   run_test_claim_emit_vs_eval
@@ -16,7 +19,7 @@ import v2.compiler.eval {
   eval_test_claim_subject,
   inputs_root_only
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
+import v2.compiler.infer { InferredFacts }
 import v2.extdeps.languages.rust { rust_emit_host_runtime_primitive_type_node }
 import v2.extdeps.languages.rust_fixtures { rust_call_target_model_staging }
 import v2.test.claim.emit.rust_call_emit {
@@ -42,12 +45,18 @@ import v2.std.diagnostic {
   Outcome,
   Rejected,
   Unavailable,
+  bind_outcome,
   diagnostics_singleton,
   node_locus,
   outcome_accepted
 }
-import v2.std.node { Node, Symbol }
-import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual,
+import v2.std.node {
+  Node,
+  Symbol
+}
+import v2.std.runtime {
+  runtime_value_equality,
+  RuntimeValuesEqual,
   BindInterpreter,
   BranchInterpreter,
   ControlTransfer,
@@ -64,7 +73,10 @@ import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual,
   MatchInterpreter,
   runtime_reject_match_arm
 }
-import v2.std.verdict { verdict_establishes_divergence, verdict_establishes_equivalence }
+import v2.std.verdict {
+  verdict_establishes_divergence,
+  verdict_establishes_equivalence
+}
 import v2.std.verification {
   EqualsClaim,
   Integration,
@@ -74,8 +86,16 @@ import v2.std.verification {
   Tier3,
   manual_claim_anchor
 }
-import v2.std.witness { Holds, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.witness {
+  Holds,
+  Witness
+}
+import std.live_tree {
+  LiveTreeDisposition,
+  SubstrateInputsOnly
+}
+import v2.compiler.checked_program { CheckedProgram }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -212,11 +232,8 @@ fn emit_call_eval_composed_facts(key: Node) -> Optional<InferredFacts> {
   }
 }
 
-fn emit_call_eval_producer_tree() -> InferredTree {
-  InferredTree {
-    root: rust_call_helper_arrow(),
-    facts: PartialFunction { lookup: emit_call_eval_composed_facts }
-  }
+fn emit_call_eval_producer_program() -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: rust_call_helper_arrow())
 }
 
 fn emit_call_eval_claim(rhs_result_node: Node) -> TestClaim {
@@ -236,7 +253,7 @@ fn emit_call_eval_subject(
   eval_test_claim_subject(
     claim: emit_call_eval_claim(rhs_result_node: rust_call_helper_eval_subgraph),
     context: emit_call_eval_context(call_primitive: call_primitive, call_primitive_identity: call_primitive_identity),
-    tree: emit_call_eval_producer_tree(),
+    admitted: emit_call_eval_producer_program(),
     evaluator_pin: ^emit_call_eval_evaluator_pin
   )
 }
@@ -260,13 +277,18 @@ fn emit_call_eval_verdict_is_semantic_mismatch(run: TestClaimRun<Node, RuntimeVa
 }
 
 test fn rust_emit_host_call_eval_subgraph_holds() -> Bool {
-  match eval(
-    tree: emit_call_eval_producer_tree(),
-    interpretation: emit_call_eval_interpretation(
-      call_primitive: emit_call_eval_call_primitive_seven,
-      call_primitive_identity: ^emit_call_eval_call_primitive_seven
-    ),
-    inputs: inputs_root_only(root: rust_call_helper_eval_subgraph)
+  match bind_outcome(
+    o: emit_call_eval_producer_program(),
+    f: fn(program) {
+      eval(
+        program: program,
+        interpretation: emit_call_eval_interpretation(
+          call_primitive: emit_call_eval_call_primitive_seven,
+          call_primitive_identity: ^emit_call_eval_call_primitive_seven
+        ),
+        inputs: inputs_root_only(root: rust_call_helper_eval_subgraph)
+      )
+    }
   ) {
     Accepted { value: v, diagnostics: d } =>
       ((runtime_value_equality(a: v, b: emit_call_eval_octet_value(n: 7)) == RuntimeValuesEqual)) && (d == None)

@@ -1,143 +1,95 @@
 module v2.test.claim.refinement_discharge
 
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
-import v2.compiler.infer { infer }
-import v2.test.claim.compiler.literal_refinement_judgment_witness { lrj_resolve }
-import v2.std.text { String }
-import v2.compiler.inferred_tree { InferredTree, ObligatedInferredTree, RefinementObligation }
-import v2.compiler.refinement_discharge { discharge_refinement_obligations }
-import v2.extdeps.languages.dag { dag_arrow_with_body_node, dag_int_literal_fixture_one, dag_type_atom_node }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import std.roster_frontier { FrontierRow, frontier_row_path }
-import std.dissolution { unbound_dissolution }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_same_occurrence, ComputationNode, Conj, Edge, Authored, Node, Positional, Symbol, Transform, TypeNode, node_synthetic, NotADeclaration }
 import std.algebra { Cons, Empty }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.node_query { binder_edge }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.compiler.checked_program {
+  CheckedProgram,
+  checked_program_discharge,
+  discharge_complete_obligations
+}
+import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
+import v2.std.node { Symbol }
+import v2.std.text { String }
+import v2.test.lens_common.checked_program_fixture {
+  ClaimSourceFixture,
+  claim_checked_program,
+  claim_source_fixture
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data discharge_evaluable_boolean_arms_frontier: FrontierRow = frontier_row_path(
-  path: "src/v2/test/claim/refinement_discharge.dag",
-  reason: "producer-independent coverage of discharge_refinement_obligations' evaluable-Boolean arms: the real infer->discharge path is executed and discriminates true/false, but no fixture can supply a grounded evaluable application and facts without running infer_demands_to_obligations",
-  dissolution: unbound_dissolution(description: "DISSOLVES WHEN a fixture can supply an ObligatedInferredTree carrying an ingested grounded application and its facts without executing infer_demands_to_obligations (a general selector/lift of an ingested node, not a one-off grounding fabricator): the true/false claims then invoke only discharge, and today's pairing stays as the producer inhabitance claim.")
-)
+data rdt_holding_source: String = "module rdt_holding\n\nfn rdt_p(n: Int) -> Bool { true }\n\ntype RdtNi = Int where rdt_p\n\nfn rdt_take(v: RdtNi) -> Bool { true }\n\ndata rdt_arg: Bool = rdt_take(1)\n"
 
-fn rdt_application(body: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
-    children: [
-      Edge {
-        label: Positional,
-        target: dag_arrow_with_body_node(
-          domain: node_synthetic(
-            kind: TypeNode { connective: Conj },
-            children: [binder_edge(name: ^rdt_param_x, type_node: dag_type_atom_node(identity: ^dag_binding_type_int))]
-          ),
-          return_type_binding: ^bool_node_symbol,
-          body: body
-        ),
-        declaration: NotADeclaration
-      },
-      Edge { label: Positional, target: dag_int_literal_fixture_one(), declaration: NotADeclaration }
-    ]
+data rdt_violated_source: String = "module rdt_violated\n\nfn rdt_p(n: Int) -> Bool { false }\n\ntype RdtNi = Int where rdt_p\n\nfn rdt_take(v: RdtNi) -> Bool { true }\n\ndata rdt_arg: Bool = rdt_take(1)\n"
+
+data rdt_plain_source: String = "module rdt_plain\n\nfn rdt_take(v: Int) -> Bool { true }\n\ndata rdt_arg: Bool = rdt_take(1)\n"
+
+fn rdt_refined_string_source(predicate_body: String) -> String {
+  v2.std.text.string_join(fields: ["module rdt_unevaluable\n\nfn rdt_p(s: String) -> Bool { ", predicate_body, " }\n\ntype RdtNe = String where rdt_p\n\nfn rdt_take(v: RdtNe) -> Bool { true }\n\ndata rdt_arg: Bool = rdt_take(\"x\")\n"], separator: "")
+}
+
+fn rdt_fixture(source: String, unit: Symbol, subject: Symbol) -> ClaimSourceFixture {
+  claim_source_fixture(
+    source_text: source,
+    file_path: "src/v2/test/claim/refinement_discharge.dag",
+    compilation_unit: unit,
+    subject_name: subject
   )
 }
 
-fn rdt_true() -> Node {
-  dag_type_atom_node(identity: ^dag_token_kw_true)
-}
-
-fn rdt_false() -> Node {
-  dag_type_atom_node(identity: ^dag_token_kw_false)
-}
-
-fn rdt_refused_at_site_with(o: Optional<Outcome<InferredTree>>, reason: Symbol) -> Bool {
+fn rdt_reason(o: Outcome<CheckedProgram>) -> Symbol {
   match o {
-    Absent => false
-    Present { value: Accepted { value: _, diagnostics: _ } } => false
-    Present { value: Rejected { diagnostics: d } } => d.head.reason == reason
-  }
-}
-
-fn rdt_admitted(o: Optional<Outcome<InferredTree>>) -> Bool {
-  match o {
-    Absent => false
-    Present { value: Accepted { value: _, diagnostics: _ } } => true
-    Present { value: Rejected { diagnostics: _ } } => false
-  }
-}
-
-fn rdt_pairing_over_inferred_obligations(subject: String) -> Optional<Outcome<InferredTree>> {
-  match lrj_resolve(subject: subject) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: r, diagnostics: _ } =>
-      match infer(tree: r) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: t, diagnostics: _ } => optional_present(value: discharge_refinement_obligations(t: t))
-      }
+    Accepted { value: _, diagnostics: _ } => ^accepted
+    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
   }
 }
 
 test fn rdt_a_holding_predicate_admits_holds() -> Bool {
-  rdt_admitted(o: rdt_pairing_over_inferred_obligations(subject: "v2.test.lrj_int_holds"))
+  rdt_reason(
+    o: claim_checked_program(
+      fixture: rdt_fixture(source: rdt_holding_source, unit: ^rdt_holding_cu, subject: ^rdt_arg)
+    )
+  ) == ^accepted
 }
 
 test fn rdt_a_violated_predicate_refuses_at_the_site_holds() -> Bool {
-  rdt_refused_at_site_with(o: rdt_pairing_over_inferred_obligations(subject: "v2.test.lrj_int_violated"), reason: ^refinement_predicate_violated)
+  rdt_reason(
+    o: claim_checked_program(
+      fixture: rdt_fixture(source: rdt_violated_source, unit: ^rdt_violated_cu, subject: ^rdt_arg)
+    )
+  ) == ^refinement_predicate_violated
 }
 
-fn rdt_unevaluable_application(body: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
-    children: [
-      Edge {
-        label: Positional,
-        target: dag_arrow_with_body_node(
-          domain: node_synthetic(
-            kind: TypeNode { connective: Conj },
-            children: [binder_edge(name: ^rdt_param_x, type_node: dag_type_atom_node(identity: ^dag_binding_type_int))]
-          ),
-          return_type_binding: ^rdt_undenoted_return,
-          body: body
-        ),
-        declaration: NotADeclaration
-      },
-      Edge { label: Positional, target: dag_int_literal_fixture_one(), declaration: NotADeclaration }
-    ]
-  )
+test fn rdt_an_unevaluable_obligation_refuses_undischargeable_whatever_its_body() -> Bool {
+  rdt_reason(
+    o: claim_checked_program(
+      fixture: rdt_fixture(
+        source: rdt_refined_string_source(predicate_body: "true"),
+        unit: ^rdt_unevaluable_true_cu,
+        subject: ^rdt_arg
+      )
+    )
+  ) == ^refinement_obligation_undischargeable
+    && rdt_reason(
+      o: claim_checked_program(
+        fixture: rdt_fixture(
+          source: rdt_refined_string_source(predicate_body: "false"),
+          unit: ^rdt_unevaluable_false_cu,
+          subject: ^rdt_arg
+        )
+      )
+    ) == ^refinement_obligation_undischargeable
 }
 
-fn rdt_discharged_unevaluable(body: Node) -> Optional<Outcome<InferredTree>> {
-  let app = rdt_unevaluable_application(body: body)
-  match infer(tree: claim_resolved_tree_without_declarations(root: app)) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: t, diagnostics: _ } =>
-      optional_present(value: discharge_refinement_obligations(t: ObligatedInferredTree {
-        root: t.root,
-        facts: t.facts,
-        obligations: [RefinementObligation {
-          site: app,
-          application: app,
-          target: dag_type_atom_node(identity: ^rdt_refinement)
-        }]
-      }))
-  }
-}
-
-test fn rdt_an_unevaluable_application_refuses_undischargeable_whatever_its_body() -> Bool {
-  rdt_refused_at_site_with(o: rdt_discharged_unevaluable(body: rdt_true()), reason: ^refinement_obligation_undischargeable)
-    && rdt_refused_at_site_with(o: rdt_discharged_unevaluable(body: rdt_false()), reason: ^refinement_obligation_undischargeable)
-}
-
-test fn rdt_zero_obligations_discharge_to_the_same_tree() -> Bool {
-  match infer(tree: claim_resolved_tree_without_declarations(root: rdt_application(body: rdt_true()))) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
-      match discharge_refinement_obligations(t: t) {
-        Accepted { value: d, diagnostics: _ } => node_same_occurrence(a: d.root, b: t.root)
-        Rejected { diagnostics: _ } => false
+test fn rdt_a_program_without_obligations_discharges_to_none() -> Bool {
+  match claim_checked_program(
+    fixture: rdt_fixture(source: rdt_plain_source, unit: ^rdt_plain_cu, subject: ^rdt_arg)
+  ) {
+    Accepted { value: program, diagnostics: _ } =>
+      match discharge_complete_obligations(complete: checked_program_discharge(program: program)) {
+        Empty => true
+        Cons { head: _, tail: _ } => false
       }
+    Rejected { diagnostics: _ } => false
   }
 }

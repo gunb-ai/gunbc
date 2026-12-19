@@ -5,7 +5,7 @@ import v2.compiler.infer { infer_roster_reference_facts, InferFormalMatched, Inf
 import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble, fmi_infer_tree, fmi_reason }
 import std.types { Bool, List }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason, node_locus }
-import v2.test.claim.compiler.compile_eval_thesis_proof { compile_eval_thesis_termination_proof }
+import v2.std.cardinality { structural_node_size_termination_proof }
 import v2.std.qualified_name { declaration_reference_node, declaration_reference_path_optional, parameter_reference_path_optional, qualified_name_last_segment, qualified_name_to_dotted_string }
 import std.optional { Absent, Optional, Present }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -161,7 +161,7 @@ test fn cca_unreadable_roster_row_refuses_at_infer_located() -> Bool {
     RosterPrimitiveCallSignatureUnreadable => true
     RosterPrimitiveCallSignature { arrow: _ } => false
     NotARosterPrimitiveCallRow => false
-  }) && (match infer_roster_reference_facts(lookup: lookup, n: reference, descent_proof: compile_eval_thesis_termination_proof()) {
+  }) && (match infer_roster_reference_facts(lookup: lookup, n: reference, descent_proof: structural_node_size_termination_proof()) {
     Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == ^infer_reason_roster_row_signature_unreadable
     Accepted { value: _, diagnostics: _ } => false
   })

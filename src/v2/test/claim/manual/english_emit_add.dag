@@ -2,57 +2,26 @@ module v2.test.claim.manual.english_emit_add
 
 
 import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredFacts, InferredTree }
+import v2.compiler.infer { InferredFacts }
 import v2.compiler.parse { parse }
-import extdeps.communication.medium { Lossless, Medium }
+import extdeps.communication.medium { Medium }
 import v2.compiler.tokenize { tokenize }
 import v2.compiler.target_serialize { target_serialize_source_from_model }
-import v2.extdeps.languages.english {
-  english_add_fn_emitted_node,
-  english_add_fn_paragraph_grammar,
-  english_add_fn_source_text,
-  english_add_fn_target_model,
-  english_inhabitant_atom,
-  english_noun_facts_node,
-  english_noun_inhabitant_node,
-  english_lex
-}
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
+import v2.extdeps.languages.english { english_add_fn_emitted_node, english_add_fn_paragraph_grammar, english_add_fn_source_text, english_add_fn_target_model, english_inhabitant_atom, english_noun_facts_node, english_noun_inhabitant_node, english_lex }
+import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness, claim_resolved_tree_without_declarations }
 import std.algebra { fold_list }
 import v2.std.cardinality { termination_proof_witness_for_node }
-import std.types { Map }
-import std.optional {
-  Optional,
-  Present,
-  Absent,
-  optional_present,
-  optional_absent
-}
-import v2.std.constraints {
-  CanonicalGrounding,
-  CanonicalGroundingWitness
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  None,
-  Outcome,
-  Rejected,
-  Unavailable,
-  node_locus
-}
+import std.optional { Optional, Present, Absent, optional_present, optional_absent }
+import v2.std.constraints { CanonicalGrounding, CanonicalGroundingWitness }
+import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, None, Outcome, Rejected, Unavailable, node_locus, bind_outcome }
 import v2.std.grammar { ParseTree }
 import v2.std.node { node_same_occurrence, Edge, Authored, Node, Positional, StructuralLabel }
 import v2.std.compilers.target_model { TargetModel }
-import v2.std.verification {
-  BoolWitness,
-  BoolWitnessClaim,
-  UnifiedTestClaim
-}
+import v2.std.verification { BoolWitness, BoolWitnessClaim, UnifiedTestClaim }
 import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-
+import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.compiler.checked_program { CheckedProgram }
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data english_emit_add_emitted_root: Node = english_add_fn_emitted_node()
@@ -151,19 +120,17 @@ fn english_emit_add_inferred_facts_for(node: Node) -> Optional<InferredFacts> {
   }
 }
 
-fn english_emit_add_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  english_emit_add_inferred_facts_for(node: key)
-}
-
-data english_emit_add_inferred_tree: InferredTree = InferredTree {
-  root: english_emit_add_emitted_root,
-  facts: PartialFunction {
-    lookup: english_emit_add_facts_lookup
-  }
+fn english_emit_add_program() -> Outcome<CheckedProgram> {
+  infer_and_discharge(
+    tree: claim_resolved_tree_without_declarations(root: english_emit_add_emitted_root)
+  )
 }
 
 fn anchor_english_emit_add_accepts() -> Outcome<Medium<String>> {
-  emit(tree: english_emit_add_inferred_tree, target: english_emit_add_target_model)
+  bind_outcome(
+    o: english_emit_add_program(),
+    f: fn(program) { emit(program: program, target: english_emit_add_target_model) }
+  )
 }
 
 data english_emit_add_receipt: Outcome<Medium<String>> = anchor_english_emit_add_accepts()

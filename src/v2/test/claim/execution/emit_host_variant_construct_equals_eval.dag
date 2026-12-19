@@ -1,7 +1,10 @@
 module v2.test.claim.execution.emit_host_variant_construct_equals_eval
 
 
-import std.types { List, Map }
+import std.types {
+  List,
+  Map
+}
 import v2.compiler.emit_host {
   emit_host_octets_byte_string,
   run_test_claim_emit_vs_eval
@@ -13,7 +16,7 @@ import v2.compiler.eval {
   eval_context_with_semantics,
   eval_test_claim_subject
 }
-import v2.compiler.infer { InferredFacts, InferredTree }
+import v2.compiler.infer { InferredFacts }
 import v2.extdeps.languages.dag {
   dag_variant_construct_arrow_with_body_fixture,
   dag_variant_construct_arrow_with_body_wrong_value_fixture,
@@ -52,12 +55,12 @@ import v2.std.node {
   Node,
   Symbol,
   TypeNode,
-  MatchArmBodyEdge,
+  MatchArmBodyEdge
 }
-import v2.std.node_query {
-  find_core_child,
-}
-import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual,
+import v2.std.node_query { find_core_child }
+import v2.std.runtime {
+  runtime_value_equality,
+  RuntimeValuesEqual,
   BindInterpreter,
   BranchInterpreter,
   ControlTransfer,
@@ -73,7 +76,10 @@ import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual,
   TransformInterpreter,
   ValueInterpreter
 }
-import v2.std.verdict { verdict_establishes_divergence, verdict_establishes_equivalence }
+import v2.std.verdict {
+  verdict_establishes_divergence,
+  verdict_establishes_equivalence
+}
 import v2.std.verification {
   EqualsClaim,
   Integration,
@@ -83,8 +89,16 @@ import v2.std.verification {
   Tier3,
   manual_claim_anchor
 }
-import v2.std.witness { Holds, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.witness {
+  Holds,
+  Witness
+}
+import std.live_tree {
+  LiveTreeDisposition,
+  SubstrateInputsOnly
+}
+import v2.compiler.checked_program { CheckedProgram }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -107,16 +121,13 @@ fn emit_variant_construct_eval_composed_facts(key: Node) -> Optional<InferredFac
   optional_present(value: emit_variant_construct_eval_generic_facts(node: key))
 }
 
-fn emit_variant_construct_eval_tree_for(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: emit_variant_construct_eval_composed_facts }
-  }
+fn emit_variant_construct_eval_program_for(root: Node) -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: root)
 }
 
-data emit_variant_construct_eval_tree: InferredTree = emit_variant_construct_eval_tree_for(root: dag_variant_construct_arrow_with_body_fixture)
+data emit_variant_construct_eval_program: Outcome<CheckedProgram> = emit_variant_construct_eval_program_for(root: dag_variant_construct_arrow_with_body_fixture)
 
-data emit_variant_construct_eval_wrong_value_tree: InferredTree = emit_variant_construct_eval_tree_for(root: dag_variant_construct_arrow_with_body_wrong_value_fixture)
+data emit_variant_construct_eval_wrong_value_program: Outcome<CheckedProgram> = emit_variant_construct_eval_program_for(root: dag_variant_construct_arrow_with_body_wrong_value_fixture)
 
 fn emit_variant_construct_eval_octet_value(n: Int) -> RuntimeValue {
   RuntimePrimitive {
@@ -336,18 +347,18 @@ fn emit_variant_construct_eval_claim(rhs_result_node: Node) -> TestClaim {
   }
 }
 
-fn emit_variant_construct_eval_subject(tree: InferredTree) -> TestClaimEvalSubject<Node> {
+fn emit_variant_construct_eval_subject(admitted: Outcome<CheckedProgram>) -> TestClaimEvalSubject<Node> {
   eval_test_claim_subject(
     claim: emit_variant_construct_eval_claim(rhs_result_node: emit_variant_construct_eval_subgraph_node),
     context: emit_variant_construct_eval_context(),
-    tree: tree,
+    admitted: admitted,
     evaluator_pin: ^emit_variant_construct_eval_evaluator_pin
   )
 }
 
-fn emit_variant_construct_eval_run(tree: InferredTree) -> TestClaimRun<Node, RuntimeValue> {
+fn emit_variant_construct_eval_run(admitted: Outcome<CheckedProgram>) -> TestClaimRun<Node, RuntimeValue> {
   run_test_claim_emit_vs_eval(
-    subject: emit_variant_construct_eval_subject(tree: tree),
+    subject: emit_variant_construct_eval_subject(admitted: admitted),
     target: rust_variant_construct_target_model_staging()
   )
 }
@@ -361,12 +372,12 @@ fn emit_variant_construct_eval_verdict_is_semantic_mismatch(run: TestClaimRun<No
 }
 
 test fn emit_host_variant_construct_equals_eval_holds() -> Bool {
-  emit_variant_construct_eval_verdict_is_pass(run: emit_variant_construct_eval_run(tree: emit_variant_construct_eval_tree))
+  emit_variant_construct_eval_verdict_is_pass(run: emit_variant_construct_eval_run(admitted: emit_variant_construct_eval_program))
 }
 
 test fn emit_host_variant_construct_wrong_fixture_refuses_holds() -> Bool {
   emit_variant_construct_eval_verdict_is_semantic_mismatch(
-    run: emit_variant_construct_eval_run(tree: emit_variant_construct_eval_wrong_value_tree)
+    run: emit_variant_construct_eval_run(admitted: emit_variant_construct_eval_wrong_value_program)
   )
 }
 

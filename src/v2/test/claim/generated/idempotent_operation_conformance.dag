@@ -71,6 +71,7 @@ import v2.std.effects {
   sample_upsert_subject
 }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root, CheckedProgram }
 fn idempotent_operation_missing_semantics_diagnostic(node: Node) -> Diagnostic {
   Diagnostic {
     reason: ^idempotent_operation_eval_missing_semantics,
@@ -159,29 +160,8 @@ fn idempotent_operation_eval_context() -> EvalContext {
   )
 }
 
-fn idempotent_operation_inferred_facts(root: Node) -> InferredFacts {
-  claim_inferred_facts_from_nodes(
-    resolved: root,
-    algebra: root,
-    descent: Holds {
-      value: v2.std.cardinality.LexicographicDescent {
-        non_increasing: [],
-        strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^idempotent_operation_descent_dimension }
-      }
-    }
-  )
-}
-
-fn idempotent_operation_inferred_tree(root: Node) -> InferredTree {
-  let facts = idempotent_operation_inferred_facts(root: root)
-  InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: fn(_) {
-        Present { value: facts }
-      }
-    }
-  }
+fn idempotent_operation_admitted_program(root: Node) -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: root)
 }
 
 fn idempotent_operation_subject_from_claim(claim: TestClaim) -> TestClaimEvalSubject<Node> {
@@ -189,7 +169,7 @@ fn idempotent_operation_subject_from_claim(claim: TestClaim) -> TestClaimEvalSub
   eval_test_claim_subject(
     claim: claim,
     context: idempotent_operation_eval_context(),
-    tree: idempotent_operation_inferred_tree(root: input),
+    admitted: idempotent_operation_admitted_program(root: input),
     evaluator_pin: ^idempotent_operation_evaluator_pin
   )
 }

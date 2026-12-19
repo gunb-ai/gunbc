@@ -7,11 +7,9 @@ import v2.test.claim.complexity_gate.table_fixture_branch_subject_producer {
 }
 import v2.test.claim.execution.branch_if_then_else_round_trip {
   branch_if_then_else_inferred_facts_for,
-  branch_if_then_else_inferred_tree
+  branch_if_then_else_program
 }
 import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredFacts, InferredTree }
-import extdeps.communication.medium { Lossless, Medium }
 import v2.extdeps.languages.dag {
   dag_fixture_emitted_pick_fn,
   dag_node_is_kw_true_atom,
@@ -20,11 +18,7 @@ import v2.extdeps.languages.dag {
   dag_pick_source_text,
   dag_pick_target_model
 }
-import v2.compiler.source_authority { source_authority_node_equal }
-import v2.compiler.translate { coerce_grounded_node, translate_emitted_node }
 import v2.compiler.target_serialize { target_serialize_source_from_model }
-import std.types { Map }
-import std.algebra { list_at_optional }
 import std.optional {
   Optional,
   Present,
@@ -37,16 +31,19 @@ import v2.std.diagnostic {
   Rejected,
   bind_outcome
 }
-import v2.std.node { positional_child_target_nodes, Node }
-import v2.std.node_query { find_arrow_body_child }
-import v2.std.compilers.target_model { TargetModel, target_value_expr_branch_bool_gate }
-import v2.std.witness { Holds, Witness }
 import v2.std.verification {
   BoolWitness,
   BoolWitnessClaim,
   UnifiedTestClaim
 }
+import extdeps.communication.medium { Medium }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.compiler.checked_program { CheckedProgram }
+import v2.compiler.infer { InferredFacts }
+import v2.std.compilers.target_model { TargetModel }
+import v2.std.node { Node }
+import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
+import v2.compiler.refinement_discharge { infer_and_discharge }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -54,40 +51,33 @@ fn branch_if_then_else_emit_facts_lookup(key: Node) -> Optional<InferredFacts> {
   branch_if_then_else_inferred_facts_for(node: key)
 }
 
-fn branch_if_then_else_emit_inferred_tree_for(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: branch_if_then_else_emit_facts_lookup }
-  }
-}
-
-fn branch_if_then_else_emit_producer_tree() -> Outcome<InferredTree> {
+fn branch_if_then_else_emit_producer_program() -> Outcome<CheckedProgram> {
   match table_fixture_pick_if_arrow_with_body() {
     Accepted { value: root, diagnostics: d } =>
-      Accepted {
-        value: branch_if_then_else_emit_inferred_tree_for(root: root),
-        diagnostics: d
-      }
+      bind_outcome(
+        o: infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: root)),
+        f: fn(program) { Accepted { value: program, diagnostics: d } }
+      )
     Rejected { diagnostics: r } => Rejected { diagnostics: r }
   }
 }
 
-fn branch_if_then_else_emit_swapped_producer_tree() -> Outcome<InferredTree> {
+fn branch_if_then_else_emit_swapped_producer_tree() -> Outcome<CheckedProgram> {
   match table_fixture_pick_if_arrow_with_body_swapped_arms() {
     Accepted { value: root, diagnostics: d } =>
-      Accepted {
-        value: branch_if_then_else_emit_inferred_tree_for(root: root),
-        diagnostics: d
-      }
+      bind_outcome(
+        o: infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: root)),
+        f: fn(program) { Accepted { value: program, diagnostics: d } }
+      )
     Rejected { diagnostics: r } => Rejected { diagnostics: r }
   }
 }
 
 fn branch_if_then_else_emit_from_producer(target: TargetModel) -> Outcome<Medium<String>> {
   bind_outcome(
-    o: branch_if_then_else_emit_producer_tree(),
-    f: fn(tree) {
-      emit(tree: tree, target: target)
+    o: branch_if_then_else_emit_producer_program(),
+    f: fn(program) {
+      emit(program: program, target: target)
     }
   )
 }
@@ -95,8 +85,8 @@ fn branch_if_then_else_emit_from_producer(target: TargetModel) -> Outcome<Medium
 fn branch_if_then_else_emit_swapped_from_producer(target: TargetModel) -> Outcome<Medium<String>> {
   bind_outcome(
     o: branch_if_then_else_emit_swapped_producer_tree(),
-    f: fn(tree) {
-      emit(tree: tree, target: target)
+    f: fn(program) {
+      emit(program: program, target: target)
     }
   )
 }

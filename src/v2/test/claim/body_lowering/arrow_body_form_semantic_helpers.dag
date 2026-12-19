@@ -13,7 +13,7 @@ import v2.extdeps.languages.dag {
 import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
 import v2.std.cardinality { termination_proof_witness_for_node }
 import std.types { Map }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
 import v2.std.integer {
   Int,
   integer_signed_i32_le_bytes_to_int
@@ -54,6 +54,7 @@ import v2.std.runtime { RuntimePrimitive, RuntimeValue }
 import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
 import std.roster_frontier { FrontierRow, PathSubject }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
+import v2.test.lens_common.checked_program_fixture { checked_program_from_root, CheckedProgram }
 
 type ArrowBodyFormAdmissionMirror
   = ArrowBodyFormAdmissionProduction
@@ -254,19 +255,8 @@ fn arrow_body_form_eval_runtime_int_equals(value: RuntimeValue, n: Int) -> Bool 
   }
 }
 
-fn arrow_body_form_eval_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  optional_present(value: claim_inferred_facts_from_nodes(
-    resolved: key,
-    algebra: arrow_body_form_eval_int_type_node(),
-    descent: termination_proof_witness_for_node(n: key)
-  ))
-}
-
-fn arrow_body_form_eval_admitted_tree(root: Node) -> InferredTree {
-  InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: arrow_body_form_eval_facts_lookup }
-  }
+fn arrow_body_form_eval_admitted_program(root: Node) -> Outcome<CheckedProgram> {
+  checked_program_from_root(root: root)
 }
 
 fn arrow_body_form_eval_nullary_call_node(callee: Node) -> Node {
@@ -301,10 +291,15 @@ fn arrow_body_form_eval_binary_call_node(callee: Node, left: Node, right: Node) 
 }
 
 fn arrow_body_form_eval_call_outcome_for_call(call: Node) -> Outcome<RuntimeValue> {
-  eval(
-    tree: arrow_body_form_eval_admitted_tree(root: call),
-    interpretation: v2_evaluator_interpretation(),
-    inputs: inputs_root_only(root: call)
+  bind_outcome(
+    o: arrow_body_form_eval_admitted_program(root: call),
+    f: fn(admitted_program) {
+      eval(
+        program: admitted_program,
+        interpretation: v2_evaluator_interpretation(),
+        inputs: inputs_root_only(root: call)
+      )
+    }
   )
 }
 

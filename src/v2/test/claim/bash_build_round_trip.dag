@@ -1,8 +1,6 @@
 module v2.test.claim.bash_build_round_trip
 
 
-import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredFacts, InferredTree }
 import v2.compiler.target_serialize { target_serialize_source_from_model }
 import v2.extdeps.languages.bash_build {
   bash_build_and_then,
@@ -17,7 +15,6 @@ import v2.extdeps.languages.bash_command_fold {
   bash_fold_cmd_wc_minus_c_emitted,
   bash_fold_target_model_for_emitted_witness
 }
-import std.types { Map }
 import std.optional {
   Optional,
   Present,
@@ -26,6 +23,10 @@ import std.optional {
   optional_absent
 }
 import v2.std.compilers.target_model { TargetModel }
+import v2.test.lens_common.checked_program_fixture {
+  checked_program_from_root,
+  emit_program
+}
 import v2.std.diagnostic {
   Accepted,
   Diagnostic,
@@ -47,10 +48,6 @@ data bash_build_round_trip_exit_42_golden: String = "exit 42"
 data bash_build_round_trip_and_then_golden: String = "'true' && 'false'"
 data bash_build_round_trip_pipe_golden: String = "'echo' 'hi' | 'wc' '-c'"
 
-fn bash_build_round_trip_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  optional_absent()
-}
-
 fn bash_build_round_trip_emit_matches_golden(
   emitted: Node,
   target: TargetModel,
@@ -68,11 +65,7 @@ fn bash_build_round_trip_via_emit_matches_golden(
   target: TargetModel,
   golden: String
 ) -> Bool {
-  let tree = InferredTree {
-    root: emitted,
-    facts: PartialFunction { lookup: bash_build_round_trip_facts_lookup }
-  }
-  match emit(tree: tree, target: target) {
+  match emit_program(program: checked_program_from_root(root: emitted), target: target) {
     Accepted { value: source, diagnostics: d } =>
       match d {
         None => source.carried == golden

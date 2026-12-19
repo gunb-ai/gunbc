@@ -2,10 +2,13 @@ module v2.test.claim.execution.long.emit_host_native_only_verdict
 
 import std.types { List }
 import v2.compiler.emit { emit }
-import v2.compiler.emit_host { emit_host_octets_byte_string, run_emit_host_cached, run_emit_host_cached_with_run_args }
 import v2.compiler.emit_module { emit_module }
 import v2.compiler.eval { inputs_root_only }
-import v2.compiler.infer { InferredTree }
+import v2.compiler.checked_program {
+  CheckedProgram,
+  checked_program_carrier,
+  checked_program_root
+}
 import v2.extdeps.languages.rust { rust_target_model_staging }
 import v2.extdeps.languages.rust_fixtures {
   rust_add_target_model_staging,
@@ -16,17 +19,15 @@ import v2.extdeps.languages.rust_fixtures {
   rust_logic_family_target_model_staging,
   rust_match_loop_fold_family_target_model_staging,
   rust_rec_nine_target_model_staging,
-  rust_variant_construct_target_model_staging,
+  rust_variant_construct_target_model_staging
 }
 import extdeps.realization.emit_on_demand_host { native_cache_workspace_root }
 import v2.test.claim.execution.long.emit_host_classical_not_ingested_equals_eval {
   ingested_classical_not_source,
   ingested_classical_not_swapped_source,
-  ingested_wet_emit_eval_composed_tree_from_source,
+  ingested_checked_program_from_source
 }
-import v2.test.claim.execution.emit_host_add_equals_eval {
-  emit_eval_subject_tree,
-}
+import v2.test.claim.execution.emit_host_add_equals_eval { emit_eval_subject_program }
 import test.claim.native_cache_measurement_preconditions_witness {
   classical_not_family_cache_root_for,
   classical_not_family_native_key_for,
@@ -50,34 +51,21 @@ import test.claim.native_cache_measurement_preconditions_witness {
   mlf_family_primary_emitted,
   variant_construct_family_cache_root_for,
   variant_construct_family_fixture_inputs,
-  variant_construct_family_native_key_for,
+  variant_construct_family_native_key_for
 }
-import v2.test.claim.execution.emit_host_field_access_equals_eval {
-  emit_field_eval_producer_tree,
-}
-import v2.test.claim.execution.emit_host_variant_construct_equals_eval {
-  emit_variant_construct_eval_tree,
-}
-import v2.test.claim.execution.emit_host_filesystem_read_equals_eval {
-  filesystem_read_native_run,
-}
-import v2.test.claim.execution.emit_host_shell_exec_run_equals_eval {
-  shell_exec_run_native_run,
-}
-import v2.test.claim.execution.long.emit_host_produced_module_equals_eval {
-  produced_add_module_source,
-}
-import v2.test.claim.execution.rust_emit_host_call_equals_eval {
-  emit_call_eval_producer_tree,
-}
-import v2.test.claim.execution.rust_record_construct_emit_host_equals_eval {
-  rust_rec_nine_eval_inferred_tree,
-}
-import v2.std.diagnostic { Accepted, Rejected, Outcome, None }
-import v2.std.host_run { HostLogicalRun, HostRunStdout }
+import v2.test.claim.execution.emit_host_field_access_equals_eval { emit_field_eval_producer_program }
+import v2.test.claim.execution.emit_host_variant_construct_equals_eval { emit_variant_construct_eval_program }
+import v2.test.claim.execution.emit_host_filesystem_read_equals_eval { filesystem_read_native_run }
+import v2.test.claim.execution.emit_host_shell_exec_run_equals_eval { shell_exec_run_native_run }
+import v2.test.claim.execution.long.emit_host_produced_module_equals_eval { produced_add_module_source }
+import v2.test.claim.execution.rust_emit_host_call_equals_eval { emit_call_eval_producer_program }
+import v2.test.claim.execution.rust_record_construct_emit_host_equals_eval { rust_rec_nine_eval_program }
 import v2.std.text { String }
 import v2.std.integer { Int }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.compiler.emit_host { emit_host_octets_byte_string, run_emit_host_cached, run_emit_host_cached_with_run_args }
+import v2.std.diagnostic { Accepted, None, Rejected }
+import v2.std.host_run { HostLogicalRun, HostRunStdout }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -86,19 +74,20 @@ fn native_only_stdout_matches(stdout: HostRunStdout, expected_octet: Int) -> Boo
 }
 
 fn native_only_matches_expected(source: String, expected_octet: Int) -> Bool {
-  match ingested_wet_emit_eval_composed_tree_from_source(source: source) {
-    Accepted { value: tree, diagnostics: _ } =>
-      match emit(tree: tree, target: rust_classical_not_ingested_target_model_staging()) {
+  match ingested_checked_program_from_source(source: source) {
+    Accepted { value: program, diagnostics: _ } =>
+      match emit(program: program, target: rust_classical_not_ingested_target_model_staging()) {
         Accepted { value: emitted, diagnostics: _ } =>
+          let carrier = checked_program_carrier(program: program)
           let workspace = native_cache_workspace_root(
             cache_root: classical_not_family_cache_root_for(test_id: "native_one_build"),
-            key: classical_not_family_native_key_for(tree: tree)
+            key: classical_not_family_native_key_for(program: program)
           )
           match run_emit_host_cached(
             workspace_dir: workspace,
             target: rust_classical_not_ingested_target_model_staging(),
             source: emitted,
-            fixture_inputs: inputs_root_only(root: tree.root)
+            fixture_inputs: inputs_root_only(root: carrier.root)
           ) {
             Accepted { value: receipt, diagnostics: _ } =>
               match receipt.logical_run {
@@ -136,12 +125,12 @@ test fn emit_host_native_only_verdict_stdout_mismatch_mock_holds() -> Bool {
   ) == false
 }
 
-fn add_native_only_matches_expected(tree: InferredTree, expected_octet: Int) -> Bool {
-  match emit(tree: tree, target: rust_target_model_staging()) {
+fn add_native_only_matches_expected(program: CheckedProgram, expected_octet: Int) -> Bool {
+  match emit(program: program, target: rust_target_model_staging()) {
     Accepted { value: emitted, diagnostics: _ } =>
       let workspace = native_cache_workspace_root(
         cache_root: kernel_cache_root_for(test_id: "native_one_build"),
-        key: kernel_native_key_for(tree: tree)
+        key: kernel_native_key_for(program: program)
       )
       match run_emit_host_cached(
         workspace_dir: workspace,
@@ -162,11 +151,19 @@ fn add_native_only_matches_expected(tree: InferredTree, expected_octet: Int) -> 
 }
 
 test fn emit_host_native_only_add_holds() -> Bool {
-  add_native_only_matches_expected(tree: emit_eval_subject_tree(), expected_octet: 5)
+  match emit_eval_subject_program() {
+    Accepted { value: program, diagnostics: _ } =>
+      add_native_only_matches_expected(program: program, expected_octet: 5)
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_host_native_only_add_wrong_octet_mismatch_detected_holds() -> Bool {
-  add_native_only_matches_expected(tree: emit_eval_subject_tree(), expected_octet: 6) == false
+  match emit_eval_subject_program() {
+    Accepted { value: program, diagnostics: _ } =>
+      add_native_only_matches_expected(program: program, expected_octet: 6) == false
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 fn logic_family_native_only_matches_expected(member_id: String, expected_octet: Int) -> Bool {
@@ -223,14 +220,14 @@ test fn emit_host_native_only_join_wrong_octet_mismatch_detected_holds() -> Bool
 }
 
 fn field_access_native_only_matches_expected(expected_octet: Int) -> Bool {
-  match emit_field_eval_producer_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
-      match emit(tree: tree, target: rust_field_access_target_model_staging()) {
+  match emit_field_eval_producer_program() {
+    Accepted { value: program, diagnostics: _ } =>
+      match emit(program: program, target: rust_field_access_target_model_staging()) {
         Accepted { value: emitted, diagnostics: _ } =>
           match run_emit_host_cached(
             workspace_dir: native_cache_workspace_root(
               cache_root: field_access_family_cache_root_for(test_id: "native_one_build"),
-              key: field_access_family_native_key_for(tree: tree)
+              key: field_access_family_native_key_for(program: program)
             ),
             target: rust_field_access_target_model_staging(),
             source: emitted,
@@ -307,24 +304,28 @@ test fn emit_host_native_only_fold_closure_wrong_octet_mismatch_detected_holds()
   mlf_native_only_member_matches_expected(member_id: "fold", expected_octets: fold_alt_expected_octets) == false
 }
 
+
 fn variant_construct_native_only_matches_expected(expected_octet: Int) -> Bool {
-  let tree = emit_variant_construct_eval_tree
-  match emit(tree: tree, target: rust_variant_construct_target_model_staging()) {
-    Accepted { value: emitted, diagnostics: _ } =>
-      match run_emit_host_cached(
-        workspace_dir: native_cache_workspace_root(
-          cache_root: variant_construct_family_cache_root_for(test_id: "native_one_build"),
-          key: variant_construct_family_native_key_for(tree: tree)
-        ),
-        target: rust_variant_construct_target_model_staging(),
-        source: emitted,
-        fixture_inputs: variant_construct_family_fixture_inputs()
-      ) {
-        Accepted { value: receipt, diagnostics: _ } =>
-          match receipt.logical_run {
-            Accepted { value: HostLogicalRun { stdout: stdout }, diagnostics: None } =>
-              native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
-            _ => false
+  match emit_variant_construct_eval_program {
+    Accepted { value: program, diagnostics: _ } =>
+      match emit(program: program, target: rust_variant_construct_target_model_staging()) {
+        Accepted { value: emitted, diagnostics: _ } =>
+          match run_emit_host_cached(
+            workspace_dir: native_cache_workspace_root(
+              cache_root: variant_construct_family_cache_root_for(test_id: "native_one_build"),
+              key: variant_construct_family_native_key_for(program: program)
+            ),
+            target: rust_variant_construct_target_model_staging(),
+            source: emitted,
+            fixture_inputs: variant_construct_family_fixture_inputs()
+          ) {
+            Accepted { value: receipt, diagnostics: _ } =>
+              match receipt.logical_run {
+                Accepted { value: HostLogicalRun { stdout: stdout }, diagnostics: None } =>
+                  native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
+                _ => false
+              }
+            Rejected { diagnostics: _ } => false
           }
         Rejected { diagnostics: _ } => false
       }
@@ -348,20 +349,25 @@ test fn emit_host_native_only_filesystem_read_wrong_octet_mismatch_detected_hold
   filesystem_read_native_run(expected_octet: 0) == false
 }
 
+
 fn module_native_only_matches_expected(expected_octet: Int) -> Bool {
-  match emit_module(decls: [emit_eval_subject_tree()], target: rust_add_target_model_staging()) {
-    Accepted { value: source, diagnostics: _ } =>
-      match run_emit_host_cached(
-        workspace_dir: "/tmp/gunbc_emit_on_demand_module/native_only",
-        target: rust_add_target_model_staging(),
-        source: source,
-        fixture_inputs: kernel_add_fixture_inputs()
-      ) {
-        Accepted { value: receipt, diagnostics: _ } =>
-          match receipt.logical_run {
-            Accepted { value: HostLogicalRun { stdout: stdout }, diagnostics: None } =>
-              native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
-            _ => false
+  match emit_eval_subject_program() {
+    Accepted { value: program, diagnostics: _ } =>
+      match emit_module(decls: [program], target: rust_add_target_model_staging()) {
+        Accepted { value: source, diagnostics: _ } =>
+          match run_emit_host_cached(
+            workspace_dir: "/tmp/gunbc_emit_on_demand_module/native_only",
+            target: rust_add_target_model_staging(),
+            source: source,
+            fixture_inputs: kernel_add_fixture_inputs()
+          ) {
+            Accepted { value: receipt, diagnostics: _ } =>
+              match receipt.logical_run {
+                Accepted { value: HostLogicalRun { stdout: stdout }, diagnostics: None } =>
+                  native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
+                _ => false
+              }
+            Rejected { diagnostics: _ } => false
           }
         Rejected { diagnostics: _ } => false
       }
@@ -415,19 +421,23 @@ test fn emit_host_native_only_shell_exec_run_wrong_octet_mismatch_detected_holds
 }
 
 fn call_native_only_matches_expected(expected_octet: Int) -> Bool {
-  match emit(tree: emit_call_eval_producer_tree(), target: rust_call_target_model_staging()) {
-    Accepted { value: emitted, diagnostics: _ } =>
-      match run_emit_host_cached(
-        workspace_dir: "/tmp/gunbc_emit_on_demand_call/native_only",
-        target: rust_call_target_model_staging(),
-        source: emitted,
-        fixture_inputs: inputs_root_only(root: emit_call_eval_producer_tree().root)
-      ) {
-        Accepted { value: receipt, diagnostics: _ } =>
-          match receipt.logical_run {
-            Accepted { value: HostLogicalRun { stdout: stdout }, diagnostics: None } =>
-              native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
-            _ => false
+  match emit_call_eval_producer_program() {
+    Accepted { value: program, diagnostics: _ } =>
+      match emit(program: program, target: rust_call_target_model_staging()) {
+        Accepted { value: emitted, diagnostics: _ } =>
+          match run_emit_host_cached(
+            workspace_dir: "/tmp/gunbc_emit_on_demand_call/native_only",
+            target: rust_call_target_model_staging(),
+            source: emitted,
+            fixture_inputs: inputs_root_only(root: checked_program_root(program: program))
+          ) {
+            Accepted { value: receipt, diagnostics: _ } =>
+              match receipt.logical_run {
+                Accepted { value: HostLogicalRun { stdout: stdout }, diagnostics: None } =>
+                  native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
+                _ => false
+              }
+            Rejected { diagnostics: _ } => false
           }
         Rejected { diagnostics: _ } => false
       }
@@ -444,19 +454,23 @@ test fn emit_host_native_only_call_wrong_octet_mismatch_detected_holds() -> Bool
 }
 
 fn record_construct_native_only_matches_expected(expected_octet: Int) -> Bool {
-  match emit(tree: rust_rec_nine_eval_inferred_tree(), target: rust_rec_nine_target_model_staging()) {
-    Accepted { value: emitted, diagnostics: _ } =>
-      match run_emit_host_cached(
-        workspace_dir: "/tmp/gunbc_emit_on_demand_record_construct/native_only",
-        target: rust_rec_nine_target_model_staging(),
-        source: emitted,
-        fixture_inputs: inputs_root_only(root: rust_rec_nine_eval_inferred_tree().root)
-      ) {
-        Accepted { value: receipt, diagnostics: _ } =>
-          match receipt.logical_run {
-            Accepted { value: HostLogicalRun { stdout: stdout }, diagnostics: None } =>
-              native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
-            _ => false
+  match rust_rec_nine_eval_program() {
+    Accepted { value: program, diagnostics: _ } =>
+      match emit(program: program, target: rust_rec_nine_target_model_staging()) {
+        Accepted { value: emitted, diagnostics: _ } =>
+          match run_emit_host_cached(
+            workspace_dir: "/tmp/gunbc_emit_on_demand_record_construct/native_only",
+            target: rust_rec_nine_target_model_staging(),
+            source: emitted,
+            fixture_inputs: inputs_root_only(root: checked_program_root(program: program))
+          ) {
+            Accepted { value: receipt, diagnostics: _ } =>
+              match receipt.logical_run {
+                Accepted { value: HostLogicalRun { stdout: stdout }, diagnostics: None } =>
+                  native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
+                _ => false
+              }
+            Rejected { diagnostics: _ } => false
           }
         Rejected { diagnostics: _ } => false
       }

@@ -44,7 +44,7 @@ fn bse_eval(root: Node) -> Optional<Int> {
   match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: root)) {
     Rejected { diagnostics: _ } => optional_absent()
     Accepted { value: inferred, diagnostics: _ } =>
-      bse_int(o: eval(tree: inferred, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: root)))
+      bse_int(o: eval(program: inferred, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: root)))
   }
 }
 
@@ -92,7 +92,7 @@ test fn a_match_scrutinee_is_evaluated_before_the_arm_is_chosen_holds() -> Bool 
     Rejected { diagnostics: _ } => false
     Accepted { value: inferred, diagnostics: _ } =>
       bse_first_reason_is_match_unimplemented(
-        o: eval(tree: inferred, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: bse_match()))
+        o: eval(program: inferred, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: bse_match()))
       )
   }
 }

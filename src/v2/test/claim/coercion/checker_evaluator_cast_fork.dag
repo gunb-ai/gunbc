@@ -8,7 +8,8 @@ import v2.compiler.eval {
 import v2.compiler.infer { infer, inferred_facts_resolved_type_optional, inferred_facts_witness_for_node }
 import v2.std.witness { Holds, Violates }
 import v2.std.integer { integer_int_type_node }
-import v2.compiler.inferred_tree { DerivedGrounding, GroundingNoValue, GroundingNotDerived, InferredTree }
+import v2.compiler.checked_program { CheckedProgram, checked_program_carrier }
+import v2.compiler.inferred_tree { DerivedGrounding, GroundingNoValue, GroundingNotDerived }
 import v2.compiler.refinement_discharge { infer_and_discharge }
 import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
 import v2.std.diagnostic {
@@ -69,7 +70,7 @@ data cecf_kernel_dataref_source: String = concat(
   "data cecf_src: Int = 1\n\ndata cecf_target: Int = cecf_src as Int\n"
 )
 
-fn cecf_check(src: String) -> Outcome<InferredTree> {
+fn cecf_check(src: String) -> Outcome<CheckedProgram> {
   bind_outcome(o: tpb_assemble(src: src), f: fn(r) { infer_and_discharge(tree: r) })
 }
 
@@ -87,9 +88,9 @@ fn cecf_node_has_cast_target(n: Node) -> Bool {
   }
 }
 
-fn cecf_cast_node(t: InferredTree) -> Optional<Node> {
+fn cecf_cast_node(t: CheckedProgram) -> Optional<Node> {
   list_find_first(
-    xs: node_subtree_nodes(root: t.root),
+    xs: node_subtree_nodes(root: checked_program_carrier(program: t).root),
     predicate: fn(n) { cecf_node_has_cast_target(n: n) }
   )
 }
@@ -98,22 +99,22 @@ fn cecf_cast_operand(n: Node) -> Optional<Node> {
   list_at_optional(xs: positional_child_target_nodes(node: n), index: 1)
 }
 
-fn cecf_eval_node(t: InferredTree, n: Node) -> Outcome<RuntimeValue> {
+fn cecf_eval_node(t: CheckedProgram, n: Node) -> Outcome<RuntimeValue> {
   eval(
-    tree: t,
+    program: t,
     interpretation: v2_evaluator_interpretation(),
     inputs: inputs_root_only(root: n)
   )
 }
 
-fn cecf_eval_admits(t: InferredTree, n: Node) -> Bool {
+fn cecf_eval_admits(t: CheckedProgram, n: Node) -> Bool {
   match cecf_eval_node(t: t, n: n) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
   }
 }
 
-fn cecf_eval_refusal(t: InferredTree, n: Node) -> Optional<Symbol> {
+fn cecf_eval_refusal(t: CheckedProgram, n: Node) -> Optional<Symbol> {
   match cecf_eval_node(t: t, n: n) {
     Accepted { value: _, diagnostics: _ } => Absent
     Rejected { diagnostics: d } => Present { value: diagnostics_fatal_reason(d: d) }
@@ -285,7 +286,7 @@ fn cecf_operand_declared_shape(src: String) -> String {
           match cecf_cast_operand(n: c) {
             Absent => "no_operand"
             Present { value: o } =>
-              match inferred_facts_witness_for_node(tree: t, node: o) {
+              match inferred_facts_witness_for_node(tree: checked_program_carrier(program: t), node: o) {
                 Violates { diagnostic: _ } => "no_facts"
                 Holds { value: f } =>
                   match inferred_facts_resolved_type_optional(facts: f) {
@@ -318,8 +319,8 @@ fn cecf_realized_value_shape(src: String) -> String {
   }
 }
 
-fn cecf_facts_tag(t: InferredTree, n: Node) -> String {
-  match inferred_facts_witness_for_node(tree: t, node: n) {
+fn cecf_facts_tag(t: CheckedProgram, n: Node) -> String {
+  match inferred_facts_witness_for_node(tree: checked_program_carrier(program: t), node: n) {
     Violates { diagnostic: _ } => "no_facts"
     Holds { value: f } =>
       match f.grounding {
@@ -330,14 +331,14 @@ fn cecf_facts_tag(t: InferredTree, n: Node) -> String {
   }
 }
 
-fn cecf_refusal_reason(t: InferredTree, n: Node) -> String {
+fn cecf_refusal_reason(t: CheckedProgram, n: Node) -> String {
   match cecf_eval_node(t: t, n: n) {
     Accepted { value: _, diagnostics: _ } => "admitted"
     Rejected { diagnostics: ds } => symbol_lexeme(sym: diagnostics_fatal_reason(d: ds))
   }
 }
 
-fn cecf_refusal_node(t: InferredTree, n: Node, cast: Node) -> String {
+fn cecf_refusal_node(t: CheckedProgram, n: Node, cast: Node) -> String {
   match cecf_eval_node(t: t, n: n) {
     Accepted { value: _, diagnostics: _ } => "admitted"
     Rejected { diagnostics: ds } =>
@@ -418,7 +419,7 @@ fn cecf_gate_verdict(src: String, value_type: Node) -> String {
   match cecf_check(src: src) {
     Accepted { value: t, diagnostics: _ } => match cecf_cast_node(t: t) {
       Absent => "no_cast"
-      Present { value: cast } => match inferred_facts_witness_for_node(tree: t, node: cast) {
+      Present { value: cast } => match inferred_facts_witness_for_node(tree: checked_program_carrier(program: t), node: cast) {
         Violates { diagnostic: _ } => "no_facts"
         Holds { value: facts } =>
           match eval_accept_runtime_value_with_facts(
@@ -442,7 +443,7 @@ fn cecf_check_reason_tag(src: String) -> String {
   }
 }
 
-fn cecf_eval_reason_tag(t: InferredTree, n: Node) -> String {
+fn cecf_eval_reason_tag(t: CheckedProgram, n: Node) -> String {
   match cecf_eval_node(t: t, n: n) {
     Accepted { value: _, diagnostics: _ } => "-"
     Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
