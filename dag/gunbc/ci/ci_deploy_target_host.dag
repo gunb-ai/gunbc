@@ -12,11 +12,10 @@ import gunbc.hostname_read {
 }
 import product.host_identity { HostIdentity }
 import gunbc.hostname_allocation { observed_host_selector_join, ObservedHostSelectorAgreed, ObservedHostSelectorJoinRefused }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
+import gunbc.hostname_allocation { HostnameAllocation, allocated_canonical_hostname, fleet_machine_srv1 }
 import gunbc.ci.ci_fleet { srv1_offer, ComputeOffer }
 import gunbc.host.host_effect { HostEffectTransport, LocalShell, SshShell, EmitArtifactThenThinRun }
 import gunbc.runner.runner_spec_from_offer { runner_spec_from_offer }
-import gunbc.runner.runner_slot_allocation { runner_host_label }
 import extdeps.github.actions { RunnerSpec, SelfHosted }
 import extdeps.ssh.known_hosts { known_hosts_host_field }
 
@@ -205,14 +204,14 @@ fn deploy_local_apply_refused_for_observed_host(
   }
 }
 
-fn host_pinned_runner_spec(offer: ComputeOffer, host: HostIdentity) -> RunnerSpec {
+fn host_pinned_runner_spec(offer: ComputeOffer, machine: HostnameAllocation) -> RunnerSpec {
   match runner_spec_from_offer(offer: offer) {
     SelfHosted { labels: labels } =>
-      SelfHosted { labels: concat(labels, [runner_host_label(host: host)]) }
+      SelfHosted { labels: concat(labels, [allocated_canonical_hostname(allocation: machine) as String]) }
     other => other
   }
 }
 
 fn gunbc_ci_deploy_srv1_runner_spec() -> RunnerSpec {
-  host_pinned_runner_spec(offer: srv1_offer, host: operator_host_srv1)
+  host_pinned_runner_spec(offer: srv1_offer, machine: fleet_machine_srv1)
 }
