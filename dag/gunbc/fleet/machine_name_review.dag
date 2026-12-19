@@ -13,7 +13,7 @@ import v2.std.diagnostic { Accepted, Rejected }
 import gunbc.fleet.machine_name_source {
   MachineNameInventory, MachineNameSites, MachineNameSourceUnread, machine_name_inventory,
 }
-import gunbc.fleet.machine_name_debt { increased_machine_name_copies }
+import gunbc.fleet.machine_name_debt { increased_machine_name_copies, source_may_spell_machine, reserved_machine_forms }
 
 fn reviewed_machine_module(path: String) -> Bool {
   (starts_with(s: path, prefix: "dag/") || starts_with(s: path, prefix: "src/v2/"))
@@ -33,6 +33,8 @@ fn revision_machine_names(
     let read = git.Core.Show(ref: revision, path: path)
     if !read.success {
       MachineNameSourceUnread { cause: concat("source read failed for ", file) }
+    } else if !source_may_spell_machine(source: read.content, forms: reserved_machine_forms) {
+      MachineNameSites { sites: [] }
     } else {
       let home = join(split(s: substring(s: file, start: 4, end: string_length(s: file) - 4), delimiter: "/"), ".")
       machine_name_inventory(read: home_module_text_read(home: home, file: file, text: read.content, prepared: prepared, lex: lex))

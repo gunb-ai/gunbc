@@ -8,6 +8,15 @@ import gunbc.hostname_allocation { allocation_reserved_forms, fleet_machine_regi
 
 data reserved_machine_forms: List<String> = flat_map(fleet_machine_registry, m => allocation_reserved_forms(allocation: m))
 
+fn source_may_spell_machine(source: String, forms: List<String>) -> Bool {
+  if !string_contains(s: source, pattern: "\"") {
+    false
+  } else {
+    string_contains(s: source, pattern: "\\")
+      || any(forms, form => string_contains(s: source, pattern: form))
+  }
+}
+
 fn runner_resource_spells_machine(value: String, forms: List<String>) -> Bool {
   if value == "" || string_contains(s: value, pattern: " ") || string_contains(s: value, pattern: "\n") {
     false

@@ -1,7 +1,7 @@
 module test.claim.runner.runner_name_copy_witness
 
 import std.types { Bool, List, String }
-import gunbc.fleet.machine_name_debt { reserved_machine_forms, runner_resource_spells_machine, machine_name_copy, increased_machine_name_copies }
+import gunbc.fleet.machine_name_debt { source_may_spell_machine, reserved_machine_forms, runner_resource_spells_machine, machine_name_copy, increased_machine_name_copies }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.hostname_allocation { allocation_reserved_forms, fleet_machine_registry }
 
@@ -37,4 +37,12 @@ test fn name_debt_can_shrink_but_cannot_grow_move_or_change_value() -> Bool {
     && count(increased_machine_name_copies(base: [site], candidate: [site, site])) > 0
     && all([moved, renamed, changed], other =>
       count(increased_machine_name_copies(base: [site], candidate: [other])) == 1)
+}
+
+test fn only_sources_without_possible_name_literals_skip_parsing() -> Bool {
+  let forms = ["fixture-west"]
+  !source_may_spell_machine(source: "data x: String = \"other\"", forms: forms)
+    && !source_may_spell_machine(source: "module fixture-west", forms: forms)
+    && source_may_spell_machine(source: "data x: String = \"bmc-fixture-west-admin\"", forms: forms)
+    && source_may_spell_machine(source: "data x: String = \"fixture\\u002dwest\"", forms: forms)
 }
