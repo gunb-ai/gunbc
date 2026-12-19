@@ -275,9 +275,7 @@ fn read_set_record_observed(out: Option<String>, kind: &str, path: &str, consume
     // The count counts reads. A file fact recorded without bytes is the walk noting a link it
     // followed and never read, so it is an observation of a path already acquired and raises no
     // second acquisition of bytes nobody changed.
-    if !(kind == "file" && consumed.is_none()) {
-        read_set_note_acquisition(kind, path);
-    }
+    read_set_note_acquisition(kind, path);
     let held = read_fact_frame_open() || read_set_collecting();
     let observation = match kind {
         "dir" if held => Some(super::resolved_program_store::observe_directory(
