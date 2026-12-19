@@ -48,7 +48,7 @@ import gunbc.ci.ci_floor_measurement {
 }
 import gunbc.host.host_memory_observation { oomd_actuation_floor, gunbc_fleet_oomd_floor_basis, gunbc_ci_host_usable_ram_for, host_usable_ram_ceiling_bytes }
 import gunbc.host.host_memory_carrier { HostUsableRam, HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, BuildPoolOvercommitStanding, NoBuildPoolOvercommitDeclared, BuildPoolOvercommitDeclared }
+import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, BuildPoolOvercommitStanding, NoBuildPoolOvercommitDeclared, BuildPoolOvercommitDeclared, host_build_pool_overcommit_cites }
 import std.decl_ref { DeclarationRef }
 import gunbc.session_admission_policy {
   gunbc_session_admission_policy, session_admission_oomd_ceiling,
@@ -289,6 +289,15 @@ fn oversubscription_under_declared_overcommit(conserves_without_the_pool: Bool, 
       } else {
         HostAllocationOversubscribed
       }
+  }
+}
+
+fn host_allocation_admits(host: HostIdentity, verdict: HostAllocationVerdict) -> Bool {
+  match verdict {
+    HostAllocationConserves => true
+    HostAllocationAdmittedUnderDeclaredOvercommit { drop: d } => host_build_pool_overcommit_cites(host: host, drop: d)
+    HostAllocationOversubscribed => false
+    HostAllocationUnchargeable { cause: _ } => false
   }
 }
 
