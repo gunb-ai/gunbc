@@ -1156,7 +1156,7 @@ fn write_pin_identity(dir: &Path) -> Result<(), String> {
 // existed, so the constant names the live pre-manifest generation at this head. Retires when
 // the first manifest-writing `seed advance` output merges (then every live pin carries
 // PIN_IDENTITY.txt and this branch is unreachable).
-const LEGACY_PREMANIFEST_PIN_TREE: &str = "9450d971efe506aa2b5036c3467b48983b10d818";
+const LEGACY_PREMANIFEST_PIN_TREE: &str = "00f195eab8cd3b2d1fe4c37920f3521c92ca8c72";
 
 fn legacy_premanifest_pin_admitted(pin: &Path) -> bool {
     let toplevel = match run_captured("git", &["rev-parse", "--show-toplevel"], Some(pin)) {
