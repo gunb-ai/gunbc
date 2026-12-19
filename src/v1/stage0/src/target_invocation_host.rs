@@ -9135,9 +9135,12 @@ mod admission_differential {
                 }
                 other => panic!("the .dag answered a non-variant admission: {other:?}"),
             };
-            let field_in = |fields: &[(Symbol, Value)], name: &str| -> Option<&Value> {
+            let field_in = |fields: &[(Symbol, Value)], name: &str| -> Option<Value> {
                 let key = ctx.sym(name);
-                fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v)
+                fields
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, v)| v.clone())
             };
             let str_in = |fields: &[(Symbol, Value)], name: &str| -> String {
                 match field_in(fields, name) {
@@ -9146,7 +9149,7 @@ mod admission_differential {
                 }
             };
             if ctx.sym_eq(*variant_name, "TestExecutionModeGranted") {
-                let mode = match field_in(fields, "mode") {
+                let mode = match field_in(fields, "mode").as_ref() {
                     Some(Value::Variant {
                         type_name,
                         variant_name,
@@ -9170,7 +9173,7 @@ mod admission_differential {
                 return TestExecutionModeAdmissionHost::GrantedUnspelled;
             }
             if ctx.sym_eq(*variant_name, "TestExecutionModeDenied") {
-                let (cause_sym, cause_fields) = match field_in(fields, "cause") {
+                let (cause_sym, cause_fields) = match field_in(fields, "cause").as_ref() {
                     Some(Value::Variant {
                         variant_name,
                         fields,
