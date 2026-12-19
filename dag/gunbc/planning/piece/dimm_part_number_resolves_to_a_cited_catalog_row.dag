@@ -1,0 +1,19 @@
+module gunbc.planning.piece.dimm_part_number_resolves_to_a_cited_catalog_row
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests, NewModule, new_module }
+
+data dimm_catalog_resolution_module: NewModule = new_module(path: "extdeps.memory.catalog_resolution")
+data dimm_catalog_resolution_witness_module: NewModule = new_module(path: "test.claim.memory.dimm_catalog_resolution_witness")
+
+data dimm_part_number_resolves_to_a_cited_catalog_row: Piece = Piece {
+  id: pid(s: "dimm-part-number-resolves-to-a-cited-catalog-row"),
+  identity: minted(s: "rn_03WTW6HT9PA4EQNXJ8684SNVGX"),
+  owner: FleetOwner,
+  name: "A slot's read DIMM part number resolves to one cited catalog row or refuses",
+  produces: [creates(module_path: dimm_catalog_resolution_module), creates(module_path: dimm_catalog_resolution_witness_module)],
+  delivers: [],
+  needs: [],
+  checks: [
+    owed_tests(module_path: dimm_catalog_resolution_witness_module),
+  ],
+}

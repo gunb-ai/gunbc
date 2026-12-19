@@ -13,9 +13,8 @@ import extdeps.languages.json.parse {
 import extdeps.gunbc
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.compute.test_run {
-  test_pattern_cli, compile_entry_cli, test_process_receipt_path, compile_process_receipt_path,
-}
+import gunbc.compute.test_run { test_process_receipt_path, compile_process_receipt_path }
+import gunbc.compute.remote_build_client { remote_test_cli, remote_compile_cli }
 import gunbc.harness.harness_wire { HarnessWireBlock, WireToolUseBlock }
 import gunbc.harness.harness_tool_kind {
   HarnessTool, RunCommandTool, ReadFileTool, WriteFileTool, EditFileTool, ValidateWorktreeTool,
@@ -147,7 +146,7 @@ type HarnessToolEnvironment {
 
 type HarnessValidationRoute
   = ValidationNotOffered
-  | ValidationRoutedTo { repo_root: String }
+  | ValidationRoutedRemote
 
 
 fn harness_tool_environment(
@@ -715,7 +714,7 @@ fn harness_execute_tool_use(
                       detail: "validate_worktree is not offered to this harness role: no deployment root is routed for it, and it never falls back to running the build or test in this process",
                     },
                   )
-                ValidationRoutedTo { repo_root } =>
+                ValidationRoutedRemote =>
                   match harness_tool_use_input_string(block: block, member: "kind") {
                     Absent =>
                       harness_unchanged_refusal(
@@ -732,7 +731,7 @@ fn harness_execute_tool_use(
                         Present { value: target } =>
                           HarnessToolStep {
                             environment: environment,
-                            outcome: harness_validate_worktree(environment: environment, repo_root: repo_root, kind: kind, target: target),
+                            outcome: harness_validate_worktree(environment: environment, kind: kind, target: target),
                           }
                       }
                   }
@@ -760,16 +759,16 @@ fn harness_unimplemented_tool_detail(tool: HarnessTool) -> String {
   ], "")
 }
 
-fn harness_validate_worktree(environment: HarnessToolEnvironment, repo_root: String, kind: String, target: String) -> HarnessToolOutcome {
+fn harness_validate_worktree(environment: HarnessToolEnvironment, kind: String, target: String) -> HarnessToolOutcome {
   let worktree = environment.working_directory as String
   if kind == "test" {
     harness_validation_outcome(
-      exit: test_pattern_cli(repo_root: repo_root, worktree: worktree, pattern: target, receipt_path: test_process_receipt_path(worktree: worktree)),
+      exit: remote_test_cli(worktree: worktree, pattern: target, receipt_path: test_process_receipt_path(worktree: worktree)),
       receipt_path: test_process_receipt_path(worktree: worktree),
     )
   } else if kind == "compile" {
     harness_validation_outcome(
-      exit: compile_entry_cli(repo_root: repo_root, worktree: worktree, entry: target, receipt_path: compile_process_receipt_path(worktree: worktree)),
+      exit: remote_compile_cli(worktree: worktree, entry: target, receipt_path: compile_process_receipt_path(worktree: worktree)),
       receipt_path: compile_process_receipt_path(worktree: worktree),
     )
   } else {
@@ -815,7 +814,7 @@ fn harness_validate_worktree_schema() -> JsonValue {
   ])
 }
 
-data harness_validate_worktree_description: String = "Compile or test the current state of the attempt's working directory in the compute pool, under its own memory grant, and return the receipt. Use this for every build or test; do not run gunbc yourself. A refused or held grant is returned as a failed result."
+data harness_validate_worktree_description: String = "Compile or test the current state of the attempt's working directory on the remote build route and return the receipt. Use this for every build or test; do not run gunbc yourself. A refused or held grant is returned as a failed result."
 
 fn harness_wait_schema() -> JsonValue {
   json_object([

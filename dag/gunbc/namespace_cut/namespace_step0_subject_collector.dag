@@ -7,8 +7,6 @@ import extdeps.git
 import extdeps.git.inspect
 import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex, git_sha1_object_id }
 import std.decl_ref { decl_ref }
-import gunbc.instruments.multi_module_compile_fixture { FixtureSource }
-
 type Step0SubjectPinRefusal
   = Step0HeadCommitUnreadable { detail: String }
   | Step0HeadTreeUnreadable { detail: String }
@@ -22,6 +20,11 @@ type Step0SubjectPinRefusal
   | Step0CommitIdentityUnreadable { hex: String }
   | Step0TreeIdentityUnreadable { hex: String }
   | Step0SubjectVectorEmpty { tree_hex: String }
+
+type Step0FixtureSource {
+  path: NonEmptyStr
+  content: String
+}
 
 type Step0SubjectMember {
   path: NonEmptyStr
@@ -351,7 +354,7 @@ fn step0_collected_population_identity(vector: Step0SubjectVector) -> Step0Popul
   )
 }
 
-fn step0_source_population_identity(sources: List<FixtureSource>) -> Step0PopulationIdentity {
+fn step0_source_population_identity(sources: List<Step0FixtureSource>) -> Step0PopulationIdentity {
   step0_population_identity_of_rows(
     rows: sources |> map(source =>
       concat(source.path as String, concat(" ", source.content)) as NonEmptyStr
@@ -371,6 +374,6 @@ fn step0_subject_vector_paths(vector: Step0SubjectVector) -> List<String> {
   vector.members |> map(member => member.path as String)
 }
 
-fn step0_subject_fixture_sources(vector: Step0SubjectVector) -> List<FixtureSource> {
-  vector.members |> map(member => FixtureSource { path: member.path, content: member.content })
+fn step0_subject_fixture_sources(vector: Step0SubjectVector) -> List<Step0FixtureSource> {
+  vector.members |> map(member => Step0FixtureSource { path: member.path, content: member.content })
 }
