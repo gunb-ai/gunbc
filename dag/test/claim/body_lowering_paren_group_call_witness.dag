@@ -10,41 +10,18 @@ import v2.std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import v2.std.node { Symbol }
 import std.optional { Absent, Optional, Present }
 
-// THE PAREN-GROUP CONTRACT, pinned against the shipped spine (tokenize -> prepared
-// parse -> normalize). Two facts, both measured on the remote serve at head
-// a3294932a74, not assumed:
-// (1) A parenthesised group whose inner is a CALL lowers (blpg_arrow_call_source;
-//     the operand readers find the lowered call behind its shells).
-// (2) A parenthesised group whose inner is a bare comma SEQUENCE refuses with
-//     body_lowering_reason_paren_group_unread -- both the multi-line call with a
-//     trailing comma (the argument parens parse as a group; inner is `a, b,`, the
-//     shape at dag/std/effect_grant.dag:181-185) and an explicit `(1, 2)`. The
-//     multi-line call WITHOUT the trailing comma lowers, so the comma, not the
-//     line breaks, is the trigger.
-// The fix delegates the refusing arm's inner to the same lowering entry a call
-// argument already uses (body_lower_arg_value_read -> body_lower_value_lowered);
-// sources (1) and the closed-list control must be untouched by it, and the
-// named refusal must survive where no route lowers.
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Lowers BEFORE and AFTER the fix: a call inside a group (the shape at
-// dag/std/effect_grant.dag:165/173). Guards the delegation against regressing
-// what already worked.
 data blpg_arrow_call_source: String =
   "module m\nimport std.types { String, List }\nfn pick_verb(verbs: List<String>, label: String) -> String { (filter(verbs, v => v == label)).first() }\n"
 
-// The reported refusal: multi-line call, argument paren group with a trailing
-// comma (mirrors dag/std/effect_grant.dag:181-185). RED before the fix.
 data blpg_trailing_comma_source: String =
   "module m\nimport std.types { String }\nfn specimen_joined(a: String, b: String) -> String {\n  concat(\n    a,\n    b,\n  )\n}\n"
 
-// The same call with the argument list closed: lowers before AND after the fix.
 data blpg_no_trailing_comma_source: String =
   "module m\nimport std.types { String }\nfn specimen_joined(a: String, b: String) -> String {\n  concat(\n    a,\n    b\n  )\n}\n"
 
-// A bare parenthesised comma sequence: refuses with the named cause before AND
-// after the fix -- the delegation must not swallow the refusal.
 data blpg_unreadable_group_source: String =
   "module m\nfn pair() -> Int { (1, 2) }\n"
 
@@ -85,7 +62,6 @@ fn blpg_refuses_with_cause(text: String, cause: Symbol) -> Bool {
   }
 }
 
-// Controls: unaffected by the delegation.
 test fn paren_group_call_lowers() -> Bool {
   blpg_lowers(text: blpg_arrow_call_source)
 }
@@ -94,12 +70,10 @@ test fn closed_multiline_call_lowers() -> Bool {
   blpg_lowers(text: blpg_no_trailing_comma_source)
 }
 
-// The fix's obligation: the reported shape lowers.
 test fn trailing_comma_multiline_call_lowers() -> Bool {
   blpg_lowers(text: blpg_trailing_comma_source)
 }
 
-// The refusal survives where nothing lowers, and it names THIS cause.
 test fn unreadable_group_still_refuses_with_named_cause() -> Bool {
   blpg_refuses_with_cause(text: blpg_unreadable_group_source, cause: ^body_lowering_reason_paren_group_unread)
 }
