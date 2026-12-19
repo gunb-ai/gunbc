@@ -17,7 +17,6 @@ import v2.compiler.native_test_vocabulary {
   NativeTestTyped,
   NativeTestStage, NativeTestStageContext, NativeTestStagePrepare, NativeTestStageEntry, NativeTestStageEval,
   NativeTestStageExecutionUnavailable,
-  native_test_execution_owner_reason, native_test_execution_class_reason,
   NativeTestFileRefusal, native_test_file_refusal_fatal_reason, native_test_verdict_text, native_test_stage_eq,
   NativeRouteTestIdentity, NativeRouteMemberRow, native_route_identity_qualified, native_route_identity_eq,
   native_route_identity_member, native_route_identities_unique, native_route_member_row_text
@@ -485,6 +484,14 @@ data native_route_required_pass_identities: List<NativeRouteTestIdentity> = [
   NativeRouteTestIdentity {
     module: "v2.test.native_lane_smoke",
     declaration: "native_route_positive_population_smoke"
+  },
+  NativeRouteTestIdentity {
+    module: "v2.test.claim.native_record_field_grounding_return_only",
+    declaration: "payload_arm_at_declared_return_reaches_a_verdict"
+  },
+  NativeRouteTestIdentity {
+    module: "v2.test.claim.native_record_field_grounding_arg_only",
+    declaration: "payload_arm_as_a_call_argument_reaches_a_verdict"
   }
 ]
 
@@ -634,20 +641,19 @@ fn native_route_context_refusals_backed(receipt: NativeRouteReceipt) -> Bool {
 
 data native_route_live_control_module: String = "v2.native_lane_fixture.control"
 
-data native_route_live_control_false_declaration: String = "native_lane_false_control"
+data native_route_live_pair_false_module: String = "v2.test.claim.native_record_field_grounding_return_only_broken_expectation"
 
-data native_route_live_control_true_declaration: String = "native_lane_true_control"
+data native_route_live_pair_false_declaration: String = "payload_arm_at_declared_return_reaches_a_verdict"
+
+data native_route_live_pair_true_module: String = "v2.test.claim.native_record_field_grounding_return_only"
+
+data native_route_live_pair_true_declaration: String = "payload_arm_at_declared_return_reaches_a_verdict"
 
 type NativeRouteLivePairStanding
   = LivePairRequired
   | LivePairExpectedRed { stage: NativeTestStage, fatal_reason: Symbol, class_reason: Symbol, trigger: String }
 
-data native_route_live_pair_standing: NativeRouteLivePairStanding = LivePairExpectedRed {
-  stage: NativeTestStageExecutionUnavailable,
-  fatal_reason: native_test_execution_owner_reason,
-  class_reason: native_test_execution_class_reason,
-  trigger: "a false test fails and a true test passes under cargo test over v2-emitted Rust (native-test-verdict-realization's first slice)"
-}
+data native_route_live_pair_standing: NativeRouteLivePairStanding = LivePairRequired
 
 fn native_route_control_is_pinned_red(
   control: Optional<NativeTestVerdict>,

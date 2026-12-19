@@ -42,6 +42,8 @@ data native_test_execution_owner_reason: Symbol = ^native_test_verdict_owned_by_
 
 data native_test_execution_class_reason: Symbol = ^native_test_execution_unavailable
 
+data native_test_verdict_realization_refused_reason: Symbol = ^native_test_verdict_realization_refused
+
 fn native_test_execution_unavailable_located(at: Locus) -> NativeTestVerdict {
   NativeTestRefused {
     stage: NativeTestStageExecutionUnavailable,
@@ -56,6 +58,20 @@ fn native_test_execution_unavailable_located(at: Locus) -> NativeTestVerdict {
         at: at,
         correction: Unavailable { reason: UserInputBoundary }
       }]
+    }
+  }
+}
+
+fn native_test_verdict_realization_refused(at: Locus) -> NativeTestVerdict {
+  NativeTestRefused {
+    stage: NativeTestStageExecutionUnavailable,
+    diagnostics: NonEmptyDiagnostics {
+      head: Diagnostic {
+        reason: native_test_verdict_realization_refused_reason,
+        at: at,
+        correction: Unavailable { reason: UserInputBoundary }
+      },
+      tail: []
     }
   }
 }

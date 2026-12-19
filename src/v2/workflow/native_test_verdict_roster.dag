@@ -1,0 +1,97 @@
+module v2.workflow.native_test_verdict_roster
+
+import std.types { List, String }
+import std.algebra { fold_list, list_snoc_item }
+
+data native_test_verdict_roster_owner: String = "SelfHostOwner"
+
+type NativeTestVerdictRosterRow {
+  module: String
+  declaration: String
+}
+
+data native_test_verdict_roster_rows: List<NativeTestVerdictRosterRow> = [
+  NativeTestVerdictRosterRow {
+    module: "v2.test.claim.native_record_field_grounding_return_only",
+    declaration: "payload_arm_at_declared_return_reaches_a_verdict"
+  },
+  NativeTestVerdictRosterRow {
+    module: "v2.test.claim.native_record_field_grounding_arg_only",
+    declaration: "payload_arm_as_a_call_argument_reaches_a_verdict"
+  },
+  NativeTestVerdictRosterRow {
+    module: "v2.test.claim.native_record_field_grounding_return_only_broken_expectation",
+    declaration: "payload_arm_at_declared_return_reaches_a_verdict"
+  },
+  NativeTestVerdictRosterRow {
+    module: "v2.test.native_lane_smoke",
+    declaration: "native_route_positive_population_smoke"
+  }
+]
+
+fn native_test_verdict_roster() -> List<String> {
+  fold_list(
+    xs: native_test_verdict_roster_rows(),
+    empty: [],
+    cons: fn(acc, row) {
+      if native_test_verdict_roster_admits(roster: acc, module: row.module) {
+        acc
+      } else {
+        list_snoc_item(xs: acc, item: row.module)
+      }
+    }
+  )
+}
+
+fn native_test_verdict_roster_admits(roster: List<String>, module: String) -> Bool {
+  any(xs: roster, predicate: fn(row) { row == module })
+}
+
+fn native_test_verdict_roster_declarations(
+  roster: List<NativeTestVerdictRosterRow>,
+  module: String
+) -> List<String> {
+  fold_list(
+    xs: roster,
+    empty: [],
+    cons: fn(acc, row) {
+      if row.module == module {
+        list_snoc_item(xs: acc, item: row.declaration)
+      } else {
+        acc
+      }
+    }
+  )
+}
+
+data native_test_verdict_door_binary: String = "target/v2-native-cli/v2-native-cli-gen-one"
+
+data native_test_verdict_door_source_roots: String = "--source-root dag --source-root src/v2"
+
+data native_test_verdict_target_spelling: String = "rust"
+
+data native_test_verdict_repository_root: String = "."
+
+data native_test_verdict_crate_root: String = "target/native-test-verdict-realization"
+
+fn native_test_verdict_door_command(module: String) -> String {
+  join([native_test_verdict_door_binary, " emit --entry ", module, " ", native_test_verdict_door_source_roots, " --target ", native_test_verdict_target_spelling], "")
+}
+
+fn native_test_verdict_crate_name(module: String) -> String {
+  fold_list(
+    xs: split(s: module, delimiter: "."),
+    empty: "",
+    cons: fn(acc, segment) {
+      if acc == "" {
+        segment
+      } else {
+        concat(acc, concat("_", segment))
+      }
+    }
+  )
+}
+
+fn native_test_verdict_crate_directory(module: String) -> String {
+  concat(concat(native_test_verdict_crate_root, "/"), native_test_verdict_crate_name(module: module))
+}
