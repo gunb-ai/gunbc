@@ -133,6 +133,7 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
                     | "measurement-unreached-receipt"
                     | "emit-generated"
                     | "normalize-rust"
+                    | "prepare-programs"
             ))
     {
         return usage("stage0 write operations cannot run with --dry-run");
@@ -144,6 +145,7 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
         && !matches!(
             op,
             "verify-build-artifacts"
+                | "prepare-programs"
                 | "emit-generated"
                 | "normalize-rust"
                 | "write-checker-inputs"
@@ -192,6 +194,8 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
             });
         }
         "verify-build-artifacts" => return verify_build_artifacts(paths),
+        // Preserve the source-root spelling and order of the subsequent run.
+        "prepare-programs" => return prepare_programs(&request.source_roots, paths),
         // THE SEED'S EMISSION ENTRY AND NORMALIZER for the .dag fixed-point check
         // (gunbc.heal_check): emit with this binary and write, judge nothing.
         "emit-generated" => {
@@ -240,6 +244,87 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
         "required-v2-emission" => v2_emission(&roots),
         _ => usage(&format!("unknown stage0 operation {op}")),
     }
+}
+
+/// Prepare single-function runs in one acquisition session. No entry is evaluated,
+/// including functions which would start a listener or perform a host operation.
+/// The ordinary run path tolerates a failed store write. Preparation must instead
+/// read back every program *after* all writes, including any budget evictions.
+fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
+    use super::resolved_program_store::{lookup, Lookup};
+    use super::{EntrySession, LoadEntryRefusal, ProgramEntry};
+    if roots.is_empty()
+        || paths.is_empty()
+        || !paths.len().is_multiple_of(2)
+        || paths.iter().any(|word| word.trim().is_empty())
+    {
+        return usage(
+            "prepare-programs requires --source-root and one or more ENTRY FUNCTION pairs",
+        );
+    }
+    let (workspace, _) = super::bind_process_workspace_root(roots).map_err(|cause| {
+        eprintln!("prepare-programs: {cause}");
+        ExitCode::from(2)
+    })?;
+    for (flag, path) in roots
+        .iter()
+        .map(|r| ("--source-root", r))
+        .chain(paths.chunks_exact(2).map(|pair| ("--entry", &pair[0])))
+    {
+        if let Some(cause) = super::absolute_argument_outside_workspace(&workspace, flag, path) {
+            return usage(&cause);
+        }
+    }
+    let refused = |cause: LoadEntryRefusal| {
+        eprintln!("prepare-programs: {cause}");
+        ExitCode::from(cause.exit_status() as u8)
+    };
+    let Some(root) = super::resolved_program_store_beside_running_binary().map_err(refused)? else {
+        return usage("prepare-programs requires a provisioned store beside this executable");
+    };
+    let session = EntrySession::per_entry(roots);
+    for pair in paths.chunks_exact(2) {
+        eprintln!("prepare-programs: loading {} {}", pair[0], pair[1]);
+        super::load_program(
+            &session,
+            ProgramEntry::Path(&pair[0]),
+            &pair[1..],
+            Some(&root),
+        )
+        .map_err(refused)?;
+    }
+    for pair in paths.chunks_exact(2) {
+        let scope = session
+            .program_scope(&root, &workspace, &pair[0], &pair[1..])
+            .map_err(refused)?;
+        match lookup(&root, &workspace, &scope) {
+            Lookup::Hit { record, key, .. } => {
+                let ctx = super::make_eval_context(
+                    &record.graph,
+                    record.source_indices,
+                    super::execution_mode_for(None, false, true),
+                );
+                if crate::v1_interpreter::declared_parameter_names(&ctx, &pair[1]).is_none() {
+                    eprintln!("prepare-programs: {} has no function {}", pair[0], pair[1]);
+                    return Err(ExitCode::FAILURE);
+                }
+                eprintln!("prepare-programs: ready {} {} key={key}", pair[0], pair[1]);
+            }
+            Lookup::Miss => {
+                return usage(&format!(
+                    "prepare-programs: no current stored program for {} {}",
+                    pair[0], pair[1]
+                ))
+            }
+            Lookup::Corrupt { entry, cause } => {
+                return Err(refused(super::stored_entry_refusal(&entry, &cause)))
+            }
+            Lookup::Denied(mismatch) => {
+                return Err(refused(LoadEntryRefusal::WrongAccount(mismatch)))
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn write_inputs(path: &str) -> Status {

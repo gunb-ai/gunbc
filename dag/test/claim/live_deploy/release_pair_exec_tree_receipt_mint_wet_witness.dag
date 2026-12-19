@@ -5,10 +5,13 @@ import std.nat { Nat }
 import std.optional { Present }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.live_deploy.release_pair_activation_exec { exec_write_receipt_new, PlacementOutcome, PlacementDone }
+import gunbc.live_deploy.release_pair_activation_exec {
+  exec_pair_receipt_swap_at, ContinuationBoundary, HostLive, PlacementOutcome, PlacementDone,
+}
 import gunbc.live_deploy.release_locus {
   ReleaseTreeReceiptRead, TreeReceiptObserved, ReleaseRevisionBinding, RevisionBoundAtEmission,
-  release_locus_tree_receipt_path, release_locus_dir, observe_release_tree_receipt, release_locus_tree_receipt_mint, ReleaseReceiptMinted, ReleaseReceiptMintRefused,
+  release_locus_sibling_tree_receipt_path, release_locus_sibling_tree_receipt_staged_path,
+  observe_release_tree_receipt, release_locus_tree_receipt_mint, ReleaseReceiptMinted, ReleaseReceiptMintRefused,
 }
 
 fn wet_commit_sha(text: String) -> CommitSha {
@@ -22,8 +25,8 @@ fn wet_minted_body(revision: String, digest: String) -> String {
   }
 }
 
-fn wet_receipt_read_at(base_root: String, revision: String) -> ReleaseTreeReceiptRead {
-  let destination = release_locus_tree_receipt_path(root: base_root, revision: RevisionBoundAtEmission { revision: wet_commit_sha(revision) })
+fn wet_receipt_read_at(serve_binary: String) -> ReleaseTreeReceiptRead {
+  let destination = release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
   let read = Filesystem.Read(path: destination)
   observe_release_tree_receipt(success: read.success, body: read.content, error: concat("the claim could not read the minted receipt: ", read.error) as NonEmptyStr)
 }
@@ -32,19 +35,33 @@ test fn the_exec_receipt_route_writes_through_the_one_mint_and_reads_back() -> B
   let revision = "1111111111111111111111111111111111111111"
   let admitted_spelling = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
   let canonical_digest = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
-  let scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-rpa-receipt-mint.XXXXXX").path
-  let _ = shell.Mkdir.Parents(path: release_locus_dir(root: scratch, revision: RevisionBoundAtEmission { revision: wet_commit_sha(revision) }) as FilePath)
-  let outcome = exec_write_receipt_new(base_root: scratch, head: wet_commit_sha(revision), expected_digest: admitted_spelling as NonEmptyStr, needed: true)
+  let made_root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-rpa-receipt-mint.XXXXXX")
+  if !made_root.success || (made_root.path as String) == "" {
+    false
+  } else {
+  let scratch = made_root.path as String
+  let serve_binary = join([scratch, "/bin/gunbc"], "")
+  let made_dir = shell.Mkdir.Parents(path: join([scratch, "/bin"], "") as FilePath)
+  let outcome = exec_pair_receipt_swap_at(
+    boundary: HostLive {},
+    serve_binary: serve_binary,
+    head: wet_commit_sha(revision),
+    expected_digest: admitted_spelling as NonEmptyStr,
+  )
   let written = match outcome { PlacementDone {} => true  _ => false }
-  let read = wet_receipt_read_at(base_root: scratch, revision: revision)
+  let read = wet_receipt_read_at(serve_binary: serve_binary)
   let round_trip = match read {
     TreeReceiptObserved { revision: r, installed_digest: d } => (r as String) == revision && (d as String) == canonical_digest
     _ => false
   }
   let byte_identity = match read {
-    TreeReceiptObserved { revision: _, installed_digest: _ } => Filesystem.Read(path: release_locus_tree_receipt_path(root: scratch, revision: RevisionBoundAtEmission { revision: wet_commit_sha(revision) })).content == wet_minted_body(revision: revision, digest: canonical_digest)
+    TreeReceiptObserved { revision: _, installed_digest: _ } => Filesystem.Read(path: release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)).content == wet_minted_body(revision: revision, digest: canonical_digest)
     _ => false
   }
-  let _ = shell.Remove.RecursiveForce(path: scratch as FilePath)
-  written && round_trip && byte_identity
+  let staging_consumed = match Filesystem.Read(path: release_locus_sibling_tree_receipt_staged_path(serve_binary: serve_binary)) {
+    r => !r.success
+  }
+  let removed = shell.Remove.RecursiveForce(path: scratch as FilePath)
+  made_dir.success && written && round_trip && byte_identity && staging_consumed && removed.success
+  }
 }
