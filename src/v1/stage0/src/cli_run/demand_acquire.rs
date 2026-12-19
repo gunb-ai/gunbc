@@ -1860,8 +1860,11 @@ mod tests {
         );
         assert!(!run.0.is_empty(), "the settle must hand back its closure");
     }
-    /// REDS: `18368-root-identity-containment-supplied-spelling-r1` (containment compares the
-    /// candidate against the root as it was spelled, instead of under its one identity).
+    /// REDS: `18368-root-identity-without-canonicalization-r1` (the relation anchors but never
+    /// resolves, so the link standing for the corpus is not the corpus and neither spelling of the
+    /// candidate meets its identity), and `18368-census-duplicate-keys-the-spelling-r1` (the census
+    /// tells one file reached under two roots that name one directory apart from itself by its
+    /// recorded string, and refuses it as a second provider).
     /// CONTROL FOR THE ONE ROOT IDENTITY, ORDER ONE: the governed corpus reached FIRST through the
     /// symlink standing for it, then through its own path. Where containment compares the candidate's
     /// lexical spelling against the root as spelled, the alias admits nothing behind it and the module is
@@ -1951,8 +1954,9 @@ mod tests {
 
     /// REDS: `18368-root-identity-without-canonicalization-r1` (the relation anchors but never
     /// resolves, so the link standing for the corpus is not the corpus), and
-    /// `18368-root-identity-containment-supplied-spelling-r1` (containment compares the
-    /// candidate against the root as it was spelled).
+    /// `18368-root-identity-containment-drops-the-bytes-spelling-r1` (containment asks only where the
+    /// layout put the module and never where its bytes are, so the root spelled as a symlink refuses
+    /// the corpus it stands for and the only root left admits nothing).
     /// CONTROL FOR THE ONE ROOT IDENTITY, CANONICALIZATION: the symlink standing for the corpus as the
     /// ONLY root. Nothing else can answer where the module lives, so a gate that compares only the
     /// candidate's lexical spelling against the root as spelled refuses the very corpus the link speaks
