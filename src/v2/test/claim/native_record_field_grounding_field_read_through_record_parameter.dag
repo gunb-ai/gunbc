@@ -1,0 +1,28 @@
+module v2.test.claim.native_record_field_grounding_field_read_through_record_parameter
+
+import v2.std.node { Edge, Node, NodeKind }
+import v2.std.occurrence_identity { OccurrenceId }
+
+type ShapeHolder {
+  kind: NodeKind
+  children: List<Edge>
+  occurrence_id: OccurrenceId
+}
+
+fn fixture_kind() -> NodeKind {
+  TypeNode { connective: Atom { identity: ^nrfg_axis_c_atom } }
+}
+
+fn read_kind_through(holder: ShapeHolder) -> Bool {
+  holder.occurrence_id == OccurrenceSynthetic
+}
+
+test fn c_field_read_through_a_record_parameter() -> Bool {
+  read_kind_through(
+    holder: ShapeHolder {
+      kind: fixture_kind(),
+      children: [],
+      occurrence_id: OccurrenceSynthetic
+    }
+  )
+}
