@@ -6169,7 +6169,10 @@ mod compiler_tests {
         variants.insert("Violates".to_string(), "Witness".to_string());
         let emit_with_variants =
             std::rc::Rc::new(crate::v1_compiler_infer_emit_info::EmitGraphInfo {
-                variant_to_enum: std::rc::Rc::new(variants),
+                value_refs: std::rc::Rc::new(crate::v1_compiler_infer_emit_info::ValueRefIndex {
+                    variant_to_enum: std::rc::Rc::new(variants),
+                    ..(*empty_emit.value_refs).clone()
+                }),
                 ..(*empty_emit).clone()
             });
         assert!(
@@ -6900,6 +6903,66 @@ mod compiler_tests {
             String::from_utf8_lossy(&ok.stdout)
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scc_list_descent_through_aliases_stays_in_its_dimension() {
+        use crate::v1_compiler_compile::{compile_to_resolved, extract_func_entries, SourceFile};
+        use crate::v1_compiler_complexity::collect_scc_independent_dim_edges;
+        use std::rc::Rc;
+        compiler_test_thread().spawn(|| {
+            let resolved = compile_to_resolved(Rc::new(im::vector![Rc::new(SourceFile {
+                path: "recursion.dag".into(),
+                content: "module recursion\nfn f(xs: List<Int>) -> Int { let ys = xs |> skip(1)\n let rest = ys\n g(xs: rest) }\nfn g(xs: List<Int>) -> Int { if (xs |> count) == 0 { 0 } else { f(xs: xs) } }\n".into(),
+            })]));
+            assert!(resolved.diagnostics.is_empty(), "{:?}", resolved.diagnostics);
+            let entries = extract_func_entries(resolved.graph.clone().unwrap());
+            let edges = collect_scc_independent_dim_edges(
+                Rc::new(im::vector!["f".into(), "g".into()]),
+                Rc::new(entries.iter().map(|e| (e.name.clone(), e.clone())).collect()),
+                Rc::new(im::hashmap!["f".into() => true, "g".into() => true]),
+                resolved.source_indices.clone(),
+            );
+            use crate::std_termination::DescentEvidence::{DescentUnknown, Strict};
+            let edge = edges.iter().find(|e| e.caller == "f" && e.callee == "g").unwrap();
+            assert_eq!(edge.evidence.as_ref(), &im::vector![DescentUnknown, Strict]);
+        }).unwrap().join().unwrap();
+    }
+
+    #[test]
+    fn value_ref_index_survives_resolution_and_matches_graph_only_emission() {
+        use crate::v1_compiler_compile::{compile_to_resolved, emittable_graph, SourceFile};
+        use crate::v1_compiler_emit_rust::build_emit_rust_context;
+        use std::rc::Rc;
+        compiler_test_thread()
+            .spawn(|| {
+                let resolved = compile_to_resolved(Rc::new(im::vector![Rc::new(SourceFile {
+                    path: "flags.dag".into(),
+                    content: "module flags\ntype Flag = On | Off\nfn flag() -> Flag { On }\n"
+                        .into(),
+                })]));
+                let declarations = resolved.declarations.as_ref().unwrap();
+                let graph = emittable_graph(resolved.clone()).unwrap();
+                let shared = build_emit_rust_context(graph.graph(), graph.declarations());
+                assert!(Rc::ptr_eq(
+                    &declarations.value_refs,
+                    &shared.emit_info.value_refs
+                ));
+                assert!(Rc::ptr_eq(
+                    &declarations.type_decl_items,
+                    &shared.emit_info.type_decl_items
+                ));
+                let direct = build_emit_rust_context(graph.graph(), None);
+                assert_eq!(shared.emit_info.value_refs, direct.emit_info.value_refs);
+                assert!(shared
+                    .emit_info
+                    .value_refs
+                    .variant_to_enum
+                    .contains_key("On"));
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     #[test]

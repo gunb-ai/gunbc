@@ -21,7 +21,7 @@ import gunbc.ci.ci_fleet { srv1_offer, srv2_offer }
 import gunbc.ci.ci_budget_tree { srv1_host_ram }
 import gunbc.runner.runner_slot_allocation {
   HostWidthFacts, host_width_facts, committed_width_of, gunbc_runner_committed_width, RunnerWidthDerived, RunnerWidthUnresolved,
-  gunbc_runner_slot_desired_for, transitional_ci_slot_memory_max_of_envelope, runner_memory_envelope_bytes_of,
+  gunbc_runner_slot_desired_for, transitional_ci_slot_memory_max_of_envelope, runner_memory_envelope_of, RunnerMemoryEnvelopeDerived, RunnerMemoryEnvelopeUnestablished,
   host_transitional_ci_slot_count,
 }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
@@ -179,20 +179,24 @@ fn srv1_committed_width() -> Int {
   }
 }
 
-fn srv1_transitional_grant_given(f: HostWidthFacts) -> Int {
-  byte_size_count(b: transitional_ci_slot_memory_max_of_envelope(
-    envelope: byte_size(runner_memory_envelope_bytes_of(f: f)),
-    authored_slots: f.authored_slots,
-    transitional_count: host_transitional_ci_slot_count(host: operator_host_srv1),
-  ))
+fn srv1_transitional_grant_is(f: HostWidthFacts, k: fn(Int) -> Bool) -> Bool {
+  match runner_memory_envelope_of(f: f) {
+    RunnerMemoryEnvelopeUnestablished { cause: _ } => false
+    RunnerMemoryEnvelopeDerived { bytes: envelope } =>
+      k(byte_size_count(b: transitional_ci_slot_memory_max_of_envelope(
+        envelope: envelope,
+        authored_slots: f.authored_slots,
+        transitional_count: host_transitional_ci_slot_count(host: operator_host_srv1),
+      )))
+  }
 }
 
 test fn one_gib_above_the_ruled_sessions_cap_leaves_srv1_01_below_its_working_floor() -> Bool {
   let real = host_width_facts(host: operator_host_srv1)
   srv1_committed_width() == 6
     && byte_size_count(b: gunbc_runner_slot_desired_for(slot: srv1_transitional_ci_slot()).memory_max) >= srv1_transitional_ci_slot_working_floor_bytes()
-    && srv1_transitional_grant_given(f: real) == byte_size_count(b: gunbc_runner_slot_desired_for(slot: srv1_transitional_ci_slot()).memory_max)
-    && srv1_transitional_grant_given(f: facts_with_session_bytes(f: real, bytes: byte_size_count(b: srv1_session_slice_memory_max) + 1073741824)) < srv1_transitional_ci_slot_working_floor_bytes()
+    && srv1_transitional_grant_is(f: real, k: g => g == byte_size_count(b: gunbc_runner_slot_desired_for(slot: srv1_transitional_ci_slot()).memory_max))
+    && srv1_transitional_grant_is(f: facts_with_session_bytes(f: real, bytes: byte_size_count(b: srv1_session_slice_memory_max) + 1073741824), k: g => g < srv1_transitional_ci_slot_working_floor_bytes())
 }
 
 fn srv2_facts_with_no_runner_room() -> HostWidthFacts {
