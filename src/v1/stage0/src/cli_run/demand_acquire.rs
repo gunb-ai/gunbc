@@ -579,10 +579,7 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
             read_set_record_consumed(rel, &content);
             Ok(Some(content))
         }
-        Err(error) => {
-            read_set_record("probe", rel);
-            Err(error)
-        }
+        Err(error) => Err(error),
     }
 }
 
