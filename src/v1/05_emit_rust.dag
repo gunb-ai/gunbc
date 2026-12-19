@@ -97,7 +97,7 @@ import extdeps.languages.rust.emit {
   rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal,
   rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason,
   rust_host_seam_call_ambiguity_refusal_reason_for_emission,
-  rust_host_string_op_override_applies,
+  native_emitter_definition_for_declaration, NativeEmitterBodyKind, native_emitter_definition_body_allowed,
   RustHostSeamBridge, SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent,
   RustHostSeamCallShape, CarriesDeclaration, CarriesNoDeclaration,
   rust_host_seam_call_decision,
@@ -656,29 +656,6 @@ fn map_literal_key_is_string(map_type_node: Node, source_indices: Map<String, Ne
 
 fn emit_rust_dag_string_to_host_via_seam(dag_expr: String) -> String {
   dag_expr
-}
-
-fn rust_host_string_contains_bridge_applies(module_path: String, name: String) -> Bool {
-  rust_host_string_op_override_applies(
-    declaration: decl_ref(module_path: module_path, decl_name: name))
-}
-
-fn rust_host_string_op_fn_emit(name: String, module_path: String) -> String? {
-  if name == "trim" {
-    Present { value: concat(
-      "pub fn trim(s: String) -> String {\n",
-      "    v1_rt::trim(s)\n",
-      "}\n"
-    ) }
-  } else if rust_host_string_contains_bridge_applies(module_path: module_path, name: name) {
-    Present { value: concat(
-      "pub fn ", name, "(s: String, pattern: String) -> bool {\n",
-      "    v1_rt::string_contains(&s, pattern)\n",
-      "}\n"
-    ) }
-  } else {
-    none
-  }
 }
 
 fn rust_opaque_kernel_alias_type_eligible(name: String) -> Bool {
@@ -9296,6 +9273,27 @@ fn rust_body_is_bare_self_call(name: String, body: Node, source_indices: Map<Str
   }
 }
 
+fn rust_body_kind(name: String, body: Node, source_indices: Map<String, NewlineIndex>) -> NativeEmitterBodyKind {
+  match body.expr_data {
+    ExprCall { call_semantics: _, descent_evidence: _ } => {
+      let last = qualified_last_segment(name: expr_call_func_at(texpr: body, source_indices: source_indices))
+      if last == name {
+        BareSelfCall
+      } else {
+        CarriesProgram
+      }
+    }
+    ExprMatch => {
+      if (match_arm_nodes(texpr: body) |> count) == 0 {
+        DeclaredUnreachableMarker
+      } else {
+        CarriesProgram
+      }
+    }
+    _ => CarriesProgram
+  }
+}
+
 fn rust_host_seam_is_realized(module_path: String, name: String, body: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   rust_body_is_bare_self_call(name: name, body: body, source_indices: source_indices)
     && rust_seam_bridge_exists_for_declaration(module_path: module_path, name: name)
@@ -9376,11 +9374,18 @@ fn v1_fn_signature_bound_forwarding_rows(
   }
 }
 
+fn emitter_literal_definition(name: String, body: Node, scope: InferScope) -> String? {
+  if native_emitter_definition_body_allowed(kind: rust_body_kind(name: name, body: body, source_indices: scope.type_env.source_indices)) {
+    native_emitter_definition_for_declaration(declaration: decl_ref(module_path: scope.module_name, decl_name: name))
+  } else {
+    none
+  }
+}
 fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
-  let host_text_op = rust_host_string_op_fn_emit(name: name, module_path: scope.module_name)
-  if host_text_op != none {
-    return match host_text_op {
+  let literal_definition = emitter_literal_definition(name: name, body: body, scope: scope)
+  if literal_definition != none {
+    return match literal_definition {
       Present { value: op_fn } => op_fn
       Absent => ""
     }
@@ -9723,6 +9728,13 @@ fn emit_func_def(
 
   if function_type_params(params: params) |> count > 0 {
     return concat("compile_error!(\"emit_func_def saw type params in `", name, "` — func/pattern/interface don't route through the generic-fn split today; the parser invariant at parse_block_body_from_prefix has changed. Plumb type_params through this path or dissolve via ParamKind/params-slot partition.\");\n")
+  }
+  let literal_definition = emitter_literal_definition(name: name, body: body, scope: scope)
+  if literal_definition != none {
+    return match literal_definition {
+      Present { value: op_fn } => op_fn
+      Absent => ""
+    }
   }
   let depth = 0
   let service_names = match lookup_item_by_identity(registry: registry, id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }) {

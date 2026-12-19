@@ -1,0 +1,431 @@
+module test.claim.primitive_emitter_literal_binding_witness
+
+import std.host_text { string_length, char_at, substring, concat_separated, text_concat, trim, string_split_on }
+import std.algebra { string_contains, fold_list }
+import std.optional { Absent, Present }
+import std.types { Bool, String }
+import std.integer { nat_to_int }
+import std.decl_ref { decl_ref }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import std.primitive_projection { primitive_identity_runtime_name, primitive_identity_slug }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.output_policy { ExpectSuccess }
+import extdeps.languages.rust.emit {
+  NativeEmitterLiteral,
+  native_emitter_definition_for_declaration,
+  native_emitter_literal_bridge_disagreement,
+  native_emitter_literal_by_primitive,
+  native_emitter_literals,
+  native_emitter_definition_body_allowed,
+  BareSelfCall,
+  DeclaredUnreachableMarker,
+  CarriesProgram,
+  render_native_emitter_definition,
+  rust_host_bridge_by_primitive,
+}
+import gunbc.v1.v1_interpreter_primitive_surface {
+  InterpreterPrimitiveDispatchArm,
+  v1_interpreter_authored_roster_arms,
+  v1_interpreter_literal_backed_arms,
+}
+import gunbc.v1.v1_interpreter_dispatch_emit {
+  V1InterpreterDispatchGenerated,
+  V1InterpreterDispatchGenerationRefused,
+  expected_v1_interpreter_dispatch_generated_rs,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn literal_rows_named(name: String) -> List<NativeEmitterLiteral> {
+  native_emitter_literals
+    |> filter(l => primitive_identity_runtime_name(identity: l.primitive) == name)
+}
+
+fn generated_dispatch_text() -> String {
+  match expected_v1_interpreter_dispatch_generated_rs() {
+    V1InterpreterDispatchGenerated { content } => content
+    V1InterpreterDispatchGenerationRefused { reason } => reason
+  }
+}
+
+fn generated_dispatch_names(name: String) -> Bool {
+  string_contains(s: generated_dispatch_text(), pattern: concat("pub fn v1_dispatch_literal_", name))
+}
+
+fn generated_dispatch_calls(name: String) -> Bool {
+  string_contains(s: generated_dispatch_text(), pattern: concat("v1_rt::", name))
+}
+
+fn bridge_row_agrees_with_literal(literal: NativeEmitterLiteral) -> Bool {
+  match rust_host_bridge_by_primitive(primitive: literal.primitive) {
+    Present { value: shape } =>
+      native_emitter_literal_bridge_disagreement(literal: literal, bridge_name: shape.bridge_name) == ""
+    Absent => false
+  }
+}
+
+fn literal_backed_arm_has_one_literal(row: InterpreterPrimitiveDispatchArm) -> Bool {
+  match row.literal_primitive {
+    Present { value: primitive } => count(literal_rows_named(name: primitive_identity_runtime_name(identity: primitive))) == 1
+    Absent => false
+  }
+}
+
+fn generated_dispatch_operands(name: String, operands: String) -> Bool {
+  string_contains(s: generated_dispatch_text(),
+    pattern: concat(concat("pub fn v1_dispatch_literal_", name), concat("(", concat(operands, ")"))))
+}
+
+fn generated_dispatch_bridge_call(bridge: String, arguments: String) -> Bool {
+  string_contains(s: generated_dispatch_text(),
+    pattern: concat(concat("crate::v1_rt::", bridge), concat("(", concat(arguments, ");"))))
+}
+
+fn occurrences_in(haystack: String, needle: String) -> Int {
+  count(string_split_on(s: haystack, delimiter: needle)) - 1
+}
+
+data interpreter_arm_path: String = "src/v1/stage0/src/v1_interpreter.rs"
+
+data dispatch_generated_path: String = "src/v1/stage0/src/v1_interpreter_dispatch_generated.rs"
+
+data host_text_mirror_path: String = "src/v1/stage0/src/std_host_text.rs"
+
+data algebra_mirror_path: String = "src/v1/stage0/src/std_algebra.rs"
+
+data never_elimination_marker: String = "pure_dag_seam_unreachable"
+
+fn mirror_text(path: String) -> String {
+  Filesystem.Read(path: path, expect: ExpectSuccess).content
+}
+
+fn interpreter_arm_text() -> String {
+  mirror_text(path: interpreter_arm_path)
+}
+
+fn generated_dispatch_prefix() -> String {
+  "crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_"
+}
+
+fn interpreter_arms_generated_symbol_exactly_once(symbol: String) -> Bool {
+  occurrences_in(haystack: interpreter_arm_text(), needle: concat(concat(generated_dispatch_prefix(), symbol), "(")) == 1
+}
+
+fn generated_dispatch_defines_exactly_once(symbol: String) -> Bool {
+  occurrences_in(haystack: mirror_text(path: dispatch_generated_path), needle: concat("pub fn v1_dispatch_literal_", concat(symbol, "("))) == 1
+}
+
+type InterpreterAnswerSpan {
+  symbol: String
+  span: String
+}
+
+data interpreter_answer_spans: List<InterpreterAnswerSpan> = [
+  InterpreterAnswerSpan { symbol: "string_length", span: "            arm \"free_call.string_length\" \{ \"string_length\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"string_length\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_string_length(" },
+  InterpreterAnswerSpan { symbol: "substring", span: "            arm \"free_call.substring\" \{ \"substring\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"substring\")?;\n                let start = expect_int($positional.get(1).copied(), \"substring start\")?;\n                let end = expect_int($positional.get(2).copied(), \"substring end\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_substring(" },
+  InterpreterAnswerSpan { symbol: "char_at", span: "            arm \"free_call.char_at\" \{ \"char_at\" \} => \{\n                let s = expect_value_str($positional.first().copied(), \"char_at\")?;\n                let pos = expect_int($positional.get(1).copied(), \"char_at pos\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_char_at(" },
+  InterpreterAnswerSpan { symbol: "string_contains", span: "            arm \"free_call.string_contains\" \{ \"string_contains\" \} => \{\n                let s = expect_str($positional.first().copied(), \"contains\")?;\n                let sub = expect_str($positional.get(1).copied(), \"contains sub\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_string_contains(" },
+  InterpreterAnswerSpan { symbol: "trim", span: "            arm \"free_call.trim\" \{ \"trim\" \} => \{\n                let s = expect_str($positional.first().copied(), \"trim\")?;\n                Ok(Some(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_trim(s)?))" },
+  InterpreterAnswerSpan { symbol: "concat_separated", span: "    let mut parts: Vec<String> = Vec::new();\n    for (index, item) in fields.iter().enumerate() \{\n        parts.push(expect_str_free_monoid(\n            Some(item),\n            &format!(\"concat_separated field at index \{index\}\"),\n        )?);\n    \}\n    Ok(\n        crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_concat_separated(" },
+  InterpreterAnswerSpan { symbol: "text_concat", span: "    let left = expect_str(\n        formal_binding(&facts, &bindings, args, \"left\").as_ref(),\n        \"text_concat left\",\n    )?;\n    let right = expect_str(\n        formal_binding(&facts, &bindings, args, \"right\").as_ref(),\n        \"text_concat right\",\n    )?;\n    Ok(crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_text_concat(left, right)?)" },
+  InterpreterAnswerSpan { symbol: "char_at_optional", span: "    let text = expect_str_free_monoid(\n        formal_binding(&facts, &bindings, args, \"text\").as_ref(),\n        \"char_at\",\n    )?;\n    let position = expect_int(\n        formal_binding(&facts, &bindings, args, \"pos\").as_ref(),\n        \"char_at position\",\n    )?;\n    let answer = crate::v1_interpreter_dispatch_generated::v1_dispatch_literal_char_at_optional(" }
+]
+
+fn interpreter_answer_span_is_verbatim_in_dispatch(symbol: String) -> Bool {
+  count(interpreter_answer_spans |> filter(row => row.symbol == symbol
+    && string_contains(s: interpreter_arm_text(), pattern: row.span))) == 1
+}
+
+fn first_chunk(text: String, delimiter: String) -> String {
+  string_split_on(s: text, delimiter: delimiter)
+    |> fold(init: "", f: fn(acc, chunk) { if acc != "" { acc } else { chunk } })
+}
+
+
+
+test fn the_literal_backed_arms_are_the_eight_text_arms() -> Bool {
+  let arms = v1_interpreter_literal_backed_arms()
+  count(arms) == 8 && (arms |> all(a => literal_backed_arm_has_one_literal(row: a)))
+}
+
+data text_family_dispatch_names: List<String> = ["string_length", "substring", "char_at", "char_at_optional", "concat_separated", "text_concat", "trim", "string_contains"]
+
+fn roster_row_is_backed_as(row: InterpreterPrimitiveDispatchArm, name: String) -> Bool {
+  match row.literal_primitive {
+    Present { value: primitive } => primitive_identity_runtime_name(identity: primitive) == name
+    Absent => false
+  }
+}
+
+fn roster_arm_is_literal_backed_as(name: String) -> Bool {
+  count(v1_interpreter_literal_backed_arms() |> filter(row => roster_row_is_backed_as(row: row, name: name))) == 1
+}
+
+fn generated_dispatch_function_exists(name: String) -> Bool {
+  string_contains(s: generated_dispatch_text(), pattern: concat(concat("pub fn v1_dispatch_literal_", name), "("))
+}
+
+test fn the_roster_join_is_the_only_authority_for_a_generated_dispatch_function() -> Bool {
+  text_family_dispatch_names |> all(name => roster_arm_is_literal_backed_as(name: name) && generated_dispatch_function_exists(name: name))
+    && count(v1_interpreter_literal_backed_arms()) == count(text_family_dispatch_names)
+}
+
+
+test fn string_length_dispatch_is_generated_from_its_literal() -> Bool {
+  generated_dispatch_operands(name: "string_length", operands: "text: &str")
+    && generated_dispatch_bridge_call(bridge: "string_length", arguments: "text")
+    && string_contains(s: generated_dispatch_text(), pattern: "Ok(crate::v1_interpreter::Value::Int(answer))")
+}
+
+test fn substring_dispatch_is_generated_from_its_literal() -> Bool {
+  generated_dispatch_operands(name: "substring", operands: "text: &str, start: i64, end: i64")
+    && generated_dispatch_bridge_call(bridge: "substring", arguments: "text, start, end")
+    && string_contains(s: generated_dispatch_text(), pattern: "Ok(crate::v1_interpreter::str_value(answer))")
+}
+
+test fn char_at_adapter_dispatch_is_generated_from_its_literal() -> Bool {
+  generated_dispatch_operands(name: "char_at", operands: "text: &str, pos: i64")
+    && generated_dispatch_bridge_call(bridge: "char_at", arguments: "text, pos")
+}
+
+test fn char_at_optional_dispatch_is_generated_from_its_literal() -> Bool {
+  generated_dispatch_operands(name: "char_at_optional", operands: "text: &str, pos: i64")
+    && generated_dispatch_bridge_call(bridge: "char_at_optional", arguments: "text, pos")
+    && string_contains(s: generated_dispatch_text(), pattern: "InterpResult<std::option::Option<String>>")
+}
+
+test fn concat_separated_dispatch_is_generated_from_its_literal() -> Bool {
+  generated_dispatch_operands(name: "concat_separated", operands: "fields: std::rc::Rc<im::Vector<String>>, separator: String")
+    && generated_dispatch_bridge_call(bridge: "concat_separated", arguments: "&fields, separator")
+}
+
+test fn text_concat_dispatch_is_generated_from_its_literal() -> Bool {
+  generated_dispatch_operands(name: "text_concat", operands: "left: String, right: String")
+    && generated_dispatch_bridge_call(bridge: "concat", arguments: "left, right")
+}
+
+test fn trim_dispatch_is_generated_from_its_literal() -> Bool {
+  generated_dispatch_operands(name: "trim", operands: "s: String")
+    && generated_dispatch_bridge_call(bridge: "trim", arguments: "s")
+}
+
+test fn string_contains_dispatch_is_generated_from_its_literal() -> Bool {
+  generated_dispatch_operands(name: "string_contains", operands: "s: &str, pattern: String")
+    && generated_dispatch_bridge_call(bridge: "string_contains", arguments: "s, pattern")
+    && string_contains(s: generated_dispatch_text(), pattern: "Ok(crate::v1_interpreter::Value::Bool(answer))")
+}
+
+test fn the_eight_text_arms_answer_from_generated_dispatch() -> Bool {
+  text_family_dispatch_names |> all(name => interpreter_answer_span_is_verbatim_in_dispatch(symbol: name))
+    && count(interpreter_answer_spans) == count(text_family_dispatch_names)
+}
+
+test fn free_call_string_length_arm_answers_from_its_generated_literal() -> Bool {
+  generated_dispatch_defines_exactly_once(symbol: "string_length")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "string_length")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "string_length")
+}
+
+test fn free_call_substring_arm_answers_from_its_generated_literal() -> Bool {
+  generated_dispatch_defines_exactly_once(symbol: "substring")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "substring")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "substring")
+}
+
+test fn free_call_char_at_arm_answers_from_its_generated_literal() -> Bool {
+  generated_dispatch_defines_exactly_once(symbol: "char_at")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "char_at")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "char_at")
+}
+
+test fn free_call_string_contains_arm_answers_from_its_generated_literal() -> Bool {
+  generated_dispatch_defines_exactly_once(symbol: "string_contains")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "string_contains")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "string_contains")
+}
+
+test fn free_call_trim_arm_answers_from_its_generated_literal() -> Bool {
+  generated_dispatch_defines_exactly_once(symbol: "trim")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "trim")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "trim")
+}
+
+test fn bridge_concat_separated_arm_answers_from_its_generated_literal() -> Bool {
+  generated_dispatch_defines_exactly_once(symbol: "concat_separated")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "concat_separated")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "concat_separated")
+}
+
+test fn bridge_text_concat_arm_answers_from_its_generated_literal() -> Bool {
+  generated_dispatch_defines_exactly_once(symbol: "text_concat")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "text_concat")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "text_concat")
+}
+
+test fn char_at_on_a_multibyte_text_answers_the_scalar_at_that_position() -> Bool {
+  char_at(text: "héllo", pos: 1) == Present { value: "é" }
+    && std.host_text.char_at(text: "héllo", pos: 1) == Present { value: "é" }
+    && char_at(text: "éab", pos: 0) == Present { value: "é" }
+}
+
+test fn char_at_past_the_last_scalar_of_a_multibyte_text_is_absent() -> Bool {
+  char_at(text: "héllo", pos: 5) == Absent
+    && char_at(text: "héllo", pos: 6) == Absent
+    && char_at(text: "héllo", pos: -1) == Absent
+}
+
+test fn bridge_char_at_optional_arm_answers_from_its_generated_literal() -> Bool {
+  generated_dispatch_defines_exactly_once(symbol: "char_at_optional")
+    && interpreter_arms_generated_symbol_exactly_once(symbol: "char_at_optional")
+    && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "char_at_optional")
+}
+
+test fn trim_emitter_definition_is_rendered_from_its_literal() -> Bool {
+  match native_emitter_literal_by_primitive(primitive: primitive_identity_slug(name: "trim")) {
+    Present { value: literal } =>
+      render_native_emitter_definition(name: "trim", literal: literal)
+        == "pub fn trim(s: String) -> String {\n    v1_rt::trim(s)\n}\n"
+    Absent => false
+  }
+}
+
+test fn string_contains_emitter_definition_is_rendered_from_its_literal() -> Bool {
+  match native_emitter_definition_for_declaration(
+    declaration: decl_ref(module_path: "std.algebra", decl_name: "string_contains")) {
+    Present { value: definition } =>
+      definition == "pub fn string_contains(s: String, pattern: String) -> bool {\n    v1_rt::string_contains(&s, pattern)\n}\n"
+    Absent => false
+  }
+}
+
+test fn a_foreign_declaration_sharing_the_spelling_trim_gets_no_emitter_definition() -> Bool {
+  native_emitter_definition_for_declaration(
+    declaration: decl_ref(module_path: "planted.not.host_text", decl_name: "trim")) == none
+}
+
+test fn a_declaration_without_a_literal_gets_no_emitter_definition() -> Bool {
+  native_emitter_definition_for_declaration(
+    declaration: decl_ref(module_path: "std.host_text", decl_name: "replace")) == none
+}
+
+test fn bare_string_length_answers_two() -> Bool {
+  string_length(text: "ab") == 2
+}
+
+test fn qualified_string_length_answers_two() -> Bool {
+  std.host_text.string_length(text: "ab") == 2
+}
+
+test fn qualified_string_length_through_nat_to_int_answers_two() -> Bool {
+  nat_to_int(n: std.host_text.string_length(text: "ab")) == 2
+}
+
+test fn substring_answers_the_span() -> Bool {
+  substring(text: "abc", start: 1, end: 2) == "b"
+    && std.host_text.substring(text: "abc", start: 1, end: 2) == "b"
+}
+
+test fn char_at_answers_the_scalar_at_its_position() -> Bool {
+  char_at(text: "ab", pos: 1) == Present { value: "b" }
+    && std.host_text.char_at(text: "ab", pos: 1) == Present { value: "b" }
+}
+
+test fn char_at_past_the_end_is_absent_never_an_empty_scalar() -> Bool {
+  char_at(text: "ab", pos: 2) == Absent
+    && std.host_text.char_at(text: "ab", pos: 2) == Absent
+}
+
+test fn char_at_reads_a_labels_reversed_call_by_name() -> Bool {
+  std.host_text.char_at(pos: 1, text: "ab") == Present { value: "b" }
+}
+
+test fn concat_separated_joins_every_field_with_the_separator() -> Bool {
+  concat_separated(fields: ["a", "b"], separator: ",") == "a,b"
+    && std.host_text.concat_separated(fields: ["a", "b"], separator: ",") == "a,b"
+}
+
+test fn concat_separated_of_no_fields_is_the_empty_text() -> Bool {
+  concat_separated(fields: [], separator: ",") == ""
+}
+
+test fn text_concat_keeps_the_order_of_its_operands() -> Bool {
+  text_concat(left: "a", right: "b") == "ab"
+    && std.host_text.text_concat(left: "a", right: "b") == "ab"
+}
+
+test fn trim_answers_the_bare_spelling() -> Bool {
+  trim(s: "  x  ") == "x"
+}
+
+test fn string_contains_answers_both_verdicts() -> Bool {
+  string_contains(s: "abc", pattern: "b")
+    && !(string_contains(s: "abc", pattern: "z"))
+}
+
+test fn the_literal_authors_the_definition_for_a_body_that_carries_no_program() -> Bool {
+  native_emitter_definition_body_allowed(kind: BareSelfCall)
+    && native_emitter_definition_body_allowed(kind: DeclaredUnreachableMarker)
+    && !(native_emitter_definition_body_allowed(kind: CarriesProgram))
+    && native_emitter_definition_for_declaration(declaration: decl_ref(module_path: "std.host_text", decl_name: "trim")) != none
+    && native_emitter_definition_for_declaration(declaration: decl_ref(module_path: "planted.not.host_text", decl_name: "trim")) == none
+}
+
+fn literal_owner(name: String) -> String {
+  fold(literal_rows_named(name: name), init: "", f: fn(acc, literal) {
+    if acc != "" { (literal.owner as String) } else { acc }
+  })
+}
+
+fn literal_bridge_call(name: String) -> String {
+  fold(literal_rows_named(name: name), init: "", f: fn(acc, literal) {
+    if acc != "" { concat("v1_rt::", concat((literal.bridge as String), "(")) } else { acc }
+  })
+}
+
+fn literals_sharing_owner(owner: String) -> Int {
+  count(native_emitter_literals |> filter(l => (l.owner as String) == owner))
+}
+
+fn chunk_starts_with(chunk: String, prefix: String) -> Bool {
+  first_chunk(text: chunk, delimiter: prefix) == ""
+}
+
+fn chunk_begins_with_prefix(prefix: String, acc: String, chunk: String) -> String {
+  if acc != "" { acc }
+    else if chunk_starts_with(chunk: chunk, prefix: prefix) { chunk }
+    else { acc }
+}
+
+fn emitted_definition_text(name: String) -> String {
+  let prefix = concat(name, "(")
+  let host = fold_list(
+    xs: string_split_on(s: mirror_text(path: host_text_mirror_path), delimiter: "\npub fn "),
+    empty: "",
+    cons: fn(acc, chunk) { chunk_begins_with_prefix(prefix: prefix, acc: acc, chunk: chunk) })
+  let algebra = fold_list(
+    xs: string_split_on(s: mirror_text(path: algebra_mirror_path), delimiter: "\npub fn "),
+    empty: "",
+    cons: fn(acc, chunk) { chunk_begins_with_prefix(prefix: prefix, acc: acc, chunk: chunk) })
+  concat(host, algebra)
+}
+
+fn one_owned_bridge_call_present(definition: String, owner: String) -> Bool {
+  native_emitter_literals |> any(l =>
+    (l.owner as String) == owner
+      && string_contains(s: definition, pattern: concat("v1_rt::", concat((l.bridge as String), "("))))
+}
+
+fn seed_definition_is_only_its_bridge_call(name: String) -> Bool {
+  let owner = literal_owner(name: name)
+  let definition = emitted_definition_text(name: owner)
+  definition != ""
+    && !(string_contains(s: definition, pattern: never_elimination_marker))
+    && ((literals_sharing_owner(owner: owner) > 1
+          && one_owned_bridge_call_present(definition: definition, owner: owner))
+      || (literals_sharing_owner(owner: owner) == 1
+          && string_contains(s: definition, pattern: literal_bridge_call(name: name))))
+}
+
+test fn the_emitted_text_definitions_never_carry_the_never_elimination_body() -> Bool {
+  text_family_dispatch_names |> all(name => seed_definition_is_only_its_bridge_call(name: name))
+}

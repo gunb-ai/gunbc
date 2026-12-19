@@ -1,0 +1,54 @@
+module gunbc.integration_concern.interpreted_string_split_on_over_a_megabyte_subject_retains_a_pass_per_chunk
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, RequirementUnestablished, SuspectedCapabilityGap }
+
+data interpreted_string_split_on_over_a_megabyte_subject_retains_a_pass_per_chunk: IntegrationConcern = IntegrationConcern {
+  identity: "interpreted_string_split_on_over_a_megabyte_subject_retains_a_pass_per_chunk",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "std.host_text", decl_name: "string_split_on"),
+    requirement: "A claim that has to answer a question about a multi-megabyte seed source file must finish inside the heavy-run memory cap. std.host_text::string_split_on is authored .dag, not a host realization: it expands its subject through std.host_text::chars into a List<Char>, folds std.algebra::split_on over that list consing std.algebra::split_on_step's field_reversed per code point, then rebuilds each chunk with std.host_text::text_of_chars and reverses twice with std.algebra::list_reverse. Per code point of the subject, per call, that is an interpreted fold step and a list element. The cost SHAPE this row records is not that -- per-code-point interpreter throughput is known and is not being invested in. It is the RETENTION: nine chunks of a 1,689,837-byte subject is about 15 MB of chunk text, yet one claim doing that peak-RSS'd at 5,960,292 KiB, about 3,600 times the size of its subject, and a denser split of the same subject in the same module was stopped at over 5.7 GB without printing a verdict. No read of the fold says which pass retains what, so the row records the observation and the question, not a cause.",
+    standing: RequirementUnestablished {
+      decided_by: "operator ruling 2026-12-18 via fierce-dove-781: the retention suspicion is recorded and routed, interpreter throughput is not being invested in, and no fix is proposed here.",
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "std.host_text", decl_name: "string_split_on"),
+    tail: [
+      decl_ref(module_path: "std.host_text", decl_name: "chars"),
+      decl_ref(module_path: "std.host_text", decl_name: "text_of_chars"),
+      decl_ref(module_path: "std.algebra", decl_name: "split_on"),
+      decl_ref(module_path: "std.algebra", decl_name: "split_on_step"),
+      decl_ref(module_path: "std.algebra", decl_name: "fold_list"),
+      decl_ref(module_path: "std.algebra", decl_name: "list_reverse"),
+    ],
+  },
+  question: "Which pass retains: the chars expansion holding the whole subject as a list of code points, split_on_step's field_reversed cons, text_of_chars' rebuilt chunk, or the caller's accumulation of all of these across chunks -- and is the intended answer a host-realized split (a literal beside the eight host-backed text primitives) or only a bounded-subject discipline in the witnesses that read seed source? OBSERVATION ONLY: no fix is proposed and no counter has been run. The tree already carries the instrument that would answer it by execution (record_list_cons_tail_split, list_cons_tail_split_snapshot and residual_hunt_forensics_enabled in src/v1/stage0/src/v1_interpreter.rs), left untouched here.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "9c4ef16242b36325403a2bb4f9a62717bcd8dd54",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "std.host_text", decl_name: "string_split_on") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "std.algebra", decl_name: "split_on") },
+        ],
+      },
+      account: "Specimen row: test.claim.primitive_emitter_literal_binding_witness.the_eight_text_arms_answer_from_generated_dispatch, measured by sleek-pike-277 at 9c4ef16242b under the heavy queue (turn 0000000606, acquired 22:05:55Z, released 22:46:41Z, freshness line naming the binary built from that checkout). It called occurrences_in once, whose body is count(string_split_on(s: haystack, delimiter: needle)) - 1, over haystack = the text of src/v1/stage0/src/v1_interpreter.rs (37,286 lines, 1,689,837 bytes) and a needle occurring 8 times: 9 chunks, about 15 MB of chunk text. Wall 196 s, peak_rss_kib 5960292, about 22 s and 660 MB per chunk. Two sibling rows of the same module with the same subject and denser delimiters never printed a verdict line: 126 chunks was stopped at wall 984 s and peak_rss_kib 6062212, and a several-thousand-chunk split was stopped at wall 100 s already at peak_rss_kib 4087964, both with the run's last log line started at Filesystem.Read of that subject. The module's 35 sibling claims over mirror files of 133,155 bytes and smaller answer in about 68 s each at 1.54 GB, so the subject size and the chunk count are the only two variables that moved. The witness has since been changed to stop splitting subjects that large; this row records the cost, which that change does not fix.",
+    },
+    tail: [
+      ConcernSighting {
+        revision: "c0b979e26174b4c4d0d3136aacd36516860a803c",
+        evidence: FreeSemigroup {
+          head: CitesDeclaration { declaration: decl_ref(module_path: "std.host_text", decl_name: "string_split_on") },
+          tail: [
+            CitesDeclaration { declaration: decl_ref(module_path: "test.claim.primitive_emitter_literal_binding_witness", decl_name: "occurrences_in") },
+            CitesDeclaration { declaration: decl_ref(module_path: "test.claim.primitive_emitter_literal_binding_witness", decl_name: "interpreter_arms_generated_symbol_exactly_once") },
+          ],
+        },
+        account: "Second specimen, same call, fewer chunks: the eight arm rows of test.claim.primitive_emitter_literal_binding_witness (free_call string_length, substring, char_at, string_contains, trim and bridge concat_separated, text_concat, char_at_optional), measured by sleek-pike-277 at c0b979e2617 under the heavy queue, one row per turn with a 6 GiB cap. Each calls interpreter_arms_generated_symbol_exactly_once, whose body is occurrences_in(haystack: interpreter_arm_text(), needle: ...) == 1, and occurrences_in is count(string_split_on(s: haystack, delimiter: needle)) - 1 over the SAME subject, src/v1/stage0/src/v1_interpreter.rs at 1,689,837 bytes, with a needle that occurs exactly ONCE: two chunks, about 1.69 MB of chunk text in total. Wall 192 s to 203 s and peak_rss_kib 5,924,388 to 6,069,944 per row -- the same order of magnitude as the nine-chunk specimen above, which had nine times the chunk text. So the retained quantity tracks the subject's code points, not the chunk count, and the row name's pass-per-chunk framing belongs to the first specimen; what both specimens share is std.host_text::string_split_on materialising a megabyte subject through std.host_text::chars once per call. The same rows read the subject twice (two Filesystem.Read lines per row log) and the module's sibling rows over 133,155-byte mirrors still answer in about 68 s at 1.54 GB, so subject size alone is the only variable that moved. Recorded, not fixed: a shared read across the eight spans is owed separately, and it cannot explain the 3,600x.",
+      },
+    ],
+  },
+  disposition: Open,
+}

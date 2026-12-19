@@ -8,7 +8,7 @@ use crate::v1_rt;
 use crate::NonEmptyVec;
 use crate::NonEmptyBTreeSet;
 pub use crate::extdeps_languages_rust_capabilities::{phantom_opaque_carrier_derive_traits};
-pub use crate::extdeps_languages_rust_emit::{rust_callable_param_type, rust_trait_derive_attr_from_traits, rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration, rust_host_seam_bridge_by_declaration, rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal, rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason, rust_host_seam_call_ambiguity_refusal_reason_for_emission, rust_host_string_op_override_applies, RustHostSeamBridge, RustHostSeamCallShape, rust_host_seam_call_decision, rust_container_templates, rust_method_wraps_result, rust_method_templates, rust_machine_word_lowering, rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case, HigherOrderMethodSpec, rust_higher_order_methods, rust_value_binding_candidate, fresh_rust_value_binding_name, rust_refusing_int_target_type, rust_refusing_int_operator_helper, rust_refusing_int_negation_helper, RustHostSeamBridgeDecision};
+pub use crate::extdeps_languages_rust_emit::{rust_callable_param_type, rust_trait_derive_attr_from_traits, rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration, rust_host_seam_bridge_by_declaration, rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal, rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason, rust_host_seam_call_ambiguity_refusal_reason_for_emission, native_emitter_definition_for_declaration, NativeEmitterBodyKind, native_emitter_definition_body_allowed, RustHostSeamBridge, RustHostSeamCallShape, rust_host_seam_call_decision, rust_container_templates, rust_method_wraps_result, rust_method_templates, rust_machine_word_lowering, rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case, HigherOrderMethodSpec, rust_higher_order_methods, rust_value_binding_candidate, fresh_rust_value_binding_name, rust_refusing_int_target_type, rust_refusing_int_operator_helper, rust_refusing_int_negation_helper, RustHostSeamBridgeDecision};
 pub use crate::extdeps_languages_rust_representation::{rust_exact_type_checkpoint};
 pub use crate::extdeps_languages_rust_types::{box_template, rust_optional_template};
 pub use crate::extdeps_rust_cargo::{CargoFeature};
@@ -70,6 +70,7 @@ pub use crate::v1_compiler_runtime_rust::{rust_runtime_source, rust_runtime_carg
 pub use crate::v1_compiler_trait_bound_witness::{v1_rc_match_scrutinee_clone_bound_param_names, v1_union_bound_param_names, v1_call_forwarding_bound_wrapper_param_names, v1_equality_bound_param_name};
 pub use crate::v1_compiler_trait_derive_emit::{v1_emit_enum_derives, v1_shared_codec_impls_source, v1_trait_derive_refuse, v1_emit_struct_from_capability_table, v1_emit_enum_supplemental_impls, v1_fn_signature_set_element_param_names, v1_set_element_bound_spellings, v1_generic_params_needing_clone_bound, v1_emit_type_params_with_clone_bounds, v1_emit_type_params_with_bounds, v1_clone_bounded_type_params, v1_item_clone_bounded_param_names, v1_item_clone_undecided_head, v1_item_wf_propagated_clone_bounded_param_names, v1_map_key_required_type_names, v1_item_field_type_exprs, v1_with_map_key_requirement, v1_map_key_head_names_in_type_expr, v1_wf_child_type_node, v1_type_expr_wf_needs_clone_param, v1_map_key_nested_names_in_type_expr, v1_map_key_bounded_type_params, v1_item_map_key_bounded_param_names, v1_emit_type_params_with_map_key_bounds, v1_clone_impl_required_type_params, v1_type_exprs_ambiguous_declared_head, v1_ambiguous_declared_head_refusal, trait_derive_emit_fn_clone_bound_keyed_carrier_module, rust_nominal_identity_carrier_shape_eligible, rust_symbol_wrapped_ord_carrier_shape_eligible};
 pub use crate::v1_std_core::{expr_literal_string_optional, item_generic_param_names, expr_literal_int_optional, call_semantics_target, ParsedModuleItemKind, resolved_node_is_kernel_identity_for_name, match_pattern_is_irrefutable, declaration_provenance_of, type_reference_provenance, Node, InferredNode, is_compiler_error, import_is_all, import_specific_names_at, module_imports, module_items, param_node_type_expr, param_node_default_value, authored_name_at, NewlineIndex, find_child_named, tuple_type_name, render_span_location, qualified_last_segment, expr_var_name_at, expr_call_func_at, field_access_field_at, param_node_name_at, resource_use_name_at, field_binding_name_at, field_node_name_at, field_node_type_expr, generic_param_name_at, ExprData, make_expr_node, FieldSummary, VarBindingKind, CallTargetIdentity, DeclaredCallableIdentity, callable_identity, CallSemantics, ResolvedCallFormal, MethodSemantics, MatchPattern, field_binding_pattern, TextFile, ErrorNode, make_error_node, is_error_diagnostic, resource_use_resource, UnaryOpKind, unaryop_operand, StringPart, transport_base_url, transport_has_auth, transport_auth_token, transport_auth_header_name, transport_headers, transport_env, transport_method, transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_wall_deadline, transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth, service_config_auth_input, service_config_auth_source, service_config_endpoint, expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at, expr_method_name_at, let_binding_name_at, record_lit_type_name_at, arg_name_at, arg_value, arm_body, arm_pattern, arm_guard, find_field_init_named, field_init_node_name_at, field_init_node_value, record_lit_named_field_value_optional, find_property, make_arg_node, make_named_expr_node, let_value, let_body, lambda_body, field_from_key_property_name, lambda_param_names_at, foreach_collection, foreach_body, method_receiver, method_arg_nodes, match_scrutinee, match_arm_nodes, if_condition, if_then_branch, if_else_branch, index_base, index_expr, slice_base, slice_start, slice_end, cast_target, cast_expr, return_value, binop_left, binop_right, no_span, with_required_cardinality, Connective, Cardinality, is_rest_transport, transport_base_path, empty_intern_table, LeafOwner, DeclarationMarker, FieldAccessStyle, FieldValueShape, CompilerDiagnostic};
+use crate::extdeps_languages_rust_emit::NativeEmitterBodyKind::*;
 use crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::{SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent};
 use crate::extdeps_languages_rust_emit::RustHostSeamCallShape::{CarriesDeclaration, CarriesNoDeclaration};
 use crate::gunbc_cli_dispatch_surface::CliArmRealization::{CliDelegatesToHostFn, CliInvokesBootstrapDagOperation, CliInvokesBoundTargetProducer, CliKnownOperationNoRealization, CliRefusesUnwired, CliRetainedHostKernel};
@@ -1058,39 +1059,6 @@ pub fn map_literal_key_is_string(
 
 pub fn emit_rust_dag_string_to_host_via_seam(dag_expr: String) -> String {
     dag_expr
-}
-
-pub fn rust_host_string_contains_bridge_applies(module_path: String, name: String) -> bool {
-    crate::extdeps_languages_rust_emit::rust_host_string_op_override_applies(
-        crate::std_decl_ref::decl_ref(module_path, name),
-    )
-}
-
-pub fn rust_host_string_op_fn_emit(name: String, module_path: String) -> Option<String> {
-    if (name.clone() == "trim".to_string()) {
-        Some(v1_rt::concat(
-            v1_rt::concat(
-                "pub fn trim(s: String) -> String {\n".to_string(),
-                "    v1_rt::trim(s)\n".to_string(),
-            ),
-            "}\n".to_string(),
-        ))
-    } else {
-        if rust_host_string_contains_bridge_applies(module_path, name.clone()) {
-            Some(v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat("pub fn ".to_string(), name.clone()),
-                        "(s: String, pattern: String) -> bool {\n".to_string(),
-                    ),
-                    "    v1_rt::string_contains(&s, pattern)\n".to_string(),
-                ),
-                "}\n".to_string(),
-            ))
-        } else {
-            std::option::Option::None
-        }
-    }
 }
 
 pub fn rust_opaque_kernel_alias_type_eligible(name: String) -> bool {
@@ -23657,6 +23625,33 @@ pub fn rust_body_is_bare_self_call(
     }
 }
 
+pub fn rust_body_kind(
+    name: String,
+    body: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> NativeEmitterBodyKind {
+    match (*body.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprCall { .. } => {
+            let last = crate::v1_std_core::qualified_last_segment(
+                crate::v1_std_core::expr_call_func_at(body.clone(), source_indices),
+            );
+            if (last.clone() == name.clone()) {
+                NativeEmitterBodyKind::BareSelfCall
+            } else {
+                NativeEmitterBodyKind::CarriesProgram
+            }
+        }
+        crate::v1_std_core::ExprData::ExprMatch => {
+            if ((crate::v1_std_core::match_arm_nodes(body.clone()).len() as i64) == 0) {
+                NativeEmitterBodyKind::DeclaredUnreachableMarker
+            } else {
+                NativeEmitterBodyKind::CarriesProgram
+            }
+        }
+        _ => NativeEmitterBodyKind::CarriesProgram,
+    }
+}
+
 pub fn rust_host_seam_is_realized(
     module_path: String,
     name: String,
@@ -23804,6 +23799,24 @@ pub fn v1_fn_signature_bound_forwarding_rows(
     })
 }
 
+pub fn emitter_literal_definition(
+    name: String,
+    body: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> Option<String> {
+    if crate::extdeps_languages_rust_emit::native_emitter_definition_body_allowed(rust_body_kind(
+        name.clone(),
+        body,
+        scope.type_env.source_indices.clone(),
+    )) {
+        crate::extdeps_languages_rust_emit::native_emitter_definition_for_declaration(
+            crate::std_decl_ref::decl_ref(scope.module_name.clone(), name.clone()),
+        )
+    } else {
+        std::option::Option::None
+    }
+}
+
 pub fn emit_fn_def(
     name: String,
     params: Rc<Vec<Rc<Node>>>,
@@ -23816,9 +23829,10 @@ pub fn emit_fn_def(
 ) -> String {
     {
         let si = scope.type_env.source_indices.clone();
-        let host_text_op = rust_host_string_op_fn_emit(name.clone(), scope.module_name.clone());
-        if (host_text_op.clone() != std::option::Option::None) {
-            return match host_text_op.clone() {
+        let literal_definition =
+            emitter_literal_definition(name.clone(), body.clone(), scope.clone());
+        if (literal_definition.clone() != std::option::Option::None) {
+            return match literal_definition.clone() {
                 Some(op_fn) => op_fn.clone(),
                 std::option::Option::None => "".to_string(),
             };
@@ -24835,6 +24849,14 @@ pub fn emit_func_def(
     {
         if ((function_type_params(params.clone()).len() as i64) > 0) {
             return v1_rt::concat(v1_rt::concat("compile_error!(\"emit_func_def saw type params in `".to_string(), name.clone()), "` — func/pattern/interface don't route through the generic-fn split today; the parser invariant at parse_block_body_from_prefix has changed. Plumb type_params through this path or dissolve via ParamKind/params-slot partition.\");\n".to_string());
+        }
+        let literal_definition =
+            emitter_literal_definition(name.clone(), body.clone(), scope.clone());
+        if (literal_definition.clone() != std::option::Option::None) {
+            return match literal_definition.clone() {
+                Some(op_fn) => op_fn.clone(),
+                std::option::Option::None => "".to_string(),
+            };
         }
         let depth = 0;
         let service_names = match crate::v1_compiler_emit::lookup_item_by_identity(
