@@ -469,15 +469,25 @@ test fn a_stranger_spelling_reaches_no_bridge_on_the_production_selection() -> B
 }
 
 test fn an_absent_bridge_row_routes_the_missing_realization_message_through_the_definition_route() -> Bool {
-  let stranded = seam_decl(module_path: "test.fixture.stranded", decl_name: "no_bridge_row")
-  let rows = [seam_row_for(primitive_name: "no_such_bridge_identity_zz", declaration: stranded)]
-  let decision = rust_host_seam_bridge_decision(declaration: stranded, projection_rows: rows)
-  match decision {
-    HostSeamRealizationAbsent { declaration: refused, primitive: missing } =>
-      declaration_ref_eq(a: refused, b: stranded)
-        && extdeps.languages.rust.emit.rust_host_seam_selection_refusal_reason(selection: decision)
-          == rust_host_seam_missing_realization_refusal_message(declaration: refused, primitive: missing)
-    _ => false
+  let stranded = seam_decl(module_path: "std.operation_argv", decl_name: "shell_materialize_operation_argv")
+  match rust_seam_bridge_for_declaration(declaration: stranded) {
+    Absent =>
+      extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(declaration: stranded)
+        == rust_host_seam_missing_realization_refusal_message(
+          declaration: stranded,
+          primitive: primitive_identity_slug(name: "shell_materialize_operation_argv")
+        )
+    Present { value: _ } => false
+  }
+}
+
+test fn a_bridged_rostered_declaration_reads_no_refusal_from_the_definition_route() -> Bool {
+  let bridged = seam_decl(module_path: "std.host_text", decl_name: "starts_with")
+  match rust_seam_bridge_for_declaration(declaration: bridged) {
+    Present { value: bridge } =>
+      bridge.bridge_name == "starts_with"
+        && extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(declaration: bridged) == ""
+    Absent => false
   }
 }
 
