@@ -1,0 +1,21 @@
+module gunbc.planning.piece.live_effects_placed_on_an_executor_with_reach_and_grant
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, changes, creates, owed_tests, NewModule, new_module }
+import gunbc.planning.piece.venue_contract { venue_contract }
+import gunbc.planning.piece.execution_attempt_one_record { execution_attempt_one_record }
+import gunbc.planning.piece.fleet_converge_expected_revision_names_the_plan_revision { fleet_converge_expected_revision_names_the_plan_revision }
+
+data live_effects_placed_on_an_executor_with_reach_and_grant_witness_module: NewModule = new_module(path: "test.claim.compute.live_effect_placement_witness")
+
+data live_effects_placed_on_an_executor_with_reach_and_grant: Piece = Piece {
+  id: pid(s: "live-effects-placed-on-an-executor-with-reach-and-grant"),
+  identity: minted(s: "rn_M2GB8Z20EFH3D73052RCAYQAWP"),
+  owner: FleetOwner,
+  name: "A live converge runs on a placed executor with reach, grant and revision",
+  produces: [changes(module_path: "gunbc.compute.work_request", decl_name: "WorkOperation"), creates(module_path: live_effects_placed_on_an_executor_with_reach_and_grant_witness_module)],
+  delivers: [],
+  needs: [venue_contract.id, execution_attempt_one_record.id, fleet_converge_expected_revision_names_the_plan_revision.id],
+  checks: [
+    owed_tests(module_path: live_effects_placed_on_an_executor_with_reach_and_grant_witness_module),
+  ],
+}

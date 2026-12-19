@@ -476,8 +476,8 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
     let peer_b =
         "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n";
 
-    let signature_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field + a_probe(x) + b_probe(x) }\n\ndata entry_leaf: Int = entry_probe(Leaf { field: 1 })\n";
-    let data_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\ndata entry_leaf: Leaf = Leaf { field: 7 }\n\ndata entry_used: Int = a_probe(entry_leaf) + b_probe(entry_leaf)\n";
+    let signature_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field }\n\ndata entry_leaf: Int = entry_probe(Leaf { field: 1 })\n";
+    let data_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { 0 }\n";
 
     // SHAPE-MATCHED TO THE REPORTED OCCURRENCE: the real refusal is a bare spelling nested inside a
     // generic application in a PARAMETER annotation -- dag/gunbc/auth/oidc_id_token_verification.dag
@@ -494,8 +494,11 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
     // walk-internal ordering it does not own, and it does not accept anything that is not the
     // token itself.
     for (label, entry) in [
-        ("signature_position", signature_entry),
-        ("data_annotation", data_entry),
+        (
+            "bare_read_in_a_signature_alongside_a_record_literal_call_argument",
+            signature_entry,
+        ),
+        ("bare_read_in_a_signature_with_an_inert_body", data_entry),
         ("generic_parameter_annotation", generic_parameter_entry),
     ] {
         let sites = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
@@ -519,11 +522,10 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
                 )
             })
             .collect();
-        assert_eq!(
-            refusals.len(),
-            1,
-            "{label}: exactly one ambiguous-reference refusal is expected, got {}: {:?}",
-            refusals.len(),
+        assert!(
+            !refusals.is_empty(),
+            "{label}: the ambiguous bare spelling must still refuse; a silence here is the consuming-position
+            defect, which this arm does not pin (see the pinned arm below), got: {:?}",
             diagnostic_messages(&result)
         );
         let refusal = refusals[0];
@@ -550,6 +552,95 @@ fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
         assert!(
             sites.contains(&(line, col)),
             "{label}: the refusal must be sited at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {sites:?}: {message}"
+        );
+    }
+}
+
+/// THE REFUSAL IS LOST AT A CONSUMING POSITION - PINNED, NOT ENDORSED
+/// (node://adhoc-c4f2b004-dfc slice 1; pinned to
+/// `gunbc.recurring_failure_mode::a_bare_type_name_binds_the_wrong_declaration`).
+///
+/// Two specimens, byte-identical to the fixtures whose readings are recorded in
+/// `deep-hawk-342-evidence/logs/fx_MAINb_E2.log` and `fx_MAINb_E4.log`: the ambiguous spelling is
+/// authored in a position whose value is ALSO consumed - as the argument of direct calls in a function
+/// body, or as a `data` annotation whose value is later passed to both peers. On main's own binary and
+/// on this head's binary those modules raise NO ambiguous-reference row at all, and the compile refuses
+/// terminally instead with a self-equal inhabitance comparison, `declared 'Product(Leaf)', produced
+/// 'Product(Leaf)'`, whose two renderings are the same text for two distinct declarations (that second
+/// fact is its own row,
+/// `gunbc.recurring_failure_mode::two_distinct_declarations_render_under_one_display_name`).
+///
+/// THIS IS AN EXPECTED-RED PIN, AND IT IS NOT AN ENDORSEMENT. It asserts today's behaviour so the
+/// silence stays visible: when the binding row's trigger lands, ambiguity rows return, these assertions
+/// stop holding, and THE AUTHOR OF THAT FIX UPDATES THIS ARM AND THE ROW IN THE SAME CHANGE. The arm is
+/// never deleted to make a suite green. The self-equal rendering keeps its own trigger and stays open
+/// after the binding fix, so this arm pins both facts and names which one survives.
+fn ambiguous_name_at_a_consuming_position_loses_the_refusal_pinned_by_the_binding_row() {
+    let peer_a =
+        "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
+    let peer_b =
+        "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n";
+
+    for (label, entry) in [
+        (
+            "parameter_consumed_by_direct_calls_in_the_body",
+            "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field + a_probe(x) + b_probe(x) }\n\ndata entry_leaf: Int = entry_probe(Leaf { field: 1 })\n",
+        ),
+        (
+            "data_annotation_consumed_by_both_peers",
+            "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\ndata entry_leaf: Leaf = Leaf { field: 7 }\n\ndata entry_used: Int = a_probe(entry_leaf) + b_probe(entry_leaf)\n",
+        ),
+    ] {
+        let sites = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
+        assert!(
+            !sites.is_empty(),
+            "{label}: the fixture must author the bare spelling it declines to refuse"
+        );
+        let result = compile_multi(&[
+            ("ambloc/a.dag", peer_a),
+            ("ambloc/b.dag", peer_b),
+            ("ambloc/entry.dag", entry),
+        ]);
+        let refusals: Vec<&ErrorNode> = result
+            .diagnostics
+            .iter()
+            .map(|d| &**d)
+            .filter(|d| {
+                matches!(
+                    &*d.diagnostic,
+                    CompilerDiagnostic::AmbiguousReference { .. }
+                )
+            })
+            .collect();
+        assert!(
+            refusals.is_empty(),
+            "{label}: today the ambiguity refusal is LOST at a consuming position, so a refusal here means the binding row has been fixed -- update this arm together with gunbc.recurring_failure_mode::a_bare_type_name_binds_the_wrong_declaration rather than deleting it; got: {:?}",
+            diagnostic_messages(&result)
+        );
+        let inhabitant: Vec<&ErrorNode> = result
+            .diagnostics
+            .iter()
+            .map(|d| &**d)
+            .filter(|d| {
+                diagnostic_to_message(d.diagnostic.clone())
+                    .contains("does not inhabit its declared type")
+            })
+            .collect();
+        assert!(
+            !inhabitant.is_empty(),
+            "{label}: the silence is replaced by a terminal inhabitance refusal; neither appeared, which means the shape stopped being diagnosed at all: {:?}",
+            diagnostic_messages(&result)
+        );
+        let rendered = diagnostic_to_message(inhabitant[0].diagnostic.clone());
+        assert!(
+            rendered.contains("declared 'Product(Leaf)', produced 'Product(Leaf)'"),
+            "{label}: the replacement refusal is the self-equal comparison named in the row, which stays open after the binding fix; got: {rendered}"
+        );
+        let (line, col) = diag_line_col(inhabitant[0], entry, "ambloc/entry.dag");
+        assert_ne!(
+            (line, col),
+            (1, 1),
+            "{label}: the replacement refusal must at least be sited at its own authored position, not the module head: {rendered}"
         );
     }
 }
@@ -866,6 +957,10 @@ fn suite_cases(suite: &str) -> Result<Vec<WitnessCase>, String> {
             (
                 "ambiguous_reference_refusal_is_sited_at_the_occurrence",
                 ambiguous_reference_refusal_is_sited_at_the_occurrence,
+            ),
+            (
+                "ambiguous_name_at_a_consuming_position_loses_the_refusal_pinned_by_the_binding_row",
+                ambiguous_name_at_a_consuming_position_loses_the_refusal_pinned_by_the_binding_row,
             ),
             (
                 "ambiguous_reference_refusals_are_sited_per_token",

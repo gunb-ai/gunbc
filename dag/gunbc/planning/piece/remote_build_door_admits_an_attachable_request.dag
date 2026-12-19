@@ -1,15 +1,17 @@
 module gunbc.planning.piece.remote_build_door_admits_an_attachable_request
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, seed_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, seed_tests, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.demand_serve_program_image { demand_serve_program_image }
+
+data remote_build_stored_answer_first_witness_module: NewModule = new_module(path: "test.claim.compute.remote_build_stored_answer_first_witness")
 
 data remote_build_door_admits_an_attachable_request: Piece = Piece {
   id: pid(s: "remote-build-door-admits-an-attachable-request"),
   identity: minted(s: "rn_8MSOJLICN832MMXUB41Y2ZDY8Q"),
   owner: FleetOwner,
   name: "A request with a stored answer is answered before any source moves",
-  produces: [creates(module_path: "test.claim.compute.remote_build_stored_answer_first_witness")],
+  produces: [creates(module_path: remote_build_stored_answer_first_witness_module)],
   delivers: [],
   needs: [demand_serve_program_image.id],
-  checks: [owed_tests(module_path: "test.claim.compute.remote_build_stored_answer_first_witness"), seed_tests(module_path: "test.claim.compute.remote_build_serve_front_door_witness", anchor: "a_full_seat_pool_refuses_the_hand_off_with_the_capacity_vocabulary")],
+  checks: [owed_tests(module_path: remote_build_stored_answer_first_witness_module), seed_tests(module_path: "test.claim.compute.remote_build_serve_front_door_witness", anchor: "a_full_seat_pool_refuses_the_hand_off_with_the_capacity_vocabulary")],
 }

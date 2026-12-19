@@ -2,9 +2,9 @@ module test.claim.planning.piece_witness
 
 import gunbc.planning.ledger { goal_ledger }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, Int, Bool, List, NonEmptyStr }
+import std.types { String, Int, Bool, List }
 import gunbc.planning.piece { plan_index, reached_from,
-  Plan, Piece, Check, Tests, SeedClaims, approval, plan_roots, TestsOwed, Creates, pid, minted, PlanningOwner, plan_refusals, plan_is_admitted, pieces_needed_by, pieces_left, pieces_ready,
+  Plan, Piece, Check, approval, plan_roots, creates, owed_tests, new_module, pid, minted, PlanningOwner, plan_refusals, plan_is_admitted, pieces_needed_by, pieces_left, pieces_ready,
   NameTooLong, NoChecks, NeedsUnknownPiece, DuplicatePiece, OwedTestsHaveNoProducer, NeedsCycle, IdentityUsedTwice, rid,
 }
 import gunbc.planning.result { Result, plan_with_results, result_refusals, results_are_admitted, DeliversUnknownResult, ResultHasNoDeliverer, ResultHasNoChecks }
@@ -12,10 +12,10 @@ import gunbc.planning.plan { plan, results }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-fn owed(module_path: String) -> Check { Tests { route: SeedClaims, subject: TestsOwed { module_path: module_path as NonEmptyStr } } }
+fn owed(module_path: String) -> Check { owed_tests(module_path: new_module(path: module_path)) }
 
 fn small(id: String, name: String, needs: List<String>) -> Piece {
-  Piece { id: pid(s: id), identity: minted(s: concat("rnfx_", id)), owner: PlanningOwner, name: name, produces: [Creates { module_path: "t.made" as NonEmptyStr }], delivers: [], needs: needs |> map(n => pid(s: n)), checks: [owed(module_path: "t.made")] }
+  Piece { id: pid(s: id), identity: minted(s: concat("rnfx_", id)), owner: PlanningOwner, name: name, produces: [creates(module_path: new_module(path: "t.made"))], delivers: [], needs: needs |> map(n => pid(s: n)), checks: [owed(module_path: "t.made")] }
 }
 
 fn refusal_count(plan: Plan) -> Int { count(plan_refusals(plan: plan)) }
@@ -49,6 +49,11 @@ test fn a_piece_with_no_checks_refuses() -> Bool {
     NoChecks { piece: _ } => true
     _ => false
   })) == 1
+}
+
+test fn one_declared_module_pairs_what_a_piece_creates_with_the_tests_it_owes() -> Bool {
+  let made = new_module(path: "t.paired")
+  plan_is_admitted(plan: Plan { pieces: [Piece { id: pid(s: "a"), identity: minted(s: "rnfx_a"), owner: PlanningOwner, name: "A", produces: [creates(module_path: made)], delivers: [], needs: [], checks: [owed_tests(module_path: made)] }] })
 }
 
 test fn owed_tests_nobody_produces_refuse() -> Bool {

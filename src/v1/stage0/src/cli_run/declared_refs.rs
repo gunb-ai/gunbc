@@ -208,20 +208,6 @@ pub fn declared_import_closure_live_paths(
     ))
 }
 
-/// Repo-relative paths of modules loaded for the entry's declared import closure.
-#[cfg(feature = "test_hooks")]
-pub fn declared_import_closure_source_paths(
-    pool_roots: &[String],
-    entry_path: &str,
-) -> Result<Vec<String>, String> {
-    let index = build_multi_entry_index_primary_precedence(pool_roots);
-    let sources = load_declared_import_closure_sources(&index, entry_path)?;
-    Ok(sources
-        .iter()
-        .map(|s| workspace_relative_repo_path(&s.path))
-        .collect())
-}
-
 pub(crate) fn declared_source_ref_paths_for_entry(
     entry_path: &str,
     facts: &ModuleGraphFactsLive,
