@@ -225,7 +225,7 @@ fn labels_cover(have: List<String>, want: List<String>) -> Bool {
 }
 
 fn host_runs_floor_labels(deploy: RunnerHostDeploy, floor_labels: List<String>) -> Bool {
-  match runner_declared_registration_labels(host: (deploy.host_label as String) as HostIdentity) {
+  match runner_declared_registration_labels(host: deploy.host) {
     RegistrationLabelsResolved { labels: ls } => labels_cover(have: ls, want: floor_labels)
     RegistrationLabelsRefused { host: _, cause: _ } => false
   }
@@ -269,7 +269,7 @@ fn runner_browser_toolchain_pool() -> BrowserToolchainPool {
 
 fn runner_browser_toolchain_pool_host_labels() -> List<String> {
   match runner_browser_toolchain_pool() {
-    BrowserToolchainPoolDerived { hosts: hs } => map(hs, d => d.host_label as String)
+    BrowserToolchainPoolDerived { hosts: hs } => map(hs, d => d.host as String)
     BrowserToolchainPoolUndefined { cause: _ } => []
   }
 }
@@ -282,13 +282,9 @@ fn pool_member_identity(hosts: List<RunnerHostDeploy>, wanted: HostIdentity) -> 
   match hosts {
     Empty => none
     Cons { head: d, tail: rest } =>
-      match observed_host_identity(observed: d.host_label as String) {
-        ObservedHostIdentityResolved { host: declared } =>
-          if host_identity_eq(a: declared, b: wanted) {
-            Present { value: d }
-          } else { pool_member_identity(hosts: rest, wanted: wanted) }
-        ObservedHostIdentityRefused { refusal: _ } => pool_member_identity(hosts: rest, wanted: wanted)
-      }
+      if host_identity_eq(a: d.host, b: wanted) {
+        Present { value: d }
+      } else { pool_member_identity(hosts: rest, wanted: wanted) }
   }
 }
 
@@ -314,7 +310,7 @@ fn runner_browser_toolchain_host_admission_in(pool: BrowserToolchainPool, host: 
                 cause: join([
                   "runner_browser_toolchain: ", host as String,
                   " (", identity as String, ") is not in the pool that runs the floor job (derived pool: ",
-                  join(map(hs, d => d.host_label as String), ", "),
+                  join(map(hs, d => d.host as String), ", "),
                   "), so no browser toolchain is declared for it",
                 ], ""),
               }

@@ -1,0 +1,16 @@
+module test.fixture.runner_slot_names
+
+import std.nat { Nat }
+import std.types { NonEmptyStr, String }
+import gunbc.hostname_allocation { fleet_machine_srv1, allocated_canonical_hostname }
+import gunbc.build_cache.build_cache_instance { runner_slot_prefix_for_name, runner_slot_instance_from_prefix }
+import gunbc.runner.runner_unit { runner_unit_name_of_registration }
+
+fn fixture_srv1_registration(index: Nat) -> NonEmptyStr {
+  let name = allocated_canonical_hostname(allocation: fleet_machine_srv1)
+  runner_slot_instance_from_prefix(prefix: runner_slot_prefix_for_name(name: name as String), index: index) as NonEmptyStr
+}
+
+fn fixture_srv1_unit(index: Nat) -> NonEmptyStr {
+  runner_unit_name_of_registration(registration_name: fixture_srv1_registration(index: index))
+}

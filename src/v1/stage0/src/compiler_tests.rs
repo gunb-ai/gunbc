@@ -1682,8 +1682,8 @@ mod compiler_tests {
                 let typed = graph.modules.iter().find(|m| m.module.name == "probe.if_join_identity").expect("probe module");
                 let ty = |n: &str| crate::v1_std_core::param_node_type_expr(typed.items.iter().find(|i| i.name == n).expect(n).params[0].clone());
                 let si = resolved.source_indices.clone();
-                let identical = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::applied_argument_agrees(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextNotAsked { reason: crate::v1_compiler_infer_types::TextNotAskedReason::TextNotAskedForSyntheticWitnessNodes }));
-                let compatible = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::node_type_compatible(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextNotAsked { reason: crate::v1_compiler_infer_types::TextNotAskedReason::TextNotAskedForSyntheticWitnessNodes }));
+                let identical = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::applied_argument_agrees(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: typed.type_env.clone() }));
+                let compatible = |a: &std::rc::Rc<crate::v1_std_core::Node>, b: &std::rc::Rc<crate::v1_std_core::Node>| crate::v1_compiler_infer_types::node_type_compatible(a.clone(), b.clone(), si.clone(), std::rc::Rc::new(crate::v1_compiler_infer_types::TextJudgment::TextJudgedIn { env: typed.type_env.clone() }));
                 let with_inferred = |n: &std::rc::Rc<crate::v1_std_core::Node>, inferred: crate::v1_std_core::InferredNode| {
                     let mut m = (**n).clone();
                     m.inferred = Some(std::rc::Rc::new(inferred));
@@ -6712,88 +6712,130 @@ mod compiler_tests {
         );
     }
 
-    // A REFERENCE NO ARM RESOLVES REFUSES, AND SAYS WHICH LEAF. hom.third names Slot through a
-    // qualifier no module answers to, so resolve binds nothing and stamps nothing; two modules
-    // declare Slot, so the spelling does not decide either. The leaf-keyed index took whichever Slot
-    // was folded last. THE CONTROL is the same reference in a closure with ONE Slot: the spelling
-    // then names a sole declarer and the holder emits with that declaration's bound.
     #[test]
-    fn unbound_reference_to_a_twice_declared_leaf_refuses() {
-        use crate::v1_compiler_compile::SourceFile;
-        let wide = || {
-            std::rc::Rc::new(SourceFile { path: "fixtures/same_leaf_refusal/wide.dag".to_string(), content: "module hom.wide\n\ntype Inner<C> {\n  value: C\n}\n\ntype Slot<A, B> {\n  first: Inner<A>\n  second: Inner<B>\n}\n".to_string() })
-        };
-        let narrow = || {
-            std::rc::Rc::new(SourceFile {
-                path: "fixtures/same_leaf_refusal/narrow.dag".to_string(),
-                content: "module hom.narrow\n\ntype Slot<T> {\n  held: T\n}\n".to_string(),
-            })
-        };
-        let third = || {
-            std::rc::Rc::new(SourceFile {
-                path: "fixtures/same_leaf_refusal/third.dag".to_string(),
-                content: "module hom.third\n\ntype Odd<K> {\n  slot: no.such.module.Slot<K>\n}\n"
-                    .to_string(),
-            })
-        };
-        let emitted = |sources: Vec<std::rc::Rc<SourceFile>>| -> String {
-            let result = crate::v1_compiler_compile::compile_sources(
-                std::rc::Rc::new(sources.into()),
-                crate::v1_compiler_artifact::RenderTarget::Rust,
-            );
-            result
-                .files
-                .iter()
-                .find(|f| f.path.contains("hom_third"))
-                .map(|f| f.content.clone())
-                .unwrap_or_default()
-        };
-        let red = emitted(vec![wide(), narrow(), third()]);
-        assert!(red.contains("compile_error!") && red.contains("item 'Odd' references type 'Slot', which more than one module of this closure declares"), "two declarers and no identity must refuse, naming the leaf:\n{red}");
-        let control = emitted(vec![narrow(), third()]);
-        assert!(
-            control.contains("pub struct Odd<K: Clone>")
-                && !control.contains("more than one module of this closure declares"),
-            "a sole declarer resolves by spelling:\n{control}"
-        );
+    fn rust_callable_positions_share_the_signature() {
+        compiler_test_thread().spawn(|| {
+            let result = compile_one("callbacks.dag", "module callbacks\ntype Handler { callback: fn(Int) -> Int }\nfn invoke(f: fn(Int) -> Int, x: Int) -> Int { f(x) }\n");
+            let emitted = &result.files.iter().find(|f| f.path.ends_with("callbacks.rs")).expect("callback module").content;
+            assert!(emitted.contains("pub callback: Rc<dyn Fn(i64) -> i64>"), "{}", emitted);
+            assert!(emitted.contains("pub fn invoke(f: impl Fn(i64) -> i64 + Clone, x: i64) -> i64"), "{}", emitted);
+        }).unwrap().join().unwrap();
     }
 
-    // A QUALIFIED REFERENCE IS NOT DECIDED BY THE LOCAL DECLARER. hom.local declares its own Slot
-    // and ALSO names no.such.module.Slot, which resolve cannot bind, so the reference reaches the
-    // emitter unstamped while two modules declare Slot. The referencing-module arm
-    // (v1.compiler.infer_emit_info type_decl_occurrence_binding) would pick the LOCAL Slot:
-    // the wrong-declarer class itself. It is admitted only for a bare spelling, so this refuses.
-    // THE CONTROL is the same module without the second declarer: the spelling names a sole
-    // declarer, and nothing refuses.
     #[test]
-    fn qualified_reference_is_not_decided_by_the_local_declarer() {
-        use crate::v1_compiler_compile::SourceFile;
-        let wide = || {
-            std::rc::Rc::new(SourceFile { path: "fixtures/same_leaf_qualified/wide.dag".to_string(), content: "module hom.wide\n\ntype Inner<C> {\n  value: C\n}\n\ntype Slot<A, B> {\n  first: Inner<A>\n  second: Inner<B>\n}\n".to_string() })
+    fn call_binding_reserves_named_slots_and_preserves_claimant_order() {
+        use crate::v1_compiler_infer::{
+            build_call_argument_formal_correspondence, CallArgumentFormalSelection::*,
         };
-        let local = || {
-            std::rc::Rc::new(SourceFile { path: "fixtures/same_leaf_qualified/local.dag".to_string(), content: "module hom.local\n\ntype Slot<T> {\n  held: T\n}\n\ntype Odd<K> {\n  slot: no.such.module.Slot<K>\n}\n".to_string() })
+        use std::rc::Rc;
+        let nodes = |names: &[&str]| {
+            Rc::new(
+                names
+                    .iter()
+                    .map(|name| shaped_type_node(name, vec![]))
+                    .collect(),
+            )
         };
-        let emitted = |sources: Vec<std::rc::Rc<SourceFile>>| -> String {
-            let result = crate::v1_compiler_compile::compile_sources(
-                std::rc::Rc::new(sources.into()),
-                crate::v1_compiler_artifact::RenderTarget::Rust,
+        let result = build_call_argument_formal_correspondence(
+            nodes(&["unknown", "", "a", "_a", "", ""]),
+            nodes(&["_a", "a", "b"]),
+            Rc::new(im::HashMap::new()),
+        );
+        let indices = result
+            .selections
+            .iter()
+            .map(|s| match &**s {
+                CallArgumentFormalSelected { formal_index, .. } => Some(*formal_index),
+                CallArgumentFormalUnavailable => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(indices, [Some(1), Some(1), Some(0), Some(0), Some(2), None]);
+        for (index, expected) in [(0, [2, 3]), (1, [0, 1])] {
+            assert_eq!(
+                result.claimants_by_formal[&index]
+                    .iter()
+                    .map(|c| c.argument_index)
+                    .collect::<Vec<_>>(),
+                expected
             );
-            result
+        }
+    }
+
+    fn check_qualified_slot(local: bool) {
+        use crate::v1_compiler_artifact::RenderTarget::Rust;
+        use crate::v1_compiler_compile::{
+            compile_sources, stage0_self_compile_refusal_message, SourceFile,
+        };
+        use crate::v1_std_core::CompilerDiagnostic::UnresolvedType;
+        use std::rc::Rc;
+        let file = |path: &str, content: &str| {
+            Rc::new(SourceFile {
+                path: path.into(),
+                content: content.into(),
+            })
+        };
+        let slot = "type Slot<T> { held: T }";
+        for extra in [false, true] {
+            let mut sources = im::vector![];
+            if extra {
+                sources.push_back(file(
+                    "wide.dag",
+                    "module hom.wide\ntype Slot<A, B> { first: A, second: B }\n",
+                ));
+            }
+            if !local {
+                sources.push_back(file(
+                    "narrow.dag",
+                    &format!("module hom.narrow\n{}\n", slot),
+                ));
+            }
+            let binding = if local {
+                slot
+            } else {
+                "import hom.narrow { Slot }"
+            };
+            let compile = |reference: &str| {
+                let mut files = sources.clone();
+                files.push_back(file(
+                    "holder.dag",
+                    &format!(
+                        "module hom.holder\n{}\ntype Odd<K> {{ slot: {}<K> }}\n",
+                        binding, reference
+                    ),
+                ));
+                compile_sources(Rc::new(files), Rust)
+            };
+            let refused = compile("no.such.module.Slot");
+            assert!(refused.files.is_empty());
+            assert!(refused.diagnostics.iter().any(|d| matches!(&*d.diagnostic, UnresolvedType { name, span } if name == "no.such.module.Slot" && span.file == "holder.dag")), "{:?}", refused.diagnostics);
+            let message = stage0_self_compile_refusal_message("test".into(), refused).unwrap();
+            assert!(message.contains("holder.dag:3:"), "{}", message);
+            let valid = compile("Slot");
+            assert!(valid.diagnostics.is_empty(), "{:?}", valid.diagnostics);
+            assert!(valid
                 .files
                 .iter()
-                .find(|f| f.path.contains("hom_local"))
-                .map(|f| f.content.clone())
-                .unwrap_or_default()
-        };
-        let red = emitted(vec![wide(), local()]);
-        assert!(red.contains("compile_error!") && red.contains("item 'Odd' references type 'Slot', which more than one module of this closure declares"), "a qualified unstamped reference must refuse, not take the local Slot:\n{red}");
-        let control = emitted(vec![local()]);
-        assert!(
-            control.contains("pub struct Odd<K: Clone>")
-                && !control.contains("more than one module of this closure declares"),
-            "a sole declarer resolves by spelling:\n{control}"
-        );
+                .any(|f| f.path.contains("hom_holder")
+                    && f.content.contains("pub struct Odd<K: Clone>")));
+        }
+    }
+
+    #[test]
+    fn unbound_reference_to_a_twice_declared_leaf_refuses() {
+        compiler_test_thread()
+            .spawn(|| check_qualified_slot(false))
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
+    fn qualified_reference_is_not_decided_by_the_local_declarer() {
+        compiler_test_thread()
+            .spawn(|| check_qualified_slot(true))
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     // A std.nat NAT BEYOND THE 64-BIT RANGE REFUSES ON BOTH ROUTES, EXECUTED (review 85900). std.nat Nat

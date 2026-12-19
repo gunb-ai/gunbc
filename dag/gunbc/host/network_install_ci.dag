@@ -1,5 +1,6 @@
 module gunbc.host.network_install_ci
 
+import gunbc.hostname_allocation { registered_host_handle }
 import std.types { EpochMs, Int, List, Milliseconds, NonEmptyStr, PathSegment, String }
 import std.optional { Optional, Present, Absent }
 import std.durable_fence { Fence }
@@ -174,12 +175,20 @@ fn network_install_ci_run() -> ProcessExit {
                   )
                 )
                 Present { value: dispatch_id } =>
-                  network_install_ci_dispatch(
-                    host: raw_host as HostIdentity,
-                    install_unit: raw_install_unit as HostIdentity,
-                    dispatch_id: dispatch_id,
-                    decided_at: decided_at
-                  )
+                  match registered_host_handle(raw: raw_host) {
+                    Absent => exit_failure(reason: "network-install: unregistered executor handle")
+                    Present { value: executor } =>
+                      match registered_host_handle(raw: raw_install_unit) {
+                        Absent => exit_failure(reason: "network-install: unregistered install unit handle")
+                        Present { value: unit } =>
+                          network_install_ci_dispatch(
+                            host: executor,
+                            install_unit: unit,
+                            dispatch_id: dispatch_id,
+                            decided_at: decided_at
+                          )
+                      }
+                  }
               }
           }
       }
