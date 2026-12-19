@@ -1588,7 +1588,7 @@ struct NativeTerminalMarker {
     /// `v2.workflow.native_frontier_ratchet` `native_frontier_verdict_word`, read verbatim. Empty on a
     /// census marker, which carries no population to judge; nothing reads it there.
     frontier: String,
-    /// `gunbc.target_invocation` `invocation_termination_word`, read verbatim: the member fold's
+    /// `gunbc.invocation_termination` `invocation_termination_word`, read verbatim: the member fold's
     /// answer over the population this run emitted, as `v2.workflow.native_route_member_termination`
     /// `native_route_member_termination` decided it INSIDE the emitted binary. This host no longer
     /// folds, so a marker without the word is a refusal rather than a stand-in. Empty on a census
@@ -5002,7 +5002,7 @@ fn native_serve_start(
 /// fold's answer over the population this run emitted, and `termination`, that answer under the
 /// lane's qualification -- beside the lane summary, and neither consumer has to recover the other's
 /// fact from a value that does not hold it. Both are read verbatim from
-/// `gunbc.target_invocation` `invocation_termination_word`; this file holds no fold and no word list
+/// `gunbc.invocation_termination` `invocation_termination_word`; this file holds no fold and no word list
 /// of its own, and the single match over the words is `target_invocation_host`
 /// `native_member_outcome`, which refuses a word it does not know.
 pub enum NativeRouteOutcome {
@@ -5518,7 +5518,7 @@ mod tests {
     }
 
     /// AN ADJUDICATE MARKER WITHOUT EITHER WORD REFUSES. The emitted main always prints both --
-    /// `gunbc.target_invocation` `invocation_termination_word` over the fold's answer, and over the
+    /// `gunbc.invocation_termination` `invocation_termination_word` over the fold's answer, and over the
     /// fold under the lane's qualification -- so a marker missing one is a binary this host was not
     /// built against. Defaulting it would be the absorbing arm `gunbc.design_argument::fail_closed`
     /// refuses, and here the direction is the expensive one: the word that is missing IS the

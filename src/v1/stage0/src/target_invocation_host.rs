@@ -3899,7 +3899,7 @@ fn native_route_default_pattern() -> Result<TargetPattern, TargetPatternRefusal>
 /// The route now folds the population it actually emitted -- INSIDE the emitted binary, by
 /// `v2.workflow.native_route_member_termination` `native_route_member_termination` and
 /// `native_route_termination_under_qualification`, over the rows, the universe and the file refusals
-/// that run holds -- and carries the two words `gunbc.target_invocation`
+/// that run holds -- and carries the two words `gunbc.invocation_termination`
 /// `invocation_termination_word` minted for them. This caller reads those words and decides nothing
 /// of its own. The lane's qualification is still carried and still reported, because a
 /// route-integrity refusal is something an operator needs to see -- but the seed no longer holds a
@@ -3945,7 +3945,7 @@ fn run_native_test_route(pattern: &TargetPattern) -> InvocationOutcome {
 
 /// THE AUTHORITY'S WORDS BECOME THIS VERB'S TERMINATION, AND AN UNKNOWN ONE IS NEVER A PASS.
 ///
-/// Both arrive from the emitted binary, minted by `gunbc.target_invocation`
+/// Both arrive from the emitted binary, minted by `gunbc.invocation_termination`
 /// `invocation_termination_word` over what `v2.workflow.native_route_member_termination`
 /// `native_route_member_termination` and `native_route_termination_under_qualification` decided
 /// there -- the same boundary shape `run_v2_native_frontier` already uses for
@@ -4001,7 +4001,7 @@ fn native_termination_from_word(word: &str) -> Result<Termination, String> {
         "refused" => Ok(Termination::Refused),
         other => Err(format!(
             "the emitted binary reported an unknown termination word {other:?}; \
-             gunbc.target_invocation invocation_termination_word and this match must agree"
+             gunbc.invocation_termination invocation_termination_word and this match must agree"
         )),
     }
 }
