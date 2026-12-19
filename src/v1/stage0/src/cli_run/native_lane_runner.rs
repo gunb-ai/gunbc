@@ -855,8 +855,22 @@ fn prepare_emitted_compiler_for_entry(
     let product_key = store
         .as_ref()
         .map(|_| {
-            super::native_product_cache::derive_key(&prepared.sources, entry, &workspace)
-                .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))
+            {
+                let build_location =
+                    super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+                std::fs::create_dir_all(&build_location).map_err(|e| {
+                    format!(
+                        "V2-NATIVE REFUSAL cause=BuildLocationUnprepared — {build_location:?}: {e}"
+                    )
+                })?;
+                super::native_product_cache::derive_key(
+                    &prepared.sources,
+                    entry,
+                    &workspace,
+                    &build_location,
+                )
+            }
+            .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))
         })
         .transpose()?;
     // A labeled block so an INCOMPATIBLE Hit can fall through to the cold-production path
@@ -1256,9 +1270,14 @@ fn prepare_emitted_compiler_for_entry(
             .ok()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "unset(GITHUB_SHA absent: an operator-local run)".to_string());
-        let toolchain = super::emitted_closure_compile_host::probe_toolchain_identity_for_key()?;
+        let build_location =
+            super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+        let toolchain =
+            super::emitted_closure_compile_host::toolchain_axis_for_key(&build_location)?;
         let build_configuration =
-            super::emitted_closure_compile_host::probe_build_configuration_for_key();
+            super::emitted_closure_compile_host::probe_build_configuration_for_key(
+                &build_location,
+            )?;
         eprintln!(
             "v2-native-route: FRESH PRODUCT RECEIPT entry={entry} realization=fresh \
              source_tree={source_tree} closure_identity={closure_identity} \

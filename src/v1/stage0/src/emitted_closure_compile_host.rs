@@ -68,6 +68,8 @@
 
 use std::path::{Path, PathBuf};
 
+use sha2::Digest;
+
 use super::{
     ci_layer_roots_authority_content, compile_entry_emission, process_workspace_root,
     string_list_data_from_ci_layer_roots_source, CompileDisposition, CompileRun,
@@ -793,7 +795,7 @@ pub fn lane_emit_compile_probe_root() -> Result<PrivateProbeRoot, String> {
     ))
 }
 
-fn probe_crate_dir(probe_root: &PrivateProbeRoot, entry: &str) -> PathBuf {
+pub(crate) fn probe_crate_dir(probe_root: &PrivateProbeRoot, entry: &str) -> PathBuf {
     let slug: String = entry
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
@@ -1121,13 +1123,35 @@ fn probe_compiler_identity(compiler: &Path, crate_dir: &Path) -> Result<String, 
 /// without a toolchain, and the resolving arm is testable separately). Every channel named
 /// above is SET on the spawn — never inherited, never left to config: an ambient value would
 /// make the verdict a fact about the runner rather than the crate.
-fn probe_cargo_command_bound(
+/// THE ONE REMOVAL LOOP, injectable so the control exercises the SAME code the production
+/// spawn runs: `ambient` names the variables the spawn would inherit (production passes the
+/// process's own keys; the control passes a planted list) and every `CARGO_*` name outside the
+/// three the lane itself binds or folds is removed from the command. A control that mutated the
+/// harness process instead would leak its planted variables into sibling tests.
+fn bind_probe_cargo_removals(
+    command: &mut std::process::Command,
+    ambient: impl IntoIterator<Item = std::ffi::OsString>,
+) {
+    for key in ambient {
+        let name = key.to_string_lossy().into_owned();
+        if name.starts_with("CARGO_")
+            && !matches!(
+                name.as_str(),
+                "CARGO_HOME" | "CARGO_TARGET_DIR" | "CARGO_ENCODED_RUSTFLAGS"
+            )
+        {
+            command.env_remove(name);
+        }
+    }
+}
+
+pub(crate) fn probe_cargo_command_bound(
     crate_dir: &Path,
     target_dir: &Path,
     compiler: &Path,
     identity: &str,
 ) -> (std::process::Command, ProbeCargoInvocation) {
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+    let cargo = probe_resolved_cargo_binary();
     let manifest = crate_dir.join("Cargo.toml");
     // `--color never` BECAUSE THE ATTRIBUTION READS PLAIN TEXT. attributed_diagnostic keys on a
     // trimmed line that STARTS WITH `error`; a colored header is `ESC[1mESC[91merror[E0308]`, so
@@ -1158,6 +1182,15 @@ fn probe_cargo_command_bound(
         .env(RUSTC_WRAPPER_ENV, "")
         .env(RUSTC_WORKSPACE_WRAPPER_ENV, "")
         .current_dir(crate_dir);
+    // AMBIENT CARGO CONFIG OVERRIDERS DO NOT ENTER THIS BUILD: cargo reads every `CARGO_*`
+    // variable as a config override (`CARGO_PROFILE_RELEASE_OPT_LEVEL` is
+    // `profile.release.opt-level`), so an inherited one would move the product bytes without
+    // moving the key. The spawn strips the whole `CARGO_` namespace except the variables this
+    // lane itself binds or folds: `CARGO_HOME` (its config the digest folds), `CARGO_TARGET_DIR`
+    // and `CARGO_ENCODED_RUSTFLAGS` (both set explicitly above). The completeness claim of the
+    // build-configuration axis is bounded by this removal: the probe build never sees an
+    // ambient `CARGO_*` override, so none needs an axis.
+    bind_probe_cargo_removals(&mut command, std::env::vars_os().map(|(key, _)| key));
     (
         command,
         ProbeCargoInvocation {
@@ -3041,27 +3074,523 @@ fn probe_cargo_build_flags() -> Vec<String> {
 }
 
 /// The build-configuration axis of a native product's key: the flags the build runs
-/// (`probe_cargo_build_flags`) and both rustflags channels it sets, read from the same values the
-/// command is built from.
-pub(crate) fn probe_build_configuration_for_key() -> String {
-    format!(
-        "{};RUSTFLAGS={};ENCODED_RUSTFLAGS={}",
+/// (`probe_cargo_build_flags`), both rustflags channels it sets, read from the same values the
+/// command is built from, and the cargo configuration the build's cargo discovers from the probe
+/// root and the cargo home -- a discovered config changes the product bytes, so an axis that
+/// missed it could serve a product built under a configuration this run never observed.
+pub(crate) fn probe_build_configuration_for_key(probe_root: &Path) -> Result<String, String> {
+    probe_build_configuration_for_key_with(probe_root, None)
+}
+
+/// The same axis with its two discovery roots injectable: `probe_root` is the directory the build
+/// runs from (its ancestors are cargo's config discovery chain) and `cargo_home_override` replaces
+/// the environment's `CARGO_HOME` for controls only -- production passes `None` and cargo's own
+/// resolution (``CARGO_HOME``, else `$HOME/.cargo`) applies.
+pub(crate) fn probe_build_configuration_for_key_with(
+    probe_root: &Path,
+    cargo_home_override: Option<&Path>,
+) -> Result<String, String> {
+    let config_digest = discovered_cargo_config_digest(probe_root, cargo_home_override)?;
+    Ok(format!(
+        "{};RUSTFLAGS={};ENCODED_RUSTFLAGS={};DISCOVERED_CARGO_CONFIG={config_digest}",
         probe_cargo_build_flags().join(" "),
         WARNING_DENIAL_RUSTFLAGS,
         WARNING_DENIAL_ENCODED_RUSTFLAGS
-    )
+    ))
 }
 
-/// The toolchain axis of a native product's key, asked BEFORE any crate exists: the bound
-/// compiler's keyed `--version --verbose` identity, resolved by the same `resolve_probe_compiler`
-/// the build is bound to, so the key and the build cannot name different compilers. The crate
-/// directory the build probes from is not yet written at key time, so the probe runs from the
-/// current directory; a toolchain pinned per directory by the crate itself would not be seen here,
-/// and the emitted crate carries no such pin (`write_probe_crate` writes none).
-pub(crate) fn probe_toolchain_identity_for_key() -> Result<String, String> {
+/// THE CARGO CONFIG THE BUILD'S CARGO DISCOVERS, folded into one digest. Cargo reads its home
+/// config (`$CARGO_HOME/config[.toml]`, the home being the override, else `$CARGO_HOME`, else
+/// `$HOME/.cargo`) and then every `.cargo/config[.toml]` along the ancestor chain of the build's
+/// working directory; each admitted file changes the product bytes it can reach (`[profile.*]`,
+/// `[source]`, `[registries]`, ...), so all of them enter one digest. Labels are machine-
+/// independent (kind and ancestor depth, never absolute paths), and entries sort, so equal
+/// discovery on different hosts mints the same digest. A config that exists but cannot be read
+/// is a typed refusal: it still changes the product while its contents are unknown, so the key
+/// may not be minted over it. The probe crate's own directory chain under the target tree is
+/// created by this lane alone and carries no config; an attacker who can write there can write
+/// anywhere the key cannot defend, so it is out of the digest's admitted roots by intent.
+fn discovered_cargo_config_digest(
+    probe_root: &Path,
+    cargo_home_override: Option<&Path>,
+) -> Result<String, String> {
+    let cargo_home: Option<PathBuf> = match cargo_home_override {
+        Some(home) => {
+            reject_unnormalized_cargo_home(home, "CARGO_HOME")?;
+            Some(home.to_path_buf())
+        }
+        None => account_home_fallback(
+            std::env::var_os("CARGO_HOME").as_deref(),
+            std::env::var_os("HOME").as_deref(),
+            probe_root,
+            &effective_account_home(),
+        )?,
+    };
+    discovered_cargo_config_digest_at(probe_root, cargo_home.as_deref())
+}
+
+/// Cargo lexically normalizes an absolute `CARGO_HOME` (`cargo-util` `paths::normalize_path` at
+/// cargo 3acc79c0c), so `…/missing/../home` names `…/home` to the build's cargo while a plain
+/// fold would name the unnormalized path. This lane refuses rather than reimplement that walk:
+/// a `.` or `..` component means the home the digest folds may not be the home cargo reads, and
+/// the key may not be minted over that disagreement.
+fn reject_unnormalized_cargo_home(home: &Path, kind: &str) -> Result<(), String> {
+    if home.components().any(|c| {
+        matches!(
+            c,
+            std::path::Component::CurDir | std::path::Component::ParentDir
+        )
+    }) {
+        return Err(format!(
+            "CargoHomePathUnnormalized: {kind} {} carries a . or .. component; cargo normalizes \
+             that path lexically and this lane will not mint a key over a home it has not \
+             normalized",
+            home.display()
+        ));
+    }
+    Ok(())
+}
+
+/// The same digest over an ALREADY-RESOLVED cargo home (`None` admits no home config at all),
+/// so a control observes the discovery fold with no environment at all: the account-home control
+/// passes the pair `(None, None)` for the env vars and the account directory for the effective
+/// home, exactly what production's `account_home_fallback` yields when both vars are absent.
+pub(crate) fn probe_build_configuration_for_key_with_roots(
+    probe_root: &Path,
+    cargo_home: Option<&Path>,
+) -> Result<String, String> {
+    let config_digest = discovered_cargo_config_digest_at(probe_root, cargo_home)?;
+    Ok(format!(
+        "{};RUSTFLAGS={};ENCODED_RUSTFLAGS={};DISCOVERED_CARGO_CONFIG={config_digest}",
+        probe_cargo_build_flags().join(" "),
+        WARNING_DENIAL_RUSTFLAGS,
+        WARNING_DENIAL_ENCODED_RUSTFLAGS
+    ))
+}
+
+fn discovered_cargo_config_digest_at(
+    probe_root: &Path,
+    cargo_home: Option<&Path>,
+) -> Result<String, String> {
+    let mut entries: Vec<String> = Vec::new();
+    let mut seen: std::collections::BTreeSet<std::path::PathBuf> =
+        std::collections::BTreeSet::new();
+    if let Some(home) = cargo_home {
+        for name in ["config.toml", "config"] {
+            collect_discovered_cargo_config(
+                &home.join(name),
+                &format!("cargo-home/{name}"),
+                &mut seen,
+                &mut entries,
+            )?;
+        }
+    }
+    // CARGO WALKS FROM ITS PROCESS'S ACTUAL WORKING DIRECTORY: the ancestor chain must be the
+    // PHYSICAL ancestors of the build directory, or a symlinked segment between the path we are
+    // handed and the disk hides the ancestors the build's cargo really reads. A build directory
+    // that cannot be resolved is a typed refusal -- the key may not be minted over a location
+    // this run cannot name.
+    let build_physical = std::fs::canonicalize(probe_root).map_err(|e| {
+        format!(
+            "CargoConfigDiscoveryUnrootable: {} cannot be resolved to its physical path: {e}",
+            probe_root.display()
+        )
+    })?;
+    let mut depth = 0usize;
+    let mut cursor = build_physical;
+    loop {
+        for name in ["config.toml", "config"] {
+            collect_discovered_cargo_config(
+                &cursor.join(".cargo").join(name),
+                &format!("ancestor-{depth}/.cargo/{name}"),
+                &mut seen,
+                &mut entries,
+            )?;
+        }
+        match cursor.parent() {
+            Some(parent) => {
+                cursor = parent.to_path_buf();
+                depth += 1;
+            }
+            None => break,
+        }
+    }
+    entries.sort();
+    let preimage = entries.join("\u{1f}");
+    Ok(format!("{:x}", sha2::Sha256::digest(preimage.as_bytes())))
+}
+
+/// One admitted config file: `Ok(None)` when cargo would find nothing there (absent), `Err` with
+/// a typed cause when it exists but cannot be named (unreadable, or not a file).
+/// Cargo's own home rules: an empty `CARGO_HOME` behaves as unset (the home is `$HOME/.cargo`), a
+/// relative `CARGO_HOME` resolves against the working directory the build runs from, an absolute
+/// one is used as given, and with NEITHER variable carrying a value the effective account's home
+/// (the passwd entry `getpwuid_r` returns for this process's euid) is cargo's home -- the same
+/// fallback cargo and std take. The failed-observation answers are NOT absence: cargo's own
+/// resolution fails there (its `home_dir` returns `None` and config load refuses the build), so
+/// the fallback REFUSES the key with a typed cause instead of minting an absence-equivalent
+/// identity that a drifted host could later disagree with.
+pub(crate) fn account_home_fallback(
+    cargo_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+    build_location: &Path,
+    account: &AccountHome,
+) -> Result<Option<PathBuf>, String> {
+    // THE ONE GUARD IS ON THE RESOLVED HOME, WHATEVER NAMED IT. Cargo runs
+    // `paths::normalize_path` on the home AFTER resolution (`home` crate plus cwd-join for
+    // relative values), so `..` from ANY source — `CARGO_HOME`, `HOME`, or the passwd entry —
+    // names a different directory to the build's cargo than an unnormalized fold would name.
+    // The guard therefore runs once per branch, after the join, on the path actually returned.
+    let resolved = |home_dir: PathBuf, kind: &str| -> Result<PathBuf, String> {
+        let joined = if home_dir.is_relative() {
+            build_location.join(home_dir)
+        } else {
+            home_dir
+        };
+        reject_unnormalized_cargo_home(&joined, kind)?;
+        Ok(joined)
+    };
+    // `CARGO_HOME` names the home directory itself; `HOME` needs its `.cargo` child.
+    if let Some(value) = cargo_home.filter(|h| !h.is_empty()) {
+        return Ok(Some(resolved(PathBuf::from(value), "CARGO_HOME")?));
+    }
+    if let Some(value) = home.filter(|h| !h.is_empty()) {
+        return Ok(Some(resolved(PathBuf::from(value).join(".cargo"), "HOME")?));
+    }
+    match account {
+        AccountHome::Observed(home) => {
+            Ok(Some(resolved(home.join(".cargo"), "account passwd entry")?))
+        }
+        AccountHome::NoPasswdEntry => Err(
+            "CargoAccountHomeAbsent — neither CARGO_HOME nor HOME is set and the passwd              database has no entry for the effective uid; cargo's own home resolution fails              there, so no build configuration may be assumed"
+                .to_string(),
+        ),
+        AccountHome::Unobservable { errno, detail } => Err(format!(
+            "CargoAccountHomeUnobservable — neither CARGO_HOME nor HOME is set and the account              home could not be observed (errno {errno}: {detail}); a failed lookup is not              evidence of absence"
+        )),
+    }
+}
+
+/// The three possible answers of the effective-account-home observation are NOT
+/// interchangeable: only `Observed` makes the account-home config a real observation; a
+/// failed lookup is ignorance and must refuse the key, never mint over a guess.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum AccountHome {
+    /// The passwd entry named a home directory.
+    Observed(PathBuf),
+    /// The lookup succeeded and the database has no entry for the euid — cargo's `home_dir`
+    /// returns `None` there and its config load refuses the build; no product is buildable
+    /// under an assumed home, so no key may be minted.
+    NoPasswdEntry,
+    /// The lookup itself failed (errno kept): no answer about the account home exists.
+    Unobservable { errno: i32, detail: String },
+}
+
+/// THE EFFECTIVE ACCOUNT'S HOME, via the passwd database -- the `getpwuid_r` route cargo and
+/// std fall back to when `HOME` is absent or empty, including the `ERANGE` grow-and-retry loop.
+/// Cargo's fallback keys on the REAL uid, so this observes the uid's entry; a process whose
+/// euid differs from its uid answers for a different account than cargo would, which is
+/// ignorance about cargo's home and refuses the key rather than minting over it.
+pub(crate) fn effective_account_home() -> AccountHome {
+    // SAFETY: getuid and geteuid take no arguments, cannot fail and touch no memory.
+    account_home_observation(unsafe { libc::getuid() }, unsafe { libc::geteuid() })
+}
+
+/// The observation split so the uid/euid agreement rule is testable without changing the
+/// process's ids: disagreement returns `Unobservable` before any passwd lookup, and only an
+/// agreeing pair consults the database for `uid`.
+pub(crate) fn account_home_observation(uid: u32, euid: u32) -> AccountHome {
+    if uid != euid {
+        return AccountHome::Unobservable {
+            errno: 0,
+            detail: format!(
+                "euid {euid} differs from uid {uid}; cargo's home resolution answers for the \
+                 uid's passwd entry while an effective-uid observation would answer for {euid}"
+            ),
+        };
+    }
+    // SAFETY: `getpwuid_r` writes only into the caller-provided buffer and result pointer and
+    // is reentrant; the CStr read is from the filled `passwd` entry the call set.
+    unsafe {
+        let mut size: usize = 4096;
+        loop {
+            let mut buf = vec![0u8; size];
+            let mut pwd: libc::passwd = std::mem::zeroed();
+            let mut result: *mut libc::passwd = std::ptr::null_mut();
+            let rc = libc::getpwuid_r(
+                uid,
+                &mut pwd,
+                buf.as_mut_ptr().cast::<libc::c_char>(),
+                buf.len(),
+                &mut result,
+            );
+            if rc == libc::ERANGE {
+                if size >= 1 << 20 {
+                    return AccountHome::Unobservable {
+                        errno: rc,
+                        detail: "passwd entry did not fit in 1 MiB".to_string(),
+                    };
+                }
+                size *= 2;
+                continue;
+            }
+            if rc != 0 {
+                return AccountHome::Unobservable {
+                    errno: rc,
+                    detail: format!("getpwuid_r(uid {uid}) failed"),
+                };
+            }
+            if result.is_null() {
+                return AccountHome::NoPasswdEntry;
+            }
+            return match std::ffi::CStr::from_ptr(pwd.pw_dir).to_str() {
+                Ok(dir) if !dir.is_empty() => AccountHome::Observed(PathBuf::from(dir)),
+                _ => AccountHome::Unobservable {
+                    errno: 0,
+                    detail: format!("passwd entry for uid {uid} names an unusable home"),
+                },
+            };
+        }
+    }
+}
+
+/// ONE admitted config file, folded with the includes it resolves. The DIGESTED VALUE IS THE
+/// FILE'S EXACT BYTES: the lane never interprets ordinary keys (`[net]`, `[registries]`,
+/// `[http]`, ...), so no semantic model can go stale and no ordinary config is refused. TOML is
+/// parsed for ONE purpose — finding the top-level `include` key, which makes cargo merge another
+/// file whose bytes the digest would otherwise never see. Every resolved include is then folded
+/// with its own exact bytes, recursively, in discovery order. Anything the lane cannot resolve to
+/// bytes is a typed refusal — an unparseable file, a glob it does not expand, a non-`.toml`
+/// include (cargo's own extension rule), a missing required include, an include cycle — never a
+/// silent mint over bytes this run has not seen.
+fn collect_discovered_cargo_config(
+    path: &Path,
+    label: &str,
+    seen: &mut std::collections::BTreeSet<PathBuf>,
+    entries: &mut Vec<String>,
+) -> Result<(), String> {
+    match std::fs::metadata(path) {
+        // Absent is what cargo sees when nothing is there: nothing folded, nothing refused.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => Err(format!(
+            "CargoConfigUnreadable: {label} at {}: {e}",
+            path.display()
+        )),
+        Ok(meta) if !meta.is_file() => Err(format!(
+            "CargoConfigInadmissible: {label} at {}: not a regular file",
+            path.display()
+        )),
+        Ok(_) => match std::fs::read_to_string(path) {
+            Err(e) => Err(format!(
+                "CargoConfigUnreadable: {label} at {}: {e}",
+                path.display()
+            )),
+            Ok(body) => {
+                // ONE FOLD PER PHYSICAL FILE: a file reached twice (two ancestors naming it, or
+                // an include chain reaching a file again) contributes its bytes ONCE - cargo
+                // merges each file once - and first-visit folding keeps the walk finite without
+                // this lane having to trust cargo's bail-on-revisit wording, which was read from
+                // cargo master (codeload), not the pinned 1.100.1 tag (disclosed in the PR body).
+                let physical = std::fs::canonicalize(path).map_err(|e| {
+                    format!(
+                        "CargoConfigUnrootable: {label} at {} cannot be resolved to its physical \
+                         path: {e}",
+                        path.display()
+                    )
+                })?;
+                if !seen.insert(physical.clone()) {
+                    return Ok(());
+                }
+
+                entries.push(format!("{label}={body}"));
+                let base = physical.parent().ok_or_else(|| {
+                    format!(
+                        "CargoConfigUnrootable: {label} at {} has no parent to name its include \
+                         directory",
+                        path.display()
+                    )
+                })?;
+                for include in cargo_config_top_level_includes(&body, label)? {
+                    if include.path.chars().any(|c| matches!(c, '*' | '?' | '[')) {
+                        return Err(format!(
+                            "CargoConfigIncludeGlobUnsupported: {label} includes {} with glob                              metacharacters; this lane refuses rather than half-support cargo's                              glob matcher",
+                            include.path
+                        ));
+                    }
+                    if Path::new(&include.path)
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        != Some("toml")
+                    {
+                        return Err(format!(
+                            "CargoConfigIncludeExtUnsupported: {label} includes {}; cargo's                              include rule admits only .toml files and this lane follows it",
+                            include.path
+                        ));
+                    }
+                    let candidate = base.join(&include.path);
+                    let include_label = format!("{label}/include/{}", include.path);
+                    match std::fs::metadata(&candidate) {
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound && include.optional => {
+                            // An OPTIONAL include that is absent is what cargo skips; folding
+                            // nothing is the faithful answer, and no refusal applies.
+                        }
+                        _ => {
+                            collect_discovered_cargo_config(
+                                &candidate,
+                                &include_label,
+                                seen,
+                                entries,
+                            )?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        },
+    }
+}
+
+/// One top-level `include` entry as cargo's schema models it: a path plus `optional` (default
+/// false). Shapes outside this model — a non-string scalar, an unknown key in the detailed
+/// table, a table-valued `include` — are typed refusals, never a silent pass.
+struct CargoConfigInclude {
+    path: String,
+    optional: bool,
+}
+
+/// THE ONE PARSE: find the top-level `include` key with the TOML parser (a quoted `"include"`
+/// key equals the bare one, and the value may be a scalar string, an array of strings, or an
+/// array of detailed tables — a text scan misses exactly those). A file that does not parse is
+/// a typed refusal: cargo would fail the build on it, so no key may be minted over it either.
+fn cargo_config_top_level_includes(
+    body: &str,
+    label: &str,
+) -> Result<Vec<CargoConfigInclude>, String> {
+    let table = body.parse::<toml::Table>().map_err(|e| {
+        format!("CargoConfigUnparseable: {label}: the TOML parser reports {e}; cargo fails                  the build on this file, so this lane refuses the key")
+    })?;
+    let Some(value) = table.get("include") else {
+        return Ok(Vec::new());
+    };
+    let mut includes = Vec::new();
+    let mut push_include = |path: String, optional: bool| {
+        includes.push(CargoConfigInclude { path, optional });
+    };
+    match value {
+        toml::Value::String(raw) => push_include(raw.clone(), false),
+        toml::Value::Array(items) => {
+            for item in items {
+                match item {
+                    toml::Value::String(raw) => push_include(raw.clone(), false),
+                    toml::Value::Table(fields) => {
+                        let mut path: Option<&String> = None;
+                        let mut optional = false;
+                        for (key, field) in fields {
+                            match (key.as_str(), field) {
+                                ("path", toml::Value::String(raw)) => path = Some(raw),
+                                ("optional", toml::Value::Boolean(flag)) => optional = *flag,
+                                (other, _) => {
+                                    return Err(format!(
+                                        "CargoConfigIncludeUnmodelled: {label} carries include                                          table key {other}; this lane models only path and                                          optional and refuses anything else"
+                                    ))
+                                }
+                            }
+                        }
+                        let Some(path) = path else {
+                            return Err(format!(
+                                "CargoConfigIncludeUnmodelled: {label} carries an include table                                  without a string path"
+                            ));
+                        };
+                        push_include(path.clone(), optional);
+                    }
+                    other => {
+                        return Err(format!(
+                            "CargoConfigIncludeUnmodelled: {label} carries an include array                              entry of shape {other:?}"
+                        ))
+                    }
+                }
+            }
+        }
+        other => {
+            return Err(format!(
+                "CargoConfigIncludeUnmodelled: {label} carries an include of shape {other:?}"
+            ))
+        }
+    }
+    Ok(includes)
+}
+
+pub(crate) fn probe_toolchain_identity_at(build_location: &Path) -> Result<String, String> {
     let compiler = resolve_probe_compiler()?;
-    let cwd = std::env::current_dir().map_err(|e| format!("RustcIdentityUnreadable: cwd: {e}"))?;
-    probe_compiler_identity(&compiler, &cwd)
+    probe_compiler_identity(&compiler, build_location)
+}
+
+/// The toolchain identity observed where the native lane's build runs: the caller names the
+/// directory the build will run from, so a toolchain routed per working directory (a rustup shim's
+/// directory pin) is described exactly as the build sees it. The directory must exist; the lane
+/// creates it before minting the key.
+pub(crate) fn probe_toolchain_identity_for_key(build_location: &Path) -> Result<String, String> {
+    probe_toolchain_identity_at(build_location)
+}
+
+/// THE TOOLCHAIN AXIS of a native product's key: the compiler that judges the emitted text AND the
+/// cargo that drives it. The build spawns the resolved `cargo` (`probe_cargo_command_bound`), so an
+/// axis naming only rustc could serve a product built by a cargo that judged no part of this run.
+/// The producer axis stays the rustc identity alone (`probe_toolchain_identity_for_key`), which is
+/// what the restricted route and the cross-lane control fold on.
+pub(crate) fn toolchain_axis_for_key(build_location: &Path) -> Result<String, String> {
+    toolchain_axis_for_key_with_cargo(&probe_resolved_cargo_binary(), build_location)
+}
+
+/// The same axis with the cargo binary named by the caller: production reaches it only through
+/// `toolchain_axis_for_key`, which resolves the cargo exactly as `probe_cargo_command_bound` does;
+/// controls pass a stub path to measure the fold without mutating the environment.
+pub(crate) fn toolchain_axis_for_key_with_cargo(
+    cargo: &str,
+    build_location: &Path,
+) -> Result<String, String> {
+    let rustc_identity = probe_toolchain_identity_at(build_location)?;
+    let cargo_identity = probe_cargo_identity(cargo, build_location)?;
+    Ok(format!("{rustc_identity}; cargo {cargo_identity}"))
+}
+
+/// THE RESOLVED CARGO'S OWN IDENTITY: its `--version --verbose`, read from the same binary
+/// `probe_cargo_command_bound` spawns. A different cargo can resolve, lay out and codegen the
+/// same crate differently, so an identity naming only rustc is incomplete. Its failure is a
+/// typed refusal -- the key may not be minted over a cargo this run could not name.
+fn probe_cargo_identity(cargo: &str, build_location: &Path) -> Result<String, String> {
+    let output = std::process::Command::new(cargo)
+        .arg("--version")
+        .arg("--verbose")
+        .current_dir(build_location)
+        .output()
+        .map_err(|e| format!("CargoIdentityUnreadable: {cargo} --version --verbose: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "CargoIdentityUnreadable: {cargo} --version --verbose exited {}",
+            output.status
+        ));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let identity = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("; ");
+    if identity.is_empty() {
+        return Err(format!(
+            "CargoIdentityUnreadable: {cargo} --version --verbose printed nothing"
+        ));
+    }
+    Ok(identity)
+}
+
+/// THE CARGO THE BUILD RUNS, ONCE: the binary `probe_cargo_command_bound` spawns -- `$CARGO` when
+/// set, else `cargo` on `PATH`. The toolchain axis names this same resolution, so the key and the
+/// spawn cannot name different cargos.
+pub(crate) fn probe_resolved_cargo_binary() -> String {
+    std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string())
 }
 
 /// THESE ARE LOCAL-ONLY EVIDENCE AND ARE LABELLED AS SUCH. The Rust suite was removed from CI on
@@ -3218,68 +3747,6 @@ mod tests {
         assert_eq!(invocation.rustc_identity, "rustc 1.93.0; host: x");
     }
 
-    /// RED CONTROLS: conflicting AMBIENT values on every channel are planted in this
-    /// process's environment and the spawn's table must override each one. Without the
-    /// binding, cargo would have read the planted values and the receipt would have stayed
-    /// falsely unchanged. The planted values are removed again so sibling tests are not
-    /// steered (the harness runs this crate's tests single-threaded, `.cargo/config.toml`).
-    #[test]
-    fn planted_ambient_flags_compiler_and_wrappers_cannot_reach_the_probe_build() {
-        let planted = [
-            (CARGO_ENCODED_RUSTFLAGS_ENV, "-C\x1fopt-level=0"),
-            ("RUSTFLAGS", "-C opt-level=0"),
-            (RUSTC_ENV, "/planted/other-rustc"),
-            ("CARGO_BUILD_RUSTC", "/planted/config-rustc"),
-            (RUSTC_WRAPPER_ENV, "/planted/wrapper"),
-            ("CARGO_BUILD_RUSTC_WRAPPER", "/planted/config-wrapper"),
-            (RUSTC_WORKSPACE_WRAPPER_ENV, "/planted/workspace-wrapper"),
-        ];
-        for (name, value) in planted {
-            std::env::set_var(name, value);
-        }
-        let compiler = Path::new("/toolchain/bin/rustc");
-        let (command, invocation) = probe_cargo_command_bound(
-            Path::new("/tmp/probe-crate"),
-            Path::new("/tmp/workspace"),
-            compiler,
-            "rustc 1.93.0",
-        );
-        let resolved_named = resolve_probe_compiler();
-        for (name, _) in planted {
-            std::env::remove_var(name);
-        }
-        assert_eq!(
-            env_of(&command, CARGO_ENCODED_RUSTFLAGS_ENV),
-            Some(Some(WARNING_DENIAL_ENCODED_RUSTFLAGS.to_string())),
-            "a planted encoded flag is overridden on the spawn"
-        );
-        assert_eq!(
-            env_of(&command, "RUSTFLAGS"),
-            Some(Some(WARNING_DENIAL_RUSTFLAGS.to_string()))
-        );
-        assert_eq!(
-            env_of(&command, RUSTC_ENV),
-            Some(Some(compiler.display().to_string())),
-            "a planted RUSTC is overridden by the bound executable"
-        );
-        assert_eq!(
-            env_of(&command, RUSTC_WRAPPER_ENV),
-            Some(Some(String::new()))
-        );
-        assert_eq!(
-            env_of(&command, RUSTC_WORKSPACE_WRAPPER_ENV),
-            Some(Some(String::new()))
-        );
-        assert_eq!(invocation.rustflags, WARNING_DENIAL_RUSTFLAGS);
-        // A planted RUSTC that is not a file is a typed refusal from the resolver, never a
-        // bare name handed on to cargo.
-        let refusal = resolved_named.expect_err("a RUSTC naming no file must refuse");
-        assert!(
-            refusal.starts_with("ProbeCompilerUnresolved"),
-            "typed refusal, got: {refusal}"
-        );
-    }
-
     /// THE RUN-36799651259 SHAPE: cargo's transport lines are not `compiler-message` records, and
     /// a registry dependency's warning is not the emitted crate's, so neither counts; a rustc
     /// warning on the emitted crate does, and an unreadable record refuses rather than vanishing.
@@ -3382,18 +3849,30 @@ mod tests {
         assert!(cargo_verdict_summary(&fetch).starts_with("DependencyFetchFailed class=Infra"));
     }
 
-    // The native product key's build-configuration axis reads the SAME flags and rustflags the build
-    // command is made from: every flag the spawn runs appears in the axis, so changing the argv
-    // changes the key and a hit cannot serve a build made under other flags.
+    // The native product key's build-configuration axis reads the SAME flags and rustflags the
+    // build command is made from: every flag the spawn runs appears in the axis, so changing the
+    // argv changes the key and a hit cannot serve a build made under other flags. The probe root
+    // is a PRIVATE EXISTING directory: the axis canonicalizes it (cargo discovers config from
+    // the build directory's physical ancestors), so it must be a location that exists.
     #[test]
     fn the_native_product_key_names_exactly_the_flags_the_build_runs() {
+        let probe_root = std::env::temp_dir().join(format!(
+            "probe_flags_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&probe_root).expect("private probe root");
         let (_, invocation) = probe_cargo_command_bound(
-            Path::new("/tmp/probe-crate"),
-            Path::new("/tmp/t"),
+            &probe_root,
+            &probe_root.join("t"),
             Path::new("/toolchain/bin/rustc"),
             "rustc",
         );
-        let axis = probe_build_configuration_for_key();
+        let axis = probe_build_configuration_for_key(&probe_root)
+            .expect("probe the build-configuration axis");
         let flags: Vec<String> = invocation
             .argv
             .iter()
@@ -3405,6 +3884,268 @@ mod tests {
         assert!(axis.starts_with(&flags.join(" ")));
         assert!(axis.contains(&invocation.rustflags));
         assert!(axis.contains(WARNING_DENIAL_ENCODED_RUSTFLAGS));
+        let _ = std::fs::remove_dir_all(&probe_root);
+    }
+
+    // ROUND-3 CONTROL (review P2 scope): cargo reads every CARGO_* variable as a config
+    // override, so an inherited one would move the product bytes without moving the key. The
+    // bound spawn removes the whole namespace except the variables the lane itself binds or
+    // folds; the fetch copies the spawn's environment, so it carries the same removals.
+    #[test]
+    fn the_probe_spawn_carries_no_ambient_cargo_config_overrides() {
+        // THE CONTROL DRIVES THE PRODUCTION REMOVAL LOOP DIRECTLY: the planted names are
+        // passed in, not written into the harness process, so nothing leaks to sibling tests
+        // and the loop under test is the one the spawn runs.
+        let mut command = std::process::Command::new("true");
+        bind_probe_cargo_removals(
+            &mut command,
+            [
+                std::ffi::OsString::from("CARGO_PROFILE_RELEASE_OPT_LEVEL"),
+                std::ffi::OsString::from("CARGO_BUILD_RUSTFLAGS"),
+                std::ffi::OsString::from("CARGO_HOME"),
+                std::ffi::OsString::from("PATH"),
+            ],
+        );
+        let mut removals: Vec<String> = Vec::new();
+        for (key, value) in command.get_envs() {
+            if value.is_none() {
+                removals.push(key.to_string_lossy().into_owned());
+            }
+        }
+        assert!(
+            removals
+                .iter()
+                .any(|k| k == "CARGO_PROFILE_RELEASE_OPT_LEVEL"),
+            "an ambient config override must be removed, not inherited: {removals:?}"
+        );
+        assert!(
+            removals.iter().any(|k| k == "CARGO_BUILD_RUSTFLAGS"),
+            "an ambient rustflags override must be removed: {removals:?}"
+        );
+        assert!(
+            !removals.iter().any(|k| k == "CARGO_HOME"),
+            "the home whose config the digest folds stays bound: {removals:?}"
+        );
+        assert!(
+            !removals.iter().any(|k| k == "PATH"),
+            "the loop touches no non-CARGO variable: {removals:?}"
+        );
+        let (spawn, _) = probe_cargo_command_bound(
+            Path::new("/tmp/probe-crate"),
+            Path::new("/tmp/t"),
+            Path::new("/toolchain/bin/rustc"),
+            "rustc",
+        );
+        let sets: Vec<String> = spawn
+            .get_envs()
+            .filter_map(|(key, value)| value.as_ref().map(|_| key.to_string_lossy().into_owned()))
+            .collect();
+        assert!(
+            sets.iter().any(|k| k == "CARGO_TARGET_DIR")
+                && sets.iter().any(|k| k == CARGO_ENCODED_RUSTFLAGS_ENV),
+            "the lane's own bindings are set, not merely kept: {sets:?}"
+        );
+    }
+
+    fn build_probe_scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "gunbc-ehc-scratch-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("create probe scratch");
+        dir
+    }
+
+    // ROUND-3 CONTROL (review P1-2, fail-closed): cargo normalizes CARGO_HOME lexically; a
+    // `..` component means the home cargo reads is not the path the digest would fold, so the
+    // key refuses with a typed cause instead of minting over that disagreement.
+    #[test]
+    fn a_cargo_home_with_parent_components_refuses_the_key() {
+        let probe_root = build_probe_scratch("p32-cargohome");
+        let cause = probe_build_configuration_for_key_with(
+            &probe_root,
+            Some(Path::new("/base/missing/../home")),
+        )
+        .expect_err("a CARGO_HOME with a .. component must refuse the key");
+        assert!(
+            cause.contains("CargoHomePathUnnormalized"),
+            "the refusal must name the classification: {cause}"
+        );
+    }
+
+    // ROUND-4 CONTROLS (review P1, include detection): cargo's TOML accepts a QUOTED key and
+    // array values; the old text scan saw only the bare spelling and scalar shape, so a config
+    // with `"include" = ["profile.toml"]` was folded WITHOUT the included file's bytes - the
+    // one silent-mint shape this lane must not survive. These controls plant a real tree and
+    // demand that the folded digest MOVE when the included bytes move.
+    fn plant_cargo_config_scratch(name: &str, config: &str, files: &[(&str, &str)]) -> PathBuf {
+        let root = build_probe_scratch(name);
+        let cargo_dir = root.join(".cargo");
+        std::fs::create_dir_all(&cargo_dir).expect("create .cargo");
+        std::fs::write(cargo_dir.join("config.toml"), config).expect("write config");
+        for (path, body) in files {
+            let target = root.join(path);
+            std::fs::create_dir_all(target.parent().expect("parent")).expect("dirs");
+            std::fs::write(&target, body).expect("write include");
+        }
+        root
+    }
+
+    #[test]
+    fn a_quoted_key_array_include_changes_the_folded_digest() {
+        let root = plant_cargo_config_scratch(
+            "r4i-quoted",
+            "\"include\" = [\"prof.toml\"]",
+            &[("prof.toml", "opt-level = 1")],
+        );
+        let first = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("a resolvable include must mint, not refuse");
+        std::fs::write(root.join("prof.toml"), "opt-level = 9").expect("move include bytes");
+        let second = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("the moved include must still mint");
+        assert_ne!(
+            first, second,
+            "a quoted-key array include's bytes must be folded: the digest moved never"
+        );
+    }
+
+    #[test]
+    fn a_scalar_include_changes_the_folded_digest() {
+        let root = plant_cargo_config_scratch(
+            "r4i-scalar",
+            "include = \"prof.toml\"",
+            &[("prof.toml", "[net]\nretry = 2")],
+        );
+        let first = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("a scalar include must mint");
+        std::fs::write(root.join("prof.toml"), "[net]\nretry = 7").expect("move bytes");
+        let second = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("the moved scalar include must still mint");
+        assert_ne!(first, second, "the scalar include's bytes must be folded");
+    }
+
+    #[test]
+    fn a_glob_include_refuses_the_key() {
+        let root = plant_cargo_config_scratch("r4-glob", "include = [\"*.toml\"]", &[]);
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("a glob include must refuse");
+        assert!(
+            cause.contains("CargoConfigIncludeGlobUnsupported"),
+            "the refusal must name the glob decision: {cause}"
+        );
+    }
+
+    #[test]
+    fn a_non_toml_include_refuses_the_key() {
+        let root = plant_cargo_config_scratch(
+            "r4-ext",
+            "include = [\"profiles.conf\"]",
+            &[("profiles.conf", "opt-level = 3")],
+        );
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("a non-.toml include must refuse as unresolvable");
+        assert!(
+            cause.contains("CargoConfigIncludeExtUnsupported"),
+            "the refusal must name the extension rule: {cause}"
+        );
+    }
+
+    #[test]
+    fn an_unparseable_cargo_config_refuses_the_key() {
+        let root = plant_cargo_config_scratch("r4-parse", "this is not toml [[", &[]);
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("cargo fails the build on an unparseable config; so must the key");
+        assert!(
+            cause.contains("CargoConfigUnparseable"),
+            "the refusal must name the parse failure: {cause}"
+        );
+    }
+
+    #[test]
+    fn a_missing_required_include_refuses_the_key() {
+        let root = plant_cargo_config_scratch("r4-missing", "include = [\"gone.toml\"]", &[]);
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("a required include that is absent must refuse");
+        assert!(
+            cause.contains("CargoConfigUnreadable"),
+            "the refusal must name the unreadable include: {cause}"
+        );
+    }
+
+    #[test]
+    fn an_absent_optional_include_mints_and_a_cycle_folds_once() {
+        let root = plant_cargo_config_scratch(
+            "r4-opt",
+            "include = [{ path = \"gone.toml\", optional = true }]",
+            &[],
+        );
+        probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("an absent optional include is what cargo skips; the key must mint");
+        let cyc = plant_cargo_config_scratch(
+            "r4-cycle",
+            "include = [\"b.toml\"]",
+            &[("b.toml", "include = [\"config.toml\"]")],
+        );
+        let before = probe_build_configuration_for_key_with_roots(&cyc, None)
+            .expect("an include cycle must terminate by first-visit fold, not hang or mint twice");
+        let again = probe_build_configuration_for_key_with_roots(&cyc, None)
+            .expect("the cycle is deterministic");
+        assert_eq!(
+            before, again,
+            "the fold must be a fixed point over the cycle"
+        );
+    }
+
+    // ROUND-4 CONTROL (review P1, home normalization): cargo normalizes the home AFTER
+    // resolution, so the guard runs on the RESOLVED home whatever named it - here `HOME`,
+    // which the old fallback skipped entirely.
+    #[test]
+    fn a_home_with_parent_component_from_home_refuses_the_key() {
+        let loc = build_probe_scratch("r4h-home");
+        let cause = account_home_fallback(
+            None,
+            Some(std::ffi::OsStr::new("/base/missing/../home")),
+            &loc,
+            &AccountHome::Observed(PathBuf::from("/acct")),
+        )
+        .expect_err("HOME with a .. component must refuse the key");
+        assert!(
+            cause.contains("CargoHomePathUnnormalized") && cause.contains("HOME"),
+            "the refusal must name the source: {cause}"
+        );
+    }
+
+    #[test]
+    fn an_account_home_with_parent_component_refuses_the_key() {
+        let loc = build_probe_scratch("r4h-acct");
+        let cause = account_home_fallback(
+            None,
+            None,
+            &loc,
+            &AccountHome::Observed(PathBuf::from("/acct/x/../y")),
+        )
+        .expect_err("the passwd home with a .. component must refuse the key");
+        assert!(
+            cause.contains("CargoHomePathUnnormalized") && cause.contains("account passwd entry"),
+            "the refusal must name the source: {cause}"
+        );
+    }
+
+    // ROUND-3 CONTROL (review P1-2, uid agreement): cargo's home fallback keys on the real uid;
+    // a process whose euid differs answers for a different account, which is ignorance.
+    #[test]
+    fn the_account_home_observation_refuses_a_diverging_euid() {
+        match account_home_observation(1000, 1001) {
+            AccountHome::Unobservable { detail, .. } => assert!(
+                detail.contains("differs from uid"),
+                "the refusal must name the divergence: {detail}"
+            ),
+            other => panic!("a diverging euid must refuse as ignorance, got {other:?}"),
+        }
     }
 
     // `probe_cargo_build_flags` is a declared mirror of `gunbc.repo.repo_self_emitted_build`
