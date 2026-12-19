@@ -13,7 +13,7 @@ import std.disposition { Disposition, Scaffold, SingleAuthority }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import gunbc.runner.runner_spec_from_offer { runner_spec_from_offer }
 import gunbc.runner.runner_slot_allocation { HostWidthFacts, host_width_facts, committed_width_of, gunbc_runner_committed_width, RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved, runner_width_unresolved_cause_text, gunbc_runner_slice_cap_for_width, host_runner_pool_charge }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, host_build_pool_reservation }
+import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, host_build_pool_reservation, host_build_pool_overcommit }
 import gunbc.serving.serving_reservation { host_memory_reserved }
 import gunbc.session_reservation_policy {
   SessionReservationCharged, SessionReservationUnsized,
@@ -32,6 +32,7 @@ import gunbc.fleet.fleet_host_budget {
   HostAllocationConserves,
   HostAllocationOversubscribed,
   HostAllocationUnchargeable,
+  HostAllocationAdmittedUnderDeclaredOvercommit,
   oomd_actuation_floor,
   CompilePoolResolution,
   CompilePoolDerived,
@@ -151,8 +152,13 @@ fn runner_cpu_boundary_for(placement: CompilePoolPlacement, per_slot: HardwareTh
   }
 }
 
+type HostMemoryAdmission
+  = MemoryConserves
+  | MemoryAdmittedUnderDeclaredOvercommit { drop: DeclarationRef }
+
 type RunnerHostDeployment {
   identity: HostIdentity
+  memory_admission: HostMemoryAdmission
   runner_count: Int
   runner_slice_cap: ByteSize
   per_runner_memory_cap: ByteSize
@@ -259,9 +265,10 @@ fn host_overhead_or_refusal(host: HostIdentity, o: HostFixedOverhead) -> HostOve
   }
 }
 
-fn conservation_host_deployment(offer: ComputeOffer, slots: Int, sessions_cpu_cap: HardwareThreadCount, cpu_boundary: RunnerCpuBoundary) -> RunnerHostDeployment {
+fn conservation_host_deployment(offer: ComputeOffer, admission: HostMemoryAdmission, slots: Int, sessions_cpu_cap: HardwareThreadCount, cpu_boundary: RunnerCpuBoundary) -> RunnerHostDeployment {
   RunnerHostDeployment {
     identity: offer.supply.physical.identity,
+    memory_admission: admission,
     runner_count: slots,
     runner_slice_cap: gunbc_runner_slice_cap_for_width(slots: slots),
     per_runner_memory_cap: gunbc_ci_runner_cgroup_memory_cap,
@@ -327,14 +334,6 @@ fn host_deployment_refusal_text(c: HostRunnerDeploymentRefusal) -> String {
   }
 }
 
-fn admit_or_refuse_zero_width(dep: RunnerHostDeployment, host_id: HostIdentity) -> HostRunnerDeploymentStanding {
-  if dep.runner_count == 0 {
-    refuse_host(host: host_id, cause: ZeroRunnerWidth)
-  } else {
-    HostRunnerDeploymentDerived { deployment: dep }
-  }
-}
-
 fn refuse_host(host: HostIdentity, cause: HostRunnerDeploymentRefusal) -> HostRunnerDeploymentStanding {
   HostRunnerDeploymentRefused { refusal: RefusedHostDeployment { host: host, cause: cause } }
 }
@@ -361,13 +360,13 @@ fn session_slice_of(f: HostWidthFacts) -> HostSessionSliceResolution {
 fn host_deployment_standing_given(offer: ComputeOffer, facts: HostWidthFacts, control_plane_placement: FabricControlPlanePlacement) -> HostRunnerDeploymentStanding {
   match host_partition_given(offer: offer, facts: facts, control_plane_placement: control_plane_placement) {
     HostPartitionRefused { refusal: r } => HostRunnerDeploymentRefused { refusal: r }
-    HostPartitionConserves { cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: slots } =>
-      runner_deployment_at_width(offer: offer, host_id: offer.supply.physical.identity, cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: slots)
+    HostPartitionConserves { admission: admission, cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: slots } =>
+      runner_deployment_at_width(offer: offer, admission: admission, host_id: offer.supply.physical.identity, cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: slots)
   }
 }
 
 type HostPartitionStanding
-  = HostPartitionConserves { cpu: CpuFacts, host_ram: ByteSize, session_pool: ByteSize, slots: Int }
+  = HostPartitionConserves { admission: HostMemoryAdmission, cpu: CpuFacts, host_ram: ByteSize, session_pool: ByteSize, slots: Int }
   | HostPartitionRefused { refusal: RefusedHostDeployment }
 
 fn partition_refuse(host: HostIdentity, cause: HostRunnerDeploymentRefusal) -> HostPartitionStanding {
@@ -461,7 +460,8 @@ fn host_partition_at_width(
             control_plane: host_fabric_control_plane_claim_under(host: host_id, placement: control_plane_placement),
             served_deployment: facts.served_deployment,
             serving: host_memory_reserved(host: host_id),
-            build_pool: host_build_pool_reservation(host: host_id)
+            build_pool: host_build_pool_reservation(host: host_id),
+            build_pool_overcommit: host_build_pool_overcommit(host: host_id)
           ) {
             HostAllocationOversubscribed =>
               partition_refuse(host: host_id, cause: HostAllocationOversubscribedOnHost {
@@ -472,13 +472,23 @@ fn host_partition_at_width(
                 cause: concat(concat("host allocation unchargeable on ", host_id), concat(": ", c))
               })
             HostAllocationConserves =>
-              HostPartitionConserves { cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: slots }
+              HostPartitionConserves { admission: MemoryConserves, cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: slots }
+            HostAllocationAdmittedUnderDeclaredOvercommit { drop: d } =>
+              HostPartitionConserves { admission: MemoryAdmittedUnderDeclaredOvercommit { drop: d }, cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: slots }
           }
       }
   }
 }
 
-fn runner_deployment_at_width(offer: ComputeOffer, host_id: HostIdentity, cpu: CpuFacts, host_ram: ByteSize, session_pool: ByteSize, slots: Int) -> HostRunnerDeploymentStanding {
+fn runner_deployment_at_width(offer: ComputeOffer, admission: HostMemoryAdmission, host_id: HostIdentity, cpu: CpuFacts, host_ram: ByteSize, session_pool: ByteSize, slots: Int) -> HostRunnerDeploymentStanding {
+  if slots == 0 {
+    refuse_host(host: host_id, cause: ZeroRunnerWidth)
+  } else {
+    runner_deployment_at_nonzero_width(offer: offer, admission: admission, host_id: host_id, cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: slots)
+  }
+}
+
+fn runner_deployment_at_nonzero_width(offer: ComputeOffer, admission: HostMemoryAdmission, host_id: HostIdentity, cpu: CpuFacts, host_ram: ByteSize, session_pool: ByteSize, slots: Int) -> HostRunnerDeploymentStanding {
   match host_cpu_allocation(threads: cpu_facts_threads(cpu: cpu), reserve: host_cpu_reserve_threads, host_ram: host_ram, session_pool: session_pool, slots: slots) {
     HostCpuAllocationRefused { reason: ar } =>
       refuse_host(host: host_id, cause: HostCpuAllocationUnchargeable { cause: ar })
@@ -487,15 +497,15 @@ fn runner_deployment_at_width(offer: ComputeOffer, host_id: HostIdentity, cpu: C
         RunnerCpuBoundaryUnchargeable { reason: cr } =>
           refuse_host(host: host_id, cause: HostCpuAllocationUnchargeable { cause: cr })
         RunnerCpuBoundaryDerived { boundary: cpub } =>
-          admit_or_refuse_zero_width(
-            dep: conservation_host_deployment(
+          HostRunnerDeploymentDerived {
+            deployment: conservation_host_deployment(
               offer: offer,
+              admission: admission,
               slots: slots,
               sessions_cpu_cap: alloc.sessions_cpu_cap,
               cpu_boundary: cpub
             ),
-            host_id: host_id
-          )
+          }
       }
   }
 }
@@ -507,7 +517,7 @@ type HostSessionsCpuStanding
 fn host_sessions_cpu_standing_given(offer: ComputeOffer, facts: HostWidthFacts, control_plane_placement: FabricControlPlanePlacement) -> HostSessionsCpuStanding {
   match host_partition_given(offer: offer, facts: facts, control_plane_placement: control_plane_placement) {
     HostPartitionRefused { refusal: r } => HostSessionsCpuRefused { refusal: r }
-    HostPartitionConserves { cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: _ } =>
+    HostPartitionConserves { admission: _, cpu: cpu, host_ram: host_ram, session_pool: session_pool, slots: _ } =>
       match sessions_cpu_share(threads: cpu_facts_threads(cpu: cpu), host_ram: host_ram, session_pool: session_pool) {
         SessionsCpuShareRefused { reason: why } =>
           HostSessionsCpuRefused { refusal: RefusedHostDeployment { host: offer.supply.physical.identity, cause: HostCpuAllocationUnchargeable { cause: why } } }
@@ -566,12 +576,15 @@ fn plan_derived_run_total(p: RunnerDeploymentPlan) -> Int {
 }
 
 fn runner_host_deployment_for(p: RunnerDeploymentPlan, host: HostIdentity) -> HostRunnerDeploymentStanding {
-  fold(p.hosts, init: refuse_host(host: host, cause: if fleet_host_is_image_baked(host: host) { HostRealizedByImage } else { HostNotEnrolledInFleet }), f: (acc, st) => match st {
+  match fold(p.hosts, init: Absent, f: (acc, st) => match st {
     HostRunnerDeploymentDerived { deployment: d } =>
-      if (d.identity as String) == (host as String) { HostRunnerDeploymentDerived { deployment: d } } else { acc }
+      if (d.identity as String) == (host as String) { Present { value: st } } else { acc }
     HostRunnerDeploymentRefused { refusal: r } =>
-      if (r.host as String) == (host as String) { HostRunnerDeploymentRefused { refusal: r } } else { acc }
-  })
+      if (r.host as String) == (host as String) { Present { value: st } } else { acc }
+  }) {
+    Present { value: found } => found
+    Absent => refuse_host(host: host, cause: if fleet_host_is_image_baked(host: host) { HostRealizedByImage } else { HostNotEnrolledInFleet })
+  }
 }
 
 fn fleet_deployment_completion(p: RunnerDeploymentPlan) -> FleetDeploymentCompletion {
@@ -640,19 +653,21 @@ fn session_reservation_plan() -> SessionReservationPlan {
 fn session_reservation_plan_at_concurrency(n: Int) -> SessionReservationPlan {
   match gunbc_session_admission_policy {
     SessionAdmissionUnestablished { cause: r } => SessionReservationUnsound { reason: r }
-    SessionAdmissionDeclared { oomd_eviction_ceiling: c, admitted_concurrency: _, enforcement: _ } =>
+    SessionAdmissionDeclared { oomd_eviction_ceiling: c, admitted_concurrency: _, enforcement: _ } => {
+      let offers = fleet_intent_offers
       SessionReservationDerived {
-        hosts: map(fleet_intent_offers, o => SessionHostReservation {
+        hosts: map(offers, o => SessionHostReservation {
           identity: o.supply.physical.identity,
           session_count: n,
           per_session_reservation: c,
           workload_class: InteractiveLatencySensitive,
         }),
-        fleet_concurrent_sessions: n * fleet_intent_offers.length(),
+        fleet_concurrent_sessions: n * offers.length(),
         per_session_reservation: c,
         coverage_count: samples_covered(cap: c),
         sample_count: gunbc_ci_per_session_peak_samples.length(),
       }
+    }
   }
 }
 

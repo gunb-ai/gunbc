@@ -2800,12 +2800,11 @@ fn belt_actuate_spawn_exec_modeled(
 }
 
 fn belt_continuation_decision_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity) -> ContinuationPlan {
-  match belt_workflow_attempts_observe_for_instance(instance: instance) {
+  match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id }) {
     WorkflowAttemptsRefused { reason } =>
       Refuse { cause: LedgerUnobservable { reason }, reason: join(["the attempts ledger is unobservable, so whether this node has committed work to continue cannot be decided: ", reason], "") }
     WorkflowAttemptsObserved { attempts } => {
-      let mine = attempts |> filter(p => p.node_id == node_id as String)
-      match mine.first() {
+      match attempts.first() {
         Absent => continuation_plan(obs: none)
         Present { value: p } => belt_continuation_decision_for_progress(instance: instance, node_id: node_id, progress: p)
       }
@@ -2866,12 +2865,11 @@ fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node
 }
 
 fn belt_lineage_standing(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> LineageStanding {
-  match belt_workflow_attempts_observe_for_instance(instance: instance) {
+  match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id }) {
     WorkflowAttemptsRefused { reason } =>
       LineageStandingUnknown { detail: join(["the attempts ledger is unobservable, so lineage-endedness cannot be established; the claim is kept (", reason, ")"], "") }
     WorkflowAttemptsObserved { attempts } => {
-      let mine = attempts |> filter(p => p.node_id == node_id as String && p.attempt_key == attempt_key)
-      match mine.first() {
+      match (attempts |> filter(p => p.attempt_key == attempt_key)).first() {
         Absent => LineageStandingUnknown { detail: join(["no attempt row for ", attempt_key, " was observed on this node, so its lineage-endedness is unknown; the claim is kept"], "") }
         Present { value: p } =>
           match belt_continuation_decision_for_progress(instance: instance, node_id: node_id, progress: p) {
@@ -10972,7 +10970,7 @@ type WorkflowAttemptScope
 fn workflow_attempt_scope_admits(scope: WorkflowAttemptScope, attempt: DispatchAttemptRef) -> Bool {
   match scope {
     WorkflowAttemptsAllNodes => true
-    WorkflowAttemptsOneNode { node_id } => (attempt.node_id as String) == node_id
+    WorkflowAttemptsOneNode { node_id } => attempt.node_id == node_id
   }
 }
 
