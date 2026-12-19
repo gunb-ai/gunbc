@@ -9,8 +9,8 @@ import gunbc.live_deploy.release_locus {
   ReleaseRevisionBinding, RevisionBoundAtEmission, RevisionNotInstalled,
   ReleasePairDelivery, PairInstalled, PairRefused,
   deliver_release_pair, delivered_pair_revision, VerifiedPack, DeliveredReleasePair,
-  release_locus_member_path, release_locus_tree_receipt_path, release_locus_dir, release_locus_binary_path,
-  release_locus_releases_dir,
+  release_locus_member_path, release_locus_dir, release_locus_binary_path,
+  release_locus_releases_dir, release_locus_sibling_tree_receipt_path,
 }
 import gunbc.live_deploy.operations { systemctl_restart_command }
 import extdeps.filesystem.filesystem_io { FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused }
@@ -175,7 +175,7 @@ fn release_pair_verify_dispatch(fetch: PackFetch, source_dir: String) -> String?
   }
 }
 
-fn release_pair_install_plan(base_root: String, serving: ReleaseRevisionBinding, main_head: CommitSha, source_head: CommitSha, fetch: PackFetch, verify: PackVerify, serve_unit: NonEmptyStr) -> DeliveryPlan {
+fn release_pair_install_plan(base_root: String, serving: ReleaseRevisionBinding, main_head: CommitSha, source_head: CommitSha, fetch: PackFetch, verify: PackVerify, serve_unit: NonEmptyStr, serve_binary: String) -> DeliveryPlan {
   let binaries_sha256 = match fetch {
     PackPresent { sha256: sha, pack_dir: _, binary_source: _ } => Present { value: sha }
     PackAbsent { reason: _ } => none
@@ -225,10 +225,10 @@ fn release_pair_install_plan(base_root: String, serving: ReleaseRevisionBinding,
       PlanToInstall {
         place_binary: FilePlacement {
           source: p.binary_source,
-          destination: binding.placed_member,
+          destination: binding.placed_executable,
         },
         write_source_receipt: SourceReceiptWrite {
-          destination: release_locus_tree_receipt_path(root: base_root, revision: rev),
+          destination: release_locus_sibling_tree_receipt_path(serve_binary: serve_binary),
           revision: source_head,
           digest: p.binaries_sha256,
         },

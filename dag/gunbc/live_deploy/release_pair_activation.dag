@@ -483,53 +483,40 @@ fn release_pair_publication_decision(decision: PairReconcileDecision) -> PairPub
 
 
 
-type PairReceiptObservation
-  = ReceiptEstablishedAbsent { path: NonEmptyStr }
-  | ReceiptUnreadable { cause: NonEmptyStr }
-  | ReceiptDisagrees { cause: NonEmptyStr }
-  | ReceiptMatching { revision: CommitSha, digest: NonEmptyStr }
+type PairInstalledReceiptObservation
+  = InstalledReceiptEstablishedAbsent { path: NonEmptyStr }
+  | InstalledReceipt { revision: CommitSha, digest: NonEmptyStr }
+  | InstalledReceiptUnreadable { cause: NonEmptyStr }
 
-fn release_pair_receipt_observation(
+fn release_pair_installed_receipt_observation(
   presence: FilesystemEntryLookup,
-  read: Optional<FilesystemReadOutcome>,
-  expected_head: CommitSha,
-  expected_digest: NonEmptyStr
-) -> PairReceiptObservation {
+  read: Optional<FilesystemReadOutcome>
+) -> PairInstalledReceiptObservation {
   match presence {
     FilesystemEntryAbsentByLookup { path: path, cause: _ } =>
-      ReceiptEstablishedAbsent { path: path as NonEmptyStr }
+      InstalledReceiptEstablishedAbsent { path: path as NonEmptyStr }
     FilesystemEntryUnobservable { path: path, cause: cause } =>
-      ReceiptUnreadable {
-        cause: concat("the receipt entry could not be observed (", concat(path, concat(": ", cause))) as NonEmptyStr
+      InstalledReceiptUnreadable {
+        cause: concat("the installed receipt entry could not be observed (", concat(path, concat(": ", cause))) as NonEmptyStr
       }
     FilesystemEntryPresentByLookup { path: path } =>
       match read {
         Absent =>
-          ReceiptUnreadable {
-            cause: concat("the receipt read observed nothing at ", path) as NonEmptyStr
+          InstalledReceiptUnreadable {
+            cause: concat("the installed receipt read observed nothing at ", path) as NonEmptyStr
           }
         Present { value: FilesystemReadRefused { error: error } } =>
-          ReceiptUnreadable {
-            cause: concat("the receipt read was refused: ", error) as NonEmptyStr
+          InstalledReceiptUnreadable {
+            cause: concat("the installed receipt read was refused: ", error) as NonEmptyStr
           }
         Present { value: FilesystemReadSucceeded { content: content } } =>
           match release_pair_receipt_admission(body: content) {
             ReceiptMalformed { cause: cause } =>
-              ReceiptDisagrees {
-                cause: concat("the receipt at the captured locus is malformed (", cause) as NonEmptyStr
+              InstalledReceiptUnreadable {
+                cause: concat("the installed receipt is malformed (", concat(cause, ")")) as NonEmptyStr
               }
             ReceiptAdmitted { revision: revision, digest: digest } =>
-              if revision != (expected_head as String) {
-                ReceiptDisagrees {
-                  cause: concat("the receipt names revision ", concat(revision, concat(", not the delivered ", expected_head))) as NonEmptyStr
-                }
-              } else if digest != expected_digest {
-                ReceiptDisagrees {
-                  cause: concat("the receipt names digest ", concat(digest, concat(", not the delivered ", expected_digest))) as NonEmptyStr
-                }
-              } else {
-                ReceiptMatching { revision: revision as CommitSha, digest: digest }
-              }
+              InstalledReceipt { revision: revision, digest: digest }
           }
       }
   }
@@ -589,7 +576,6 @@ fn release_pair_stable_member_observation(
 
 type PairPublicationResume
   = ResumeCompletePlacement { locus: NonEmptyStr }
-  | ResumeMaterializeMember { locus: NonEmptyStr }
   | ResumeRestartOnly { locus: NonEmptyStr }
   | ResumePublishThenRestart { locus: NonEmptyStr }
   | ResumeHandoffToReconcile {}
@@ -615,121 +601,132 @@ fn release_pair_publication_resume(
   expected_digest: NonEmptyStr,
   reading: PairSelectorObservation,
   staging: PairStagingLinkObservation,
-  receipt: PairReceiptObservation,
+  installed: PairInstalledReceiptObservation,
   member: PairStableMemberObservation
 ) -> PairPublicationResume {
   let locus =
-    release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: incoming }) as NonEmptyStr
+    release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: incoming
+    }) as NonEmptyStr
   match release_pair_locus_admission(base_root: base_root, path: locus) {
     LocusRefused { cause: cause } =>
       ResumeRefused { cause: concat(pair_resume_unverified_locus_reason, concat(": ", cause)) as NonEmptyStr }
     LocusAdmitted { head: admitted_head, locus: bound_locus } =>
       let expected_selection = pair_invocation_selection(base_root: base_root, head: admitted_head, digest: expected_digest)
-      let expected_exe = expected_selection.executable as NonEmptyStr
-      match receipt {
-        ReceiptUnreadable { cause: cause } =>
-          ResumeRefused { cause: concat("the receipt at the delivered locus is unreadable: ", cause) as NonEmptyStr }
-        ReceiptDisagrees { cause: cause } =>
+      match installed {
+        InstalledReceiptUnreadable { cause: cause } =>
           ResumeRefused {
-            cause: concat("the receipt at the delivered locus disagrees with the delivered pair: ", cause) as NonEmptyStr
+            cause: concat(
+              "the installed receipt describing the binary at the serve locus is unreadable; nothing publishes over an unreadable installed fact: ",
+              cause
+            ) as NonEmptyStr
           }
-        ReceiptEstablishedAbsent { path: _ } =>
-          match member {
-            MemberEstablishedAbsent { path: _ } =>
-              ResumeCompletePlacement { locus: bound_locus }
-            MemberDisagrees { path: path } =>
-              ResumeRefused {
-                cause: concat(
-                  "the receipt is established absent while a stable member disagrees at ",
-                  concat(path, "; completion may repair an established absence, never a disagreement")
-                ) as NonEmptyStr
-              }
-            MemberUnobservable { cause: cause } =>
-              ResumeRefused {
-                cause: concat("the receipt is established absent and the stable member could not be verified: ", cause) as NonEmptyStr
-              }
-            MemberVerified { path: path, digest: member_digest } =>
-              if member_digest != expected_digest {
-                ResumeRefused {
-                  cause: concat(
-                    "the receipt is established absent while the placed member carries digest ",
-                    concat(member_digest, concat(", not the admitted ", expected_digest))
-                  ) as NonEmptyStr
-                }
-              } else if path != expected_exe {
-                ResumeRefused {
-                  cause: concat(
-                    "the receipt is established absent while the placed member was admitted under another selection: ",
-                    concat(path, concat(" is not this release's stable member ", expected_exe))
-                  ) as NonEmptyStr
-                }
+        InstalledReceiptEstablishedAbsent { path: _ } =>
+          pair_resume_member_gate(
+            bound_locus: bound_locus,
+            expected_exe: expected_selection.executable as NonEmptyStr,
+            expected_digest: expected_digest,
+            expected_revision: admitted_head,
+            installed: installed,
+            reading: reading,
+            staging: staging,
+            member: member,
+          )
+        InstalledReceipt { revision: _, digest: _ } =>
+          pair_resume_member_gate(
+            bound_locus: bound_locus,
+            expected_exe: expected_selection.executable as NonEmptyStr,
+            expected_digest: expected_digest,
+            expected_revision: admitted_head,
+            installed: installed,
+            reading: reading,
+            staging: staging,
+            member: member,
+          )
+      }
+  }
+}
+
+fn pair_resume_installed_names(installed: PairInstalledReceiptObservation, revision: CommitSha, digest: NonEmptyStr) -> Bool {
+  match installed {
+    InstalledReceipt { revision: installed_rev, digest: installed_digest } =>
+      installed_rev == revision && installed_digest == digest
+    InstalledReceiptEstablishedAbsent { path: _ } => false
+    InstalledReceiptUnreadable { cause: _ } => false
+  }
+}
+
+fn pair_resume_member_gate(
+  bound_locus: NonEmptyStr,
+  expected_exe: NonEmptyStr,
+  expected_digest: NonEmptyStr,
+  expected_revision: CommitSha,
+  installed: PairInstalledReceiptObservation,
+  reading: PairSelectorObservation,
+  staging: PairStagingLinkObservation,
+  member: PairStableMemberObservation
+) -> PairPublicationResume {
+  match member {
+    MemberEstablishedAbsent { path: _ } =>
+      ResumeCompletePlacement { locus: bound_locus }
+    MemberDisagrees { path: path } =>
+      ResumeRefused {
+        cause: concat(
+          "the incoming release's stable member disagrees at ",
+          concat(path, "; the member is verified against the incoming pair, never adopted from another digest")
+        ) as NonEmptyStr
+      }
+    MemberUnobservable { cause: cause } =>
+      ResumeRefused {
+        cause: concat("the incoming release's stable member could not be verified: ", cause) as NonEmptyStr
+      }
+    MemberVerified { path: path, digest: member_digest } =>
+      if member_digest != expected_digest {
+        ResumeRefused {
+          cause: concat(
+            "the placed member carries digest ",
+            concat(member_digest, concat(", not the incoming's admitted ", expected_digest))
+          ) as NonEmptyStr
+        }
+      } else if path != expected_exe {
+        ResumeRefused {
+          cause: concat(
+            "the placed member was admitted under another selection: ",
+            concat(path, concat(" is not the incoming release's stable member ", expected_exe))
+          ) as NonEmptyStr
+        }
+      } else {
+        match reading {
+          SelectorUnreadable { cause: cause } =>
+            ResumeRefused { cause: concat("the selector could not be observed: ", cause) as NonEmptyStr }
+          SelectorNamesTarget { target: target } =>
+            if target == bound_locus {
+              if pair_resume_installed_names(installed: installed, revision: expected_revision, digest: expected_digest) {
+                ResumeRestartOnly { locus: bound_locus }
               } else {
                 ResumeCompletePlacement { locus: bound_locus }
               }
-          }
-        ReceiptMatching { revision: revision, digest: digest } =>
-          if revision != incoming {
-            ResumeRefused {
-              cause: concat("the matching receipt names revision ", concat(revision, ", not the incoming ", incoming)) as NonEmptyStr
+            } else {
+              ResumeHandoffToReconcile {}
             }
-          } else if digest != expected_digest {
-            ResumeRefused {
-              cause: concat("the matching receipt names digest ", concat(digest, ", not the expected ", expected_digest)) as NonEmptyStr
-            }
-          } else {
-            match member {
-              MemberEstablishedAbsent { path: path } =>
-                ResumeMaterializeMember { locus: bound_locus }
-              MemberDisagrees { path: path } =>
-                ResumeRefused {
-                  cause: concat("the stable member at ", concat(path, " exists but does not match the admitted digest or path; a digest-bound copy is the operator's step")) as NonEmptyStr
-                }
-              MemberUnobservable { cause: cause } =>
-                ResumeRefused { cause: concat("the stable member could not be verified: ", cause) as NonEmptyStr }
-              MemberVerified { path: path, digest: member_digest } =>
-                if member_digest != expected_digest {
-                  ResumeRefused {
-                    cause: concat("the verified stable member digest ", concat(member_digest, " is not the expected ", expected_digest)) as NonEmptyStr
-                  }
-                } else if path != expected_exe {
+          SelectorEstablishedAbsent { path: _ } =>
+            match staging {
+              StagingUnreadable { cause: cause } =>
+                ResumeRefused { cause: concat("the staging sibling could not be observed: ", cause) as NonEmptyStr }
+              StagingNamesTarget { target: staged } =>
+                if staged == bound_locus {
+                  ResumePublishThenRestart { locus: bound_locus }
+                } else {
                   ResumeRefused {
                     cause: concat(
-                      "the verified stable member was admitted under another selection: it names ",
-                      concat(path, concat(", while this release's stable member is ", expected_exe))
+                      "the staging sibling names ",
+                      concat(staged, concat(", not the incoming release's own staged copy at ", bound_locus))
                     ) as NonEmptyStr
                   }
-                } else {
-                  match reading {
-                    SelectorUnreadable { cause: cause } =>
-                      ResumeRefused { cause: concat("the selector could not be observed: ", cause) as NonEmptyStr }
-                    SelectorNamesTarget { target: target } =>
-                      if target == bound_locus {
-                        ResumeRestartOnly { locus: bound_locus }
-                      } else {
-                        ResumeHandoffToReconcile {}
-                      }
-                    SelectorEstablishedAbsent { path: selector_path } =>
-                      match staging {
-                        StagingUnreadable { cause: cause } =>
-                          ResumeRefused { cause: concat("the staging sibling could not be observed: ", cause) as NonEmptyStr }
-                        StagingNamesTarget { target: staged } =>
-                          if staged == bound_locus {
-                            ResumePublishThenRestart { locus: bound_locus }
-                          } else {
-                            ResumeRefused {
-                              cause: concat(
-                                "the staging sibling names ",
-                                concat(staged, concat(", not this release's own staged copy at ", bound_locus))
-                              ) as NonEmptyStr
-                            }
-                          }
-                        StagingEstablishedAbsent { path: staging_path } =>
-                          ResumePublishThenRestart { locus: bound_locus }
-                      }
-                  }
                 }
+              StagingEstablishedAbsent { path: _ } =>
+                ResumePublishThenRestart { locus: bound_locus }
             }
-          }
+        }
       }
   }
 }

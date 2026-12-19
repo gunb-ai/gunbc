@@ -7,6 +7,9 @@ import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputA
 import extdeps.filesystem.filesystem_io {
   Filesystem,
   filesystem_read_outcome,
+  FilesystemReadOutcome,
+  FilesystemReadSucceeded,
+  FilesystemReadRefused,
   FilesystemEntryLookup,
   filesystem_link_create_new,
   FilesystemLinked,
@@ -44,8 +47,11 @@ import gunbc.live_deploy.release_pair_activation {
   StagingEstablishedAbsent,
   StagingUnreadable,
   release_pair_staging_link_observation,
-  PairReceiptObservation,
-  release_pair_receipt_observation,
+  PairInstalledReceiptObservation,
+  InstalledReceiptEstablishedAbsent,
+  InstalledReceipt,
+  InstalledReceiptUnreadable,
+  release_pair_installed_receipt_observation,
   PairStableMemberObservation,
   release_pair_stable_member_observation,
   PairLocusAdmission,
@@ -64,15 +70,11 @@ import gunbc.live_deploy.release_pair_activation {
   release_pair_selector_switch,
   PairPublicationResume,
   ResumeCompletePlacement,
-  ResumeMaterializeMember,
   ResumeRestartOnly,
   ResumePublishThenRestart,
   ResumeHandoffToReconcile,
   ResumeRefused,
   release_pair_publication_resume,
-  ReceiptEstablishedAbsent,
-  ReceiptMatching,
-  ReceiptUnreadable,
   MemberEstablishedAbsent,
   MemberVerified,
   PairCandidateSelection,
@@ -159,17 +161,15 @@ fn exec_observe_staging(base_root: String) -> PairStagingLinkObservation {
   )
 }
 
-fn exec_observe_receipt(serve_binary: String, expected_head: CommitSha, expected_digest: NonEmptyStr) -> PairReceiptObservation {
+fn exec_observe_installed_receipt(serve_binary: String) -> PairInstalledReceiptObservation {
   let receipt_path = release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
   if receipt_path == "" {
-    ReceiptUnreadable { cause: "the declared serve binary names no parent directory, so the pair receipt has no sibling where the binary it describes stands" as NonEmptyStr }
+    InstalledReceiptUnreadable { cause: "the declared serve binary names no parent directory, so the pair receipt has no sibling where the binary it describes stands" as NonEmptyStr }
   } else {
     let read = Filesystem.Read(path: receipt_path)
-    release_pair_receipt_observation(
+    release_pair_installed_receipt_observation(
       presence: host_entry_lookup_reading(path: receipt_path),
       read: Present { value: filesystem_read_outcome(content: read.content, success: read.success, error: read.error) },
-      expected_head: expected_head,
-      expected_digest: expected_digest
     )
   }
 }
@@ -262,7 +262,6 @@ fn exec_reactivation_judgment(activation: PairActivationRun) -> ReactivationJudg
 type ContinuationPass
   = PassPublish { decision: PairPublicationDecision }
   | PassRestartOnly {}
-  | PassLinkMember {}
   | PassWriteReceipt {}
   | PassLinkMemberAndReceipt {}
   | PassRefused { cause: NonEmptyStr }
@@ -289,7 +288,7 @@ fn exec_continuation_pass(
       restart_command: restart,
     )
   let decision = release_pair_publication_decision(reconcile)
-  let receipt = exec_observe_receipt(serve_binary: serve_binary, expected_head: head, expected_digest: expected_digest)
+  let installed = exec_observe_installed_receipt(serve_binary: serve_binary)
   let member = exec_observe_member(selection: selection, expected_digest: expected_digest)
   match release_pair_publication_resume(
     base_root: base_root,
@@ -297,7 +296,7 @@ fn exec_continuation_pass(
     expected_digest: expected_digest,
     reading: reading,
     staging: staging,
-    receipt: receipt,
+    installed: installed,
     member: member,
   ) {
     ResumeCompletePlacement { locus: _ } =>
@@ -305,7 +304,6 @@ fn exec_continuation_pass(
         MemberEstablishedAbsent { path: _ } => PassLinkMemberAndReceipt {}
         _ => PassWriteReceipt {}
       }
-    ResumeMaterializeMember { locus: _ } => PassLinkMember {}
     ResumeRestartOnly { locus: _ } => PassRestartOnly {}
     ResumePublishThenRestart { locus: _ } => PassPublish { decision: decision }
     ResumeHandoffToReconcile {} =>
@@ -317,7 +315,7 @@ fn exec_continuation_pass(
             cause: concat("the resume table disclaimed the state and the reconciliation minted no publication: ", inner) as NonEmptyStr
           }
       }
-    ResumeContinuationRefused { cause: cause } => PassRefused { cause: cause }
+    ResumeRefused { cause: cause } => PassRefused { cause: cause }
   }
 }
 
@@ -348,7 +346,6 @@ fn exec_run_activation_continuation(
     )
     PassPublish { decision: decision } =>
       exec_stage_then_switch(base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
-    PassLinkMember {} => exec_complete_then_continue(base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, pack_member: pack_member, link_member: true, restart_script: restart_script, serve_unit: serve_unit, repository_path: repository_path, port: port)
     PassWriteReceipt {} => exec_complete_then_continue(base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, pack_member: pack_member, link_member: false, restart_script: restart_script, serve_unit: serve_unit, repository_path: repository_path, port: port)
     PassLinkMemberAndReceipt {} => exec_complete_then_continue(base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, pack_member: pack_member, link_member: true, restart_script: restart_script, serve_unit: serve_unit, repository_path: repository_path, port: port)
   }
@@ -378,8 +375,30 @@ fn exec_complete_then_continue(
         restart_script: restart_script,
         repository_path: repository_path,
       ) {
-        PassLinkMember {} => ContinuationRefused { cause: "the placement effects ran but the composition still reports the placement incomplete — refusing rather than looping (fail-closed)" as NonEmptyStr }
-        PassWriteReceipt {} => ContinuationRefused { cause: "the placement effects ran but the composition still reports the placement incomplete — refusing rather than looping (fail-closed)" as NonEmptyStr }
+        PassWriteReceipt {} =>
+          match exec_pair_receipt_swap_at(boundary: HostLive {}, serve_binary: serve_binary, head: head, expected_digest: expected_digest) {
+            PlacementContinuationRefused { cause: cause } => ContinuationRefused { cause: cause }
+            PlacementDone {} =>
+              match exec_continuation_pass(
+                base_root: base_root,
+                serve_binary: serve_binary,
+                head: head,
+                expected_digest: expected_digest,
+                restart_script: restart_script,
+                repository_path: repository_path,
+              ) {
+                PassRefused { cause: cause } => ContinuationRefused { cause: cause }
+                PassLinkMemberAndReceipt {} => ContinuationRefused { cause: "the placement and receipt effects ran but the composition still reports the placement incomplete — refusing rather than looping (fail-closed)" as NonEmptyStr }
+                PassWriteReceipt {} => ContinuationRefused { cause: "the receipt effects ran but the composition still reports the placement incomplete — refusing rather than looping (fail-closed)" as NonEmptyStr }
+                PassRestartOnly {} => exec_activate_admitted(
+                  base_root: base_root, head: head, expected_digest: expected_digest,
+                  restart_script: restart_script, serve_unit: serve_unit, port: port,
+                  credit_first: true,
+                )
+                PassPublish { decision: decision } =>
+                  exec_stage_then_switch(base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
+              }
+          }
         PassLinkMemberAndReceipt {} => ContinuationRefused { cause: "the placement effects ran but the composition still reports the placement incomplete — refusing rather than looping (fail-closed)" as NonEmptyStr }
         PassRefused { cause: cause } => ContinuationRefused { cause: cause }
         PassRestartOnly {} => exec_activate_admitted(
@@ -409,9 +428,31 @@ fn occupied_target_admission(equal: Bool, cause: NonEmptyStr) -> OccupiedTargetA
   }
 }
 
+fn sh_single_quote(value: String) -> String {
+  join(["'", replace(s: value, from: "'", to: "'\\''"), "'"], "")
+}
+
+fn receipt_entry_is_regular_file(path: String) -> Bool {
+  exec_ran(
+    run_shell_command_capture(
+      command: posix_sh_program_command(
+        script: join(["set -- ", sh_single_quote(path), "; [ -f \"$1\" ] && [ ! -L \"$1\" ]"], ""),
+      ),
+      transport: LocalExec,
+    )
+  )
+}
+
 fn staged_occupant_is_own_bytes(path: String, body: String) -> Bool {
-  let read = Filesystem.Read(path: path)
-  read.success && read.content == body
+  if !receipt_entry_is_regular_file(path: path) {
+    false
+  } else {
+    let read = Filesystem.Read(path: path)
+    match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+      FilesystemReadSucceeded { content: content } => content == body
+      FilesystemReadRefused { error: _ } => false
+    }
+  }
 }
 
 fn exec_place_member(
@@ -465,6 +506,8 @@ fn exec_pair_receipt_swap_at(
           PlacementContinuationRefused { cause: "the staged pair receipt could not be written beside the sibling it will replace (fail-closed)" as NonEmptyStr }
         } else if !boundary_receipt_rename(boundary: boundary, from: staged, to: destination) {
           PlacementContinuationRefused { cause: "the authorized receipt rename was refused (fail-closed: the sibling receipt was not replaced)" as NonEmptyStr }
+        } else if !boundary_receipt_readback(boundary: boundary, path: destination, body: body) {
+          PlacementContinuationRefused { cause: "the replaced sibling receipt did not read back as the body this swap minted (fail-closed: the publication is not credited)" as NonEmptyStr }
         } else {
           PlacementDone {}
         }
@@ -597,7 +640,15 @@ fn exec_switch_then_rename_at(
               credit_first: false,
             )
           } else {
-            ContinuationRefused { cause: "the authorized rename was refused (fail-closed: the selector was not moved)" as NonEmptyStr }
+            // A refused selector rename after a successful receipt replacement is this
+            // route's declared failure disposition, stated at the site: the subject is
+            // left refused, startup admission refuses B while the selector still names A,
+            // and the next tick retries this same step forward. There is no rollback: a
+            // deployment failure's disposition is policy
+            // (gunbc.design_ruling::deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10).
+            // This site mints no policy type or table; it becomes a consumer of node
+            // convergence-failure-disposition-is-policy when that node lands.
+            ContinuationRefused { cause: "the authorized rename was refused (fail-closed: the selector was not moved; the incoming release's receipt stays installed beside its own member, the selector keeps serving the previous release, startup admission refuses the unselected incoming, and the next tick retries this step forward — no rollback)" as NonEmptyStr }
           }
       }
   }
@@ -617,12 +668,13 @@ type ContinuationBoundary
       activation: PairActivationRun,
       restart: ProcessOutcome,
       post_restart: PairActivationRun,
+      readback: Optional<FilesystemReadOutcome>,
     }
 
 fn boundary_staging_first(boundary: ContinuationBoundary, base_root: String) -> PairStagingLinkObservation {
   match boundary {
     HostLive {} => exec_observe_staging(base_root: base_root)
-    HostSupplied { staging_first: value, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: _, activation: _, restart: _, post_restart: _ } => value
+    HostSupplied { staging_first: value, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: _, activation: _, restart: _, post_restart: _, readback: _ } => value
   }
 }
 
@@ -635,21 +687,21 @@ fn boundary_ln_staging(boundary: ContinuationBoundary, base_root: String, admitt
           transport: LocalExec,
         )
       )
-    HostSupplied { staging_first: _, staging_create: outcome, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: _, activation: _, restart: _, post_restart: _ } => exec_ran(outcome)
+    HostSupplied { staging_first: _, staging_create: outcome, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: _, activation: _, restart: _, post_restart: _, readback: _ } => exec_ran(outcome)
   }
 }
 
 fn boundary_selector_at_switch(boundary: ContinuationBoundary, base_root: String) -> PairSelectorObservation {
   match boundary {
     HostLive {} => exec_resolve_selector(base_root: base_root)
-    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: value, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: _, activation: _, restart: _, post_restart: _ } => value
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: value, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: _, activation: _, restart: _, post_restart: _, readback: _ } => value
   }
 }
 
 fn boundary_staging_at_switch(boundary: ContinuationBoundary, base_root: String) -> PairStagingLinkObservation {
   match boundary {
     HostLive {} => exec_observe_staging(base_root: base_root)
-    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: value, rename: _, receipt_stage: _, receipt_rename: _, activation: _, restart: _, post_restart: _ } => value
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: value, rename: _, receipt_stage: _, receipt_rename: _, activation: _, restart: _, post_restart: _, readback: _ } => value
   }
 }
 
@@ -662,7 +714,7 @@ fn boundary_rename(boundary: ContinuationBoundary, from: NonEmptyStr, to: NonEmp
           transport: LocalExec,
         )
       )
-    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: outcome, receipt_stage: _, receipt_rename: _, activation: _, restart: _, post_restart: _ } => exec_ran(outcome)
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: outcome, receipt_stage: _, receipt_rename: _, activation: _, restart: _, post_restart: _, readback: _ } => exec_ran(outcome)
   }
 }
 
@@ -683,7 +735,7 @@ fn boundary_receipt_stage(boundary: ContinuationBoundary, path: String, body: St
         _ => false
       }
     }
-    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: outcome, receipt_rename: _, activation: _, restart: _, post_restart: _ } => exec_ran(outcome)
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: outcome, receipt_rename: _, activation: _, restart: _, post_restart: _, readback: _ } => exec_ran(outcome)
   }
 }
 
@@ -696,14 +748,32 @@ fn boundary_receipt_rename(boundary: ContinuationBoundary, from: String, to: Str
           transport: LocalExec,
         )
       )
-    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: outcome, activation: _, restart: _, post_restart: _ } => exec_ran(outcome)
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: outcome, activation: _, restart: _, post_restart: _, readback: _ } => exec_ran(outcome)
+  }
+}
+
+fn boundary_receipt_readback(boundary: ContinuationBoundary, path: String, body: String) -> Bool {
+  match boundary {
+    HostLive {} => {
+      let read = Filesystem.Read(path: path)
+      match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+        FilesystemReadSucceeded { content: content } => content == body
+        FilesystemReadRefused { error: _ } => false
+      }
+    }
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: _, activation: _, restart: _, post_restart: _, readback: outcome } =>
+      match outcome {
+        Present { value: FilesystemReadSucceeded { content: content } } => content == body
+        Present { value: FilesystemReadRefused { error: _ } } => false
+        Absent => false
+      }
   }
 }
 
 fn boundary_activation(boundary: ContinuationBoundary, unit: NonEmptyStr, selection: PairInvocationSelection, port: Int) -> PairActivationRun {
   match boundary {
     HostLive {} => exec_observe_activation(unit: unit, selection: selection, port: port)
-    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: _, activation: value, restart: _, post_restart: _ } => value
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: _, activation: value, restart: _, post_restart: _, readback: _ } => value
   }
 }
 
@@ -711,14 +781,14 @@ fn boundary_restart(boundary: ContinuationBoundary, restart_script: String) -> B
   match boundary {
     HostLive {} =>
       exec_ran(run_shell_command_capture(command: posix_sh_program_command(script: restart_script), transport: LocalExec))
-    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: _, activation: _, restart: outcome, post_restart: _ } => exec_ran(outcome)
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: _, activation: _, restart: outcome, post_restart: _, readback: _ } => exec_ran(outcome)
   }
 }
 
 fn boundary_post_restart(boundary: ContinuationBoundary, unit: NonEmptyStr, selection: PairInvocationSelection, port: Int) -> PairActivationRun {
   match boundary {
     HostLive {} => exec_observe_activation(unit: unit, selection: selection, port: port)
-    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: _, activation: _, restart: _, post_restart: value } => value
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, receipt_stage: _, receipt_rename: _, activation: _, restart: _, post_restart: value, readback: _ } => value
   }
 }
 

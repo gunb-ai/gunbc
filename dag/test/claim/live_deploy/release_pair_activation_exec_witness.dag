@@ -63,9 +63,9 @@ import gunbc.live_deploy.release_pair_activation {
   ResumePublishThenRestart,
   ResumeHandoffToReconcile,
   ResumeRefused,
-  PairReceiptObservation,
-  ReceiptEstablishedAbsent,
-  ReceiptMatching,
+  PairInstalledReceiptObservation,
+  InstalledReceiptEstablishedAbsent,
+  InstalledReceipt,
   PairStableMemberObservation,
   MemberEstablishedAbsent,
   MemberDisagrees,
@@ -189,7 +189,13 @@ import gunbc.live_deploy.release_pair_activation {
   SelectorUnreadable,
   SelectorNamesTarget,
 }
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, release_locus_dir }
+import gunbc.live_deploy.release_locus {
+  RevisionBoundAtEmission,
+  release_locus_dir,
+  release_locus_tree_receipt_mint,
+  ReleaseReceiptMinted,
+  ReleaseReceiptMintRefused,
+}
 import gunbc.live_deploy.release_pair_delivery {
   pair_invocation_selection,
   PairInvocationSelection,
@@ -736,7 +742,7 @@ test fn witness_exec_unauthorized_decision_buys_no_switch() -> Bool {
 }
 
 fn w_resume(
-  receipt: PairReceiptObservation,
+  receipt: PairInstalledReceiptObservation,
   member: PairStableMemberObservation,
   reading: PairSelectorObservation,
   staging: PairStagingLinkObservation
@@ -754,7 +760,7 @@ fn w_resume(
 
 test fn witness_exec_resume_absent_receipt_absent_member_completes_placement() -> Bool {
   match w_resume(
-    receipt: ReceiptEstablishedAbsent { path: "/x" as NonEmptyStr },
+    receipt: InstalledReceiptEstablishedAbsent { path: "/x" as NonEmptyStr },
     member: MemberEstablishedAbsent { path: "/y" as NonEmptyStr },
     reading: SelectorEstablishedAbsent { path: "/srv/w-base/current" as NonEmptyStr },
     staging: StagingEstablishedAbsent { path: "/srv/w-base/current.next" as NonEmptyStr },
@@ -766,7 +772,7 @@ test fn witness_exec_resume_absent_receipt_absent_member_completes_placement() -
 
 test fn witness_exec_resume_absent_receipt_disagreeing_member_refuses() -> Bool {
   match w_resume(
-    receipt: ReceiptEstablishedAbsent { path: "/x" as NonEmptyStr },
+    receipt: InstalledReceiptEstablishedAbsent { path: "/x" as NonEmptyStr },
     member: MemberDisagrees { path: "/y" as NonEmptyStr },
     reading: SelectorEstablishedAbsent { path: "/srv/w-base/current" as NonEmptyStr },
     staging: StagingEstablishedAbsent { path: "/srv/w-base/current.next" as NonEmptyStr },
@@ -778,7 +784,7 @@ test fn witness_exec_resume_absent_receipt_disagreeing_member_refuses() -> Bool 
 
 test fn witness_exec_resume_crosswired_member_with_matching_receipt_refuses() -> Bool {
   match w_resume(
-    receipt: ReceiptMatching { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
+    receipt: InstalledReceipt { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
     member: MemberVerified {
       path: "/srv/another-deployment/releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/gunbc" as NonEmptyStr,
       digest: hex64_a() as NonEmptyStr,
@@ -793,7 +799,7 @@ test fn witness_exec_resume_crosswired_member_with_matching_receipt_refuses() ->
 
 test fn witness_exec_resume_crosswired_member_refuses() -> Bool {
   match w_resume(
-    receipt: ReceiptEstablishedAbsent { path: "/x" as NonEmptyStr },
+    receipt: InstalledReceiptEstablishedAbsent { path: "/x" as NonEmptyStr },
     member: MemberVerified {
       path: "/srv/another-deployment/releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/gunbc" as NonEmptyStr,
       digest: hex64_a() as NonEmptyStr,
@@ -809,7 +815,7 @@ test fn witness_exec_resume_crosswired_member_refuses() -> Bool {
 
 test fn witness_exec_resume_own_staged_sibling_resumes_rename() -> Bool {
   match w_resume(
-    receipt: ReceiptMatching { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
+    receipt: InstalledReceipt { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
     member: MemberVerified { path: w_expected_selection().executable as NonEmptyStr, digest: hex64_a() as NonEmptyStr },
     reading: SelectorEstablishedAbsent { path: "/srv/w-base/current" as NonEmptyStr },
     staging: StagingNamesTarget { target: w_locus(head: w_head_b()) },
@@ -821,7 +827,7 @@ test fn witness_exec_resume_own_staged_sibling_resumes_rename() -> Bool {
 
 test fn witness_exec_resume_foreign_staged_sibling_refuses() -> Bool {
   match w_resume(
-    receipt: ReceiptMatching { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
+    receipt: InstalledReceipt { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
     member: MemberVerified { path: w_expected_selection().executable as NonEmptyStr, digest: hex64_a() as NonEmptyStr },
     reading: SelectorEstablishedAbsent { path: "/srv/w-base/current" as NonEmptyStr },
     staging: StagingNamesTarget { target: w_locus(head: w_head_c()) },
@@ -834,7 +840,7 @@ test fn witness_exec_resume_foreign_staged_sibling_refuses() -> Bool {
 
 test fn witness_exec_resume_complete_pair_selected_restarts_only() -> Bool {
   match w_resume(
-    receipt: ReceiptMatching { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
+    receipt: InstalledReceipt { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
     member: MemberVerified { path: w_expected_selection().executable as NonEmptyStr, digest: hex64_a() as NonEmptyStr },
     reading: SelectorNamesTarget { target: w_locus(head: w_head_b()) },
     staging: StagingEstablishedAbsent { path: "/srv/w-base/current.next" as NonEmptyStr },
@@ -847,7 +853,7 @@ test fn witness_exec_resume_complete_pair_selected_restarts_only() -> Bool {
 
 test fn witness_exec_resume_completed_pair_with_other_current_hands_off_to_reconcile() -> Bool {
   match w_resume(
-    receipt: ReceiptMatching { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
+    receipt: InstalledReceipt { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
     member: MemberVerified { path: w_expected_selection().executable as NonEmptyStr, digest: hex64_a() as NonEmptyStr },
     reading: SelectorNamesTarget { target: w_locus(head: w_head_a()) },
     staging: StagingEstablishedAbsent { path: "/srv/w-base/current.next" as NonEmptyStr },
@@ -859,7 +865,7 @@ test fn witness_exec_resume_completed_pair_with_other_current_hands_off_to_recon
 
 test fn witness_exec_resume_member_digest_disagrees_with_expected() -> Bool {
   match w_resume(
-    receipt: ReceiptMatching { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
+    receipt: InstalledReceipt { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
     member: MemberVerified {
       path: w_expected_selection().executable as NonEmptyStr,
       digest: hex64_b() as NonEmptyStr,
@@ -1462,6 +1468,18 @@ test fn witness_exec_two_ticks_composed_hermetically_through_the_production_cont
     activation: ActivationCrossInvocation { cause: "UNUSED on the publication leg: the credit-first branch is not taken" as NonEmptyStr },
     restart: ProcessOutputAbsent,
     post_restart: ActivationUnobservable { cause: "the restarted unit had not yet produced an identity-bearing observation" as NonEmptyStr },
+    readback: Present {
+      value: FilesystemReadSucceeded {
+        content: match release_locus_tree_receipt_mint(
+          revision_hex: w_head_b() as String,
+          installed_digest: hex64_a(),
+          metadata_digest: "",
+        ) {
+          ReleaseReceiptMinted { body: body } => body
+          ReleaseReceiptMintRefused { cause: _ } => "MINT-REFUSED: the fixture digest is not record-admitted"
+        },
+      },
+    },
   }
   let pending_boundary = HostSupplied {
     staging_first: StagingEstablishedAbsent { path: release_pair_selector_next_path(base_root: w_base) as NonEmptyStr },
@@ -1476,6 +1494,7 @@ test fn witness_exec_two_ticks_composed_hermetically_through_the_production_cont
     },
     restart: ProcessRefused { exit_code: 99, stderr: must_not_run },
     post_restart: ActivationUnobservable { cause: "UNUSED: a pending tick never reaches the restart leg" as NonEmptyStr },
+    readback: Absent,
   }
   let ready_boundary = HostSupplied {
     staging_first: StagingEstablishedAbsent { path: release_pair_selector_next_path(base_root: w_base) as NonEmptyStr },
@@ -1488,6 +1507,7 @@ test fn witness_exec_two_ticks_composed_hermetically_through_the_production_cont
     activation: ActivationVerdictRun { verdict: ActivatedWithRevision { revision: w_head_b() } },
     restart: ProcessRefused { exit_code: 99, stderr: must_not_run },
     post_restart: ActivationUnobservable { cause: "UNUSED: an established activation never restarts" as NonEmptyStr },
+    readback: Absent,
   }
   let leg0 = exec_stage_then_switch_at(
     boundary: publish_boundary,

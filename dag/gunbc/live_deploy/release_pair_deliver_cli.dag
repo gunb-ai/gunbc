@@ -72,7 +72,7 @@ import gunbc.live_deploy.operations { systemctl_restart_command }
 import gunbc.live_deploy.release_locus {
   ReleaseRevisionBinding,
   RevisionBoundAtEmission,
-  release_locus_tree_receipt_path,
+  release_locus_sibling_tree_receipt_path,
 }
 import gunbc.live_deploy.release_binding {
   DeployedReleaseBinding,
@@ -390,7 +390,7 @@ fn release_pair_pack_verify(verify_run: ProcessRunOutcome, pack_dir: String, sou
   }
 }
 
-fn release_pair_admit_and_plan(base_root: String, serving: ReleaseRevisionBinding, target: CommitSha, source_head: CommitSha, fetch: PackFetch, pack_dir: String, serve_unit: NonEmptyStr) -> DeliveryPlan {
+fn release_pair_admit_and_plan(base_root: String, serving: ReleaseRevisionBinding, target: CommitSha, source_head: CommitSha, fetch: PackFetch, pack_dir: String, serve_unit: NonEmptyStr, serve_binary: String) -> DeliveryPlan {
   let source_dir = release_pair_source_dir(base_root: base_root, revision: source_head)
   let verify = match release_pair_verify_dispatch(fetch: fetch, source_dir: source_dir) {
     Present { value: script } =>
@@ -409,10 +409,11 @@ fn release_pair_admit_and_plan(base_root: String, serving: ReleaseRevisionBindin
     fetch: fetch,
     verify: verify,
     serve_unit: serve_unit,
+    serve_binary: serve_binary,
   )
 }
 
-fn release_pair_deliver_run(base_root: String, serving: ReleaseRevisionBinding, serve_unit: NonEmptyStr, host_identity: NonEmptyStr) -> DeliveryPlan {
+fn release_pair_deliver_run(base_root: String, serving: ReleaseRevisionBinding, serve_unit: NonEmptyStr, host_identity: NonEmptyStr, serve_binary: String) -> DeliveryPlan {
   let head_outcome = run_shell_command_capture(
     command: gh_main_head_command(api_path: release_pair_main_head_api_path(slug: gunbc_repository_slug)),
     transport: LocalExec,
@@ -509,6 +510,7 @@ fn release_pair_deliver_run(base_root: String, serving: ReleaseRevisionBinding, 
                     fetch: fetch,
                     pack_dir: pack_dir,
                     serve_unit: serve_unit,
+                    serve_binary: serve_binary,
                   )
                 PlacementPresentAtOtherHead { reason: why } =>
                   PlanKeepsLastGood { kept: serving, reason: why }
@@ -559,6 +561,7 @@ fn release_pair_deliver_run(base_root: String, serving: ReleaseRevisionBinding, 
                                 fetch: fetch,
                                 pack_dir: pack_dir,
                                 serve_unit: serve_unit,
+                                serve_binary: serve_binary,
                               )
                           }
                       }
@@ -962,25 +965,54 @@ fn release_pair_deliver_at_gate(
         ServingRefused { reason: why } =>
           exit_failure(reason: join(["pair-deliver: ", why, " (fail-closed, review 96348)"], ""))
         ServingMapped { binding: serving } =>
-          match release_pair_deliver_run(base_root: base_root, serving: serving, serve_unit: serve_unit as NonEmptyStr, host_identity: instance.host_identity) {
-            PlanWaits { kept: _, reason: _ } => ExitSuccess
-            PlanKeepsLastGood { kept: _, reason: reason } =>
-              exit_failure(reason: join(["pair-deliver kept last good, not a no-op — ", reason as String], ""))
-            PlanToInstall { place_binary: place, write_source_receipt: receipt, restart_command: restart, revision: revision } =>
+          release_pair_deliver_installed_leg(
+            base_root: base_root,
+            serve_unit: serve_unit,
+            repo_root: repo_root,
+            instance: instance,
+            plan: release_pair_deliver_run(
+              base_root: base_root,
+              serving: serving,
+              serve_unit: serve_unit as NonEmptyStr,
+              host_identity: instance.host_identity,
+              serve_binary: instance.serve_binary as String,
+            ),
+          )
+      }
+  }
+}
+
+/// The gate's installation leg, factored so the same production composition — plan admission,
+/// the selection-authority path checks, and the activation continuation — is what the
+/// inhabitance witnesses drive. The gate is its only production caller.
+fn release_pair_deliver_installed_leg(
+  base_root: String,
+  serve_unit: String,
+  repo_root: String,
+  instance: HostDashboardInstance,
+  plan: DeliveryPlan
+) -> ProcessExit {
+  match plan {
+    PlanWaits { kept: _, reason: _ } => ExitSuccess
+    PlanKeepsLastGood { kept: _, reason: reason } =>
+      exit_failure(reason: join(["pair-deliver kept last good, not a no-op — ", reason as String], ""))
+    PlanToInstall { place_binary: place, write_source_receipt: receipt, restart_command: restart, revision: _ } =>
               match revision {
                 RevisionBoundAtEmission { revision: installed } =>
-                  match release_pair_locus_admission(base_root: base_root, path: place.destination as NonEmptyStr) {
+                  let selection =
+                    pair_invocation_selection(base_root: base_root, head: receipt.revision, digest: receipt.digest)
+                  let sibling = release_locus_sibling_tree_receipt_path(serve_binary: instance.serve_binary as String)
+                  match release_pair_locus_admission(base_root: base_root, path: selection.locus as NonEmptyStr) {
                     LocusRefused { cause: cause } =>
-                      exit_failure(reason: concat("pair-deliver: the plan's placement destination is not a locus of this deployment: ", cause) as NonEmptyStr)
+                      exit_failure(reason: concat("pair-deliver: the plan's release locus is not a locus of this deployment: ", cause) as NonEmptyStr)
                     LocusAdmitted { head: place_head, locus: _ } =>
                       if place_head != receipt.revision || place_head != installed {
                         exit_failure(reason: "pair-deliver: the plan's placement, receipt and revision name different releases (fail-closed: nothing is placed)" as NonEmptyStr)
+                      } else if sibling == "" {
+                        exit_failure(reason: "pair-deliver: the declared serve binary names no parent directory, so the receipt has no sibling where the binary it describes stands (fail-closed: nothing is placed)" as NonEmptyStr)
+                      } else if selection.executable != place.destination || sibling != receipt.destination {
+                        exit_failure(reason: "pair-deliver: the plan writes outside the one selection authority's paths (fail-closed: nothing is placed)" as NonEmptyStr)
                       } else {
-                        let selection =
-                          pair_invocation_selection(base_root: base_root, head: place_head, digest: receipt.digest)
-                        if selection.executable != place.destination || release_locus_tree_receipt_path(root: base_root, revision: revision) != receipt.destination {
-                          exit_failure(reason: "pair-deliver: the plan writes outside the one selection authority's paths (fail-closed: nothing is placed)" as NonEmptyStr)
-                        } else {
                           match release_pair_deliver_run_continuation(
                             base_root: base_root,
                             serve_unit: serve_unit as NonEmptyStr,
@@ -996,12 +1028,9 @@ fn release_pair_deliver_at_gate(
                           }
                         }
                       }
-                  }
                 RevisionNotInstalled =>
                   exit_failure(reason: "pair-deliver: an install plan bound to an uninstalled revision — the fold mints no such plan; fail-closed" as NonEmptyStr)
               }
-          }
-      }
   }
 }
 

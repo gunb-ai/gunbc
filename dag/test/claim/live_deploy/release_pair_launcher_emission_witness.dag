@@ -2,8 +2,8 @@ module test.claim.live_deploy.release_pair_launcher_emission_witness
 
 import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List }
 import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import std.host_text { replace }
+import std.algebra { fold_list, string_contains }
+import std.host_text { replace, starts_with }
 import std.list { first_where }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
@@ -188,4 +188,28 @@ test fn witness_pair_delivered_door_keeps_the_standing_start() -> Bool {
   )
   !string_contains(s: execstart_of(file: file), pattern: "sh -c")
     && !string_contains(s: execstart_of(file: file), pattern: "pair-launch")
+}
+
+fn count_environment_named(file: SystemdUnitFile, name: String) -> Int {
+  fold_list(
+    xs: e_directives(file: file),
+    empty: 0,
+    cons: fn(acc, d) {
+      match d {
+        Environment { assignment: a } =>
+          if (a as String) == name || starts_with(s: a as String, prefix: join([name, "=", ""], "")) { acc + 1 } else { acc }
+        _ => acc
+      }
+    },
+  )
+}
+
+test fn witness_emitted_launcher_unit_carries_the_admission_environment_pair() -> Bool {
+  let launcher_file = live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: [])
+  let ingress_file = live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: [])
+  has_environment(file: launcher_file, assignment: "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
+    && has_environment(file: launcher_file, assignment: join(["GUNBC_PAIR_DELIVER_SERVE_BINARY=", fixed_serve_binary_path(binary: e_pair_spec().service.serve_binary)], ""))
+    && count_environment_named(file: launcher_file, name: "GUNBC_PAIR_LAUNCH_BASE_ROOT") == 1
+    && count_environment_named(file: launcher_file, name: "GUNBC_PAIR_DELIVER_SERVE_BINARY") == 1
+    && count_environment_named(file: ingress_file, name: "GUNBC_PAIR_DELIVER_SERVE_BINARY") == 0
 }

@@ -619,27 +619,59 @@ fn dashboard_swap_pair_receipt(
           refusal: ServeBinaryRefusedReceiptSwap { detail: cause as String },
         )
       ReleaseReceiptMinted { body } => {
-        let staged_write = dashboard_target_run(
-          instance: instance,
-          program: "/usr/bin/tee" as FilePath,
-          args: [staged],
-          mode: TargetExecWithStdin { payload: body },
-        )
-        let staged_res = dashboard_exec_result_of_ran(ran: staged_write)
-        if !staged_res.success {
+        let staged_cleared = dashboard_target_exec(instance: instance, program: "/usr/bin/rm" as FilePath, args: ["-f", staged])
+        if !staged_cleared.success {
           dashboard_restore_previous_after_refused_install(
             instance: instance, build: build, had_previous: had_previous,
-            refusal: ServeBinaryRefusedReceiptSwap { detail: "the staged receipt write was refused" },
+            refusal: ServeBinaryRefusedReceiptSwap { detail: "the staged receipt path could not be cleared — refusing to tee through a pre-existing entry (fail-closed)" },
           )
         } else {
-          let swapped = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as FilePath, args: ["-f", staged, destination])
-          if !swapped.success {
+          let staged_write = dashboard_target_run(
+            instance: instance,
+            program: "/usr/bin/tee" as FilePath,
+            args: [staged],
+            mode: TargetExecWithStdin { payload: body },
+          )
+          let staged_res = dashboard_exec_result_of_ran(ran: staged_write)
+          let staged_is_file = dashboard_target_exec(instance: instance, program: "/usr/bin/test" as FilePath, args: ["-f", staged])
+          let staged_is_link = dashboard_target_exec(instance: instance, program: "/usr/bin/test" as FilePath, args: ["-L", staged])
+          let destination_is_dir = dashboard_target_exec(instance: instance, program: "/usr/bin/test" as FilePath, args: ["-d", destination])
+          if !staged_res.success {
             dashboard_restore_previous_after_refused_install(
               instance: instance, build: build, had_previous: had_previous,
-              refusal: ServeBinaryRefusedReceiptSwap { detail: "the authorized receipt rename was refused" },
+              refusal: ServeBinaryRefusedReceiptSwap { detail: "the staged receipt write was refused" },
+            )
+          } else if !staged_is_file.success || staged_is_link.success {
+            dashboard_restore_previous_after_refused_install(
+              instance: instance, build: build, had_previous: had_previous,
+              refusal: ServeBinaryRefusedReceiptSwap { detail: "the staged receipt is not a regular file — refusing to rename an entry of another kind onto the sibling (fail-closed)" },
+            )
+          } else if destination_is_dir.success {
+            dashboard_restore_previous_after_refused_install(
+              instance: instance, build: build, had_previous: had_previous,
+              refusal: ServeBinaryRefusedReceiptSwap { detail: "the receipt destination is a directory — mv would bury the staged file inside it (fail-closed)" },
             )
           } else {
-            renamed
+            let swapped = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as FilePath, args: ["-T", staged, destination])
+            let readback = dashboard_target_run(
+              instance: instance,
+              program: "/usr/bin/cmp" as FilePath,
+              args: ["-", destination],
+              mode: TargetExecWithStdin { payload: body },
+            )
+            if !swapped.success {
+              dashboard_restore_previous_after_refused_install(
+                instance: instance, build: build, had_previous: had_previous,
+                refusal: ServeBinaryRefusedReceiptSwap { detail: "the authorized receipt rename was refused" },
+              )
+            } else if !dashboard_exec_result_of_ran(ran: readback).success {
+              dashboard_restore_previous_after_refused_install(
+                instance: instance, build: build, had_previous: had_previous,
+                refusal: ServeBinaryRefusedReceiptSwap { detail: "the replaced sibling receipt did not read back as the minted body (fail-closed: the swap is not credited)" },
+              )
+            } else {
+              renamed
+            }
           }
         }
       }
