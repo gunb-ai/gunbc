@@ -2367,7 +2367,7 @@ fn construct_termination_proof(func_name: String, body: Node, params: List<Node>
       let self_set = seed_bool_map(key: func_name)
       let func_entry = FuncEntry { name: func_name, body: body, params: params, span: body.span, is_tail_recursive: false }
       let func_index = seed_func_entry_map(key: func_name, value: func_entry)
-      construct_scc_termination_proof(members: [func_name], func_index: func_index, scc_name_set: self_set, si: si)
+      construct_scc_termination_proof(members: [func_name], func_index: func_index, scc_name_set: self_set, si: si, measure_params: build_scc_measure_params(members: [func_name], func_index: func_index, si: si))
   }
 }
 
@@ -2833,8 +2833,7 @@ fn best_scc_param_edges(entry: FuncEntry, caller: String, scc_name_set: Map<Stri
   )
 }
 
-fn collect_scc_proof_edges_for_dim(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, check_child: Bool, check_list: Bool, si: Map<String, NewlineIndex>) -> List<ProofEdge> {
-  let measure_params = build_scc_measure_params(members: members, func_index: func_index, si: si)
+fn collect_scc_proof_edges_for_dim(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, check_child: Bool, check_list: Bool, si: Map<String, NewlineIndex>, measure_params: Map<String, Map<String, String>>) -> List<ProofEdge> {
   members |> flat_map(name =>
     match map_get(func_index, name) {
       Present { value: entry } =>
@@ -2863,8 +2862,7 @@ fn pick_best_param_edges(current: Map<String, DescentEvidence>, candidate: Map<S
   else { current }
 }
 
-fn collect_scc_independent_dim_edges(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, NewlineIndex>) -> List<ProofEdge> {
-  let measure_params = build_scc_measure_params(members: members, func_index: func_index, si: si)
+fn collect_scc_independent_dim_edges(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, NewlineIndex>, measure_params: Map<String, Map<String, String>>) -> List<ProofEdge> {
   members |> flat_map(name =>
     match map_get(func_index, name) {
       Present { value: entry } =>
@@ -2889,12 +2887,11 @@ fn collect_scc_parser_proof_edges(members: List<String>, func_index: Map<String,
   edges |> map(pe => progress_edge_to_proof_edge(pe: pe))
 }
 
-fn collect_scc_tree_parser_dim_edges(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, NewlineIndex>) -> List<ProofEdge> {
+fn collect_scc_tree_parser_dim_edges(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, NewlineIndex>, measure_params: Map<String, Map<String, String>>) -> List<ProofEdge> {
   let all_parser_edges = collect_parser_edges_for_scc(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si)
   if (all_parser_edges |> count) == 0 {
     []
   } else {
-    let measure_params = build_scc_measure_params(members: members, func_index: func_index, si: si)
     members |> flat_map(name =>
       match map_get(func_index, name) {
         Present { value: entry } =>
@@ -2917,7 +2914,6 @@ fn collect_scc_tree_parser_dim_edges(members: List<String>, func_index: Map<Stri
 }
 
 fn collect_scc_cx_l2_tree_edges(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, NewlineIndex>) -> List<ProofEdge> {
-  let measure_params = build_scc_measure_params(members: members, func_index: func_index, si: si)
   members |> flat_map(name =>
     match map_get(func_index, name) {
       Present { value: entry } =>
@@ -3006,7 +3002,7 @@ fn scc_descending_param(members: List<String>, func_index: Map<String, FuncEntry
   )
 }
 
-fn construct_scc_termination_proof(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, NewlineIndex>) -> TerminationProof? {
+fn construct_scc_termination_proof(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, NewlineIndex>, measure_params: Map<String, Map<String, String>>) -> TerminationProof? {
 
   let cx_l2_edges = collect_scc_cx_l2_tree_edges(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si)
   let cx_l2_all_known = cx_l2_edges |> all(e =>
@@ -3020,7 +3016,7 @@ fn construct_scc_termination_proof(members: List<String>, func_index: Map<String
   if cx_l2_all_known && (cx_l2_edges |> count) > 0 && proof_has_non_descending_cycle(proof: cx_l2_proof, members: members, edges: cx_l2_edges) == false {
     Present { value: cx_l2_proof }
   } else {
-  let tree_edges = collect_scc_proof_edges_for_dim(members: members, func_index: func_index, scc_name_set: scc_name_set, check_child: true, check_list: false, si: si)
+  let tree_edges = collect_scc_proof_edges_for_dim(members: members, func_index: func_index, scc_name_set: scc_name_set, check_child: true, check_list: false, si: si, measure_params: measure_params)
   let tree_all_known = tree_edges |> all(e =>
     match e.evidence |> first {
       Present { value: DescentUnknown } => false
@@ -3031,7 +3027,7 @@ fn construct_scc_termination_proof(members: List<String>, func_index: Map<String
   if tree_all_known && (tree_edges |> count) > 0 && proof_has_non_descending_cycle(proof: tree_proof, members: members, edges: tree_edges) == false {
     Present { value: tree_proof }
   } else {
-    let list_edges = collect_scc_proof_edges_for_dim(members: members, func_index: func_index, scc_name_set: scc_name_set, check_child: false, check_list: true, si: si)
+    let list_edges = collect_scc_proof_edges_for_dim(members: members, func_index: func_index, scc_name_set: scc_name_set, check_child: false, check_list: true, si: si, measure_params: measure_params)
     let list_all_known = list_edges |> all(e =>
       match e.evidence |> first {
         Present { value: DescentUnknown } => false
@@ -3054,7 +3050,7 @@ fn construct_scc_termination_proof(members: List<String>, func_index: Map<String
       if parser_all_known && (parser_edges |> count) > 0 && proof_has_non_descending_cycle(proof: parser_proof, members: members, edges: parser_edges) == false {
         Present { value: parser_proof }
       } else {
-        let lex_edges = collect_scc_independent_dim_edges(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si)
+        let lex_edges = collect_scc_independent_dim_edges(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si, measure_params: measure_params)
 
         let lex_all_known = lex_edges |> all(e =>
           match e.evidence |> first {
@@ -3067,7 +3063,7 @@ fn construct_scc_termination_proof(members: List<String>, func_index: Map<String
           Present { value: lex_proof }
         } else {
 
-          let tree_parser_edges = collect_scc_tree_parser_dim_edges(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si)
+          let tree_parser_edges = collect_scc_tree_parser_dim_edges(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si, measure_params: measure_params)
           let tp_all_known = tree_parser_edges |> all(e =>
             match e.evidence |> first {
               Present { value: ev } => match ev { DescentUnknown => false  _ => true }
@@ -3091,12 +3087,12 @@ fn classify_scc_recursion_pattern(members: List<String>, func_index: Map<String,
   let scc_name_set = members |> fold(init: empty_map(), f: (acc, name) =>
     map_insert(acc, name, true)
   )
-  let proof = construct_scc_termination_proof(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si)
+  let scc_measure_params = build_scc_measure_params(members: members, func_index: func_index, si: si)
+  let proof = construct_scc_termination_proof(members: members, func_index: func_index, scc_name_set: scc_name_set, si: si, measure_params: scc_measure_params)
   match proof {
     Present { value: p } =>
       lower_call_pattern(pattern: proof_to_call_pattern(proof: p))
     Absent =>
-      let scc_measure_params = build_scc_measure_params(members: members, func_index: func_index, si: si)
       match classify_parser_scc_recursion_pattern(members: members, func_index: func_index, si: si) {
         Present { value: parser_target } => parser_target
         Absent =>
