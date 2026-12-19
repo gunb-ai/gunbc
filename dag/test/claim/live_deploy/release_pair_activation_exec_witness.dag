@@ -2245,39 +2245,45 @@ fn w_lease_adopt_sudoers_policy() -> String {
   )
 }
 
-fn w_lease_adopt_stub_script(log: String, stub: String) -> String {
+// THE STUB'S OWN TEXT IS DATA, NOT AN sh -c ARG-VECTOR. The first materialization wrote the old
+// printf-argv string as the file body: the file existed but opened with `printf '%s\n' ...` words,
+// so every spawn of it died with ENOEXEC ("Exec format error") — six adoption claims went
+// UNOBSERVED and the three sudo grant probes went DID-NOT-HOLD on a stub that could not run.
+// Each element below is exactly ONE LINE of the stub script, joined with "\n"; Filesystem.Write
+// writes it byte-for-byte and the 0755 chmod makes it executable. The lines are the SAME words the
+// printf-argv carried (one printf argument = one line): the roster loop, the -n guard, the -l and
+// run arms and the exec tail are unchanged in behaviour, only their carrier is fixed.
+fn w_lease_adopt_stub_script(log: String) -> String {
   let pol = w_lease_adopt_sudoers_policy()
   let stub_loop = "; j=\"$*\"; auth=0; listed=0; POL=\""
-  let body = "; IFS=\"~\"; for rule in $POL; do rc=$(echo \"$rule\" | sed 's/ .*//'); rp=$(echo \"$rule\" | sed 's/^[^ ]* //; s/^ //'); if [ \"$rc\" = \"$c\" ]; then listed=1; if [ \"$rp\" = \"$rule\" ]; then auth=1; else case \"$j\" in $rp) auth=1 ;; *) auth=0 ;; esac; fi; fi; done; IFS=\" \"; "
-  let l1 = "printf '%s\\n' '#!/bin/sh' 'set -f' 'echo \"$*\" >> "
-  let l2 = concat(concat(l1, log), "' 'if [ \"$1\" != \"-n\" ]; then echo \"REFUSED-NOT-SUDO-ROW $*\" >> ")
-  let l3 = concat(l2, log)
-  let l4 = concat(l3, "; exit 9; fi' 'shift' 'if [ \"$1\" = \"-l\" ]; then shift; c=\"$1\"; shift")
-  let l5 = concat(concat(concat(l4, stub_loop), pol), body)
-  let l6 = concat(l5, "if [ \"$listed\" = \"0\" ]; then echo \"LIST-UNROSTERED $c $*\" >> ")
-  let l7 = concat(l6, log)
-  let l8 = concat(l7, "; exit 1; fi; if [ \"$auth\" = \"1\" ]; then echo \"LIST-OK $c $*\" >> ")
-  let l9 = concat(l8, log)
-  let l10 = concat(l9, "; exit 0; else echo \"LIST-REFUSED $c $*\" >> ")
-  let l11 = concat(l10, log)
-  let l12 = concat(l11, "; exit 1; fi; fi' 'c=\"$1\"' 'shift'")
-  let l13 = concat(concat(concat(l12, stub_loop), pol), body)
-  let l14 = concat(l13, "if [ \"$listed\" = \"0\" ]; then echo \"REFUSED-UNROSTERED $c\" >> ")
-  let l15 = concat(l14, log)
-  let l16 = concat(l15, "; exit 8; fi; if [ \"$auth\" = \"0\" ]; then case \"$c\" in /usr/bin/ln|ln) echo \"REFUSED-LN-SHAPE $c $*\" >> ")
-  let l17 = concat(l16, log)
-  let l18 = concat(l17, "; exit 8 ;; /usr/bin/mkdir|mkdir) echo \"REFUSED-MKDIR-SHAPE $c $*\" >> ")
-  let l19 = concat(l18, log)
-  let l20 = concat(l19, "; exit 8 ;; *) echo \"REFUSED-SUDOERS-NOMATCH $c $*\" >> ")
-  let l21 = concat(l20, log)
-  let l22 = concat(l21, "; exit 8 ;; esac; fi' 'exec \"$c\" \"$@\"' > ")
-  concat(concat(concat(l22, stub), " && chmod 0755 "), stub)
+  // The opening quote of POL=\" in stub_loop is CLOSED here, at the head of body. It was left
+  // unclosed in the original printf-argv carrier, which made every materialized stub unparseable
+  // to dash ("Unterminated quoted string") — the defect that faked the whole grant-probe class.
+  let body = "\"; IFS=\"~\"; for rule in $POL; do rc=$(echo \"$rule\" | sed 's/ .*//'); rp=$(echo \"$rule\" | sed 's/^[^ ]* //; s/^ //'); if [ \"$rc\" = \"$c\" ]; then listed=1; if [ \"$rp\" = \"$rule\" ]; then auth=1; else case \"$j\" in $rp) auth=1 ;; *) auth=0 ;; esac; fi; fi; done; IFS=\" \"; "
+  let list_arm = concat(concat(concat(concat(concat(concat("if [ \"$1\" = \"-l\" ]; then shift; c=\"$1\"; shift", stub_loop), pol), body), "if [ \"$listed\" = \"0\" ]; then echo \"LIST-UNROSTERED $c $*\" >> "), log), "; exit 1; fi; if [ \"$auth\" = \"1\" ]; then echo \"LIST-OK $c $*\" >> ")
+  let list_arm_tail = concat(concat(concat(list_arm, log), "; exit 0; else echo \"LIST-REFUSED $c $*\" >> "), "")
+  let list_arm_line = concat(concat(list_arm_tail, log), "; exit 1; fi; fi")
+  let run_arm = concat(concat(concat(concat(concat(concat("c=\"$1\"; shift", stub_loop), pol), body), "if [ \"$listed\" = \"0\" ]; then echo \"REFUSED-UNROSTERED $c\" >> "), log), "; exit 8; fi; if [ \"$auth\" = \"0\" ]; then case \"$c\" in /usr/bin/ln|ln) echo \"REFUSED-LN-SHAPE $c $*\" >> ")
+  let run_arm_mid = concat(concat(run_arm, log), "; exit 8 ;; /usr/bin/mkdir|mkdir) echo \"REFUSED-MKDIR-SHAPE $c $*\" >> ")
+  let run_arm_sed = concat(concat(run_arm_mid, log), "; exit 8 ;; *) echo \"REFUSED-SUDOERS-NOMATCH $c $*\" >> ")
+  let run_arm_line = concat(concat(run_arm_sed, log), "; exit 8 ;; esac; fi")
+  join([
+    "#!/bin/sh",
+    "set -f",
+    concat("echo \"$*\" >> ", log),
+    concat(concat("if [ \"$1\" != \"-n\" ]; then echo \"REFUSED-NOT-SUDO-ROW $*\" >> ", log), "; exit 9; fi"),
+    "shift",
+    list_arm_line,
+    run_arm_line,
+    "exec \"$c\" \"$@\"",
+    "",
+  ], "\n")
 }
 
 fn w_lease_adopt_sudo_stub(claim: String) -> Bool {
   let stub = concat(w_lease_adopt_dir(claim: claim), "/sudo-stub")
   let log = concat(w_lease_adopt_dir(claim: claim), "/sudo.log")
-  let script = w_lease_adopt_stub_script(log: log, stub: stub)
+  let script = w_lease_adopt_stub_script(log: log)
   let wrote = Filesystem.Write(path: stub, content: script)
   wrote.success && w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
