@@ -1,5 +1,6 @@
 module test.claim.runner.workspace_slot_readiness_route_witness
 
+import test.fixture.runner_slot_storage { fixture_srv1_storage }
 import std.types { Bool }
 import product.fabric.sanitation { CellId, CellQuarantined }
 import gunbc.runner.runner_microvm_cell_readiness {
@@ -25,19 +26,19 @@ fn route_is_retire(route: WorkspaceSlotRoute) -> Bool {
 
 test fn admitted_wanted_workspace_launches() -> Bool {
   route_is_launch(route: workspace_slot_readiness_route(
-    readiness: CellIncarnationAdmitted { cell: "srv1-13" as CellId, generation: 3 }, desired: WorkspaceWanted))
+    readiness: CellIncarnationAdmitted { cell: fixture_srv1_storage(index: 13) as CellId, generation: 3 }, desired: WorkspaceWanted))
 }
 
 test fn withdrawn_readiness_never_launches_a_wanted_workspace() -> Bool {
   route_is_withdrawn(route: workspace_slot_readiness_route(
-    readiness: CellWithdrawn { cell: "srv1-13" as CellId, withdrawal: CellNeverSettled }, desired: WorkspaceWanted))
+    readiness: CellWithdrawn { cell: fixture_srv1_storage(index: 13) as CellId, withdrawal: CellNeverSettled }, desired: WorkspaceWanted))
   && route_is_withdrawn(route: workspace_slot_readiness_route(
     readiness: HostWithdrawn { withdrawal: HostStoreUnreadable { reason: "fixture" } }, desired: WorkspaceWanted))
 }
 
 test fn withdrawn_readiness_still_retires() -> Bool {
   route_is_retire(route: workspace_slot_readiness_route(
-    readiness: CellWithdrawn { cell: "srv1-13" as CellId, withdrawal: CellNeverSettled }, desired: WorkspaceRetired))
+    readiness: CellWithdrawn { cell: fixture_srv1_storage(index: 13) as CellId, withdrawal: CellNeverSettled }, desired: WorkspaceRetired))
 }
 
 test fn quarantined_store_reaches_the_withdrawn_route() -> Bool {

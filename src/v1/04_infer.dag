@@ -124,7 +124,7 @@ import v1.compiler.infer_types {
   bare_map_node, bare_set_node,
   callable_inferred,
   normalize_access_type_node,
-  node_type_shape, node_type_compatible, canonical_template_name, join_element_type, is_unit_like, node_type_equals, prefer_specific_type, alias_identity_in_judgment, alias_names_identity_in_judgment,
+  node_type_shape, node_type_compatible, callable_parameters_agree, canonical_template_name, join_element_type, is_unit_like, node_type_equals, prefer_specific_type, alias_identity_in_judgment, alias_names_identity_in_judgment,
   is_declared_container_alias_spelling, container_alias_canonical_spelling, structural_carrier_template_name,
   is_product_type,
   node_type_deps,
@@ -1369,128 +1369,64 @@ fn ground_scalar_at_declared_container(declared: Node, produced: Node, source_in
     && conformance_ground_type(n: produced, source_indices: source_indices)
 }
 
+fn declared_mismatch_diags(obligation: DeclaredTypeObligation, scope: InferScope) -> List<ErrorNode> {
+  [type_mismatch_error(
+    expected: node_type_shape(n: obligation.declared, source_indices: scope.type_env.source_indices),
+    got: node_type_shape(n: obligation.produced, source_indices: scope.type_env.source_indices),
+    span: obligation.span,
+    module_name: scope.module_name
+  )]
+}
+
 fn declared_type_conformance_diags_core(position: DeclaredTypePosition, subject: String, declared: Node, produced: Node, span: SourceSpan, scope: InferScope) -> List<ErrorNode> {
   let si = scope.type_env.source_indices
   let both_ground = conformance_ground_type(n: declared, source_indices: si)
     && conformance_ground_type(n: produced, source_indices: si)
-  let cardinality_diags = optional_at_required_obligation_diags(
-    obligation: DeclaredTypeObligation {
-      position: position, subject: subject, declared: declared, produced: produced, span: span
-    },
-    scope: scope)
+  let obligation = DeclaredTypeObligation {
+    position: position, subject: subject, declared: declared, produced: produced, span: span
+  }
+  let cardinality_diags = optional_at_required_obligation_diags(obligation: obligation, scope: scope)
   if (cardinality_diags |> count) > 0 { cardinality_diags }
   else if text_crossing_by_identity(left: declared, right: produced, env: scope.type_env) {
     [text_crossing_or_type_mismatch_error(expected: declared, got: produced, env: scope.type_env, span: span, module_name: scope.module_name)]
   }
-  else if declared_type_kernel_inhabitance_mismatch(
-      declared: declared, produced: produced, scope: scope) {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
+  else if declared_type_kernel_inhabitance_mismatch(declared: declared, produced: produced, scope: scope)
+      || nominal_product_inhabitance_refusal(declared: declared, produced: produced, scope: scope) != none
+      || value_at_never_declared_type(declared: declared, produced: produced, scope: scope) {
+    declared_mismatch_diags(obligation: obligation, scope: scope)
   }
-  else if nominal_product_inhabitance_refusal(
-      declared: declared, produced: produced, scope: scope) != none {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
-  }
-  else if value_at_never_declared_type(declared: declared, produced: produced, scope: scope) {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
-  }
-  else if product_at_scalar_declared_type(declared: declared, produced: produced, scope: scope) {
-    declared_type_obligation_diags(
-      obligation: DeclaredTypeObligation {
-        position: position, subject: subject, declared: declared, produced: produced, span: span
-      },
-      scope: scope)
-  }
-  else if structured_value_at_kernel_scalar_declared_type(declared: declared, produced: produced, position: position, scope: scope) {
-    declared_type_obligation_diags(
-      obligation: DeclaredTypeObligation {
-        position: position, subject: subject, declared: declared, produced: produced, span: span
-      },
-      scope: scope)
-  }
-  else if coproduct_declared_head_rejects_foreign_coproduct(
+  else if product_at_scalar_declared_type(declared: declared, produced: produced, scope: scope)
+      || structured_value_at_kernel_scalar_declared_type(declared: declared, produced: produced, position: position, scope: scope)
+      || coproduct_declared_head_rejects_foreign_coproduct(
       position: position,
       declared_coproduct: nominal_coproduct_head_name(n: declared, scope: scope),
       produced_coproduct: nominal_coproduct_head_name(n: produced, scope: scope),
       scope: scope) {
-    declared_type_obligation_diags(
-      obligation: DeclaredTypeObligation {
-        position: position, subject: subject, declared: declared, produced: produced, span: span
-      },
-      scope: scope)
+    declared_type_obligation_diags(obligation: obligation, scope: scope)
   }
   else if nominal_coproduct_applied_argument_conflict(
       declared: declared, produced: produced, scope: scope) {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
+    declared_mismatch_diags(obligation: obligation, scope: scope)
   }
   else if coproduct_payload_where_parent_required(
       formal: declared, actual: produced, scope: scope) {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
+    declared_mismatch_diags(obligation: obligation, scope: scope)
   }
   else if either_side_is_arrow(declared: declared, produced: produced)
       && callable_inhabitance_mismatch(declared: declared, declared_basis: declared, produced: produced, type_env: scope.type_env, source_indices: si) {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
+    declared_mismatch_diags(obligation: obligation, scope: scope)
   }
   else if product_versus_coproduct_head_mismatch(declared: declared, produced: produced, scope: scope) {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
+    declared_mismatch_diags(obligation: obligation, scope: scope)
   }
-  else if application_pair(declared: declared, produced: produced, source_indices: si) {
-    declared_type_obligation_diags(
-      obligation: DeclaredTypeObligation {
-        position: position, subject: subject, declared: declared, produced: produced, span: span
-      },
-      scope: scope)
-  }
-  else if ground_scalar_at_declared_container(declared: declared, produced: produced, source_indices: si) {
-    declared_type_obligation_diags(
-      obligation: DeclaredTypeObligation {
-        position: position, subject: subject, declared: declared, produced: produced, span: span
-      },
-      scope: scope)
+  else if application_pair(declared: declared, produced: produced, source_indices: si)
+      || ground_scalar_at_declared_container(declared: declared, produced: produced, source_indices: si) {
+    declared_type_obligation_diags(obligation: obligation, scope: scope)
   }
   else if !both_ground { [] }
   else if node_type_compatible(left: declared, right: produced, source_indices: si, text: TextJudgedIn { env: scope.type_env }) { [] }
   else {
-    [type_mismatch_error(
-      expected: node_type_shape(n: declared, source_indices: si),
-      got: node_type_shape(n: produced, source_indices: si),
-      span: span,
-      module_name: scope.module_name
-    )]
+    declared_mismatch_diags(obligation: obligation, scope: scope)
   }
 }
 
@@ -5451,6 +5387,7 @@ type CallArgumentClaimant {
 }
 
 type CallArgumentFormalCorrespondence {
+  by_label: Map<String, CallArgumentFormalSelection>
   selections: List<CallArgumentFormalSelection>
   claimants_by_formal: Map<Int, List<CallArgumentClaimant>>
 }
@@ -5508,7 +5445,7 @@ fn build_call_argument_formal_correspondence(arguments: List<Node>, value_params
       claimants: claimants
     }
   })
-  CallArgumentFormalCorrespondence { selections: result.selections, claimants_by_formal: result.claimants }
+  CallArgumentFormalCorrespondence { by_label: by_label, selections: result.selections, claimants_by_formal: result.claimants }
 }
 
 fn call_argument_selection_at(correspondence: CallArgumentFormalCorrespondence, argument_index: Int) -> CallArgumentFormalSelection {
@@ -5888,19 +5825,13 @@ fn callable_component_ground_mismatch(
 fn callable_arrow_mismatch(formal: Node, actual: Node, subst: Map<String, Node>, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
   let f_params = callable_value_params(arrow: formal, source_indices: source_indices)
   let a_params = callable_value_params(arrow: actual, source_indices: source_indices)
-  if (f_params |> count) != (a_params |> count) { true }
-  else {
-    let params_mismatch = f_params |> enumerate |> any(pair =>
-      match a_params |> skip(pair.first) |> first {
-        Present { value: ap } => callable_component_ground_mismatch(
-          formal_part: callable_param_type(p: pair.second), actual_part: callable_param_type(p: ap),
-          subst: subst, env: env, source_indices: source_indices)
-        Absent => true
-      })
-    params_mismatch || callable_component_ground_mismatch(
+  !callable_parameters_agree(left: f_params, right: a_params, agree: (fp, ap) =>
+    !callable_component_ground_mismatch(
+      formal_part: callable_param_type(p: fp), actual_part: callable_param_type(p: ap),
+      subst: subst, env: env, source_indices: source_indices))
+    || callable_component_ground_mismatch(
       formal_part: resolved_type(n: formal), actual_part: resolved_type(n: actual),
       subst: subst, env: env, source_indices: source_indices)
-  }
 }
 
 fn callable_signature_mismatch(formal: Node, actual: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
@@ -6096,14 +6027,6 @@ fn call_param_caller_labels(param_name: String) -> List<String> {
   }
 }
 
-fn call_arg_label_matches_param(param_name: String, arg_label: String) -> Bool {
-  if param_name == "_" {
-    true
-  } else {
-    call_param_caller_labels(param_name: param_name) |> any(caller_label => caller_label == arg_label)
-  }
-}
-
 fn param_binds_positionally(p: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   match p.children |> first {
     Present { value: type_expr } =>
@@ -6112,24 +6035,37 @@ fn param_binds_positionally(p: Node, source_indices: Map<String, NewlineIndex>) 
   }
 }
 
-type CallArgBoundParamAccum {
-  bound: String?
-  pos: Int
+type CallBindingScan {
+  seen: Map<String, Bool>
+  labels: Map<String, Bool>
+  positional: List<Node>
+  duplicates: List<ErrorNode>
 }
 
-fn call_arg_bound_param_at(
-  idx: Int,
-  typed_args: List<Node>,
-  source_indices: Map<String, NewlineIndex>,
-  positionally_eligible_names: List<String>
-) -> String? {
-  typed_args |> take(idx + 1) |> fold(init: CallArgBoundParamAccum { bound: none, pos: 0 }, f: (acc, ta) =>
-    match arg_name_at(n: ta, source_indices: source_indices) {
-      Present { value: label } =>
-        (CallArgBoundParamAccum { bound: Present { value: label }, pos: acc.pos })
-      Absent =>
-        (CallArgBoundParamAccum { bound: positionally_eligible_names |> skip(acc.pos) |> first, pos: acc.pos + 1 })
-    }).bound
+fn scan_call_bindings(typed_args: List<Node>, positional_names: List<String>, func_name: String, module_name: String, source_indices: Map<String, NewlineIndex>) -> CallBindingScan {
+  let initial = CallBindingScan { seen: empty_map(), labels: empty_map(), positional: [], duplicates: [] }
+  fold(typed_args, init: initial, f: (st, arg) => {
+    let label = arg_name_at(n: arg, source_indices: source_indices)
+    let bound = match label {
+      Present { value: _ } => label
+      Absent => list_at_optional(xs: positional_names, index: st.positional |> count)
+    }
+    let duplicates = match bound {
+      Present { value: name } =>
+        if map_contains_key(st.seen, name) && !is_anonymous_bound_name(name: name) {
+          list_push(st.duplicates, make_error_node(
+            diagnostic: CallArgumentDuplicate { callee: func_name, argument: name, span: arg.span },
+            module_name: module_name))
+        } else { st.duplicates }
+      Absent => st.duplicates
+    }
+    CallBindingScan {
+      seen: match bound { Present { value: key } => map_insert(st.seen, key, true)  Absent => st.seen },
+      labels: match label { Present { value: key } => map_insert(st.labels, key, true)  Absent => st.labels },
+      positional: if label == none { list_push(st.positional, arg) } else { st.positional },
+      duplicates: duplicates
+    }
+  })
 }
 
 type CallShapeArityScan {
@@ -6141,10 +6077,11 @@ type CallShapeArityScan {
 
 fn scan_call_shape_arity(
   sig_params: List<Node>,
-  typed_args: List<Node>,
-  positional_args: List<Node>,
+  labels: Map<String, Bool>,
+  positional_count: Int,
   source_indices: Map<String, NewlineIndex>
 ) -> CallShapeArityScan {
+  let has_labels = (map_keys(labels) |> count) > 0
   fold(
     sig_params,
     init: CallShapeArityScan {
@@ -6162,55 +6099,30 @@ fn scan_call_shape_arity(
         st
       } else {
         let param_name = authored_name_at(source_indices: source_indices, node: param)
-        let named_supplied = typed_args |> any(ta =>
-          match arg_name_at(n: ta, source_indices: source_indices) {
-            Present { value: label } => call_arg_label_matches_param(param_name: param_name, arg_label: label)
-            Absent => false
-          })
-        let next_required = st.required_count + 1
-        if named_supplied {
-          CallShapeArityScan {
-            positional_slot: st.positional_slot,
-            required_count: next_required,
-            supplied_count: st.supplied_count + 1,
-            deficit_param: none
-          }
-        } else if param_binds_positionally(p: param, source_indices: source_indices) {
-          if st.positional_slot < length(xs: positional_args) {
-            CallShapeArityScan {
-              positional_slot: st.positional_slot + 1,
-              required_count: next_required,
-              supplied_count: st.supplied_count + 1,
-              deficit_param: none
-            }
-          } else {
-            CallShapeArityScan {
-              positional_slot: st.positional_slot,
-              required_count: next_required,
-              supplied_count: st.supplied_count,
-              deficit_param: Present { value: param }
-            }
-          }
-        } else {
-          CallShapeArityScan {
-            positional_slot: st.positional_slot,
-            required_count: next_required,
-            supplied_count: st.supplied_count,
-            deficit_param: Present { value: param }
-          }
+        let named = if param_name == "_" { has_labels } else {
+          call_param_caller_labels(param_name: param_name) |> any(label => map_contains_key(labels, label))
+        }
+        let positional = !named && st.positional_slot < positional_count && param_binds_positionally(p: param, source_indices: source_indices)
+        CallShapeArityScan {
+          positional_slot: if positional { st.positional_slot + 1 } else { st.positional_slot },
+          required_count: st.required_count + 1,
+          supplied_count: if named || positional { st.supplied_count + 1 } else { st.supplied_count },
+          deficit_param: if named || positional { none } else { Present { value: param } }
         }
       }
   )
 }
 
-fn direct_call_shape_diags(func_name: String, sig_params: List<Node>, typed_args: List<Node>, type_env: TypeEnv, module_name: String, call_span: SourceSpan) -> List<ErrorNode> {
+fn direct_call_shape_diags(shape_args: CallArgumentFormalCorrespondence, func_name: String, sig_params: List<Node>, typed_args: List<Node>, type_env: TypeEnv, module_name: String, call_span: SourceSpan) -> List<ErrorNode> {
   let source_indices = type_env.source_indices
   let declared_names = sig_params |> map(p => authored_name_at(source_indices: source_indices, node: p))
   let positionally_eligible_names = sig_params |> filter(p => param_binds_positionally(p: p, source_indices: source_indices)) |> map(p => authored_name_at(source_indices: source_indices, node: p))
+  let wildcard = declared_names |> any(name => name == "_")
+  let bindings = scan_call_bindings(typed_args: typed_args, positional_names: positionally_eligible_names, func_name: func_name, module_name: module_name, source_indices: source_indices)
   let unknown_label_diags = typed_args |> flat_map(ta =>
     match arg_name_at(n: ta, source_indices: source_indices) {
       Present { value: label } =>
-        if any(declared_names, pn => call_arg_label_matches_param(param_name: pn, arg_label: label)) { [] }
+        if wildcard || map_contains_key(shape_args.by_label, label) { [] }
         else {
           [make_error_node(
             diagnostic: CallArgumentNameUnknown { callee: func_name, argument: label, declared: declared_names, span: ta.span },
@@ -6218,10 +6130,10 @@ fn direct_call_shape_diags(func_name: String, sig_params: List<Node>, typed_args
         }
       Absent => []
     })
-  let positional_capacity = sig_params |> filter(p => param_binds_positionally(p: p, source_indices: source_indices)) |> count
-  let positional_args = typed_args |> filter(ta => arg_name_at(n: ta, source_indices: source_indices) == none)
+  let positional_capacity = positionally_eligible_names |> count
+  let positional_args = bindings.positional
   let surplus_diags = if (positional_args |> count) > positional_capacity {
-    match positional_args |> skip(positional_capacity) |> first {
+    match list_at_optional(xs: positional_args, index: positional_capacity) {
       Present { value: overflow } =>
         [make_error_node(
           diagnostic: CallPositionalSurplus { callee: func_name, supplied: positional_args |> count, capacity: positional_capacity, span: overflow.span },
@@ -6229,26 +6141,11 @@ fn direct_call_shape_diags(func_name: String, sig_params: List<Node>, typed_args
       Absent => []
     }
   } else { [] }
-  let duplicate_label_diags = typed_args |> enumerate |> flat_map(pair =>
-    let current_bound = call_arg_bound_param_at(idx: pair.first, typed_args: typed_args, source_indices: source_indices, positionally_eligible_names: positionally_eligible_names)
-    match current_bound {
-      Present { value: bound_name } =>
-        let earlier_dup = typed_args |> enumerate |> any(other =>
-               other.first < pair.first
-                 && call_arg_bound_param_at(idx: other.first, typed_args: typed_args, source_indices: source_indices, positionally_eligible_names: positionally_eligible_names) == current_bound)
-        if earlier_dup && !is_anonymous_bound_name(name: bound_name) {
-          [make_error_node(
-            diagnostic: CallArgumentDuplicate { callee: func_name, argument: bound_name, span: pair.second.span },
-            module_name: module_name)]
-        } else { [] }
-      Absent => []
-    })
-  let shape_arg_formal_correspondence = build_call_argument_formal_correspondence(arguments: typed_args, value_params: sig_params, source_indices: source_indices)
   let formal_identity_duplicate_diags = typed_args |> enumerate |> flat_map(pair =>
-    match call_argument_selection_at(correspondence: shape_arg_formal_correspondence, argument_index: pair.first) {
+    match call_argument_selection_at(correspondence: shape_args, argument_index: pair.first) {
       CallArgumentFormalSelected { formal_index: mine, formal: chosen } =>
         let my_label = arg_name_at(n: pair.second, source_indices: source_indices)
-        let earlier_same_formal = call_argument_claimants_for_formal(correspondence: shape_arg_formal_correspondence, formal_index: mine) |> any(claimant =>
+        let earlier_same_formal = call_argument_claimants_for_formal(correspondence: shape_args, formal_index: mine) |> any(claimant =>
                claimant.argument_index < pair.first
                  && !(claimant.caller_label == my_label))
         if earlier_same_formal {
@@ -6260,8 +6157,8 @@ fn direct_call_shape_diags(func_name: String, sig_params: List<Node>, typed_args
     })
   let arity_scan = scan_call_shape_arity(
     sig_params: sig_params,
-    typed_args: typed_args,
-    positional_args: positional_args,
+    labels: bindings.labels,
+    positional_count: positional_args |> count,
     source_indices: source_indices
   )
   let deficit_diags = match arity_scan.deficit_param {
@@ -6277,7 +6174,7 @@ fn direct_call_shape_diags(func_name: String, sig_params: List<Node>, typed_args
         module_name: module_name)]
     Absent => []
   }
-  concat(concat(concat(unknown_label_diags, surplus_diags), concat(duplicate_label_diags, deficit_diags)), formal_identity_duplicate_diags)
+  concat(concat(concat(unknown_label_diags, surplus_diags), concat(bindings.duplicates, deficit_diags)), formal_identity_duplicate_diags)
 }
 
 fn function_value_call_named_arg_diags(
@@ -8927,7 +8824,17 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           Absent => error_type
         }
         let value_params_for_check = call_sig_split.value_params
+        let plan_arg_formal_correspondence = match arg_call.arg_formal_correspondence {
+          Present { value: carried } => carried
+          Absent => build_call_argument_formal_correspondence(arguments: typed_args, value_params: value_params_for_check, source_indices: scope.type_env.source_indices)
+        }
+        let shape_args = if (call_sig_split.generic_names |> count) == 0 {
+          plan_arg_formal_correspondence
+        } else {
+          build_call_argument_formal_correspondence(arguments: typed_args, value_params: sig_params, source_indices: scope.type_env.source_indices)
+        }
         let arg_shape_diags = direct_call_shape_diags(
+          shape_args: shape_args,
           func_name: func_name,
           sig_params: sig_params,
           typed_args: typed_args,
@@ -8935,10 +8842,6 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           module_name: scope.module_name,
           call_span: span
         )
-        let plan_arg_formal_correspondence = match arg_call.arg_formal_correspondence {
-          Present { value: carried } => carried
-          Absent => build_call_argument_formal_correspondence(arguments: typed_args, value_params: value_params_for_check, source_indices: scope.type_env.source_indices)
-        }
         let call_application_plan = build_call_application_plan(
           value_params: value_params_for_check,
           formals: resolved_formals,

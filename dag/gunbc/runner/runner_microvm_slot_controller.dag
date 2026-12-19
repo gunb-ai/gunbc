@@ -87,7 +87,7 @@ import product.fabric.work { Work }
 import gunbc.command_runner { run_shell_command_capture, process_outcome_admitted }
 import gunbc.host.host_effect { LocalShell }
 import gunbc.hostname_read { HostnameShortCaptured, HostnameShortCaptureRefused, hostname_short_read }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_home_directory }
 import gunbc.runner.runner_slot_allocation { fabric_execution_slot_identities }
 import gunbc.runner.runner_host_deploy { RunnerHostSpec }
@@ -197,7 +197,7 @@ fn slot_of_instance(instance: String) -> RunnerSlotIdentity? {
   fold(fabric_execution_slot_identities(), init: none, f: (acc, s) =>
     match acc {
       Present { value: found } => Present { value: found }
-      Absent => if runner_slot_instance_name(slot: s) == instance { Present { value: s } } else { none }
+      Absent => if runner_slot_storage_key(slot: s) == instance { Present { value: s } } else { none }
     })
 }
 
@@ -337,7 +337,7 @@ fn slot_controller_on_reservation(
 ) -> SlotControllerOutcome
   uses net: Network, fs: Filesystem
 {
-  match microvm_ci_admission(executor: runner_slot_instance_name(slot: slot) as NonEmptyStr,
+  match microvm_ci_admission(executor: runner_slot_storage_key(slot: slot) as NonEmptyStr,
     sanction: fleet_cell_sanction(slot: slot),
     readiness: cell_incarnation_admission(store: read_cell_readiness_store(), cell: snapshot.cell,
       allocation_generation: snapshot.generation)) {
@@ -934,7 +934,7 @@ fn workspace_initial_sanitation_observe_wet(instance: String) -> ProcessExit {
         NetworkSubjectResolved { subject } => match workspace_observe_initial_sanitation(subject: subject) {
           WorkspaceInitialSanitationUnavailable { reason } => exit_failure(reason: reason)
           WorkspaceInitialSanitationReadback { observation } => match cell_readiness_from_observations(
-            cell: runner_slot_instance_name(slot: slot) as CellId,
+            cell: runner_slot_storage_key(slot: slot) as CellId,
             network_scope: SlotScopedNetwork, observations: observation.observations) {
             CellReady { cell: _ } => ExitSuccess
             unready => exit_failure(reason: to_string(unready))
