@@ -12,9 +12,11 @@ import v2.workflow.v2_native_route {
   NativeRouteModuleSource,
   NativeRouteReceipt,
   NativeRouteOldRouteControl,
-  native_route_live_control_false_declaration,
   native_route_live_control_module,
-  native_route_live_control_true_declaration,
+  native_route_live_pair_false_declaration,
+  native_route_live_pair_false_module,
+  native_route_live_pair_true_declaration,
+  native_route_live_pair_true_module,
   native_route_package_text_module,
   native_route_job_name
 }
@@ -25,6 +27,26 @@ import gunbc.native_route_universe {
   native_route_module_probe_declaration,
 }
 import v2.workflow.native_frontier_ratchet { native_frontier_verdict }
+import v2.workflow.native_test_verdict_roster {
+  native_test_verdict_crate_directory,
+  native_test_verdict_crate_name,
+  native_test_verdict_door_binary,
+  native_test_verdict_door_command,
+  native_test_verdict_repository_root,
+  native_test_verdict_roster,
+  native_test_verdict_roster_admits,
+  native_test_verdict_roster_declarations,
+  native_test_verdict_roster_rows,
+  native_test_verdict_target_spelling
+}
+import v2.compiler.self_host.native_test_verdict_realization {
+  NativeTestRealizationInput,
+  NativeTestSubjectPlan,
+  NativeTestVerdictReceipt,
+  realize_native_test_verdicts,
+  realization_receipt_for_test,
+  receipt_reports_pass
+}
 import gunbc.source_layout_namespaces {
   layout_namespaces,
 }
@@ -273,6 +295,7 @@ import v2.compiler.native_test_vocabulary {
   native_test_execution_unavailable_located,
   native_test_refused_after,
   native_test_refused_located,
+  native_test_verdict_realization_refused,
   NativeRouteMemberRow,
   NativeRouteTestIdentity,
 }
@@ -1260,18 +1283,146 @@ fn native_test_entry_refused(
   }
 }
 
-fn native_test_exec_body(
-  prepared: NativeTestPreparedModule,
-  declaration: Symbol
-) -> NativeTestObservation {
-  NativeTestObservation {
-    module: prepared.module,
-    declaration: declaration,
-    verdict: native_test_execution_unavailable_located(
-      at: declaration_locus(declaration: qualified_name_snoc(qn: prepared.module, segment: declaration))
-    )
+type NativeTestRealizedVerdict {
+  test: String
+  verdict: NativeTestVerdict
+}
+
+type NativeTestModuleRealization
+  = NativeTestModuleRealized { verdicts: List<NativeTestRealizedVerdict> }
+  | NativeTestModuleRealizationRefused
+
+fn native_test_realized_verdict_for(
+  verdicts: List<NativeTestRealizedVerdict>,
+  declaration: String
+) -> Optional<NativeTestVerdict> {
+  match list_find_first(xs: verdicts, predicate: fn(row) { row.test == declaration }) {
+    Absent => optional_absent()
+    Present { value: row } => optional_present(value: row.verdict)
   }
 }
+
+fn native_test_subject_plans(module: String, declarations: List<String>) -> List<NativeTestSubjectPlan> {
+  list_map(
+    xs: declarations,
+    f: fn(declaration) {
+      NativeTestSubjectPlan {
+        module: module as NonEmptyStr,
+        test: declaration as NonEmptyStr,
+        reached: []
+      }
+    }
+  )
+}
+
+fn native_test_realization_input(module: String, declarations: List<String>) -> NativeTestRealizationInput {
+  NativeTestRealizationInput {
+    door_command: native_test_verdict_door_command(module: module),
+    door_binary: native_test_verdict_door_binary,
+    repository_root: native_test_verdict_repository_root,
+    crate_dir: native_test_verdict_crate_directory(module: module),
+    crate_name: native_test_verdict_crate_name(module: module),
+    module: module as NonEmptyStr,
+    target_spelling: native_test_verdict_target_spelling,
+    plans: native_test_subject_plans(module: module, declarations: declarations)
+  }
+}
+
+fn native_test_verdict_of_receipt(
+  receipts: List<NativeTestVerdictReceipt>,
+  declaration: String
+) -> Optional<NativeTestVerdict> {
+  match realization_receipt_for_test(receipts: receipts, test: declaration) {
+    Absent => optional_absent()
+    Present { value: receipt } =>
+      if receipt_reports_pass(receipt: receipt) {
+        optional_present(value: NativeTestPassed)
+      } else {
+        optional_present(value: NativeTestReturnedFalse)
+      }
+  }
+}
+
+fn native_lane_verdict_realization(module: String) -> Optional<NativeTestModuleRealization> {
+  if native_test_verdict_roster_admits(roster: native_test_verdict_roster(), module: module) {
+    optional_present(
+      value: native_test_realize_module(
+        module: module,
+        declarations: native_test_verdict_roster_declarations(roster: native_test_verdict_roster_rows, module: module)
+      )
+    )
+  } else {
+    optional_absent()
+  }
+}
+
+fn native_test_realize_module(module: String, declarations: List<String>) -> NativeTestModuleRealization {
+  match realize_native_test_verdicts(input: native_test_realization_input(module: module, declarations: declarations)) {
+    NativeTestVerdictRefused { cause: _ } =>
+      NativeTestModuleRealizationRefused
+    NativeTestVerdictsRealized {
+      members: _,
+      carried_modules: _,
+      recorded_refusals: _,
+      files_written: _,
+      roster: _,
+      product: _,
+      receipts: receipts,
+      keys: _,
+      cargo_summary: _,
+      cargo_success: _
+    } =>
+      NativeTestModuleRealized {
+        verdicts: list_map(
+          xs: declarations,
+          f: fn(declaration) {
+            NativeTestRealizedVerdict {
+              test: declaration,
+              verdict: match native_test_verdict_of_receipt(receipts: receipts, declaration: declaration) {
+                Absent => NativeTestReturnedOther
+                Present { value: verdict } => verdict
+              }
+            }
+          }
+        )
+      }
+  }
+}
+
+fn native_test_exec_body(
+  prepared: NativeTestPreparedModule,
+  declaration: Symbol,
+  realization: Optional<NativeTestModuleRealization>
+) -> NativeTestObservation {
+  let at = declaration_locus(declaration: qualified_name_snoc(qn: prepared.module, segment: declaration))
+  let module = prepared.module
+  match realization {
+    Absent =>
+      NativeTestObservation {
+        module: module,
+        declaration: declaration,
+        verdict: native_test_execution_unavailable_located(at: at)
+      }
+    Present { value: NativeTestModuleRealizationRefused } =>
+      NativeTestObservation {
+        module: module,
+        declaration: declaration,
+        verdict: native_test_verdict_realization_refused(at: at)
+      }
+    Present { value: NativeTestModuleRealized { verdicts: verdicts } } =>
+      match native_test_realized_verdict_for(verdicts: verdicts, declaration: symbol_lexeme(sym: declaration)) {
+        Absent =>
+          NativeTestObservation {
+            module: module,
+            declaration: declaration,
+            verdict: native_test_execution_unavailable_located(at: at)
+          }
+        Present { value: verdict } =>
+          NativeTestObservation { module: module, declaration: declaration, verdict: verdict }
+      }
+  }
+}
+
 
 fn native_test_eval_one_not_arrow(
   prepared: NativeTestPreparedModule,
@@ -1337,12 +1488,13 @@ fn native_test_eval_one(
 
 fn native_test_exec_one(
   prepared: NativeTestPreparedModule,
-  declaration: Symbol
+  declaration: Symbol,
+  realization: Optional<NativeTestModuleRealization>
 ) -> NativeTestObservation {
   let typed = native_test_eval_one(prepared: prepared, declaration: declaration)
   match typed.verdict {
     NativeTestTyped =>
-      native_test_exec_body(prepared: prepared, declaration: declaration)
+      native_test_exec_body(prepared: prepared, declaration: declaration, realization: realization)
     NativeTestRefused { stage: _, diagnostics: _ } => typed
     NativeTestPassed => typed
     NativeTestReturnedFalse => typed
@@ -2588,11 +2740,13 @@ fn native_lane_occurrence_census_lines(c: NativeLaneOccurrenceCensus) -> List<St
 fn native_lane_identity_row(
   prepared: NativeTestPreparedModule,
   module: String,
-  declaration: String
+  declaration: String,
+  realization: Optional<NativeTestModuleRealization>
 ) -> NativeRouteMemberRow {
-  let observation = native_test_eval_one(
+  let observation = native_test_exec_one(
     prepared: prepared,
-    declaration: symbol_intern_lexeme(lexeme: declaration)
+    declaration: symbol_intern_lexeme(lexeme: declaration),
+    realization: realization
   )
   native_lane_member_row(
     module: module,
@@ -3768,34 +3922,44 @@ type NativeLaneControls {
   true_control: Optional<NativeTestVerdict>
 }
 
-fn native_lane_controls(context: NativeTestContext) -> NativeLaneControls {
+fn native_lane_control_verdict(
+  context: NativeTestContext,
+  module: String,
+  declaration: String
+) -> Optional<NativeTestVerdict> {
   match native_test_prepare_module(
     context: context,
-    module: qualified_name_from_dotted_string(dotted: native_route_live_control_module)
+    module: qualified_name_from_dotted_string(dotted: module)
   ).prepared {
     Rejected { diagnostics: d } =>
       {
         let refused = NativeTestRefused { stage: NativeTestStagePrepare, diagnostics: d }
-        NativeLaneControls {
-          false_control: optional_present(value: refused),
-          true_control: optional_present(value: refused)
-        }
+        optional_present(value: refused)
       }
     Accepted { value: prepared, diagnostics: _ } =>
       {
-        let false_observation = native_test_exec_one(
+        let observation = native_test_exec_one(
           prepared: prepared,
-          declaration: symbol_intern_lexeme(lexeme: native_route_live_control_false_declaration)
+          declaration: symbol_intern_lexeme(lexeme: declaration),
+          realization: native_lane_verdict_realization(module: module)
         )
-        let true_observation = native_test_exec_one(
-          prepared: prepared,
-          declaration: symbol_intern_lexeme(lexeme: native_route_live_control_true_declaration)
-        )
-        NativeLaneControls {
-          false_control: optional_present(value: false_observation.verdict),
-          true_control: optional_present(value: true_observation.verdict)
-        }
+        optional_present(value: observation.verdict)
       }
+  }
+}
+
+fn native_lane_controls(context: NativeTestContext) -> NativeLaneControls {
+  NativeLaneControls {
+    false_control: native_lane_control_verdict(
+      context: context,
+      module: native_route_live_pair_false_module,
+      declaration: native_route_live_pair_false_declaration
+    ),
+    true_control: native_lane_control_verdict(
+      context: context,
+      module: native_route_live_pair_true_module,
+      declaration: native_route_live_pair_true_declaration
+    )
   }
 }
 
@@ -4309,7 +4473,8 @@ fn native_demand_execute(
                 row: native_lane_identity_row(
                   prepared: prepared,
                   module: module,
-                  declaration: declaration
+                  declaration: declaration,
+                  realization: native_lane_verdict_realization(module: module)
                 )
               }
             }

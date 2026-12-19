@@ -1,0 +1,69 @@
+module v2.test.native_test_verdict_roster_witness
+
+import std.types { Bool, String }
+import std.algebra { count_where, length, string_contains }
+import v2.workflow.native_test_verdict_roster {
+  native_test_verdict_crate_directory,
+  native_test_verdict_crate_name,
+  native_test_verdict_crate_root,
+  native_test_verdict_door_binary,
+  native_test_verdict_door_command,
+  native_test_verdict_roster,
+  native_test_verdict_roster_admits,
+  native_test_verdict_roster_declarations,
+  native_test_verdict_roster_owner,
+  native_test_verdict_roster_rows,
+}
+
+data return_only_module: String = "v2.test.claim.native_record_field_grounding_return_only"
+
+data return_only_test: String = "payload_arm_at_declared_return_reaches_a_verdict"
+
+data arg_only_module: String = "v2.test.claim.native_record_field_grounding_arg_only"
+
+data arg_only_test: String = "payload_arm_as_a_call_argument_reaches_a_verdict"
+
+data broken_module: String = "v2.test.claim.native_record_field_grounding_return_only_broken_expectation"
+
+data smoke_module: String = "v2.test.native_lane_smoke"
+
+data unrostered_module: String = "v2.test.native_test_verdict_roster_witness"
+
+test fn the_roster_admits_named_modules_and_refuses_the_unlisted_one() -> Bool {
+  let roster = native_test_verdict_roster()
+  native_test_verdict_roster_admits(roster: roster, module: return_only_module)
+    && native_test_verdict_roster_admits(roster: roster, module: arg_only_module)
+    && native_test_verdict_roster_admits(roster: roster, module: broken_module)
+    && native_test_verdict_roster_admits(roster: roster, module: smoke_module)
+    && !native_test_verdict_roster_admits(roster: roster, module: unrostered_module)
+}
+
+test fn the_roster_names_no_module_twice_and_no_row_without_a_module() -> Bool {
+  let roster = native_test_verdict_roster()
+  count_where(xs: roster, predicate: fn(enrolled) {
+    count_where(xs: roster, predicate: fn(other) { other == enrolled }) > 1
+  }) == 0
+    && count_where(xs: native_test_verdict_roster_rows, predicate: fn(row) {
+      !native_test_verdict_roster_admits(roster: roster, module: row.module)
+    }) == 0
+}
+
+test fn each_rostered_module_answers_its_own_declarations_and_no_other_names() -> Bool {
+  length(xs: native_test_verdict_roster_declarations(roster: native_test_verdict_roster_rows, module: return_only_module)) == 1
+    && length(xs: native_test_verdict_roster_declarations(roster: native_test_verdict_roster_rows, module: arg_only_module)) == 1
+    && length(xs: native_test_verdict_roster_declarations(roster: native_test_verdict_roster_rows, module: unrostered_module)) == 0
+}
+
+test fn the_realization_paths_name_the_module_and_are_derived_from_it() -> Bool {
+  let command = native_test_verdict_door_command(module: return_only_module)
+  string_contains(s: command, pattern: native_test_verdict_door_binary)
+    && string_contains(s: command, pattern: return_only_module)
+    && string_contains(s: command, pattern: "--target rust")
+    && native_test_verdict_crate_name(module: return_only_module) == "v2_test_claim_native_record_field_grounding_return_only"
+    && native_test_verdict_crate_directory(module: arg_only_module).starts_with(prefix: native_test_verdict_crate_root)
+    && length(xs: split(s: native_test_verdict_crate_name(module: broken_module), delimiter: ".")) == 1
+}
+
+test fn the_roster_row_carries_the_owner_that_owns_this_node() -> Bool {
+  native_test_verdict_roster_owner == "SelfHostOwner"
+}

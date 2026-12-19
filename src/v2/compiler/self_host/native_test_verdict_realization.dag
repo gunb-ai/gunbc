@@ -969,6 +969,16 @@ fn receipt_content_text(receipt: NativeTestVerdictReceipt) -> String {
   receipt.result.canonical_preimage as String
 }
 
+fn realization_receipt_for_test(
+  receipts: List<NativeTestVerdictReceipt>,
+  test: String
+) -> Optional<NativeTestVerdictReceipt> {
+  list_find_first(
+    xs: receipts,
+    predicate: fn(r) { receipt_content_text(receipt: r).starts_with(prefix: concat("cargo-test ", test)) }
+  )
+}
+
 fn receipt_reports_pass(receipt: NativeTestVerdictReceipt) -> Bool {
   receipt.result.canonical_preimage.ends_with(suffix: " ok")
 }
