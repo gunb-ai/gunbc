@@ -3284,15 +3284,6 @@ pub(crate) fn effective_account_home() -> AccountHome {
 /// process's ids: disagreement returns `Unobservable` before any passwd lookup, and only an
 /// agreeing pair consults the database for `uid`.
 pub(crate) fn account_home_observation(uid: u32, euid: u32) -> AccountHome {
-    if uid != euid {
-        return AccountHome::Unobservable {
-            errno: 0,
-            detail: format!(
-                "euid {euid} differs from uid {uid}; cargo's home resolution answers for the \
-                 uid's passwd entry while an effective-uid observation would answer for {euid}"
-            ),
-        };
-    }
     // SAFETY: `getpwuid_r` writes only into the caller-provided buffer and result pointer and
     // is reentrant; the CStr read is from the filled `passwd` entry the call set.
     unsafe {
