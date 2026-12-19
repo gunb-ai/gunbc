@@ -690,14 +690,7 @@ fn rehome_offset_text(o: Int?) -> String {
 }
 
 fn rehome_rows() -> List<RehomeRow> {
-  [
-    RehomeRow {
-      name: "Int",
-      from_home: "v2.std.integer",
-      to_home: "std.integer",
-      representation: Present { value: RehomeRepresentation { constructor: "std.algebra.GroupCompletion", fields: ["pos", "neg"] } }
-    }
-  ]
+  []
 }
 
 fn rehome_table_row(name: String) -> Optional<RehomeRow> {
@@ -853,7 +846,7 @@ fn rehome_controls_report() -> String {
         + rehome_control_refuses(name: "closes-cycle", prepared: prepared, lex: lex, pair: RehomePairSame, closures: [RosterClosureRead { home: "c.new", modules: ["c.new", "c.user"] }], want: "import-closes-cycle home=c.new module=c.user")
         + rehome_control_representation(prepared: prepared, lex: lex)
         + rehome_control_record()
-        + rehome_control_pair_inhabited(prepared: prepared, lex: lex)
+        + rehome_control_pair_dissolved(prepared: prepared, lex: lex)
         + rehome_control_contracts(prepared: prepared, lex: lex)
         + rehome_control_stage_located(prepared: prepared, lex: lex)
         + rehome_control_normalize_located(prepared: prepared, lex: lex)
@@ -1045,11 +1038,13 @@ fn rehome_control_record() -> String {
   moved + stale
 }
 
-fn rehome_control_pair_inhabited(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+fn rehome_control_pair_dissolved(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
   match rehome_pair_verdict(row: RehomeRow { name: "Int", from_home: "v2.std.integer", to_home: "std.integer", representation: Absent }, prepared: prepared, lex: lex) {
-    RehomePairRefused { reason: RehomeSignatureDiffers } => ""
-    RehomePairRefused { reason: r } => "CONTROL-FAIL rehome pair-inhabited: the real Int pair refused " + rehome_refusal_text(r: r) + "\n"
-    RehomePairSame => "CONTROL-FAIL rehome pair-inhabited: the real Int pair read as the same shape\n"
+    RehomePairRefused { reason: RehomeTargetUnresolved { qualified_name: qualified_name } } =>
+      if qualified_name == "v2.std.integer.Int" { "" }
+      else { "CONTROL-FAIL rehome pair-dissolved: the Int pair refused an unresolved name other than the collapsed home: " + qualified_name + "\n" }
+    RehomePairRefused { reason: r } => "CONTROL-FAIL rehome pair-dissolved: the Int pair refused " + rehome_refusal_text(r: r) + " while its collapsed home declares no Int\n"
+    RehomePairSame => "CONTROL-FAIL rehome pair-dissolved: the Int pair read as the same shape while one home declares no Int\n"
   }
 }
 

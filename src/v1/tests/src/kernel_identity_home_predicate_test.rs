@@ -32,10 +32,6 @@ fn declared_kernel_homes_answer_true() {
         "Bool".into()
     ));
     assert!(kernel_spelling_holds_home(
-        "v2.std.integer".into(),
-        "Int".into()
-    ));
-    assert!(kernel_spelling_holds_home(
         "std.integer".into(),
         "Int".into()
     ));
@@ -65,6 +61,12 @@ fn kernel_spelled_lookalikes_are_not_kernel_homes() {
     assert!(!kernel_spelling_holds_home(
         "fx.shadow".into(),
         "Bool".into()
+    ));
+    // The collapsed integer home: one-standard-library deleted v2.std.integer's declaration of Int,
+    // so the (module, decl) that used to be the kernel Int home now answers as a lookalike does.
+    assert!(!kernel_spelling_holds_home(
+        "v2.std.integer".into(),
+        "Int".into()
     ));
     // The collapsed cardinality home: one-standard-library deleted v2.std.cardinality's
     // declaration of Unit, so that (module, decl) answers as a lookalike does.

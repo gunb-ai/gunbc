@@ -1,6 +1,6 @@
 module test.claim.floor_grandfathered_roster_completeness_witness
 
-import v2.std.integer { Int, int_add, int_eq, int_gt }
+import v2.std.integer { int_gt }
 import v2.std.text { String }
 import std.types { NonEmptyStr, List }
 import std.optional { Optional, Present, Absent }
@@ -79,9 +79,9 @@ fn fixture_rows_three() -> List<String> {
 }
 
 test fn the_producer_report_closes_in_both_directions() -> Bool {
-  int_eq(a: floor_grandfathered_population_prefix_total(), b: population_planned_total(report: floor_grandfathered_population))
-    && int_eq(
-         a: int_add(a: population_planned_total(report: floor_grandfathered_population),
+  std.integer.int_eq(a: floor_grandfathered_population_prefix_total(), b: population_planned_total(report: floor_grandfathered_population))
+    && std.integer.int_eq(
+         a: std.integer.int_add(a: population_planned_total(report: floor_grandfathered_population),
                     b: population_declined_total(report: floor_grandfathered_population)),
          b: population_sites_total(report: floor_grandfathered_population),
        )
@@ -113,7 +113,7 @@ test fn a_run_that_reported_reaching_less_than_the_whole_population_refuses() ->
   ) {
     RosterPopulationAdmitted => false
     RefusedIncompleteRun { sites_total: s, planned_total: p, prefix_total: pt, arm_total: at } =>
-      int_eq(a: s, b: 100) && int_eq(a: p, b: 60) && int_eq(a: pt, b: 60) && int_eq(a: at, b: 100)
+      std.integer.int_eq(a: s, b: 100) && std.integer.int_eq(a: p, b: 60) && std.integer.int_eq(a: pt, b: 60) && std.integer.int_eq(a: at, b: 100)
     RefusedPullRequestRun { pr_number: _ } => false
     RefusedCheckMissingFromRoster { identity: _ } => false
     RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
@@ -129,7 +129,7 @@ test fn a_report_whose_prefix_rows_do_not_sum_to_its_planned_total_refuses() -> 
   ) {
     RosterPopulationAdmitted => false
     RefusedIncompleteRun { sites_total: _, planned_total: p, prefix_total: pt, arm_total: _ } =>
-      int_eq(a: p, b: 60) && int_eq(a: pt, b: 3751)
+      std.integer.int_eq(a: p, b: 60) && std.integer.int_eq(a: pt, b: 3751)
     RefusedPullRequestRun { pr_number: _ } => false
     RefusedCheckMissingFromRoster { identity: _ } => false
     RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
@@ -149,7 +149,7 @@ test fn a_report_whose_arms_do_not_sum_to_the_site_census_refuses() -> Bool {
   ) {
     RosterPopulationAdmitted => false
     RefusedIncompleteRun { sites_total: s, planned_total: p, prefix_total: _, arm_total: at } =>
-      int_eq(a: s, b: 100) && int_eq(a: p, b: 60) && int_eq(a: at, b: 99)
+      std.integer.int_eq(a: s, b: 100) && std.integer.int_eq(a: p, b: 60) && std.integer.int_eq(a: at, b: 99)
     RefusedPullRequestRun { pr_number: _ } => false
     RefusedCheckMissingFromRoster { identity: _ } => false
     RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
@@ -180,7 +180,7 @@ test fn a_list_drawn_from_a_pull_request_run_refuses_on_that_ground_alone() -> B
     first_missing: Absent {},
   ) {
     RosterPopulationAdmitted => false
-    RefusedPullRequestRun { pr_number: n } => int_eq(a: n, b: 5058)
+    RefusedPullRequestRun { pr_number: n } => std.integer.int_eq(a: n, b: 5058)
     RefusedIncompleteRun { sites_total: _, planned_total: _, prefix_total: _, arm_total: _ } => false
     RefusedCheckMissingFromRoster { identity: _ } => false
     RefusedRosterCoversWholeCorpus { roster_rows: _, sites_total: _ } => false
@@ -236,7 +236,7 @@ test fn a_list_as_large_as_the_corpus_refuses() -> Bool {
   match roster_population_adoption_verdict(
     report: admissible_report(), prefix_total: 60, roster_rows: 100, first_missing: Absent {},
   ) {
-    RefusedRosterCoversWholeCorpus { roster_rows: r, sites_total: s } => int_eq(a: r, b: 100) && int_eq(a: s, b: 100)
+    RefusedRosterCoversWholeCorpus { roster_rows: r, sites_total: s } => std.integer.int_eq(a: r, b: 100) && std.integer.int_eq(a: s, b: 100)
     _ => false
   }
 }
@@ -245,7 +245,7 @@ test fn a_list_larger_than_the_corpus_refuses() -> Bool {
   match roster_population_adoption_verdict(
     report: admissible_report(), prefix_total: 60, roster_rows: 101, first_missing: Absent {},
   ) {
-    RefusedRosterCoversWholeCorpus { roster_rows: r, sites_total: _ } => int_eq(a: r, b: 101)
+    RefusedRosterCoversWholeCorpus { roster_rows: r, sites_total: _ } => std.integer.int_eq(a: r, b: 101)
     _ => false
   }
 }
@@ -302,7 +302,7 @@ test fn the_measured_population_report_is_adopted_by_the_verdict() -> Bool {
 
 test fn the_previously_misclassified_check_sits_in_the_older_allowance() -> Bool {
   match claim_ceiling_tier(identity: "test.claim.bare_name_ambiguity_wall_witness.bare_value_read_of_an_ambiguous_name_refuses") {
-    GrandfatheredTier {} => int_eq(
+    GrandfatheredTier {} => std.integer.int_eq(
       a: eval_step_count_value(s: claim_eval_step_budget_for_identity(identity: "test.claim.bare_name_ambiguity_wall_witness.bare_value_read_of_an_ambiguous_name_refuses")),
       b: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {})),
     )
@@ -387,8 +387,8 @@ test fn the_at_cut_group_08_rows_are_held_by_the_list() -> Bool {
 
 
 test fn the_at_cut_population_carries_every_recovered_row() -> Bool {
-  int_eq(a: floor_grandfathered_at_cut_row_total(), b: 135)
-    && int_eq(a: floor_grandfathered_recovered_row_total(), b: 135)
+  std.integer.int_eq(a: floor_grandfathered_at_cut_row_total(), b: 135)
+    && std.integer.int_eq(a: floor_grandfathered_recovered_row_total(), b: 135)
 }
 
 test fn the_recovered_region_is_the_at_cut_population_row_for_row() -> Bool {
@@ -441,14 +441,14 @@ test fn the_recovered_check_is_tiered_as_older_work_at_this_roster() -> Bool {
 }
 
 test fn the_recovered_check_is_measured_against_the_older_allowance_at_this_roster() -> Bool {
-  int_eq(
+  std.integer.int_eq(
     a: eval_step_count_value(s: claim_eval_step_budget_for_identity(identity: the_recovered_check_identity())),
     b: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {})),
   )
 }
 
 test fn an_identity_no_roster_holds_is_still_measured_against_the_new_witness_envelope() -> Bool {
-  int_eq(
+  std.integer.int_eq(
     a: eval_step_count_value(s: claim_eval_step_budget_for_identity(identity: an_identity_no_roster_holds())),
     b: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})),
   )

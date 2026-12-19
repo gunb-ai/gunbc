@@ -2,7 +2,7 @@ module v2.workflow.required_floor
 
 import gunbc.explicit_witness_admission { explicit_witness_admissions, explicit_witness_admission_is_known_red }
 import std.optional { Optional, Present, Absent }
-import v2.std.integer { Int, int_gt, int_add, int_mul }
+import v2.std.integer { int_gt }
 import v2.workflow.floor_expected_red { floor_expected_red_roster }
 import v2.workflow.floor_non_verdict { floor_non_verdict_roster }
 import v2.workflow.floor_terminal_ledger {
@@ -451,9 +451,9 @@ data corpus_census_allowance_policy: CorpusCensusAllowancePolicy = CorpusCensusA
 
 fn corpus_census_allowance_steps(policy: CorpusCensusAllowancePolicy, entry_count: Int) -> EvalStepCount {
   eval_step_count(
-    count: int_add(
+    count: std.integer.int_add(
       a: eval_step_count_value(s: policy.base_steps),
-      b: int_mul(a: eval_step_count_value(s: policy.per_entry_steps), b: entry_count),
+      b: std.integer.int_mul(a: eval_step_count_value(s: policy.per_entry_steps), b: entry_count),
     ),
   )
 }
@@ -623,7 +623,7 @@ fn claim_preemption_admission(preemption: ClaimPreemptionReachability) -> Bool {
 }
 
 data flat_scalar_millisecond_fields_dissolve_on: DissolutionCondition = unbound_dissolution(
-  description: "dissolve-on: ClaimSafetyOutcome's observed_cpu/observed_wall/elapsed_cpu_at_least/elapsed_wall_at_least and claim_safety_outcome's observed_cpu_ms/observed_wall_ms/wall_limit_ms parameters, and v2.workflow.floor_terminal_ledger_wire OutcomeRow's cpu_ms/wall_ms fields that carry them across the ledger wire, convert from bare Int to std.measure Millisecond once a verified Int/Nat conversion exists between v2's inductive Peano tower (v2.std.integer.Int = GroupCompletion<v2.std.nat.Nat>) and the host-backed Nat std.measure is built on (per review 53860 on gunbc#8584)." as NonEmptyStr,
+  description: "dissolve-on: ClaimSafetyOutcome's observed_cpu/observed_wall/elapsed_cpu_at_least/elapsed_wall_at_least and claim_safety_outcome's observed_cpu_ms/observed_wall_ms/wall_limit_ms parameters, and v2.workflow.floor_terminal_ledger_wire OutcomeRow's cpu_ms/wall_ms fields that carry them across the ledger wire, convert from bare Int to std.measure Millisecond once a verified Int/Nat conversion exists between the retained std.integer.Int (bound RustI64 by gunbc.rust_source_type_bindings, after one-standard-library collapsed v2's duplicate inductive GroupCompletion<Nat> declaration of that spelling) and the host-backed Nat std.measure is built on (per review 53860 on gunbc#8584)." as NonEmptyStr,
 )
 
 fn claim_safety_outcome(
