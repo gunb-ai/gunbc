@@ -1,5 +1,6 @@
 module test.claim.runner.runner_slot_provision_witness
 
+import test.fixture.runner_slot_names { fixture_srv1_unit }
 import std.types { NonEmptyStr, List, String }
 import std.algebra { string_contains, length }
 import extdeps.toolchain.types { Aarch64 }
@@ -707,10 +708,10 @@ test fn srv1_provision_plan_masks_the_authorized_remainder_when_07_through_12_ar
                 evidence: SlotRetirementEvidencePresent { authorization: auth, standings: ss, jobs: [] },
               )
               any(required, r => any(auth.scope, a => (a as String) == (r as String)))
-                && line_emits_mask_for(lines: lines, unit: "actions-runner@srv1-15.service")
-                && line_emits_mask_for(lines: lines, unit: "actions-runner@srv1-50.service")
-                && !line_emits_mask_for(lines: lines, unit: "actions-runner@srv1-07.service")
-                && !line_emits_mask_for(lines: lines, unit: "actions-runner@srv1-12.service")
+                && line_emits_mask_for(lines: lines, unit: fixture_srv1_unit(index: 15))
+                && line_emits_mask_for(lines: lines, unit: fixture_srv1_unit(index: 50))
+                && !line_emits_mask_for(lines: lines, unit: fixture_srv1_unit(index: 7))
+                && !line_emits_mask_for(lines: lines, unit: fixture_srv1_unit(index: 12))
                 && !any(lines, l =>
                   string_contains(s: l, pattern: "-rf")
                     && string_contains(s: l, pattern: "srv1-07")

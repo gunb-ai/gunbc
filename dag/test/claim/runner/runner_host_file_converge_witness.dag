@@ -1,4 +1,5 @@
 module test.claim.runner.runner_host_file_converge_witness
+import test.fixture.runner_slot_names { fixture_srv1_unit }
 import gunbc.fleet.fleet_host_identity { operator_host_srv9 }
 
 import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
@@ -815,11 +816,11 @@ test fn only_a_seen_difference_or_absence_plans_a_write() -> Bool {
 }
 
 fn reading(load: String, reload: String, kill: String, exit: String) -> RunnerSlotUnitReading {
-  RunnerSlotUnitReading { unit: "actions-runner@srv1-01.service" as NonEmptyStr, load_state: load, need_daemon_reload: reload, kill_mode: kill, exit_type: exit, cpu_quota_per_sec: "7s", environment: "RUNNER_DIR=/opt/x" }
+  RunnerSlotUnitReading { unit: fixture_srv1_unit(index: 1), load_state: load, need_daemon_reload: reload, kill_mode: kill, exit_type: exit, cpu_quota_per_sec: "7s", environment: "RUNNER_DIR=/opt/x" }
 }
 
 fn allocated_reading(cpu: String, env: String) -> RunnerSlotUnitReading {
-  RunnerSlotUnitReading { unit: "actions-runner@srv1-01.service" as NonEmptyStr, load_state: "loaded", need_daemon_reload: "no", kill_mode: "control-group", exit_type: "main", cpu_quota_per_sec: cpu, environment: env }
+  RunnerSlotUnitReading { unit: fixture_srv1_unit(index: 1), load_state: "loaded", need_daemon_reload: "no", kill_mode: "control-group", exit_type: "main", cpu_quota_per_sec: cpu, environment: env }
 }
 
 fn fixture_expect() -> RunnerSlotExpectation {
@@ -897,7 +898,7 @@ test fn each_unit_is_judged_on_its_own_block_and_a_missing_block_is_unread() -> 
 }
 
 fn population_of(standings: List<RunnerSlotUnitStanding>) -> RunnerSlotPopulation {
-  SlotPopulationObserved { units: map(standings, st => RunnerSlotUnitResult { unit: "actions-runner@srv1-01.service" as NonEmptyStr, standing: st, reload: SlotReloadNotPending, reach: ReachesLiveCgroup }) }
+  SlotPopulationObserved { units: map(standings, st => RunnerSlotUnitResult { unit: fixture_srv1_unit(index: 1), standing: st, reload: SlotReloadNotPending, reach: ReachesLiveCgroup }) }
 }
 
 test fn the_host_is_effective_only_when_every_unit_is() -> Bool {
@@ -977,7 +978,7 @@ fn settled_run(mode: FleetHostFileConvergeMode, reload: RunnerHostManagerReload,
             reload: reload,
             slots: slots,
             cap_phase: match mode {
-              FleetHostFilesObserveOnly => CapPhaseObserved { readings: [SlotCapUnitStanding { unit: "actions-runner@srv1-01.service" as NonEmptyStr, standing: SlotCapsAtDesired }] }
+              FleetHostFilesObserveOnly => CapPhaseObserved { readings: [SlotCapUnitStanding { unit: fixture_srv1_unit(index: 1), standing: SlotCapsAtDesired }] }
               FleetHostFilesApply => runner_host_cap_phase_not_owed
             },
             deploy_account: HostHasNoDeploySlot,
@@ -1160,7 +1161,7 @@ test fn a_required_retiree_omitted_from_list_units_is_still_observed_and_refuses
 test fn an_unread_omitted_retiree_refuses() -> Bool {
   let unread_pop = srv1_population_over_listing(retirements: srv1_drained(), show: srv1_show_reading(live: srv1_live_names(), masked: srv1_retiring_names() |> filter(u => u != "actions-runner@srv1-11.service")))
   length(srv1_live_names()) > 0
-    && population_holds(pop: unread_pop, unit: "actions-runner@srv1-11.service", wire: "unread")
+    && population_holds(pop: unread_pop, unit: fixture_srv1_unit(index: 11), wire: "unread")
     && !runner_slot_population_effective(population: unread_pop)
 }
 
@@ -1257,7 +1258,7 @@ test fn an_argv_naming_a_retirees_own_escaped_cgroup_path_is_refused_by_the_tran
   let path = "/sys/fs/cgroup/system.slice/system-actions\\x2drunner.slice/actions-runner@srv1-13.service/cgroup.events"
   (match portable_remote_words(raws: ["grep", "-H", "-F", "populated", path]) { Absent => true Present { value: _ } => false })
     && (match portable_remote_words(raws: ["grep", "-r", "-H", "-F", "populated", "--include=cgroup.events", "/sys/fs/cgroup/system.slice"]) { Absent => false Present { value: _ } => true })
-    && string_contains(s: retiree_cg(unit: "actions-runner@srv1-13.service"), pattern: "\\")
+    && string_contains(s: retiree_cg(unit: fixture_srv1_unit(index: 13)), pattern: "\\")
 }
 
 test fn batched_readings_reach_retirement_complete() -> Bool {
@@ -1286,8 +1287,8 @@ test fn a_retiree_missing_from_a_batched_read_is_unobserved_never_retired() -> B
 test fn disagreeing_cgroup_roots_refuse_and_name_the_roots() -> Bool {
   let retired = ["actions-runner@srv1-13.service" as NonEmptyStr, "actions-runner@srv1-14.service" as NonEmptyStr]
   let split_show = join([
-    retiree_block(unit: "actions-runner@srv1-13.service", active: "active", cg: retiree_cg(unit: "actions-runner@srv1-13.service")),
-    retiree_block(unit: "actions-runner@srv1-14.service", active: "active", cg: "/user.slice/user-1000.slice/actions-runner@srv1-14.service"),
+    retiree_block(unit: fixture_srv1_unit(index: 13), active: "active", cg: retiree_cg(unit: fixture_srv1_unit(index: 13))),
+    retiree_block(unit: fixture_srv1_unit(index: 14), active: "active", cg: "/user.slice/user-1000.slice/actions-runner@srv1-14.service"),
   ], "\n\n")
   let refused = events_read_of(retired: retired, show: split_show)
   let cause = batch_cause(b: runner_retiree_cgroup_events_unread(read: refused))
@@ -1575,7 +1576,7 @@ fn fabric_population(show: String) -> RunnerSlotPopulation {
 test fn a_masked_fabric_member_runner_unit_is_the_declared_state() -> Bool {
   any(runner_host_fabric_member_units(host: operator_host_srv1), u => (u as String) == "actions-runner@srv1-13.service")
     && runner_slot_population_effective(population: fabric_population(show: srv1_fabric_show()))
-    && population_holds(pop: fabric_population(show: srv1_fabric_show()), unit: "actions-runner@srv1-13.service", wire: "fabric-not-runner:masked")
+    && population_holds(pop: fabric_population(show: srv1_fabric_show()), unit: fixture_srv1_unit(index: 13), wire: "fabric-not-runner:masked")
 }
 
 test fn a_loaded_runner_on_a_fabric_member_refuses() -> Bool {
@@ -1584,12 +1585,12 @@ test fn a_loaded_runner_on_a_fabric_member_refuses() -> Bool {
     "Id=actions-runner@srv1-13.service\nLoadState=loaded\nNeedDaemonReload=no\nExitType=main\nKillMode=control-group\nCPUQuotaPerSecUSec=7s\nEnvironment=",
   ], "\n\n")
   !runner_slot_population_effective(population: fabric_population(show: show))
-    && population_holds(pop: fabric_population(show: show), unit: "actions-runner@srv1-13.service", wire: "fabric-runs-runner")
+    && population_holds(pop: fabric_population(show: show), unit: fixture_srv1_unit(index: 13), wire: "fabric-runs-runner")
 }
 
 test fn a_fabric_member_with_no_show_block_is_unread_not_declared() -> Bool {
   let show = "Id=actions-runner@srv1-01.service\nLoadState=loaded\nNeedDaemonReload=no\nExitType=main\nKillMode=control-group\nCPUQuotaPerSecUSec=7s\nEnvironment="
-  population_holds(pop: fabric_population(show: show), unit: "actions-runner@srv1-13.service", wire: "unread")
+  population_holds(pop: fabric_population(show: show), unit: fixture_srv1_unit(index: 13), wire: "unread")
     && !runner_slot_population_effective(population: fabric_population(show: show))
 }
 
@@ -1872,7 +1873,7 @@ test fn a_role_slot_is_effective_only_with_its_roles_loaded_environment() -> Boo
     && role_wire(unit: deploy, env: "RUNNER_DIR=/opt/x CTRL_RUNNER_JOB_USER=ghdeploy DOCKER_HOST=") == "effective"
     && role_wire(unit: deploy, env: "RUNNER_DIR=/opt/x CTRL_RUNNER_JOB_USER=ghdeploy") == "effective"
     && string_contains(s: role_wire(unit: deploy, env: "RUNNER_DIR=/opt/x CTRL_RUNNER_JOB_USER=ghdeploy DOCKER_HOST=unix:///run/user/999/docker.sock"), pattern: "DOCKER_HOST")
-    && role_wire(unit: "actions-runner@srv1-01.service", env: "RUNNER_DIR=/opt/x CTRL_RUNNER_JOB_USER=ghrunner DOCKER_HOST=unix:///run/user/999/docker.sock") == "effective"
+    && role_wire(unit: fixture_srv1_unit(index: 1), env: "RUNNER_DIR=/opt/x CTRL_RUNNER_JOB_USER=ghrunner DOCKER_HOST=unix:///run/user/999/docker.sock") == "effective"
 }
 
 test fn the_superseded_role_dropin_retires_and_only_absence_settles() -> Bool {
