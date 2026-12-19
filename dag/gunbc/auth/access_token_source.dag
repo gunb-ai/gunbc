@@ -175,20 +175,24 @@ fn classify_supplied_token(read: FilesystemReadOutcome) -> SuppliedTokenResoluti
 }
 
 fn read_supplied_access_token() -> SuppliedTokenResolution {
-  match shell.Env.Get(name: secret_access_token_path_env).value {
-    Absent =>
-      SuppliedTokenUnavailable {
-        cause: join([
-          "no ", secret_access_token_path_env as String,
-          " in the environment: this legacy entry requires an explicit bootstrap credential. For normal secret workflows, request the exact operation through approval/convergence; do not request a pasted GCP login code or bearer token",
-        ], "") as NonEmptyStr,
-      }
+  read_supplied_token_from(
+    env: secret_access_token_path_env,
+    absent_cause: join([
+      "no ", secret_access_token_path_env as String,
+      " in the environment: this legacy entry requires an explicit bootstrap credential. For normal secret workflows, request the exact operation through approval/convergence; do not request a pasted GCP login code or bearer token",
+    ], "") as NonEmptyStr,
+  )
+}
+
+fn read_supplied_token_from(env: NonEmptyStr, absent_cause: NonEmptyStr) -> SuppliedTokenResolution {
+  match shell.Env.Get(name: env).value {
+    Absent => SuppliedTokenUnavailable { cause: absent_cause }
     Present { value: raw } => {
       let path = trim(s: raw)
       if path == "" {
         SuppliedTokenUnavailable {
           cause: join([
-            secret_access_token_path_env as String, " is set but empty, which is not a path",
+            env as String, " is set but empty, which is not a path",
           ], "") as NonEmptyStr,
         }
       } else {
@@ -196,6 +200,29 @@ fn read_supplied_access_token() -> SuppliedTokenResolution {
         classify_supplied_token(read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
       }
     }
+  }
+}
+
+data github_access_token_path_env: NonEmptyStr = "GUNBC_GITHUB_ACCESS_TOKEN_FILE" as NonEmptyStr
+
+fn github_operator_token_absent_cause() -> NonEmptyStr {
+  join([
+    "no ", github_access_token_path_env as String,
+    " in the environment: this entry runs in the operator's own session with the operator's own GitHub credential, supplied as a file path (no workflow token and no App holds repository Administration: write); the entry never reads ambient gh authentication",
+  ], "") as NonEmptyStr
+}
+
+fn select_github_access_token_source() -> AccessTokenSourceSelection {
+  selected_access_token_source(
+    workload_present: false,
+    supplied: Present { value: read_supplied_token_from(env: github_access_token_path_env, absent_cause: github_operator_token_absent_cause()) },
+  )
+}
+
+fn resolve_github_access_token() -> AccessTokenResolution {
+  match select_github_access_token_source() {
+    AccessTokenSourceUnavailable { cause: cause } => AccessTokenEnsureRefused { reason: cause }
+    AccessTokenSourceSelected { source: source } => ensure_access_token(source: source)
   }
 }
 

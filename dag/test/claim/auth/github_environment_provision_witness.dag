@@ -1,0 +1,108 @@
+module test.claim.auth.github_environment_provision_witness
+
+import std.types { Bool, Int, List, NonEmptyStr, String }
+import std.algebra { string_contains }
+import std.optional { Optional, Present, Absent }
+import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestStatusRefused }
+import extdeps.github.deployment_environments {
+  EnvironmentWire, DeploymentBranchPolicyWire, DeploymentBranchPolicySettingsWire,
+  EnvironmentProtectionRuleWire, EnvironmentReviewerEntryWire, EnvironmentReviewerAccountWire,
+}
+import gunbc.auth.github_deployment_environment {
+  ArrivalReviewerAwaitingOperatorDecision,
+  host_14795b_arrival_environment_protection, host_14795b_arrival_reviewer_decision,
+}
+import gunbc.auth.github_environment_provision {
+  arrival_environment_reviewer_wires, arrival_environment_branch_settings,
+  arrival_environment_admission, arrival_environment_readback_fold, environment_provision_line,
+  EnvironmentProvisionOutcome, EnvironmentProvisioned, EnvironmentProvisionRefused,
+  EnvironmentCreationNotPermitted, EnvironmentStepRefused, EnvironmentProtectionDiverged,
+}
+
+data fx_ruled_reviewer_id: Int = 11205878
+
+fn fx_reviewer_rule(ids: List<Int>) -> EnvironmentProtectionRuleWire {
+  EnvironmentProtectionRuleWire {
+    type: "required_reviewers",
+    reviewers: Present { value: map(ids, i => EnvironmentReviewerEntryWire { type: "User", reviewer: EnvironmentReviewerAccountWire { id: i } }) },
+  }
+}
+
+fn fx_env(name: String, settings: Optional<DeploymentBranchPolicySettingsWire>, ids: List<Int>) -> RestResult<EnvironmentWire> {
+  RestAnswered { answer: EnvironmentWire {
+    id: 7,
+    name: name,
+    protection_rules: Present { value: [fx_reviewer_rule(ids: ids), EnvironmentProtectionRuleWire { type: "branch_policy", reviewers: Absent }] },
+    deployment_branch_policy: settings,
+  } }
+}
+
+fn fx_policies(names: List<String>) -> RestResult<List<DeploymentBranchPolicyWire>> {
+  RestAnswered { answer: map(names, n => DeploymentBranchPolicyWire { id: 1, name: n, type: Present { value: "branch" } }) }
+}
+
+data fx_custom_only: Optional<DeploymentBranchPolicySettingsWire> = Present { value: DeploymentBranchPolicySettingsWire { protected_branches: false, custom_branch_policies: true } }
+
+fn fx_name() -> String { host_14795b_arrival_environment_protection.environment as String }
+
+fn provisioned(o: EnvironmentProvisionOutcome) -> Bool {
+  match o {
+    EnvironmentProvisioned { receipt: _ } => true
+    EnvironmentProvisionRefused { refusal: _ } => false
+  }
+}
+
+fn diverged(o: EnvironmentProvisionOutcome) -> Bool {
+  match o {
+    EnvironmentProvisioned { receipt: _ } => false
+    EnvironmentProvisionRefused { refusal } => match refusal {
+      EnvironmentProtectionDiverged { environment: _, detail: _ } => true
+      EnvironmentCreationNotPermitted { environment: _ } => false
+      EnvironmentStepRefused { step: _, cause: _ } => false
+    }
+  }
+}
+
+test fn the_put_body_is_derived_from_the_ruled_reviewer_and_the_main_only_rule() -> Bool {
+  map(arrival_environment_reviewer_wires(protection: host_14795b_arrival_environment_protection), w => w.id) == [fx_ruled_reviewer_id]
+    && all(arrival_environment_reviewer_wires(protection: host_14795b_arrival_environment_protection), w => w.type == "User")
+    && !arrival_environment_branch_settings.protected_branches
+    && arrival_environment_branch_settings.custom_branch_policies
+    && (host_14795b_arrival_environment_protection.branch_policy.name as String) == "main"
+}
+
+test fn the_gate_admits_the_ruled_decision_and_refuses_an_awaiting_one_before_any_call() -> Bool {
+  (match arrival_environment_admission(protection: host_14795b_arrival_environment_protection, decision: host_14795b_arrival_reviewer_decision) { Absent => true  Present { value: _ } => false })
+    && (match arrival_environment_admission(protection: host_14795b_arrival_environment_protection, decision: ArrivalReviewerAwaitingOperatorDecision { candidates: [], decision_obligation: "fixture" }) {
+      Absent => false
+      Present { value: refusal } => match refusal {
+        EnvironmentCreationNotPermitted { environment: _ } => true
+        EnvironmentStepRefused { step: _, cause: _ } => false
+        EnvironmentProtectionDiverged { environment: _, detail: _ } => false
+      }
+    })
+}
+
+test fn the_modeled_protection_read_back_holds() -> Bool {
+  provisioned(o: arrival_environment_readback_fold(protection: host_14795b_arrival_environment_protection, env: fx_env(name: fx_name(), settings: fx_custom_only, ids: [fx_ruled_reviewer_id]), policies: fx_policies(names: ["main"])))
+}
+
+test fn a_missing_or_extra_reviewer_diverges() -> Bool {
+  diverged(o: arrival_environment_readback_fold(protection: host_14795b_arrival_environment_protection, env: fx_env(name: fx_name(), settings: fx_custom_only, ids: []), policies: fx_policies(names: ["main"])))
+    && diverged(o: arrival_environment_readback_fold(protection: host_14795b_arrival_environment_protection, env: fx_env(name: fx_name(), settings: fx_custom_only, ids: [fx_ruled_reviewer_id, 42]), policies: fx_policies(names: ["main"])))
+}
+
+test fn an_open_or_protected_branch_policy_diverges() -> Bool {
+  diverged(o: arrival_environment_readback_fold(protection: host_14795b_arrival_environment_protection, env: fx_env(name: fx_name(), settings: Absent, ids: [fx_ruled_reviewer_id]), policies: fx_policies(names: ["main"])))
+    && diverged(o: arrival_environment_readback_fold(protection: host_14795b_arrival_environment_protection, env: fx_env(name: fx_name(), settings: Present { value: DeploymentBranchPolicySettingsWire { protected_branches: true, custom_branch_policies: false } }, ids: [fx_ruled_reviewer_id]), policies: fx_policies(names: [])))
+}
+
+test fn a_branch_rule_other_than_exactly_main_diverges() -> Bool {
+  diverged(o: arrival_environment_readback_fold(protection: host_14795b_arrival_environment_protection, env: fx_env(name: fx_name(), settings: fx_custom_only, ids: [fx_ruled_reviewer_id]), policies: fx_policies(names: ["main", "release/*"])))
+    && diverged(o: arrival_environment_readback_fold(protection: host_14795b_arrival_environment_protection, env: fx_env(name: fx_name(), settings: fx_custom_only, ids: [fx_ruled_reviewer_id]), policies: fx_policies(names: [])))
+}
+
+test fn a_read_back_of_another_environment_or_a_refused_read_does_not_provision() -> Bool {
+  diverged(o: arrival_environment_readback_fold(protection: host_14795b_arrival_environment_protection, env: fx_env(name: "another-arrival", settings: fx_custom_only, ids: [fx_ruled_reviewer_id]), policies: fx_policies(names: ["main"])))
+    && !provisioned(o: arrival_environment_readback_fold(protection: host_14795b_arrival_environment_protection, env: RestRefused { refusal: RestStatusRefused { status: 404, body: "{\"message\":\"Not Found\"}" } }, policies: fx_policies(names: ["main"])))
+}

@@ -1,6 +1,10 @@
 module extdeps.github.deployment_environments
 
-import std.types { String, List }
+import std.types { String, List, Int, Bool, Secret, Bearer }
+import std.resources { Network }
+import extdeps.github.github { default_api_base }
+import extdeps.github.errors { GitHubErrorShape }
+import extdeps.transports.rest { RestResult }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.uri { Uri, Https }
@@ -46,4 +50,203 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   },
   first_citation: extdeps.github.deployment_environments.extdeps_external_authority_anchor,
   further_citations: []
+}
+
+data deployment_environments_rest_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "docs.github.com/en/rest/deployments/environments?apiVersion=2022-11-28"
+  }
+}
+
+data deployment_branch_policies_rest_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "docs.github.com/en/rest/deployments/branch-policies?apiVersion=2022-11-28"
+  }
+}
+
+data deployment_environments_operations_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.github.deployment_environments",
+      decl_name: "github.DeploymentEnvironments",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps.github.deployment_environments.deployment_environments_rest_authority,
+  further_citations: [extdeps.github.deployment_environments.deployment_branch_policies_rest_authority]
+}
+
+data environment_reviewer_type_user: String = "User"
+
+data environment_protection_rule_required_reviewers: String = "required_reviewers"
+
+data deployment_branch_policy_type_branch: String = "branch"
+
+type EnvironmentReviewerWire {
+  type: String
+  id: Int
+}
+
+type DeploymentBranchPolicySettingsWire {
+  protected_branches: Bool
+  custom_branch_policies: Bool
+}
+
+type EnvironmentReviewerAccountWire {
+  id: Int
+}
+
+type EnvironmentReviewerEntryWire {
+  type: String
+  reviewer: EnvironmentReviewerAccountWire
+}
+
+type EnvironmentProtectionRuleWire {
+  type: String
+  reviewers: List<EnvironmentReviewerEntryWire>?
+}
+
+type EnvironmentWire {
+  id: Int
+  name: String
+  protection_rules: List<EnvironmentProtectionRuleWire>?
+  deployment_branch_policy: DeploymentBranchPolicySettingsWire?
+}
+
+type DeploymentBranchPolicyWire {
+  id: Int
+  name: String
+  type: String?
+}
+
+type DeploymentBranchPolicyListWire {
+  total_count: Int
+  branch_policies: List<DeploymentBranchPolicyWire>
+}
+
+service github.DeploymentEnvironments {
+  config {
+    endpoint: default_api_base
+    auth: Bearer
+    auth_input: auth_token
+  }
+
+  operation CreateOrUpdateEnvironment {
+    requires Network
+    input {
+      auth_token: Secret
+      owner: String
+      repo: String
+      environment_name: String
+      reviewers: List<EnvironmentReviewerWire>
+      deployment_branch_policy: DeploymentBranchPolicySettingsWire
+    }
+    output {
+      id: Int
+      name: String
+      protection_rules: List<EnvironmentProtectionRuleWire>?
+      deployment_branch_policy: DeploymentBranchPolicySettingsWire?
+    }
+    transport rest {
+      method: PUT,
+      path: "/repos/\{owner\}/\{repo\}/environments/\{environment_name\}",
+      body: { reviewers: reviewers, deployment_branch_policy: deployment_branch_policy }
+    }
+    response {
+      200 => EnvironmentWire
+      401 => GitHubErrorShape
+      403 => GitHubErrorShape
+      404 => GitHubErrorShape
+      422 => GitHubErrorShape
+      5xx => GitHubErrorShape
+    }
+  }
+
+  operation GetEnvironment {
+    requires Network
+    input {
+      auth_token: Secret
+      owner: String
+      repo: String
+      environment_name: String
+    }
+    output {
+      id: Int
+      name: String
+      protection_rules: List<EnvironmentProtectionRuleWire>?
+      deployment_branch_policy: DeploymentBranchPolicySettingsWire?
+    }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/repos/\{owner\}/\{repo\}/environments/\{environment_name\}"
+    }
+    response {
+      200 => EnvironmentWire
+      401 => GitHubErrorShape
+      403 => GitHubErrorShape
+      404 => GitHubErrorShape
+      5xx => GitHubErrorShape
+    }
+  }
+
+  operation CreateDeploymentBranchPolicy {
+    requires Network
+    input {
+      auth_token: Secret
+      owner: String
+      repo: String
+      environment_name: String
+      name: String
+      type: String
+    }
+    output {
+      id: Int
+      name: String
+      type: String?
+    }
+    transport rest {
+      method: POST,
+      path: "/repos/\{owner\}/\{repo\}/environments/\{environment_name\}/deployment-branch-policies",
+      body: { name: name, type: type }
+    }
+    response {
+      200 => DeploymentBranchPolicyWire
+      401 => GitHubErrorShape
+      403 => GitHubErrorShape
+      404 => GitHubErrorShape
+      422 => GitHubErrorShape
+      5xx => GitHubErrorShape
+    }
+  }
+
+  operation ListDeploymentBranchPolicies {
+    requires Network
+    input {
+      auth_token: Secret
+      owner: String
+      repo: String
+      environment_name: String
+      per_page: Int = 100
+    }
+    output {
+      total_count: Int
+      branch_policies: List<DeploymentBranchPolicyWire>
+    }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/repos/\{owner\}/\{repo\}/environments/\{environment_name\}/deployment-branch-policies",
+      query: { per_page: per_page }
+    }
+    response {
+      200 => DeploymentBranchPolicyListWire
+      401 => GitHubErrorShape
+      403 => GitHubErrorShape
+      404 => GitHubErrorShape
+      5xx => GitHubErrorShape
+    }
+  }
 }
