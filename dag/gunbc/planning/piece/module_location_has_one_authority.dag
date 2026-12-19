@@ -1,17 +1,19 @@
 module gunbc.planning.piece.module_location_has_one_authority
 
-import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, native_tests, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, native_tests, owed_tests, NewModule, new_module }
+
+data module_location_single_authority_witness_module: NewModule = new_module(path: "test.claim.module_location_single_authority_witness")
 
 data module_location_has_one_authority: Piece = Piece {
   id: pid(s: "module-location-has-one-authority"),
   identity: minted(s: "rn_I3V3LRQ1IW1102ZLAKPSA2OA45"),
   owner: SelfHostOwner,
   name: "Where a module lives is answered by the layout alone",
-  produces: [creates(module_path: "test.claim.module_location_single_authority_witness")],
+  produces: [creates(module_path: module_location_single_authority_witness_module)],
   delivers: [],
   needs: [],
   checks: [
     native_tests(module_path: "v2.test.claim.source_layout_lookup", anchor: "lookup_longest_present_prefix_wins"),
-    owed_tests(module_path: "test.claim.module_location_single_authority_witness"),
+    owed_tests(module_path: module_location_single_authority_witness_module),
   ],
 }

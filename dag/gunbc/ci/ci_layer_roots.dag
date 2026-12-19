@@ -74,8 +74,6 @@ fn compile_clean_source_roots() -> List<String> {
   concat(witness_layer_roots, ["src/v1"])
 }
 
-data witness_discovery_scan_dirs: List<String> = ["dag/test/claim", "src/v2/test/claim/manual", "src/v2/test/claim/emit"]
-
 type WitnessExclusionRow {
   pattern: String
   classification: WitnessConsumerCadence
@@ -277,12 +275,6 @@ data witness_exclusion_frontier: List<WitnessExclusionRow> = [
     classification: OfflineLocalRecipe,
     reason: "SUBSTANTIATED per-row (codex review 44306 on PR 7407, replacing the grandfathered excl_predates_per_row_reason this row inherited): every fn in this file performs genuinely live filesystem effects — Filesystem.Write/Read/Delete/List against a real store root — which is precisely the integration-style class the operator's 2026-07-11 hermetic-floor posture rules out of regular CI (see wet_integration_offline_note; the floor runs hermetic/mocked behavior checks). Hermetic mode does not merely skip them, it REFUSES: with no mock_response for Write the run stops rather than fabricating Unit, so there is no hermetic dual to discover for the put/delete/list path. The two remaining routes were both checked and neither is available today. Per-PR enrollment contradicts the operator posture above. Enrollment in the falsifier wet cadence would be enrollment into a roster that does not run — std.witness_admission witness_cadence_has_scheduled_route returns false for FalsifierSelfHostWet, the rows are an INTERIM unscheduled home owned by the #7199 lane, and falsifier-alert.yml used to alert on exactly that non-execution before it too was deleted at 611fd02770/#8283 (this reason formerly cited falsifier_self_host_wet_cadence_active as false; that flag is deleted, and it in fact read TRUE, so the reason was right about the state and wrong about its evidence); adding a row there would satisfy a coverage argument while executing nowhere, which is the coverage-by-illusion this repo already treats as a lie. So the honest state is: excluded, with the reason stated rather than inherited, and the gap counted.",
     dissolution: unbound_dissolution(description: "the wet lane un-darkens and admits live-filesystem integration rows under its own budget — std.witness_admission witness_cadence_has_scheduled_route(FalsifierSelfHostWet) returns true because an agreed executor exists, or a build-verification workflow enrolls the wet rosters — at which point this file's fns enroll there as declared execution rows and this exclusion deletes. Same trigger as the four wet_integration_offline_note rows; this row joins that class rather than minting a second one. Local recipe until then: gunbc test //test/claim/artifact_store_fs_witness:<fn> ... --wet (store roots under /tmp must pre-exist; Filesystem.Write does not create parents).")
-  },
-  WitnessExclusionRow {
-    pattern: "direct_rust_door_write_compile_witness.dag",
-    classification: OfflineLocalRecipe,
-    reason: "wet-integration class (wet_integration_offline_note posture), substantiated per-row: direct_rust_door_emit_write_compile_holds runs gunbc.instruments.direct_rust_door_transport.run_direct_rust_door_emit_write_compile_smoke, which performs live shell.Mktemp.Dir, Filesystem.Write, and cargo.Build.BuildManifest effects with no hermetic mock_response coverage. Hermetic discovery REFUSES rather than fabricating Unit, so per-PR discovery cannot exercise the write-to-disk + compile receipt. Ingest-path provenance and closing-contract witnesses live in src/v2/test/claim/long/ (5s budget rule); fast closure witnesses stay per-PR in src/v2/test/claim/self_host/.",
-    dissolution: unbound_dissolution(description: "the wet lane un-darkens and admits live cargo compile smokes under its own budget; this witness enrolls there as a declared execution row and this exclusion deletes. Local recipe until then: gunbc test //test/claim/direct_rust_door_write_compile_witness:direct_rust_door_emit_write_compile_holds --wet")
   },
   WitnessExclusionRow {
     pattern: "fleet_revision_relation_wet_matrix.dag",
@@ -1914,12 +1906,6 @@ data falsifier_substrate_long_lane_rows: List<SubstrateLongLaneRow> = [
     dissolution: unbound_dissolution(description: "same as witness_type_fn_module_grafts row")
   },
   SubstrateLongLaneRow {
-    entry: "dag/test/claim/witness_execution_class_live_census.dag",
-    function: "witness_live_roster_census_holds",
-    reason: "~150s measured single-walk eval (valiant-boar-65, 2026-08-08): the CI-0 live-roster classification census — a full floor_discovery_producer walk over witness_discovery_scan_dirs (~1k file reads through the interpreted producer) joined against the enrolled bundle plan. Corpus-breadth census, not a fixture-shaped defect (DESIGN witness-cost ruling: the census is irreducible, the mechanism never is); the mechanism fixtures stay per-PR in witness_execution_class_test",
-    dissolution: unbound_dissolution(description: "witness realization lands the census natively or the interpreted walk drops under gunbc_ci_fast_lane_witness_eval_budget on a measured run — then re-enroll per-PR discovery and delete this row")
-  },
-  SubstrateLongLaneRow {
     entry: "src/v2/test/claim/long/wave1_gate1_d_mvp_subsumption_witness.dag",
     function: "wave1_gate1_d_census_subsumption_witness_holds",
     reason: "134526ms measured witness wall on a cold run (27x a 5s fast-lane budget, test-decomposition-wcf-cut.md Class C, merry-ibex-306 2026-07-25): the fn builds 10 ingested_fixture_arrows fixtures through a real tokenize->parse_module->normalize->resolve pass each, across two aggregator checks (well-formedness, behavior-kind) — genuine corpus breadth, not a fixture-shaped defect. The mechanism-only sibling (self_host/wave1_gate1_d_mvp_subsumption_witness.dag table_fixture check_fns, measured eval_self=0.000ms) is already covered by the source-root *_test.dag discovery walk (gunbc.commit_workflow wave1_gate1_d_census_class_c_split_note) — no explicit per-PR roster row for it",
@@ -2041,8 +2027,4 @@ fn witness_layer_source_flags(roots: List<String>) -> String {
 
 fn witness_layer_source_flags_rooted(roots: List<String>) -> String {
   source_roots_shell_flags(roots: roots, style: SourceRootRooted { root_var: "$ROOT" })
-}
-
-fn witness_layer_scan_flags() -> String {
-  fold(witness_discovery_scan_dirs, init: "", f: (acc, d) => concat(acc, concat(" --scan-dir ", d)))
 }

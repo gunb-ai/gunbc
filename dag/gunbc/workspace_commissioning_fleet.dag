@@ -8,7 +8,7 @@ import std.types { String, NonEmptyStr, Bool, CommitSha, List }
 import std.content_hash { content_hash_of_value, serialize_content_hash }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
 import gunbc.runner.runner_slot_allocation { workspace_execution_slot_identities, gunbc_runner_slot_desired_for, gunbc_microvm_shakedown_slot_memory_max }
 import gunbc.runner.runner_slot_desired { CpuQuotaResolved, SlotCpuQuotaUnbounded }
 import gunbc.runner.runner_microvm_host_ready { MicrovmHostBound, MicrovmHostBindingRefused }
@@ -109,7 +109,7 @@ fn workspace_commissioning_capable_candidate_slot(slot: RunnerSlotIdentity, revi
               Sha256FileDigest { digest } => match gunbc_runner_slot_desired_for(slot: slot).cpu_quota {
                 CpuQuotaResolved { threads } => {
                   let plan = serialize_content_hash(hash: content_hash_of_value(value: join([
-                    runner_slot_instance_name(slot: slot) as String, revision as String, installed_digest as String,
+                    runner_slot_storage_key(slot: slot) as String, revision as String, installed_digest as String,
                     digest.hex as String, workspace_demo_image_identity() as String, observation.observation_identity as String,
                     to_string(threads), to_string(gunbc_microvm_shakedown_slot_memory_max)], "|") as NonEmptyStr)) as NonEmptyStr
                   workspace_commissioning_basis_observe(provenance: WorkspaceCommissioningProvenance {
@@ -137,7 +137,7 @@ fn workspace_commissioning_capable_candidate_slot(slot: RunnerSlotIdentity, revi
 
 fn workspace_commissioning_basis_observe(provenance: WorkspaceCommissioningProvenance) -> WorkspaceCommissioningFleetObservation {
   let slot = provenance.slot
-  let key = runner_slot_instance_name(slot: slot)
+  let key = runner_slot_storage_key(slot: slot)
   let installed = release_locus_dir(root: microvm_controller_root,
     revision: RevisionBoundAtEmission { revision: provenance.source_revision as CommitSha }) as NonEmptyStr
   match bind_slot_host(slot: slot) {

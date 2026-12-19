@@ -1,16 +1,20 @@
 module gunbc.planning.piece.market_fix_upstream_model
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests, NewModule, new_module }
+
+data fix_messages_module: NewModule = new_module(path: "extdeps.fix.fix_messages")
+
+data fix_messages_witness_module: NewModule = new_module(path: "test.claim.extdeps.fix_messages_witness")
 
 data market_fix_upstream_model: Piece = Piece {
   id: pid(s: "market-fix-upstream-model"),
   identity: minted(s: "rn_AD2W7VKE1V833VP8MCYTXNX1X5"),
   owner: FleetOwner,
   name: "FIX order messages are modeled as a cited, versioned upstream with real names",
-  produces: [creates(module_path: "extdeps.fix.fix_messages"), creates(module_path: "test.claim.extdeps.fix_messages_witness")],
+  produces: [creates(module_path: fix_messages_module), creates(module_path: fix_messages_witness_module)],
   delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.extdeps.fix_messages_witness"),
+    owed_tests(module_path: fix_messages_witness_module),
   ],
 }

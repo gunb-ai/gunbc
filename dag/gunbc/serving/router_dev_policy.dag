@@ -1,5 +1,6 @@
 module gunbc.serving.router_dev_policy
 
+import gunbc.serving.strata_names { srv3_strata_names, srv4_strata_names }
 import std.optional { Optional, Present, Absent }
 import std.types { String, Int, Bool, List, Port, NonEmptyStr, Timestamp }
 import std.nat { Nat }
@@ -962,11 +963,11 @@ fn router_dev_h11_namings() -> List<RouterDevReplicaNaming> {
 }
 
 fn router_dev_srv3_namings() -> List<RouterDevReplicaNaming> {
-  [RouterDevReplicaNaming { group: "strata-pool", name: "srv3-strata", scheme: UpstreamHttp, port: 18080, tls_name: Absent, anchor: AnchorStrataProfile { profile: srv3_strata_profile }, retiring: ["h11-c1"] }]
+  [RouterDevReplicaNaming { group: "strata-pool", name: srv3_strata_names.deployment as String, scheme: UpstreamHttp, port: 18080, tls_name: Absent, anchor: AnchorStrataProfile { profile: srv3_strata_profile }, retiring: ["h11-c1"] }]
 }
 
 fn router_dev_srv4_namings() -> List<RouterDevReplicaNaming> {
-  [RouterDevReplicaNaming { group: "gunbc-srv4-daily-engine", name: "srv4-strata", scheme: UpstreamHttps, port: 18443, tls_name: Present { value: "srv4" }, anchor: AnchorStrataProfile { profile: srv4_strata_profile }, retiring: [] }]
+  [RouterDevReplicaNaming { group: srv4_strata_names.daily_engine as String, name: srv4_strata_names.deployment as String, scheme: UpstreamHttps, port: 18443, tls_name: Present { value: srv4_strata_names.hostname }, anchor: AnchorStrataProfile { profile: srv4_strata_profile }, retiring: [] }]
 }
 
 type RouterDevReplicaProjection
@@ -1278,7 +1279,7 @@ data srv1_router_live_rows_2026_11_25: List<RouterLiveRow> = [
     },
   },
   RouterLiveRow {
-    name: "srv3-strata" as NonEmptyStr,
+    name: srv3_strata_names.deployment,
     live_cap: 2,
     live_retain: 16,
     standing: RowDivergesFromRender {
@@ -1287,7 +1288,7 @@ data srv1_router_live_rows_2026_11_25: List<RouterLiveRow> = [
     },
   },
   RouterLiveRow {
-    name: "srv4-strata" as NonEmptyStr,
+    name: srv4_strata_names.deployment,
     live_cap: 1,
     live_retain: 8,
     standing: RowDivergesFromRender {
