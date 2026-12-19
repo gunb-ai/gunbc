@@ -20057,15 +20057,32 @@ mod workspace_entry_boundary_tests {
         // THE RULE, EXERCISED AWAY FROM THE CHECKOUT. Should the anchoring rule ever go back to
         // reading the process cwd, this assertion fails with the process standing in a directory
         // that is neither the workspace root nor the entry's parent -- the red this control carries.
-        let anchored = super::FLOOR_DISCOVERY_PRODUCER_ENTRY.anchored(&root);
+        // THE CONTROL IS NOT VACUOUS: the process has really left the workspace root, so a rule that
+        // anchored on the cwd would have to answer differently from here.
+        assert_ne!(
+            std::env::current_dir()
+                .expect("control reads the process cwd it must not depend on")
+                .as_path(),
+            root.as_path(),
+            "the control never left the workspace root, so it could not tell an anchoring rule that \
+             reads the process cwd from one that does not"
+        );
+        let entry = super::FLOOR_DISCOVERY_PRODUCER_ENTRY;
+        let anchored = entry.anchored(&root);
         assert_eq!(
             anchored,
-            root.join("gunbc/floor/floor_discovery_producer.dag")
-                .to_string_lossy()
-                .to_string(),
+            root.join(entry.0).to_string_lossy().to_string(),
             "the one anchoring rule resolved the production entry against the process cwd (now {}) \
-             instead of the workspace root it was handed",
-            scratch.display()
+             instead of joining the workspace root it was handed ({}) to the entry's own spelling ({})",
+            scratch.display(),
+            root.display(),
+            entry.0
+        );
+        assert_eq!(
+            entry.0,
+            "src/v2/workflow/floor_discovery_source_authority.dag",
+            "the production entry behind this control is no longer the one the discovery call site \
+             anchors, so the control is no longer exercising the rule production uses"
         );
         // AND ITS NEGATIVE HALF: the boundary itself adds no anchoring. `ProgramEntry` is the whole
         // boundary between a caller's spelling and the one route -- `load_entry_for_functions`
