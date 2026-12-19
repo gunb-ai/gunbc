@@ -132,6 +132,7 @@ import v1.compiler.infer_types {
   infer_literal_node, infer_binop_type_node, infer_arithmetic_binop_type_node, infer_neg_type_node, arithmetic_requirement, unary_arithmetic_requirement, operand_carrier_ref, arithmetic_carrier_selection, ArithmeticRequirement,
   extract_optional_inner_node, for_each_element_type_node,
   resolved_type, child_type_node, is_type_expr_annotation,
+  applied_argument_agrees,
   emit_map_has,
   callable_return_type
 }
@@ -5816,10 +5817,24 @@ fn callable_component_ground_mismatch(
       } else if actual_scalar {
         settled_product_declaration(n: formal_part, env: env) != none
       } else {
-        product_declarations_agree(declared: formal_part, produced: instantiated, env: env) == Present { value: false }
+        match product_declarations_agree(declared: formal_part, produced: instantiated, env: env) {
+          Present { value: heads_agree } => heads_agree || callable_applied_arguments_disagree(formal: formal_part, actual: instantiated, env: env, source_indices: source_indices)
+          Absent => false
+        }
       }
     }
   }
+}
+
+fn callable_applied_arguments_disagree(formal: Node, actual: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
+  let formal_args = formal.children
+  let actual_args = actual.children
+  if (formal_args |> count) != (actual_args |> count) { false }
+  else { formal_args |> enumerate |> any(pair =>
+    match list_at_optional(xs: actual_args, index: pair.first) {
+      Present { value: actual_arg } => !applied_argument_agrees(left: child_type_node(ch: pair.second), right: child_type_node(ch: actual_arg), source_indices: source_indices, text: TextJudgedIn { env: env })
+      Absent => false
+    }) }
 }
 
 fn callable_arrow_mismatch(formal: Node, actual: Node, subst: Map<String, Node>, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
