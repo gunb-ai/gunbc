@@ -111,15 +111,103 @@ pub(crate) type ReadFacts = Rc<AcquiredReads>;
 
 thread_local! {
     static READ_FACT_FRAMES: RefCell<Vec<AcquiredReads>> = const { RefCell::new(Vec::new()) };
+    /// What this run has already taken out of a physical row file: the bytes, under the size and
+    /// modification time they were acquired at, and whether the ledger saw that acquisition. Keyed by
+    /// the ONE canonical-path relation, so two routes that spell the same row differently are the same
+    /// row. Kept only while an acquisition is in progress; see [`acquire_row_bytes`].
+    static ACQUIRED_ROW_BYTES: RefCell<
+        std::collections::BTreeMap<std::path::PathBuf, AcquiredRowBytes>,
+    > = const { RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// A physical row file as this run last held it.
+struct AcquiredRowBytes {
+    size: u64,
+    mtime_ns: i64,
+    content: String,
+    /// Whether the ledger saw the acquisition that read these bytes. An unrecorded read is not an
+    /// acquisition the ledger can answer for, so a later route that DOES record must read and record.
+    recorded: bool,
+}
+
+/// How a caller is to account for the bytes it asked for.
+pub(crate) enum RowAcquisition {
+    /// These bytes came off disk now: record them beside the fact, they are this route's acquisition.
+    Read(String),
+    /// This run already acquired these unchanged bytes and the ledger already saw it; the fact is
+    /// recorded and must not be recorded a second time.
+    AlreadyAcquired(String),
+}
+
+/// THE ONE ACQUISITION A PHYSICAL ROW IS REMEMBERED UNDER. A row file is identified by the
+/// canonical-path relation above -- the same identity the roots, the containment test and the store's
+/// scope are keyed by -- beside the size and modification time its bytes carried when this run took
+/// them. A second route to a row that has not moved is therefore THE SAME ACQUISITION: the caller keeps
+/// the bytes already in hand, records nothing new, and the unchanged bytes leave the disk once
+/// (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once). A row whose size or
+/// modification time moved is a different answer and is read again: this is the condition the piece
+/// states, "a file with UNCHANGED bytes", not a licence to serve stale content.
+///
+/// Reuse is offered only while an acquisition is in progress, and only for a read the ledger saw: the
+/// table is emptied when the last acquisition frame closes and when a collection starts, so no answer
+/// crosses from one run into the next.
+pub(crate) fn acquire_row_bytes(
+    path: &Path,
+    read: impl FnOnce() -> Result<String, String>,
+) -> Result<RowAcquisition, String> {
+    use std::os::unix::fs::MetadataExt;
+    let recording = read_fact_frame_open() || read_set_collecting();
+    let key = canonical_under_workspace(&workspace_root(), path);
+    let identity = std::fs::metadata(path)
+        .ok()
+        .map(|meta| (meta.size(), meta.mtime_ns()));
+    if recording {
+        if let Some((size, mtime_ns)) = identity {
+            let held = ACQUIRED_ROW_BYTES.with(|rows| {
+                rows.borrow().get(&key).and_then(|row| {
+                    (row.recorded && row.size == size && row.mtime_ns == mtime_ns)
+                        .then(|| row.content.clone())
+                })
+            });
+            if let Some(content) = held {
+                return Ok(RowAcquisition::AlreadyAcquired(content));
+            }
+        }
+    }
+    let content = read()?;
+    if let Some((size, mtime_ns)) = identity {
+        ACQUIRED_ROW_BYTES.with(|rows| {
+            rows.borrow_mut().insert(
+                key,
+                AcquiredRowBytes {
+                    size,
+                    mtime_ns,
+                    content: content.clone(),
+                    recorded: recording,
+                },
+            );
+        });
+    }
+    Ok(RowAcquisition::Read(content))
+}
+
+/// Forget every row this run acquired. Called when the last acquisition frame closes and when a
+/// collection begins, so the table never outlives the acquisition it describes.
+fn forget_acquired_row_bytes() {
+    ACQUIRED_ROW_BYTES.with(|rows| rows.borrow_mut().clear());
 }
 
 struct ReadFactFrame;
 
 impl Drop for ReadFactFrame {
     fn drop(&mut self) {
-        READ_FACT_FRAMES.with(|frames| {
+        let last = READ_FACT_FRAMES.with(|frames| {
             frames.borrow_mut().pop();
+            frames.borrow().is_empty()
         });
+        if last {
+            forget_acquired_row_bytes();
+        }
     }
 }
 
@@ -154,6 +242,7 @@ pub(crate) fn read_set_replay(reads: &AcquiredReads) {
 
 /// Start collecting every read-set fact this process records, until [`read_set_collect_take`].
 pub(crate) fn read_set_collect_begin() {
+    forget_acquired_row_bytes();
     if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
         *slot = Some(AcquiredReads::default());
     }
@@ -187,6 +276,37 @@ pub(crate) fn read_set_record(kind: &str, path: &str) {
 /// were consumed bound to the file the chain ends at.
 pub(crate) fn read_set_record_consumed(path: &str, content: &str) {
     read_set_record_chain("file", path, Some(content));
+}
+
+/// Whether recording a fact is an ACQUISITION. Every route counts as one except the one handing back
+/// bytes this run already took out of the same physical file: that fact belongs to this frame (an answer
+/// served here must account for the file it was built from), but the unchanged bytes left the disk once
+/// already, so counting it again would report an acquisition that never happened
+/// (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once).
+enum CountAcquisition {
+    Yes,
+    AlreadyAcquired,
+}
+
+/// Record the bytes of a row this run had already acquired. The fact enters the frame -- a roster
+/// derived from these bytes is built here and must account for its source -- and raises no second
+/// acquisition, because no read happened: the bytes came from the acquisition [`acquire_row_bytes`]
+/// already remembers. The link chain is not walked again either; the links this path is reached through
+/// were recorded by the acquisition that actually read it.
+pub(crate) fn read_set_record_already_acquired(path: &str, content: &str) {
+    let out = std::env::var("GUNBC_READ_SET_OUT")
+        .ok()
+        .filter(|o| !o.is_empty());
+    if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
+        return;
+    }
+    read_set_record_to_with(
+        out,
+        "file",
+        path,
+        Some(content),
+        CountAcquisition::AlreadyAcquired,
+    );
 }
 
 fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
@@ -256,11 +376,21 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
 /// legitimate bytes-less file fact is a followed link, and it arrives through
 /// [`read_set_record_followed_link`].
 fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Option<&str>) {
+    read_set_record_to_with(out, kind, path, consumed, CountAcquisition::Yes);
+}
+
+fn read_set_record_to_with(
+    out: Option<String>,
+    kind: &str,
+    path: &str,
+    consumed: Option<&str>,
+    count: CountAcquisition,
+) {
     assert!(
         !(kind == "file" && consumed.is_none()),
         "a file fact is recorded with the bytes it consumed: {path} was recorded without them"
     );
-    read_set_record_observed(out, kind, path, consumed);
+    read_set_record_observed_with(out, kind, path, consumed, count);
 }
 
 /// Record a followed link. The walk saw the link with `fs::read_link` and never read what it points
@@ -268,14 +398,21 @@ fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Opt
 /// digest has to come from the referent, and it must, because retargeting the link has to change the
 /// read-set note that keys a stored program.
 fn read_set_record_followed_link(out: Option<String>, path: &str) {
-    read_set_record_observed(out, "file", path, None);
+    read_set_record_observed_with(out, "file", path, None, CountAcquisition::Yes);
 }
 
-fn read_set_record_observed(out: Option<String>, kind: &str, path: &str, consumed: Option<&str>) {
+fn read_set_record_observed_with(
+    out: Option<String>,
+    kind: &str,
+    path: &str,
+    consumed: Option<&str>,
+    count: CountAcquisition,
+) {
     // The count counts reads. A file fact recorded without bytes is the walk noting a link it
     // followed and never read, so it is an observation of a path already acquired and raises no
-    // second acquisition of bytes nobody changed.
-    if !(kind == "file" && consumed.is_none()) {
+    // second acquisition of bytes nobody changed. A fact recorded with bytes this run already holds
+    // (`CountAcquisition::AlreadyAcquired`) is the same case from the other side: nobody read.
+    if matches!(count, CountAcquisition::Yes) && !(kind == "file" && consumed.is_none()) {
         read_set_note_acquisition(kind, path);
     }
     let held = read_fact_frame_open() || read_set_collecting();
@@ -1455,21 +1592,28 @@ fn custom_root_census_walk(
             };
             let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
             if let Some(existing) = by_module.get(&name) {
-                if existing.path != src.path {
-                    match duplicates {
-                        CustomRootDuplicate::Refuse
-                            if population == CustomRootPopulation::ClaimSources =>
-                        {
-                            return Err(claim_source_collision(&existing.path, &src.path))
-                        }
-                        CustomRootDuplicate::Refuse => {
-                            return Err(format!(
-                                "module {name} is declared in both {} and {}",
-                                existing.path, src.path
-                            ))
-                        }
-                        CustomRootDuplicate::FirstRootWins => continue,
+                // ONE FILE UNDER TWO SPELLINGS IS NOT A DUPLICATE: it is the same source reached through
+                // two roots that name one directory, so the first spelling this run reached it under is
+                // kept and the walk moves on. Only a DISTINCT second file is the duplicate refused below.
+                // The question is the one the whole-tree builders already ask -- `same_canonical_file`,
+                // the crate's single file-identity authority -- so the census cannot answer it a second,
+                // different way from the index the subject is discovered from.
+                if super::same_canonical_file(&existing.path, &src.path) {
+                    continue;
+                }
+                match duplicates {
+                    CustomRootDuplicate::Refuse
+                        if population == CustomRootPopulation::ClaimSources =>
+                    {
+                        return Err(claim_source_collision(&existing.path, &src.path))
                     }
+                    CustomRootDuplicate::Refuse => {
+                        return Err(format!(
+                            "module {name} is declared in both {} and {}",
+                            existing.path, src.path
+                        ))
+                    }
+                    CustomRootDuplicate::FirstRootWins => continue,
                 }
             }
             by_module.insert(name, src);
@@ -1477,27 +1621,35 @@ fn custom_root_census_walk(
     }
     Ok(by_module)
 }
-
-/// THE ONE IDENTITY A SOURCE ROOT IS COMPARED UNDER. A root is first anchored at the workspace root
-/// -- the anchor the containment check has always used -- and then canonicalized when the directory
-/// resolves, so an absolute spelling, a relative one spoken from a nested directory, and a symlink
-/// standing for the same directory are ONE authority. Both decisions that ask "which root is this"
-/// consume this one function: `read_layout_module` collapsing an already-consulted governed root, and
-/// `under_source_roots` deciding whether a file lies under a root. They used to ask two different
-/// questions -- the collapse canonicalized the supplied spelling while containment tested lexical
-/// containment against the workspace-anchored spelling -- and a symlink standing for `dag` then took
-/// the collapse's canonical key, failed containment against its own spelling, and the directory it
-/// stood for was skipped as already consulted: the same module, found or suppressed by the ORDER the
-/// two spellings appeared in. `source_root_is_governed_layout` already asks canonical equality, so it
-/// agrees with this identity for every root that exists.
-fn source_root_identity(root: &str) -> std::path::PathBuf {
-    let anchored = Path::new(root);
-    let anchored = if anchored.is_absolute() {
-        anchored.to_path_buf()
+/// THE ONE CANONICAL-PATH RELATION THE WHOLE ACQUISITION ROUTE USES. A path -- a source root, a
+/// candidate file, a row file, a store root -- is first anchored at the directory the run speaks from
+/// and then canonicalized when it resolves, so an absolute spelling, a relative one spoken from a
+/// nested directory, and a symlink standing for the same directory are ONE identity. Every decision
+/// that asks "which directory is this, and does this path belong to it" consumes this one function and
+/// nothing else: `read_layout_module` collapsing an already-consulted governed root, `under_source_roots`
+/// deciding whether a file lies under a root (BOTH sides now, not the root alone),
+/// `resolved_program_store::program_scope` keying the running-program closure, and the derived-row roster
+/// keying a physical row so a second route to the same unchanged bytes is the same acquisition. They used
+/// to ask four different questions -- the collapse canonicalized the supplied spelling while containment
+/// tested lexical containment against the workspace-anchored spelling, the store keyed the supplied
+/// spelling, and the roster keyed a path spelling a second caller could re-read -- and each mismatch made
+/// the answer depend on how a directory happened to be spelled rather than on the directory itself.
+/// A root that does not resolve keeps its anchored form, so a root named before it exists is still one
+/// identity. `source_root_is_governed_layout` already asks canonical equality, so it agrees with this
+/// relation for every root that exists.
+pub(crate) fn canonical_under_workspace(anchored_at: &Path, path: &Path) -> std::path::PathBuf {
+    let anchored = if path.is_absolute() {
+        path.to_path_buf()
     } else {
-        workspace_root().join(anchored)
+        anchored_at.join(path)
     };
     std::fs::canonicalize(&anchored).unwrap_or(anchored)
+}
+
+/// THE ONE IDENTITY A SOURCE ROOT IS COMPARED UNDER: the canonical-path relation above, anchored at this
+/// run's workspace root. Consumed by the consulted-root collapse, by containment, and by the store's scope.
+fn source_root_identity(root: &str) -> std::path::PathBuf {
+    canonical_under_workspace(&workspace_root(), Path::new(root))
 }
 
 /// ONE MODULE'S SOURCE UNDER THE POOL ROOTS, BY SOURCE-ROOT AUTHORITY: each root, in order, is asked
@@ -1551,7 +1703,9 @@ fn read_layout_module(
                 }
                 owner = Some(held);
             }
-            Some(first) if first.path == held.path => {}
+            Some(first)
+                if first.path == held.path
+                    || super::same_canonical_file(&first.path, &held.path) => {}
             Some(first) => {
                 return Err(format!(
                     "module {name} is declared in both {} and {}",
@@ -1622,6 +1776,14 @@ fn read_layout_file(
 /// The `DERIVED_ROW_ROSTERS` modules (`gunbc.rung_drop.roster`, `gunbc.recurring_failure_mode.roster`,
 /// `gunbc.guarantee_stall.roster`) have no file;
 /// the tree walk mints them in memory (`derived_row_roster::acquire_dir_files`).
+///
+/// THE DIRECTORY FACT AND THE ROWS ARE ONE ACQUISITION. Recording this directory observes it by walking
+/// it, and the walk opens every row file; the roster read then walked the same directory again, so one
+/// physical row's unchanged bytes left the disk twice per run and the ledger counted two acquisitions for
+/// one file. The second route is now the same acquisition: `acquire_row_bytes` answers for the row this
+/// run already holds, unchanged, at the same canonical path
+/// (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once). CONTROL:
+/// `a_derived_roster_directory_acquires_every_physical_row_once`.
 fn read_derived_roster_module(
     roots: &[String],
     name: &str,
@@ -1676,16 +1838,16 @@ pub(super) fn read_derived_roster_module_under(
 
 pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
     let ws = workspace_root();
-    // The candidate is taken as given, workspace-anchored: `read_layout_file` builds it from the
-    // module's storage path and never from a root's spelling, and a symlink standing AT a layout path
-    // keeps its own path here so the followed-link route stays the followed-link route. What must
-    // agree with it is the root, and the root's meaning is `source_root_identity` -- the same one the
-    // consulted-root collapse uses.
-    let candidate = if abs.is_absolute() {
-        abs.to_path_buf()
-    } else {
-        ws.join(abs)
-    };
+    // BOTH SIDES OF THIS TEST PASS THROUGH THE ONE CANONICAL-PATH RELATION. The candidate is anchored
+    // at the workspace and canonicalized where it resolves, exactly as the root is; comparing a lexical
+    // candidate against a canonical root was the second identity, and it suppressed a provider reached
+    // through a root spelled as a symlink standing for a custom directory: the census kept the file the
+    // walk had found under that root, containment refused it under the root's own resolved path, and the
+    // module vanished -- taking its duplicate with it. A followed link still keeps its own route: the
+    // kind a file is RECORDED under is decided by `symlink_metadata` on the supplied spelling in
+    // `read_set_record_chain`, which this gate never touches; this function only answers whether the
+    // file lies under some root.
+    let candidate = canonical_under_workspace(&ws, abs);
     source_roots
         .iter()
         .any(|root| candidate.starts_with(source_root_identity(root)))
@@ -3287,6 +3449,358 @@ mod tests {
         );
         let roots = vec![alias.link.to_string_lossy().into_owned()];
         one_provider_acquired_once_through(&roots, "alias_alone");
+    }
+
+    /// THE CUSTOM CORPUS BEHIND A SYMLINK ROOT, in one order or the other. The corpus is a directory
+    /// of its own holding the provider; a symlink stands for that directory; both are named as roots,
+    /// and the governed `dag` holds the entry that owes the provider. Under a containment test that
+    /// canonicalized the root but not the candidate, the walk kept the file under the spelling it
+    /// reached it through, containment refused that spelling under the other root's resolved path, and
+    /// the provider vanished from both -- taking its duplicate with it. Under a census that compares
+    /// path SPELLINGS, the same file reached through the symlink and through the directory is refused
+    /// as a duplicate of itself. Neither is allowed: one directory is one authority.
+    fn custom_corpus_behind_a_symlink_root_is_one_authority(
+        roots: &[String],
+        tag: &str,
+        both: &[PathBuf],
+    ) {
+        type Acquired = Rc<v1_compiler_compile::SourceFile>;
+        use crate::cli_run::provider_acquire::tests::supplied;
+        let ws = crate::cli_run::process_workspace_root();
+        let pid = std::process::id();
+        let entry_name = format!("test.fixture.pe_custom_entry_{pid}_{tag}");
+        let provider_name = format!("test.fixture.pe_custom_provider_{pid}_{tag}");
+        let entry_file = ws.join(format!("dag/test/fixture/pe_custom_entry_{pid}_{tag}.dag"));
+        std::fs::write(
+            &entry_file,
+            format!(
+                "module {entry_name}\ntype Cell {{ value: Int }}\ndata late: Cell = Cell {{ value: 7 }}\nfn pick() -> Int {{ late.value }}\n"
+            ),
+        )
+        .expect("the custom-root entry fixture");
+        struct CustomFixtures {
+            files: Vec<PathBuf>,
+        }
+        impl Drop for CustomFixtures {
+            fn drop(&mut self) {
+                for file in &self.files {
+                    let _ = fs::remove_file(file);
+                }
+            }
+        }
+        let _fixtures = CustomFixtures {
+            files: vec![entry_file],
+        };
+        // The provider lives in the custom corpus, under the real directory -- never under the alias.
+        let corpus = both
+            .iter()
+            .find(|p| !p.is_symlink())
+            .cloned()
+            .expect("the custom corpus directory");
+        let provider_file = corpus.join(format!("pe_custom_provider_{pid}_{tag}.dag"));
+        std::fs::write(
+            &provider_file,
+            format!("module {provider_name}\nfn first_route() -> Int {{ 11 }}\n"),
+        )
+        .expect("the provider inside the custom corpus");
+        let _provider = CustomFixtures {
+            files: vec![provider_file.clone()],
+        };
+        let rounds: std::cell::RefCell<Vec<Vec<Acquired>>> = std::cell::RefCell::new(Vec::new());
+        // THE FRAME COVERS THE ADMISSION TOO: the custom census is one of the routes to this file, so a
+        // count that started after it would report the census's read as zero and call one acquisition of
+        // a file nobody re-read a clean result.
+        let (run, facts) = super::with_read_facts(|| {
+            let session = DemandAcquisition::for_entry(roots, CustomRootDuplicate::Refuse)
+                .unwrap_or_else(|cause| {
+                    panic!(
+                        "one custom corpus named by two spellings of one directory must admit a run, \
+                         and must not be refused as a duplicate of itself: {roots:?}: {cause}"
+                    )
+                });
+            let source = session
+                .read(&entry_name)
+                .unwrap_or_else(|cause| panic!("the entry must be acquired: {cause}"))
+                .expect("the entry is in the governed corpus");
+            let options = v1_compiler_compile::default_compile_pipeline_options();
+            session
+                .settle_with(
+                    &entry_name,
+                    &source,
+                    &options,
+                    |_| {},
+                    |files, options| {
+                        rounds.borrow_mut().push(files.to_vec());
+                        let names: Vec<_> = files
+                            .iter()
+                            .map(|f| super::extract_module_path(&f.content).unwrap())
+                            .collect();
+                        let resolved = session.frontend.borrow_mut().compile(files, options);
+                        let owed = if names.iter().any(|n| n == &provider_name) {
+                            Rc::new(im::Vector::new())
+                        } else {
+                            supplied(&provider_name, "first_route")
+                        };
+                        Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+                            provider_demands: owed,
+                            ..(*resolved).clone()
+                        })
+                    },
+                )
+                .expect("provider expansion across a symlinked custom root must not be refused")
+        });
+        let observed = rounds.borrow();
+        let provider = observed
+            .iter()
+            .flatten()
+            .find(|f| super::extract_module_path(&f.content).as_deref() == Some(&provider_name))
+            .cloned()
+            .unwrap_or_else(|| {
+                panic!(
+                    "the provider was suppressed: the census kept a spelling of it that containment \
+                     refused under the root that named the same directory: {roots:?}"
+                )
+            });
+        assert!(
+            super::same_canonical_file(
+                &provider.path,
+                &crate::cli_run::module_index_path_key(&provider_file).to_string_lossy()
+            ),
+            "the provider must be accounted as the one file it is: {}",
+            provider.path
+        );
+        // THE PHYSICAL ROW, WHATEVER SPELLING THE WALK REACHED IT UNDER: the alias spelling and the
+        // directory's own are one file, so the counts recorded under either name sum to ONE, not to one
+        // apiece. Summing both is what makes "the same file acquired twice under two names" impossible
+        // to pass this assertion with.
+        let row_name = provider_file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .expect("the provider row's file name");
+        let mut acquisitions = 0;
+        let mut disk_observed = 0;
+        for spelling in both {
+            let key = crate::cli_run::module_index_path_key(&spelling.join(row_name))
+                .to_string_lossy()
+                .into_owned();
+            acquisitions += facts.acquisitions("file", &key);
+            disk_observed += facts.disk_observed(&key);
+        }
+        assert_eq!(
+            acquisitions, 1,
+            "one physical provider file behind two spellings of its directory was acquired {} times \
+             through {roots:?}",
+            acquisitions
+        );
+        assert_eq!(
+            disk_observed, 0,
+            "the provider's digest was taken from disk rather than from the bytes the acquisition \
+             consumed: {}",
+            provider.path
+        );
+        assert!(!run.0.is_empty(), "the settle must hand back its closure");
+    }
+
+    /// CONTROL FOR P1a, ORDER ONE: the symlink standing for the custom corpus is named FIRST.
+    /// REDS: `18187-custom-root-candidate-lexical-r1` (containment canonicalizes the root and keeps the
+    /// candidate lexical) fails the "provider was suppressed" assertion;
+    /// `18187-census-duplicate-by-spelling-r1` (the census compares path spellings) fails the admission
+    /// assertion, refusing the corpus as a duplicate of itself.
+    #[test]
+    fn a_custom_corpus_behind_a_symlink_root_named_first_is_one_authority() {
+        let (dir, alias, corpus) = custom_corpus_with_alias("first");
+        let ws = crate::cli_run::process_workspace_root();
+        let roots = vec![
+            ws.join("dag").to_string_lossy().into_owned(),
+            alias.to_string_lossy().into_owned(),
+            corpus.to_string_lossy().into_owned(),
+        ];
+        let both = vec![alias.clone(), corpus.clone()];
+        custom_corpus_behind_a_symlink_root_is_one_authority(&roots, "alias_first", &both);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// CONTROL FOR P1a, ORDER TWO: the same two spellings of one custom directory, reversed. The
+    /// containment decision is made once per root, so a mutation of the containment side fells this
+    /// control exactly as it fells the other order; it is here because the reviewer asked for both
+    /// orders, and an order that was never run is an order nobody tested.
+    #[test]
+    fn a_custom_corpus_behind_a_symlink_root_named_second_is_one_authority() {
+        let (dir, alias, corpus) = custom_corpus_with_alias("second");
+        let ws = crate::cli_run::process_workspace_root();
+        let roots = vec![
+            ws.join("dag").to_string_lossy().into_owned(),
+            corpus.to_string_lossy().into_owned(),
+            alias.to_string_lossy().into_owned(),
+        ];
+        let both = vec![alias.clone(), corpus.clone()];
+        custom_corpus_behind_a_symlink_root_is_one_authority(&roots, "alias_second", &both);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A directory under the build directory -- outside every source root -- holding a corpus directory
+    /// and a symlink that stands for it. The caller removes the whole thing.
+    fn custom_corpus_with_alias(role: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let ws = crate::cli_run::process_workspace_root();
+        let dir = ws.join("target").join(format!(
+            "gunbc-demand-acquire-custom-{}-{}-{}",
+            std::process::id(),
+            FIXTURE.fetch_add(1, Ordering::Relaxed),
+            role
+        ));
+        let corpus = dir.join("corpus");
+        fs::create_dir_all(&corpus).expect("the custom corpus directory");
+        let alias = dir.join("alias");
+        std::os::unix::fs::symlink(&corpus, &alias)
+            .expect("a symlink standing for the custom corpus");
+        (dir, alias, corpus)
+    }
+
+    /// CONTROL FOR P1b: the running-program scope is keyed by the DIRECTORY a root names, not by the
+    /// spelling argv handed over. An alias retargeted from one corpus to another is a different
+    /// admission -- a program stored under the first must not be handed back under the second, whose
+    /// providers were never admitted -- and the same directory keeps ONE key, so nothing is invalidated
+    /// for the shape of a string. The store-inside-a-root refusal asks the same identity, so a store
+    /// planted inside the corpus is refused through the alias too.
+    /// RED: `18187-program-scope-keys-spelling-r1` (the scope hashes the supplied spelling) makes the
+    /// retarget and the stability assertions disagree, and lets the planted store through.
+    #[test]
+    fn the_stored_program_scope_follows_the_directory_a_root_names_not_its_spelling() {
+        use crate::cli_run::resolved_program_store::program_scope;
+        let ws = crate::cli_run::process_workspace_root();
+        let dir = ws.join("target").join(format!(
+            "gunbc-demand-acquire-scope-{}-{}",
+            std::process::id(),
+            FIXTURE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let first = dir.join("first");
+        let second = dir.join("second");
+        let alias = dir.join("alias");
+        let store = dir.join("store");
+        fs::create_dir_all(&first).expect("the first corpus");
+        fs::create_dir_all(&second).expect("the second corpus");
+        fs::create_dir_all(&store).expect("the store directory");
+        struct ScopeFixtures {
+            dir: PathBuf,
+        }
+        impl Drop for ScopeFixtures {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.dir);
+            }
+        }
+        let _fixtures = ScopeFixtures { dir: dir.clone() };
+        let scope_under = |roots: &[String]| {
+            program_scope(
+                "v1-compiler",
+                &store,
+                &ws,
+                roots,
+                "entry-admission",
+                "test.fixture.scope_entry.dag",
+                &[],
+            )
+            .unwrap_or_else(|cause| panic!("a store outside every root must be admitted: {cause}"))
+        };
+        std::os::unix::fs::symlink(&first, &alias).expect("the alias points at the first corpus");
+        let alias_root = alias.to_string_lossy().into_owned();
+        let first_as_alias = scope_under(&[alias_root.clone()]);
+        // SAME DIRECTORY, SAME ANSWER: the key cannot depend on how the directory is spelled, so a
+        // second spelling of the same directory is the same scope.
+        let first_by_name = scope_under(&[first.to_string_lossy().into_owned()]);
+        assert_eq!(
+            first_as_alias.scope, first_by_name.scope,
+            "one directory spoken two ways must be one program scope"
+        );
+        // RETARGET: the alias now stands for a different corpus. The admission changed, so the key must
+        // change; a program stored under the first corpus names providers the second never admitted.
+        fs::remove_file(&alias).expect("remove the alias before retargeting it");
+        std::os::unix::fs::symlink(&second, &alias).expect("the alias points at the second corpus");
+        let second_by_name = scope_under(&[second.to_string_lossy().into_owned()]);
+        assert_ne!(
+            first_as_alias.scope, second_by_name.scope,
+            "an alias retargeted from one corpus to another is a different admission, and reusing the \
+             first corpus's stored program hands back providers the second never admitted"
+        );
+        // THE REFUSAL ASKS THE SAME IDENTITY: a store planted inside the corpus is inside that root
+        // whoever spells it, alias included.
+        let planted = first.join("store");
+        fs::create_dir_all(&planted).expect("the planted store");
+        let refusal = program_scope(
+            "v1-compiler",
+            &planted,
+            &ws,
+            &[alias_root],
+            "entry-admission",
+            "test.fixture.scope_entry.dag",
+            &[],
+        )
+        .err()
+        .expect("a store inside the corpus a root's alias stands for is inside that root");
+        assert!(
+            refusal.contains("lies inside the source root"),
+            "the refusal is the store-inside-a-root one, got: {refusal}"
+        );
+    }
+
+    /// CONTROL FOR P1c: reading a derived roster module acquires every physical row ONCE. The roster
+    /// directory's own fact is recorded by a walk that opens each row file, and the roster read used to
+    /// walk the same directory again immediately after it, so each row's unchanged bytes left the disk
+    /// twice in one run and the ledger counted two acquisitions for one file. The counts here are per
+    /// PHYSICAL ROW, at the row's own recorded path; the roster is still produced from those same bytes.
+    /// RED: `18187-row-double-acquisition-r1` (a row is read and recorded on every route to it, ignoring
+    /// what this run already holds) doubles every count below.
+    #[test]
+    fn a_derived_roster_directory_acquires_every_physical_row_once() {
+        let ws = crate::cli_run::process_workspace_root();
+        let roster_module = "gunbc.rung_drop.roster";
+        let row_dir = ws.join("dag").join("gunbc").join("rung_drop");
+        let mut rows: Vec<PathBuf> = Vec::new();
+        for ent in fs::read_dir(&row_dir).expect("the rung_drop row directory exists") {
+            let path = ent.expect("a row directory entry").path();
+            if path.extension().and_then(|e| e.to_str()) == Some("dag") {
+                rows.push(path);
+            }
+        }
+        assert!(
+            rows.len() >= 2,
+            "this control counts acquisitions over several rows; the row directory held {}",
+            rows.len()
+        );
+        let (answer, facts) = super::with_read_facts(|| {
+            super::read_derived_roster_module_under(&ws, roster_module, |_| true)
+                .expect("the derived roster is read")
+        });
+        let roster = answer.expect("rung_drop has a derived roster");
+        assert!(
+            roster.content.contains("module gunbc.rung_drop.roster"),
+            "the roster read must hand back the roster module itself"
+        );
+        let mut total = 0;
+        for row in &rows {
+            let key = crate::cli_run::module_index_path_key(row)
+                .to_string_lossy()
+                .into_owned();
+            let count = facts.acquisitions("file", &key);
+            total += count;
+            assert!(
+                count <= 1,
+                "{} was acquired {} times in one run: a directory observation that reads the row files \
+                 and a second walk that reads them again are one physical row acquired twice",
+                key,
+                count
+            );
+            assert_eq!(
+                facts.disk_observed(&key),
+                0,
+                "{} was digested from disk instead of from the bytes the route consumed",
+                key
+            );
+        }
+        assert!(
+            total >= 1,
+            "no row of the roster directory was accounted at all: the roster was not derived from the \
+             rows this control counted"
+        );
     }
 
     /// A fixture written into the walked corpus for one control, removed whether the control passes

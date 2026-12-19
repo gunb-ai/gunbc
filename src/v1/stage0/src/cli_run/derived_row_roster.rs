@@ -530,20 +530,43 @@ pub fn acquire_dir_files(dir: &Path, files: Vec<PathBuf>) -> Result<Vec<Acquired
                 roster.row_type
             ));
         }
-        let content = fs::read_to_string(&path).map_err(|e| {
-            format!(
-                "{}: cannot read {} row file ({e}); refusing to derive a shortened {}",
-                path.display(),
-                roster.row_module,
-                roster.roster_module
-            )
-        })?;
-        // Recorded with the bytes this route consumed, after the read: a row file is opened once,
-        // and its digest is taken from what is in hand rather than from a second read of disk.
-        super::demand_acquire::read_set_record_consumed(
-            &super::module_index_path_key(&path),
-            &content,
-        );
+        // ONE ACQUISITION PER PHYSICAL ROW. The row directory's own fact is recorded by a walk that
+        // acquires these very files, and the roster read used to walk the directory again right after
+        // it, so every unchanged row left the disk twice in one run
+        // (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once). The ledger answers
+        // for that: a row this run already acquired, under the same size and modification time at the
+        // same canonical path, is handed back and its fact is already recorded. Only a row nobody has
+        // acquired yet -- or one that moved under this run -- is read, and only that read is recorded
+        // with the bytes it consumed.
+        let content = match super::demand_acquire::acquire_row_bytes(&path, || {
+            fs::read_to_string(&path).map_err(|e| {
+                format!(
+                    "{}: cannot read {} row file ({e}); refusing to derive a shortened {}",
+                    path.display(),
+                    roster.row_module,
+                    roster.roster_module
+                )
+            })
+        })? {
+            super::demand_acquire::RowAcquisition::Read(content) => {
+                // Recorded with the bytes this route consumed, after the read: a row file is opened once,
+                // and its digest is taken from what is in hand rather than from a second read of disk.
+                super::demand_acquire::read_set_record_consumed(
+                    &super::module_index_path_key(&path),
+                    &content,
+                );
+                content
+            }
+            super::demand_acquire::RowAcquisition::AlreadyAcquired(content) => {
+                // The fact still enters this frame -- the roster derived here is built from these bytes
+                // and must account for its source -- without raising a second acquisition.
+                super::demand_acquire::read_set_record_already_acquired(
+                    &super::module_index_path_key(&path),
+                    &content,
+                );
+                content
+            }
+        };
         if matches!(
             admit_row_file(&path.to_string_lossy(), &content, stem, roster)?,
             RowAdmission::Member
