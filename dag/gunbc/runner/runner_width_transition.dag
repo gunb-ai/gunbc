@@ -80,10 +80,6 @@ fn prior_minus_committed(prior: List<String>, committed: List<String>) -> List<S
   prior |> filter(u => !any(committed, c => c == u))
 }
 
-fn transition_required_retirees(t: RunnerWidthTransition) -> RequiredRetirees {
-  transition_required_retirees_at(t: t, target_width: gunbc_runner_committed_width(host: t.host))
-}
-
 fn union_retiree_units(a: List<NonEmptyStr>, b: List<NonEmptyStr>) -> List<NonEmptyStr> {
   concat(a, b |> filter(u => !any(a, x => (x as String) == (u as String))))
 }
@@ -99,11 +95,11 @@ fn union_required_retirees(left: RequiredRetirees, right: RequiredRetirees) -> R
   }
 }
 
-fn required_retirees_union_of_rows(rows: List<RunnerWidthTransition>) -> RequiredRetirees {
+fn required_retirees_union_of_rows(rows: List<RunnerWidthTransition>, target_width: RunnerWidthResolution) -> RequiredRetirees {
   fold(
     rows,
     init: RetireesKnown { units: [] },
-    f: (acc, t) => union_required_retirees(left: acc, right: transition_required_retirees(t: t)),
+    f: (acc, t) => union_required_retirees(left: acc, right: transition_required_retirees_at(t: t, target_width: target_width)),
   )
 }
 
@@ -112,7 +108,7 @@ fn host_width_transition_standing(host: HostIdentity) -> HostWidthTransitionStan
   match rows.first() {
     Absent => HostHasNoOpenTransition { host: host }
     Present { value: t } =>
-      HostTransitionOpen { transition: t, required: required_retirees_union_of_rows(rows: rows) }
+      HostTransitionOpen { transition: t, required: required_retirees_union_of_rows(rows: rows, target_width: gunbc_runner_committed_width(host: host)) }
   }
 }
 

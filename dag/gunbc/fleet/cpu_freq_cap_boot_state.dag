@@ -8,7 +8,7 @@ import std.nat { nat_div_rem_by_succ, nat_to_decimal_string }
 import std.content_hash { sha256_hex_of_text }
 import gunbc.fleet.fleet_host_identity {
   operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_srv15,
-  operator_host_33d28b,
+  operator_host_33d28b, operator_host_c7692b,
 }
 import extdeps.systemd.unit_file {
   SystemdUnitFile, ServiceUnitFile, Description, After, ServiceType, OneshotMode, RemainAfterExit, ExecStart,
@@ -224,9 +224,31 @@ data srv15_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
   read_on: "2026-12-17: installed by hand by the install session at 1.6 GHz (relayed by the coordinating session; the unit went active 15:00:26 UTC), the figure butch's quiet-tier selection carries for the same Q80-30 and W1; then read over ssh with the host key pinned at 16:31:58 UTC: sha256sum on both paths, systemctl is-enabled/is-active (enabled, active), scaling_max_freq 1600000 on all 80 policies, cpuinfo_max_freq 3000000. These are its bytes." as NonEmptyStr,
 }
 
+data host_c7692b_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
+  host: operator_host_c7692b,
+  unit_path: "/etc/systemd/system/cpu-freq-cap.service" as NonEmptyStr,
+  unit_digest: CapUnitDigestRead {
+    sha256: "c74d24ee9b1494b5849ad8e70d4a41cc8733255267aa08ed39c53b0c84128efe" as NonEmptyStr,
+  },
+  script_path: "/usr/local/sbin/cpu-freq-cap.sh" as NonEmptyStr,
+  script_digest: CapUnitDigestRead {
+    sha256: "3ece1662bc71966f058bde57e81239194798807ca7cc0adc10cb49b6ce4cc843" as NonEmptyStr,
+  },
+  unit_description: cpu_freq_cap_unit_description_john_tok_2026_12_17,
+  script_header: cpu_freq_cap_script_header_john_tok_2026_12_17,
+  ceiling: hertz(count: 1500000000),
+  read_back: EveryPolicySeenAtCeilingByOutsideRead {
+    policies_read: 128,
+    instrument: "sort /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq | uniq -c over ssh (ubuntu@john-tok, fleet-automation key, host key pinned to the console-anchored key of its fleet_host_key_enrollment row), 2026-12-18T15:38:05Z" as NonEmptyStr,
+  },
+  persists_across_boot: true,
+  standing: CeilingStands { applied_on: "2026-12-17" as NonEmptyStr },
+  read_on: "2026-12-17: installed by hand by the install session at 1.5 GHz (the unit went active 11:22:40 UTC by its ActiveEnterTimestamp), the figure srv4's quiet-tier selection carries for the same M128-30; then read over ssh with the host key pinned at 2026-12-18T15:38:05Z: sha256sum on both paths, systemctl is-enabled/is-active (enabled, active), scaling_max_freq 1500000 on all 128 policies. These are its bytes." as NonEmptyStr,
+}
+
 data cpu_freq_cap_mechanisms: List<CpuFreqCapMechanism> = [
   srv1_cpu_freq_cap, srv2_cpu_freq_cap, srv3_cpu_freq_cap, srv4_cpu_freq_cap, srv14_cpu_freq_cap, srv15_cpu_freq_cap,
-  host_33d28b_cpu_freq_cap,
+  host_33d28b_cpu_freq_cap, host_c7692b_cpu_freq_cap,
 ]
 
 fn cpu_freq_cap_applied_on(m: CpuFreqCapMechanism) -> NonEmptyStr {
@@ -285,6 +307,8 @@ data cpu_freq_cap_unit_description_butch_2026_12_07: NonEmptyStr = "Cap CPU freq
 
 data cpu_freq_cap_unit_description_sam_2026_12_17: NonEmptyStr = "Cap CPU frequency at 1.5 GHz (2026-12-17, sam: gunbc.fleet.fleet_fan_tier_policy quiet-tier clock cap, derived on srv4's rows). Hand edit, to be recorded in the repo." as NonEmptyStr
 
+data cpu_freq_cap_unit_description_john_tok_2026_12_17: NonEmptyStr = "Cap CPU frequency at 1.5 GHz (2026-12-17, john-tok: gunbc.fleet.fleet_fan_tier_policy quiet-tier clock cap, derived on srv4's rows). Hand edit, to be recorded in the repo." as NonEmptyStr
+
 data cpu_freq_cap_unit_description_bobo_2026_12_17: NonEmptyStr = "Cap CPU frequency at 1.6 GHz (2026-12-17, bobo: gunbc.fleet.fleet_fan_tier_policy quiet-tier clock cap, derived on butch's cooling subject). Hand edit, to be recorded in the repo." as NonEmptyStr
 
 data cpu_freq_cap_script_header_2026_11_24: List<NonEmptyStr> = [
@@ -305,6 +329,12 @@ data cpu_freq_cap_script_header_butch_2026_12_07: List<NonEmptyStr> = [
 
 data cpu_freq_cap_script_header_sam_2026_12_17: List<NonEmptyStr> = [
   "# Cap every cpufreq policy's scaling_max_freq at 1.5 GHz (2026-12-17, sam: gunbc.fleet.fleet_fan_tier_policy" as NonEmptyStr,
+  "# quiet-tier clock cap; the W1 at the derived 22 % CPU fan duty carries the M128-30's expected heat at 1.5 GHz)." as NonEmptyStr,
+  "# Fails closed: a missing policy set or a readback mismatch exits 1. Hand edit, to be recorded in the repo." as NonEmptyStr,
+]
+
+data cpu_freq_cap_script_header_john_tok_2026_12_17: List<NonEmptyStr> = [
+  "# Cap every cpufreq policy's scaling_max_freq at 1.5 GHz (2026-12-17, john-tok: gunbc.fleet.fleet_fan_tier_policy" as NonEmptyStr,
   "# quiet-tier clock cap; the W1 at the derived 22 % CPU fan duty carries the M128-30's expected heat at 1.5 GHz)." as NonEmptyStr,
   "# Fails closed: a missing policy set or a readback mismatch exits 1. Hand edit, to be recorded in the repo." as NonEmptyStr,
 ]
@@ -444,7 +474,8 @@ fn cpu_freq_cap_files_shared_as_read() -> Bool {
     && !same_script(a: srv14_cpu_freq_cap, b: srv15_cpu_freq_cap)
     && !same_unit(a: srv14_cpu_freq_cap, b: srv15_cpu_freq_cap)
     && !same_script(a: srv4_cpu_freq_cap, b: host_33d28b_cpu_freq_cap)
-    && cpu_freq_cap_mechanisms.length() == 7
+    && !same_script(a: host_33d28b_cpu_freq_cap, b: host_c7692b_cpu_freq_cap)
+    && cpu_freq_cap_mechanisms.length() == 8
 }
 
 fn cpu_freq_cap_row_frontier(m: CpuFreqCapMechanism) -> NonEmptyStr? {

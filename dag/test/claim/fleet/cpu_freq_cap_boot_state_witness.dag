@@ -8,7 +8,7 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.cpu.ampere { altra_max_m12830_catalog, altra_q8030_catalog }
 import gunbc.fleet.fleet_host_identity {
   HostIdentity, operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14,
-  operator_host_srv15, operator_host_33d28b,
+  operator_host_srv15, operator_host_33d28b, operator_host_c7692b,
 }
 import product.host_identity { host_identity_eq }
 import gunbc.fleet.gpu_power_cap_boot_state {
@@ -23,7 +23,7 @@ import gunbc.fleet.cpu_freq_cap_boot_state {
   CpuFreqCapStanding, cpu_freq_cap_mechanisms, cpu_freq_cap_standing_discharge_read, cpu_freq_cap_standing_reports,
   cpu_freq_cap_applied_on, cpu_freq_ceiling_standing_read,
   srv1_cpu_freq_cap, srv2_cpu_freq_cap, srv3_cpu_freq_cap, srv4_cpu_freq_cap, srv14_cpu_freq_cap, srv15_cpu_freq_cap,
-  host_33d28b_cpu_freq_cap,
+  host_33d28b_cpu_freq_cap, host_c7692b_cpu_freq_cap,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -39,7 +39,7 @@ fn ceiling_applied_as(m: CpuFreqCapMechanism, hz: Int, on: String) -> Bool {
 }
 
 test fn every_recorded_host_is_read_holding_under_its_applied_ceiling() -> Bool {
-  cpu_freq_cap_mechanisms.length() == 7
+  cpu_freq_cap_mechanisms.length() == 8
     && cpu_freq_cap_mechanisms.all(m =>
       m.persists_across_boot
         && optional_is_absent(opt: cpu_freq_cap_standing_discharge_read(m: m))
@@ -54,6 +54,8 @@ test fn every_recorded_host_is_read_holding_under_its_applied_ceiling() -> Bool 
     && host_identity_eq(a: host_33d28b_cpu_freq_cap.host, b: operator_host_33d28b)
     && ceiling_applied_as(m: srv15_cpu_freq_cap, hz: 1600000000, on: "2026-12-17")
     && host_identity_eq(a: srv15_cpu_freq_cap.host, b: operator_host_srv15)
+    && ceiling_applied_as(m: host_c7692b_cpu_freq_cap, hz: 1500000000, on: "2026-12-17")
+    && host_identity_eq(a: host_c7692b_cpu_freq_cap.host, b: operator_host_c7692b)
 }
 
 test fn the_unsaid_arm_still_refuses_to_say_and_names_its_discharge() -> Bool {
@@ -173,6 +175,8 @@ test fn the_applied_ceiling_sits_below_the_installed_parts_own_catalogued_clock(
     && read_back_counts(m: srv14_cpu_freq_cap, cores: q80.cores)
     && ceiling_sits_below_the_parts_nominal_clock(m: host_33d28b_cpu_freq_cap, nominal: altra_max.nominal_sustained_per_thread_hz)
     && read_back_counts(m: host_33d28b_cpu_freq_cap, cores: altra_max.cores)
+    && ceiling_sits_below_the_parts_nominal_clock(m: host_c7692b_cpu_freq_cap, nominal: altra_max.nominal_sustained_per_thread_hz)
+    && read_back_counts(m: host_c7692b_cpu_freq_cap, cores: altra_max.cores)
     && ceiling_sits_below_the_parts_nominal_clock(m: srv15_cpu_freq_cap, nominal: q80.nominal_sustained_per_thread_hz)
     && read_back_counts(m: srv15_cpu_freq_cap, cores: q80.cores)
     && altra_max.cores == 128

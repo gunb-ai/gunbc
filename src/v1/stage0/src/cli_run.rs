@@ -3960,72 +3960,6 @@ pub enum MultiModuleCompileFixtureOutcome {
     },
 }
 
-/// THE OUTCOME OF BUILDING A CLAIM SCOPE over a caller-authored fixture manifest.
-///
-/// The bare-name-ambiguity refusal lives in `claim_scope_for`, which the ordinary fixture
-/// instrument never reaches -- `compile_dag_multi_module_fixture` stops at
-/// `compile_to_resolved`. So a wall in the scope builder had a positive control that could run
-/// and a discriminating RED that could not: the fixture harness could not see it, and a corpus
-/// module authored to carry an ambiguous read would refuse the whole floor rather than sit there
-/// as a probe. gunbc.design_argument::guarantee_ladder answers exactly that shape -- a state unrepresentable in the
-/// ACCEPTED corpus may still be representable as source handed to the compiler by a FIXTURE, and
-/// a compiler is a thing whose regression probes are invalid programs.
-///
-/// THE gunbc.design_argument::consumption FRONTIER THIS TYPE CARRIED IS DISCHARGED IN THIS CHANGE, and the paragraph that
-/// declared it is replaced rather than left standing. gunbc#11143 admitted this type with its
-/// only consumers being its own witness rows, naming the consumer that would arrive (the
-/// `AmbiguousBareNameRead` refusal in `claim_scope_for`) and the trigger that would let it
-/// (the qualification batches merged and the variant-arm tier landed). Both have happened: the
-/// refusal is in this diff, below, and `dag/test/claim/bare_name_ambiguity_wall_witness.dag`
-/// is the consumer that reaches this type through `claim_scope_fixture`. A frontier that outlives
-/// its own trigger is the stale row gunbc.design_argument::guarantee_ladder (no silent regression) warns about, so it ends here rather than
-/// describing a state that no longer holds.
-///
-/// ONE DETECTOR, NOT TWO. This calls `claim_scope_for_with_memos` -- the SAME function the
-/// floor's own `claim_scope_for` entry point calls -- rather than re-deriving the ambiguity
-/// population, so a refusal a control observes IS the refusal the corpus floor would raise, out
-/// of the same `ambiguous_reads` vector -- which the wall refuses on and which no census
-/// prints, because this climb deleted the read census that used to. A second computation here, even
-/// an identical one, would be the second authority the census exists to avoid and would be free
-/// to drift.
-///
-/// What differs from the floor's call is the memo arguments, which are a caching decision and not
-/// a semantic one: `None` for the fragment cache, and a caller-built reference-closure index so
-/// this throwaway subject does not occupy one of the bounded per-subject slots the floor needs.
-/// `claim_scope_for_without_memos` is the obvious spelling for that and is NOT used -- it is
-/// `cfg(any(test, feature = "interp_test_witness"))`, so a release build has no such function.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ClaimScopeFixtureOutcome {
-    /// The harness itself could not measure: a ragged manifest, an entry naming no source, a
-    /// compile that never produced a graph. Distinct from a scope refusal so that a broken
-    /// fixture cannot render as "the scope was accepted" OR as "the wall fired".
-    InstrumentRefused { cause: String },
-    /// The manifest did not compile far enough to build a scope over. Carries the blocking
-    /// diagnostics so a control can tell "my fixture is malformed" from "the scope refused".
-    CompileRefused {
-        diagnostics: Vec<CompileDiagnosticCensusRow>,
-    },
-    /// `claim_scope_for` refused. `cause` is its typed, located message verbatim.
-    ScopeRefused { cause: String },
-    /// `claim_scope_for` accepted: the entry module resolved, its scope built, and no refusal
-    /// the scope builder raises applied.
-    ///
-    /// WHAT ACCEPTANCE MEANS ON THIS BRANCH, AND IT CHANGED HERE. On gunbc#11143 this arm was
-    /// deliberately SILENT about ambiguity: the scope builder collected the ambiguous reads (in a field this climb has since deleted)
-    /// and returned them on the accepted scope without refusing, so acceptance was compatible
-    /// with any number of ambiguous bare reads and a control asserting it established nothing
-    /// about that class. This change adds the refusal, so acceptance now DOES exclude them --
-    /// which is the whole point of the wall and is what lets the negative controls in
-    /// `bare_name_ambiguity_wall_witness_test` assert through this arm.
-    ///
-    /// The scope of that is worth stating exactly, because "no ambiguous read" is a narrower
-    /// claim than it sounds: it means no VALUE-POSITION read of a name two transitively-reached
-    /// modules declare, over the population the census measures. Type-position collisions are
-    /// explicitly outside it -- see the wall's own annotation, which names that as the adjacent
-    /// class it does not cover.
-    ScopeAccepted { module_count: i64 },
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReferenceOccurrenceBindingDisposition {
     Bound {
@@ -12375,12 +12309,97 @@ fn format_error_nodes(
         .join("\n")
 }
 
-/// Evaluate `gunbc.output_policy.resolve_channel_policy` from the .dag authority at
-/// the current CLI verbosity and install the per-channel decisions for the
-/// interpreter's host-effect trace funnel (`v1_interpreter::output_decision`). The
-/// decision logic lives entirely in .dag; this only transports the evaluated
-/// verdicts across the seed↔.dag boundary. Best-effort: if the policy module can't
-/// be resolved/evaluated, the funnel keeps its `Full` fallback (pre-funnel behavior).
+/// The environment variable a process's launcher sets to install an output policy:
+/// `gunbc.output_policy` `installed_output_policy_variable`.
+pub const INSTALLED_OUTPUT_POLICY_VARIABLE: &str = "GUNBC_OUTPUT_POLICY";
+
+/// Decode an installed output policy: `gunbc.output_policy` `installed_output_policy_value`,
+/// one `channel:Decision` pair per channel, comma-separated.
+///
+/// The decisions were evaluated in .dag by whoever launched this process from what its
+/// consumer reads (`channel_decision_for_reader`); this only transports them. Every channel
+/// must be named exactly once with a decision this seed decodes. Anything else refuses,
+/// because a channel left at its `Full` fallback would read as a policy that chose `Full`.
+pub fn decode_installed_output_policy(
+    value: &str,
+) -> Result<[v1_interpreter::OutputDecision; 6], String> {
+    use v1_interpreter::{OutputDecision, OUTPUT_CHANNEL_WORDS};
+    let mut decided: [Option<OutputDecision>; 6] = [None; 6];
+    for pair in value.split(',') {
+        let Some((word, decision)) = pair.split_once(':') else {
+            return Err(format!(
+                "the installed output policy entry `{pair}` is not a `channel:Decision` pair"
+            ));
+        };
+        let Some((channel, _)) = OUTPUT_CHANNEL_WORDS.iter().find(|(_, w)| *w == word) else {
+            return Err(format!(
+                "the installed output policy names channel `{word}`, which gunbc.output_policy does not declare"
+            ));
+        };
+        let slot = &mut decided[*channel as usize];
+        if slot.is_some() {
+            return Err(format!(
+                "the installed output policy names channel `{word}` more than once"
+            ));
+        }
+        *slot = Some(decode_output_decision(word, Some(decision))?);
+    }
+    let mut decisions = [OutputDecision::Full; 6];
+    for (channel, word) in OUTPUT_CHANNEL_WORDS {
+        match decided[channel as usize] {
+            Some(d) => decisions[channel as usize] = d,
+            None => {
+                return Err(format!(
+                    "the installed output policy does not name channel `{word}`"
+                ))
+            }
+        }
+    }
+    Ok(decisions)
+}
+
+/// Install the output policy this process's launcher declared in
+/// [`INSTALLED_OUTPUT_POLICY_VARIABLE`], before any channel is written.
+///
+/// Absent: nothing is installed and every channel stays at its `Full` fallback, which is what
+/// an operator's shell gets today. Present but undecodable: refused with the reason, so the
+/// caller stops before writing output the launcher's consumer did not ask for.
+pub fn install_output_policy_from_environment() -> Result<(), String> {
+    let Some(value) = std::env::var_os(INSTALLED_OUTPUT_POLICY_VARIABLE) else {
+        return Ok(());
+    };
+    let Some(value) = value.to_str() else {
+        return Err(format!(
+            "{INSTALLED_OUTPUT_POLICY_VARIABLE} is not valid UTF-8"
+        ));
+    };
+    let decisions = decode_installed_output_policy(value)
+        .map_err(|why| format!("{INSTALLED_OUTPUT_POLICY_VARIABLE} refused: {why}"))?;
+    v1_interpreter::set_output_policy(decisions);
+    Ok(())
+}
+
+/// The global flag a launcher passes to require that this process installed an output policy:
+/// `gunbc --require-output-policy <verb>`.
+///
+/// It exists for its POLARITY. A launcher that cannot run a shell can stop only on a command that
+/// fails, and a binary built before the installer ignores `GUNBC_OUTPUT_POLICY` and proceeds, so no
+/// invalid value can make that binary fail. This flag can: a binary that predates it refuses the
+/// unknown argument, and a binary that carries it refuses unless a policy is installed. Either way
+/// the command fails exactly when the launcher's premise -- the policy it set is honoured -- is false.
+pub const REQUIRE_OUTPUT_POLICY_FLAG: &str = "require-output-policy";
+
+/// Judge [`REQUIRE_OUTPUT_POLICY_FLAG`]: required and not installed refuses, with the reason.
+pub fn output_policy_requirement(required: bool, installed: bool) -> Result<(), String> {
+    if required && !installed {
+        Err(format!(
+            "--{REQUIRE_OUTPUT_POLICY_FLAG} refused: no output policy is installed; {INSTALLED_OUTPUT_POLICY_VARIABLE} is unset"
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 /// Decode one channel's evaluated `gunbc.output_policy.OutputDecision` variant.
 ///
 /// REFUSES an unrecognised or absent variant instead of answering `Full`. The
@@ -22236,6 +22255,7 @@ mod witness_layer_roots_compile_clean_tests {
     fn parse_failure_observation_is_not_runnable_not_seam_refusal() {
         use crate::v1_compiler_complexity::empty_complexity_report;
         let resolved = Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+            declarations: None,
             graph: None,
             diagnostics: Rc::new(im::Vector::new()),
             provider_demands: Rc::new(im::Vector::new()),
@@ -22395,6 +22415,7 @@ mod witness_layer_roots_compile_clean_tests {
                 CONSUMER.to_string(),
             ));
             let resolved = Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+                declarations: compiled.declarations.clone(),
                 graph: compiled.graph.clone(),
                 diagnostics: Rc::new(diagnostics.into()),
                 provider_demands: compiled.provider_demands.clone(),
@@ -24839,7 +24860,10 @@ mod annotation_erased_scan_projection {
 
 #[cfg(test)]
 mod output_policy_decode_tests {
-    use super::decode_output_decision;
+    use super::{
+        decode_installed_output_policy, decode_output_decision, output_policy_requirement,
+    };
+    use crate::v1_interpreter;
     use crate::v1_interpreter::OutputDecision;
 
     // matches! rather than assert_eq! deliberately: OutputDecision carries no Debug,
@@ -24886,6 +24910,64 @@ mod output_policy_decode_tests {
             Err(e) => e,
         };
         assert!(err.contains("progress"), "refusal names the channel: {err}");
+    }
+
+    #[test]
+    fn a_required_output_policy_refuses_only_when_none_is_installed() {
+        match output_policy_requirement(true, false) {
+            Ok(()) => panic!("a required policy with none installed must refuse"),
+            Err(e) => assert!(
+                e.contains("--require-output-policy") && e.contains("GUNBC_OUTPUT_POLICY"),
+                "the refusal names the flag and the variable: {e}"
+            ),
+        }
+        assert!(output_policy_requirement(true, true).is_ok());
+        assert!(output_policy_requirement(false, false).is_ok());
+        assert!(output_policy_requirement(false, true).is_ok());
+    }
+
+    /// The value the remote build unit installs (`gunbc.output_policy`
+    /// `installed_output_policy_value` over `restricted_compile_answer_read_channels`).
+    const REMOTE_ANSWER_POLICY: &str = "diagnostic:Full,advisory_diagnostic:Suppressed,claim_result:Full,progress:Suppressed,shell_trace:Suppressed,instrumentation:Suppressed";
+
+    #[test]
+    fn the_remote_answer_policy_decodes_to_its_reader_channels() {
+        use v1_interpreter::{OutputChannel, OutputDecision};
+        let decisions = match decode_installed_output_policy(REMOTE_ANSWER_POLICY) {
+            Ok(d) => d,
+            Err(e) => panic!("the remote answer policy must decode: {e}"),
+        };
+        let at = |c: OutputChannel| decisions[c as usize];
+        assert!(at(OutputChannel::Diagnostic) == OutputDecision::Full);
+        assert!(at(OutputChannel::ClaimResult) == OutputDecision::Full);
+        assert!(at(OutputChannel::AdvisoryDiagnostic) == OutputDecision::Suppressed);
+        assert!(at(OutputChannel::Progress) == OutputDecision::Suppressed);
+        assert!(at(OutputChannel::ShellTrace) == OutputDecision::Suppressed);
+        assert!(at(OutputChannel::Instrumentation) == OutputDecision::Suppressed);
+    }
+
+    #[test]
+    fn an_installed_policy_that_omits_repeats_or_invents_a_channel_refuses() {
+        let omitted = REMOTE_ANSWER_POLICY.replace(",instrumentation:Suppressed", "");
+        let repeated = format!("{REMOTE_ANSWER_POLICY},progress:Full");
+        let invented = format!("{REMOTE_ANSWER_POLICY},stdout:Full");
+        let undecided = REMOTE_ANSWER_POLICY.replace("progress:Suppressed", "progress:Quiet");
+        let unpaired = REMOTE_ANSWER_POLICY.replace("progress:Suppressed", "progress");
+        for (case, value, names) in [
+            ("omitted", omitted.as_str(), "instrumentation"),
+            ("repeated", repeated.as_str(), "progress"),
+            ("invented", invented.as_str(), "stdout"),
+            ("undecided", undecided.as_str(), "Quiet"),
+            ("unpaired", unpaired.as_str(), "progress"),
+        ] {
+            match decode_installed_output_policy(value) {
+                Ok(_) => panic!("{case}: `{value}` must refuse"),
+                Err(e) => assert!(
+                    e.contains(names),
+                    "{case}: the refusal names `{names}`: {e}"
+                ),
+            }
+        }
     }
 }
 
@@ -26138,13 +26220,14 @@ fn reference_closure_index(
 /// and the `policy_prepared` subject observe exactly the behaviour they observed before this
 /// split, because the cache path is unchanged and this function is the body it always ran.
 ///
-/// WHO NEEDS THE UNMEMOIZED FORM. A self-contained fixture subject built inside a floor claim
-/// (`claim_scope_dag_multi_module_fixture`). It is one module and is thrown away immediately, so
-/// it has no business in a cache sized and bounded for the floor's own long-lived subjects --
-/// registering it would spend one of `FLOOR_PREPARED_SUBJECTS_PER_PROCESS` on a throwaway and
-/// refuse the next real subject. Raising that bound is deliberately not the remedy: it is a
-/// stated production cost wall, and widening it to fit a test instrument is the instrument
-/// dictating production limits.
+/// WHO NEEDS THE UNMEMOIZED FORM. `reference_closure_index` itself -- the bounded per-subject
+/// memo -- is the only caller: it runs this body for the entry it does not hold. The consumer
+/// this form was carved for, the self-contained fixture subject of the retired
+/// `claim_scope_dag_multi_module_fixture`, left the tree with the L1 root-delete; the unmemoized
+/// form stays because the memo wrapper is a thin layer over this body, not a second
+/// implementation. Registering a throwaway subject is exactly what the bound above exists to
+/// keep out. Raising that bound is deliberately not the remedy: it is a stated production cost
+/// wall, and widening it to fit a test instrument is the instrument dictating production limits.
 pub(crate) fn build_reference_closure_index(
     prepared: &PreparedRepository,
 ) -> Result<Rc<ReferenceClosureIndex>, String> {
