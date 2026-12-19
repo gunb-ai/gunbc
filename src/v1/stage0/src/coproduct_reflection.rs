@@ -1212,9 +1212,12 @@ fn sort_decl_facts(out: &mut [DeclFactRaw]) {
 /// without walking the pool. A top-level item's qualified name is its module + "." + its name, so
 /// the module is the name minus its last segment; each module's files are located from the NAME
 /// (`cli_run::keyed_module_lookup`, `gunbc.source_layout`) and only those files are parsed. Every
-/// file declaring the module contributes (two roots shadowing one module path emit both copies:
-/// `DeclarationRefAmbiguous` is derived from that multiplicity). The census stays the offline
-/// oracle (`keyed_reads_equal_the_whole_pool_census`) and is never a fallback.
+/// proper dotted prefix is a candidate module, and each root answers for itself -- a governed root
+/// through the layout, a custom root through that root's census keyed by the declared name -- so a
+/// name the governed layout will not store (a bare namespace) is still answered where a custom root
+/// holds it. Every file declaring the module contributes (two roots shadowing one module path emit
+/// both copies: `DeclarationRefAmbiguous` is derived from that multiplicity). The census stays the
+/// offline oracle (`keyed_reads_equal_the_whole_pool_census`) and is never a fallback.
 ///
 /// A file the key derives that CANNOT BE LOOKED AT is a refusal, not an empty answer. The lookup
 /// hands back the files that carry the asked module, so an unparseable one is not a file that
@@ -1235,10 +1238,7 @@ pub fn keyed_decl_facts(
     for q in &wanted {
         let mut rest = *q;
         while let Some((module, _)) = rest.rsplit_once('.') {
-            // A prefix with no storage path (the bare `v2` namespace) names no module.
-            if crate::cli_run::source_layout_lookup::module_storage_relative(module).is_ok() {
-                modules.insert(module);
-            }
+            modules.insert(module);
             rest = module;
         }
     }

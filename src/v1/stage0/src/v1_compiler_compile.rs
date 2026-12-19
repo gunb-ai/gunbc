@@ -56,7 +56,8 @@ pub use crate::v1_compiler_emit_python::emit_python;
 pub use crate::v1_compiler_emit_rust::{ambiguous_leaf_value_ref_diagnostics, emit_rust_selected};
 use crate::v1_compiler_infer::DeclarationScope::{EveryDeclaration, ReachableFrom};
 pub use crate::v1_compiler_infer::ImportFact;
-pub use crate::v1_compiler_infer::{reconcile_scoped, DeclarationScope};
+pub use crate::v1_compiler_infer::{build_emit_declarations, reconcile_scoped, DeclarationScope};
+pub use crate::v1_compiler_infer_emit_info::EmitDeclarations;
 pub use crate::v1_compiler_infer_items::{ResolvedGraph, TypedModule};
 pub use crate::v1_compiler_infer_types::algebra_field_kind_name;
 pub use crate::v1_compiler_normalize::{normalize_graph, NormalizeResult};
@@ -999,11 +1000,12 @@ pub fn compile_bundle_error(message: String) -> Rc<ErrorNode> {
 }
 
 pub fn emit_artifact(
-    typed: Rc<ResolvedGraph>,
+    emittable: Rc<EmittableGraph>,
     artifact: Rc<Artifact>,
     partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
 ) -> Rc<EmitResult> {
     {
+        let typed = emittable.graph();
         let emission_refusals = v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
@@ -1038,6 +1040,7 @@ pub fn emit_artifact(
             crate::v1_compiler_artifact::RenderTarget::Rust => {
                 crate::v1_compiler_emit_rust::emit_rust_selected(
                     typed.clone(),
+                    emittable.declarations(),
                     artifact.module_selection.clone(),
                     partition_rows,
                     artifact.output_form.clone(),
@@ -3037,9 +3040,13 @@ pub fn validate_boundaries(plan: Rc<ArtifactPlan>) -> Rc<Vec<Rc<ErrorNode>>> {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct EmittableGraph {
+    declarations: Option<Rc<EmitDeclarations>>,
     graph: Rc<ResolvedGraph>,
 }
 impl EmittableGraph {
+    pub fn declarations(&self) -> Option<Rc<EmitDeclarations>> {
+        self.declarations.clone()
+    }
     pub fn graph(&self) -> Rc<ResolvedGraph> {
         self.graph.clone()
     }
@@ -3062,6 +3069,7 @@ pub fn emittable_graph(resolved: Rc<ResolvedPipelineResult>) -> Option<Rc<Emitta
             match resolved.graph.clone() {
                 Some(typed) => Some(Rc::new(EmittableGraph {
                     graph: typed.clone(),
+                    declarations: resolved.declarations.clone(),
                 })),
                 std::option::Option::None => std::option::Option::None,
             }
@@ -3072,6 +3080,7 @@ pub fn emittable_graph(resolved: Rc<ResolvedPipelineResult>) -> Option<Rc<Emitta
 pub fn emittable_graph_from_graph(typed: Rc<ResolvedGraph>) -> Rc<EmittableGraph> {
     Rc::new(EmittableGraph {
         graph: typed.clone(),
+        declarations: std::option::Option::None,
     })
 }
 
@@ -3092,7 +3101,6 @@ pub fn emit_from_artifact_plan_with_partition_rows(
     partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
 ) -> Rc<EmitResult> {
     {
-        let typed = emittable.graph();
         if ((artifact_plan.artifacts.clone().len() as i64) == 0) {
             return Rc::new(EmitResult {
                 files: Rc::new(vec![]),
@@ -3116,7 +3124,7 @@ pub fn emit_from_artifact_plan_with_partition_rows(
             let mut __result = Vec::new();
             for artifact in artifact_plan.artifacts.clone().iter().cloned() {
                 __result.push(emit_artifact(
-                    typed.clone(),
+                    emittable.clone(),
                     artifact.clone(),
                     partition_rows.clone(),
                 ));
@@ -3615,6 +3623,7 @@ pub fn stage0_self_compile_refusal_message(
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ResolvedPipelineResult {
+    pub declarations: Option<Rc<EmitDeclarations>>,
     pub graph: Option<Rc<ResolvedGraph>>,
     pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
     pub provider_demands: Rc<Vec<Rc<GeneratedProviderDemand>>>,
@@ -3648,6 +3657,7 @@ pub fn compile_frontend_with_options(
         let newline_indices = frontend.newline_indices.clone();
         match frontend.graph.clone() {
             std::option::Option::None => Rc::new(ResolvedPipelineResult {
+                declarations: std::option::Option::None,
                 graph: std::option::Option::None,
                 diagnostics: frontend.diagnostics.clone(),
                 provider_demands: Rc::new(vec![]),
@@ -3702,13 +3712,19 @@ pub fn compile_frontend_with_options(
                 } else {
                     Rc::new(vec![])
                 };
+                let declarations = crate::v1_compiler_infer::build_emit_declarations(
+                    typed.modules.clone(),
+                    typed.item_registry.clone(),
+                );
                 let ambiguous_leaf_diags =
                     crate::v1_compiler_emit_rust::ambiguous_leaf_value_ref_diagnostics(
                         typed.clone(),
+                        declarations.value_refs.clone(),
                         source_indices.clone(),
                     );
                 let _ = v1_rt::trace_mark("compile.analyses.done".to_string());
                 Rc::new(ResolvedPipelineResult {
+                    declarations: Some(declarations.clone()),
                     graph: Some(typed.clone()),
                     diagnostics: v1_rt::concat(
                         v1_rt::concat(

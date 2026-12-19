@@ -10,6 +10,7 @@ import gunbc.runner.runner_slot_desired { RunnerSlotDesired, RunnerSlotCpuQuota,
 import gunbc.fleet.fleet_host_budget {
   FleetHostPlan, FleetHostPlanDerived, FleetHostPlanUnsound,
   HostAllocationVerdict, HostAllocationConserves, HostAllocationOversubscribed, HostAllocationUnchargeable,
+  HostAllocationAdmittedUnderDeclaredOvercommit,
 }
 import gunbc.fabric.fabric_executor_class { ExecutorSanction }
 import gunbc.runner.runner_throughput_qualification {
@@ -46,6 +47,8 @@ fn selected_host_allocation(plan: FleetHostPlan, allocation: HostAllocationVerdi
       HostAllocationRefused { cause: "the selected host allocation is oversubscribed" as NonEmptyStr }
     HostAllocationUnchargeable { cause: c } =>
       HostAllocationRefused { cause: concat("the selected host allocation is unchargeable: ", c) as NonEmptyStr }
+    HostAllocationAdmittedUnderDeclaredOvercommit { drop: d } =>
+      HostAllocationRefused { cause: concat("the selected host allocation conserves only under the declared overcommit ", d.decl_name as String) as NonEmptyStr }
     HostAllocationConserves =>
       match plan {
         FleetHostPlanUnsound { reason: r } => HostAllocationRefused { cause: r as NonEmptyStr }

@@ -17,6 +17,8 @@ import std.optional { Absent, Optional, Present }
 import v2.std.compilers.target_model { TargetModel }
 import v2.std.diagnostic { Accepted, None, NonEmptyDiagnostics, Rejected, diagnostics_fatal_reason }
 import v2.std.node { Node }
+import v2.std.diagnostic { bind_outcome }
+import v2.test.lens_common.orchestration_emit_fixture { orch_fixture_emitted_root }
 
 fn emitted_tree_spelling_lhs() -> String {
   "\"$1\""
@@ -66,7 +68,12 @@ fn emitted_tree_spelling_not_derived_facts() -> Optional<InferredFacts> {
 fn emitted_tree_spelling_spelling() -> Optional<String> {
   match emitted_tree_spelling_target() {
     Present { value: target } =>
-      match emit_emitted_tree(node: bash_test_str_eq_emitted, target: target) {
+      match bind_outcome(
+        o: orch_fixture_emitted_root(node: bash_test_str_eq_emitted),
+        f: fn(registry_root) {
+          emit_emitted_tree(node: registry_root, target: target)
+        }
+      ) {
         Accepted { value: source, diagnostics: d } =>
           if d == None {
             Present { value: source.carried }
