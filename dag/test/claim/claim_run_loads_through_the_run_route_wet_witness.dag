@@ -22,6 +22,9 @@ data store_reuse_marker: String = "[resolved-program] loaded stored program"
 data store_commit_refusal_marker: String = "[resolved-program] commit refused"
 
 data store_occupied_marker: String = "published by another writer"
+data store_absent_prefix: String = "[resolved-program] no store: "
+
+data store_leaf: String = "resolved-programs"
 
 data subject_entry: String = "dag/test/claim/claim_run_loads_through_the_run_route_fixture.dag"
 
@@ -96,6 +99,19 @@ fn acquisition_ran(row: String) -> Bool {
 
 fn settled_a_closure(row: String) -> Bool {
   row != "" && field_of(row: row, key: "demand_acquired_modules=") != "refused"
+}
+
+fn release_dir() -> String {
+  cargo_default_release_dir(build_root: git.Inspect.Toplevel().path as String)
+}
+
+fn store_path_beside_the_binary() -> String {
+  concat(release_dir(), "/", store_leaf)
+}
+
+fn reports_the_store_beside_the_binary(stderr: String) -> Bool {
+  string_contains(s: stderr, pattern: store_absent_prefix) &&
+    string_contains(s: stderr, pattern: store_path_beside_the_binary())
 }
 
 test fn both_verbs_report_the_route_receipt_for_the_selected_entry() -> Bool {
@@ -188,9 +204,21 @@ test fn both_verbs_report_the_route_receipt_for_the_selected_entry() -> Bool {
     string_contains(s: subject_claim.stderr, pattern: route_phase_marker)
 }
 
-test fn the_reuse_arm_of_the_route_carries_the_same_receipt() -> Bool {
+test fn both_verbs_derive_the_same_store_beside_the_same_binary() -> Bool {
   let toplevel = git.Inspect.Toplevel()
-  let first = gunbc.WitnessBin.Run(
+  let run_verb = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "run",
+      "--entry", subject_entry,
+      "--function", subject_run_function,
+      "--source-root", "dag",
+      "--source-root", "src/v2"
+    ],
+    stderr_capture: Complete
+  )
+  let test_verb = gunbc.WitnessBin.Run(
     workdir: toplevel.path,
     bin_path: seed_bin_path(),
     args: [
@@ -203,35 +231,25 @@ test fn the_reuse_arm_of_the_route_carries_the_same_receipt() -> Bool {
     ],
     stderr_capture: Complete
   )
-  let second = gunbc.WitnessBin.Run(
-    workdir: toplevel.path,
-    bin_path: seed_bin_path(),
-    args: [
-      "test",
-      "--local",
-      "--wet",
-      "--source-root", "dag",
-      "--source-root", "src/v2",
-      subject_claim_label
-    ],
-    stderr_capture: Complete
-  )
-  let first_rows = population_rows(text: first.stderr)
-  let second_rows = population_rows(text: second.stderr)
-  let first_selected = selected_row(rows: first_rows)
-  let second_selected = selected_row(rows: second_rows)
-  first.exit_code == 0 &&
-    second.exit_code == 0 &&
-    length(xs: first_rows) == 2 &&
-    length(xs: second_rows) == 2 &&
-    !string_contains(s: first.stderr, pattern: store_reuse_marker) &&
-    acquisition_ran(row: sole_row(rows: first_rows)) &&
-    acquisition_ran(row: first_selected) &&
-    settled_a_closure(row: first_selected) &&
-    same_loaded_closure(left: first_selected, right: second_selected) &&
-    settled_a_closure(row: second_selected) &&
-    string_contains(s: second.stderr, pattern: route_phase_marker) &&
-    string_contains(s: second.stderr, pattern: store_reuse_marker) &&
-    !string_contains(s: second.stderr, pattern: store_commit_refusal_marker) &&
-    !string_contains(s: second.stderr, pattern: store_occupied_marker)
+  let run_rows = population_rows(text: run_verb.stderr)
+  let test_rows = population_rows(text: test_verb.stderr)
+  let test_selected = selected_row(rows: test_rows)
+  run_verb.exit_code == 0 &&
+    test_verb.exit_code == 0 &&
+    length(xs: run_rows) == 1 &&
+    length(xs: test_rows) == 2 &&
+    reports_the_store_beside_the_binary(stderr: run_verb.stderr) &&
+    reports_the_store_beside_the_binary(stderr: test_verb.stderr) &&
+    !string_contains(s: run_verb.stderr, pattern: store_reuse_marker) &&
+    !string_contains(s: test_verb.stderr, pattern: store_reuse_marker) &&
+    !string_contains(s: run_verb.stderr, pattern: store_commit_refusal_marker) &&
+    !string_contains(s: test_verb.stderr, pattern: store_commit_refusal_marker) &&
+    !string_contains(s: run_verb.stderr, pattern: store_occupied_marker) &&
+    !string_contains(s: test_verb.stderr, pattern: store_occupied_marker) &&
+    acquisition_ran(row: sole_row(rows: run_rows)) &&
+    acquisition_ran(row: test_selected) &&
+    settled_a_closure(row: sole_row(rows: run_rows)) &&
+    settled_a_closure(row: test_selected) &&
+    same_loaded_closure(left: sole_row(rows: run_rows), right: test_selected) &&
+    string_contains(s: test_verb.stderr, pattern: route_phase_marker)
 }
