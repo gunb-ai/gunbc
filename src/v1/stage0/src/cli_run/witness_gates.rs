@@ -9,7 +9,6 @@
 #![allow(
     clippy::disallowed_macros,  // 7
     dead_code,  // 4
-    unused_imports,  // 0 -- pre-existing
 )]
 // cli_run.rs is this module's PARENT, and an `#![allow]` there reaches every module
 // under it -- the same cascade this commit removed at the crate root, one level down.
@@ -17,6 +16,7 @@
 // warn so `-D warnings` still judges them here. A name moves from this list to the
 // allow list above only with a counted site, never silently.
 #![warn(
+    unused_imports,
     clippy::assertions_on_constants,
     clippy::clone_on_copy,
     clippy::cloned_ref_to_slice_refs,
@@ -44,52 +44,7 @@
 )]
 
 use super::*;
-use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
-use std::io::Write;
-use std::path::PathBuf;
-use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
-
-use crate::coproduct_reflection::{decl_facts_corpus_walk, DeclFactRaw};
-use crate::module_path_index::{
-    parse_module_binding, ModuleBindingOutcome, ModuleBindingRefusal, ParsedModuleBinding,
-};
-use crate::std_node::compiler_recursive_types;
-use crate::std_syntax::LiteralValue;
-use crate::std_types::{kernel_type_set, SourceSpan};
-use crate::v1_compiler_compile;
-use crate::v1_compiler_infer;
-use crate::v1_compiler_infer_env::{
-    lookup_binding_by_name, lookup_type_by_name, qualified_all_but_last, symbol_index_insert,
-    symbol_index_lookup, GlobalBareLookupState, SymbolIndex, TypeEnv,
-};
-use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
-use crate::v1_compiler_infer_lookup::global_bare_callable_node;
-use crate::v1_compiler_infer_method::infer_builtin_call_type;
-use crate::v1_compiler_infer_sigs::{lookup_resolved_sig, ResolvedFuncEnv, ResolvedFuncSig};
-use crate::v1_compiler_normalize;
-use crate::v1_compiler_parse;
-use crate::v1_compiler_resolve;
-use crate::v1_compiler_tokenize;
-use crate::v1_interpreter;
-use crate::v1_interpreter::str_value;
-use crate::v1_interpreter::Value;
-use crate::v1_rt;
-use crate::v1_std_core::{
-    arg_name_at, arg_value, arm_body, arm_pattern, authored_name_at, block_stmts,
-    build_newline_index, byte_to_line_col, diagnostic_to_message, diagnostic_to_span,
-    empty_intern_table, empty_node_list, expr_call_func_at, expr_method_name_at, expr_var_name_at,
-    field_access_base, field_access_field_at, field_init_node_name_at, field_init_node_value,
-    has_child_named, inferred_to_node, intern, is_error_diagnostic,
-    is_interpreter_blocking_diagnostic, let_binding_name_at, let_value, make_error_node,
-    match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver, module_items, no_span,
-    param_node_name_at, param_node_type_expr, Cardinality, CompilerDiagnostic, Connective,
-    ErrorNode, ExprData, ExprErrorKind, InferredNode, InternTable, MatchPattern, NewlineIndex,
-    Node,
-};
-use serde::Serialize;
+use std::sync::OnceLock;
 
 /// Project the `witness_layer_roots` `List<String>` literal out of the ci_layer_roots authority.
 pub(crate) fn witness_layer_roots_from_source(content: &str) -> Vec<String> {
@@ -208,16 +163,6 @@ pub(crate) fn witness_exclusion_rows_from_module_source(
     panic!("exclusion frontier reader: no `data {data_name}` def in {module_rel_path}")
 }
 
-pub(crate) fn witness_exclusion_frontier_rows() -> &'static [WitnessExclusionRowRaw] {
-    static ROWS: OnceLock<Vec<WitnessExclusionRowRaw>> = OnceLock::new();
-    ROWS.get_or_init(|| {
-        witness_exclusion_rows_from_module_source(
-            CI_LAYER_ROOTS_AUTHORITY_REL,
-            ci_layer_roots_authority_content(),
-        )
-    })
-}
-
 /// Project the discovery-exclusion patterns out of the typed frontier rows.
 pub(crate) fn witness_exclusion_substrings_from_source(content: &str) -> Vec<String> {
     witness_exclusion_rows_from_module_source(CI_LAYER_ROOTS_AUTHORITY_REL, content)
@@ -252,161 +197,6 @@ pub fn witness_exclusion_substrings() -> Vec<String> {
         .clone()
 }
 
-pub(crate) fn witness_cost_nanosecond_value(
-    ctx: &v1_interpreter::InterpContext,
-    nanos: u128,
-) -> Result<v1_interpreter::Value, String> {
-    let count = i64::try_from(nanos).map_err(|_| {
-        format!("[witness-row-cost] REFUSED: measured wall {nanos}ns exceeds the seed Int boundary")
-    })?;
-    v1_interpreter::run_in_context_with_args(
-        ctx,
-        "nanosecond",
-        &[(Some("count".to_string()), v1_interpreter::Value::Int(count))],
-    )
-    .map_err(|e| format!("[witness-row-cost] REFUSED: nanosecond constructor failed: {e}"))
-}
-
-/// Hand the occurrence's two clocks over as ONE basis-tagged list, built by the authored
-/// constructor rather than assembled here.
-///
-/// The seed constructs no carrier: it calls `observation_durations_cpu_and_wall` across the
-/// interpreter boundary and passes the returned value straight through, exactly as it already
-/// does for `nanosecond` and `millisecond`. A `Value::List` of hand-built records would fork
-/// `std.observation`'s shape into Rust, which is the thing every note on this seam forbids.
-///
-/// Both clocks come from ONE run — `run_claim_measured` reads `thread_cpu_nanos` and
-/// `Instant::elapsed` around the same evaluation — so a row can never carry a CPU figure from
-/// one occurrence beside a wall figure from another. Order is fixed by the constructor's
-/// parameter names, not by position here, so a swap is a compile error rather than a silent
-/// exchange of the two magnitudes.
-pub(crate) fn witness_cost_eval_durations(
-    ctx: &v1_interpreter::InterpContext,
-    cpu_nanos: u128,
-    wall_nanos: u128,
-) -> Result<v1_interpreter::Value, String> {
-    let cpu = witness_cost_nanosecond_value(ctx, cpu_nanos)?;
-    let wall = witness_cost_nanosecond_value(ctx, wall_nanos)?;
-    v1_interpreter::run_in_context_with_args(
-        ctx,
-        "observation_durations_cpu_and_wall",
-        &[
-            (Some("cpu".to_string()), cpu),
-            (Some("wall".to_string()), wall),
-        ],
-    )
-    .map_err(|e| format!("[witness-row-cost] REFUSED: eval duration constructor failed: {e}"))
-}
-
-pub(crate) fn witness_cost_string_field(
-    ctx: &v1_interpreter::InterpContext,
-    fields: &[(v1_interpreter::Symbol, v1_interpreter::Value)],
-    name: &str,
-) -> Result<String, String> {
-    match ctx.field(fields, name) {
-        Some(Value::Str(value)) if !value.is_empty() => Ok(value.to_string()),
-        Some(other) => Err(format!(
-            "[witness-row-cost] REFUSED: projected {name} is {}, expected NonEmptyStr",
-            other.type_label_public()
-        )),
-        None => Err(format!(
-            "[witness-row-cost] REFUSED: projected receipt row lacks {name}"
-        )),
-    }
-}
-
-/// Read ONE clock out of a row's tagged eval durations, through the authored projection.
-///
-/// The row's `eval` term is a `List<TimedMeasurement>` — every clock the occurrence was
-/// measured on, each tagged — so the seed cannot reach for "the duration" any more, and that
-/// is the point: which clock it wants is now a thing it has to say. It says it by calling
-/// `std.observation.observation_duration_of`, the same projection every `.dag` consumer uses,
-/// rather than walking the list here. A local walk would be a second copy of the lookup,
-/// including its ambiguity refusal, and the two would drift.
-pub(crate) fn witness_cost_clock_nanos(
-    ctx: &v1_interpreter::InterpContext,
-    durations: &v1_interpreter::Value,
-    basis_constructor: &str,
-) -> Result<Option<u128>, String> {
-    use v1_interpreter::Value;
-    let basis = v1_interpreter::run_in_context_with_args(ctx, basis_constructor, &[])
-        .map_err(|e| format!("[witness-row-cost] REFUSED: {basis_constructor} failed: {e}"))?;
-    let measured = v1_interpreter::run_in_context_with_args(
-        ctx,
-        "observation_duration_of",
-        &[
-            (Some("durations".to_string()), durations.clone()),
-            (Some("basis".to_string()), basis),
-        ],
-    )
-    .map_err(|e| {
-        format!(
-            "[witness-row-cost] REFUSED: observation_duration_of({basis_constructor}) failed: {e}"
-        )
-    })?;
-    let Value::Variant {
-        variant_name,
-        ref fields,
-        ..
-    } = measured
-    else {
-        return Err(
-            "[witness-row-cost] REFUSED: observation_duration_of returned a non-Measured value"
-                .to_string(),
-        );
-    };
-    if ctx.sym_eq(variant_name, "MeasuredUnavailable") {
-        return Ok(None);
-    }
-    if !ctx.sym_eq(variant_name, "MeasuredValue") {
-        return Err(format!(
-            "[witness-row-cost] REFUSED: observation_duration_of returned unknown variant {}",
-            ctx.resolve(variant_name)
-        ));
-    }
-    let value = ctx.field(fields, "value").cloned().ok_or_else(|| {
-        "[witness-row-cost] REFUSED: MeasuredValue lacks its Nanosecond".to_string()
-    })?;
-    witness_cost_nanosecond_count(ctx, value, basis_constructor).map(Some)
-}
-
-pub(crate) fn witness_cost_nanosecond_count(
-    ctx: &v1_interpreter::InterpContext,
-    value: v1_interpreter::Value,
-    field: &str,
-) -> Result<u128, String> {
-    match v1_interpreter::run_in_context_with_args(
-        ctx,
-        "nanosecond_count",
-        &[(Some("n".to_string()), value)],
-    ) {
-        Ok(v1_interpreter::Value::Int(n)) if n >= 0 => Ok(n as u128),
-        Ok(other) => Err(format!(
-            "[witness-row-cost] REFUSED: nanosecond_count({field}) returned {}, expected Nat",
-            other.type_label_public()
-        )),
-        Err(e) => Err(format!(
-            "[witness-row-cost] REFUSED: nanosecond_count({field}) failed: {e}"
-        )),
-    }
-}
-
-pub(crate) fn witness_exclusion_patterns_with_classification(classification: &str) -> Vec<String> {
-    witness_exclusion_frontier_rows()
-        .iter()
-        .filter(|r| r.classification == classification)
-        .map(|r| r.pattern.clone())
-        .collect()
-}
-
-pub(crate) fn witness_admission_offline_exclusion_substrings() -> Vec<String> {
-    witness_exclusion_patterns_with_classification("OfflineLocalRecipe")
-}
-
-pub(crate) fn witness_admission_fixture_exclusion_substrings() -> Vec<String> {
-    witness_exclusion_patterns_with_classification("FixtureExplicitRoster")
-}
-
 pub(crate) fn witness_admission_manifest_key(entry: &str, function: &str) -> String {
     format!("{entry}::{function}")
 }
@@ -434,24 +224,6 @@ pub(crate) fn witness_admission_entry_function_keys_from_source(
         ("SubstrateLongLaneRow {", ""),
     ];
     witness_admission_keys_for_heads(source_label, content, &heads)
-}
-
-/// THE HEADS A QUARANTINE-PROBE ADMISSION IS AUTHORED UNDER, and only those.
-///
-/// `gunbc.explicit_witness_admission` `known_red_probe` and `known_red_probe_expecting` are the
-/// two constructors that set `cadence: QuarantineProbeExpectRed`; every other head in the
-/// authority sets a different cadence. Reading the cadence by the constructor that writes it is
-/// what keeps this keyed on the ADMISSION rather than on "has a row here" -- a witness admitted
-/// under `bin_wet` or `SubstrateLongLaneRow` is a different obligation and must not be returned.
-///
-/// `known_red_probe_expecting(` is listed in its own right: the head match is a literal, so
-/// `known_red_probe(` does not match it, and leaving it off would silently under-report the three
-/// rows authored in that form.
-pub(crate) fn quarantine_probe_admission_heads() -> [(&'static str, &'static str); 2] {
-    [
-        ("known_red_probe(", "entry: NonEmptyStr"),
-        ("known_red_probe_expecting(", "entry: NonEmptyStr"),
-    ]
 }
 
 fn witness_admission_keys_for_heads(
@@ -568,24 +340,6 @@ fn witness_admission_keys_for_heads(
     }
     keys.sort();
     keys
-}
-
-/// The `entry::function` keys admitted with cadence `QuarantineProbeExpectRed`, read from the one
-/// function-grain authority through the same scanner as its siblings.
-///
-/// WHY THIS EXISTS SEPARATELY FROM `explicit_witness_admission_keys`, which reads the same file:
-/// "known red" is a HOMONYM across two carriers that feed OPPOSITE consumers, and collapsing them
-/// is a gunbc.design_argument::single_authority meaning fork rather than a consolidation. `v2.workflow.floor_expected_red`
-/// `floor_expected_red_roster` means RUN THIS EVERY PR AND HOLD ITS RED. A
-/// `QuarantineProbeExpectRed` admission means DO NOT SCHEDULE THIS PER-PR at all -- it shrinks the
-/// discovery roster, as `floor_discovery_exact_admission_note` states. Teaching either consumer to
-/// read the other's carrier would make one name carry two materially different obligations, after
-/// which no reader could tell which a given row asserts.
-pub(crate) fn quarantine_probe_admission_keys_from_source(
-    source_label: &str,
-    content: &str,
-) -> Vec<String> {
-    witness_admission_keys_for_heads(source_label, content, &quarantine_probe_admission_heads())
 }
 
 pub fn witness_admission_explicit_consumer_keys() -> Vec<String> {
