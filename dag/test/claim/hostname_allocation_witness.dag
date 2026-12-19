@@ -14,6 +14,7 @@ import gunbc.fleet.fleet_host_identity {
 }
 import gunbc.hostname_allocation {
   HostnameAllocation,
+  registered_host_handle,
   HumanName,
   FirstOnly,
   FirstLast,
@@ -445,4 +446,16 @@ test fn witness_h11_flip_moves_the_name_and_retires_the_legacy_spelling() -> Boo
     Present { value: _ } => false
   }
   canonical_is_dan && dan_resolves && legacy_no_longer_selects && handle_still_selects && next_is_absent
+}
+
+test fn dispatch_accepts_registered_handles_and_rejects_friendly_names_and_unknown_input() -> Bool {
+  count(fleet_machine_registry) > 0
+    && all(fleet_machine_registry, machine =>
+      registered_host_handle(raw: machine.fleet_slot as String) == Present { value: machine.fleet_slot })
+    && registered_host_handle(raw: "") == Absent
+    && registered_host_handle(raw: "fixture-not-registered") == Absent
+    && match canonical_hostname_for_fleet_slot(fleet_slot: operator_host_183527) {
+      Absent => false
+      Present { value: name } => registered_host_handle(raw: name as String) == Absent
+    }
 }

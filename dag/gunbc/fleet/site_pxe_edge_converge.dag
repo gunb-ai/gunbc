@@ -1,5 +1,7 @@
 module gunbc.fleet.site_pxe_edge_converge
 
+import gunbc.hostname_allocation { registered_host_handle }
+import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
 import gunbc.fleet.site_pxe_edge_live_receipt { SitePxeEdgeLiveReading, site_pxe_edge_live_reading, site_pxe_edge_live_receipt_encode, site_pxe_edge_live_receipt_summary, site_pxe_edge_live_receipt_path }
 import gunbc.fleet.site_pxe_edge_live_boot_pair { SitePxeEdgeLiveBootFile, SitePxeEdgeLiveExtraction, SitePxeEdgeLiveServedReading, ServedBootFileMeasured, ServedBootFileUnread, SitePxeEdgeLiveServed }
 import gunbc.host_command_binding { CommandHost, FleetSshCommandHost }
@@ -157,7 +159,7 @@ import gunbc.provisioning.ubuntu_network_origin_observation { PinnedArtefact, Ub
 import extdeps.provisioning.network_boot { NetworkBootLoaderMember, NetworkBootLoaderRole, FirstStageLoader, SecondStageLoader, LoaderConfiguration, KernelImage, InitrdImage, NotAuthenticated }
 import gunbc.fleet.fleet_physical_inventory { operator_site }
 
-data site_pxe_edge_host: HostIdentity = "srv4" as HostIdentity
+data site_pxe_edge_host: HostIdentity = operator_host_srv4
 
 type SitePxeEdgeLanBinding
   = LanBindingObserved { device: NonEmptyStr, interface_address: Ipv4InterfaceAddress }
@@ -3011,40 +3013,44 @@ fn site_pxe_edge_ci_wet(mode: SitePxeEdgeMode) -> ProcessExit
     ActionsVariableAbsent { variable: v, detail: d } =>
       exit_failure(reason: join(["site_pxe_edge_converge: ", v, " ", d, "; one host per run, named by the dispatch"], ""))
     ActionsVariablePresent { value: raw_host } =>
-      match site_pxe_edge_subject(host: raw_host as HostIdentity) {
-        SitePxeEdgeSubjectRefused { cause: c } => exit_failure(reason: c)
-        SitePxeEdgeSubjectAdmitted { target: target } =>
-          match prepare_fleet_ssh_agent_context(attempt_raw: site_pxe_edge_converge_attempt_raw) {
-            FleetSshContextRefused { cause: c } => exit_failure(reason: c)
-            FleetSshContextReady { context: context, receipt: context_receipt } => match observer_clock_read() {
-              ObserverClockUnreadable { detail: d } =>
-                exit_failure(reason: join(["site_pxe_edge_converge: the observer clock is unreadable (", d, "); installs cannot be authorized against a time nobody can state"], ""))
-              ObserverClockObserved { instant: instant } => {
-                let decided_at = observer_instant_millis(instant: instant)
-                let run = run_site_pxe_edge(
-                  target: target, context: context, mode: mode, install_requests: site_pxe_edge_ci_install_requests(), decided_at: decided_at
-                )
-                let client_requests = site_pxe_edge_client_requests_for_mode(mode: mode, target: target, context: context, decided_at: decided_at)
-                let overall_succeeded = site_pxe_edge_overall_succeeded(run: run, requests: client_requests)
-                let body = join([
-                "site_pxe_edge_converge host=", raw_host, " probed_at=", probed_at_word(reading: clock_now_probed_at()) as String, " install_decided_at=", decided_at as String, "\n",
-                context_receipt,
-                site_pxe_edge_run_text(run: run, overall_succeeded: overall_succeeded),
-                match client_requests { Absent => "" Present { value: r } => site_pxe_edge_client_requests_wire(reading: r) },
-              ], "")
-              let record = Filesystem.Write(path: site_pxe_edge_live_receipt_path, content: site_pxe_edge_live_receipt_encode(readings: run.live_evidence))
-              let w = Filesystem.Write(path: site_pxe_edge_converge_receipt_path, content: body)
-              if record.success == false {
-                exit_failure(reason: join(["site_pxe_edge_converge: live-evidence record write failed: ", record.error, "\n", body], ""))
-              } else if w.success == false {
-                exit_failure(reason: join(["site_pxe_edge_converge: receipt write failed: ", w.error, "\n", body], ""))
-              } else if overall_succeeded == false {
-                exit_failure(reason: body)
-                } else {
-                  ExitSuccess
+      match registered_host_handle(raw: raw_host) {
+        Absent => exit_failure(reason: "site_pxe_edge_converge: dispatch requires a registered machine handle")
+        Present { value: host } =>
+          match site_pxe_edge_subject(host: host) {
+            SitePxeEdgeSubjectRefused { cause: c } => exit_failure(reason: c)
+            SitePxeEdgeSubjectAdmitted { target: target } =>
+              match prepare_fleet_ssh_agent_context(attempt_raw: site_pxe_edge_converge_attempt_raw) {
+                FleetSshContextRefused { cause: c } => exit_failure(reason: c)
+                FleetSshContextReady { context: context, receipt: context_receipt } => match observer_clock_read() {
+                  ObserverClockUnreadable { detail: d } =>
+                    exit_failure(reason: join(["site_pxe_edge_converge: the observer clock is unreadable (", d, "); installs cannot be authorized against a time nobody can state"], ""))
+                  ObserverClockObserved { instant: instant } => {
+                    let decided_at = observer_instant_millis(instant: instant)
+                    let run = run_site_pxe_edge(
+                      target: target, context: context, mode: mode, install_requests: site_pxe_edge_ci_install_requests(), decided_at: decided_at
+                    )
+                    let client_requests = site_pxe_edge_client_requests_for_mode(mode: mode, target: target, context: context, decided_at: decided_at)
+                    let overall_succeeded = site_pxe_edge_overall_succeeded(run: run, requests: client_requests)
+                    let body = join([
+                    "site_pxe_edge_converge host=", raw_host, " probed_at=", probed_at_word(reading: clock_now_probed_at()) as String, " install_decided_at=", decided_at as String, "\n",
+                    context_receipt,
+                    site_pxe_edge_run_text(run: run, overall_succeeded: overall_succeeded),
+                    match client_requests { Absent => "" Present { value: r } => site_pxe_edge_client_requests_wire(reading: r) },
+                  ], "")
+                  let record = Filesystem.Write(path: site_pxe_edge_live_receipt_path, content: site_pxe_edge_live_receipt_encode(readings: run.live_evidence))
+                  let w = Filesystem.Write(path: site_pxe_edge_converge_receipt_path, content: body)
+                  if record.success == false {
+                    exit_failure(reason: join(["site_pxe_edge_converge: live-evidence record write failed: ", record.error, "\n", body], ""))
+                  } else if w.success == false {
+                    exit_failure(reason: join(["site_pxe_edge_converge: receipt write failed: ", w.error, "\n", body], ""))
+                  } else if overall_succeeded == false {
+                    exit_failure(reason: body)
+                    } else {
+                      ExitSuccess
+                    }
+                  }
                 }
               }
-            }
           }
       }
   }

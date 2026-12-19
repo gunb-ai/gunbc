@@ -137,6 +137,7 @@ pub fn compiler_pipeline_entry() -> Rc<CompilerEntryDriver> {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PipelineResult {
+    pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     pub files: Rc<Vec<Rc<TextFile>>>,
     pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
     pub complexity: Rc<ComplexityReport>,
@@ -3577,12 +3578,7 @@ pub fn stage0_self_compile_refusal_message(
     {
         let hard_messages = interpreter_blocking_diagnostic_messages_with_source_indices(
             result.diagnostics.clone(),
-            result.newline_indices.clone().iter().cloned().fold(
-                v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
-                |acc: Rc<HashMap<String, Rc<NewlineIndex>>>, si: Rc<NewlineIndex>| {
-                    v1_rt::rc_map_insert(acc, si.file.clone(), si.clone())
-                },
-            ),
+            result.source_indices.clone(),
         );
         if ((hard_messages.clone().len() as i64) > 0) {
             Some(v1_rt::concat(
@@ -3648,7 +3644,7 @@ pub fn compile_frontend_with_options(
                 graph: std::option::Option::None,
                 diagnostics: frontend.diagnostics.clone(),
                 provider_demands: Rc::new(vec![]),
-                source_indices: v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
+                source_indices: frontend.source_indices.clone(),
                 complexity: crate::v1_compiler_complexity::empty_complexity_report(),
                 ownership: Rc::new(vec![]),
                 newline_indices: newline_indices.clone(),
@@ -3770,6 +3766,7 @@ pub fn emit_resolved_for_target_selected(
             complexity: resolved.complexity.clone(),
             ownership: resolved.ownership.clone(),
             artifact_plan: empty_artifact_plan(),
+            source_indices: resolved.source_indices.clone(),
             newline_indices: resolved.newline_indices.clone(),
             emitted_edges: Rc::new(vec![]),
             rust_crates: Rc::new(vec![]),
@@ -3820,6 +3817,7 @@ pub fn emit_resolved_for_target_selected(
                 complexity: resolved.complexity.clone(),
                 ownership: resolved.ownership.clone(),
                 artifact_plan: artifact_plan.clone(),
+                source_indices: resolved.source_indices.clone(),
                 newline_indices: resolved.newline_indices.clone(),
                 emitted_edges: if ((emit_errors.clone().len() as i64) > 0) {
                     Rc::new(vec![])

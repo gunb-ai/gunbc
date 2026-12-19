@@ -4,7 +4,7 @@ import std.types { Bool, NonEmptyStr, String }
 import std.decl_ref { decl_ref }
 import std.durable_compare_and_set { CasGeneration, cas_generation_successor, CasSuccessorGeneration, CasSuccessorExhausted }
 import std.durable_exclusive_hold { DurableHoldObservation, DurableHoldOwnerRef, DurableHoldReleaseRef, HoldSlotFree, HoldSlotHeld, HoldObservationUnavailable, HoldSlotUndecodable, HoldSlotAbsent, Fence, hold_fence_of, DurableHoldRef }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 import gunbc.runner.runner_slot_allocation { workspace_execution_slot_identities }
 import gunbc.workspace_commissioning_location { workspace_commissioning_store_location }
 import gunbc.runner.runner_microvm_cell_readiness { StoreRootOwned, StoreNotRootOwned }
@@ -31,7 +31,7 @@ type WorkspaceSlotMutationAdmission
   | WorkspaceSlotMutationRefused { reason: NonEmptyStr }
 
 fn workspace_slot_mutation_required(slot_key: NonEmptyStr) -> Bool {
-  workspace_execution_slot_identities().any(slot => runner_slot_instance_name(slot: slot) == slot_key)
+  workspace_execution_slot_identities().any(slot => runner_slot_storage_key(slot: slot) == slot_key)
 }
 
 fn workspace_slot_mutation_key(slot_key: NonEmptyStr) -> NonEmptyStr {

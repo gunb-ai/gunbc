@@ -4,7 +4,7 @@ import std.types { String, List, Bool, NonEmptyStr }
 import std.disposition { ConstructionMechanism, SingleAuthority }
 import product.host_identity { HostIdentity }
 import extdeps.systemd { systemd_slice_ancestor_names, systemd_slice_suffix }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name, runner_slot_identity_equal, runner_slot_instance_name_prefix, slot_name_could_belong_to_host }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key, runner_slot_identity_equal, local_slot_key_prefix, slot_name_could_belong_to_host }
 import gunbc.runner.runner_slot_allocation {
   fabric_execution_slot_identities,
   committed_slot_identities,
@@ -65,7 +65,7 @@ type FabricCellNamespace
 fn fabric_cell_namespace_wire(n: FabricCellNamespace) -> String {
   match n {
     FabricCellsRootNamespace => "fabric-cells-root"
-    FabricCellChildNamespace { slot: s } => join(["fabric-cell:", runner_slot_instance_name(slot: s)], "")
+    FabricCellChildNamespace { slot: s } => join(["fabric-cell:", runner_slot_storage_key(slot: s)], "")
     FabricCellSliceNamespace => "fabric-slices"
   }
 }
@@ -103,7 +103,7 @@ fn fabric_cell_address_namespace(slot: RunnerSlotIdentity, address: FabricCellRe
 
 fn fabric_cell_address_entry_name(slot: RunnerSlotIdentity, address: FabricCellResourceAddress) -> String {
   match address {
-    FabricCellRootAddress => runner_slot_instance_name(slot: slot)
+    FabricCellRootAddress => runner_slot_storage_key(slot: slot)
     FabricCellAttemptRootAddress => "attempts"
     FabricCellResourceBoundaryAddress => fabric_cell_slice_name(slot: slot)
   }
@@ -387,12 +387,12 @@ type FabricCellDiscoveredSubject
 
 fn fabric_cell_discovered_subject_wire(s: FabricCellDiscoveredSubject) -> String {
   match s {
-    DiscoveredExpectedCell { slot: sl } => join(["expected:", runner_slot_instance_name(slot: sl)], "")
+    DiscoveredExpectedCell { slot: sl } => join(["expected:", runner_slot_storage_key(slot: sl)], "")
     DiscoveredCellSliceAncestor { observed_name: n, host: h } =>
       join(["cell-slice-ancestor:", h as String, ":", n], "")
-    DiscoveredUnexpectedCommittedSlot { slot: sl } => join(["unexpected-committed:", runner_slot_instance_name(slot: sl)], "")
+    DiscoveredUnexpectedCommittedSlot { slot: sl } => join(["unexpected-committed:", runner_slot_storage_key(slot: sl)], "")
     DiscoveredCrossHostNamedArtifact { observed_name: n, named_slot: sl, observed_on: h } =>
-      join(["cross-host-named:", h as String, ":", n, ":names:", runner_slot_instance_name(slot: sl)], "")
+      join(["cross-host-named:", h as String, ":", n, ":names:", runner_slot_storage_key(slot: sl)], "")
     DiscoveredForeignArtifact { observed_name: n, location: l } => join(["foreign:", l, ":", n], "")
     DiscoveredHostWidthUnresolved { observed_name: n, host: h, cause: _ } =>
       join(["host-width-unresolved:", h as String, ":", n], "")
@@ -405,7 +405,7 @@ type FabricCellNamespaceRendering
 
 fn fabric_cell_rendered_slot_name(rendering: FabricCellNamespaceRendering, slot: RunnerSlotIdentity) -> String {
   match rendering {
-    CellRootRendering => runner_slot_instance_name(slot: slot)
+    CellRootRendering => runner_slot_storage_key(slot: slot)
     SliceRendering => fabric_cell_slice_name(slot: slot)
   }
 }
@@ -432,7 +432,7 @@ fn fabric_cell_named_among(
 
 fn fabric_cell_rendered_host_prefix(rendering: FabricCellNamespaceRendering, host: HostIdentity) -> String {
   match rendering {
-    CellRootRendering => runner_slot_instance_name_prefix(host: host)
+    CellRootRendering => local_slot_key_prefix(host: host)
     SliceRendering => fabric_cell_slice_name_prefix(host: host)
   }
 }

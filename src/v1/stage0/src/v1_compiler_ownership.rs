@@ -17,10 +17,11 @@ use crate::v1_std_core::InferredNode::Resolved;
 use crate::v1_std_core::VarBindingKind::{FunctionValueBinding, LocalValueBinding};
 pub use crate::v1_std_core::{
     arg_value, arm_body, authored_name_at, expr_call_func_at, expr_method_name_at,
-    expr_var_name_at, field_access_base, field_access_field_at, foreach_body, foreach_collection,
-    if_condition, if_else_branch, if_then_branch, lambda_body, lambda_param_names_at, let_body,
-    let_value, match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver,
-    param_node_type_expr, Cardinality, ExprData, InferredNode, NewlineIndex, Node, VarBindingKind,
+    expr_var_name_at, field_access_base, field_access_field_at, find_child_named, foreach_body,
+    foreach_collection, if_condition, if_else_branch, if_then_branch, lambda_body,
+    lambda_param_names_at, let_body, let_value, match_arm_nodes, match_scrutinee, method_arg_nodes,
+    method_receiver, param_node_type_expr, Cardinality, ExprData, InferredNode, NewlineIndex, Node,
+    VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -509,19 +510,11 @@ pub fn walk_expr(
                 );
                 if (fname.clone() == "fold".to_string()) {
                     {
-                        let init_arg = Rc::new({
-                            let mut __result = Vec::new();
-                            for a in texpr.children.clone().iter().cloned() {
-                                if (crate::v1_std_core::authored_name_at(si.clone(), a.clone())
-                                    == "init".to_string())
-                                {
-                                    __result.push(a);
-                                }
-                            }
-                            __result
-                        })
-                        .first()
-                        .cloned();
+                        let init_arg = crate::v1_std_core::find_child_named(
+                            texpr.clone(),
+                            "init".to_string(),
+                            si.clone(),
+                        );
                         let threaded_accum = match init_arg.clone() {
                             Some(ia) => {
                                 let ia_val = crate::v1_std_core::arg_value(ia.clone());
