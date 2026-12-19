@@ -367,16 +367,6 @@ pub mod v1_compiler_annotation_bind;
     suspicious_double_ref_op,
     clippy::all
 )]
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
 pub mod v1_compiler_closure_stub_v2_std_text_rust;
 #[allow(
     unused_imports,
