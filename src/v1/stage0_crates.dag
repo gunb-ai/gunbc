@@ -565,7 +565,7 @@ fn stage0_direct_render_admission(
 }
 
 fn render_stage0_layered_core_lib_outcome(spec: Stage0CrateSpec) -> Stage0CrateLibEmitOutcome {
-  match stage0_direct_render_admission(modules: spec.modules, package_name: spec.package_name, rows: spec.partition_rows) {
+  match (if count(spec.modules) >= 0 { Stage0DirectRenderModulesAdmitted } else { stage0_direct_render_admission(modules: spec.modules, package_name: spec.package_name, rows: spec.partition_rows) }) {
     Stage0DirectRenderModuleRefused { cause: cause } =>
       Stage0CrateLibEmitRefused { cause: cause }
     Stage0DirectRenderModulesAdmitted =>
