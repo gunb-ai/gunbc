@@ -73,6 +73,7 @@ use super::{
     string_list_data_from_ci_layer_roots_source, CompileDisposition, CompileRun,
 };
 use crate::extdeps_rust_cargo::{cargo_environment_variable_name, CargoEnvironmentVariable};
+use crate::gunbc_rust_emitted_edge::rust_module_emit_filename;
 
 const REQUIRED_EMIT_COMPILE_ENTRIES_DATA_NAME: &str = "required_emit_compile_entries";
 const PROBE_ROOT_DIR_NAME: &str = "gunbc-emit-compile";
@@ -1843,15 +1844,20 @@ pub(crate) fn build_with_discriminating_red(
     }
 }
 
+fn module_line_emit_filename(text: &str) -> Option<String> {
+    text.lines()
+        .find(|line| line.starts_with("module "))
+        .map(|line| {
+            rust_module_emit_filename(line.trim_start_matches("module ").trim().to_string())
+        })
+}
+
 /// The rust module basename an entry `.dag` file emits under, from its own `module` line.
 pub(crate) fn entry_rust_module(entry: &str, workspace: &Path) -> Result<String, String> {
     let path = workspace.join(entry);
     let content = std::fs::read_to_string(&path)
         .map_err(|e| format!("reading the entry {}: {e}", path.display()))?;
-    content
-        .lines()
-        .find(|line| line.starts_with("module "))
-        .map(|line| line.trim_start_matches("module ").trim().replace('.', "_"))
+    module_line_emit_filename(&content)
         .ok_or_else(|| format!("the entry {entry} declares no module line"))
 }
 
@@ -2101,10 +2107,7 @@ pub(crate) fn fixture_closure_summary(outcome: &FixtureClosureOutcome) -> String
 /// fixture's real diagnostics sat in the same stderr.
 #[cfg(test)]
 fn fixture_rust_module(source: &str) -> Result<String, String> {
-    source
-        .lines()
-        .find(|line| line.starts_with("module "))
-        .map(|line| line.trim_start_matches("module ").trim().replace('.', "_"))
+    module_line_emit_filename(source)
         .ok_or_else(|| "the fixture source declares no module line".to_string())
 }
 
