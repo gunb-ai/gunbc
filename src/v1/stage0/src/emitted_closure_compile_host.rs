@@ -3181,7 +3181,8 @@ fn discovered_cargo_config_digest_at(
     cargo_home: Option<&Path>,
 ) -> Result<String, String> {
     let mut entries: Vec<String> = Vec::new();
-    let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut seen: std::collections::BTreeSet<std::path::PathBuf> =
+        std::collections::BTreeSet::new();
     if let Some(home) = cargo_home {
         for name in ["config.toml", "config"] {
             collect_discovered_cargo_config(
@@ -3480,19 +3481,15 @@ fn cargo_config_top_level_includes(
         return Ok(Vec::new());
     };
     let mut includes = Vec::new();
-    let mut push_str = |raw: &str| -> Result<(), String> {
-        includes.push(CargoConfigInclude {
-            path: raw.to_string(),
-            optional: false,
-        });
-        Ok(())
+    let mut push_include = |path: String, optional: bool| {
+        includes.push(CargoConfigInclude { path, optional });
     };
     match value {
-        toml::Value::String(raw) => push_str(raw)?,
+        toml::Value::String(raw) => push_include(raw.clone(), false),
         toml::Value::Array(items) => {
             for item in items {
                 match item {
-                    toml::Value::String(raw) => push_str(raw)?,
+                    toml::Value::String(raw) => push_include(raw.clone(), false),
                     toml::Value::Table(fields) => {
                         let mut path: Option<&String> = None;
                         let mut optional = false;
@@ -3512,7 +3509,7 @@ fn cargo_config_top_level_includes(
                                 "CargoConfigIncludeUnmodelled: {label} carries an include table                                  without a string path"
                             ));
                         };
-                        includes.push(CargoConfigInclude { path: path.clone(), optional });
+                        push_include(path.clone(), optional);
                     }
                     other => {
                         return Err(format!(
