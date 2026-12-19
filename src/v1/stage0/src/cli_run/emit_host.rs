@@ -2697,7 +2697,7 @@ mod qualified_type_reference_row_tests {
     use crate::v1_compiler_emit_rust::{
         build_module_index, qualified_type_reference_rows, reference_derived_row_diagnostics,
     };
-    use crate::v1_compiler_infer_emit_info::{empty_emit_graph_info, EmitGraphInfo};
+    use crate::v1_compiler_infer_emit_info::{empty_emit_graph_info, EmitGraphInfo, ValueRefIndex};
     use crate::v1_compiler_infer_items::{ItemInfo, ItemKind};
     use crate::v1_std_core::{diagnostic_to_message, no_span, LeafOwner};
     use im::{HashMap, Vector};
@@ -2725,9 +2725,13 @@ mod qualified_type_reference_row_tests {
         let registry = Rc::new(registry);
         let mut owners: HashMap<String, Rc<LeafOwner>> = HashMap::new();
         owners.insert("Widget".to_string(), Rc::new(LeafOwner::LeafAmbiguous));
+        let empty = empty_emit_graph_info();
         let emit_info = Rc::new(EmitGraphInfo {
-            item_leaf_owner_modules: Rc::new(owners),
-            ..(*empty_emit_graph_info()).clone()
+            value_refs: Rc::new(ValueRefIndex {
+                item_leaf_owner_modules: Rc::new(owners),
+                ..(*empty.value_refs).clone()
+            }),
+            ..(*empty).clone()
         });
         let mut exported: HashMap<String, bool> = HashMap::new();
         exported.insert("Widget".to_string(), true);

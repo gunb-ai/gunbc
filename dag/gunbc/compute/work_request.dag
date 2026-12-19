@@ -420,6 +420,21 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
   }
 }
 
+type WorkRefusalWordRead
+  = WorkRefusalMemoryGrantExceededRead
+  | WorkRefusalClaimModuleNotRunRead
+  | WorkRefusalWordUnmapped { word: String }
+
+fn work_refusal_word_read(word: String) -> WorkRefusalWordRead {
+  if (work_refusal_memory_grant_exceeded_word as String) == word {
+    WorkRefusalMemoryGrantExceededRead
+  } else if (work_refusal_claim_module_not_run_word as String) == word {
+    WorkRefusalClaimModuleNotRunRead
+  } else {
+    WorkRefusalWordUnmapped { word: word }
+  }
+}
+
 fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
   match r {
     ProducerInFlight { lease_path } => join(["a producer already holds the lease at ", lease_path, "; attach later, do not start a second one"], "")

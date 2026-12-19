@@ -48,7 +48,8 @@ import gunbc.ci.ci_floor_measurement {
 }
 import gunbc.host.host_memory_observation { oomd_actuation_floor, gunbc_fleet_oomd_floor_basis, gunbc_ci_host_usable_ram_for, host_usable_ram_ceiling_bytes }
 import gunbc.host.host_memory_carrier { HostUsableRam, HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
+import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, BuildPoolOvercommitStanding, NoBuildPoolOvercommitDeclared, BuildPoolOvercommitDeclared, host_build_pool_overcommit_cites }
+import std.decl_ref { DeclarationRef }
 import gunbc.session_admission_policy {
   gunbc_session_admission_policy, session_admission_oomd_ceiling,
 }
@@ -166,6 +167,7 @@ type HostAllocationVerdict
   = HostAllocationConserves
   | HostAllocationOversubscribed
   | HostAllocationUnchargeable { cause: String }
+  | HostAllocationAdmittedUnderDeclaredOvercommit { drop: DeclarationRef }
 
 fn host_allocation_verdict(
   host: ByteSize,
@@ -177,7 +179,8 @@ fn host_allocation_verdict(
   control_plane: HostFabricControlPlaneClaim,
   served_deployment: HostServedDeploymentClaim,
   serving: Optional<ByteSize>,
-  build_pool: ByteSize
+  build_pool: ByteSize,
+  build_pool_overcommit: BuildPoolOvercommitStanding
 ) -> HostAllocationVerdict {
   match control_plane {
     ControlPlaneClaimUnmeasured { cause: c } => HostAllocationUnchargeable { cause: c }
@@ -185,13 +188,13 @@ fn host_allocation_verdict(
       host_allocation_verdict_served(
         host: host, overhead: overhead, headroom: headroom, runner_pool: runner_pool,
         session_pool: session_pool, compile_pool: compile_pool, control_plane: byte_size(0),
-        served_deployment: served_deployment, serving: serving, build_pool: build_pool
+        served_deployment: served_deployment, serving: serving, build_pool: build_pool, build_pool_overcommit: build_pool_overcommit
       )
     ControlPlaneClaimResolved { memory: m } =>
       host_allocation_verdict_served(
         host: host, overhead: overhead, headroom: headroom, runner_pool: runner_pool,
         session_pool: session_pool, compile_pool: compile_pool, control_plane: m,
-        served_deployment: served_deployment, serving: serving, build_pool: build_pool
+        served_deployment: served_deployment, serving: serving, build_pool: build_pool, build_pool_overcommit: build_pool_overcommit
       )
   }
 }
@@ -206,7 +209,8 @@ fn host_allocation_verdict_served(
   control_plane: ByteSize,
   served_deployment: HostServedDeploymentClaim,
   serving: Optional<ByteSize>,
-  build_pool: ByteSize
+  build_pool: ByteSize,
+  build_pool_overcommit: BuildPoolOvercommitStanding
 ) -> HostAllocationVerdict {
   match served_deployment {
     ServedDeploymentClaimUnmeasured { cause: c } => HostAllocationUnchargeable { cause: c }
@@ -214,13 +218,13 @@ fn host_allocation_verdict_served(
       host_allocation_verdict_charged(
         host: host, overhead: overhead, headroom: headroom, runner_pool: runner_pool,
         session_pool: session_pool, compile_pool: compile_pool, control_plane: control_plane,
-        served_deployment: byte_size(0), serving: serving, build_pool: build_pool
+        served_deployment: byte_size(0), serving: serving, build_pool: build_pool, build_pool_overcommit: build_pool_overcommit
       )
     ServedDeploymentClaimResolved { memory: m } =>
       host_allocation_verdict_charged(
         host: host, overhead: overhead, headroom: headroom, runner_pool: runner_pool,
         session_pool: session_pool, compile_pool: compile_pool, control_plane: control_plane,
-        served_deployment: m, serving: serving, build_pool: build_pool
+        served_deployment: m, serving: serving, build_pool: build_pool, build_pool_overcommit: build_pool_overcommit
       )
   }
 }
@@ -235,7 +239,8 @@ fn host_allocation_verdict_charged(
   control_plane: ByteSize,
   served_deployment: ByteSize,
   serving: Optional<ByteSize>,
-  build_pool: ByteSize
+  build_pool: ByteSize,
+  build_pool_overcommit: BuildPoolOvercommitStanding
 ) -> HostAllocationVerdict {
   match serving {
     Absent =>
@@ -255,8 +260,44 @@ fn host_allocation_verdict_charged(
       )) {
         HostAllocationConserves
       } else {
+        oversubscription_under_declared_overcommit(
+          conserves_without_the_pool: node_conserves(node: host_allocation_tree(
+            host: host,
+            overhead: overhead,
+            headroom: headroom,
+            runner_pool: runner_pool,
+            session_pool: session_pool,
+            compile_pool: compile_pool,
+            control_plane: control_plane,
+            served_deployment: served_deployment,
+            serving: s,
+            build_pool: byte_size(0)
+          )),
+          build_pool: build_pool,
+          overcommit: build_pool_overcommit,
+        )
+      }
+  }
+}
+
+fn oversubscription_under_declared_overcommit(conserves_without_the_pool: Bool, build_pool: ByteSize, overcommit: BuildPoolOvercommitStanding) -> HostAllocationVerdict {
+  match overcommit {
+    NoBuildPoolOvercommitDeclared => HostAllocationOversubscribed
+    BuildPoolOvercommitDeclared { drop: d, pool: declared } =>
+      if conserves_without_the_pool && byte_size_count(b: declared) == byte_size_count(b: build_pool) {
+        HostAllocationAdmittedUnderDeclaredOvercommit { drop: d }
+      } else {
         HostAllocationOversubscribed
       }
+  }
+}
+
+fn host_allocation_admits(host: HostIdentity, verdict: HostAllocationVerdict) -> Bool {
+  match verdict {
+    HostAllocationConserves => true
+    HostAllocationAdmittedUnderDeclaredOvercommit { drop: d } => host_build_pool_overcommit_cites(host: host, drop: d)
+    HostAllocationOversubscribed => false
+    HostAllocationUnchargeable { cause: _ } => false
   }
 }
 

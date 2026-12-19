@@ -1,16 +1,18 @@
 module gunbc.planning.piece.cc_guaranteed_cleanup
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests, NewModule, new_module }
+
+data held_resource_release_ensure_witness_module: NewModule = new_module(path: "test.claim.held_resource_release_ensure_witness")
 
 data cc_guaranteed_cleanup: Piece = Piece {
   id: pid(s: "cc-guaranteed-cleanup"),
   identity: minted(s: "rn_QFTG2N0RXM7R70HPJ8BDDHH045"),
   owner: FleetOwner,
   name: "A held resource whose owner is proven ended converges to released by an ensure",
-  produces: [creates(module_path: "test.claim.held_resource_release_ensure_witness")],
+  produces: [creates(module_path: held_resource_release_ensure_witness_module)],
   delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: "test.claim.held_resource_release_ensure_witness"),
+    owed_tests(module_path: held_resource_release_ensure_witness_module),
   ],
 }
