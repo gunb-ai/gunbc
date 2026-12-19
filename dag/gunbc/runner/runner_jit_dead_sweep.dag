@@ -8,7 +8,7 @@ import gunbc.fleet.fleet_runner_connectivity {
   OrganizationRunnerRosterEvidence, RosterObserved, RosterObservedPartial, RosterReadUnavailable,
 }
 import gunbc.runner.runner_incarnation { JitRegistrationName, parse_jit_registration_name }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_index_suffix, runner_slot_instance_name_prefix }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_from_prefix, runner_slot_prefix_for_name, runner_slot_instance_name_prefix }
 import gunbc.runner.runner_lifecycle { runner_slot_instance_name }
 
 type JitMainPid
@@ -88,14 +88,14 @@ fn jit_row_is_retired(name: String, current_prefix: String, retired_prefixes: Li
 }
 
 fn jit_retired_slot_instances(retired_prefix: String, slots: List<RunnerSlotIdentity>) -> List<String> {
-  map(slots, slot => concat(retired_prefix, runner_slot_index_suffix(index: slot.slot_index)))
+  map(slots, slot => runner_slot_instance_from_prefix(prefix: retired_prefix, index: slot.slot_index))
 }
 
 fn jit_retired_prefix_of(old_name: String) -> String {
   let len = string_length(s: old_name)
   let ends_in_dash = len > 0 && substring(s: old_name, start: len - 1, end: len) == "-"
   let base = if ends_in_dash { substring(s: old_name, start: 0, end: len - 1) } else { old_name }
-  runner_slot_instance_name_prefix(host: base as HostIdentity)
+  runner_slot_prefix_for_name(name: base)
 }
 
 data jit_dead_sweep_input_separator: String = ":"

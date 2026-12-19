@@ -1,0 +1,92 @@
+module gunbc.fleet.machine_name_review
+
+import std.types { Bool, FilePath, GitRef, List, String }
+import std.algebra { trim }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import extdeps.git
+import extdeps.git.inspect
+import v2.compiler.module_file_read { home_module_text_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.std.diagnostic { Accepted, Rejected }
+import gunbc.fleet.machine_name_source {
+  MachineNameInventory, MachineNameSites, MachineNameSourceUnread, machine_name_inventory,
+}
+import gunbc.fleet.machine_name_debt { increased_machine_name_copies }
+
+fn reviewed_machine_module(path: String) -> Bool {
+  (starts_with(s: path, prefix: "dag/") || starts_with(s: path, prefix: "src/v2/"))
+    && path.ends_with(suffix: ".dag") && string_length(s: path) > 8
+}
+
+fn revision_machine_names(
+  revision: GitRef, path: FilePath, prepared: PreparedGrammar, lex: PreparedLexRules,
+) -> MachineNameInventory {
+  let file = path as String
+  let entry = git.Inspect.ListTreeEntryAtPath(ref: revision, path: file)
+  if !entry.success {
+    MachineNameSourceUnread { cause: concat("tree read failed for ", file, ": ", entry.stderr) }
+  } else if entry.entries_nul == "" {
+    MachineNameSites { sites: [] }
+  } else {
+    let read = git.Core.Show(ref: revision, path: path)
+    if !read.success {
+      MachineNameSourceUnread { cause: concat("source read failed for ", file) }
+    } else {
+      let home = join(split(s: substring(s: file, start: 4, end: string_length(s: file) - 4), delimiter: "/"), ".")
+      machine_name_inventory(read: home_module_text_read(home: home, file: file, text: read.content, prepared: prepared, lex: lex))
+    }
+  }
+}
+
+fn review_machine_name_file(
+  base: GitRef, head: GitRef, path: FilePath, prepared: PreparedGrammar, lex: PreparedLexRules,
+) -> List<String> {
+  match revision_machine_names(revision: head, path: path, prepared: prepared, lex: lex) {
+    MachineNameSourceUnread { cause: c } => [c]
+    MachineNameSites { sites: current } =>
+      if count(current) == 0 {
+        []
+      } else {
+        match revision_machine_names(revision: base, path: path, prepared: prepared, lex: lex) {
+          MachineNameSourceUnread { cause: c } => [c]
+          MachineNameSites { sites: previous } =>
+            map(increased_machine_name_copies(base: previous, candidate: current), site =>
+              join([site.home, ".", site.declaration, " gained a machine name copy (", site.digest, ")"], ""))
+        }
+      }
+  }
+}
+
+fn review_machine_name_changes(base: GitRef, head: GitRef) -> ProcessExit {
+  let diff = git.Core.DiffNameOnlyNoRenames(base: base, head: head)
+  if !diff.success {
+    exit_failure(reason: concat("machine name review could not enumerate changed files: ", diff.stderr))
+  } else {
+    match dag_prepared_grammar() {
+      Rejected { diagnostics: _ } => exit_failure(reason: "machine name review could not prepare the DAG grammar")
+      Accepted { value: prepared, diagnostics: _ } =>
+        let lex = dag_prepared_lex()
+        let files = filter(diff.paths, p => reviewed_machine_module(path: p as String))
+        let errors = flat_map(files, p =>
+          review_machine_name_file(base: base, head: head, path: p, prepared: prepared, lex: lex))
+        if count(errors) == 0 { ExitSuccess } else { exit_failure(reason: join(errors, "\n")) }
+    }
+  }
+}
+
+fn review_machine_names() -> ProcessExit {
+  let head = git.Core.RevParseInRepo(repo: "." as FilePath, target: "HEAD" as GitRef)
+  let revision = trim(head.revision)
+  if head.exit_code != 0 || revision == "" {
+    exit_failure(reason: "machine name review could not resolve HEAD")
+  } else {
+    let fork = git.Inspect.MergeBase(repository_path: ".", left: "origin/main" as GitRef, right: revision as GitRef)
+    if !fork.success || (fork.sha as String) == "" {
+      exit_failure(reason: concat("machine name review could not establish the merge base: ", fork.stderr))
+    } else {
+      review_machine_name_changes(base: (fork.sha as String) as GitRef, head: revision as GitRef)
+    }
+  }
+}

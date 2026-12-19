@@ -17,7 +17,7 @@ import gunbc.runner.runner_microvm_attempt {
   runner_microvm_attempt_jail_base,
 }
 import gunbc.runner.runner_attempt_launch { AttemptGround, GroundClear, GroundOccupied }
-import gunbc.build_cache.build_cache_instance { runner_slot_identity_equal, runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_identity_equal, runner_slot_storage_key }
 import gunbc.runner.runner_microvm_network {
   BoundSlotNetworkReadback, SlotNetworkReadback, SlotNetworkConfirmed, SlotNetworkRefuted,
   SlotNetworkUnobservable, slot_network_fact_label,
@@ -274,8 +274,8 @@ fn attempt_teardown_readback(bound: CellBoundAttempt, observed: ObservedTeardown
   if slot_network_subject_foreign(bound: bound, o: observed) {
     TeardownReadbackForeignSubject {
       subject: SubjectSlotNetwork,
-      expected: runner_slot_instance_name(slot: bound.attempt.attempt.slot),
-      observed: runner_slot_instance_name(slot: bound_slot_network_readback_slot(b: observed.network)),
+      expected: runner_slot_storage_key(slot: bound.attempt.attempt.slot),
+      observed: runner_slot_storage_key(slot: bound_slot_network_readback_slot(b: observed.network)),
     }
   } else {
     attempt_teardown_readback_after_invocation(bound: bound, observed: observed)

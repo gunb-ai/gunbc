@@ -1,11 +1,12 @@
 module test.claim.fleet.fleet_ssh_target_address_witness
+import product.host_identity { HostIdentity }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 import std.types { String, Bool, Int, List, NonEmptyStr, Port }
 import std.optional { Present, Absent, Optional }
 import std.measure { second_count }
 import std.content_hash { serialize_content_hash }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
 import extdeps.network.endpoint { SocketAddress, socket_address, host_by_ipv4, NetworkHostNameMalformed, NetworkHostIpv4Malformed }
 import extdeps.network.ipv4 { ipv4_address }
 import gunbc.fleet.fleet_known_hosts_anchor {
@@ -19,6 +20,7 @@ import gunbc.fleet.fleet_known_hosts_anchor {
   fleet_known_hosts_registry_identity, fleet_ssh_multiplex_control_path,
 }
 import gunbc.fleet.fleet_ssh_locus { fleet_locus_ssh_target, fleet_automation_principal_login }
+import gunbc.hostname_allocation { fleet_machine_registry, DrawnHumanName, LegacyHostname }
 import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for, fleet_reach_probe_targets }
 import test.claim.typed_remote_file_write_fleet_ssh_fixture { fleet_ssh_execution_context_hermetic_witness_fixture }
 
@@ -84,7 +86,7 @@ test fn endpoint_text_that_is_not_a_host_refuses_at_the_crossing() -> Bool {
 }
 
 test fn an_enrolled_fleet_host_resolves_at_port_22_through_the_real_producer() -> Bool {
-  match fleet_locus_ssh_target(host: "srv1" as HostIdentity) {
+  match fleet_locus_ssh_target(host: operator_host_srv1) {
     SshTargetResolved { target: t } => (ssh_target_wire(target: t) as String) == "srv1.tailecbe08.ts.net" && t.address.port == 22
     SshTargetRefused { endpoint: _, refusal: _ } => false
   }
@@ -202,26 +204,55 @@ test fn red_a_perturbed_non_digest_word_is_refused() -> Bool {
   match w_pin_upon_the_live_digests() {
     Absent => false
     Present { value: expected } => {
+      let rendered = w_renders_over(hosts: w_recorded_hosts)
       let batch = w_replace(haystack: expected, from: "BatchMode=yes", to: "BatchMode=no")
       let user = w_replace(haystack: expected, from: "User=gunbc-automation", to: "User=gunbc-automation-x")
       w_occurrences(haystack: expected, needle: "BatchMode=yes") == w_recorded_hosts.count()
         && w_occurrences(haystack: expected, needle: "User=gunbc-automation") == 2 * w_recorded_hosts.count()
-        && w_renders_over(hosts: w_recorded_hosts) != batch
-        && w_renders_over(hosts: w_recorded_hosts) != user
+        && rendered != batch
+        && rendered != user
     }
   }
 }
 
 test fn every_recorded_host_is_enrolled_at_its_recorded_endpoint() -> Bool {
-  all(w_recorded_hosts, r => any(fleet_reach_probe_targets, h => h == r.host) && fleet_probe_endpoint_for(host: r.host) == r.endpoint)
+  all(w_recorded_hosts, r => any(fleet_reach_probe_targets, h => (h as String) == r.host) && fleet_probe_endpoint_for(host: r.host) == r.endpoint)
 }
 
-test fn the_key_and_password_argv_differ_for_every_enrolled_host() -> Bool {
-  all(fleet_reach_probe_targets, h =>
-    match fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: h), principal: fleet_automation_principal_login) {
-      SshTargetResolved { target: t } => w_key_argv(target: t) != "" && w_key_argv(target: t) != w_password_argv(target: t)
-      SshTargetRefused { endpoint: _, refusal: _ } => false
-    })
+fn uses_drawn_name(host: HostIdentity) -> Bool {
+  any(fleet_machine_registry, row => row.fleet_slot == host && (match row.name {
+    DrawnHumanName { name: _, draw: _ } => true
+    LegacyHostname { label: _ } => false
+  }))
+}
+
+test fn key_and_password_argv_differ_for_enrolled_drawn_names() -> Bool {
+  distinct_authentication_argv(hosts: filter(fleet_reach_probe_targets, host => uses_drawn_name(host: host)))
+}
+
+test fn key_and_password_argv_differ_for_remaining_enrolled_hosts() -> Bool {
+  distinct_authentication_argv(hosts: filter(fleet_reach_probe_targets, host => !uses_drawn_name(host: host)))
+}
+
+fn distinct_authentication_argv(hosts: List<HostIdentity>) -> Bool {
+  match fleet_ssh_execution_context_hermetic_witness_fixture() {
+    Absent => false
+    Present { value: ctx } =>
+      match portable_remote_words(raws: ["hostname"]) {
+        Absent => false
+        Present { value: words } =>
+          count(hosts) > 0 && all(hosts, host =>
+            match fleet_locus_ssh_target(host: host) {
+              SshTargetResolved { target: target } => {
+                let leg = FleetBareWordLeg { target: target, words: words, kind: ProbeLeg }
+                let key = shape_fleet_ssh_exec(context: ctx, leg: leg)
+                let password = shape_fleet_ssh_password_exec_trusting(trust: ctx.trust, leg: leg)
+                count(key) > 0 && count(password) > 0 && key != password
+              }
+              SshTargetRefused { endpoint: _, refusal: _ } => false
+            })
+      }
+  }
 }
 
 fn w_leg_ceiling_seconds(leg: FleetRemoteLeg) -> Int {

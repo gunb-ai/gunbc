@@ -28,7 +28,7 @@ import gunbc.workspace_commissioning_apply_readback {
   workspace_commissioning_apply_recover_completed,
 }
 import gunbc.runner.runner_microvm_network { SlotNetworkSanitationSubject }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 import gunbc.workspace_commissioning_executor_journal { ExecutorReleaseObserved, ExecutorGenerationCommitted }
 import gunbc.fleet.fleet_generation_execution { fleet_generation_publication_as_owner }
 import gunbc.command_runner { run_shell_command_capture }
@@ -153,7 +153,7 @@ type WorkspaceExecutorSettlementRead
 fn workspace_executor_helper_settle(executor: NonEmptyStr, controller: NonEmptyStr,
   bundle: NonEmptyStr, provenance: WorkspaceCommissioningProvenance, release_dir: NonEmptyStr,
   login: NonEmptyStr, network: SlotNetworkSanitationSubject) -> WorkspaceExecutorSettlementRead {
-  let slot = runner_slot_instance_name(slot: provenance.slot)
+  let slot = runner_slot_storage_key(slot: provenance.slot)
   match workspace_executor_actor_observe(slot: slot) {
     WorkspaceExecutorActorRefused { reason } => WorkspaceExecutorSettlementRefused { reason: reason }
     WorkspaceExecutorActorObserved { actor } => if actor.invocation != executor {
@@ -236,7 +236,7 @@ fn workspace_executor_helper_publish(executor: NonEmptyStr,
 fn workspace_executor_helper_finish(executor: NonEmptyStr, controller: NonEmptyStr,
   bundle: NonEmptyStr, provenance: WorkspaceCommissioningProvenance, release_dir: NonEmptyStr,
   login: NonEmptyStr, network: SlotNetworkSanitationSubject) -> WorkspaceExecutorHelperResult {
-  let slot = runner_slot_instance_name(slot: provenance.slot)
+  let slot = runner_slot_storage_key(slot: provenance.slot)
   match workspace_executor_journal_observe(slot_key: slot) {
     WorkspaceExecutorJournalObserved { snapshot } => match snapshot.record {
       Present { value: record } => if (record.phase == ExecutorGenerationCommitted) {
