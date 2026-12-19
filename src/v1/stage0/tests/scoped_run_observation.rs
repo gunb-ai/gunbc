@@ -160,3 +160,153 @@ fn a_run_whose_entry_does_not_resolve_still_reports_its_pre_entry_receipt() {
     );
     assert!(stderr.contains(" closure_files=refused "), "{stderr}");
 }
+
+#[test]
+fn prepare_verifies_the_programs_the_installed_binary_will_run_without_calling_them() {
+    use std::os::unix::fs::PermissionsExt;
+    let (root, entry) = primary_fixture();
+    // Match the deployed module layout. A custom source root records a census
+    // of every module, so editing one of them would invalidate both scopes.
+    let sources = root.join("dag/test");
+    std::fs::create_dir_all(sources.join("fixtures")).unwrap();
+    std::fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
+    let first = sources.join("fixtures/scoped_run_observation.dag");
+    std::fs::rename(entry, &first).unwrap();
+    let entry = first;
+    let bin = root.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let staged = bin.join("gunbc.new");
+    let installed = bin.join("gunbc");
+    std::fs::copy(env!("CARGO_BIN_EXE_gunbc"), &staged).unwrap();
+    let other = sources.join("second.dag");
+    std::fs::write(
+        &other,
+        "module test.second\nimport test.dependency { message }\n\
+        type ProcessExit = ExitSuccess | ExitFailure { code: Int, reason: String }\n\
+        fn second_failure() -> ProcessExit { ExitFailure { code: 9, reason: message() } }\n",
+    )
+    .unwrap();
+    let dependency = sources.join("dependency.dag");
+    let change_message = |message: &str| {
+        std::fs::write(
+            &dependency,
+            format!("module test.dependency\nfn message() -> String {{ \"{message}\" }}\n"),
+        )
+        .unwrap();
+    };
+    change_message("before");
+    let relative = "dag";
+    let prepare = |binary: &Path| {
+        let mut command = Command::new(binary);
+        command
+            .current_dir(&root)
+            .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())
+            .env_remove("GUNBC_WORKSPACE_ROOT")
+            .args(["stage0", "prepare-programs", "--source-root"])
+            .arg(relative);
+        command
+    };
+    let both = |binary: &Path| {
+        prepare(binary)
+            .arg(&entry)
+            .arg("exit_failure")
+            .arg(&other)
+            .arg("second_failure")
+            .output()
+            .unwrap()
+    };
+    let run = |path: &Path, function: &str| {
+        Command::new(&installed)
+            .current_dir(&root)
+            .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())
+            .env_remove("GUNBC_WORKSPACE_ROOT")
+            .args(["run", "--source-root"])
+            .arg(relative)
+            .arg("--entry")
+            .arg(path)
+            .args(["--function", function])
+            .output()
+            .unwrap()
+    };
+    let stderr = |out: &Output| String::from_utf8_lossy(&out.stderr).into_owned();
+    let absent = both(&staged);
+    assert!(
+        stderr(&absent).contains("requires a provisioned store"),
+        "{absent:?}"
+    );
+    let store = bin.join("resolved-programs");
+    assert!(!store.exists());
+    let service = store.join("service");
+    std::fs::create_dir_all(&service).unwrap();
+    std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o711)).unwrap();
+    std::fs::set_permissions(&service, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let unsafe_mode = both(&staged);
+    assert!(
+        !unsafe_mode.status.success() && stderr(&unsafe_mode).contains("0700"),
+        "{unsafe_mode:?}"
+    );
+    std::fs::set_permissions(&service, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let incomplete = prepare(&staged).arg(&entry).output().unwrap();
+    assert_eq!(incomplete.status.code(), Some(2), "{incomplete:?}");
+    let missing = prepare(&staged)
+        .arg(&entry)
+        .arg("missing")
+        .output()
+        .unwrap();
+    assert!(!missing.status.success(), "{missing:?}");
+    let cold = both(&staged);
+    assert!(cold.status.success(), "{cold:?}");
+    assert_eq!(
+        stderr(&cold).matches("prepare-programs: ready").count(),
+        2,
+        "{cold:?}"
+    );
+    std::fs::rename(&staged, &installed).unwrap();
+    let warm = both(&installed);
+    assert!(warm.status.success(), "{warm:?}");
+    assert_eq!(
+        stderr(&warm)
+            .matches("[resolved-program] reuse key=")
+            .count(),
+        2,
+        "{warm:?}"
+    );
+    let first = run(&entry, "exit_failure");
+    assert_eq!(first.status.code(), Some(7), "{first:?}");
+    assert!(
+        stderr(&first).contains("[resolved-program] reuse key="),
+        "{first:?}"
+    );
+    assert!(
+        stderr(&first).contains("[pre-entry] phase=stored_program_load"),
+        "{first:?}"
+    );
+    assert!(
+        !stderr(&first).contains("phase=resolve_entry_graph_inclusive"),
+        "{first:?}"
+    );
+    assert!(
+        !stderr(&first).contains("phase=closure_typecheck"),
+        "{first:?}"
+    );
+    let second = run(&other, "second_failure");
+    assert_eq!(second.status.code(), Some(9), "{second:?}");
+    assert!(
+        stderr(&second).contains("[resolved-program] reuse key=")
+            && stderr(&second).contains("before"),
+        "{second:?}"
+    );
+    change_message("after");
+    let changed = run(&other, "second_failure");
+    assert_eq!(changed.status.code(), Some(9), "{changed:?}");
+    assert!(
+        stderr(&changed).contains("[resolved-program] miss") && stderr(&changed).contains("after"),
+        "{changed:?}"
+    );
+    let still_warm = run(&entry, "exit_failure");
+    assert!(
+        stderr(&still_warm).contains("[resolved-program] reuse key="),
+        "{still_warm:?}"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
