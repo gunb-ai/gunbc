@@ -697,7 +697,7 @@ fn w_stopped_answer(lines: List<String>) -> String {
 }
 
 fn w_memory_of(text: String) -> String {
-  match restricted_compile_answer_reading(text: text, size_bytes: string_length(s: text), limits: restricted_compile_limit_maximums()) {
+  match restricted_compile_answer_reading(text: text, size_bytes: string_length(s: text), bound: w_compile_bound()) {
     RestrictedCompileAnswered { invocation: _, body, ending, memory } =>
       if !restricted_unit_over_memory_grant(ending: ending) {
         "not-the-oom-ending"
@@ -709,6 +709,7 @@ fn w_memory_of(text: String) -> String {
       }
     RestrictedCompileStartRefused { step: _, detail: _ } => "start-refused"
     RestrictedCompileNoResult { reason } => concat("no-result ", reason)
+    RestrictedCompileAnswerOverBound { bound: _, reached: _ } => "over-bound"
   }
 }
 
