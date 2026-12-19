@@ -1,0 +1,48 @@
+module test.claim.fleet.machine_handle_migration_witness
+
+import std.types { Bool }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import product.host_identity { HostIdentity }
+import gunbc.hostname_allocation { fleet_machine_srv4, fleet_machine_srv3 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_srv3 }
+import gunbc.fleet.machine_lifecycle { admit_machine_transition, Rename, TransitionAdmitted, NameAdvanced }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
+import gunbc.fleet.machine_handle_migration {
+  MachineHandleChange, HandleMigrationRefused, HandleInventoryRequired, review_handle_changes_in,
+  machine_state_keys, slot_state_keys,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data replacement: HostIdentity = "host-abcdef"
+data change_four: MachineHandleChange = MachineHandleChange { original: operator_host_srv4, replacement: replacement }
+
+test fn rekey_requires_an_inventory_even_if_names_are_preserved() -> Bool {
+  match review_handle_changes_in(rows: [fleet_machine_srv4], changes: [change_four]) {
+    HandleInventoryRequired { rows: rows } =>
+      count(rows) == 1 && all(rows, row => row.before != row.after && row.change == change_four)
+        && slot_state_keys(slot: RunnerSlotIdentity { host: operator_host_srv4, slot_index: 1 })
+          != slot_state_keys(slot: RunnerSlotIdentity { host: replacement, slot_index: 1 })
+    _ => false
+  }
+}
+
+test fn partial_duplicate_and_colliding_rekeys_are_refused() -> Bool {
+  let collision = MachineHandleChange { original: operator_host_srv3, replacement: replacement }
+  let malformed = MachineHandleChange { original: operator_host_srv3, replacement: operator_host_srv4 }
+  all([[change_four], [change_four, change_four], [change_four, collision], [change_four, malformed]], changes =>
+    match review_handle_changes_in(rows: [fleet_machine_srv4, fleet_machine_srv3], changes: changes) {
+      HandleMigrationRefused { cause: _ } => true
+      _ => false
+    })
+}
+
+test fn a_name_draw_keeps_machine_and_slot_storage_in_place() -> Bool {
+  match admit_machine_transition(t: Rename { machine: operator_host_srv4 }) {
+    TransitionAdmitted { transition: _, effect: NameAdvanced { before: old, after: next }, route: _ } =>
+      old.runner_prefix != next.runner_prefix
+        && machine_state_keys(machine: old.allocation.fleet_slot) == machine_state_keys(machine: next.allocation.fleet_slot)
+        && slot_state_keys(slot: RunnerSlotIdentity { host: old.allocation.fleet_slot, slot_index: 1 })
+          == slot_state_keys(slot: RunnerSlotIdentity { host: next.allocation.fleet_slot, slot_index: 1 })
+    _ => false
+  }
+}
