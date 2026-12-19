@@ -199,3 +199,16 @@ fn probe_route2(src: String, head_path: String) -> String {
 test fn probe_route2_fold() -> ProcessExit { probe_report(label: "R2FOLD", truth: probe_route2(src: pf_qual_fold_fm, head_path: "std.algebra.fold")) }
 
 test fn probe_route2_bare() -> ProcessExit { probe_report(label: "R2BARE", truth: probe_route2(src: pf_bare_fold_fm, head_path: "std.algebra.fold")) }
+
+fn probe_infer_truth(o: v2.std.diagnostic.Outcome<Bool>) -> String {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "accepted"
+    v2.std.diagnostic.Rejected { diagnostics: d } => join(["rej:", tag(d_reason: diagnostics_fatal_reason(d: d))], "")
+  }
+}
+
+test fn probe_infer_fm() -> ProcessExit { probe_report(label: "IFM", truth: probe_infer_truth(v2.test.claim.compiler.infer_fold_member_instance.fmi_infer(src: pf_record_fold_fm))) }
+
+test fn probe_infer_list() -> ProcessExit { probe_report(label: "ILIST", truth: probe_infer_truth(v2.test.claim.compiler.infer_fold_member_instance.fmi_infer(src: v2.test.claim.compiler.infer_fold_member_instance.fmi_record_fold))) }
+
+test fn probe_infer_sum_list() -> ProcessExit { probe_report(label: "ISUM", truth: probe_infer_truth(v2.test.claim.compiler.infer_fold_member_instance.fmi_infer(src: v2.test.claim.compiler.infer_fold_member_instance.fmi_sum_fold))) }
