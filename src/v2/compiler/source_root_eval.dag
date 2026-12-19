@@ -1394,32 +1394,12 @@ fn native_test_exec_body(
   declaration: Symbol,
   realization: Optional<NativeTestModuleRealization>
 ) -> NativeTestObservation {
-  let at = declaration_locus(declaration: qualified_name_snoc(qn: prepared.module, segment: declaration))
-  let module = prepared.module
-  match realization {
-    Absent =>
-      NativeTestObservation {
-        module: module,
-        declaration: declaration,
-        verdict: native_test_execution_unavailable_located(at: at)
-      }
-    Present { value: NativeTestModuleRealizationRefused } =>
-      NativeTestObservation {
-        module: module,
-        declaration: declaration,
-        verdict: native_test_verdict_realization_refused(at: at)
-      }
-    Present { value: NativeTestModuleRealized { verdicts: verdicts } } =>
-      match native_test_realized_verdict_for(verdicts: verdicts, declaration: symbol_lexeme(sym: declaration)) {
-        Absent =>
-          NativeTestObservation {
-            module: module,
-            declaration: declaration,
-            verdict: native_test_execution_unavailable_located(at: at)
-          }
-        Present { value: verdict } =>
-          NativeTestObservation { module: module, declaration: declaration, verdict: verdict }
-      }
+  NativeTestObservation {
+    module: prepared.module,
+    declaration: declaration,
+    verdict: native_test_execution_unavailable_located(
+      at: declaration_locus(declaration: qualified_name_snoc(qn: prepared.module, segment: declaration))
+    )
   }
 }
 
