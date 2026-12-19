@@ -14,7 +14,7 @@ import gunbc.host.network_install_host_reader {
   installed_host_record_reading, installed_host_root_reading, installed_host_root_report, network_install_host_evidence,
   network_install_host_readings,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv15 }
+import gunbc.fleet.fleet_host_identity { operator_host_14795b }
 import gunbc.fleet.machine_target_disk_observations {
   site_pxe_edge_disk_identity_admission_window, srv15_lsblk_capture_instant, target_disk_reading_for,
 }
@@ -27,9 +27,9 @@ import gunbc.provisioning.network_install_receipt {
 }
 import gunbc.secure_boot_observation { SecureBootDisabled, SecureBootEnabled, SecureBootRefused, SecureBootUnobserved }
 
-fn with_srv15_target(apply: fn(InstallTargetDisk) -> Bool) -> Bool {
+fn with_host_14795b_target(apply: fn(InstallTargetDisk) -> Bool) -> Bool {
   match admit_install_target_disk(
-    reading: target_disk_reading_for(host: operator_host_srv15),
+    reading: target_disk_reading_for(host: operator_host_14795b),
     decided_at: srv15_lsblk_capture_instant + 60000,
     window: site_pxe_edge_disk_identity_admission_window,
   ) {
@@ -38,10 +38,10 @@ fn with_srv15_target(apply: fn(InstallTargetDisk) -> Bool) -> Bool {
   }
 }
 
-test fn w_srv15_s_committed_row_still_authorizes_the_nvme_it_reported() -> Bool {
-  with_srv15_target(apply: target =>
+test fn w_host_14795b_s_committed_row_still_authorizes_the_nvme_it_reported() -> Bool {
+  with_host_14795b_target(apply: target =>
     (target.device as String) == "nvme0n1"
-      && device_identification_token_text(token: target.pin.serial) == srv15_reported_serial
+      && device_identification_token_text(token: target.pin.serial) == host_14795b_reported_serial
   )
 }
 
@@ -68,8 +68,8 @@ fn installed_block_report(serial: String, model: String) -> String {
   )
 }
 
-data srv15_reported_serial: String = "25466Q801557"
-data srv15_reported_model: String = "WD Green SN350 1TB 2G0C"
+data host_14795b_reported_serial: String = "25466Q801557"
+data host_14795b_reported_model: String = "WD Green SN350 1TB 2G0C"
 
 data installed_os_release: String = "PRETTY_NAME=\"Ubuntu 24.04.2 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nID=ubuntu\nIMAGE_ID=ubuntu-server\nVERSION=\"24.04.2 LTS (Noble Numbat)\""
 
@@ -99,10 +99,10 @@ fn legs(machine_id: String, block: String, record_text: String, record_exit: Int
   }
 }
 
-fn srv15_legs() -> InstalledHostRemoteLegs {
+fn host_14795b_legs() -> InstalledHostRemoteLegs {
   legs(
     machine_id: installed_machine_id,
-    block: installed_block_report(serial: srv15_reported_serial, model: srv15_reported_model),
+    block: installed_block_report(serial: host_14795b_reported_serial, model: host_14795b_reported_model),
     record_text: installer_record_mtime,
     record_exit: 0,
     created: root_birth_time_seconds
@@ -118,12 +118,12 @@ fn reading_with(target: InstallTargetDisk, host_legs: InstalledHostRemoteLegs) -
   )
 }
 
-test fn w_srv15_s_installed_host_is_read_as_installed_to_disk() -> Bool {
-  with_srv15_target(apply: target =>
-    match reading_with(target: target, host_legs: srv15_legs()).host.root {
+test fn w_host_14795b_s_installed_host_is_read_as_installed_to_disk() -> Bool {
+  with_host_14795b_target(apply: target =>
+    match reading_with(target: target, host_legs: host_14795b_legs()).host.root {
       InstalledRootRead { source: source, chain: chain, disk_serial: disk_serial, created_at: created_at } =>
         (source as String) == "/dev/nvme0n1p2"
-          && serial_or_empty(disk_serial: disk_serial) == srv15_reported_serial
+          && serial_or_empty(disk_serial: disk_serial) == host_14795b_reported_serial
           && (chain.head.name as String) == "/dev/nvme0n1p2"
           && kind_is_part(kind: chain.head.kind)
           && (last_of(chain: chain).name as String) == "/dev/nvme0n1"
@@ -135,8 +135,8 @@ test fn w_srv15_s_installed_host_is_read_as_installed_to_disk() -> Bool {
 }
 
 test fn w_the_bound_mac_is_a_member_of_a_three_port_host_and_the_edge_gaps_stay_gaps() -> Bool {
-  with_srv15_target(apply: target => {
-    let readings = reading_with(target: target, host_legs: srv15_legs())
+  with_host_14795b_target(apply: target => {
+    let readings = reading_with(target: target, host_legs: host_14795b_legs())
     match readings.host.interface_macs {
       InterfaceMacsObserved { macs: ms } =>
         installed_host_carries_mac(mac_set: ms, client: bobo_netboot_mac)
@@ -164,12 +164,12 @@ test fn w_the_bound_mac_is_a_member_of_a_three_port_host_and_the_edge_gaps_stay_
 }
 
 test fn w_the_authorized_serial_with_another_model_is_refused() -> Bool {
-  with_srv15_target(apply: target =>
+  with_host_14795b_target(apply: target =>
     match reading_with(
       target: target,
       host_legs: legs(
         machine_id: installed_machine_id,
-        block: installed_block_report(serial: srv15_reported_serial, model: "WD Green SN350 500G 2G0C"),
+        block: installed_block_report(serial: host_14795b_reported_serial, model: "WD Green SN350 500G 2G0C"),
         record_text: installer_record_mtime,
         record_exit: 0,
         created: root_birth_time_seconds
@@ -183,7 +183,7 @@ test fn w_the_authorized_serial_with_another_model_is_refused() -> Bool {
 }
 
 test fn w_the_usb_disk_alongside_the_authorized_disk_is_refused() -> Bool {
-  with_srv15_target(apply: target =>
+  with_host_14795b_target(apply: target =>
     match reading_with(
       target: target,
       host_legs: legs(
@@ -202,12 +202,12 @@ test fn w_the_usb_disk_alongside_the_authorized_disk_is_refused() -> Bool {
 }
 
 test fn w_a_root_with_no_birth_time_is_refused_naming_the_command_and_its_answer() -> Bool {
-  with_srv15_target(apply: target =>
+  with_host_14795b_target(apply: target =>
     match reading_with(
       target: target,
       host_legs: legs(
         machine_id: installed_machine_id,
-        block: installed_block_report(serial: srv15_reported_serial, model: srv15_reported_model),
+        block: installed_block_report(serial: host_14795b_reported_serial, model: host_14795b_reported_model),
         record_text: installer_record_mtime,
         record_exit: 0,
         created: "0"
@@ -230,12 +230,12 @@ test fn w_a_root_created_time_that_is_not_a_number_yields_no_instant() -> Bool {
 }
 
 test fn w_an_unprovisioned_machine_id_is_refused_even_with_everything_else_right() -> Bool {
-  with_srv15_target(apply: target =>
+  with_host_14795b_target(apply: target =>
     match reading_with(
       target: target,
       host_legs: legs(
         machine_id: "",
-        block: installed_block_report(serial: srv15_reported_serial, model: srv15_reported_model),
+        block: installed_block_report(serial: host_14795b_reported_serial, model: host_14795b_reported_model),
         record_text: installer_record_mtime,
         record_exit: 0,
         created: root_birth_time_seconds
@@ -249,12 +249,12 @@ test fn w_an_unprovisioned_machine_id_is_refused_even_with_everything_else_right
 }
 
 test fn w_a_machine_id_of_the_wrong_shape_is_refused() -> Bool {
-  with_srv15_target(apply: target =>
+  with_host_14795b_target(apply: target =>
     match reading_with(
       target: target,
       host_legs: legs(
         machine_id: "3f2a9c1d4b5e6789a0b1c2d3e4f5061z",
-        block: installed_block_report(serial: srv15_reported_serial, model: srv15_reported_model),
+        block: installed_block_report(serial: host_14795b_reported_serial, model: host_14795b_reported_model),
         record_text: installer_record_mtime,
         record_exit: 0,
         created: root_birth_time_seconds
@@ -347,7 +347,7 @@ fn evidence_with(record_text: String, record_exit: Int) -> InstalledHostEvidence
     os_release: answered(installed_os_release)
     machine_id: answered(installed_machine_id)
     link_list: answered(installed_link_list)
-    block_report: answered(installed_block_report(serial: srv15_reported_serial, model: srv15_reported_model))
+    block_report: answered(installed_block_report(serial: host_14795b_reported_serial, model: host_14795b_reported_model))
     installer_record: answered_exit(exit_code: record_exit, text: record_text)
     root_created: answered(root_birth_time_seconds)
   }
@@ -379,23 +379,23 @@ fn kind_is_part(kind: LsblkDeviceType) -> Bool {
   }
 }
 
-test fn p_the_committed_srv15_disk_row_admits_at_all() -> Bool {
-  with_srv15_target(apply: target => true)
+test fn p_the_committed_host_14795b_disk_row_admits_at_all() -> Bool {
+  with_host_14795b_target(apply: target => true)
 }
 
 test fn p_the_admitted_target_is_the_nvme_device() -> Bool {
-  with_srv15_target(apply: target => (target.device as String) == "nvme0n1")
+  with_host_14795b_target(apply: target => (target.device as String) == "nvme0n1")
 }
 
 test fn p_the_admitted_pin_carries_the_reported_serial() -> Bool {
-  with_srv15_target(
-    apply: target => device_identification_token_text(token: target.pin.serial) == srv15_reported_serial
+  with_host_14795b_target(
+    apply: target => device_identification_token_text(token: target.pin.serial) == host_14795b_reported_serial
   )
 }
 
 test fn p_the_block_parse_finds_the_root_on_the_positive_capture() -> Bool {
   match installed_host_root_report(
-    block_report_raw: installed_block_report(serial: srv15_reported_serial, model: srv15_reported_model)
+    block_report_raw: installed_block_report(serial: host_14795b_reported_serial, model: host_14795b_reported_model)
   ) {
     InstalledHostRootFound { source: source, chain: chain } =>
       (source as String) == "/dev/nvme0n1p2" && chain.leaf.name == "/dev/nvme0n1p2"
@@ -406,20 +406,20 @@ test fn p_the_block_parse_finds_the_root_on_the_positive_capture() -> Bool {
 
 test fn p_the_parent_disk_of_that_capture_carries_the_reported_identity() -> Bool {
   match installed_host_root_report(
-    block_report_raw: installed_block_report(serial: srv15_reported_serial, model: srv15_reported_model)
+    block_report_raw: installed_block_report(serial: host_14795b_reported_serial, model: host_14795b_reported_model)
   ) {
     InstalledHostRootFound { source: _, chain: chain } =>
       chain.disk.name == "/dev/nvme0n1"
-        && chain.disk.serial == srv15_reported_serial
-        && chain.disk.model == srv15_reported_model
+        && chain.disk.serial == host_14795b_reported_serial
+        && chain.disk.model == host_14795b_reported_model
     InstalledHostRootNotMounted { why: _ } => false
     InstalledHostRootChainBroken { why: _ } => false
   }
 }
 
 test fn p_the_positive_capture_reads_the_root_as_read_at_all() -> Bool {
-  with_srv15_target(apply: target =>
-    match reading_with(target: target, host_legs: srv15_legs()).host.root {
+  with_host_14795b_target(apply: target =>
+    match reading_with(target: target, host_legs: host_14795b_legs()).host.root {
       InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => true
       InstalledRootUnbacked { source: _ } => false
       InstalledRootUnread { why: _ } => false
@@ -436,13 +436,13 @@ test fn p_the_root_birth_seconds_become_an_instant_not_a_second() -> Bool {
 
 test fn p_the_positive_capture_yields_four_block_rows() -> Bool {
   length(xs: installed_host_block_rows(
-    block_report_raw: installed_block_report(serial: srv15_reported_serial, model: srv15_reported_model)
+    block_report_raw: installed_block_report(serial: host_14795b_reported_serial, model: host_14795b_reported_model)
   )) == 4
 }
 
 test fn p_the_selected_root_row_is_a_partition() -> Bool {
   match installed_host_root_report(
-    block_report_raw: installed_block_report(serial: srv15_reported_serial, model: srv15_reported_model)
+    block_report_raw: installed_block_report(serial: host_14795b_reported_serial, model: host_14795b_reported_model)
   ) {
     InstalledHostRootFound { source: _, chain: chain } => chain.leaf.kind_word == "part"
     InstalledHostRootNotMounted { why: _ } => false
@@ -452,7 +452,7 @@ test fn p_the_selected_root_row_is_a_partition() -> Bool {
 
 test fn p_the_selected_root_row_is_mounted_at_the_root() -> Bool {
   match installed_host_root_report(
-    block_report_raw: installed_block_report(serial: srv15_reported_serial, model: srv15_reported_model)
+    block_report_raw: installed_block_report(serial: host_14795b_reported_serial, model: host_14795b_reported_model)
   ) {
     InstalledHostRootFound { source: _, chain: chain } => chain.leaf.mount_point == "/"
     InstalledHostRootNotMounted { why: _ } => false
@@ -462,7 +462,7 @@ test fn p_the_selected_root_row_is_mounted_at_the_root() -> Bool {
 
 test fn p_the_selected_root_row_is_not_the_efi_partition() -> Bool {
   match installed_host_root_report(
-    block_report_raw: installed_block_report(serial: srv15_reported_serial, model: srv15_reported_model)
+    block_report_raw: installed_block_report(serial: host_14795b_reported_serial, model: host_14795b_reported_model)
   ) {
     InstalledHostRootFound { source: _, chain: chain } => chain.leaf.name != "/dev/nvme0n1p1"
     InstalledHostRootNotMounted { why: _ } => false
@@ -472,7 +472,7 @@ test fn p_the_selected_root_row_is_not_the_efi_partition() -> Bool {
 
 test fn p_the_root_source_equals_the_partition_without_a_cast() -> Bool {
   match installed_host_root_report(
-    block_report_raw: installed_block_report(serial: srv15_reported_serial, model: srv15_reported_model)
+    block_report_raw: installed_block_report(serial: host_14795b_reported_serial, model: host_14795b_reported_model)
   ) {
     InstalledHostRootFound { source: source, chain: _ } => source == "/dev/nvme0n1p2"
     InstalledHostRootNotMounted { why: _ } => false
@@ -486,7 +486,7 @@ fn evidence_with_leg_not_dispatched(leg: String) -> InstalledHostEvidence {
     os_release: if leg == "os_release" { not_dispatched(reason: reason) } else { answered(installed_os_release) }
     machine_id: if leg == "machine_id" { not_dispatched(reason: reason) } else { answered(installed_machine_id) }
     link_list: if leg == "link_list" { not_dispatched(reason: reason) } else { answered(installed_link_list) }
-    block_report: if leg == "block_report" { not_dispatched(reason: reason) } else { answered(installed_block_report(serial: srv15_reported_serial, model: srv15_reported_model)) }
+    block_report: if leg == "block_report" { not_dispatched(reason: reason) } else { answered(installed_block_report(serial: host_14795b_reported_serial, model: host_14795b_reported_model)) }
     installer_record: if leg == "installer_record" { not_dispatched(reason: reason) } else { answered_exit(exit_code: 0, text: installer_record_mtime) }
     root_created: if leg == "root_created" { not_dispatched(reason: reason) } else { answered(root_birth_time_seconds) }
   }
@@ -502,7 +502,7 @@ test fn w_a_never_dispatched_installer_record_is_unread_never_absent() -> Bool {
 }
 
 test fn w_a_never_dispatched_machine_id_root_is_unread_naming_the_leg() -> Bool {
-  with_srv15_target(
+  with_host_14795b_target(
     apply: target => match installed_host_root_reading(target: target, evidence: evidence_with_leg_not_dispatched(leg: "machine_id")) {
       InstalledRootUnread { why: why } => string_contains(s: why as String, pattern: "never dispatched") && string_contains(s: why as String, pattern: "machine-id")
       InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
@@ -512,7 +512,7 @@ test fn w_a_never_dispatched_machine_id_root_is_unread_naming_the_leg() -> Bool 
 }
 
 test fn w_a_never_dispatched_root_created_root_is_unread_naming_the_leg() -> Bool {
-  with_srv15_target(
+  with_host_14795b_target(
     apply: target => match installed_host_root_reading(target: target, evidence: evidence_with_leg_not_dispatched(leg: "root_created")) {
       InstalledRootUnread { why: why } => string_contains(s: why as String, pattern: "never dispatched") && string_contains(s: why as String, pattern: "root-creation-time")
       InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
@@ -522,7 +522,7 @@ test fn w_a_never_dispatched_root_created_root_is_unread_naming_the_leg() -> Boo
 }
 
 test fn w_a_never_dispatched_block_report_root_is_unread_naming_the_leg() -> Bool {
-  with_srv15_target(
+  with_host_14795b_target(
     apply: target => match installed_host_root_reading(target: target, evidence: evidence_with_leg_not_dispatched(leg: "block_report")) {
       InstalledRootUnread { why: why } => string_contains(s: why as String, pattern: "never dispatched") && string_contains(s: why as String, pattern: "lsblk")
       InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
@@ -536,11 +536,11 @@ test fn w_a_never_dispatched_link_leg_reads_the_macs_unread() -> Bool {
     os_release: fn() { answered(installed_os_release) }
     machine_id: fn() { answered(installed_machine_id) }
     link_list: fn() { not_dispatched(reason: "ip link never dispatched") }
-    block_report: fn() { answered(installed_block_report(serial: srv15_reported_serial, model: srv15_reported_model)) }
+    block_report: fn() { answered(installed_block_report(serial: host_14795b_reported_serial, model: host_14795b_reported_model)) }
     installer_record: fn() { answered_exit(exit_code: 0, text: installer_record_mtime) }
     root_created: fn() { answered(root_birth_time_seconds) }
   }
-  with_srv15_target(
+  with_host_14795b_target(
     apply: target => match reading_with(target: target, host_legs: host_legs).host.interface_macs {
       InterfaceMacsUnread { reason: reason } => string_contains(s: reason as String, pattern: "never dispatched")
       InterfaceMacsObserved { macs: _ } => false

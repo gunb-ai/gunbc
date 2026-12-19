@@ -5,7 +5,7 @@ import std.optional { Absent, Present }
 import std.types { NonEmptyStr, String }
 import std.algebra { trim }
 import product.host_identity { host_identity_eq }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_srv15 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_14795b }
 import gunbc.fleet.fleet_intent_network { srv14_bmc_endpoint }
 import extdeps.boards.asrock_rack { asrock_altrad8ud_1l2t_catalog }
 import gunbc.machine_intake.srv15_host_nic_observation { srv15_host_nic_mac }
@@ -63,11 +63,11 @@ test fn w_the_in_band_reader_decodes_srv14_s_baseboard_and_attributes_it_through
   }
 }
 
-test fn w_the_in_band_reader_decodes_srv15_s_baseboard_and_attributes_it_through_the_bound_host_nic() -> Bool uses fs: std.resources.Filesystem {
-  match read_inband_board_identity(unit: operator_host_srv15) {
+test fn w_the_in_band_reader_decodes_host_14795b_s_baseboard_and_attributes_it_through_the_bound_host_nic() -> Bool uses fs: std.resources.Filesystem {
+  match read_inband_board_identity(unit: operator_host_14795b) {
     InbandBoardRefused { gap: _ } => false
     InbandBoardObserved { observation: b } =>
-      host_identity_eq(a: b.unit, b: operator_host_srv15)
+      host_identity_eq(a: b.unit, b: operator_host_14795b)
         && captured_product_is_the_fleet_board_row(product: b.product_name)
         && (b.attributed_by as String) == (srv15_host_nic_mac as String)
         && b.serial == "BR80S6102300049"
@@ -88,7 +88,7 @@ test fn w_bytes_that_are_not_the_committed_capture_refuse_at_the_digest_gate() -
 }
 
 test fn w_a_capture_section_that_carries_no_baseboard_serial_refuses_rather_than_reading_the_wrong_table() -> Bool uses fs: std.resources.Filesystem {
-  match read_attributed_inband_capture(unit: operator_host_srv15) {
+  match read_attributed_inband_capture(unit: operator_host_14795b) {
     InbandCaptureRefused { gap: _ } => false
     InbandCaptureAttributed { content: text, row: row, channel_content: channel } =>
       match decode_inband_board_capture(
@@ -112,7 +112,7 @@ test fn w_a_capture_section_that_carries_no_baseboard_serial_refuses_rather_than
 }
 
 test fn w_a_session_nic_the_fleet_does_not_bind_to_this_unit_refuses_the_attribution() -> Bool uses fs: std.resources.Filesystem {
-  match read_attributed_inband_capture(unit: operator_host_srv15) {
+  match read_attributed_inband_capture(unit: operator_host_14795b) {
     InbandCaptureRefused { gap: _ } => false
     InbandCaptureAttributed { content: text, row: row, channel_content: channel } =>
       match row.attribution {
@@ -279,11 +279,11 @@ test fn w_fru_bytes_handed_to_a_row_that_claims_another_digest_refuse() -> Bool 
   }
 }
 
-test fn w_srv15_refuses_its_fru_read_naming_the_capture_that_would_ground_it() -> Bool uses fs: std.resources.Filesystem {
-  match read_committed_bmc_fru_capture(unit: operator_host_srv15) {
+test fn w_host_14795b_refuses_its_fru_read_naming_the_capture_that_would_ground_it() -> Bool uses fs: std.resources.Filesystem {
+  match read_committed_bmc_fru_capture(unit: operator_host_14795b) {
     BmcFruCaptureObserved { observation: _ } => false
     BmcFruCaptureRefused { gap: FruCaptureNotCommitted { unit: u, read_that_would_ground_it: r } } =>
-      u == "srv15"
+      u == operator_host_14795b
         && ends_with(s: r as String, suffix: "which mints FruReadTakenOnTheUnitItself.")
     BmcFruCaptureRefused { gap: _ } => false
   }

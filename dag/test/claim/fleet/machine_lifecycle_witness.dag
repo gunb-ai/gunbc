@@ -61,7 +61,7 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_srv3,
   operator_host_srv9,
   operator_host_srv14,
-  operator_host_srv15,
+  operator_host_14795b,
 }
 import gunbc.hostname_allocation { fleet_machine_registry, fleet_machine_mtcollins1, allocated_canonical_hostname }
 import gunbc.fleet.fleet_enrollment {
@@ -460,7 +460,7 @@ test fn replace_admits_a_distinct_successor_with_no_facts_inherited() -> Bool {
 
 test fn replacing_a_live_handle_refuses() -> Bool {
   match admit_machine_transition(
-    t: ReplaceRetiredMachine { retired: operator_host_srv9, replacement: operator_host_srv15 },
+    t: ReplaceRetiredMachine { retired: operator_host_srv9, replacement: operator_host_14795b },
   ) {
     TransitionRefused { transition: _, cause: MachineNotRetired { machine: m } } => host_identity_eq(a: m, b: operator_host_srv9)
     _ => false
@@ -952,7 +952,7 @@ test fn the_planned_route_legs_are_exactly_the_pinned_sites() -> Bool {
     held_receipts: [receipt_for(unit: current_unit_key())],
     successor: operator_host_srv14,
   )
-  let with_network_boot = concat(transitions, [Reprovision { machine: operator_host_srv15 }])
+  let with_network_boot = concat(transitions, [Reprovision { machine: operator_host_14795b }])
   !any(route_legs(r: machine_transition_route(t: Reprovision { machine: operator_host_mtcollins1 })), leg =>
     any(pinned_planned_route_sites, pinned => pinned == planned_leg_key(leg: leg)))
     && all(with_network_boot, t =>
@@ -997,7 +997,7 @@ test fn a_provider_guest_reprovision_reports_its_gap_instead_of_counting_as_mode
       held_receipts: [receipt_for(unit: current_unit_key())],
       successor: operator_host_srv14,
     )
-    && all(o4_transition_population(machine: guest, replacement: swap, held_receipts: [], successor: operator_host_srv15),
+    && all(o4_transition_population(machine: guest, replacement: swap, held_receipts: [], successor: operator_host_14795b),
       t => guest_route_except_reprovision_is_modeled(t: t, guest: guest),
     )
 }
