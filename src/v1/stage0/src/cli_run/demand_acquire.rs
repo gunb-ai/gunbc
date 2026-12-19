@@ -1688,7 +1688,7 @@ pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
     };
     source_roots
         .iter()
-        .any(|root| candidate.starts_with(source_root_identity(root)))
+        .any(|root| candidate.starts_with(Path::new(root)))
 }
 
 fn module_graph_facts_from_acquired(
