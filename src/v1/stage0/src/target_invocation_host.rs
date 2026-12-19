@@ -9143,9 +9143,11 @@ mod admission_differential {
                     .map(|(_, v)| v.clone())
             };
             let str_in = |fields: &[(Symbol, Value)], name: &str| -> String {
-                match field_in(fields, name) {
-                    Some(Value::Str(s)) => s.to_string(),
-                    other => panic!("field {name} is not a Str: {other:?}"),
+                let value = field_in(fields, name);
+                match value {
+                    Some(Value::Str(ref s)) => s.to_string(),
+                    Some(other) => panic!("field {name} is not a Str: {other:?}"),
+                    None => panic!("field {name} absent"),
                 }
             };
             if ctx.sym_eq(*variant_name, "TestExecutionModeGranted") {
@@ -9173,7 +9175,8 @@ mod admission_differential {
                 return TestExecutionModeAdmissionHost::GrantedUnspelled;
             }
             if ctx.sym_eq(*variant_name, "TestExecutionModeDenied") {
-                let (cause_sym, cause_fields) = match field_in(fields, "cause").as_ref() {
+                let cause_value = field_in(fields, "cause");
+                let (cause_sym, cause_fields) = match cause_value.as_ref() {
                     Some(Value::Variant {
                         variant_name,
                         fields,
