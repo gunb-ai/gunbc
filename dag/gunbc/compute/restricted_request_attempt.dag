@@ -30,6 +30,12 @@ import gunbc.compute.host_capacity {
 }
 import gunbc.compute.restricted_compile_units { restricted_compile_transfer_seconds }
 import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits }
+import extdeps.systemd { Result }
+import extdeps.systemd.systemctl { systemctl_show_user_property_argv }
+import extdeps.systemd.systemd_run {
+  systemd_service_result_parse, ServiceResultRead, ServiceResultUnrecognized, ServiceResultNotReported, ServiceResultFormatNotGrounded,
+  ServiceResultSuccess, ServiceResultTimeout, systemd_service_result_wire,
+}
 
 data restricted_request_attempt_scope: String = "restricted-compile-request-attempt"
 
@@ -70,6 +76,16 @@ fn restricted_request_attempt_reference(attempt: RestrictedRequestAttemptHeld) -
 
 fn restricted_request_attempt_transfer_unit(attempt: RestrictedRequestAttemptHeld) -> NonEmptyStr {
   restricted_compile_transfer_unit(identity: attempt.key as String, ordinal: attempt.ordinal)
+}
+
+fn restricted_request_attempt_door_unit(attempt: RestrictedRequestAttemptHeld) -> NonEmptyStr {
+  join(["gunbc-remote-build-door-", substring(s: attempt.key as String, start: 0, end: 16), "-", to_string(value: attempt.ordinal)], "") as NonEmptyStr
+}
+
+data restricted_request_door_scope_suffix: String = ".scope"
+
+fn restricted_request_attempt_door_scope(attempt: RestrictedRequestAttemptHeld) -> NonEmptyStr {
+  concat(restricted_request_attempt_door_unit(attempt: attempt) as String, restricted_request_door_scope_suffix) as NonEmptyStr
 }
 
 fn restricted_request_attempt_held_of(key: String, ordinal: String) -> RestrictedRequestAttemptHeld? {
@@ -313,12 +329,49 @@ fn restricted_request_transfer_standing_of(exit_code: Int, stdout: String, stder
   }
 }
 
+type RestrictedRequestDoorStanding
+  = DoorEndedWithinItsBound
+  | DoorReachedItsBound { scope: NonEmptyStr }
+  | DoorEndedOtherwise { scope: NonEmptyStr, result: String }
+  | DoorStandingUnread { scope: NonEmptyStr, reason: String }
+
+fn restricted_request_door_result_args(attempt: RestrictedRequestAttemptHeld) -> List<String> {
+  skip(xs: systemctl_show_user_property_argv(unit: restricted_request_attempt_door_scope(attempt: attempt), property: Result), n: 1)
+}
+
+fn restricted_request_door_standing_of(attempt: RestrictedRequestAttemptHeld, exit_code: Int, stdout: String, stderr: String) -> RestrictedRequestDoorStanding {
+  let scope = restricted_request_attempt_door_scope(attempt: attempt)
+  if exit_code != 0 {
+    DoorStandingUnread { scope: scope, reason: join(["the user manager's show of the door's scope exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") }
+  } else {
+    match systemd_service_result_parse(wire: stdout) {
+      ServiceResultRead { result } =>
+        match result {
+          ServiceResultSuccess => DoorEndedWithinItsBound
+          ServiceResultTimeout => DoorReachedItsBound { scope: scope }
+          other => DoorEndedOtherwise { scope: scope, result: systemd_service_result_wire(r: other) }
+        }
+      ServiceResultUnrecognized { wire } => DoorStandingUnread { scope: scope, reason: concat("the door's scope reports a result this module does not read: ", wire) }
+      ServiceResultNotReported { absence: _ } => DoorStandingUnread { scope: scope, reason: "the door's scope reported no result" }
+      ServiceResultFormatNotGrounded { standing: _ } => DoorStandingUnread { scope: scope, reason: "the door's scope result format is not grounded" }
+    }
+  }
+}
+
 type RestrictedRequestAttemptSettlement
   = SettledByChild { generation: Int }
   | SettleRelease
   | SettleKeepToTerm { reason: String }
+  | SettleChildReachedItsBound { scope: NonEmptyStr }
 
-fn restricted_request_attempt_settlement(attempt: RestrictedRequestAttemptHeld, head: RestrictedRequestRecordHead, standing: fn(Bool) -> RestrictedRequestTransferStanding) -> RestrictedRequestAttemptSettlement {
+fn restricted_request_attempt_settlement(attempt: RestrictedRequestAttemptHeld, head: RestrictedRequestRecordHead, standing: fn(Bool) -> RestrictedRequestTransferStanding, door: fn(Bool) -> RestrictedRequestDoorStanding) -> RestrictedRequestAttemptSettlement {
+  match door(true) {
+    DoorReachedItsBound { scope } => SettleChildReachedItsBound { scope: scope }
+    _ => restricted_request_attempt_settlement_of_head(attempt: attempt, head: head, standing: standing)
+  }
+}
+
+fn restricted_request_attempt_settlement_of_head(attempt: RestrictedRequestAttemptHeld, head: RestrictedRequestRecordHead, standing: fn(Bool) -> RestrictedRequestTransferStanding) -> RestrictedRequestAttemptSettlement {
   match head {
     RecordHeadUnread { reason } => SettleKeepToTerm { reason: concat("whether the child settled the attempt's seat is unread: ", reason) }
     RecordHeadAt { generation } =>
