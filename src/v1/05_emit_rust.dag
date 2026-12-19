@@ -73,7 +73,7 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
   service_config_auth_input, service_config_auth_source, service_config_endpoint,
   expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at,
   expr_method_name_at, let_binding_name_at, record_lit_type_name_at, arg_name_at, arg_value,
-  arm_body, arm_pattern, arm_guard, field_init_node_name_at, field_init_node_value,
+  arm_body, arm_pattern, arm_guard, find_field_init_named, field_init_node_name_at, field_init_node_value,
   record_lit_named_field_value_optional,
   find_property, make_arg_node, make_named_expr_node, let_value, let_body, lambda_body,
   field_from_key_property_name,
@@ -918,7 +918,7 @@ fn rust_witness_type_arg_render(type_node: Node, shared_types: v1.compiler.infer
 }
 
 fn rust_witness_type_arg_from_holds_value_field(fields: List<Node>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
-  match fields |> filter(f => field_init_node_name_at(n: f, source_indices: source_indices) == "value") |> first {
+  match find_field_init_named(fields: fields, name: "value", source_indices: source_indices) {
     Present { value: f } =>
       let val_rt = resolved_type(n: field_init_node_value(n: f))
       match rust_witness_carrier_from_type_node(type_node: val_rt, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices) {
@@ -2002,7 +2002,7 @@ fn rust_screaming_snake_string_policy() -> RustEnumWireSerde {
 }
 
 fn field_value_by_name(record: Node, field_name: String, source_indices: Map<String, NewlineIndex>) -> Node? {
-  match record.children |> filter(fi => field_init_node_name_at(n: fi, source_indices: source_indices) == field_name) |> first {
+  match find_field_init_named(fields: record.children, name: field_name, source_indices: source_indices) {
     Present { value: fi } => Present { value: field_init_node_value(n: fi) }
     Absent => none
   }
@@ -7164,7 +7164,7 @@ fn emit_struct_field_from_child(struct_name: String, child: Node, generic_param_
   let final_ty = rust_field_carrier_final_type(rt_field: rt_child, ty: ty, recursive_types: recursive_types, shared_types: shared_types, source_indices: env.source_indices, env: env)
   let needs_serde = struct_needs_serde(name: struct_name, emit_info: emit_info)
   let rename_attr = if !needs_serde { "" } else {
-    match child.properties |> filter(p => field_init_node_name_at(n: p, source_indices: env.source_indices) == field_from_key_property_name) |> first {
+    match find_field_init_named(fields: child.properties, name: field_from_key_property_name, source_indices: env.source_indices) {
       Present { value: prop } => match field_init_node_value(n: prop).expr_data {
         ExprLiteral { value: lv } => match lv {
           LitStr { value: key } => concat("    ", apply_type_template1(template: rust_serde_rename_template_text(), arg0: key), "\n")
@@ -7246,7 +7246,7 @@ fn emit_enum_shared_accessors(name: String, type_params: String, generic_param_n
   let first_fielded = (fielded |> first).value
   let shared = all_shared |> filter(fname =>
     let types = fielded |> map(variant =>
-      match variant.children |> filter(f => authored_name(env: env, node: f) == fname) |> first {
+      match find_child_named(n: variant, name: fname, source_indices: env.source_indices) {
         Present { value: f } => render_rust_field_type_with_applied_binding(field: f, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: env)
         Absent => ""
       }
@@ -7259,7 +7259,7 @@ fn emit_enum_shared_accessors(name: String, type_params: String, generic_param_n
   )
   if shared |> count == 0 { return "" }
   let accessor_fns = shared |> map(fname =>
-    let ty = match first_fielded.children |> filter(f => authored_name(env: env, node: f) == fname) |> first {
+    let ty = match find_child_named(n: first_fielded, name: fname, source_indices: env.source_indices) {
       Present { value: f } => render_rust_field_type_with_applied_binding(field: f, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: env)
       Absent => "compile_error!(\"enum shared accessor missing field metadata\")"
     }
@@ -7272,7 +7272,7 @@ fn emit_enum_shared_accessors(name: String, type_params: String, generic_param_n
       } else if variant_is_synthetic_positional_payload(fields: child.children, source_indices: env.source_indices) {
         concat("            ", variant_path, "(_) => panic!(\"no ", fname, " on positional-payload variant\"),")
       } else {
-        let arm_field_boxed = match child.children |> filter(f => authored_name(env: env, node: f) == fname) |> first {
+        let arm_field_boxed = match find_child_named(n: child, name: fname, source_indices: env.source_indices) {
           Present { value: f } => needs_box_wrapping(n: resolved_type(n: f), recursive_types: recursive_types, shared_types: shared_types, source_indices: env.source_indices)
           Absent => false
         }
@@ -14704,11 +14704,11 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
       let effective_parent = record_lit_variant_parent(variant_surface_name: variant_surface_name, bare_parent_enum: bare_parent_enum, resolved_type: resolved_type, emit_info: emit_info, si: si)
       let host_freemonoid_cons = record_lit_is_host_freemonoid_cons(tn: tn, effective_parent: effective_parent)
       if host_freemonoid_cons {
-        let head_val = match fields |> filter(f => field_init_node_name_at(n: f, source_indices: si) == "head") |> first {
+        let head_val = match find_field_init_named(fields: fields, name: "head", source_indices: si) {
           Present { value: f } => emit_typed_expr(texpr: field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
           Absent => "compile_error!(\"FreeMonoid Cons missing head field\")"
         }
-        let tail_val = match fields |> filter(f => field_init_node_name_at(n: f, source_indices: si) == "tail") |> first {
+        let tail_val = match find_field_init_named(fields: fields, name: "tail", source_indices: si) {
           Present { value: f } => emit_typed_expr(texpr: field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
           Absent => "compile_error!(\"FreeMonoid Cons missing tail field\")"
         }
@@ -15459,7 +15459,7 @@ fn trmc_cons_tail_call(n: Node, fn_name: String, emit_info: EmitGraphInfo, si: M
       let names = n.children |> map(f => field_init_node_name_at(n: f, source_indices: si))
       let shaped = carrier_cons && (names |> count) == 2 && names |> any(x => x == "head") && names |> any(x => x == "tail")
       if !shaped { none } else {
-        match n.children |> filter(f => field_init_node_name_at(n: f, source_indices: si) == "tail") |> first {
+        match find_field_init_named(fields: n.children, name: "tail", source_indices: si) {
           Present { value: tf } =>
             let tv = field_init_node_value(n: tf)
             match tv.expr_data {
@@ -15475,7 +15475,7 @@ fn trmc_cons_tail_call(n: Node, fn_name: String, emit_info: EmitGraphInfo, si: M
 }
 
 fn trmc_cons_head(n: Node, si: Map<String, NewlineIndex>) -> Node? {
-  match n.children |> filter(f => field_init_node_name_at(n: f, source_indices: si) == "head") |> first {
+  match find_field_init_named(fields: n.children, name: "head", source_indices: si) {
     Present { value: hf } => Present { value: field_init_node_value(n: hf) }
     Absent => none
   }
@@ -16373,8 +16373,8 @@ fn emit_rest_client_init(transport: Node, source_indices: Map<String, NewlineInd
 fn emit_rest_basic_auth_line(transport: Node, source_indices: Map<String, NewlineIndex>) -> String {
   match transport_auth_basic(t: transport, source_indices: source_indices) {
     Present { value: b } => {
-      let user_field = b.children |> filter(fi => field_init_node_name_at(n: fi, source_indices: source_indices) == "username") |> first
-      let pass_field = b.children |> filter(fi => field_init_node_name_at(n: fi, source_indices: source_indices) == "password") |> first
+      let user_field = find_field_init_named(fields: b.children, name: "username", source_indices: source_indices)
+      let pass_field = find_field_init_named(fields: b.children, name: "password", source_indices: source_indices)
       match user_field {
         Present { value: uf } => match pass_field {
           Present { value: pf } => {
@@ -16561,7 +16561,7 @@ fn has_response_200_property(op_node: Node, source_indices: Map<String, NewlineI
 }
 
 fn operation_response_200_resolved_type(op_node: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> Node? {
-  match op_node.properties |> filter(p => field_init_node_name_at(n: p, source_indices: source_indices) == "response_200") |> first {
+  match find_field_init_named(fields: op_node.properties, name: "response_200", source_indices: source_indices) {
     Present { value: p } => {
       let v = field_init_node_value(n: p)
       match v.inferred {

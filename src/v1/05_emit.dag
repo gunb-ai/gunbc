@@ -33,7 +33,7 @@ import v1.std.core {
   field_binding_name_at, field_binding_pattern, FieldSummary, TupleFirst, TupleSecond,
   expr_method_name_at, method_arg_nodes, expr_method_call_semantics, expr_field_access_summary,
   lambda_param_names_at, record_lit_type_name_at, arm_body, arm_pattern, arm_guard,
-  arg_name_at, arg_value, field_init_node_name_at, field_init_node_value, if_condition,
+  arg_name_at, arg_value, find_field_init_named, field_init_node_name_at, field_init_node_value, if_condition,
   if_then_branch, if_else_branch, match_scrutinee, match_arm_nodes, let_value, let_body,
   field_access_base, method_receiver, lambda_body, cast_expr, cast_target, return_value,
   binop_left, binop_right, foreach_variable_at, foreach_collection, foreach_body, index_base,
@@ -2315,7 +2315,7 @@ fn render_target_name(target: RenderTarget) -> String {
 }
 
 fn child_from_key(ch: Node, source_indices: Map<String, NewlineIndex>) -> String? {
-  match ch.properties |> filter(p => field_init_node_name_at(n: p, source_indices: source_indices) == field_from_key_property_name) |> first {
+  match find_field_init_named(fields: ch.properties, name: field_from_key_property_name, source_indices: source_indices) {
     Present { value: prop } => match field_init_node_value(n: prop).expr_data {
       ExprLiteral { value: LitStr { value: s } } => Present { value: s }
       _ => none
