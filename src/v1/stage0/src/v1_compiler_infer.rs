@@ -273,6 +273,7 @@ pub use crate::v1_compiler_infer_items::{
     resource_requirements_of_uses, ItemInfo, ItemKind, ModuleInterface, ModuleTypecheckProgress,
     ResolvedGraph, ResourceRequirement, TypedGraph, TypedModule,
 };
+pub use crate::v1_compiler_infer_lookup::BorrowedCensusDecl;
 use crate::v1_compiler_infer_lookup::ConstructorDeclarationLookup::{
     AdmissionBearingDeclarationUnavailable, ExactConstructorDeclaration,
     NotAdmissionBearingReference,
@@ -282,7 +283,7 @@ use crate::v1_compiler_infer_lookup::DeclaredArgContract::{
     ContractKnown, ContractUnavailable, MethodUnresolved,
 };
 pub use crate::v1_compiler_infer_lookup::{
-    census_declaration_identity, constructor_declaration_for_admission,
+    census_data_item_decl, census_declaration_identity, constructor_declaration_for_admission,
     declared_arg_types_for_method, field_summary_for_type, func_env_declared_func_sig,
     func_sig_from_global_bare, global_bare_callable_node, lookup_coproduct_common_field_node,
     lookup_field_type_node, lookup_func_sig, lookup_in_scope, lookup_structural_method,
@@ -334,7 +335,7 @@ pub use crate::v1_compiler_infer_service::{
 use crate::v1_compiler_infer_sigs::CallTargetOutcome::{
     BuiltinCallableResolved, CallableAmbiguous, CallableUnresolved,
     DeclaredCallableIdentityResolved, DeclaredCallableResolved, LocallyBoundBindingMissing,
-    LocallyBoundCallee,
+    LocallyBoundCallee, SelectedNonCallableData,
 };
 use crate::v1_compiler_infer_sigs::CallableIdentity::{BuiltinCallable, DeclaredCallable};
 use crate::v1_compiler_infer_sigs::DerivedCalleeSig::{DerivedFromSig, NoDerivableSig};
@@ -440,6 +441,8 @@ use crate::v1_std_core::MethodSemantics::{
 use crate::v1_std_core::ParsedModuleItemKind::{
     ModuleItemDataValue, ModuleItemFunction, ModuleItemTypeDeclaration, NotAModuleItem,
 };
+pub use crate::v1_std_core::SelectedCalleeKind;
+use crate::v1_std_core::SelectedCalleeKind::*;
 use crate::v1_std_core::ServiceConfigField::{
     SvcAuth, SvcAuthInput, SvcAuthSource, SvcEndpoint, SvcRateLimit,
 };
@@ -2196,6 +2199,7 @@ pub fn constructor_call_admission_diags_for_outcome(
     crate::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved { .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved { name: _, .. } => Rc::new(vec![]),
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => Rc::new(vec![]),
 }
@@ -18813,6 +18817,7 @@ Rc::new(InferResult {
     crate::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved { .. } => true,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => true,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { .. } => false,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => false,
 };
@@ -18834,6 +18839,7 @@ Rc::new(InferResult {
     crate::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved { .. } => "".to_string(),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => "".to_string(),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved { name: n, .. } => v1_rt::concat("no declaration, builtin or local binding answers the call to ".to_string(), n.clone()),
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { name: n, .. } => v1_rt::concat("no declaration, builtin or local binding answers the call to ".to_string(), n.clone()),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => "several declarations answer this call".to_string(),
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: n, .. } => v1_rt::concat(v1_rt::concat("scope construction defect: ".to_string(), n.clone()), " is a body local with no binding in scope.locals".to_string()),
 };
@@ -18879,6 +18885,7 @@ Rc::new(InferResult {
     crate::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved { .. } => false,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => false,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { .. } => false,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
     crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => false,
 };
@@ -19717,7 +19724,48 @@ Rc::new(InferResult {
                                             match infer_variant_constructor_call(texpr.occurrence_identity.clone(), func_name.clone(), call_args.clone(), span.clone(), crate::v1_std_core::node_name_span(texpr.clone()), scope.clone(), expected.clone()) {
     Some(ctor_result) => ctor_result.clone(),
     std::option::Option::None => {
-                                                let type_match = type_match_for_direct_call_target(scope.type_env.clone(), func_name.clone(), call_target.clone(), typed_arg_nodes.clone(), scope.clone());
+                                                let data_value_gate = match (*call_target.clone()).clone() {
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { binding: b, .. } => if local_binding_callably_admitted(b.clone(), scope.clone()) {
+                                                    std::option::Option::None
+                                                } else {
+                                                    {
+                                                        let local_declared = data_declared_callability(scope.type_env.clone(), Rc::new(BorrowedCensusDecl {
+    owner_module_path: scope.module_name.clone(),
+    node: b.resolved.clone(),
+}));
+match local_declared.clone() {
+    Some(_) => std::option::Option::None,
+    std::option::Option::None => Some(true),
+}
+}
+                                                },
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::SelectedNonCallableData { .. } => Some(true),
+    _ => match crate::v1_compiler_infer_lookup::census_data_item_decl(scope.type_env.clone(), func_name.clone()) {
+    Some(dvd) => {
+                                                    let data_callable = data_declared_callability(scope.type_env.clone(), dvd.clone());
+match data_callable.clone() {
+    Some(_) => std::option::Option::None,
+    std::option::Option::None => Some(true),
+}
+},
+    std::option::Option::None => std::option::Option::None,
+},
+};
+match data_value_gate.clone() {
+    Some(_) => Rc::new(InferResult {
+    typed: semantic_expr_error_node(v1_rt::concat(v1_rt::concat("non-callable data value applied: '".to_string(), func_name.clone()), "'".to_string()), span.clone()),
+    emissions: infer_emissions_concat(arg_emissions.clone(), infer_emissions_of_diagnostics(Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::NonCallableDataValueApplied {
+    name: func_name.clone(),
+    selected_kind: match (*call_target.clone()).clone() {
+    crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => SelectedCalleeKind::LocalBinding,
+    _ => SelectedCalleeKind::ModuleData,
+},
+    span: span.clone(),
+}), scope.module_name.clone())]))),
+}),
+    std::option::Option::None => {
+                                                    let type_match = type_match_for_direct_call_target(scope.type_env.clone(), func_name.clone(), call_target.clone(), typed_arg_nodes.clone(), scope.clone());
 let global_bare_callable = match type_match.clone() {
     Some(_) => std::option::Option::None,
     std::option::Option::None => match (*call_target.clone()).clone() {
@@ -19729,10 +19777,10 @@ let resolved_type = match type_match.clone() {
     Some(tn) => tn.clone(),
     std::option::Option::None => match global_bare_callable.clone() {
     Some(gnode) => if ((gnode.params.clone().len() as i64) > 0) {
-                                                    borrowed_callable_call_type(gnode.clone(), typed_arg_nodes.clone(), scope.clone())
-                                                } else {
-                                                    crate::v1_compiler_infer_types::callable_return_type(gnode.clone())
-                                                },
+                                                        borrowed_callable_call_type(gnode.clone(), typed_arg_nodes.clone(), scope.clone())
+                                                    } else {
+                                                        crate::v1_compiler_infer_types::callable_return_type(gnode.clone())
+                                                    },
     std::option::Option::None => error_type(),
 },
 };
@@ -19741,23 +19789,23 @@ let call_diags = match type_match.clone() {
     std::option::Option::None => match global_bare_callable.clone() {
     Some(_) => Rc::new(vec![]),
     std::option::Option::None => {
-                                                    let call_ambiguity_cands = crate::v1_compiler_infer_env::global_bare_strict_ambiguity_candidates(scope.type_env.clone(), func_name.clone());
+                                                        let call_ambiguity_cands = crate::v1_compiler_infer_env::global_bare_strict_ambiguity_candidates(scope.type_env.clone(), func_name.clone());
 if ((call_ambiguity_cands.clone().len() as i64) > 0) {
-                                                        Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::AmbiguousReference {
+                                                            Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::AmbiguousReference {
     name: func_name.clone(),
     candidates: call_ambiguity_cands.clone(),
     span: span.clone(),
 }), scope.module_name.clone())])
-                                                    } else {
-                                                        {
-                                                            let method_blocking_diags = Rc::new({ let mut __result = Vec::new(); for d in method_resolution.diagnostics.clone().iter().cloned() { if crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()) { __result.push(d); } } __result });
+                                                        } else {
+                                                            {
+                                                                let method_blocking_diags = Rc::new({ let mut __result = Vec::new(); for d in method_resolution.diagnostics.clone().iter().cloned() { if crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()) { __result.push(d); } } __result });
 if ((method_blocking_diags.clone().len() as i64) > 0) {
-                                                                method_blocking_diags.clone()
-                                                            } else {
-                                                                Rc::new(vec![inference_error(v1_rt::concat(v1_rt::concat("function '".to_string(), func_name.clone()), "' not found in scope".to_string()), span.clone(), scope.module_name.clone())])
-                                                            }
+                                                                    method_blocking_diags.clone()
+                                                                } else {
+                                                                    Rc::new(vec![inference_error(v1_rt::concat(v1_rt::concat("function '".to_string(), func_name.clone()), "' not found in scope".to_string()), span.clone(), scope.module_name.clone())])
+                                                                }
 }
-                                                    }
+                                                        }
 },
 },
 };
@@ -19772,6 +19820,8 @@ Rc::new(InferResult {
 })), span.clone(), crate::v1_std_core::node_name_span(texpr.clone())),
     emissions: infer_emissions_concat(arg_emissions.clone(), infer_emissions_of_diagnostics(call_diags)),
 })
+},
+}
 },
 }
                                         }
@@ -33043,11 +33093,44 @@ pub fn call_target_for_direct_call(
                     crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigResolved {
                         sig: s,
                         declared: d,
+                        selected_declaration: sd,
                         ..
-                    } => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
-                        sig: s.clone(),
-                        declared: d.clone(),
-                    }),
+                    } => match sd.clone() {
+                        Some(dd) => match dd.module_item_kind.clone() {
+                            crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue => {
+                                match data_declared_callability(
+                                    scope.type_env.clone(),
+                                    Rc::new(BorrowedCensusDecl {
+                                        owner_module_path: d.owner_module_path.clone(),
+                                        node: dd.clone(),
+                                    }),
+                                ) {
+                                    Some(_) => {
+                                        Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+                                            sig: s.clone(),
+                                            declared: d.clone(),
+                                        })
+                                    }
+                                    std::option::Option::None => {
+                                        Rc::new(CallTargetOutcome::SelectedNonCallableData {
+                                            name: func_name.clone(),
+                                            selected_decl: dd.clone(),
+                                        })
+                                    }
+                                }
+                            }
+                            _ => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+                                sig: s.clone(),
+                                declared: d.clone(),
+                            }),
+                        },
+                        std::option::Option::None => {
+                            Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+                                sig: s.clone(),
+                                declared: d.clone(),
+                            })
+                        }
+                    },
                     crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigAmbiguous {
                         candidates: cs,
                         ..
@@ -33113,10 +33196,31 @@ pub fn call_target_for_direct_call(
 },
     crate::v1_compiler_infer_method::NonDeclarationBinding::DeclarationOnly => match crate::v1_compiler_infer_lookup::census_declaration_identity(scope.type_env.clone(), func_name.clone()) {
     Some(bd) => match (*crate::v1_compiler_infer_lookup::func_sig_from_global_bare(scope.type_env.clone(), func_name.clone())).clone() {
-    crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigResolved { sig: s, declared: d, .. } => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+    crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigResolved { sig: s, declared: d, selected_declaration: sd, .. } => match sd.clone() {
+    Some(dd) => match dd.module_item_kind.clone() {
+    crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue => match data_declared_callability(scope.type_env.clone(), Rc::new(BorrowedCensusDecl {
+    owner_module_path: d.owner_module_path.clone(),
+    node: dd.clone(),
+})) {
+    Some(_) => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
     sig: s.clone(),
     declared: d.clone(),
 }),
+    std::option::Option::None => Rc::new(CallTargetOutcome::SelectedNonCallableData {
+    name: func_name.clone(),
+    selected_decl: dd.clone(),
+}),
+},
+    _ => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+    sig: s.clone(),
+    declared: d.clone(),
+}),
+},
+    std::option::Option::None => Rc::new(CallTargetOutcome::DeclaredCallableResolved {
+    sig: s.clone(),
+    declared: d.clone(),
+}),
+},
     crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigUnresolved => Rc::new(CallTargetOutcome::DeclaredCallableIdentityResolved {
     declared: Rc::new(DeclaredCallableIdentity {
     owner_module_path: bd.owner_module_path.clone(),
@@ -38397,8 +38501,11 @@ pub fn analyze_item(item: Rc<Node>, env: Rc<TypeEnv>, module_name: String) -> Rc
             module_name.clone(),
         );
         let ritem = resolved.item.clone();
-        let is_func = ((ritem.params.clone().len() as i64) > 0);
-        let is_zero_arg_func = ((((ritem.params.clone().len() as i64) == 0)
+        let is_data_value =
+            (ritem.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue);
+        let is_func = (!is_data_value.clone() && ((ritem.params.clone().len() as i64) > 0));
+        let is_zero_arg_func = (((!is_data_value.clone()
+            && ((ritem.params.clone().len() as i64) == 0))
             && (ritem.inferred.clone() != std::option::Option::None))
             && (ritem.body.clone() != std::option::Option::None));
         let func_sig = if (is_func.clone() || is_zero_arg_func.clone()) {
@@ -47322,6 +47429,68 @@ pub fn discriminant_waiver_eligible(target: Option<Rc<CallTargetIdentity>>) -> b
                 || discriminant_bare_legacy_exception(y.clone()))
         }
         std::option::Option::None => false,
+    }
+}
+
+pub fn local_binding_callably_admitted(binding: Rc<TypeBinding>, scope: Rc<InferScope>) -> bool {
+    {
+        let ann_arrow = match binding.resolved.type_annotation.clone() {
+            Some(ann) => {
+                if (ann.connective.clone() == Connective::Arrow) {
+                    true
+                } else {
+                    (crate::v1_compiler_infer_resolve::expand_nominal_alias_rhs(
+                        ann.clone(),
+                        scope.type_env.clone(),
+                        scope.module_name.clone(),
+                    )
+                    .connective
+                    .clone()
+                        == Connective::Arrow)
+                }
+            }
+            std::option::Option::None => false,
+        };
+        let inf_arrow = match binding.resolved.inferred.clone().as_deref().cloned() {
+            Some(crate::v1_std_core::InferredNode::Resolved { node: inf, .. }) => {
+                (inf.connective.clone() == Connective::Arrow)
+            }
+            _ => false,
+        };
+        (ann_arrow.clone() || inf_arrow.clone())
+    }
+}
+
+pub fn data_declared_callability(
+    type_env: Rc<TypeEnv>,
+    dvd: Rc<BorrowedCensusDecl>,
+) -> Option<Rc<Node>> {
+    match dvd.node.type_annotation.clone() {
+        std::option::Option::None => std::option::Option::None,
+        Some(ann) => {
+            if (ann.connective.clone() == Connective::Arrow) {
+                Some(ann.clone())
+            } else {
+                {
+                    let declaration_env = crate::v1_compiler_infer_env::census_declaration_type_env(
+                        type_env.symbol_index.clone(),
+                        dvd.owner_module_path.clone(),
+                        Rc::new(vec![]),
+                        type_env.source_indices.clone(),
+                    );
+                    let expanded = crate::v1_compiler_infer_resolve::expand_nominal_alias_rhs(
+                        ann.clone(),
+                        declaration_env,
+                        dvd.owner_module_path.clone(),
+                    );
+                    if (expanded.connective.clone() == Connective::Arrow) {
+                        Some(expanded.clone())
+                    } else {
+                        std::option::Option::None
+                    }
+                }
+            }
+        }
     }
 }
 
