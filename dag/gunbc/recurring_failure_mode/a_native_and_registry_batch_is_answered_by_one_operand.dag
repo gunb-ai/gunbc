@@ -1,0 +1,35 @@
+module gunbc.recurring_failure_mode.a_native_and_registry_batch_is_answered_by_one_operand
+
+import std.types { NonEmptyStr }
+import std.decl_ref { decl_ref }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { MechanicallyPreventable }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_native_and_registry_batch_is_answered_by_one_operand: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_native_and_registry_batch_is_answered_by_one_operand" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundBelowTheLadder,
+    standing: BelowCeiling {
+      current: FoundBelowTheLadder,
+      ceiling: MechanicallyPreventable,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "the host's batch-route decision is EMITTED from gunbc.target_invocation test_selection_batch_route, so the same MixedBatch classification the differential witness already compares against is what refuses the invocation -- the host keeps no parallel hand-maintained definition of 'mixed' that can key on a subset of the operand classes"
+    }
+  },
+
+  receipts: [
+    "INVALID STATE: one `gunbc test` invocation whose operands span the native route and the instrument-registry route -- one native pattern plus one registry-bound exact label, no claim. The invocation asks two executors to answer one request. The declared authority `gunbc.target_invocation`::test_selection_batch_route classifies exactly this selection as `MixedBatch { native: 1, claim: 0, exact: 1 }`: one invocation's result is derived by one rule, and a batch whose parts would be answered by two executors has no single such rule, so it is to be refused. The host's mixed-batch refusal (`mixed_batch_refusal_if_mixed`, src/v1/stage0/src/target_invocation_host.rs) however fires only when a CLAIM operand is present -- `classes.claim.is_empty()` short-circuits it -- so the native-plus-registry batch passes unrefused, the native route runs its one operand, and the registry operand is discarded: never run, never named, never refused.",
+
+    "THE HARM: silent wrongness at the highest-trust seam. The exit code reports the batch as answered; the registry subject the caller asked for simply does not appear in the outcome. CI and review read the green invocation as covering both subjects. Nothing downstream can see the missing half: the discarded label produces no diagnostic, so the caller's -- and the instrument's -- belief about what ran is false, and stays false until someone re-parses the argv against the selection summary by hand.",
+
+    "DISTINGUISHING FACTS, and why the neighbours do not own it: a claim-plus-other batch IS refused (the mixed-batch refusal covers claim-bearing batches; this class is what its claim-only predicate leaves outside). A native route given two patterns IS refused with a named count ('one operand per invocation and this named 2'), and an unbound exact label IS refused as unknown after promotion. The distinguishing fact of this class is that the invocation exits successfully while the executed-operand set is a strict subset of the named-operand set and NO diagnostic names the discarded label. The RED control that separates the rows: a subprocess run of `gunbc test --local <native pattern> <registry-bound label>` must refuse with the mixed-batch refusal naming both counts; under the current host it exits 0 having run only the native operand. Refusing a two-pattern native batch, or refusing the unknown label, cannot make this control pass -- only refusing the mixed batch can.",
+
+    "RUNG READING: found below the ladder -- no rung of any kind guards this seam today; the .dag authority and the host's hand copy have already diverged, which is the sighting. The ceiling is MechanicallyPreventable, not merely Mitigatable: the declared route function is total over the operand classes and the differential witness (`the_host_admission_agrees_with_the_dag_authority_on_every_combination`) already enumerates them, so no judgement, convention, or reviewer vigilance is needed -- once the host's refusal is EMITTED from the same classification instead of a parallel hand definition, an unrefused MixedBatch cannot be constructed. The blocker is ClimbableButUnbuilt: the emission exists for admission; the batch-route refusal has not been moved onto it yet. TRIGGER: the fix ships as a follow-up PR after gunb-ai/gunbc#18210 lands (the hoist work in that PR touches the same early-admission region and its controls would collide), before the #17945 acceptance turns resume, per manager msg_bc728c48-0f03-4ace-8852-809d2a8d05f8.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "gunbc.target_invocation", decl_name: "test_selection_batch_route"),
+  ],
+}
