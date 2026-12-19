@@ -223,7 +223,14 @@ fn restricted_compile_serve_binary_reuse_of_lookup(addressed: AddressedRequest, 
           executable: p.content,
         } }
       }
-    StoreLookupRefused { key: _, refusal } => ReuseRefused { reason: restricted_compile_store_lookup_refusal_text(refusal: refusal) }
+    StoreLookupRefused { key: _, refusal } => match refusal {
+      StoreLookupObjectUnavailable { fault: _ } => ReuseMiss { plan: RestrictedCompileServeBinaryCommitPlan {
+        addressed: addressed,
+        executable_output_id: output_native_compiler_executable,
+        diagnostics_output_id: output_native_compiler_build_diagnostics,
+      } }
+      _ => ReuseRefused { reason: restricted_compile_store_lookup_refusal_text(refusal: refusal) }
+    }
   }
 }
 
