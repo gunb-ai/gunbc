@@ -15,7 +15,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_instance_dispatch_attempt_state_root,
 }
 import gunbc.roadmap.roadmap_dispatch_destination { dispatch_spawn_origin_basename }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity, RoadmapNodeId }
 import gunbc.roadmap.roadmap_dispatch_actuator { host_exec_argv }
 import gunbc.roadmap.roadmap_belt_attempt_store_root { belt_attempt_member_path, belt_submission_store_slots }
 import gunbc.roadmap.roadmap_work_gate_read { AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }
@@ -76,10 +76,10 @@ fn git_out(dir: String, args: List<String>) -> String {
 fn plant_worktree(instance: HostDashboardInstance) -> String {
   let worktree = dispatch_worktree_path_for_instance(
     instance: instance,
-    node_id: recapture_node as RoadmapNodeId,
+    node_id: recapture_node as RoadmapNodeIdentity,
     attempt_key: recapture_attempt,
   )
-  let state = attempt_state_directory_text(instance: instance, node_id: recapture_node as RoadmapNodeId, attempt_key: recapture_attempt, directory: AttemptDirectoryRoot)
+  let state = attempt_state_directory_text(instance: instance, node_id: recapture_node as RoadmapNodeIdentity, attempt_key: recapture_attempt, directory: AttemptDirectoryRoot)
   let _root = shell.Mkdir.Parents(path: dashboard_instance_dispatch_attempt_state_root(instance: instance))
   let _wt = shell.Mkdir.Parents(path: worktree as FilePath)
   let _st = shell.Mkdir.Parents(path: state as FilePath)
@@ -109,7 +109,7 @@ fn plant_worktree(instance: HostDashboardInstance) -> String {
       let worker_sha = git_out(dir: worktree, args: ["rev-parse", "HEAD"])
       let submissions = belt_attempt_member_path(
         instance: instance,
-        node_id: recapture_node as RoadmapNodeId,
+        node_id: recapture_node as RoadmapNodeIdentity,
         attempt_key: recapture_attempt,
         member: belt_submission_store_slots.member,
       )
@@ -227,7 +227,7 @@ test fn a_capture_claiming_this_head_stored_under_another_basename_refuses_by_re
   let base_sha = git_out(dir: worktree, args: ["rev-parse", "HEAD~1"])
   let submissions = belt_attempt_member_path(
     instance: instance,
-    node_id: recapture_node as RoadmapNodeId,
+    node_id: recapture_node as RoadmapNodeIdentity,
     attempt_key: recapture_attempt,
     member: belt_submission_store_slots.member,
   )
@@ -262,7 +262,7 @@ test fn a_standalone_repository_at_the_attempt_worktree_is_refused_by_the_git_tr
   let instance = fresh_instance(tag: "standalone")
   let worktree = dispatch_worktree_path_for_instance(
     instance: instance,
-    node_id: recapture_node as RoadmapNodeId,
+    node_id: recapture_node as RoadmapNodeIdentity,
     attempt_key: recapture_attempt,
   )
   let _root = shell.Mkdir.Parents(path: dashboard_instance_dispatch_attempt_state_root(instance: instance))
@@ -313,7 +313,7 @@ test fn no_commit_step_record_leaves_a_misaddressed_capture_owed_not_absent() ->
   let base_sha = git_out(dir: worktree, args: ["rev-parse", "HEAD~1"])
   let submissions = belt_attempt_member_path(
     instance: instance,
-    node_id: recapture_node as RoadmapNodeId,
+    node_id: recapture_node as RoadmapNodeIdentity,
     attempt_key: recapture_attempt,
     member: belt_submission_store_slots.member,
   )

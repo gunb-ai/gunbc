@@ -77,7 +77,8 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   DashboardInstanceForInstanceRoot, DashboardInstanceInstanceRootUnknown,
 }
 import extdeps.exec.command { ArgvCommand }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
+import gunbc.roadmap.roadmap_attempt_key { AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable, attempt_subject_of_key, attempt_subject_refusal_detail }
 import gunbc.roadmap.roadmap_spawn_mode { Paused, ManualReady, AutomaticReady, WorkerUnitStart, WorkPassed, WorkWithheldBy, work_withheld_text }
 import gunbc.roadmap.roadmap_work_gate_read { work_gate_for_instance }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnSystemManager }
@@ -139,7 +140,7 @@ fn attempt_system_unit_privileged_effect() -> PrivilegedEffect {
   }
 }
 
-fn attempt_system_unit_request_entry_name(node_id: String, attempt_key: String, ordinal: Int) -> String {
+fn attempt_system_unit_request_entry_name(node_id: RoadmapNodeIdentity, attempt_key: String, ordinal: Int) -> String {
   if ordinal <= 0 {
     join([node_id, attempt_exit_entry_separator, attempt_key], "")
   } else {
@@ -164,7 +165,7 @@ fn attempt_system_unit_request_body_path(dir: String) -> String {
 
 type AttemptSystemUnitStartFacts {
   unit: SystemdUnitName
-  node_id: String
+  node_id: RoadmapNodeIdentity
   attempt_key: String
   user: NonEmptyStr
   working_directory: String
@@ -177,7 +178,7 @@ type AttemptSystemUnitStartFacts {
 }
 
 type AttemptSystemUnitStartRequest {
-  node_id: String
+  node_id: RoadmapNodeIdentity
   attempt_key: String
   ordinal: Int
   granted: Kibibyte
@@ -211,9 +212,8 @@ fn attempt_system_unit_start_facts_for_request(instance: HostDashboardInstance, 
           reason: "attempt unit name exceeds systemd's 255-character limit",
         }
       SystemdUnitNameAdmitted { name } => {
-    let node = request.node_id as RoadmapNodeId
-    let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node, attempt_key: request.attempt_key)
-    let log = attempt_log_member_text(instance: instance, node_id: node, attempt_key: request.attempt_key, member: AttemptWorkerLog)
+    let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: request.node_id, attempt_key: request.attempt_key)
+    let log = attempt_log_member_text(instance: instance, node_id: request.node_id, attempt_key: request.attempt_key, member: AttemptWorkerLog)
     match attempt_exit_hook(instance_root: instance.instance_root as String, node_id: request.node_id, attempt_key: request.attempt_key, role: role, record_owner: instance.directory_owner) {
       AttemptExitHookRefused { reason } => AttemptSystemUnitStartUnderivable { reason: reason as String }
       AttemptExitHookRendered { exec_line } =>
@@ -530,7 +530,18 @@ fn attempt_system_unit_start_request_decode(lines: List<String>) -> AttemptSyste
 fn attempt_system_unit_start_request_fields(verb: AttemptSystemUnitStartVerb, lines: List<String>) -> AttemptSystemUnitStartRequestDecode {
   match lines[1] {
     Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request is truncated" }
-    Present { value: node_id } =>
+    Present { value: node_key } => {
+      let subject = attempt_subject_of_key(key: node_key)
+      match subject {
+        AttemptSubjectNotMinted { key: _ } => AttemptSystemUnitStartRequestMalformed { reason: attempt_subject_refusal_detail(read: subject, located: "the start request") }
+        AttemptSubjectUnaddressable { key: _ } => AttemptSystemUnitStartRequestMalformed { reason: attempt_subject_refusal_detail(read: subject, located: "the start request") }
+        AttemptSubjectMinted { identity: node_id } => attempt_system_unit_start_request_fields_of(verb: verb, node_id: node_id, lines: lines)
+      }
+    }
+  }
+}
+
+fn attempt_system_unit_start_request_fields_of(verb: AttemptSystemUnitStartVerb, node_id: RoadmapNodeIdentity, lines: List<String>) -> AttemptSystemUnitStartRequestDecode {
       match lines[2] {
         Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request is truncated" }
         Present { value: attempt_key } =>
@@ -575,7 +586,6 @@ fn attempt_system_unit_start_request_fields(verb: AttemptSystemUnitStartVerb, li
               }
           }
       }
-  }
 }
 
 fn attempt_system_unit_launch_named_argument(instance_root: String) -> NamedArgumentAdmission {
@@ -654,7 +664,7 @@ fn attempt_system_unit_rename_exact(source: String, destination: String) -> Bool
   shell.Move.NoReplaceDirectory(source: source as FilePath, destination: destination as FilePath).success
 }
 
-fn attempt_system_unit_enqueue_request(instance_root: String, node_id: String, attempt_key: String, ordinal: Int, body: String) -> AttemptSystemUnitEnqueue {
+fn attempt_system_unit_enqueue_request(instance_root: String, node_id: RoadmapNodeIdentity, attempt_key: String, ordinal: Int, body: String) -> AttemptSystemUnitEnqueue {
   if !path_segment_is_safe(raw: node_id) || !path_segment_is_safe(raw: attempt_key) {
     AttemptSystemUnitEnqueueRefused { detail: "node id or attempt key is not one safe path segment" }
   } else {

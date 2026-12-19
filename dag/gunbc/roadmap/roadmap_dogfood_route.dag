@@ -72,6 +72,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   BeltWorkflowAttemptEvidences, WorkflowAttemptEvidencesObserved, WorkflowAttemptEvidencesRefused,
   belt_workflow_attempt_history_evidences_observe_for_instance,
 }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
 
 type DogfoodStage
   = DogfoodRequest
@@ -213,8 +214,8 @@ type DogfoodStageReadings {
 }
 
 type DogfoodRouteReceipt
-  = DogfoodRouteComplete { node_id: String, attempt_key: String, request: RequestEvidence, placement: PlacementGrantEvidence, submission: SubmissionEvidence, metering: MeteringEvidence, review: ReviewEvidence, publication: PublicationEvidence, cleanup: CleanupEvidence, result_returned: ResultReturnedEvidence }
-  | DogfoodRouteIncomplete { node_id: String, attempt_key: String, owed: List<DogfoodStage>, refused: List<DogfoodStage> }
+  = DogfoodRouteComplete { node_id: RoadmapNodeIdentity, attempt_key: String, request: RequestEvidence, placement: PlacementGrantEvidence, submission: SubmissionEvidence, metering: MeteringEvidence, review: ReviewEvidence, publication: PublicationEvidence, cleanup: CleanupEvidence, result_returned: ResultReturnedEvidence }
+  | DogfoodRouteIncomplete { node_id: RoadmapNodeIdentity, attempt_key: String, owed: List<DogfoodStage>, refused: List<DogfoodStage> }
 
 type DogfoodStageGaps {
   owed: List<DogfoodStage>
@@ -234,7 +235,7 @@ fn dogfood_pending(acc: DogfoodStageGaps, stage: DogfoodStage, r: ProducerPendin
   }
 }
 
-fn dogfood_route_receipt(node_id: String, attempt_key: String, r: DogfoodStageReadings) -> DogfoodRouteReceipt {
+fn dogfood_route_receipt(node_id: RoadmapNodeIdentity, attempt_key: String, r: DogfoodStageReadings) -> DogfoodRouteReceipt {
   let g0 = DogfoodStageGaps { owed: [], refused: [] }
   let g1 = match r.request {
     RequestEstablished { evidence: _ } => g0
@@ -292,7 +293,7 @@ type DogfoodCarried {
   result_returned: ResultReturnedEvidence
 }
 
-fn dogfood_route_complete_of(node_id: String, attempt_key: String, c: DogfoodCarried) -> DogfoodRouteReceipt {
+fn dogfood_route_complete_of(node_id: RoadmapNodeIdentity, attempt_key: String, c: DogfoodCarried) -> DogfoodRouteReceipt {
   if c.cleanup.grant_identity != c.placement.grant_identity || c.cleanup.fence_generation != c.placement.fence_generation {
     DogfoodRouteIncomplete { node_id: node_id, attempt_key: attempt_key, owed: [], refused: [DogfoodCleanup] }
   } else if c.result_returned.claim != c.request.claim || c.result_returned.head != c.submission.head_sha || c.result_returned.pr != c.publication.url {
@@ -347,7 +348,7 @@ fn dogfood_submission_reading(attempt_key: String, capture: SubmissionCaptureObs
   }
 }
 
-fn dogfood_review_reading(node_id: String, head_sha: String, report: ReviewReport) -> ReviewReading {
+fn dogfood_review_reading(node_id: RoadmapNodeIdentity, head_sha: String, report: ReviewReport) -> ReviewReading {
   match report.reconciliation.state {
     WorkflowSegmentComplete => ReviewEstablished { evidence: ReviewEvidence { subject: join([node_id, "@", head_sha], ""), plan_revision: report.plan_revision } }
     WorkflowSegmentPending => ReviewGap { gap: StageOwed }
@@ -456,9 +457,9 @@ type DogfoodAttemptView {
 
 fn dogfood_attempt_records_for(instance: HostDashboardInstance, e: WorkflowAttemptEvidence) -> DogfoodAttemptRecords {
   DogfoodAttemptRecords {
-    request: attempt_request_binding_read_for_instance(instance: instance, node_id: e.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: e.attempt_key),
-    service: service_evidence_observe_for_attempt(instance: instance, node_id: e.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: e.attempt_key),
-    executor: belt_spawn_executor_origin_observe(instance: instance, node_id: e.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: e.attempt_key),
+    request: attempt_request_binding_read_for_instance(instance: instance, node_id: e.node_id as RoadmapNodeIdentity, attempt_key: e.attempt_key),
+    service: service_evidence_observe_for_attempt(instance: instance, node_id: e.node_id as RoadmapNodeIdentity, attempt_key: e.attempt_key),
+    executor: belt_spawn_executor_origin_observe(instance: instance, node_id: e.node_id as RoadmapNodeIdentity, attempt_key: e.attempt_key),
   }
 }
 
@@ -581,7 +582,7 @@ data dogfood_start_receipt_key: NonEmptyStr = "dogfood-start-receipt" as NonEmpt
 data dogfood_start_receipt_schema: String = "dogfood-start-receipt/v6"
 
 type DogfoodStartReceipt sole_constructor {
-  node_id: String
+  node_id: RoadmapNodeIdentity
   attempt_key: String
   head_sha: String
   submission_digest: String
@@ -833,13 +834,13 @@ type DogfoodStartRecord
 fn dogfood_receipt_binding_defect_here(instance: HostDashboardInstance, receipt: DogfoodStartReceipt) -> String? {
   match service_evidence_snapshot_binding_defect(
     snapshot: receipt.service_evidence,
-    binding: service_evidence_binding_for_attempt(instance: instance, node_id: receipt.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: receipt.attempt_key),
+    binding: service_evidence_binding_for_attempt(instance: instance, node_id: receipt.node_id as RoadmapNodeIdentity, attempt_key: receipt.attempt_key),
   ) {
     Present { value: why } => Present { value: why }
     Absent =>
-      match dogfood_request_record_defect(receipt: receipt, record: attempt_request_binding_read_for_instance(instance: instance, node_id: receipt.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: receipt.attempt_key)) {
+      match dogfood_request_record_defect(receipt: receipt, record: attempt_request_binding_read_for_instance(instance: instance, node_id: receipt.node_id as RoadmapNodeIdentity, attempt_key: receipt.attempt_key)) {
         Present { value: why } => Present { value: why }
-        Absent => dogfood_durable_g3_g4_defect(receipt: receipt, service: service_evidence_observe_for_attempt(instance: instance, node_id: receipt.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: receipt.attempt_key), executor: belt_spawn_executor_origin_observe(instance: instance, node_id: receipt.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: receipt.attempt_key))
+        Absent => dogfood_durable_g3_g4_defect(receipt: receipt, service: service_evidence_observe_for_attempt(instance: instance, node_id: receipt.node_id as RoadmapNodeIdentity, attempt_key: receipt.attempt_key), executor: belt_spawn_executor_origin_observe(instance: instance, node_id: receipt.node_id as RoadmapNodeIdentity, attempt_key: receipt.attempt_key))
       }
   }
 }

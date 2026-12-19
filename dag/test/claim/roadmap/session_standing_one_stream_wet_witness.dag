@@ -11,7 +11,7 @@ import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolate
 import gunbc.roadmap.roadmap_attempt_state_store {
   AttemptDirectoryWorker, AttemptWorkerEvents, attempt_state_provision, attempt_state_provision_directory, attempt_log_provision_path,
 }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity, RoadmapNodeId }
 import gunbc.roadmap.roadmap_belt_actuate {
   belt_prior_attempt_recovery, belt_attempt_provider_stream, belt_attempt_worker_terminal, belt_worker_never_started_over,
   provider_event_projection_readable, provider_event_projection_events,
@@ -63,8 +63,8 @@ fn standing_route_read(text: String, exit_code: Int) -> StandingRouteReading {
   let made_worker = shell.Mkdir.Parents(path: attempt_state_provision_directory(provision: prov, directory: AttemptDirectoryWorker) as FilePath).success
   let made_repo = shell.Mkdir.Parents(path: inst.repo_root).success
   let wrote = Filesystem.Write(path: attempt_log_provision_path(provision: prov, member: AttemptWorkerEvents), content: text).success
-  let stream = belt_attempt_provider_stream(instance: inst, node_id: standing_node as RoadmapNodeId, attempt_key: standing_key)
-  let continuation = belt_prior_attempt_recovery(instance: inst, node_id: standing_node as RoadmapNodeId, attempt_key: standing_key)
+  let stream = belt_attempt_provider_stream(instance: inst, node_id: standing_node as RoadmapNodeIdentity, attempt_key: standing_key)
+  let continuation = belt_prior_attempt_recovery(instance: inst, node_id: standing_node as RoadmapNodeIdentity, attempt_key: standing_key)
   let progress = workflow_attempt_progress(evidence: standing_evidence(stream: stream, exit_code: exit_code))
   let outstanding = keys(kinds: belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments))
   let projected = provider_event_projection_events(observation: stream.events)
@@ -133,8 +133,8 @@ fn never_started_route_read() -> NeverStartedRouteReading {
   let made_worker = shell.Mkdir.Parents(path: attempt_state_provision_directory(provision: prov, directory: AttemptDirectoryWorker) as FilePath).success
   let made_repo = shell.Mkdir.Parents(path: inst.repo_root).success
   let wrote = Filesystem.Write(path: attempt_log_provision_path(provision: prov, member: AttemptWorkerEvents), content: "").success
-  let stream = belt_attempt_provider_stream(instance: inst, node_id: standing_node as RoadmapNodeId, attempt_key: standing_key)
-  let continuation = belt_prior_attempt_recovery(instance: inst, node_id: standing_node as RoadmapNodeId, attempt_key: standing_key)
+  let stream = belt_attempt_provider_stream(instance: inst, node_id: standing_node as RoadmapNodeIdentity, attempt_key: standing_key)
+  let continuation = belt_prior_attempt_recovery(instance: inst, node_id: standing_node as RoadmapNodeIdentity, attempt_key: standing_key)
   let progress = workflow_attempt_progress(evidence: standing_evidence_with_process(stream: stream, process: WorkerProcessAbsent))
   let capture = belt_capture_obligation_standing(
     provider: progress.provider,

@@ -2,25 +2,26 @@ module gunbc.systemd_unit_names
 
 import std.types { String, NonEmptyStr }
 import extdeps.systemd { SystemdUnitNameAdmission, SystemdUnitNameStemEmpty, SystemdUnitNameDisallowedCharacter, SystemdUnitNameOverlong, systemd_service_unit_name }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
 
-fn dispatch_attempt_unit_stem(node_id: String, attempt_key: String) -> String {
-  join(["gunbc-attempt-", node_id, "-", attempt_key], "")
+fn dispatch_attempt_unit_stem(node_id: RoadmapNodeIdentity, attempt_key: String) -> String {
+  join(["gunbc-attempt-", node_id as String, "-", attempt_key], "")
 }
 
-fn dispatch_attempt_unit_name(node_id: String, attempt_key: String) -> SystemdUnitNameAdmission {
-  if node_id == "" {
+fn dispatch_attempt_unit_name(node_id: RoadmapNodeIdentity, attempt_key: String) -> SystemdUnitNameAdmission {
+  if (node_id as String) == "" {
     SystemdUnitNameStemEmpty
   } else {
     systemd_service_unit_name(stem: dispatch_attempt_unit_stem(node_id: node_id, attempt_key: attempt_key))
   }
 }
 
-fn dispatch_attempt_unit_stem_resumed(node_id: String, attempt_key: String, resume_segment: String) -> String {
+fn dispatch_attempt_unit_stem_resumed(node_id: RoadmapNodeIdentity, attempt_key: String, resume_segment: String) -> String {
   join([dispatch_attempt_unit_stem(node_id: node_id, attempt_key: attempt_key), "-", resume_segment], "")
 }
 
-fn dispatch_attempt_unit_name_resumed(node_id: String, attempt_key: String, resume_segment: String) -> SystemdUnitNameAdmission {
-  if node_id == "" {
+fn dispatch_attempt_unit_name_resumed(node_id: RoadmapNodeIdentity, attempt_key: String, resume_segment: String) -> SystemdUnitNameAdmission {
+  if (node_id as String) == "" {
     SystemdUnitNameStemEmpty
   } else {
     systemd_service_unit_name(stem: dispatch_attempt_unit_stem_resumed(node_id: node_id, attempt_key: attempt_key, resume_segment: resume_segment))
@@ -30,16 +31,16 @@ fn dispatch_attempt_unit_name_resumed(node_id: String, attempt_key: String, resu
 data dispatch_review_unit_prefix: String = "gunbc-review-"
 data dispatch_audit_unit_prefix: String = "gunbc-audit-"
 
-fn dispatch_review_unit_name(node_id: String, attempt_key: String, criterion_key: String) -> NonEmptyStr {
-  join([dispatch_review_unit_prefix, node_id, "-", attempt_key, "-", criterion_key, ".service"], "") as NonEmptyStr
+fn dispatch_review_unit_name(node_id: RoadmapNodeIdentity, attempt_key: String, criterion_key: String) -> NonEmptyStr {
+  join([dispatch_review_unit_prefix, node_id as String, "-", attempt_key, "-", criterion_key, ".service"], "") as NonEmptyStr
 }
 
-fn dispatch_audit_unit_name(node_id: String, attempt_key: String) -> NonEmptyStr {
-  join([dispatch_audit_unit_prefix, node_id, "-", attempt_key, ".service"], "") as NonEmptyStr
+fn dispatch_audit_unit_name(node_id: RoadmapNodeIdentity, attempt_key: String) -> NonEmptyStr {
+  join([dispatch_audit_unit_prefix, node_id as String, "-", attempt_key, ".service"], "") as NonEmptyStr
 }
 
-fn belt_attempt_obligation_unit_name(node_id: String, attempt_key: String) -> NonEmptyStr {
-  join(["gunbc-obligation-attempt-", node_id, "-", attempt_key, ".service"], "") as NonEmptyStr
+fn belt_attempt_obligation_unit_name(node_id: RoadmapNodeIdentity, attempt_key: String) -> NonEmptyStr {
+  join(["gunbc-obligation-attempt-", node_id as String, "-", attempt_key, ".service"], "") as NonEmptyStr
 }
 
 data compute_unit_prefix: String = "gunbc-compute-"

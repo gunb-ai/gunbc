@@ -39,6 +39,7 @@ import gunbc.site.element.build_meter {
   FailureDigest, FailureTarget, FailureStageGroup, failure_target_anchor, failure_target_round, failure_target_key, CompactWorkSummary,
   build_meter_kind_key, build_meter_evidence_key, build_meter_pose_key, failure_kind_key,
 }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
 
 type FailureEvent {
   key: WorkflowFactKey
@@ -67,7 +68,7 @@ fn failure_kind_of_segment(segment: WorkflowSegment) -> FailureKind? {
   }
 }
 
-fn failure_event_key(node_id: String, attempt_key: String, stage: WorkflowSegmentKind) -> WorkflowFactKey {
+fn failure_event_key(node_id: RoadmapNodeIdentity, attempt_key: String, stage: WorkflowSegmentKind) -> WorkflowFactKey {
   WorkflowFactKey {
     workflow_id: workflow_attempt_id(node_id: node_id, attempt_key: attempt_key),
     obligation_id: workflow_segment_kind_key(kind: stage),
@@ -118,7 +119,7 @@ fn handoff_block_detail(handoff: CandidateHandoffState) -> String? {
 }
 
 fn attempt_failure_events_of(
-  node_id: String,
+  node_id: RoadmapNodeIdentity,
   attempt_key: String,
   segments: List<WorkflowSegment>,
   provider: ProviderExecutionState,
@@ -158,7 +159,7 @@ fn attempt_failure_events(progress: WorkflowAttemptProgress) -> List<FailureEven
   attempt_failure_events_of(node_id: progress.node_id, attempt_key: progress.attempt_key, segments: progress.segments, provider: progress.provider, handoff: progress.handoff)
 }
 
-fn failure_digest_of(node_id: String, events: List<FailureEvent>) -> FailureDigest? {
+fn failure_digest_of(node_id: RoadmapNodeIdentity, events: List<FailureEvent>) -> FailureDigest? {
   match events.first() {
     Absent => none
     Present { value: primary } => Present { value: FailureDigest {
@@ -312,7 +313,7 @@ fn build_meter_current_segment(segments: List<WorkflowSegment>) -> WorkflowSegme
 }
 
 fn build_meter_view_of(
-  node_id: String,
+  node_id: RoadmapNodeIdentity,
   attempt_key: String,
   segments: List<WorkflowSegment>,
   rounds: HarnessRoundLedger,

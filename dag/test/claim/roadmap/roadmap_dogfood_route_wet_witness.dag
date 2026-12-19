@@ -37,7 +37,7 @@ import gunbc.roadmap.roadmap_launch_admission {
 }
 import gunbc.roadmap.roadmap_spawn_mode { Operator }
 import gunbc.roadmap.roadmap_spawn_mode { ManualReady }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity, RoadmapNodeId }
 import gunbc.roadmap.roadmap_attempt_request_record { attempt_request_binding_json, RequestClaimBound }
 import gunbc.roadmap.roadmap_event_log { RoadmapEventId, LegacyEmailPrincipal, ResultPublished }
 import gunbc.harness.harness_seat_pointer { HarnessSeatPointer }
@@ -71,11 +71,11 @@ fn request_wire() -> String {
 }
 
 fn plant_launch(instance: HostDashboardInstance) -> Bool {
-  let path = attempt_state_text(instance: instance, node_id: "n1" as NonEmptyStr as RoadmapNodeId, attempt_key: "k1", member: AttemptLaunchIdentity)
-  let _dir = shell.Mkdir.Parents(path: attempt_state_directory_text(instance: instance, node_id: "n1" as NonEmptyStr as RoadmapNodeId, attempt_key: "k1", directory: AttemptDirectoryRoot) as FilePath)
-  let id = LaunchIdentity { node_id: "n1" as NonEmptyStr as RoadmapNodeId, cause: Operator, mode: ManualReady, instance_id: instance.instance_id, revision: launch_identity_null_revision() }
+  let path = attempt_state_text(instance: instance, node_id: "n1" as NonEmptyStr as RoadmapNodeIdentity, attempt_key: "k1", member: AttemptLaunchIdentity)
+  let _dir = shell.Mkdir.Parents(path: attempt_state_directory_text(instance: instance, node_id: "n1" as NonEmptyStr as RoadmapNodeIdentity, attempt_key: "k1", directory: AttemptDirectoryRoot) as FilePath)
+  let id = LaunchIdentity { node_id: "n1" as NonEmptyStr as RoadmapNodeIdentity, cause: Operator, mode: ManualReady, instance_id: instance.instance_id, revision: launch_identity_null_revision() }
   Filesystem.Write(path: path, content: serialize_json(v: attempt_launch_record_json(id: id, attempt_key: "k1" as NonEmptyStr))).success
-    && Filesystem.Write(path: attempt_state_text(instance: instance, node_id: "n1" as NonEmptyStr as RoadmapNodeId, attempt_key: "k1", member: AttemptRequestBindingFile), content: request_wire()).success
+    && Filesystem.Write(path: attempt_state_text(instance: instance, node_id: "n1" as NonEmptyStr as RoadmapNodeIdentity, attempt_key: "k1", member: AttemptRequestBindingFile), content: request_wire()).success
 }
 
 fn converge_root(instance: HostDashboardInstance) -> HostDashboardInstance {

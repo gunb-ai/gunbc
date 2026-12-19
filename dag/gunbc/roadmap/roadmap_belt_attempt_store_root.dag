@@ -14,7 +14,7 @@ import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptDirectoryRoot, attempt_state_directory_text }
 import gunbc.roadmap.roadmap_dispatch_actuator { HostExecArgv, host_exec_argv }
 import gunbc.roadmap.roadmap_execution_contract { AttemptStateDirectoryCapability, dispatch_capability_program }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity, }
 import gunbc.roadmap.roadmap_submission { submission_capture_basename }
 
 type BeltAttemptMemberDeclaration { member: NonEmptyStr }
@@ -25,26 +25,26 @@ data belt_integration_store_slots: BeltAttemptMemberDeclaration = BeltAttemptMem
 
 data belt_capture_intent_entry_name: NonEmptyStr = "intent.json" as NonEmptyStr
 
-fn belt_attempt_member_path(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, member: NonEmptyStr) -> String {
+fn belt_attempt_member_path(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String, member: NonEmptyStr) -> String {
   join([attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: attempt_key, directory: AttemptDirectoryRoot), "/", member as String], "")
 }
 
-fn belt_attempt_member_ensure_argv(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, member: NonEmptyStr) -> HostExecArgv {
+fn belt_attempt_member_ensure_argv(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String, member: NonEmptyStr) -> HostExecArgv {
   host_exec_argv(
     program: dispatch_capability_program(environment: instance.execution_environment, cap: AttemptStateDirectoryCapability),
     args: ["-d", "-m", "0700", belt_attempt_member_path(instance: instance, node_id: node_id, attempt_key: attempt_key, member: member)],
   )
 }
 
-fn belt_submission_store_ensure_argv(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> HostExecArgv {
+fn belt_submission_store_ensure_argv(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> HostExecArgv {
   belt_attempt_member_ensure_argv(instance: instance, node_id: node_id, attempt_key: attempt_key, member: belt_submission_store_slots.member)
 }
 
-fn belt_capture_intent_store_ensure_argv(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> HostExecArgv {
+fn belt_capture_intent_store_ensure_argv(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> HostExecArgv {
   belt_attempt_member_ensure_argv(instance: instance, node_id: node_id, attempt_key: attempt_key, member: belt_capture_intent_store_slots.member)
 }
 
-fn belt_integration_store_ensure_argv(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> HostExecArgv {
+fn belt_integration_store_ensure_argv(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> HostExecArgv {
   belt_attempt_member_ensure_argv(instance: instance, node_id: node_id, attempt_key: attempt_key, member: belt_integration_store_slots.member)
 }
 
@@ -93,7 +93,7 @@ fn belt_attempt_root_reading(root: String, what: String) -> BeltAttemptRootReadi
   }
 }
 
-fn belt_submission_store(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> BeltSubmissionStoreReading {
+fn belt_submission_store(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> BeltSubmissionStoreReading {
   let root = belt_attempt_member_path(instance: instance, node_id: node_id, attempt_key: attempt_key, member: belt_submission_store_slots.member)
   match belt_attempt_root_reading(root: root, what: "the submission capture") {
     BeltAttemptRootUnlistable { detail } => BeltSubmissionStoreUnready { detail: detail }
@@ -102,7 +102,7 @@ fn belt_submission_store(instance: HostDashboardInstance, node_id: RoadmapNodeId
   }
 }
 
-fn belt_capture_intent_store(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> BeltCaptureIntentStoreReading {
+fn belt_capture_intent_store(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> BeltCaptureIntentStoreReading {
   let root = belt_attempt_member_path(instance: instance, node_id: node_id, attempt_key: attempt_key, member: belt_capture_intent_store_slots.member)
   match belt_attempt_root_reading(root: root, what: "the capture intent") {
     BeltAttemptRootUnlistable { detail } => BeltCaptureIntentStoreUnready { detail: detail }
@@ -111,7 +111,7 @@ fn belt_capture_intent_store(instance: HostDashboardInstance, node_id: RoadmapNo
   }
 }
 
-fn belt_integration_store(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> BeltIntegrationStoreReading {
+fn belt_integration_store(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> BeltIntegrationStoreReading {
   let root = belt_attempt_member_path(instance: instance, node_id: node_id, attempt_key: attempt_key, member: belt_integration_store_slots.member)
   match belt_attempt_root_reading(root: root, what: "the integration receipt") {
     BeltAttemptRootUnlistable { detail } => BeltIntegrationStoreUnready { detail: detail }

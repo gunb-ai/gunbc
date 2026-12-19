@@ -3,6 +3,7 @@ module gunbc.roadmap.roadmap_workflow_command
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.content_hash { ContentHash }
 import gunbc.roadmap.roadmap_verification_receipt { VerificationSubject }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
 
 type AttemptKey = String
 
@@ -15,7 +16,7 @@ type WorkflowCommand
   = RetryVerification { subject: VerificationSubject }
   | ResumeAttempt { attempt_key: AttemptKey, feedback: String }
   | StartNewAttempt {
-      node_id: String,
+      node_id: RoadmapNodeIdentity,
       base_revision: String,
       supersedes: AttemptKey?,
     }
@@ -37,7 +38,7 @@ type WorkerTurn {
 }
 
 type LegacyAttemptDisposition {
-  node_id: String
+  node_id: RoadmapNodeIdentity
   branch: String
   attempt_key: AttemptKey
 }

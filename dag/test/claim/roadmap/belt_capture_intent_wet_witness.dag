@@ -14,7 +14,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_instance_dispatch_attempt_state_root,
 }
 import gunbc.roadmap.roadmap_dispatch_destination { dispatch_spawn_origin_basename }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity, RoadmapNodeId }
 import gunbc.roadmap.roadmap_dispatch_actuator { host_exec_argv }
 import gunbc.roadmap.roadmap_belt_attempt_store_root { belt_attempt_member_path, belt_submission_store_slots }
 import gunbc.roadmap.roadmap_belt_actuate {
@@ -76,12 +76,12 @@ fn git_out(dir: String, args: List<String>) -> String {
 }
 
 fn plant_dirty(instance: HostDashboardInstance) -> String {
-  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: wit_node as RoadmapNodeId, attempt_key: wit_attempt)
-  let state = attempt_state_directory_text(instance: instance, node_id: wit_node as RoadmapNodeId, attempt_key: wit_attempt, directory: AttemptDirectoryRoot)
+  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: wit_node as RoadmapNodeIdentity, attempt_key: wit_attempt)
+  let state = attempt_state_directory_text(instance: instance, node_id: wit_node as RoadmapNodeIdentity, attempt_key: wit_attempt, directory: AttemptDirectoryRoot)
   let _root = shell.Mkdir.Parents(path: dashboard_instance_dispatch_attempt_state_root(instance: instance))
   let _wt = shell.Mkdir.Parents(path: worktree as FilePath)
   let _st = shell.Mkdir.Parents(path: state as FilePath)
-  let _sub = shell.Mkdir.Parents(path: belt_attempt_member_path(instance: instance, node_id: wit_node as RoadmapNodeId, attempt_key: wit_attempt, member: belt_submission_store_slots.member) as FilePath)
+  let _sub = shell.Mkdir.Parents(path: belt_attempt_member_path(instance: instance, node_id: wit_node as RoadmapNodeIdentity, attempt_key: wit_attempt, member: belt_submission_store_slots.member) as FilePath)
   let seed = instance.repo_root as String
   let _seed_dir = shell.Mkdir.Parents(path: seed as FilePath)
   let primed = run_git(dir: seed, args: ["init", "-q"])
@@ -114,7 +114,7 @@ fn base_of(worktree: String) -> String { git_out(dir: worktree, args: ["rev-pars
 
 fn through_scm_save(instance: HostDashboardInstance, worktree: String) -> Int {
   match belt_scm_capture_candidate_tree(
-    instance: instance, worktree: worktree, node_id: wit_node as RoadmapNodeId, attempt_key: wit_attempt,
+    instance: instance, worktree: worktree, node_id: wit_node as RoadmapNodeIdentity, attempt_key: wit_attempt,
     message: msg() as String, committed_revision: Absent,
   ) {
     ScmCandidateMinted { repository, generation, path, commit_ordinal, commit_root_locator } => {
@@ -122,7 +122,7 @@ fn through_scm_save(instance: HostDashboardInstance, worktree: String) -> Int {
         head_sha: base_of(worktree: worktree), scm_repository: path, scm_commit_ordinal: commit_ordinal,
         scm_root_locator: SubmissionCaptureRootBound { locator: commit_root_locator }, digest: "d", submission: sub(),
       }
-      let wrote = match belt_capture_intent_write(instance: instance, worktree: worktree, node_id: wit_node as RoadmapNodeId, attempt_key: wit_attempt, capture: intent) {
+      let wrote = match belt_capture_intent_write(instance: instance, worktree: worktree, node_id: wit_node as RoadmapNodeIdentity, attempt_key: wit_attempt, capture: intent) {
         Present { value: _ } => false
         Absent => true
       }
@@ -142,7 +142,7 @@ fn through_scm_save(instance: HostDashboardInstance, worktree: String) -> Int {
 
 fn envelope_path(instance: HostDashboardInstance, worktree: String) -> String {
   match belt_scm_capture_candidate_tree(
-    instance: instance, worktree: worktree, node_id: wit_node as RoadmapNodeId, attempt_key: wit_attempt,
+    instance: instance, worktree: worktree, node_id: wit_node as RoadmapNodeIdentity, attempt_key: wit_attempt,
     message: msg() as String, committed_revision: Absent,
   ) {
     ScmCandidateMinted { repository: _, generation: _, path, commit_ordinal: _, commit_root_locator: _ } => path
@@ -164,12 +164,12 @@ fn commit_exists(path: String, ordinal: Int) -> Bool {
 fn capture_file_at_head(instance: HostDashboardInstance, worktree: String) -> Bool {
   let head = base_of(worktree: worktree)
   head != "" && Filesystem.Read(path: join([
-    belt_attempt_member_path(instance: instance, node_id: wit_node as RoadmapNodeId, attempt_key: wit_attempt, member: belt_submission_store_slots.member),
+    belt_attempt_member_path(instance: instance, node_id: wit_node as RoadmapNodeIdentity, attempt_key: wit_attempt, member: belt_submission_store_slots.member),
     "/", submission_capture_basename(head_sha: head)], "")).success
 }
 
 fn intent_cleared(instance: HostDashboardInstance, worktree: String) -> Bool {
-  match belt_capture_intent_read(instance: instance, worktree: worktree, node_id: wit_node as RoadmapNodeId, attempt_key: wit_attempt) {
+  match belt_capture_intent_read(instance: instance, worktree: worktree, node_id: wit_node as RoadmapNodeIdentity, attempt_key: wit_attempt) {
     IntentAbsent => true
     _ => false
   }
@@ -202,11 +202,11 @@ test fn a_kill_after_the_commit_does_not_lose_the_capture() -> Bool {
     _ => false
   }
   let lost_before = committed && !capture_file_at_head(instance: instance, worktree: worktree)
-  let completed = lost_before && match belt_capture_intent_complete(instance: instance, worktree: worktree, node_id: wit_node as RoadmapNodeId, attempt_key: wit_attempt) {
+  let completed = lost_before && match belt_capture_intent_complete(instance: instance, worktree: worktree, node_id: wit_node as RoadmapNodeIdentity, attempt_key: wit_attempt) {
     IntentCompleted { head_sha: _ } => true
     _ => false
   }
-  let again = completed && match belt_capture_intent_complete(instance: instance, worktree: worktree, node_id: wit_node as RoadmapNodeId, attempt_key: wit_attempt) {
+  let again = completed && match belt_capture_intent_complete(instance: instance, worktree: worktree, node_id: wit_node as RoadmapNodeIdentity, attempt_key: wit_attempt) {
     IntentNothingOwed => true
     _ => false
   }

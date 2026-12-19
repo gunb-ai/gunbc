@@ -13,7 +13,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, srv1_dashboard_lab_id,
 }
 import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_branch_name, host_exec_argv }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity, RoadmapNodeId }
 import gunbc.roadmap.roadmap_served_observation { served_observation_attempts_surface_for_instance }
 import gunbc.roadmap.roadmap_attempt_state_store {
   AttemptAuditVerdict, AttemptCommitOutcomeLast, AttemptDirectoryAudit, AttemptDirectoryPublication,
@@ -47,7 +47,7 @@ fn surface_publication_subject_at(node: String, key: String, head: String) -> Ro
     node_id: node,
     attempt_key: key,
     repository: gunbc_repository,
-    branch: dispatch_branch_name(node_id: node as NonEmptyStr as RoadmapNodeId, attempt_key: key) as NonEmptyStr,
+    branch: dispatch_branch_name(node_id: node as NonEmptyStr as RoadmapNodeIdentity, attempt_key: key) as NonEmptyStr,
     expected_base: "main" as NonEmptyStr,
     expected_head: head,
   }
@@ -252,7 +252,7 @@ fn report_repo_seeded(instance: HostDashboardInstance) -> Bool {
 fn report_branch_made(instance: HostDashboardInstance, node: String, key: String) -> Bool {
   report_git(
     instance: instance,
-    args: ["branch", dispatch_branch_name(node_id: node as NonEmptyStr as RoadmapNodeId, attempt_key: key)],
+    args: ["branch", dispatch_branch_name(node_id: node as NonEmptyStr as RoadmapNodeIdentity, attempt_key: key)],
   )
 }
 

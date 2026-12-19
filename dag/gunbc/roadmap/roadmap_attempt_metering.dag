@@ -42,7 +42,8 @@ import gunbc.fabric.fabric_event_log {
   PartitionReadOk, PartitionReadRefused, event_log_read_partition, event_log_read_budget, event_log_refusal_wire,
 }
 import gunbc.fabric.fabric_event_log_host { HostStoreResolved, HostStoreRefused, event_log_store_for_host, now_epoch_seconds }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
+import gunbc.roadmap.roadmap_attempt_key { AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable, attempt_subject_of_key, attempt_subject_refusal_detail }
 import gunbc.harness.harness_seat_pointer {
   HarnessSeatPointer, HarnessSeatPointerDecoded, HarnessSeatPointerUndecodable, harness_seat_pointer_decode,
   harness_seat_pointer_path, harness_seat_pointer_reference_names_owner,
@@ -108,7 +109,7 @@ fn metered_role_decode(v: JsonValue) -> RowDecode<MeteredRole> {
   }
 }
 
-fn metered_role_events_path(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, role: MeteredRole) -> String {
+fn metered_role_events_path(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String, role: MeteredRole) -> String {
   match role {
     MeteredWorker => attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: attempt_key, member: AttemptWorkerEvents)
     MeteredReviewer { criterion_key: c, head: h } =>
@@ -118,7 +119,7 @@ fn metered_role_events_path(instance: HostDashboardInstance, node_id: RoadmapNod
   }
 }
 
-fn metered_role_seat_owner(node_id: String, attempt_key: String, role: MeteredRole) -> String {
+fn metered_role_seat_owner(node_id: RoadmapNodeIdentity, attempt_key: String, role: MeteredRole) -> String {
   match role {
     MeteredWorker => dispatch_worker_attempt_identity(node_id: node_id, attempt_key: attempt_key)
     MeteredReviewer { criterion_key: c, head: h } => dispatch_reviewer_attempt_identity(node_id: node_id, attempt_key: attempt_key, criterion_key: c as String, head_sha: h as String)
@@ -354,7 +355,7 @@ type MeteredRoleUsage {
 }
 
 type AttemptMeteringRecord {
-  node_id: String
+  node_id: RoadmapNodeIdentity
   attempt_key: String
   metered_at: EpochSecs
   sealed_roster: String?
@@ -565,6 +566,20 @@ fn attempt_metering_json(record: AttemptMeteringRecord) -> String {
 type MemberTextRead
   = MemberText { value: String }
   | MemberTextGap { cause: String }
+
+fn metering_subject_text(doc: JsonValue) -> MemberTextRead {
+  match metering_member_text(doc: doc, key: "node_id") {
+    MemberTextGap { cause } => MemberTextGap { cause: cause }
+    MemberText { value } => {
+      let subject = attempt_subject_of_key(key: value)
+      match subject {
+        AttemptSubjectMinted { identity: _ } => MemberText { value: value }
+        AttemptSubjectNotMinted { key: _ } => MemberTextGap { cause: attempt_subject_refusal_detail(read: subject, located: "'node_id'") }
+        AttemptSubjectUnaddressable { key: _ } => MemberTextGap { cause: attempt_subject_refusal_detail(read: subject, located: "'node_id'") }
+      }
+    }
+  }
+}
 
 fn metering_member_text(doc: JsonValue, key: String) -> MemberTextRead {
   match json_object_unique_member(v: doc, key: key) {
@@ -812,7 +827,7 @@ fn attempt_metering_decode(raw: String) -> RowDecode<AttemptMeteringRecord> {
           if schema != attempt_metering_schema {
             RowUndecodable { cause: join(["unknown metering schema ", schema], "") }
           } else {
-            match metering_member_text(doc: doc, key: "node_id") {
+            match metering_subject_text(doc: doc) {
               MemberTextGap { cause: c } => RowUndecodable { cause: join(["the metering record ", c], "") }
               MemberText { value: node } =>
                 match metering_member_text(doc: doc, key: "attempt_key") {
@@ -873,7 +888,7 @@ fn metering_launch_entry_name(role: MeteredRole) -> String {
   join([metering_launch_entry_prefix, metered_role_key(role: role), ".json"], "")
 }
 
-fn metering_roster_entry_json(node_id: String, attempt_key: String, role: MeteredRole) -> String {
+fn metering_roster_entry_json(node_id: RoadmapNodeIdentity, attempt_key: String, role: MeteredRole) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "schema", value: json_string(s: attempt_metering_roster_schema)),
     json_kv(key: "node_id", value: json_string(s: node_id)),
@@ -882,8 +897,8 @@ fn metering_roster_entry_json(node_id: String, attempt_key: String, role: Metere
   ]))
 }
 
-fn metering_attempt_member_check(doc: JsonValue, node_id: String, attempt_key: String, what: String) -> String? {
-  match metering_member_text(doc: doc, key: "node_id") {
+fn metering_attempt_member_check(doc: JsonValue, node_id: RoadmapNodeIdentity, attempt_key: String, what: String) -> String? {
+  match metering_subject_text(doc: doc) {
     MemberTextGap { cause: c } => Present { value: join([what, " ", c], "") }
     MemberText { value: n } =>
       match metering_member_text(doc: doc, key: "attempt_key") {
@@ -901,7 +916,7 @@ fn metering_schema_check(doc: JsonValue, schema: String, what: String) -> String
   }
 }
 
-fn metering_roster_entry_decode(node_id: String, attempt_key: String, name: String, raw: String) -> RowDecode<MeteredRole> {
+fn metering_roster_entry_decode(node_id: RoadmapNodeIdentity, attempt_key: String, name: String, raw: String) -> RowDecode<MeteredRole> {
   match parse_json_document(s: raw) {
     JsonDocumentUnreadable { gap: _ } => RowUndecodable { cause: join(["the roster entry ", name, " is not a JSON document"], "") }
     JsonDocumentParsed { value: doc } =>
@@ -934,7 +949,7 @@ type RosterEntryText {
   content: String
 }
 
-fn metering_roster_from_entries(node_id: String, attempt_key: String, entries: List<RosterEntryText>) -> MeteringRoster {
+fn metering_roster_from_entries(node_id: RoadmapNodeIdentity, attempt_key: String, entries: List<RosterEntryText>) -> MeteringRoster {
   let decoded = map(entries, e => metering_roster_entry_decode(node_id: node_id, attempt_key: attempt_key, name: e.name, raw: e.content))
   match fold(decoded, init: none, f: (acc, d) =>
     match acc {
@@ -953,7 +968,7 @@ fn metering_roster_digest(launches: List<MeteredRole>) -> String {
   ).digest as String
 }
 
-fn metering_roster_seal_json(node_id: String, attempt_key: String, launches: List<MeteredRole>) -> String {
+fn metering_roster_seal_json(node_id: RoadmapNodeIdentity, attempt_key: String, launches: List<MeteredRole>) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "schema", value: json_string(s: attempt_metering_roster_schema)),
     json_kv(key: "node_id", value: json_string(s: node_id)),
@@ -976,7 +991,7 @@ fn metering_roster_launches(roster: MeteringRoster) -> List<MeteredRole> {
   }
 }
 
-fn metering_roster_seal_decode(node_id: String, attempt_key: String, raw: String) -> MeteringRoster {
+fn metering_roster_seal_decode(node_id: RoadmapNodeIdentity, attempt_key: String, raw: String) -> MeteringRoster {
   match parse_json_document(s: raw) {
     JsonDocumentUnreadable { gap: _ } => RosterRefused { cause: "the roster seal is not a JSON document" }
     JsonDocumentParsed { value: doc } =>
@@ -1050,11 +1065,11 @@ fn metering_list(dir: String) -> MeteringListing {
   }
 }
 
-fn metering_attempt_dir(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> String {
+fn metering_attempt_dir(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> String {
   attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: attempt_key, directory: AttemptDirectoryRoot)
 }
 
-fn metering_open_roster_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> MeteringRoster {
+fn metering_open_roster_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> MeteringRoster {
   let dir = metering_attempt_dir(instance: instance, node_id: node_id, attempt_key: attempt_key)
   match metering_list(dir: dir) {
     MeteringListingRefused { cause: c } => RosterRefused { cause: c }
@@ -1073,7 +1088,7 @@ fn metering_open_roster_for_attempt(instance: HostDashboardInstance, node_id: Ro
         }) {
         Present { value: c } => RosterRefused { cause: c }
         Absent =>
-          metering_roster_from_entries(node_id: node_id as String, attempt_key: attempt_key, entries: flat_map(reads, r =>
+          metering_roster_from_entries(node_id: node_id, attempt_key: attempt_key, entries: flat_map(reads, r =>
             match r.read {
               OptionalFileContent { content: c } => [RosterEntryText { name: r.name, content: c }]
               OptionalFileAbsent => [] as List<RosterEntryText>
@@ -1089,10 +1104,10 @@ type RosterEntryRead {
   read: OptionalFileRead
 }
 
-fn metering_roster_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> MeteringRoster {
+fn metering_roster_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> MeteringRoster {
   match metering_read_file(path: join([metering_attempt_dir(instance: instance, node_id: node_id, attempt_key: attempt_key), "/", metering_roster_seal_basename], "")) {
     OptionalFileRefused { cause: c } => RosterRefused { cause: c }
-    OptionalFileContent { content: raw } => metering_roster_seal_decode(node_id: node_id as String, attempt_key: attempt_key, raw: raw)
+    OptionalFileContent { content: raw } => metering_roster_seal_decode(node_id: node_id, attempt_key: attempt_key, raw: raw)
     OptionalFileAbsent => metering_open_roster_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key)
   }
 }
@@ -1109,20 +1124,20 @@ fn metering_admission_after_entry(closing: OptionalFileRead) -> MeteringRosterAd
   }
 }
 
-fn metering_roster_admit(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, role: MeteredRole) -> MeteringRosterAdmission {
+fn metering_roster_admit(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String, role: MeteredRole) -> MeteringRosterAdmission {
   let dir = metering_attempt_dir(instance: instance, node_id: node_id, attempt_key: attempt_key)
   let name = metering_launch_entry_name(role: role)
   if !path_segment_is_safe(raw: name) {
     RosterAdmissionRefused { cause: join(["the launch key ", name, " is not a safe file name"], "") }
   } else {
-    let content = metering_roster_entry_json(node_id: node_id as String, attempt_key: attempt_key, role: role)
+    let content = metering_roster_entry_json(node_id: node_id, attempt_key: attempt_key, role: role)
     let w = Filesystem.WriteCreateNew(path: join([dir, "/", name], ""), content: content)
     let committed = match filesystem_create_new(path: join([dir, "/", name], ""), success: w.success, error: w.error, error_kind: w.error_kind) {
       FilesystemCreated { path: _ } => none
       FilesystemCreateTargetOccupied { path: p } =>
         match metering_read_file(path: p) {
           OptionalFileContent { content: existing } =>
-            match metering_roster_entry_decode(node_id: node_id as String, attempt_key: attempt_key, name: name, raw: existing) {
+            match metering_roster_entry_decode(node_id: node_id, attempt_key: attempt_key, name: name, raw: existing) {
               RowDecoded { row: _ } => none
               RowUndecodable { cause: c } => Present { value: c }
             }
@@ -1149,7 +1164,7 @@ fn metering_create_only(path: String, content: String) -> String? {
   }
 }
 
-fn metering_roster_seal(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> MeteringRoster {
+fn metering_roster_seal(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> MeteringRoster {
   let dir = metering_attempt_dir(instance: instance, node_id: node_id, attempt_key: attempt_key)
   match metering_create_only(path: join([dir, "/", metering_roster_closing_basename], ""), content: "closed: the attempt left the workflow ledger") {
     Present { value: e } => RosterRefused { cause: join(["the roster closing marker could not be written: ", e], "") }
@@ -1158,7 +1173,7 @@ fn metering_roster_seal(instance: HostDashboardInstance, node_id: RoadmapNodeId,
         RosterRefused { cause: c } => RosterRefused { cause: c }
         RosterSealed { launches: _, digest: _ } => RosterRefused { cause: "unreachable: an open listing returned a seal" }
         RosterOpen { launches: ls } =>
-          match metering_create_only(path: join([dir, "/", metering_roster_seal_basename], ""), content: metering_roster_seal_json(node_id: node_id as String, attempt_key: attempt_key, launches: ls)) {
+          match metering_create_only(path: join([dir, "/", metering_roster_seal_basename], ""), content: metering_roster_seal_json(node_id: node_id, attempt_key: attempt_key, launches: ls)) {
             Present { value: e } => RosterRefused { cause: join(["the roster seal could not be written: ", e], "") }
             Absent => metering_roster_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key)
           }
@@ -1168,11 +1183,11 @@ fn metering_roster_seal(instance: HostDashboardInstance, node_id: RoadmapNodeId,
 
 data metering_attempt_index_prefix: String = "metering-attempt."
 
-fn metering_attempt_index_name(node_id: String, attempt_key: String) -> String {
-  join([metering_attempt_index_prefix, metering_length_prefixed(parts: [node_id, attempt_key]), ".json"], "")
+fn metering_attempt_index_name(node_id: RoadmapNodeIdentity, attempt_key: String) -> String {
+  join([metering_attempt_index_prefix, metering_length_prefixed(parts: [node_id as String, attempt_key]), ".json"], "")
 }
 
-fn metering_attempt_index_json(node_id: String, attempt_key: String) -> String {
+fn metering_attempt_index_json(node_id: RoadmapNodeIdentity, attempt_key: String) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "schema", value: json_string(s: attempt_metering_roster_schema)),
     json_kv(key: "node_id", value: json_string(s: node_id)),
@@ -1181,7 +1196,7 @@ fn metering_attempt_index_json(node_id: String, attempt_key: String) -> String {
 }
 
 type MeteredAttempt {
-  node_id: String
+  node_id: RoadmapNodeIdentity
   attempt_key: String
 }
 
@@ -1189,7 +1204,7 @@ fn metering_attempt_index_decode(name: String, raw: String) -> RowDecode<Metered
   match parse_json_document(s: raw) {
     JsonDocumentUnreadable { gap: _ } => RowUndecodable { cause: join(["the attempt index entry ", name, " is not a JSON document"], "") }
     JsonDocumentParsed { value: doc } =>
-      match metering_member_text(doc: doc, key: "node_id") {
+      match metering_subject_text(doc: doc) {
         MemberTextGap { cause: c } => RowUndecodable { cause: join(["the attempt index entry ", name, " ", c], "") }
         MemberText { value: n } =>
           match metering_member_text(doc: doc, key: "attempt_key") {
@@ -1205,7 +1220,7 @@ fn metering_attempt_index_decode(name: String, raw: String) -> RowDecode<Metered
   }
 }
 
-fn metering_attempt_index_admit(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> String? {
+fn metering_attempt_index_admit(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> String? {
   metering_create_only(
     path: join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", metering_attempt_index_name(node_id: node_id, attempt_key: attempt_key)], ""),
     content: metering_attempt_index_json(node_id: node_id, attempt_key: attempt_key),
@@ -1245,11 +1260,11 @@ type AttemptMeteringObservation
   | MeteringNotYetWritten
   | MeteringRefused { cause: String }
 
-fn attempt_metering_path_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> String {
+fn attempt_metering_path_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> String {
   join([metering_attempt_dir(instance: instance, node_id: node_id, attempt_key: attempt_key), "/", attempt_metering_basename], "")
 }
 
-fn metering_observe_from_text(node_id: String, attempt_key: String, roster: MeteringRoster, raw: String) -> AttemptMeteringObservation {
+fn metering_observe_from_text(node_id: RoadmapNodeIdentity, attempt_key: String, roster: MeteringRoster, raw: String) -> AttemptMeteringObservation {
   match roster {
     RosterRefused { cause: c } => MeteringRefused { cause: join(["the launch roster is unreadable: ", c], "") }
     RosterOpen { launches: _ } => metering_observe_against(node_id: node_id, attempt_key: attempt_key, launches: metering_roster_launches(roster: roster), seal: none, raw: raw)
@@ -1257,7 +1272,7 @@ fn metering_observe_from_text(node_id: String, attempt_key: String, roster: Mete
   }
 }
 
-fn metering_observe_against(node_id: String, attempt_key: String, launches: List<MeteredRole>, seal: String?, raw: String) -> AttemptMeteringObservation {
+fn metering_observe_against(node_id: RoadmapNodeIdentity, attempt_key: String, launches: List<MeteredRole>, seal: String?, raw: String) -> AttemptMeteringObservation {
   match attempt_metering_decode(raw: raw) {
     RowUndecodable { cause: c } => MeteringRefused { cause: c }
     RowDecoded { row: r } =>
@@ -1276,16 +1291,16 @@ fn metering_observe_against(node_id: String, attempt_key: String, launches: List
   }
 }
 
-fn metering_observe_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> AttemptMeteringObservation {
+fn metering_observe_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> AttemptMeteringObservation {
   match metering_read_file(path: attempt_metering_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)) {
     OptionalFileAbsent => MeteringNotYetWritten
     OptionalFileRefused { cause: c } => MeteringRefused { cause: c }
     OptionalFileContent { content: raw } =>
-      metering_observe_from_text(node_id: node_id as String, attempt_key: attempt_key, roster: metering_roster_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key), raw: raw)
+      metering_observe_from_text(node_id: node_id, attempt_key: attempt_key, roster: metering_roster_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key), raw: raw)
   }
 }
 
-fn metering_launch_tokens(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, role: MeteredRole) -> RoleTokens {
+fn metering_launch_tokens(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String, role: MeteredRole) -> RoleTokens {
   match metering_read_file(path: metered_role_events_path(instance: instance, node_id: node_id, attempt_key: attempt_key, role: role)) {
     OptionalFileAbsent => TokensStreamAbsent
     OptionalFileRefused { cause: c } => TokensRefused { cause: c }
@@ -1293,7 +1308,7 @@ fn metering_launch_tokens(instance: HostDashboardInstance, node_id: RoadmapNodeI
   }
 }
 
-fn metering_launch_seat(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, role: MeteredRole) -> SeatHeld {
+fn metering_launch_seat(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String, role: MeteredRole) -> SeatHeld {
   match metering_read_file(path: harness_seat_pointer_path(events_path: metered_role_events_path(instance: instance, node_id: node_id, attempt_key: attempt_key, role: role))) {
     OptionalFileAbsent => SeatPointerAbsent
     OptionalFileRefused { cause: c } => SeatRefused { cause: c }
@@ -1301,7 +1316,7 @@ fn metering_launch_seat(instance: HostDashboardInstance, node_id: RoadmapNodeId,
       match harness_seat_pointer_decode(raw: raw) {
         HarnessSeatPointerUndecodable { cause: c } => SeatRefused { cause: c }
         HarnessSeatPointerDecoded { pointer: p } =>
-          match seat_pointer_owned_by(pointer: p, owner: metered_role_seat_owner(node_id: node_id as String, attempt_key: attempt_key, role: role)) {
+          match seat_pointer_owned_by(pointer: p, owner: metered_role_seat_owner(node_id: node_id, attempt_key: attempt_key, role: role)) {
             Present { value: c } => SeatRefused { cause: c }
             Absent =>
               match event_log_store_for_host(short_hostname: instance.host_identity as String) {
@@ -1317,7 +1332,7 @@ fn metering_launch_seat(instance: HostDashboardInstance, node_id: RoadmapNodeId,
   }
 }
 
-fn metering_record_from_usage(node_id: String, attempt_key: String, metered_at: EpochSecs, sealed_roster: String?, roles: List<MeteredRoleUsage>) -> AttemptMeteringRecord {
+fn metering_record_from_usage(node_id: RoadmapNodeIdentity, attempt_key: String, metered_at: EpochSecs, sealed_roster: String?, roles: List<MeteredRoleUsage>) -> AttemptMeteringRecord {
   AttemptMeteringRecord {
     node_id: node_id,
     attempt_key: attempt_key,
@@ -1334,12 +1349,12 @@ type MeteringPersist
   | MeteringNotDue
   | MeteringPersistRefused { cause: String }
 
-fn metering_persist_record(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, launches: List<MeteredRole>, seal: String?) -> MeteringPersist {
+fn metering_persist_record(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String, launches: List<MeteredRole>, seal: String?) -> MeteringPersist {
   match now_epoch_seconds() {
     Absent => MeteringPersistRefused { cause: "the clock could not be read as epoch seconds" }
     Present { value: now } => {
       let record = metering_record_from_usage(
-        node_id: node_id as String,
+        node_id: node_id,
         attempt_key: attempt_key,
         metered_at: now,
         sealed_roster: seal,
@@ -1361,7 +1376,7 @@ fn metering_persist_record(instance: HostDashboardInstance, node_id: RoadmapNode
   }
 }
 
-fn metering_persist_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, departed: Bool) -> MeteringPersist {
+fn metering_persist_for_attempt(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String, departed: Bool) -> MeteringPersist {
   if trim(attempt_key) == "" {
     MeteringPersistRefused { cause: "the attempt carries no key, so no attempt-state path names it" }
   } else {
@@ -1374,7 +1389,7 @@ fn metering_persist_for_attempt(instance: HostDashboardInstance, node_id: Roadma
   }
 }
 
-fn metering_persist_current(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, departed: Bool) -> MeteringPersist {
+fn metering_persist_current(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String, departed: Bool) -> MeteringPersist {
   let roster = if departed {
     metering_roster_seal(instance: instance, node_id: node_id, attempt_key: attempt_key)
   } else {

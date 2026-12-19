@@ -110,10 +110,10 @@ data fixture_verification_head: CommitSha = "cafecafecafecafecafecafecafecafecaf
 
 fn fixture_verification_subject() -> VerificationSubject {
   VerificationSubject {
-    node_identity: "node-1" as NonEmptyStr as RoadmapNodeIdentity,
+    node_identity: "rn_node-1" as NonEmptyStr as RoadmapNodeIdentity,
     criteria_digest: content_hash_atom(value: "workflow-progress-fixture"),
     attempt_key: "feedfacefeedface",
-    branch: "dispatch/node-1-afeedfacefeedface" as NonEmptyStr,
+    branch: "dispatch/rn_node-1-afeedfacefeedface" as NonEmptyStr,
     head_sha: fixture_verification_head,
     change_window_identity: git_diff_window_absent_identity(),
   }
@@ -131,11 +131,11 @@ fn fixture_evidence(
   process: WorkerProcessEvidence,
 ) -> WorkflowAttemptEvidence {
   WorkflowAttemptEvidence {
-    node_id: "node-1",
+    node_id: "rn_node-1",
     attempt_key: "feedfacefeedface",
-    branch: "dispatch/node-1-afeedfacefeedface",
+    branch: "dispatch/rn_node-1-afeedfacefeedface",
     modeled_state: WorkflowModeledStateObserved,
-    worktree: AttemptWorktreePresent { path: "/wt/node-1-afeedfacefeedface" },
+    worktree: AttemptWorktreePresent { path: "/wt/rn_node-1-afeedfacefeedface" },
     admission_receipt_readable: true,
     admission_receipt: "{\"schema\": \"roadmap-dispatch-environment/v1\", \"status\": \"admitted\"}",
     spawn_failure_present: false,
@@ -153,7 +153,7 @@ fn fixture_evidence(
     verification_source: VerificationReceiptAbsent,
     publication_subject: PublicationSubjectObserved {
       subject: RoadmapPublicationSubject {
-        node_id: "node-1",
+        node_id: "rn_node-1",
         attempt_key: "feedfacefeedface",
         repository: Repository {
           owner: "gunb-ai",
@@ -162,7 +162,7 @@ fn fixture_evidence(
           private: false,
           default_branch: "main",
         },
-        branch: "dispatch/node-1-afeedfacefeedface" as NonEmptyStr,
+        branch: "dispatch/rn_node-1-afeedfacefeedface" as NonEmptyStr,
         expected_base: "main" as NonEmptyStr,
         expected_head: "cafecafecafecafecafecafecafecafecafecafe" as CommitSha,
       },
@@ -570,7 +570,7 @@ fn legacy_attempt_progress() -> WorkflowAttemptProgress {
     verification_source: VerificationReceiptAbsent,
     publication_subject: PublicationSubjectObserved {
       subject: RoadmapPublicationSubject {
-        node_id: "node-1",
+        node_id: "rn_node-1",
         attempt_key: "feedfacefeedface",
         repository: Repository {
           owner: "gunb-ai",
@@ -579,7 +579,7 @@ fn legacy_attempt_progress() -> WorkflowAttemptProgress {
           private: false,
           default_branch: "main",
         },
-        branch: "dispatch/node-1-afeedfacefeedface" as NonEmptyStr,
+        branch: "dispatch/rn_node-1-afeedfacefeedface" as NonEmptyStr,
         expected_base: "main" as NonEmptyStr,
         expected_head: "cafecafecafecafecafecafecafecafecafecafe" as CommitSha,
       },
@@ -681,7 +681,7 @@ test fn failed_or_refused_stage_is_visible_without_decoding_border_style() -> Bo
 
 data pub_head: CommitSha = "cafecafecafecafecafecafecafecafecafecafe"
 data pub_other: CommitSha = "d00dd00dd00dd00dd00dd00dd00dd00dd00dd00d"
-data pub_branch: NonEmptyStr = "dispatch/node-1-afeedfacefeedface" as NonEmptyStr
+data pub_branch: NonEmptyStr = "dispatch/rn_node-1-afeedfacefeedface" as NonEmptyStr
 
 data pub_repository: Repository = Repository {
   owner: "gunb-ai",
@@ -693,7 +693,7 @@ data pub_repository: Repository = Repository {
 
 fn pub_subject(head: CommitSha) -> RoadmapPublicationSubject {
   RoadmapPublicationSubject {
-    node_id: "node-1",
+    node_id: "rn_node-1",
     attempt_key: "feedfacefeedface",
     repository: pub_repository,
     branch: pub_branch,
@@ -884,7 +884,7 @@ test fn the_publication_readings_are_distinct_states() -> Bool {
 test fn the_review_segment_waits_for_verification_then_carries_the_review_report() -> Bool {
   let verified = WorkflowSegment { kind: VerificationWorkflowSegment, state: WorkflowSegmentComplete, detail: "passed" }
   let unverified = WorkflowSegment { kind: VerificationWorkflowSegment, state: WorkflowSegmentPending, detail: "not yet" }
-  let plan = review_plan(subject: ReviewSubject { node_id: "n1", boundary: "B", red_control: "R", acceptance_command: "c", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed", closure: undecided_dependency_closure(cause: "witness: full roster"), base_reach: unestablished_reach(revision: "aaa", cause: "witness: this claim never opened a graph", reads: 0), head_reach: unestablished_reach(revision: "bbb", cause: "witness: this claim never opened a graph", reads: 0) })
+  let plan = review_plan(subject: ReviewSubject { node_id: "rn_n1", boundary: "B", red_control: "R", acceptance_command: "c", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed", closure: undecided_dependency_closure(cause: "witness: full roster"), base_reach: unestablished_reach(revision: "aaa", cause: "witness: this claim never opened a graph", reads: 0), head_reach: unestablished_reach(revision: "bbb", cause: "witness: this claim never opened a graph", reads: 0) })
   let approve = "{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"approve\",\"summary\":\"fits\"}"
   let all = map(plan.calls, c => ReviewObservation { call_id: c.id, subject_id: review_subject_id(s: plan.subject), plan_revision: plan.revision, source: ReviewReceiptPresent { text: approve }, process: WorkerProcessAbsent })
   let one_running = map(plan.calls, c => ReviewObservation { call_id: c.id, subject_id: review_subject_id(s: plan.subject), plan_revision: plan.revision, source: if c.id == "fail-closed" { ReviewReceiptAbsent } else { ReviewReceiptPresent { text: approve } }, process: if c.id == "fail-closed" { WorkerProcessRunning { command: "gunbc" as NonEmptyStr } } else { WorkerProcessAbsent } })

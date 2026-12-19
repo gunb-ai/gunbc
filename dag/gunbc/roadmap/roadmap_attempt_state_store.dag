@@ -11,7 +11,8 @@ import std.durable_append_log { AppendFraming, NewlineDelimitedStream, HostCreat
 import extdeps.access.posix { FileMode, PermissionBits, file_mode_bits }
 import gunbc.roadmap.roadmap_dispatch_destination { dispatch_spawn_origin_basename }
 import gunbc.roadmap.roadmap_verification_receipt { verification_directory_segment, exact_verification_receipt_basename, current_verification_selection_basename, CurrentVerificationSelectionObservation, SelectionUnreadable, SelectionAbsent, current_verification_selection_decode_document, ExactVerificationReceiptSource, ExactVerificationReceiptUnreadable, ExactVerificationReceiptAbsent, ExactVerificationReceiptPresent }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
+import gunbc.roadmap.roadmap_attempt_key { AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable, attempt_subject_of_identity, attempt_subject_refusal_detail }
 import gunbc.roadmap.roadmap_refused_retry { refused_retry_ledger_entry_name }
 
 type AttemptStateSlotsDeclaration { attempt_infix: String, current_suffix: String }
@@ -107,12 +108,12 @@ fn attempt_log_provision_path(provision: AttemptStateProvision, member: AttemptL
   join([attempt_state_provision_directory(provision: provision, directory: attempt_log_member_directory(member: member)), "/", attempt_log_member_name(member: member)], "")
 }
 
-fn attempt_log_member_text(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, member: AttemptLogMember) -> String {
-  attempt_log_provision_path(provision: attempt_state_provision(instance: instance, node: node_id as String, attempt_key: attempt_key), member: member)
+fn attempt_log_member_text(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String, member: AttemptLogMember) -> String {
+  attempt_log_provision_path(provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_key), member: member)
 }
 
-fn attempt_log_current_text(instance: HostDashboardInstance, node_id: RoadmapNodeId, member: AttemptLogMember) -> String {
-  attempt_log_provision_path(provision: attempt_state_provision_current(instance: instance, node: node_id as String), member: member)
+fn attempt_log_current_text(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, member: AttemptLogMember) -> String {
+  attempt_log_provision_path(provision: attempt_state_provision_current(instance: instance, node: node_id), member: member)
 }
 
 fn attempt_state_member_directory(member: AttemptStateMember) -> AttemptStateDirectory {
@@ -177,7 +178,7 @@ fn attempt_state_member_name(member: AttemptStateMember) -> String {
 
 type AttemptState sole_constructor {
   instance: NonEmptyStr
-  node: String
+  node: RoadmapNodeIdentity
   directory: NonEmptyStr
 }
 
@@ -185,12 +186,12 @@ type AttemptStateReading
   = AttemptStateReady { store: AttemptState }
   | AttemptStateUnready { detail: String }
 
-fn attempt_state_entry_name(node: String, attempt_key: String) -> String {
-  join([node, attempt_state_slots.attempt_infix, attempt_key], "")
+fn attempt_state_entry_name(node: RoadmapNodeIdentity, attempt_key: String) -> String {
+  join([node as String, attempt_state_slots.attempt_infix, attempt_key], "")
 }
 
-fn attempt_state_current_entry_name(node: String) -> String {
-  join([node, attempt_state_slots.current_suffix], "")
+fn attempt_state_current_entry_name(node: RoadmapNodeIdentity) -> String {
+  join([node as String, attempt_state_slots.current_suffix], "")
 }
 
 fn attempt_state_entry_path(instance: HostDashboardInstance, entry: String) -> NonEmptyStr {
@@ -210,18 +211,24 @@ fn attempt_state_listing(path: String, what: String) -> AttemptStateListing {
   }
 }
 
-fn attempt_state_open(instance: HostDashboardInstance, node: String, attempt_key: String) -> AttemptStateReading {
+fn attempt_state_open(instance: HostDashboardInstance, node: RoadmapNodeIdentity, attempt_key: String) -> AttemptStateReading {
   attempt_state_listed(provision: attempt_state_provision(instance: instance, node: node, attempt_key: attempt_key), what: "the attempt state directory")
 }
 
-fn attempt_state_open_current(instance: HostDashboardInstance, node: String) -> AttemptStateReading {
+fn attempt_state_open_current(instance: HostDashboardInstance, node: RoadmapNodeIdentity) -> AttemptStateReading {
   attempt_state_listed(provision: attempt_state_provision_current(instance: instance, node: node), what: "the node's current attempt state directory")
 }
 
 fn attempt_state_listed(provision: AttemptStateProvision, what: String) -> AttemptStateReading {
-  match attempt_state_listing(path: provision.directory as String, what: what) {
-    AttemptStateListingUnreadable { detail } => AttemptStateUnready { detail: detail }
-    AttemptStateListingRead { entries: _ } => AttemptStateReady { store: AttemptState { instance: provision.instance, node: provision.node, directory: provision.directory } }
+  let subject = attempt_subject_of_identity(identity: provision.node)
+  match subject {
+    AttemptSubjectNotMinted { key: _ } => AttemptStateUnready { detail: attempt_subject_refusal_detail(read: subject, located: join([what, " ", provision.directory as String], "")) }
+    AttemptSubjectUnaddressable { key: _ } => AttemptStateUnready { detail: attempt_subject_refusal_detail(read: subject, located: join([what, " ", provision.directory as String], "")) }
+    AttemptSubjectMinted { identity: _ } =>
+      match attempt_state_listing(path: provision.directory as String, what: what) {
+        AttemptStateListingUnreadable { detail } => AttemptStateUnready { detail: detail }
+        AttemptStateListingRead { entries: _ } => AttemptStateReady { store: AttemptState { instance: provision.instance, node: provision.node, directory: provision.directory } }
+      }
   }
 }
 
@@ -273,7 +280,7 @@ fn attempt_state_observe(store: AttemptState, member: AttemptStateMember) -> Fil
   )
 }
 
-fn attempt_state_observe_at(instance: HostDashboardInstance, node: String, attempt_key: String, member: AttemptStateMember) -> FilesystemFileObservation {
+fn attempt_state_observe_at(instance: HostDashboardInstance, node: RoadmapNodeIdentity, attempt_key: String, member: AttemptStateMember) -> FilesystemFileObservation {
   match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
     AttemptStateUnready { detail } => FilesystemFileIndeterminate { cause: detail }
     AttemptStateReady { store } => attempt_state_observe(store: store, member: member)
@@ -288,36 +295,45 @@ fn attempt_state_directory_presence(store: AttemptState, directory: AttemptState
   )
 }
 
-fn attempt_state_presence_at(instance: HostDashboardInstance, node: String, attempt_key: String) -> FilesystemEntryPresence {
-  filesystem_entry_presence_of_path(path: attempt_state_provision(instance: instance, node: node, attempt_key: attempt_key).directory as String)
+fn attempt_state_provision_presence(provision: AttemptStateProvision, what: String) -> FilesystemEntryPresence {
+  let subject = attempt_subject_of_identity(identity: provision.node)
+  match subject {
+    AttemptSubjectNotMinted { key } => FilesystemEntrySubjectRefused { directory: provision.directory as String, name: key, cause: attempt_subject_refusal_detail(read: subject, located: join([what, " ", provision.directory as String], "")) }
+    AttemptSubjectUnaddressable { key } => FilesystemEntrySubjectRefused { directory: provision.directory as String, name: key, cause: attempt_subject_refusal_detail(read: subject, located: join([what, " ", provision.directory as String], "")) }
+    AttemptSubjectMinted { identity: _ } => filesystem_entry_presence_of_path(path: provision.directory as String)
+  }
 }
 
-fn attempt_state_presence_current(instance: HostDashboardInstance, node: String) -> FilesystemEntryPresence {
-  filesystem_entry_presence_of_path(path: attempt_state_provision_current(instance: instance, node: node).directory as String)
+fn attempt_state_presence_at(instance: HostDashboardInstance, node: RoadmapNodeIdentity, attempt_key: String) -> FilesystemEntryPresence {
+  attempt_state_provision_presence(provision: attempt_state_provision(instance: instance, node: node, attempt_key: attempt_key), what: "the attempt state directory")
 }
 
-fn attempt_state_observe_current(instance: HostDashboardInstance, node: String, member: AttemptStateMember) -> FilesystemFileObservation {
+fn attempt_state_presence_current(instance: HostDashboardInstance, node: RoadmapNodeIdentity) -> FilesystemEntryPresence {
+  attempt_state_provision_presence(provision: attempt_state_provision_current(instance: instance, node: node), what: "the node's current attempt state directory")
+}
+
+fn attempt_state_observe_current(instance: HostDashboardInstance, node: RoadmapNodeIdentity, member: AttemptStateMember) -> FilesystemFileObservation {
   match attempt_state_open_current(instance: instance, node: node) {
     AttemptStateUnready { detail } => FilesystemFileIndeterminate { cause: detail }
     AttemptStateReady { store } => attempt_state_observe(store: store, member: member)
   }
 }
 
-fn attempt_state_read_at(instance: HostDashboardInstance, node: String, attempt_key: String, member: AttemptStateMember) -> FilesystemReadOutcome {
+fn attempt_state_read_at(instance: HostDashboardInstance, node: RoadmapNodeIdentity, attempt_key: String, member: AttemptStateMember) -> FilesystemReadOutcome {
   match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
     AttemptStateUnready { detail } => FilesystemReadRefused { error: detail }
     AttemptStateReady { store } => attempt_state_read(store: store, member: member)
   }
 }
 
-fn attempt_state_read_current(instance: HostDashboardInstance, node: String, member: AttemptStateMember) -> FilesystemReadOutcome {
+fn attempt_state_read_current(instance: HostDashboardInstance, node: RoadmapNodeIdentity, member: AttemptStateMember) -> FilesystemReadOutcome {
   match attempt_state_open_current(instance: instance, node: node) {
     AttemptStateUnready { detail } => FilesystemReadRefused { error: detail }
     AttemptStateReady { store } => attempt_state_read(store: store, member: member)
   }
 }
 
-fn attempt_state_write_at(instance: HostDashboardInstance, node: String, attempt_key: String, member: AttemptStateMember, content: String) -> FilesystemWriteOutcome {
+fn attempt_state_write_at(instance: HostDashboardInstance, node: RoadmapNodeIdentity, attempt_key: String, member: AttemptStateMember, content: String) -> FilesystemWriteOutcome {
   match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
     AttemptStateUnready { detail } =>
       FilesystemWriteRefused { path: attempt_state_provision_path(provision: attempt_state_provision(instance: instance, node: node, attempt_key: attempt_key), member: member), error: detail }
@@ -325,7 +341,7 @@ fn attempt_state_write_at(instance: HostDashboardInstance, node: String, attempt
   }
 }
 
-fn attempt_state_create_new_at(instance: HostDashboardInstance, node: String, attempt_key: String, member: AttemptStateMember, content: String) -> FilesystemCreateNew {
+fn attempt_state_create_new_at(instance: HostDashboardInstance, node: RoadmapNodeIdentity, attempt_key: String, member: AttemptStateMember, content: String) -> FilesystemCreateNew {
   match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
     AttemptStateUnready { detail } =>
       FilesystemCreateRefused { path: attempt_state_provision_path(provision: attempt_state_provision(instance: instance, node: node, attempt_key: attempt_key), member: member), kind: FilesystemNotFound, error: detail }
@@ -346,11 +362,11 @@ fn attempt_state_external_directory(store: AttemptState, directory: AttemptState
 
 type AttemptStateProvision sole_constructor {
   instance: NonEmptyStr
-  node: String
+  node: RoadmapNodeIdentity
   directory: NonEmptyStr
 }
 
-fn attempt_state_provision(instance: HostDashboardInstance, node: String, attempt_key: String) -> AttemptStateProvision {
+fn attempt_state_provision(instance: HostDashboardInstance, node: RoadmapNodeIdentity, attempt_key: String) -> AttemptStateProvision {
   AttemptStateProvision {
     instance: instance.instance_id,
     node: node,
@@ -358,7 +374,7 @@ fn attempt_state_provision(instance: HostDashboardInstance, node: String, attemp
   }
 }
 
-fn attempt_state_provision_current(instance: HostDashboardInstance, node: String) -> AttemptStateProvision {
+fn attempt_state_provision_current(instance: HostDashboardInstance, node: RoadmapNodeIdentity) -> AttemptStateProvision {
   AttemptStateProvision {
     instance: instance.instance_id,
     node: node,
@@ -374,20 +390,20 @@ fn attempt_state_provision_path(provision: AttemptStateProvision, member: Attemp
   join([attempt_state_provision_directory(provision: provision, directory: attempt_state_member_directory(member: member)), "/", attempt_state_member_name(member: member)], "")
 }
 
-fn attempt_state_text(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, member: AttemptStateMember) -> String {
-  attempt_state_provision_path(provision: attempt_state_provision(instance: instance, node: node_id as String, attempt_key: attempt_key), member: member)
+fn attempt_state_text(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String, member: AttemptStateMember) -> String {
+  attempt_state_provision_path(provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_key), member: member)
 }
 
-fn attempt_state_directory_text(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, directory: AttemptStateDirectory) -> String {
-  attempt_state_provision_directory(provision: attempt_state_provision(instance: instance, node: node_id as String, attempt_key: attempt_key), directory: directory)
+fn attempt_state_directory_text(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String, directory: AttemptStateDirectory) -> String {
+  attempt_state_provision_directory(provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_key), directory: directory)
 }
 
-fn attempt_state_current_text(instance: HostDashboardInstance, node_id: RoadmapNodeId, member: AttemptStateMember) -> String {
-  attempt_state_provision_path(provision: attempt_state_provision_current(instance: instance, node: node_id as String), member: member)
+fn attempt_state_current_text(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, member: AttemptStateMember) -> String {
+  attempt_state_provision_path(provision: attempt_state_provision_current(instance: instance, node: node_id), member: member)
 }
 
-fn attempt_state_current_directory_text(instance: HostDashboardInstance, node_id: RoadmapNodeId, directory: AttemptStateDirectory) -> String {
-  attempt_state_provision_directory(provision: attempt_state_provision_current(instance: instance, node: node_id as String), directory: directory)
+fn attempt_state_current_directory_text(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, directory: AttemptStateDirectory) -> String {
+  attempt_state_provision_directory(provision: attempt_state_provision_current(instance: instance, node: node_id), directory: directory)
 }
 
 fn attempt_state_verification_selection_observe(store: AttemptState, head_sha: String) -> CurrentVerificationSelectionObservation {
@@ -429,14 +445,14 @@ fn attempt_state_verification_receipt_read(store: AttemptState, head_sha: String
   }
 }
 
-fn attempt_state_verification_selection_observe_at(instance: HostDashboardInstance, node: String, attempt_key: String, head_sha: String) -> CurrentVerificationSelectionObservation {
+fn attempt_state_verification_selection_observe_at(instance: HostDashboardInstance, node: RoadmapNodeIdentity, attempt_key: String, head_sha: String) -> CurrentVerificationSelectionObservation {
   match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
     AttemptStateUnready { detail } => SelectionUnreadable { cause: detail }
     AttemptStateReady { store } => attempt_state_verification_selection_observe(store: store, head_sha: head_sha)
   }
 }
 
-fn attempt_state_verification_receipt_read_at(instance: HostDashboardInstance, node: String, attempt_key: String, head_sha: String, window_identity_hex: String) -> ExactVerificationReceiptSource {
+fn attempt_state_verification_receipt_read_at(instance: HostDashboardInstance, node: RoadmapNodeIdentity, attempt_key: String, head_sha: String, window_identity_hex: String) -> ExactVerificationReceiptSource {
   match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
     AttemptStateUnready { detail } => ExactVerificationReceiptUnreadable { detail: detail }
     AttemptStateReady { store } => attempt_state_verification_receipt_read(store: store, head_sha: head_sha, window_identity_hex: window_identity_hex)
@@ -445,7 +461,7 @@ fn attempt_state_verification_receipt_read_at(instance: HostDashboardInstance, n
 
 type AttemptAppendLogStore sole_constructor {
   instance: NonEmptyStr
-  node: String
+  node: RoadmapNodeIdentity
   attempt_key: String
   member_name: NonEmptyStr
   directory: NonEmptyStr
@@ -476,7 +492,7 @@ fn attempt_append_log_member_slot(member: AttemptLogMember) -> AppendLogSlot {
   }
 }
 
-fn attempt_append_log_mint_listing(store: AttemptState, node: String, attempt_key: String, member: AttemptLogMember, member_dir: String, names: List<String>) -> AttemptAppendLogReading {
+fn attempt_append_log_mint_listing(store: AttemptState, node: RoadmapNodeIdentity, attempt_key: String, member: AttemptLogMember, member_dir: String, names: List<String>) -> AttemptAppendLogReading {
   let slot = attempt_append_log_member_slot(member: member)
   match append_log_store_mint(parent: AppendLogParent { directory: member_dir as NonEmptyStr }, slot: slot, listing: Present { value: names }) {
     AppendLogReady { store: s } => AttemptAppendLogReady { store: AttemptAppendLogStore { instance: store.instance, node: node, attempt_key: attempt_key, member_name: slot.member, directory: s.parent, slot: slot } }
@@ -485,7 +501,7 @@ fn attempt_append_log_mint_listing(store: AttemptState, node: String, attempt_ke
   }
 }
 
-fn attempt_append_log_store_open(instance: HostDashboardInstance, node: String, attempt_key: String, member: AttemptLogMember) -> AttemptAppendLogReading {
+fn attempt_append_log_store_open(instance: HostDashboardInstance, node: RoadmapNodeIdentity, attempt_key: String, member: AttemptLogMember) -> AttemptAppendLogReading {
   match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
       AttemptStateUnready { detail } => AttemptAppendLogUnready { detail: detail }
       AttemptStateReady { store } => {
@@ -536,7 +552,7 @@ fn attempt_append_log_refusal_detail(refusal: AppendWriteRefusal) -> String {
   }
 }
 
-fn attempt_append_log_host_create(instance: HostDashboardInstance, node: String, attempt_key: String, member: AttemptLogMember) -> AttemptAppendLogHostCreate {
+fn attempt_append_log_host_create(instance: HostDashboardInstance, node: RoadmapNodeIdentity, attempt_key: String, member: AttemptLogMember) -> AttemptAppendLogHostCreate {
   match attempt_append_log_store_open(instance: instance, node: node, attempt_key: attempt_key, member: member) {
     AttemptAppendLogUnready { detail } => AttemptAppendLogHostUnready { detail: detail }
     AttemptAppendLogLegacyRefused { cause } => AttemptAppendLogHostLegacyRefused { cause: cause }

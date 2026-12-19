@@ -4,6 +4,8 @@ import std.types { String, Int, Bool, List, NonEmptyStr }
 import extdeps.numeric.base16 { base16_is_lower_digit_code_point }
 import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessAbsent, WorkerProcessRunning, WorkerProcessExited, WorkerProcessUnobserved }
 import std.host_text { chars }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
+import gunbc.roadmap.roadmap_attempt_key { AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable, attempt_subject_of_key, attempt_subject_refusal_detail }
 
 type AttemptContainer
   = AttemptContainerTmux { session: String }
@@ -18,7 +20,7 @@ fn attempt_container_name(c: AttemptContainer) -> String {
 
 type DispatchAttemptOccurrence
   = AttemptOccurrenceObserved {
-      node: String
+      node: RoadmapNodeIdentity
       attempt: String
       container: AttemptContainer?
       process: WorkerProcessEvidence
@@ -43,13 +45,13 @@ type ObservedContainerRow {
 }
 
 type DurableAttemptRecord {
-  node: String
+  node: RoadmapNodeIdentity
   attempt: String
   spawn_identity: String
 }
 
 type OccurrenceIdentity
-  = OccurrenceIdentityParsed { node: String, attempt: String }
+  = OccurrenceIdentityParsed { node: RoadmapNodeIdentity, attempt: String }
   | OccurrenceIdentityUnparseable { cause: String }
 
 data occurrence_tmux_session_prefix: String = "gunbc-dispatch-"
@@ -92,9 +94,11 @@ fn occurrence_unit_identity(unit: String) -> OccurrenceIdentity {
       Absent => OccurrenceIdentityUnparseable { cause: "empty attempt unit name" }
       Present { value: key } =>
         if occurrence_hex16(s: key) && count(segments) >= 2 {
-          OccurrenceIdentityParsed {
-            node: join(segments |> take(count(segments) - 1), "-"),
-            attempt: key,
+          let subject = attempt_subject_of_key(key: join(segments |> take(count(segments) - 1), "-"))
+          match subject {
+            AttemptSubjectMinted { identity } => OccurrenceIdentityParsed { node: identity, attempt: key }
+            AttemptSubjectNotMinted { key: _ } => OccurrenceIdentityUnparseable { cause: attempt_subject_refusal_detail(read: subject, located: join(["attempt unit ", unit], "")) }
+            AttemptSubjectUnaddressable { key: _ } => OccurrenceIdentityUnparseable { cause: attempt_subject_refusal_detail(read: subject, located: join(["attempt unit ", unit], "")) }
           }
         } else {
           OccurrenceIdentityUnparseable { cause: "the last segment is not a 16-hex attempt key" }
@@ -105,11 +109,11 @@ fn occurrence_unit_identity(unit: String) -> OccurrenceIdentity {
   }
 }
 
-fn occurrence_record_for(records: List<DurableAttemptRecord>, node: String, attempt: String) -> DurableAttemptRecord? {
+fn occurrence_record_for(records: List<DurableAttemptRecord>, node: RoadmapNodeIdentity, attempt: String) -> DurableAttemptRecord? {
   (records |> filter(r => r.node == node && r.attempt == attempt)).first()
 }
 
-fn occurrence_record_for_node(records: List<DurableAttemptRecord>, node: String) -> DurableAttemptRecord? {
+fn occurrence_record_for_node(records: List<DurableAttemptRecord>, node: RoadmapNodeIdentity) -> DurableAttemptRecord? {
   (records |> filter(r => r.node == node)).first()
 }
 
@@ -117,22 +121,29 @@ fn occurrence_of_container(row: ObservedContainerRow, records: List<DurableAttem
   match row.container {
     AttemptContainerTmux { session } =>
       if starts_with(s: session, prefix: occurrence_tmux_session_prefix) {
-        let node = substring(s: session, start: string_length(s: occurrence_tmux_session_prefix), end: string_length(s: session))
-        match occurrence_record_for_node(records: records, node: node) {
-          Present { value: record } =>
-            AttemptOccurrenceObserved {
-              node: node,
-              attempt: record.attempt,
-              container: Present { value: row.container },
-              process: row.process,
-              spawn_identity: record.spawn_identity,
-            }
-          Absent =>
-            AttemptOccurrenceUnclassified {
-              observed_container: row.container,
-              process: row.process,
-              node_hint: Present { value: node },
-              cause: "no durable attempt record names this session's node",
+        let subject = attempt_subject_of_key(key: substring(s: session, start: string_length(s: occurrence_tmux_session_prefix), end: string_length(s: session)))
+        match subject {
+          AttemptSubjectNotMinted { key: _ } =>
+            AttemptOccurrenceMalformed { observed_container: row.container, process: row.process, cause: attempt_subject_refusal_detail(read: subject, located: join(["dispatch session ", session], "")) }
+          AttemptSubjectUnaddressable { key: _ } =>
+            AttemptOccurrenceMalformed { observed_container: row.container, process: row.process, cause: attempt_subject_refusal_detail(read: subject, located: join(["dispatch session ", session], "")) }
+          AttemptSubjectMinted { identity: node } =>
+            match occurrence_record_for_node(records: records, node: node) {
+              Present { value: record } =>
+                AttemptOccurrenceObserved {
+                  node: node,
+                  attempt: record.attempt,
+                  container: Present { value: row.container },
+                  process: row.process,
+                  spawn_identity: record.spawn_identity,
+                }
+              Absent =>
+                AttemptOccurrenceUnclassified {
+                  observed_container: row.container,
+                  process: row.process,
+                  node_hint: Present { value: node as String },
+                  cause: "no durable attempt record names this session's item",
+                }
             }
         }
       } else {
@@ -164,7 +175,7 @@ fn occurrence_of_container(row: ObservedContainerRow, records: List<DurableAttem
               AttemptOccurrenceUnclassified {
                 observed_container: row.container,
                 process: row.process,
-                node_hint: Present { value: node },
+                node_hint: Present { value: node as String },
                 cause: "no durable attempt record establishes this unit; it is not reaped and it occupies",
               }
           }

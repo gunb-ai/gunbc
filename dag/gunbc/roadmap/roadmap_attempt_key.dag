@@ -1,11 +1,70 @@
 module gunbc.roadmap.roadmap_attempt_key
 
-import std.types { String, Int, NonEmptyStr }
+import std.types { String, Int, Bool, List, NonEmptyStr, path_segment_is_safe }
+import std.optional { Present, Absent }
 import std.content_hash { content_hash_atom }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
 
-fn dispatch_attempt_key(node_id: RoadmapNodeId, ordinal: Int) -> String {
-  content_hash_atom(value: join([node_id as String, "\nordinal:", to_string(value: ordinal)], "") as NonEmptyStr).digest as String
+data minted_identity_key_prefixes: List<String> = ["rn_", "rnfx_"]
+
+type AttemptSubjectRead
+  = AttemptSubjectMinted { identity: RoadmapNodeIdentity }
+  | AttemptSubjectNotMinted { key: String }
+  | AttemptSubjectUnaddressable { key: String }
+
+fn attempt_subject_key_carries_a_minted_prefix(key: String) -> Bool {
+  any(minted_identity_key_prefixes, prefix => starts_with(s: key, prefix: prefix) && string_length(s: key) > string_length(s: prefix))
+}
+
+fn attempt_subject_of_key(key: String) -> AttemptSubjectRead {
+  if !attempt_subject_key_carries_a_minted_prefix(key: key) {
+    AttemptSubjectNotMinted { key: key }
+  } else if !path_segment_is_safe(raw: key) {
+    AttemptSubjectUnaddressable { key: key }
+  } else {
+    AttemptSubjectMinted { identity: key as RoadmapNodeIdentity }
+  }
+}
+
+fn attempt_subject_of_identity(identity: RoadmapNodeIdentity) -> AttemptSubjectRead {
+  attempt_subject_of_key(key: identity as String)
+}
+
+fn attempt_subject_key_is_minted(key: String) -> Bool {
+  match attempt_subject_of_key(key: key) {
+    AttemptSubjectMinted { identity: _ } => true
+    AttemptSubjectNotMinted { key: _ } => false
+    AttemptSubjectUnaddressable { key: _ } => false
+  }
+}
+
+fn attempt_subject_minted_of_key(key: String) -> RoadmapNodeIdentity? {
+  match attempt_subject_of_key(key: key) {
+    AttemptSubjectMinted { identity } => Present { value: identity }
+    AttemptSubjectNotMinted { key: _ } => none
+    AttemptSubjectUnaddressable { key: _ } => none
+  }
+}
+
+fn attempt_subject_minted_of_member(raw: String?) -> RoadmapNodeIdentity? {
+  match raw {
+    Absent => none
+    Present { value: key } => attempt_subject_minted_of_key(key: key)
+  }
+}
+
+fn attempt_subject_refusal_detail(read: AttemptSubjectRead, located: String) -> String {
+  match read {
+    AttemptSubjectMinted { identity: _ } => ""
+    AttemptSubjectNotMinted { key } =>
+      join([located, " is keyed by '", key, "', which is not a minted item identity; attempt state is keyed by the item's identity, and state keyed by an item name is abandoned and is not read"], "")
+    AttemptSubjectUnaddressable { key } =>
+      join([located, " is keyed by '", key, "', which cannot stand as one path segment"], "")
+  }
+}
+
+fn dispatch_attempt_key(identity: RoadmapNodeIdentity, ordinal: Int) -> String {
+  content_hash_atom(value: join([identity as String, "\nordinal:", to_string(value: ordinal)], "") as NonEmptyStr).digest as String
 }
 
 data dispatch_first_attempt_ordinal: Int = 1

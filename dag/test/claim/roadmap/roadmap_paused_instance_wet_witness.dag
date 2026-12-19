@@ -277,7 +277,7 @@ test fn the_orders_mint_claims_the_first_slot_once_and_never_advances() -> Bool 
   let i = instance_in_mode(tag: "mint", mode: Paused)
   let ready = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: i) as FilePath).success
   let first = match belt_spawn_order_key(instance: i, node: order_node(), probed_at: "2026-12-02T12:00:00Z", decision: StartInitial { reason: "fixture" }, order_id: "order-wet-1" as NonEmptyStr) {
-    BeltSpawnKeyOf { attempt_key } => attempt_key == dispatch_attempt_key(node_id: paused_node as RoadmapNodeId, ordinal: 1)
+    BeltSpawnKeyOf { attempt_key } => attempt_key == dispatch_attempt_key(identity: paused_node as RoadmapNodeIdentity, ordinal: 1)
     BeltSpawnKeyRefused { detail: _ } => false
   }
   let decoded = match attempt_identity_first_standing_for_instance(instance: i, node_id: paused_node) {
@@ -488,7 +488,7 @@ fn order_admits_capture(i: HostDashboardInstance, attempt_key: String) -> Bool {
 test fn capture_reads_a_withheld_worker_exit_on_a_paused_instance() -> Bool {
   let i = instance_in_mode(tag: "capture_withheld", mode: Paused)
   let root = i.instance_root as String
-  let key = operator_order_attempt_key(node_id: paused_node as NonEmptyStr as RoadmapNodeId)
+  let key = operator_order_attempt_key(node_id: paused_node as NonEmptyStr as RoadmapNodeIdentity)
   let prepared = exit_spool_prepared(root: root)
   let before = worker_end_found(root: root, attempt_key: key) || worker_unit_ended(i: i, attempt_key: key)
   let held = shell.Mkdir.Parents(path: join([spool_dir(root: root, role: RoleWithheld), "/", worker_exit_of(attempt_key: key)], "") as FilePath).success
@@ -503,7 +503,7 @@ test fn capture_reads_a_withheld_worker_exit_on_a_paused_instance() -> Bool {
 test fn capture_reads_a_queued_worker_exit_on_an_unpaused_instance() -> Bool {
   let i = instance_in_mode(tag: "capture_queued", mode: AutomaticReady)
   let root = i.instance_root as String
-  let key = operator_order_attempt_key(node_id: paused_node as NonEmptyStr as RoadmapNodeId)
+  let key = operator_order_attempt_key(node_id: paused_node as NonEmptyStr as RoadmapNodeIdentity)
   let prepared = exit_spool_prepared(root: root)
   let queued = shell.Mkdir.Parents(path: join([spool_dir(root: root, role: RoleHandedOff), "/", worker_exit_of(attempt_key: key)], "") as FilePath).success
   let admitted = match work_gate(mode: dashboard_instance_spawn_mode(instance: i), work: AutomaticAttemptWork { node_id: paused_node as NonEmptyStr, attempt_key: key as NonEmptyStr }, standing: WorkGateStanding { instance_id: i.instance_id, orders: OperatorOrderEvidence { orders: [], clock: GateClockNotRead }, first_attempt: FirstAttemptNotObserved }) {

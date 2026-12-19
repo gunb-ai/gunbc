@@ -27,7 +27,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
 }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady }
 import gunbc.roadmap.roadmap_operator_order { OperatorOrderRow, operator_order_attempt_key }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity, RoadmapNodeId }
 import gunbc.roadmap.roadmap_publish { RoadmapPublicationSubject }
 import gunbc.spool_queue { RolePending, RoleRefused }
 import gunbc.roadmap.roadmap_publication_helper {
@@ -121,7 +121,7 @@ fn order_for(instance: HostDashboardInstance, order_id: String, node_id: String)
   OperatorOrderRow {
     order_id: order_id as NonEmptyStr,
     instance_id: instance.instance_id,
-    node_id: node_id as NonEmptyStr as RoadmapNodeId,
+    node_id: node_id as NonEmptyStr as RoadmapNodeIdentity,
     granted_by: "fixture-operator" as NonEmptyStr,
     granted_at: "2026-12-02T00:00:00Z" as NonEmptyStr as Rfc3339Timestamp,
     expires_at: "2026-12-04T00:00:00Z" as NonEmptyStr as Rfc3339Timestamp,
@@ -129,7 +129,7 @@ fn order_for(instance: HostDashboardInstance, order_id: String, node_id: String)
 }
 
 fn order_attempt(node_id: String) -> String {
-  operator_order_attempt_key(node_id: node_id as NonEmptyStr as RoadmapNodeId)
+  operator_order_attempt_key(node_id: node_id as NonEmptyStr as RoadmapNodeIdentity)
 }
 
 fn is_dir(path: String) -> Bool { Filesystem.List(path: path).success }
@@ -215,8 +215,8 @@ test fn the_helper_stages_from_the_declared_repository_and_not_from_a_source_the
     && committed_in(repo: linked, file: "candidate.txt", content: "candidate\n")
     && repository_seeded(repo: other)
     && committed_in(repo: other, file: "elsewhere.txt", content: "elsewhere\n")
-  let inside = subject_at(node_id: "n-inside", attempt_key: "a1", head: head_of(repo: linked))
-  let outside = subject_at(node_id: "n-outside", attempt_key: "a1", head: head_of(repo: other))
+  let inside = subject_at(node_id: "rn_n-inside", attempt_key: "a1", head: head_of(repo: linked))
+  let outside = subject_at(node_id: "rn_n-outside", attempt_key: "a1", head: head_of(repo: other))
   let other_git_dir = join([other as String, "/.git"], "")
   let placed = enqueued(instance: instance, subject: inside, text: request_naming_a_source(subject: inside, source: other_git_dir))
     && enqueued(instance: instance, subject: outside, text: request_naming_a_source(subject: outside, source: other_git_dir))
@@ -231,7 +231,7 @@ test fn the_helper_stages_from_the_declared_repository_and_not_from_a_source_the
 }
 
 test fn a_request_under_the_retired_schema_is_refused_and_the_current_one_decodes() -> Bool {
-  let subject = subject_at(node_id: "n1", attempt_key: "a1", head: "1111111111111111111111111111111111111111")
+  let subject = subject_at(node_id: "rn_n1", attempt_key: "a1", head: "1111111111111111111111111111111111111111")
   let current = publication_request_json(subject: subject)
   let retired_doc = replace(s: request_naming_a_source(subject: subject, source: "/tmp/wt"), from: "roadmap-publication-request/v3", to: "roadmap-publication-request/v2")
   let refused = match publication_request_decode(request: retired_doc) {
@@ -239,7 +239,7 @@ test fn a_request_under_the_retired_schema_is_refused_and_the_current_one_decode
     RequestDecoded { subject: _ } => false
   }
   let decoded = match publication_request_decode(request: current) {
-    RequestDecoded { subject: s } => s.node_id == "n1"
+    RequestDecoded { subject: s } => s.node_id == "rn_n1"
     RequestUndecodable { reason: _ } => false
   }
   string_contains(s: retired_doc, pattern: "\"worktree\":\"/tmp/wt\"") && refused && decoded
@@ -249,7 +249,7 @@ test fn a_paused_instance_refuses_a_request_outside_its_order_before_staging() -
   let paused = helper_instance(tag: "hold", mode: Paused)
   let ordered = "n-ordered"
   let orders = [order_for(instance: paused, order_id: "order-1", node_id: ordered)]
-  let unordered = subject_at(node_id: "n-unordered", attempt_key: order_attempt(node_id: "n-unordered"), head: "1111111111111111111111111111111111111111")
+  let unordered = subject_at(node_id: "rn_n-unordered", attempt_key: order_attempt(node_id: "rn_n-unordered"), head: "1111111111111111111111111111111111111111")
   let other_attempt = subject_at(node_id: ordered, attempt_key: "not-the-order", head: "2222222222222222222222222222222222222222")
   let ready = spool_made(instance: paused, started: true)
     && enqueued(instance: paused, subject: unordered, text: publication_request_json(subject: unordered))
@@ -257,7 +257,7 @@ test fn a_paused_instance_refuses_a_request_outside_its_order_before_staging() -
   let first = publication_helper_prepare_entry(instance: paused, orders: orders, entry: entry_of(subject: unordered))
   let second = publication_helper_prepare_entry(instance: paused, orders: orders, entry: entry_of(subject: other_attempt))
   let first_held = match prepared_withheld_cause(prepared: first) {
-    Present { value: c } => match c { HoldNoOrderForNode { instance_id: _, node_id: n } => n == "n-unordered"  _ => false }
+    Present { value: c } => match c { HoldNoOrderForNode { instance_id: _, node_id: n } => n == "rn_n-unordered"  _ => false }
     Absent => false
   }
   let second_held = match prepared_withheld_cause(prepared: second) {

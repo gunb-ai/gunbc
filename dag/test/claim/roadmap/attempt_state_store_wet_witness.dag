@@ -7,7 +7,7 @@ import std.types { Bool, String, NonEmptyStr, FilePath }
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity, RoadmapNodeId }
 import gunbc.roadmap.roadmap_attempt_state_store {
   AttemptDirectoryRoot, AttemptLaunchIdentity, AttemptSpawnFailure, attempt_state_directory_text,
   attempt_state_read_at, attempt_state_write_at, 
@@ -58,7 +58,7 @@ fn write_refused(o: FilesystemWriteOutcome) -> Bool {
 }
 
 fn with_attempt_directory(instance: HostDashboardInstance) -> HostDashboardInstance {
-  let _made = shell.Mkdir.Parents(path: attempt_state_directory_text(instance: instance, node_id: "n1" as NonEmptyStr as RoadmapNodeId, attempt_key: "k1", directory: AttemptDirectoryRoot) as FilePath)
+  let _made = shell.Mkdir.Parents(path: attempt_state_directory_text(instance: instance, node_id: "n1" as NonEmptyStr as RoadmapNodeIdentity, attempt_key: "k1", directory: AttemptDirectoryRoot) as FilePath)
   instance
 }
 
@@ -70,7 +70,7 @@ test fn a_written_member_reads_back_through_the_store() -> Bool {
 
 test fn bytes_an_earlier_layout_wrote_read_through_the_store() -> Bool {
   let i = with_attempt_directory(instance: fresh_instance(tag: "oldbytes"))
-  let dir = attempt_state_directory_text(instance: i, node_id: "n1" as NonEmptyStr as RoadmapNodeId, attempt_key: "k1", directory: AttemptDirectoryRoot)
+  let dir = attempt_state_directory_text(instance: i, node_id: "n1" as NonEmptyStr as RoadmapNodeIdentity, attempt_key: "k1", directory: AttemptDirectoryRoot)
   let planted = Filesystem.Write(path: join([dir, "/launch-identity.json"], ""), content: "old-bytes").success
   planted && read_is(o: attempt_state_read_at(instance: i, node: "n1", attempt_key: "k1", member: AttemptLaunchIdentity), expected: "old-bytes")
 }

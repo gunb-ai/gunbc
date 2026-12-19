@@ -16,7 +16,7 @@ import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, dashboard_instance_dispatch_worktree_root,
 }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity, RoadmapNodeId }
 import gunbc.roadmap.roadmap_dispatch_actuator {
   host_exec_argv, HostExecArgv, DispatchSpawnCommands, TmuxSessionContainer, git_worktree_add_argv_for_instance,
   dispatch_branch_name, dispatch_worker_run_start_ref, DispatchWorkerContinuedFrom,
@@ -74,11 +74,11 @@ fn commit_file(dir: String, path: String, content: String, message: String) -> B
 }
 
 fn attempt_worktree(instance: HostDashboardInstance, attempt_key: String) -> String {
-  dispatch_worktree_path_for_instance(instance: instance, node_id: catch_up_node as RoadmapNodeId, attempt_key: attempt_key)
+  dispatch_worktree_path_for_instance(instance: instance, node_id: catch_up_node as RoadmapNodeIdentity, attempt_key: attempt_key)
 }
 
 fn prior_branch() -> String {
-  dispatch_branch_name(node_id: catch_up_node as RoadmapNodeId, attempt_key: catch_up_prior_attempt)
+  dispatch_branch_name(node_id: catch_up_node as RoadmapNodeIdentity, attempt_key: catch_up_prior_attempt)
 }
 
 fn plant_prior_lineage(instance: HostDashboardInstance, path: String, content: String) -> Bool {
@@ -119,7 +119,7 @@ fn continue_onto_next_attempt(instance: HostDashboardInstance) -> BeltExecStepsO
       worktree_add: git_worktree_add_argv_for_instance(
         instance: instance,
         worktree_path: worktree,
-        branch_name: dispatch_branch_name(node_id: catch_up_node as RoadmapNodeId, attempt_key: catch_up_next_attempt),
+        branch_name: dispatch_branch_name(node_id: catch_up_node as RoadmapNodeIdentity, attempt_key: catch_up_next_attempt),
         remote_ref: dispatch_worker_run_start_ref(run: DispatchWorkerContinuedFrom { branch: prior_branch() }, base_ref: instance.dispatch_base_ref as String),
       ),
       worker_git_entry_grant: none,
@@ -267,7 +267,7 @@ fn continue_with_launch_sentinel(instance: HostDashboardInstance) -> BeltExecSte
       worktree_add: git_worktree_add_argv_for_instance(
         instance: instance,
         worktree_path: worktree,
-        branch_name: dispatch_branch_name(node_id: catch_up_node as RoadmapNodeId, attempt_key: catch_up_next_attempt),
+        branch_name: dispatch_branch_name(node_id: catch_up_node as RoadmapNodeIdentity, attempt_key: catch_up_next_attempt),
         remote_ref: dispatch_worker_run_start_ref(run: DispatchWorkerContinuedFrom { branch: prior_branch() }, base_ref: instance.dispatch_base_ref as String),
       ),
       worker_git_entry_grant: none,

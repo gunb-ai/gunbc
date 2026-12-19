@@ -22,7 +22,7 @@ import std.upsert_decision {
   Apply,
   Refuse,
 }
-import gunbc.roadmap.roadmap_model {
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity,
   RoadmapNode, RoadmapNodeId,
   NotDispatchable,
   Dispatchable,
@@ -208,7 +208,11 @@ import gunbc.worker_lifecycle {
 import std.disposition { Disposition, Scaffold, RealizationDispatch }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import gunbc.roadmap.roadmap_attempt_identity_store_root { AttemptIdentityStore, AttemptIdentityClaimed, AttemptIdentityClaimRefused, attempt_identity_claim, attempt_identity_claim_first_for_order }
-import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key }
+import gunbc.roadmap.roadmap_attempt_key {
+  dispatch_attempt_key,
+  AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable,
+  attempt_subject_of_key, attempt_subject_of_identity, attempt_subject_refusal_detail,
+}
 import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_instance_worker_identity,
   HostDashboardInstance,
@@ -531,7 +535,7 @@ fn decode_dispatch_executor_request(word: String) -> DispatchExecutorRequestDeco
 fn dispatch_credential_snapshot_path_for_attempt(attempt: DispatchAttempt, executor: SnapshotExecutor) -> NonEmptyStr {
   join([
     dashboard_instance_dispatch_attempt_state_root(instance: attempt.instance) as String,
-    "/", attempt.node.node as String, "-a", attempt.attempt_key, ".",
+    "/", attempt.node.identity as String, "-a", attempt.attempt_key, ".",
     dispatch_provider_label(provider: snapshot_executor_provider(executor: executor)), "-credential",
   ], "") as NonEmptyStr
 }
@@ -864,7 +868,7 @@ type HostExecArgv {
 }
 
 type DispatchBriefFields {
-  node_id: String
+  node_id: RoadmapNodeId
   name: String
   produces: String
   needs: String
@@ -1002,7 +1006,7 @@ fn dispatch_applied_effort() -> ReasoningEffort? {
   }
 }
 
-fn dispatch_tmux_session_name(node_id: RoadmapNodeId) -> String {
+fn dispatch_tmux_session_name(node_id: RoadmapNodeIdentity) -> String {
   concat(dispatch_tmux_session_prefix, node_id)
 }
 
@@ -1011,27 +1015,44 @@ type DispatchAttemptIdentity
   = DispatchAttemptMinted { attempt_key: String, ordinal: Int }
   | DispatchAttemptIdentityRefused { detail: String }
 
-fn dispatch_attempt_identity_mint(store: AttemptIdentityStore, node_id: RoadmapNodeId, minted_at: String) -> DispatchAttemptIdentity {
-  match attempt_identity_claim(store: store, node_id: node_id as String, minted_at: minted_at, ordinal: 1) {
-    AttemptIdentityClaimed { ordinal } => DispatchAttemptMinted { attempt_key: dispatch_attempt_key(node_id: node_id, ordinal: ordinal), ordinal: ordinal }
-    AttemptIdentityClaimRefused { detail } => DispatchAttemptIdentityRefused { detail: detail }
+fn dispatch_attempt_subject_refusal(node_id: RoadmapNodeIdentity) -> String? {
+  let subject = attempt_subject_of_identity(identity: node_id)
+  match subject {
+    AttemptSubjectMinted { identity: _ } => none
+    AttemptSubjectNotMinted { key: _ } => Present { value: attempt_subject_refusal_detail(read: subject, located: "the item to dispatch") }
+    AttemptSubjectUnaddressable { key: _ } => Present { value: attempt_subject_refusal_detail(read: subject, located: "the item to dispatch") }
   }
 }
 
-fn dispatch_attempt_identity_mint_for_order(store: AttemptIdentityStore, node_id: RoadmapNodeId, minted_at: String, order_id: NonEmptyStr) -> DispatchAttemptIdentity
+fn dispatch_attempt_identity_mint(store: AttemptIdentityStore, node_id: RoadmapNodeIdentity, minted_at: String) -> DispatchAttemptIdentity {
+  match dispatch_attempt_subject_refusal(node_id: node_id) {
+    Present { value: detail } => DispatchAttemptIdentityRefused { detail: detail }
+    Absent =>
+      match attempt_identity_claim(store: store, node_id: node_id, minted_at: minted_at, ordinal: 1) {
+        AttemptIdentityClaimed { ordinal } => DispatchAttemptMinted { attempt_key: dispatch_attempt_key(identity: node_id, ordinal: ordinal), ordinal: ordinal }
+        AttemptIdentityClaimRefused { detail } => DispatchAttemptIdentityRefused { detail: detail }
+      }
+  }
+}
+
+fn dispatch_attempt_identity_mint_for_order(store: AttemptIdentityStore, node_id: RoadmapNodeIdentity, minted_at: String, order_id: NonEmptyStr) -> DispatchAttemptIdentity
   admit_callers: [
     decl_ref(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_dispatch_attempt_identity_mint_for_order"),
   ]
 {
-  match attempt_identity_claim_first_for_order(store: store, node_id: node_id as String, minted_at: minted_at, order_id: order_id) {
-    AttemptIdentityClaimed { ordinal } => DispatchAttemptMinted { attempt_key: dispatch_attempt_key(node_id: node_id, ordinal: ordinal), ordinal: ordinal }
-    AttemptIdentityClaimRefused { detail } => DispatchAttemptIdentityRefused { detail: detail }
+  match dispatch_attempt_subject_refusal(node_id: node_id) {
+    Present { value: detail } => DispatchAttemptIdentityRefused { detail: detail }
+    Absent =>
+      match attempt_identity_claim_first_for_order(store: store, node_id: node_id, minted_at: minted_at, order_id: order_id) {
+        AttemptIdentityClaimed { ordinal } => DispatchAttemptMinted { attempt_key: dispatch_attempt_key(identity: node_id, ordinal: ordinal), ordinal: ordinal }
+        AttemptIdentityClaimRefused { detail } => DispatchAttemptIdentityRefused { detail: detail }
+      }
   }
 }
 
 fn dispatch_verification_checkout_path_for_instance(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: RoadmapNodeIdentity,
   attempt_key: String,
   head_sha: String,
 ) -> String {
@@ -1112,7 +1133,7 @@ fn dispatch_unit_exec_argv(command: ArgvCommand, resolved_program: FilePath) -> 
 
 fn dispatch_review_unit_command(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: RoadmapNodeIdentity,
   attempt_key: String,
   worktree_path: String,
   brief: String,
@@ -1120,7 +1141,7 @@ fn dispatch_review_unit_command(
   criterion_key: String,
   exit_hook: NonEmptyStr,
 ) -> SystemdRunCommandReading {
-  let review_unit = dispatch_review_unit_name(node_id: node_id as String, attempt_key: attempt_key, criterion_key: criterion_key)
+  let review_unit = dispatch_review_unit_name(node_id: node_id, attempt_key: attempt_key, criterion_key: criterion_key)
   gunbc_user_work_transient_command(
     unit: review_unit,
     properties: dispatch_review_unit_properties(
@@ -1142,7 +1163,7 @@ fn dispatch_review_unit_command(
       events_path: attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: attempt_key, member: AttemptReviewEvents { criterion_key: criterion_key, head_sha: head_sha }),
       verdict_dir: attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: attempt_key, directory: AttemptDirectoryReview),
       verdict_name: attempt_state_member_name(member: AttemptReviewVerdict { head_sha: head_sha, criterion_key: criterion_key }),
-      attempt_identity: dispatch_reviewer_attempt_identity(node_id: node_id as String, attempt_key: attempt_key, criterion_key: criterion_key, head_sha: head_sha),
+      attempt_identity: dispatch_reviewer_attempt_identity(node_id: node_id, attempt_key: attempt_key, criterion_key: criterion_key, head_sha: head_sha),
     ),
   )
 }
@@ -1151,7 +1172,7 @@ data gunbc_harness_auditor_function: String = "harness_auditor_cli"
 
 fn dispatch_audit_unit_command(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: RoadmapNodeIdentity,
   attempt_key: String,
   worktree_path: String,
   brief: String,
@@ -1159,7 +1180,7 @@ fn dispatch_audit_unit_command(
   exit_hook: NonEmptyStr,
 ) -> SystemdRunCommandReading {
   let dir = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: attempt_key, directory: AttemptDirectoryAudit)
-  let audit_unit = dispatch_audit_unit_name(node_id: node_id as String, attempt_key: attempt_key)
+  let audit_unit = dispatch_audit_unit_name(node_id: node_id, attempt_key: attempt_key)
   gunbc_user_work_transient_command(
     unit: audit_unit,
     properties: dispatch_review_unit_properties(
@@ -1185,7 +1206,7 @@ fn dispatch_audit_unit_command(
       "--arg", join(["events_path=", attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: attempt_key, member: AttemptAuditEvents { head_sha: head_sha })], ""),
       "--arg", join(["verdict_dir=", dir], ""),
       "--arg", join(["verdict_name=", attempt_state_member_name(member: AttemptAuditVerdict { head_sha: head_sha })], ""),
-      "--arg", join(["attempt_identity=", dispatch_auditor_attempt_identity(node_id: node_id as String, attempt_key: attempt_key, head_sha: head_sha)], ""),
+      "--arg", join(["attempt_identity=", dispatch_auditor_attempt_identity(node_id: node_id, attempt_key: attempt_key, head_sha: head_sha)], ""),
     ],
   )
 }
@@ -1206,7 +1227,7 @@ fn dispatch_events_projection_argv_at(
 
 fn dispatch_current_attempt_events_projection_argv_for_instance(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: RoadmapNodeIdentity,
 ) -> HostExecArgv {
   dispatch_events_projection_argv_at(
     instance: instance,
@@ -1214,8 +1235,10 @@ fn dispatch_current_attempt_events_projection_argv_for_instance(
   )
 }
 
-fn dispatch_branch_name(node_id: RoadmapNodeId, attempt_key: String) -> String {
-  join(["dispatch/", node_id as String, "-a", attempt_key], "")
+data dispatch_branch_prefix: String = "dispatch/"
+
+fn dispatch_branch_name(node_id: RoadmapNodeIdentity, attempt_key: String) -> String {
+  join([dispatch_branch_prefix, node_id as String, "-a", attempt_key], "")
 }
 
 fn fixture_projection_standing_refusal_tmux_entry() -> TmuxLsEntry {
@@ -1226,7 +1249,7 @@ fn fixture_projection_standing_refusal_tmux_entry() -> TmuxLsEntry {
 }
 
 fn dispatch_tmux_session_scope_for_process_fingerprint(
-  node_id: RoadmapNodeId,
+  node_id: RoadmapNodeIdentity,
   process_fingerprint: NonEmptyStr,
 ) -> TmuxSessionScope {
   TmuxSessionScope {
@@ -1237,7 +1260,7 @@ fn dispatch_tmux_session_scope_for_process_fingerprint(
 }
 
 fn dispatch_tmux_session_scope(
-  node_id: RoadmapNodeId,
+  node_id: RoadmapNodeIdentity,
   selection: DispatchActuatorSelection,
 ) -> TmuxSessionScope? {
   match selection {
@@ -1417,15 +1440,15 @@ fn dispatch_launch_identity(kind: String, parts: List<String>) -> String {
   join([kind, ":", join(map(parts, p => join([to_string(string_length(s: p)), ".", p], "")), ".")], "")
 }
 
-fn dispatch_reviewer_attempt_identity(node_id: String, attempt_key: String, criterion_key: String, head_sha: String) -> String {
+fn dispatch_reviewer_attempt_identity(node_id: RoadmapNodeIdentity, attempt_key: String, criterion_key: String, head_sha: String) -> String {
   dispatch_launch_identity(kind: "reviewer", parts: [node_id, attempt_key, criterion_key, head_sha])
 }
 
-fn dispatch_auditor_attempt_identity(node_id: String, attempt_key: String, head_sha: String) -> String {
+fn dispatch_auditor_attempt_identity(node_id: RoadmapNodeIdentity, attempt_key: String, head_sha: String) -> String {
   dispatch_launch_identity(kind: "auditor", parts: [node_id, attempt_key, head_sha])
 }
 
-fn dispatch_worker_attempt_identity(node_id: String, attempt_key: String) -> String {
+fn dispatch_worker_attempt_identity(node_id: RoadmapNodeIdentity, attempt_key: String) -> String {
   join(["worker:", node_id, "-", attempt_key], "")
 }
 
@@ -1628,12 +1651,12 @@ fn dispatch_provider_inner_argv_for_launch(
               worktree_path: worktree_path,
               brief: brief,
               timeout_program: instance.toolchain.timeout as String,
-              request_scratch_path: attempt_state_text(instance: instance, node_id: attempt.node.node, attempt_key: attempt.attempt_key, member: AttemptWorkerRequestScratch),
-              events_path: attempt_log_member_text(instance: instance, node_id: attempt.node.node, attempt_key: attempt.attempt_key, member: AttemptWorkerEvents),
-              attempt_identity: dispatch_worker_attempt_identity(node_id: attempt.node.node as String, attempt_key: attempt.attempt_key),
+              request_scratch_path: attempt_state_text(instance: instance, node_id: attempt.node.identity, attempt_key: attempt.attempt_key, member: AttemptWorkerRequestScratch),
+              events_path: attempt_log_member_text(instance: instance, node_id: attempt.node.identity, attempt_key: attempt.attempt_key, member: AttemptWorkerEvents),
+              attempt_identity: dispatch_worker_attempt_identity(node_id: attempt.node.identity, attempt_key: attempt.attempt_key),
               alignment_chain_fingerprint: alignment_chain_fingerprint,
               supervision_prompt: supervision_prompt,
-              supervision_dir: attempt_state_directory_text(instance: instance, node_id: attempt.node.node, attempt_key: attempt.attempt_key, directory: AttemptDirectoryWorker),
+              supervision_dir: attempt_state_directory_text(instance: instance, node_id: attempt.node.identity, attempt_key: attempt.attempt_key, directory: AttemptDirectoryWorker),
             ),
           }
         ReplayWithoutSnapshot { recording_id } =>
@@ -1723,7 +1746,7 @@ fn attempt_state_install_argv(instance: HostDashboardInstance, mode: DeclaredDir
 
 fn attempt_state_prepare_argvs_for_instance(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: RoadmapNodeIdentity,
   attempt_key: String,
 ) -> List<HostExecArgv> {
   let attempt_directory = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: attempt_key, directory: AttemptDirectoryRoot)
@@ -1749,7 +1772,7 @@ fn attempt_state_prepare_argvs_for_instance(
 
 fn attempt_current_pointer_argv_for_instance(
   instance: HostDashboardInstance,
-  node_id: RoadmapNodeId,
+  node_id: RoadmapNodeIdentity,
   attempt_key: String,
 ) -> HostExecArgv {
   host_exec_argv(
@@ -1957,7 +1980,7 @@ type DispatchSessionContainerPlan
 
 fn dispatch_systemd_unit_container_plan(
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: RoadmapNodeIdentity,
   attempt_key: String,
   pane_working_directory: String,
   worktree_path: String,
@@ -2082,7 +2105,7 @@ fn dispatch_tmux_session_container_plan(
 fn dispatch_session_container_for_provider(
   provider: DispatchCliProvider,
   instance: HostDashboardInstance,
-  node_id: String,
+  node_id: RoadmapNodeIdentity,
   attempt_key: String,
   session_name: String,
   events_path: String,
@@ -2421,13 +2444,13 @@ fn dispatch_spawn_commands_for_admitted_run(
     environment: instance.execution_environment,
   )
   let brief = dispatch_brief_with_orientation(fields: fields)
-  let session_name = dispatch_tmux_session_name(node_id: node.node)
+  let session_name = dispatch_tmux_session_name(node_id: node.identity)
   let worktree_path = dispatch_worktree_path_for_instance(
     instance: instance,
-    node_id: node.node,
+    node_id: node.identity,
     attempt_key: attempt_key,
   )
-  let branch_name = dispatch_branch_name(node_id: node.node, attempt_key: attempt_key)
+  let branch_name = dispatch_branch_name(node_id: node.identity, attempt_key: attempt_key)
   match dispatch_provider_inner_argv_for_launch(
     prepared: prepared,
     session_uuid: session_uuid,
@@ -2471,18 +2494,18 @@ fn dispatch_spawn_commands_for_admitted_run(
   )
   let state_prepare = attempt_state_prepare_argvs_for_instance(
     instance: instance,
-    node_id: node.node,
+    node_id: node.identity,
     attempt_key: attempt_key,
   )
-  let events_path = attempt_log_member_text(instance: instance, node_id: node.node, attempt_key: attempt_key, member: AttemptWorkerEvents)
+  let events_path = attempt_log_member_text(instance: instance, node_id: node.identity, attempt_key: attempt_key, member: AttemptWorkerEvents)
   match dispatch_session_container_for_provider(
     provider: provider,
     instance: instance,
-    node_id: node.node,
+    node_id: node.identity,
     attempt_key: attempt_key,
     session_name: session_name,
     events_path: events_path,
-    worker_log_path: attempt_log_member_text(instance: instance, node_id: node.node, attempt_key: attempt_key, member: AttemptWorkerLog),
+    worker_log_path: attempt_log_member_text(instance: instance, node_id: node.identity, attempt_key: attempt_key, member: AttemptWorkerLog),
     pane_working_directory: dispatch_pane_working_directory(
       provider: provider,
       instance: instance,
@@ -2510,7 +2533,7 @@ fn dispatch_spawn_commands_for_admitted_run(
           attempt_state_prepare: state_prepare,
           attempt_current_pointer: attempt_current_pointer_argv_for_instance(
             instance: instance,
-            node_id: node.node,
+            node_id: node.identity,
             attempt_key: attempt_key,
           ),
           session_container: c,
@@ -2617,8 +2640,8 @@ fn classify_dispatch_lease_upsert(
   }
 }
 
-fn node_in_ready(node_id: RoadmapNodeId, ready: List<RoadmapNode>) -> Bool {
-  any(ready, n => n.node == node_id)
+fn node_in_ready(node_id: RoadmapNodeIdentity, ready: List<RoadmapNode>) -> Bool {
+  any(ready, n => n.identity == node_id)
 }
 
 fn dispatch_permitted_from_selection(
@@ -2629,9 +2652,9 @@ fn dispatch_permitted_from_selection(
   model: ProviderModelSelection,
 ) -> DispatchRequestGate {
   DispatchPermitted {
-    session_name: dispatch_tmux_session_name(node_id: node.node),
-    worktree_path: dispatch_worktree_path_for_instance(instance: instance, node_id: node.node, attempt_key: attempt_key),
-    branch_name: dispatch_branch_name(node_id: node.node, attempt_key: attempt_key),
+    session_name: dispatch_tmux_session_name(node_id: node.identity),
+    worktree_path: dispatch_worktree_path_for_instance(instance: instance, node_id: node.identity, attempt_key: attempt_key),
+    branch_name: dispatch_branch_name(node_id: node.identity, attempt_key: attempt_key),
     brief: filled_dispatch_brief_for_node(instance: instance, node: node),
     reasoning_effort: effort,
     model: model,
@@ -2648,7 +2671,7 @@ fn classify_dispatch_lease_after_destination(
   model: ProviderModelSelection,
 ) -> DispatchRequestGate {
   let scope = dispatch_tmux_session_scope_for_process_fingerprint(
-    node_id: node.node,
+    node_id: node.identity,
     process_fingerprint: process_fingerprint,
   )
   let obs = tmux_session_observation_for_scope(scope: scope, entries: tmux_entries)
@@ -2693,7 +2716,7 @@ fn classify_dispatch_request_for_process_fingerprint(
   effort: ReasoningEffort,
   model: ProviderModelSelection,
 ) -> DispatchRequestGate {
-  if !node_in_ready(node_id: node.node, ready: ready) {
+  if !node_in_ready(node_id: node.identity, ready: ready) {
     DispatchRefused { reason: "node not in ready frontier" as NonEmptyStr }
   } else {
     match classify_dispatch_destination_gate(node: node) {
@@ -2720,7 +2743,7 @@ fn classify_dispatch_request(
   attempt_key: String,
   selection: DispatchActuatorSelection,
 ) -> DispatchRequestGate {
-  if !node_in_ready(node_id: node.node, ready: ready) {
+  if !node_in_ready(node_id: node.identity, ready: ready) {
     DispatchRefused { reason: "node not in ready frontier" as NonEmptyStr }
   } else {
     match classify_dispatch_destination_gate(node: node) {
@@ -2796,7 +2819,7 @@ fn live_session_row(entry: TmuxLsEntry, scope: TmuxSessionScope) -> DispatchLive
 }
 
 fn dispatch_tmux_session_scope_for_live_session(sess: DispatchLiveSession) -> TmuxSessionScope? {
-  let node_id = sess.node_id as RoadmapNodeId
+  let node_id = sess.node_id as RoadmapNodeIdentity
   match sess.worker.configured_provider.kind {
     CodexCliProvider =>
       match sess.worker.process {
@@ -2835,14 +2858,14 @@ fn dispatch_tmux_session_scope_for_live_session(sess: DispatchLiveSession) -> Tm
     ClaudeCliProvider =>
       Present {
         value: dispatch_tmux_session_scope_for_process_fingerprint(
-          node_id: sess.node_id as RoadmapNodeId,
+          node_id: sess.node_id as RoadmapNodeIdentity,
           process_fingerprint: dispatch_claude_process_fingerprint,
         ),
       }
     CursorCliProvider =>
       Present {
         value: dispatch_tmux_session_scope_for_process_fingerprint(
-          node_id: sess.node_id as RoadmapNodeId,
+          node_id: sess.node_id as RoadmapNodeIdentity,
           process_fingerprint: dispatch_cursor_process_fingerprint,
         ),
       }
@@ -2864,7 +2887,7 @@ fn dispatch_live_session_for_entry(
   selection: DispatchActuatorSelection,
 ) -> DispatchLiveSession? {
   let node_id = dispatch_node_id_from_session_name(session_name: entry.session_name)
-  match dispatch_tmux_session_scope(node_id: node_id as RoadmapNodeId, selection: selection) {
+  match dispatch_tmux_session_scope(node_id: node_id as RoadmapNodeIdentity, selection: selection) {
     Present { value: scope } => live_session_row(entry: entry, scope: scope)
     Absent => none
   }
@@ -2893,7 +2916,7 @@ fn dispatch_live_sessions_from_entries(
 }
 
 type DispatchAttemptRef {
-  node_id: NonEmptyStr
+  node_id: RoadmapNodeIdentity
   branch: NonEmptyStr
   attempt_key: String
 }
@@ -2922,47 +2945,67 @@ fn dispatch_attempt_evidence(attempt: DispatchAttemptRef, recorded: AttemptRecor
   }
 }
 
-fn parse_dispatch_attempt_branch(line: String) -> DispatchAttemptRef? {
-  if string_contains(s: line, pattern: "dispatch/") {
-    let rest = substring(s: line, start: 9, end: string_length(s: line))
+type DispatchAttemptBranchRead
+  = DispatchAttemptBranchParsed { attempt: DispatchAttemptRef }
+  | DispatchAttemptBranchRefused { branch: String, detail: String }
+  | NotADispatchAttemptBranch
+
+fn dispatch_attempt_branch_of(line: String, key: String, attempt_key: String) -> DispatchAttemptBranchRead {
+  let subject = attempt_subject_of_key(key: key)
+  match subject {
+    AttemptSubjectMinted { identity } =>
+      DispatchAttemptBranchParsed { attempt: DispatchAttemptRef { node_id: identity, branch: line as NonEmptyStr, attempt_key: attempt_key } }
+    AttemptSubjectNotMinted { key: _ } =>
+      DispatchAttemptBranchRefused { branch: line, detail: attempt_subject_refusal_detail(read: subject, located: join(["dispatch branch ", line], "")) }
+    AttemptSubjectUnaddressable { key: _ } =>
+      DispatchAttemptBranchRefused { branch: line, detail: attempt_subject_refusal_detail(read: subject, located: join(["dispatch branch ", line], "")) }
+  }
+}
+
+fn parse_dispatch_attempt_branch(line: String) -> DispatchAttemptBranchRead {
+  if starts_with(s: line, prefix: dispatch_branch_prefix) {
+    let rest = substring(s: line, start: string_length(s: dispatch_branch_prefix), end: string_length(s: line))
     if rest == "" {
-      none
+      NotADispatchAttemptBranch
     } else {
       let segs = split(s: rest, delimiter: "-a")
       let last = segs |> fold(init: "", f: (acc, x) => x)
       if count(segs) >= 2 && string_length(s: last) == 16 {
-        let node_id = substring(s: rest, start: 0, end: string_length(s: rest) - 18)
-        if node_id == "" {
-          none
-        } else {
-          Present { value: DispatchAttemptRef {
-            node_id: node_id as NonEmptyStr,
-            branch: line as NonEmptyStr,
-            attempt_key: last,
-          } }
-        }
+        let key = substring(s: rest, start: 0, end: string_length(s: rest) - 18)
+        if key == "" { NotADispatchAttemptBranch } else { dispatch_attempt_branch_of(line: line, key: key, attempt_key: last) }
       } else {
-        Present { value: DispatchAttemptRef {
-          node_id: rest as NonEmptyStr,
-          branch: line as NonEmptyStr,
-          attempt_key: "",
-        } }
+        dispatch_attempt_branch_of(line: line, key: rest, attempt_key: "")
       }
     }
   } else {
-    none
+    NotADispatchAttemptBranch
   }
 }
 
-fn dispatch_attempt_refs(git_output: String) -> List<DispatchAttemptRef> {
-  fold(
+type DispatchAttemptBranches
+  = DispatchAttemptBranchesRead { attempts: List<DispatchAttemptRef> }
+  | DispatchAttemptBranchesRefused { detail: String, refused: Int }
+
+type DispatchAttemptBranchFold { attempts: List<DispatchAttemptRef>, first_refusal: String?, refused: Int }
+
+fn dispatch_attempt_branches(git_output: String) -> DispatchAttemptBranches {
+  let folded = fold(
     split(s: git_output, delimiter: "\n"),
-    init: [],
+    init: DispatchAttemptBranchFold { attempts: [], first_refusal: none, refused: 0 },
     f: (acc, line) => match parse_dispatch_attempt_branch(line: line) {
-      Present { value: r } => append(acc, [r])
-      Absent => acc
+      DispatchAttemptBranchParsed { attempt } => DispatchAttemptBranchFold { attempts: append(acc.attempts, [attempt]), first_refusal: acc.first_refusal, refused: acc.refused }
+      NotADispatchAttemptBranch => acc
+      DispatchAttemptBranchRefused { branch: _, detail } => DispatchAttemptBranchFold {
+        attempts: acc.attempts,
+        first_refusal: match acc.first_refusal { Present { value: first } => Present { value: first }  Absent => Present { value: detail } },
+        refused: acc.refused + 1,
+      }
     },
   )
+  match folded.first_refusal {
+    Present { value: detail } => DispatchAttemptBranchesRefused { detail: detail, refused: folded.refused }
+    Absent => DispatchAttemptBranchesRead { attempts: folded.attempts }
+  }
 }
 
 fn git_for_each_ref_dispatch_argv() -> HostExecArgv {
@@ -3294,12 +3337,12 @@ fn live_session_row_with_process(
 }
 
 type RecordedAttemptFingerprint {
-  node_id: String
+  node_id: RoadmapNodeIdentity
   fingerprint: NonEmptyStr
 }
 
 fn dispatch_tmux_session_scope_for_recorded(
-  node_id: RoadmapNodeId,
+  node_id: RoadmapNodeIdentity,
   recorded: List<RecordedAttemptFingerprint>,
   selection: DispatchActuatorSelection,
 ) -> TmuxSessionScope? {
@@ -3321,7 +3364,7 @@ fn append_present_live_session_with_process(
   recorded: List<RecordedAttemptFingerprint>,
 ) -> List<DispatchLiveSession> {
   let node_id = dispatch_node_id_from_session_name(session_name: entry.session_name)
-  match dispatch_tmux_session_scope_for_recorded(node_id: node_id as RoadmapNodeId, recorded: recorded, selection: selection) {
+  match dispatch_tmux_session_scope_for_recorded(node_id: node_id as RoadmapNodeIdentity, recorded: recorded, selection: selection) {
     Present { value: scope } =>
       match live_session_row_with_process(
         entry: entry,
@@ -3492,7 +3535,7 @@ fn argv_contains_token(argv: List<String>, token: String) -> Bool {
   any(argv, a => a == token)
 }
 
-fn hostile_node_id_stays_single_argv_token(instance: HostDashboardInstance, node_id: String) -> Bool {
+fn hostile_node_id_stays_single_argv_token(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity) -> Bool {
   let worktree_path = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: "feedfacefeedface")
   let branch_name = dispatch_branch_name(node_id: node_id, attempt_key: "feedfacefeedface")
   let worktree = git_worktree_add_argv(

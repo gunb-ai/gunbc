@@ -3,7 +3,11 @@ module gunbc.roadmap.roadmap_launch_admission
 import std.types { String, Int, List, Bool, NonEmptyStr }
 import extdeps.posix.signal { linux_standard_signal_render }
 import std.content_hash { Fnv1a64Structural, Sha1Digest, Sha1DigestHex, content_hash_atom, content_hash_combine_structural, content_hash_tagged_structural }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, RoadmapEdge }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, RoadmapNodeIdentity, RoadmapEdge }
+import gunbc.roadmap.roadmap_attempt_key {
+  attempt_subject_of_key, attempt_subject_refusal_detail,
+  AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable,
+}
 import gunbc.roadmap.roadmap_document { RoadmapDocument }
 import gunbc.roadmap.roadmap_spawner { doc_all_nodes, doc_all_edges, ReadinessGraph, readiness_graph, node_readiness_in_graph }
 import gunbc.roadmap.roadmap_lineage { lineage_lookup }
@@ -43,7 +47,7 @@ import extdeps.languages.json.parse {
 }
 
 type LaunchIdentity {
-  node_id: RoadmapNodeId
+  node_id: RoadmapNodeIdentity
   cause: LaunchCause
   mode: SpawnMode
   instance_id: NonEmptyStr
@@ -94,11 +98,20 @@ fn launch_identity_non_empty(key: String, value: String) -> LaunchIdentityMember
   }
 }
 
+fn launch_identity_subject(value: String) -> LaunchIdentityMemberRead {
+  let subject = attempt_subject_of_key(key: value)
+  match subject {
+    AttemptSubjectMinted { identity: _ } => LaunchIdentityMemberString { value: value }
+    AttemptSubjectNotMinted { key: _ } => LaunchIdentityMemberRefused { reason: attempt_subject_refusal_detail(read: subject, located: "launch identity node_id") }
+    AttemptSubjectUnaddressable { key: _ } => LaunchIdentityMemberRefused { reason: attempt_subject_refusal_detail(read: subject, located: "launch identity node_id") }
+  }
+}
+
 fn launch_identity_of_json(doc: JsonValue) -> LaunchIdentityDecode {
   match launch_identity_member_string(doc: doc, key: "node_id") {
     LaunchIdentityMemberRefused { reason } => LaunchIdentityUnreadable { reason: reason }
     LaunchIdentityMemberString { value: node_id_text } =>
-      match launch_identity_non_empty(key: "node_id", value: node_id_text) {
+      match launch_identity_subject(value: node_id_text) {
         LaunchIdentityMemberRefused { reason } => LaunchIdentityUnreadable { reason: reason }
         LaunchIdentityMemberString { value: node_id } =>
       match launch_identity_member_string(doc: doc, key: "cause") {
@@ -126,7 +139,7 @@ fn launch_identity_of_json(doc: JsonValue) -> LaunchIdentityDecode {
                                 Absent => LaunchIdentityUnreadable { reason: join(["launch identity revision is not a git object id: ", revision_hex], "") }
                                 Present { value: revision } =>
                                   LaunchIdentityDecoded { identity: LaunchIdentity {
-                                    node_id: node_id as NonEmptyStr as RoadmapNodeId,
+                                    node_id: node_id as NonEmptyStr as RoadmapNodeIdentity,
                                     cause: cause,
                                     mode: mode,
                                     instance_id: instance_id as NonEmptyStr,
@@ -185,7 +198,7 @@ fn launch_identity_null_revision() -> GitObjectId {
 
 fn launch_identity_exemplar() -> LaunchIdentity {
   LaunchIdentity {
-    node_id: "x" as NonEmptyStr as RoadmapNodeId,
+    node_id: "x" as NonEmptyStr as RoadmapNodeIdentity,
     cause: Operator,
     mode: ManualReady,
     instance_id: "exemplar-instance" as NonEmptyStr,
@@ -664,12 +677,12 @@ fn launch_session_liveness(session_name: String, process: WorkerProcessEvidence)
   }
 }
 
-fn launch_gate_live(sessions: LaunchSessionsStanding, node_id: String) -> LaunchGateVerdict {
+fn launch_gate_live(sessions: LaunchSessionsStanding, node_id: RoadmapNodeIdentity) -> LaunchGateVerdict {
   match sessions {
     LaunchSessionsPending => GateNotReached
     LaunchSessionsUnobserved { reason } => GateRefused { refusal: LaunchSessionsUnobservable { reason: reason } }
     LaunchSessionsObserved { live } => {
-      let matched = live |> filter(s => s.node_id == node_id)
+      let matched = live |> filter(s => s.node_id == (node_id as String))
       let n = count(matched)
       if n > 1 {
         GateRefused { refusal: LaunchSessionMultiplicityConflict {
@@ -713,7 +726,7 @@ fn launch_gate_capacity(sessions: LaunchSessionsStanding, capacity: BeltCapacity
   }
 }
 
-fn launch_gate_cause(node_id: RoadmapNodeId, cause: LaunchCause, mode: SpawnMode, instance_id: NonEmptyStr, orders: OperatorOrderEvidence) -> LaunchGateVerdict {
+fn launch_gate_cause(node_id: RoadmapNodeIdentity, cause: LaunchCause, mode: SpawnMode, instance_id: NonEmptyStr, orders: OperatorOrderEvidence) -> LaunchGateVerdict {
   match work_gate(mode: mode, work: Launch { node_id: node_id, cause: cause }, standing: WorkGateStanding { instance_id: instance_id, orders: orders, first_attempt: FirstAttemptNotObserved }) {
     WorkPassed => GatePassed
     WorkWithheldBy { withheld } =>
@@ -762,7 +775,7 @@ fn launch_identity_of_observed(
                 LaunchNodeLookupRefused { refusal } => LaunchIdentityWithheld { refusal: refusal }
                 LaunchNodeFound { node, readiness: _ } =>
                   LaunchIdentityBound { identity: LaunchIdentity {
-                    node_id: node.node,
+                    node_id: node.identity,
                     cause: cause,
                     mode: mode,
                     instance_id: instance_id,
@@ -848,9 +861,9 @@ fn launch_decision_facts(
               revision: launch_gate_revision(revision: revision),
               node: GatePassed,
               readiness: launch_gate_readiness(node: node, readiness: readiness, merged: merged),
-              live: launch_gate_live(sessions: sessions, node_id: node_id),
+              live: launch_gate_live(sessions: sessions, node_id: node.identity),
               capacity: launch_gate_capacity(sessions: sessions, capacity: capacity, reserved: reserved),
-              cause: launch_gate_cause(node_id: node.node, cause: cause, mode: mode, instance_id: instance_id, orders: orders),
+              cause: launch_gate_cause(node_id: node.identity, cause: cause, mode: mode, instance_id: instance_id, orders: orders),
             },
             identity: identity,
           }

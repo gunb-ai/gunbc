@@ -10,7 +10,7 @@ import extdeps.filesystem.filesystem_io {
   FilesystemFileSubjectRefused,
 }
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptCommitOutcomeLast, attempt_state_observe_at }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity, RoadmapNodeId }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance,
   dashboard_instance_for_id,
@@ -60,7 +60,7 @@ type ReplayCaptureInputs
   = ReplayCaptureInputsRead { base_sha: String, result_commit: String }
   | ReplayCaptureInputsRefused { reason: String }
 
-fn replay_capture_result_commit(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> ReplayCaptureInputs {
+fn replay_capture_result_commit(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> ReplayCaptureInputs {
   match attempt_state_observe_at(instance: instance, node: node_id, attempt_key: attempt_key, member: AttemptCommitOutcomeLast) {
     FilesystemFileAbsent(_) => ReplayCaptureInputsRefused { reason: "the belt's commit step has not run for this attempt, so it has no result commit" }
     FilesystemFileIndeterminate { cause } => ReplayCaptureInputsRefused { reason: join(["the commit step's record could not be read: ", cause], "") }
@@ -78,7 +78,7 @@ fn replay_capture_result_commit(instance: HostDashboardInstance, node_id: String
               match head_sha {
                 Absent => ReplayCaptureInputsRefused { reason: join(["the commit step settled (", outcome, ") at a head it could not observe"], "") }
                 Present { value: head } =>
-                  match belt_scm_base_sha_observe(instance: instance, node_id: node_id as RoadmapNodeId, attempt_key: attempt_key) {
+                  match belt_scm_base_sha_observe(instance: instance, node_id: node_id as RoadmapNodeIdentity, attempt_key: attempt_key) {
                     BaseShaUnobserved { reason } => ReplayCaptureInputsRefused { reason: reason }
                     BaseShaObserved { base_sha } => ReplayCaptureInputsRead { base_sha: base_sha, result_commit: head }
                   }
@@ -106,14 +106,14 @@ fn replay_prepare_refused(reason: String) -> ProcessExit {
   ExitFailure { code: 1, reason: join(["recording prepare refused: ", reason], "") }
 }
 
-fn replay_capture_worker_role(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> AttemptUnitRole? {
+fn replay_capture_worker_role(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> AttemptUnitRole? {
   match session_current_worker_ordinal(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     Absent => none
     Present { value: ordinal } => attempt_worker_role_of(invocation: ordinal)
   }
 }
 
-fn recording_capture_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> ProcessExit {
+fn recording_capture_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeIdentity, attempt_key: String) -> ProcessExit {
   match dispatch_replay_instance_admission(instance: instance) {
     ReplayRefusedOffLab { instance_id } =>
       replay_capture_refused(reason: join(["recordings are captured only where replay is admitted (", srv1_dashboard_lab_id as String, "); instance ", instance_id, " is not"], ""))
@@ -140,14 +140,14 @@ fn recording_capture_for_instance(instance: HostDashboardInstance, node_id: Stri
   }
 }
 
-fn recording_capture_cli(instance_id: String, node_id: String, attempt_key: String) -> ProcessExit {
+fn recording_capture_cli(instance_id: String, node_id: RoadmapNodeIdentity, attempt_key: String) -> ProcessExit {
   match dashboard_instance_for_id(instance_id: instance_id) {
     DashboardInstanceIdUnknown { instance_id: unknown } => replay_capture_refused(reason: join(["no declared dashboard instance ", unknown], ""))
     DashboardInstanceForId { instance } => recording_capture_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
   }
 }
 
-fn srv1_lab_recording_capture_cli(node_id: String, attempt_key: String) -> ProcessExit {
+fn srv1_lab_recording_capture_cli(node_id: RoadmapNodeIdentity, attempt_key: String) -> ProcessExit {
   recording_capture_cli(instance_id: srv1_dashboard_lab_id as String, node_id: node_id, attempt_key: attempt_key)
 }
 

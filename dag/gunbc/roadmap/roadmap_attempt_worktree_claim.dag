@@ -22,10 +22,12 @@ import gunbc.roadmap.roadmap_session_placement {
 }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_int, serialize_json }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
+import gunbc.roadmap.roadmap_attempt_key { attempt_subject_minted_of_member }
 
 type WorktreeClaim {
   identity: String
-  node_id: String
+  node_id: RoadmapNodeIdentity
   attempt_key: String
   reference: String
   worktree_path: String
@@ -34,11 +36,11 @@ type WorktreeClaim {
   state: AttemptState
 }
 
-fn worktree_claim_reference(node_id: String, attempt_key: String) -> String {
-  join([node_id, "-a", attempt_key], "")
+fn worktree_claim_reference(node_id: RoadmapNodeIdentity, attempt_key: String) -> String {
+  join([node_id as String, "-a", attempt_key], "")
 }
 
-fn worktree_claim_identity(node_id: String, attempt_key: String) -> String {
+fn worktree_claim_identity(node_id: RoadmapNodeIdentity, attempt_key: String) -> String {
   attempt_owner_wire(o: DispatchOwned { node_id: node_id, attempt_key: attempt_key })
 }
 
@@ -52,7 +54,7 @@ fn worktree_claim_with_state(c: WorktreeClaim, state: AttemptState) -> WorktreeC
 fn worktree_claim_json(c: WorktreeClaim) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "identity", value: json_string(s: c.identity)),
-    json_kv(key: "node_id", value: json_string(s: c.node_id)),
+    json_kv(key: "node_id", value: json_string(s: c.node_id as String)),
     json_kv(key: "attempt_key", value: json_string(s: c.attempt_key)),
     json_kv(key: "reference", value: json_string(s: c.reference)),
     json_kv(key: "worktree_path", value: json_string(s: c.worktree_path)),
@@ -70,7 +72,7 @@ fn worktree_claim_decode(text: String) -> WorktreeClaim? {
       match attempt_member(doc: doc, key: "identity") {
         Absent => none
         Present { value: identity } =>
-          match attempt_member(doc: doc, key: "node_id") {
+          match attempt_subject_minted_of_member(raw: attempt_member(doc: doc, key: "node_id")) {
             Absent => none
             Present { value: node_id } =>
               match attempt_member(doc: doc, key: "attempt_key") {
@@ -164,7 +166,7 @@ fn worktree_claim_reopen_settled(claims: WorktreeClaimStore, reference: NonEmpty
     codec: worktree_claim_codec())
 }
 
-fn worktree_claim_new(node_id: String, attempt_key: String, worktree_path: String, opened_at: EpochSecs, launch_deadline: EpochSecs) -> WorktreeClaim {
+fn worktree_claim_new(node_id: RoadmapNodeIdentity, attempt_key: String, worktree_path: String, opened_at: EpochSecs, launch_deadline: EpochSecs) -> WorktreeClaim {
   WorktreeClaim {
     identity: worktree_claim_identity(node_id: node_id, attempt_key: attempt_key),
     node_id: node_id, attempt_key: attempt_key,
@@ -299,7 +301,7 @@ fn claim_state_open(s: AttemptState) -> Bool {
 fn worktree_claim_classify(
   reading: WorktreeClaimReading,
   derived_path: String,
-  node_id: String,
+  node_id: RoadmapNodeIdentity,
   attempt_key: String,
   tree: ClaimTree,
   worker: ClaimWorker,
@@ -393,7 +395,7 @@ fn worktree_claim_close_recorded(claims: WorktreeClaimStore, reference: String, 
 
 fn worktree_claim_ensure_one(
   claims: WorktreeClaimStore,
-  node_id: String,
+  node_id: RoadmapNodeIdentity,
   attempt_key: String,
   ordinal: Int,
   derived_path: String,
@@ -404,8 +406,8 @@ fn worktree_claim_ensure_one(
   tree_of: fn(String) -> ClaimTree,
   content_of: fn(String) -> ClaimContent,
   remove_tree: fn(String) -> ClaimRemoval,
-  capture_of: fn(String, String) -> ClaimCapture,
-  ended_of: fn(String, String) -> LineageStanding,
+  capture_of: fn(RoadmapNodeIdentity, String) -> ClaimCapture,
+  ended_of: fn(RoadmapNodeIdentity, String) -> LineageStanding,
 ) -> WorktreeClaimOutcome {
   let reference = worktree_claim_reference(node_id: node_id, attempt_key: attempt_key)
   let reading = worktree_claim_read(claims: claims, reference: reference as NonEmptyStr)
@@ -454,15 +456,15 @@ fn worktree_claim_ensure_pass_at(
   stores: SessionPlacementStores,
   claims: WorktreeClaimStore,
   host: String,
-  path_of: fn(String, String) -> String,
+  path_of: fn(RoadmapNodeIdentity, String) -> String,
   loaded_of: fn(NonEmptyStr) -> AttemptUnitObservation,
   lifecycle_of: fn(NonEmptyStr) -> UnitLifecycle,
   now: EpochSecs,
   tree_of: fn(String) -> ClaimTree,
   content_of: fn(String) -> ClaimContent,
   remove_tree: fn(String) -> ClaimRemoval,
-  capture_of: fn(String, String) -> ClaimCapture,
-  ended_of: fn(String, String) -> LineageStanding,
+  capture_of: fn(RoadmapNodeIdentity, String) -> ClaimCapture,
+  ended_of: fn(RoadmapNodeIdentity, String) -> LineageStanding,
 ) -> WorktreeClaimPass {
   match attempt_slot_keys(store: claims.slots) {
     AttemptSlotKeysListed { keys } =>

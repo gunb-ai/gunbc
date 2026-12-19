@@ -29,6 +29,15 @@ import std.types { NonEmptyStr, GitRef, FilePath, path_segment_is_safe }
 import std.measure { byte_size_count, kibibyte }
 import gunbc.roadmap.dispatch_worker_unit_confinement { session_process_bounds }
 import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_worker_unit_properties, dispatch_attempt_worker_worktree_grant }
+import gunbc.roadmap.roadmap_dispatch_actuator {
+  parse_dispatch_attempt_branch, dispatch_attempt_branches,
+  DispatchAttemptBranchParsed, DispatchAttemptBranchRefused, NotADispatchAttemptBranch,
+  DispatchAttemptBranchesRead, DispatchAttemptBranchesRefused,
+}
+import gunbc.roadmap.roadmap_attempt_key {
+  attempt_subject_of_key, attempt_subject_refusal_detail,
+  AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable,
+}
 import std.disposition { Scaffold, Terminal }
 import gunbc.roadmap.roadmap_model {
   RoadmapNodeId,
@@ -153,9 +162,11 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn roadmap_dispatch_actuator_nid(s: String) -> RoadmapNodeId { s }
 
+fn roadmap_dispatch_actuator_iid(s: String) -> RoadmapNodeIdentity { s }
+
 fn sized_derivable(id: String, prs: List<Int>, title: String) -> RoadmapNode {
   RoadmapNode {
-    identity: "rnfx_R2PE6DBK7RVVR2NHNQN0" as RoadmapNodeIdentity,
+    identity: roadmap_dispatch_actuator_iid(s: concat("rnfx_", id)),
     node: roadmap_dispatch_actuator_nid(s: id),
     line: DerivableLine { prs: prs, title: title, description: "" },
     carriers: [],
@@ -238,7 +249,7 @@ fn fixture_ready_resolution(node_id: String, result_ids: List<String>) -> Alignm
 }
 
 test fn witness_tmux_session_name_prefix() -> Bool {
-  dispatch_tmux_session_name(node_id: roadmap_dispatch_actuator_nid(s: "node-1")) == "gunbc-dispatch-node-1"
+  dispatch_tmux_session_name(node_id: roadmap_dispatch_actuator_iid(s: "rnfx_node-1")) == "gunbc-dispatch-rnfx_node-1"
 }
 
 test fn witness_brief_fill_includes_node_metadata() -> Bool {
@@ -586,7 +597,7 @@ test fn witness_event_pipe_emits_grammar_quoted_command() -> Bool {
 test fn witness_provider_projection_is_exact_bounded_capability() -> Bool {
   let cmd = dispatch_current_attempt_events_projection_argv_for_instance(
     instance: srv1_lab_dashboard_instance(),
-    node_id: roadmap_dispatch_actuator_nid(s: "projection-node"),
+    node_id: roadmap_dispatch_actuator_iid(s: "rnfx_projection-node"),
   )
   let wire = join(cmd.args, separator: "\0")
   cmd.program == "/usr/bin/jq"
@@ -595,7 +606,7 @@ test fn witness_provider_projection_is_exact_bounded_capability() -> Bool {
     && string_contains(s: wire, pattern: ".[0:4096]")
     && string_contains(
       s: wire,
-      pattern: "\0/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/projection-node-current/worker/provider-events.jsonl",
+      pattern: "\0/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_projection-node-current/worker/provider-events.jsonl",
     )
     && !string_contains(s: wire, pattern: "aggregated_output")
 }
@@ -657,9 +668,9 @@ test fn witness_ready_node_permitted_without_live_session() -> Bool {
     model: ProviderAccountDefaultModel,
   ) {
     DispatchPermitted { session_name: s, worktree_path: w, branch_name: b, brief: br, reasoning_effort: e, model: _ } =>
-      s == "gunbc-dispatch-ready-node"
-        && string_contains(s: w, pattern: "ready-node-afeedfacefeedface")
-        && b == "dispatch/ready-node-afeedfacefeedface"
+      s == "gunbc-dispatch-rnfx_ready-node"
+        && string_contains(s: w, pattern: "rnfx_ready-node-afeedfacefeedface")
+        && b == "dispatch/rnfx_ready-node-afeedfacefeedface"
         && string_contains(s: br, pattern: "Ready")
         && reasoning_effort_label(effort: e) == "medium"
     _ => false
@@ -670,7 +681,7 @@ test fn witness_live_lease_refused() -> Bool {
   let node = sized_derivable(id: "leased-node", prs: [11], title: "Leased")
   let doc = fixture_doc(nodes: [node], edges: [])
   let ready = next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
-  let entries = [TmuxLsEntry { session_name: "gunbc-dispatch-leased-node", windows: 1 }]
+  let entries = [TmuxLsEntry { session_name: "gunbc-dispatch-rnfx_leased-node", windows: 1 }]
   match classify_dispatch_request_for_process_fingerprint(
     instance: srv1_live_dashboard_instance(),
     node: node,
@@ -690,7 +701,7 @@ test fn witness_live_lease_refused() -> Bool {
 
 test fn witness_absent_lease_classifies_spawn() -> Bool {
   let scope = dispatch_tmux_session_scope_for_process_fingerprint(
-    node_id: roadmap_dispatch_actuator_nid(s: "lease-absent"),
+    node_id: roadmap_dispatch_actuator_iid(s: "rnfx_lease-absent"),
     process_fingerprint: dispatch_codex_process_fingerprint,
   )
   match classify_dispatch_lease_upsert(scope: scope, obs: SessionAbsent) {
@@ -704,7 +715,7 @@ test fn witness_hostile_node_id_single_argv_token() -> Bool {
 }
 
 test fn witness_live_sessions_panel_rows() -> Bool {
-  let output = "gunbc-dispatch-panel-a: 1 windows (created Fri Jul  3 04:14:00 2026)\n"
+  let output = "gunbc-dispatch-rnfx_panel-a: 1 windows (created Fri Jul  3 04:14:00 2026)\n"
   match parse_tmux_ls_output(output: output) {
     TmuxLsParsed { entries } => {
       let filtered = filter_dispatch_tmux_sessions(entries: entries)
@@ -712,7 +723,7 @@ test fn witness_live_sessions_panel_rows() -> Bool {
         match filtered.first() {
           Present { value: entry } => {
             let scope = dispatch_tmux_session_scope_for_process_fingerprint(
-              node_id: roadmap_dispatch_actuator_nid(s: "panel-a"),
+              node_id: roadmap_dispatch_actuator_iid(s: "rnfx_panel-a"),
               process_fingerprint: dispatch_codex_process_fingerprint,
             )
             let row = dispatch_live_session_row_for_scope(
@@ -720,8 +731,8 @@ test fn witness_live_sessions_panel_rows() -> Bool {
               scope: scope,
               instance: dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
             )
-            row.node_id == "panel-a"
-              && row.session_name == "gunbc-dispatch-panel-a"
+            row.node_id == "rnfx_panel-a"
+              && row.session_name == "gunbc-dispatch-rnfx_panel-a"
               && row.lease_verdict == UnknownRefused
           }
           Absent => false
@@ -761,13 +772,13 @@ test fn witness_projection_standing_refusal_specimen_holds() -> Bool {
 
 test fn witness_name_only_observation_not_converged() -> Bool {
   let scope = dispatch_tmux_session_scope_for_process_fingerprint(
-    node_id: roadmap_dispatch_actuator_nid(s: "name-only"),
+    node_id: roadmap_dispatch_actuator_iid(s: "rnfx_name-only"),
     process_fingerprint: dispatch_codex_process_fingerprint,
   )
   match classify_tmux_session(
     scope: scope,
     obs: SessionNameObserved {
-      session_name: "gunbc-dispatch-name-only" as NonEmptyStr,
+      session_name: "gunbc-dispatch-rnfx_name-only" as NonEmptyStr,
       windows: 1,
     },
   ) {
@@ -779,13 +790,13 @@ test fn witness_name_only_observation_not_converged() -> Bool {
 
 test fn witness_foreign_process_fingerprint_is_conflict() -> Bool {
   let scope = dispatch_tmux_session_scope_for_process_fingerprint(
-    node_id: roadmap_dispatch_actuator_nid(s: "foreign-proc"),
+    node_id: roadmap_dispatch_actuator_iid(s: "rnfx_foreign-proc"),
     process_fingerprint: dispatch_codex_process_fingerprint,
   )
   match classify_dispatch_lease_upsert(
     scope: scope,
     obs: SessionObserved {
-      session_name: "gunbc-dispatch-foreign-proc" as NonEmptyStr,
+      session_name: "gunbc-dispatch-rnfx_foreign-proc" as NonEmptyStr,
       windows: 1,
       process_fingerprint: "foreign-shell" as NonEmptyStr,
     },
@@ -910,7 +921,7 @@ test fn witness_legacy_brief_still_stubs_with_title() -> Bool {
 
 test fn the_prepare_step_creates_the_publication_directory_with_the_attempt_directory() -> Bool {
   let instance = srv1_live_dashboard_instance()
-  let node_id = "belt-cause-probe" as RoadmapNodeId
+  let node_id = "rnfx_BELTCAUSEPROBE" as RoadmapNodeIdentity
   let key = "a0123456789abcdef"
   let argvs = attempt_state_prepare_argvs_for_instance(
     instance: instance,
@@ -928,7 +939,7 @@ test fn the_prepare_step_creates_the_publication_directory_with_the_attempt_dire
 
 test fn the_dedicated_worker_attempt_directory_is_group_traversable_and_its_scratch_group_writable() -> Bool {
   let instance = srv1_lab_dashboard_instance()
-  let node_id = "belt-cause-probe" as RoadmapNodeId
+  let node_id = "rnfx_BELTCAUSEPROBE" as RoadmapNodeIdentity
   let key = "a0123456789abcdef"
   let argvs = attempt_state_prepare_argvs_for_instance(instance: instance, node_id: node_id, attempt_key: key)
   let attempt_dir = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: AttemptDirectoryRoot)
@@ -975,7 +986,7 @@ test fn the_dedicated_worker_worktree_grant_sweeps_then_proves_and_never_touches
 
 test fn the_service_user_worker_prepare_stays_one_owner_only_install() -> Bool {
   let instance = srv1_live_dashboard_instance()
-  let node_id = "belt-cause-probe" as RoadmapNodeId
+  let node_id = "rnfx_BELTCAUSEPROBE" as RoadmapNodeIdentity
   let key = "a0123456789abcdef"
   let argvs = attempt_state_prepare_argvs_for_instance(instance: instance, node_id: node_id, attempt_key: key)
   let attempt_dir = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: AttemptDirectoryRoot)
@@ -991,7 +1002,7 @@ fn all_owner_only_with(argvs: List<HostExecArgv>, owner_only: String, attempt_di
 
 test fn the_prepared_publication_directory_is_inside_the_attempt_directory() -> Bool {
   let instance = srv1_live_dashboard_instance()
-  let node_id = "belt-cause-probe" as RoadmapNodeId
+  let node_id = "rnfx_BELTCAUSEPROBE" as RoadmapNodeIdentity
   let key = "a0123456789abcdef"
   let attempt_dir = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: AttemptDirectoryRoot)
   let publication_dir = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: AttemptDirectoryPublication)
@@ -1089,7 +1100,7 @@ test fn witness_inner_argv_carries_pinned_model_for_codex() -> Bool {
 
 
 test fn witness_review_attempt_identity_is_a_safe_path_segment() -> Bool {
-  path_segment_is_safe(raw: dispatch_reviewer_attempt_identity(node_id: "node-1", attempt_key: "att-20260920", criterion_key: "conformance-external-facts", head_sha: "abc123"))
+  path_segment_is_safe(raw: dispatch_reviewer_attempt_identity(node_id: "rnfx_node-1", attempt_key: "att-20260920", criterion_key: "conformance-external-facts", head_sha: "abc123"))
 }
 
 test fn witness_review_argv_carries_spawner_minted_attempt_identity() -> Bool {
@@ -1111,7 +1122,7 @@ test fn witness_review_argv_carries_spawner_minted_attempt_identity() -> Bool {
 test fn witness_review_unit_argv_mints_per_criterion_attempt_identity() -> Bool {
   match dispatch_review_unit_command(
     instance: srv1_lab_dashboard_instance(),
-    node_id: roadmap_dispatch_actuator_nid(s: "node-1"),
+    node_id: roadmap_dispatch_actuator_iid(s: "rnfx_node-1"),
     attempt_key: "att-20260920",
     worktree_path: "/opt/gunbc/dispatch-worktrees/node-1",
     brief: "brief",
@@ -1122,7 +1133,7 @@ test fn witness_review_unit_argv_mints_per_criterion_attempt_identity() -> Bool 
     SystemdRunCommandRefused { cause: _ } => false
     SystemdRunCommandReady { command: command } => {
       let cmd = dispatch_unit_exec_argv(command: command, resolved_program: "/usr/bin/systemd-run" as FilePath)
-      string_contains(s: join(cmd.args, separator: "\0"), pattern: "attempt_identity=reviewer:6.node-1.12.att-20260920.26.conformance-external-facts.6.abc123")
+      string_contains(s: join(cmd.args, separator: "\0"), pattern: "attempt_identity=reviewer:11.rnfx_node-1.12.att-20260920.26.conformance-external-facts.6.abc123")
     }
   }
 }
@@ -1228,7 +1239,7 @@ test fn witness_auditor_launch_writes_the_events_path_metering_reads() -> Bool {
   let instance = srv1_live_dashboard_instance()
   match dispatch_audit_unit_command(
     instance: instance,
-    node_id: roadmap_dispatch_actuator_nid(s: "witness-node"),
+    node_id: roadmap_dispatch_actuator_iid(s: "rnfx_witness-node"),
     attempt_key: "witness-attempt",
     worktree_path: "/tmp/fci-witness-worktree",
     brief: "witness brief",
@@ -1240,7 +1251,7 @@ test fn witness_auditor_launch_writes_the_events_path_metering_reads() -> Bool {
       witness_argv_member(
         xs: argv_words(command: command),
         x: join(
-          ["events_path=", attempt_log_member_text(instance: instance, node_id: roadmap_dispatch_actuator_nid(s: "witness-node"), attempt_key: "witness-attempt", member: AttemptAuditEvents { head_sha: "fci1witnesssha" })],
+          ["events_path=", attempt_log_member_text(instance: instance, node_id: roadmap_dispatch_actuator_iid(s: "rnfx_witness-node"), attempt_key: "witness-attempt", member: AttemptAuditEvents { head_sha: "fci1witnesssha" })],
           "",
         ),
       )
@@ -1249,10 +1260,10 @@ test fn witness_auditor_launch_writes_the_events_path_metering_reads() -> Bool {
 
 test fn witness_headless_claude_uses_a_transient_unit_with_stream_json_on_the_events_path() -> Bool {
   let instance = srv1_live_dashboard_instance()
-  let node_id = "claude-headless"
+  let node_id = "rnfx_claude-headless"
   let attempt_key = "feedfacefeedface"
-  let events = attempt_log_member_text(instance: instance, node_id: roadmap_dispatch_actuator_nid(s: node_id), attempt_key: attempt_key, member: AttemptWorkerEvents)
-  let log = attempt_log_member_text(instance: instance, node_id: roadmap_dispatch_actuator_nid(s: node_id), attempt_key: attempt_key, member: AttemptWorkerLog)
+  let events = attempt_log_member_text(instance: instance, node_id: roadmap_dispatch_actuator_iid(s: node_id), attempt_key: attempt_key, member: AttemptWorkerEvents)
+  let log = attempt_log_member_text(instance: instance, node_id: roadmap_dispatch_actuator_iid(s: node_id), attempt_key: attempt_key, member: AttemptWorkerLog)
   match dispatch_session_container_for_provider(
     provider: ClaudeCodeProvider,
     instance: instance,
@@ -1347,4 +1358,55 @@ test fn the_placement_figure_is_one_fail_closed_projection_of_the_run() -> Bool 
     && dispatch_worker_run_placement_ordinal(run: DispatchWorkerResumed { ordinal: 1 }) == Present { value: 1 }
     && dispatch_worker_run_placement_ordinal(run: DispatchWorkerResumed { ordinal: 0 }) == Absent
     && dispatch_worker_run_placement_ordinal(run: DispatchWorkerResumed { ordinal: -2 }) == Absent
+}
+
+test fn a_name_keyed_branch_refuses_with_its_located_cause() -> Bool {
+  let keyed_by_name = parse_dispatch_attempt_branch(line: "dispatch/5-regen-cutover-afeedfacefeedface")
+  let keyless_by_name = parse_dispatch_attempt_branch(line: "dispatch/ts-authority-converge")
+  let keyed_by_identity = parse_dispatch_attempt_branch(line: "dispatch/rn_5REGENCUTOVER-afeedfacefeedface")
+  return match keyed_by_name {
+    DispatchAttemptBranchRefused { branch, detail } =>
+      branch == "dispatch/5-regen-cutover-afeedfacefeedface"
+        && string_contains(s: detail, pattern: "5-regen-cutover")
+        && string_contains(s: detail, pattern: "dispatch branch dispatch/5-regen-cutover-afeedfacefeedface")
+    _ => false
+  } && match keyless_by_name {
+    DispatchAttemptBranchRefused { branch: _, detail } => string_contains(s: detail, pattern: "ts-authority-converge")
+    _ => false
+  } && match keyed_by_identity {
+    DispatchAttemptBranchParsed { attempt: _ } => true
+    _ => false
+  }
+}
+
+test fn a_branch_listing_holding_a_name_keyed_branch_refuses_whole() -> Bool {
+  let mixed = dispatch_attempt_branches(git_output: "dispatch/rn_NODEX-afeedfacefeedface\ndispatch/ts-authority-converge\nmain\n")
+  let minted = dispatch_attempt_branches(git_output: "dispatch/rn_NODEX-afeedfacefeedface\ndispatch/rn_NODEY-afeedfacefeedface\nmain\n")
+  return match mixed {
+    DispatchAttemptBranchesRefused { detail, refused } => refused == 1 && string_contains(s: detail, pattern: "ts-authority-converge")
+    DispatchAttemptBranchesRead { attempts: _ } => false
+  } && match minted {
+    DispatchAttemptBranchesRead { attempts } =>
+      count(attempts) == 2
+        && any(attempts, r => (r.node_id as String) == "rn_NODEX" && r.attempt_key == "feedfacefeedface")
+        && any(attempts, r => (r.node_id as String) == "rn_NODEY")
+    DispatchAttemptBranchesRefused { detail: _, refused: _ } => false
+  }
+}
+
+test fn the_attempt_subject_admits_only_a_minted_identity() -> Bool {
+  let old_form = attempt_subject_of_key(key: "5-regen-cutover")
+  let new_form = attempt_subject_of_key(key: "rn_5REGENCUTOVER")
+  let unaddressable = attempt_subject_of_key(key: "rn_../escape")
+  return match old_form {
+    AttemptSubjectNotMinted { key } => key == "5-regen-cutover"
+      && string_contains(s: attempt_subject_refusal_detail(read: old_form, located: "attempt directory 5-regen-cutover-afeedfacefeedface"), pattern: "attempt directory 5-regen-cutover-afeedfacefeedface")
+    _ => false
+  } && match new_form {
+    AttemptSubjectMinted { identity } => (identity as String) == "rn_5REGENCUTOVER"
+    _ => false
+  } && match unaddressable {
+    AttemptSubjectUnaddressable { key: _ } => true
+    _ => false
+  }
 }

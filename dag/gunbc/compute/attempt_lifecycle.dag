@@ -40,6 +40,8 @@ import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey, D
 import product.fabric.execution { Attempt, ExecutionAttemptLineage, InitialAttempt, InfrastructureRetry, CapabilityEscalation, RequestedReexecution }
 import product.fabric.demand { ObservationReceiptRef }
 import std.algebra { string_contains }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
+import gunbc.roadmap.roadmap_attempt_key { attempt_subject_minted_of_member }
 
 
 
@@ -108,13 +110,13 @@ fn attempt_state_wire(s: AttemptState) -> String {
 }
 
 type AttemptOwner
-  = DispatchOwned { node_id: String, attempt_key: String }
+  = DispatchOwned { node_id: RoadmapNodeIdentity, attempt_key: String }
   | DirectInvocation { why: String }
   | OwnerUnrecorded { why: String }
 
 fn attempt_owner_wire(o: AttemptOwner) -> String {
   match o {
-    DispatchOwned { node_id: n, attempt_key: k } => join(["dispatch:", n, "#", k], "")
+    DispatchOwned { node_id: n, attempt_key: k } => join(["dispatch:", n as String, "#", k], "")
     DirectInvocation { why: w } => join(["direct:", w], "")
     OwnerUnrecorded { why: w } => join(["unrecorded:", w], "")
   }
@@ -164,7 +166,7 @@ fn attempt_record_json(r: AttemptRecord) -> JsonValue {
     json_kv(key: "launch_deadline", value: json_int(n: r.launch_deadline)),
     json_kv(key: "state", value: json_string(s: attempt_state_wire(s: r.state))),
     json_kv(key: "owner_kind", value: json_string(s: match r.owner { DispatchOwned { node_id: _, attempt_key: _ } => "dispatch"  DirectInvocation { why: _ } => "direct"  OwnerUnrecorded { why: _ } => "unrecorded" })),
-    json_kv(key: "owner_node", value: json_string(s: match r.owner { DispatchOwned { node_id: n, attempt_key: _ } => n  DirectInvocation { why: _ } => ""  OwnerUnrecorded { why: _ } => "" })),
+    json_kv(key: "owner_node", value: json_string(s: match r.owner { DispatchOwned { node_id: n, attempt_key: _ } => n as String  DirectInvocation { why: _ } => ""  OwnerUnrecorded { why: _ } => "" })),
     json_kv(key: "owner_key", value: json_string(s: match r.owner { DispatchOwned { node_id: _, attempt_key: k } => k  DirectInvocation { why: w } => w  OwnerUnrecorded { why: w } => w })),
     json_kv(key: "detail", value: json_string(s: match r.state { AttemptTerminal { verdict: _, detail: d } => d  AttemptReserved => ""  AttemptLaunching => "" })),
   ])
@@ -466,7 +468,7 @@ fn attempt_owner_decode(doc: JsonValue) -> AttemptOwner? {
         Absent => none
         Present { value: key } =>
           if kind == "dispatch" {
-            match attempt_member(doc: doc, key: "owner_node") {
+            match attempt_subject_minted_of_member(raw: attempt_member(doc: doc, key: "owner_node")) {
               Absent => none
               Present { value: node } => Present { value: DispatchOwned { node_id: node, attempt_key: key } }
             }
