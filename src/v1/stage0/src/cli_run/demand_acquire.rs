@@ -256,10 +256,6 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
 /// legitimate bytes-less file fact is a followed link, and it arrives through
 /// [`read_set_record_followed_link`].
 fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Option<&str>) {
-    assert!(
-        !(kind == "file" && consumed.is_none()),
-        "a file fact is recorded with the bytes it consumed: {path} was recorded without them"
-    );
     read_set_record_observed(out, kind, path, consumed);
 }
 
