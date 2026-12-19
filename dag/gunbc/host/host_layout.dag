@@ -1,6 +1,7 @@
 module gunbc.host.host_layout
 
-import std.types { String, NonEmptyStr, FilePath }
+import extdeps.dns.domain_name { DnsLabel }
+import std.types { String, NonEmptyStr, FilePath, List }
 import std.optional { Absent, Present }
 import product.host_identity { HostIdentity }
 import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
@@ -51,11 +52,11 @@ type GunbcHostLayout {
 data srv1_dashboard_controller_repo: FilePath = "/home/briansrls/.worktrees/gunbc/codex-provider-feedback-v0" as FilePath
 
 fn srv1_codex_bundled_executable() -> FilePath? {
-  codex_bundled_executable_for_host(host: "srv1" as HostIdentity)
+  codex_bundled_executable_for_host(host: operator_host_srv1)
 }
 
 fn srv2_codex_bundled_executable() -> FilePath? {
-  codex_bundled_executable_for_host(host: "srv2" as HostIdentity)
+  codex_bundled_executable_for_host(host: operator_host_srv2)
 }
 
 fn srv1_host_layout() -> GunbcHostLayout {
@@ -97,21 +98,37 @@ data gunbc_compile_pool_placement: CompilePoolPlacement = CompilePoolInRunnerSlo
 
 data belt_spawn_workdir_env_var: NonEmptyStr = "GUNBC_BELT_SPAWN_WORKDIR" as NonEmptyStr
 
+fn bmc_known_hosts_path_of_name(name: DnsLabel) -> NonEmptyStr {
+  concat("/etc/gunbc/bmc-known-hosts/", name as String) as NonEmptyStr
+}
+
 fn bmc_known_hosts_path(machine: HostIdentity) -> NonEmptyStr? {
   match canonical_hostname_for_fleet_slot(fleet_slot: machine) {
     Absent => Absent
-    Present { value: name } => Present { value: concat("/etc/gunbc/bmc-known-hosts/", name as String) as NonEmptyStr }
+    Present { value: name } => Present { value: bmc_known_hosts_path_of_name(name: name) }
   }
+}
+
+fn bmc_identity_path_of_name(name: DnsLabel) -> NonEmptyStr {
+  concat("/etc/gunbc/bmc-identities/", name as String, "-machine-id") as NonEmptyStr
 }
 
 fn bmc_identity_path(machine: HostIdentity) -> NonEmptyStr? {
   match canonical_hostname_for_fleet_slot(fleet_slot: machine) {
     Absent => Absent
-    Present { value: name } => Present { value: concat("/etc/gunbc/bmc-identities/", name as String, "-machine-id") as NonEmptyStr }
+    Present { value: name } => Present { value: bmc_identity_path_of_name(name: name) }
   }
 }
 
 data fleet_converge_receipt_dir: String = "/opt/gunbc/receipts"
+
+fn fleet_converge_receipt_path(host: String) -> String {
+  join([fleet_converge_receipt_dir, "/", host, "-converge-receipt.txt"], "")
+}
+
+fn fleet_converge_receipt_staging_path(host: String) -> String {
+  join([fleet_converge_receipt_dir, "/", host, "-converge-receipt.staging"], "")
+}
 
 fn instance_receipts_dir(instance_root: String) -> NonEmptyStr {
   join([instance_root, "/receipts"], "") as NonEmptyStr
@@ -173,23 +190,23 @@ type ProviderRuntimePlacement {
 
 data srv1_codex_runtime_mutable_state_root: FilePath = "/opt/gunbc/provider-runtime/codex-state" as FilePath
 
-data srv1_provider_wire_evidence_root: FilePath = "/opt/gunbc/provider-runtime/evidence" as FilePath
+data shared_provider_wire_evidence_root: FilePath = "/opt/gunbc/provider-runtime/evidence" as FilePath
 
-fn srv1_provider_runtime_placement() -> ProviderRuntimePlacement {
+fn shared_provider_runtime_placement() -> ProviderRuntimePlacement {
   ProviderRuntimePlacement {
     runtime_release_root: srv1_codex_runtime_release_root,
     runtime_mutable_state_root: srv1_codex_runtime_mutable_state_root,
-    wire_evidence_root: srv1_provider_wire_evidence_root,
+    wire_evidence_root: shared_provider_wire_evidence_root,
   }
 }
 
+data provider_runtime_hosts: List<HostIdentity> = [
+  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4,
+]
+
 fn provider_runtime_placement_for_host(host: HostIdentity) -> ProviderRuntimePlacement? {
-  if host == operator_host_srv1
-    || host == operator_host_srv2
-    || host == operator_host_srv3
-    || host == operator_host_srv4
-  {
-    Present { value: srv1_provider_runtime_placement() }
+  if any(provider_runtime_hosts, member => member == host) {
+    Present { value: shared_provider_runtime_placement() }
   } else {
     none
   }

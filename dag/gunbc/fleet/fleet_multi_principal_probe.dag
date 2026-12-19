@@ -48,7 +48,7 @@ import extdeps.ssh.session {
   SessionCompleted, SessionOverran, SessionWireInconsistent, ssh_session_exec_wire_refusal_text,
 }
 import std.measure { Second }
-import product.host_identity { HostIdentity }
+import gunbc.hostname_allocation { registered_host_handle }
 import gunbc.auth.access_token_source { GcloudPrintToken }
 import gunbc.spark.credential_workflow { run_with_materialized_fleet_ssh_binding, spark_administrator_credential_roster_hosts }
 import gunbc.fleet.fleet_ssh_access { fleet_automation_ssh_key, fleet_automation_ssh_key_fingerprint }
@@ -259,15 +259,15 @@ fn agent_backed_probe_success(host: String, principal: String, argv: List<String
 
 fn agent_backed_principal_observation(
   credential_identity: ContentHash,
-  host: String,
+  host: HostIdentity,
   principal: String,
 ) -> PrincipalReachObservation {
   PrincipalReachObservation {
-    host: host as HostIdentity,
+    host: host,
     principal_login_name: principal as NonEmptyStr,
     credential_identity: credential_identity,
-    authenticated: agent_backed_probe_success(host: host, principal: principal, argv: ["hostname"]),
-    holds_any_passwordless_grant: agent_backed_probe_success(host: host, principal: principal, argv: ["sudo", "-n", "-l"]),
+    authenticated: agent_backed_probe_success(host: host as String, principal: principal, argv: ["hostname"]),
+    holds_any_passwordless_grant: agent_backed_probe_success(host: host as String, principal: principal, argv: ["sudo", "-n", "-l"]),
   }
 }
 
@@ -420,7 +420,7 @@ fn fleet_multi_principal_probe_with_attempt(attempt_raw: String) -> ProcessExit
 data spark_grant_probe_receipt_path: String = "target/spark-exact-grant-probe-receipt.txt"
 
 type SparkGrantRow {
-  host: String
+  host: HostIdentity
   principal: String
   outcome: SparkGrantOutcome
   inspect_dropins: SparkInspectDropinShape
@@ -430,18 +430,18 @@ type SparkGrantReport
   = GrantsObserved { first: SparkGrantRow, more: List<SparkGrantRow> }
   | GrantProbeNotAttempted { cause: String }
 
-fn spark_exact_grant_row(context: FleetSshExecutionContext, host: String, principal: String) -> SparkGrantRow {
+fn spark_exact_grant_row(context: FleetSshExecutionContext, host: HostIdentity, principal: String) -> SparkGrantRow {
   SparkGrantRow {
     host: host,
     principal: principal,
-    inspect_dropins: match probe_leg(context: context, host: host, principal: principal, raw_words: spark_sudoers_dropin_listing_argv()) {
+    inspect_dropins: match probe_leg(context: context, host: host as String, principal: principal, raw_words: spark_sudoers_dropin_listing_argv()) {
       ProbeLegRefused { cause: why } => InspectDropinShapeUnobserved { cause: why as NonEmptyStr }
       ProbeLegOverran { deadline: d } =>
         InspectDropinShapeUnobserved { cause: typed_argv_exec_overran_reason(leg_hint: "dropin-listing", deadline: d) as NonEmptyStr }
       ProbeLegWireInconsistent { cause: why } => InspectDropinShapeUnobserved { cause: why }
       ProbeLegRan { exit_code: e, stdout: o, stderr: er } => spark_inspect_dropin_shape_of_listing(exit_code: e, stdout: o, stderr: er)
     },
-    outcome: match probe_leg(context: context, host: host, principal: principal, raw_words: ["sudo", "-n", "-l"]) {
+    outcome: match probe_leg(context: context, host: host as String, principal: principal, raw_words: ["sudo", "-n", "-l"]) {
       ProbeLegRefused { cause: why } => GrantProbeRefused { cause: why }
       ProbeLegOverran { deadline: d } =>
         GrantProbeRefused { cause: typed_argv_exec_overran_reason(leg_hint: "grant-listing", deadline: d) }
@@ -464,7 +464,7 @@ fn spark_grant_report_refusal(report: SparkGrantReport) -> String? {
         match acc {
           Present { value: _ } => acc
           Absent => match row.outcome {
-            GrantProbeRefused { cause: c } => Present { value: join(["host=", row.host, " principal=", row.principal, " probe-refused cause=", c], "") }
+            GrantProbeRefused { cause: c } => Present { value: join(["host=", row.host as String, " principal=", row.principal, " probe-refused cause=", c], "") }
             GrantEnumerated { listing: _ } => none
             GrantAbsent { detail: _ } => none
           }
@@ -476,16 +476,16 @@ fn spark_grant_report_refusal(report: SparkGrantReport) -> String? {
 fn spark_grant_row_text(row: SparkGrantRow) -> String {
   join([
     spark_grant_row_listing_text(row: row),
-    spark_managed_grant_report(host: row.host as HostIdentity, outcome: row.outcome),
-    spark_inspect_dropin_shape_wire(host: row.host, shape: row.inspect_dropins),
+    spark_managed_grant_report(host: row.host, outcome: row.outcome),
+    spark_inspect_dropin_shape_wire(host: row.host as String, shape: row.inspect_dropins),
   ], "")
 }
 
 fn spark_grant_row_listing_text(row: SparkGrantRow) -> String {
   match row.outcome {
-    GrantEnumerated { listing: l } => join(["grant host=", row.host, " principal=", row.principal, " enumerated:\n", l, "\n"], "")
-    GrantAbsent { detail: d } => join(["grant host=", row.host, " principal=", row.principal, " NO-PASSWORDLESS-GRANT ", d, "\n"], "")
-    GrantProbeRefused { cause: c } => join(["grant host=", row.host, " principal=", row.principal, " probe-refused cause=", c, "\n"], "")
+    GrantEnumerated { listing: l } => join(["grant host=", row.host as String, " principal=", row.principal, " enumerated:\n", l, "\n"], "")
+    GrantAbsent { detail: d } => join(["grant host=", row.host as String, " principal=", row.principal, " NO-PASSWORDLESS-GRANT ", d, "\n"], "")
+    GrantProbeRefused { cause: c } => join(["grant host=", row.host as String, " principal=", row.principal, " probe-refused cause=", c, "\n"], "")
   }
 }
 
@@ -561,13 +561,13 @@ fn spark_exact_grant_probe_ci_wet() -> ProcessExit
 fn principal_observation(
   context: FleetSshExecutionContext,
   credential_identity: ContentHash,
-  host: String,
+  host: HostIdentity,
   principal: String,
 ) -> PrincipalReachObservation {
-  let reach = probe_leg(context: context, host: host, principal: principal, raw_words: ["hostname"])
-  let sudo = probe_leg(context: context, host: host, principal: principal, raw_words: ["sudo", "-n", "-l"])
+  let reach = probe_leg(context: context, host: host as String, principal: principal, raw_words: ["hostname"])
+  let sudo = probe_leg(context: context, host: host as String, principal: principal, raw_words: ["sudo", "-n", "-l"])
   PrincipalReachObservation {
-    host: host as HostIdentity,
+    host: host,
     principal_login_name: principal as NonEmptyStr,
     credential_identity: credential_identity,
     authenticated: match reach {
@@ -618,11 +618,7 @@ fn spark_authorization_lines(standing: SparkManagedAccessStanding, credential_id
 
 data spark_standing_receipt_path: String = "target/spark-managed-access-standing-receipt.txt"
 
-fn spark_standing_hosts_of(roster: List<HostIdentity>) -> List<String> {
-  map(roster, h => h as String)
-}
-
-data spark_standing_hosts: List<String> = spark_standing_hosts_of(roster: dgx_spark_procurement_intent.reserved_identities)
+data spark_standing_hosts: List<HostIdentity> = dgx_spark_procurement_intent.reserved_identities
 
 fn spark_managed_access_standing_wet() -> ProcessExit
 {
@@ -703,7 +699,7 @@ fn spark_managed_access_standing_with_verified_credential(
         principal: p,
       )))
   let standings = map(spark_standing_hosts, h =>
-    derive_spark_managed_access_standing(host: h as HostIdentity, observations: observations))
+    derive_spark_managed_access_standing(host: h, observations: observations))
   let body = join([
     join([
       "spark managed-access standing probed_at=", probed_at_word(reading: now) as String,
@@ -792,6 +788,7 @@ type AdministratorAccessRead
       verdict: HostAccessOutcome,
       read_at: NonEmptyStr,
     }
+  | AdministratorSubjectUnresolved { reason: String }
   | AdministratorAccessRefused { host: HostIdentity, reason: String }
   | AdministratorAccessPolicyRefused { host: HostIdentity, setting: String, observed: String?, admits: String }
 
@@ -1029,6 +1026,7 @@ fn administrator_access_missing_key_line(observed: List<SshPublicKey>, e: SshPub
 
 fn administrator_access_receipt_text(read: AdministratorAccessRead) -> String {
   match read {
+    AdministratorSubjectUnresolved { reason: why } => concat("administrator-access outcome=refused reason=", why, "\n")
     AdministratorAccessRefused { host: h, reason: why } =>
       join(["administrator-access host=", h as String, " outcome=refused reason=", why, "\n"], "")
     AdministratorAccessPolicyRefused { host: h, setting: k, observed: o, admits: a } =>
@@ -1143,12 +1141,15 @@ fn administrator_access_read_ci_wet() -> ProcessExit {
   let read = match actions_variable_read(name: fleet_converge_subject_host_env_name) {
     ActionsVariablePresent { value: subject } =>
       if subject == "" {
-        AdministratorAccessRefused { host: "unnamed" as HostIdentity, reason: "administrator_access_read: subject_host is required" }
+        AdministratorSubjectUnresolved { reason: "administrator_access_read: subject_host is required" }
       } else {
-        administrator_access_read_for_subject(host: subject as HostIdentity)
+        match registered_host_handle(raw: subject) {
+          Absent => AdministratorSubjectUnresolved { reason: "administrator_access_read: subject_host must be a registered handle" }
+          Present { value: host } => administrator_access_read_for_subject(host: host)
+        }
       }
     ActionsVariableAbsent { variable: _, detail: _ } =>
-      AdministratorAccessRefused { host: "unnamed" as HostIdentity, reason: "administrator_access_read: subject_host is required" }
+      AdministratorSubjectUnresolved { reason: "administrator_access_read: subject_host is required" }
   }
   let text = administrator_access_receipt_text(read: read)
   let w = Filesystem.Write(path: administrator_access_read_receipt_path, content: text)
@@ -1156,6 +1157,7 @@ fn administrator_access_read_ci_wet() -> ProcessExit {
     exit_failure(reason: join(["administrator_access_read: receipt write failed: ", w.error, "\n", text], ""))
   } else {
     match read {
+      AdministratorSubjectUnresolved { reason: _ } => exit_failure(reason: text)
       AdministratorAccessRefused { host: _, reason: _ } => exit_failure(reason: text)
       AdministratorAccessPolicyRefused { host: _, setting: _, observed: _, admits: _ } => exit_failure(reason: text)
       AdministratorAccessObserved { host: _, account: _, observed_keys: _, password_login_refused: _, scope: _, verdict: v, read_at: _ } =>
