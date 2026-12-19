@@ -1,7 +1,7 @@
 module gunbc.roadmap.roadmap_standings_document
 
 import std.types { String, Bool, List, NonEmptyStr }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, roadmap_node_minted_identity }
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
 import gunbc.roadmap.roadmap_page { issue_detail_node_exists, issue_detail_nodes }
 import gunbc.roadmap.roadmap_event_log {
@@ -57,7 +57,7 @@ fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeS
     let refusal = plan_acceptance_refusal(mismatched: mismatched, node: n.node as String)
     RoadmapStandingsDocumentRow {
       node: n.node as String,
-      standing_key: standing_key_under_plan(refusal: refusal, log_key: match standing_for_node(standings: observed, node_id: n.node as String) {
+      standing_key: standing_key_under_plan(refusal: refusal, log_key: match standing_for_node(standings: observed, identity: roadmap_node_minted_identity(rn: n)) {
         Present { value: s } => roadmap_node_standing_key(s: s)
         Absent => roadmap_node_standing_key(s: NodeOpen)
       }),
@@ -67,17 +67,17 @@ fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeS
     }
   })
   let undeclared_rows = map(
-    filter(rows, r => !any(declared, n => (n.node as String) == r.node_id)),
+    filter(rows, r => !any(declared, n => roadmap_node_minted_identity(rn: n) == r.identity)),
     r => RoadmapStandingsDocumentRow {
-      node: r.node_id,
+      node: r.identity as String,
       standing_key: roadmap_node_standing_key(s: r.standing),
       declared: false,
-      issue_page: issue_detail_node_exists(proj: plan, node_id: r.node_id),
+      issue_page: false,
       acceptance_refusal: none,
     })
   let plan_only_rows = map(
     filter(issue_detail_nodes(proj: plan), p =>
-      !any(declared, n => (n.node as String) == (p.node as String)) && !any(rows, r => r.node_id == (p.node as String))),
+      !any(declared, n => (n.node as String) == (p.node as String)) && !any(rows, r => (r.identity as String) == (p.identity as String))),
     p => RoadmapStandingsDocumentRow {
       node: p.node as String,
       standing_key: roadmap_node_standing_key(s: NodeOpen),
