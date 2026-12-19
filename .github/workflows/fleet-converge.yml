@@ -21,12 +21,12 @@ on:
       subject_host:
         description: "The host this run ACTS ON (runner_host_file_converge / withdraw / restore, host_primary_network_observe / converge, board_function_converge, qualification_attempt, service_slot_start). hostname_converge only: the TARGET whose Linux hostname converges -- the name it converges TO is never an input, it comes from gunbc.hostname_allocation canonical_hostname_for_fleet_slot through deployed_intent_v1_from_fleet_slot, and the name a rollback writes back comes from the committed baseline, so no dispatch can rename a machine to a name the allocation does not admit. Under a required_and_distinct subject_rule (the drain trio, hostname_converge) it must NOT equal host: the bracket drains every slot of its subject, and an executor slot on its own subject waits for the job's own executor forever (refused run 40085967610, srv3-13); a primary network readback from the subject never crosses the uplink it judges. Enforced as a precondition refusal before any drain, mask or netplan leg. Under may_be_executors_own (the serving pair) it MAY equal host: that mode installs onto the machine it runs from and drains nothing (runs 44656574939 srv3, 44660458690 srv4, 44658646391 srv1)."
         required: false
-        options: [srv1, srv2, srv3, srv4, srv14, host-e2d4b7, host-6ce85c, host-33d28b, srv15, host-c7692b, mtcollins1, host-183527, host-3dde7f]
+        options: [srv1, srv2, srv3, srv4, srv14, host-e2d4b7, host-6ce85c, host-33d28b, host-14795b, host-c7692b, mtcollins1, host-183527, host-3dde7f]
         type: choice
       arrival_subject:
         description: "arrival_converge only: the arrival-population unit (not executor host, not managed_host). Options are gunbc.machine_intake.arrival_subject arrival_converge_subject_options. Names signed off msg_f03558d1"
         required: false
-        options: [mtjade1, srv15]
+        options: [mtjade1, host-14795b]
         type: choice
       mode:
         description: "Closed choice of fleet-converge modes. Contracts: gunbc.fleet.fleet_converge_workflow."
@@ -4381,8 +4381,8 @@ jobs:
           token_format: access_token
           create_credentials_file: false
         timeout-minutes: 5
-      - name: WIF auth (OIDC -> dedicated gcp-iam-converge pool -> iam-observe SA; the srv15 versions read alone)
-        id: wif_auth_srv15_read
+      - name: WIF auth (OIDC -> dedicated gcp-iam-converge pool -> iam-observe SA; the host-14795b versions read alone)
+        id: wif_auth_bmc_secret_versions_read
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
         with:
           workload_identity_provider: projects/582015116396/locations/global/workloadIdentityPools/github-gcp-iam-converge/providers/github-gcp-iam-converge-oidc
@@ -4391,20 +4391,20 @@ jobs:
           create_credentials_file: false
         if: github.event.inputs.mode == 'gcp_iam_converge'
         timeout-minutes: 5
-      - name: "srv15 arrival: read bmc-srv15-admin versions metadata with the job identity (typed receipt to the artifact; every refusal named, no fallback)"
-        id: srv15_bmc_secret_versions_read
+      - name: "host-14795b arrival: read bmc-bobo-admin versions metadata with the job identity (typed receipt to the artifact; every refusal named, no fallback)"
+        id: bmc_secret_versions_read
         run: |-
           ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-          "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/auth/srv15_bmc_secret_versions_receipt.dag --function srv15_bmc_secret_versions_read_wet
+          "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/auth/bmc_secret_versions_receipt.dag --function bmc_secret_versions_read_wet
         env:
-          WIF_ACCESS_TOKEN: ${{ steps.wif_auth_srv15_read.outputs.access_token }}
+          WIF_ACCESS_TOKEN: ${{ steps.wif_auth_bmc_secret_versions_read.outputs.access_token }}
         if: github.event.inputs.mode == 'gcp_iam_converge'
         timeout-minutes: 5
-      - name: Publish the srv15 BMC secret-versions receipt (the artifact the accessor pin cites)
+      - name: Publish the host-14795b BMC secret-versions receipt (the artifact the accessor pin cites)
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: srv15-bmc-secret-versions-receipt
-          path: ${{ runner.temp }}/srv15-bmc-secret-versions-receipt.json
+          name: host-14795b-bmc-secret-versions-receipt
+          path: ${{ runner.temp }}/host-14795b-bmc-secret-versions-receipt.json
           if-no-files-found: error
           retention-days: 90
           compression-level: 0
