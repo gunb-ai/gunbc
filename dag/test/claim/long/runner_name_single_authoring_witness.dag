@@ -1,7 +1,7 @@
 module test.claim.long.runner_name_single_authoring_witness
 
 import std.types { Bool, List, String }
-import v2.compiler.module_file_read { home_module_read }
+import extdeps.filesystem.filesystem_io { Filesystem }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.tokenize { PreparedLexRules }
@@ -9,10 +9,12 @@ import v2.std.diagnostic { Accepted, Rejected }
 import gunbc.fleet.machine_name_source { machine_name_inventory, MachineNameSites, MachineNameSourceUnread }
 
 fn runner_home_has_no_name_copies(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> Bool {
-  match machine_name_inventory(read: home_module_read(home: home, prepared: prepared, lex: lex)) {
+  let file = join(["dag/", home.replace(from: ".", to: "/"), ".dag"], "")
+  let read = Filesystem.Read(path: file)
+  read.success && (match machine_name_inventory(home: home, file: file, text: read.content, prepared: prepared, lex: lex) {
     MachineNameSourceUnread { cause: _ } => false
     MachineNameSites { sites: sites } => count(sites) == 0
-  }
+  })
 }
 
 test fn migrated_runner_modules_do_not_reintroduce_machine_name_strings() -> Bool {
