@@ -153,9 +153,13 @@ test fn record_construct_emit_holds() -> Bool {
     emitted: record_construct_emitted_root
   ) {
     Accepted { value: authority, diagnostics: ad } =>
-      match emit(program: record_construct_program(), target: record_construct_target_model) {
-        Accepted { value: source, diagnostics: d } =>
-          (source == authority) && (d == None) && (ad == None)
+      match record_construct_program() {
+        Accepted { value: program, diagnostics: _ } =>
+          match emit(program: program, target: record_construct_target_model) {
+            Accepted { value: source, diagnostics: d } =>
+              (source == authority) && (d == None) && (ad == None)
+            Rejected { diagnostics: _ } => false
+          }
         Rejected { diagnostics: _ } => false
       }
     Rejected { diagnostics: _ } => false

@@ -10,7 +10,7 @@ import gunbc.compile_diagnostic_census {
 import std.algebra { Cons, Empty, PartialFunction, fold_list, list_snoc_item }
 import std.occurrence_identity { OccurrenceSynthetic }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.optional { Absent, Optional, Present }
+import std.optional { Absent, Optional, Present, optional_present }
 import std.types { Bool, Int, List }
 import v2.compiler.infer { infer_subtree_owes_facts_entries }
 import v2.compiler.checked_program {
@@ -239,10 +239,15 @@ fn cpa_site_hashes(obligations: List<RefinementObligation>) -> List<Hash> {
   }
 }
 
+fn cpa_present_edge_target(edge: Edge) -> Optional<Node> {
+  let target = edge.target
+  optional_present(value: target)
+}
+
 fn cpa_first_child(program: CheckedProgram) -> Optional<Node> {
   match checked_program_root(program: program).children {
     Empty => Absent
-    Cons { head: edge, tail: _ } => Present { value: edge.target }
+    Cons { head: edge, tail: _ } => cpa_present_edge_target(edge: edge)
   }
 }
 
@@ -540,7 +545,7 @@ fn cpa_planted_last_edge_walk(xs: List<Edge>, acc: Optional<Node>) -> Optional<N
   match xs {
     Empty => acc
     Cons { head: e, tail: rest } =>
-      cpa_planted_last_edge_walk(xs: rest, acc: Present { value: e.target })
+      cpa_planted_last_edge_walk(xs: rest, acc: cpa_present_edge_target(edge: e))
   }
 }
 

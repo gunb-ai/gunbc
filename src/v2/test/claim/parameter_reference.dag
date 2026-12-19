@@ -365,8 +365,8 @@ type PrGrounding {
   g_declared: Optional<Node>
 }
 
-fn pr_grounded_in(inferred: InferredTree, path: QualifiedName) -> Optional<Node> {
-  fold(node_subtree_nodes(root: inferred.root), init: Absent, f: fn(acc, n) {
+fn pr_grounded_in(inferred: CheckedProgram, path: QualifiedName) -> Optional<Node> {
+  fold(node_subtree_nodes(root: checked_program_root(program: inferred)), init: Absent, f: fn(acc, n) {
     match acc {
       Present { value: _ } => acc
       Absent =>
@@ -393,8 +393,8 @@ fn pr_program_grounding() -> PrGrounding {
         Rejected { diagnostics: _ } => ungrounded
         Accepted { value: inferred, diagnostics: _ } =>
           PrGrounding {
-            f_grounded: pr_grounded_in(inferred: checked_program_carrier(program: inferred), path: pr_qn(dotted: "p.f.x")),
-            g_grounded: pr_grounded_in(inferred: checked_program_carrier(program: inferred), path: pr_qn(dotted: "p.g.x")),
+            f_grounded: pr_grounded_in(inferred: inferred, path: pr_qn(dotted: "p.f.x")),
+            g_grounded: pr_grounded_in(inferred: inferred, path: pr_qn(dotted: "p.g.x")),
             f_declared: symbol_index_lookup(index: resolved.resolved_declarations, qualified_path: pr_qn(dotted: "p.f.x")),
             g_declared: symbol_index_lookup(index: resolved.resolved_declarations, qualified_path: pr_qn(dotted: "p.g.x"))
           }

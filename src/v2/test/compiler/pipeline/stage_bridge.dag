@@ -3,7 +3,6 @@ module v2.test.compiler.pipeline.stage_bridge
 import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
 import v2.compiler.refinement_discharge { infer_and_discharge }
 import v2.compiler.normalized_tree { NormalizedTree }
-import v2.compiler.infer { InferredTree }
 import v2.compiler.normalize { normalize }
 import v2.compiler.parse { parse_module }
 import v2.compiler.tokenize { tokenize }
@@ -43,7 +42,8 @@ import v2.test.compiler.pipeline.corpus {
 import v2.test.claim.manual.infer_ground_add { fixture_add_resolved_tree }
 import v2.compiler.resolve { ResolvedTree, resolve }
 import v2.std.compilers.lexing { TokenStream, token_stream_all }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome, outcome_with_diagnostics }
+import v2.compiler.checked_program { CheckedProgram }
 import v2.std.node_query { find_arrow_body_child, find_named_child }
 
 fn pipeline_find_arrow_in_module(root: Node) -> Optional<Node> {
@@ -135,7 +135,7 @@ fn pipeline_inferred_arrow_from_resolved(resolved: Node) -> Outcome<CheckedProgr
   }
 }
 
-fn pipeline_inferred_source(source: String, file: Symbol) -> Outcome<InferredTree> {
+fn pipeline_inferred_source(source: String, file: Symbol) -> Outcome<CheckedProgram> {
   bind_outcome(
     o: pipeline_resolved_source(source: source, file: file),
     f: fn(resolved) {

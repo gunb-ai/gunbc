@@ -171,8 +171,12 @@ test fn sg2_mode2_emit_accepts() -> Bool {
 }
 
 fn sg2_mode2_emit_text() -> String {
-  match emit(program: sg2_mode2_program(), target: sg2_mode2_target()) {
-    Accepted { value: source, diagnostics: _ } => source.carried
+  match sg2_mode2_program() {
+    Accepted { value: program, diagnostics: _ } =>
+      match emit(program: program, target: sg2_mode2_target()) {
+        Accepted { value: source, diagnostics: _ } => source.carried
+        Rejected { diagnostics: _ } => sg2_mode2_fail_text
+      }
     Rejected { diagnostics: _ } => sg2_mode2_fail_text
   }
 }

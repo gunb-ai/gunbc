@@ -155,9 +155,13 @@ test fn field_access_emit_holds() -> Bool {
     emitted: field_access_emitted_root
   ) {
     Accepted { value: authority, diagnostics: ad } =>
-      match emit(program: field_access_program(), target: field_access_target_model) {
-        Accepted { value: source, diagnostics: d } =>
-          (source == authority) && (d == None) && (ad == None)
+      match field_access_program() {
+        Accepted { value: program, diagnostics: _ } =>
+          match emit(program: program, target: field_access_target_model) {
+            Accepted { value: source, diagnostics: d } =>
+              (source == authority) && (d == None) && (ad == None)
+            Rejected { diagnostics: _ } => false
+          }
         Rejected { diagnostics: _ } => false
       }
     Rejected { diagnostics: _ } => false
