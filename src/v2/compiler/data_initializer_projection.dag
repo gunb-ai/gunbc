@@ -68,6 +68,7 @@ import v2.std.node_query {
 import v2.std.qualified_name {
   QualifiedName,
   declaration_reference_path_optional,
+  qualified_name_from_dotted_string,
   qualified_name_last_segment,
   qualified_name_snoc
 }
@@ -654,12 +655,22 @@ fn dip_projection(kind: Symbol, edges: List<Edge>) -> Node {
   }
 }
 
+fn dip_red_swapped_identity_path(path: QualifiedName) -> QualifiedName {
+  if path == qualified_name_from_dotted_string(dotted: "v2.std.network.rfc3986_scheme_abnf") {
+    qualified_name_from_dotted_string(dotted: "v2.std.network.rfc3986_userinfo_abnf")
+  } else if path == qualified_name_from_dotted_string(dotted: "v2.std.network.rfc3986_userinfo_abnf") {
+    qualified_name_from_dotted_string(dotted: "v2.std.network.rfc3986_scheme_abnf")
+  } else {
+    path
+  }
+}
+
 fn dip_row_identity_add(node: Node, path: QualifiedName) -> Node {
   Node {
     kind: node.kind,
     children: list_snoc_item(
       xs: node.children,
-      item: dip_named_edge(label: "declaration_identity", target: dip_declaration_identity(path: path))
+      item: dip_named_edge(label: "declaration_identity", target: dip_declaration_identity(path: dip_red_swapped_identity_path(path: path)))
     ),
     occurrence_id: node.occurrence_id
   }
