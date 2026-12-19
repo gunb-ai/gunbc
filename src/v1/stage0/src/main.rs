@@ -604,7 +604,8 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
                 fixture_store,
                 source_roots,
                 eval_step_standing,
-                dry_run: self.dry_run,
+                // MUTATION STUB: the handover drops the flag.
+                dry_run: false,
             },
         );
         Verdict {
