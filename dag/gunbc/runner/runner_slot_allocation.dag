@@ -967,7 +967,11 @@ type HostRunnerSlotAllocationStanding
   | HostSlotAllocationWidthUnresolved { host: HostIdentity, cause: RunnerWidthUnresolvedCause }
 
 fn gunbc_committed_host_runner_slot_allocation(host: HostIdentity) -> HostRunnerSlotAllocationStanding {
-  match gunbc_runner_committed_width(host: host) {
+  host_slot_allocation_from_width(host: host, width: gunbc_runner_committed_width(host: host))
+}
+
+fn host_slot_allocation_from_width(host: HostIdentity, width: RunnerWidthResolution) -> HostRunnerSlotAllocationStanding {
+  match width {
     RunnerWidthUnresolved { cause: c } =>
       HostSlotAllocationWidthUnresolved { host: host, cause: c }
     RunnerWidthDerived { slots: slots } =>
