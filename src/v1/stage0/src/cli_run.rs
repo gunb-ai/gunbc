@@ -14232,9 +14232,9 @@ pub(crate) fn load_program(
         match entry {
             ProgramEntry::Path(path) => acquisition.resolve_path(path, functions),
             ProgramEntry::Read { module, source } => {
-                demand_acquire::read_set_record(
-                    "file",
+                demand_acquire::read_set_record_consumed(
                     &workspace_relative_entry_path(&source.path),
+                    &source.content,
                 );
                 acquisition.resolve(module, source, functions)
             }
