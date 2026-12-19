@@ -903,10 +903,12 @@ pub(crate) fn decl_facts_of_source_checked(
 }
 
 /// The census's reading of the same fold: `None` when the file cannot be looked at, so the walk
-/// skips it. That disposition -- render the parse diagnostic, then absence -- is
-/// `parse_dag_content_checked`'s, restated here (the census reaches it through `decl_facts_of_source_checked`) because the fold is shared and the census is the caller
-/// for which absence IS the correct reading (it counts a population, and names its denominator).
-/// The keyed read does not come through here.
+/// skips it. This function `decl_facts_of_source` performs that disposition -- it renders the parse
+/// diagnostic to stderr and converts to absence (the `Err(DagParseRefusal::ParseDiagnostic)` arm
+/// below) -- on top of `decl_facts_of_source_checked`, which propagates the `Err` from
+/// `parse_dag_content_checked` (that returns `Err`; it neither renders nor collapses). The fold is
+/// shared and the census is the caller for which absence IS the correct reading (it counts a
+/// population, and names its denominator). The keyed read does not come through here.
 fn decl_facts_of_source(
     rel: &str,
     filename: &str,
