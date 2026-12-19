@@ -1524,7 +1524,7 @@ fn read_layout_module(
         std::collections::HashSet::new();
     for root in source_roots {
         let held = if source_root_is_governed_layout(root) {
-            let consulted_key = source_root_identity(root).to_string_lossy().into_owned();
+            let consulted_key = root.clone();
             if !consulted_governed.insert(consulted_key) {
                 continue;
             }
