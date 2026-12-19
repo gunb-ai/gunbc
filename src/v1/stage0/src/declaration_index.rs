@@ -183,12 +183,6 @@ pub struct ModuleDeclarationRecord {
     pub declared: BTreeSet<String>,
     /// Coproduct variant names, which the import surface also exports.
     pub variants: BTreeSet<String>,
-    /// The SAME variant names at DECLARATION grain: coproduct name -> its arm set. `variants`
-    /// is this map's flattened value union and stays because the import surface is answered at
-    /// module grain; a consumer asking "did THIS coproduct's arm set change" cannot be answered
-    /// from the union (two coproducts trading an arm leave the union fixed), so the grain the
-    /// question is asked at is carried rather than re-derived from a walk.
-    pub coproduct_arms: BTreeMap<String, BTreeSet<String>>,
     /// Names this module re-exports because its own imports list them. Kept apart from
     /// `declared`: an import member may legitimately be a re-export, while a CITATION naming
     /// a re-export names the wrong authority (gunbc.design_argument::single_authority — a fact's home is the declaring module).
@@ -208,7 +202,7 @@ pub struct ModuleDeclarationRecord {
     pub called: BTreeSet<String>,
     /// CALL OCCURRENCES at declaration grain: `(in_declaration, callee spelling)` for every call
     /// reference the parser stamped, minus any a lexical binding in scope shadows (the same
-    /// containment authority as `value_occurrences`), a peer of `matched_arms`. A call is a genuine read of its callee -- unlike a name
+    /// containment authority as `value_occurrences`). A call is a genuine read of its callee -- unlike a name
     /// occurrence it cannot be a binder or a label -- so an EMPTY candidate set here is the
     /// global-bare channel the compiler resolves a unique top-level fn through after local and
     /// import lookup miss, and it plans its module.
@@ -265,27 +259,6 @@ pub struct ModuleDeclarationRecord {
     /// wanting every authored reference takes the union without knowing which channel supplied
     /// which row.
     pub authored_type_references: BTreeSet<(String, String)>,
-    /// MATCH-ARM CONSTRUCTOR OCCURRENCES, kept apart from `referenced` at the one site that
-    /// reads them (the `VariantPattern` head in `collect_reference_occurrences`). `referenced`
-    /// already carries the same spelling, but not the fact that it was a PATTERN HEAD -- and
-    /// that fact is what decides whether a module carries a `match` over a coproduct, which is
-    /// the consumer the required floor must plan when that coproduct's arm set changes. Keyed
-    /// `(enclosing declaration, constructor spelling)` like its peers; a wildcard or binder
-    /// pattern contributes nothing, because a match with one stays exhaustive under growth.
-    pub matched_arms: BTreeSet<(String, String)>,
-    /// DECLARATION INTERFACES: declaration name -> its authored text with the BODY elided and
-    /// whitespace runs collapsed. What a consumer can depend on -- a type's fields and arms with
-    /// their payload types, an alias target, a function's parameters and result -- and nothing
-    /// a consumer cannot: a function body, a data value. Two sides of a diff compare it to decide
-    /// whether a declaration's INTERFACE changed (`namespace_baseline`
-    /// `interface_changed_consumers`), so a body-only edit plans no reverse consumer.
-    ///
-    /// TEXT OVER THE PARSED SPANS, NOT A RE-SCAN: the region is the parser's item span minus
-    /// its body span, so it is exactly as wide as the parse says the declaration is. A
-    /// formatting-only edit inside a signature over-reports a change and plans the consumers
-    /// anyway -- the safe direction, and bounded by the consumer relation, never widened to
-    /// every importer.
-    pub declaration_interfaces: BTreeMap<String, String>,
     /// AUTHORED TYPE REFERENCES INSIDE AN INTERFACE: the subset of the parser's type
     /// occurrences (`authored_type_references`' source) whose span lies inside a declaration's
     /// interface region and outside its body. Keyed `(declaration, spelling)`. This is what lets
@@ -296,31 +269,8 @@ pub struct ModuleDeclarationRecord {
     /// except those inside a function's return type, when that return type contains no function
     /// type. A value is admitted into a type through an input position -- a constructor field, a
     /// parameter, an alias target, or a parameter of a function a caller receives -- and only
-    /// through one; a plain return type is an output, and reading `b.f` supplies nothing. A refinement change
-    /// propagates through these alone (`namespace_baseline` `RefinementPredicatesChanged`).
+    /// through one. A plain return type is an output.
     pub input_interface_references: BTreeSet<(String, String)>,
-    /// WHERE-REFINED ALIASES: declaration -> (its refinement predicates, serialized canonically
-    /// from the parser's predicate nodes; its interface text with those predicates left out).
-    /// The v1 parser mints predicate nodes with no source position, so they are keyed on the
-    /// parser's own nodes, never on a re-scan of the text. Two sides whose second halves are
-    /// equal and whose first halves differ changed ONLY which values inhabit the alias.
-    pub where_refinements: BTreeMap<String, (String, String)>,
-    /// CALLER ADMISSIONS: function name -> the `(module_path, decl_name)` callers its
-    /// `admit_callers:` roster admits. Kept OUT of `declaration_interfaces` because the two move
-    /// different populations: growing a roster strands no caller, while narrowing one strands
-    /// exactly the callers it dropped -- so a narrowing plans those callers' modules and nobody
-    /// else, instead of every reader of the function.
-    pub admitted_callers: BTreeMap<String, BTreeSet<(String, String)>>,
-    /// ARM INTERFACES: `(coproduct, arm)` -> the arm's authored text, whitespace-collapsed. Lets
-    /// a reader of an arm-set change tell PURE GROWTH (every surviving arm's payload unchanged,
-    /// none removed -- only an exhaustive `match` can go stale) from a change that can break a
-    /// constructor too.
-    pub arm_interfaces: BTreeMap<(String, String), String>,
-    /// COPRODUCT RESIDUALS: coproduct -> its interface text BEFORE its first arm (name, generic
-    /// parameters, anything the arms do not carry). Growth is PURE only when this is unchanged
-    /// too: `Result<T> = Ok` -> `Result<T, E> = Ok | Err` adds an arm AND changes the arity every
-    /// `Result<Int>` reader spells.
-    pub coproduct_residuals: BTreeMap<String, String>,
     pub declares_construction_justification: bool,
     /// Whether this module is a witness or fixture carrier. See `module_is_fixture_carrier`.
     pub is_fixture_carrier: bool,
@@ -630,7 +580,7 @@ fn declaration_field_names(
 ///     VALUE is still walked, because that is where a reference lives.
 ///   * A FIELD PROJECTION'S MEMBER NAME. `f.widget` names a field of the value `f`, not a
 ///     declaration `widget`. The SPELLING is kept — `dotted_chain` records `f.widget` whole,
-///     which `module_prefix_of` needs to tell a module-qualified reference
+///     which lets a reader distinguish a module-qualified reference
 ///     (`probe.home.widget`) from an ordinary projection; the wall keys on the last segment
 ///     either way, so a qualified reference keeps its leaf.
 ///
@@ -663,7 +613,6 @@ fn collect_reference_occurrences(
     in_declaration: &str,
     ident_is_a_binder_or_label: bool,
     out: &mut BTreeSet<(String, String)>,
-    matched: &mut BTreeSet<(String, String)>,
 ) {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let is_projection_member = matches!(&*node.expr_data, ExprData::ExprFieldAccess { .. });
@@ -694,26 +643,25 @@ fn collect_reference_occurrences(
                 in_declaration,
                 children_are_field_labels,
                 out,
-                matched,
             );
         }
         for c in node.params.iter() {
-            collect_reference_occurrences(c, source_indices, in_declaration, true, out, matched);
+            collect_reference_occurrences(c, source_indices, in_declaration, true, out);
         }
         for c in node.properties.iter() {
-            collect_reference_occurrences(c, source_indices, in_declaration, false, out, matched);
+            collect_reference_occurrences(c, source_indices, in_declaration, false, out);
         }
         for c in node.uses.iter() {
-            collect_reference_occurrences(c, source_indices, in_declaration, false, out, matched);
+            collect_reference_occurrences(c, source_indices, in_declaration, false, out);
         }
         if let Some(b) = node.body.as_ref() {
-            collect_reference_occurrences(b, source_indices, in_declaration, false, out, matched);
+            collect_reference_occurrences(b, source_indices, in_declaration, false, out);
         }
         if let Some(t) = node.transport.as_ref() {
-            collect_reference_occurrences(t, source_indices, in_declaration, false, out, matched);
+            collect_reference_occurrences(t, source_indices, in_declaration, false, out);
         }
         if let Some(t) = node.type_annotation.as_ref() {
-            collect_reference_occurrences(t, source_indices, in_declaration, false, out, matched);
+            collect_reference_occurrences(t, source_indices, in_declaration, false, out);
         }
 
         // THE VARIANT-PATTERN CONSTRUCTOR NAME -- THE ONE AUTHORED REFERENCE WITH NO
@@ -765,7 +713,6 @@ fn collect_reference_occurrences(
             if let MatchPattern::VariantPattern { name, .. } = &**pattern {
                 if !name.is_empty() {
                     out.insert((in_declaration.to_string(), name.clone()));
-                    matched.insert((in_declaration.to_string(), name.clone()));
                 }
             }
         }
@@ -834,22 +781,14 @@ fn authored_type_references_from_transport(
 }
 
 /// One module-scope declaration's INTERFACE REGION: its item span, minus its body span when it
-/// has one. Positions only; the text is read from the newline index by `interface_text`.
-#[derive(Clone)]
+/// has one. Type references are classified by their positions in this region.
 struct InterfaceRegion {
     declaration: String,
     file: String,
     start: i64,
     end: i64,
-    /// Ranges inside the region that are NOT interface, sorted and disjoint: the body, and an
-    /// `admit_callers:` roster (a caller admission is its own fact -- see
-    /// `ModuleDeclarationRecord::admitted_callers` -- and growing it strands no caller).
+    /// Exclude the body and caller admission roster from type reference attribution.
     elided: Vec<(i64, i64)>,
-    /// What the parser attached to the interface WITHOUT a source position -- a refinement
-    /// predicate is minted with a synthetic span, so `where brand("G")` has no text in the
-    /// region. Its names and string literals are carried here in tree order so a brand or a
-    /// refinement change is still an interface change.
-    unpositioned: Vec<String>,
 }
 
 /// The EXTENT of a subtree in its own file: the least start and greatest end over every span
@@ -891,7 +830,7 @@ fn subtree_extent(node: &Rc<Node>, file: &str, extent: &mut Option<(i64, i64)>) 
 
 /// Widen each region to cover the parser's type occurrences it encloses by containment -- the
 /// transport sees authored type positions the `Node` walk can miss, and a region that stops short
-/// of its last field type would compare equal across a retype of that field.
+/// of its last field type would miss that reference.
 fn widen_regions_by_type_occurrences(
     occurrences: &ModuleOccurrences<'_>,
     regions: &mut [InterfaceRegion],
@@ -913,35 +852,6 @@ fn widen_regions_by_type_occurrences(
 
 fn is_admit_callers_property(property: &Rc<Node>) -> bool {
     property.name == "admit_callers"
-}
-
-/// The callers a function's `admit_callers:` roster admits, as `(module_path, decl_name)`. An
-/// entry the compiler cannot interpret is refused there (`AdmitCallersEntryNotDeclRef`) and
-/// contributes nothing here.
-fn admitted_callers_of(
-    item: &Rc<Node>,
-    source_indices: &Rc<im::HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<BTreeSet<(String, String)>> {
-    let entries = crate::v1_std_core::fn_admit_callers(item.clone(), source_indices.clone())?;
-    Some(
-        entries
-            .iter()
-            .filter_map(|entry| match entry.as_ref() {
-                crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryCoords { coords } => {
-                    Some((coords.module_path.clone(), coords.decl_name.clone()))
-                }
-                crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryUninterpretable {
-                    ..
-                } => None,
-            })
-            .collect(),
-    )
-}
-
-/// The names and string literals of the unpositioned nodes below `node`, body excluded, in tree
-/// order. See `InterfaceRegion::unpositioned`.
-fn unpositioned_interface_parts(node: &Rc<Node>, file: &str, out: &mut Vec<String>) {
-    unpositioned_interface_parts_skipping(node, file, None, out);
 }
 
 fn interface_region(item: &Rc<Node>, declaration: &str) -> InterfaceRegion {
@@ -967,8 +877,7 @@ fn interface_region(item: &Rc<Node>, declaration: &str) -> InterfaceRegion {
         })
         .collect();
     elided.sort();
-    // Disjoint by construction of the parse (a roster precedes its body); merged anyway so a
-    // nested range cannot make the text reader step backwards.
+    // Normalize overlapping exclusions so a span crossing their boundary stays excluded.
     let mut merged: Vec<(i64, i64)> = Vec::new();
     for (e_start, e_end) in elided {
         match merged.last_mut() {
@@ -976,15 +885,12 @@ fn interface_region(item: &Rc<Node>, declaration: &str) -> InterfaceRegion {
             _ => merged.push((e_start, e_end)),
         }
     }
-    let mut unpositioned = Vec::new();
-    unpositioned_interface_parts(item, &file, &mut unpositioned);
     InterfaceRegion {
         declaration: declaration.to_string(),
         file,
         start,
         end,
         elided: merged,
-        unpositioned,
     }
 }
 
@@ -996,72 +902,6 @@ fn region_contains(region: &InterfaceRegion, span: &SourceSpan) -> bool {
             .elided
             .iter()
             .any(|(start, end)| span.start >= *start && span.end <= *end)
-}
-
-/// The region's text with its elided ranges (body, caller admission) elided and every whitespace run collapsed to one space. A
-/// region whose file has no newline index reads as empty on both sides and so never reports a
-/// change it cannot see -- the sweep indexes every file it records, so this arm is unreached.
-fn interface_text(
-    region: &InterfaceRegion,
-    source_indices: &Rc<im::HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    let Some(index) = source_indices.get(&region.file) else {
-        return String::new();
-    };
-    let read = |start: i64, end: i64| {
-        crate::v1_std_core::source_text_at(
-            index.clone(),
-            Rc::new(SourceSpan {
-                file: region.file.clone(),
-                start,
-                end,
-            }),
-        )
-    };
-    // A declaration with an elided part (a body, a caller roster) is interface only UP TO the
-    // first of them: the signature. Everything after -- the roster's delimiters, `=`, the body,
-    // its closing brace -- is not interface, and the parser's subtree extents do not cover the
-    // delimiters, so reading around the elided ranges would leave `)]` or `=` behind and make a
-    // roster's presence alone read as a signature change.
-    let raw = match region.elided.first() {
-        Some((first_elided, _)) => read(region.start, *first_elided),
-        None => read(region.start, region.end),
-    };
-    let mut words: Vec<&str> = raw.split_whitespace().collect();
-    // The token that opens a body (`=` or `{`) is delimiter syntax: a roster before the body
-    // hides it, a bare body shows it, and neither is interface.
-    if !region.elided.is_empty() && matches!(words.last(), Some(&"=") | Some(&"{")) {
-        words.pop();
-    }
-    let text = words.join(" ");
-    if region.unpositioned.is_empty() {
-        text
-    } else {
-        format!("{text} [unpositioned: {}]", region.unpositioned.join(" "))
-    }
-}
-
-/// A where-refined alias's predicate node. A type declaration carries its target on the parser's
-/// resolved node (`InferredNode::Resolved`), and a where-refined target is `Conj` over one child
-/// with a type annotation -- the shape v1.compiler.infer `is_where_refinement_type` reads.
-fn where_refinement_annotation(item: &Rc<Node>) -> Option<&Rc<Node>> {
-    if item.module_item_kind == crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction {
-        return None;
-    }
-    let refined = |node: &'_ Rc<Node>| -> bool {
-        node.connective == Connective::Conj
-            && node.children.len() == 1
-            && node.type_annotation.is_some()
-    };
-    if refined(item) {
-        return item.type_annotation.as_ref();
-    }
-    match item.inferred.as_ref().map(|i| i.as_ref()) {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: parked }) if refined(parked) => {
-            parked.type_annotation.as_ref()
-        }
-        _ => None,
-    }
 }
 
 /// A function's OUTPUT position: the extent of its declared return type, in its own file. The
@@ -1100,59 +940,6 @@ fn contains_function_type(node: &Rc<Node>) -> bool {
             node.inferred.as_ref().map(|i| i.as_ref()),
             Some(crate::v1_std_core::InferredNode::Resolved { node: parked }) if contains_function_type(parked)
         )
-}
-
-/// The one walk behind `unpositioned_interface_parts`: optionally with ONE node -- an alias's
-/// where predicates -- left out, compared by identity so nothing else that happens to look like
-/// it is dropped.
-fn unpositioned_interface_parts_skipping(
-    node: &Rc<Node>,
-    file: &str,
-    skip: Option<&Rc<Node>>,
-    out: &mut Vec<String>,
-) {
-    if skip.is_some_and(|skipped| Rc::ptr_eq(node, skipped)) {
-        return;
-    }
-    // An unpositioned node is serialized CANONICALLY: its name, its literal of EVERY kind (a
-    // `range(min: 1, max: 5)` bound is an Int, and a string-only reading made 5 -> 6 invisible),
-    // and its children inside brackets so argument position and nesting are part of the reading.
-    // A positioned node contributes nothing itself -- its text is already in the region.
-    let positioned = node.span.file == file && node.span.end > node.span.start;
-    if !positioned {
-        out.push("(".to_string());
-        if !node.name.is_empty() {
-            out.push(node.name.clone());
-        }
-        match node.expr_data.as_ref() {
-            ExprData::ExprLiteral { value } | ExprData::ExprElaboratedLiteral { value, .. } => {
-                out.push(format!("{value:?}"));
-            }
-            _ => {}
-        }
-    }
-    for child in node
-        .children
-        .iter()
-        .chain(node.params.iter())
-        .chain(node.uses.iter())
-        .chain(
-            node.properties
-                .iter()
-                .filter(|p| !is_admit_callers_property(p)),
-        )
-        .chain(node.type_annotation.iter())
-    {
-        unpositioned_interface_parts_skipping(child, file, skip, out);
-    }
-    if let Some(inferred) = node.inferred.as_ref() {
-        if let crate::v1_std_core::InferredNode::Resolved { node: parked } = inferred.as_ref() {
-            unpositioned_interface_parts_skipping(parked, file, skip, out);
-        }
-    }
-    if !positioned {
-        out.push(")".to_string());
-    }
 }
 
 #[derive(Default)]
@@ -1304,13 +1091,8 @@ pub fn record_from_module(
     let module_path = authored_name_at(source_indices.clone(), module.clone());
     let mut declared = BTreeSet::new();
     let mut variants = BTreeSet::new();
-    let mut coproduct_arms: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut decl_fields = BTreeMap::new();
     let mut interface_regions: Vec<InterfaceRegion> = Vec::new();
-    let mut admitted_callers: BTreeMap<String, BTreeSet<(String, String)>> = BTreeMap::new();
-    let mut arm_interfaces: BTreeMap<(String, String), String> = BTreeMap::new();
-    let mut coproduct_residuals: BTreeMap<String, String> = BTreeMap::new();
-    let mut where_predicate_items: BTreeMap<String, (String, Rc<Node>)> = BTreeMap::new();
     let mut output_extents: BTreeMap<String, (String, i64, i64)> = BTreeMap::new();
     let mut data_decl_types: Vec<(String, String)> = Vec::new();
     for item in module_items(module.clone()).iter() {
@@ -1327,43 +1109,14 @@ pub fn record_from_module(
             ));
         }
         interface_regions.push(interface_region(item, &name));
-        if let Some(annotation) = where_refinement_annotation(item) {
-            let mut predicates = Vec::new();
-            unpositioned_interface_parts(annotation, "", &mut predicates);
-            where_predicate_items.insert(name.clone(), (predicates.join(" "), item.clone()));
-        }
         if let Some(extent) = function_output_extent(item) {
             output_extents.insert(name.clone(), extent);
         }
-        if let Some(admitted) = admitted_callers_of(item, source_indices) {
-            admitted_callers.insert(name.clone(), admitted);
-        }
         if item.connective == Connective::Disj {
-            let mut residual = interface_region(item, &name);
-            residual.elided.clear();
-            residual.unpositioned.clear();
-            for v in item.children.iter() {
-                let mut extent: Option<(i64, i64)> = None;
-                subtree_extent(v, &residual.file, &mut extent);
-                if let Some((arm_start, _)) = extent {
-                    if arm_start > residual.start {
-                        residual.end = residual.end.min(arm_start);
-                    }
-                }
-            }
-            coproduct_residuals.insert(name.clone(), interface_text(&residual, source_indices));
-            let arms = coproduct_arms.entry(name.clone()).or_default();
             for v in item.children.iter() {
                 let vname = authored_name_at(source_indices.clone(), v.clone());
                 if !vname.is_empty() {
-                    variants.insert(vname.clone());
-                    let mut region = interface_region(v, &vname);
-                    region.elided.clear();
-                    arm_interfaces.insert(
-                        (name.clone(), vname.clone()),
-                        interface_text(&region, source_indices),
-                    );
-                    arms.insert(vname);
+                    variants.insert(vname);
                 }
             }
         }
@@ -1373,35 +1126,6 @@ pub fn record_from_module(
 
     let occurrences = module_occurrences(transport);
     widen_regions_by_type_occurrences(&occurrences, &mut interface_regions);
-    let declaration_interfaces: BTreeMap<String, String> = interface_regions
-        .iter()
-        .map(|region| {
-            (
-                region.declaration.clone(),
-                interface_text(region, source_indices),
-            )
-        })
-        .collect();
-    let where_refinements: BTreeMap<String, (String, String)> = interface_regions
-        .iter()
-        .filter_map(|region| {
-            let (predicates, item) = where_predicate_items.get(&region.declaration)?;
-            let annotation = where_refinement_annotation(item)?;
-            let mut without = region.clone();
-            without.unpositioned = Vec::new();
-            unpositioned_interface_parts_skipping(
-                item,
-                &region.file,
-                Some(annotation),
-                &mut without.unpositioned,
-            );
-            Some((
-                region.declaration.clone(),
-                (predicates.clone(), interface_text(&without, source_indices)),
-            ))
-        })
-        .collect();
-
     let mut reexported = BTreeSet::new();
     let mut imports = Vec::new();
     for imp in module_imports(module.clone()).iter() {
@@ -1453,7 +1177,6 @@ pub fn record_from_module(
     }
 
     let mut referenced = BTreeSet::new();
-    let mut matched_arms = BTreeSet::new();
     let mut called = BTreeSet::new();
     for item in module_items(module.clone()).iter() {
         let in_declaration = authored_name_at(source_indices.clone(), item.clone());
@@ -1463,7 +1186,6 @@ pub fn record_from_module(
             &in_declaration,
             false,
             &mut referenced,
-            &mut matched_arms,
         );
         for_each_node(item, &mut |node| {
             if is_call(node) && !node.name.is_empty() {
@@ -1479,25 +1201,18 @@ pub fn record_from_module(
     let reads = lexical_reads_from_transport(&occurrences, &declared);
     ModuleDeclarationRecord {
         referenced,
-        matched_arms,
         called,
         called_occurrences: reads.calls,
         value_occurrences: reads.values,
         authored_type_references: authored_type_references_from_transport(&occurrences, &declared),
         interface_references: interfaces.all,
         input_interface_references: interfaces.inputs,
-        where_refinements,
-        declaration_interfaces,
-        admitted_callers,
-        arm_interfaces,
-        coproduct_residuals,
         declares_construction_justification: declared.contains(CONSTRUCTION_JUSTIFICATION_DECL),
         is_fixture_carrier: module_is_fixture_carrier(&module_path),
         module_path,
         rel_path: rel_path.to_string(),
         declared,
         variants,
-        coproduct_arms,
         reexported,
         decl_fields,
         imports,

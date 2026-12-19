@@ -25,8 +25,8 @@
 //! merged change is not an open sibling.
 //!
 //! WHAT IT REUSES RATHER THAN RE-DERIVES. Records come from `declaration_index::record_from_module`
-//! through `namespace_baseline::base_records`, the same parse the floor's baseline reconstruction
-//! runs; touched paths come from `diff_sides` over `git diff --name-status -z -M`, which
+//! through `namespace_baseline::base_records`. Touched paths come from `diff_sides` over
+//! `git diff --name-status -z -M`, which
 //! is the LISTING that establishes which side a path exists on, so a `git show` failure here is a
 //! refusal and never evidence of absence.
 //!

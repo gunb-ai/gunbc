@@ -1,0 +1,22 @@
+module gunbc.planning.piece.installed_host_comes_up_under_its_member_name
+
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, changes, creates, owed_tests, NewModule, new_module }
+import gunbc.planning.piece.unit_registered_from_its_arrival_read { unit_registered_from_its_arrival_read }
+import gunbc.planning.piece.routes_keyed_by_tailnet_name { routes_keyed_by_tailnet_name }
+import gunbc.planning.piece.fleet_truth_enrolled_key_roster_closed { fleet_truth_enrolled_key_roster_closed }
+
+data installed_host_comes_up_under_its_member_name_first_boot_member_readback_module: NewModule = new_module(path: "gunbc.host.first_boot_member_readback")
+data installed_host_comes_up_under_its_member_name_witness_module: NewModule = new_module(path: "test.claim.host.installed_member_name_witness")
+
+data installed_host_comes_up_under_its_member_name: Piece = Piece {
+  id: pid(s: "installed-host-comes-up-under-its-member-name"),
+  identity: minted(s: "rn_HP8XWFGHX3HHKAGW032F82Q3TC"),
+  owner: FleetOwner,
+  name: "An installed host's name, DNS, tailnet name and host key are read back as one",
+  produces: [changes(module_path: "gunbc.os_install_emit", decl_name: "autoinstall_user_data_document"), creates(module_path: installed_host_comes_up_under_its_member_name_first_boot_member_readback_module), creates(module_path: installed_host_comes_up_under_its_member_name_witness_module)],
+  delivers: [],
+  needs: [unit_registered_from_its_arrival_read.id, routes_keyed_by_tailnet_name.id, fleet_truth_enrolled_key_roster_closed.id],
+  checks: [
+    owed_tests(module_path: installed_host_comes_up_under_its_member_name_witness_module),
+  ],
+}
