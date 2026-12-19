@@ -23685,16 +23685,6 @@ pub fn rust_host_seam_is_realized(
         && rust_seam_bridge_exists_for_declaration(module_path, name.clone()))
 }
 
-pub fn rust_host_seam_is_unrealized(
-    module_path: String,
-    name: String,
-    body: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    (rust_body_is_bare_self_call(name.clone(), body, source_indices)
-        && (rust_seam_bridge_exists_for_declaration(module_path, name.clone()) == false))
-}
-
 pub fn rust_seam_bridge_exists_for_declaration(module_path: String, name: String) -> bool {
     match crate::extdeps_languages_rust_emit::rust_seam_bridge_for_declaration(
         crate::std_decl_ref::decl_ref(module_path, name),
@@ -24136,7 +24126,9 @@ pub fn emit_fn_def(
             && (use_tco.clone() == false));
         let seam_definition_refusal_reason =
             crate::extdeps_languages_rust_emit::rust_host_seam_definition_refusal_reason(
-                crate::std_decl_ref::decl_ref(scope.module_name.clone(), name.clone()),
+                crate::extdeps_languages_rust_emit::rust_host_seam_bridge_selection(
+                    crate::std_decl_ref::decl_ref(scope.module_name.clone(), name.clone()),
+                ),
             );
         if ((seam_definition_refusal_reason.clone() != "".to_string())
             && rust_body_is_bare_self_call(name.clone(), body.clone(), si.clone()))
@@ -24185,17 +24177,6 @@ pub fn emit_fn_def(
                     ),
                     "\n}".to_string(),
                 );
-            }
-        }
-        if rust_host_seam_is_unrealized(
-            scope.module_name.clone(),
-            name.clone(),
-            body.clone(),
-            si.clone(),
-        ) {
-            {
-                let kw = rust_items().func_keyword.clone();
-                return v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(rust_visibility_prefix(), kw.clone()), " ".to_string()), crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Rust)), type_params_str.clone()), "(".to_string()), params_str.clone()), ")".to_string()), ret_str.clone()), " {\n".to_string()), crate::v1_compiler_emit_core_support::make_indent(1)), "panic!(\"unrealized host seam '".to_string()), name.clone()), "' in ".to_string()), scope.module_name.clone()), ": this declaration's whole body is a self-call, so it has no behaviour on this target. ".to_string()), "It compiles as a refusal rather than as recursion. Give it a row in ".to_string()), "std.primitive_projection projecting it, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers.\")\n}".to_string());
             }
         }
         if (realized_seam.clone() && ((value_params.clone().len() as i64) == 0)) {
