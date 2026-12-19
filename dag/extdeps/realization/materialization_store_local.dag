@@ -154,6 +154,13 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 
 data materialization_store_local_id: CacheInterfaceId = "materialization_store_local"
 
+fn local_store_descriptor_of_marker(marker_content: String) -> OpenedMaterializationStore {
+  OpenedMaterializationStore {
+    provider: materialization_store_local_id,
+    instance: content_hash_of_value(value: marker_content as NonEmptyStr)
+  }
+}
+
 data materialization_store_marker_name: String = "materialization-store.identity"
 
 fn store_path(root_path: String, name: String) -> String {
@@ -406,10 +413,7 @@ fn local_store_open_decide(root: MaterializationStoreRoot, marker_read: Filesyst
                 pre: LocalStorePreOpen {
                   binding: LocalStoreBinding {
                     root: root,
-                    store: OpenedMaterializationStore {
-                      provider: materialization_store_local_id,
-                      instance: content_hash_of_value(value: c as NonEmptyStr)
-                    },
+                    store: local_store_descriptor_of_marker(marker_content: c),
                     budgets: decoded
                   }
                 },
