@@ -1,0 +1,72 @@
+module test.claim.front_end_input_layout_consumer
+
+import std.types { Bool, Int, List, String }
+import std.algebra { fold_list, length }
+import v2.cli.population_verbs { LayoutGathered, LayoutHeaders, LayoutHeadersRefused, layout_bindings_headers }
+import v2.cli.repository_layout { repository_storage_layout }
+import v2.cli.shared_input_view { shared_input_census_phase_tag_count, shared_input_census_tags, shared_input_retained_files, shared_input_retained_lexes, shared_input_retained_sources, shared_input_view_empty }
+import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, SourceRootBinding, acquisition_env }
+import v2.compiler.module_header { ModuleHeaderDeclared, ModuleHeaderRead }
+import v2.compiler.source_authority { LayoutFileHeader, ModuleFileDerived, ModuleNameUnderivable, module_file, module_file_key }
+import v2.std.cross_tree.import_model { V2Tree }
+
+data fixture_sample: List<String> = ["v2.std.determinism", "v2.std.change"]
+
+data fixture_witness_root: String = "src/v2"
+
+fn bindings() -> List<SourceRootBinding> {
+  [SourceRootBinding { tree: V2Tree {}, host_directory: fixture_witness_root }]
+}
+
+fn with_env(f: fn(AcquisitionEnv) -> Bool) -> Bool {
+  match acquisition_env(layout: repository_storage_layout(), bindings: bindings()) {
+    AcquisitionEnvReady { env: env } => f(env)
+    AcquisitionEnvUnprepared { diagnostics: _ } => false
+  }
+}
+
+fn key_of(name: String) -> String {
+  match module_file(layout: repository_storage_layout(), name: name) {
+    ModuleFileDerived { file: file } => module_file_key(file: file)
+    ModuleNameUnderivable { name: _, cause: _ } => ""
+  }
+}
+
+fn header_for_file(headers: List<LayoutFileHeader>, key: String) -> ModuleHeaderRead {
+  fold_list(
+    xs: headers,
+    empty: ModuleHeaderDeclared { module: "the-walk-listed-no-such-file" },
+    cons: fn(acc, entry) { if module_file_key(file: entry.file) == key { entry.declared } else { acc } }
+  )
+}
+
+test fn layout_walk_reads_and_lexes_each_listed_file_exactly_once_holds() -> Bool {
+  with_env(fn(env) {
+    match layout_bindings_headers(view: shared_input_view_empty(env: env), grammar: env.grammar, pending: bindings(), acc: []) {
+      LayoutGathered { view: view, headers: headers } =>
+        length(xs: headers) > 0
+          && shared_input_census_phase_tag_count(view: view, allowed: ["read"]) == length(xs: headers)
+          && shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == length(xs: headers)
+          && shared_input_census_tags(view: view) == length(xs: headers) + length(xs: headers)
+          && shared_input_retained_files(view: view) == 0
+          && shared_input_retained_lexes(view: view) == 0
+          && shared_input_retained_sources(view: view) == 0
+      LayoutHeadersRefused { cause: _ } => false
+    }
+  })
+}
+
+test fn layout_headers_declare_the_module_each_listed_file_holds_holds() -> Bool {
+  with_env(fn(env) {
+    match layout_bindings_headers(view: shared_input_view_empty(env: env), grammar: env.grammar, pending: bindings(), acc: []) {
+      LayoutGathered { view: view, headers: headers } =>
+        fold_list(xs: fixture_sample, empty: true, cons: fn(acc, name) {
+          acc && match header_for_file(headers: headers, key: key_of(name)) {
+            ModuleHeaderDeclared { module: declared } => declared == name
+            _ => false
+          }
+        })
+      LayoutHeadersRefused { cause: _ } => false
+    }
+  })
+}

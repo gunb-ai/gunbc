@@ -99,6 +99,26 @@ fn module_header_read(reader: ModuleHeaderReader, file: String, content: String)
   module_header_read_from(reader: reader, file: file, content: content, window: module_header_first_window())
 }
 
+fn module_header_read_tokens(grammar: PreparedGrammar, tokens: List<Token>) -> ModuleHeaderRead {
+  match grammar {
+    PreparedVoidGrammar => ModuleHeaderRefused { cause: "the prepared grammar is void, so no module header can be parsed" }
+    PreparedModeled { modeled: modeled } =>
+      match module_header_tail(grammar: grammar) {
+        ReachUnbounded =>
+          ModuleHeaderRefused { cause: "the module header production examines an unbounded number of tokens, so no window of a file can be taken for the whole" }
+        Reaches { tokens: _ } =>
+          if is_empty(xs: tokens) {
+            ModuleHeaderAbsent
+          } else {
+            match module_header_window_read(modeled: modeled, tokens: tokens) {
+              WindowRejected { cause: cause } => ModuleHeaderRefused { cause: cause }
+              WindowParsed { read: read, unread: _ } => read
+            }
+          }
+      }
+  }
+}
+
 fn module_header_read_from(reader: ModuleHeaderReader, file: String, content: String, window: Nat) -> ModuleHeaderRead {
   if window == 0 {
     ModuleHeaderRefused { cause: "the first window of a module header read must hold at least one scalar, since a window that holds none can never grow" }

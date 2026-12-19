@@ -1,0 +1,98 @@
+module test.claim.front_end_input_parse_consumer
+
+import std.types { Bool, Int, List, String }
+import std.algebra { fold_list, length }
+import std.optional { Absent, Optional, Present }
+import v2.cli.population_verbs { MemberParse, MemberParseRefused, MemberParses, PopulationBegun, PopulationDeclarationDuplicated, ReportCounts, parse_verdict_reuse_off, population_member_verdict, population_parse_begin, population_parse_go }
+import v2.cli.repository_layout { repository_storage_layout }
+import v2.cli.shared_input_view { shared_input_census_phase_tag_count, shared_input_declare, shared_input_member_of, shared_input_read, shared_input_retained_lexes, shared_input_retained_sources, shared_input_view_empty }
+import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, PopulationMemberRead, PopulationMemberRefused, SourceRootBinding, acquisition_env, acquisition_refusal_at, population_member }
+import v2.compiler.parse { parse_module_prepared }
+import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file, module_file_key }
+import v2.compiler.tokenize { tokenize_prepared }
+import v2.std.cross_tree.import_model { V2Tree }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
+import v2.std.node { symbol_intern_lexeme, symbol_lexeme }
+
+data fixture_sample: List<String> = ["v2.std.determinism", "v2.std.change"]
+
+data fixture_witness_root: String = "src/v2"
+
+fn bindings() -> List<SourceRootBinding> {
+  [SourceRootBinding { tree: V2Tree {}, host_directory: fixture_witness_root }]
+}
+
+fn with_env(f: fn(AcquisitionEnv) -> Bool) -> Bool {
+  match acquisition_env(layout: repository_storage_layout(), bindings: bindings()) {
+    AcquisitionEnvReady { env: env } => f(env)
+    AcquisitionEnvUnprepared { diagnostics: _ } => false
+  }
+}
+
+fn key_of(name: String) -> String {
+  match module_file(layout: repository_storage_layout(), name: name) {
+    ModuleFileDerived { file: file } => module_file_key(file: file)
+    ModuleNameUnderivable { name: _, cause: _ } => ""
+  }
+}
+
+fn content_of(name: String) -> String {
+  match population_member(layout: repository_storage_layout(), bindings: bindings(), name: name) {
+    PopulationMemberRead { member: member } => member.content
+    PopulationMemberRefused { cause: _ } => ""
+  }
+}
+
+fn base_parse(env: AcquisitionEnv, name: String) -> MemberParse {
+  match tokenize_prepared(text: content_of(name), file: symbol_intern_lexeme(lexeme: key_of(name)), prepared: env.lex) {
+    Accepted { value: tokens, diagnostics: _ } =>
+      match parse_module_prepared(tokens: tokens, prepared: env.grammar) {
+        Accepted { value: _, diagnostics: _ } => MemberParses
+        Rejected { diagnostics: d } => MemberParseRefused { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)), at: acquisition_refusal_at(d: d, content: content_of(name)) }
+      }
+    Rejected { diagnostics: d } => MemberParseRefused { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)), at: acquisition_refusal_at(d: d, content: content_of(name)) }
+  }
+}
+
+fn at_equal(a: Optional<String>, b: Optional<String>) -> Bool {
+  match a {
+    Present { value: x } => match b { Present { value: y } => x == y, _ => false }
+    Absent => match b { Absent => true, _ => false }
+  }
+}
+
+fn verdicts_equal(a: MemberParse, b: MemberParse) -> Bool {
+  match a {
+    MemberParses => match b { MemberParses => true, _ => false }
+    MemberParseRefused { cause: cause, at: at } =>
+      match b { MemberParseRefused { cause: other_cause, at: other_at } => cause == other_cause && at_equal(a: at, b: other_at), _ => false }
+  }
+}
+
+test fn parse_walk_reads_and_lexes_each_declared_member_exactly_once_holds() -> Bool {
+  with_env(fn(env) {
+    match population_parse_begin(classes: [], receipts: ReportCounts, reuse: parse_verdict_reuse_off()) {
+      PopulationBegun { tally: tally } =>
+        let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: fixture_sample), pending: fixture_sample, tally: tally)
+        step.tally.parsed == 2
+          && shared_input_census_phase_tag_count(view: step.view, allowed: ["read"]) == 2
+          && shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 2
+          && shared_input_retained_sources(view: step.view) == 0
+          && shared_input_retained_lexes(view: step.view) == 0
+      PopulationDeclarationDuplicated { keys: _ } => false
+    }
+  })
+}
+
+test fn parse_verdict_from_view_tokens_equals_the_base_parse_of_content_holds() -> Bool {
+  with_env(fn(env) {
+    let view = shared_input_declare(view: shared_input_view_empty(env: env), names: fixture_sample)
+    fold_list(xs: fixture_sample, empty: true, cons: fn(acc, name) {
+      let read_view = shared_input_read(view: view, name: name)
+      match shared_input_member_of(view: read_view, name: name) {
+        Present { value: member } => acc && verdicts_equal(a: population_member_verdict(view: read_view, name: name, member: member), b: base_parse(env: env, name: name))
+        Absent => false
+      }
+    })
+  })
+}

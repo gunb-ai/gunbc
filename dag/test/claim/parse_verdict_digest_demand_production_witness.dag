@@ -24,6 +24,7 @@ import v2.cli.population_verbs {
   population_parse_report,
 }
 import v2.cli.repository_layout { repository_storage_layout }
+import v2.cli.shared_input_view { shared_input_declare, shared_input_view_empty }
 import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, SourceStorageLayout, module_file, module_file_key }
 import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, PopulationMemberRead, PopulationMemberRefused, SourceRootBinding, acquisition_env, population_member }
 import v2.std.cross_tree.import_model { V2Tree }
@@ -56,7 +57,7 @@ fn walk(receipts: ParseReceipts, reuse: ParseVerdictReuse, names: List<String>) 
     AcquisitionEnvUnprepared { diagnostics: _ } => Absent
     AcquisitionEnvReady { env: env } =>
       match population_parse_begin(classes: [], receipts: receipts, reuse: reuse) {
-        PopulationBegun { tally: tally } => Present { value: population_parse_go(env: env, pending: names, tally: tally) }
+        PopulationBegun { tally: tally } => Present { value: population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: names), pending: names, tally: tally).tally }
         PopulationDeclarationDuplicated { keys: _ } => Absent
       }
   }
@@ -124,7 +125,7 @@ fn walk_declared(receipts: ParseReceipts, reuse: ParseVerdictReuse, names: List<
     AcquisitionEnvUnprepared { diagnostics: _ } => Absent
     AcquisitionEnvReady { env: env } =>
       match population_parse_begin(classes: classes, receipts: receipts, reuse: reuse) {
-        PopulationBegun { tally: tally } => Present { value: population_parse_go(env: env, pending: names, tally: tally) }
+        PopulationBegun { tally: tally } => Present { value: population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: names), pending: names, tally: tally).tally }
         PopulationDeclarationDuplicated { keys: _ } => Absent
       }
   }

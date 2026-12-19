@@ -1,12 +1,13 @@
 module v2.test.claim.module_acquisition
 import std.optional { Absent, Optional, Present }
 import std.types { Bool, List, Map }
-import v2.compiler.module_acquisition { AcquiredFromFile, AcquireEntry, AcquireImportedModule, AcquireImportedMember, AcquireQualifiedReference, AcquiredModule, AcquisitionAdvanced, AcquisitionExact, AcquisitionExactness, AcquisitionEntryUnderivable, AcquireImportClosure, AcquisitionEnv, AcquisitionGrammarUnprepared, AcquisitionKind, AcquisitionMemberNotRead, AcquisitionMarkedDeclaration, AcquisitionMarkerRead, AcquisitionMarkersRead, AcquisitionMarkersRefused, AcquisitionMemberRead, AcquisitionMemberRefused, AcquisitionMemberIdentityDisagrees, AcquisitionDerivedRosterRefused, AcquisitionMemberSitesUnreadable, AcquisitionLookupRefused, AcquisitionMemberReadOk, AcquisitionMemberReadRefused, AcquisitionReadNotRequested, AcquisitionReadTwice, AcquisitionReadWithoutMember, AcquisitionRequest, AcquisitionRequestedNotRead, AcquisitionTreeUnbound, AcquisitionUnknownModule, AcquisitionState, AcquisitionStepRefused, MemberParseRefused, MemberParses, SourceRootBinding, acquisition_env_over, acquisition_exactness, acquisition_ingest, acquisition_member_requests, acquisition_module_path, acquisition_parse, acquisition_step, acquisition_test_markers, acquisition_refusal_text, bound_modules_prepended, namespace_directory_is_the_absent_path, namespace_module_name, namespace_relative_directory, namespace_top_level, top_level_namespaces, bound_modules_admitted, BoundModules, BoundModulesListed, BoundModulesRefused, AcquisitionEntriesDerived, AcquisitionEntriesRefused, AcquisitionEntryNamespaceUndeclared, acquisition_entry_requests, acquisition_verified, AcquisitionRefused, AcquisitionVerified, AcquisitionNotVerified, VerifiedAcquisition }
+import v2.compiler.module_acquisition { AcquiredFromFile, AcquireEntry, AcquireImportedModule, AcquireImportedMember, AcquireQualifiedReference, AcquiredModule, AcquisitionAdvanced, AcquisitionExact, AcquisitionExactness, AcquisitionEntryUnderivable, AcquireImportClosure, AcquisitionEnv, AcquisitionGrammarUnprepared, AcquisitionKind, AcquisitionMemberNotRead, AcquisitionMarkedDeclaration, AcquisitionMarkerRead, AcquisitionMarkersRead, AcquisitionMarkersRefused, AcquisitionMemberRead, AcquisitionMemberRefused, AcquisitionMemberIdentityDisagrees, AcquisitionDerivedRosterRefused, AcquisitionMemberSitesUnreadable, AcquisitionLookupRefused, AcquisitionMemberReadOk, AcquisitionMemberReadRefused, AcquisitionReadNotRequested, AcquisitionReadTwice, AcquisitionReadWithoutMember, AcquisitionRequest, AcquisitionRequestedNotRead, AcquisitionTreeUnbound, AcquisitionUnknownModule, AcquisitionState, AcquisitionStepRefused, SourceRootBinding, acquisition_env_over, acquisition_exactness, acquisition_ingest, acquisition_member_requests, acquisition_module_path, acquisition_parsed, acquisition_refusal_at, acquisition_step, acquisition_test_markers, acquisition_refusal_text, bound_modules_prepended, namespace_directory_is_the_absent_path, namespace_module_name, namespace_relative_directory, namespace_top_level, top_level_namespaces, bound_modules_admitted, BoundModules, BoundModulesListed, BoundModulesRefused, AcquisitionEntriesDerived, AcquisitionEntriesRefused, AcquisitionEntryNamespaceUndeclared, acquisition_entry_requests, acquisition_verified, AcquisitionRefused, AcquisitionVerified, AcquisitionNotVerified, VerifiedAcquisition }
 import v2.cli.repository_layout { repository_storage_layout }
 import v2.compiler.parse { PreparedGrammar, prepare_grammar }
 import v2.compiler.tokenize { prepare_lex_rules }
 import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.diagnostic { Accepted, Rejected, Diagnostic, NonEmptyDiagnostics, Locus, InvariantPortLocus, Unavailable, ExternalContractUnknown, declaration_locus }
+import v2.std.diagnostic { Accepted, Rejected, Diagnostic, NonEmptyDiagnostics, Locus, InvariantPortLocus, Unavailable, ExternalContractUnknown, declaration_locus, diagnostics_fatal_reason }
+import v2.std.node { symbol_lexeme }
 import v2.compiler.source_authority { ModuleFileRef, ReferenceModuleHeaderRefused, ReferenceModuleLineDisagrees, ReferenceModuleLineMissing, ReferenceNextReadDenied, ReferenceNextReadFile, ReferenceNextReadNone, module_file_key, ReferenceCrossTreeDenied, ReferenceRefused, ReferenceResolved, ReferenceUnknownModule, reference_next_read, reference_prefixes }
 import std.algebra { string_contains, length, list_head, list_map, empty_map, map_insert, collection_concat_shape, collection_join_shape, Empty }
 import v2.std.cross_tree.import_model { CrossTreeFromTreeNotInRootSet, CrossTreeNamespaceUndeclared, CrossTreeToTreeNotInRootSet, DagTree, V2Tree }
@@ -744,7 +745,7 @@ fn member_parse_at(file: ModuleFileRef, content: String) -> String {
   match prepare_grammar(grammar: dag_language_model().grammar) {
     Rejected { diagnostics: _ } => "grammar-unprepared"
     Accepted { value: prepared, diagnostics: _ } =>
-      match acquisition_parse(
+      match acquisition_parsed(
         env: acquisition_env_over(
           layout: repository_storage_layout(),
           bindings: [],
@@ -754,8 +755,9 @@ fn member_parse_at(file: ModuleFileRef, content: String) -> String {
         file: file,
         content: content
       ) {
-        MemberParses => "parses"
-        MemberParseRefused { cause: cause, at: at } => concat("refused:", cause, match at { Present { value: locus } => concat("@", locus)  Absent => "" })
+        Accepted { value: _, diagnostics: _ } => "parses"
+        Rejected { diagnostics: d } =>
+          concat("refused:", symbol_lexeme(sym: diagnostics_fatal_reason(d: d)), match acquisition_refusal_at(d: d, content: content) { Present { value: locus } => concat("@", locus) Absent => "" })
       }
   }
 }

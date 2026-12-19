@@ -17,27 +17,40 @@ import std.annotation_reference {
 }
 import v2.cli.population_verbs { PopulationReport }
 import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.live_resolution_context { LiveContextLoad, LiveContextRawEntry, RawEntryRetention, RetainedInput, live_context_census_bump, live_context_finish, live_context_hop_homes, live_context_hop_homes_over, live_context_load_demands, live_context_load_empty, live_context_load_modules, live_context_load_phase_tags, live_context_load_retained, live_context_roots_after, retained_input, DiscardRawEntries, RawEntryDeclared, RawEntryUnlexable, RawEntryUnparseable, RetainRawEntriesFor }
+import v2.compiler.live_resolution_context { LiveContextLoad, LiveContextRawEntry, RawEntryRetention, live_context_finish, live_context_hop_homes, live_context_hop_homes_over, live_context_load_demands, live_context_load_empty, live_context_load_modules, live_context_load_retained, live_context_roots_after, DiscardRawEntries, RawEntryDeclared, RawEntryUnlexable, RawEntryUnparseable, RetainRawEntriesFor }
+import v2.cli.shared_input_view {
+  SharedInputView,
+  SharedInputAbsent,
+  SharedInputPresent,
+  SharedInputUndemanded,
+  shared_input_bound_keys,
+  shared_input_declare,
+  shared_input_lex,
+  shared_input_lex_of,
+  shared_input_member_cause,
+  shared_input_member_of,
+  shared_input_read,
+  shared_input_read_of,
+  shared_input_retain,
+  shared_input_retained_inputs,
+  shared_input_view_empty,
+  shared_input_walk_scan,
+}
 import v2.compiler.normalized_tree { normalized_tree_roots_to_nodes }
 import v2.compiler.name_resolve { ResolutionContext }
 import v2.compiler.module_acquisition {
   AcquisitionEnv,
   AcquisitionEnvReady,
   AcquisitionEnvUnprepared,
-  AcquiredModule,
   BoundModulesListed,
   BoundModulesRefused,
-  PopulationMemberRead,
-  PopulationMemberRefused,
   SourceRootBinding,
   acquisition_env,
   acquisition_witness,
   enumerate_bound_modules,
-  population_member,
 }
 import v2.compiler.program_assembly { program_assembly_ingest_scope_outcome }
 import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest, module_file_key, source_root_set_from_ingest }
-import v2.compiler.tokenize { tokenize_artifact_prepared }
 import v2.extdeps.languages.dag { dag_language_model, dag_string_literal_decoded_text, dag_string_literal_value_optional, qualified_name_from_module_node }
 import v2.std.compilers.body_lowering { application_head_read, ApplicationHeadFound, ApplicationHeadRefused, NotApplicationHead, ArrowHead, AtomHead }
 import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string, qualified_name_from_node, qualified_name_last_segment, qualified_name_spine_shape_present, qualified_name_to_dotted_string }
@@ -53,7 +66,7 @@ import v2.std.decl_ref_resolution {
   resolve_declaration_ref,
 }
 import v2.std.diagnostic { Accepted, None, Outcome, Rejected }
-import v2.std.node { symbol_intern_lexeme, symbol_lexeme, node_subtree_nodes, node_occurrence_id_ceiling, positional_child_target_nodes, Edge, Node, Symbol, Authored }
+import v2.std.node { symbol_lexeme, node_subtree_nodes, node_occurrence_id_ceiling, positional_child_target_nodes, Edge, Node, Symbol, Authored }
 import v2.std.resolution_policy { ImportScoped }
 import v2.std.text { String }
 
@@ -108,252 +121,12 @@ fn reference_walk_annotations(walk: ReferenceWalk, file: String, annotations: Li
   }
 }
 
-type SharedInputRead
-  = SharedInputPresent { member: AcquiredModule }
-  | SharedInputAbsent { cause: String }
-  | SharedInputUndemanded
-
-type SharedInputView {
-  env: AcquisitionEnv
-  demanded: Map<String, Bool>
-  reads: Map<String, SharedInputRead>
-  lexes: Map<String, Outcome<LexArtifact>>
-  tags: Map<String, List<String>>
-}
-
-fn shared_input_view_empty(env: AcquisitionEnv) -> SharedInputView {
-  SharedInputView { env: env, demanded: empty_map(), reads: empty_map(), lexes: empty_map(), tags: empty_map() }
-}
-
-fn shared_input_declare(view: SharedInputView, names: List<String>) -> SharedInputView {
-  let widened = fold_list(xs: names, empty: view.demanded, cons: fn(acc, n) { map_insert(m: acc, key: n, value: true) })
-  SharedInputView { env: view.env, demanded: widened, reads: view.reads, lexes: view.lexes, tags: view.tags }
-}
-
-fn shared_input_demanded(view: SharedInputView, name: String) -> Bool {
-  match map_lookup(m: view.demanded, key: name) {
-    Present { value: _ } => true
-    Absent => false
-  }
-}
-
-fn shared_input_read(view: SharedInputView, name: String) -> SharedInputView {
-  match map_lookup(m: view.reads, key: name) {
-    Present { value: _ } => view
-    Absent =>
-      if !shared_input_demanded(view: view, name: name) {
-        SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputUndemanded), lexes: view.lexes, tags: view.tags }
-      } else {
-        let next = match population_member(layout: view.env.layout, bindings: view.env.bindings, name: name) {
-          PopulationMemberRefused { cause: cause } => SharedInputAbsent { cause: cause }
-          PopulationMemberRead { member: member } => SharedInputPresent { member: member }
-        }
-        SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: next), lexes: view.lexes, tags: live_context_census_bump(census: view.tags, module: name, phase: "read") }
-      }
-  }
-}
-
-fn shared_input_read_of(view: SharedInputView, name: String) -> SharedInputRead {
-  match map_lookup(m: view.reads, key: name) {
-    Present { value: r } => r
-    Absent => SharedInputUndemanded
-  }
-}
-
-type SharedInputCandidateFacts {
-  marker: Bool
-  target: Bool
-}
-
-fn shared_input_candidate_facts(content: String) -> SharedInputCandidateFacts {
-  SharedInputCandidateFacts {
-    marker: string_contains(s: content, pattern: annotation_reference_marker) && string_contains(s: content, pattern: "::"),
-    target: run_step_target_text_contains_constructor(text: content),
-  }
-}
-
-type SharedInputScan {
-  view: SharedInputView
-  candidate: Bool
-  has_marker: Bool
-  has_target: Bool
-  read: SharedInputRead
-}
-
-fn shared_input_walk_scan(view: SharedInputView, name: String) -> SharedInputScan {
-  match map_lookup(m: view.reads, key: name) {
-    Present { value: SharedInputPresent { member: m } } =>
-      let f = shared_input_candidate_facts(content: m.content)
-      SharedInputScan { view: view, candidate: f.marker || f.target, has_marker: f.marker, has_target: f.target, read: SharedInputPresent { member: m } }
-    Present { value: SharedInputAbsent { cause: cause } } =>
-      SharedInputScan { view: view, candidate: false, has_marker: false, has_target: false, read: SharedInputAbsent { cause: cause } }
-    Present { value: SharedInputUndemanded } =>
-      SharedInputScan { view: view, candidate: false, has_marker: false, has_target: false, read: SharedInputUndemanded }
-    Absent =>
-      if !shared_input_demanded(view: view, name: name) {
-        SharedInputScan {
-          view: SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputUndemanded), lexes: view.lexes, tags: view.tags },
-          candidate: false,
-          has_marker: false,
-          has_target: false,
-          read: SharedInputUndemanded
-        }
-      } else {
-        match population_member(layout: view.env.layout, bindings: view.env.bindings, name: name) {
-          PopulationMemberRefused { cause: cause } =>
-            SharedInputScan {
-              view: SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputAbsent { cause: cause }), lexes: view.lexes, tags: live_context_census_bump(census: view.tags, module: name, phase: "read") },
-              candidate: false,
-              has_marker: false,
-              has_target: false,
-              read: SharedInputAbsent { cause: cause }
-            }
-          PopulationMemberRead { member: member } =>
-            let f = shared_input_candidate_facts(content: member.content)
-            let tagged = live_context_census_bump(census: view.tags, module: name, phase: "read")
-            if f.marker || f.target {
-              SharedInputScan {
-                view: SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputPresent { member: member }), lexes: view.lexes, tags: tagged },
-                candidate: true,
-                has_marker: f.marker,
-                has_target: f.target,
-                read: SharedInputPresent { member: member }
-              }
-            } else {
-              SharedInputScan {
-                view: SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, lexes: view.lexes, tags: tagged },
-                candidate: false,
-                has_marker: f.marker,
-                has_target: f.target,
-                read: SharedInputPresent { member: member }
-              }
-            }
-        }
-      }
-  }
-}
-
-fn shared_input_lex(view: SharedInputView, name: String) -> SharedInputView {
-  match map_lookup(m: view.lexes, key: name) {
-    Present { value: _ } => view
-    Absent =>
-      match map_lookup(m: view.reads, key: name) {
-        Present { value: SharedInputPresent { member: m } } =>
-          let art = tokenize_artifact_prepared(text: m.content, file: symbol_intern_lexeme(lexeme: module_file_key(file: m.file)), prepared: view.env.lex)
-          SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, lexes: map_insert(m: view.lexes, key: name, value: art), tags: live_context_census_bump(census: view.tags, module: name, phase: "tokenize") }
-        _ => view
-      }
-  }
-}
-
-fn shared_input_lex_of(view: SharedInputView, name: String) -> Optional<Outcome<LexArtifact>> {
-  map_lookup(m: view.lexes, key: name)
-}
-
-fn shared_input_read_keys(view: SharedInputView) -> List<String> {
-  map_support_keys(m: view.reads)
-}
-
-fn shared_input_lex_keys(view: SharedInputView) -> List<String> {
-  map_support_keys(m: view.lexes)
-}
-
-fn shared_input_retained_sources(view: SharedInputView) -> Int {
-  fold_list(xs: shared_input_read_keys(view: view), empty: 0, cons: fn(acc, name) {
-    match shared_input_member_of(view: view, name: name) {
-      Present { value: _ } => acc + 1
-      Absent => acc
-    }
-  })
-}
-
-fn shared_input_retained_lexes(view: SharedInputView) -> Int {
-  length(xs: shared_input_lex_keys(view: view))
-}
-
-fn shared_input_census_tags(view: SharedInputView) -> Int {
-  fold_list(xs: map_support_keys(m: view.tags), empty: 0, cons: fn(acc, name) { acc + length(xs: shared_input_view_tags(view: view, name: name)) })
-}
-
-fn shared_input_member_of(view: SharedInputView, name: String) -> Optional<AcquiredModule> {
-  match map_lookup(m: view.reads, key: name) {
-    Present { value: SharedInputPresent { member: m } } => Present { value: m }
-    _ => Absent
-  }
-}
-
-fn shared_input_view_tags(view: SharedInputView, name: String) -> List<String> {
-  match map_lookup(m: view.tags, key: name) {
-    Present { value: t } => t
-    Absent => []
-  }
-}
-
-fn shared_input_tag_is_phase(tag: String, allowed: List<String>) -> Bool {
-  fold_list(xs: allowed, empty: false, cons: fn(acc, a) { if a == tag { true } else { acc } })
-}
-
-fn shared_input_census_phase_tag_count(view: SharedInputView, allowed: List<String>) -> Int {
-  fold_list(xs: map_support_keys(m: view.tags), empty: 0, cons: fn(acc, name) {
-    fold_list(xs: shared_input_view_tags(view: view, name: name), empty: acc, cons: fn(inner, tag) {
-      if shared_input_tag_is_phase(tag: tag, allowed: allowed) { inner + 1 } else { inner }
-    })
-  })
-}
-
-fn shared_input_phase_tags(view: SharedInputView, load: LiveContextLoad, name: String) -> List<String> {
-  list_append(left: shared_input_view_tags(view: view, name: name), right: live_context_load_phase_tags(load: load, module: name))
-}
-
-fn shared_input_phase_count(view: SharedInputView, load: LiveContextLoad, name: String, phase: String) -> Int {
-  fold_list(xs: shared_input_phase_tags(view: view, load: load, name: name), empty: 0, cons: fn(acc, t) { if t == phase { acc + 1 } else { acc } })
-}
-
-fn shared_input_retained_inputs(view: SharedInputView) -> Map<String, RetainedInput> {
-  fold_list(xs: map_support_keys(m: view.lexes), empty: empty_map(), cons: fn(acc, name) {
-    match shared_input_member_of(view: view, name: name) {
-      Absent => acc
-      Present { value: member } =>
-        let witness = acquisition_witness(module: member)
-        match map_lookup(m: view.lexes, key: name) {
-          Present { value: Accepted { value: artifact, diagnostics: ds } } =>
-            map_insert(m: acc, key: name, value: retained_input(source_root: witness.source_root, file_key: witness.artifact.file_path, tokens: Accepted { value: lex_artifact_semantic_tokens(artifact: artifact), diagnostics: ds }))
-          Present { value: Rejected { diagnostics: ds } } =>
-            map_insert(m: acc, key: name, value: retained_input(source_root: witness.source_root, file_key: witness.artifact.file_path, tokens: Rejected { diagnostics: ds }))
-          Absent => acc
-        }
-    }
-  })
-}
-
-fn shared_input_retain(view: SharedInputView, keep: List<String>) -> SharedInputView {
-  SharedInputView {
-    env: view.env,
-    demanded: view.demanded,
-    reads: fold_list(xs: keep, empty: empty_map(), cons: fn(acc, k) { match map_lookup(m: view.reads, key: k) { Present { value: r } => map_insert(m: acc, key: k, value: r) Absent => acc } }),
-    lexes: fold_list(xs: keep, empty: empty_map(), cons: fn(acc, k) { match map_lookup(m: view.lexes, key: k) { Present { value: a } => map_insert(m: acc, key: k, value: a) Absent => acc } }),
-    tags: fold_list(xs: keep, empty: empty_map(), cons: fn(acc, k) { match map_lookup(m: view.tags, key: k) { Present { value: t } => map_insert(m: acc, key: k, value: t) Absent => acc } }),
-  }
-}
-
-fn shared_input_bound_keys(view: SharedInputView, loaded: List<String>) -> List<String> {
-  list_append(left: map_support_keys(m: view.lexes), right: loaded)
-}
-
-fn shared_input_member_cause(read: SharedInputRead) -> String {
-  match read {
-    SharedInputAbsent { cause: cause } => cause
-    SharedInputUndemanded => "not named by the front-end input decider, so it was not read"
-    SharedInputPresent { member: _ } => ""
-  }
-}
-
 fn reference_walk_set_view(walk: ReferenceWalk, view: SharedInputView) -> ReferenceWalk {
   ReferenceWalk { members: walk.members, lexed: walk.lexed, annotations: walk.annotations, sites: walk.sites, target_sites: walk.target_sites, malformed: walk.malformed, unread: walk.unread, view: view }
 }
 
 fn reference_walk_member(walk: ReferenceWalk, name: String) -> ReferenceWalk {
-  let scan = shared_input_walk_scan(view: walk.view, name: name)
+  let scan = shared_input_walk_scan(view: walk.view, name: name, constructors: run_step_target_constructor_names())
   let with_scan = reference_walk_set_view(walk: walk, view: scan.view)
   match scan.read {
     SharedInputPresent { member: member } =>
@@ -419,10 +192,8 @@ fn run_step_target_row_named(name: String) -> Optional<RunStepTargetConstructor>
   })
 }
 
-fn run_step_target_text_contains_constructor(text: String) -> Bool {
-  fold_list(xs: run_step_target_constructors, empty: false, cons: fn(acc, row) {
-    if acc { true } else { string_contains(s: text, pattern: row.constructor_name) }
-  })
+fn run_step_target_constructor_names() -> List<String> {
+  list_map(xs: run_step_target_constructors, f: fn(row) { row.constructor_name })
 }
 
 fn run_step_target_home_seeded(base: Map<String, Bool>) -> Map<String, Bool> {
