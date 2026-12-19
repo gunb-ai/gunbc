@@ -11,8 +11,8 @@ import gunbc.compute.remote_build_client {
 import gunbc.compute.work_request {
   WorkInfrastructureRefusal, WorkOperation, WorkRefusedByInfrastructure, RunClaims, UnitEndedWithoutResult,
   ClaimModuleNotRun, SubjectUnresolved, work_refusal_detail, work_refusal_kind_word, work_refusal_word_read,
-  work_refusal_claim_module_not_run_word, work_refusal_memory_grant_exceeded_word,
-  WorkRefusalMemoryGrantExceededRead, WorkRefusalClaimModuleNotRunRead, WorkRefusalWordUnmapped,
+  work_refusal_claim_module_not_run_word, work_refusal_memory_grant_exceeded_word, work_refusal_build_environment_moved_word,
+  WorkRefusalMemoryGrantExceededRead, WorkRefusalClaimModuleNotRunRead, WorkRefusalBuildEnvironmentMovedRead, WorkRefusalWordUnmapped,
   work_outcome_wire_unresolved,
 }
 import gunbc.compute.work_provider_local { ProvideFresh, HostRecordWritten }
@@ -140,7 +140,11 @@ test fn the_inverse_reads_the_owner_minted_words_back_to_their_kinds() -> Bool {
     WorkRefusalClaimModuleNotRunRead => true
     _ => false
   }
-  grant && not_run
+  let moved = match work_refusal_word_read(word: work_refusal_build_environment_moved_word as String) {
+    WorkRefusalBuildEnvironmentMovedRead => true
+    _ => false
+  }
+  grant && not_run && moved
 }
 
 test fn the_inverse_reads_an_unknown_word_as_unmapped_carrying_the_word() -> Bool {
