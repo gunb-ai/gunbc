@@ -8,7 +8,7 @@ use crate::v1_rt;
 use crate::NonEmptyVec;
 use crate::NonEmptyBTreeSet;
 pub use crate::extdeps_languages_rust_capabilities::{phantom_opaque_carrier_derive_traits};
-pub use crate::extdeps_languages_rust_emit::{rust_callable_param_type, rust_trait_derive_attr_from_traits, rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration, rust_host_seam_bridge_by_declaration, rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal, rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason, rust_host_seam_call_ambiguity_refusal_reason_for_emission, rust_host_string_op_override_applies, RustHostSeamBridge, RustHostSeamCallShape, rust_host_seam_call_decision, rust_container_templates, rust_method_wraps_result, rust_method_templates, rust_machine_word_lowering, rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case, HigherOrderMethodSpec, rust_higher_order_methods, rust_value_binding_candidate, fresh_rust_value_binding_name, rust_refusing_int_target_type, rust_refusing_int_operator_helper, rust_refusing_int_negation_helper, RustHostSeamBridgeDecision};
+pub use crate::extdeps_languages_rust_emit::{rust_callable_param_type, rust_trait_derive_attr_from_traits, rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration, rust_host_seam_bridge_by_declaration, rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal, rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason, rust_host_seam_call_ambiguity_refusal_reason_for_emission, rust_host_string_op_override_applies, RustHostSeamBridge, RustHostSeamCallShape, rust_host_seam_call_decision, rust_container_templates, rust_simple_method_spec, rust_machine_word_lowering, rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case, HigherOrderMethodSpec, rust_higher_order_methods, rust_value_binding_candidate, fresh_rust_value_binding_name, rust_refusing_int_target_type, rust_refusing_int_operator_helper, rust_refusing_int_negation_helper, RustHostSeamBridgeDecision};
 pub use crate::extdeps_languages_rust_representation::{rust_exact_type_checkpoint};
 pub use crate::extdeps_languages_rust_types::{box_template, rust_optional_template};
 pub use crate::extdeps_rust_cargo::{CargoFeature};
@@ -30244,13 +30244,6 @@ pub fn rust_runtime_bridge_result_wraps_in_rc(function_name: String) -> bool {
     }
 }
 
-pub fn rust_method_template_result_wraps_in_rc(method_name: String) -> bool {
-    v1_rt::map_contains_key(
-        &crate::extdeps_languages_rust_emit::rust_method_wraps_result(),
-        method_name.clone(),
-    )
-}
-
 pub fn rust_plain_call_emits_as_runtime_bridge(
     func: String,
     callee_is_function_value: bool,
@@ -35945,11 +35938,11 @@ pub fn emit_typed_method_call(
                                                                         shared_types.clone(),
                                                                         emit_info.clone(),
                                                                     );
-                                                                match v1_rt::map_get(&crate::extdeps_languages_rust_emit::rust_method_templates(), method_name.clone()) {
-    Some(tmpl) => {
+                                                                match crate::extdeps_languages_rust_emit::rust_simple_method_spec(method_name.clone()) {
+    Some(spec) => {
                                                         let bindings = v1_rt::rc_map_insert(crate::v1_compiler_emit::seed_bindings("recv".to_string(), recv_str.clone()), "arg".to_string(), first_arg_str.clone());
-let raw = crate::v1_compiler_emit_core_support::apply_named_template(tmpl.clone(), bindings.clone());
-if rust_method_template_result_wraps_in_rc(method_name.clone()) {
+let raw = crate::v1_compiler_emit_core_support::apply_named_template(spec.template.clone(), bindings.clone());
+if spec.wraps_result.clone() {
                                                             rust_shared_wrap_ctor(raw.clone())
                                                         } else {
                                                             raw.clone()
@@ -36022,11 +36015,10 @@ if rust_method_template_result_wraps_in_rc(method_name.clone()) {
                                 emit_info.clone(),
                                 1024,
                             );
-                            match v1_rt::map_get(
-                                &crate::extdeps_languages_rust_emit::rust_method_templates(),
+                            match crate::extdeps_languages_rust_emit::rust_simple_method_spec(
                                 method.clone(),
                             ) {
-                                Some(tmpl) => {
+                                Some(spec) => {
                                     let first_arg_str = emit_typed_first_arg(
                                         args.clone(),
                                         registry.clone(),
@@ -36045,10 +36037,10 @@ if rust_method_template_result_wraps_in_rc(method_name.clone()) {
                                     );
                                     let raw =
                                         crate::v1_compiler_emit_core_support::apply_named_template(
-                                            tmpl.clone(),
+                                            spec.template.clone(),
                                             bindings.clone(),
                                         );
-                                    if rust_method_template_result_wraps_in_rc(method.clone()) {
+                                    if spec.wraps_result.clone() {
                                         rust_shared_wrap_ctor(raw.clone())
                                     } else {
                                         raw.clone()

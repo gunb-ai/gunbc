@@ -101,7 +101,7 @@ import extdeps.languages.rust.emit {
   RustHostSeamBridge, SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent,
   RustHostSeamCallShape, CarriesDeclaration, CarriesNoDeclaration,
   rust_host_seam_call_decision,
-  rust_container_templates, rust_method_wraps_result, rust_method_templates,
+  rust_container_templates, rust_simple_method_spec,
   rust_machine_word_lowering,
   rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case,
   HigherOrderMethodSpec, rust_higher_order_methods,
@@ -11614,10 +11614,6 @@ fn rust_runtime_bridge_result_wraps_in_rc(function_name: String) -> Bool {
   }
 }
 
-fn rust_method_template_result_wraps_in_rc(method_name: String) -> Bool {
-  map_contains_key(rust_method_wraps_result(), method_name)
-}
-
 fn rust_plain_call_emits_as_runtime_bridge(func: String, callee_is_function_value: Bool) -> Bool {
   callee_is_function_value == false && rust_host_bridge_exists_by_runtime_name(runtime_name: func)
 }
@@ -13373,11 +13369,11 @@ fn emit_typed_method_call(method_call_node: Node, receiver: Node, method: String
           concat(recv_str_raw, concat(".expect(\"fail-closed: Optional receiver for method ", concat(method_name, " (empty Optional at runtime)\")")))
         } else { recv_str_raw }
         let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
-        match map_get(rust_method_templates(), method_name) {
-          Present { value: tmpl } =>
+        match rust_simple_method_spec(method_name) {
+          Present { value: spec } =>
             let bindings = seed_bindings(key: "recv", value: recv_str) |> map_insert("arg", first_arg_str)
-            let raw = apply_named_template(template: tmpl, bindings: bindings)
-            if rust_method_template_result_wraps_in_rc(method_name: method_name) {
+            let raw = apply_named_template(template: spec.template, bindings: bindings)
+            if spec.wraps_result {
               rust_shared_wrap_ctor(inner_expr: raw)
             } else { raw }
           Absent =>
@@ -13397,12 +13393,12 @@ fn emit_typed_method_call(method_call_node: Node, receiver: Node, method: String
         emit_rust_get_method_call(receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
       } else {
       let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-      match map_get(rust_method_templates(), method) {
-        Present { value: tmpl } =>
+      match rust_simple_method_spec(method) {
+        Present { value: spec } =>
           let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
           let bindings = seed_bindings(key: "recv", value: recv_str) |> map_insert("arg", first_arg_str)
-          let raw = apply_named_template(template: tmpl, bindings: bindings)
-          if rust_method_template_result_wraps_in_rc(method_name: method) {
+          let raw = apply_named_template(template: spec.template, bindings: bindings)
+          if spec.wraps_result {
             rust_shared_wrap_ctor(inner_expr: raw)
           } else { raw }
         Absent =>

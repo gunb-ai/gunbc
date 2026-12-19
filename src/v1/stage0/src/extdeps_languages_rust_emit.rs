@@ -160,6 +160,20 @@ pub fn rust_simple_method_specs() -> Rc<Vec<Rc<SimpleMethodSpec>>> {
     CACHED.with(|c: &Rc<Vec<Rc<SimpleMethodSpec>>>| c.clone())
 }
 
+pub fn rust_simple_method_spec(method_name: String) -> Option<Rc<SimpleMethodSpec>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for s in rust_simple_method_specs().iter().cloned() {
+            if (s.method_name.clone() == method_name.clone()) {
+                __result.push(s);
+            }
+        }
+        __result
+    })
+    .first()
+    .cloned()
+}
+
 pub fn rust_method_templates() -> Rc<HashMap<String, String>> {
     rust_simple_method_specs().iter().cloned().fold(
         v1_rt::rc_empty_map::<String, String>(),
