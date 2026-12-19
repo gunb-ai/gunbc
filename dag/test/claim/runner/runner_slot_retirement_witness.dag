@@ -37,6 +37,7 @@ import gunbc.runner.runner_width_transition {
   TransitionPopulationUndecidable,
   transition_population_agreement_over,
   transition_required_retirees_at,
+  required_retirees_union_of_rows,
   transition_row_for_host,
   RunnerWidthTransition,
   host_width_transition_standing,
@@ -794,6 +795,17 @@ test fn the_events_read_operation_targets_cgroup_events() -> Bool {
 }
 
 
+fn srv1_required_at_supplied_width() -> RequiredRetirees {
+  required_retirees_union_of_rows(rows: transition_row_for_host(host: operator_host_srv1), target_width: RunnerWidthDerived { slots: 4 })
+}
+
+fn srv1_supplied_obligation() -> List<NonEmptyStr> {
+  match srv1_required_at_supplied_width() {
+    RetireesKnown { units: units } => units
+    RetireesUnresolved { host: _, cause: _ } => []
+  }
+}
+
 fn known_obligation_of(host: HostIdentity) -> List<NonEmptyStr> {
   match required_retirees_for_host(host: host) {
     RetireesKnown { units: units } => units
@@ -809,7 +821,7 @@ fn obligation_is_unresolved(host: HostIdentity) -> Bool {
 }
 
 test fn srv4s_authorization_does_not_cover_srv1s_obligation() -> Bool {
-  let required = known_obligation_of(host: operator_host_srv1)
+  let required = srv1_supplied_obligation()
   length(xs: required) > 0
     && match transition_interruption_coverage(
       auth: srv4_transition_interruption_authorization,
@@ -834,7 +846,7 @@ test fn a_supplied_obligation_covered_by_its_grant_is_fully_permitted() -> Bool 
 }
 
 test fn srv1s_declared_grant_does_not_cover_the_width_7_retirees() -> Bool {
-  let required = known_obligation_of(host: operator_host_srv1)
+  let required = srv1_supplied_obligation()
   length(xs: required) > 0
     && match interruption_authorization_for_host(host: operator_host_srv1) {
       HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
@@ -877,7 +889,7 @@ test fn srv1s_composed_grant_covers_the_width_cut_retirees_and_not_the_committed
 }
 
 test fn srv1_admission_with_complete_readback_for_07_through_12_is_present() -> Bool {
-  let required = known_obligation_of(host: operator_host_srv1)
+  let required = srv1_supplied_obligation()
   let completed = [
     "actions-runner@srv1-07.service",
     "actions-runner@srv1-08.service",
@@ -904,7 +916,7 @@ test fn srv1_admission_with_complete_readback_for_07_through_12_is_present() -> 
 }
 
 test fn srv1_admission_stays_absent_if_07_is_not_complete_on_this_readback() -> Bool {
-  let required = known_obligation_of(host: operator_host_srv1)
+  let required = srv1_supplied_obligation()
   let standings = concat(
     [RetirementPendingDrain { unit: "actions-runner@srv1-07.service", cause: "unmasked" }],
     [
@@ -933,7 +945,7 @@ test fn srv1_admission_stays_absent_if_07_is_not_complete_on_this_readback() -> 
 }
 
 test fn the_obligation_is_unchanged_by_what_the_census_can_see() -> Bool {
-  let required = known_obligation_of(host: operator_host_srv1)
+  let required = srv1_supplied_obligation()
   match cap_raise_standing(
     required_retiring: required,
     observation: surplus_observation_from_census_and_retirement(
@@ -960,7 +972,7 @@ test fn a_host_with_no_open_transition_has_no_obligation() -> Bool {
 }
 
 test fn an_open_transition_derives_the_prior_minus_target_obligation() -> Bool {
-  match required_retirees_for_host(host: operator_host_srv1) {
+  match srv1_required_at_supplied_width() {
     RetireesKnown { units: units } =>
       length(xs: units) == 46
         && any(units, u => (u as String) == "actions-runner@srv1-50.service")
@@ -1052,7 +1064,7 @@ test fn srv1_at_its_ruled_width_commits_the_deploy_and_transitional_slots_and_bo
 }
 
 test fn srv1_owes_the_open_deltas_minus_every_slot_the_width_commits() -> Bool {
-  match required_retirees_for_host(host: operator_host_srv1) {
+  match srv1_required_at_supplied_width() {
     RetireesUnresolved { host: _, cause: _ } => false
     RetireesKnown { units: units } =>
       length(xs: units) == 46
@@ -1092,8 +1104,12 @@ test fn a_host_at_its_current_width_owes_no_retirees() -> Bool {
 }
 
 test fn the_production_wrapper_reaches_the_supplied_decision() -> Bool {
+  let supplied = srv1_supplied_obligation()
   match required_retirees_for_host(host: operator_host_srv1) {
-    RetireesKnown { units: units } => length(xs: units) == 46
+    RetireesKnown { units: units } =>
+      length(xs: units) == 46
+        && length(xs: units) == length(xs: supplied)
+        && all(units, u => any(supplied, x => (x as String) == (u as String)))
     RetireesUnresolved { host: _, cause: _ } => false
   }
 }
@@ -1110,20 +1126,18 @@ test fn a_surplus_outside_the_manifest_is_reported_rather_than_absorbed() -> Boo
 }
 
 test fn a_surplus_inside_the_manifest_agrees() -> Bool {
-  match slot_width_transition_26_25 |> filter(t => length(known_obligation_of(host: t.host)) > 0) |> first() {
+  let required = srv1_required_at_supplied_width()
+  match srv1_supplied_obligation().first() {
     Absent => false
-    Present { value: open } =>
-      match known_obligation_of(host: open.host).first() {
-        Absent => false
-        Present { value: required_unit } =>
-          match transition_population_agreement(
-            host: open.host,
-            observed_surplus: [required_unit],
-          ) {
-            TransitionPopulationAgrees => true
-            TransitionPopulationDisagrees { unexpected: _ } => false
-            TransitionPopulationUndecidable { host: _, cause: _ } => false
-          }
+    Present { value: required_unit } =>
+      match transition_population_agreement_over(
+        host: operator_host_srv1,
+        required: required,
+        observed_surplus: [required_unit],
+      ) {
+        TransitionPopulationAgrees => true
+        TransitionPopulationDisagrees { unexpected: _ } => false
+        TransitionPopulationUndecidable { host: _, cause: _ } => false
       }
   }
 }
