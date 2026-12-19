@@ -573,11 +573,7 @@ fn local_repo_wet_join_premises(
     Ok(())
 }
 
-/// Per-witness selection detail (the `SKIP`/`SKIP-RESOLVE`/`PREDICT` lines and the
-/// per-resolve `[binding-fork-ledger]` census) is opt-in. The default floor output is the
-/// upfront `[affected-set]` categorization plus the final `[measurement]` tally — a wide
-/// corpus otherwise streams one skip line per unaffected witness (~1.7k lines), drowning the
-/// signal. The counts survive on `DiscoverySummary`; only the per-row narration is gated.
+/// Enable detailed floor selection and binding diagnostics.
 pub(crate) fn floor_verbose() -> bool {
     std::env::var("GUNBC_FLOOR_VERBOSE")
         .map(|v| v == "1" || v == "true")

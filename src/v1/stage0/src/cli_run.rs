@@ -5210,9 +5210,7 @@ impl ModuleGraphFactsLive {
 /// form ran the full `resolve_entry_with_index` per entry, so every floor
 /// run resolved the ENTIRE roster on the width-1 pump thread and retained every resolved graph
 /// in the uncapped memo (~17 GB scoped runs became ~38 GB whole-corpus retention — the
-/// 2026-07-21 exit-137 floor kills). On a completed width-1 run this equals
-/// `DiscoverySummary::roster_closure_nodes`. (The discovery-corpus path that asserted that
-/// equality as a definition-drift oracle was deleted as unreachable, 2026-10-04.)
+/// 2026-07-21 exit-137 floor kills).
 fn collect_both_closure_module_names_for_entry(
     index: &MultiEntryIndex,
     entry_path: &str,
@@ -6368,27 +6366,6 @@ pub fn compile_declared_import_closure_only_with_pool(
     )))
 }
 
-/// Builtins that REQUIRE a service registration to dispatch, paired with the
-/// services-census key whose provider must therefore be in the closure. This is
-/// the one dependency edge a name-derived closure cannot see: the builtin's
-/// identifier is the interpreter's, not any module's, so no census lookup
-/// reaches the provider — under imports the edge was a name-less `import
-/// extdeps.filesystem.filesystem_io`, which the strip removed and nothing can
-/// re-derive.
-///
-/// Rows mirror the hard `ctx.service_ops.contains_key(..)` REQUIREMENT gates in
-/// `v1_interpreter` — not the optional ones (`Clock.UnixSecs`,
-/// `shell.Env.Get`), which fall back to a transport when the service is absent
-/// and so create no closure obligation. A missing row cannot fabricate a
-/// result: the builtin's own gate still refuses, typed and located (that
-/// refusal is exactly how this row was found — `interp_recorded_fixture`'s
-/// nested replay, CI 29722434993).
-/// Pairs are (builtin identifier, SERVICES-CENSUS key). The census key is the
-/// service's authored name (`Filesystem`, or a dotted one like `cron.Tab`) —
-/// NOT the interpreter's `service_ops` operation key (`Filesystem.Read`), which
-/// appends the operation.
-const BUILTIN_REQUIRED_SERVICE_KEYS: &[(&str, &str)] = &[("filesystem_read", "Filesystem")];
-
 /// A file's bare-reference candidates for the bare-provider gate, read from the file's FULL
 /// parse by the one structural reference walk (`entry_resolve::parsed_file_references` over
 /// `collect_node_refs`) -- never from its bytes.
@@ -6682,18 +6659,6 @@ fn interned_import_closure(provider_path: &str, facts: &ModuleGraphFactsLive) ->
 /// One resolver, two consumers: admission discards selected providers, and a demanded
 /// edge row expands them. Candidate classification remains `closure_bare_disposition`,
 /// which consumes `v1.compiler.infer_env::global_bare_chain_candidates`.
-/// How a file uses one bare name, over ALL its occurrences. Call inference's
-/// `bare_call_non_declaration_binding` describes a CALL only, so a consumer may apply it only to
-/// `CallOnly`; any other use of the spelling reads whatever the name resolves to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum BareUseRole {
-    /// Every occurrence of the name in the file is an unbound callee.
-    CallOnly,
-    /// At least one occurrence is a value, a dotted head, a record literal's type, a variant
-    /// pattern or a type: a read of a declaration whatever the calls bind.
-    HasNonCallUse,
-}
-
 fn reference_pull_paths_for_source(
     sf: &Rc<v1_compiler_compile::SourceFile>,
     entry_index: &MultiEntryIndex,
@@ -12000,37 +11965,6 @@ fn decode_output_decision(
     }
 }
 
-/// Whether routine per-witness lines fold into a batch-grain rollup instead of printing one
-/// line each. The DECISION is `gunbc.output_policy routine_rollup_grain_for`, resolved once at
-/// install; the seed only transports the verdict. Unset means the policy was never installed
-/// (a bare `gunbc run`, a test harness), and the honest default there is the old behaviour:
-/// print every line. Folding without having been told to fold is how output disappears.
-static ROUTINE_ROLLUP_FOLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-
-/// Whether a CONCLUDED witness outcome folds, resolved from
-/// `gunbc.observation_ci_render concluded_outcome_folds` — which derives it from
-/// `observation_class_density` — once at policy install and transported as a pair of verdicts.
-/// `(passing, failing)`. The seed holds an ANSWER; the rule stays in the authority.
-static CONCLUDED_OUTCOME_FOLD: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-
-fn concluded_outcome_folds(passed: bool) -> bool {
-    match CONCLUDED_OUTCOME_FOLD.get() {
-        Some((p, f)) => {
-            if passed {
-                *p
-            } else {
-                *f
-            }
-        }
-        // Unresolved policy prints everything, the same honest default as the fold flag itself.
-        None => false,
-    }
-}
-
-fn routine_rollup_folds() -> bool {
-    *ROUTINE_ROLLUP_FOLD.get().unwrap_or(&false)
-}
-
 /// Mirror of `gunbc.observation_ci_render.ci_witness_claim_result_text` and
 /// `ci_human_elapsed`. Hot-path render for per-witness floor lines: interpreter
 /// eval per printed line (~800 anomaly rows) dominated the fold and pushed marginal
@@ -15932,180 +15866,6 @@ pub struct DiscoveryRow {
     pub reads_live_tree: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EntryResolveReceipt {
-    pub entry: String,
-    pub closure_subject: String,
-    pub resolve_nanos: u128,
-    /// Stage attribution of `resolve_nanos` (load/parse/resolve/normalize/
-    /// typecheck/parent-envs/assembly/ownership); the lump minus
-    /// `stage_nanos.attributed_total()` is the unattributed residue.
-    pub stage_nanos: ResolveStageNanos,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DiscoveryWitnessOutcome {
-    pub entry: String,
-    /// Authored module containing `function`, derived from the live module-graph path index.
-    /// This is the DeclarationRef identity consumed by the canonical ObservationEvent bridge.
-    pub module_path: String,
-    pub function: String,
-    pub outcome: ClaimOutcome,
-    /// Which execution leg ran (`v2.std.witness_execution_routing.WitnessExecutionLeg` projection).
-    pub execution_leg: String,
-}
-
-/// A witness row excluded from discovery enrollment (exclusion substring, long lane, …).
-/// Counted and logged at roster build — never a silent skip (gunbc.design_argument::fail_closed deferred-and-detected).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeferredDiscoveryRow {
-    pub entry: String,
-    pub function: String,
-    /// Which exclusion substring matched (`witness_exclusion_substrings` authority).
-    pub exclude_reason: String,
-    /// Entry-grain live-tree disposition (`std.live_tree`); undeclared = true.
-    pub reads_live_tree: bool,
-}
-
-#[derive(Debug)]
-pub struct DiscoverySummary {
-    pub total: usize,
-    pub passed: usize,
-    pub skipped: usize,
-    /// Witness rows excluded from discovery at scan time — counted, typed, observable.
-    pub deferred_rows: Vec<DeferredDiscoveryRow>,
-    pub divergences: Vec<String>,
-    pub failures: Vec<String>,
-    pub witness_outcomes: Vec<DiscoveryWitnessOutcome>,
-    pub entry_resolve_receipts: Vec<EntryResolveReceipt>,
-    pub total_resolve_nanos: u128,
-    /// Run-total stage attribution of `total_resolve_nanos` (per-entry rows summed).
-    pub total_stage_nanos: ResolveStageNanos,
-    pub performance_receipts: Vec<v1_interpreter::PerformanceReceipt>,
-    pub total_measured_nanos: u128,
-    /// Distinct modules in this shard's union closure — the union of authored module names across
-    /// every graph the shard resolved (its prefix contexts plus each roster entry). The per-shard
-    /// input-size axis that per-shard resident memory is a function of. Max-merged across shards —
-    /// the heaviest shard's closure governs the peak. This is the calibration pair's missing half:
-    /// per-shard RSS is already emitted, the node count was not.
-    ///
-    /// Derived from the graphs, NOT from `typecheck_compute_count()`. That counter counts typecheck
-    /// cache MISSES on the current thread and is never reset in production, so it equals a closure
-    /// size only from a cold start — a condition this measurement cannot assume. It is warm here on
-    /// the `width == 1` path (the same thread already resolved the changed-file entries in
-    /// module names is a property of the source closure: independent of cache warmth and resolve
-    /// order.
-    pub roster_closure_nodes: usize,
-    /// Entry-group grain of the discovery roster (`entry_row_groups`); set at completion.
-    pub total_entry_groups: usize,
-    /// Distinct entries with at least one executed witness.
-    pub selected_entry_groups: usize,
-}
-
-#[derive(Debug, Clone)]
-pub struct TimingPercentiles {
-    pub p50: u128,
-    pub p90: u128,
-    pub p95: u128,
-    pub p99: u128,
-    pub p100: u128,
-}
-
-pub fn compute_percentiles(mut values: Vec<u128>) -> TimingPercentiles {
-    if values.is_empty() {
-        return TimingPercentiles {
-            p50: 0,
-            p90: 0,
-            p95: 0,
-            p99: 0,
-            p100: 0,
-        };
-    }
-    values.sort_unstable();
-    let len = values.len();
-    let clamp_idx = |f: f64| {
-        let idx = (len as f64 * f) as usize;
-        idx.min(len - 1)
-    };
-
-    TimingPercentiles {
-        p50: values[clamp_idx(0.50)],
-        p90: values[clamp_idx(0.90)],
-        p95: values[clamp_idx(0.95)],
-        p99: values[clamp_idx(0.99)],
-        p100: values[len - 1],
-    }
-}
-
-// SCAFFOLD (gunbc.design_argument::self_hosting hand-Rust shrink-to-zero, dissolution named): the v1 evaluator measures its own
-// per-witness resolve+eval percentiles here — seed-side justified (the evaluator cannot measure
-// itself without circularity). The *rendering* of these timings now lives in `dag/gunbc/ci/ci_render.dag`
-// (boxed Frames over `std.render`, width-parameterized by the medium's `Viewport.width`); this Rust
-// only produces the measured data. Full dissolution: ROADMAP lane "CI observability" emits the
-// `TimingPercentiles` rows as a substrate value so a .dag witness measures + histograms natively,
-// at which point this measurement struct collapses too.
-pub struct HistogramData {
-    pub included: usize,
-    pub skipped: usize,
-    pub total: TimingPercentiles,
-    pub resolve: TimingPercentiles,
-    pub eval: TimingPercentiles,
-}
-
-/// One witness's cost row, as the authored projection produced it.
-///
-/// Was a seven-wide anonymous tuple, which is how `eval` came to mean "wall" by position and
-/// nothing else — the same defect one layer down from the field name `ObservationEvent.wall`
-/// that the 2026-08-05 clock-basis ruling retired. Naming the fields is what lets a SECOND
-/// clock ride here without either becoming "the third u128".
-#[derive(Debug, Clone)]
-pub struct WitnessRowCost {
-    pub entry: String,
-    pub function: String,
-    /// Wall, and required: the clock the witness threshold is stated on. The authored
-    /// projection refuses a witness that carries no wall figure, so this is never invented.
-    pub eval_wall_nanos: u128,
-    /// Thread CPU, and OPTIONAL — the remedy discriminator, not a second threshold (operator
-    /// ruling 2026-08-05). High wall with high CPU is algorithm or repeated evaluation; high
-    /// wall with low CPU is waiting, I/O, subprocess or scheduling. `None` means the producer
-    /// did not sample it, which renders as `unmeasured` and never as `0`: a clock that was not
-    /// read must not look like a fast one.
-    pub eval_cpu_nanos: Option<u128>,
-    pub resolve_nanos: u128,
-    pub warm_nanos: u128,
-    pub outcome: String,
-    pub detail: String,
-}
-
-pub fn top_n_slowest_witnesses(rows: &[WitnessRowCost], n: usize) -> Vec<WitnessRowCost> {
-    let mut sorted = rows.to_vec();
-    sorted.sort_by(|a, b| {
-        b.eval_wall_nanos
-            .cmp(&a.eval_wall_nanos)
-            .then_with(|| a.function.cmp(&b.function))
-            .then_with(|| a.entry.cmp(&b.entry))
-    });
-    sorted.truncate(n);
-    sorted
-}
-
-pub fn compute_histogram_data(rows: &[WitnessRowCost]) -> HistogramData {
-    HistogramData {
-        included: rows.len(),
-        skipped: 0,
-        total: compute_percentiles(rows.iter().map(|row| row.warm_nanos).collect()),
-        resolve: compute_percentiles(rows.iter().map(|row| row.resolve_nanos).collect()),
-        eval: compute_percentiles(rows.iter().map(|row| row.eval_wall_nanos).collect()),
-    }
-}
-
-pub const DEFAULT_SLOWEST_WITNESS_ATTRIBUTION_N: usize = 15;
-
-pub const WET_HERMETIC_EQUIVALENCE_WITNESS_ENTRY: &str =
-    "dag/test/claim/wet_hermetic_equivalence_witness.dag";
-pub const WET_HERMETIC_SCAFFOLD_ROSTER_PREFIX_DATA: &str =
-    "wet_hermetic_equivalence_representative_prefix";
-
 fn proc_status_kb_field(prefix: &str) -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let line = status.lines().find(|l| l.starts_with(prefix))?;
@@ -17510,17 +17270,6 @@ pub fn construction_authority_graph_unresolved(
         &module_to_content,
         &authorities,
     ))
-}
-
-fn repo_relative_dag_path(path: &str) -> String {
-    let normalized = path.replace('\\', "/");
-    let ws = workspace_root();
-    let ws_prefix = format!("{}/", ws.to_string_lossy().replace('\\', "/"));
-    let stripped = normalized
-        .strip_prefix(&ws_prefix)
-        .map(|s| s.to_string())
-        .unwrap_or(normalized);
-    stripped.trim_start_matches("./").to_string()
 }
 
 /// Fail-closed arm for every consumer of the module-graph facts (operator review
@@ -20555,15 +20304,6 @@ pub fn reference_accounting_refusals(
     // Cold: run the producer, which populates both caches in one pass.
     let _ = reference_resolution_facts(pool_roots, importer_roots, exclude_substrings);
     REFERENCE_UNACCOUNTED_CACHE.with(|c| c.borrow().get(&cache_key).cloned().unwrap_or_default())
-}
-
-/// Reachability stats for bare references to one declared export name (namespace homonym triage).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BareRefReachability {
-    /// Nearest-wins ties among declarers (AmbiguousBare — needs qualification).
-    pub ambiguous_sites: usize,
-    /// Unique nearest declarer shares zero module-path prefix with the referrer (disjoint subtree).
-    pub cross_subtree_unique_sites: usize,
 }
 
 #[cfg(test)]
