@@ -541,17 +541,17 @@ test fn the_remote_verb_offers_compile_and_test_only() -> Bool {
       ExitSuccess => false
     }
     && match unknown {
-      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "OPERATION must be compile or test; got deploy")
+      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "OPERATION must be compile, test or cargo; got deploy")
       ExitFailure { code: _, reason: _ } => false
       ExitSuccess => false
     }
 }
 
 test fn a_refusal_before_sending_has_a_not_sent_receipt() -> Bool {
-  let d = remote_build_operator_cli_not_sent_document(reason: "gunbc remote: OPERATION must be compile or test; got deploy")
+  let d = remote_build_operator_cli_not_sent_document(reason: "gunbc remote: OPERATION must be compile, test or cargo; got deploy")
   string_contains(s: d, pattern: "\"served\": false")
     && string_contains(s: d, pattern: "\"refused_at\": \"arguments\"")
-    && string_contains(s: d, pattern: "OPERATION must be compile or test; got deploy")
+    && string_contains(s: d, pattern: "OPERATION must be compile, test or cargo; got deploy")
 }
 
 test fn the_remote_verb_reads_an_empty_option_as_absent() -> Bool {
@@ -749,6 +749,7 @@ fn w_door_serves(r: RemoteBuildRequest) -> Bool {
   match remote_build_restricted_request_shape(command: join(remote_build_raw_payload_words(byte_count: 1, request_words: words), " ")) {
     RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => true
     RestrictedClaimsShape { commit_word: _, source_word: _, operands: _, byte_count: _ } => true
+    RestrictedDeclaredShape { commit_word: _, source_word: _, row: _, byte_count: _ } => true
     RestrictedShapeRefused { reason: _ } => false
   }
 }

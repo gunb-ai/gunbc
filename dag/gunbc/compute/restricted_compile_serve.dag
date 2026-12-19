@@ -44,12 +44,16 @@ import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compil
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_admitted_measuring }
 import gunbc.compute.remote_build_wire { RemoteBuildServeEnding, ServeServed, RemoteBuildRestrictedShape, remote_build_claim_standing_members,
   ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull, ServeHostCannotServe, ServeWorkInFlight, remote_build_serve_answer,
-  remote_build_ssh_command_variable, RestrictedCompileShape, RestrictedClaimsShape, RestrictedShapeRefused,
+  remote_build_ssh_command_variable, RestrictedCompileShape, RestrictedClaimsShape, RestrictedDeclaredShape, RestrictedShapeRefused, remote_build_declared_word,
   remote_build_restricted_request_shape, remote_build_wall_of_arguments, remote_build_compile_word, remote_build_claims_word,
 }
 import gunbc.compute.remote_build {
-  RemoteBuildWork, RemoteCompileEntry, RemoteRunClaims, RemoteClaimModule, RemoteBuildWorkDecoded, RemoteBuildRequestRefused,
+  RemoteBuildWork, RemoteCompileEntry, RemoteRunClaims, RemoteRunDeclared, RemoteClaimModule, RemoteBuildWorkDecoded, RemoteBuildRequestRefused,
   remote_build_decode_request, remote_build_request_refusal_text, remote_build_operation_words, remote_build_claim_module_operation,
+}
+import gunbc.compute.declared_operation {
+  DeclaredOperationKey, declared_operation_keys, declared_operation_word, declared_operation_inputs, declared_operation_outputs, WholeCommitTree,
+  declared_operation_reading, declared_operation_verdict, DeclaredOperationHeld, DeclaredOperationRed, DeclaredOperationEndedWithoutVerdict,
 }
 import gunbc.compute.remote_build_serve {
   RemoteBuildWall, remote_build_candidate_for_host, remote_build_serve_ledger_owner,
@@ -61,7 +65,7 @@ import gunbc.compute.remote_build_serve {
 }
 import gunbc.compute.remote_build_serve_principal { remote_build_serve_principal, RemoteBuildServePrincipalAdmitted, RemoteBuildServePrincipalRefused }
 import gunbc.compute.work_request {
-  WorkSubject, GitTreeProvenance, WorkOperation, CompileEntry, WorkToolchainIdentity, AdmittedToolchain, work_toolchain_observed_restricted,
+  WorkSubject, GitTreeProvenance, WorkOperation, CompileEntry, RunDeclared, WorkToolchainIdentity, AdmittedToolchain, work_toolchain_observed_restricted,
   work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, rustc_verbose_host_triple,
   WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitMemoryPeakReading, UnitMemoryPeakAtLeast, UnitMemoryPeakUnread, UnitOwnCgroupPeak, CommandMaxResidentSet, UnitTimeGrantExceeded, UnitEndedWithoutResult, ClaimModuleNotRun, SubmittedSourcePredatesOutputPolicy, UnitCommandEndedWithoutVerdict, UnitCommandKilledBySignal, UnitCommandRunnerEnded, ClaimModuleMadeNoObservation, StoreUnavailable, BuildEnvironmentMoved, BuildEnvironmentUnreread, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable, UnitAnswerOverOutputBound, BuildServiceUnreachable, work_outcome_wire, work_refusal_detail, work_declared_source, work_claim_run_source,
 }
@@ -104,11 +108,11 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_request_dir_member, restricted_compile_end_marker_variables, restricted_compile_memory_label, restricted_compile_slice_unit_name,
   restricted_compile_start_step_label, restricted_compile_start_step_names, restricted_compile_output_policy_step_name, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
   restricted_compile_standing_for, RestrictedCompileStanding, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_claim_trace_line,
-  restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir, restricted_compile_entry_recorded_command, restricted_compile_claim_recorded_command, restricted_compile_claim_recorded_line, restricted_compile_recorded_command_is_build, restricted_compile_attribution_line_bytes,
-  RestrictedCompileAnswerShape, CompileAnswerShape, ClaimsAnswerShape, restricted_compile_answer_bound,
+  restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir, restricted_compile_entry_recorded_command, restricted_compile_claim_recorded_command, restricted_compile_claim_recorded_line, restricted_compile_recorded_command_is_build, restricted_compile_recorded_command_is_probe, restricted_compile_recorded_command_is_declared, restricted_compile_declared_member, restricted_compile_attribution_line_bytes,
+  RestrictedCompileAnswerShape, CompileAnswerShape, ClaimsAnswerShape, DeclaredAnswerShape, restricted_compile_answer_bound,
 }
 import extdeps.tools.findutils { XargsExitStatus, XargsEveryCommandSucceeded, XargsACommandExitedOneTo125, xargs_exit_status_of, xargs_exit_status_code, xargs_exit_status_meaning }
-import extdeps.tools.gnu_time { GnuTimeVerboseReport, gnu_time_verbose_reports, gnu_time_report_ended_unsuccessfully }
+import extdeps.tools.gnu_time { GnuTimeVerboseReport, gnu_time_verbose_reports, gnu_time_report_ended_unsuccessfully, gnu_time_command_being_timed_prefix }
 import gunbc.emit_diagnostic_observation { emit_compile_stated_its_verdict }
 import gunbc.fabric.fabric_executor_class { executor_host_architecture, HostArchitectureKnown, HostArchitectureUnclassified }
 import extdeps.rust.target_triple { render_rust_target_triple, parse_rust_target_triple }
@@ -456,20 +460,33 @@ fn restricted_compile_body_step_names(body: String) -> List<String> {
     |> map(l => substring(s: l, start: string_length(s: prefix), end: string_length(s: l)))
 }
 
+type RestrictedCompileProbeOutputScan {
+  lines: List<String>
+  reached_record: Bool
+}
+
 fn restricted_compile_output_policy_refusal(body: String, ending: RestrictedUnitEnding) -> String? {
   let label = join([restricted_compile_start_step_label as String, restricted_compile_output_policy_step_name as String], " ")
   let stopped_at_probe = match list_last(xs: restricted_compile_body_step_names(body: body)) {
     Present { value: name } => name == (restricted_compile_output_policy_step_name as String)
     Absent => false
   }
-  let refused = (match ending.result { ServiceResultExitCode => true  _ => false })
-    && restricted_unit_exited_with(ending: ending, status: restricted_compile_output_policy_refusal_status)
+  let probes = gnu_time_verbose_reports(text: body) |> filter(r => restricted_compile_recorded_command_is_probe(command_line: r.command_line))
+  let probe_refused = match restricted_compile_one_record(records: probes) {
+    Present { value: r } => r.exit_status == restricted_compile_output_policy_refusal_status && (match r.terminating_signal { Present { value: _ } => false  Absent => true })
+    Absent => false
+  }
+  let refused = (match restricted_unit_ending_class(ending: ending) { RestrictedUnitCommandFailed { runner: XargsACommandExitedOneTo125 } => true  _ => false })
+    && probe_refused
   if !stopped_at_probe || !refused {
     none
   } else {
     let lines = split(s: body, delimiter: "\n")
     let after = fold(lines, init: [], f: (acc, l) => if l == label { [] } else { append(acc, items: [l]) })
-    Present { value: trim(s: join(after, "\n")) }
+    let output = fold(after, init: RestrictedCompileProbeOutputScan { lines: [], reached_record: false }, f: (acc, l) =>
+      if acc.reached_record || starts_with(s: l, prefix: gnu_time_command_being_timed_prefix) { RestrictedCompileProbeOutputScan { lines: acc.lines, reached_record: true } }
+      else { RestrictedCompileProbeOutputScan { lines: append(acc.lines, items: [l]), reached_record: false } })
+    Present { value: trim(s: join(output.lines, "\n")) }
   }
 }
 
@@ -818,6 +835,8 @@ fn restricted_compile_serve_request(instance: HostDashboardInstance, attempt: Re
           restricted_compile_serve_shaped(instance: instance, attempt: attempt, wall: wall, staged_payload: staged_payload, bundle: bundle, limits: limits, command_seconds: command_seconds, text: text, shaped: [remote_build_compile_word as String, entry])
         RestrictedClaimsShape { commit_word: _, source_word: _, operands, byte_count: _ } =>
           restricted_compile_serve_shaped(instance: instance, attempt: attempt, wall: wall, staged_payload: staged_payload, bundle: bundle, limits: limits, command_seconds: command_seconds, text: text, shaped: concat([remote_build_claims_word as String], operands))
+        RestrictedDeclaredShape { commit_word: _, source_word: _, row, byte_count: _ } =>
+          restricted_compile_serve_shaped(instance: instance, attempt: attempt, wall: wall, staged_payload: staged_payload, bundle: bundle, limits: limits, command_seconds: command_seconds, text: text, shaped: [remote_build_declared_word as String, declared_operation_word(key: row) as String])
       }
   }
 }
@@ -954,6 +973,7 @@ fn restricted_compile_operation_entries(work: RemoteBuildWork) -> List<String> {
   match work.operation {
     RemoteCompileEntry { entry } => [entry as String]
     RemoteRunClaims { modules } => map(modules, m => m.entry as String)
+    RemoteRunDeclared { row: _ } => []
   }
 }
 
@@ -965,6 +985,7 @@ fn restricted_compile_operation_composition(work: RemoteBuildWork) -> SourceComp
   match work.operation {
     RemoteCompileEntry { entry: _ } => work_declared_source
     RemoteRunClaims { modules: _ } => work_claim_run_source
+    RemoteRunDeclared { row } => match declared_operation_inputs(key: row) { WholeCommitTree {} => work_claim_run_source }
   }
 }
 
@@ -1111,24 +1132,34 @@ fn restricted_compile_admitted(instance: HostDashboardInstance, attempt: Restric
 
 fn restricted_compile_served_or_built(instance: HostDashboardInstance, attempt: RestrictedRequestAttemptHeld, work: RemoteBuildWork, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: List<String>, subject: WorkSubject, build_manifest: Sha256Digest, toolchain: AdmittedToolchain, before: Sha256Digest, store: ComputeStore) -> CliWireResponse {
   match work.operation {
-    RemoteCompileEntry { entry } => {
-      let op = CompileEntry { entry: entry }
-      let request = ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: compute_shared_os_isolation }
-      let identity = compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: compute_shared_os_isolation)
-      match compute_store_read(store: store, req: request) {
-        ComputeStoreRefused { detail } => restricted_compile_cannot_serve(text: concat("the private result store refused the lookup: ", detail))
-        ComputeStoreServed { ending, identity: stored, document } =>
-          remote_build_serve_settled(instance: instance, result: ProvideAttached { identity: stored, ending: ending, document: document, host_record: HostRecordWritten }, join: remote_build_realization_join(work: work))
-        ComputeStoreNotConsulted => restricted_compile_cannot_serve(text: "the private result store was not consulted")
-        ComputeStoreAbsent => {
-          let run = RestrictedCompileEntryRun { entry: entry, subject: subject, op: op, identity: identity, request: request }
-          restricted_compile_seated(instance: instance, attempt: attempt, work: work, limits: limits, command_seconds: command_seconds, scratch: scratch, identity: identity, build: _ =>
-            restricted_compile_build(instance: instance, attempt: attempt, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, before: before, store: store))
-        }
+    RemoteCompileEntry { entry } =>
+      restricted_compile_single_served_or_built(instance: instance, attempt: attempt, work: work, op: CompileEntry { entry: entry }, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store,
+        run_of: (op, identity, request) => RestrictedCompileEntryRun { entry: entry, subject: subject, op: op, identity: identity, request: request })
+    RemoteRunDeclared { row } =>
+      if count(declared_operation_outputs(key: row)) != 0 {
+        restricted_compile_refused(text: join(["the declared operation ", declared_operation_word(key: row) as String, " declares outputs, and this route returns none yet: its answer would drop them"], ""))
+      } else {
+      restricted_compile_single_served_or_built(instance: instance, attempt: attempt, work: work, op: RunDeclared { row: row }, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store,
+        run_of: (op, identity, request) => RestrictedDeclaredRun { row: row, subject: subject, op: op, identity: identity, request: request })
       }
-    }
     RemoteRunClaims { modules } =>
       restricted_compile_claims_served_or_built(instance: instance, attempt: attempt, work: work, modules: modules, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store)
+  }
+}
+
+fn restricted_compile_single_served_or_built(instance: HostDashboardInstance, attempt: RestrictedRequestAttemptHeld, work: RemoteBuildWork, op: WorkOperation, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: List<String>, subject: WorkSubject, build_manifest: Sha256Digest, toolchain: AdmittedToolchain, before: Sha256Digest, store: ComputeStore, run_of: fn(WorkOperation, String, ArtifactRequest) -> RestrictedCompileRun) -> CliWireResponse {
+  let request = ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: compute_shared_os_isolation }
+  let identity = compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: compute_shared_os_isolation)
+  match compute_store_read(store: store, req: request) {
+    ComputeStoreRefused { detail } => restricted_compile_cannot_serve(text: concat("the private result store refused the lookup: ", detail))
+    ComputeStoreServed { ending, identity: stored, document } =>
+      remote_build_serve_settled(instance: instance, result: ProvideAttached { identity: stored, ending: ending, document: document, host_record: HostRecordWritten }, join: remote_build_realization_join(work: work))
+    ComputeStoreNotConsulted => restricted_compile_cannot_serve(text: "the private result store was not consulted")
+    ComputeStoreAbsent => {
+      let run = run_of(op, identity, request)
+      restricted_compile_seated(instance: instance, attempt: attempt, work: work, limits: limits, command_seconds: command_seconds, scratch: scratch, identity: identity, build: _ =>
+        restricted_compile_build(instance: instance, attempt: attempt, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, before: before, store: store))
+    }
   }
 }
 
@@ -1335,11 +1366,13 @@ fn restricted_compile_infrastructure(identity: String, subject: WorkSubject, op:
 type RestrictedCompileRun
   = RestrictedCompileEntryRun { entry: FilePath, subject: WorkSubject, op: WorkOperation, identity: String, request: ArtifactRequest }
   | RestrictedClaimRunSet { subject: WorkSubject, toolchain: AdmittedToolchain, identity: String, members: List<RestrictedClaimRunMember>, attached: List<RestrictedClaimModuleResult> }
+  | RestrictedDeclaredRun { row: DeclaredOperationKey, subject: WorkSubject, op: WorkOperation, identity: String, request: ArtifactRequest }
 
 fn restricted_compile_answer_shape_of(run: RestrictedCompileRun) -> RestrictedCompileAnswerShape {
   match run {
     RestrictedCompileEntryRun { entry: _, subject: _, op: _, identity: _, request: _ } => CompileAnswerShape
     RestrictedClaimRunSet { subject: _, toolchain: _, identity: _, members, attached: _ } => ClaimsAnswerShape { modules: map(members, m => m.labels) }
+    RestrictedDeclaredRun { row, subject: _, op: _, identity: _, request: _ } => DeclaredAnswerShape { row: row }
   }
 }
 
@@ -1347,6 +1380,27 @@ fn restricted_compile_run_path_text(run: RestrictedCompileRun) -> String {
   match run {
     RestrictedCompileEntryRun { entry, subject: _, op: _, identity: _, request: _ } => restricted_compile_path_file_text(entry: (entry as String) as NonEmptyStr)
     RestrictedClaimRunSet { subject: _, toolchain: _, identity: _, members: _, attached: _ } => ""
+    RestrictedDeclaredRun { row: _, subject: _, op: _, identity: _, request: _ } => ""
+  }
+}
+
+fn restricted_compile_run_runs_gunbc(run: RestrictedCompileRun) -> Bool {
+  match run {
+    RestrictedCompileEntryRun { entry: _, subject: _, op: _, identity: _, request: _ } => true
+    RestrictedClaimRunSet { subject: _, toolchain: _, identity: _, members: _, attached: _ } => true
+    RestrictedDeclaredRun { row: _, subject: _, op: _, identity: _, request: _ } => false
+  }
+}
+
+fn restricted_compile_run_identity_text(run: RestrictedCompileRun, build_manifest_hex: NonEmptyStr) -> String {
+  if restricted_compile_run_runs_gunbc(run: run) { restricted_compile_identity_file_text(build_manifest_hex: build_manifest_hex) } else { "" }
+}
+
+fn restricted_compile_run_declared_text(run: RestrictedCompileRun, key: DeclaredOperationKey, build_manifest_hex: NonEmptyStr) -> String {
+  match run {
+    RestrictedDeclaredRun { row, subject: _, op: _, identity: _, request: _ } =>
+      if declared_operation_word(key: row) == declared_operation_word(key: key) { restricted_compile_identity_file_text(build_manifest_hex: build_manifest_hex) } else { "" }
+    _ => ""
   }
 }
 
@@ -1354,6 +1408,7 @@ fn restricted_compile_run_claims_text(run: RestrictedCompileRun) -> String {
   match run {
     RestrictedCompileEntryRun { entry: _, subject: _, op: _, identity: _, request: _ } => ""
     RestrictedClaimRunSet { subject: _, toolchain: _, identity: _, members, attached: _ } => restricted_claim_members_claims_text(members: members)
+    RestrictedDeclaredRun { row: _, subject: _, op: _, identity: _, request: _ } => ""
   }
 }
 
@@ -1364,6 +1419,8 @@ fn restricted_claim_members_claims_text(members: List<RestrictedClaimRunMember>)
 fn restricted_compile_run_infrastructure(run: RestrictedCompileRun, transfer: RestrictedCompileTransfer, unit: NonEmptyStr?, cause: fn(WorkOperation) -> WorkInfrastructureRefusal, detail: String, output: String = "") -> RestrictedCompileBuilt {
   match run {
     RestrictedCompileEntryRun { entry: _, subject, op, identity, request: _ } =>
+      restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer: transfer, unit: unit, cause: cause(op), detail: detail)
+    RestrictedDeclaredRun { row: _, subject, op, identity, request: _ } =>
       restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer: transfer, unit: unit, cause: cause(op), detail: detail)
     RestrictedClaimRunSet { subject, toolchain: _, identity: _, members, attached } => {
       let refused = map(members, m => restricted_claim_module_refused(subject: subject, member: m, cause: cause(m.op)))
@@ -1398,6 +1455,48 @@ fn restricted_compile_entry_unanswered(identity: String, subject: WorkSubject, o
     RestrictedUnitOverMemoryGrant => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, peak: peak, body: body, consumption: consumption) }
     RestrictedUnitOverTimeGrant => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, peak: peak, body: body, consumption: consumption) }
     RestrictedUnitStoppedOtherwise => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, peak: peak, body: body, consumption: consumption) }
+  }
+}
+
+fn restricted_compile_declared_unanswered(row: DeclaredOperationKey, bundle: RestrictedCompileBundle, identity: String, subject: WorkSubject, op: WorkOperation, unit: NonEmptyStr?, ending: RestrictedUnitEnding, limits: RestrictedCompileLimits, time: RestrictedUnitTimeGrant, peak: UnitMemoryPeakReading, body: String, consumption: String) -> RestrictedCompileBuilt? {
+  match restricted_unit_ending_class(ending: ending) {
+    RestrictedUnitAnsweredWhole => none
+    RestrictedUnitCommandFailed { runner } => {
+      let outcome = match restricted_compile_declared_failure(row: row, bundle: bundle, limits: limits, runner: runner, body: body) {
+        RestrictedCompileEntryFailed { exit_status } => WorkFailed { identity: identity, exit_code: exit_status, log_path: restricted_compile_failed_log_locator }
+        RestrictedCompileEntryRefused { cause } => WorkRefusedByInfrastructure { identity: identity, cause: cause }
+      }
+      Present { value: RestrictedCompileBuilt { transfer: TransferReturned, unit: unit, ending: RestrictedCompileBuildFailed { document: work_outcome_wire(o: outcome, subject: subject, op: op), output: body }, consumption: consumption } }
+    }
+    RestrictedUnitOverMemoryGrant => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, peak: peak, body: body, consumption: consumption) }
+    RestrictedUnitOverTimeGrant => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, peak: peak, body: body, consumption: consumption) }
+    RestrictedUnitStoppedOtherwise => Present { value: restricted_compile_entry_unit_stopped(identity: identity, subject: subject, op: op, unit: unit, ending: ending, limits: limits, time: time, peak: peak, body: body, consumption: consumption) }
+  }
+}
+
+fn restricted_compile_declared_failure(row: DeclaredOperationKey, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, runner: XargsExitStatus, body: String) -> RestrictedCompileEntryFailure {
+  match runner {
+    XargsACommandExitedOneTo125 => {
+      let records = gnu_time_verbose_reports(text: body) |> filter(r => restricted_compile_recorded_command_is_declared(command_line: r.command_line, bundle: bundle, limits: limits, key: row))
+      let named = join(["the declared operation ", declared_operation_word(key: row) as String], "")
+      match restricted_compile_one_record(records: records) {
+        Absent => restricted_compile_entry_records_unread(runner: runner, command: named, found: count(records))
+        Present { value: r } =>
+          match r.terminating_signal {
+            Present { value: signal } => RestrictedCompileEntryRefused { cause: UnitCommandKilledBySignal { command: r.command_line, signal: signal, max_rss_kib: r.max_rss_kib } }
+            Absent =>
+              match declared_operation_verdict(reading: declared_operation_reading(key: row), exit_status: r.exit_status) {
+                DeclaredOperationRed { exit_status } => RestrictedCompileEntryFailed { exit_status: exit_status }
+                DeclaredOperationEndedWithoutVerdict { exit_status } => RestrictedCompileEntryRefused { cause: UnitCommandEndedWithoutVerdict { command: r.command_line, exit_status: exit_status, max_rss_kib: r.max_rss_kib } }
+                DeclaredOperationHeld => RestrictedCompileEntryRefused { cause: UnitEndingUnclassifiable {
+                  exit_code: xargs_exit_status_code(s: runner),
+                  cause: join(["xargs reported that a command it ran exited with a status from 1 to 125, and GNU time recorded ", named, " as successful"], ""),
+                } }
+              }
+          }
+      }
+    }
+    _ => RestrictedCompileEntryRefused { cause: restricted_compile_runner_ended(runner: runner) }
   }
 }
 
@@ -1524,9 +1623,11 @@ fn restricted_compile_build(instance: HostDashboardInstance, attempt: Restricted
   let answer = concat(scratch, "/answer")
   let env = env_absolute_program().invocation as String
   let made = compute_exec(program: env, workdir: scratch, args: ["mkdir", "-m", "0700", request_dir])
-  let wrote_identity = Filesystem.Write(path: concat(request_dir, "/identity"), content: restricted_compile_identity_file_text(build_manifest_hex: build_manifest.hex as NonEmptyStr))
+  let wrote_identity = Filesystem.Write(path: concat(request_dir, "/identity"), content: restricted_compile_run_identity_text(run: run, build_manifest_hex: build_manifest.hex as NonEmptyStr))
   let wrote_path = Filesystem.Write(path: concat(request_dir, "/path"), content: restricted_compile_run_path_text(run: run))
   let wrote_claims = Filesystem.Write(path: concat(request_dir, "/claims"), content: restricted_compile_run_claims_text(run: run))
+  let declared_writes = map(declared_operation_keys, k => Filesystem.Write(path: join([src, "/", restricted_compile_declared_member(key: k)], ""), content: restricted_compile_run_declared_text(run: run, key: k, build_manifest_hex: build_manifest.hex as NonEmptyStr)))
+  let wrote_declared = all(declared_writes, w => w.success)
   let receipt_mint = restricted_compile_tree_receipt_text(commit_hex: git_object_id_wire_hex(oid: work.commit), build_manifest_hex: build_manifest.hex as NonEmptyStr)
   match receipt_mint {
     ReleaseReceiptMintRefused { cause } =>
@@ -1534,7 +1635,7 @@ fn restricted_compile_build(instance: HostDashboardInstance, attempt: Restricted
     ReleaseReceiptMinted { body } => {
       let wrote_receipt = Filesystem.Write(path: join([src, "/", restricted_compile_tree_receipt_member()], ""), content: body)
       let wrote_list = Filesystem.Write(path: list_path, content: restricted_compile_member_list_text(members: members))
-      if !(match made { ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_identity.success || !wrote_path.success || !wrote_claims.success || !wrote_receipt.success || !wrote_list.success {
+      if !(match made { ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_identity.success || !wrote_path.success || !wrote_claims.success || !wrote_declared || !wrote_receipt.success || !wrote_list.success {
         restricted_compile_run_unprepared(run: run, detail: "the request files could not be written")
       } else {
         let create = argv_words(command: tar_create_from_list_fixed_metadata_command(archive: archive, from_directory: src, member_list: list_path, mode: restricted_compile_archive_mode as String))
@@ -1616,12 +1717,12 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, attempt: Restric
                 RestrictedCompileEntryRun { entry, subject, op, identity, request } =>
                   match restricted_compile_entry_unanswered(identity: identity, subject: subject, op: op, entry: entry as String, unit: build_unit, ending: ending, limits: limits, time: time, peak: peak, body: body, consumption: consumption) {
                     Present { value: unanswered } => unanswered
-                    Absent => {
-                      let outcome = WorkSucceeded { identity: identity, outputs: [], log_path: restricted_compile_stored_log_locator }
-                      let document = work_outcome_wire(o: outcome, subject: subject, op: op)
-                      let settled = restricted_compile_settled_result(identity: identity, subject: subject, op: op, outcome: outcome, document: document, environment: environment, commit: _ => restricted_compile_store_commit(store: store, request: request, document: document, log: answered.content))
-                      RestrictedCompileBuilt { transfer: transfer, unit: build_unit, ending: RestrictedCompileBuildSettled { result: settled.result }, consumption: concat(consumption, settled.consumption) }
-                    }
+                    Absent => restricted_compile_single_succeeded(transfer: transfer, unit: build_unit, identity: identity, subject: subject, op: op, request: request, environment: environment, store: store, log: answered.content, consumption: consumption)
+                  }
+                RestrictedDeclaredRun { row, subject, op, identity, request } =>
+                  match restricted_compile_declared_unanswered(row: row, bundle: bundle, identity: identity, subject: subject, op: op, unit: build_unit, ending: ending, limits: limits, time: time, peak: peak, body: body, consumption: consumption) {
+                    Present { value: unanswered } => unanswered
+                    Absent => restricted_compile_single_succeeded(transfer: transfer, unit: build_unit, identity: identity, subject: subject, op: op, request: request, environment: environment, store: store, log: answered.content, consumption: consumption)
                   }
                 RestrictedClaimRunSet { subject, toolchain, identity: _, members, attached } =>
                   match restricted_claim_run_outcomes(members: members, body: body, ending: ending) {
@@ -1654,6 +1755,13 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, attempt: Restric
       }
     }
   }
+}
+
+fn restricted_compile_single_succeeded(transfer: RestrictedCompileTransfer, unit: NonEmptyStr?, identity: String, subject: WorkSubject, op: WorkOperation, request: ArtifactRequest, environment: RestrictedCompileEnvironmentStanding, store: ComputeStore, log: String, consumption: String) -> RestrictedCompileBuilt {
+  let outcome = WorkSucceeded { identity: identity, outputs: [], log_path: restricted_compile_stored_log_locator }
+  let document = work_outcome_wire(o: outcome, subject: subject, op: op)
+  let settled = restricted_compile_settled_result(identity: identity, subject: subject, op: op, outcome: outcome, document: document, environment: environment, commit: _ => restricted_compile_store_commit(store: store, request: request, document: document, log: log))
+  RestrictedCompileBuilt { transfer: transfer, unit: unit, ending: RestrictedCompileBuildSettled { result: settled.result }, consumption: concat(consumption, settled.consumption) }
 }
 
 fn compute_exec_exit_code(e: ComputeExec) -> Int {

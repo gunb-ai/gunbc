@@ -199,12 +199,12 @@ import gunbc.materialization_store_budgets { materialization_store_family_budget
 }
 import std.fabric_blob { FabricBlobReading, fabric_blob_reading_path, fabric_blob_reading_digest }
 import extdeps.rust.target_triple { parse_rust_target_triple, render_rust_target_triple }
+import gunbc.compute.work_output { DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot }
 import gunbc.compute.work_request {
   work_refusal_detail, work_ending_decode, WorkEndedSucceeded,
-  WorkSubject, GitTreeProvenance, WorktreeProvenance, AdmittedToolchain, WorkToolchainRequirement, WorkTarget, TargetDeclared, TargetIsExecutingHost, work_target_triple, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, ToolchainMismatchRefused, toolchain_mismatch_field_wire, work_declared_source, work_build_slice_source, work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_outcome_wire_unresolved, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, CargoProfile, CargoRelease, CargoDebug,
+  WorkSubject, GitTreeProvenance, WorktreeProvenance, AdmittedToolchain, WorkToolchainRequirement, WorkTarget, TargetDeclared, TargetIsExecutingHost, work_target_triple, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, ToolchainMismatchRefused, toolchain_mismatch_field_wire, work_declared_source, work_build_slice_source, work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_outcome_wire_unresolved, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, RunDeclared, CargoProfile, CargoRelease, CargoDebug,
   WorkToolchainIdentity, work_toolchain_observed, rustc_verbose_host_triple, work_default_build, work_default_bins,
   GunbcBinary, GunbcDriver, gunbc_binary_name, gunbc_cargo_package, work_binary_declared_path, work_declared_outputs,
-  DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot,
   WorkOutput, WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired, WorkLeaseExpiryStage, ExpiredBeforeLaunch, ExpiredBeforeStart, ExpiredWhileRunning,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, UnitLaunchRefused, SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost,
@@ -212,6 +212,7 @@ import gunbc.compute.work_request {
   work_outcome_wire, work_outcome_wire_refused_after_run, work_outcome_ended_after_execution, work_outcome_ended_log, work_outcome_ending, work_outcome_ending_of, work_operation_canonical, work_outcome_identity, StoredOutcomeRead, StoredOutcomeFound, StoredOutcomeUnreadable, stored_outcome_decode, stored_outcome_is_success,
 }
 import gunbc.systemd_unit_names { compute_unit_name, compute_unit_identity_from_name }
+import gunbc.compute.declared_operation { declared_operation_program, CargoProgram, declared_operation_arguments }
 
 
 
@@ -918,6 +919,10 @@ fn compute_command_argv_words(instance: HostDashboardInstance, layout: ComputeLa
          "-p", gunbc_cargo_package(b: GunbcDriver) as String, "--bin", gunbc_binary_name(b: GunbcDriver) as String, "--"],
         invocation_words_bare(words: gunbc_test_invocation_words(label: render_label(l: label))),
       )
+    RunDeclared { row } =>
+      match declared_operation_program(key: row) {
+        CargoProgram {} => concat([compute_program(instance: instance, cap: CargoCapability)], declared_operation_arguments(key: row, realization: ["--target-dir", layout.target_dir]))
+      }
   }
 }
 
@@ -1013,6 +1018,7 @@ fn compute_operation_env(op: WorkOperation) -> List<SystemdSetenvBinding> {
         ),
         right: [SystemdSetenvBinding { name: native_product_reuse_env_name as NonEmptyStr, value: native_product_reuse_fresh_value as NonEmptyStr }]
       )
+    RunDeclared { row: _ } => []
   }
 }
 
@@ -2453,6 +2459,7 @@ fn compute_binary_parts(layout: ComputeLayout, op: WorkOperation) -> List<LocalS
     CompileEntry { entry: _ } => []
     RunClaims { entry: _, functions: _, hermetic: _, window: _ } => []
     TestGateSubject { label: _ } => []
+    RunDeclared { row: _ } => []
   }
 }
 
@@ -3326,6 +3333,7 @@ fn compute_vm_guest_words(op: WorkOperation, dependency: ComputeDependency) -> C
     BuildGunbcBinaries { profile: _, bins: _ } => VmGuestUnrealizable { reason: "a cargo build has no toolchain inside the dedicated kernel: the guest rootfs carries no rust toolchain" }
     TestGateSubject { label: _ } => VmGuestUnrealizable { reason: "a gate subject builds the seed with cargo, and the guest rootfs carries no rust toolchain" }
     RunClaims { entry: _, functions: _, hermetic: _, window: _ } => VmGuestUnrealizable { reason: "a claim run in the guest has no declared workspace root: the source drive carries neither a resolvable git checkout nor a spawn locus receipt (the binary is admitted since gunbc#17300)" }
+    RunDeclared { row: _ } => VmGuestUnrealizable { reason: "a declared cargo operation has no toolchain inside the dedicated kernel: the guest rootfs carries no rust toolchain" }
   }
 }
 
@@ -3696,6 +3704,8 @@ fn compute_provide_prepared(instance: HostDashboardInstance, owner: AttemptOwner
                     CompileEntry { entry: _ } => compute_provide_dependent(store: store, instance: instance, owner: owner, commit: commit, subject: subject, build_subject: build_subject, op: op, toolchain: toolchain, isolation: isolation, prepared_checkout: Present { value: checkout })
                     RunClaims { entry: _, functions: _, hermetic: _, window: _ } => compute_provide_dependent(store: store, instance: instance, owner: owner, commit: commit, subject: subject, build_subject: build_subject, op: op, toolchain: toolchain, isolation: isolation, prepared_checkout: Present { value: checkout })
                     TestGateSubject { label: _ } =>
+                      compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: isolation, prepared_checkout: Present { value: checkout })
+                    RunDeclared { row: _ } =>
                       compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: isolation, prepared_checkout: Present { value: checkout })
                   }
               }

@@ -17,7 +17,8 @@ import extdeps.toolchain.types { TargetTriple, Architecture, Aarch64, X86_64, Un
 import extdeps.rust.target_triple { render_rust_target_triple }
 import extdeps.rust.cargo_config { cargo_config_target_linker_env_name }
 import extdeps.gcc.linux_dynamic_linker { glibc_dynamic_linker_for }
-import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command, cargo_build_jobs_flag }
+import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command, cargo_build_jobs_flag, cargo_locked_offline_flags }
+import gunbc.compute.declared_operation { DeclaredOperationKey, ClippyAllTargets, CargoProgram, declared_operation_keys, declared_operation_word, declared_operation_program, declared_operation_arguments }
 import extdeps.tools.tar { tar_extract_stdin_unowned_arguments }
 import extdeps.tools.gnu_time { gnu_time_program, gnu_time_verbose_arguments, gnu_time_command_being_timed_line }
 import extdeps.tools.findutils { xargs_nul_items_appended_unless_empty_arguments, xargs_each_nul_item_replaced_arguments, xargs_replace_token, xargs_traced_line_records_unless_empty_arguments, xargs_trace_line }
@@ -117,6 +118,9 @@ fn restricted_compile_claims_member() -> String { concat(restricted_compile_requ
 fn restricted_compile_identity_file() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_identity_member()], "") }
 fn restricted_compile_path_file() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_path_member()], "") }
 fn restricted_compile_claims_file() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_claims_member()], "") }
+fn restricted_compile_declared_member(key: DeclaredOperationKey) -> String { join([restricted_compile_request_dir_member as String, "/declared-", declared_operation_word(key: key) as String], "") }
+fn restricted_compile_declared_file(key: DeclaredOperationKey) -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_declared_member(key: key)], "") }
+fn restricted_compile_declared_members() -> List<String> { map(declared_operation_keys, k => restricted_compile_declared_member(key: k)) }
 
 fn restricted_compile_tree_receipt_member() -> String { release_locus_tree_receipt_name }
 data restricted_compile_unit_temporary_roots: List<String> = ["/tmp", "/var/tmp"]
@@ -233,19 +237,18 @@ data restricted_compile_approved_bundles: RestrictedCompileApprovedBundles? = Pr
   builds: [
     RestrictedCompileBundleBuild {
       triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
-      version: "v1-416a20162f34",
-      digests: RestrictedCompileBundleBuiltBeforeTheRecipe {
-        manifest_sha256: Sha256Digest { hex: "9c9ad394034101196b0e4ed7cb6ee24eb0db7aefc2a7927e025049f22ae4416a" },
-        archive_sha256: Sha256Digest { hex: "8aa7302233f42146e4a1da60dd19fbf26d83fabae166878e6b54a90952b9397d" },
-        script: "the hand-run bundle preparation that approved v1-416a20162f34 (gunb-ai/gunbc#17789, 2026-12-11)",
+      version: "v2-416a20162f34-aarch64-unknown-linux-gnu",
+      digests: RestrictedCompileBundleBuiltByTheRecipe {
+        manifest_sha256: Sha256Digest { hex: "c5577b9bfe430bbdf955f017ee9efdae1f17d80d0d806937aa26885d576bd042" },
+        archive_sha256: Sha256Digest { hex: "be85008c92e99fd52e86fc5584bc103176ce979cf0e88cc672f9fa3078b12497" },
       },
     },
     RestrictedCompileBundleBuild {
       triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
-      version: "v1-416a20162f34-x86_64-unknown-linux-gnu",
+      version: "v2-416a20162f34-x86_64-unknown-linux-gnu",
       digests: RestrictedCompileBundleBuiltByTheRecipe {
-        manifest_sha256: Sha256Digest { hex: "30c72a0b7cf095129a2e538de0c7f60f2f31096cd42652ef1799faf1c01751cc" },
-        archive_sha256: Sha256Digest { hex: "26265104e58fbaa320ef28a2636754e6a261babb8688f5bf30e3ba1e4a8663d8" },
+        manifest_sha256: Sha256Digest { hex: "1711117bc29797e3af52e276a5231377c086968c4112ca9a80b0e794027c8b95" },
+        archive_sha256: Sha256Digest { hex: "b7f9793cc27616b93c983de7b882e2a591be59e4ec51d499e2c83fbacb965f36" },
       },
     },
   ],
@@ -402,9 +405,21 @@ fn restricted_compile_output_policy_step() -> RestrictedCompileStartStep {
 fn restricted_compile_output_policy_commands() -> List<List<String>> {
   [
     restricted_compile_step_label_command(step: restricted_compile_output_policy_step()),
-    restricted_compile_output_policy_step().command,
+    concat([restricted_compile_xargs_program as String], xargs_each_nul_item_replaced_arguments(
+      items_file: restricted_compile_identity_file(),
+      command: restricted_compile_recorded(command: concat([restricted_compile_env_program as String, xargs_replace_token], restricted_compile_output_policy_step().command)),
+    )),
     restricted_compile_run_step_label(),
   ]
+}
+
+fn restricted_compile_recorded_command_after_identity(command_line: String, words: List<String>) -> Bool {
+  starts_with(s: command_line, prefix: concat(restricted_compile_env_program as String, " "))
+    && ends_with(s: command_line, suffix: concat(" ", join(words, " ")))
+}
+
+fn restricted_compile_recorded_command_is_probe(command_line: String) -> Bool {
+  restricted_compile_recorded_command_after_identity(command_line: command_line, words: restricted_compile_output_policy_step().command)
 }
 
 fn restricted_compile_run_step_label() -> List<String> {
@@ -426,6 +441,31 @@ fn restricted_compile_bundle_cargo_build(bundle: RestrictedCompileBundle, limits
   )
 }
 
+fn restricted_compile_declared_realization(limits: RestrictedCompileLimits) -> List<String> {
+  concat(cargo_locked_offline_flags, cargo_build_jobs_flag(count: hardware_thread_count_value(t: limits.cpu) as Int))
+}
+
+fn restricted_compile_declared_program_words(bundle: RestrictedCompileBundle, key: DeclaredOperationKey) -> List<String> {
+  match declared_operation_program(key: key) {
+    CargoProgram {} => [restricted_compile_bundle_cargo(bundle: bundle), "--config", restricted_compile_bundle_cargo_config(bundle: bundle)]
+  }
+}
+
+fn restricted_compile_declared_command_after_identity(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, key: DeclaredOperationKey) -> List<String> {
+  concat(restricted_compile_declared_program_words(bundle: bundle, key: key), declared_operation_arguments(key: key, realization: restricted_compile_declared_realization(limits: limits)))
+}
+
+fn restricted_compile_declared_command(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, key: DeclaredOperationKey) -> List<String> {
+  concat([restricted_compile_env_program as String, xargs_replace_token], restricted_compile_declared_command_after_identity(bundle: bundle, limits: limits, key: key))
+}
+
+fn restricted_compile_declared_lines(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<List<String>> {
+  map(declared_operation_keys, k => concat([restricted_compile_xargs_program as String], xargs_each_nul_item_replaced_arguments(
+    items_file: restricted_compile_declared_file(key: k),
+    command: restricted_compile_recorded(command: restricted_compile_declared_command(bundle: bundle, limits: limits, key: k)),
+  )))
+}
+
 fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<List<String>> {
   concat([
     concat([restricted_compile_printenv_program as String], printenv_arguments(names: [restricted_compile_start_marker_variable])),
@@ -433,7 +473,7 @@ fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: Res
       items_file: restricted_compile_identity_file(),
       command: restricted_compile_recorded(command: concat([restricted_compile_env_program as String, xargs_replace_token], restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits))),
     )),
-  ], concat(restricted_compile_output_policy_commands(), [
+  ], concat(restricted_compile_output_policy_commands(), concat([
     concat([restricted_compile_xargs_program as String], xargs_nul_items_appended_unless_empty_arguments(
       items_file: restricted_compile_path_file(),
       items_per_run: 1,
@@ -443,7 +483,7 @@ fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: Res
       items_file: restricted_compile_claims_file(),
       command: restricted_compile_recorded(command: restricted_compile_claim_command()),
     )),
-  ]))
+  ], restricted_compile_declared_lines(bundle: bundle, limits: limits))))
 }
 
 fn restricted_compile_recorded(command: List<String>) -> List<String> {
@@ -480,6 +520,11 @@ fn restricted_compile_claim_recorded_line(labels: List<String>) -> String {
 
 fn restricted_compile_recorded_command_is_build(command_line: String) -> Bool {
   starts_with(s: command_line, prefix: concat(restricted_compile_env_program as String, " "))
+    && !restricted_compile_recorded_command_is_probe(command_line: command_line)
+}
+
+fn restricted_compile_recorded_command_is_declared(command_line: String, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, key: DeclaredOperationKey) -> Bool {
+  restricted_compile_recorded_command_after_identity(command_line: command_line, words: restricted_compile_declared_command_after_identity(bundle: bundle, limits: limits, key: key))
 }
 
 fn restricted_compile_claim_command() -> List<String> {
@@ -563,6 +608,20 @@ data restricted_compile_answer_memory_reading_allowance: RestrictedCompileAnswer
   derivation_owed: "the memory.events.local key roster under extdeps.linux.cgroup_v2_memory, whose parser names its keys inline today, from which the widest reading follows at the u64 width",
 }
 
+data restricted_compile_answer_clippy_allowance: RestrictedCompileAnswerAllowance = RestrictedCompileAnswerAllowance {
+  bytes: 16384,
+  covers: "a clippy run's own cargo output: one Checking or Compiling line per crate of the workspace closure and the Finished line; its lint diagnostics on a red tree are refusal output, under the refusal allowance",
+  measured_bytes: 4226,
+  measured_on: "the Compiling and Checking lines of cargo clippy --all-targets --locked --offline --jobs 8 -- -D warnings over 16d288e52433 on srv1, 2026-12-19: 114 lines, the widest 134 bytes because it names the worktree's absolute path, which the unit's /tmp checkout shortens; that run was red (v1-compiler lib and lib test), so the lines after the failing crate and the Finished line are absent from it (16 KiB is about 3.9 times it)",
+  derivation_owed: "the bundle's Cargo.lock package count times the widest Checking line, once cargo's progress-line grammar is modeled under extdeps.rust, as restricted_compile_answer_cargo_output_allowance owes the same for the build",
+}
+
+fn restricted_compile_answer_declared_allowance(row: DeclaredOperationKey) -> RestrictedCompileAnswerAllowance {
+  match row {
+    ClippyAllTargets {} => restricted_compile_answer_clippy_allowance
+  }
+}
+
 data restricted_compile_answer_allowances: List<RestrictedCompileAnswerAllowance> = [
   restricted_compile_answer_cargo_output_allowance,
   restricted_compile_answer_compile_run_allowance,
@@ -570,6 +629,7 @@ data restricted_compile_answer_allowances: List<RestrictedCompileAnswerAllowance
   restricted_compile_answer_summary_words_allowance,
   restricted_compile_answer_output_policy_probe_allowance,
   restricted_compile_answer_memory_reading_allowance,
+  restricted_compile_answer_clippy_allowance,
 ]
 
 fn rc_line_bytes(line: String) -> Int { string_length(s: line) + 1 }
@@ -615,6 +675,7 @@ fn restricted_compile_answer_frame_bytes() -> Int {
 type RestrictedCompileAnswerShape
   = CompileAnswerShape
   | ClaimsAnswerShape { modules: List<List<String>> }
+  | DeclaredAnswerShape { row: DeclaredOperationKey }
 
 fn restricted_compile_answer_claims_summary_bytes(labels: List<String>) -> Int {
   string_length(s: restricted_compile_answer_run_summary_prefix)
@@ -633,6 +694,7 @@ fn restricted_compile_answer_bound(shape: RestrictedCompileAnswerShape) -> Int {
   let consumed = match shape {
     CompileAnswerShape => restricted_compile_answer_compile_run_allowance.bytes
     ClaimsAnswerShape { modules } => fold(modules, init: 0, f: (acc, m) => acc + restricted_compile_answer_claims_module_bytes(labels: m))
+    DeclaredAnswerShape { row } => restricted_compile_answer_declared_allowance(row: row).bytes
   }
   restricted_compile_answer_frame_bytes() + consumed + restricted_compile_answer_refusal_allowance_bytes
 }
