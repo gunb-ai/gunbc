@@ -52,7 +52,7 @@ import gunbc.compute.remote_build {
   remote_build_decode_request, remote_build_request_refusal_text, remote_build_operation_words, remote_build_claim_module_operation,
 }
 import gunbc.compute.declared_operation {
-  DeclaredOperationKey, declared_operation_keys, declared_operation_word, declared_operation_inputs, WholeCommitTree,
+  DeclaredOperationKey, declared_operation_keys, declared_operation_word, declared_operation_inputs, declared_operation_outputs, WholeCommitTree,
   declared_operation_reading, declared_operation_verdict, DeclaredOperationHeld, DeclaredOperationRed, DeclaredOperationEndedWithoutVerdict,
 }
 import gunbc.compute.remote_build_serve {
@@ -1130,8 +1130,12 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, attempt: 
       restricted_compile_single_served_or_built(instance: instance, attempt: attempt, work: work, op: CompileEntry { entry: entry }, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store,
         run_of: (op, identity, request) => RestrictedCompileEntryRun { entry: entry, subject: subject, op: op, identity: identity, request: request })
     RemoteRunDeclared { row } =>
+      if count(declared_operation_outputs(key: row)) != 0 {
+        restricted_compile_refused(text: join(["the declared operation ", declared_operation_word(key: row) as String, " declares outputs, and this route returns none yet: its answer would drop them"], ""))
+      } else {
       restricted_compile_single_served_or_built(instance: instance, attempt: attempt, work: work, op: RunDeclared { row: row }, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store,
         run_of: (op, identity, request) => RestrictedDeclaredRun { row: row, subject: subject, op: op, identity: identity, request: request })
+      }
     RemoteRunClaims { modules } =>
       restricted_compile_claims_served_or_built(instance: instance, attempt: attempt, work: work, modules: modules, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store)
   }

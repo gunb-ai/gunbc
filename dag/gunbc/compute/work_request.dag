@@ -12,7 +12,8 @@ import gunbc.fabric.fabric_source_snapshot { SourceComposition, DeclaredRootsCom
 import gunbc.seed_build_inputs { seed_build_input_members }
 import v2.std.read_set { ReadSetMember, ReadSetFile, ReadSetProbe, ReadSetDir }
 import extdeps.bazel.label { Label, render_label }
-import gunbc.compute.declared_operation { DeclaredOperationKey, declared_operation_word, declared_operation_arguments }
+import gunbc.compute.declared_operation { DeclaredOperationKey, declared_operation_word, declared_operation_arguments, declared_operation_outputs }
+import gunbc.compute.work_output { DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot }
 import extdeps.languages.json.emit {
   JsonValue, json_object, json_kv, json_string, json_int, json_array, serialize_json,
 }
@@ -209,13 +210,6 @@ fn work_default_build() -> WorkOperation {
   BuildGunbcBinaries { profile: CargoRelease, bins: work_default_bins }
 }
 
-type WorkOutputRoot = CheckoutRoot | TargetRoot
-
-type DeclaredOutput {
-  root: WorkOutputRoot
-  path: String
-}
-
 fn work_declared_outputs(op: WorkOperation) -> List<DeclaredOutput> {
   match op {
     BuildGunbcBinaries { profile, bins } =>
@@ -223,7 +217,7 @@ fn work_declared_outputs(op: WorkOperation) -> List<DeclaredOutput> {
     CompileEntry { entry: _ } => []
     RunClaims { entry: _, functions: _, hermetic: _, window: _ } => []
     TestGateSubject { label: _ } => []
-    RunDeclared { row: _ } => []
+    RunDeclared { row } => declared_operation_outputs(key: row)
   }
 }
 
