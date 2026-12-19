@@ -3078,7 +3078,7 @@ pub fn emit_from_artifact_plan(
     emit_from_artifact_plan_with_partition_rows(
         emittable,
         artifact_plan,
-        crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
+        generated_partition_crate_rows(),
     )
 }
 
@@ -3733,7 +3733,7 @@ pub fn emit_resolved_for_target(
         resolved,
         target,
         Rc::new(RustModuleRenderSelection::RenderEveryModule),
-        crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
+        generated_partition_crate_rows(),
         RustEmitOutputForm::StandaloneAssembly,
     )
 }
@@ -3747,7 +3747,7 @@ pub fn emit_resolved_for_target_in_output_form(
         resolved,
         target,
         Rc::new(RustModuleRenderSelection::RenderEveryModule),
-        crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
+        generated_partition_crate_rows(),
         output_form,
     )
 }
