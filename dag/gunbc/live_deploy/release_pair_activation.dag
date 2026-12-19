@@ -21,6 +21,9 @@ import extdeps.filesystem.filesystem_io {
   FilesystemEntryPresentByLookup,
   FilesystemEntryAbsentByLookup,
   FilesystemEntryUnobservable,
+  FilesystemReadOutcome,
+  FilesystemReadSucceeded,
+  FilesystemReadRefused,
 }
 import extdeps.git.inspect { MergeBaseOutcome, MergeBaseReported, NoCommonAncestor, MergeBaseRefused }
 import gunbc.live_deploy.release_locus {
@@ -488,7 +491,7 @@ type PairReceiptObservation
 
 fn release_pair_receipt_observation(
   presence: FilesystemEntryLookup,
-  read: ProcessOutcome,
+  read: FilesystemReadOutcome,
   expected_head: CommitSha,
   expected_digest: NonEmptyStr
 ) -> PairReceiptObservation {
@@ -501,19 +504,17 @@ fn release_pair_receipt_observation(
       }
     FilesystemEntryPresentByLookup { path: path } =>
       match read {
-        ProcessOutputAbsent =>
+        FilesystemReadRefused { error: error } =>
           ReceiptUnreadable {
-            cause: concat("the receipt read observed nothing at ", path) as NonEmptyStr
+            cause: concat("the receipt read was refused: ", error) as NonEmptyStr
           }
-        ProcessRefused { exit_code: code, stderr: stderr } =>
-          ReceiptUnreadable {
-            cause: concat(
-              "the receipt read was refused (exit ",
-              concat(int_to_decimal_string(value: code), concat("): ", stderr.trim()))
-            ) as NonEmptyStr
-          }
-        ProcessOutputPresent { text: text } =>
-          match release_pair_receipt_admission(body: text) {
+        FilesystemReadSucceeded { content: text } =>
+          if text == "" {
+            ReceiptUnreadable {
+              cause: concat("the receipt read observed nothing at ", path) as NonEmptyStr
+            }
+          } else {
+            match release_pair_receipt_admission(body: text) {
             ReceiptMalformed { cause: cause } =>
               ReceiptDisagrees {
                 cause: concat("the receipt at the captured locus is malformed (", cause) as NonEmptyStr
@@ -530,6 +531,7 @@ fn release_pair_receipt_observation(
               } else {
                 ReceiptMatching { revision: revision as CommitSha, digest: digest }
               }
+            }
           }
       }
   }
@@ -757,7 +759,7 @@ data pair_candidate_no_selector_reason: NonEmptyStr = "pair candidate has no sel
 fn release_pair_candidate_selection(
   base_root: String,
   reading: PairSelectorObservation,
-  receipt_read: ProcessOutcome
+  receipt_read: FilesystemReadOutcome
 ) -> PairCandidateSelection {
   match reading {
     SelectorEstablishedAbsent { path: path } =>
@@ -772,19 +774,17 @@ fn release_pair_candidate_selection(
           }
         LocusAdmitted { head: head, locus: locus } =>
           match receipt_read {
-            ProcessOutputAbsent =>
+            FilesystemReadRefused { error: error } =>
               CandidateRefused {
-                cause: concat("the receipt read observed nothing at the captured locus ", locus) as NonEmptyStr
+                cause: concat("the receipt read at the captured locus was refused: ", error) as NonEmptyStr
               }
-            ProcessRefused { exit_code: code, stderr: stderr } =>
-              CandidateRefused {
-                cause: concat(
-                  "the receipt read at the captured locus was refused (exit ",
-                  concat(int_to_decimal_string(value: code), concat("): ", stderr.trim()))
-                ) as NonEmptyStr
-              }
-            ProcessOutputPresent { text: text } =>
-              match release_pair_receipt_admission(body: text) {
+            FilesystemReadSucceeded { content: text } =>
+              if text == "" {
+                CandidateRefused {
+                  cause: concat("the receipt read observed nothing at the captured locus ", locus) as NonEmptyStr
+                }
+              } else {
+                match release_pair_receipt_admission(body: text) {
                 ReceiptMalformed { cause: cause } =>
                   CandidateRefused { cause: concat("the receipt at the selected locus cannot be admitted: ", cause) as NonEmptyStr }
                 ReceiptAdmitted { revision: revision, digest: digest } =>
@@ -804,6 +804,7 @@ fn release_pair_candidate_selection(
                       )
                     }
                   }
+                }
               }
           }
       }

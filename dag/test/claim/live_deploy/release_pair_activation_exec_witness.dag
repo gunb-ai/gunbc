@@ -3,6 +3,7 @@ import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List }
 import extdeps.git.inspect { MergeBaseOutcome, MergeBaseReported, NoCommonAncestor, MergeBaseRefused }
 import gunbc.live_deploy.release_pair_activation_exec {
   exec_stage_subject_agreement,
+  exec_launcher_receipt_read,
   exec_merge_base_classification,
   exec_ran,
   exec_sha256_hex_of,
@@ -36,7 +37,7 @@ import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
 import gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.filesystem.filesystem_io { filesystem_read_outcome, FilesystemReadSucceeded }
+import extdeps.filesystem.filesystem_io { filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused }
 import gunbc.command_runner { run_shell_command_capture }
 import std.optional { Present, Absent }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
@@ -2560,4 +2561,54 @@ test fn witness_operator_apply_route_retired_with_named_refusal() -> Bool {
         string_contains(s: r, pattern: "SshShell")
     ExitSuccess => false
   }
+}
+
+test fn witness_launcher_never_read_arms_refuse_with_their_own_cause() -> Bool {
+  let absent_arm = exec_launcher_receipt_read(base_root: base(), reading: SelectorEstablishedAbsent { path: "/srv/deploy/current" as NonEmptyStr })
+  let unreadable_arm = exec_launcher_receipt_read(base_root: base(), reading: SelectorUnreadable { cause: "lookup refused" as NonEmptyStr })
+  let locus_refused_arm = exec_launcher_receipt_read(base_root: base(), reading: SelectorNamesTarget { target: foreign() as NonEmptyStr })
+  match absent_arm {
+    FilesystemReadRefused { error: error } =>
+      string_contains(s: error as String, pattern: "the receipt was not read: the selector is established absent at ")
+        && string_contains(s: error as String, pattern: "/srv/deploy/current")
+    FilesystemReadSucceeded { content: _ } => false
+  }
+    && match unreadable_arm {
+         FilesystemReadRefused { error: error } =>
+           string_contains(s: error as String, pattern: "the receipt was not read: the selector could not be observed: ")
+             && string_contains(s: error as String, pattern: "lookup refused")
+         FilesystemReadSucceeded { content: _ } => false
+       }
+    && match locus_refused_arm {
+         FilesystemReadRefused { error: error } =>
+           string_contains(s: error as String, pattern: "the receipt was not read: the selector target is not this deployment's pair locus (")
+         FilesystemReadSucceeded { content: _ } => false
+       }
+}
+
+test fn witness_launcher_never_read_arms_are_never_fabricated_empty_reads() -> Bool {
+  let absent_arm = exec_launcher_receipt_read(base_root: base(), reading: SelectorEstablishedAbsent { path: "/srv/deploy/current" as NonEmptyStr })
+  let unreadable_arm = exec_launcher_receipt_read(base_root: base(), reading: SelectorUnreadable { cause: "lookup refused" as NonEmptyStr })
+  let locus_refused_arm = exec_launcher_receipt_read(base_root: base(), reading: SelectorNamesTarget { target: foreign() as NonEmptyStr })
+  let absent_is_refusal =
+    match absent_arm {
+      FilesystemReadRefused { error: _ } => true
+      FilesystemReadSucceeded { content: _ } => false
+    }
+  let unreadable_is_refusal =
+    match unreadable_arm {
+      FilesystemReadRefused { error: _ } => true
+      FilesystemReadSucceeded { content: _ } => false
+    }
+  let locus_refused_is_refusal =
+    match locus_refused_arm {
+      FilesystemReadRefused { error: _ } => true
+      FilesystemReadSucceeded { content: _ } => false
+    }
+  let empty_read_is_distinguishable =
+    match exec_launcher_receipt_read(base_root: base(), reading: SelectorEstablishedAbsent { path: "/srv/deploy/current" as NonEmptyStr }) {
+      FilesystemReadSucceeded { content: "" } => false
+      _ => true
+    }
+  absent_is_refusal && unreadable_is_refusal && locus_refused_is_refusal && empty_read_is_distinguishable
 }

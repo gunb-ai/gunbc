@@ -23,6 +23,14 @@ import gunbc.command_runner { run_shell_command_capture, run_shell_command_obser
 import std.env_binding { EnvSet }
 import extdeps.tools.env { env_absolute_program, env_bindings_argv }
 import gunbc.live_deploy.belt_cadence { belt_tick_run_bound }
+import gunbc.live_deploy.desired {
+  desired_deployment_for_instance_id,
+  desired_roster_refusal_detail,
+  DesiredDeploymentFound,
+  DesiredDeploymentUnknownInstanceId,
+  DesiredDeploymentRosterRefused,
+  selected_deployment_spec,
+}
 import gunbc.live_deploy.deployment_execution_lease {
   deployment_execution_lease_path,
   deployment_execution_under_lease_argv,
@@ -32,6 +40,9 @@ import gunbc.live_deploy.deployment_execution_lease {
   LeaseCommandFailed,
   deployment_execution_lease_admit_child,
   deployment_execution_lease_bind,
+  deployment_execution_lease_self_image,
+  SelfImageObserved,
+  SelfImageUnobservable,
   LeaseBound,
   BindRefused,
   deployment_execution_lease_child_role_env,
@@ -111,6 +122,7 @@ import gunbc.fleet.fleet_workflow_steps { ci_release_bins_artifact_name, fleet_c
 import gunbc.fleet.fleet_release_bins_key { release_bins_manifest_name }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import gunbc.live_deploy.spec {
+  deployment_allowed_base_root_owners,
   release_pair_deliver_base_root_env,
   release_pair_deliver_serve_unit_env,
   release_pair_deliver_repo_root_env,
@@ -756,23 +768,37 @@ fn release_pair_deliver_observe_and_deliver(base_root: String, serve_unit: Strin
         ),
       ) {
         RouteWrapAsOuter {} =>
-          match deployment_execution_lease_bind(
-            lock_path: lock_path,
-            host_identity: instance.host_identity,
-            deployment_name: instance.deployment.name,
-            instance_id: instance.instance_id,
-            base_root: base_root,
-          ) {
-            BindRefused { cause: cause } =>
-              exit_failure(reason: concat("pair-deliver: the deployment-execution lease refused to bind — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
-            LeaseBound {} =>
-              release_pair_deliver_outer_wrap(
-                base_root: base_root,
-                serve_unit: serve_unit,
-                repo_root: repo_root,
-                instance: instance,
-                lock_path: lock_path,
-              )
+          match desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
+            DesiredDeploymentUnknownInstanceId { instance_id: id } =>
+              exit_failure(reason: join(["pair-deliver: DesiredDeploymentUnknownInstanceId '", id, "' names no row of desired_deployment_roster, so its service user cannot stand as an allowed base-root owner — no wrap is built, the continuation never runs unlocked (fail-closed)"], ""))
+            DesiredDeploymentRosterRefused { refusal: refusal } =>
+              exit_failure(reason: join(["pair-deliver: the desired roster refuses (", desired_roster_refusal_detail(refusal: refusal), "), so no base-root owner policy can be derived — no wrap is built, the continuation never runs unlocked (fail-closed)"], ""))
+            DesiredDeploymentFound { row: row } =>
+              match deployment_execution_lease_self_image() {
+                SelfImageUnobservable { cause: cause } =>
+                  exit_failure(reason: concat("pair-deliver: the outer's own process image could not be observed, so no mint token exists to name a private stage — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
+                SelfImageObserved { pid: pid, path: _, digest: _ } =>
+                  match deployment_execution_lease_bind(
+                    lock_path: lock_path,
+                    host_identity: instance.host_identity,
+                    deployment_name: instance.deployment.name,
+                    instance_id: instance.instance_id,
+                    base_root: base_root,
+                    mint_token: pid,
+                    allowed_base_root_owners: deployment_allowed_base_root_owners(spec: selected_deployment_spec(row: row)),
+                  ) {
+                    BindRefused { cause: cause } =>
+                      exit_failure(reason: concat("pair-deliver: the deployment-execution lease refused to bind — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
+                    LeaseBound {} =>
+                      release_pair_deliver_outer_wrap(
+                        base_root: base_root,
+                        serve_unit: serve_unit,
+                        repo_root: repo_root,
+                        instance: instance,
+                        lock_path: lock_path,
+                      )
+                  }
+              }
           }
         RouteChildAdmitted { inode_identity: _ } =>
           release_pair_deliver_body(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
