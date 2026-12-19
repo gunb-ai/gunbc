@@ -177,8 +177,6 @@ use demand_acquire::DemandAcquisition;
 pub(crate) mod keyed_module_lookup;
 #[path = "namespace_baseline.rs"]
 pub mod namespace_baseline;
-#[path = "phase_profile.rs"]
-mod phase_profile;
 pub(crate) mod pool_acquire;
 mod provider_acquire;
 pub(crate) mod source_layout_lookup;
@@ -216,7 +214,6 @@ pub(crate) mod claim_call_site_demand;
 #[path = "evaluation_budget_consequence_falsifier_host.rs"]
 mod evaluation_budget_consequence_falsifier_host;
 pub(crate) mod test_module_hygiene_bridge;
-pub use phase_profile::{set_phase, FloorPhase, PhaseProfile};
 
 use crate::closure_identity::{subject_digest_for_closure, transform_content_digest};
 use crate::std_content_hash::fnv1a64_structural_hex_digest;
@@ -9320,13 +9317,6 @@ fn typecheck_human_duration(ms: u64) -> String {
     }
 }
 
-/// Mirror of `gunbc.observation_seed_render.typecheck_begin_line` —
-/// leaf text is `typecheck <module>` (ModuleSegment + PhaseSegment).
-pub fn render_typecheck_begin_line_mirror(module_path: &str, emoji: bool) -> String {
-    let glyph = if emoji { "🔄" } else { "◐" };
-    format!("{glyph} started typecheck {module_path}")
-}
-
 /// Mirror of `gunbc.observation_seed_render.typecheck_concluded_line`.
 pub fn render_typecheck_concluded_line_mirror(
     module_path: &str,
@@ -9507,8 +9497,8 @@ fn seed_kernel_intern_names(table: Rc<InternTable>) -> Rc<InternTable> {
 /// could not be chosen by receipt. Filled per entry by `resolve_entry_with_parse_cache`
 /// (reconcile internals accumulate their own rows) through a worker-local slot — each
 /// floor worker resolves its entries sequentially on its own thread, so a thread-local
-/// is per-worker-correct at width > 1, unlike the process-global last-writer-wins
-/// `phase_profile` sampler, which is explicitly not attribution.
+/// is per-worker-correct at width > 1, where a process-global last-writer-wins sampler
+/// would be explicitly not attribution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ResolveStageNanos {
     /// `load_sources_for_entry_with_index` inside the timed window (closure walk over the index).
@@ -9534,7 +9524,7 @@ pub struct ResolveStageNanos {
     // condition this struct's own doc-comment was written to end one level up, so the split
     // is the same move applied to its own residue. These rows located
     // `rewire_type_env_import_str_binding_identity` as 58% of the wall.
-    // Like `[gantt]` / `phase_profile`, this is a host-side stderr projection.
+    // Like `[gantt]` / `[pre-entry]`, this is a host-side stderr projection.
     /// `module_schedule_batches` — antichain schedule build over the closure.
     pub assembly_schedule: u128,
     /// `try_reconcile_all_cache_hits` pass 1: per-module content key + store probe.
@@ -11605,15 +11595,6 @@ fn reconcile_with_typed_cache(
                                     index
                                         .typed_cache_readmissions
                                         .set(index.typed_cache_readmissions.get() + 1);
-                                }
-                                if phase_profile::phase_profile_enabled() {
-                                    eprintln!(
-                                        "{}",
-                                        render_typecheck_begin_line_mirror(
-                                            &mod_name,
-                                            typecheck_emoji()
-                                        )
-                                    );
                                 }
                                 // Same-tree unique-bare underlay for the module being typechecked
                                 // (bare = own tree); out-of-root modules keep the
