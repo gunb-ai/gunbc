@@ -1141,7 +1141,7 @@ pub(crate) fn probe_cargo_command_bound(
     argv.extend(probe_cargo_build_flags());
     argv.push("--manifest-path".to_string());
     argv.push(manifest.display().to_string());
-    let mut command = std::process::Command::new(&cargo);
+    let command = std::process::Command::new(&cargo);
     command
         .args(&argv[1..])
         .env(
@@ -1168,17 +1168,6 @@ pub(crate) fn probe_cargo_command_bound(
     // and `CARGO_ENCODED_RUSTFLAGS` (both set explicitly above). The completeness claim of the
     // build-configuration axis is bounded by this removal: the probe build never sees an
     // ambient `CARGO_*` override, so none needs an axis.
-    for (key, _) in std::env::vars_os() {
-        let name = key.to_string_lossy().into_owned();
-        if name.starts_with("CARGO_")
-            && !matches!(
-                name.as_str(),
-                "CARGO_HOME" | "CARGO_TARGET_DIR" | "CARGO_ENCODED_RUSTFLAGS"
-            )
-        {
-            command.env_remove(name);
-        }
-    }
     (
         command,
         ProbeCargoInvocation {
