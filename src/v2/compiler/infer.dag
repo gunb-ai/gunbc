@@ -16,7 +16,6 @@ import v2.std.bounded_lattice_completeness {
   partial_bounded_lattice_instances_in_tree
 }
 import v2.std.compilers.target_model {
-  AlgebraPrimitive,
   CanonicalOperation,
   canonical_operation_from_wire_node,
   canonical_operation_op_add,
@@ -34,7 +33,7 @@ import v2.std.algebra_structure_signature { FieldDeclared, FieldNotDeclared, Gen
 import v2.std.model_core { AlgebraInhabitanceDecl }
 import std.literal_elaboration { DirectLiteral, HomomorphismDuplicated, KernelGroundingAbsent, KernelGroundingAmbiguous, KernelGroundingFound, KernelIntLiteral, KernelStringLiteral, LiteralElaborationRefusal, LiteralElaborationRefused, ViaHomomorphism, elaborate_literal_at, kernel_grounding_admits, kernel_grounding_for }
 import gunbc.structural_realization_bindings { kernel_grounding_rows, literal_homomorphism_rows }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
+import std.decl_ref { DeclarationRef, NamedField, WholeDeclaration, TypeParameter, decl_ref, declaration_ref_eq }
 import std.measure { BitWidth, bit_width }
 import std.checked_arithmetic { nat_magnitude }
 import v2.extdeps.languages.dag { dag_algebra_inhabitance_decls, dag_algebra_inhabitance_row_type_params, DagCanonicalBoolLiteral, DagCanonicalIntLiteral, DagCanonicalSymbolLiteral, DagCanonicalStringLiteral, DagCanonicalFloatLiteral, DagCanonicalLiteral, dag_binding_denotation, dag_kernel_type_declaration_binding_optional, dag_kernel_type_declaration_home, dag_kernel_declaration_path, dag_canonical_literal_from_node, dag_declared_inhabitants_root, dag_declared_inhabitants_subject_field, dag_grammar_production_member_declared_type, parse_production_captured_child_optional, qualified_name_from_module_node, dag_int_literal_magnitude_int_from_node }
@@ -3916,12 +3915,11 @@ fn infer_wire_algebra_field(wire: Node) -> Optional<Symbol> {
 }
 
 fn infer_canonical_operation_field(operation: CanonicalOperation) -> Optional<Symbol> {
-  match operation {
-    AlgebraPrimitive { algebra_field: field } => optional_present(value: field)
-    v2.std.compilers.target_model.AlgebraInverseCompose { binary_field: _, inverse_field: _ } => optional_absent()
-    v2.std.compilers.target_model.OrderingComparison { compare_field: field, predicate: _ } => optional_present(value: field)
-    v2.std.compilers.target_model.EqualityComparison { eq_field: field, predicate: _ } => optional_present(value: field)
-    v2.std.compilers.target_model.CoercionCrossing { homomorphism_rule: _ } => optional_absent()
+  match operation.declaration.field {
+    NamedField { field_name: field } =>
+      optional_present(value: symbol_intern_lexeme(lexeme: field as String))
+    WholeDeclaration => optional_absent()
+    TypeParameter { name: _ } => optional_absent()
   }
 }
 
@@ -4063,7 +4061,7 @@ fn infer_comparison_not_derived(node: Node, od: Diagnostics) -> Outcome<Inferred
 }
 
 fn infer_field_is_comparison(field: Symbol) -> Bool {
-  (field == ^equivalence_field_eq) || (field == ^ordered_ring_field_compare)
+  (field == ^eq) || (field == ^ne) || (field == ^compare)
 }
 
 fn infer_operation_result_signature(op_node: Node) -> Optional<Node> {
@@ -4073,12 +4071,9 @@ fn infer_operation_result_signature(op_node: Node) -> Optional<Node> {
     match canonical_operation_from_wire_node(wire: op_node) {
       Rejected { diagnostics: _ } => optional_absent()
       Accepted { value: decoded, diagnostics: _ } =>
-        match decoded {
-          v2.std.compilers.target_model.OrderingComparison { compare_field: _, predicate: _ } => optional_present(value: ordering_predicate_signature_node())
-          AlgebraPrimitive { algebra_field: _ } => optional_absent()
-          v2.std.compilers.target_model.AlgebraInverseCompose { binary_field: _, inverse_field: _ } => optional_absent()
-          v2.std.compilers.target_model.EqualityComparison { eq_field: _, predicate: _ } => optional_absent()
-          v2.std.compilers.target_model.CoercionCrossing { homomorphism_rule: _ } => optional_absent()
+        match decoded.accepted_orderings {
+          Present { value: _ } => optional_present(value: ordering_predicate_signature_node())
+          Absent => optional_absent()
         }
     }
   }

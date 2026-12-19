@@ -14,13 +14,10 @@ import v2.extdeps.languages.dag {
 import std.algebra { fold_list }
 import v2.std.compilers.target_model {
   IsLess,
-  IsNotEqual,
-  equality_predicate_wire_symbol,
   ordering_predicate_wire_symbol,
   symbol_kernel_type_node,
   target_model_canonical_operation_type_node,
   target_model_canonical_operations_roster_root,
-  target_model_equality_predicate_type_node,
   target_model_ordering_predicate_type_node
 }
 import v2.std.diagnostic { Accepted, Rejected }
@@ -223,13 +220,6 @@ test fn ordering_predicate_atom_derives_ordering_predicate_type_holds() -> Bool 
   match atom_grounding_standalone_evidence(n: predicate_atom(id: ordering_predicate_wire_symbol(predicate: IsLess))) {
     Absent => false
     Present { value: evidence } => node_same_occurrence(a: evidence, b: target_model_ordering_predicate_type_node())
-  }
-}
-
-test fn equality_predicate_atom_derives_equality_predicate_type_holds() -> Bool {
-  match atom_grounding_standalone_evidence(n: predicate_atom(id: equality_predicate_wire_symbol(predicate: IsNotEqual))) {
-    Absent => false
-    Present { value: evidence } => node_same_occurrence(a: evidence, b: target_model_equality_predicate_type_node())
   }
 }
 
