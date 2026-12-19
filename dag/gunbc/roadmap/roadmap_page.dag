@@ -2451,7 +2451,11 @@ fn standing_under_admission(standing: RoadmapIssueAcceptanceStanding, envs: List
   let folded = roadmap_node_standing(envs: envs)
   match standing {
     IssueAcceptanceAccepted { node: _, accepted_by: _, accepted_on: _, criteria_digest: _ } => folded
-    _ => match folded {
+    _ => match roadmap_node_standing(envs: filter(envs, e => match e.event.kind {
+        AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
+        AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
+        _ => true
+      })) {
       NodeAccepted { by: _, receipt: _ } => NodeOpen
       other => other
     }
