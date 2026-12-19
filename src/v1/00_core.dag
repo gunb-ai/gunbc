@@ -6,7 +6,7 @@ import std.syntax {
   LiteralValue, LitStr, LitInt, LitFloat, LitBool, LitNull, LitSymbol,
   AlgebraFieldKind, AlgAdd, AlgMul, AlgReciprocal, AlgQuotient, AlgRemainder, AlgCompare, AlgMeet, AlgJoin
 }
-import std.algebra { CollectionSizeEffect, CostShape, AlgebraFieldTemplate }
+import std.algebra { list_find_first, CollectionSizeEffect, CostShape, AlgebraFieldTemplate }
 import std.coercion {
   TypeDeclarationProvenance, CorpusDeclared, KernelMinted, DeclarationIdentityAbsent,
   TypeReferenceIdentity, ReferenceResolvedToDeclaration, ReferenceIsTheDeclaration, ReferenceIsTypeVariableBinder, ReferenceIdentityUnavailable,
@@ -1139,10 +1139,7 @@ fn authored_name_at(source_indices: Map<String, NewlineIndex>, node: Node) -> St
 }
 
 fn find_child_named(n: Node, name: String, source_indices: Map<String, NewlineIndex>) -> Node? {
-  match n.children |> filter(c => authored_name_at(source_indices: source_indices, node: c) == name) |> first {
-    Present { value: ch } => Present { value: ch }
-    Absent => none
-  }
+  list_find_first(xs: n.children, predicate: fn(c) { authored_name_at(source_indices: source_indices, node: c) == name })
 }
 
 fn has_child_named(n: Node, name: String, source_indices: Map<String, NewlineIndex>) -> Bool {
