@@ -1,0 +1,41 @@
+module gunbc.recurring_failure_mode.an_established_absence_read_as_indeterminate_refuses_a_fresh_host
+
+import std.types { NonEmptyStr }
+import std.decl_ref { decl_ref }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data an_established_absence_read_as_indeterminate_refuses_a_fresh_host: RecurringFailureMode = RecurringFailureMode {
+  identity: "an_established_absence_read_as_indeterminate_refuses_a_fresh_host" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: Mitigatable },
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: MechanicallyPreventable },
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "an extdeps.filesystem.filesystem_io listing observation whose not_found answer is its own constructor beside Listed and Refused, SUFFICIENT FOR no consumer of a directory listing to route a NotFound to an indeterminate or refusing arm without matching the absence arm by name. A second helper beside filesystem_listing_absence is not sufficient: a consumer that never calls it still type-checks.",
+    },
+  },
+
+  receipts: [
+    "**a store reading asks a narrower question than it needs, reads an established absence as indeterminate, and refuses every request on a host where the store was never created** (INVALID STATE: an empty store reads as unready. HARM: the reading fails closed on the state a fresh host starts in, so every request is refused until someone creates the directory by hand; nothing wrong is served, but the service is down, and the refusal names a listing failure rather than the missing setup.)",
+    "INSTANCE: gunbc PR #18306 made gunbc.compute.restricted_compile_serve restricted_compile_seated take the identity's producer lease. Restaged on srv4 (staging tree 7e5709d) every build refused: no producer lease was taken for the request's identity -- the directory <door instance root>/compute could not be listed, so the absence of leases is not established -- No such file or directory (os error 2). gunbc.compute.compute_producer_lease compute_producer_leases decided whether its leases directory existed by listing its PARENT through listed_entry_presence, and that primitive maps every listing failure, NotFound included, to FilesystemEntryPresenceIndeterminate. The door's instance root on the window hosts has no compute directory: the capacity ledger lives in the host's capacity home, and setup never creates compute under the door's root.",
+    "FRESH-HOST PREMISE OF THE CONTROL: the wet control's root carries the door's consumption-records and request-scratch directories and no compute directory, because that is the earliest state in which the door can serve. gunbc.compute.restricted_compile_setup restricted_compile_setup_plan_with orders rcs_account_directories, which creates both, before the files: the forced-command authorized_keys line that is the door's only entry, and rcs_serve_binary_steps. restricted_compile_apply_steps skips every step after the first failed one, so no apply installs the entry without having created those directories. The premise does not cover a directory removed out of band after setup.",
+    "WHY IT PASSED:every wet fixture under test.claim.compute builds its root through test.claim.compute.host_capacity_wet_witness fresh_root, which creates the compute root before any claim runs, so no claim ever read the state a window host is in.",
+    "REPAIR (DESIGN section 6b): the earliest unjustified link is compute_producer_leases. Its own contract already reads an absent leases directory as a ready, empty store; the CAS file store beneath it (gunbc.durable_cas_file_store cas_slot_keys) already reads a NotFound listing of its root as an absent store through filesystem_listing_absence. The reading now lists its own root and reads a typed not_found as an empty store, while every other failure kind stays unready. listed_entry_presence is not the defect: its contract is presence within a directory it listed, and FilesystemEstablishedAbsence asserts that listing. Creating the directory in the reading (option c) would make an observation write. Creating it in host setup (option b) would leave the reading wrong for any host whose setup has not run.",
+    "RECOGNITION RULE: for every reading that refuses on a listing failure, ask whether a not_found answer of the path it needs establishes the absence it is asking about. If it does and the reading refuses anyway, the reading is this class. A control runs the reading against a root where the directory and its parent do not exist, and it is red if the reading refuses.",
+    "DISTINGUISHING FACTS: [[absent_reads_identically_to_never_looked]] is the dual: there a miss is read as an absence; here an established absence is read as a miss. [[authored_fixtures_prove_the_core_while_the_host_feed_is_empty]] is about a boundary nothing executes; here the boundary was executed, but always from a fixture that had already done setup's work.",
+    "RUNG FOUND AT: mitigatable, because the refusal is loud and typed and nothing wrong is served. CURRENT: mechanically preventable. test.claim.compute.restricted_compile_attempt_wet_witness a_door_on_a_host_with_no_compute_directory_takes_the_lease_and_opens_the_attempt_by_real_execution runs the door's producer step and attempt opener from an empty instance root, and test.claim.compute.restricted_compile_in_flight_witness reads the not_found and permission_denied listings at the reading's interface. CEILING: structurally guaranteed, once a listing observation cannot be matched without naming its absence arm.",
+    "CONSUMPTION: the derived gunbc.recurring_failure_mode.roster recurring_failure_mode_roster includes this record.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "gunbc.compute.compute_producer_lease", decl_name: "compute_producer_leases"),
+    decl_ref(module_path: "gunbc.compute.compute_producer_lease", decl_name: "compute_producer_leases_of_listing"),
+    decl_ref(module_path: "extdeps.filesystem.filesystem_io", decl_name: "filesystem_listing_absence"),
+    decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "cas_slot_keys"),
+    decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_producer"),
+  ],
+}

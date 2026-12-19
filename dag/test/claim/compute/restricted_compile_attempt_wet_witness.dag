@@ -9,15 +9,16 @@ import gunbc.compute.restricted_request_attempt {
   RestrictedRequestAttemptHeld, RestrictedRequestAttemptOpening, AttemptOpened, AttemptAlreadyOpen,
   restricted_request_attempt_open_with, restricted_request_attempt_release_on, restricted_request_ledger_of,
   restricted_request_attempt_reference, restricted_request_open_charge_count, restricted_request_record_head,
-  RequestLedgerRead, RecordHeadAt, restricted_request_attempt_key,
+  RequestLedgerRead, RecordHeadAt, restricted_request_attempt_key, restricted_compile_records_root,
 }
 import std.algebra { string_contains }
 import std.process { ExitSuccess, ExitFailure }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.restricted_compile_serve {
   restricted_compile_producer, restricted_compile_producer_release, RestrictedCompileProducer, RestrictedCompileProducerHeld, RestrictedCompileProducerRefused,
-  restricted_compile_seated, RestrictedCompileBuilt, RestrictedCompileBuildRefusedAtStart, TransferNeverLaunched,
+  restricted_compile_seated, RestrictedCompileBuilt, RestrictedCompileBuildRefusedAtStart, TransferNeverLaunched, restricted_compile_scratch_parent,
 }
+import extdeps.filesystem.filesystem_io { listed_entry_presence, FilesystemEntryAbsent }
 import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits }
 import extdeps.git.object_store { git_object_id_from_untagged_hex }
 import gunbc.compute.remote_build {
@@ -210,4 +211,29 @@ test fn a_seat_asked_for_an_identity_whose_producer_holds_its_lease_answers_in_f
   let verdict = root != "" && attached && first_released
   let removed = shell.Remove.RecursiveForce(path: root)
   verdict && removed.success
+}
+
+test fn a_door_on_a_host_with_no_compute_directory_takes_the_lease_and_opens_the_attempt_by_real_execution() -> Bool {
+  let bare = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_restricted_fresh_host.XXXXXX").path as String
+  let ledger = fresh_root()
+  let subject = subject_at(root: ledger)
+  let instance = instance_at(root: bare)
+  let id = "wet-fresh-host-identity"
+  let set_up = shell.Mkdir.Parents(path: restricted_compile_records_root(instance: instance)).success
+    && shell.Mkdir.Parents(path: restricted_compile_scratch_parent(instance: instance)).success
+  let compute_absent = match listed_entry_presence(directory: bare, name: "compute") {
+    FilesystemEntryAbsent(_) => true
+    _ => false
+  }
+  let app = kibibyte(count: one_gibibyte_in_kibibytes * 4)
+  let req = kibibyte(count: one_gibibyte_in_kibibytes)
+  let attempt = w_open(records: restricted_compile_records_root(instance: instance), subject: subject, app: app, req: req, key: w_key())
+  let producer = restricted_compile_producer(instance: instance, identity: id, holder: "/wet/fresh-host-request", term: 600)
+  let producer_back = producer_held_then_released(p: producer)
+  let attempt_back = w_released(subject: subject, o: attempt)
+  let verdict = bare != "" && ledger != "" && set_up && compute_absent
+    && w_ordinal(o: attempt) == 1 && attempt_back
+    && producer_back
+  let removed = shell.Remove.RecursiveForce(path: bare).success && shell.Remove.RecursiveForce(path: ledger).success
+  verdict && removed
 }

@@ -1,5 +1,6 @@
 module test.claim.runner.runner_slot_retirement_witness
 
+import test.fixture.runner_slot_names { fixture_srv1_unit }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { NonEmptyStr, String, Int, List }
 import std.algebra { length, skip }
@@ -137,7 +138,7 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn drained() -> RunnerRetirementObservation {
   RunnerRetirementObservation {
-    unit: "actions-runner@srv1-14.service",
+    unit: fixture_srv1_unit(index: 14),
     replacement_inhibited: true,
     service_running: false,
     occupancy: CgroupObservedEmpty,
@@ -155,7 +156,7 @@ test fn a_fully_drained_slot_is_retired() -> Bool {
 test fn a_present_unit_is_pending_rather_than_stopped() -> Bool {
   match runner_retirement_standing(
     o: RunnerRetirementObservation {
-      unit: "actions-runner@srv1-14.service",
+      unit: fixture_srv1_unit(index: 14),
       replacement_inhibited: true,
       service_running: true,
       occupancy: CgroupObservedPopulated,
@@ -170,7 +171,7 @@ test fn a_present_unit_is_pending_rather_than_stopped() -> Bool {
 test fn a_gone_unit_with_a_populated_cgroup_is_not_retired() -> Bool {
   match runner_retirement_standing(
     o: RunnerRetirementObservation {
-      unit: "actions-runner@srv1-14.service",
+      unit: fixture_srv1_unit(index: 14),
       replacement_inhibited: true,
       service_running: false,
       occupancy: CgroupObservedPopulated,
@@ -185,7 +186,7 @@ test fn a_gone_unit_with_a_populated_cgroup_is_not_retired() -> Bool {
 test fn an_unreadable_cgroup_is_unobserved_not_empty() -> Bool {
   match runner_retirement_standing(
     o: RunnerRetirementObservation {
-      unit: "actions-runner@srv1-14.service",
+      unit: fixture_srv1_unit(index: 14),
       replacement_inhibited: true,
       service_running: false,
       occupancy: CgroupUnobserved { cause: "probe" },
@@ -200,7 +201,7 @@ test fn an_unreadable_cgroup_is_unobserved_not_empty() -> Bool {
 test fn an_uninhibited_slot_cannot_complete_a_drain() -> Bool {
   match runner_retirement_standing(
     o: RunnerRetirementObservation {
-      unit: "actions-runner@srv1-14.service",
+      unit: fixture_srv1_unit(index: 14),
       replacement_inhibited: false,
       service_running: false,
       occupancy: CgroupObservedEmpty,
@@ -220,7 +221,7 @@ test fn a_partial_drain_still_blocks_the_raise() -> Bool {
         runner_retirement_standing(o: drained()),
         runner_retirement_standing(
           o: RunnerRetirementObservation {
-            unit: "actions-runner@srv1-15.service",
+            unit: fixture_srv1_unit(index: 15),
             replacement_inhibited: true,
             service_running: true,
             occupancy: CgroupObservedPopulated,
@@ -478,7 +479,7 @@ test fn a_masked_unit_is_inhibited_rather_than_missing() -> Bool {
 test fn inhibited_but_service_still_running_is_not_retired() -> Bool {
   match runner_retirement_standing(
     o: retirement_observation_from_readings(
-      unit: "actions-runner@srv1-22.service" as NonEmptyStr,
+      unit: fixture_srv1_unit(index: 22),
       unit_file_state: "masked",
       active_state: "active",
       occupancy: CgroupObservedEmpty,
@@ -496,7 +497,7 @@ test fn an_empty_control_group_path_is_cgroup_absent() -> Bool {
     && !control_group_property_means_cgroup_absent(value: "/system.slice/actions-runner@srv1-22.service")
     && match runner_retirement_standing(
       o: retirement_observation_from_readings(
-        unit: "actions-runner@srv1-22.service" as NonEmptyStr,
+        unit: fixture_srv1_unit(index: 22),
         unit_file_state: "disabled",
         active_state: "inactive",
         occupancy: CgroupAbsent,
@@ -581,7 +582,7 @@ test fn a_completed_masked_unit_is_subtracted_from_census_presence() -> Bool {
 test fn the_actuator_refuses_a_unit_the_authorization_does_not_name() -> Bool {
   match authorized_retirement_actuation(
     auth: srv4_transition_interruption_authorization,
-    unit: "actions-runner@srv1-14.service" as NonEmptyStr,
+    unit: fixture_srv1_unit(index: 14),
   ) {
     RetirementActuationRefused { unit: _, cause: _ } => true
     RetirementActuationAuthorized { unit: _, operation: _ } => false
@@ -863,15 +864,15 @@ test fn srv1s_declared_grant_does_not_cover_the_width_7_retirees() -> Bool {
     }
     && !interruption_authorization_covers(
       auth: srv1_transition_interruption_authorization,
-      unit: "actions-runner@srv1-07.service",
+      unit: fixture_srv1_unit(index: 7),
     )
     && interruption_authorization_covers(
       auth: srv1_transition_interruption_authorization,
-      unit: "actions-runner@srv1-22.service",
+      unit: fixture_srv1_unit(index: 22),
     )
     && !interruption_authorization_covers(
       auth: srv1_transition_interruption_authorization,
-      unit: "actions-runner@srv1-01.service",
+      unit: fixture_srv1_unit(index: 1),
     )
 }
 
@@ -879,12 +880,12 @@ test fn srv1s_composed_grant_covers_the_width_cut_retirees_and_not_the_committed
   match interruption_authorization_for_host(host: operator_host_srv1) {
     HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
     HostInterruptionAuthorizationPresent { authorization: auth } =>
-      interruption_authorization_covers(auth: auth, unit: "actions-runner@srv1-03.service")
-        && interruption_authorization_covers(auth: auth, unit: "actions-runner@srv1-06.service")
-        && interruption_authorization_covers(auth: auth, unit: "actions-runner@srv1-22.service")
-        && !interruption_authorization_covers(auth: auth, unit: "actions-runner@srv1-01.service")
-        && !interruption_authorization_covers(auth: auth, unit: "actions-runner@srv1-02.service")
-        && !interruption_authorization_covers(auth: auth, unit: "actions-runner@srv1-07.service")
+      interruption_authorization_covers(auth: auth, unit: fixture_srv1_unit(index: 3))
+        && interruption_authorization_covers(auth: auth, unit: fixture_srv1_unit(index: 6))
+        && interruption_authorization_covers(auth: auth, unit: fixture_srv1_unit(index: 22))
+        && !interruption_authorization_covers(auth: auth, unit: fixture_srv1_unit(index: 1))
+        && !interruption_authorization_covers(auth: auth, unit: fixture_srv1_unit(index: 2))
+        && !interruption_authorization_covers(auth: auth, unit: fixture_srv1_unit(index: 7))
   }
 }
 
@@ -918,7 +919,7 @@ test fn srv1_admission_with_complete_readback_for_07_through_12_is_present() -> 
 test fn srv1_admission_stays_absent_if_07_is_not_complete_on_this_readback() -> Bool {
   let required = srv1_supplied_obligation()
   let standings = concat(
-    [RetirementPendingDrain { unit: "actions-runner@srv1-07.service", cause: "unmasked" }],
+    [RetirementPendingDrain { unit: fixture_srv1_unit(index: 7), cause: "unmasked" }],
     [
       "actions-runner@srv1-08.service",
       "actions-runner@srv1-09.service",
@@ -1045,7 +1046,7 @@ test fn srv1_at_its_ruled_width_commits_the_deploy_and_transitional_slots_and_bo
     RunnerWidthUnresolved { cause: _ } => false
     RunnerWidthDerived { slots: w } =>
       w == 4
-        && match runner_host_deploy_of(host: operator_host_srv1, spec: srv1_runner_host_spec) {
+        && match runner_host_deploy_of(spec: srv1_runner_host_spec) {
           RunnerHostDeployWidthRefused { spec: _, host: _, cause: _ } => false
           RunnerHostDeployZeroWidthAdmitted { spec: _ } => false
           RunnerHostDeployAdmitted { deploy: d } =>

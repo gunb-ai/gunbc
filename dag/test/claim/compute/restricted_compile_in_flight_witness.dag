@@ -11,7 +11,10 @@ import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.compute_producer_lease {
   ComputeProducerHold, ComputeProducerLeaseAcquire, ComputeProducerLeaseAcquired, ComputeProducerLeaseReclaimed,
   ComputeProducerLeaseOccupied, ComputeProducerLeaseRefused, compute_producer_lease_owner,
+  ComputeProducerLeasesReading, ComputeProducerLeasesReady, ComputeProducerLeasesUnready, compute_producer_leases_of_listing,
 }
+import gunbc.compute.host_capacity { compute_root }
+import gunbc.roadmap.roadmap_dashboard_instance { DashboardInstanceForHost, DashboardInstanceHostUnknown, dashboard_instance_for_host }
 import gunbc.compute.restricted_compile_serve {
   RestrictedCompileProducerAdmission, RestrictedCompileProducerAdmitted, RestrictedCompileProducerAnswered,
   restricted_compile_producer_admission,
@@ -88,4 +91,37 @@ test fn a_lease_that_cannot_be_taken_refuses_and_is_not_read_as_an_attach() -> B
         && string_contains(s: detail, pattern: "the leases directory could not be listed")
     _ => false
   }
+}
+
+fn leases_read_from(success: Bool, entries: String, error: String, error_kind: String) -> ComputeProducerLeasesReading? {
+  match dashboard_instance_for_host(host: "srv1") {
+    DashboardInstanceHostUnknown { host: _ } => none
+    DashboardInstanceForHost { instance } => Present { value: compute_producer_leases_of_listing(instance: instance, success: success, entries: entries, error: error, error_kind: error_kind) }
+  }
+}
+
+fn leases_root_of_srv1() -> String {
+  match dashboard_instance_for_host(host: "srv1") {
+    DashboardInstanceHostUnknown { host: _ } => ""
+    DashboardInstanceForHost { instance } => join([compute_root(instance: instance) as String, "/leases"], "")
+  }
+}
+
+test fn a_lease_root_that_does_not_exist_is_an_empty_store_and_admits_a_producer() -> Bool {
+  match leases_read_from(success: false, entries: "", error: "No such file or directory (os error 2)", error_kind: "not_found") {
+    Present { value: ComputeProducerLeasesReady { leases } } => leases.root as String == leases_root_of_srv1() && leases_root_of_srv1() != ""
+    _ => false
+  }
+}
+
+test fn a_lease_root_that_exists_but_cannot_be_listed_is_not_read_as_empty() -> Bool {
+  let denied = match leases_read_from(success: false, entries: "", error: "Permission denied (os error 13)", error_kind: "permission_denied") {
+    Present { value: ComputeProducerLeasesUnready { detail } } => string_contains(s: detail, pattern: "permission_denied")
+    _ => false
+  }
+  let unclassified = match leases_read_from(success: false, entries: "", error: "the listing failed", error_kind: "") {
+    Present { value: ComputeProducerLeasesUnready { detail: _ } } => true
+    _ => false
+  }
+  denied && unclassified
 }

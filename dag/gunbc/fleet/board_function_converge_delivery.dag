@@ -1,5 +1,6 @@
 module gunbc.fleet.board_function_converge_delivery
 
+import gunbc.hostname_allocation { registered_host_handle }
 import gunbc.live_deploy.provisioned_host_fact { ProvisionedFactUnobservable }
 import std.types { String, NonEmptyStr, Bool, Int, List }
 import std.optional { Optional, Present, Absent }
@@ -138,34 +139,36 @@ fn board_function_converge_delivery_ci_wet() -> ProcessExit
 {
   match fleet_converge_split_read() {
     SplitRefused { reason: why } => exit_failure(reason: fleet_converge_split_refusal_line(reason: why))
-    SplitOk { executor_runner_name: _, subject_host: raw_host } => {
-      let host = raw_host as HostIdentity
-      if !delivery_board_admitted(host: host) {
-        exit_failure(reason: join(["board_function_converge_delivery: ", raw_host, " is not a machine_board row catalogued as the ALTRAD8UD-1L2T"], ""))
-      } else {
-        match arch_refusal(who: "the executor", arch: read_machine_arch(transport: LocalShell)) {
-          Present { value: why } => exit_failure(reason: join(["board_function_converge_delivery: ", why], ""))
-          Absent =>
-            match administrator_ssh_target(host: host) {
-              SshTargetRefused { endpoint: e, refusal: why } => exit_failure(reason: ssh_target_refusal_text(endpoint: e, refusal: why))
-              SshTargetResolved { target: target } =>
-                match prepare_fleet_ssh_agent_context(attempt_raw: board_function_converge_delivery_attempt_raw) {
-                  FleetSshContextRefused { cause: c } => exit_failure(reason: c)
-                  FleetSshContextReady { context: context, receipt: context_receipt } => {
-                    let outcome = deliver_to_host(host: host, transport: FleetSsh {kind: ProvisioningLeg, target: target, context: context }, source_root: actions_variable_trimmed(name: "GITHUB_WORKSPACE"), revision_text: actions_variable_trimmed(name: "GITHUB_SHA"))
-                    let body = join([
-                      "board_function_converge_delivery probed_at=", probed_at_word(reading: clock_now_probed_at()) as String, " host=", raw_host, "\n",
-                      context_receipt, "outcome ", outcome, "\n",
-                    ], "")
-                    let w = Filesystem.Write(path: board_function_converge_delivery_receipt_path, content: body)
-                    if !w.success { exit_failure(reason: join(["board_function_converge_delivery: receipt write failed: ", w.error, "\n", body], "")) }
-                    else if !starts_with(s: outcome, prefix: "DELIVERED") { exit_failure(reason: body) }
-                    else { ExitSuccess }
-                  }
+    SplitOk { executor_runner_name: _, subject_host: raw_host } =>
+      match registered_host_handle(raw: raw_host) {
+        Absent => exit_failure(reason: "board_function_converge_delivery: dispatch requires a registered machine handle")
+        Present { value: host } =>
+          if !delivery_board_admitted(host: host) {
+            exit_failure(reason: join(["board_function_converge_delivery: ", raw_host, " is not a machine_board row catalogued as the ALTRAD8UD-1L2T"], ""))
+          } else {
+            match arch_refusal(who: "the executor", arch: read_machine_arch(transport: LocalShell)) {
+              Present { value: why } => exit_failure(reason: join(["board_function_converge_delivery: ", why], ""))
+              Absent =>
+                match administrator_ssh_target(host: host) {
+                  SshTargetRefused { endpoint: e, refusal: why } => exit_failure(reason: ssh_target_refusal_text(endpoint: e, refusal: why))
+                  SshTargetResolved { target: target } =>
+                    match prepare_fleet_ssh_agent_context(attempt_raw: board_function_converge_delivery_attempt_raw) {
+                      FleetSshContextRefused { cause: c } => exit_failure(reason: c)
+                      FleetSshContextReady { context: context, receipt: context_receipt } => {
+                        let outcome = deliver_to_host(host: host, transport: FleetSsh {kind: ProvisioningLeg, target: target, context: context }, source_root: actions_variable_trimmed(name: "GITHUB_WORKSPACE"), revision_text: actions_variable_trimmed(name: "GITHUB_SHA"))
+                        let body = join([
+                          "board_function_converge_delivery probed_at=", probed_at_word(reading: clock_now_probed_at()) as String, " host=", raw_host, "\n",
+                          context_receipt, "outcome ", outcome, "\n",
+                        ], "")
+                        let w = Filesystem.Write(path: board_function_converge_delivery_receipt_path, content: body)
+                        if !w.success { exit_failure(reason: join(["board_function_converge_delivery: receipt write failed: ", w.error, "\n", body], "")) }
+                        else if !starts_with(s: outcome, prefix: "DELIVERED") { exit_failure(reason: body) }
+                        else { ExitSuccess }
+                      }
+                    }
                 }
             }
-        }
+          }
       }
-    }
   }
 }
