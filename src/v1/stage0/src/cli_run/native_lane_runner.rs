@@ -7362,6 +7362,7 @@ mod native_served_restore_tests {
     }
 }
 
+#[cfg(test)]
 /// Controls for the SERVED restore: a product admitted from the native product store must carry the
 /// evidence its required consumers owe — the emitted workspace, written by this run under the closure
 /// identity the manifest records, and the parse-compiler identity derived from those served emitted
