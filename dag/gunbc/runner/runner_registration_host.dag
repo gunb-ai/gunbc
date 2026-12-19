@@ -1,5 +1,6 @@
 module gunbc.runner.runner_registration_host
 
+import gunbc.runner.runner_machine_name { runner_name_for_allocation, pre_cutover_runner_keys }
 import std.types { NonEmptyStr, String, Bool, List }
 import gunbc.runner.runner_incarnation { parse_jit_registration_name }
 import gunbc.build_cache.build_cache_instance { runner_slot_prefix_for_name, runner_slot_instance_from_prefix }
@@ -7,7 +8,11 @@ import gunbc.hostname_allocation { HostnameAllocation, allocated_canonical_hostn
 import product.host_identity { HostIdentity }
 
 fn registration_belongs_to_allocation(runner: String, machine: HostnameAllocation) -> Bool {
-  let prefix = runner_slot_prefix_for_name(name: allocated_canonical_hostname(allocation: machine) as String)
+  let prefix = runner_slot_prefix_for_name(name: runner_name_for_allocation(
+    host: machine.fleet_slot,
+    name: allocated_canonical_hostname(allocation: machine),
+    retained: pre_cutover_runner_keys,
+  ))
   if !starts_with(s: runner, prefix: prefix) {
     false
   } else {

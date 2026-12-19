@@ -1,0 +1,54 @@
+module test.claim.runner.runner_machine_name_witness
+
+import std.types { Bool, String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.optional { Absent, Present }
+import product.host_identity { HostIdentity }
+import extdeps.dns.domain_name { DnsLabel }
+import gunbc.hostname_allocation { HostnameAllocation, LegacyHostname, hostname_allocation_admission }
+import gunbc.runner.runner_machine_name {
+  runner_host_label, runner_host_label_in, runner_dispatch_selector_in, pre_cutover_runner_keys,
+}
+import gunbc.runner.runner_host_deploy {
+  runner_host_deploy_admitted_at_width, RunnerHostDeployWidthRefused, runner_install_spec, legacy_root_listener_principal,
+}
+import gunbc.build_cache.build_cache_instance { runner_slot_instance_name_prefix }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data fixture_runner_host: HostIdentity = "fixture-handle"
+
+data fixture_runner_row: HostnameAllocation = HostnameAllocation {
+  fleet_slot: fixture_runner_host,
+  name: LegacyHostname { label: "fixture-label" as DnsLabel },
+  next_name: Absent,
+}
+
+test fn ordinary_registration_and_dispatch_translate_the_same_handle() -> Bool {
+  let names = hostname_allocation_admission(allocations: [fixture_runner_row])
+  runner_host_label_in(names: names, retained: [], host: fixture_runner_host) == Present { value: "fixture-label" }
+    && runner_dispatch_selector_in(hosts: [fixture_runner_host], input: "input", names: names, retained: [])
+      == "input == 'fixture-handle' && 'fixture-label' || input"
+    && runner_dispatch_selector_in(hosts: [fixture_runner_host], input: "input", names: names, retained: [fixture_runner_host]) == "input"
+}
+
+test fn a_missing_or_ambiguous_allocation_cannot_deploy_even_with_a_retained_key() -> Bool {
+  let spec = runner_install_spec(
+    host: fixture_runner_host, endpoint: "fixture.example", login: "fixture-login", principal: legacy_root_listener_principal,
+  )
+  runner_host_label(host: fixture_runner_host) == Absent
+    && runner_host_label_in(
+      names: hostname_allocation_admission(allocations: [fixture_runner_row, fixture_runner_row]),
+      retained: [fixture_runner_host], host: fixture_runner_host,
+    ) == Absent
+    && match runner_host_deploy_admitted_at_width(spec: spec, width: 1) {
+      RunnerHostDeployWidthRefused { spec: _, host: host, cause: _ } => host == fixture_runner_host
+      _ => false
+    }
+}
+
+test fn retained_runner_addresses_match_their_units_until_cutover() -> Bool {
+  all(pre_cutover_runner_keys, host =>
+    runner_host_label(host: host) == Present { value: host as String }
+      && runner_slot_instance_name_prefix(host: host) == concat(host as String, "-"))
+}

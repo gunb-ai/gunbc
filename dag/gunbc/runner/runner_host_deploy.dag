@@ -1,6 +1,7 @@
 module gunbc.runner.runner_host_deploy
 
 import gunbc.ci.ci_fleet { fleet_host_is_image_baked }
+import gunbc.runner.runner_machine_name { runner_host_label }
 import std.types { NonEmptyStr, String, Int, List, Bool }
 import extdeps.exec.command { ArgvCommand, shell_command_render, env_prefixed_command }
 import extdeps.sudo.elevation { sudo_preserve_environment_command }
@@ -154,16 +155,23 @@ fn runner_host_deploy_from_width(spec: RunnerHostSpec, resolved: RunnerWidthReso
 }
 
 fn runner_host_deploy_admitted_at_width(spec: RunnerHostSpec, width: Int) -> RunnerHostDeployAdmission {
-  RunnerHostDeployAdmitted {
-    deploy: RunnerHostDeploy {
+  match runner_host_label(host: spec.host) {
+    Absent => RunnerHostDeployWidthRefused {
+      spec: spec,
       host: spec.host,
-      ssh_target: spec.ssh_target,
-      runner_user: spec.runner_user,
-      unit_user: spec.unit_user,
-      job_user: spec.job_user,
-      app: spec.app,
-      runner_count: width,
-    },
+      cause: "no runner slots can be deployed without an admitted fleet hostname",
+    }
+    Present { value: _ } => RunnerHostDeployAdmitted {
+      deploy: RunnerHostDeploy {
+        host: spec.host,
+        ssh_target: spec.ssh_target,
+        runner_user: spec.runner_user,
+        unit_user: spec.unit_user,
+        job_user: spec.job_user,
+        app: spec.app,
+        runner_count: width,
+      },
+    }
   }
 }
 
