@@ -34,26 +34,12 @@ fn identity_carries_a_bridge_row(primitive: std.primitive_projection.PrimitiveId
   }
 }
 
-fn call_decision_refuses_naming(declaration: std.decl_ref.DeclarationRef, wanted: String) -> Bool {
+fn call_decision_is_not_a_host_seam(declaration: std.decl_ref.DeclarationRef) -> Bool {
   match extdeps.languages.rust.emit.rust_host_seam_call_decision(
     call_shape: extdeps.languages.rust.emit.CarriesDeclaration { declaration: declaration }) {
     std.optional.Present {
-      value: extdeps.languages.rust.emit.HostSeamRealizationAbsent { declaration: refused, primitive: missing }
-    } =>
-      std.decl_ref.declaration_ref_eq(a: refused, b: declaration)
-        && std.primitive_projection.primitive_identity_runtime_name(identity: missing) == wanted
-        && std.algebra.string_contains(
-          s: extdeps.languages.rust.emit.rust_host_seam_call_refusal_reason(
-            selection: extdeps.languages.rust.emit.HostSeamRealizationAbsent {
-              declaration: refused,
-              primitive: missing,
-            }),
-          pattern: wanted)
-        && std.algebra.string_contains(
-          s: extdeps.languages.rust.emit.rust_host_seam_missing_realization_refusal_message(
-            declaration: refused,
-            primitive: missing),
-          pattern: "rust_host_bridge_shapes")
+      value: extdeps.languages.rust.emit.NotAHostSeam { declaration: unrostered }
+    } => std.decl_ref.declaration_ref_eq(a: unrostered, b: declaration)
     _ => false
   }
 }
@@ -68,17 +54,17 @@ fn compile_fixture_emission_refusal(decl_name: String) -> String {
     })
 }
 
-test fn both_compile_fixture_seams_are_rostered_host_realized_seams() -> Bool {
-  roster_row_count(declaration: fixture_seam(decl_name: "compile_dag_multi_module_fixture")) == 1
-    && roster_row_count(declaration: fixture_seam(decl_name: "claim_scope_dag_multi_module_fixture")) == 1
+test fn the_retired_compile_fixture_seams_are_off_the_roster() -> Bool {
+  roster_row_count(declaration: fixture_seam(decl_name: "compile_dag_multi_module_fixture")) == 0
+    && roster_row_count(declaration: fixture_seam(decl_name: "claim_scope_dag_multi_module_fixture")) == 0
     && std.algebra.string_contains(
       s: compile_fixture_emission_refusal(decl_name: "compile_dag_multi_module_fixture"),
       pattern: "compile_dag_multi_module_fixture")
 }
 
 test fn neither_compile_fixture_identity_carries_a_bridge_row() -> Bool {
-  identity_has_no_bridge_row(primitive: std.primitive_projection.primitive_compile_dag_multi_module_fixture)
-    && identity_has_no_bridge_row(primitive: std.primitive_projection.primitive_claim_scope_dag_multi_module_fixture)
+  identity_has_no_bridge_row(primitive: std.primitive_projection.primitive_identity_slug(name: "compile_dag_multi_module_fixture"))
+    && identity_has_no_bridge_row(primitive: std.primitive_projection.primitive_identity_slug(name: "claim_scope_dag_multi_module_fixture"))
     && v1.compiler.emit_rust.rust_seam_bridge_exists_for_declaration(
       module_path: "gunbc.instruments.multi_module_compile_fixture",
       name: "compile_dag_multi_module_fixture") == false
@@ -87,13 +73,11 @@ test fn neither_compile_fixture_identity_carries_a_bridge_row() -> Bool {
       name: "claim_scope_dag_multi_module_fixture") == false
 }
 
-test fn the_call_decision_refuses_both_seams_naming_their_identity() -> Bool {
-  call_decision_refuses_naming(
-    declaration: fixture_seam(decl_name: "compile_dag_multi_module_fixture"),
-    wanted: "compile_dag_multi_module_fixture")
-    && call_decision_refuses_naming(
-      declaration: fixture_seam(decl_name: "claim_scope_dag_multi_module_fixture"),
-      wanted: "claim_scope_dag_multi_module_fixture")
+test fn the_retired_compile_fixture_seams_answer_not_a_host_seam() -> Bool {
+  call_decision_is_not_a_host_seam(
+    declaration: fixture_seam(decl_name: "compile_dag_multi_module_fixture"))
+    && call_decision_is_not_a_host_seam(
+      declaration: fixture_seam(decl_name: "claim_scope_dag_multi_module_fixture"))
 }
 
 test fn the_emission_refusal_names_the_seam_and_the_missing_bridge_row() -> Bool {

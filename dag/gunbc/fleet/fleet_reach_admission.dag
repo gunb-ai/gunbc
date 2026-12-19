@@ -1,5 +1,7 @@
 module gunbc.fleet.fleet_reach_admission
 
+import std.types { List }
+import product.host_identity { HostIdentity }
 import std.decl_ref { declaration_ref_eq }
 import product.supplier.vast_ai { vast_ai_provider_ref }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv14, operator_host_mtcollins1 }
@@ -40,17 +42,24 @@ fn reach_admission_for_enrollment(intent: HostEnrollmentIntent) -> HostReachAdmi
   }
 }
 
-fn pre_receipt_row_covers(row: PreReceiptAdmittedRow, intent: HostEnrollmentIntent) -> Bool {
+fn pre_receipt_hosts(row: PreReceiptAdmittedRow) -> List<HostIdentity> {
   match row {
-    PreReceiptSrv1 => intent.host == operator_host_srv1
-    PreReceiptSrv2 => intent.host == operator_host_srv2
-    PreReceiptButch => intent.host == operator_host_srv14
-    PreReceiptMtcollins1 => intent.host == operator_host_mtcollins1
-    PreReceiptHetznerGuests => any(hetzner_guest_bindings, g => g.host == intent.host)
-    PreReceiptRentedAllocation =>
-      match intent.backing {
-        ProviderGuest { route: r, entitlement: _, resource: _ } => declaration_ref_eq(a: r.provider, b: vast_ai_provider_ref())
-        OwnedMachine { provisioning: _ } => false
-      }
+    PreReceiptSrv1 => [operator_host_srv1]
+    PreReceiptSrv2 => [operator_host_srv2]
+    PreReceiptButch => [operator_host_srv14]
+    PreReceiptMtcollins1 => [operator_host_mtcollins1]
+    PreReceiptHetznerGuests => map(hetzner_guest_bindings, g => g.host)
+    PreReceiptRentedAllocation => []
+  }
+}
+
+fn pre_receipt_row_covers(row: PreReceiptAdmittedRow, intent: HostEnrollmentIntent) -> Bool {
+  if row == PreReceiptRentedAllocation {
+    match intent.backing {
+      ProviderGuest { route: r, entitlement: _, resource: _ } => declaration_ref_eq(a: r.provider, b: vast_ai_provider_ref())
+      OwnedMachine { provisioning: _ } => false
+    }
+  } else {
+    any(pre_receipt_hosts(row: row), host => host == intent.host)
   }
 }

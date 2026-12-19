@@ -1,0 +1,20 @@
+module gunbc.planning.piece.v1_tlc_service_boundary
+
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, changes, seed_tests }
+
+data v1_tlc_service_boundary: Piece = Piece {
+  id: pid(s: "v1-tlc-service-boundary"),
+  identity: minted(s: "rn_XA5THKZFKV76IJ3O4C62FI2F34"),
+  owner: SelfHostOwner,
+  name: "Transport rendering has one boundary separate from Rust item emission",
+  produces: [
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_service_struct"),
+    changes(module_path: "v1.compiler.emit_rust", decl_name: "emit_service_impl"),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    seed_tests(module_path: "test.claim.transport_field_refusal_witness", anchor: "w_control_file_transport_with_path_compiles"),
+    seed_tests(module_path: "test.claim.transport_field_refusal_witness", anchor: "w_red_file_transport_without_path_refuses"),
+  ],
+}
