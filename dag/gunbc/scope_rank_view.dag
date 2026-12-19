@@ -90,7 +90,6 @@ data scope_rank_view_slots: List<MaterializedSlot> = [
 
 type ReaderDemand
   = PointLookup { key_source: String }
-  | MembershipTest { key_source: String }
   | ProvenanceTest { what_is_read: String, decides: String }
   | KindFilteredEnumeration { kind: String, called_per: String }
   | WholeKeyEnumeration { what_is_wanted: String, called_per: String }
@@ -157,18 +156,6 @@ data scope_rank_view_readers: List<ScopeMapReader> = [
       decides: "which module is treated as defining a name, for change attribution",
     },
     after_cutover: "the one row this census leaves open: whether it is in the population at all depends on which graph its callers pass, and the cutover closes that rather than assuming it",
-  },
-  {
-    reader: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "call_test_claim_fn_bool"),
-    reads: "the scope item_registry, as a guard",
-    demand: MembershipTest { key_source: "the claim function name the caller is about to invoke" },
-    after_cutover: "resolution returning a declarer, rather than a separate presence question",
-  },
-  {
-    reader: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "call_floor_row_precompute_would_skip"),
-    reads: "the scope item_registry, as a hard requirement gate",
-    demand: MembershipTest { key_source: "a floor skip-predicate name, a literal -- one such gate each in call_floor_row_would_skip and this one" },
-    after_cutover: "same shape; these are the sites whose refusal text must survive the cut unchanged, because a missing predicate is an error rather than a skip",
   },
   {
     reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "eval_var"),
@@ -372,7 +359,6 @@ fn scope_rank_reader_is_enumerating(r: ScopeMapReader) -> Bool {
     KindFilteredEnumeration { kind: _, called_per: _ } => true
     WholeKeyEnumeration { what_is_wanted: _, called_per: _ } => true
     PointLookup { key_source: _ } => false
-    MembershipTest { key_source: _ } => false
     ProvenanceTest { what_is_read: _, decides: _ } => false
     UnconsumedConstruction { what_it_would_have_forced: _, proof_of_no_consumer: _ } => false
   }
@@ -390,7 +376,6 @@ fn scope_rank_provenance_readers() -> List<ScopeMapReader> {
   scope_rank_view_readers |> filter(r => match r.demand {
     ProvenanceTest { what_is_read: _, decides: _ } => true
     PointLookup { key_source: _ } => false
-    MembershipTest { key_source: _ } => false
     KindFilteredEnumeration { kind: _, called_per: _ } => false
     WholeKeyEnumeration { what_is_wanted: _, called_per: _ } => false
     UnconsumedConstruction { what_it_would_have_forced: _, proof_of_no_consumer: _ } => false
@@ -401,7 +386,6 @@ fn scope_rank_unconsumed_construction_readers() -> List<ScopeMapReader> {
   scope_rank_view_readers |> filter(r => match r.demand {
     UnconsumedConstruction { what_it_would_have_forced: _, proof_of_no_consumer: _ } => true
     PointLookup { key_source: _ } => false
-    MembershipTest { key_source: _ } => false
     ProvenanceTest { what_is_read: _, decides: _ } => false
     KindFilteredEnumeration { kind: _, called_per: _ } => false
     WholeKeyEnumeration { what_is_wanted: _, called_per: _ } => false
@@ -412,7 +396,6 @@ fn scope_rank_whole_key_readers() -> List<ScopeMapReader> {
   scope_rank_view_readers |> filter(r => match r.demand {
     WholeKeyEnumeration { what_is_wanted: _, called_per: _ } => true
     PointLookup { key_source: _ } => false
-    MembershipTest { key_source: _ } => false
     ProvenanceTest { what_is_read: _, decides: _ } => false
     KindFilteredEnumeration { kind: _, called_per: _ } => false
     UnconsumedConstruction { what_it_would_have_forced: _, proof_of_no_consumer: _ } => false

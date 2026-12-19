@@ -68,7 +68,7 @@ pub use crate::v1_compiler_rest_cause_text::{rest_body_read_refused_cause_text, 
 pub use crate::v1_compiler_runtime_rust::{rust_runtime_source, rust_runtime_cargo_features};
 pub use crate::v1_compiler_trait_bound_witness::{v1_rc_match_scrutinee_clone_bound_param_names, v1_union_bound_param_names, v1_call_forwarding_bound_wrapper_param_names, v1_equality_bound_param_name};
 pub use crate::v1_compiler_trait_derive_emit::{v1_emit_enum_derives, v1_shared_codec_impls_source, v1_trait_derive_refuse, v1_emit_struct_from_capability_table, v1_emit_enum_supplemental_impls, v1_fn_signature_set_element_param_names, v1_set_element_bound_spellings, v1_generic_params_needing_clone_bound, v1_emit_type_params_with_clone_bounds, v1_emit_type_params_with_bounds, v1_clone_bounded_type_params, v1_item_clone_bounded_param_names, v1_item_clone_undecided_head, v1_item_wf_propagated_clone_bounded_param_names, v1_map_key_required_type_names, v1_item_field_type_exprs, v1_with_map_key_requirement, v1_map_key_head_names_in_type_expr, v1_wf_child_type_node, v1_type_expr_wf_needs_clone_param, v1_map_key_nested_names_in_type_expr, v1_map_key_bounded_type_params, v1_item_map_key_bounded_param_names, v1_emit_type_params_with_map_key_bounds, v1_clone_impl_required_type_params, v1_type_exprs_ambiguous_declared_head, v1_ambiguous_declared_head_refusal, trait_derive_emit_fn_clone_bound_keyed_carrier_module, rust_nominal_identity_carrier_shape_eligible, rust_symbol_wrapped_ord_carrier_shape_eligible};
-pub use crate::v1_std_core::{expr_literal_string_optional, item_generic_param_names, expr_literal_int_optional, call_semantics_target, ParsedModuleItemKind, resolved_node_is_kernel_identity_for_name, match_pattern_is_irrefutable, declaration_provenance_of, type_reference_provenance, Node, InferredNode, is_compiler_error, import_is_all, import_specific_names_at, module_imports, module_items, param_node_type_expr, param_node_default_value, authored_name_at, NewlineIndex, find_child_named, tuple_type_name, render_span_location, qualified_last_segment, expr_var_name_at, expr_call_func_at, field_access_field_at, param_node_name_at, resource_use_name_at, field_binding_name_at, field_node_name_at, field_node_type_expr, generic_param_name_at, ExprData, make_expr_node, FieldSummary, VarBindingKind, CallTargetIdentity, DeclaredCallableIdentity, CallSemantics, ResolvedCallFormal, MethodSemantics, MatchPattern, field_binding_pattern, TextFile, ErrorNode, make_error_node, is_error_diagnostic, resource_use_resource, UnaryOpKind, unaryop_operand, StringPart, transport_base_url, transport_has_auth, transport_auth_token, transport_auth_header_name, transport_headers, transport_env, transport_method, transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_wall_deadline, transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth, service_config_auth_input, service_config_auth_source, service_config_endpoint, expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at, expr_method_name_at, let_binding_name_at, record_lit_type_name_at, arg_name_at, arg_value, arm_body, arm_pattern, arm_guard, field_init_node_name_at, field_init_node_value, record_lit_named_field_value_optional, find_property, make_arg_node, make_named_expr_node, let_value, let_body, lambda_body, field_from_key_property_name, lambda_param_names_at, foreach_collection, foreach_body, method_receiver, method_arg_nodes, match_scrutinee, match_arm_nodes, if_condition, if_then_branch, if_else_branch, index_base, index_expr, slice_base, slice_start, slice_end, cast_target, cast_expr, return_value, binop_left, binop_right, no_span, with_required_cardinality, Connective, Cardinality, is_rest_transport, transport_base_path, empty_intern_table, LeafOwner, DeclarationMarker, FieldAccessStyle, FieldValueShape, CompilerDiagnostic};
+pub use crate::v1_std_core::{expr_literal_string_optional, item_generic_param_names, expr_literal_int_optional, call_semantics_target, ParsedModuleItemKind, resolved_node_is_kernel_identity_for_name, match_pattern_is_irrefutable, declaration_provenance_of, type_reference_provenance, Node, InferredNode, is_compiler_error, import_is_all, import_specific_names_at, module_imports, module_items, param_node_type_expr, param_node_default_value, authored_name_at, NewlineIndex, find_child_named, tuple_type_name, render_span_location, qualified_last_segment, expr_var_name_at, expr_call_func_at, field_access_field_at, param_node_name_at, resource_use_name_at, field_binding_name_at, field_node_name_at, field_node_type_expr, generic_param_name_at, ExprData, make_expr_node, FieldSummary, VarBindingKind, CallTargetIdentity, DeclaredCallableIdentity, callable_identity, CallSemantics, ResolvedCallFormal, MethodSemantics, MatchPattern, field_binding_pattern, TextFile, ErrorNode, make_error_node, is_error_diagnostic, resource_use_resource, UnaryOpKind, unaryop_operand, StringPart, transport_base_url, transport_has_auth, transport_auth_token, transport_auth_header_name, transport_headers, transport_env, transport_method, transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_wall_deadline, transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth, service_config_auth_input, service_config_auth_source, service_config_endpoint, expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at, expr_method_name_at, let_binding_name_at, record_lit_type_name_at, arg_name_at, arg_value, arm_body, arm_pattern, arm_guard, find_field_init_named, field_init_node_name_at, field_init_node_value, record_lit_named_field_value_optional, find_property, make_arg_node, make_named_expr_node, let_value, let_body, lambda_body, field_from_key_property_name, lambda_param_names_at, foreach_collection, foreach_body, method_receiver, method_arg_nodes, match_scrutinee, match_arm_nodes, if_condition, if_then_branch, if_else_branch, index_base, index_expr, slice_base, slice_start, slice_end, cast_target, cast_expr, return_value, binop_left, binop_right, no_span, with_required_cardinality, Connective, Cardinality, is_rest_transport, transport_base_path, empty_intern_table, LeafOwner, DeclarationMarker, FieldAccessStyle, FieldValueShape, CompilerDiagnostic};
 use crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::{SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent};
 use crate::extdeps_languages_rust_emit::RustHostSeamCallShape::{CarriesDeclaration, CarriesNoDeclaration};
 use crate::gunbc_cli_dispatch_surface::CliArmRealization::{CliDelegatesToHostFn, CliInvokesBootstrapDagOperation, CliInvokesBoundTargetProducer, CliKnownOperationNoRealization, CliRefusesUnwired, CliRetainedHostKernel};
@@ -1526,20 +1526,11 @@ pub fn rust_witness_type_arg_from_holds_value_field(
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
-    match Rc::new({
-        let mut __result = Vec::new();
-        for f in fields.iter().cloned() {
-            if (crate::v1_std_core::field_init_node_name_at(f.clone(), source_indices.clone())
-                == "value".to_string())
-            {
-                __result.push(f);
-            }
-        }
-        __result
-    })
-    .first()
-    .cloned()
-    {
+    match crate::v1_std_core::find_field_init_named(
+        fields,
+        "value".to_string(),
+        source_indices.clone(),
+    ) {
         Some(f) => {
             let val_rt = crate::v1_compiler_infer_types::resolved_type(
                 crate::v1_std_core::field_init_node_value(f.clone()),
@@ -4364,20 +4355,11 @@ pub fn field_value_by_name(
     field_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
-    match Rc::new({
-        let mut __result = Vec::new();
-        for fi in record.children.clone().iter().cloned() {
-            if (crate::v1_std_core::field_init_node_name_at(fi.clone(), source_indices.clone())
-                == field_name.clone())
-            {
-                __result.push(fi);
-            }
-        }
-        __result
-    })
-    .first()
-    .cloned()
-    {
+    match crate::v1_std_core::find_field_init_named(
+        record.children.clone(),
+        field_name,
+        source_indices,
+    ) {
         Some(fi) => Some(crate::v1_std_core::field_init_node_value(fi.clone())),
         std::option::Option::None => std::option::Option::None,
     }
@@ -17070,10 +17052,6 @@ pub fn emit_typed_item(
 ) -> String {
     {
         let env = scope.type_env.clone();
-        let qualified_name = v1_rt::concat(
-            v1_rt::concat(module_name.clone(), ".".to_string()),
-            crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone()),
-        );
         let item_text = crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone());
         match item.module_item_kind.clone() {
             crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration => {
@@ -17355,6 +17333,11 @@ pub fn emit_typed_item(
             crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction => match item.body.clone()
             {
                 Some(fn_body) => {
+                    let id = Rc::new(DeclaredCallableIdentity {
+                        owner_module_path: module_name.clone(),
+                        decl_name: item_text.clone(),
+                    });
+                    let qualified_name = crate::v1_std_core::callable_identity(id.clone());
                     let fn_movable = match v1_rt::map_get(
                         &emit_info.ownership_index.clone(),
                         qualified_name.clone(),
@@ -17370,19 +17353,13 @@ pub fn emit_typed_item(
                         std::option::Option::None => v1_rt::rc_empty_set::<i64>(),
                     };
                     let item_is_tco = (crate::v1_compiler_emit::is_tco_eligible(
-                        Rc::new(DeclaredCallableIdentity {
-                            owner_module_path: module_name.clone(),
-                            decl_name: crate::v1_compiler_infer_env::authored_name(
-                                env.clone(),
-                                item.clone(),
-                            ),
-                        }),
+                        id.clone(),
                         fn_body.clone(),
                         registry.clone(),
                         env.source_indices.clone(),
                     ) || is_trmc_eligible(
                         fn_body.clone(),
-                        crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone()),
+                        item_text.clone(),
                         emit_info.clone(),
                         env.source_indices.clone(),
                     ));
@@ -17418,10 +17395,7 @@ pub fn emit_typed_item(
                         fn_call_forwarding: emit_info.fn_call_forwarding.clone(),
                         fn_call_forwarding_sites: match v1_rt::map_get(
                             &emit_info.fn_call_forwarding.clone(),
-                            crate::v1_compiler_infer_emit_info::type_decl_identity(
-                                module_name.clone(),
-                                item_text.clone(),
-                            ),
+                            qualified_name.clone(),
                         ) {
                             Some(row_for_this_declaration) => {
                                 row_for_this_declaration.sites.clone()
@@ -17452,20 +17426,14 @@ pub fn emit_typed_item(
                             .clone(),
                         fn_constructor_tag_params: match v1_rt::map_get(
                             &emit_info.fn_constructor_tag_bounds.clone(),
-                            crate::v1_compiler_infer_emit_info::type_decl_identity(
-                                module_name.clone(),
-                                item_text.clone(),
-                            ),
+                            qualified_name.clone(),
                         ) {
                             Some(ctor_row) => ctor_row.clone(),
                             std::option::Option::None => Rc::new(vec![]),
                         },
                         fn_ctor_tag_operand_types: match v1_rt::map_get(
                             &emit_info.fn_ctor_tag_operand_table.clone(),
-                            crate::v1_compiler_infer_emit_info::type_decl_identity(
-                                module_name.clone(),
-                                item_text.clone(),
-                            ),
+                            qualified_name.clone(),
                         ) {
                             Some(op_row) => op_row.clone(),
                             std::option::Option::None => Rc::new(vec![]),
@@ -17482,13 +17450,7 @@ pub fn emit_typed_item(
                     });
                     let is_effectful = match crate::v1_compiler_emit::lookup_item_by_identity(
                         registry.clone(),
-                        Rc::new(DeclaredCallableIdentity {
-                            owner_module_path: module_name.clone(),
-                            decl_name: crate::v1_compiler_infer_env::authored_name(
-                                env.clone(),
-                                item.clone(),
-                            ),
-                        }),
+                        id.clone(),
                     ) {
                         Some(info) => {
                             crate::v1_compiler_infer_items::item_is_effectful_callee(info.clone())
@@ -18933,22 +18895,11 @@ pub fn emit_struct_field_from_child(
         let rename_attr = if !needs_serde.clone() {
             "".to_string()
         } else {
-            match Rc::new({
-                let mut __result = Vec::new();
-                for p in child.properties.clone().iter().cloned() {
-                    if (crate::v1_std_core::field_init_node_name_at(
-                        p.clone(),
-                        env.source_indices.clone(),
-                    ) == field_from_key_property_name())
-                    {
-                        __result.push(p);
-                    }
-                }
-                __result
-            })
-            .first()
-            .cloned()
-            {
+            match crate::v1_std_core::find_field_init_named(
+                child.properties.clone(),
+                field_from_key_property_name(),
+                env.source_indices.clone(),
+            ) {
                 Some(prop) => match (*crate::v1_std_core::field_init_node_value(prop.clone())
                     .expr_data
                     .clone())
@@ -19299,22 +19250,11 @@ pub fn emit_enum_shared_accessors(
                         let mut __result = Vec::new();
                         for variant in fielded.iter().cloned() {
                             __result.push(
-                                match Rc::new({
-                                    let mut __result = Vec::new();
-                                    for f in variant.children.clone().iter().cloned() {
-                                        if (crate::v1_compiler_infer_env::authored_name(
-                                            env.clone(),
-                                            f.clone(),
-                                        ) == fname.clone())
-                                        {
-                                            __result.push(f);
-                                        }
-                                    }
-                                    __result
-                                })
-                                .first()
-                                .cloned()
-                                {
+                                match crate::v1_std_core::find_child_named(
+                                    variant.clone(),
+                                    fname.clone(),
+                                    env.source_indices.clone(),
+                                ) {
                                     Some(f) => render_rust_field_type_with_applied_binding(
                                         f.clone(),
                                         generic_param_names.clone(),
@@ -19356,7 +19296,7 @@ pub fn emit_enum_shared_accessors(
             let mut __result = Vec::new();
             for fname in shared.iter().cloned() {
                 __result.push({
-            let ty = match Rc::new({ let mut __result = Vec::new(); for f in first_fielded.children.clone().iter().cloned() { if (crate::v1_compiler_infer_env::authored_name(env.clone(), f.clone()) == fname.clone()) { __result.push(f); } } __result }).first().cloned() {
+            let ty = match crate::v1_std_core::find_child_named(first_fielded.clone(), fname.clone(), env.source_indices.clone()) {
     Some(f) => render_rust_field_type_with_applied_binding(f.clone(), generic_param_names.clone(), shared_types.clone(), env.source_indices.clone(), emit_info.value_refs.variant_to_enum.clone(), env.clone()),
     std::option::Option::None => "compile_error!(\"enum shared accessor missing field metadata\")".to_string(),
 };
@@ -19371,7 +19311,7 @@ if ((child.children.clone().len() as i64) == 0) {
                         v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("            ".to_string(), variant_path.clone()), "(_) => panic!(\"no ".to_string()), fname.clone()), " on positional-payload variant\"),".to_string())
                     } else {
                         {
-                            let arm_field_boxed = match Rc::new({ let mut __result = Vec::new(); for f in child.children.clone().iter().cloned() { if (crate::v1_compiler_infer_env::authored_name(env.clone(), f.clone()) == fname.clone()) { __result.push(f); } } __result }).first().cloned() {
+                            let arm_field_boxed = match crate::v1_std_core::find_child_named(child.clone(), fname.clone(), env.source_indices.clone()) {
     Some(f) => needs_box_wrapping(crate::v1_compiler_infer_types::resolved_type(f.clone()), recursive_types.clone(), shared_types.clone(), env.source_indices.clone()),
     std::option::Option::None => false,
 };
@@ -40130,22 +40070,11 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                     record_lit_is_host_freemonoid_cons(tn.clone(), effective_parent.clone());
                 if host_freemonoid_cons.clone() {
                     {
-                        let head_val = match Rc::new({
-                            let mut __result = Vec::new();
-                            for f in fields.iter().cloned() {
-                                if (crate::v1_std_core::field_init_node_name_at(
-                                    f.clone(),
-                                    si.clone(),
-                                ) == "head".to_string())
-                                {
-                                    __result.push(f);
-                                }
-                            }
-                            __result
-                        })
-                        .first()
-                        .cloned()
-                        {
+                        let head_val = match crate::v1_std_core::find_field_init_named(
+                            fields.clone(),
+                            "head".to_string(),
+                            si.clone(),
+                        ) {
                             Some(f) => emit_typed_expr(
                                 crate::v1_std_core::field_init_node_value(f.clone()),
                                 registry.clone(),
@@ -40159,22 +40088,11 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                                 "compile_error!(\"FreeMonoid Cons missing head field\")".to_string()
                             }
                         };
-                        let tail_val = match Rc::new({
-                            let mut __result = Vec::new();
-                            for f in fields.iter().cloned() {
-                                if (crate::v1_std_core::field_init_node_name_at(
-                                    f.clone(),
-                                    si.clone(),
-                                ) == "tail".to_string())
-                                {
-                                    __result.push(f);
-                                }
-                            }
-                            __result
-                        })
-                        .first()
-                        .cloned()
-                        {
+                        let tail_val = match crate::v1_std_core::find_field_init_named(
+                            fields.clone(),
+                            "tail".to_string(),
+                            si.clone(),
+                        ) {
                             Some(f) => emit_typed_expr(
                                 crate::v1_std_core::field_init_node_value(f.clone()),
                                 registry.clone(),
@@ -42529,20 +42447,11 @@ pub fn trmc_cons_tail_call(
             if !shaped.clone() {
                 std::option::Option::None
             } else {
-                match Rc::new({
-                    let mut __result = Vec::new();
-                    for f in n.children.clone().iter().cloned() {
-                        if (crate::v1_std_core::field_init_node_name_at(f.clone(), si.clone())
-                            == "tail".to_string())
-                        {
-                            __result.push(f);
-                        }
-                    }
-                    __result
-                })
-                .first()
-                .cloned()
-                {
+                match crate::v1_std_core::find_field_init_named(
+                    n.children.clone(),
+                    "tail".to_string(),
+                    si.clone(),
+                ) {
                     Some(tf) => {
                         let tv = crate::v1_std_core::field_init_node_value(tf.clone());
                         match (*tv.expr_data.clone()).clone() {
@@ -42567,20 +42476,7 @@ pub fn trmc_cons_tail_call(
 }
 
 pub fn trmc_cons_head(n: Rc<Node>, si: Rc<HashMap<String, Rc<NewlineIndex>>>) -> Option<Rc<Node>> {
-    match Rc::new({
-        let mut __result = Vec::new();
-        for f in n.children.clone().iter().cloned() {
-            if (crate::v1_std_core::field_init_node_name_at(f.clone(), si.clone())
-                == "head".to_string())
-            {
-                __result.push(f);
-            }
-        }
-        __result
-    })
-    .first()
-    .cloned()
-    {
+    match crate::v1_std_core::find_field_init_named(n.children.clone(), "head".to_string(), si) {
         Some(hf) => Some(crate::v1_std_core::field_init_node_value(hf.clone())),
         std::option::Option::None => std::option::Option::None,
     }
@@ -45805,36 +45701,16 @@ pub fn emit_rest_basic_auth_line(
 ) -> String {
     match crate::v1_std_core::transport_auth_basic(transport, source_indices.clone()) {
         Some(b) => {
-            let user_field = Rc::new({
-                let mut __result = Vec::new();
-                for fi in b.children.clone().iter().cloned() {
-                    if (crate::v1_std_core::field_init_node_name_at(
-                        fi.clone(),
-                        source_indices.clone(),
-                    ) == "username".to_string())
-                    {
-                        __result.push(fi);
-                    }
-                }
-                __result
-            })
-            .first()
-            .cloned();
-            let pass_field = Rc::new({
-                let mut __result = Vec::new();
-                for fi in b.children.clone().iter().cloned() {
-                    if (crate::v1_std_core::field_init_node_name_at(
-                        fi.clone(),
-                        source_indices.clone(),
-                    ) == "password".to_string())
-                    {
-                        __result.push(fi);
-                    }
-                }
-                __result
-            })
-            .first()
-            .cloned();
+            let user_field = crate::v1_std_core::find_field_init_named(
+                b.children.clone(),
+                "username".to_string(),
+                source_indices.clone(),
+            );
+            let pass_field = crate::v1_std_core::find_field_init_named(
+                b.children.clone(),
+                "password".to_string(),
+                source_indices.clone(),
+            );
             match user_field.clone() {
                 Some(uf) => match pass_field.clone() {
                     Some(pf) => {
@@ -46289,20 +46165,11 @@ pub fn operation_response_200_resolved_type(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     env: Rc<TypeEnv>,
 ) -> Option<Rc<Node>> {
-    match Rc::new({
-        let mut __result = Vec::new();
-        for p in op_node.properties.clone().iter().cloned() {
-            if (crate::v1_std_core::field_init_node_name_at(p.clone(), source_indices.clone())
-                == "response_200".to_string())
-            {
-                __result.push(p);
-            }
-        }
-        __result
-    })
-    .first()
-    .cloned()
-    {
+    match crate::v1_std_core::find_field_init_named(
+        op_node.properties.clone(),
+        "response_200".to_string(),
+        source_indices.clone(),
+    ) {
         Some(p) => {
             let v = crate::v1_std_core::field_init_node_value(p.clone());
             match v.inferred.clone().as_deref().cloned() {

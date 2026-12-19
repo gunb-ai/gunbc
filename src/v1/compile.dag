@@ -68,7 +68,7 @@ import v1.compiler.emit_core_support { EmitResult, escape_json_string }
 import gunbc.rust_emitted_crate { EmittedRustCrate }
 import gunbc.rust_emitted_edge { EmittedEdge }
 import gunbc.stage0.stage0_crate_partition_generated { generated_partition_crate_rows, GeneratedPartitionCrateRow }
-import v1.compiler.emit { unmodeled_file_transport_diagnostics, unmodeled_shell_transport_diagnostics, unmodeled_rest_transport_diagnostics, cast_realization_diagnostics }
+import v1.compiler.emit { unmodeled_transport_diagnostics, cast_realization_diagnostics }
 
 import v1.compiler.emit_rust { emit_rust_selected, ambiguous_leaf_value_ref_diagnostics }
 
@@ -103,6 +103,7 @@ data compiler_pipeline_entry: CompilerEntryDriver = RetainedHostCliKernel
 
 
 type PipelineResult {
+  source_indices: Map<String, NewlineIndex>
   files: List<TextFile>
   diagnostics: List<ErrorNode>
   complexity: ComplexityReport
@@ -114,6 +115,7 @@ type PipelineResult {
 }
 
 type FrontendResult {
+  source_indices: Map<String, NewlineIndex>
   graph: ModuleGraph?
   diagnostics: List<ErrorNode>
   newline_indices: List<NewlineIndex>
@@ -394,9 +396,7 @@ fn compile_bundle_error(message: String) -> ErrorNode {
 fn emit_artifact(emittable: EmittableGraph, artifact: Artifact, partition_rows: List<GeneratedPartitionCrateRow>) -> EmitResult {
   let typed = emittable.graph
   let emission_refusals = concat(
-    unmodeled_file_transport_diagnostics(typed: typed, target: artifact.target),
-    unmodeled_shell_transport_diagnostics(typed: typed, target: artifact.target),
-    unmodeled_rest_transport_diagnostics(typed: typed, target: artifact.target),
+    unmodeled_transport_diagnostics(typed: typed, target: artifact.target),
     cast_realization_diagnostics(typed: typed, target: artifact.target))
   if emission_refusals |> count > 0 {
     return EmitResult { files: [], diagnostics: emission_refusals, emitted_edges: [], rust_crates: [] }
@@ -1271,6 +1271,7 @@ fn front_end_from_parsed(parsed: FrontendAccum) -> FrontendResult {
     occurrence_transport: occurrence_transport
   )
   FrontendResult {
+    source_indices: source_indices,
     graph: resolution.graph,
     diagnostics: concat(parse_diagnostics, resolution.diagnostics),
     newline_indices: newline_indices,
@@ -1401,7 +1402,7 @@ fn interpreter_blocking_diagnostic_messages_with_source_indices(
 fn stage0_self_compile_refusal_message(subject: String, result: PipelineResult) -> String? {
   let hard_messages = interpreter_blocking_diagnostic_messages_with_source_indices(
     diagnostics: result.diagnostics,
-    source_indices: fold(result.newline_indices, init: empty_map(), f: (acc, si) => map_insert(acc, si.file, si))
+    source_indices: result.source_indices
   )
   if hard_messages |> count > 0 {
     Present {
@@ -1454,13 +1455,13 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
         graph: none,
         diagnostics: frontend.diagnostics,
         provider_demands: [],
-        source_indices: empty_map(),
+        source_indices: frontend.source_indices,
         complexity: empty_complexity_report(),
         ownership: [],
         newline_indices: newline_indices
       }
     Present { value: graph } => {
-      let source_indices = fold(newline_indices, init: empty_map(), f: (acc, index) => map_insert(acc, index.file, index))
+      let source_indices = frontend.source_indices
       let norm = normalize_graph(graph: graph, source_indices: source_indices)
       let _ = trace_mark("compile.normalize.done")
       let norm_diags = norm.diagnostics
@@ -1532,6 +1533,7 @@ fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: R
         complexity: resolved.complexity,
         ownership: resolved.ownership,
         artifact_plan: empty_artifact_plan(),
+        source_indices: resolved.source_indices,
         newline_indices: resolved.newline_indices,
         emitted_edges: [],
         rust_crates: []
@@ -1561,6 +1563,7 @@ fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: R
         complexity: resolved.complexity,
         ownership: resolved.ownership,
         artifact_plan: artifact_plan,
+        source_indices: resolved.source_indices,
         newline_indices: resolved.newline_indices,
         emitted_edges: if emit_errors |> count > 0 { [] } else { emit_result.emitted_edges },
         rust_crates: if emit_errors |> count > 0 { [] } else { emit_result.rust_crates }
