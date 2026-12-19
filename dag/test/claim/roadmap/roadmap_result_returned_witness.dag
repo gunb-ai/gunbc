@@ -321,12 +321,12 @@ test fn an_attempt_without_a_request_or_with_a_lost_claim_is_told_apart() -> Boo
     ResultRequestNone { reason: _ } => false
     ResultRequestUnjoinable { reason: _ } => false
   }
-  let lost_claim_fails_the_pass = match result_return_precheck(node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: "0000000000000000" as RoadmapEventId), envelopes: [claim, note]) {
+  let lost_claim_fails_the_pass = match result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: "0000000000000000" as RoadmapEventId), envelopes: [claim, note]) {
     ResultPrecheckSettled { outcome: ResultReturnFailed { node_id: _, attempt_key: _, step, reason: _ } } => step == "claim"
     ResultPrecheckSettled { outcome: _ } => false
     ResultPrecheckOwed { binding: _ } => false
   }
-  let autonomous_is_quiet = match result_return_precheck(node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt, binding: RequestBindingRead { binding: RequestAutonomous }, envelopes: [claim, note]) {
+  let autonomous_is_quiet = match result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: RequestBindingRead { binding: RequestAutonomous }, envelopes: [claim, note]) {
     ResultPrecheckSettled { outcome: ResultReturnNoRequest { node_id: _, attempt_key: _, reason: _ } } => true
     ResultPrecheckSettled { outcome: _ } => false
     ResultPrecheckOwed { binding: _ } => false
@@ -412,17 +412,17 @@ test fn a_superseded_attempt_stays_owed_and_a_misaddressed_result_does_not_answe
   let history_population = count(considered) == 2 && any(considered, a => a.attempt_key == rr_attempt) && any(considered, a => a.attempt_key == "0ther0ther0ther00")
   let c1 = rr_claim_by(identity: rr_identity(), requester: rr_alice(), parent: none, at: "t1")
   let c2 = rr_claim_by(identity: rr_identity(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
-  let unanswered = rr_precheck_owed(p: result_return_precheck(node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2]), claim: c1.id)
+  let unanswered = rr_precheck_owed(p: result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2]), claim: c1.id)
   let wrong_claim = rr_result(identity: rr_identity(), attempt: rr_attempt, claim: c2.id, outcome: rr_published(), parent: c2.id, at: "t3")
-  let still_owed_after_wrong_claim = rr_precheck_owed(p: result_return_precheck(node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2, wrong_claim]), claim: c1.id)
+  let still_owed_after_wrong_claim = rr_precheck_owed(p: result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2, wrong_claim]), claim: c1.id)
     && rr_decision_refused_at(d: result_return_decision(binding: rr_binding(claim: c1.id), outcome: rr_published(), envelopes: [c1, c2, wrong_claim]), step: "result-duplicate")
   let other_issue = rr_other_identity()
   let b1 = rr_claim(identity: other_issue)
   let on_other_issue = rr_result(identity: other_issue, attempt: rr_attempt, claim: b1.id, outcome: rr_published(), parent: b1.id, at: "t2")
-  let still_owed_after_other_issue = rr_precheck_owed(p: result_return_precheck(node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2, b1, on_other_issue]), claim: c1.id)
+  let still_owed_after_other_issue = rr_precheck_owed(p: result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2, b1, on_other_issue]), claim: c1.id)
     && rr_decision_refused_at(d: result_return_decision(binding: rr_binding(claim: c1.id), outcome: rr_published(), envelopes: [c1, c2, b1, on_other_issue]), step: "result-elsewhere")
   let correct = rr_result(identity: rr_identity(), attempt: rr_attempt, claim: c1.id, outcome: rr_published(), parent: c2.id, at: "t3")
-  let settled = match result_return_precheck(node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2, correct]) {
+  let settled = match result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: c1.id), envelopes: [c1, c2, correct]) {
     ResultPrecheckSettled { outcome: ResultReturnAlreadyRecorded { node_id: _, attempt_key: _, event } } => event == (correct.id as String)
     ResultPrecheckSettled { outcome: _ } => false
     ResultPrecheckOwed { binding: _ } => false
@@ -518,7 +518,7 @@ test fn a_bound_attempts_result_reaches_its_requester_through_the_real_codecs() 
               read: FilesystemReadSucceeded { content: attempt_request_binding_json(binding: committed) },
             ),
           )
-          match result_return_precheck(node_id: "result-returned-node", identity: rr_identity(), attempt_key: rr_attempt, binding: recorded, envelopes: [c1, c2]) {
+          match result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: recorded, envelopes: [c1, c2]) {
             ResultPrecheckSettled { outcome: _ } => false
             ResultPrecheckOwed { binding: bound } =>
               match attempt_result_standing(handoff: HandoffVerificationFailed { head_sha: "52c56a8", verdict_key: "validation-failed" }) {

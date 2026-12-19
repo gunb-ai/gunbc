@@ -8,7 +8,7 @@ import extdeps.languages.json.parse {
 }
 import gunbc.principal_projection { PrincipalRef }
 import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNodeIdentity, LeafPath, AtPath }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, AtPath }
 import gunbc.roadmap.roadmap_identity {
   RoadmapIdentityRecord, ActiveIdentity, TombstonedIdentity,
   RoadmapIdentityIndex, roadmap_identity_index_of, resolve_slug_in,
@@ -45,9 +45,9 @@ data stray_name: String = "stray-piece"
 
 fn registry_naming_alpha(name: String) -> List<RoadmapIdentityRecord> {
   [
-    ActiveIdentity { identity: alpha_identity as RoadmapNodeIdentity, slug: name as RoadmapNodeId },
-    ActiveIdentity { identity: beta_identity as RoadmapNodeIdentity, slug: beta_name as RoadmapNodeId },
-    TombstonedIdentity { identity: gone_identity as RoadmapNodeIdentity, former_slug: gone_name as RoadmapNodeId, superseded_by: none },
+    ActiveIdentity { identity: alpha_identity as MintedIdentity, slug: name as RoadmapNodeId },
+    ActiveIdentity { identity: beta_identity as MintedIdentity, slug: beta_name as RoadmapNodeId },
+    TombstonedIdentity { identity: gone_identity as MintedIdentity, former_slug: gone_name as RoadmapNodeId, superseded_by: none },
   ]
 }
 
@@ -369,7 +369,7 @@ test fn an_unknown_name_refuses_rather_than_being_dropped() -> Bool {
 
 test fn an_ambiguous_name_refuses() -> Bool {
   let twice = roadmap_identity_index_of(registry: concat(registry_naming_alpha(name: alpha_name), [
-    ActiveIdentity { identity: "rn_FIXTURETWIN00000000000004" as RoadmapNodeIdentity, slug: beta_name as RoadmapNodeId },
+    ActiveIdentity { identity: "rn_FIXTURETWIN00000000000004" as MintedIdentity, slug: beta_name as RoadmapNodeId },
   ]))
   refuses_only_with(m: migrate_history_to_identity_keys(index: twice, records: named_history), word: "name-ambiguous")
 }
@@ -434,7 +434,7 @@ test fn a_record_filed_under_another_name_refuses() -> Bool {
 test fn an_operation_receipt_without_its_event_refuses() -> Bool {
   let orphan = record_of(root: roadmap_operations_dir_segment, directory: stray_name, stem: "orphan", event: stray_event)
   let extended = roadmap_identity_index_of(registry: concat(registry_naming_alpha(name: alpha_name), [
-    ActiveIdentity { identity: "rn_FIXTURESTRAY0000000000005" as RoadmapNodeIdentity, slug: stray_name as RoadmapNodeId },
+    ActiveIdentity { identity: "rn_FIXTURESTRAY0000000000005" as MintedIdentity, slug: stray_name as RoadmapNodeId },
   ]))
   refuses_only_with(m: migrate_history_to_identity_keys(index: extended, records: concat(named_history, [orphan])), word: "operation-without-event")
 }

@@ -4,7 +4,7 @@ import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.optional { Optional, Present, Absent }
 import std.algebra { list_push }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNodeIdentity, RoadmapNode, RoadmapEdge, Pointer, NodeParent, MemberOf, AdmittedRoot, NotDispatchable }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNode, RoadmapEdge, Pointer, NodeParent, MemberOf, AdmittedRoot, NotDispatchable }
 import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_status { TicketLine, TicketFields }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, nid, edge }
@@ -32,7 +32,7 @@ fn fixture_identity(slug: String) -> MintedIdentity {
 
 fn fixture_node(slug: String, parent: NodeParent?) -> RoadmapNode {
   RoadmapNode {
-    identity: (fixture_identity(slug: slug) as String) as RoadmapNodeIdentity,
+    identity: (fixture_identity(slug: slug) as String) as MintedIdentity,
     node: slug as RoadmapNodeId,
     line: TicketLine { ticket: fixture_fields(headline: slug) },
     carriers: [] as List<Pointer>,
@@ -64,7 +64,7 @@ fn node_of(slug: String) -> Optional<RoadmapNode> {
 fn planted(slug: String, days: Int) -> EstimateEntry {
   match node_of(slug: slug) {
     Absent => estimate_recorded(row: estimate_row(
-      subject: "rn_01FIXTURENODEABSENT" as RoadmapNodeIdentity,
+      subject: "rn_01FIXTURENODEABSENT" as MintedIdentity,
       made: read_date(),
       value: days_estimate(working_days: days),
       basis: "witness fixture: a fixture node was missing",

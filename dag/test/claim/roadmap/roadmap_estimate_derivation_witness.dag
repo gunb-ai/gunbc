@@ -6,7 +6,7 @@ import test.claim.roadmap.roadmap_readiness_witness { rw_task }
 import std.types { Bool, Int, List, String }
 import std.optional { Optional, Present, Absent, optional_present, optional_absent }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNodeIdentity, RoadmapEdge, RoadmapNode }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapEdge, RoadmapNode }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, in_project, admitted_root, nid }
 import gunbc.roadmap.roadmap_effort_estimate {
   EstimateSize, EstimateForm, EstimateEntry, RoadmapEstimateRow, estimate_row, estimate_recorded, estimate_revoked,
@@ -39,10 +39,10 @@ fn fixture_size() -> Int {
   count(fixture_nodes())
 }
 
-fn identity_of(slug: String) -> RoadmapNodeIdentity {
+fn identity_of(slug: String) -> MintedIdentity {
   match node_by_slug(nodes: fixture_nodes(), slug: slug) {
     Present { value: n } => n.identity
-    Absent => "rn_01FIXTURENODEABSENT" as RoadmapNodeIdentity
+    Absent => "rn_01FIXTURENODEABSENT" as MintedIdentity
   }
 }
 
@@ -118,7 +118,7 @@ test fn an_estimate_with_no_basis_is_refused() -> Bool {
 
 test fn an_estimate_naming_no_node_is_refused() -> Bool {
   match estimate_refusals(nodes: fixture_nodes(), entries: [estimate_recorded(row: estimate_row(
-    subject: "rn_01NOTADECLAREDNODE" as RoadmapNodeIdentity,
+    subject: "rn_01NOTADECLAREDNODE" as MintedIdentity,
     made: day_one(),
     value: days_estimate(working_days: 3),
     basis: "witness fixture: an identity nobody declared",

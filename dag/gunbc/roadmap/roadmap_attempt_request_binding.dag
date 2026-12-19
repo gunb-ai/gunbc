@@ -215,13 +215,14 @@ type DispatchDeclarationRoute
 fn dispatch_declaration_admission_before_staging(
   instance: HostDashboardInstance,
   node_id: RoadmapNodeId,
+  identity: MintedIdentity,
   attempt_key: String,
   grain: ClaimGrain,
   cause: LaunchCause,
   recorded_at: String,
   route: DispatchDeclarationRoute,
 ) -> DispatchDeclarationAdmission {
-  match attempt_request_binding_read_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+  match attempt_request_binding_read_for_instance(instance: instance, node_id: identity, attempt_key: attempt_key) {
     RequestBindingRead { binding: RequestClaimBound { claim: bound } } =>
       if !grain_declares_a_leaf(grain: grain) {
         DispatchDeclarationAdmitted { grain: grain }
@@ -470,6 +471,7 @@ fn attempt_request_binding_admission_for_instance(instance: HostDashboardInstanc
 fn attempt_request_binding_commit_for_instance(
   instance: HostDashboardInstance,
   node_id: RoadmapNodeId,
+  identity: MintedIdentity,
   attempt_key: String,
   request: AttemptLaunchRequest,
   cause: LaunchCause,
@@ -477,7 +479,7 @@ fn attempt_request_binding_commit_for_instance(
 ) -> AttemptRequestBindingCommit {
   match request {
     LaunchAutonomous { grain } =>
-      match attempt_request_binding_read_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+      match attempt_request_binding_read_for_instance(instance: instance, node_id: identity, attempt_key: attempt_key) {
         RequestBindingRead { binding } =>
           match binding {
             RequestAutonomous =>
@@ -531,7 +533,7 @@ fn attempt_request_binding_commit_for_instance(
           ) {
             DispatchClaimRefused { step, reason } => RequestBindingCommitRefused { step: step, detail: reason }
             DispatchClaimHeld { claim, opened: _ } => attempt_request_binding_create_for_instance(
-              instance: instance, node_id: node_id, attempt_key: attempt_key, binding: RequestClaimBound { claim: claim },
+              instance: instance, node_id: identity, attempt_key: attempt_key, binding: RequestClaimBound { claim: claim },
             )
           }
       }
@@ -539,7 +541,7 @@ fn attempt_request_binding_commit_for_instance(
       match attempt_request_binding_admission_for_instance(instance: instance, request: request, node_id: node_id) {
         RequestBindingNotAdmitted { step, detail } => RequestBindingCommitRefused { step: step, detail: detail }
         RequestBindingAdmitted { binding } =>
-          attempt_request_binding_create_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, binding: binding)
+          attempt_request_binding_create_for_instance(instance: instance, node_id: identity, attempt_key: attempt_key, binding: binding)
       }
   }
 }

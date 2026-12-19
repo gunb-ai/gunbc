@@ -228,6 +228,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_dispatch_node_for_instance_over,
 
   belt_workflow_attempts_observe_scoped, WorkflowAttemptsOneNode,
+  belt_addressed_item_for_instance, BeltItemAddressed, BeltItemAddressRefused,
   WorkflowAttemptsObserved, WorkflowAttemptsRefused,
   BeltStopResult, StopProcessStopped, StopRetainedSessionCleared, StopSignaledSessionCleared, StopDisabled,
   StopRefusedResult, StopObserveRefused, StopTeardownFailed,
@@ -676,10 +677,15 @@ fn serve_publish_handler_response_for_instance(
       body: "publish requires a node id path segment (fail-closed; empty binding is unreachable by construction)\n",
     )
   } else {
-    serve_publish_with_follow_ups(
-      instance: instance,
-      outcome: belt_publish_node_for_instance(instance: instance, node_id: node_id),
-    )
+    match belt_addressed_item_for_instance(instance: instance, addressed: node_id) {
+      BeltItemAddressRefused { detail } =>
+        serve_text_response(status: 404, content_type: text_plain_utf8, body: join(["publish refused: ", detail, "\n"], ""))
+      BeltItemAddressed { identity } =>
+        serve_publish_with_follow_ups(
+          instance: instance,
+          outcome: belt_publish_node_for_instance(instance: instance, node_id: identity),
+        )
+    }
   }
   })
 }
@@ -746,7 +752,10 @@ fn serve_issue_detail_response_over(
         }
         let recents = match serve_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: layout)) { AllEventsRead { envelopes: all_events } => roadmap_recent_claimed_assignees(envs: all_events) AllEventsReadRefused { step: _, reason: _ } => [] }
         let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
-        let observed = belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id })
+        let observed = match belt_addressed_item_for_instance(instance: instance, addressed: node_id) {
+          BeltItemAddressRefused { detail } => WorkflowAttemptsRefused { reason: detail }
+          BeltItemAddressed { identity } => belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: identity })
+        }
         let attempts = match observed {
           WorkflowAttemptsObserved { attempts: a } => a
           WorkflowAttemptsRefused { reason: _ } => []
@@ -1591,10 +1600,15 @@ fn serve_stop_handler_response_for_instance(
         body: "cleanup requires a node id path segment (fail-closed; empty binding is unreachable by construction)\n",
       )
     } else {
-      serve_stop_with_follow_ups(
-        instance: instance,
-        r: belt_stop_node_for_instance(instance: instance, node_id: node_id),
-      )
+      match belt_addressed_item_for_instance(instance: instance, addressed: node_id) {
+        BeltItemAddressRefused { detail } =>
+          serve_text_response(status: 404, content_type: text_plain_utf8, body: join(["cleanup refused: ", detail, "\n"], ""))
+        BeltItemAddressed { identity } =>
+          serve_stop_with_follow_ups(
+            instance: instance,
+            r: belt_stop_node_for_instance(instance: instance, node_id: identity),
+          )
+      }
     }
   })
 }

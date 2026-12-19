@@ -82,9 +82,9 @@ fn read_log(instance: HostDashboardInstance) -> LogSnapshot {
 test fn an_automatic_dispatch_at_main_starts_an_attempt_that_the_ledger_never_sees() -> Bool {
   let run = with_scenario("/tmp/gunbc_dispatch_claim_premise_probe.XXXXXX", fn(instance) {
     let _made = shell.Mkdir.Parents(
-      path: attempt_state_directory_text(instance: instance, node_id: item(), attempt_key: attempt_key(), directory: AttemptDirectoryRoot) as FilePath)
+      path: attempt_state_directory_text(instance: instance, node_id: item_identity(), attempt_key: attempt_key(), directory: AttemptDirectoryRoot) as FilePath)
     match attempt_request_binding_commit_for_instance(
-      instance: instance, node_id: item(), attempt_key: attempt_key(), request: LaunchAutonomous,
+      instance: instance, node_id: item(), identity: item_identity(), attempt_key: attempt_key(), request: LaunchAutonomous,
     ) {
       RequestBindingCommitRefused { step, detail } =>
         claim("the launch refused at " + step + ": " + detail + " -- the probe cannot judge a dispatch that did not run", false)
@@ -92,7 +92,7 @@ test fn an_automatic_dispatch_at_main_starts_an_attempt_that_the_ledger_never_se
         claim("THE ATTEMPT WAS STARTED AND RECORDED AS UNCLAIMED (" + binding_words(binding: binding)
               + "): no claim was opened for work that ran",
              match binding { RequestAutonomous => true _ => false })
-          && match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()) {
+          && match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
                RequestBindingRead { binding: read_back } =>
                  claim("the attempt's durable record is readable, so the settlement below reads a real record, not an absence",
                       match read_back { RequestAutonomous => true _ => false })
@@ -109,17 +109,16 @@ test fn an_automatic_dispatch_at_main_starts_an_attempt_that_the_ledger_never_se
                  claim("the log could not be read (" + step + ": " + reason + ") -- an unreadable ledger is not the finding", false)
              }
           && match result_return_precheck(
-                 node_id: item() as String,
                  identity: item_identity(),
                  attempt_key: attempt_key(),
-                 binding: attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()),
+                 binding: attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()),
                  envelopes: [],
                ) {
                ResultPrecheckSettled { outcome } => match outcome {
                  ResultReturnNoRequest { node_id: node_id, attempt_key: key, reason } =>
                    claim("THE SETTLEMENT CALLED THE SILENCE AN OUTCOME (" + reason + "): the result of work that ran was "
                          + "returned to no one, as " + node_id + " attempt " + key,
-                        node_id == (item() as String) && key == attempt_key()
+                        node_id == (item_identity() as String) && key == attempt_key()
                           && string_contains(s: reason, pattern: "no request"))
                  _ => claim("the settlement said something else: " + outcome_words(outcome: outcome), false)
                }

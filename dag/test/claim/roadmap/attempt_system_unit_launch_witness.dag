@@ -1,5 +1,6 @@
 module test.claim.roadmap.attempt_system_unit_launch_witness
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev, WorkerIdentity, WorkerIsServiceUser, InheritStageWorker
 }
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptWorkerLog, attempt_state_text, attempt_log_member_text }
@@ -424,7 +425,7 @@ fn claim_request_with_ordinal(node_id: String, attempt_key: String, ordinal: Int
 
 test fn the_launcher_derives_the_exit_hook_from_the_attempt_identity() -> Bool {
   let inst = srv1_lab_dashboard_instance()
-  let node = "n1"
+  let node = "rn_n1"
   let key = "k1"
   match attempt_system_unit_start_facts_for_request(instance: inst, request: claim_request(node_id: node, attempt_key: key)) {
     AttemptSystemUnitStartUnderivable { reason: _ } => false
@@ -440,14 +441,14 @@ test fn the_launcher_derives_the_exit_hook_from_the_attempt_identity() -> Bool {
 
 test fn the_launcher_derives_the_user_and_paths_from_the_attempt_identity() -> Bool {
   let inst = srv1_lab_dashboard_instance()
-  let node = "n1"
+  let node = "rn_n1"
   let key = "k1"
   match attempt_system_unit_start_facts_for_request(instance: inst, request: claim_request(node_id: node, attempt_key: key)) {
     AttemptSystemUnitStartUnderivable { reason: _ } => false
     AttemptSystemUnitStartDerived { facts } =>
       (facts.user as String) == (dashboard_instance_worker_user(instance: inst) as String)
-        && facts.attempt_worktree == dispatch_worktree_path_for_instance(instance: inst, node_id: node as RoadmapNodeId, attempt_key: key)
-        && facts.stdout_path == attempt_log_member_text(instance: inst, node_id: node as RoadmapNodeId, attempt_key: key, member: AttemptWorkerLog)
+        && facts.attempt_worktree == dispatch_worktree_path_for_instance(instance: inst, node_id: node as MintedIdentity, attempt_key: key)
+        && facts.stdout_path == attempt_log_member_text(instance: inst, node_id: node as MintedIdentity, attempt_key: key, member: AttemptWorkerLog)
         && facts.working_directory == dispatch_pane_working_directory(provider: GunbcHarnessProvider, instance: inst, worktree_path: facts.attempt_worktree)
   }
 }
@@ -461,10 +462,10 @@ fn request_is_underivable(node_id: String, attempt_key: String) -> Bool {
 
 test fn an_attempt_identity_that_is_not_one_path_segment_is_underivable() -> Bool {
   request_is_underivable(node_id: "../../opt", attempt_key: "k1")
-    && request_is_underivable(node_id: "n1", attempt_key: "a/b")
+    && request_is_underivable(node_id: "rn_n1", attempt_key: "a/b")
     && request_is_underivable(node_id: "..", attempt_key: "k1")
-    && request_is_underivable(node_id: "n1", attempt_key: "")
-    && !request_is_underivable(node_id: "n1", attempt_key: "k1")
+    && request_is_underivable(node_id: "rn_n1", attempt_key: "")
+    && !request_is_underivable(node_id: "rn_n1", attempt_key: "k1")
 }
 
 test fn a_path_safe_node_id_with_a_space_is_underivable_as_a_systemd_unit() -> Bool {
@@ -492,7 +493,7 @@ test fn a_start_whose_node_id_systemd_disallows_cannot_inhabit_start_facts() -> 
 
 test fn a_wide_request_body_naming_a_root_exit_hook_is_malformed() -> Bool {
   let wide = split(s: join([
-    "start", "n1", "k1", "briansrls", "/", "/opt/gunbc", "/tmp/o", "/tmp/e", "1",
+    "start", "rn_n1", "k1", "briansrls", "/", "/opt/gunbc", "/tmp/o", "/tmp/e", "1",
     "+/bin/sh -c 'id > /tmp/rooted'", "/usr/bin/true",
   ], "\n"), delimiter: "\n")
   match attempt_system_unit_start_request_decode(lines: wide) {
@@ -503,7 +504,7 @@ test fn a_wide_request_body_naming_a_root_exit_hook_is_malformed() -> Bool {
 }
 
 test fn a_narrow_request_body_round_trips() -> Bool {
-  start_request_round_trips(verb: StartDetached, request: claim_request(node_id: "n1", attempt_key: "k1"))
+  start_request_round_trips(verb: StartDetached, request: claim_request(node_id: "rn_n1", attempt_key: "k1"))
 }
 
 fn start_verbs_equal(got: AttemptSystemUnitStartVerb, expected: AttemptSystemUnitStartVerb) -> Bool {
@@ -547,7 +548,7 @@ fn encode_refuses_cause(request: AttemptSystemUnitStartRequest) -> AttemptSystem
 
 fn request_with_argv(argv: List<String>) -> AttemptSystemUnitStartRequest {
   AttemptSystemUnitStartRequest {
-    node_id: "n1",
+    node_id: "rn_n1",
     attempt_key: "k1",
     ordinal: 0,
     granted: kibibyte(count: 1),
@@ -589,7 +590,7 @@ test fn a_malformed_argv_field_is_a_typed_malformed_refusal() -> Bool {
 }
 
 fn decode_with_argv_field(field: String) -> Bool {
-  match attempt_system_unit_start_request_decode(lines: ["start", "n1", "k1", "1", field, "n"]) {
+  match attempt_system_unit_start_request_decode(lines: ["start", "rn_n1", "k1", "1", field, "n"]) {
     AttemptSystemUnitStartRequestMalformed { reason: _ } => true
     AttemptSystemUnitStartVerbUnknown { tag: _ } => false
     AttemptSystemUnitStartRequestDecoded { verb: _, request: _ } => false
@@ -597,7 +598,7 @@ fn decode_with_argv_field(field: String) -> Bool {
 }
 
 test fn an_unknown_verb_on_the_wire_is_a_typed_refusal() -> Bool {
-  match attempt_system_unit_start_request_decode(lines: ["stop", "n1", "k1", "1", "[\"/bin/true\"]"]) {
+  match attempt_system_unit_start_request_decode(lines: ["stop", "rn_n1", "k1", "1", "[\"/bin/true\"]"]) {
     AttemptSystemUnitStartVerbUnknown { tag } => tag == "stop"
     AttemptSystemUnitStartRequestMalformed { reason: _ } => false
     AttemptSystemUnitStartRequestDecoded { verb: _, request: _ } => false
@@ -612,7 +613,7 @@ test fn each_start_verb_wire_round_trips() -> Bool {
 }
 
 test fn an_empty_argv_line_is_malformed() -> Bool {
-  match attempt_system_unit_start_request_decode(lines: ["start", "n1", "k1", "1", "", "n"]) {
+  match attempt_system_unit_start_request_decode(lines: ["start", "rn_n1", "k1", "1", "", "n"]) {
     AttemptSystemUnitStartRequestMalformed { reason: why } => why == "start request argv is empty"
     AttemptSystemUnitStartVerbUnknown { tag: _ } => false
     AttemptSystemUnitStartRequestDecoded { verb: _, request: _ } => false
@@ -714,22 +715,22 @@ test fn the_launcher_execstoppost_uses_short_property_words_and_keeps_a_single_d
 }
 
 test fn two_attempts_never_share_one_request_entry_name() -> Bool {
-  attempt_system_unit_request_entry_name(node_id: "n-a", attempt_key: "k1", ordinal: 0)
-    != attempt_system_unit_request_entry_name(node_id: "n-b", attempt_key: "k1", ordinal: 0)
-    && attempt_system_unit_request_entry_name(node_id: "n-a", attempt_key: "k1", ordinal: 0)
-      != attempt_system_unit_request_entry_name(node_id: "n-a", attempt_key: "k2", ordinal: 0)
+  attempt_system_unit_request_entry_name(node_id: "rn_n-a", attempt_key: "k1", ordinal: 0)
+    != attempt_system_unit_request_entry_name(node_id: "rn_n-b", attempt_key: "k1", ordinal: 0)
+    && attempt_system_unit_request_entry_name(node_id: "rn_n-a", attempt_key: "k1", ordinal: 0)
+      != attempt_system_unit_request_entry_name(node_id: "rn_n-a", attempt_key: "k2", ordinal: 0)
 }
 
 test fn a_resume_never_shares_the_first_run_request_entry_name() -> Bool {
-  attempt_system_unit_request_entry_name(node_id: "n-a", attempt_key: "k1", ordinal: 0)
-    != attempt_system_unit_request_entry_name(node_id: "n-a", attempt_key: "k1", ordinal: 1)
-    && attempt_system_unit_request_entry_name(node_id: "n-a", attempt_key: "k1", ordinal: 1)
-      != attempt_system_unit_request_entry_name(node_id: "n-a", attempt_key: "k1", ordinal: 2)
+  attempt_system_unit_request_entry_name(node_id: "rn_n-a", attempt_key: "k1", ordinal: 0)
+    != attempt_system_unit_request_entry_name(node_id: "rn_n-a", attempt_key: "k1", ordinal: 1)
+    && attempt_system_unit_request_entry_name(node_id: "rn_n-a", attempt_key: "k1", ordinal: 1)
+      != attempt_system_unit_request_entry_name(node_id: "rn_n-a", attempt_key: "k1", ordinal: 2)
 }
 
 test fn the_first_run_entry_name_is_byte_identical_and_a_resume_carries_the_role_token() -> Bool {
-  attempt_system_unit_request_entry_name(node_id: "n-a", attempt_key: "k1", ordinal: 0) == "n-a+k1"
-    && attempt_system_unit_request_entry_name(node_id: "n-a", attempt_key: "k1", ordinal: 3) == "n-a+k1-worker-resumed-3"
+  attempt_system_unit_request_entry_name(node_id: "rn_n-a", attempt_key: "k1", ordinal: 0) == "rn_n-a+k1"
+    && attempt_system_unit_request_entry_name(node_id: "rn_n-a", attempt_key: "k1", ordinal: 3) == "rn_n-a+k1-worker-resumed-3"
 }
 
 test fn a_resumed_request_starts_under_the_plan_ordinal_bearing_unit() -> Bool {
@@ -737,7 +738,7 @@ test fn a_resumed_request_starts_under_the_plan_ordinal_bearing_unit() -> Bool {
   match attempt_system_unit_start_facts_for_request(instance: lab, request: instance_request_with_ordinal(instance: lab, ordinal: 2)) {
     AttemptSystemUnitStartUnderivable { reason: _ } => false
     AttemptSystemUnitStartDerived { facts } =>
-      match session_unit_wire(node_id: "n1", attempt_key: "k1", ordinal: 2) {
+      match session_unit_wire(node_id: "rn_n1", attempt_key: "k1", ordinal: 2) {
         Present { value: expected } => (systemd_unit_name_wire(name: facts.unit) as String) == (expected as String)
         Absent => false
       }
@@ -748,7 +749,7 @@ fn launched_hook_is_the_roles(instance: HostDashboardInstance, ordinal: Int, rol
   match attempt_system_unit_start_facts_for_request(instance: instance, request: instance_request_with_ordinal(instance: instance, ordinal: ordinal)) {
     AttemptSystemUnitStartUnderivable { reason: _ } => false
     AttemptSystemUnitStartDerived { facts } =>
-      match attempt_exit_hook(instance_root: instance.instance_root as String, node_id: "n1", attempt_key: "k1", role: role, record_owner: instance.directory_owner) {
+      match attempt_exit_hook(instance_root: instance.instance_root as String, node_id: "rn_n1", attempt_key: "k1", role: role, record_owner: instance.directory_owner) {
         AttemptExitHookRefused { reason: _ } => false
         AttemptExitHookRendered { exec_line } => (facts.exit_hook as String) == (exec_line as String)
       }
@@ -771,7 +772,7 @@ test fn the_first_run_starts_under_the_base_unit() -> Bool {
   match attempt_system_unit_start_facts_for_request(instance: lab, request: instance_request(instance: lab)) {
     AttemptSystemUnitStartUnderivable { reason: _ } => false
     AttemptSystemUnitStartDerived { facts } =>
-      match session_unit_wire(node_id: "n1", attempt_key: "k1", ordinal: 0) {
+      match session_unit_wire(node_id: "rn_n1", attempt_key: "k1", ordinal: 0) {
         Present { value: expected } => (systemd_unit_name_wire(name: facts.unit) as String) == (expected as String)
         Absent => false
       }
@@ -779,8 +780,8 @@ test fn the_first_run_starts_under_the_base_unit() -> Bool {
 }
 
 test fn a_resume_wire_round_trip_preserves_the_ordinal() -> Bool {
-  let first = claim_request_with_ordinal(node_id: "n1", attempt_key: "k1", ordinal: 0)
-  let resume = claim_request_with_ordinal(node_id: "n1", attempt_key: "k1", ordinal: 4)
+  let first = claim_request_with_ordinal(node_id: "rn_n1", attempt_key: "k1", ordinal: 0)
+  let resume = claim_request_with_ordinal(node_id: "rn_n1", attempt_key: "k1", ordinal: 4)
   match attempt_system_unit_encode_start(verb: StartDetached, request: first) {
     AttemptSystemUnitStartEncoded { body: first_body } =>
       match attempt_system_unit_encode_start(verb: StartDetached, request: resume) {
@@ -812,10 +813,10 @@ test fn a_refused_answer_is_not_harness_started() -> Bool {
 }
 
 test fn a_missing_answer_is_pending_and_names_its_entry() -> Bool {
-  match attempt_system_unit_harness_start_from_observation(entry: "n-a.k1", reading: AttemptSystemUnitAnswerMissing) {
+  match attempt_system_unit_harness_start_from_observation(entry: "rn_n-a.k1", reading: AttemptSystemUnitAnswerMissing) {
     AttemptSystemUnitHarnessStarted => false
     AttemptSystemUnitHarnessFailed { detail: _ } => false
-    AttemptSystemUnitHarnessPending { entry } => entry == "n-a.k1"
+    AttemptSystemUnitHarnessPending { entry } => entry == "rn_n-a.k1"
   }
 }
 
@@ -963,8 +964,8 @@ test fn an_answer_that_echoes_no_body_is_unreadable_not_a_match() -> Bool {
 }
 
 test fn two_requests_for_one_attempt_differ_in_their_encoded_body_by_nonce() -> Bool {
-  let a = AttemptSystemUnitStartRequest { node_id: "n1", attempt_key: "k1", ordinal: 0, granted: kibibyte(count: 1), inner_argv: ["x"], nonce: "1" }
-  let b = AttemptSystemUnitStartRequest { node_id: "n1", attempt_key: "k1", ordinal: 0, granted: kibibyte(count: 1), inner_argv: ["x"], nonce: "2" }
+  let a = AttemptSystemUnitStartRequest { node_id: "rn_n1", attempt_key: "k1", ordinal: 0, granted: kibibyte(count: 1), inner_argv: ["x"], nonce: "1" }
+  let b = AttemptSystemUnitStartRequest { node_id: "rn_n1", attempt_key: "k1", ordinal: 0, granted: kibibyte(count: 1), inner_argv: ["x"], nonce: "2" }
   match attempt_system_unit_encode_start(verb: StartDetached, request: a) {
     AttemptSystemUnitStartEncoded { body: ba } =>
       match attempt_system_unit_encode_start(verb: StartDetached, request: b) {
@@ -976,7 +977,7 @@ test fn two_requests_for_one_attempt_differ_in_their_encoded_body_by_nonce() -> 
 }
 
 test fn a_nonce_that_is_not_one_safe_segment_is_unencodable() -> Bool {
-  let r = AttemptSystemUnitStartRequest { node_id: "n1", attempt_key: "k1", ordinal: 0, granted: kibibyte(count: 1), inner_argv: ["x"], nonce: "a\nb" }
+  let r = AttemptSystemUnitStartRequest { node_id: "rn_n1", attempt_key: "k1", ordinal: 0, granted: kibibyte(count: 1), inner_argv: ["x"], nonce: "a\nb" }
   match attempt_system_unit_encode_start(verb: StartDetached, request: r) {
     AttemptSystemUnitStartUnencodable { cause: AttemptSystemUnitNonceUnsafe } => true
     AttemptSystemUnitStartUnencodable { cause: _ } => false
@@ -1200,7 +1201,7 @@ fn exit_is_success(e: ProcessExit) -> Bool {
 
 fn instance_request(instance: HostDashboardInstance) -> AttemptSystemUnitStartRequest {
   AttemptSystemUnitStartRequest {
-    node_id: "n1",
+    node_id: "rn_n1",
     attempt_key: "k1",
     ordinal: 0,
     granted: kibibyte(count: 1),
@@ -1211,7 +1212,7 @@ fn instance_request(instance: HostDashboardInstance) -> AttemptSystemUnitStartRe
 
 fn instance_request_with_ordinal(instance: HostDashboardInstance, ordinal: Int) -> AttemptSystemUnitStartRequest {
   AttemptSystemUnitStartRequest {
-    node_id: "n1",
+    node_id: "rn_n1",
     attempt_key: "k1",
     ordinal: ordinal,
     granted: kibibyte(count: 1),
@@ -1239,7 +1240,7 @@ test fn the_dedicated_worker_starts_trusting_only_its_own_worktree() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let lab_words = worker_start_words(instance: lab)
   let live_words = worker_start_words(instance: srv1_live_dashboard_instance())
-  let worktree = dispatch_worktree_path_for_instance(instance: lab, node_id: "n1" as RoadmapNodeId, attempt_key: "k1")
+  let worktree = dispatch_worktree_path_for_instance(instance: lab, node_id: "rn_n1" as MintedIdentity, attempt_key: "k1")
   count(lab_words) > 0 && count(live_words) > 0
     && any(lab_words, w => w == "--setenv=GIT_CONFIG_COUNT=1")
     && any(lab_words, w => w == "--setenv=GIT_CONFIG_KEY_0=safe.directory")

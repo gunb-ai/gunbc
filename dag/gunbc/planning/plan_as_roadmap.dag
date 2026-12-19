@@ -6,7 +6,7 @@ import gunbc.source_layout { layout_module_storage_path }
 import gunbc.planning.piece { MintedIdentity, owner_text, Creates, Changes, SeedClaims, NativeTyped, Piece, PieceId, Check, Tests, Approval, TestsThatExist, TestsOwed }
 import gunbc.planning.plan { plan }
 import gunbc.planning.plan_identity { PieceIdentity, piece_identities }
-import gunbc.roadmap.roadmap_model { Pointer, RoadmapNode, RoadmapEdge, RoadmapNodeId, RoadmapNodeIdentity, AdmittedRoot, NotDispatchable, Dispatchable, ManualAcceptance, WorkItemDispatch }
+import gunbc.roadmap.roadmap_model { Pointer, RoadmapNode, RoadmapEdge, RoadmapNodeId, AdmittedRoot, NotDispatchable, Dispatchable, ManualAcceptance, WorkItemDispatch }
 import gunbc.roadmap.roadmap_status { piece_ticket, ticket_reference, PlainLine, TicketLine }
 import gunbc.roadmap.roadmap_execution_contract { not_agent_work_execution, OperatorExclusiveMode, WorkItemExecutionContract, ExecutionContractUnspecified, ValidationOperation, GunbcClaimValidation, agent_execution_contract }
 
@@ -80,10 +80,10 @@ fn identity_index() -> Map<String, PieceIdentity> {
   fold(piece_identities, init: empty, f: (acc, row) => map_insert(m: acc, key: row.id as String, value: row))
 }
 
-fn identity_of(id: String, identities: Map<String, PieceIdentity>) -> RoadmapNodeIdentity {
+fn identity_of(id: String, identities: Map<String, PieceIdentity>) -> MintedIdentity {
   match map_get(identities, id) {
-    Present { value: row } => (row.identity as String) as RoadmapNodeIdentity
-    Absent => join(["unminted:", id], "") as RoadmapNodeIdentity
+    Present { value: row } => (row.identity as String) as MintedIdentity
+    Absent => join(["unminted:", id], "") as MintedIdentity
   }
 }
 
@@ -96,7 +96,7 @@ fn owner_of(id: String, identities: Map<String, PieceIdentity>) -> String {
 
 fn node_of(p: Piece) -> RoadmapNode {
   RoadmapNode {
-    identity: (p.identity as String) as RoadmapNodeIdentity,
+    identity: (p.identity as String) as MintedIdentity,
     node: (p.id as String) as RoadmapNodeId,
     line: TicketLine { ticket: piece_ticket(p: p) },
     carriers: carriers_of(p: p),

@@ -966,7 +966,7 @@ fn roadmap_bound_result_append(instance: HostDashboardInstance, identity: Minted
 }
 
 fn roadmap_bound_result_append_private(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout, identity: MintedIdentity, node: RoadmapNodeId, attempt: String, outcome: AttemptResultOutcome, author: EventPrincipal, recorded_at: String) -> RoadmapResultAppend {
-  match roadmap_result_authority_of_record(identity: identity, node: node, attempt: attempt, record: attempt_request_binding_read_for_instance(instance: instance, node_id: node, attempt_key: attempt)) {
+  match roadmap_result_authority_of_record(identity: identity, node: node, attempt: attempt, record: attempt_request_binding_read_for_instance(instance: instance, node_id: (identity as String) as MintedIdentity, attempt_key: attempt)) {
     ResultAuthorityRefused { step, reason } => ResultAppendRefused { step: step, reason: reason }
     ResultAuthorityEstablished { binding } =>
       match roadmap_event_carrier_sync(layout: layout) {

@@ -1,13 +1,12 @@
 module gunbc.roadmap.roadmap_authority
 
-import gunbc.planning.piece { creates, owed_tests, NewModule, new_module }
+import gunbc.planning.piece { MintedIdentity, creates, owed_tests, NewModule, new_module }
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection, project_roadmap_to_markdown }
 import std.types { FilePath, NonEmptyStr, Set, Map }
 import std.algebra { empty_map, map_insert, map_lookup }
 import gunbc.seed_growth { SeedGrowthJustification }
 import gunbc.roadmap.roadmap_model {
   RoadmapNode,
-  RoadmapNodeIdentity,
   RoadmapEdge,
   Pointer,
   RoadmapNodeId,
@@ -96,7 +95,7 @@ fn roadmap_node(
   parent: NodeParent? = none
 ) -> RoadmapNode {
   RoadmapNode {
-    identity: identity as RoadmapNodeIdentity,
+    identity: identity as MintedIdentity,
     node: nid(s: id),
     line: line,
     carriers: carriers,
@@ -330,7 +329,7 @@ fn closing_contract_witness_module(node_id: String) -> NewModule {
 
 fn closing_contract_task_for(n: RoadmapNode) -> RoadmapNode {
   RoadmapNode {
-    identity: concat(n.identity as String, "-closing-contract") as RoadmapNodeIdentity,
+    identity: concat(n.identity as String, "-closing-contract") as MintedIdentity,
     node: concat(n.node as String, "-closing-contract") as RoadmapNodeId,
     line: TicketLine { ticket: TicketFields {
         headline: ticket_headline_of(n: n),
