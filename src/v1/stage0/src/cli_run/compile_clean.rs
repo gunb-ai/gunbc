@@ -272,6 +272,7 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         }
         CompilerDiagnostic::DeclarationRealizationGap { .. } => "DeclarationRealizationGap",
         CompilerDiagnostic::DeclarationRealizationProfile { .. } => "DeclarationRealizationProfile",
+        CompilerDiagnostic::NonCallableDataValueApplied { .. } => "NonCallableDataValueApplied",
     };
     let name = match d.diagnostic.as_ref() {
         CompilerDiagnostic::UnresolvedImport { module_path, .. } => module_path.clone(),
@@ -443,6 +444,10 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         // identity of the single profile row a run emits.
         CompilerDiagnostic::DeclarationRealizationGap { name, .. } => name.clone(),
         CompilerDiagnostic::DeclarationRealizationProfile { grain, .. } => grain.clone(),
+        // The refusal names the applied binding at its occurrence: the data binding's own
+        // name is the subject identity of the row (authority src/v1/04_infer.dag, the
+        // NonCallableDataValueApplied emission at the application census).
+        CompilerDiagnostic::NonCallableDataValueApplied { name, .. } => name.clone(),
     };
     (class.to_string(), name)
 }
@@ -562,6 +567,10 @@ pub fn compile_clean_diagnostic_rendered_pair(d: &Rc<ErrorNode>) -> Option<(Stri
         CompilerDiagnostic::VariantCollision { .. } => None,
         CompilerDiagnostic::VariantNotFound { .. } => None,
         CompilerDiagnostic::WhereRefinementUnenforced { .. } => None,
+        // The refusal renders a sentence about the applied binding, never an expected/got
+        // type shape: the pairless reading is the honest one (its text authority is the
+        // NonCallableDataValueApplied render arm in src/v1/00_core.dag).
+        CompilerDiagnostic::NonCallableDataValueApplied { .. } => None,
     }
 }
 
