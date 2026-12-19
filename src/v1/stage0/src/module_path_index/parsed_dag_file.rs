@@ -117,9 +117,10 @@ pub fn parse_dag_content_checked(
 ///
 /// This still collapses a parse failure into `None`, i.e. into absence, and the
 /// SIGNATURE stays that way on purpose: its consumer population has MIXED policies
-/// rather than one intentional policy — `decls_parse_only_from_disk` converts `None`
-/// into a fail-closed error, while at least one census walk (`coproduct_reflection`'s
-/// `decl_facts_corpus_walk`) uses `let Some(parsed) = ... else { continue; }` and
+/// rather than one intentional policy. Its former fail-closed consumer
+/// (`decls_parse_only_from_disk`) was retired in this change with no caller, so this
+/// record now keeps only the silent-exclude example: at least one census walk
+/// (`coproduct_reflection`'s `decl_facts_corpus_walk`) uses `let Some(parsed) = ... else { continue; }` and
 /// silently excludes the file. Converting the signature would change those censuses'
 /// denominators, which is a separate subject with its own witnesses.
 ///
@@ -140,7 +141,8 @@ pub fn parse_dag_content_checked(
 /// the keyed declaration read (`coproduct_reflection`'s `keyed_decl_facts`, through
 /// `decl_facts_of_source_checked`) takes `parse_dag_content_checked`, because for a read that
 /// answers a named key an unread file is not an absence. What still lands here is the census
-/// walk and `decls_parse_only_from_disk`, whose readings of `None` are their own to justify.
+/// walk `decl_facts_corpus_walk`, whose reading of `None` is its own to justify (the former
+/// fail-closed consumer `decls_parse_only_from_disk` was retired in this change).
 pub fn parse_dag_content(content: &str, filename: &str) -> Option<ParsedDagFile> {
     match parse_dag_content_checked(content, filename) {
         Ok(parsed) => Some(parsed),
