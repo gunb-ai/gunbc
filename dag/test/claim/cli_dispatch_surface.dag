@@ -3,7 +3,8 @@ module test.claim.cli_dispatch_surface
 import std.live_tree { LiveTreeDisposition }
 import gunbc.cli_dispatch_surface {
   dispatch_local_binding_names,
-  gunbc_cli_dispatch_executor_binding_prefix
+  gunbc_cli_dispatch_executor_binding_prefix,
+  gunbc_cli_generated_dispatch_subcommands
 }
 import extdeps.languages.rust.emit {
   rust_value_binding_candidate,
@@ -281,7 +282,7 @@ test fn the_scm_verb_is_listed_in_the_shipped_dispatch_gap() -> Bool {
 }
 
 test fn incremental_add_checkout_row_appears_in_carrier() -> Bool {
-  let live = gunbc_cli_subcommands()
+  let live = gunbc_cli_generated_dispatch_subcommands()
   let probe_variant = "IncrementalProbeVerbZqx9"
   let probe = CliSubcommandRow {
     verb: "incremental-probe-verb-zqx9",
@@ -289,22 +290,29 @@ test fn incremental_add_checkout_row_appears_in_carrier() -> Bool {
     doc: [],
     operands: [],
     options: [],
-    realization: CliRetainedHostKernel,
+    realization: CliDelegatesToHostFn { symbol: "incremental_probe_verb_zqx9_verb" },
     emission: CarriedByGeneratedDispatch
   }
   let with_probe = concat(live, [probe])
   string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: with_probe), pattern: concat("Commands::", probe_variant))
     && !string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: live), pattern: concat("Commands::", probe_variant))
+    && string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: with_probe), pattern: concat("fn ", "incremental_probe_verb_zqx9_verb"))
 }
 
 test fn incremental_delete_checkout_row_drops_from_carrier() -> Bool {
-  let live = gunbc_cli_subcommands()
+  let live = gunbc_cli_generated_dispatch_subcommands()
   let build_variant = match live |> filter(sub => sub.verb == "build") |> first {
+    Present { value: r } => r.variant
+    Absent => ""
+  }
+  let sibling_variant = match live |> filter(sub => sub.verb == "build-slice-identity") |> first {
     Present { value: r } => r.variant
     Absent => ""
   }
   let without_build = live |> filter(sub => !(sub.verb == "build"))
   build_variant != ""
-    && string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: live), pattern: concat("Commands::", build_variant))
-    && !string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: without_build), pattern: concat("Commands::", build_variant))
+    && sibling_variant != ""
+    && string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: live), pattern: concat("Commands::", build_variant, " {"))
+    && !string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: without_build), pattern: concat("Commands::", build_variant, " {"))
+    && string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: without_build), pattern: concat("Commands::", sibling_variant, " {"))
 }
