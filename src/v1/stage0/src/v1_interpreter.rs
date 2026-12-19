@@ -41,7 +41,6 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use im::HashMap as HamtMap;
@@ -20031,65 +20030,6 @@ fn neutralize_workflow_commands(text: &str) -> String {
     format!("{guard}{}", text.replace('\n', &format!("\n{guard}")))
 }
 
-/// Carrier for `extdeps.render.surface.GroupSyntax` — the per-target group-marker strings the
-/// entry binary evaluated from `resolve_group_syntax(github_actions)`. `close_line` is `None`
-/// on a plain terminal (implicit close) and `Some("::endgroup::")` under GitHub Actions. The
-/// seed only TRANSPORTS these literals; syntax choice per target stays the .dag authority's.
-#[derive(Clone)]
-pub struct InstalledGroupSyntax {
-    pub open_prefix: String,
-    pub open_suffix: String,
-    pub close_line: Option<String>,
-}
-
-static GROUP_SYNTAX: std::sync::OnceLock<InstalledGroupSyntax> = std::sync::OnceLock::new();
-
-/// Install the group-marker syntax evaluated from the .dag authority. Set once at
-/// startup, before the parallel walk spawns. Without it, `group_begin`/`group_end`
-/// are no-ops (bins that don't opt in emit ungrouped, as before).
-pub fn set_group_syntax(syntax: InstalledGroupSyntax) {
-    let _ = GROUP_SYNTAX.set(syntax);
-}
-
-/// Whether grouping should bracket host-effect output: a syntax is installed AND at least one
-/// trace-bearing channel is visible. With every host-effect channel Suppressed (e.g. Quiet)
-/// there is nothing to group, so callers skip the brackets and leave no empty groups.
-pub fn host_trace_grouping_active() -> bool {
-    GROUP_SYNTAX.get().is_some()
-        && (output_decision(OutputChannel::ShellTrace) != OutputDecision::Suppressed
-            || output_decision(OutputChannel::Instrumentation) != OutputDecision::Suppressed)
-}
-
-/// Tracks an open host-effect group so `group_end` is idempotent — law 4 closes the
-/// group before an Anomaly shell failure, and the batch-end `group_end` must not emit
-/// a second `::endgroup::`.
-static GROUP_OPEN: AtomicBool = AtomicBool::new(false);
-
-/// Open a titled group on stderr — the host-effect trace stream, so the runner folds those
-/// lines under the marker. No-op without an installed syntax. Pair with `group_end`; keep the
-/// bracket tight (open → run+join the effectful work → close) and defer non-trace output
-/// (PASS/FAIL) until after `group_end` so it stays outside the collapsed section.
-pub fn group_begin(title: &str) {
-    if let Some(s) = GROUP_SYNTAX.get() {
-        eprintln!("{}{}{}", s.open_prefix, title, s.open_suffix);
-        GROUP_OPEN.store(true, Ordering::SeqCst);
-    }
-}
-
-/// Close the current group. Emits the close line only when the target defines one
-/// (GitHub Actions) and a group is actually open. Idempotent: a second call is a
-/// no-op (law 4 may have already closed for an Anomaly).
-pub fn group_end() {
-    if !GROUP_OPEN.swap(false, Ordering::SeqCst) {
-        return;
-    }
-    if let Some(s) = GROUP_SYNTAX.get() {
-        if let Some(close) = &s.close_line {
-            eprintln!("{close}");
-        }
-    }
-}
-
 /// Emit a host-effect trace line under its channel's installed decision:
 /// Suppressed drops it, Condensed prints a dim indented summary, Full prints it
 /// verbatim. The decision is the .dag authority's, not a Rust re-derivation.
@@ -20235,8 +20175,7 @@ fn render_shell_trace(intent: &str) {
 }
 
 /// Post-wait completion: Ambient Done via ShellTrace, or Anomaly Failed via
-/// `effect_stream_disposition` alone (never silenced by ShellTrace Suppressed). Law 4:
-/// `group_end` before an Anomaly so it lands OutsideGroup.
+/// `effect_stream_disposition` alone (never silenced by ShellTrace Suppressed).
 ///
 /// Subject is the typed service.op intent. Failed.error carries `$ <argv> (exit=N)`; empty
 /// stderr still surfaces via the Failed line alone.
@@ -20255,7 +20194,6 @@ fn render_shell_completion_trace(
     let collapsed = shell_argv_collapsed(argv);
 
     if disposition == StreamDisposition::SurfaceContent {
-        group_end();
         let code = if exit_code < 0 {
             exit_code.unsigned_abs() as u64
         } else {
@@ -26083,39 +26021,6 @@ fn eval_emit_host_run_transport_cached_builtin(
         &workspace_files,
         &build_argvs,
         &run_argv,
-        false,
-        &admitted_names,
-    )
-}
-
-/// Native-bundle execution seam used by the production selector. The `.dag` selector owns
-/// the exact files and argv values; this seed helper only realizes that typed process spec
-/// through the same cache/toolchain identity path as `emit_host_run_transport_cached`.
-pub fn run_native_bundle_process_cached(
-    ctx: &InterpContext,
-    workspace_dir: String,
-    workspace_files: &[(String, String)],
-    build_argvs: &[Vec<String>],
-    run_argv: &[String],
-    admitted_names: &[String],
-) -> InterpResult<Value> {
-    if !ctx.execution_mode.is_wet_dispatch() {
-        return Err(InterpError::TypeError {
-            msg: "native bundle process refuses outside Wet/Record execution mode".to_string(),
-        });
-    }
-    if build_argvs.iter().any(|argv| argv.is_empty()) || run_argv.is_empty() {
-        return Err(InterpError::TypeError {
-            msg: "native bundle process refuses an empty build/run argv".to_string(),
-        });
-    }
-    run_cached_process_spec(
-        ctx,
-        workspace_dir,
-        workspace_files,
-        build_argvs,
-        run_argv,
-        true,
         &admitted_names,
     )
 }
@@ -26126,7 +26031,6 @@ fn run_cached_process_spec(
     workspace_files: &[(String, String)],
     build_argvs: &[Vec<String>],
     run_argv: &[String],
-    require_transition_timing: bool,
     admitted_names: &[String],
 ) -> InterpResult<Value> {
     let workspace_dir = native_cache_rebase_workspace_dir(workspace_dir)?;
@@ -26180,7 +26084,6 @@ fn run_cached_process_spec(
         &run_argv,
         &build_environment,
         ctx,
-        require_transition_timing,
     )
 }
 
@@ -26575,7 +26478,6 @@ fn emit_host_run_transport_cached_in_workspace(
     run_argv: &[String],
     build_environment: &EmitHostBuildEnvironment,
     ctx: &InterpContext,
-    require_transition_timing: bool,
 ) -> InterpResult<Value> {
     let ready_marker = workspace.join(".native_ready");
     let cold_compile_receipt = workspace.join(".native_cold_compile_nanos");
@@ -26585,11 +26487,10 @@ fn emit_host_run_transport_cached_in_workspace(
     let cold_control = std::env::var("GUNBC_CI_NATIVE_CACHE_COLD_CONTROL")
         .map(|v| v == "1")
         .unwrap_or(false);
-    // An ABSENT receipt is the ordinary warm miss. Any other read failure is the host refusing,
-    // and is refused as such rather than absorbed into a rebuild that hides it.
-    let recorded_cold_compile_nanos = match std::fs::read_to_string(&cold_compile_receipt) {
-        Ok(s) => s.trim().parse::<u128>().ok().filter(|n| *n > 0),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+    // A missing receipt is allowed. Preserve other host read errors.
+    match std::fs::read_to_string(&cold_compile_receipt) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => {
             return Err(InterpError::host_io(
                 "emit_host_run_transport_cached: read cold compile receipt",
@@ -26598,11 +26499,7 @@ fn emit_host_run_transport_cached_in_workspace(
             ))
         }
     };
-    // The timing receipt is part of readiness for the production transition: an old marker
-    // without its measured cold wall is a warm miss and widens to a rebuild, never a zero.
-    let compile_skipped = !cold_control
-        && ready_marker.exists()
-        && (!require_transition_timing || recorded_cold_compile_nanos.is_some());
+    let compile_skipped = !cold_control && ready_marker.exists();
     eprintln!(
         "[native-cache] key={} compile_skipped={} cold_control={}",
         workspace
