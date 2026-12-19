@@ -1,0 +1,32 @@
+module v2.test.claim.native_record_field_grounding_red
+
+import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
+import std.types { List }
+import v2.std.node { Atom, Edge, Node, TypeNode }
+import v2.std.compilers.target_model {
+  TargetOperatorRealizationRowHit,
+  TargetOperatorRealizationRowRefused,
+  canonical_operation_op_add,
+  target_operator_realization_catalog_lookup,
+  target_operator_realizations_catalog_node,
+}
+
+fn fixture_occurrence() -> NodeOccurrenceIdentity { OccurrenceSynthetic }
+
+fn fixture_row_node() -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: ^native_record_field_grounding_not_a_row } },
+    children: [],
+    occurrence_id: fixture_occurrence()
+  }
+}
+
+test fn red_nested_literal_field_reaches_a_verdict() -> Bool {
+  match target_operator_realization_catalog_lookup(
+    catalog: target_operator_realizations_catalog_node(rows: [fixture_row_node()]),
+    canonical_op: canonical_operation_op_add()
+  ) {
+    TargetOperatorRealizationRowHit { row: _ } => false
+    TargetOperatorRealizationRowRefused { cause: _, diagnostics: _ } => true
+  }
+}
