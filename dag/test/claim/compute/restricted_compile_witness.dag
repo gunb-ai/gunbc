@@ -278,7 +278,7 @@ test fn w_sandbox_settings_all_rendered() -> Bool {
   count(units) == 3
     && all(w_sandbox_lines, l => w_has_line(text: service, line: l))
     && w_has_line(text: socket, line: "Accept=yes") && w_has_line(text: socket, line: "MaxConnections=1") && w_has_line(text: socket, line: "SocketMode=0600")
-    && !string_contains(s: socket, pattern: "[Install]") && !string_contains(s: service, pattern: "[Install]")
+    && w_has_line(text: socket, line: "[Install]") && w_has_line(text: socket, line: "WantedBy=sockets.target") && !string_contains(s: service, pattern: "[Install]")
     && w_has_line(text: service, line: concat("RootDirectory=", restricted_compile_empty_root()))
     && match split(s: service, delimiter: "\nPrivateDevices=yes\n") |> skip(n: 1) |> first { Present { value: after } => starts_with(s: after, prefix: "TemporaryFileSystem=/dev/shm:ro\n")  Absent => false }
     && !w_has_line(text: service, line: "TemporaryFileSystem=/:ro") && !string_contains(s: service, pattern: "InaccessiblePaths=")

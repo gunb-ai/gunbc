@@ -475,6 +475,38 @@ fn parse_systemd_unit_active_state(raw: String) -> SystemdUnitActiveState? {
   else { none } } } } } }
 }
 
+type SystemdUnitFileState
+  = UnitFileEnabled
+  | UnitFileEnabledRuntime
+  | UnitFileLinked
+  | UnitFileLinkedRuntime
+  | UnitFileAlias
+  | UnitFileMasked
+  | UnitFileMaskedRuntime
+  | UnitFileStatic
+  | UnitFileIndirect
+  | UnitFileDisabled
+  | UnitFileGenerated
+  | UnitFileTransient
+  | UnitFileBad
+
+fn parse_systemd_unit_file_state(raw: String) -> SystemdUnitFileState? {
+  if raw == "enabled" { Present { value: UnitFileEnabled } }
+  else { if raw == "enabled-runtime" { Present { value: UnitFileEnabledRuntime } }
+  else { if raw == "linked" { Present { value: UnitFileLinked } }
+  else { if raw == "linked-runtime" { Present { value: UnitFileLinkedRuntime } }
+  else { if raw == "alias" { Present { value: UnitFileAlias } }
+  else { if raw == "masked" { Present { value: UnitFileMasked } }
+  else { if raw == "masked-runtime" { Present { value: UnitFileMaskedRuntime } }
+  else { if raw == "static" { Present { value: UnitFileStatic } }
+  else { if raw == "indirect" { Present { value: UnitFileIndirect } }
+  else { if raw == "disabled" { Present { value: UnitFileDisabled } }
+  else { if raw == "generated" { Present { value: UnitFileGenerated } }
+  else { if raw == "transient" { Present { value: UnitFileTransient } }
+  else { if raw == "bad" { Present { value: UnitFileBad } }
+  else { none } } } } } } } } } } } } }
+}
+
 type SystemctlIsActiveExit
   = IsActiveStateReported
   | IsActiveNoSuchUnit

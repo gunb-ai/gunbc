@@ -1,0 +1,38 @@
+module gunbc.recurring_failure_mode.rendered_program_path_with_no_presence_finding
+
+import std.types { NonEmptyStr }
+import std.decl_ref { decl_ref }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data rendered_program_path_with_no_presence_finding: RecurringFailureMode = RecurringFailureMode {
+  identity: "rendered_program_path_with_no_presence_finding" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: Mitigatable },
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "the restricted-compile unit render returns every absolute program path it names as a value, and the check derives one presence finding per rendered program from that list, so a program rendered without a finding cannot be written",
+    },
+  },
+
+  receipts: [
+    "**a unit renders an absolute program path that neither setup apply nor setup check reads, so a host stands 'check ok, door open' and cannot run the program** (INVALID STATE: gunbc.compute.restricted_compile_units restricted_compile_cc_program renders `Environment=CC=/usr/bin/gcc` and the Cargo target linker into the build service; nothing in gunbc.compute.restricted_compile_setup asked whether /usr/bin/gcc exists or finds its startup files).",
+
+    "HARM: the failure surfaces only inside a served build, as the build unit exiting 123 with `error: linker /usr/bin/gcc not found`. The client reports it as `unit-ending-unclassifiable` / UNOBSERVED with 0 claims rather than as a host that cannot build, so the door kept being chosen. SPECIMEN (2026-12-16, sam host-33d28b and bobo srv15 on fresh noble autoinstalls, #18166 head 6064fec): setup apply EXIT=0, setup check every finding ok, socket active, first pinned `gunbc remote test` on each answered work-failed for this reason. srv3, srv4, butch and ken never showed it, because each carried a gcc from earlier use.",
+
+    "RUNG FOUND AT 1, mitigatable: the build refuses typed, but late and misattributed. THIS CHANGE climbs the C compiler alone to 2: restricted_compile_cc_finding executes the rendered program with -print-file-name for each GNU PIE startup file (extdeps.gcc.startup_files) and refuses at check. The class stays at 1 for every other rendered absolute program (the ExecStartPre and ExecStart programs of the same units), so the class minimum is 1. CEILING 3, structurally guaranteed: the presence findings are derived from the render's own program list, so a rendered program with no finding has no constructor in the check.",
+
+    "NEXT-RUNG TRIGGER, NAMING THE CAPABILITY: the unit render returns its absolute programs as values and the check maps that list to presence findings. SUFFICIENT FOR: every absolute program the restricted-compile units name (CC, the Cargo linker, and each Exec* program) having exactly one finding, and a new rendered program reddening the check until it does.",
+
+    "RECOGNITION RULE: a rendered absolute path to a program the host must supply, with no check finding that executes or reads that path. A unit text comparison is not presence: it proves the file says /usr/bin/gcc, not that /usr/bin/gcc runs.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "test.claim.compute.restricted_compile_check_toolchain_socket_witness", decl_name: "the_toolchain_finding_refuses_a_host_with_no_c_compiler"),
+    decl_ref(module_path: "test.claim.compute.restricted_compile_check_toolchain_socket_witness", decl_name: "the_check_refuses_exactly_the_toolchain_finding_on_a_host_with_no_c_compiler"),
+  ],
+}
