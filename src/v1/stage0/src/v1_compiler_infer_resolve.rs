@@ -1123,7 +1123,12 @@ pub fn resolve_nominal_alias_rhs(
                 })
             }
         } else {
-            resolve_node(n.clone(), env.clone(), module_name.clone())
+            resolve_node_in_declaration(
+                n.clone(),
+                env.clone(),
+                module_name.clone(),
+                binders.clone(),
+            )
         }
     })
 }
@@ -2458,6 +2463,7 @@ pub fn resolve_field(
                 default_value.clone(),
                 env.clone(),
                 module_name.clone(),
+                Rc::new(vec![]),
             )),
             std::option::Option::None => std::option::Option::None,
         };
@@ -2591,7 +2597,7 @@ pub fn resolve_param(
             authored_type.clone(),
             env.clone(),
             module_name.clone(),
-            binders,
+            binders.clone(),
         );
         let type_resolved = type_result.resolved.clone();
         let rendered_type = rendered_use_site_type(authored_type.clone(), type_resolved.clone());
@@ -2608,6 +2614,7 @@ pub fn resolve_param(
                 default_value.clone(),
                 env.clone(),
                 module_name.clone(),
+                binders.clone(),
             )),
             std::option::Option::None => std::option::Option::None,
         };
@@ -2664,12 +2671,14 @@ pub fn resolve_field_init(
     field_init: Rc<Node>,
     env: Rc<TypeEnv>,
     module_name: String,
+    binders: Rc<Vec<Rc<Node>>>,
 ) -> Rc<FieldInitResolveResult> {
     {
         let value_result = resolve_expr_types(
             crate::v1_std_core::field_init_node_value(field_init.clone()),
             env.clone(),
             module_name,
+            binders,
         );
         let value_expr = value_result.expr.clone();
         let value_diags = value_result.diagnostics.clone();
@@ -2693,6 +2702,7 @@ pub fn resolve_transport_binding(
     transport: Rc<Node>,
     env: Rc<TypeEnv>,
     module_name: String,
+    binders: Rc<Vec<Rc<Node>>>,
 ) -> Rc<TransportResolveResult> {
     if crate::v1_std_core::is_undeclared_transport(transport.clone(), env.source_indices.clone()) {
         Rc::new(TransportResolveResult {
@@ -2709,6 +2719,7 @@ pub fn resolve_transport_binding(
                             crate::v1_std_core::field_init_node_value(p.clone()),
                             env.clone(),
                             module_name.clone(),
+                            binders.clone(),
                         );
                         Rc::new(FieldInitResolveResult {
                             field_init: crate::v1_std_core::make_field_init_node(
@@ -2748,6 +2759,7 @@ pub fn resolve_transport_binding(
                         c.clone(),
                         env.clone(),
                         module_name.clone(),
+                        binders.clone(),
                     ));
                 }
                 __result
@@ -2805,6 +2817,7 @@ pub fn resolve_expr_types(
     texpr: Rc<Node>,
     env: Rc<TypeEnv>,
     module_name: String,
+    binders: Rc<Vec<Rc<Node>>>,
 ) -> Rc<ExprResolveResult> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*texpr.expr_data.clone()).clone() {
@@ -2845,9 +2858,12 @@ pub fn resolve_expr_types(
             }),
             crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
                 let r = match texpr.children.clone().first().cloned() {
-                    Some(base) => {
-                        resolve_expr_types(base.clone(), env.clone(), module_name.clone())
-                    }
+                    Some(base) => resolve_expr_types(
+                        base.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
@@ -2871,8 +2887,12 @@ pub fn resolve_expr_types(
                                 Some(v) => v.clone(),
                                 std::option::Option::None => arg_node.clone(),
                             };
-                            let vr =
-                                resolve_expr_types(val.clone(), env.clone(), module_name.clone());
+                            let vr = resolve_expr_types(
+                                val.clone(),
+                                env.clone(),
+                                module_name.clone(),
+                                binders.clone(),
+                            );
                             Rc::new(ExprResolveResult {
                                 expr: crate::v1_std_core::make_arg_node(
                                     arg_node.occurrence_identity.clone(),
@@ -2955,6 +2975,7 @@ pub fn resolve_expr_types(
                                         child.clone(),
                                         env.clone(),
                                         module_name.clone(),
+                                        binders.clone(),
                                     );
                                     Rc::new(ExprResolveResult {
                                         expr: rr.expr.clone(),
@@ -2971,6 +2992,7 @@ pub fn resolve_expr_types(
                                         val.clone(),
                                         env.clone(),
                                         module_name.clone(),
+                                        binders.clone(),
                                     );
                                     Rc::new(ExprResolveResult {
                                         expr: crate::v1_std_core::make_arg_node(
@@ -3054,6 +3076,7 @@ pub fn resolve_expr_types(
                                         child.clone(),
                                         env.clone(),
                                         module_name.clone(),
+                                        binders.clone(),
                                     );
                                     Rc::new(ExprResolveResult {
                                         expr: sr.expr.clone(),
@@ -3071,6 +3094,7 @@ pub fn resolve_expr_types(
                                                     g.clone(),
                                                     env.clone(),
                                                     module_name.clone(),
+                                                    binders.clone(),
                                                 ),
                                                 std::option::Option::None => {
                                                     Rc::new(ExprResolveResult {
@@ -3085,6 +3109,7 @@ pub fn resolve_expr_types(
                                                         b.clone(),
                                                         env.clone(),
                                                         module_name.clone(),
+                                                        binders.clone(),
                                                     ),
                                                     std::option::Option::None => {
                                                         Rc::new(ExprResolveResult {
@@ -3119,6 +3144,7 @@ pub fn resolve_expr_types(
                                                     b.clone(),
                                                     env.clone(),
                                                     module_name.clone(),
+                                                    binders.clone(),
                                                 ),
                                                 std::option::Option::None => {
                                                     Rc::new(ExprResolveResult {
@@ -3178,14 +3204,24 @@ pub fn resolve_expr_types(
             crate::v1_std_core::ExprData::ExprIf => {
                 let ch = texpr.children.clone();
                 let cr = match ch.clone().first().cloned() {
-                    Some(c) => resolve_expr_types(c.clone(), env.clone(), module_name.clone()),
+                    Some(c) => resolve_expr_types(
+                        c.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
                     }),
                 };
                 let tr = match ch.clone().get((1) as usize).cloned() {
-                    Some(t) => resolve_expr_types(t.clone(), env.clone(), module_name.clone()),
+                    Some(t) => resolve_expr_types(
+                        t.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
@@ -3196,6 +3232,7 @@ pub fn resolve_expr_types(
                         e.clone(),
                         env.clone(),
                         module_name.clone(),
+                        binders.clone(),
                     )),
                     std::option::Option::None => std::option::Option::None,
                 };
@@ -3223,7 +3260,12 @@ pub fn resolve_expr_types(
             crate::v1_std_core::ExprData::ExprLet => {
                 let ch = texpr.children.clone();
                 let vr = match ch.clone().first().cloned() {
-                    Some(v) => resolve_expr_types(v.clone(), env.clone(), module_name.clone()),
+                    Some(v) => resolve_expr_types(
+                        v.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
@@ -3234,6 +3276,7 @@ pub fn resolve_expr_types(
                         bd.clone(),
                         env.clone(),
                         module_name.clone(),
+                        binders.clone(),
                     )),
                     std::option::Option::None => std::option::Option::None,
                 };
@@ -3251,10 +3294,11 @@ pub fn resolve_expr_types(
                     if crate::v1_compiler_infer_types::is_type_expr_annotation(
                         texpr.type_annotation.clone().clone().unwrap(),
                     ) {
-                        resolve_node(
+                        resolve_node_in_declaration(
                             texpr.type_annotation.clone().clone().unwrap(),
                             env.clone(),
                             module_name.clone(),
+                            binders.clone(),
                         )
                     } else {
                         Rc::new(NodeResolveResult {
@@ -3333,8 +3377,12 @@ pub fn resolve_expr_types(
                                 Some(v) => v.clone(),
                                 std::option::Option::None => fi_node.clone(),
                             };
-                            let vr =
-                                resolve_expr_types(val.clone(), env.clone(), module_name.clone());
+                            let vr = resolve_expr_types(
+                                val.clone(),
+                                env.clone(),
+                                module_name.clone(),
+                                binders.clone(),
+                            );
                             Rc::new(ExprResolveResult {
                                 expr: crate::v1_std_core::make_field_init_node(
                                     fi_node.occurrence_identity.clone(),
@@ -3392,6 +3440,7 @@ pub fn resolve_expr_types(
                             el.clone(),
                             env.clone(),
                             module_name.clone(),
+                            binders.clone(),
                         ));
                     }
                     __result
@@ -3429,14 +3478,24 @@ pub fn resolve_expr_types(
             } => {
                 let ch = texpr.children.clone();
                 let lr = match ch.clone().first().cloned() {
-                    Some(l) => resolve_expr_types(l.clone(), env.clone(), module_name.clone()),
+                    Some(l) => resolve_expr_types(
+                        l.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
                     }),
                 };
                 let rr = match ch.clone().get((1) as usize).cloned() {
-                    Some(r) => resolve_expr_types(r.clone(), env.clone(), module_name.clone()),
+                    Some(r) => resolve_expr_types(
+                        r.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
@@ -3459,7 +3518,12 @@ pub fn resolve_expr_types(
             }
             crate::v1_std_core::ExprData::ExprUnaryOp { op: op, .. } => {
                 let r = match texpr.children.clone().first().cloned() {
-                    Some(o) => resolve_expr_types(o.clone(), env.clone(), module_name.clone()),
+                    Some(o) => resolve_expr_types(
+                        o.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
@@ -3479,7 +3543,12 @@ pub fn resolve_expr_types(
             crate::v1_std_core::ExprData::ExprLambda => {
                 let lam_param_nodes = Rc::new(v1_rt::list_skip(&texpr.children.clone(), 1));
                 let r = match texpr.children.clone().first().cloned() {
-                    Some(b) => resolve_expr_types(b.clone(), env.clone(), module_name.clone()),
+                    Some(b) => resolve_expr_types(
+                        b.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
@@ -3513,6 +3582,7 @@ pub fn resolve_expr_types(
                                         inner.clone(),
                                         env.clone(),
                                         module_name.clone(),
+                                        binders.clone(),
                                     );
                                     Rc::new(ExprResolveResult {
                                         expr: crate::v1_std_core::make_interp_part_node(
@@ -3565,6 +3635,7 @@ pub fn resolve_expr_types(
                             s.clone(),
                             env.clone(),
                             module_name.clone(),
+                            binders.clone(),
                         ));
                     }
                     __result
@@ -3597,16 +3668,24 @@ pub fn resolve_expr_types(
             crate::v1_std_core::ExprData::ExprCast => {
                 let ch = texpr.children.clone();
                 let r = match ch.clone().first().cloned() {
-                    Some(inner) => {
-                        resolve_expr_types(inner.clone(), env.clone(), module_name.clone())
-                    }
+                    Some(inner) => resolve_expr_types(
+                        inner.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
                     }),
                 };
                 let tr = match ch.clone().get((1) as usize).cloned() {
-                    Some(target) => resolve_node(target.clone(), env.clone(), module_name.clone()),
+                    Some(target) => resolve_node_in_declaration(
+                        target.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(NodeResolveResult {
                         resolved: unit_type(),
                         diagnostics: Rc::new(vec![]),
@@ -3626,14 +3705,24 @@ pub fn resolve_expr_types(
             crate::v1_std_core::ExprData::ExprForEach => {
                 let ch = texpr.children.clone();
                 let cr = match ch.clone().first().cloned() {
-                    Some(c) => resolve_expr_types(c.clone(), env.clone(), module_name.clone()),
+                    Some(c) => resolve_expr_types(
+                        c.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
                     }),
                 };
                 let br = match ch.clone().get((1) as usize).cloned() {
-                    Some(b) => resolve_expr_types(b.clone(), env.clone(), module_name.clone()),
+                    Some(b) => resolve_expr_types(
+                        b.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
@@ -3658,18 +3747,24 @@ pub fn resolve_expr_types(
             crate::v1_std_core::ExprData::ExprIndex => {
                 let ch = texpr.children.clone();
                 let br = match ch.clone().first().cloned() {
-                    Some(base) => {
-                        resolve_expr_types(base.clone(), env.clone(), module_name.clone())
-                    }
+                    Some(base) => resolve_expr_types(
+                        base.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
                     }),
                 };
                 let ir = match ch.clone().get((1) as usize).cloned() {
-                    Some(index) => {
-                        resolve_expr_types(index.clone(), env.clone(), module_name.clone())
-                    }
+                    Some(index) => resolve_expr_types(
+                        index.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
@@ -3689,27 +3784,36 @@ pub fn resolve_expr_types(
             crate::v1_std_core::ExprData::ExprSlice => {
                 let ch = texpr.children.clone();
                 let br = match ch.clone().first().cloned() {
-                    Some(base) => {
-                        resolve_expr_types(base.clone(), env.clone(), module_name.clone())
-                    }
+                    Some(base) => resolve_expr_types(
+                        base.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
                     }),
                 };
                 let sr = match ch.clone().get((1) as usize).cloned() {
-                    Some(start) => {
-                        resolve_expr_types(start.clone(), env.clone(), module_name.clone())
-                    }
+                    Some(start) => resolve_expr_types(
+                        start.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
                     }),
                 };
                 let er = match ch.clone().get((2) as usize).cloned() {
-                    Some(end_e) => {
-                        resolve_expr_types(end_e.clone(), env.clone(), module_name.clone())
-                    }
+                    Some(end_e) => resolve_expr_types(
+                        end_e.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
@@ -3731,9 +3835,12 @@ pub fn resolve_expr_types(
             }
             crate::v1_std_core::ExprData::ExprReturn => {
                 let r = match texpr.children.clone().first().cloned() {
-                    Some(inner) => {
-                        resolve_expr_types(inner.clone(), env.clone(), module_name.clone())
-                    }
+                    Some(inner) => resolve_expr_types(
+                        inner.clone(),
+                        env.clone(),
+                        module_name.clone(),
+                        binders.clone(),
+                    ),
                     std::option::Option::None => Rc::new(ExprResolveResult {
                         expr: texpr.clone(),
                         diagnostics: Rc::new(vec![]),
@@ -4479,6 +4586,7 @@ pub fn resolve_item_types(
                 item.body.clone().clone().unwrap(),
                 env.clone(),
                 module_name.clone(),
+                item.params.clone(),
             )
         };
         let resolved_body = if (item.body.clone() == std::option::Option::None) {
@@ -4523,6 +4631,7 @@ pub fn resolve_item_types(
                 item.transport.clone().clone().unwrap(),
                 env.clone(),
                 module_name.clone(),
+                item.params.clone(),
             )
         };
         let resolved_transport = if (item.transport.clone() == std::option::Option::None) {
@@ -4538,6 +4647,7 @@ pub fn resolve_item_types(
                     p.clone(),
                     env.clone(),
                     module_name.clone(),
+                    item.params.clone(),
                 ));
             }
             __result
