@@ -6,10 +6,10 @@ import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   RunnerFixtureManifest,
   inline_fixture_module,
-  row_completed_emission,
   row_count,
   rows_all,
   single_module_fixture,
+  selector_all_blocking,
   selector_classes,
   cmp_at_least,
   cmp_eq,
@@ -58,7 +58,12 @@ fn kind_fixture(source: String) -> RunnerFixtureManifest {
 fn no_kind_refusal(source: String) -> CompileFixtureRow {
   let fx = kind_fixture(source)
   rows_all([
-    row_completed_emission(fx),
+    row_count(
+      fixture: fx,
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
+      k: 0,
+      measure: measure_occurrences()),
     row_count(
       fixture: fx,
       selector: selector_classes(["TypeArgumentKindMismatch"], severity_either()),
