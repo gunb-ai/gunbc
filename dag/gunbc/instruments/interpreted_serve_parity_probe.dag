@@ -1429,40 +1429,21 @@ fn word_index(body: String, word: String) -> Optional<Int> {
 }
 
 fn word_index_from(body: String, word: String, at: Int) -> Optional<Int> {
-  let word_len = word_length(word: word)
-  let body_len = scalar_count(text: body)
-  if at < 0 || word_len == 0 || at + word_len > body_len {
+  word_walk(body: body, word: word, word_len: word_length(word: word), body_len: scalar_count(text: body), at: at)
+}
+
+fn word_walk(body: String, word: String, word_len: Int, body_len: Int, at: Int) -> Optional<Int> {
+  if word_len == 0 || at < 0 || at + word_len > body_len {
     optional_absent()
   } else {
-    let locate = fold(
-      string_split_on(s: body, delimiter: word),
-      init: WordLocate { running: 0, at: at, word_len: word_len, body_len: body_len, found: optional_absent() },
-      f: (acc, piece) => word_locate_step(acc: acc, piece: piece),
-    )
-    locate.found
-  }
-}
-
-type WordLocate {
-  running: Int
-  at: Int
-  word_len: Int
-  body_len: Int
-  found: Optional<Int>
-}
-
-fn word_locate_step(acc: WordLocate, piece: String) -> WordLocate {
-  if ! optional_is_absent(acc.found) {
-    acc
-  } else {
-    let candidate = acc.running + scalar_count(text: piece)
-    let admissible = acc.at <= candidate && candidate + acc.word_len <= acc.body_len
-    WordLocate {
-      running: candidate + acc.word_len,
-      at: acc.at,
-      word_len: acc.word_len,
-      body_len: acc.body_len,
-      found: if admissible { optional_present(value: candidate) } else { acc.found },
+    match bounded_window(body: body, from: at, to: at + word_len) {
+      Absent => optional_absent()
+      Present { value: window } =>
+        if window == word {
+          optional_present(value: at)
+        } else {
+          word_walk(body: body, word: word, word_len: word_len, body_len: body_len, at: at + 1)
+        }
     }
   }
 }
