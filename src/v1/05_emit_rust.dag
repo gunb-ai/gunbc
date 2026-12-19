@@ -60,7 +60,7 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
   ExprCast, ExprForEach, ExprIndex, ExprSlice, ExprReturn, make_expr_node, FieldSummary,
   StoredField, EnumAccessor, OptionalUnwrap, TupleFirst, TupleSecond, OptionalValue,
   VarBindingKind, LocalValueBinding, FunctionValueBinding, VariantValueBinding,
-  MatchBoundBinding, CallTargetIdentity, DeclaredCallableIdentity, RuntimePrimitiveCall, SourceDeclarationCall, CallableTargetUndetermined, LocallyBoundCall,
+  MatchBoundBinding, CallTargetIdentity, DeclaredCallableIdentity, callable_identity, RuntimePrimitiveCall, SourceDeclarationCall, CallableTargetUndetermined, LocallyBoundCall,
   CallSemantics, PlainCallSemantics, ResolvedDirectCallSemantics, ResolvedCallFormal, LookupCallSemantics, FunctionValueCallSemantics, MethodSemantics,
   PlainMethodSemantics, AlgebraMethodSemantics, ServiceMethodSemantics, MatchPattern,
   field_binding_pattern, TextFile, ErrorNode, make_error_node, InternalError,
@@ -6508,7 +6508,6 @@ fn rust_kernel_grounded_type_decl(module_name: String, item_text: String) -> Str
 
 fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: EmitGraphInfo, wire_contract_item: Node?, data_items: Map<String, List<Node>>, module_items: List<Node>, imports: List<Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, svc_module_map: Map<String, String>) -> String {
   let env = scope.type_env
-  let qualified_name = concat(module_name, ".", authored_name(env: env, node: item))
   let item_text = authored_name(env: env, node: item)
   match item.module_item_kind {
     ModuleItemTypeDeclaration =>
@@ -6616,6 +6615,8 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
     ModuleItemFunction =>
       match item.body {
         Present { value: fn_body } => {
+          let id = DeclaredCallableIdentity { owner_module_path: module_name, decl_name: item_text }
+          let qualified_name = callable_identity(id: id)
           let fn_movable = match map_get(emit_info.ownership_index, qualified_name) {
             Present { value: m } => m
             Absent => empty_set()
@@ -6624,8 +6625,8 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             Present { value: m } => m
             Absent => empty_set()
           }
-          let item_is_tco = is_tco_eligible(id: DeclaredCallableIdentity { owner_module_path: module_name, decl_name: authored_name(env: env, node: item) }, body: fn_body, registry: registry, source_indices: env.source_indices)
-            || is_trmc_eligible(body: fn_body, fn_name: authored_name(env: env, node: item), emit_info: emit_info, si: env.source_indices)
+          let item_is_tco = is_tco_eligible(id: id, body: fn_body, registry: registry, source_indices: env.source_indices)
+            || is_trmc_eligible(body: fn_body, fn_name: item_text, emit_info: emit_info, si: env.source_indices)
           let fn_read_only = if item_is_tco { empty_set() } else {
             match map_get(emit_info.read_only_params_index, qualified_name) {
               Present { value: m } => m
@@ -6645,7 +6646,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             fn_map_key_bounds: emit_info.fn_map_key_bounds,
             fn_equality_bounds: emit_info.fn_equality_bounds,
             fn_call_forwarding: emit_info.fn_call_forwarding,
-            fn_call_forwarding_sites: match map_get(emit_info.fn_call_forwarding, type_decl_identity(owner_module: module_name, decl_name: item_text)) {
+            fn_call_forwarding_sites: match map_get(emit_info.fn_call_forwarding, qualified_name) {
               Present { value: row_for_this_declaration } => row_for_this_declaration.sites
               Absent => []
             },
@@ -6667,11 +6668,11 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
             constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
               constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
-            fn_constructor_tag_params: match map_get(emit_info.fn_constructor_tag_bounds, type_decl_identity(owner_module: module_name, decl_name: item_text)) {
+            fn_constructor_tag_params: match map_get(emit_info.fn_constructor_tag_bounds, qualified_name) {
               Present { value: ctor_row } => ctor_row
               Absent => []
             },
-            fn_ctor_tag_operand_types: match map_get(emit_info.fn_ctor_tag_operand_table, type_decl_identity(owner_module: module_name, decl_name: item_text)) {
+            fn_ctor_tag_operand_types: match map_get(emit_info.fn_ctor_tag_operand_table, qualified_name) {
               Present { value: op_row } => op_row
               Absent => []
             },
@@ -6686,7 +6687,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             dying_base_sites: fn_dying_base_sites
           }
 
-          let is_effectful = match lookup_item_by_identity(registry: registry, id: DeclaredCallableIdentity { owner_module_path: module_name, decl_name: authored_name(env: env, node: item) }) {
+          let is_effectful = match lookup_item_by_identity(registry: registry, id: id) {
             Present { value: info } => item_is_effectful_callee(info: info)
             Absent => false
           }

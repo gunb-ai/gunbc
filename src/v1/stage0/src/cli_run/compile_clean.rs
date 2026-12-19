@@ -93,12 +93,6 @@ use crate::v1_std_core::{
 };
 use serde::Serialize;
 
-pub(crate) fn compile_clean_resolve_has_hard_errors(
-    result: &v1_compiler_compile::ResolvedPipelineResult,
-) -> bool {
-    compile_clean_pipeline_has_hard_errors(result.diagnostics.as_ref())
-}
-
 /// Read the policy row from its entire entry closure, including reference-only providers.
 pub fn compile_clean_unlisted_import_use_blocks_from_policy() -> Result<bool, String> {
     compile_clean_policy_blocks_at(
