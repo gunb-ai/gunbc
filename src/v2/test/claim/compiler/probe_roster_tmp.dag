@@ -8,6 +8,11 @@ import std.optional { Absent, Present }
 import v2.std.node { node_subtree_nodes, symbol_lexeme }
 import std.algebra { fold_list }
 import std.process { ExitSuccess, ProcessExit, exit_failure }
+import v2.extdeps.languages.dag { parse_production_captured_child_optional }
+import v2.compiler.fold_lowering { fold_call_head_declaration_path }
+import v2.compiler.body_lowering_fold { body_lower_try_fold_loop, body_lower_body_subtree_lower }
+import v2.test.claim.compiler.collection_roster_named_identity { crni_emitted_first }
+
 
 fn tag(d_reason: Symbol) -> String { symbol_lexeme(sym: d_reason) }
 
@@ -93,3 +98,104 @@ test fn probe_all() -> ProcessExit {
   probe_report(label: "ALL", truth: join(["QUAL[", refs_of(src: pf_qual), "] BARE[", refs_of(src: pf_bare), "] CCC[", refs_of(src: pf_ccc), "] KODI[", refs_of(src: pf_kodi), "] MIN[", refs_of(src: pf_min), "] CCCMAIN[", refs_of(src: pf_ccc_main), "] LISTONLY[", refs_of(src: pf_listonly), "]"], ""))
 }
 
+
+fn probe_dr_truth(src: String) -> String {
+  match fmi_assemble(src: src) {
+    Rejected { diagnostics: d } => join(["REJ:", tag(d_reason: diagnostics_fatal_reason(d: d))], "")
+    Accepted { value: tree, diagnostics: _ } =>
+      fold_list(
+        xs: node_subtree_nodes(root: tree.root),
+        empty: "DR:",
+        cons: fn(acc, m) {
+          match parse_production_captured_child_optional(node: m) {
+            Absent => acc
+            Present { value: c } =>
+              join([
+                acc,
+                " [hp=",
+                match v2.compiler.fold_lowering.fold_call_head_declaration_path(fold_call: c) {
+                  Present { value: p } => p
+                  Absent => "none"
+                },
+                " hpM=",
+                match v2.compiler.fold_lowering.fold_call_head_declaration_path(fold_call: m) {
+                  Present { value: p } => p
+                  Absent => "none"
+                },
+                " tlM=",
+                match v2.compiler.body_lowering_fold.body_lower_try_fold_loop(node: m) {
+                  Accepted { value: Present { value: _ } } => "prod"
+                  Accepted { value: Absent } => "abs"
+                  Rejected { diagnostics: _ } => "rej"
+                },
+                " tlC=",
+                match v2.compiler.body_lowering_fold.body_lower_try_fold_loop(node: c) {
+                  Accepted { value: Present { value: _ } } => "prod"
+                  Accepted { value: Absent } => "abs"
+                  Rejected { diagnostics: _ } => "rej"
+                },
+                "]"
+              ], "")
+          }
+        }
+      )
+  }
+}
+
+test fn probe_direct_route_fold() -> ProcessExit { probe_report(label: "DRFOLD", truth: probe_dr_truth(src: pf_qual_fold_fm)) }
+
+test fn probe_direct_route_map() -> ProcessExit { probe_report(label: "DRMAP", truth: probe_dr_truth(src: pf_qual_map_fm)) }
+
+fn probe_dr_all(src: String) -> String {
+  match fmi_assemble(src: src) {
+    Rejected { diagnostics: d } => join(["REJ:", tag(d_reason: diagnostics_fatal_reason(d: d))], "")
+    Accepted { value: tree, diagnostics: _ } =>
+      fold_list(
+        xs: node_subtree_nodes(root: tree.root),
+        empty: "DA:",
+        cons: fn(acc, n) {
+          match fold_call_head_declaration_path(fold_call: n) {
+            Present { value: p } =>
+              join([acc, " [p=", p, " tl=",
+                match body_lower_try_fold_loop(node: n) {
+                  Accepted { value: Present { value: _ } } => "prod"
+                  Accepted { value: Absent } => "abs"
+                  Rejected { diagnostics: _ } => "rej"
+                }, "]"], "")
+            Absent => acc
+          }
+        }
+      )
+  }
+}
+
+test fn probe_dr_all_fold() -> ProcessExit { probe_report(label: "DAFOLD", truth: probe_dr_all(src: pf_qual_fold_fm)) }
+
+test fn probe_dr_all_bare() -> ProcessExit { probe_report(label: "DABARE", truth: probe_dr_all(src: pf_bare_fold_fm)) }
+
+fn probe_route2(src: String, head_path: String) -> String {
+  match fmi_assemble(src: src) {
+    Rejected { diagnostics: d } => join(["REJ:", tag(d_reason: diagnostics_fatal_reason(d: d))], "")
+    Accepted { value: tree, diagnostics: _ } =>
+      match crni_emitted_first(root: tree.root, production: ^dag_surface_fn_body) {
+        Absent => "NOFNBODY"
+        Present { value: body } =>
+          match crni_emitted_first(root: body, production: ^dag_surface_expr) {
+            Absent => "NOEXPR"
+            Present { value: expr } =>
+              join([
+                "rp=",
+                match body_lower_body_subtree_lower(captured: expr) {
+                  Accepted { value: Present { value: _ }, diagnostics: _ } => "prod"
+                  Accepted { value: Absent, diagnostics: _ } => "abs"
+                  Rejected { diagnostics: ds } => join(["rej:", tag(d_reason: diagnostics_fatal_reason(d: ds))], "")
+                }
+              ], "")
+          }
+      }
+  }
+}
+
+test fn probe_route2_fold() -> ProcessExit { probe_report(label: "R2FOLD", truth: probe_route2(src: pf_qual_fold_fm, head_path: "std.algebra.fold")) }
+
+test fn probe_route2_bare() -> ProcessExit { probe_report(label: "R2BARE", truth: probe_route2(src: pf_bare_fold_fm, head_path: "std.algebra.fold")) }
