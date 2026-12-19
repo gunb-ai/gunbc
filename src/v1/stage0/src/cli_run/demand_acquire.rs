@@ -3803,21 +3803,6 @@ mod tests {
         );
     }
 
-    /// A fixture written into the walked corpus for one control, removed whether the control passes
-    /// or fails. A control that clears its own fixture on the success path leaves it standing when it
-    /// fails, and the corpus here is walked whole by other tests: a droppings file is a fact about the
-    /// tree that the next test has no way to know about. Dropping is silent about a file the control
-    /// never managed to write.
-    struct CorpusFixture {
-        path: std::path::PathBuf,
-    }
-
-    impl Drop for CorpusFixture {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_file(&self.path);
-        }
-    }
-
     /// CONTROL FOR THE RECEIPT'S COVERAGE OF UNADMITTED PATHS: a regular file the route could not
     /// read into a string is not a file it consumed, so it is never a file fact -- but it was
     /// consulted, and the receipt's contract covers paths a resolve never got in. RED: an arm that
@@ -3887,9 +3872,33 @@ mod tests {
     #[test]
     fn a_file_fact_recorded_without_the_bytes_consumed_is_refused() {
         let ws = crate::cli_run::process_workspace_root();
-        let rel = format!("dag/test/fixture/pe_bytes_less_{}.dag", std::process::id());
-        let file = ws.join(&rel);
-        let _fixture = CorpusFixture { path: file.clone() };
+        // OUTSIDE EVERY SOURCE ROOT, for the same reason as the unreadable fixture above: this file's
+        // bytes are a valid module, and the recorder under test never reads it -- so its only job is to
+        // name a real file whose bytes exist on disk and are held by nobody. Nothing here needs it in
+        // the walked corpus, and a fixture the corpus walk can meet is a fact other controls cannot know
+        // about, in any run that fails before its cleanup.
+        let dir = ws.join("target").join(format!(
+            "gunbc-demand-acquire-bytes-less-{}-{}",
+            std::process::id(),
+            FIXTURE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).expect("the directory holding the bytes-less fixture");
+        struct BytesLessFixture {
+            dir: PathBuf,
+        }
+        impl Drop for BytesLessFixture {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.dir);
+            }
+        }
+        let _fixture = BytesLessFixture { dir: dir.clone() };
+        let file = dir.join("bytes_exist_and_nobody_holds_them.dag");
+        let rel = String::from(
+            file.strip_prefix(&ws)
+                .expect("the consulted path is under the workspace")
+                .to_str()
+                .expect("the consulted path is text"),
+        );
         std::fs::write(
             &file,
             format!(
