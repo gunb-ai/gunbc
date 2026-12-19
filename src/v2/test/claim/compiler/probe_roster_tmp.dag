@@ -50,5 +50,9 @@ test fn probe_ccc() -> String { refs_of(src: pf_ccc) }
 test fn probe_kodi() -> String { refs_of(src: pf_kodi) }
 
 test fn probe_all() -> String {
-  concat(left: "QUAL[", right: concat(left: refs_of(src: pf_qual), right: concat(left: "] BARE[", right: concat(left: refs_of(src: pf_bare), right: concat(left: "] CCC[", right: concat(left: refs_of(src: pf_ccc), right: concat(left: "] KODI[", right: concat(left: refs_of(src: pf_kodi), right: "]")))))))))
+  fold_list(
+    xs: [refs_of(src: pf_qual), refs_of(src: pf_bare), refs_of(src: pf_ccc), refs_of(src: pf_kodi)],
+    empty: "ALL[",
+    cons: fn(acc, part) { concat(left: acc, right: concat(left: " || ", right: part)) }
+  )
 }
