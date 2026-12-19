@@ -6986,16 +6986,16 @@ mod native_hit_evidence_tests {
 }
 
 #[cfg(test)]
-/// Serve-time controls for committed products: the recorded builder seed is provenance recorded
-/// on the hit receipt, while admission is the manifest's recorded identity that this host can
-/// verify (gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01).
-mod native_served_restore_tests {
+/// Shared fixture for the served-restore control modules: ONE lock over the process-wide
+/// store-root binding and ONE seeding implementation, so both modules serialize their
+/// mutations of GUNBC_NATIVE_CACHE_ROOT against each other.
+mod native_served_fixture {
     use super::*;
     use std::sync::Mutex;
 
-    static SERVE_ENV: Mutex<()> = Mutex::new(());
+    pub(super) static SERVE_ENV: Mutex<()> = Mutex::new(());
 
-    fn temp_store(tag: &str) -> PathBuf {
+    pub(super) fn temp_store(tag: &str) -> PathBuf {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static N: AtomicUsize = AtomicUsize::new(0);
         let id = N.fetch_add(1, Ordering::Relaxed);
@@ -7010,16 +7010,33 @@ mod native_served_restore_tests {
         dir
     }
 
-    fn seed_product_store(
+    /// The fields one seeding control may forge; every other manifest field carries the
+    /// real seed product's value.
+    #[derive(Default)]
+    pub(super) struct SeedOpts<'a> {
+        pub(super) forged_rustc: Option<&'a str>,
+        pub(super) forged_seed: Option<&'a str>,
+        pub(super) forged_closure: Option<&'a str>,
+    }
+
+    pub(super) struct SeedProduct {
+        pub(super) store: PathBuf,
+        pub(super) root: PathBuf,
+        pub(super) key: super::super::native_product_cache::ProductKey,
+        pub(super) expected_parse_identity: String,
+    }
+
+    /// Seed one product entry for `entry` under a bound store: emit the real subject once,
+    /// hash a committed product binary, and record the manifest a producer run would have
+    /// written — with the REAL served closure identity, the real recorded seed and the real
+    /// recorded toolchain unless the options forge one of them. The store environment stays
+    /// bound for the caller's prepare. The probe root is removed only after the closure
+    /// identity and the expected parse identity were read from the emitted workspace.
+    pub(super) fn seed_product_store(
         roots: &[String],
         entry: &str,
-        forged_rustc: Option<&str>,
-        forged_seed: Option<&str>,
-    ) -> (
-        PathBuf,
-        PathBuf,
-        super::super::native_product_cache::ProductKey,
-    ) {
+        opts: SeedOpts<'_>,
+    ) -> SeedProduct {
         let store = temp_store(entry);
         std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", &store);
         let root = super::super::native_product_cache::store_root().expect("bound store root");
@@ -7054,16 +7071,28 @@ mod native_served_restore_tests {
             super::super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
                 .expect("seed crate");
         drop(run);
-        let closure_identity = emitted_closure_identity(&emitted).expect("seed closure");
-        drop(probe_root);
-        let product_binary = store.join("producer-product-binary");
-        std::fs::write(&product_binary, b"seeded-product-bytes").expect("seed product binary");
-        let binary_sha256 = sha256_file(&product_binary).expect("seed product hash");
+        let closure_identity = match opts.forged_closure {
+            Some(forged) => forged.to_string(),
+            None => emitted_closure_identity(&emitted).expect("seed closure"),
+        };
         let (compiler_path, rustc_identity) =
             super::super::emitted_closure_compile_host::resolve_local_compiler(&workspace)
                 .expect("seed compiler");
-        let rustc_identity = forged_rustc.unwrap_or(&rustc_identity).to_string();
-        let seed_sha256 = match forged_seed {
+        let expected_parse_identity = if entry == V2_NATIVE_CLI_ENTRY {
+            parse_compiler_identity_digest(roots, &workspace, Some(&emitted), &rustc_identity)
+                .expect("seed parse identity")
+        } else {
+            String::new()
+        };
+        drop(probe_root);
+        let rustc_identity = match opts.forged_rustc {
+            Some(forged) => forged.to_string(),
+            None => rustc_identity,
+        };
+        let product_binary = store.join("producer-product-binary");
+        std::fs::write(&product_binary, b"seeded-product-bytes").expect("seed product binary");
+        let binary_sha256 = sha256_file(&product_binary).expect("seed product hash");
+        let seed_sha256 = match opts.forged_seed {
             Some(forged) => forged.to_string(),
             None => sha256_file(&std::env::current_exe().expect("seed exe")).expect("seed hash"),
         };
@@ -7075,18 +7104,23 @@ mod native_served_restore_tests {
             rustflags: String::new(),
             compiler_path,
             rustc_identity,
+            seed_sha256,
             exit_status: 0,
             warning_count: 0,
             warning_headers: vec![],
             discriminating_red_held: true,
-            seed_sha256,
         };
         super::super::native_product_cache::commit(&root, &key, &product_binary, &manifest)
             .expect("seed commit");
-        (store, root, key)
+        SeedProduct {
+            store,
+            root,
+            key,
+            expected_parse_identity,
+        }
     }
 
-    fn receipt_lines(root: &Path) -> Vec<String> {
+    pub(super) fn receipt_lines(root: &Path) -> Vec<String> {
         let mut lines = Vec::new();
         for path in root
             .parent()
@@ -7100,6 +7134,19 @@ mod native_served_restore_tests {
         }
         lines
     }
+}
+
+#[cfg(test)]
+/// Serve-time controls for committed products: the recorded builder seed is provenance recorded
+/// on the hit receipt, while admission is the manifest's recorded identity that this host can
+/// verify (gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01).
+mod native_served_restore_tests {
+    use super::*;
+
+    use super::native_served_fixture::{
+        receipt_lines, seed_product_store, temp_store, SeedOpts, SeedProduct, SERVE_ENV,
+    };
+    use std::sync::Mutex;
 
     #[test]
     #[ignore = "full-subject serve: the recorded seed is provenance, not a compatibility axis"]
@@ -7109,8 +7156,15 @@ mod native_served_restore_tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
         let forged_seed = "1".repeat(64);
-        let (_store, root, _key) =
-            seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, None, Some(&forged_seed));
+        let seed = seed_product_store(
+            &roots,
+            V2_NATIVE_CLI_ENTRY,
+            SeedOpts {
+                forged_seed: Some(&forged_seed),
+                ..SeedOpts::default()
+            },
+        );
+        let root = seed.root;
         let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect(
@@ -7141,8 +7195,15 @@ mod native_served_restore_tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
-        let (_store, root, key) =
-            seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, Some("9.9.9-faultserve"), None);
+        let seed = seed_product_store(
+            &roots,
+            V2_NATIVE_CLI_ENTRY,
+            SeedOpts {
+                forged_rustc: Some("9.9.9-faultserve"),
+                ..SeedOpts::default()
+            },
+        );
+        let (root, key) = (seed.root, seed.key);
         let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect(
@@ -7312,123 +7373,11 @@ mod native_served_restore_tests {
 /// gunbc.rung_drop::v1_required_lanes_withdrawn).
 mod native_served_workspace_tests {
     use super::*;
+
+    use super::native_served_fixture::{
+        receipt_lines, seed_product_store, temp_store, SeedOpts, SeedProduct, SERVE_ENV,
+    };
     use std::sync::Mutex;
-
-    static SERVE_ENV: Mutex<()> = Mutex::new(());
-
-    fn temp_store(tag: &str) -> PathBuf {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let id = N.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "native_served_workspace_{}_{}_{}",
-            tag,
-            std::process::id(),
-            id
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create store dir");
-        dir
-    }
-
-    fn receipt_lines(root: &Path) -> Vec<String> {
-        let mut lines = Vec::new();
-        for path in root
-            .parent()
-            .map(|p| p.join("receipt.jsonl"))
-            .into_iter()
-            .chain(std::iter::once(root.join("receipt.jsonl")))
-        {
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                lines.extend(text.lines().map(|line| line.to_string()));
-            }
-        }
-        lines
-    }
-
-    /// Seed one product entry for `entry` under a bound store: emit the real subject once, hash a
-    /// committed product binary, and record the manifest a producer run would have written — with
-    /// the REAL served closure identity unless `forged_closure` replaces it. The store environment
-    /// stays bound for the caller's prepare.
-    fn seed_product_store(
-        roots: &[String],
-        entry: &str,
-        forged_closure: Option<&str>,
-    ) -> (
-        PathBuf,
-        PathBuf,
-        super::super::native_product_cache::ProductKey,
-        String,
-    ) {
-        let store = temp_store(entry);
-        std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", &store);
-        let root = super::super::native_product_cache::store_root().expect("bound store root");
-        let workspace = super::super::process_workspace_root();
-        let request = super::super::CompileRequest::entry(
-            roots,
-            entry,
-            true,
-            crate::v1_compiler_artifact::RenderTarget::Rust,
-            crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
-        );
-        let mut prepared = match super::super::emission::prepare(
-            &request,
-            super::super::IndexResidency::SharedProcessPool,
-        ) {
-            Ok(prepared) => prepared,
-            Err(_) => panic!("seed preparation"),
-        };
-        let key =
-            super::super::native_product_cache::derive_key(&prepared.sources, entry, &workspace)
-                .expect("seed key");
-        let run = prepared.emit();
-        assert!(
-            matches!(
-                run.disposition,
-                super::super::CompileDisposition::Completed { .. }
-            ),
-            "seed emission completed"
-        );
-        let probe_root = super::super::lane_emit_compile_probe_root().expect("seed probe root");
-        let emitted =
-            super::super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
-                .expect("seed crate");
-        drop(run);
-        let closure_identity = match forged_closure {
-            Some(forged) => forged.to_string(),
-            None => emitted_closure_identity(&emitted).expect("seed closure"),
-        };
-        let (compiler_path, rustc_identity) =
-            super::super::emitted_closure_compile_host::resolve_local_compiler(&workspace)
-                .expect("seed compiler");
-        let expected_parse_identity = if entry == V2_NATIVE_CLI_ENTRY {
-            parse_compiler_identity_digest(roots, &workspace, Some(&emitted), &rustc_identity)
-                .expect("seed parse identity")
-        } else {
-            String::new()
-        };
-        drop(probe_root);
-        let product_binary = store.join("producer-product-binary");
-        std::fs::write(&product_binary, b"seeded-product-bytes").expect("seed product binary");
-        let binary_sha256 = sha256_file(&product_binary).expect("seed product hash");
-        let manifest = super::super::native_product_cache::Manifest {
-            key: key.digest.clone(),
-            binary_sha256,
-            closure_identity,
-            cargo_argv: vec!["cargo".to_string(), "build".to_string()],
-            rustflags: String::new(),
-            compiler_path,
-            rustc_identity,
-            seed_sha256: "1".repeat(64),
-            exit_status: 0,
-            warning_count: 0,
-            warning_headers: vec![],
-            discriminating_red_held: true,
-        };
-        super::super::native_product_cache::commit(&root, &key, &product_binary, &manifest)
-            .expect("seed commit");
-        (store, root, key, expected_parse_identity)
-    }
 
     #[test]
     #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
@@ -7437,8 +7386,8 @@ mod native_served_workspace_tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
-        let (_store, _root, _key, expected_parse_identity) =
-            seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, None);
+        let seed = seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, SeedOpts::default());
+        let expected_parse_identity = seed.expected_parse_identity;
         let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect("served restore");
@@ -7473,7 +7422,7 @@ mod native_served_workspace_tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let roots = crate::instrument_registry_generated::self_host_source_roots();
-        let (_store, _root, _key, _) = seed_product_store(&roots, NATIVE_COMPILE_ENTRY, None);
+        let _seed = seed_product_store(&roots, NATIVE_COMPILE_ENTRY, SeedOpts::default());
         let outcome = prepare_emitted_compiler(&roots);
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect("served restore");
@@ -7507,11 +7456,15 @@ mod native_served_workspace_tests {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
-        let (_store, root, key, _) = seed_product_store(
+        let seed = seed_product_store(
             &roots,
             V2_NATIVE_CLI_ENTRY,
-            Some("closure-not-the-served-workspace"),
+            SeedOpts {
+                forged_closure: Some("closure-not-the-served-workspace"),
+                ..SeedOpts::default()
+            },
         );
+        let (root, key) = (seed.root, seed.key);
         let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared =
