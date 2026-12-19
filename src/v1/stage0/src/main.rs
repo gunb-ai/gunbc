@@ -1208,15 +1208,7 @@ fn run_verb(
     // executable this process runs (gunbc.design_ruling
     // resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). Every unit already names its
     // binary, so no flag and no environment variable carries the store.
-    let store = match cli_run::resolved_program_store_beside_running_binary() {
-        Ok(store) => store,
-        Err(cause) => {
-            return Verdict {
-                status: cause.exit_status(),
-                message: Some(format!("error: {cause}")),
-            };
-        }
-    };
+    let store: Option<std::path::PathBuf> = None;
     let (graph, ctx) = match cli_run::load_entry_for_functions(
         &cli_run::EntrySession::per_entry(source_roots),
         cli_run::ProgramEntry::Path(entry_file),
