@@ -994,12 +994,21 @@ fn remote_build_environment_retry(first: RemoteBuildDriven, again: fn(Bool) -> R
   match first.step {
     RemoteBuildAnswered { host, answer } =>
       if remote_build_answer_names_a_moved_environment(a: answer) {
-        RemoteBuildEnvironmentDriven { driven: again(true), retry: EnvironmentMovedSentAgain { first_host: host } }
+        RemoteBuildEnvironmentDriven { driven: remote_build_driven_after_a_moved_environment(first: first, second: again(true)), retry: EnvironmentMovedSentAgain { first_host: host } }
       } else {
         RemoteBuildEnvironmentDriven { driven: first, retry: EnvironmentRetryNotTaken }
       }
     _ => RemoteBuildEnvironmentDriven { driven: first, retry: EnvironmentRetryNotTaken }
   }
+}
+
+fn remote_build_driven_after_a_moved_environment(first: RemoteBuildDriven, second: RemoteBuildDriven) -> RemoteBuildDriven {
+  RemoteBuildDriven { step: second.step, passed: second.passed, deliveries: concat(first.deliveries, second.deliveries), reattach: second.reattach, standing: second.standing, capacity: second.capacity }
+}
+
+fn remote_build_request_result_settled(operation: RemoteBuildOperation, first: RemoteBuildDriven, again: fn(Bool) -> RemoteBuildDriven) -> RemoteBuildRequestResult {
+  let settled = remote_build_environment_retry(first: first, again: again)
+  remote_build_request_result_of_driven(operation: operation, driven: settled.driven, environment: settled.retry)
 }
 
 fn remote_build_answer_names_a_moved_environment(a: RemoteBuildHostAnswer) -> Bool {
@@ -1168,11 +1177,11 @@ fn remote_build_request_result_of_driven(operation: RemoteBuildOperation, driven
 fn remote_build_request_results(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> List<RemoteBuildRequestResult> {
   operations |> map(op => {
     let request = RemoteBuildRequest { snapshot: snapshot, source: source, operation: op, requirements: requirements }
-    let settled = remote_build_environment_retry(
+    remote_build_request_result_settled(
+      operation: op,
       first: remote_build_drive(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline),
       again: _ => remote_build_drive(context: context, worktree: worktree, request: request, pin: pin, caller_deadline: caller_deadline),
     )
-    remote_build_request_result_of_driven(operation: op, driven: settled.driven, environment: settled.retry)
   })
 }
 
