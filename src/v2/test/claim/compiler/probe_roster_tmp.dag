@@ -7,6 +7,7 @@ import v2.std.qualified_name { declaration_reference_path_optional, qualified_na
 import std.optional { Absent, Present }
 import v2.std.node { node_subtree_nodes, symbol_lexeme }
 import std.algebra { fold_list }
+import std.process { ExitSuccess, ProcessExit, exit_failure }
 
 fn tag(d_reason: Symbol) -> String { symbol_lexeme(sym: d_reason) }
 
@@ -35,14 +36,22 @@ data pf_ccc: String = "module p\n\nimport v2.std.collection { List }\nimport std
 
 data pf_kodi: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { concat_roster_signature }\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: List<Pair>, b: List<Pair>) -> List<Pair> {\n  concat(a, b)\n}\n\nfn g(concat: Int) -> Int {\n  concat\n}\n"
 
-test fn probe_qual_fold() -> String { refs_of(src: pf_qual) }
+test fn probe_qual_fold() -> ProcessExit { probe_report(label: "QUAL", truth: refs_of(src: pf_qual)) }
 
-test fn probe_bare_fold() -> String { refs_of(src: pf_bare) }
+test fn probe_bare_fold() -> ProcessExit { probe_report(label: "BARE", truth: refs_of(src: pf_bare)) }
 
-test fn probe_ccc() -> String { refs_of(src: pf_ccc) }
+test fn probe_ccc() -> ProcessExit { probe_report(label: "CCC", truth: refs_of(src: pf_ccc)) }
 
-test fn probe_kodi() -> String { refs_of(src: pf_kodi) }
+test fn probe_kodi() -> ProcessExit { probe_report(label: "KODI", truth: refs_of(src: pf_kodi)) }
 
-test fn probe_all() -> String {
+fn probe_report(label: String, truth: String) -> ProcessExit {
+  exit_failure(reason: join([label, "=", truth], ""))
+}
+
+test fn probe_all() -> ProcessExit {
+  probe_report(label: "ALL", truth: join(["QUAL[", refs_of(src: pf_qual), "] BARE[", refs_of(src: pf_bare), "] CCC[", refs_of(src: pf_ccc), "] KODI[", refs_of(src: pf_kodi), "]"], ""))
+}
+
+test fn probe_qual_fold_old() -> String {
   join(["QUAL[", refs_of(src: pf_qual), "] BARE[", refs_of(src: pf_bare), "] CCC[", refs_of(src: pf_ccc), "] KODI[", refs_of(src: pf_kodi), "]"], "")
 }
