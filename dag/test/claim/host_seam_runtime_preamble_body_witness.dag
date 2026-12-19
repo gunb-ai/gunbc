@@ -1,0 +1,27 @@
+module test.claim.host_seam_runtime_preamble_body_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data runtime_rust_authority_path: String = "src/v1/runtime_rust.dag"
+
+fn runtime_authority_source() -> String {
+  let read = filesystem_read(path: runtime_rust_authority_path)
+  read.content
+}
+
+fn authority_source_declares_no_fn(decl_name: String) -> Bool {
+  !std.algebra.string_contains(
+    s: runtime_authority_source(),
+    pattern: concat("pub fn ", concat(decl_name, "(")))
+}
+
+test fn the_runtime_authority_source_declares_no_body_for_either_compile_fixture_seam() -> Bool {
+  authority_source_declares_no_fn(decl_name: "compile_dag_multi_module_fixture")
+    && authority_source_declares_no_fn(decl_name: "claim_scope_dag_multi_module_fixture")
+}
+
+test fn the_runtime_authority_source_carries_the_accepted_twin_body() -> Bool {
+  std.algebra.string_contains(
+    s: runtime_authority_source(),
+    pattern: "pub fn sha256_hex_of_text(text: String) -> String")
+}
