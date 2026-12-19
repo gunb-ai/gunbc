@@ -1,4 +1,5 @@
 module test.claim.runner.deploy_slot_account_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 import std.types { Bool, String, List, NonEmptyStr, Int, FilePath }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -31,7 +32,6 @@ import extdeps.systemd { SystemdUnitActiveState, Active, Inactive, Failed, UnitL
 import gunbc.typed_remote_file_write { RemoteFileModeOwnerReadWriteWorldRead, NoValidation }
 import gunbc.runner.runner_slot_job_role { deploy_slot_account_operation, DeployJobSlot, CiJobSlot }
 import gunbc.runner.runner_host_deploy { runner_host_deploy_for, RunnerHostDeployFound }
-import product.host_identity { HostIdentity }
 import gunbc.runner.runner_slot_provision { fleet_runner_slot_artifact }
 import extdeps.github.actions_runner { ActionsRunnerRelease, actions_runner_release_2_336_0, actions_runner_release_2_338_2 }
 import gunbc.executor_privileged_operation { executor_privileged_operation_argv }
@@ -175,7 +175,7 @@ test fn the_fleet_pins_the_release_the_tree_read_expects() -> Bool {
 }
 
 test fn the_tree_targets_are_every_desired_slot_with_its_role() -> Bool {
-  match runner_host_deploy_for(host: "srv1" as HostIdentity) {
+  match runner_host_deploy_for(host: operator_host_srv1) {
     RunnerHostDeployFound { deploy: d } => {
       let ts = runner_slot_tree_targets_of(deploy: d)
       let deploys = filter(ts, t => match t.role { DeployJobSlot => true CiJobSlot => false })

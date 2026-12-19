@@ -1,4 +1,5 @@
 module test.claim.workspace_teardown_settlement_inhabitance_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 import std.types { Bool, NonEmptyStr, Int }
 import std.measure { money_amount_micro }
@@ -9,7 +10,6 @@ import extdeps.accounting.budget { Appropriation }
 import product.fabric.budget { MoneyAccount }
 import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, DemandKey, OfferKey }
 import product.fabric.sanitation { CellReadiness, CellReady, CellId, cell_is_ready }
-import product.host_identity { HostIdentity }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
 import gunbc.workspace_allocation { WorkspaceReservation, workspace_work, workspace_memory_grant }
 import gunbc.fabric.fabric_memory_grant_policy { MemoryGrantIssued }
@@ -25,7 +25,7 @@ fn settlement_fixture_reservation() -> WorkspaceReservation? {
   let work = workspace_work(request: request).id
   match workspace_memory_grant(request: request, work: work, attempt: FabricIdentity { principal: work.principal, key: "settlement-attempt" as ExecutionAttemptKey }) {
     MemoryGrantIssued { grant: committed } => Present { value: WorkspaceReservation {
-      request: request, slot: RunnerSlotIdentity { host: "srv1" as HostIdentity, slot_index: 7 }, generation: 1,
+      request: request, slot: RunnerSlotIdentity { host: operator_host_srv1, slot_index: 7 }, generation: 1,
       grant: committed, work: work,
       demand: FabricIdentity { principal: work.principal, key: "settlement-demand" as DemandKey },
       offer: FabricIdentity { principal: "fixture-provider", key: "settlement-offer" as OfferKey },

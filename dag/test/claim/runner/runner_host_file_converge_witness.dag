@@ -1,4 +1,5 @@
 module test.claim.runner.runner_host_file_converge_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv9 }
 
 import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
 import extdeps.ssh.known_hosts { known_hosts_host_field }
@@ -347,7 +348,7 @@ test fn the_count_only_withheld_shape_records_its_residual_and_a_full_render_doe
 
 fn srv1_desired_population() -> RunnerHostFileDesiredPopulation {
   runner_host_file_desired_population_from_uid_reading(
-    host: "srv1" as HostIdentity,
+    host: operator_host_srv1,
     reading: fixture_cited_job_user_uid(),
    receipt: ReceiptAbsent)
 }
@@ -396,7 +397,7 @@ test fn the_needrestart_snippet_defers_runner_units_by_upstream_syntax() -> Bool
 }
 
 test fn an_unread_uid_withholds_depriv_and_still_delivers_teardown_and_cpu() -> Bool {
-  match runner_host_file_desired_population_from_uid_reading(host: "srv1" as HostIdentity, reading: fixture_unread_job_user_uid(), receipt: ReceiptAbsent) {
+  match runner_host_file_desired_population_from_uid_reading(host: operator_host_srv1, reading: fixture_unread_job_user_uid(), receipt: ReceiptAbsent) {
     RunnerHostFilesDesiredRefused { cause: _ } => false
     RunnerHostFilesDesired { files: fs, withheld: w } =>
       length(not_role_files(fs)) == 4
@@ -482,7 +483,7 @@ test fn the_wrapper_row_carries_the_runner_tree_scope_and_is_admitted() -> Bool 
 }
 
 test fn the_wrapper_never_widens_the_rendered_sudoers_roster() -> Bool {
-  match runner_host_sudoers_body(host: "srv14" as HostIdentity, artifact_path: artifact_path(a: RunnerHostSudoersArtifact { host: "srv14" as HostIdentity })) {
+  match runner_host_sudoers_body(host: operator_host_srv14, artifact_path: artifact_path(a: RunnerHostSudoersArtifact { host: operator_host_srv14 })) {
     RunnerHostSudoersBodyProduced { content: c } =>
       !string_contains(s: c, pattern: runner_lifecycle_jit_wrapper_path)
         && !string_contains(s: c, pattern: " tee ")
@@ -527,7 +528,7 @@ test fn the_wrapper_ancestors_start_at_its_own_tree_root_not_etc() -> Bool {
 }
 
 test fn a_runner_host_admits_as_the_declared_administrator_with_every_desired_slot_unit() -> Bool {
-  match runner_host_file_subject(host: "srv1" as HostIdentity) {
+  match runner_host_file_subject(host: operator_host_srv1) {
     RunnerHostFileSubjectRefused { cause: _ } => false
     RunnerHostFileSubjectAdmitted { subject: s } =>
       (s.target.principal as String) == "ubuntu"
@@ -564,14 +565,14 @@ test fn observe_on_srv1_lists_open_transition_retirees() -> Bool {
 }
 
 test fn a_host_with_no_runner_deploy_row_refuses() -> Bool {
-  match runner_host_file_subject(host: "srv9" as HostIdentity) {
+  match runner_host_file_subject(host: operator_host_srv9) {
     RunnerHostFileSubjectRefused { cause: _ } => true
     RunnerHostFileSubjectAdmitted { subject: _ } => false
   }
 }
 
 test fn an_unmodeled_host_has_no_fragment_to_deliver() -> Bool {
-  match runner_host_file_desired_population_from_uid_reading(host: "srv9" as HostIdentity, reading: fixture_cited_job_user_uid(), receipt: ReceiptAbsent) {
+  match runner_host_file_desired_population_from_uid_reading(host: operator_host_srv9, reading: fixture_cited_job_user_uid(), receipt: ReceiptAbsent) {
     RunnerHostFilesDesiredRefused { cause: _ } => true
     RunnerHostFilesDesired { files: _, withheld: _ } => false
   }
@@ -943,7 +944,7 @@ fn teardown_desired() -> FleetHostFileDesired? {
 }
 
 fn witness_subject() -> RunnerHostFileSubject? {
-  match runner_host_file_subject(host: "srv1" as HostIdentity) {
+  match runner_host_file_subject(host: operator_host_srv1) {
     RunnerHostFileSubjectAdmitted { subject: s } => Present { value: s }
     RunnerHostFileSubjectRefused { cause: _ } => none
   }
@@ -1027,18 +1028,18 @@ test fn observe_reports_what_apply_refuses() -> Bool {
 }
 
 fn srv1_unit_names(slot: Int, limit: Int) -> List<String> {
-  desired_unit_names_range(host: "srv1" as HostIdentity, slot: slot, limit: limit)
+  desired_unit_names_range(host: operator_host_srv1, slot: slot, limit: limit)
 }
 
 fn srv1_width() -> Int? {
-  match gunbc_runner_committed_width(host: "srv1" as HostIdentity) {
+  match gunbc_runner_committed_width(host: operator_host_srv1) {
     RunnerWidthUnresolved { cause: _ } => none
     RunnerWidthDerived { slots: w } => Present { value: w }
   }
 }
 
 fn srv1_live_names() -> List<String> {
-  match srv1_width() { Absent => [] Present { value: w } => committed_unit_names_at(host: "srv1" as HostIdentity, committed: w) }
+  match srv1_width() { Absent => [] Present { value: w } => committed_unit_names_at(host: operator_host_srv1, committed: w) }
 }
 
 fn srv1_retiring_names() -> List<String> {
@@ -1722,7 +1723,7 @@ test fn the_sudoers_row_is_the_rendered_body_at_the_sudoers_path_validated_and_0
   match sudoers_desired() {
     Absent => false
     Present { value: f } =>
-      match runner_host_sudoers_body(host: "srv1" as HostIdentity, artifact_path: artifact_path(a: RunnerHostSudoersArtifact { host: "srv1" as HostIdentity })) {
+      match runner_host_sudoers_body(host: operator_host_srv1, artifact_path: artifact_path(a: RunnerHostSudoersArtifact { host: operator_host_srv1 })) {
         RunnerHostSudoersBodyProduced { content: c } =>
           f.content == c
             && (f.path as String) == "/etc/sudoers.d/gunbc-ghrunner"

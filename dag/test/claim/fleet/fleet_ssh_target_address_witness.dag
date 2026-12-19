@@ -1,11 +1,11 @@
 module test.claim.fleet.fleet_ssh_target_address_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 import std.types { String, Bool, Int, List, NonEmptyStr, Port }
 import std.optional { Present, Absent, Optional }
 import std.measure { second_count }
 import std.content_hash { serialize_content_hash }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
 import extdeps.network.endpoint { SocketAddress, socket_address, host_by_ipv4, NetworkHostNameMalformed, NetworkHostIpv4Malformed }
 import extdeps.network.ipv4 { ipv4_address }
 import gunbc.fleet.fleet_known_hosts_anchor {
@@ -84,7 +84,7 @@ test fn endpoint_text_that_is_not_a_host_refuses_at_the_crossing() -> Bool {
 }
 
 test fn an_enrolled_fleet_host_resolves_at_port_22_through_the_real_producer() -> Bool {
-  match fleet_locus_ssh_target(host: "srv1" as HostIdentity) {
+  match fleet_locus_ssh_target(host: operator_host_srv1) {
     SshTargetResolved { target: t } => (ssh_target_wire(target: t) as String) == "srv1.tailecbe08.ts.net" && t.address.port == 22
     SshTargetRefused { endpoint: _, refusal: _ } => false
   }
@@ -213,12 +213,12 @@ test fn red_a_perturbed_non_digest_word_is_refused() -> Bool {
 }
 
 test fn every_recorded_host_is_enrolled_at_its_recorded_endpoint() -> Bool {
-  all(w_recorded_hosts, r => any(fleet_reach_probe_targets, h => h == r.host) && fleet_probe_endpoint_for(host: r.host) == r.endpoint)
+  all(w_recorded_hosts, r => any(fleet_reach_probe_targets, h => (h as String) == r.host) && fleet_probe_endpoint_for(host: r.host) == r.endpoint)
 }
 
 test fn the_key_and_password_argv_differ_for_every_enrolled_host() -> Bool {
   all(fleet_reach_probe_targets, h =>
-    match fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: h), principal: fleet_automation_principal_login) {
+    match fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: h as String), principal: fleet_automation_principal_login) {
       SshTargetResolved { target: t } => w_key_argv(target: t) != "" && w_key_argv(target: t) != w_password_argv(target: t)
       SshTargetRefused { endpoint: _, refusal: _ } => false
     })

@@ -1,4 +1,5 @@
 module test.claim.fleet.fleet_converge_plan_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
 
 import test.claim.fleet.fleet_host_grant_fixture { witness_grants_rendered }
 import gunbc.fleet.fleet_converge_scope { FleetConvergeScope, FullHost, LaunchEnvironment, FabricExecutionCellsOnly, FabricAllocationStoreOnly, WorkspaceAllocationOnly, WorkspaceSlotCommissioningOnly, LiveDeploy }
@@ -92,7 +93,6 @@ import gunbc.fabric.fabric_cell_converge {
   fabric_cell_slice_name,
   fabric_cell_desired_state_digest,
 }
-import product.host_identity { HostIdentity }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4 }
 import gunbc.fleet.fleet_converge_plan { fleet_converge_slot_family_of, slot_family_apply_lines }
@@ -2256,7 +2256,7 @@ fn ken_slot_lines() -> List<String> {
 
 fn supplied_refused_slot_lines() -> List<String> {
   slot_family_apply_lines(family: fleet_converge_slot_family_of(
-    resolution: RunnerHostDeployRefused { host: "srv2" as HostIdentity, cause: "witness: a supplied width refusal" },
+    resolution: RunnerHostDeployRefused { host: operator_host_srv2, cause: "witness: a supplied width refusal" },
     host: "srv2" as NonEmptyStr,
     observed_slots: [runner_slot_member_from_instance_name(instance_name: "srv2-01")],
     retirement_evidence: witness_no_retirement_evidence(),
@@ -2285,7 +2285,7 @@ fn drift_request(standings: List<RunnerRetirementStanding>) -> FleetConvergeRequ
     observed_timers: [],
     observed_caps: [],
     observed_slots: witness_open_transition_delta_members(),
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: "srv1" as HostIdentity),
+    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_srv1),
     observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
     observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
     observed_retirement: witness_srv1_evidence(standings: standings),
@@ -2325,7 +2325,7 @@ test fn absent_evidence_and_observed_pending_are_different_subjects() -> Bool {
       observed_timers: [],
       observed_caps: [],
       observed_slots: witness_open_transition_delta_members(),
-      observed_fabric_cells: fabric_cell_observation_unobserved(host: "srv1" as HostIdentity),
+      observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_srv1),
       observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
       observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
       observed_retirement: witness_no_retirement_evidence(),

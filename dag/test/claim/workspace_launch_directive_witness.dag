@@ -1,4 +1,5 @@
 module test.claim.workspace_launch_directive_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 import std.types { Bool, NonEmptyStr, Int, String }
 import std.measure { money_amount_micro }
@@ -10,7 +11,6 @@ import extdeps.languages.json.emit { json_object, json_kv, json_string, json_int
 import product.fabric.budget { MoneyAccount }
 import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, DemandKey, OfferKey }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
-import product.host_identity { HostIdentity }
 import gunbc.workspace_allocation { WorkspaceReservation, workspace_work, workspace_memory_grant, workspace_reservation_json }
 import gunbc.fabric.fabric_memory_grant_policy { MemoryGrantIssued }
 import gunbc.workspace_reservation_record { workspace_reservation_plan_from_json, workspace_reservation_plan_json }
@@ -30,7 +30,7 @@ fn launch_fixture_allocation_in_slot(index: Int) -> WorkspaceAllocation? {
   match workspace_memory_grant(request: request, work: work, attempt: FabricIdentity { principal: work.principal, key: "fixture-attempt" as ExecutionAttemptKey }) {
     MemoryGrantIssued { grant: committed } => {
       let reserved = WorkspaceReservation {
-        request: request, slot: RunnerSlotIdentity { host: "srv1" as HostIdentity, slot_index: index }, generation: 1,
+        request: request, slot: RunnerSlotIdentity { host: operator_host_srv1, slot_index: index }, generation: 1,
         grant: committed, work: work,
         demand: FabricIdentity { principal: work.principal, key: "fixture-demand" as DemandKey },
         offer: FabricIdentity { principal: "fixture-provider", key: "fixture-offer" as OfferKey },
