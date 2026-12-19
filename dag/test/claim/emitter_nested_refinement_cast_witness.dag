@@ -34,7 +34,7 @@ fn w_brand_refinement_casts_emit_no_unsupported_cast() -> RunnerFixtureManifest 
 
 data unrelated_carriers_cast_source: String = "module emitnested_unrelated\n\nimport std.types \{ Int, String }\n\nfn coerce(raw: String) -> Int \{\n  raw as Int\n}\n"
 
-fn w_unrelated_carriers_refuse_the_cast_at_compile_time() -> Bool {
+fn w_unrelated_carriers_refuse_the_cast_at_compile_time() -> CompileFixtureRow {
   row_count(
     fixture: single_module_fixture(inline_fixture_module(content: unrelated_carriers_cast_source)),
     selector: selector_filtered(
@@ -76,9 +76,8 @@ test data intermediate_refinement_casts_emit_no_unsupported_cast: CompileFixture
 test data brand_refinement_casts_emit_no_unsupported_cast: CompileFixtureRow =
   row_with_emitted_text(w_brand_refinement_casts_emit_no_unsupported_cast(), "src/emitnested_brand.rs", ["fn brand_widen"], ["unsupported cast"])
 
-test fn unrelated_carriers_refuse_the_cast_at_compile_time() -> Bool {
+test data unrelated_carriers_refuse_the_cast_at_compile_time: CompileFixtureRow =
   w_unrelated_carriers_refuse_the_cast_at_compile_time()
-}
 
 test data alias_of_refinement_cast_emits_the_operand: CompileFixtureRow =
   row_with_emitted_text(w_alias_of_refinement_cast_emits_the_operand(), "src/emitnested_alias_of_refinement.rs", ["fn remote_text", "fn local_text"], ["unsupported cast", "compile_error!", "panic!"])

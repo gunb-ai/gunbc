@@ -12,6 +12,23 @@ import gunbc.instruments.multi_module_compile_fixture {
   delta_cmp_at_least, delta_cmp_at_most, delta_cmp_eq,
 }
 
+fn seal_row(source: String, subject: String, k: Int) -> CompileFixtureRow {
+  row_located_blocking_eq(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: subject,
+    k: k,
+  )
+}
+
+fn blocking_delta_row(hostile: String, safe: String, cmp: CensusDeltaCmp, k: Int) -> CompileFixtureRow {
+  row_census_pair(
+    fixture: single_module_fixture(inline_fixture_module(content: hostile)),
+    source_b: safe,
+    relation: census_relation_total_blocking_delta(cmp: cmp, k: k),
+  )
+}
+
 data forged_store_literal_source: String = "module probe_allocation_store_literal\nimport std.types { NonEmptyStr, String }\nimport std.durable_exclusive_hold { DurableHoldObservation }\nimport gunbc.host_state_root { HostStateTree, host_state_tree }\nimport gunbc.durable_exclusive_hold_file_store { observe_file_hold }\nimport gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store, FabricAllocationStoreReady, FabricAllocationStoreUnready, fabric_allocation_observe_hold }\nfn f(s: FabricAllocationStore) -> FabricAllocationStore {\n  FabricAllocationStore { root: s.root }\n}\n"
 
 data forged_store_cast_source: String = "module probe_allocation_store_cast\nimport std.types { NonEmptyStr, String }\nimport std.durable_exclusive_hold { DurableHoldObservation }\nimport gunbc.host_state_root { HostStateTree, host_state_tree }\nimport gunbc.durable_exclusive_hold_file_store { observe_file_hold }\nimport gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store, FabricAllocationStoreReady, FabricAllocationStoreUnready, fabric_allocation_observe_hold }\nfn f(r: NonEmptyStr) -> FabricAllocationStore {\n  r as FabricAllocationStore\n}\n"

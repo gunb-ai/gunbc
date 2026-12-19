@@ -2,6 +2,12 @@ module test.claim.empty_list_element_fabrication_witness
 
 import std.types { String, Bool, Int }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.process { ProcessExit }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture,
+  row_count, selector_all_blocking, selector_filtered, severity_blocking, class_is, subject_any,
+  cmp_eq, cmp_at_least, measure_occurrences,
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -9,15 +15,14 @@ data red_both_branches_empty_source: String = "module probe_empty_list_join\ntyp
 
 data green_one_branch_typed_source: String = "module probe_empty_list_typed_arm\ntype Row { label: String }\nfn one_typed(flag: Bool, given: List<Row>) -> List<String> {\n  let picked = if flag { [] } else { given }\n  picked |> map(r => r.label)\n}\n"
 
-fn compiles_with_no_blocking_diagnostic(source: String) -> Bool {
+test data a_typed_branch_beside_an_empty_one_still_resolves: CompileFixtureRow =
   row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    fixture: single_module_fixture(inline_fixture_module(content: green_one_branch_typed_source)),
     selector: selector_all_blocking(),
     cmp: cmp_eq(),
     k: 0,
     measure: measure_occurrences(),
   )
-}
 
 test data an_empty_list_in_both_branches_does_not_fabricate_a_unit_element: CompileFixtureRow =
   row_count(
@@ -32,9 +37,7 @@ test data an_empty_list_in_both_branches_does_not_fabricate_a_unit_element: Comp
     measure: measure_occurrences(),
   )
 
-test fn a_typed_branch_beside_an_empty_one_still_resolves() -> Bool {
-  compiles_with_no_blocking_diagnostic(source: green_one_branch_typed_source)
-}
+
 
 type EmptyListEvalFile { path: String }
 

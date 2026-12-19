@@ -6,8 +6,6 @@ import gunbc.compile_diagnostic_census {
   CensusNotRunnable,
 }
 import gunbc.compile_census_probe {
-  blocking_class_census,
-  total_blocking_census,
   census_verdict,
   census_premise,
   census_exit,
@@ -40,8 +38,16 @@ fn direct_call_arg_type_census_of(source: String) -> CompileDiagnosticCensus {
   compile_dag_diagnostic_census(source)
 }
 
+fn blocking_class_count(census: CompileDiagnosticCensus, wanted_class: String) -> Int {
+  match census {
+    CensusObserved { rows: rows } =>
+      rows |> filter(r => r.diagnostic_class == wanted_class && r.blocking) |> map(r => r.count) |> fold(init: 0, f: (acc, n) => acc + n)
+    CensusNotRunnable { cause: _ } => 0
+  }
+}
+
 fn source_blocking_type_mismatch_verdict(source: String) -> CensusVerdict {
-  census_verdict(census: blocking_class_census(source: source, wanted_class: "TypeMismatch"), holds: fn(n) { n >= 1 })
+  census_verdict(census: direct_call_arg_type_census_of(source: source), holds: fn(n) { blocking_class_count(census: direct_call_arg_type_census_of(source: source), wanted_class: "TypeMismatch") >= 1 })
 }
 
 fn probe_row_premise(census: CompileDiagnosticCensus, probe: GuaranteeProbeId) -> CensusVerdict {
