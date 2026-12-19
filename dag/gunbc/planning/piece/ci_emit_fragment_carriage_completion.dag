@@ -1,7 +1,9 @@
 module gunbc.planning.piece.ci_emit_fragment_carriage_completion
 
-import gunbc.planning.piece { Piece, pid, minted, CiPerformanceOwner, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, CiPerformanceOwner, creates, changes, owed_tests, NewModule, new_module }
 import gunbc.planning.piece.ci_emit_fragment_facts { ci_emit_fragment_facts }
+
+data carried_use_facts_witness_module: NewModule = new_module(path: "test.claim.emit.carried_use_facts_witness")
 
 data ci_emit_fragment_carriage_completion: Piece = Piece {
   id: pid(s: "ci-emit-fragment-carriage-completion"),
@@ -12,9 +14,9 @@ data ci_emit_fragment_carriage_completion: Piece = Piece {
     changes(module_path: "v1.compiler.emit_rust", decl_name: "emitted_fragment_edges"),
     changes(module_path: "v1.compiler.emit_rust", decl_name: "reference_derived_use_line_plan"),
     changes(module_path: "v1.compiler.emit_rust", decl_name: "emitted_inline_path_edges"),
-    creates(module_path: "test.claim.emit.carried_use_facts_witness"),
+    creates(module_path: carried_use_facts_witness_module),
   ],
   delivers: [],
   needs: [ci_emit_fragment_facts.id],
-  checks: [owed_tests(module_path: "test.claim.emit.carried_use_facts_witness")],
+  checks: [owed_tests(module_path: carried_use_facts_witness_module)],
 }

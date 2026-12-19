@@ -1392,41 +1392,6 @@ pub fn try_process_shared_index_for_pool(
     Ok(idx)
 }
 
-/// WHAT THE PROCESS-LIFETIME RESOLVE STORE HOLDS, as counts, for the floor's seam readings: the
-/// number of resolved entry graphs kept, and per shared-index slot its parse, typed-module and
-/// resolved-graph memo sizes. A seam that shows heap still in use after a step whose result is
-/// small needs to know whether these stores grew, and whether a later step ever reads them --
-/// the first says retention, the second says whether it is useful cache or dead weight. Counts,
-/// not bytes: an entry's size is not knowable without walking it, and a walk would perturb the
-/// run. Read-only.
-pub(crate) fn process_resolve_census() -> String {
-    let store = PROCESS_RESOLVE_STORE.with(|s| s.borrow().len());
-    let slots = PROCESS_RESOLVE_INDEX.with(|s| {
-        s.borrow()
-            .iter()
-            .map(|slot| {
-                if slot.is_empty() {
-                    return "empty".to_string();
-                }
-                slot.values()
-                    .map(|idx| {
-                        format!(
-                            "gen{}:parse={}:typed={}:graphs={}",
-                            idx.generation,
-                            idx.parse_cache.borrow().len(),
-                            idx.typed_module_cache.borrow().len(),
-                            idx.resolved_graph_memo.borrow().len()
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("|")
-            })
-            .collect::<Vec<_>>()
-            .join(",")
-    });
-    format!("resolve_store_entries={store} shared_index=[{slots}]")
-}
-
 pub(crate) fn resolve_required_lane_graph(
     source_roots: &[String],
     entry_file: &str,
@@ -2351,33 +2316,6 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
     Ok((typed, source_indices, compile_clean_diags))
 }
 
-pub(crate) fn parse_module_node_from_index_source(
-    index: &MultiEntryIndex,
-    source: Rc<v1_compiler_compile::SourceFile>,
-) -> Result<(Rc<Node>, Rc<NewlineIndex>), String> {
-    note_source_hash(index, &source);
-    let ParseCacheEntry {
-        parse_result,
-        newline_index: nl_index,
-    } = via_index_parse_one_source(index, &source);
-    if let Some(err) = &parse_result.error {
-        let span = diagnostic_to_span(err.diagnostic.clone());
-        let loc = format_error_loc(&span.file, span.start, &Rc::new(HashMap::new()));
-        return Err(format!(
-            "symbol_index qualified-projection census refused: parse failed for {}: {}",
-            loc,
-            diagnostic_to_message(err.diagnostic.clone())
-        ));
-    }
-    match &parse_result.module {
-        Some(module) => Ok((module.clone(), nl_index)),
-        None => Err(format!(
-            "symbol_index qualified-projection census refused: no module in {}",
-            source.path
-        )),
-    }
-}
-
 pub(crate) fn resolved_graph_from_sources(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
 ) -> Result<
@@ -2591,18 +2529,6 @@ pub(crate) fn resolve_entry_file_under_roots(
     ))
 }
 
-pub(crate) fn import_closure_files_from_graph(
-    graph: &v1_compiler_compile::ResolvedGraph,
-) -> HashSet<String> {
-    let mut files = HashSet::new();
-    for module in graph.modules.iter() {
-        for item in module.items.iter() {
-            files.insert(normalize_repo_path(&item.span.file));
-        }
-    }
-    files
-}
-
 pub(crate) fn import_closure_repo_paths_for_entry(
     entry_path: &str,
     facts: &ModuleGraphFactsLive,
@@ -2617,18 +2543,11 @@ pub(crate) fn pool_roots_abs(pool_roots: &[String]) -> Vec<String> {
     pool_roots.iter().map(|r| anchor_source_root(r)).collect()
 }
 
-#[cfg(test)]
-pub(crate) fn import_resolution_facts_call_count_for_test() -> usize {
-    IMPORT_RESOLUTION_FACTS_CALL_COUNT.load(std::sync::atomic::Ordering::SeqCst)
-}
-
 pub(crate) fn import_resolution_facts_with_observation(
     pool_roots: &[String],
     importer_roots: &[String],
     exclude_substrings: &[String],
 ) -> ImportResolutionObservation {
-    #[cfg(test)]
-    IMPORT_RESOLUTION_FACTS_CALL_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let declared: HashSet<String> = build_module_path_index(&pool_roots_abs(pool_roots))
         .into_iter()
         .map(|(k, _)| k)
@@ -2714,8 +2633,6 @@ pub fn import_resolution_facts(
 }
 
 pub fn module_declaration_facts(pool_roots: &[String]) -> Vec<ModuleDeclarationFactRaw> {
-    #[cfg(test)]
-    MODULE_DECLARATION_FACTS_CALL_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let abs_pool_roots = pool_roots_abs(pool_roots);
     let mut out: Vec<ModuleDeclarationFactRaw> = build_module_path_index(&abs_pool_roots)
         .into_iter()

@@ -1,14 +1,16 @@
 module gunbc.planning.piece.roadmap_spawn_frontier_leaf_grain
 
-import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, changes, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, PlanningOwner, creates, changes, owed_tests, NewModule, new_module }
+
+data roadmap_leaf_frontier_witness_module: NewModule = new_module(path: "test.claim.roadmap.roadmap_leaf_frontier_witness")
 
 data roadmap_spawn_frontier_leaf_grain: Piece = Piece {
   id: pid(s: "roadmap-spawn-frontier-leaf-grain"),
   identity: minted(s: "rn_01M7NPVR8WTDD8SXN0SR7P26C1"),
   owner: PlanningOwner,
   name: "A leaf is ready only with accepted dependency leaves under a dispatchable item",
-  produces: [creates(module_path: "test.claim.roadmap.roadmap_leaf_frontier_witness"), changes(module_path: "gunbc.roadmap.roadmap_readiness", decl_name: "node_readiness")],
+  produces: [creates(module_path: roadmap_leaf_frontier_witness_module), changes(module_path: "gunbc.roadmap.roadmap_readiness", decl_name: "node_readiness")],
   delivers: [],
   needs: [],
-  checks: [owed_tests(module_path: "test.claim.roadmap.roadmap_leaf_frontier_witness")],
+  checks: [owed_tests(module_path: roadmap_leaf_frontier_witness_module)],
 }

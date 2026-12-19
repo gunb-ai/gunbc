@@ -1,6 +1,7 @@
 module gunbc.planning.piece.machine_shapes_join_the_cluster
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates }
+import gunbc.planning.result.machine_shapes_installed_into_one_cluster { machine_shapes_installed_into_one_cluster, machine_shapes_join_the_cluster_module }
 import gunbc.planning.piece.altrad8ud_shape_joins_the_cluster { altrad8ud_shape_joins_the_cluster }
 import gunbc.planning.piece.cluster_bringup_on_the_selected_backend { cluster_bringup_on_the_selected_backend }
 import gunbc.planning.piece.gpu_families_schedulable_with_caps_held { gpu_families_schedulable_with_caps_held }
@@ -14,8 +15,8 @@ data machine_shapes_join_the_cluster: Piece = Piece {
   identity: minted(s: "rn_TPS3J4RXCSR3Y4RA1NZJNKDKVX"),
   owner: FleetOwner,
   name: "Every held machine shape installs over PXE into one cluster",
-  produces: [creates(module_path: "test.claim.closing.machine_shapes_join_the_cluster")],
-  delivers: [],
+  produces: [creates(module_path: machine_shapes_join_the_cluster_module)],
+  delivers: [machine_shapes_installed_into_one_cluster.id],
   needs: [altrad8ud_shape_joins_the_cluster.id, cluster_bringup_on_the_selected_backend.id, gpu_families_schedulable_with_caps_held.id, h11ssl_shape_joins_the_cluster.id, mtcollins_cassette_shape_joins_the_cluster.id, printed_tray_realization_within_the_claim_budget.id, printed_tray_realized_from_derived_partition.id],
-  checks: [owed_tests(module_path: "test.claim.closing.machine_shapes_join_the_cluster")],
+  checks: [],
 }

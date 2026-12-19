@@ -211,8 +211,8 @@ import v1.compiler.infer_sigs {
 }
 import v1.compiler.infer_emit_info {
   TypeRepr, StructRepr, EnumRepr,
-  TypeSummary, EmitGraphInfo, EmitInfoBuildState, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, empty_type_summary_index, is_enum_in_summaries,
-  empty_emit_graph_info, empty_type_env, lookup_emit_type_summary,
+  TypeSummary, EmitGraphInfo, EmitInfoBuildState, EmitDeclarations, ValueRefIndex, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, empty_type_summary_index, is_enum_in_summaries,
+  empty_type_env, lookup_emit_type_summary,
   add_emit_item_summary, derive_variant_to_enum, close_fn_fields, empty_type_decl_index, type_decl_index_with_qualified_names
 }
 import v1.compiler.infer_items {
@@ -19519,7 +19519,7 @@ fn imported_owner_of_bare_ref(import_index: Map<String, Map<String, String>>, mo
   }
 }
 
-fn emit_graph_info_build_state(modules: List<TypedModule>) -> EmitInfoBuildState {
+fn build_emit_declarations(modules: List<TypedModule>, registry: Map<String, ItemInfo>) -> EmitDeclarations {
   let qualified_names = match modules |> first {
     Present { value: m } => m.type_env.symbol_index
     Absent => empty_symbol_index()
@@ -19543,55 +19543,18 @@ fn emit_graph_info_build_state(modules: List<TypedModule>) -> EmitInfoBuildState
       }
     )
   )
-  EmitInfoBuildState { type_summaries: close_fn_fields(summaries: built_raw.type_summaries, structural_alias_fn_surface_names: built_raw.structural_alias_fn_surface_names, structural_alias_direct_fn_names: built_raw.structural_alias_direct_fn_names), type_decl_items: built_raw.type_decl_items, fn_decl_items: built_raw.fn_decl_items, fn_decl_identity_items: built_raw.fn_decl_identity_items, fn_decl_leaf_identity: built_raw.fn_decl_leaf_identity, structural_alias_fn_surface_names: built_raw.structural_alias_fn_surface_names, structural_alias_direct_fn_names: built_raw.structural_alias_direct_fn_names }
-}
-
-fn build_value_ref_graph_info(modules: List<TypedModule>, registry: Map<String, ItemInfo>) -> EmitGraphInfo {
-  let built = emit_graph_info_build_state(modules)
-  let base = empty_emit_graph_info()
-  EmitGraphInfo {
-    item_leaf_owner_modules: leaf_owner_modules_from_registry(registry: registry),
-    bare_import_owner_index: bare_import_owner_index(modules: modules, registry: registry),
-    type_summaries: built.type_summaries,
-    variant_to_enum: derive_variant_to_enum(type_summaries: built.type_summaries),
-    type_decl_items: base.type_decl_items,
-    fn_constructor_tag_bounds: base.fn_constructor_tag_bounds,
-    constructor_tag_impl_types: base.constructor_tag_impl_types,
-    constructor_tag_impl_refusals: base.constructor_tag_impl_refusals,
-    fn_constructor_tag_params: base.fn_constructor_tag_params,
-    fn_ctor_tag_operand_types: base.fn_ctor_tag_operand_types,
-    fn_ctor_tag_operand_table: base.fn_ctor_tag_operand_table,
-    data_variant_wire_spellings: base.data_variant_wire_spellings,
-    fn_decl_items: base.fn_decl_items,
-    fn_decl_identity_items: base.fn_decl_identity_items,
-    fn_decl_leaf_identity: base.fn_decl_leaf_identity,
-    fn_map_key_bounds: base.fn_map_key_bounds,
-    fn_equality_bounds: base.fn_equality_bounds,
-    fn_call_forwarding: empty_map(),
-    fn_call_forwarding_sites: [],
-    recursive_type_set: base.recursive_type_set,
-    fielded_variants: base.fielded_variants,
-    positional_payload_variants: base.positional_payload_variants,
-    shared_types: base.shared_types,
-    ownership_index: base.ownership_index,
-    moved_argument_index: base.moved_argument_index,
-    movable: base.movable,
-    moved_argument_occurrences: base.moved_argument_occurrences,
-    owned_bindings: base.owned_bindings,
-    read_only_params_index: base.read_only_params_index,
-    read_only_params: base.read_only_params,
-    clone_bounded_type_params: base.clone_bounded_type_params,
-    map_key_required_type_names: base.map_key_required_type_names,
-    clone_impl_required_type_params: base.clone_impl_required_type_params,
-    map_key_bounded_type_params: base.map_key_bounded_type_params,
-        fn_generic_param_names: base.fn_generic_param_names,
-    fn_type_env: base.fn_type_env,
-    fn_return_type: base.fn_return_type,
-    expected_type: base.expected_type,
-    tco_cursor_params: base.tco_cursor_params,
-    tco_cursor_tails: base.tco_cursor_tails,
-    trmc_out: base.trmc_out,
-    dying_base_sites: base.dying_base_sites
+  let summaries = close_fn_fields(summaries: built_raw.type_summaries, structural_alias_fn_surface_names: built_raw.structural_alias_fn_surface_names, structural_alias_direct_fn_names: built_raw.structural_alias_direct_fn_names)
+  EmitDeclarations {
+    value_refs: ValueRefIndex {
+      item_leaf_owner_modules: leaf_owner_modules_from_registry(registry: registry),
+      bare_import_owner_index: bare_import_owner_index(modules: modules, registry: registry),
+      type_summaries: summaries,
+      variant_to_enum: derive_variant_to_enum(type_summaries: summaries)
+    },
+    type_decl_items: built_raw.type_decl_items,
+    fn_decl_items: built_raw.fn_decl_items,
+    fn_decl_identity_items: built_raw.fn_decl_identity_items,
+    fn_decl_leaf_identity: built_raw.fn_decl_leaf_identity
   }
 }
 
@@ -19609,14 +19572,14 @@ fn compute_emit_recursive_type_set(modules: List<TypedModule>) -> Set<String> {
 }
 
 fn build_emit_graph_info(modules: List<TypedModule>, registry: Map<String, ItemInfo>) -> EmitGraphInfo {
-  let built = emit_graph_info_build_state(modules)
+  emit_graph_info_from_declarations(modules: modules, built: build_emit_declarations(modules: modules, registry: registry))
+}
+
+fn emit_graph_info_from_declarations(modules: List<TypedModule>, built: EmitDeclarations) -> EmitGraphInfo {
   let all_recursive = compute_emit_recursive_type_set(modules: modules)
-  let variant_shapes = build_enum_variant_shape_sets(modules: modules, type_summaries: built.type_summaries)
-  let vtoe = derive_variant_to_enum(type_summaries: built.type_summaries)
+  let variant_shapes = build_enum_variant_shape_sets(modules: modules, type_summaries: built.value_refs.type_summaries)
   EmitGraphInfo {
-    item_leaf_owner_modules: leaf_owner_modules_from_registry(registry: registry),
-    bare_import_owner_index: bare_import_owner_index(modules: modules, registry: registry),
-    type_summaries: built.type_summaries,
+    value_refs: built.value_refs,
     type_decl_items: built.type_decl_items,
     fn_constructor_tag_bounds: empty_map(),
     constructor_tag_impl_types: empty_set(),
@@ -19640,7 +19603,6 @@ fn build_emit_graph_info(modules: List<TypedModule>, registry: Map<String, ItemI
     moved_argument_index: empty_map(),
     movable: empty_set(),
     moved_argument_occurrences: empty_set(),
-    variant_to_enum: vtoe,
     owned_bindings: empty_set(),
     read_only_params_index: empty_map(),
     read_only_params: empty_set(),
