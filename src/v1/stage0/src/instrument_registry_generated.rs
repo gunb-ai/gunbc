@@ -7,6 +7,7 @@
 
 use crate::cli_run::target_invocation_host::{Label, TargetProducer};
 
+#[rustfmt::skip]
 pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
     vec![
         (
@@ -947,8 +948,7 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-red-render-source-far-bulk-scalar-differs"
-                    .to_string(),
+                target: "interpreted-serve-parity-red-render-source-far-bulk-scalar-differs".to_string(),
             },
             TargetProducer::InterpretedServeParityWitness {
                 entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
@@ -1026,18 +1026,22 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
 // gunbc.instrument_targets instrument_source_roots_rows(). A row is the instrument's own fact;
 // the host looks it up instead of listing it.
 
+#[rustfmt::skip]
 pub fn heads_reading_differential_source_roots() -> Vec<String> {
     vec!["dag".to_string(), "src/v2".to_string()]
 }
 
+#[rustfmt::skip]
 pub fn self_host_source_roots() -> Vec<String> {
     vec!["dag".to_string(), "src/v2".to_string()]
 }
 
+#[rustfmt::skip]
 pub fn v2_native_cli_source_roots() -> Vec<String> {
     vec!["dag".to_string(), "src/v2".to_string()]
 }
 
+#[rustfmt::skip]
 pub fn emitted_crate_workspace_source_roots() -> Vec<String> {
     vec!["dag".to_string(), "src/v2".to_string()]
 }

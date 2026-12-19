@@ -34,6 +34,7 @@ fn instrument_registry_generated_rs(bindings: List<TargetBinding>) -> String {
       "// Authority: gunbc.instrument_targets instrument_bindings() and instrument_source_roots_rows().\n// The subject an instrument runs — its entry path, its wire function, its census verb — is declared\n// there once, and the host reads it here instead of mirroring it: regenerate rather than edit.\n// The `NativeServeProbe` and the native-claim deadline are NOT rendered here; the host reads them\n// from gunbc.instrument_targets at spawn.\n\nuse crate::cli_run::target_invocation_host::\{Label, TargetProducer};\n\n",
     ),
     concat(
+      "#[rustfmt::skip]\n",
       "pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> \{\n    vec![\n",
       concat(
         bindings.map(b => concat(instrument_registry_row_rust(binding: b), ",\n")).join(""),
@@ -149,7 +150,10 @@ fn instrument_source_roots_generated_rs(rows: List<InstrumentSourceRootsRow>) ->
 
 fn source_roots_fn_rust(row: InstrumentSourceRootsRow) -> String {
   concat(
-    concat("pub fn ", concat(row.name, "_source_roots() -> Vec<String> \{\n    ")),
+    concat(
+      "#[rustfmt::skip]\n",
+      concat("pub fn ", concat(row.name, "_source_roots() -> Vec<String> \{\n    ")),
+    ),
     concat(string_list_rust(values: row.roots), "\n}"),
   )
 }
