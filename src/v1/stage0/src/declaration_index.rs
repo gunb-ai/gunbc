@@ -271,9 +271,7 @@ pub struct ModuleDeclarationRecord {
     /// DECLARATION INTERFACES: declaration name -> its authored text with the BODY elided and
     /// whitespace runs collapsed. What a consumer can depend on -- a type's fields and arms with
     /// their payload types, an alias target, a function's parameters and result -- and nothing
-    /// a consumer cannot: a function body, a data value. Two sides of a diff compare it to decide
-    /// whether a declaration's INTERFACE changed (`namespace_baseline`
-    /// `interface_changed_consumers`), so a body-only edit plans no reverse consumer.
+    /// a consumer cannot, such as a function body or data value.
     ///
     /// TEXT OVER THE PARSED SPANS, NOT A RE-SCAN: the region is the parser's item span minus
     /// its body span, so it is exactly as wide as the parse says the declaration is. A
@@ -291,8 +289,7 @@ pub struct ModuleDeclarationRecord {
     /// except those inside a function's return type, when that return type contains no function
     /// type. A value is admitted into a type through an input position -- a constructor field, a
     /// parameter, an alias target, or a parameter of a function a caller receives -- and only
-    /// through one; a plain return type is an output, and reading `b.f` supplies nothing. A refinement change
-    /// propagates through these alone (`namespace_baseline` `RefinementPredicatesChanged`).
+    /// through one. A plain return type is an output.
     pub input_interface_references: BTreeSet<(String, String)>,
     /// WHERE-REFINED ALIASES: declaration -> (its refinement predicates, serialized canonically
     /// from the parser's predicate nodes; its interface text with those predicates left out).
@@ -625,7 +622,7 @@ fn declaration_field_names(
 ///     VALUE is still walked, because that is where a reference lives.
 ///   * A FIELD PROJECTION'S MEMBER NAME. `f.widget` names a field of the value `f`, not a
 ///     declaration `widget`. The SPELLING is kept — `dotted_chain` records `f.widget` whole,
-///     which `module_prefix_of` needs to tell a module-qualified reference
+///     which lets a reader distinguish a module-qualified reference
 ///     (`probe.home.widget`) from an ordinary projection; the wall keys on the last segment
 ///     either way, so a qualified reference keeps its leaf.
 ///

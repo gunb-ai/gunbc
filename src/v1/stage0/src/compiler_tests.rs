@@ -6917,11 +6917,14 @@ mod compiler_tests {
             })]));
             assert!(resolved.diagnostics.is_empty(), "{:?}", resolved.diagnostics);
             let entries = extract_func_entries(resolved.graph.clone().unwrap());
+            let members = Rc::new(im::vector!["f".into(), "g".into()]);
+            let index = Rc::new(entries.iter().map(|e| (e.name.clone(), e.clone())).collect::<im::HashMap<_, _>>());
+            let measures = crate::v1_compiler_complexity::build_scc_measure_params(members.clone(), index.clone(), resolved.source_indices.clone());
             let edges = collect_scc_independent_dim_edges(
-                Rc::new(im::vector!["f".into(), "g".into()]),
-                Rc::new(entries.iter().map(|e| (e.name.clone(), e.clone())).collect()),
+                members, index,
                 Rc::new(im::hashmap!["f".into() => true, "g".into() => true]),
                 resolved.source_indices.clone(),
+                measures,
             );
             use crate::std_termination::DescentEvidence::{DescentUnknown, Strict};
             let edge = edges.iter().find(|e| e.caller == "f" && e.callee == "g").unwrap();
@@ -6963,6 +6966,47 @@ mod compiler_tests {
             .unwrap()
             .join()
             .unwrap();
+    }
+
+    #[test]
+    fn child_lookup_returns_first_duplicate() {
+        use crate::v1_std_core::find_child_named;
+        use std::rc::Rc;
+        let first = shaped_type_node("x", vec![]);
+        let parent = shaped_type_node("root", vec![first.clone(), shaped_type_node("x", vec![])]);
+        let indices = Rc::new(im::HashMap::new());
+        assert!(Rc::ptr_eq(
+            &first,
+            &find_child_named(parent.clone(), "x".into(), indices.clone()).unwrap()
+        ));
+        assert!(find_child_named(parent, "missing".into(), indices).is_none());
+    }
+
+    #[test]
+    fn mixed_transport_errors_keep_pass_order() {
+        use crate::v1_compiler_artifact::RenderTarget::*;
+        use crate::v1_compiler_compile::*;
+        use crate::v1_compiler_emit::unmodeled_transport_diagnostics;
+        use crate::v1_std_core::CompilerDiagnostic::TransportEmissionNotModeled;
+        use std::rc::Rc;
+        compiler_test_thread().spawn(|| {
+            let frontend = front_end_sources(Rc::new(im::vector![Rc::new(SourceFile {
+                path: "mixed.dag".into(),
+                content: "module mixed\nservice Web {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation GetItems {\n    output { items: List<String> }\n    transport rest { method: GET, path: \"/items\" }\n    response {\n      200 => List<String>\n    }\n    mock_response {\n      200 => [\"a\"] \"items\"\n    }\n  }\n}\nservice Probe {\n  operation Version {\n    input {}\n    output { first: String from \"not_a_channel\" }\n    transport shell { argv: [\"git\", \"--version\"] }\n  }\n}\nservice Fs {\n  operation Read {\n    input { path: String }\n    output { content: String from \"content\" }\n    readonly\n    transport file { path: \"{path}\" }\n  }\n}\n".into(),
+            })]));
+            let resolved = compile_frontend_with_options(frontend.clone(), default_compile_pipeline_options());
+            assert!(resolved.diagnostics.is_empty(), "{:?}", resolved.diagnostics);
+            assert!(Rc::ptr_eq(&frontend.source_indices, &resolved.source_indices));
+            let graph = resolved.graph.clone().unwrap();
+            let kinds = |target| unmodeled_transport_diagnostics(graph.clone(), target).iter().map(|e| match &*e.diagnostic {
+                TransportEmissionNotModeled { transport_kind, .. } => transport_kind.clone(),
+                other => panic!("unexpected diagnostic {:?}", other),
+            }).collect::<Vec<_>>();
+            assert_eq!(kinds(Python), ["file", "shell", "rest"]);
+            assert_eq!(kinds(Go), ["file", "shell", "rest"]);
+            assert_eq!(kinds(Rust), ["shell", "rest"]);
+            assert!(kinds(Dag).is_empty());
+        }).unwrap().join().unwrap();
     }
 
     #[test]
