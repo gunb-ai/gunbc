@@ -16455,12 +16455,12 @@ fn annotation_full_path_direct_read_diagnostics(module_nodes: List<Node>, source
     let module_path = authored_name_at(source_indices: source_indices, node: module_node)
     module_items(n: module_node) |> flat_map(item =>
       concat(
-        annotation_node_reference_errors(census: census, module_name: module_path, item: item),
+        annotation_node_reference_errors(census: census, module_name: module_path, item: item, source_indices: source_indices),
         concat(
-          item.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_path, param: p)),
+          item.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_path, param: p, source_indices: source_indices)),
           item.children |> flat_map(c => concat(
-            annotation_node_reference_errors(census: census, module_name: module_path, item: c),
-            c.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_path, param: p))
+            annotation_node_reference_errors(census: census, module_name: module_path, item: c, source_indices: source_indices),
+            c.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_path, param: p, source_indices: source_indices))
           ))
         )
       )
@@ -16468,24 +16468,24 @@ fn annotation_full_path_direct_read_diagnostics(module_nodes: List<Node>, source
   )
 }
 
-fn annotation_node_reference_errors(census: Map<String, Node>, module_name: String, item: Node) -> List<ErrorNode> {
+fn annotation_node_reference_errors(census: Map<String, Node>, module_name: String, item: Node, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
   match item.type_annotation {
     Absent => []
-    Present { value: te } => annotation_type_expr_reference_errors(census: census, module_name: module_name, expr: te)
+    Present { value: te } => annotation_type_expr_reference_errors(census: census, module_name: module_name, expr: te, source_indices: source_indices)
   }
 }
 
-fn annotation_type_expr_reference_errors(census: Map<String, Node>, module_name: String, expr: Node) -> List<ErrorNode> {
-  let here = annotation_reference_errors(census: census, module_name: module_name, name: expr.name, span: expr.span)
-  let in_params = expr.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_name, param: p))
-  let in_children = expr.children |> flat_map(c => annotation_param_reference_errors(census: census, module_name: module_name, param: c))
+fn annotation_type_expr_reference_errors(census: Map<String, Node>, module_name: String, expr: Node, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+  let here = annotation_reference_errors(census: census, module_name: module_name, name: authored_name_at(source_indices: source_indices, node: expr), span: expr.span)
+  let in_params = expr.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_name, param: p, source_indices: source_indices))
+  let in_children = expr.children |> flat_map(c => annotation_param_reference_errors(census: census, module_name: module_name, param: c, source_indices: source_indices))
   concat(here, concat(in_params, in_children))
 }
 
-fn annotation_param_reference_errors(census: Map<String, Node>, module_name: String, param: Node) -> List<ErrorNode> {
+fn annotation_param_reference_errors(census: Map<String, Node>, module_name: String, param: Node, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
   let nested = match param.type_annotation {
     Absent => []
-    Present { value: ann } => annotation_reference_errors(census: census, module_name: module_name, name: ann.name, span: ann.span)
+    Present { value: ann } => annotation_reference_errors(census: census, module_name: module_name, name: authored_name_at(source_indices: source_indices, node: ann), span: ann.span)
   }
   concat([], nested)
 }
