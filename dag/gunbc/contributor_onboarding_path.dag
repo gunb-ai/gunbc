@@ -15,7 +15,7 @@ import std.optional { Optional, Absent, Present }
 import std.markdown { MarkdownDocument, MarkdownBlock }
 import gunbc.markdown_helpers { h1, h2, h3, p, li, ul, ol, hr }
 import extdeps.languages.markdown { serialize_markdown_source }
-import gunbc.repo.repo_self_build { repo_self_build_command, repo_self_clippy_command, repo_self_test_command, repo_self_test_typecheck_command }
+import gunbc.repo.repo_self_build { repo_self_bootstrap_build_command, repo_self_clippy_command, repo_self_test_command, repo_self_test_typecheck_command }
 import gunbc.cli_invoke {
   gunbc_bin_name,
   gunbc_test_labels_invocation_words,
@@ -108,7 +108,7 @@ fn source_root_flags() -> List<String> {
 }
 
 fn onboarding_build_command() -> String {
-  repo_self_build_command(bins: [gunbc_bin_name])
+  repo_self_bootstrap_build_command()
 }
 
 fn onboarding_local_build_command() -> String {
@@ -465,6 +465,7 @@ fn obstacles_with_undeclared_step() -> List<OnboardingObstacle> {
   let declared = step_ids()
   filter(onboarding_obstacles, o => !id_is_declared_in(ids: declared, id: (o.step_id as String)))
 }
+
 
 fn step_blocks(s: OnboardingStep, position: Int) -> List<MarkdownBlock> {
   let head = h3(text: join([int_to_decimal_string(value: position), ". ", (s.id as String)], ""))

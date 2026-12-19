@@ -6,16 +6,19 @@ import std.types { String, List, NonEmptyStr }
 import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
 import std.optional { Present, Absent, Optional }
 import extdeps.exec.command { ArgvCommand, argv_command }
+import extdeps.rust.cargo { cargo_default_target_relative_segment }
 import gunbc.cli_invoke {
   InvocationWord, LiteralWord,
   invocation_words_bare,
   source_root_invocation_words,
   gunbc_run_invocation_words_with_functions,
+  release_bin_rel_path_in,
   NamedArgument, NamedArgumentRequest,
   NamedArgumentAdmitted, NamedArgumentNameEmpty, NamedArgumentNameHoldsSeparator, admit_named_argument,
   gunbc_bin_name,
   release_bin_rel_path
 }
+
 
 fn gunbc_test_invocation_words(label: String) -> List<InvocationWord> {
   [LiteralWord { spelling: "test" }, LiteralWord { spelling: label }]
@@ -23,6 +26,10 @@ fn gunbc_test_invocation_words(label: String) -> List<InvocationWord> {
 
 fn gunbc_program() -> ProgramIdentity {
   uncataloged_program(invocation: release_bin_rel_path(bin_name: gunbc_bin_name) as NonEmptyStr)
+}
+
+fn gunbc_program_in_target_dir(target_dir: String) -> ProgramIdentity {
+  uncataloged_program(invocation: release_bin_rel_path_in(target_dir: target_dir, bin_name: gunbc_bin_name) as NonEmptyStr)
 }
 
 fn gunbc_stage0_command(operation: String, operands: List<String>) -> ArgvCommand {
@@ -40,9 +47,9 @@ fn gunbc_test_command(label: String) -> ArgvCommand {
   )
 }
 
-fn gunbc_run_command_with_arguments(entry: String, functions: List<String>, arguments: List<NamedArgument>) -> ArgvCommand {
+fn gunbc_run_command_with_arguments_in(target_dir: String, entry: String, functions: List<String>, arguments: List<NamedArgument>) -> ArgvCommand {
   argv_command(
-    program: gunbc_program(),
+    program: gunbc_program_in_target_dir(target_dir: target_dir),
     arguments: invocation_words_bare(words: gunbc_run_invocation_words_with_functions(
       source_roots: ["dag", "src/v2"],
       entry: entry,
@@ -53,7 +60,7 @@ fn gunbc_run_command_with_arguments(entry: String, functions: List<String>, argu
 }
 
 fn gunbc_run_command(entry: String, functions: List<String>) -> ArgvCommand {
-  gunbc_run_command_with_arguments(entry: entry, functions: functions, arguments: [])
+  gunbc_run_command_with_arguments_in(target_dir: cargo_default_target_relative_segment, entry: entry, functions: functions, arguments: [])
 }
 
 fn admit_named_argument_requests(requests: List<NamedArgumentRequest>) -> Optional<List<NamedArgument>> {

@@ -130,7 +130,7 @@ import extdeps.github.actions {
   RunnerSpec, RunsOnExpression, SelfHosted, HostedRunner, Ubuntu2404Arm,
   ConcurrencySpec, ConcurrencyMappingQueueNotMax, CancelInProgressBool,
 }
-import gunbc.repo.repo_self_build { repo_self_build_command, repo_self_seed_build_step_run }
+import gunbc.repo.repo_self_build { repo_self_bootstrap_build_command, repo_self_seed_build_step_run }
 import gunbc.action_use_admission {
   admit_workflow_checkout_refs, checkout_ref_entry, WorkflowCheckoutRefsAdmitted, WorkflowCheckoutRefsRefused, workflow_checkout_refs_refusal_reason,
   checkout_action, download_artifact_action, upload_artifact_action, google_auth_action,
@@ -913,6 +913,7 @@ fn fleet_converge_dispatchable_modes() -> List<FleetConvergeWorkflowMode> {
 }
 
 data fleet_converge_mode_options: List<String> = map(fleet_converge_dispatchable_modes(), m => fleet_converge_workflow_mode_wire(mode: m))
+
 
 
 
@@ -2339,6 +2340,7 @@ fn fleet_converge_executor_subject_split_gate_step() -> Step {
     timeout_minutes: none
   }
 }
+
 
 fn fleet_converge_runner_host_cap_release_step() -> Outcome<Step> {
   bind_outcome(
@@ -5977,6 +5979,7 @@ fn fleet_converge_mode_job_id(mode: FleetConvergeWorkflowMode) -> NonEmptyStr {
 
 type FleetConvergeJobEdge { id: NonEmptyStr, needs: List<String> }
 
+
 data fleet_converge_in_job_compiler_pair_jobs: List<String> = [
   fleet_converge_mode_job_id(mode: MtCollins1Boot) as String,
   fleet_converge_mode_job_id(mode: ReviewSheetConverge) as String,
@@ -6095,7 +6098,7 @@ fn fleet_converge_hosted_gunbc_build_step(purpose: String) -> Step {
   RunStep {
     name: Present { value: join(["Build the gunbc binary ", purpose, " runs"], "") },
     id: none,
-    run: repo_self_seed_build_step_run(command: repo_self_build_command(bins: ["gunbc"])),
+    run: repo_self_seed_build_step_run(command: repo_self_bootstrap_build_command()),
     shell: none,
     env: none,
     working_directory: none,
@@ -6517,6 +6520,7 @@ fn fleet_converge_export_host_reader_converge_receipt_upload_step() -> Step {
 data fleet_converge_fleet_keypair_mint_job_id: NonEmptyStr = "fleet_keypair_mint" as NonEmptyStr
 
 data fleet_converge_fleet_keypair_mint_step_if: String = fleet_converge_mode_step_if(mode: FleetKeypairMint)
+
 
 fn fleet_converge_fleet_keypair_mint_step(subject: FleetKeypairMintSubject) -> Outcome<Step> {
   bind_outcome(
@@ -7669,6 +7673,7 @@ fn fleet_converge_namecheap_observe_job() -> Outcome<Job> {
   )
 }
 
+
 fn printer_converge_step_timeout_minutes() -> Duration {
   let preparation_minutes = (nat_to_int(n: second_count(s: printer_converge_preparation_allowance)) + 59) / 60
   let checkout_allowance_minutes = gunbc_ci_aux_step_timeout_minutes
@@ -7714,6 +7719,7 @@ fn fleet_converge_printer_job_backstop_timeout_minutes() -> Outcome<Duration> {
     },
   )
 }
+
 
 fn fleet_converge_printer_job() -> Outcome<Job> {
   bind_outcome(
@@ -7924,6 +7930,7 @@ fn fleet_converge_gcp_iam_bootstrap_job() -> Outcome<Job> {
     ApprovalBrokerHostRefused { cause } => fleet_converge_gcp_iam_bootstrap_refused(id: fleet_converge_gcp_iam_bootstrap_job_id, cause: cause)
   }
 }
+
 
 data fleet_converge_hostname_converge_step_if: String = fleet_converge_mode_step_if(mode: HostnameConverge)
 

@@ -134,6 +134,9 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
                     | "measurement-unreached-receipt"
                     | "emit-generated"
                     | "normalize-rust"
+                    | "seed-build"
+                    | "seed-verify"
+                    | "seed-advance"
             ))
     {
         return usage("stage0 write operations cannot run with --dry-run");
@@ -150,6 +153,9 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
                 | "write-checker-inputs"
                 | "measurement-unreached-receipt"
                 | "adjudicate-measurement-receipt"
+                | "seed-build"
+                | "seed-verify"
+                | "seed-advance"
         )
     {
         return usage("unexpected path operands for stage0 operation");
@@ -233,6 +239,46 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
             return write_inputs(path);
         }
         "emit-partition-crates" => return partition_boundary(request.wet),
+        // SEED BOOTSTRAP PIN (gunbc.plans.seed_bootstrap_pin): build/verify/advance the tracked
+        // generation directory. All three take flags, refuse before any work, and derive every
+        // spawned program path from the one declared input (the target dir).
+        "seed-build" | "seed-verify" | "seed-advance" => {
+            let checkout = std::env::current_dir()
+                .map_err(|e| {
+                    eprintln!("seed: refused: current_dir: {e}");
+                    ExitCode::FAILURE
+                })
+                .and_then(|cwd| {
+                    crate::cli_run::seed_pin_host::parse_seed_flags(&paths, &cwd).map_err(
+                        |reason| {
+                            eprintln!("seed: refused: {reason}");
+                            ExitCode::FAILURE
+                        },
+                    )
+                })?;
+            return match op {
+                "seed-build" => crate::cli_run::seed_pin_host::seed_build(
+                    &checkout.checkout,
+                    &checkout.target_dir,
+                ),
+                "seed-verify" => crate::cli_run::seed_pin_host::seed_verify(
+                    &checkout.checkout,
+                    &checkout.target_dir,
+                ),
+                _ => match checkout.revision.as_deref() {
+                    Some(revision) => crate::cli_run::seed_pin_host::seed_advance(
+                        &checkout.checkout,
+                        revision,
+                        checkout.emitted.clone(),
+                        &checkout.target_dir,
+                    ),
+                    None => crate::cli_run::seed_pin_host::SeedOutcome::Refused(
+                        "seed-advance requires the operand: revision <gitrev>".to_string(),
+                    ),
+                },
+            }
+            .report();
+        }
         _ => {}
     }
     let roots = resolve_roots(request.source_roots)?;

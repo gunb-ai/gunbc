@@ -30,7 +30,7 @@ import gunbc.toolchain_workflow_steps { toolchain_home_isolation_step, toolchain
 import gunbc.witness.witness_floor_workflow { witness_floor_toolchain_step, witness_floor_build_step }
 import gunbc.ci.ci_runner_target { CiRunnerTarget, FleetSelfHosted, ci_runner_target_spec }
 import gunbc.ci.ci_run_step_target { gunbc_run_step_target }
-import gunbc.repo.repo_self_build { repo_self_build_command }
+import gunbc.repo.repo_self_build { repo_self_bootstrap_build_command }
 import gunbc.repo.repo_identity { gunbc_default_branch_name }
 import gunbc.ci.ci_layer_roots { witness_layer_roots }
 import v2.workflow.gunbc_invoke_step_emit { gunbc_run_step_script_for_target }
@@ -40,6 +40,7 @@ import extdeps.github.expressions { Expression, LogicalAnd, StepOutcomeFailure, 
 import gunbc.ci.ci_yaml_validate { ci_yml_parses }
 import gunbc.generated_artifact { GunbAiPagesWorkflowYamlArtifact, artifact_path }
 import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
+
 
 data gunb_ai_pages_workflow_name: String = "gunb-ai-pages"
 data gunb_ai_pages_job_id: String = "deploy"
@@ -169,7 +170,7 @@ fn gunb_ai_pages_build_bound_steps() -> List<GunbAiPagesBoundStep> {
       step_name: "Pin rustup default (isolated RUSTUP_HOME has no default toolchain)",
     },
     GunbAiPagesBoundStep {
-      step: outcome_accepted(value: witness_floor_build_step(step_name: gunb_ai_pages_build_step_name, build_script: repo_self_build_command(bins: gunb_ai_pages_required_bins))),
+      step: outcome_accepted(value: witness_floor_build_step(step_name: gunb_ai_pages_build_step_name, build_script: repo_self_bootstrap_build_command())),
       role: consumes_only(capabilities: [CargoCapability]),
       step_name: gunb_ai_pages_build_step_name,
     },

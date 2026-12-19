@@ -1,5 +1,6 @@
 module gunbc.witness.compiler_gate_workflow
 
+
 import std.types { Bool, Int, List, String, NonEmptyStr }
 import std.measure { Minute, minute_count }
 import std.algebra { fold_list, list_append, list_map, list_find_first, string_contains }
@@ -62,7 +63,7 @@ import gunbc.fleet.fleet_workflow_steps { ci_cache_cargo_step_under }
 import gunbc.ci.ci_failure_class { wrap_command_with_floor_attempt_receipt, wrap_command_is_renderable }
 import gunbc.heal_workflow { heal_same_repository_clause }
 import extdeps.exec.command { shell_command_render }
-import gunbc.repo.repo_self_build { repo_self_build_command, repo_self_test_typecheck_command }
+import gunbc.repo.repo_self_build { repo_self_build_command, repo_self_bootstrap_build_command, repo_self_test_typecheck_command }
 import extdeps.exec.command { shell_command_render }
 import extdeps.github.expressions { ContextAccess, Github, Expression }
 import extdeps.github.log_annotations { emit_line_shell }
@@ -162,6 +163,7 @@ fn compiler_gate_checkout_step() -> Step {
   }
 }
 
+
 type CompilerGateBoundStep {
   step: Step
   role: StepCapabilityRole
@@ -199,7 +201,7 @@ fn compiler_gate_hosted_build_prelude_bound_steps() -> Outcome<List<CompilerGate
     CompilerGateBoundStep {
       step: witness_floor_build_step(
         step_name: compiler_gate_build_step_name,
-        build_script: repo_self_build_command(bins: compiler_gate_required_bins),
+        build_script: repo_self_bootstrap_build_command(),
       ),
       role: consumes_only(capabilities: [CargoCapability]),
       step_name: compiler_gate_build_step_name,
@@ -219,6 +221,7 @@ data compiler_gate_permissions: WorkflowPermissions = WorkflowPermissions {
   id_token: none,
   pages: none
 }
+
 
 fn compiler_gate_fleet_job_condition() -> String {
   join(["github.event_name != 'schedule' && (github.event_name != 'pull_request' || ", heal_same_repository_clause, ")"], "")
@@ -471,6 +474,7 @@ fn compiler_gate_fleet_toolchain_bound_steps() -> Outcome<List<CompilerGateBound
   )
 }
 
+
 fn compiler_gate_emit_build_step(subject: RequiredCiEmittedSubjectObligation) -> Step {
   RunStep {
     name: Present { value: emitted_subject_build_step_name(row: subject.row) },
@@ -608,7 +612,7 @@ fn compiler_gate_seed_build_bound_step() -> CompilerGateBoundStep {
   CompilerGateBoundStep {
     step: witness_floor_build_step(
       step_name: compiler_gate_build_step_name,
-      build_script: repo_self_build_command(bins: compiler_gate_required_bins),
+      build_script: repo_self_bootstrap_build_command(),
     ),
     role: consumes_only(capabilities: [CargoCapability]),
     step_name: compiler_gate_build_step_name,
@@ -906,7 +910,7 @@ fn compiler_gate_emit_build_capability_closure_holds() -> Bool {
 }
 
 fn compiler_gate_emit_build_scripts_are_renderable() -> Bool {
-  wrap_command_is_renderable(command: repo_self_build_command(bins: compiler_gate_required_bins))
+  wrap_command_is_renderable(command: repo_self_bootstrap_build_command())
     && wrap_command_is_renderable(command: repo_self_test_typecheck_command())
     && all(emitted_subject_build_rows(), row =>
       wrap_command_is_renderable(command: shell_command_render(command: emitted_subject_build_command(row: row))))

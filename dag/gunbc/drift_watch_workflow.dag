@@ -32,7 +32,7 @@ import gunbc.ci.ci_runner_target { ci_runner_target_spec, gunbc_ci_selected_runn
 import gunbc.ci.repository_ci_profile {
   ProjectionDrift, RepositoryCiProfile, repository_ci_profile_refusal
 }
-import gunbc.repo.repo_self_build { repo_self_build_command }
+import gunbc.repo.repo_self_build { repo_self_bootstrap_build_command }
 import gunbc.repo.repo_identity { gunbc_default_branch_name }
 import gunbc.ci.ci_layer_roots { witness_layer_roots }
 import v2.workflow.gunbc_invoke_step_emit { gunbc_run_step_script }
@@ -118,7 +118,7 @@ fn drift_watch_bound_steps(row: ProjectionDrift) -> List<DriftWatchBoundStep> {
       step_name: "Pin rustup default (isolated RUSTUP_HOME has no default toolchain)",
     },
     DriftWatchBoundStep {
-      step: outcome_accepted(value: witness_floor_build_step(step_name: drift_watch_build_step_name, build_script: repo_self_build_command(bins: drift_watch_required_bins))),
+      step: outcome_accepted(value: witness_floor_build_step(step_name: drift_watch_build_step_name, build_script: repo_self_bootstrap_build_command())),
       role: consumes_only(capabilities: [CargoCapability]),
       step_name: drift_watch_build_step_name,
     },
@@ -197,6 +197,7 @@ type DriftWatchWorkflowGenerationOutcome
   | DriftWatchWorkflowGenerationRefused { reason: String }
 
 data drift_watch_capability_refusal_reason: String = "REFUSED gunbc.drift_watch_workflow: the job's capability closure does not hold. No workflow yaml was emitted. Fix the step roles in drift_watch_bound_steps."
+
 
 data drift_watch_no_job_refusal_reason: String = "REFUSED gunbc.drift_watch_workflow: this repository's RepositoryCiProfile carries no ProjectionDrift row, so there is no scheduled drift watch to emit. The absence is the repository's data, not this emitter's default."
 

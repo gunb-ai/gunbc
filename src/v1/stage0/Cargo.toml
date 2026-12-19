@@ -5,6 +5,11 @@ edition = "2021"
 
 [features]
 default = []
+# SEED BOOTSTRAP PIN (gunbc.plans.seed_bootstrap_pin): compiled ONLY into the pinned stage built
+# from the tracked generation directory src/v1/seed-pin. The pinned binary refuses every
+# subcommand except the seed/emit ones, so the one compiler a fresh clone can build with plain
+# cargo cannot be used to judge or run anything. Never enabled by the root workspace.
+pinned_stage = []
 # The work-counter feature's bodies live in `v1_rt`, which this package does not compile: the
 # foundation crate `#[path]`-includes that file and the partition chain re-exports it back up
 # (`stage0_runtime/src/lib.rs` `pub mod v1_rt`, `stage0_v1_infer/src/lib.rs` `pub use
@@ -78,6 +83,16 @@ sha2 = "0.10"
 [[bin]]
 name = "gunbc"
 path = "src/main.rs"
+
+# SEED BOOTSTRAP PIN (gunbc.plans.seed_bootstrap_pin): the pinned stage's binary, built ONLY
+# from the tracked generation directory src/v1/seed-pin (a separate workspace; the root never
+# enables `pinned_stage`, so this bin is skipped there). Its distinct name keeps every consumer
+# locator (target/release/gunbc) off the pinned binary; the name alone is not the safety, the
+# runtime gate at the top of main() is.
+[[bin]]
+name = "gunbc-pinned"
+path = "src/seed_driver.rs"
+required-features = ["pinned_stage"]
 
 [[bin]]
 name = "cssl_assemble"
@@ -157,6 +172,13 @@ path = "src/bin/dag_collect_fingerprint_witness.rs"
 [[bin]]
 name = "parse_witness"
 path = "src/bin/parse_witness.rs"
+
+# Seeded-advance red controls (gunbc.plans.seed_bootstrap_pin): real-verb refusals and the
+# accepted twin, run on disposable shared clones. Executed by the author and the claim
+# test.claim.seeded_advance_witness; no scheduled lane runs it (v1_required_lanes_withdrawn).
+[[bin]]
+name = "seeded_advance_witness"
+path = "src/bin/seeded_advance_witness.rs"
 
 [[bin]]
 name = "codex_app_server_stdio_session"

@@ -1485,19 +1485,50 @@ mod runtime_calibration_suite_tests {
 /// `this crate declares no modules`, so a caller would answer `entry module not declared` for a
 /// crate it never read -- execution-provenance loss, misattributing a filesystem defect to the
 /// emission.
-pub(crate) fn closure_modules(lib_rs: &Path) -> Result<Vec<String>, String> {
-    let src_dir = lib_rs
-        .parent()
-        .ok_or_else(|| format!("{} has no directory", lib_rs.display()))?;
+/// THE CRATE ROOT'S MODULE ROSTER, DERIVED FROM THE CANDIDATE LAYOUT, NOT FROM A LIB.RS ON
+/// DISK. The same `generated_pub_mod_basenames` list that renders the stage0 crate root is the
+/// seed set; every seed file is a tracked host source, so a clean checkout -- where the crate
+/// root itself is still an output that does not exist yet -- resolves membership without ever
+/// reading the root. There is no disk-lib.rs fallback on this path.
+pub(crate) fn closure_modules_from_layout(src_dir: &Path) -> Result<Vec<String>, String> {
+    let mut seeds = Vec::new();
+    for name in
+        crate::gunbc_stage0_stage0_crate_layout_generated::generated_pub_mod_basenames().iter()
+    {
+        let flat = src_dir.join(format!("{name}.rs"));
+        let (file, child_dir) = if flat.is_file() {
+            (flat, src_dir.to_path_buf())
+        } else {
+            let nested = src_dir.join(name).join("mod.rs");
+            (nested, src_dir.join(name))
+        };
+        if !file.is_file() {
+            return Err(format!(
+                "layout seed module {name}: neither {} nor {} exists",
+                src_dir.join(format!("{name}.rs")).display(),
+                src_dir.join(name).join("mod.rs").display()
+            ));
+        }
+        seeds.push((file, child_dir));
+    }
+    closure_modules_from_seeds(seeds)
+}
+
+fn closure_modules_from_seeds(seeds: Vec<(PathBuf, PathBuf)>) -> Result<Vec<String>, String> {
+    let src_dir = seeds
+        .first()
+        .map(|(_, dir)| dir.clone())
+        .ok_or_else(|| "empty closure seed set".to_string())?;
     let mut modules = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
-    let mut pending = vec![(lib_rs.to_path_buf(), src_dir.to_path_buf())];
+    let mut pending = seeds;
     while let Some((file, child_dir)) = pending.pop() {
         if !seen.insert(file.clone()) {
             continue;
         }
-        let content = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
-        let file_dir = file.parent().unwrap_or(src_dir).to_path_buf();
+        let content =
+            std::fs::read_to_string(&file).map_err(|e| format!("read {}: {e}", file.display()))?;
+        let file_dir = file.parent().unwrap_or(src_dir.as_path()).to_path_buf();
         for decl in declared_mod_decls(&content, true) {
             let child = match &decl.path {
                 Some(rel) => file_dir.join(rel),
