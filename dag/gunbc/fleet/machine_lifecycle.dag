@@ -59,6 +59,7 @@ import gunbc.fleet.fleet_host_backing {
   ProviderGuest,
   RamImageBoot,
 }
+import gunbc.runner.runner_machine_name { runner_host_label }
 import gunbc.runner.runner_host_deploy {
   RunnerHostDeployFound,
   RunnerHostDeployRefused,
@@ -232,7 +233,14 @@ fn retirement_artifacts(machine: HostIdentity) -> List<RetirementArtifact> {
     k => KnownHostsRow { machine: machine, fingerprint: k.sha256_fingerprint as NonEmptyStr },
   )
   let runner = match any(runner_population_labels(intents: fleet_enrollments), l => l == (machine as NonEmptyStr)) {
-    true => [RunnerRegistration { machine: machine, label: machine as NonEmptyStr }]
+    true => match runner_host_label(host: machine) {
+      Present { value: label } => [RunnerRegistration { machine: machine, label: label as NonEmptyStr }]
+      Absent => [ArtifactKindUndeclared {
+        machine: machine, kind: UndeclaredArtifactKind {
+          name: "unresolved-runner-label", standing: OwnedByPlanStep { lands_in: plan_step(step: StepP4) },
+        },
+      }]
+    }
     false => []
   }
   let bmc = match bmc_health_reader_secret_id(host: machine) {
