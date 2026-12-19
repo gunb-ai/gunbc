@@ -334,6 +334,7 @@ type WorkInfrastructureRefusal
   | IsolationRequirementDuplicated { guarantee: String }
   | DedicatedKernelRefused { readback: String, detail: String }
   | ProviderClosedOnRestrictedHost { host: String }
+  | SubmittedSourcePredatesOutputPolicy { refusal: String }
 
 fn work_outcome_identity(o: WorkOutcome) -> String {
   match o {
@@ -420,6 +421,7 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     IsolationRequirementDuplicated { guarantee: _ } => "isolation-requirement-duplicated"
     DedicatedKernelRefused { readback: _, detail: _ } => "dedicated-kernel-refused"
     ProviderClosedOnRestrictedHost { host: _ } => "provider-closed-on-restricted-host"
+    SubmittedSourcePredatesOutputPolicy { refusal: _ } => "submitted-source-predates-output-policy"
   }
 }
 
@@ -464,6 +466,8 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
       join(["the dedicated kernel did not run the work (", readback, "): ", detail], "")
     ProviderClosedOnRestrictedHost { host } =>
       join(["host ", host, " serves only the restricted compile route; its general compute provider is closed, so nothing was checked out, leased or started"], "")
+    SubmittedSourcePredatesOutputPolicy { refusal } =>
+      join(["merge main: submitted source predates the output-policy installer: the gunbc built from it refused --require-output-policy under the policy the unit installs, so its answer would carry every output channel and outgrow the bound derived for the channels its reader reads; it stopped before compiling or running claims: ", refusal], "")
     UnitMemoryGrantExceeded { class, granted, peak_upper, grant_was_ceiling } =>
       join(["the unit was OOM-killed at its memory grant: class ", class, " was granted ", to_string(value: kibibyte_count(k: granted)),
         " KiB and its manager reported a peak of ", match peak_upper { Present { value: k } => join(["at most ", to_string(value: kibibyte_count(k: k)), " KiB"], "")  Absent => "NOTHING (no Memory peak line was reported)" },

@@ -41,7 +41,7 @@ import extdeps.systemd.unit_file {
   slice_memory_max, slice_memory_swap_max, slice_cpu_quota, slice_tasks_max,
   serialize_systemd_unit_file,
 }
-import gunbc.output_policy { OutputChannel, Diagnostic, ClaimResult, installed_output_policy_assignment }
+import gunbc.output_policy { OutputChannel, Diagnostic, ClaimResult, installed_output_policy_assignment, require_output_policy_flag }
 import extdeps.systemd.invocation_id { systemd_invocation_id_hex_length }
 import extdeps.languages.rust.primitives { rust_grounding_primitives, IntegerPrimitive, NonIntegerPrimitive }
 import gunbc.target_invocation {
@@ -384,6 +384,29 @@ fn restricted_compile_unpack_step() -> RestrictedCompileStartStep {
   rc_step(name: "unpack", command: concat([restricted_compile_tar_program as String], tar_extract_stdin_unowned_arguments(into_directory: restricted_compile_unpack_dir as String)))
 }
 
+data restricted_compile_output_policy_step_name: NonEmptyStr = "output-policy"
+data restricted_compile_run_step_name: NonEmptyStr = "run"
+data restricted_compile_build_slice_identity_verb: NonEmptyStr = "build-slice-identity"
+
+fn restricted_compile_output_policy_step() -> RestrictedCompileStartStep {
+  rc_step(name: restricted_compile_output_policy_step_name, command: [
+    restricted_compile_built_gunbc(), require_output_policy_flag as String,
+    restricted_compile_build_slice_identity_verb as String, "--checkout", restricted_compile_unpack_dir as String,
+  ])
+}
+
+fn restricted_compile_output_policy_commands() -> List<List<String>> {
+  [
+    restricted_compile_step_label_command(step: restricted_compile_output_policy_step()),
+    restricted_compile_output_policy_step().command,
+    restricted_compile_run_step_label(),
+  ]
+}
+
+fn restricted_compile_run_step_label() -> List<String> {
+  concat([restricted_compile_echo_program as String], echo_arguments(words: [restricted_compile_start_step_label, restricted_compile_run_step_name]))
+}
+
 fn restricted_compile_start_step_names() -> List<String> {
   let one = restricted_compile_slice_bounds(limits: restricted_compile_limit_maximums(), slots: 1)
   map(concat(restricted_compile_check_commands(slice: one), [restricted_compile_unpack_step()]), st => st.name as String)
@@ -400,12 +423,13 @@ fn restricted_compile_bundle_cargo_build(bundle: RestrictedCompileBundle, limits
 }
 
 fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<List<String>> {
-  [
+  concat([
     concat([restricted_compile_printenv_program as String], printenv_arguments(names: [restricted_compile_start_marker_variable])),
     concat([restricted_compile_xargs_program as String], xargs_each_nul_item_replaced_arguments(
       items_file: restricted_compile_identity_file(),
       command: concat([restricted_compile_env_program as String, xargs_replace_token], restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits)),
     )),
+  ], concat(restricted_compile_output_policy_commands(), [
     concat([restricted_compile_xargs_program as String], xargs_nul_items_appended_unless_empty_arguments(
       items_file: restricted_compile_path_file(),
       items_per_run: 1,
@@ -421,7 +445,7 @@ fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: Res
       items_file: restricted_compile_claims_file(),
       command: restricted_compile_claim_command(),
     )),
-  ]
+  ]))
 }
 
 fn restricted_compile_claim_command() -> List<String> {
@@ -489,11 +513,20 @@ data restricted_compile_answer_summary_words_allowance: RestrictedCompileAnswerA
 data restricted_compile_answer_run_summary_prefix: String = "claim route: "
 data restricted_compile_answer_run_summary_label_separator: String = ", "
 
+data restricted_compile_answer_output_policy_probe_allowance: RestrictedCompileAnswerAllowance = RestrictedCompileAnswerAllowance {
+  bytes: 512,
+  covers: "the output-policy probe's own output when it admits: the checkout and carried lines of build-slice-identity",
+  measured_bytes: 161,
+  measured_on: "gunbc --require-output-policy build-slice-identity --checkout . at 93c84ab391b with the remote answer's policy installed, 2026-12-18: two lines, checkout and carried, each a sha256 identity (512 is about 3.2 times it)",
+  derivation_owed: "the build-slice-identity verb's two-line output grammar, which the seed's host Rust writes with no .dag grammar yet; with it the width follows from the sha256 identity's fixed length",
+}
+
 data restricted_compile_answer_allowances: List<RestrictedCompileAnswerAllowance> = [
   restricted_compile_answer_cargo_output_allowance,
   restricted_compile_answer_compile_run_allowance,
   restricted_compile_answer_claims_run_allowance,
   restricted_compile_answer_summary_words_allowance,
+  restricted_compile_answer_output_policy_probe_allowance,
 ]
 
 fn rc_line_bytes(line: String) -> Int { string_length(s: line) + 1 }
@@ -528,8 +561,11 @@ fn restricted_compile_answer_frame_bytes() -> Int {
   let labels = map(restricted_compile_start_step_names(), name => rc_line_bytes(line: join([restricted_compile_start_step_label as String, name], " ")))
   let invocation = systemd_invocation_id_hex_length + 1
   let markers = count(restricted_compile_end_marker_variables) * (restricted_compile_attribution_field_digits + 1)
+  let probe = rc_line_bytes(line: join([restricted_compile_start_step_label as String, restricted_compile_output_policy_step_name as String], " "))
+    + restricted_compile_answer_output_policy_probe_allowance.bytes
+    + rc_line_bytes(line: join([restricted_compile_start_step_label as String, restricted_compile_run_step_name as String], " "))
   restricted_compile_attribution_line_bytes() + fold(labels, init: 0, f: (acc, n) => acc + n) + invocation + markers
-    + restricted_compile_answer_cargo_output_allowance.bytes
+    + restricted_compile_answer_cargo_output_allowance.bytes + probe
 }
 
 type RestrictedCompileAnswerShape

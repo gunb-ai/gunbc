@@ -58,7 +58,7 @@ import gunbc.compute.remote_build_serve_principal { remote_build_serve_principal
 import gunbc.compute.work_request {
   WorkSubject, GitTreeProvenance, WorkOperation, CompileEntry, WorkToolchainIdentity, AdmittedToolchain, work_toolchain_observed_restricted,
   work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, rustc_verbose_host_triple,
-  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitEndedWithoutResult, UnitAnswerOverOutputBound, BuildServiceUnreachable, ClaimModuleNotRun, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
+  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitEndedWithoutResult, UnitAnswerOverOutputBound, BuildServiceUnreachable, ClaimModuleNotRun, SubmittedSourcePredatesOutputPolicy, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   work_outcome_wire,
 }
 import gunbc.compute.work_provider_local {
@@ -89,7 +89,7 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_bundle_manifest, restricted_compile_transfer_command, restricted_compile_transfer_seconds, restricted_compile_unit_texts,
   RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
   restricted_compile_request_dir_member, restricted_compile_end_marker_variables, restricted_compile_slice_unit_name,
-  restricted_compile_start_step_label, restricted_compile_start_step_names, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
+  restricted_compile_start_step_label, restricted_compile_start_step_names, restricted_compile_output_policy_step_name, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
   restricted_compile_standing_for, RestrictedCompileStanding, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_claim_trace_line,
   restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir, restricted_compile_attribution_line_bytes,
   RestrictedCompileAnswerShape, CompileAnswerShape, ClaimsAnswerShape, restricted_compile_answer_bound,
@@ -263,6 +263,32 @@ fn restricted_compile_answer_reading(text: String, size_bytes: Int, bound: Int) 
         }
       }
     }
+  }
+}
+
+data restricted_compile_output_policy_refusal_status: Int = 2
+
+fn restricted_compile_body_step_names(body: String) -> List<String> {
+  let prefix = concat(restricted_compile_start_step_label as String, " ")
+  split(s: body, delimiter: "\n")
+    |> filter(l => starts_with(s: l, prefix: prefix))
+    |> map(l => substring(s: l, start: string_length(s: prefix), end: string_length(s: l)))
+}
+
+fn restricted_compile_output_policy_refusal(body: String, ending: RestrictedUnitEnding) -> String? {
+  let label = join([restricted_compile_start_step_label as String, restricted_compile_output_policy_step_name as String], " ")
+  let stopped_at_probe = match list_last(xs: restricted_compile_body_step_names(body: body)) {
+    Present { value: name } => name == (restricted_compile_output_policy_step_name as String)
+    Absent => false
+  }
+  let refused = (match ending.result { ServiceResultExitCode => true  _ => false })
+    && restricted_unit_exited_with(ending: ending, status: restricted_compile_output_policy_refusal_status)
+  if !stopped_at_probe || !refused {
+    none
+  } else {
+    let lines = split(s: body, delimiter: "\n")
+    let after = fold(lines, init: [], f: (acc, l) => if l == label { [] } else { append(acc, items: [l]) })
+    Present { value: trim(s: join(after, "\n")) }
   }
 }
 
@@ -1160,6 +1186,10 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, attempt: Restric
               RestrictedCompileBuilt { transfer: transfer, unit: build_unit, ending: RestrictedCompileBuildRefusedAtStart { step: step, detail: detail }, consumption: concat("no result: the unit stopped at start step ", step) }
             RestrictedCompileAnswered { invocation, body, ending } => {
               let consumption = join(["invocation ", invocation, " ended ", restricted_unit_ending_wire(ending: ending)], "")
+              match restricted_compile_output_policy_refusal(body: body, ending: ending) {
+                Present { value: refusal } =>
+                  restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => SubmittedSourcePredatesOutputPolicy { refusal: refusal }, detail: concat("the submitted source predates the output-policy installer: ", refusal), output: body)
+                Absent =>
               match run {
                 RestrictedCompileEntryRun { entry: _, subject, op, identity, request } =>
                   if restricted_unit_over_memory_grant(ending: ending) {
@@ -1195,6 +1225,7 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, attempt: Restric
                       RestrictedCompileBuilt { transfer: transfer, unit: build_unit, ending: RestrictedClaimsSettled { modules: concat(attached, results), output: body }, consumption: join([consumption, "; killed at the memory limit while running ", killed.entry, join(map(results, r => r.consumption), "")], "") }
                     }
                   }
+              }
               }
             }
           }
