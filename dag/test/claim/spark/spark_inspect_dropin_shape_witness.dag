@@ -13,7 +13,7 @@ import gunbc.spark.managed_grant_reconcile {
   spark_inspect_dropin_shape_of_listing,
   spark_sudoers_dropin_listing_argv,
 }
-import gunbc.fleet.fleet_multi_principal_probe { spark_standing_hosts, spark_standing_hosts_of }
+import gunbc.fleet.fleet_multi_principal_probe { spark_standing_hosts }
 import product.host_identity { HostIdentity }
 import gunbc.spark.dgx_procurement { dgx_spark_procurement_intent }
 import gunbc.fleet.fleet_converge_workflow {
@@ -74,26 +74,27 @@ test fn w_listing_argv_is_read_only() -> Bool {
   spark_sudoers_dropin_listing_argv() == ["ls", "-1", "/etc/sudoers.d"]
 }
 
-fn occurrences(xs: List<String>, x: String) -> Int {
-  length(filter(xs, y => y == x))
+fn covers(procured: List<HostIdentity>, probed: List<HostIdentity>) -> Bool {
+  length(procured) == length(probed)
+    && all(procured, h => count(filter(probed, p => p == h)) == 1)
+    && all(probed, h => count(filter(procured, p => p == h)) == 1)
 }
 
 test fn w_probe_roster_is_every_procured_spark() -> Bool {
-  let procured = map(dgx_spark_procurement_intent.reserved_identities, h => h as String)
-  !any(procured, h => occurrences(xs: spark_standing_hosts, x: h) != 1)
-    && !any(spark_standing_hosts, h => occurrences(xs: procured, x: h) != 1)
+  count(spark_standing_hosts) > 0
+    && covers(procured: dgx_spark_procurement_intent.reserved_identities, probed: spark_standing_hosts)
 }
 
-fn covers(procured: List<String>, probed: List<String>) -> Bool {
-  !any(procured, h => occurrences(xs: probed, x: h) != 1) && !any(probed, h => occurrences(xs: procured, x: h) != 1)
+test fn w_a_repeated_probe_cannot_replace_a_different_host() -> Bool {
+  match first(spark_standing_hosts) {
+    Absent => false
+    Present { value: h } =>
+      !covers(procured: dgx_spark_procurement_intent.reserved_identities, probed: map(spark_standing_hosts, ignored => h))
+  }
 }
 
-test fn w_the_derivation_covers_a_supplied_roster() -> Bool {
-  covers(procured: ["sA", "sB", "sC"], probed: spark_standing_hosts_of(roster: ["sA" as HostIdentity, "sB" as HostIdentity, "sC" as HostIdentity]))
-}
-
-test fn red_control_a_two_host_hand_list_does_not_cover_a_larger_roster() -> Bool {
-  !covers(procured: spark_standing_hosts_of(roster: ["srv5" as HostIdentity, "srv6" as HostIdentity, "srv7" as HostIdentity]), probed: ["srv5", "srv6"])
+test fn red_control_an_empty_probe_list_does_not_cover_the_roster() -> Bool {
+  !covers(procured: dgx_spark_procurement_intent.reserved_identities, probed: [])
 }
 
 test fn w_group_b_listing_shape_reads_shared_alone() -> Bool {

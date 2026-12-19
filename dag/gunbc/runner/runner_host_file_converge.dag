@@ -1,4 +1,5 @@
 module gunbc.runner.runner_host_file_converge
+import gunbc.hostname_allocation { registered_host_handle }
 import std.algebra { length }
 import std.decl_ref { decl_ref }
 import std.optional { Absent, Optional, Present }
@@ -695,6 +696,13 @@ fn fleet_subject_of(s: RunnerHostFileSubject) -> FleetHostFileSubject {
 type RunnerHostFileSubjectAdmission
   = RunnerHostFileSubjectAdmitted { subject: RunnerHostFileSubject }
   | RunnerHostFileSubjectRefused { cause: String }
+
+fn runner_host_file_subject_for_handle(raw: String) -> RunnerHostFileSubjectAdmission {
+  match registered_host_handle(raw: raw) {
+    Absent => RunnerHostFileSubjectRefused { cause: "runner host files require a registered machine handle" }
+    Present { value: host } => runner_host_file_subject(host: host)
+  }
+}
 
 fn runner_host_file_subject(host: HostIdentity) -> RunnerHostFileSubjectAdmission {
   match runner_host_deploy_for(host: host) {
@@ -4383,17 +4391,17 @@ fn runner_host_file_ci_wet_hosted(
     Absent =>
       exit_failure(reason: "runner_host_file_converge: the host was not named; one host per run, named by the dispatch (apply mode names its subject in FLEET_CONVERGE_SUBJECT_HOST)")
     Present { value: raw_host } =>
-      match runner_host_file_subject(host: raw_host as HostIdentity) {
+      match runner_host_file_subject_for_handle(raw: raw_host) {
         RunnerHostFileSubjectRefused { cause: c } => exit_failure(reason: c)
         RunnerHostFileSubjectAdmitted { subject: subject } =>
           match prepare_fleet_ssh_agent_context(attempt_raw: runner_host_file_converge_attempt_raw) {
             FleetSshContextRefused { cause: c } => exit_failure(reason: c)
             FleetSshContextReady { context: context, receipt: context_receipt } => {
               let uid_reading = observe_runner_job_user_uid(subject: subject, context: context)
-              match runner_host_file_desired_population_from_uid_reading(host: raw_host as HostIdentity, reading: uid_reading, receipt: runner_user_session_receipt_observed(host: raw_host as HostIdentity)) {
+              match runner_host_file_desired_population_from_uid_reading(host: subject.host, reading: uid_reading, receipt: runner_user_session_receipt_observed(host: subject.host)) {
                 RunnerHostFilesDesiredRefused { cause: c } => exit_failure(reason: c as String)
                 RunnerHostFilesDesired { files: files, withheld: withheld } =>
-                  match runner_slot_cpu_desired(host: raw_host as HostIdentity) {
+                  match runner_slot_cpu_desired(host: subject.host) {
                     SlotCpuRefused { cause: c } => exit_failure(reason: c as String)
                     SlotCpuDesired { per_slot: per_slot, file: _ } => {
                   let run = run_runner_host_files(
@@ -4515,7 +4523,7 @@ fn runner_host_cap_release_ci_wet() -> ProcessExit
 
 fn runner_host_cap_release_for_host(raw_host: String) -> ProcessExit
 {
-  match runner_host_file_subject(host: raw_host as HostIdentity) {
+  match runner_host_file_subject_for_handle(raw: raw_host) {
         RunnerHostFileSubjectRefused { cause: c } =>
           finish_runner_host_cap_release(host: raw_host, decision: ReleaseObligationUntrusted { cause: concat("the release could not start: ", c) }, outcomes: [])
         RunnerHostFileSubjectAdmitted { subject: subject } =>
