@@ -312,6 +312,21 @@ test fn a_call_shape_with_no_declaration_yields_no_decision() -> Bool {
   }
 }
 
+test fn a_definition_with_modeled_projection_row_keeps_its_bridge() -> Bool {
+  match extdeps.languages.rust.emit.rust_seam_bridge_for_declaration(
+    declaration: seam_decl(module_path: "std.algebra", decl_name: "map_insert")
+  ) {
+    Present { value: bridge } =>
+      bridge.bridge_name == "rc_map_insert"
+        && extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(
+          selection: extdeps.languages.rust.emit.rust_host_seam_bridge_decision(
+            declaration: seam_decl(module_path: "std.algebra", decl_name: "map_insert")
+          )
+        ) == ""
+    Absent => false
+  }
+}
+
 test fn an_ambiguous_roster_refuses_before_a_bridge_is_chosen() -> Bool {
   match rust_host_seam_bridge_decision(
     declaration: ambiguous_declaration(),
