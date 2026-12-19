@@ -2278,11 +2278,8 @@ fn w_lease_adopt_sudo_stub(claim: String) -> Bool {
   let stub = concat(w_lease_adopt_dir(claim: claim), "/sudo-stub")
   let log = concat(w_lease_adopt_dir(claim: claim), "/sudo.log")
   let script = w_lease_adopt_stub_script(log: log, stub: stub)
-  let wrote = match Filesystem.Write(path: stub, content: script) {
-    Present { value: _ } => true
-    Absent => false
-  }
-  wrote && w_exec_ok(w_argv(
+  let wrote = Filesystem.Write(path: stub, content: script)
+  wrote.success && w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
     arguments: ["-c", "chmod 0755 \"$1\"", "sh", stub],
   ))
