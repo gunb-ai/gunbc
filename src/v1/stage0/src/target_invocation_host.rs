@@ -259,7 +259,6 @@ pub enum TargetProducer {
     EmittedCrateWorkspace,
     HeadsReadingDifferential,
     TypedGraphExclusiveBytes,
-    TypedGraphExclusiveBytesFloorSubject,
     SelfHostBehavioralEquivalence,
     SelfHostFrontier,
     CardinalityRealization,
@@ -296,8 +295,7 @@ pub enum TargetProducer {
         function: &'static str,
     },
 }
-/// Modules this producer evaluates by name at spawn. Parallel to
-/// `REQUIRED_FLOOR_RUNTIME_AUTHORITY_MODULES`: listing here is what makes that by-name
+/// Modules this producer evaluates by name at spawn: listing here is what makes that by-name
 /// evaluation legitimate rather than an undeclared reach. Not a floor-subject seed — the floor
 /// list must not grow this module's closure.
 const NATIVE_CLAIM_RUNTIME_AUTHORITY_MODULES: [&str; 1] = ["gunbc.instrument_targets"];
@@ -599,9 +597,6 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
             run_emitted_crate_workspace(&emitted_crate_workspace_source_roots())
         }
         TargetProducer::TypedGraphExclusiveBytes => run_typed_graph_exclusive_bytes(),
-        TargetProducer::TypedGraphExclusiveBytesFloorSubject => {
-            run_typed_graph_exclusive_bytes_floor_subject()
-        }
         TargetProducer::SelfHostFrontier => run_self_host_frontier(
             &self_host_source_roots(),
             &crate::gunbc_stage0_stage0_cargo_manifest::stage0_package_root(),
@@ -5970,47 +5965,6 @@ fn run_typed_graph_exclusive_bytes() -> InvocationOutcome {
     })
 }
 
-/// THE SAME READING OVER THE FLOOR'S OWN PREPARED SUBJECT AT THIS CHECKOUT: the nominal closure
-/// (gate prefixes, gate-authored modules, the local-repo wet schedule) the required floor prepares
-/// when no diff adds seeds, through the floor's own `prepare_repository_from_corpus`. A second
-/// SIZE of the same observation, so `type_env`'s exclusive bytes are read at two closure sizes and
-/// the scaling the floor's peak shows is measured on the class rather than inferred from the phase.
-fn run_typed_graph_exclusive_bytes_floor_subject() -> InvocationOutcome {
-    let roots = vec!["dag".to_string(), "src/v2".to_string()];
-    typed_graph_exclusive_bytes_over("typed-graph-exclusive-bytes-floor-subject", || {
-        let corpus = cli_run::read_source_corpus_once(&roots);
-        let gate_entry_index = cli_run::build_multi_entry_index(&roots);
-        let seeds =
-            cli_run::required_floor_nominal_subject_seeds_from_corpus(&corpus, &gate_entry_index)?;
-        let module_seeds = cli_run::required_floor_nominal_closure_module_seeds(
-            &seeds.required_gate_authored_modules,
-            &seeds.local_repo_wet_schedule_rows,
-        );
-        // THE FLOOR'S OWN SUBJECT, COMPILED AS ITS STRICT PREPARE COMPILES IT -- before the prepared
-        // repository drops the typecheck caches -- because the floor's peak is inside that compile,
-        // where the caches the import union rides on are still alive.
-        let subject = cli_run::assemble_prepared_subject_from_corpus(
-            &corpus,
-            &cli_run::floor_prepared_subject_exclusions(),
-            Some((
-                &gate_entry_index,
-                &seeds.required_gate_prefixes,
-                &module_seeds,
-            )),
-        )?;
-        drop(gate_entry_index);
-        let result = crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(
-            subject.sources.into(),
-        ));
-        std::rc::Rc::try_unwrap(result)
-            .ok()
-            .and_then(|r| r.graph)
-            .ok_or_else(|| {
-                "the strict resolve produced no graph, or its result has another owner".to_string()
-            })
-    })
-}
-
 /// The leave-one-out loop, over whichever subject `subject` resolves -- once per class, from a
 /// fresh graph each time, since a dropped class cannot be restored.
 fn typed_graph_exclusive_bytes_over(
@@ -7749,7 +7703,6 @@ mod registry_rows_identity_tests {
             | TargetProducer::EmittedCrateWorkspace
             | TargetProducer::HeadsReadingDifferential
             | TargetProducer::TypedGraphExclusiveBytes
-            | TargetProducer::TypedGraphExclusiveBytesFloorSubject
             | TargetProducer::SelfHostBehavioralEquivalence
             | TargetProducer::SelfHostFrontier
             | TargetProducer::CardinalityRealization => (None, None, None),
