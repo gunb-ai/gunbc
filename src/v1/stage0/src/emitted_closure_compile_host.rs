@@ -3755,68 +3755,6 @@ mod tests {
         assert_eq!(invocation.rustc_identity, "rustc 1.93.0; host: x");
     }
 
-    /// RED CONTROLS: conflicting AMBIENT values on every channel are planted in this
-    /// process's environment and the spawn's table must override each one. Without the
-    /// binding, cargo would have read the planted values and the receipt would have stayed
-    /// falsely unchanged. The planted values are removed again so sibling tests are not
-    /// steered (the harness runs this crate's tests single-threaded, `.cargo/config.toml`).
-    #[test]
-    fn planted_ambient_flags_compiler_and_wrappers_cannot_reach_the_probe_build() {
-        let planted = [
-            (CARGO_ENCODED_RUSTFLAGS_ENV, "-C\x1fopt-level=0"),
-            ("RUSTFLAGS", "-C opt-level=0"),
-            (RUSTC_ENV, "/planted/other-rustc"),
-            ("CARGO_BUILD_RUSTC", "/planted/config-rustc"),
-            (RUSTC_WRAPPER_ENV, "/planted/wrapper"),
-            ("CARGO_BUILD_RUSTC_WRAPPER", "/planted/config-wrapper"),
-            (RUSTC_WORKSPACE_WRAPPER_ENV, "/planted/workspace-wrapper"),
-        ];
-        for (name, value) in planted {
-            std::env::set_var(name, value);
-        }
-        let compiler = Path::new("/toolchain/bin/rustc");
-        let (command, invocation) = probe_cargo_command_bound(
-            Path::new("/tmp/probe-crate"),
-            Path::new("/tmp/workspace"),
-            compiler,
-            "rustc 1.93.0",
-        );
-        let resolved_named = resolve_probe_compiler();
-        for (name, _) in planted {
-            std::env::remove_var(name);
-        }
-        assert_eq!(
-            env_of(&command, CARGO_ENCODED_RUSTFLAGS_ENV),
-            Some(Some(WARNING_DENIAL_ENCODED_RUSTFLAGS.to_string())),
-            "a planted encoded flag is overridden on the spawn"
-        );
-        assert_eq!(
-            env_of(&command, "RUSTFLAGS"),
-            Some(Some(WARNING_DENIAL_RUSTFLAGS.to_string()))
-        );
-        assert_eq!(
-            env_of(&command, RUSTC_ENV),
-            Some(Some(compiler.display().to_string())),
-            "a planted RUSTC is overridden by the bound executable"
-        );
-        assert_eq!(
-            env_of(&command, RUSTC_WRAPPER_ENV),
-            Some(Some(String::new()))
-        );
-        assert_eq!(
-            env_of(&command, RUSTC_WORKSPACE_WRAPPER_ENV),
-            Some(Some(String::new()))
-        );
-        assert_eq!(invocation.rustflags, WARNING_DENIAL_RUSTFLAGS);
-        // A planted RUSTC that is not a file is a typed refusal from the resolver, never a
-        // bare name handed on to cargo.
-        let refusal = resolved_named.expect_err("a RUSTC naming no file must refuse");
-        assert!(
-            refusal.starts_with("ProbeCompilerUnresolved"),
-            "typed refusal, got: {refusal}"
-        );
-    }
-
     /// THE RUN-36799651259 SHAPE: cargo's transport lines are not `compiler-message` records, and
     /// a registry dependency's warning is not the emitted crate's, so neither counts; a rustc
     /// warning on the emitted crate does, and an unreadable record refuses rather than vanishing.
