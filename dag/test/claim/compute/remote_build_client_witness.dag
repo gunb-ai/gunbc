@@ -92,6 +92,8 @@ import gunbc.compute.remote_build_client {
 import extdeps.tools.coreutils_stat { PathIsDirectory, PathIsSymbolicLink, PathIsOtherFileType, PathFileTypeUnobservable, coreutils_stat_path_file_type_of }
 import extdeps.rust.cargo { cargo_default_target_dir }
 import gunbc.cli_dispatch_surface { gunbc_remote_build_operation_binding }
+import std.integer { int_to_decimal_string }
+import gunbc.compute.remote_build_client { RemoteTestRounds, RemoteTestRound, remote_test_summary_line, RemoteBuildReattachReceipt }
 
 data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
 
@@ -1034,4 +1036,44 @@ test fn a_pinned_or_empty_roster_is_unchanged_by_the_start() -> Bool {
   let pinned = remote_build_pinned_candidates(pin: Present { value: PinRostered { host: operator_host_srv4 } })
   count(remote_build_candidates_starting_at(candidates: none_yet, offset: 7)) == 0
     && remote_build_candidates_starting_at(candidates: pinned, offset: 7) |> map(c => c.host as String) == pinned |> map(c => c.host as String)
+}
+
+fn w_stopped_result(reattach: RemoteBuildReattachReceipt) -> RemoteBuildRequestResult {
+  remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: RemoteBuildNoHostAvailable { attempts: [] }, passed: [], deliveries: [], reattach: reattach, standing: none, capacity: remote_build_no_capacity_wait() })
+}
+
+fn w_stopped_rounds(reattach: RemoteBuildReattachReceipt) -> RemoteTestRounds {
+  RemoteTestRounds { rounds: [RemoteTestRound { packs: [], run: RemoteBuildRan { commit: "c", snapshot: "s", source_ref: "r", results: [w_stopped_result(reattach: reattach)] }, modules: [] }], modules: [] }
+}
+
+test fn a_bound_that_covers_one_attempt_admits_the_first_send() -> Bool {
+  let attempt = second_count(s: remote_build_step_budget()) as Int
+  let exact = match remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + attempt }, candidates: 7) { Absent => true  Present { value: _ } => false }
+  let roomy = match remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + attempt + 1 }, candidates: 7) { Absent => true  Present { value: _ } => false }
+  exact && roomy
+}
+
+test fn the_refused_before_send_answer_names_the_bound_and_the_shortfall() -> Bool {
+  let attempt = second_count(s: remote_build_step_budget()) as Int
+  match remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + 30 }, candidates: 7) {
+    Absent => false
+    Present { value: detail } =>
+      detail.contains("nothing was sent")
+        && detail.contains("the caller's bound leaves ")
+        && detail.contains(int_to_decimal_string(value: 30))
+        && detail.contains("one attempt at a candidate needs ")
+        && detail.contains(int_to_decimal_string(value: attempt))
+        && detail.contains("7 candidate(s)")
+  }
+}
+
+test fn the_refused_before_send_answer_renders_its_detail_on_the_cli_line() -> Bool {
+  match remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + 30 }, candidates: 7) {
+    Absent => false
+    Present { value: detail } => {
+      let line = remote_test_summary_line(run: w_stopped_rounds(reattach: ReattachNotSentWithinCallerBound { detail: detail }), receipt_path: "receipt.json")
+      line.contains("cause: nothing was sent: ")
+        && line.contains("nothing was sent, and the walk has 7 candidate(s)")
+    }
+  }
 }
