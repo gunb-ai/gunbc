@@ -2,13 +2,14 @@ module test.fixture.body_lower_call_trailing_comma_specimen
 
 import std.types { String }
 
-fn specimen_join(prefix: String, rest: String) -> String {
-  prefix + rest
-}
-
-fn specimen_labelled(label: String) -> String {
-  specimen_join(
-    "v:",
-    label,
+// The shape reported at dag/std/effect_grant.dag:181-185: a multi-line call whose
+// argument paren group carries a trailing comma. The argument parentheses parse as
+// a parenthesised group; its inner is the comma sequence `a, b,`, which never takes
+// a lowered shell, so both operand readers in body_lower_paren_group_lowered abstain
+// and the arm refuses with body_lowering_reason_paren_group_unread.
+fn specimen_joined(a: String, b: String) -> String {
+  concat(
+    a,
+    b,
   )
 }
