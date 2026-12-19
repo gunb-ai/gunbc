@@ -191,35 +191,6 @@ fn try_build_module_path_index_uncached(
     }
 }
 
-/// Project `whole_tree_strict_resolve_exclusion_substrings` out of the ci_layer_roots authority.
-pub(crate) fn whole_tree_strict_resolve_exclusion_substrings_from_source(
-    content: &str,
-) -> Vec<String> {
-    string_list_data_from_ci_layer_roots_source(
-        content,
-        WHOLE_TREE_STRICT_RESOLVE_EXCLUSION_SUBSTRINGS_DATA_NAME,
-    )
-}
-
-/// Whole-tree strict-resolve probe exclusions — `gunbc.ci.ci_layer_roots.whole_tree_strict_resolve_exclusion_substrings`.
-pub fn whole_tree_strict_resolve_exclusion_substrings() -> Vec<String> {
-    static EXCLUDES: OnceLock<Vec<String>> = OnceLock::new();
-    EXCLUDES
-        .get_or_init(|| {
-            whole_tree_strict_resolve_exclusion_substrings_from_source(
-                ci_layer_roots_authority_content(),
-            )
-        })
-        .clone()
-}
-
-/// Floor discovery ∪ whole-tree probe pattern policy — `gunbc.ci.ci_layer_roots.whole_tree_resolve_exclusion_substrings`.
-pub fn whole_tree_resolve_exclusion_substrings() -> Vec<String> {
-    let mut excludes = witness_exclusion_substrings();
-    excludes.extend(whole_tree_strict_resolve_exclusion_substrings());
-    excludes
-}
-
 pub fn build_module_path_index_from_witness_roots() -> HashMap<String, String> {
     build_module_path_index(&default_source_roots())
 }

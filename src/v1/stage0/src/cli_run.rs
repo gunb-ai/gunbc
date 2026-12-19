@@ -2872,14 +2872,6 @@ mod process_workspace_root_tests {
     }
 
     #[test]
-    fn declared_source_ref_selection_bridge_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_DECLARED_SOURCE_REF_SELECTION_BRIDGE_MARKER,
-            "cli_run_declared_source_ref_selection_bridge"
-        );
-    }
-
-    #[test]
     fn affected_set_stop_line_bridge_scaffold_marker_is_declared() {
         assert_eq!(
             super::CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER,
@@ -4198,8 +4190,6 @@ const WITNESS_EXCLUSION_CLASSIFICATIONS: [&str; 9] = [
 ];
 const WET_RECEIPT_ENROLLMENT_AUTHORITY_REL: &str =
     "src/v2/compiler/self_host/wet_receipt_enrollment.dag";
-const WHOLE_TREE_STRICT_RESOLVE_EXCLUSION_SUBSTRINGS_DATA_NAME: &str =
-    "whole_tree_strict_resolve_exclusion_substrings";
 fn ci_layer_roots_authority_content() -> &'static str {
     static CONTENT: OnceLock<String> = OnceLock::new();
     CONTENT
@@ -17563,117 +17553,13 @@ fn list_value_from_vec(items: Vec<v1_interpreter::Value>) -> v1_interpreter::Val
     v1_interpreter::list_value(items)
 }
 
-// TOMBSTONE (ROADMAP `2-host-scaffold-classifier-defork`, resolved 2026-07-11): the
-// Rust entry-text classifier (`witness_test_fn_uses_live_host_scan` +
-// `entry_text_indicates_live_host_scan` + the `floor:host_scaffold` marker) lived here.
-// It is dissolved into the substrate-declared `reads_live_tree` disposition: each
-// witness entry file declares `data live_tree_disposition: LiveTreeDisposition = ...`
-// (`std.live_tree`); undeclared = ReadsLiveTree = never predict-skip (fail-closed).
-// Declaration grade also closes the former cross-file deficit that was documented here
-// (a live read hidden behind an import was invisible to entry-text scanning): the
-// entry's own row asserts the fact for the whole evaluation, wherever the read hides.
-// A row that DECLARES SubstrateInputsOnly while actually reading live state is not
-// re-checked by any text scan, AND IT IS NOW RE-CHECKED BY NOTHING AT ALL. This comment
-// named the nightly affected-set falsifier (predict-only cold run) as the enforcement,
-// promising that a lying row surfaces as a counted divergence within one cadence window.
-// THAT CADENCE IS GONE: `falsifier.yml` was deleted by the 2026-08-15 floor cut and sits
-// on DESIGN's unguarded list awaiting its own re-add, so the sentence was true when
-// written and became false when the workflow died, with nothing to notice. One claim in
-// the authority module `std.live_tree` now carries it once as an annotation on
-// `LiveTreeDisposition` (gunbc.design_argument::single_authority, gunbc.design_argument::source_annotations).
-//
-// WHAT IS LEFT IS NOT A WEAKER WALL, IT IS NO WALL. The declaration-first consultation
-// (`reads_live_tree_effective`) was deleted in read-set convergence P0
-// (gunbc.plans.read_set_convergence C5: zero callers), so
-// `effect_reach_derived_reads_live_tree_for_entry` is the sole thing standing behind a false
-// claim — and it is a partial classifier, not an enforcement:
-// `v2.std.effect_reach` `effect_reach_detection_ceiling` files its three bounds and its
-// evidence. A lying declaration therefore buys a predict-skip that nothing observes.
-// Call-reachability-grade classification (fn-arrow DependencyView over lowered bodies) is
-// the capability that would restore an enforcement here, and it remains unbuilt.
-fn parse_entry_live_tree_disposition(entry: &str, content: &str) -> Result<bool, String> {
-    let mut declared: Option<bool> = None;
-    for line in content.lines() {
-        let trimmed = line.trim_start();
-        let Some(rest) = trimmed.strip_prefix("data live_tree_disposition") else {
-            continue;
-        };
-        // Word boundary: a sibling row like `data live_tree_disposition_note: String`
-        // is a different declaration, not a malformed disposition row.
-        if rest
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_alphanumeric() || c == '_')
-        {
-            continue;
-        }
-        let malformed = |detail: &str| {
-            format!(
-                "entry {entry} declares a malformed `live_tree_disposition` row ({detail}); \
-                 expected `data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree | \
-                 SubstrateInputsOnly` — no silent reclassification"
-            )
-        };
-        let rest = rest.trim_start();
-        let Some(rest) = rest.strip_prefix(':') else {
-            return Err(malformed("missing `:` after the declaration name"));
-        };
-        let rest = rest.trim_start();
-        // Qualification-invariant (namespace lane): the annotation may be the bare
-        // authority name or its qualified projection (std.live_tree.LiveTreeDisposition);
-        // compare the last dot-segment, mirroring type_name_compatible's mixed-spelling
-        // rule. The typechecked roster compile remains the authority behind this text scan.
-        let (annotation, rest) = match rest.find(|c: char| c.is_whitespace() || c == '=') {
-            Some(i) => (&rest[..i], &rest[i..]),
-            None => (rest, ""),
-        };
-        if annotation.rsplit('.').next() != Some("LiveTreeDisposition") {
-            return Err(malformed("type annotation is not `LiveTreeDisposition`"));
-        }
-        let rest = rest.trim_start();
-        let Some(rest) = rest.strip_prefix('=') else {
-            return Err(malformed("missing `=` initializer"));
-        };
-        let live = match rest.trim().rsplit('.').next().unwrap_or("") {
-            "ReadsLiveTree" => true,
-            "SubstrateInputsOnly" => false,
-            _ => {
-                let other = rest.trim();
-                return Err(malformed(&format!("unknown variant `{other}`")));
-            }
-        };
-        if declared.is_some() {
-            return Err(malformed("declared more than once in one entry"));
-        }
-        declared = Some(live);
-    }
-    // Undeclared = ReadsLiveTree: a row must DECLARE it does not read the live
-    // tree to become selection-eligible (fail-closed).
-    Ok(declared.unwrap_or(true))
-}
-
-// SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_effect_reach_inference_bridge`):
-// Lane: module-identity-storage-binding Phase 0 — host-fed derived `ReadsLiveTree` and
-// path-literal touch evidence routing floor discovery admission until typed `SourceRef`
-// at host boundaries makes bare-string file dependencies unwritable.
-// Unblock: discovery admission consumes `v2.lens.effect_reach` classification directly
-// (same dissolution as the `.dag` lens `WallAfterGrounding{ dissolves_to: SingleAuthority }`).
-// DELETE WHEN dissolved: `apply_effect_reach_derived_reads_live_tree`,
-// `effect_reach_derived_reads_live_tree_for_entry`,
-// and `EFFECT_REACH_HOST_SINK_MARKERS` (~150 LOC).
-// Receipt: `rg cli_run_effect_reach_inference_bridge src/v1/stage0/src/cli_run.rs` == 1 until
-// deletion; drift gate `effect_reach_host_sink_markers_v0_is_synced_with_dag_authority`.
+// The DAG producer owns the disposition. Keep the old classifier only for the
+// negative control showing that a live read need not contain a path literal.
+#[cfg(test)]
 pub(crate) const CLI_RUN_EFFECT_REACH_INFERENCE_BRIDGE_SCAFFOLD_MARKER: &str =
     "cli_run_effect_reach_inference_bridge";
 
-/// Receipted Rust mirror of `v2.std.effect_reach` `effect_reach_host_sink_callee_symbols_v0`
-/// (`src/v2/std/effect_reach.dag`) — host-sink callee symbols for the derived census.
-/// Under-approximating this list lets `reads_live_tree` stay false and discovery skip when
-/// the `.dag` lens would classify host-reading (gunbc.design_argument::fail_closed fail-open on the skip axis); the drift gate
-/// below evaluates the `.dag` authority through a real interpreter context.
-///
-/// INTERIM hand-Rust scaffold (`CLI_RUN_EFFECT_REACH_INFERENCE_BRIDGE_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting):
-/// dissolves when typed `SourceRef` at host boundaries deletes this bridge.
+#[cfg(test)]
 const EFFECT_REACH_HOST_SINK_MARKERS: &[&str] = &[
     "Read",
     "Filesystem.Read",
@@ -17684,10 +17570,12 @@ const EFFECT_REACH_HOST_SINK_MARKERS: &[&str] = &[
     "Exec.Run",
 ];
 
+#[cfg(test)]
 fn source_has_path_like_string_data(content: &str) -> bool {
     content.lines().any(source_line_has_path_like_string_data)
 }
 
+#[cfg(test)]
 fn source_line_has_path_like_string_data(line: &str) -> bool {
     let trimmed = line.trim();
     if !trimmed.starts_with("data ") {
@@ -17706,12 +17594,14 @@ fn source_line_has_path_like_string_data(line: &str) -> bool {
         && value.contains(".dag")
 }
 
+#[cfg(test)]
 fn source_has_host_effect_sink(content: &str) -> bool {
     EFFECT_REACH_HOST_SINK_MARKERS
         .iter()
         .any(|marker| content_contains_host_sink_marker(content, marker))
 }
 
+#[cfg(test)]
 fn content_contains_host_sink_marker(content: &str, marker: &str) -> bool {
     if marker.contains('.') {
         return content.contains(marker);
@@ -17726,6 +17616,7 @@ fn content_contains_host_sink_marker(content: &str, marker: &str) -> bool {
     })
 }
 
+#[cfg(test)]
 fn effect_reach_derived_reads_live_tree_for_closure_paths(closure_paths: &HashSet<String>) -> bool {
     let mut has_path_data = false;
     let mut has_sink = false;
@@ -17751,173 +17642,13 @@ fn effect_reach_derived_reads_live_tree_for_closure_paths(closure_paths: &HashSe
     false
 }
 
-pub(crate) fn effect_reach_derived_reads_live_tree_for_entry(
+#[cfg(test)]
+fn effect_reach_derived_reads_live_tree_for_entry(
     entry_path: &str,
     facts: &ModuleGraphFactsLive,
 ) -> bool {
     let closure_paths = import_closure_repo_paths_for_entry(entry_path, facts);
     effect_reach_derived_reads_live_tree_for_closure_paths(&closure_paths)
-}
-
-// SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_declared_source_ref_selection_bridge`):
-// Lane: declared-source-ref selection (declared-source-ref-selection-design (plan doc deleted 2026-08-28)
-// task 5) — host-fed declared-ref touch axis for floor discovery admission until discovery
-// admission consumes `v2.lens.affected_set.declared_source_ref_selection` directly (same
-// dissolution posture as sibling bridges: `.dag` authority via interpreter or emitted host
-// dispatch once witness-realization host-effect emission lands).
-// Unblock: skip-before-resolve and resolve paths evaluate the modeled selection axis instead
-// of re-parsing `data declared_source_refs` rows from import-closure text.
-// DELETE WHEN dissolved: `declared_source_ref_paths_for_entry`, `collect_declared_source_ref_paths_for_closure`,
-// `parse_declared_source_ref_paths_from_content`, `parse_named_source_ref_paths`,
-// `parse_source_ref_storage_path_from_rhs`, `declared_source_ref_storage_resolves`,
-// `storage_path_to_module_index`, `declared_source_refs_blocks_skip`,
-// `DeclaredSourceRefAxis`, and (`entry_has_declared_source_refs` stays: live caller
-// `apply_effect_reach_derived_reads_live_tree`)
-// `CLI_RUN_DECLARED_SOURCE_REF_SELECTION_BRIDGE_MARKER` (~240 LOC).
-// Receipt: `rg cli_run_declared_source_ref_selection_bridge src/v1/stage0/src/cli_run.rs` == 1 until
-// deletion; drift gate `declared_source_ref_selection_bridge_scaffold_marker_is_declared`.
-pub(crate) const CLI_RUN_DECLARED_SOURCE_REF_SELECTION_BRIDGE_MARKER: &str =
-    "cli_run_declared_source_ref_selection_bridge";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DeclaredSourceRefAxis {
-    Absent,
-    Unresolved,
-    Touched,
-    Untouched,
-}
-
-fn parse_source_ref_storage_path_from_rhs(rhs: &str) -> Option<String> {
-    if let Some(rest) = rhs.split_once("path:") {
-        let rest = rest.1.trim_start();
-        if let Some(rest) = rest.strip_prefix('"') {
-            if let Some((path, _)) = rest.split_once('"') {
-                if (path.starts_with("src/") || path.starts_with("dag/")) && !path.contains(' ') {
-                    return Some(path.to_string());
-                }
-            }
-        }
-    }
-    None
-}
-
-fn parse_named_source_ref_paths(content: &str) -> HashMap<String, String> {
-    let mut out = HashMap::new();
-    for line in content.lines() {
-        let trimmed = line.trim();
-        let Some(rest) = trimmed.strip_prefix("data ") else {
-            continue;
-        };
-        let Some((name, rhs)) = rest.split_once(':') else {
-            continue;
-        };
-        if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-            continue;
-        }
-        let rhs = rhs.trim_start();
-        if !rhs.starts_with("SourceRef") && !rhs.contains("source_ref_for_storage_path") {
-            continue;
-        }
-        let rhs = rhs.split_once('=').map(|(_, v)| v.trim()).unwrap_or(rhs);
-        if let Some(path) = parse_source_ref_storage_path_from_rhs(rhs) {
-            out.insert(name.to_string(), path);
-        }
-    }
-    out
-}
-
-fn parse_declared_source_ref_paths_from_content(
-    content: &str,
-    named: &HashMap<String, String>,
-) -> Option<Vec<String>> {
-    let mut in_list = false;
-    let mut list_depth = 0i32;
-    let mut list_body = String::new();
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if !in_list {
-            if trimmed.starts_with("data declared_source_refs") {
-                if let Some(open) = trimmed.find('[') {
-                    in_list = true;
-                    list_depth = 1;
-                    list_body.push_str(&trimmed[open + 1..]);
-                    list_body.push('\n');
-                    if trimmed.contains(']') {
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-        for ch in trimmed.chars() {
-            match ch {
-                '[' => list_depth += 1,
-                ']' => {
-                    list_depth -= 1;
-                    if list_depth == 0 {
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        if list_depth <= 0 {
-            if let Some(close) = trimmed.rfind(']') {
-                list_body.push_str(&trimmed[..close]);
-            }
-            break;
-        }
-        list_body.push_str(trimmed);
-        list_body.push('\n');
-    }
-    if list_body.is_empty() {
-        return None;
-    }
-    let mut paths = Vec::new();
-    for segment in list_body.split(',') {
-        let segment = segment.trim();
-        if segment.is_empty() {
-            continue;
-        }
-        if let Some(path) = parse_source_ref_storage_path_from_rhs(segment) {
-            paths.push(path);
-            continue;
-        }
-        let name = segment
-            .trim_end_matches(',')
-            .split_whitespace()
-            .next()
-            .unwrap_or("");
-        if let Some(path) = named.get(name) {
-            paths.push(path.clone());
-        }
-    }
-    if paths.is_empty() {
-        None
-    } else {
-        Some(paths)
-    }
-}
-
-fn collect_declared_source_ref_paths_for_closure(closure_paths: &HashSet<String>) -> Vec<String> {
-    let mut paths = Vec::new();
-    for rel in closure_paths {
-        let path = if std::path::Path::new(rel).is_absolute() {
-            rel.clone()
-        } else {
-            workspace_root().join(rel).to_string_lossy().into_owned()
-        };
-        let Ok(content) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let named = parse_named_source_ref_paths(&content);
-        if let Some(mut declared) = parse_declared_source_ref_paths_from_content(&content, &named) {
-            paths.append(&mut declared);
-        }
-    }
-    paths.sort();
-    paths.dedup();
-    paths
 }
 
 // SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_affected_set_stop_line_bridge`):
@@ -17939,24 +17670,6 @@ pub(crate) const CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER: &str =
 
 const COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY: &str =
     "dag/test/claim/dag_compile_clean_shard_a_witness.dag";
-fn entry_has_declared_source_refs(entry_path: &str, facts: &ModuleGraphFactsLive) -> bool {
-    !declared_source_ref_paths_for_entry(entry_path, facts).is_empty()
-}
-
-pub(crate) fn apply_effect_reach_derived_reads_live_tree(
-    rows: &mut [DiscoveryRow],
-    facts: &ModuleGraphFactsLive,
-) {
-    for row in rows.iter_mut() {
-        if entry_has_declared_source_refs(&row.entry, facts) {
-            continue;
-        }
-        if !row.reads_live_tree && effect_reach_derived_reads_live_tree_for_entry(&row.entry, facts)
-        {
-            row.reads_live_tree = true;
-        }
-    }
-}
 
 /// True when `name` is declared as a `data` item at `file_norm`, verified against the entry's
 /// own resolved import closure (`ctx.modules`) rather than by bare name — `item_registry` is
@@ -18859,8 +18572,8 @@ mod node_frontier_plumbing_controls {
     /// its own doc records under-approximation as a deliberate fail-open on the SKIP axis, where a
     /// missed live reader costs a skipped witness rather than a wrong answer. What the pair
     /// establishes is narrower and is the thing that was being assumed away: the derivation cannot
-    /// stand in for the authored declaration, so `parse_entry_live_tree_disposition`'s fail-closed
-    /// undeclared default is load-bearing rather than redundant with it.
+    /// stand in for the authored declaration. The DAG producer defaults undeclared
+    /// entries to ReadsLiveTree in floor_discovery_resolve_entry_live_tree.
     #[test]
     fn effect_reach_conjunction_loses_a_closure_that_reads_with_no_path_literal() {
         let ws = workspace_root();
