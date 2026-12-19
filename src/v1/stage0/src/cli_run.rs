@@ -114,9 +114,9 @@ pub use native_lane_runner::{
     emitted_build_not_clean_cause, run_native_claim_program, run_native_serve_program,
     run_required_v2_native, run_self_host, run_self_host_frontier, run_v2_native_cli,
     run_v2_native_cli_emit, run_v2_native_frontier, NativeClaimProgramAttempt,
-    NativeClaimProgramRun, NativeFrontierRun, NativeMemberTermination, NativeRouteOutcome,
-    NativeServeContention, NativeServeLaunches, NativeServePhases, NativeServeProgramRun,
-    PreparationCause, PreparationRefusal, SelfHostHeld, V2NativeCliHeld,
+    NativeClaimProgramRun, NativeFrontierRun, NativeRouteOutcome, NativeServeContention,
+    NativeServeLaunches, NativeServePhases, NativeServeProgramRun, PreparationCause,
+    PreparationRefusal, SelfHostHeld, V2NativeCliHeld,
 };
 pub(crate) use required_floor_runner::*;
 mod entry_resolve;

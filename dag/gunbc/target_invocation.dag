@@ -20,6 +20,12 @@ import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
 import std.integer { Int }
 import std.optional { Present, Absent }
 import std.algebra { skip }
+import gunbc.invocation_termination {
+  InvocationTermination,
+  InvocationObservationHeld, InvocationObservationDidNotHold,
+  InvocationSubjectUnreached, InvocationRefused,
+  invocation_exit_status,
+}
 import extdeps.bazel.target_pattern {
   TargetPattern, SingleTarget, PackageTargets, SubtreeTargets,
   TargetPatternParsed, TargetPatternRefused, TargetPatternRefusal,
@@ -602,21 +608,6 @@ fn route_target_invocation(
         TargetBindingIndexReady { index: idx } =>
           route_target_invocation_in(index: idx, target: l)
       }
-  }
-}
-
-type InvocationTermination
-  = InvocationObservationHeld
-  | InvocationObservationDidNotHold
-  | InvocationSubjectUnreached
-  | InvocationRefused
-
-fn invocation_exit_status(t: InvocationTermination) -> Int {
-  match t {
-    InvocationObservationHeld => 0
-    InvocationObservationDidNotHold => 1
-    InvocationSubjectUnreached => 2
-    InvocationRefused => 2
   }
 }
 
