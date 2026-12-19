@@ -2,6 +2,7 @@ module test.claim.roadmap.session_placement_witness
 
 import gunbc.roadmap.dispatch_worker_unit_confinement { session_process_bounds }
 import std.types { Bool, String, Int, List, NonEmptyStr, EpochSecs }
+import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
 import std.measure { kibibyte, kibibyte_count, kibibyte_from_byte_size_floor }
 import std.optional { Present, Absent }
 import std.integer { nat_to_int }
@@ -303,6 +304,8 @@ fn unit_name_overlong_node() -> String {
   ], "")
 }
 
+fn placement_witness_node_key(node: String) -> RoadmapNodeIdentity { node as NonEmptyStr as RoadmapNodeIdentity }
+
 fn placement_of_node(node_id: String) -> SessionPlacementObservation {
   session_placement_observation_of(
     node_id: node_id, attempt_key: "k", host: host, ordinal: 0,
@@ -335,7 +338,7 @@ test fn an_overlong_node_id_is_an_unreadable_session_placement() -> Bool {
 test fn an_empty_node_id_is_an_unreadable_worker_unit_observation() -> Bool {
   match attempt_worker_unit_observe_for_instance(
     instance: srv2_deploy_dashboard_instance(),
-    node_id: "",
+    node_id: placement_witness_node_key(node: ""),
     attempt_key: "k",
     ordinal: 0,
   ) {

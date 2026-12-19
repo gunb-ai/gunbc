@@ -62,6 +62,8 @@ fn witness_cas_generation(n: Int) -> CasGeneration {
 data attempt_dir: String = "/state/rn_n1/a1"
 data launch_name: String = "launch-identity.json"
 
+fn witness_node_key(node: String) -> RoadmapNodeIdentity { node as NonEmptyStr as RoadmapNodeIdentity }
+
 fn identity(node: String, instance: String) -> LaunchIdentity {
   LaunchIdentity {
     node_id: node as NonEmptyStr as RoadmapNodeIdentity,
@@ -228,7 +230,7 @@ test fn an_indeterminate_launch_read_refuses() -> Bool {
 
 test fn an_empty_identity_refuses_before_any_read() -> Bool {
   refused(o: service_evidence_bind_attempt(instance_id: "", node_id: "rn_n1", attempt_key: "a1", launch: good_launch()))
-    && refused(o: service_evidence_bind_attempt(instance_id: "i1", node_id: "", attempt_key: "a1", launch: good_launch()))
+    && refused(o: service_evidence_bind_attempt(instance_id: "i1", node_id: witness_node_key(node: ""), attempt_key: "a1", launch: good_launch()))
     && refused(o: service_evidence_bind_attempt(instance_id: "i1", node_id: "rn_n1", attempt_key: "", launch: good_launch()))
 }
 

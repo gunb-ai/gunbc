@@ -602,7 +602,7 @@ fn stage_attempt(instance: HostDashboardInstance, key: String, cause: LaunchCaus
     node: item_node(),
     attempt_key: key,
     admission_receipt: "witness-admission-receipt",
-    launch: launch_fixture_identity(node_id: item() as String, cause: cause, mode: AutomaticReady),
+    launch: launch_fixture_identity(node_id: item_identity() as String, cause: cause, mode: AutomaticReady),
     binding: AlignmentBinding { attempt_identity: "witness-attempt-" + key, fingerprint: "witness-fingerprint" },
     request: LaunchAutonomous { grain: grain },
     process_fingerprint: "witness-process-fingerprint" as NonEmptyStr,
@@ -1108,7 +1108,7 @@ test fn the_timer_resumes_an_established_attempt_under_its_original_binding() ->
 
 fn resume_route(instance: HostDashboardInstance, cause: LaunchCause, grain: ClaimGrain, key: String) -> BeltSpawnOutcome {
   let attempt = DispatchAttempt { instance: instance, node: item_node(), attempt_key: key }
-  let launch = launch_fixture_identity(node_id: item() as String, cause: cause, mode: AutomaticReady)
+  let launch = launch_fixture_identity(node_id: item_identity() as String, cause: cause, mode: AutomaticReady)
   match fx_prepared_launch(
     requested: attempt,
     launch: SnapshotFreeLaunch { attempt: attempt, executor: HarnessWithoutSnapshot },
@@ -1270,7 +1270,7 @@ fn fresh_dispatch(instance: HostDashboardInstance, cause: LaunchCause, grain: Cl
     instance: instance,
     node: item_node(),
     probed_at: recorded_at(),
-    launch: launch_fixture_identity(node_id: item() as String, cause: cause, mode: AutomaticReady),
+    launch: launch_fixture_identity(node_id: item_identity() as String, cause: cause, mode: AutomaticReady),
     request: LaunchAutonomous { grain: grain },
     executor: ExecutorDefault,
   )

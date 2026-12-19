@@ -99,11 +99,16 @@ fn launch_identity_non_empty(key: String, value: String) -> LaunchIdentityMember
 }
 
 fn launch_identity_subject(value: String) -> LaunchIdentityMemberRead {
-  let subject = attempt_subject_of_key(key: value)
-  match subject {
-    AttemptSubjectMinted { identity: _ } => LaunchIdentityMemberString { value: value }
-    AttemptSubjectNotMinted { key: _ } => LaunchIdentityMemberRefused { reason: attempt_subject_refusal_detail(read: subject, located: "launch identity node_id") }
-    AttemptSubjectUnaddressable { key: _ } => LaunchIdentityMemberRefused { reason: attempt_subject_refusal_detail(read: subject, located: "launch identity node_id") }
+  match launch_identity_non_empty(key: "node_id", value: value) {
+    LaunchIdentityMemberRefused { reason } => LaunchIdentityMemberRefused { reason: reason }
+    LaunchIdentityMemberString { value: key } => {
+      let subject = attempt_subject_of_key(key: key)
+      match subject {
+        AttemptSubjectMinted { identity: _ } => LaunchIdentityMemberString { value: key }
+        AttemptSubjectNotMinted { key: _ } => LaunchIdentityMemberRefused { reason: attempt_subject_refusal_detail(read: subject, located: "launch identity node_id") }
+        AttemptSubjectUnaddressable { key: _ } => LaunchIdentityMemberRefused { reason: attempt_subject_refusal_detail(read: subject, located: "launch identity node_id") }
+      }
+    }
   }
 }
 
