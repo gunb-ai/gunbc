@@ -153,6 +153,7 @@ use self::TypeLeafVariantOwnership::*;
 use self::PhantomMarkerDecision::*;
 use self::PhantomZstMarker::*;
 use self::EmitLibRsOutcome::*;
+use self::EmitLibRsAdmission::*;
 use self::RecordLiteralPhantom::*;
 use self::SealReading::*;
 use self::BoundFixpointOutcome::*;
@@ -7967,13 +7968,14 @@ pub fn emit_rust_selected(
             ),
             test_file_paths.clone(),
         );
-        let lib_rs_outcome =
-            emit_lib_rs_from_paths(all_mod_paths.clone(), has_pipeline.clone(), partition_rows);
-        let lib_rs_refusals = match (*lib_rs_outcome.clone()).clone() {
-            crate::v1_compiler_emit_rust::EmitLibRsOutcome::EmitLibRsOk { file: _, .. } => {
-                Rc::new(vec![])
-            }
-            crate::v1_compiler_emit_rust::EmitLibRsOutcome::EmitLibRsRefused {
+        let lib_rs_admission =
+            admit_lib_rs_module_owners(all_mod_paths.clone(), has_pipeline.clone(), partition_rows);
+        let lib_rs_refusals = match (*lib_rs_admission.clone()).clone() {
+            crate::v1_compiler_emit_rust::EmitLibRsAdmission::EmitLibRsAdmissionAdmitted {
+                shell_names: _,
+                ..
+            } => Rc::new(vec![]),
+            crate::v1_compiler_emit_rust::EmitLibRsAdmission::EmitLibRsAdmissionRefused {
                 module_basename,
                 packages,
                 ..
@@ -7994,20 +7996,26 @@ pub fn emit_rust_selected(
                 rust_crates: Rc::new(vec![]),
             });
         }
-        let head_files = match (*lib_rs_outcome.clone()).clone() {
-            crate::v1_compiler_emit_rust::EmitLibRsOutcome::EmitLibRsRefused { .. } => {
-                Rc::new(vec![main_file.clone()])
+        let lib_rs_shell_names = match (*lib_rs_admission.clone()).clone() {
+            crate::v1_compiler_emit_rust::EmitLibRsAdmission::EmitLibRsAdmissionAdmitted {
+                shell_names: names,
+                ..
+            } => names.clone(),
+            crate::v1_compiler_emit_rust::EmitLibRsAdmission::EmitLibRsAdmissionRefused {
+                ..
+            } => Rc::new(vec![]),
+        };
+        let head_files = match output_form.clone() {
+            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly => {
+                emit_standalone_rust_lane(
+                    lib_rs_shell_names,
+                    has_pipeline.clone(),
+                    main_file.clone(),
+                )
             }
-            crate::v1_compiler_emit_rust::EmitLibRsOutcome::EmitLibRsOk {
-                file: lib_file, ..
-            } => match output_form.clone() {
-                crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly => {
-                    Rc::new(vec![lib_file.clone(), main_file.clone()])
-                }
-                crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles => {
-                    Rc::new(vec![main_file.clone()])
-                }
-            },
+            crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles => {
+                emit_workspace_final_lane(main_file.clone())
+            }
         };
         let manifest_files = match output_form.clone() {
             crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly => {
@@ -8703,6 +8711,18 @@ pub enum EmitLibRsOutcome {
     },
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum EmitLibRsAdmission {
+    EmitLibRsAdmissionAdmitted {
+        shell_names: Rc<Vec<String>>,
+    },
+    EmitLibRsAdmissionRefused {
+        module_basename: String,
+        packages: Rc<Vec<String>>,
+    },
+}
+
 pub fn emit_lib_rs_first_ambiguous(
     file_derived_names: Rc<Vec<String>>,
     partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
@@ -8726,11 +8746,11 @@ pub fn emit_lib_rs_first_ambiguous(
     }
 }
 
-pub fn emit_lib_rs_from_paths(
+pub fn admit_lib_rs_module_owners(
     all_module_paths: Rc<Vec<String>>,
     has_compiler_tests: bool,
     partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
-) -> Rc<EmitLibRsOutcome> {
+) -> Rc<EmitLibRsAdmission> {
     {
         let file_derived_names = Rc::new(
             all_module_paths
@@ -8746,15 +8766,15 @@ pub fn emit_lib_rs_from_paths(
         };
         if (first_ambiguous.clone() != "".to_string()) {
             match (*crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_partition_module_owner_package_name(first_ambiguous.clone(), crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_generated_partition_rows_to_owner_inputs(partition_rows.clone()))).clone() {
-    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerAmbiguous { module_basename: m, packages: ps, .. } => Rc::new(EmitLibRsOutcome::EmitLibRsRefused {
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerAmbiguous { module_basename: m, packages: ps, .. } => Rc::new(EmitLibRsAdmission::EmitLibRsAdmissionRefused {
     module_basename: m.clone(),
     packages: ps.clone(),
 }),
-    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: owner, .. } => Rc::new(EmitLibRsOutcome::EmitLibRsRefused {
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: owner, .. } => Rc::new(EmitLibRsAdmission::EmitLibRsAdmissionRefused {
     module_basename: first_ambiguous.clone(),
     packages: Rc::new(vec![owner.clone()]),
 }),
-    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerMissing { module_basename: missing_module, .. } => Rc::new(EmitLibRsOutcome::EmitLibRsRefused {
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerMissing { module_basename: missing_module, .. } => Rc::new(EmitLibRsAdmission::EmitLibRsAdmissionRefused {
     module_basename: missing_module.clone(),
     packages: Rc::new(vec![]),
 }),
@@ -8776,70 +8796,123 @@ pub fn emit_lib_rs_from_paths(
                 } else {
                     file_derived_names.clone()
                 };
-                let mod_names = if has_compiler_tests.clone() {
-                    order_lib_rs_mod_names(shell_names.clone())
-                } else {
-                    order_partial_lib_rs_mod_names(shell_names.clone())
-                };
-                let root_is_mixed_authorship = has_compiler_tests.clone();
-                let generated_item_attr = if root_is_mixed_authorship.clone() {
-                    generated_rust_item_allow_attr()
-                } else {
-                    "".to_string()
-                };
-                let root_allow_block = if root_is_mixed_authorship.clone() {
-                    "".to_string()
-                } else {
-                    v1_rt::concat(generated_rust_crate_allow_block(), "\n".to_string())
-                };
-                let mod_decls = Rc::new({
-                    let mut __result = Vec::new();
-                    for n in mod_names.iter().cloned() {
-                        __result.push(v1_rt::concat(
-                            generated_item_attr.clone(),
-                            emit_lib_rs_mod_decl(n.clone()),
-                        ));
-                    }
-                    __result
-                });
-                let hand_maintained_mods = if has_compiler_tests.clone() {
-                    generated_pub_mod_block()
-                } else {
-                    "".to_string()
-                };
-                let test_mod = if has_compiler_tests.clone() {
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            "\n\n#[cfg(test)]\n".to_string(),
-                            generated_item_attr.clone(),
-                        ),
-                        "mod compiler_tests;".to_string(),
-                    )
-                } else {
-                    "".to_string()
-                };
-                let partition_reexports = if has_compiler_tests.clone() {
-                    v1_rt::concat(
-                        stage0_host_shell_partition_reexport_block(generated_item_attr.clone()),
-                        "\n\n".to_string(),
-                    )
-                } else {
-                    "".to_string()
-                };
-                let shared_types = emit_non_empty_wrappers();
-                let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n\n".to_string(), root_allow_block.clone()), "#![deny(unreachable_patterns)]\n".to_string()), "#![recursion_limit = \"256\"]\n\n".to_string()), generated_item_attr.clone()), "use im::{OrdSet as BTreeSet, Vector as Vec};\n\n".to_string()), partition_reexports.clone()), mod_decls.clone().join(&"\n".to_string())), hand_maintained_mods.clone()), "\n\n".to_string()), shared_types.clone()), test_mod.clone());
-                Rc::new(EmitLibRsOutcome::EmitLibRsOk {
-                    file: Rc::new(TextFile {
-                        path: v1_rt::concat(
-                            v1_rt::concat(rust_source_root(), "lib".to_string()),
-                            rust_source_ext(),
-                        ),
-                        content: v1_rt::concat(content.clone(), "\n".to_string()),
-                    }),
+                Rc::new(EmitLibRsAdmission::EmitLibRsAdmissionAdmitted {
+                    shell_names: shell_names.clone(),
                 })
             }
         }
     }
+}
+
+pub fn render_lib_rs_from_paths(
+    shell_names: Rc<Vec<String>>,
+    has_compiler_tests: bool,
+) -> Rc<TextFile> {
+    {
+        let mod_names = if has_compiler_tests.clone() {
+            order_lib_rs_mod_names(shell_names.clone())
+        } else {
+            order_partial_lib_rs_mod_names(shell_names.clone())
+        };
+        let root_is_mixed_authorship = has_compiler_tests.clone();
+        let generated_item_attr = if root_is_mixed_authorship.clone() {
+            generated_rust_item_allow_attr()
+        } else {
+            "".to_string()
+        };
+        let root_allow_block = if root_is_mixed_authorship.clone() {
+            "".to_string()
+        } else {
+            v1_rt::concat(generated_rust_crate_allow_block(), "\n".to_string())
+        };
+        let mod_decls = Rc::new({
+            let mut __result = Vec::new();
+            for n in mod_names.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    generated_item_attr.clone(),
+                    emit_lib_rs_mod_decl(n.clone()),
+                ));
+            }
+            __result
+        });
+        let hand_maintained_mods = if has_compiler_tests.clone() {
+            generated_pub_mod_block()
+        } else {
+            "".to_string()
+        };
+        let test_mod = if has_compiler_tests.clone() {
+            v1_rt::concat(
+                v1_rt::concat(
+                    "\n\n#[cfg(test)]\n".to_string(),
+                    generated_item_attr.clone(),
+                ),
+                "mod compiler_tests;".to_string(),
+            )
+        } else {
+            "".to_string()
+        };
+        let partition_reexports = if has_compiler_tests.clone() {
+            v1_rt::concat(
+                stage0_host_shell_partition_reexport_block(generated_item_attr.clone()),
+                "\n\n".to_string(),
+            )
+        } else {
+            "".to_string()
+        };
+        let shared_types = emit_non_empty_wrappers();
+        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n\n".to_string(), root_allow_block.clone()), "#![deny(unreachable_patterns)]\n".to_string()), "#![recursion_limit = \"256\"]\n\n".to_string()), generated_item_attr.clone()), "use im::{OrdSet as BTreeSet, Vector as Vec};\n\n".to_string()), partition_reexports.clone()), mod_decls.clone().join(&"\n".to_string())), hand_maintained_mods.clone()), "\n\n".to_string()), shared_types.clone()), test_mod.clone());
+        Rc::new(TextFile {
+            path: v1_rt::concat(
+                v1_rt::concat(rust_source_root(), "lib".to_string()),
+                rust_source_ext(),
+            ),
+            content: v1_rt::concat(content.clone(), "\n".to_string()),
+        })
+    }
+}
+
+pub fn emit_lib_rs_from_paths(
+    all_module_paths: Rc<Vec<String>>,
+    has_compiler_tests: bool,
+    partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+) -> Rc<EmitLibRsOutcome> {
+    match (*admit_lib_rs_module_owners(
+        all_module_paths,
+        has_compiler_tests.clone(),
+        partition_rows,
+    ))
+    .clone()
+    {
+        crate::v1_compiler_emit_rust::EmitLibRsAdmission::EmitLibRsAdmissionAdmitted {
+            shell_names: shell_names,
+            ..
+        } => Rc::new(EmitLibRsOutcome::EmitLibRsOk {
+            file: render_lib_rs_from_paths(shell_names.clone(), has_compiler_tests.clone()),
+        }),
+        crate::v1_compiler_emit_rust::EmitLibRsAdmission::EmitLibRsAdmissionRefused {
+            module_basename,
+            packages,
+            ..
+        } => Rc::new(EmitLibRsOutcome::EmitLibRsRefused {
+            module_basename: module_basename.clone(),
+            packages: packages.clone(),
+        }),
+    }
+}
+
+pub fn emit_standalone_rust_lane(
+    shell_names: Rc<Vec<String>>,
+    has_compiler_tests: bool,
+    main_file: Rc<TextFile>,
+) -> Rc<Vec<Rc<TextFile>>> {
+    {
+        let lib_file = render_lib_rs_from_paths(shell_names, has_compiler_tests);
+        Rc::new(vec![lib_file.clone(), main_file.clone()])
+    }
+}
+
+pub fn emit_workspace_final_lane(main_file: Rc<TextFile>) -> Rc<Vec<Rc<TextFile>>> {
+    Rc::new(vec![main_file.clone()])
 }
 
 pub fn build_module_export_sets(
