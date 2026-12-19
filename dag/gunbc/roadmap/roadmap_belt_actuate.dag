@@ -37,6 +37,7 @@ import gunbc.roadmap.roadmap_attempt_metering {
   MeteredRole, metered_role_eq, metering_roster_for_attempt, metering_roster_launches, RosterRefused,
   MeteredAttemptsObserved, MeteredAttemptsRefused, metering_attempt_index, metering_attempt_index_admit,
 }
+import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, ClaimGrain, Pathless, node_criteria_digest, node_sizing_derivation }
 import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_close_history, roadmap_operator_node_closed, AcceptanceFound, AcceptanceAbsent, ClosedStatusUnreadable }
 import gunbc.roadmap.roadmap_node_terminality { BeltNodeLineageTerminal, LineageOpen, LineageTerminal, LineageRetired, LineageTerminalUnreadable, belt_node_lineage_terminal_read }
@@ -11954,7 +11955,7 @@ data belt_dispatch_leaf_env_var: NonEmptyStr = "GUNBC_BELT_LEAF" as NonEmptyStr
 fn belt_dispatch_leaf_declaration_parse(node_id: RoadmapNodeId, declaration: String) -> ClaimGrainParse {
   let words = split(s: trim(s: declaration), delimiter: "/")
   if declaration == "" || trim(s: declaration) == "" {
-    roadmap_claim_grain_parse(node: node_id, leaf_stage: "", leaf_piece: "", leaf_member: "")
+    Parsed { grain: Pathless }
   } else if count(words) != 3 {
     Malformed { field: belt_dispatch_leaf_env_var as String, why: join(["expected three coordinates <stage>/<piece>/<member>, got ", to_string(value: count(words)), " -- an undeclared leaf is a dispatch with the variable unset, not a shorter spelling"], "") }
   } else {
@@ -11965,7 +11966,10 @@ fn belt_dispatch_leaf_declaration_parse(node_id: RoadmapNodeId, declaration: Str
         Present { value: piece } => match words[2] {
           Absent => Malformed { field: belt_dispatch_leaf_env_var as String, why: "the third coordinate is missing" }
           Present { value: member } =>
-            roadmap_claim_grain_parse(node: node_id, leaf_stage: stage, leaf_piece: piece, leaf_member: member)
+            match plan_roadmap_node_identity(node: node_id) {
+              Absent => Malformed { field: belt_dispatch_leaf_env_var as String, why: join(["the plan mints no identity for issue ", node_id as String, ", so the leaf this dispatch declares cannot be addressed"], "") }
+              Present { value: identity } => roadmap_claim_grain_parse(identity: identity, leaf_stage: stage, leaf_piece: piece, leaf_member: member)
+            }
         }
       }
     }

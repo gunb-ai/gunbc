@@ -56,7 +56,7 @@ import gunbc.roadmap.roadmap_authority {
   RoadmapAuthorityProjectionRefused,
   RoadmapAuthorityProjection,
   FrontierSetsProjection,
-  roadmap_retired_node_ids_load,
+  roadmap_retired_identities_load,
   RoadmapAcceptanceEventHistoryLoad,
   closing_contract_task_pairs_for_accepted,
   ClosingContractTaskPairsProjection,
@@ -65,9 +65,9 @@ import gunbc.roadmap.roadmap_authority {
   projected_roadmap_edges_for_accepted,
 }
 import gunbc.roadmap.roadmap_event_log {
-  RetiredNodeIdsLoaded,
-  RoadmapRetiredNodeIds,
-  roadmap_retired_node_ids_of,
+  RetiredIdentitiesLoaded,
+  RoadmapRetiredIdentities,
+  roadmap_retired_identities_of,
   RoadmapEvent,
   RoadmapEventKind,
   RoadmapEventEnvelope,
@@ -113,7 +113,9 @@ import gunbc.roadmap.roadmap_model {
   ReceiptMatchesNode,
   LiveReceiptOnRetiredNode,
   ReceiptDoesNotMatchNode,
-  node_ids_held_off_active_frontier,
+  identities_held_off_active_frontier,
+  roadmap_node_minted_identity,
+  roadmap_node_ids_of_identities,
   node_accepted,
   node_criteria_digest,
   acceptance_history_integrity_holds,
@@ -148,7 +150,9 @@ import std.graph { GraphEdge, CallGraph, graph_has_multi_node_scc }
 import gunbc.roadmap.roadmap_spawner { readiness_graph, node_readiness_in_graph }
 import gunbc.roadmap.roadmap_readiness { ReadyToDispatch, NotReady, GapDependencies }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.roadmap.roadmap_authority_fixture { roadmap_authority_fixture_absent_node }
+import gunbc.roadmap.roadmap_authority_fixture { roadmap_authority_fixture_absent_identity }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -172,7 +176,7 @@ fn active_edges() -> List<RoadmapEdge> {
 
 fn live_accepted_node_ids() -> List<RoadmapNodeId>? {
   match frontier_sets_projection(
-    history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_node_ids_load(),
+    history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_identities_load(),
   ) {
     FrontierSetsProjected { accepted: ids, withheld: _, receipt_mismatched: _ } => Present { value: ids }
     FrontierSetsProjectionRefused { detail: _ } => Absent
@@ -180,6 +184,13 @@ fn live_accepted_node_ids() -> List<RoadmapNodeId>? {
 }
 
 fn tnid(s: String) -> RoadmapNodeId { s as NonEmptyStr as RoadmapNodeId }
+
+fn tident(s: String) -> MintedIdentity {
+  match plan_roadmap_node_identity(node: tnid(s: s)) {
+    Present { value: identity } => identity
+    Absent => s as MintedIdentity
+  }
+}
 
 fn tchash(s: String) -> Fnv1a64Structural { content_hash_atom(value: s as NonEmptyStr) }
 
@@ -196,7 +207,7 @@ fn declared_node(id: String) -> List<RoadmapNode> {
 
 fn receipt_fixture(node: String, digest: Fnv1a64Structural) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: tnid(s: node),
+    identity: tident(s: node),
     criteria_digest: digest,
     red_control: RedControlExecuted {
       witness_module: "test.fixture",
@@ -211,7 +222,7 @@ fn receipt_fixture(node: String, digest: Fnv1a64Structural) -> RoadmapAcceptance
 
 fn evidenceless_receipt_fixture(rn: RoadmapNode) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: rn.node,
+    identity: roadmap_node_minted_identity(rn: rn),
     criteria_digest: digest_or_zero(rn: rn),
     red_control: RedControlNotRun,
     handback: HandbackDelivered { first_artifact: "fixture-handback", further_artifacts: [] },
@@ -222,7 +233,7 @@ fn evidenceless_receipt_fixture(rn: RoadmapNode) -> RoadmapAcceptanceReceipt {
 
 fn undelivered_receipt_fixture(rn: RoadmapNode) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: rn.node,
+    identity: roadmap_node_minted_identity(rn: rn),
     criteria_digest: digest_or_zero(rn: rn),
     red_control: RedControlExecuted {
       witness_module: "test.fixture",
@@ -278,7 +289,7 @@ fn scenario_revocation_kind(id: RoadmapNodeId, disposition: AcceptanceRevocation
 
 fn scenario_event(node: RoadmapNodeId, parent: RoadmapEventId?, kind: RoadmapEventKind) -> RoadmapEvent {
   RoadmapEvent {
-    node: node, author: scenario_principal(), parent: parent, kind: kind,
+    identity: tident(s: node as String), author: scenario_principal(), parent: parent, kind: kind,
     recorded_at: "2026-11-18T00:00:00Z",
   }
 }
@@ -309,11 +320,19 @@ fn scenario_retirement_kind() -> RoadmapEventKind {
 }
 
 fn scenario_envelopes(label: RoadmapNodeId, events: List<RoadmapEvent>) -> List<RoadmapEventEnvelope>? {
-  match roadmap_events_decode_reads(
-    node: label,
-    reads: map(events, e => EventFileContent { content: roadmap_event_wire_text(env: roadmap_event_envelope(e: e)) })) {
-    EventsRead { node: _, envelopes: envs } => Present { value: envs }
-    EventsReadRefused { node: _, step: _, reason: _ } => Absent
+  let decoded = map(events, e => roadmap_events_decode_reads(
+    identity: e.identity,
+    reads: [EventFileContent { content: roadmap_event_wire_text(env: roadmap_event_envelope(e: e)) }]))
+  if any(decoded, d => match d {
+    EventsRead { identity: _, envelopes: _ } => false
+    EventsReadRefused { identity: _, step: _, reason: _ } => true
+  }) {
+    Absent
+  } else {
+    Present { value: fold(decoded, init: [] as List<RoadmapEventEnvelope>, f: (acc, d) => match d {
+      EventsRead { identity: _, envelopes: envs } => concat(acc, envs)
+      EventsReadRefused { identity: _, step: _, reason: _ } => acc
+    }) }
   }
 }
 
@@ -326,8 +345,8 @@ fn scenario_history(envs: List<RoadmapEventEnvelope>) -> RoadmapAcceptanceEventH
   }
 }
 
-fn scenario_retired(envs: List<RoadmapEventEnvelope>) -> RoadmapRetiredNodeIds {
-  roadmap_retired_node_ids_of(envs: envs)
+fn scenario_retired(envs: List<RoadmapEventEnvelope>) -> RoadmapRetiredIdentities {
+  roadmap_retired_identities_of(envs: envs)
 }
 
 fn scenario_frontier(envs: List<RoadmapEventEnvelope>) -> FrontierSetsProjection {
@@ -455,8 +474,8 @@ fn red_fixture(line: RoadmapItem) -> RoadmapNode {
   }
 }
 
-fn fixture_retired_node_ids() -> List<RoadmapNodeId> {
-  [tnid(s: "entry-graph-union-construction"), tnid(s: "shell-dag-floor-peak-calibration-rows")]
+fn fixture_retired_identities() -> List<MintedIdentity> {
+  [tident(s: "entry-graph-union-construction"), tident(s: "shell-dag-floor-peak-calibration-rows")]
 }
 
 fn red_ticket() -> RoadmapItem {
@@ -530,9 +549,9 @@ test fn witness_live_receipt_on_retired_node_refuses_with_typed_cause() -> Bool 
       match receipt_node_match_verdict(
         r: receipt_fixture(node: "entry-graph-union-construction", digest: tchash(s: "3502539e920d9e40")),
         rn: n,
-        retired: fixture_retired_node_ids(),
+        retired: fixture_retired_identities(),
       ) {
-        LiveReceiptOnRetiredNode { node } => node == n.node
+        LiveReceiptOnRetiredNode { identity } => identity == roadmap_node_minted_identity(rn: n)
         ReceiptMatchesNode => false
         ReceiptDoesNotMatchNode => false
       }
@@ -563,7 +582,7 @@ test fn witness_superseded_revocation_does_not_reopen_active_frontier() -> Bool 
 
 test fn witness_reopen_revocation_returns_node_to_active_frontier() -> Bool {
   let reopened_row = tnid(s: "namespace-occurrence-transport")
-  let absent_row = roadmap_authority_fixture_absent_node()
+  let absent_row = roadmap_authority_fixture_absent_identity()
   match scenario_envelopes(label: "reopen-revocation-returns-node", events: [
     scenario_event(node: reopened_row, parent: Absent, kind: scenario_acceptance_kind(id: reopened_row)),
   ]) {
@@ -573,11 +592,11 @@ test fn witness_reopen_revocation_returns_node_to_active_frontier() -> Bool {
       match project_live_acceptance_receipts(history: prior) {
         LiveAcceptanceReceiptsReplayRefused => false
         LiveAcceptanceReceiptsReplayed { live: live } =>
-          match first(live |> filter(r => r.node == absent_row)) {
+          match first(live |> filter(r => r.identity == absent_row)) {
             Absent => true
             Present { value: _ } => false
           }
-          && match first(live |> filter(r => r.node == reopened_row)) {
+          && match first(live |> filter(r => r.identity == tident(s: reopened_row as String))) {
             Absent => false
             Present { value: receipt } => {
               let reopened = concat(prior, [
@@ -595,8 +614,10 @@ test fn witness_reopen_revocation_returns_node_to_active_frontier() -> Bool {
                   let accepted = declared_roadmap_nodes()
                     |> filter(n => node_accepted(receipts: reopened_live, rn: n))
                     |> map(n => n.node)
-                  let withheld = node_ids_held_off_active_frontier(
-                    history: reopened, retired: fixture_retired_node_ids())
+                  let withheld = roadmap_node_ids_of_identities(
+                    nodes: declared_roadmap_nodes(),
+                    identities: identities_held_off_active_frontier(
+                      history: reopened, retired: fixture_retired_identities()))
                   active_roadmap_nodes_for_accepted(accepted: accepted, withheld: withheld)
                     |> any(n => n.node == reopened_row)
                 }
@@ -620,7 +641,7 @@ test fn witness_remains_superseded_revocation_on_ticket_line_refuses() -> Bool {
   match project_live_acceptance_receipts(history: prior) {
     LiveAcceptanceReceiptsReplayRefused => false
     LiveAcceptanceReceiptsReplayed { live: live } => {
-  match first(live |> filter(r => r.node == ticket_row)) {
+  match first(live |> filter(r => r.identity == tident(s: ticket_row as String))) {
     Absent => false
     Present { value: receipt } => {
   count(victims) == 1
@@ -645,11 +666,11 @@ test fn witness_remains_superseded_revocation_on_ticket_line_refuses() -> Bool {
       ]),
       nodes: declared_roadmap_nodes(),
     ) {
-      RemainsSupersededRevocationOnUnretiredNode { node } =>
-        node == ticket_row
+      RemainsSupersededRevocationOnUnretiredNode { identity } =>
+        identity == tident(s: ticket_row as String)
       RemainsSupersededRevocationsJoined => false
-      RemainsSupersededRevocationOnUndeclaredNode { node: _ } => false
-      RemainsSupersededRevocationOnAmbiguousDeclaredNode { node: _ } => false
+      RemainsSupersededRevocationOnUndeclaredNode { identity: _ } => false
+      RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity: _ } => false
     }
     }
     }
@@ -676,28 +697,28 @@ test fn witness_remains_superseded_revocation_on_undeclared_node_refuses() -> Bo
     ],
     nodes: declared_roadmap_nodes(),
   ) {
-    RemainsSupersededRevocationOnUndeclaredNode { node } =>
-      node == tnid(s: "not-a-declared-roadmap-node-for-join-red")
+    RemainsSupersededRevocationOnUndeclaredNode { identity } =>
+      identity == tident(s: "not-a-declared-roadmap-node-for-join-red")
     RemainsSupersededRevocationsJoined => false
-    RemainsSupersededRevocationOnUnretiredNode { node: _ } => false
-    RemainsSupersededRevocationOnAmbiguousDeclaredNode { node: _ } => false
+    RemainsSupersededRevocationOnUnretiredNode { identity: _ } => false
+    RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity: _ } => false
   }
 }
 
 test fn witness_ambiguous_declared_node_refuses_remains_superseded_join() -> Bool {
   match join_remains_superseded_to_declared_node(
-    node: tnid(s: "red-fixture"),
+    identity: roadmap_node_minted_identity(rn: red_fixture(line: red_ticket())),
     nodes: [
       red_fixture(line: red_ticket()),
       red_fixture(line: PlainLine { content: "fixture" }),
     ],
     retired: [],
   ) {
-    RemainsSupersededRevocationOnAmbiguousDeclaredNode { node } =>
-      node == tnid(s: "red-fixture")
+    RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity } =>
+      identity == roadmap_node_minted_identity(rn: red_fixture(line: red_ticket()))
     RemainsSupersededRevocationsJoined => false
-    RemainsSupersededRevocationOnUnretiredNode { node: _ } => false
-    RemainsSupersededRevocationOnUndeclaredNode { node: _ } => false
+    RemainsSupersededRevocationOnUnretiredNode { identity: _ } => false
+    RemainsSupersededRevocationOnUndeclaredNode { identity: _ } => false
   }
 }
 
@@ -713,7 +734,7 @@ test fn witness_orphan_reopen_revocation_refuses_frontier_sets() -> Bool {
       revoked_by: "operator" as NonEmptyStr,
       revoked_on: "2026-09-13" as NonEmptyStr,
     },
-  ] }, retired: RetiredNodeIdsLoaded { ids: [] }) {
+  ] }, retired: RetiredIdentitiesLoaded { identities: [] }) {
     FrontierSetsProjectionRefused { detail } =>
       detail == "acceptance-history-unreplayable"
     FrontierSetsProjected { accepted: _, withheld: _, receipt_mismatched: _ } => false
@@ -731,10 +752,10 @@ test fn witness_live_receipt_on_a_log_retired_node_refuses_frontier_sets() -> Bo
       RoadmapAcceptanceEventHistoryLoaded { events: prior } =>
         match frontier_sets_projection(
           history: RoadmapAcceptanceEventHistoryLoaded { events: prior },
-          retired: RetiredNodeIdsLoaded { ids: [retired_row] },
+          retired: RetiredIdentitiesLoaded { identities: [tident(s: retired_row as String)] },
         ) {
           FrontierSetsProjectionRefused { detail: detail } =>
-            detail == concat("live-receipt-on-retired-node:", "entry-graph-union-construction")
+            detail == concat("live-receipt-on-retired-node:", tident(s: retired_row as String) as String)
           FrontierSetsProjected { accepted: _, withheld: _, receipt_mismatched: _ } => false
         }
     }
@@ -767,7 +788,7 @@ test fn witness_duplicate_receipts_refuse_acceptance() -> Bool {
     Present { value: envs } => match roadmap_acceptance_receipts(history: scenario_history(envs: envs)) {
       RoadmapAcceptanceReceiptsProjectionRefused { detail: _ } => false
       RoadmapAcceptanceReceiptsProjected { receipts: all_receipts } => {
-        let rs = all_receipts |> filter(r => r.node == subject)
+        let rs = all_receipts |> filter(r => r.identity == tident(s: subject))
         let victims = declared_node(id: subject)
         count(rs) == 1
           && count(victims) == 1
@@ -802,7 +823,7 @@ test fn witness_vanished_receipt_without_revocation_refuses() -> Bool {
       let prior = scenario_event_history(envs: envs)
       let current = prior |> filter(e =>
         match e {
-          AcceptanceRecorded { receipt: r } => r.node != tnid(s: vanished)
+          AcceptanceRecorded { receipt: r } => r.identity != tident(s: vanished)
           AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => true
         }
       )
@@ -813,7 +834,7 @@ test fn witness_vanished_receipt_without_revocation_refuses() -> Bool {
 
 test fn witness_explicit_revocation_authorizes_vanished_receipt() -> Bool {
   let accepted_row = tnid(s: "namespace-occurrence-transport")
-  let absent_row = tnid(s: "roadmap-authority-scenario-absent-node")
+  let absent_row = roadmap_authority_fixture_absent_identity()
   match scenario_envelopes(label: "explicit-revocation-authorizes-vanished-receipt", events: [
     scenario_event(node: accepted_row, parent: Absent, kind: scenario_acceptance_kind(id: accepted_row)),
   ]) {
@@ -823,11 +844,11 @@ test fn witness_explicit_revocation_authorizes_vanished_receipt() -> Bool {
       match project_live_acceptance_receipts(history: prior) {
         LiveAcceptanceReceiptsReplayRefused => false
         LiveAcceptanceReceiptsReplayed { live: live } => {
-          match first(live |> filter(r => r.node == absent_row)) {
+          match first(live |> filter(r => r.identity == absent_row)) {
             Absent => true
             Present { value: _ } => false
           }
-          && match first(live |> filter(r => r.node == accepted_row)) {
+          && match first(live |> filter(r => r.identity == tident(s: accepted_row as String))) {
             Absent => false
             Present { value: receipt } => {
               let current = concat(prior, [

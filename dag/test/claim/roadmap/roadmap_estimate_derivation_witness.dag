@@ -1,5 +1,6 @@
 module test.claim.roadmap.roadmap_estimate_derivation_witness
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_decomposition { decomposition, leaf, findings_family, reading_family }
 import test.claim.roadmap.roadmap_readiness_witness { rw_task }
 import std.types { Bool, Int, List, String }
@@ -443,11 +444,11 @@ fn findings_pricing() -> EstimateAnswer {
     rw_task(id: "declared", parent: admitted_root(), with_contract: true),
   ]
   let pieces = [
-    decomposition(node: "unprobed", waits_on: [], stages: [
+    decomposition(node: "unprobed", identity: "rn_FIXTURE_UNPROBED" as MintedIdentity, waits_on: [], stages: [
       [leaf(label: "probe", days: 1)],
       [findings_family(label: "members", days: 3, probe: "probe", owner: "unprobed")],
     ]),
-    decomposition(node: "declared", waits_on: [], stages: [
+    decomposition(node: "declared", identity: "rn_FIXTURE_DECLARED" as MintedIdentity, waits_on: [], stages: [
       [reading_family(label: "entries", days: 3, members: 4, on: "2026-11-20", basis: "fixture", owner: "declared")],
     ]),
   ]

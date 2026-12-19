@@ -7,6 +7,7 @@ import extdeps.languages.json.parse {
   json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
 }
 import gunbc.principal_projection { PrincipalRef }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNodeIdentity, LeafPath, AtPath }
 import gunbc.roadmap.roadmap_identity {
   RoadmapIdentityRecord, ActiveIdentity, TombstonedIdentity,
@@ -443,15 +444,15 @@ fn fabric() -> EventPrincipal {
 }
 
 data produced_claim: RoadmapEventEnvelope = roadmap_event_envelope(e: RoadmapEvent {
-  node: alpha_name as RoadmapNodeId,
+  identity: alpha_identity as MintedIdentity,
   author: fabric(),
   parent: none,
-  kind: Claimed { assignee: fabric(), return_to: fabric(), grain: AtPath { path: LeafPath { item: alpha_name as RoadmapNodeId, stage: 0, piece: 0, member: 0 } } },
+  kind: Claimed { assignee: fabric(), return_to: fabric(), grain: AtPath { path: LeafPath { identity: alpha_identity as MintedIdentity, stage: 0, piece: 0, member: 0 } } },
   recorded_at: "2026-12-01T00:00:01Z",
 })
 
 data produced_result: RoadmapEventEnvelope = roadmap_event_envelope(e: RoadmapEvent {
-  node: alpha_name as RoadmapNodeId,
+  identity: alpha_identity as MintedIdentity,
   author: fabric(),
   parent: Present { value: produced_claim.id },
   kind: ResultReturned { attempt: "attempt-one" as NonEmptyStr, claim: produced_claim.id, outcome: ResultHandedBack { reason: "needs a decision" as NonEmptyStr } },
@@ -459,35 +460,40 @@ data produced_result: RoadmapEventEnvelope = roadmap_event_envelope(e: RoadmapEv
 })
 
 fn produced_record(env: RoadmapEventEnvelope) -> StoredRecord {
-  StoredRecord { path: roadmap_event_file_relative(node: env.event.node, id: env.id), text: roadmap_event_wire_text(env: env) }
+  StoredRecord { path: roadmap_event_file_relative(identity: env.event.identity, id: env.id), text: roadmap_event_wire_text(env: env) }
 }
 
 test fn the_real_encoder_emits_what_the_migration_reads() -> Bool {
   let produced = [produced_record(env: produced_result), produced_record(env: produced_claim)]
-  let moved = migrate_history_to_identity_keys(index: index, records: produced)
-  let claim_path = match filter(moves_in(m: moved), mv => mv.old_id == (produced_claim.id as String)).first() {
-    Present { value: mv } => mv.new_path
-    Absent => ""
-  }
-  let claim_id = match filter(moves_in(m: moved), mv => mv.old_id == (produced_claim.id as String)).first() {
-    Present { value: mv } => mv.new_id
-    Absent => ""
-  }
-  let result_path = match filter(moves_in(m: moved), mv => mv.old_id == (produced_result.id as String)).first() {
-    Present { value: mv } => mv.new_path
-    Absent => ""
-  }
-  let claim = event_in(text: text_at(records: records_in(m: moved), path: claim_path))
-  let result = event_in(text: text_at(records: records_in(m: moved), path: result_path))
-  key_is_name(read: stored_record_key(index: index, text: roadmap_event_wire_text(env: produced_claim)), expected: alpha_name)
-    && count(records_in(m: moved)) == 2
-    && claim_id != ""
-    && claim_path == stored_record_path(root: roadmap_events_dir_segment, directory: alpha_identity, stem: claim_id)
+  let admitted = migrate_history_to_identity_keys(index: index, records: produced)
+  let claim_path = stored_record_path(root: roadmap_events_dir_segment, directory: alpha_identity, stem: produced_claim.id as String)
+  let result_path = stored_record_path(root: roadmap_events_dir_segment, directory: alpha_identity, stem: produced_result.id as String)
+  let claim = event_in(text: text_at(records: records_in(m: admitted), path: claim_path))
+  let result = event_in(text: text_at(records: records_in(m: admitted), path: result_path))
+  key_is_held(read: stored_record_key(index: index, text: roadmap_event_wire_text(env: produced_claim)), expected: alpha_identity)
+    && count(causes_in(m: admitted)) == 0
+    && count(records_in(m: admitted)) == 2
+    && count(moves_in(m: admitted)) == 0
+    && history_text(records: records_in(m: admitted)) == history_text(records: produced)
+    && count(records_of_identity(records: records_in(m: admitted), root: roadmap_events_dir_segment, identity: alpha_identity)) == 2
     && text_is(v: claim, key: "identity", expected: alpha_identity)
+    && text_is_missing(v: claim, key: "node")
     && text_is(v: nested(event: claim, key: "leaf"), key: "identity", expected: alpha_identity)
-    && text_is(v: result, key: "claim", expected: claim_id)
-    && text_is(v: result, key: "parent", expected: claim_id)
+    && text_is_missing(v: nested(event: claim, key: "leaf"), key: "item")
+    && text_is(v: result, key: "claim", expected: produced_claim.id as String)
+    && text_is(v: result, key: "parent", expected: produced_claim.id as String)
     && text_is(v: result, key: "attempt", expected: "attempt-one")
+}
+
+test fn the_real_encoder_output_under_an_unminted_identity_refuses() -> Bool {
+  let unminted = roadmap_event_envelope(e: RoadmapEvent {
+    identity: stray_name as MintedIdentity,
+    author: fabric(),
+    parent: none,
+    kind: Claimed { assignee: fabric(), return_to: fabric(), grain: AtPath { path: LeafPath { identity: stray_name as MintedIdentity, stage: 0, piece: 0, member: 0 } } },
+    recorded_at: "2026-12-01T00:00:01Z",
+  })
+  refuses_only_with(m: migrate_history_to_identity_keys(index: index, records: [produced_record(env: unminted)]), word: "identity-unknown")
 }
 
 data names_history_carried_before_their_identity: List<String> = [

@@ -15,7 +15,7 @@ import gunbc.roadmap.roadmap_model {
   RoadmapAcceptanceEvent,
   AcceptanceRecorded,
   AcceptanceRevoked,
-  node_ids_held_off_active_frontier,
+  identities_held_off_active_frontier,
   remains_superseded_revocations_join,
   RemainsSupersededRevocationsJoined,
   RemainsSupersededRevocationOnUnretiredNode,
@@ -27,7 +27,8 @@ import gunbc.roadmap.roadmap_model {
   LiveReceiptJoinsUndeclaredNode,
   LiveReceiptJoinsAmbiguousDeclaredNode,
   node_accepted_in,
-  receipts_by_node,
+  receipts_by_identity,
+  roadmap_node_ids_of_identities,
   roadmap_parent_index,
   roadmap_parents_of,
   project_live_acceptance_receipts,
@@ -58,7 +59,7 @@ import gunbc.roadmap.roadmap_acceptance_history_carrier {
 import gunbc.roadmap.roadmap_operator_acceptance {
   roadmap_operator_close_history, roadmap_all_events_after_snapshot_close,
 }
-import gunbc.roadmap.roadmap_event_log { RoadmapRetiredNodeIds, RetiredNodeIdsLoaded, RetiredNodeIdsRefused, roadmap_retired_node_ids_of }
+import gunbc.roadmap.roadmap_event_log { RoadmapRetiredIdentities, RetiredIdentitiesLoaded, RetiredIdentitiesRefused, roadmap_retired_identities_of }
 import gunbc.roadmap.roadmap_event_carrier {
   RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_read_all, AllEventsRead, AllEventsReadRefused, RoadmapAllEventsRead,
 }
@@ -162,19 +163,19 @@ fn roadmap_acceptance_event_history_load() -> RoadmapAcceptanceEventHistoryLoad 
   roadmap_acceptance_event_history_load_over(layout: roadmap_event_carrier_layout_for_instance(instance: srv1_live_dashboard_instance()))
 }
 
-fn roadmap_retired_node_ids_load_over(layout: RoadmapEventCarrierLayout) -> RoadmapRetiredNodeIds {
-  roadmap_retired_node_ids_of_read(read: roadmap_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: layout)))
+fn roadmap_retired_identities_load_over(layout: RoadmapEventCarrierLayout) -> RoadmapRetiredIdentities {
+  roadmap_retired_identities_of_read(read: roadmap_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: layout)))
 }
 
-fn roadmap_retired_node_ids_of_read(read: RoadmapAllEventsRead) -> RoadmapRetiredNodeIds {
+fn roadmap_retired_identities_of_read(read: RoadmapAllEventsRead) -> RoadmapRetiredIdentities {
   match read {
-    AllEventsReadRefused { step, reason } => RetiredNodeIdsRefused { detail: join(["event log read refused at ", step, ": ", reason], "") as NonEmptyStr }
-    AllEventsRead { envelopes } => roadmap_retired_node_ids_of(envs: envelopes)
+    AllEventsReadRefused { step, reason } => RetiredIdentitiesRefused { detail: join(["event log read refused at ", step, ": ", reason], "") as NonEmptyStr }
+    AllEventsRead { envelopes } => roadmap_retired_identities_of(envs: envelopes)
   }
 }
 
-fn roadmap_retired_node_ids_load() -> RoadmapRetiredNodeIds {
-  roadmap_retired_node_ids_load_over(layout: roadmap_event_carrier_layout_for_instance(instance: srv1_live_dashboard_instance()))
+fn roadmap_retired_identities_load() -> RoadmapRetiredIdentities {
+  roadmap_retired_identities_load_over(layout: roadmap_event_carrier_layout_for_instance(instance: srv1_live_dashboard_instance()))
 }
 
 fn acceptance_receipts_projection_from_events(
@@ -246,7 +247,7 @@ type ActiveRoadmapEdgesProjection
   | ActiveRoadmapEdgesProjectionRefused { detail: String }
 
 fn active_roadmap_nodes_projection() -> ActiveRoadmapNodesProjection {
-  match frontier_sets_projection(history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_node_ids_load()) {
+  match frontier_sets_projection(history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_identities_load()) {
     FrontierSetsProjectionRefused { detail: detail } =>
       ActiveRoadmapNodesProjectionRefused { detail: detail }
     FrontierSetsProjected { accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
@@ -257,7 +258,7 @@ fn active_roadmap_nodes_projection() -> ActiveRoadmapNodesProjection {
 }
 
 fn active_roadmap_edges_projection() -> ActiveRoadmapEdgesProjection {
-  match frontier_sets_projection(history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_node_ids_load()) {
+  match frontier_sets_projection(history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_identities_load()) {
     FrontierSetsProjectionRefused { detail: detail } =>
       ActiveRoadmapEdgesProjectionRefused { detail: detail }
     FrontierSetsProjected { accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
@@ -382,7 +383,7 @@ fn closing_contract_task_pairs_for_accepted(
 }
 
 fn closing_contract_task_pairs_projection() -> ClosingContractTaskPairsProjection {
-  match frontier_sets_projection(history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_node_ids_load()) {
+  match frontier_sets_projection(history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_identities_load()) {
     FrontierSetsProjectionRefused { detail: detail } =>
       ClosingContractTaskPairsProjectionRefused { detail: detail }
     FrontierSetsProjected { accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
@@ -393,7 +394,7 @@ fn closing_contract_task_pairs_projection() -> ClosingContractTaskPairsProjectio
 }
 
 fn closing_contract_task_edges_projection() -> ClosingContractTaskEdgesProjection {
-  match frontier_sets_projection(history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_node_ids_load()) {
+  match frontier_sets_projection(history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_identities_load()) {
     FrontierSetsProjectionRefused { detail: detail } =>
       ClosingContractTaskEdgesProjectionRefused { detail: detail }
     FrontierSetsProjected { accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
@@ -408,7 +409,7 @@ type ProjectedRoadmapDependencyEdgesProjection
   | ProjectedRoadmapDependencyEdgesProjectionRefused { detail: String }
 
 fn projected_roadmap_dependency_edges_projection() -> ProjectedRoadmapDependencyEdgesProjection {
-  match frontier_sets_projection(history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_node_ids_load()) {
+  match frontier_sets_projection(history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_identities_load()) {
     FrontierSetsProjectionRefused { detail: detail } =>
       ProjectedRoadmapDependencyEdgesProjectionRefused { detail: detail }
     FrontierSetsProjected { accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
@@ -497,7 +498,7 @@ fn active_section_for_acceptance_with(
 }
 
 fn accepted_node_ids_from_receipts(receipts: List<RoadmapAcceptanceReceipt>) -> List<RoadmapNodeId> {
-  let index = receipts_by_node(receipts: receipts)
+  let index = receipts_by_identity(receipts: receipts)
   declared_roadmap_nodes()
     |> filter(n => node_accepted_in(index: index, rn: n))
     |> map(n => n.node)
@@ -506,7 +507,7 @@ fn accepted_node_ids_from_receipts(receipts: List<RoadmapAcceptanceReceipt>) -> 
 
 fn roadmap_authority_projection(
   history: RoadmapAcceptanceEventHistoryLoad,
-  retired: RoadmapRetiredNodeIds
+  retired: RoadmapRetiredIdentities
 ) -> RoadmapAuthorityProjection {
   roadmap_authority_projection_with(history: history, runtime: [], retired: retired)
 }
@@ -519,7 +520,7 @@ fn runtime_node_ids_collide(runtime: List<RoadmapNode>) -> Bool {
 fn roadmap_authority_projection_with(
   history: RoadmapAcceptanceEventHistoryLoad,
   runtime: List<RoadmapNode>,
-  retired: RoadmapRetiredNodeIds
+  retired: RoadmapRetiredIdentities
 ) -> RoadmapAuthorityProjection {
   if runtime_node_ids_collide(runtime: runtime) {
     RoadmapAuthorityProjectionRefused { detail: "a runtime task id collides with a declared or another runtime node id" }
@@ -568,7 +569,7 @@ fn roadmap_authority_refusal_document(detail: String) -> RoadmapDocument {
 
 fn roadmap_authority() -> RoadmapDocument {
   match roadmap_authority_projection(
-    history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_node_ids_load(),
+    history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_identities_load(),
   ) {
     RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _, receipt_mismatched: _ } => doc
     RoadmapAuthorityProjectionRefused { detail: detail } =>
@@ -594,7 +595,7 @@ fn expected_roadmap_md_for_projection(proj: RoadmapAuthorityProjection) -> Strin
 
 fn expected_roadmap_md() -> String {
   expected_roadmap_md_for_projection(proj: roadmap_authority_projection(
-    history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_node_ids_load(),
+    history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_identities_load(),
   ))
 }
 
@@ -608,7 +609,7 @@ fn roadmap_drifted(committed: String, projection: RoadmapAuthorityProjection? = 
 
 fn accepted_node_ids_projection(
   history: RoadmapAcceptanceEventHistoryLoad,
-  retired: RoadmapRetiredNodeIds
+  retired: RoadmapRetiredIdentities
 ) -> AcceptedNodeIdsProjection {
   match frontier_sets_projection(history: history, retired: retired) {
     FrontierSetsProjected { accepted: accepted, withheld: _, receipt_mismatched: _ } =>
@@ -618,50 +619,53 @@ fn accepted_node_ids_projection(
   }
 }
 
-fn frontier_sets_projection(history: RoadmapAcceptanceEventHistoryLoad, retired: RoadmapRetiredNodeIds) -> FrontierSetsProjection {
+fn frontier_sets_projection(history: RoadmapAcceptanceEventHistoryLoad, retired: RoadmapRetiredIdentities) -> FrontierSetsProjection {
   match history {
     RoadmapAcceptanceEventHistoryLoadRefused { detail: detail } =>
       FrontierSetsProjectionRefused { detail: detail }
     RoadmapAcceptanceEventHistoryLoaded { events: events } => match retired {
-      RetiredNodeIdsRefused { detail: detail } =>
+      RetiredIdentitiesRefused { detail: detail } =>
         FrontierSetsProjectionRefused { detail: join(["retired-node-ids-unreadable:", detail as String], "") }
-      RetiredNodeIdsLoaded { ids: retired_ids } => {
-      match remains_superseded_revocations_join(history: events, nodes: declared_roadmap_nodes(), retired: retired_ids) {
-        RemainsSupersededRevocationOnUnretiredNode { node: node } =>
+      RetiredIdentitiesLoaded { identities: retired } => {
+      match remains_superseded_revocations_join(history: events, nodes: declared_roadmap_nodes(), retired: retired) {
+        RemainsSupersededRevocationOnUnretiredNode { identity: identity } =>
           FrontierSetsProjectionRefused {
-            detail: join(["remains-superseded-revocation-on-unretired-node:", node as String], ""),
+            detail: join(["remains-superseded-revocation-on-unretired-node:", identity as String], ""),
           }
-        RemainsSupersededRevocationOnUndeclaredNode { node: node } =>
+        RemainsSupersededRevocationOnUndeclaredNode { identity: identity } =>
           FrontierSetsProjectionRefused {
-            detail: join(["remains-superseded-revocation-on-undeclared-node:", node as String], ""),
+            detail: join(["remains-superseded-revocation-on-undeclared-node:", identity as String], ""),
           }
-        RemainsSupersededRevocationOnAmbiguousDeclaredNode { node: node } =>
+        RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity: identity } =>
           FrontierSetsProjectionRefused {
-            detail: join(["remains-superseded-revocation-on-ambiguous-declared-node:", node as String], ""),
+            detail: join(["remains-superseded-revocation-on-ambiguous-declared-node:", identity as String], ""),
           }
         RemainsSupersededRevocationsJoined =>
           match replay_acceptance_history(events: events) {
             Absent =>
               FrontierSetsProjectionRefused { detail: "acceptance-history-unreplayable" }
             Present { value: state } =>
-              match live_receipts_join_declared_nodes(receipts: state.live, nodes: declared_roadmap_nodes(), retired: retired_ids) {
-                LiveReceiptJoinsRetiredNode { node: node } =>
+              match live_receipts_join_declared_nodes(receipts: state.live, nodes: declared_roadmap_nodes(), retired: retired) {
+                LiveReceiptJoinsRetiredNode { identity: identity } =>
                   FrontierSetsProjectionRefused {
-                    detail: join(["live-receipt-on-retired-node:", node as String], ""),
+                    detail: join(["live-receipt-on-retired-node:", identity as String], ""),
                   }
-                LiveReceiptJoinsUndeclaredNode { node: node } =>
+                LiveReceiptJoinsUndeclaredNode { identity: identity } =>
                   FrontierSetsProjectionRefused {
-                    detail: join(["live-receipt-on-undeclared-node:", node as String], ""),
+                    detail: join(["live-receipt-on-undeclared-node:", identity as String], ""),
                   }
-                LiveReceiptJoinsAmbiguousDeclaredNode { node: node } =>
+                LiveReceiptJoinsAmbiguousDeclaredNode { identity: identity } =>
                   FrontierSetsProjectionRefused {
-                    detail: join(["live-receipt-on-ambiguous-declared-node:", node as String], ""),
+                    detail: join(["live-receipt-on-ambiguous-declared-node:", identity as String], ""),
                   }
                 LiveReceiptsJoinDeclared { mismatched: mismatched } =>
                   FrontierSetsProjected {
                     accepted: accepted_node_ids_from_receipts(receipts: state.live),
-                    withheld: node_ids_held_off_active_frontier(history: events, retired: retired_ids),
-                    receipt_mismatched: mismatched,
+                    withheld: roadmap_node_ids_of_identities(
+                      nodes: declared_roadmap_nodes(),
+                      identities: identities_held_off_active_frontier(history: events, retired: retired),
+                    ),
+                    receipt_mismatched: roadmap_node_ids_of_identities(nodes: declared_roadmap_nodes(), identities: mismatched),
                   }
               }
           }
@@ -675,7 +679,7 @@ fn frontier_sets_projection(history: RoadmapAcceptanceEventHistoryLoad, retired:
 
 fn withheld_node_ids_projection(
   history: RoadmapAcceptanceEventHistoryLoad,
-  retired: RoadmapRetiredNodeIds
+  retired: RoadmapRetiredIdentities
 ) -> WithheldNodeIdsProjection {
   match frontier_sets_projection(history: history, retired: retired) {
     FrontierSetsProjected { accepted: _, withheld: withheld, receipt_mismatched: _ } =>

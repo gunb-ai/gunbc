@@ -6,6 +6,8 @@ import std.algebra { string_contains }
 import extdeps.shell
 import gunbc.principal_projection { PrincipalRef, principal_ref_label, principal_ref_parse_label, fabric_workflow_principal }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.planning.piece { MintedIdentity, minted }
+import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
 import gunbc.roadmap.roadmap_model {
   RoadmapNodeId, ClaimGrain, Pathless, AtPath, LeafPath,
   RoadmapNode, RoadmapNodeIdentity, DerivableLine, Dispatchable, PrsMerged,
@@ -98,12 +100,19 @@ fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
 fn item() -> RoadmapNodeId { "emitter-produces-main-rs" as NonEmptyStr as RoadmapNodeId }
 
+fn item_identity() -> MintedIdentity {
+  match plan_roadmap_node_identity(node: item()) {
+    Present { value: identity } => identity
+    Absent => minted(s: "rn_unminted_emitter-produces-main-rs")
+  }
+}
+
 fn attempt_key() -> String { "9f3c1a7e5b2d8046" }
 
 fn recorded_at() -> String { "2026-12-11T00:00:00Z" }
 
 fn declared_leaf_grain() -> ClaimGrain {
-  match roadmap_claim_grain_parse(node: item(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0") {
+  match roadmap_claim_grain_parse(identity: item_identity(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0") {
     Parsed { grain } => grain
     Malformed { field: _, why: _ } => Pathless
   }
@@ -116,14 +125,14 @@ fn no_record_attempt_key() -> String { "5c2a9e70d1b34f86" }
 fn unreadable_record_attempt_key() -> String { "8b6f41d2c0a79e35" }
 
 fn other_leaf_grain_value() -> ClaimGrain {
-  match roadmap_claim_grain_parse(node: item(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
+  match roadmap_claim_grain_parse(identity: item_identity(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
     Parsed { grain } => grain
     Malformed { field: _, why: _ } => Pathless
   }
 }
 
 fn other_leaf_grain() -> ClaimGrain? {
-  match roadmap_claim_grain_parse(node: item(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
+  match roadmap_claim_grain_parse(identity: item_identity(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
     Parsed { grain } => Present { value: grain }
     Malformed { field: _, why: _ } => none
   }
@@ -168,13 +177,13 @@ type LogSnapshot
   | Unreadable { step: String, reason: String }
 
 fn read_log(instance: HostDashboardInstance) -> LogSnapshot {
-  match roadmap_events_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance), node: item()) {
-    CarrierClosed { result: EventsRead { node: _, envelopes: envelopes }, close: _ } => Observed {
+  match roadmap_events_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance), identity: item_identity()) {
+    CarrierClosed { result: EventsRead { identity: _, envelopes: envelopes }, close: _ } => Observed {
       events: count(envelopes),
       ids_joined: join(map(envelopes, e => e.id as String), "|"),
       envelopes: envelopes,
     }
-    CarrierClosed { result: EventsReadRefused { node: _, step: step, reason: reason }, close: _ } =>
+    CarrierClosed { result: EventsReadRefused { identity: _, step: step, reason: reason }, close: _ } =>
       Unreadable { step: step, reason: reason }
   }
 }
@@ -195,7 +204,7 @@ fn first_claimed_grain_words(envelopes: List<RoadmapEventEnvelope>) -> String {
       Claimed { assignee: _, return_to: _, grain: grain } => match grain {
         Pathless => "Pathless"
         AtPath { path } => join([
-          "AtPath ", (path.item as String), " ",
+          "AtPath ", (path.identity as String), " ",
           to_string(value: path.stage), "/", to_string(value: path.piece), "/", to_string(value: path.member),
         ], "")
       }
@@ -228,6 +237,7 @@ fn settlement(instance: HostDashboardInstance, key: String) -> ResultReturnPrech
   match read_log(instance: instance) {
     Observed { events: _, ids_joined: _, envelopes: envelopes } => result_return_precheck(
       node_id: item() as String,
+      identity: item_identity(),
       attempt_key: key,
       binding: attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: key),
       envelopes: envelopes,
@@ -275,7 +285,7 @@ test fn an_automatic_dispatch_that_declares_its_leaf_opens_one_claim_and_binds_i
               && claim("the bound id is the event on the ledger, not an id the launch invented",
                    string_contains(s: ids_joined, pattern: claim_id as String))
               && claim("the claim names the leaf the dispatch declared, found: " + first_claimed_grain_words(envelopes: envelopes),
-                   string_contains(s: first_claimed_grain_words(envelopes: envelopes), pattern: "AtPath emitter-produces-main-rs 0/0/0"))
+                   string_contains(s: first_claimed_grain_words(envelopes: envelopes), pattern: join(["AtPath ", item_identity() as String, " 0/0/0"], "")))
               && claimed_principal_facts(envelopes: envelopes)
           Unreadable { step: step, reason: reason } =>
             claim("the ledger could not be read after the dispatch (" + step + ": " + reason + ")", false)
@@ -352,7 +362,7 @@ fn move_the_head(instance: HostDashboardInstance) -> RoadmapEventId? {
   match issue_command_apply(
     layout: layout,
     command: CreateComment {
-      subject: IssueCommandSubject { node: item(), author: dispatch_claim_principals(cause: Operator).actor, operation: "witness-unrelated-comment" as NonEmptyStr, expected: expected },
+      subject: IssueCommandSubject { identity: item_identity(), author: dispatch_claim_principals(cause: Operator).actor, operation: "witness-unrelated-comment" as NonEmptyStr, expected: expected },
       body: "an unrelated act, appended to move the head between a dispatch and its replay" as NonEmptyStr,
     },
     recorded_at: recorded_at(),
@@ -456,7 +466,7 @@ test fn the_bound_result_authority_is_established_from_the_record_the_dispatch_w
     match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
       RequestBindingCommitted { binding: RequestClaimBound { claim: claim_id } } =>
         match roadmap_result_authority_of_record(
-          node: item(), attempt: attempt_key(),
+          identity: item_identity(), node: item(), attempt: attempt_key(),
           record: attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: attempt_key()),
         ) {
           ResultAuthorityEstablished { binding } =>
@@ -505,7 +515,7 @@ test fn the_cli_declares_the_leaf_it_is_given_and_refuses_a_malformed_one() -> B
   let not_a_number = belt_dispatch_leaf_declaration_parse(node_id: item(), declaration: "0/x/0")
   match declared {
     Parsed { grain } => claim("the CLI declares the leaf it was handed",
-         match grain { AtPath { path } => (path.item as String) == (item() as String) _ => false })
+         match grain { AtPath { path } => path.identity == item_identity() _ => false })
           && match undeclared {
                Parsed { grain: un } => claim("an unset declaration is NO leaf declared, which is the guard's to judge",
                     match un { Pathless => true _ => false })
@@ -1005,7 +1015,7 @@ test fn a_claim_this_dispatch_never_opened_is_refused_without_appending_anything
       layout: roadmap_event_carrier_layout_for_instance(instance: instance),
       command: AssignIssue {
         subject: IssueCommandSubject {
-          node: item(), author: assignment_principal(),
+          identity: item_identity(), author: assignment_principal(),
           operation: "assign-witness-claim" as NonEmptyStr, expected: none,
         },
         assignee: assignment_principal(), return_to: assignment_principal(), grain: declared_leaf_grain(),

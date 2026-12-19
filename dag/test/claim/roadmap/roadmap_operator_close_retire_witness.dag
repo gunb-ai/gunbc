@@ -107,11 +107,20 @@ import gunbc.roadmap.roadmap_authority {
   unmet_parents_in,
   roadmap_node_id_set
 }
+import gunbc.planning.piece {
+  MintedIdentity,
+  minted
+}
+import gunbc.planning.plan_as_roadmap {
+  plan_roadmap_node_identity
+}
 import gunbc.roadmap.roadmap_model {
   RoadmapNode,
   RoadmapNodeId,
+  RoadmapNodeIdentity,
   RoadmapEdge,
   RoadmapAcceptanceReceipt,
+  roadmap_node_minted_identity,
   AcceptanceRecorded,
   AcceptanceRevoked,
   section_group,
@@ -140,7 +149,7 @@ import gunbc.roadmap.roadmap_node_terminality {
   LineageTerminal,
   LineageRetired,
   LineageTerminalUnreadable,
-  belt_node_lineage_terminal_read
+  belt_node_lineage_terminal_read_of
 }
 import gunbc.roadmap.roadmap_operator_acceptance {
   RoadmapAcceptanceTailOk,
@@ -315,9 +324,24 @@ fn ready_standing_other_pr() -> RoadmapNodeStanding {
 }
 
 
+fn fixture_identity(node: String) -> MintedIdentity {
+  minted(s: concat("rn_fixture_", node))
+}
+
+fn plan_identity(node: String) -> MintedIdentity {
+  match plan_roadmap_node_identity(node: node as NonEmptyStr as RoadmapNodeId) {
+    Present { value: identity } => identity
+    Absent => minted(s: concat("rn_unminted_", node))
+  }
+}
+
+data operator_route_node: String = "emitter-produces-main-rs"
+data operator_route_open_node: String = "namespace-occurrence-transport"
+
 fn close_inputs(node: String) -> OperatorCloseInputs {
   OperatorCloseInputs {
     node: node as NonEmptyStr as RoadmapNodeId,
+    identity: fixture_identity(node: node),
     ticket: sample_ticket(),
     repo: "briansrls/gunbc" as NonEmptyStr,
     pr_number: 14189,
@@ -377,11 +401,11 @@ fn close_first_line(instance: HostDashboardInstance) -> String? {
   }
 }
 
-fn live_node_names(load: RoadmapAcceptanceEventHistoryLoad) -> List<String> {
+fn live_identity_texts(load: RoadmapAcceptanceEventHistoryLoad) -> List<String> {
   match load {
     RoadmapAcceptanceEventHistoryLoaded { events: evs } =>
       evs |> map(e => match e {
-        AcceptanceRecorded { receipt: r } => r.node as String
+        AcceptanceRecorded { receipt: r } => r.identity as String
         AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => ""
       })
     RoadmapAcceptanceEventHistoryLoadRefused { detail: _ } => []
@@ -391,7 +415,7 @@ fn live_node_names(load: RoadmapAcceptanceEventHistoryLoad) -> List<String> {
 fn operator_node(id: String) -> RoadmapNode {
   let base = sample_task()
   RoadmapNode {
-    identity: base.identity,
+    identity: concat("rn_fixture_", id) as NonEmptyStr as RoadmapNodeIdentity,
     node: id as NonEmptyStr as RoadmapNodeId,
     line: base.line,
     carriers: base.carriers,
@@ -484,7 +508,7 @@ test fn the_close_derives_the_civil_utc_day_from_the_clock() -> Bool {
 
 fn sample_receipt(node: String) -> RoadmapAcceptanceReceipt {
   RoadmapAcceptanceReceipt {
-    node: node as NonEmptyStr as RoadmapNodeId,
+    identity: fixture_identity(node: node),
     criteria_digest: roadmap_criteria_digest(t: sample_ticket()),
     red_control: RedControlExecuted {
       witness_module: "test/claim/roadmap/roadmap_operator_close_retire_witness" as NonEmptyStr,
@@ -511,7 +535,7 @@ test fn a_receipt_writes_one_canonical_line_the_one_reader_accepts_once() -> Boo
 }
 
 test fn the_pre_ruling_three_field_red_control_round_trips_through_the_one_reader() -> Bool {
-  let line = "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"node\":\"pr1-cell\",\"criteria_digest\":\"3502539e920d9e40\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.roadmap.roadmap_red_control_tree_witness\",\"witness_fn\":\"fixture\",\"executed_on\":\"2026-11-23\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"fixture-artifact\",\"further_artifacts\":[]},\"accepted_by\":\"briansrls\",\"accepted_on\":\"2026-11-23\"}}"
+  let line = "{\"variant\":\"acceptance_recorded\",\"receipt\":{\"identity\":\"rn_fixture_pr1-cell\",\"criteria_digest\":\"3502539e920d9e40\",\"red_control\":{\"variant\":\"red_control_executed\",\"witness_module\":\"test.claim.roadmap.roadmap_red_control_tree_witness\",\"witness_fn\":\"fixture\",\"executed_on\":\"2026-11-23\"},\"handback\":{\"variant\":\"handback_delivered\",\"first_artifact\":\"fixture-artifact\",\"further_artifacts\":[]},\"accepted_by\":\"briansrls\",\"accepted_on\":\"2026-11-23\"}}"
   match roadmap_operator_acceptance_parse_tail(lines: [line]) {
     RoadmapAcceptanceTailOk { events: evs } =>
       claim("the pre-ruling three-field red_control line reads back through the one reader", count(evs) == 1)
@@ -581,9 +605,9 @@ test fn a_merged_pr_close_lands_durably_reads_closed_on_reload_and_frees_its_chi
       CloseWritten { event_id: _ } => {
         let e1 = claim("the tail holds exactly the one acceptance", close_row_count(instance) == 1)
         let reloaded = roadmap_operator_close_history(layout: close_layout(instance))
-        let e2 = claim("a reload of the store sees the acceptance", count(filter(live_node_names(reloaded), n => n == "node-merged-ok")) == 1)
+        let e2 = claim("a reload of the store sees the acceptance", count(filter(live_identity_texts(reloaded), n => n == (fixture_identity(node: "node-merged-ok") as String))) == 1)
         let e3 = claim("the node reads closed off the reloaded history",
-          roadmap_operator_node_closed(node: "node-merged-ok" as NonEmptyStr as RoadmapNodeId, history: reloaded) == AcceptanceFound)
+          roadmap_operator_node_closed(identity: fixture_identity(node: "node-merged-ok"), history: reloaded) == AcceptanceFound)
         let first_line = close_first_line(instance)
         let twin = wet(fn_with: twin_instance => match roadmap_operator_close(
             instance: twin_instance,
@@ -631,7 +655,7 @@ test fn the_same_close_replays_the_first_recording_and_other_content_refuses() -
     let conflicting = roadmap_operator_close(
       instance: instance,
       inputs: OperatorCloseInputs {
-        node: base.node, ticket: base.ticket, repo: base.repo, pr_number: base.pr_number,
+        node: base.node, identity: base.identity, ticket: base.ticket, repo: base.repo, pr_number: base.pr_number,
         accepted_by: base.accepted_by, accepted_on: base.accepted_on,
         witness_module: base.witness_module, witness_fn: base.witness_fn,
         observation: base.observation,
@@ -681,19 +705,19 @@ fn duplicate_acceptance_witness(instance: HostDashboardInstance, scratch: Roadma
       false,
     )
     RoadmapEventCarrierReady { instance: _, layout: layout } => {
-      let node = "node-duplicate" as NonEmptyStr as RoadmapNodeId
+      let identity = fixture_identity(node: "node-duplicate")
       let receipt = sample_receipt("node-duplicate")
       let facts = fact_set()
       match issue_command_apply(layout: layout,
         command: AcceptNode {
-          subject: IssueCommandSubject { node: node, author: opr_principal(),
+          subject: IssueCommandSubject { identity: identity, author: opr_principal(),
             operation: "op-duplicate-one" as NonEmptyStr, expected: none },
           receipt: receipt, evidence: earned(facts) },
         recorded_at: "2026-11-04T08:00:00Z") {
         CarrierClosed { result: EventAppended { id: first_id, published_as: _ }, close: _ } =>
           match issue_command_apply(layout: layout,
             command: AcceptNode {
-              subject: IssueCommandSubject { node: node, author: opr_principal(),
+              subject: IssueCommandSubject { identity: identity, author: opr_principal(),
                 operation: "op-duplicate-two" as NonEmptyStr, expected: Present { value: first_id } },
               receipt: receipt, evidence: earned(facts) },
             recorded_at: "2026-11-04T08:00:01Z") {
@@ -728,7 +752,7 @@ test fn the_history_read_never_answers_a_silent_empty() -> Bool {
       RoadmapAcceptanceEventHistoryLoadRefused { detail: d } => claim("an untouched carrier refused: " + d, false)
     }
     let e2 = claim("an absent node reads open, not closed",
-      roadmap_operator_node_closed(node: "node-never-closed" as NonEmptyStr as RoadmapNodeId, history: clean) == AcceptanceAbsent)
+      roadmap_operator_node_closed(identity: fixture_identity(node: "node-never-closed"), history: clean) == AcceptanceAbsent)
     let refused = roadmap_operator_close_history(layout: close_layout(refused_carrier_instance()))
     let e3 = match refused {
       RoadmapAcceptanceEventHistoryLoadRefused { detail: _ } => claim("an unreadable carrier refuses the load — never an empty history", true)
@@ -745,10 +769,10 @@ test fn a_closed_nodes_lineage_is_terminal_to_the_belt_and_unreadable_fails_clos
       instance: instance,
       inputs: close_inputs("node-terminal"), readback: merged_readback(14189), standing: ready_standing())
     let e1 = match a { CloseWritten { event_id: _ } => claim("the close landed", true) _ => claim("the close refused", false) }
-    match belt_node_lineage_terminal_read(instance: instance, node_id: "node-terminal", history: roadmap_operator_close_history(layout: close_layout(instance))) {
+    match belt_node_lineage_terminal_read_of(instance: instance, identity: fixture_identity(node: "node-terminal"), history: roadmap_operator_close_history(layout: close_layout(instance))) {
       LineageTerminal { why: _ } => {
         let e2 = claim("the closed node's lineage reads terminal", true)
-        let unreadable = belt_node_lineage_terminal_read(instance: instance, node_id: "node-terminal", history: roadmap_operator_close_history(layout: close_layout(refused_carrier_instance())))
+        let unreadable = belt_node_lineage_terminal_read_of(instance: instance, identity: fixture_identity(node: "node-terminal"), history: roadmap_operator_close_history(layout: close_layout(refused_carrier_instance())))
         let e3 = match unreadable {
           LineageTerminalUnreadable { reason: _ } => claim("an unreadable history fails closed — it never guesses open", true)
           _ => claim("the unreadable history answered something else", false)
@@ -785,20 +809,20 @@ fn retired_belt_lineage_witness(instance: HostDashboardInstance, scratch: Roadma
       let belt_history = roadmap_operator_close_history(layout: layout)
       match issue_command_apply(layout: layout,
         command: RetireNode { subject: IssueCommandSubject {
-          node: "node-retired-belt" as NonEmptyStr as RoadmapNodeId,
+          identity: fixture_identity(node: "node-retired-belt"),
           author: opr_principal(),
           operation: "op-retired-belt" as NonEmptyStr,
           expected: none },
           reason: "ended by the operator" as NonEmptyStr },
         recorded_at: "2026-11-04T08:00:00Z") {
         CarrierClosed { result: EventAppended { id: _, published_as: _ }, close: _ } => {
-          let retired = match belt_node_lineage_terminal_read(instance: instance, node_id: "node-retired-belt", history: belt_history) {
+          let retired = match belt_node_lineage_terminal_read_of(instance: instance, identity: fixture_identity(node: "node-retired-belt"), history: belt_history) {
             LineageRetired { by: _, reason } => claim("the retired node reads LineageRetired and names the retirement", string_contains(s: reason, pattern: "ended"))
             LineageTerminal { why: _ } => claim("the retired node read closed-terminal LineageTerminal instead of the typed LineageRetired — wrong terminality kind", false)
             LineageOpen => claim("a retired node read open to the belt", false)
             LineageTerminalUnreadable { reason: r } => claim("the retired lane read unreadable: " + (r as String), false)
           }
-          let open_lineage = match belt_node_lineage_terminal_read(instance: instance, node_id: "node-retired-belt-open", history: belt_history) {
+          let open_lineage = match belt_node_lineage_terminal_read_of(instance: instance, identity: fixture_identity(node: "node-retired-belt-open"), history: belt_history) {
             LineageOpen => claim("the belt leaves an open, never-retired node open to the belt (a retirement rule, not a blanket terminal veto)", true)
             LineageRetired { by: _, reason: _ } => claim("an open, never-retired node read LineageRetired to the belt", false)
             LineageTerminal { why: _ } => claim("an open, never-retired node read closed-terminal to the belt", false)
@@ -822,20 +846,20 @@ fn launch_gate_refusal_witness(instance: HostDashboardInstance, scratch: Roadmap
         let gate_history = roadmap_operator_close_history(layout: layout)
         match issue_command_apply(layout: layout,
           command: RetireNode { subject: IssueCommandSubject {
-            node: "node-launch-gate-retired" as NonEmptyStr as RoadmapNodeId,
+            identity: plan_identity(node: operator_route_node),
             author: opr_principal(),
             operation: "op-launch-gate" as NonEmptyStr,
             expected: none },
             reason: "ended at the launch gate" as NonEmptyStr },
           recorded_at: "2026-11-04T08:00:00Z") {
           CarrierClosed { result: EventAppended { id: _, published_as: _ }, close: _ } => {
-            let refused = match belt_node_launch_refusal(instance: instance, node_id: "node-launch-gate-retired", history: gate_history) {
+            let refused = match belt_node_launch_refusal(instance: instance, node_id: operator_route_node, history: gate_history) {
               Present { value: LaunchNodeRetired { by: _, reason } } =>
                 claim("a retired node's launch is refused with the typed LaunchNodeRetired naming the retirement", string_contains(s: reason, pattern: "ended at the launch gate"))
               Present { value: _ } => claim("a retired node was refused with a refusal other than the typed LaunchNodeRetired", false)
               Absent => claim("a retired node's launch was admitted instead of refused", false)
             }
-            let open_free = match belt_node_launch_refusal(instance: instance, node_id: "node-launch-gate-open", history: gate_history) {
+            let open_free = match belt_node_launch_refusal(instance: instance, node_id: operator_route_open_node, history: gate_history) {
               Absent => claim("the gate leaves an open, non-retired node's launch alone (a retirement rule, not a veto)", true)
               Present { value: _ } => claim("the gate refused an open, non-retired node's launch", false)
             }
@@ -956,42 +980,42 @@ fn opr_principal() -> EventPrincipalAuthenticated {
 }
 
 test fn a_retirement_ends_any_standing_and_nothing_moves_it_afterwards() -> Bool {
-  let n = "node-retired" as NonEmptyStr as RoadmapNodeId
+  let n = fixture_identity(node: "node-retired")
   let p = opr_principal()
-  let e_claimed = roadmap_event_envelope(e: RoadmapEvent { node: n, author: p, parent: none, kind: Claimed { assignee: p, return_to: p , grain: Pathless }, recorded_at: "2026-11-04T08:00:00Z" })
+  let e_claimed = roadmap_event_envelope(e: RoadmapEvent { identity: n, author: p, parent: none, kind: Claimed { assignee: p, return_to: p , grain: Pathless }, recorded_at: "2026-11-04T08:00:00Z" })
   let e_back = roadmap_event_envelope(e: RoadmapEvent {
-    node: n, author: p, parent: Present { value: e_claimed.id }, kind: HandedBack { reason: "review requested" as NonEmptyStr }, recorded_at: "2026-11-04T08:30:00Z" })
+    identity: n, author: p, parent: Present { value: e_claimed.id }, kind: HandedBack { reason: "review requested" as NonEmptyStr }, recorded_at: "2026-11-04T08:30:00Z" })
   let before = roadmap_issue_state(envs: [e_claimed, e_back]).standing
   let e1 = match before { NodeRetired { by: _, reason: _ } => claim("a non-retired world read retired", false) _ => claim("the pre-retirement standing was open to retirement", true) }
   let e_retire = roadmap_event_envelope(e: RoadmapEvent {
-    node: n, author: p, parent: Present { value: e_back.id }, kind: Retired { reason: "operator ended the work" as NonEmptyStr }, recorded_at: "2026-11-04T09:00:00Z" })
+    identity: n, author: p, parent: Present { value: e_back.id }, kind: Retired { reason: "operator ended the work" as NonEmptyStr }, recorded_at: "2026-11-04T09:00:00Z" })
   let after = roadmap_issue_state(envs: [e_claimed, e_back, e_retire]).standing
   let e2 = match after {
     NodeRetired { by: _, reason: _ } => claim("the retirement ends the unsettled lineage honestly, by the principal", true)
     _ => claim("the retirement did not end the standing", false)
   }
   let e_late = roadmap_event_envelope(e: RoadmapEvent {
-    node: n, author: p, parent: Present { value: e_retire.id }, kind: Claimed { assignee: p, return_to: p , grain: Pathless }, recorded_at: "2026-11-04T09:30:00Z" })
+    identity: n, author: p, parent: Present { value: e_retire.id }, kind: Claimed { assignee: p, return_to: p , grain: Pathless }, recorded_at: "2026-11-04T09:30:00Z" })
   let later = roadmap_issue_state(envs: [e_claimed, e_back, e_retire, e_late]).standing
   let e3 = match later {
     NodeRetired { by: _, reason: _ } => claim("a retired node stays retired — no event moves it back", true)
     _ => claim("a later event moved a retired standing", false)
   }
   let e4 = wet(fn_with: fn(instance) { claim("a retired node never counts as accepted",
-    roadmap_operator_node_closed(node: n,
+    roadmap_operator_node_closed(identity: n,
       history: roadmap_operator_close_history(layout: close_layout(instance))) == AcceptanceAbsent) })
   e1 && e2 && e3 && e4
 }
 
 test fn the_close_route_refuses_anonymously_and_without_the_token() -> Bool {
   let anon = serve_issue_close_response_over(
-    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes(["operator-node"]) },
-    request: close_request(body: close_body_ready, node_id: "operator-node"), params: node_param("operator-node"), read: fn(_repo, n) { merged_readback(n) })
+    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    request: close_request(body: close_body_ready, node_id: operator_route_node), params: node_param(operator_route_node), read: fn(_repo, n) { merged_readback(n) })
   let e1 = claim("the anonymous close is refused: " + anon.body,
     anon.status == 403 && string_contains(s: anon.body, pattern: "google-oidc-session"))
   let csrf_less = serve_issue_close_response_over(
-    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes(["operator-node"]) },
-    request: close_request_as_operator(body: close_body_no_csrf, node_id: "operator-node"), params: node_param("operator-node"), read: fn(_repo, n) { merged_readback(n) })
+    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    request: close_request_as_operator(body: close_body_no_csrf, node_id: operator_route_node), params: node_param(operator_route_node), read: fn(_repo, n) { merged_readback(n) })
   let e2 = claim("the tokenless close is refused: " + csrf_less.body,
     csrf_less.status == 403 && string_contains(s: csrf_less.body, pattern: "CSRF token"))
   e1 && e2
@@ -999,12 +1023,12 @@ test fn the_close_route_refuses_anonymously_and_without_the_token() -> Bool {
 
 test fn the_close_route_names_an_unknown_node_and_refuses_an_unreadable_lane() -> Bool {
   let unknown = serve_issue_close_response_over(
-    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes(["operator-node"]) },
+    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
     request: close_request_as_operator(body: close_body_ready, node_id: "not-a-node"), params: node_param("not-a-node"), read: fn(_repo, n) { merged_readback(n) })
   let e1 = claim("the unknown node is named: " + unknown.body, unknown.status == 404)
   let lane_unreadable = serve_issue_close_response_over(
-    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes(["operator-node"]) },
-    request: close_request_as_operator(body: close_body_ready, node_id: "operator-node"), params: node_param("operator-node"), read: fn(_repo, _n) { PrReadbackUnavailable { cause: "witness: github unavailable" as NonEmptyStr } })
+    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    request: close_request_as_operator(body: close_body_ready, node_id: operator_route_node), params: node_param(operator_route_node), read: fn(_repo, _n) { PrReadbackUnavailable { cause: "witness: github unavailable" as NonEmptyStr } })
   let e2 = claim("an unreadable lane refuses fail-closed, not blind: " + lane_unreadable.body,
     lane_unreadable.status == 503 && string_contains(s: lane_unreadable.body, pattern: "lane unavailable"))
   e1 && e2
@@ -1012,8 +1036,8 @@ test fn the_close_route_names_an_unknown_node_and_refuses_an_unreadable_lane() -
 
 test fn a_close_with_a_probe_base_but_no_named_kind_is_refused_not_read_as_a_probe() -> Bool {
   let refused = serve_issue_close_response_over(
-    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes(["operator-node"]) },
-    request: close_request_as_operator(body: close_body_probe_without_kind, node_id: "operator-node"), params: node_param("operator-node"), read: fn(_repo, n) { merged_readback(n) })
+    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    request: close_request_as_operator(body: close_body_probe_without_kind, node_id: operator_route_node), params: node_param(operator_route_node), read: fn(_repo, n) { merged_readback(n) })
   claim("a close with red_base filled but no red_kind is refused, not read as a probe: " + refused.body,
     refused.status == 400 && string_contains(s: refused.body, pattern: "red_kind")
       && string_contains(s: refused.body, pattern: "refused"))
@@ -1022,22 +1046,22 @@ test fn a_close_with_a_probe_base_but_no_named_kind_is_refused_not_read_as_a_pro
 test fn the_retire_route_refuses_anonymously_by_token_by_name_and_by_form() -> Bool {
   let retire_body = "key=op-serve-retire-1&csrf=csrf-opr&expected_revision=rev-1&reason=ended"
   let anon = serve_issue_retire_response_over(
-    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes(["operator-node"]) },
-    request: close_request(body: retire_body, node_id: "operator-node"), params: node_param("operator-node"))
+    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    request: close_request(body: retire_body, node_id: operator_route_node), params: node_param(operator_route_node))
   let e1 = claim("the anonymous retire is refused: " + anon.body,
     anon.status == 403 && string_contains(s: anon.body, pattern: "google-oidc-session"))
   let csrf_less = serve_issue_retire_response_over(
-    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes(["operator-node"]) },
-    request: close_request_as_operator(body: "key=op-serve-retire-1&expected_revision=rev-1", node_id: "operator-node"), params: node_param("operator-node"))
+    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    request: close_request_as_operator(body: "key=op-serve-retire-1&expected_revision=rev-1", node_id: operator_route_node), params: node_param(operator_route_node))
   let e2 = claim("the tokenless retire is refused: " + csrf_less.body,
     csrf_less.status == 403 && string_contains(s: csrf_less.body, pattern: "CSRF token"))
   let unknown = serve_issue_retire_response_over(
-    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes(["operator-node"]) },
+    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
     request: close_request_as_operator(body: retire_body, node_id: "not-a-node"), params: node_param("not-a-node"))
   let e3 = claim("the unknown node is named: " + unknown.body, unknown.status == 404)
   let malformed = serve_issue_retire_response_over(
-    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes(["operator-node"]) },
-    request: close_request_as_operator(body: "key=op-serve-retire-1&csrf=csrf-opr&reason=ended", node_id: "operator-node"), params: node_param("operator-node"))
+    instance: srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    request: close_request_as_operator(body: "key=op-serve-retire-1&csrf=csrf-opr&reason=ended", node_id: operator_route_node), params: node_param(operator_route_node))
   let e4 = claim("a retire without its expected revision is refused the form: " + malformed.body,
     malformed.status == 400 && string_contains(s: malformed.body, pattern: "expected_revision"))
   e1 && e2 && e3 && e4
@@ -1063,7 +1087,7 @@ fn w_blocked_by_retired() -> Bool {
     rn: child_n, nodes: nodes, edges: edges, merged: [] as List<Int>, activity: NoActiveWork,
     rounds: RoundsUnobserved { reason: "witness: no active attempt" as NonEmptyStr },
     launch: launch_ctx, worker_alive: false, standing: none, attempt_stale: false, profiles: [],
-    standings: StandingsObserved { rows: [NodeStandingRow { node_id: "node-retired-parent", standing: retired_standing, assignment: roadmap_assignment_empty() }] },
+    standings: StandingsObserved { rows: [NodeStandingRow { identity: roadmap_node_minted_identity(rn: parent_n), standing: retired_standing, assignment: roadmap_assignment_empty() }] },
     accepted: [], withheld: [], receipt_mismatched: [],
   )
   let held_text = match row.scheduling {
@@ -1153,10 +1177,10 @@ test fn an_acceptance_and_its_revocation_are_two_operations_and_a_retry_is_one()
     },
   }
   let retry = BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
-  let accept_id = roadmap_acceptance_operation_identity(node: "node-operation", choice: accept)
-  let retry_id = roadmap_acceptance_operation_identity(node: "node-operation", choice: retry)
-  let revoke_id = roadmap_acceptance_operation_identity(node: "node-operation", choice: revoke)
-  let other_node_id = roadmap_acceptance_operation_identity(node: "node-operation-two", choice: accept)
+  let accept_id = roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: accept)
+  let retry_id = roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: retry)
+  let revoke_id = roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: revoke)
+  let other_node_id = roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation-two"), choice: accept)
   claim("the same command is the same operation, so a retry replays", accept_id == retry_id)
     && claim("an acceptance and the revocation of that receipt are distinct operations", accept_id != revoke_id)
     && claim("a receipt is never shared across nodes by an identity", accept_id != other_node_id)
@@ -1165,7 +1189,7 @@ test fn an_acceptance_and_its_revocation_are_two_operations_and_a_retry_is_one()
 
 test fn a_revoked_acceptance_earned_again_on_the_same_criteria_is_a_new_operation() -> Bool {
   let node = "node-operation"
-  let n = node as NonEmptyStr as RoadmapNodeId
+  let n = fixture_identity(node: node)
   let p = opr_principal()
   let receipt = sample_receipt(node)
   let accept = BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
@@ -1177,36 +1201,36 @@ test fn a_revoked_acceptance_earned_again_on_the_same_criteria_is_a_new_operatio
     },
   }
   let e_accept = roadmap_event_envelope(e: RoadmapEvent {
-    node: n, author: p, parent: none,
+    identity: n, author: p, parent: none,
     kind: AcceptanceRecordedEvent { receipt: receipt, evidence: earned(fact_set()) },
     recorded_at: "2026-11-04T08:00:00Z" })
   let e_revoke = roadmap_event_envelope(e: RoadmapEvent {
-    node: n, author: p, parent: Present { value: e_accept.id },
+    identity: n, author: p, parent: Present { value: e_accept.id },
     kind: AcceptanceRevokedEvent {
       receipt: receipt, disposition: AcceptanceNodeReopensActiveFrontier,
       revoked_by: "briansrls" as NonEmptyStr, revoked_on: "2026-11-04" as NonEmptyStr,
       reason: "recorded before the pull request merged" as NonEmptyStr },
     recorded_at: "2026-11-04T09:00:00Z" })
   let e_again = roadmap_event_envelope(e: RoadmapEvent {
-    node: n, author: p, parent: Present { value: e_revoke.id },
+    identity: n, author: p, parent: Present { value: e_revoke.id },
     kind: AcceptanceRecordedEvent { receipt: receipt, evidence: earned(fact_set()) },
     recorded_at: "2026-11-05T08:00:00Z" })
   let fresh = [] as List<RoadmapEventEnvelope>
-  let first = roadmap_acceptance_operation_identity_in(history: fresh, node: node, choice: accept)
-  let first_retried = roadmap_acceptance_operation_identity_in(history: [e_accept], node: node, choice: accept)
-  let first_revoke = roadmap_acceptance_operation_identity_in(history: [e_accept], node: node, choice: revoke)
-  let first_revoke_retried = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], node: node, choice: revoke)
-  let second = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], node: node, choice: accept)
-  let second_retried = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], node: node, choice: accept)
-  let second_revoke = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], node: node, choice: revoke)
+  let first = roadmap_acceptance_operation_identity_in(history: fresh, identity: n, choice: accept)
+  let first_retried = roadmap_acceptance_operation_identity_in(history: [e_accept], identity: n, choice: accept)
+  let first_revoke = roadmap_acceptance_operation_identity_in(history: [e_accept], identity: n, choice: revoke)
+  let first_revoke_retried = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], identity: n, choice: revoke)
+  let second = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], identity: n, choice: accept)
+  let second_retried = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], identity: n, choice: accept)
+  let second_revoke = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], identity: n, choice: revoke)
   claim("a node with no history keeps the key every operation on the branch was written under",
-      first == roadmap_acceptance_operation_identity(node: node, choice: accept))
+      first == roadmap_acceptance_operation_identity(identity: n, choice: accept))
     && claim("the first acceptance retried after it committed is the same operation", first == first_retried)
     && claim("the first revocation keeps its key, and retried after it committed is the same operation",
-         first_revoke == roadmap_acceptance_operation_identity(node: node, choice: revoke) && first_revoke == first_revoke_retried)
+         first_revoke == roadmap_acceptance_operation_identity(identity: n, choice: revoke) && first_revoke == first_revoke_retried)
     && claim("the acceptance earned again after the revocation is a NEW operation on the same criteria", second != first)
     && claim("the identity without the history is the collision: it cannot tell the second acceptance from the first",
-         roadmap_acceptance_operation_identity(node: node, choice: accept) == first)
+         roadmap_acceptance_operation_identity(identity: n, choice: accept) == first)
     && claim("the second acceptance retried after it committed is the same operation", second == second_retried)
     && claim("revoking the second acceptance is not the first revocation again", second_revoke != first_revoke)
     && claim("no acceptance key is a revocation key", second != second_revoke && second != first_revoke)
