@@ -1,0 +1,50 @@
+module gunbc.live_deploy.dashboard_release_programs
+
+import std.types { String, NonEmptyStr, List }
+import extdeps.exec.command { ArgvCommand }
+import gunbc.cli_invoke { invocation_words_bare, source_root_invocation_words }
+import gunbc.gunbc_cli_command { gunbc_installed_workspace_command }
+import gunbc.live_deploy.spec {
+  deployment_serve_source_roots, roadmap_serve_entry_file, roadmap_ingress_function,
+  roadmap_belt_entry_file, belt_standings_refresh_function, release_pair_served_invocation_segments,
+}
+
+type DashboardProgramPlacement
+  = FixedDashboardBinary
+  | SelectedPairBinary
+
+fn dashboard_release_program_operands(placement: DashboardProgramPlacement) -> List<String> {
+  let serve = [roadmap_serve_entry_file as String, roadmap_ingress_function as String]
+  match placement {
+    FixedDashboardBinary => concat(serve, [roadmap_belt_entry_file, belt_standings_refresh_function])
+    SelectedPairBinary => serve
+  }
+}
+
+type DashboardReleaseCommands {
+  gate: ArgvCommand
+  prepare: ArgvCommand
+}
+
+fn dashboard_release_commands(
+  binary: NonEmptyStr,
+  source: String,
+  placement: DashboardProgramPlacement,
+) -> DashboardReleaseCommands {
+  let roots = invocation_words_bare(words: source_root_invocation_words(roots: deployment_serve_source_roots))
+  DashboardReleaseCommands {
+    gate: gunbc_installed_workspace_command(
+      binary: binary,
+      source: source,
+      arguments: release_pair_served_invocation_segments(
+        entry: "dag/gunbc/live_deploy/dashboard_release_gate.dag" as NonEmptyStr,
+        binding_function: "dashboard_release_gate_cli" as NonEmptyStr,
+      ),
+    ),
+    prepare: gunbc_installed_workspace_command(
+      binary: binary,
+      source: source,
+      arguments: concat(["stage0", "prepare-programs"], concat(roots, dashboard_release_program_operands(placement: placement))),
+    ),
+  }
+}

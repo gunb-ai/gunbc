@@ -11,7 +11,7 @@ import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Dev }
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, dashboard_instance_apply_workdir }
-import gunbc.roadmap.roadmap_dashboard_instance_apply { dashboard_rename_verified_serve_binary }
+import gunbc.roadmap.roadmap_dashboard_instance_apply { dashboard_rename_verified_serve_binary, dashboard_installed_receipt_matches }
 import gunbc.live_deploy.serve_binary_build {
   ServeBinaryBuild, BuildFromGitCheckout,
   serve_binary_build_target_dir_under, serve_binary_built_path, serve_binary_staged_path, serve_binary_previous_path,
@@ -93,9 +93,9 @@ test fn the_build_in_place_switch_writes_the_sibling_at_the_same_rename() -> Boo
   let built_path = serve_binary_built_path(build: build)
   let staged_path = serve_binary_staged_path(build: build)
   let previous_path = serve_binary_previous_path(build: build)
-  let made_dirs = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance))
-    && shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as FilePath)
-    && shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath)
+  let made_dirs = shell.Mkdir.Parents(path: dashboard_instance_apply_workdir(instance: instance)).success
+    && shell.Mkdir.Parents(path: join([target_dir, "/release"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath).success
   let script_body = join(["#!/bin/sh\\necho ", rev_b(), "\\n"], "")
   let old_bytes = "#!/bin/sh\\necho the-previous-binary\\n"
   let wrote_old = Filesystem.Write(path: serve_binary, content: old_bytes).success
@@ -117,4 +117,14 @@ test fn the_build_in_place_switch_writes_the_sibling_at_the_same_rename() -> Boo
   let removed = shell.Remove.RecursiveForce(path: root as FilePath)
   made_dirs && wrote_old && wrote_built && wrote_staged && built_sum != "" && switched && sibling_written && staging_consumed && removed.success
   }
+}
+
+test fn reusing_the_installed_seed_requires_its_revision_and_its_bytes() -> Bool {
+  let digest = "1111111111111111111111111111111111111111111111111111111111111111"
+  let body = minted_body(revision: rev_b(), digest: digest)
+  let previous = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha
+  dashboard_installed_receipt_matches(body: body, desired: rev_b() as CommitSha, installed: digest)
+    && !dashboard_installed_receipt_matches(body: body, desired: previous, installed: digest)
+    && !dashboard_installed_receipt_matches(body: body, desired: rev_b() as CommitSha, installed: "")
+    && !dashboard_installed_receipt_matches(body: "", desired: rev_b() as CommitSha, installed: digest)
 }

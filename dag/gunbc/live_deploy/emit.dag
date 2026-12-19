@@ -220,7 +220,7 @@ import gunbc.live_deploy.lab_host_plan {
 import gunbc.http_ingress { HttpIngressListener, HttpIngressTcp, HttpIngressUnixSocket, http_ingress_listener_text, http_ingress_unix_socket_mode, http_ingress_binding_arguments, http_ingress_binding_identity_arguments, http_ingress_binding_limit_arguments }
 import gunbc.live_deploy.spec {
   deployment_serve_source_roots,
-  roadmap_ingress_function, approval_broker_ingress_function,
+  roadmap_ingress_function, roadmap_belt_entry_file, belt_standings_refresh_function, approval_broker_ingress_function,
   fabric_storage_ingress_entry_file, fabric_storage_ingress_function, fabric_storage_handler_function,
   HoldsProdRoleSingletons, HoldsNoRoleSingleton, deployment_fabric_storage_door_socket,
   deployment_slice_unit_name, deployment_slice_unit_path,
@@ -1091,7 +1091,7 @@ fn live_deploy_belt_event_service_unit_file(spec: DeploymentSpec, description: S
       ExecStart { command: join([
         fixed_serve_binary_path(binary: svc.serve_binary),
         " run --source-root dag --source-root src/v2",
-        " --entry dag/gunbc/roadmap/roadmap_belt_tick_cli.dag --function ", function,
+        " --entry ", roadmap_belt_entry_file, " --function ", function,
       ], "") as NonEmptyStr },
     ])),
     install: install,
@@ -1132,7 +1132,7 @@ fn live_deploy_belt_standings_refresh_unit_file(spec: DeploymentSpec) -> Systemd
   live_deploy_belt_event_service_unit_file(
     spec: spec,
     description: "gunbc roadmap belt standings refresh (runs the served-observation fold from its own unit; does not depend on the belt continuing to tick)",
-    function: "belt_observe_once_cli",
+    function: belt_standings_refresh_function,
     gates: [],
     install: NotInstallable)
 }

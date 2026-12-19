@@ -6,7 +6,7 @@ import gunbc.live_deploy.serve_binary_build {
   ServeBinaryReadyToInstall, ServeBinaryBuilt, ServeBinaryRefusedHeadDriftBefore, ServeBinaryRefusedBuildFailed,
   ServeBinaryRefusedHeadDriftAfter, ServeBinaryRefusedInstalledDigestDiffers, ServeBinaryRefusedDigestUnread,
   ServeBinaryRefusedVersionDoesNotNameRevision,
-  serve_binary_pre_install_verdict, serve_binary_post_install_verdict, serve_binary_build_argv, serve_binary_rename_argv, serve_binary_refusal_detail,
+  serve_binary_work_scope_argv, serve_binary_pre_install_verdict, serve_binary_post_install_verdict, serve_binary_build_argv, serve_binary_rename_argv, serve_binary_refusal_detail,
 }
 
 fn fixture_build() -> ServeBinaryBuild {
@@ -71,4 +71,14 @@ test fn the_build_runs_the_declared_cargo_not_the_ambient_path() -> Bool {
 
 test fn the_build_refusal_names_its_cause() -> Bool {
   string_contains(s: serve_binary_refusal_detail(verdict: ServeBinaryRefusedBuildFailed { stderr_tail: "boom at x.rs" }), pattern: "boom at x.rs")
+}
+
+
+test fn the_two_program_preparation_has_a_bounded_budget_for_both_cold_loads() -> Bool {
+  let build = serve_binary_build_argv(build: fixture_build())
+  let preparation = serve_binary_work_scope_argv(programs: 2)
+  contains(build, "-pRuntimeMaxSec=1800")
+    && contains(preparation, "-pRuntimeMaxSec=3600")
+    && contains(preparation, "-pMemoryMax=17179869184")
+    && contains(preparation, "-pMemorySwapMax=0")
 }

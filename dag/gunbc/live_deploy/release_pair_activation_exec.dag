@@ -1,7 +1,10 @@
 module gunbc.live_deploy.release_pair_activation_exec
 
-import std.types { String, NonEmptyStr, Bool, CommitSha, Int, GitRef }
-import std.optional { Present, Absent }
+import std.types { String, NonEmptyStr, Bool, CommitSha, Int, GitRef, FilePath }
+import std.optional { Optional, Present, Absent }
+import extdeps.shell
+import gunbc.resolved_program_store_root { resolved_program_store_root }
+import gunbc.live_deploy.dashboard_release_programs { SelectedPairBinary, dashboard_release_commands }
 import extdeps.exec.command { ArgvCommand, LocalExec }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import extdeps.filesystem.filesystem_io {
@@ -9,7 +12,7 @@ import extdeps.filesystem.filesystem_io {
   filesystem_read_outcome,
   FilesystemReadOutcome,
   FilesystemReadRefused,
-  FilesystemEntryLookup,
+  FilesystemEntryLookup, FilesystemEntryPresentByLookup, FilesystemEntryAbsentByLookup, FilesystemEntryUnobservable,
   filesystem_link_create_new,
   FilesystemLinked,
   FilesystemLinkTargetOccupied,
@@ -108,7 +111,7 @@ import gunbc.live_deploy.release_pair_activation {
 import gunbc.live_deploy.release_pair_delivery { pair_invocation_selection }
 import gunbc.live_deploy.deployment_execution_lease { deployment_execution_lease_path_identity_command }
 import gunbc.live_deploy.release_locus { release_locus_dir }
-import gunbc.live_deploy.release_locus { ReleaseReceiptMint, release_locus_tree_receipt_mint }
+import gunbc.live_deploy.release_locus { ReleaseReceiptMint, ReleaseReceiptMinted, ReleaseReceiptMintRefused, release_locus_tree_receipt_mint }
 import std.content_hash { lower_hex_64 }
 import std.algebra { list_at_optional }
 import std.host_text { string_split_on, trim }
@@ -177,6 +180,10 @@ fn exec_observe_receipt(base_root: String, reading: PairSelectorObservation, ser
       expected_digest: expected_digest
     )
     match observed {
+      ReceiptEstablishedAbsent { path: _ } => match reading {
+        SelectorEstablishedAbsent { path: _ } => observed
+        _ => ReceiptUnreadable { cause: "a previous selection requires its installed receipt" as NonEmptyStr }
+      }
       ReceiptDisagrees { cause: _ } =>
         match release_pair_candidate_selection(base_root: base_root, reading: reading, receipt_read: outcome) {
           CandidateSelected { selection } =>
@@ -320,14 +327,13 @@ fn exec_continuation_pass(
     member: member,
   ) {
     ResumeCompletePlacement { locus: _ } =>
-      match member {
-        MemberEstablishedAbsent { path: _ } => PassLinkMember {}
-        MemberVerified { path: _, digest: _ } =>
-          match decision {
-            PublicationAuthorized { base_root: _, incoming_locus: _, judged_against: _ } => PassPublish { decision: decision }
-            PublicationUnauthorized { cause } => PassRefused { cause: cause }
-          }
-        _ => PassRefused { cause: "the incoming executable was not verified" as NonEmptyStr }
+      match decision {
+        PublicationUnauthorized { cause } => PassRefused { cause: cause }
+        PublicationAuthorized { base_root: _, incoming_locus: _, judged_against: _ } => match member {
+          MemberEstablishedAbsent { path: _ } => PassLinkMember {}
+          MemberVerified { path: _, digest: _ } => PassPublish { decision: decision }
+          _ => PassRefused { cause: "the incoming executable was not verified" as NonEmptyStr }
+        }
       }
     ResumeMaterializeMember { locus: _ } => PassLinkMember {}
     ResumeRestartOnly { locus: _ } => PassRestartOnly {}
@@ -371,7 +377,7 @@ fn exec_run_activation_continuation(
       credit_first: true,
     )
     PassPublish { decision: decision } =>
-      exec_stage_then_switch(base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
+      exec_prepare_then_publish(repository_path: repository_path, base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
     PassLinkMember {} => exec_complete_then_continue(base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, pack_member: pack_member, restart_script: restart_script, serve_unit: serve_unit, repository_path: repository_path, port: port)
   }
 }
@@ -407,7 +413,7 @@ fn exec_complete_then_continue(
           credit_first: true,
         )
         PassPublish { decision: decision } =>
-          exec_stage_then_switch(base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
+          exec_prepare_then_publish(repository_path: repository_path, base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
       }
   }
 }
@@ -523,6 +529,75 @@ fn exec_stage_subject_agreement(
       } else {
         Absent
       }
+  }
+}
+
+fn exec_provision_pair_program_store(selection: PairInvocationSelection) -> PlacementOutcome {
+  let store = resolved_program_store_root(serve_binary: selection.executable as FilePath)
+  match host_entry_lookup_reading(path: store as String) {
+    FilesystemEntryUnobservable { path: _, cause } =>
+      PlacementContinuationRefused { cause: concat("cannot observe the release program store: ", cause) as NonEmptyStr }
+    FilesystemEntryPresentByLookup { path: _ } => PlacementDone {}
+    FilesystemEntryAbsentByLookup { path: _, cause: _ } =>
+      if shell.Mkdir.NewOwnerOnly(path: store).success {
+        PlacementDone {}
+      } else {
+        PlacementContinuationRefused { cause: concat("cannot provision the release program store at ", store as String) as NonEmptyStr }
+      }
+  }
+}
+
+fn exec_prepare_dashboard_pair(selection: PairInvocationSelection) -> PlacementOutcome {
+  match exec_observe_member(selection: selection, expected_digest: selection.digest) {
+    MemberVerified { path: _, digest: _ } => {
+      let commands = dashboard_release_commands(
+        binary: selection.executable as NonEmptyStr,
+        source: selection.source_root,
+        placement: SelectedPairBinary,
+      )
+      fold([commands.gate, commands.prepare], init: exec_provision_pair_program_store(selection: selection), f: (prior, command) => match prior {
+        PlacementContinuationRefused { cause: _ } => prior
+        PlacementDone {} => match run_shell_command_capture(command: command, transport: LocalExec) {
+          ProcessRefused { exit_code, stderr } =>
+            PlacementContinuationRefused { cause: join(["dashboard preparation exited ", to_string(exit_code), ": ", stderr], "") as NonEmptyStr }
+          ProcessOutputPresent { text: _ } => PlacementDone {}
+          ProcessOutputAbsent => PlacementDone {}
+        }
+      })
+    }
+    _ => PlacementContinuationRefused { cause: "refusing to prepare an unverified release executable" as NonEmptyStr }
+  }
+}
+
+fn exec_prepare_then_publish(
+  repository_path: String,
+  base_root: String,
+  serve_binary: String,
+  head: CommitSha,
+  expected_digest: NonEmptyStr,
+  decision: PairPublicationDecision,
+  restart_script: String,
+  serve_unit: NonEmptyStr,
+  port: Int
+) -> ContinuationRun {
+  match exec_stage_subject_agreement(base_root: base_root, head: head, decision: decision) {
+    Present { value: cause } => ContinuationRefused { cause: cause }
+    Absent => match exec_prepare_dashboard_pair(selection: pair_invocation_selection(base_root: base_root, head: head, digest: expected_digest)) {
+      PlacementContinuationRefused { cause } => ContinuationRefused { cause: cause }
+      PlacementDone {} => match exec_continuation_pass(
+        base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest,
+        restart_script: restart_script, repository_path: repository_path,
+      ) {
+        PassPublish { decision: current } =>
+          if current == decision {
+            exec_stage_then_switch(base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, decision: current, restart_script: restart_script, serve_unit: serve_unit, port: port)
+          } else {
+            ContinuationRefused { cause: "the authorized predecessor changed during preparation" as NonEmptyStr }
+          }
+        PassRefused { cause } => ContinuationRefused { cause: cause }
+        _ => ContinuationRefused { cause: "the publication state changed during preparation" as NonEmptyStr }
+      }
+    }
   }
 }
 

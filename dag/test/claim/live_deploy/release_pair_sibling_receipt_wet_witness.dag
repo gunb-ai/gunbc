@@ -21,6 +21,7 @@ import gunbc.live_deploy.release_locus {
   ReleaseRecordReport, ReleaseRecordMatched, ReleaseRecordMalformed, ReleaseRecordUnreadable,
 }
 import gunbc.live_deploy.release_pair_delivery {
+  pair_invocation_selection,
   release_pair_selector_path,
   release_pair_selector_next_path,
 }
@@ -33,6 +34,7 @@ import gunbc.live_deploy.release_pair_activation {
   StartupAdmissionRefused,
 }
 import gunbc.live_deploy.release_pair_activation_exec {
+  exec_prepare_dashboard_pair,
   exec_pair_receipt_swap_at,
   exec_launcher_admit,
   exec_stage_then_switch,
@@ -292,5 +294,29 @@ test fn the_switch_refuses_before_the_selector_moves_when_the_receipt_swap_is_re
   let never_restarted = !Filesystem.Read(path: marker).success
   let removed = shell.Remove.RecursiveForce(path: root as FilePath)
   made.success && selector_a && staging_b && staged_taken && refused && selector_untouched && staging_untouched && never_restarted && removed.success
+  }
+}
+
+test fn a_refused_gate_never_prepares_the_serve_program() -> Bool {
+  let scratch = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-gate.XXXXXX")
+  if !scratch.success || (scratch.path as String) == "" {
+    false
+  } else {
+    let root = scratch.path as String
+    let candidate = pair_invocation_selection(base_root: root, head: head_b(), digest: hex64_a() as NonEmptyStr)
+    let made = shell.Mkdir.Parents(path: candidate.source_root as FilePath)
+    let script = "#!/bin/sh\necho \"$1\" >> calls\nexit 23\n"
+    let written = Filesystem.Write(path: candidate.executable, content: script)
+    let executable = sh_ok(script: "chmod +x \"$1\"", arg: candidate.executable)
+    let sum = sha256_first(path: candidate.executable)
+    let selection = pair_invocation_selection(base_root: root, head: head_b(), digest: sum as NonEmptyStr)
+    let refused = match exec_prepare_dashboard_pair(selection: selection) {
+      PlacementDone {} => false
+      PlacementContinuationRefused { cause: _ } => true
+    }
+    let calls = Filesystem.Read(path: concat(candidate.source_root, "/calls"))
+    let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+    made.success && written.success && executable && sum != "" && refused
+      && calls.success && calls.content == "run\n" && removed.success
   }
 }
