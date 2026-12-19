@@ -1,7 +1,7 @@
 module gunbc.target_invocation
 
 import extdeps.bazel.label {
-  Label,
+  Label, PackagePath,
   LabelParse, LabelParsed, LabelRefused, LabelRefusal,
   LabelCanonicalityCause, RenderedLabelRefused, RenderedLabelStructureMismatch,
   parse_label, render_label,
@@ -15,7 +15,7 @@ import gunbc.target_binding {
   TargetProducerBound, KnownTargetBindingMissing, TargetUnknown, TargetLookupLabelNotCanonical,
   build_target_binding_index, target_binding_lookup,
 }
-import std.types { String, Bool, List }
+import std.types { String, Bool, List, NonEmptyStr }
 import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
 import std.integer { Int }
 import std.optional { Present, Absent }
@@ -288,6 +288,10 @@ type ClaimRouteVerdict
   = ClaimHeld
   | ClaimDidNotHold
   | ClaimUnobserved
+
+fn claim_route_universe() -> TargetPattern {
+  SubtreeTargets { package: PackagePath { segments: ["test" as NonEmptyStr, "claim" as NonEmptyStr] } }
+}
 
 data claim_route_verdict_word_held: String = "HELD"
 data claim_route_verdict_word_did_not_hold: String = "DID-NOT-HOLD"
