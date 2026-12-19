@@ -477,7 +477,7 @@ fn runner_slot_member_observed(instance_name: String, provenance: RunnerSlotProv
 }
 
 fn desired_runner_slot_members(deploy: RunnerHostDeploy) -> List<RunnerSlotMember> {
-  let host = deploy.host_label as HostIdentity
+  let host = deploy.host
   map(
     filter(
       host_fleet_slot_indices(host: host, committed: deploy.runner_count),
@@ -626,8 +626,8 @@ fn runner_slot_provision_plan(
     artifact: artifact,
     observed: observed,
     retirement_evidence: retirement_evidence,
-    required: transition_required_retiring(host: deploy.host_label as HostIdentity),
-    maskable: host_maskable_units(host: deploy.host_label as HostIdentity),
+    required: transition_required_retiring(host: deploy.host),
+    maskable: host_maskable_units(host: deploy.host),
   )
 }
 
@@ -645,7 +645,7 @@ fn runner_slot_provision_plan_over(
   )
   let teardown_rows = slot_removal_teardown_rows(membership: membership, evidence: retirement_evidence)
   RunnerSlotProvisionPlan {
-    host_label: deploy.host_label,
+    host_label: deploy.host as NonEmptyStr,
     membership: membership,
     base_dir_script: actions_runner_base_dir_ensure_script(
       base_install_command: executor_privileged_operation_shell_command(
@@ -674,11 +674,11 @@ fn runner_slot_provision_plan_over(
             privileged: gunbc_runner_slot_privileged_commands(
               slot_dir: m.slot_dir,
               job_user: runner_instance_job_user(
-                host: deploy.host_label as HostIdentity,
+                host: deploy.host,
                 instance_name: m.instance_name,
                 ci_job_user: deploy.job_user,
               ),
-              mode: runner_instance_tree_mode(host: deploy.host_label as HostIdentity, instance_name: m.instance_name),
+              mode: runner_instance_tree_mode(host: deploy.host, instance_name: m.instance_name),
             ),
           )]
         MemberChanged { at: _, from: _, to: _ } => []

@@ -8,6 +8,10 @@ import gunbc.runner.runner_unit { runner_slot_unit_name, runner_host_slots_unit_
 import gunbc.runner.runner_slot_population_census {
   unit_is_owned_by_host, slot_population_census_against_desired, ObservedRunnerUnit, CensusRefused,
 }
+import gunbc.runner.runner_host_deploy {
+  runner_host_spec_rows, runner_host_spec_of, runner_host_deploy_admitted_at_width,
+  RunnerHostDeployAdmitted, runner_instance_name,
+}
 import gunbc.runner.runner_incarnation { runner_slot_incarnation }
 import gunbc.fleet.fleet_runner_connectivity { host_registration_name_for_slot }
 import gunbc.runner.runner_jit_dead_sweep { jit_retired_prefix_of, jit_retired_slot_instances }
@@ -56,4 +60,17 @@ test fn a_longer_sibling_hostname_cannot_be_retired_as_a_surplus_slot() -> Bool 
     CensusRefused { cause: _ } => true
     _ => false
   }
+}
+
+test fn every_deployment_preserves_its_spec_identity_through_slot_rendering() -> Bool {
+  let rows = runner_host_spec_rows()
+  count(rows) > 0 && (rows |> all(spec =>
+    match runner_host_deploy_admitted_at_width(spec: spec, width: 1) {
+      RunnerHostDeployAdmitted { deploy: d } =>
+        d.host == spec.host
+          && runner_host_spec_of(deploy: d).host == spec.host
+          && runner_instance_name(deploy: d, index: 1) == runner_slot_instance_name(slot: RunnerSlotIdentity { host: spec.host, slot_index: 1 })
+      _ => false
+    }
+  ))
 }

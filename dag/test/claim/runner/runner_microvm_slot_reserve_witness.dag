@@ -1,6 +1,8 @@
 module test.claim.runner.runner_microvm_slot_reserve_witness
 
 import gunbc.runner.runner_host_deploy { runner_host_spec_of }
+import product.host_identity { HostIdentity }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
 import std.types { String, NonEmptyStr, Bool, List }
 import std.process { ProcessExit }
 import gunbc.fabric.fabric_allocation_store { FabricAllocationStore }
@@ -220,9 +222,9 @@ test fn the_broker_unit_is_fixed_root_and_not_installable() -> Bool {
   shaped && !text.contains(pattern: "%i") && !(microvm_slot_reserve_unit_name as String).contains(pattern: "@")
 }
 
-fn deploy_on(host: NonEmptyStr) -> RunnerHostDeploy {
+fn deploy_on(host: HostIdentity) -> RunnerHostDeploy {
   RunnerHostDeploy {
-    host_label: host,
+    host: host,
     ssh_target: "x@invalid.example",
     runner_user: "r",
     unit_user: "r",
@@ -233,8 +235,8 @@ fn deploy_on(host: NonEmptyStr) -> RunnerHostDeploy {
 }
 
 test fn the_broker_start_grant_is_exact_and_on_the_shakedown_host_only() -> Bool {
-  let on_srv1 = microvm_slot_reserve_start_operations(spec: runner_host_spec_of(deploy: deploy_on(host: srv1_microvm_shakedown_slot().host as NonEmptyStr)))
-  let on_srv3 = microvm_slot_reserve_start_operations(spec: runner_host_spec_of(deploy: deploy_on(host: "srv3")))
+  let on_srv1 = microvm_slot_reserve_start_operations(spec: runner_host_spec_of(deploy: deploy_on(host: srv1_microvm_shakedown_slot().host)))
+  let on_srv3 = microvm_slot_reserve_start_operations(spec: runner_host_spec_of(deploy: deploy_on(host: operator_host_srv3)))
   on_srv1.length() == 1
     && on_srv3.length() == 0
     && (executor_privileged_operation_sudoers_command(op: SystemdStartUnit { unit: microvm_slot_reserve_unit_name }) as String)

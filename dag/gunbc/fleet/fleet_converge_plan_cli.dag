@@ -498,7 +498,7 @@ fn observe_slot_retirement_evidence_wet(host: NonEmptyStr) -> SlotRetirementEvid
       }
     RunnerHostDeployZeroWidth { spec: sp } =>
       SlotRetirementEvidenceAbsent {
-        cause: join([sp.host_label as String, " derives to zero slots, so no width transition was observed and no retirement is authorised by this pass"], ""),
+        cause: join([sp.host as String, " derives to zero slots, so no width transition was observed and no retirement is authorised by this pass"], ""),
       }
     RunnerHostDeployFound { deploy: _ } =>
       match interruption_authorization_for_host(host: host as HostIdentity) {
@@ -592,7 +592,7 @@ fn observe_runner_unit_standings_wet(host: NonEmptyStr) -> RunnerUnitStandings
       }
     RunnerHostDeployZeroWidth { spec: sp } =>
       UnitStandingsUnobserved {
-        reason: join([sp.host_label as String, " derives to zero slots, so it desires no units and no standing was read (units already running are not touched)"], "") as NonEmptyStr,
+        reason: join([sp.host as String, " derives to zero slots, so it desires no units and no standing was read (units already running are not touched)"], "") as NonEmptyStr,
       }
     RunnerHostDeployFound { deploy: d } => {
       let reads = map(runner_host_activation_units(deploy: d), u => observe_runner_unit_standing_wet(unit: u))
