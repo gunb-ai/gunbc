@@ -18,7 +18,7 @@ fn tag(d_reason: Symbol) -> String {
 
 fn refs_of(src: String) -> String {
   match fmi_assemble(src: src) {
-    Rejected { diagnostics: d } => concat(left: "REJECT:", right: tag(d: d))
+    Rejected { diagnostics: d } => concat(left: "REJECT:", right: tag(d_reason: diagnostics_fatal_reason(d: d)))
     Accepted { value: tree, diagnostics: _ } =>
       fold_list(
         xs: node_subtree_nodes(root: tree.root),
@@ -48,3 +48,7 @@ test fn probe_bare_fold() -> String { refs_of(src: pf_bare) }
 test fn probe_ccc() -> String { refs_of(src: pf_ccc) }
 
 test fn probe_kodi() -> String { refs_of(src: pf_kodi) }
+
+test fn probe_all() -> String {
+  concat(left: "QUAL[", right: concat(left: refs_of(src: pf_qual), right: concat(left: "] BARE[", right: concat(left: refs_of(src: pf_bare), right: concat(left: "] CCC[", right: concat(left: refs_of(src: pf_ccc), right: concat(left: "] KODI[", right: concat(left: refs_of(src: pf_kodi), right: "]")))))))))
+}
