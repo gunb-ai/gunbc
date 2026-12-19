@@ -30,7 +30,7 @@ import gunbc.compute.work_request {
   WorkOperation, CompileEntry, RunClaims,
   WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
-  CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
+  CheckoutUnavailable, StoreUnavailable, BuildEnvironmentMoved, BuildEnvironmentUnreread, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
   SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitTimeGrantExceeded, UnitEndingUnclassifiable, UnitCommandEndedWithoutVerdict, UnitCommandKilledBySignal, UnitCommandRunnerEnded, ClaimModuleMadeNoObservation, UnitEndedWithoutResult, ClaimModuleNotRun, UnitLaunchRefused, UnitAnswerOverOutputBound, BuildServiceUnreachable,
   SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost, SubmittedSourcePredatesOutputPolicy,
 }
@@ -834,6 +834,8 @@ fn remote_build_ending_of_refusal(cause: WorkInfrastructureRefusal) -> RemoteBui
     ComputeCapacityLedgerUnavailable { detail: _ } => ServeHostCannotServe
     CheckoutUnavailable { detail: _ } => ServeHostCannotServe
     StoreUnavailable { detail: _ } => ServeHostCannotServe
+    BuildEnvironmentMoved { before: _, after: _ } => ServeWorkEndedUnsuccessfully
+    BuildEnvironmentUnreread { reason: _ } => ServeWorkEndedUnsuccessfully
     MaterializationStoreUndeclared { instance_id: _ } => ServeHostCannotServe
     ToolchainUnobserved { detail: _ } => ServeHostCannotServe
     ToolchainMismatchRefused { field: _, declared: _, observed: _ } => ServeHostCannotServe

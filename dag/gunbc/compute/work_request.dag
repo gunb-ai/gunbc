@@ -343,6 +343,8 @@ type WorkInfrastructureRefusal
   | ComputeCapacityLedgerUnavailable { detail: String }
   | CheckoutUnavailable { detail: String }
   | StoreUnavailable { detail: String }
+  | BuildEnvironmentMoved { before: String, after: String }
+  | BuildEnvironmentUnreread { reason: String }
   | MaterializationStoreUndeclared { instance_id: String }
   | ToolchainUnobserved { detail: String }
   | DependencyNotSucceeded { dependency_identity: String, ending: String }
@@ -426,6 +428,7 @@ fn work_outcome_ending(o: WorkOutcome) -> String {
 
 data work_refusal_memory_grant_exceeded_word: NonEmptyStr = "memory-grant-exceeded"
 data work_refusal_claim_module_not_run_word: NonEmptyStr = "claim-module-not-run"
+data work_refusal_build_environment_moved_word: NonEmptyStr = "build-environment-moved"
 data work_refusal_time_grant_exceeded_word: NonEmptyStr = "time-grant-exceeded"
 data work_refusal_command_ended_without_verdict_word: NonEmptyStr = "command-ended-without-verdict"
 data work_refusal_command_killed_by_signal_word: NonEmptyStr = "command-killed-by-signal"
@@ -440,6 +443,8 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     ComputeCapacityLedgerUnavailable { detail: _ } => "capacity-ledger-unavailable"
     CheckoutUnavailable { detail: _ } => "checkout-unavailable"
     StoreUnavailable { detail: _ } => "store-unavailable"
+    BuildEnvironmentMoved { before: _, after: _ } => work_refusal_build_environment_moved_word as String
+    BuildEnvironmentUnreread { reason: _ } => "build-environment-unreread"
     MaterializationStoreUndeclared { instance_id: _ } => "materialization-store-undeclared"
     ToolchainUnobserved { detail: _ } => "toolchain-unobserved"
     DependencyNotSucceeded { dependency_identity: _, ending: _ } => "dependency-not-succeeded"
@@ -479,6 +484,7 @@ type WorkRefusalWordRead
   = WorkRefusalMemoryGrantExceededRead
   | WorkRefusalTimeGrantExceededRead
   | WorkRefusalClaimModuleNotRunRead
+  | WorkRefusalBuildEnvironmentMovedRead
   | WorkRefusalWordUnmapped { word: String }
 
 fn work_refusal_word_read(word: String) -> WorkRefusalWordRead {
@@ -488,6 +494,8 @@ fn work_refusal_word_read(word: String) -> WorkRefusalWordRead {
     WorkRefusalTimeGrantExceededRead
   } else if (work_refusal_claim_module_not_run_word as String) == word {
     WorkRefusalClaimModuleNotRunRead
+  } else if (work_refusal_build_environment_moved_word as String) == word {
+    WorkRefusalBuildEnvironmentMovedRead
   } else {
     WorkRefusalWordUnmapped { word: word }
   }
@@ -501,6 +509,10 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
     ComputeCapacityLedgerUnavailable { detail } => join(["the host's compute capacity ledger could not be transacted: ", detail], "")
     CheckoutUnavailable { detail } => join(["checkout unavailable: ", detail], "")
     StoreUnavailable { detail } => join(["store unavailable: ", detail], "")
+    BuildEnvironmentMoved { before, after } =>
+      join(["the build environment moved while the build ran (its digest was ", before, " before and ", after, " after), so the result fits neither key and is not served; the remedy is to send the request again, which builds under one environment"], "")
+    BuildEnvironmentUnreread { reason } =>
+      join(["the build environment could not be read again after the build, so whether it moved is unknown and the result is not served: ", reason], "")
     MaterializationStoreUndeclared { instance_id } => join(["instance ", instance_id, " declares no materialization store, so it has nowhere to commit or read a result; declare one before it runs compute"], "")
     ToolchainUnobserved { detail } => join(["toolchain unobserved: ", detail], "")
     DependencyNotSucceeded { dependency_identity, ending } => join(["dependency ", dependency_identity, " ended ", ending], "")
