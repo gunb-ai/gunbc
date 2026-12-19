@@ -28,7 +28,7 @@ import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
 import gunbc.session_reservation_policy { ReservationBytes, srv1_session_slice_memory_max }
 import gunbc.ci.ci_runner_placement {
   HostRunnerDeploymentStanding, HostRunnerDeploymentDerived, HostRunnerDeploymentRefused,
-  HostAllocationOversubscribedOnHost, CommittedWidthUnresolved, HostCpuAllocationUnchargeable, host_deployment_standing_given,
+  HostAllocationOversubscribedOnHost, CommittedWidthUnresolved, ZeroRunnerWidth, host_deployment_standing_given,
   host_sessions_cpu_standing_given, HostSessionsCpuDerived, HostSessionsCpuRefused,
   CapacityQuota, NoCpuCeiling,
 }
@@ -223,7 +223,7 @@ test fn a_host_with_no_runner_slot_derives_its_sessions_cpu_share() -> Bool {
     && (match host_deployment_standing_given(offer: srv2_offer, facts: f, control_plane_placement: fabric_control_plane_placement) {
       HostRunnerDeploymentDerived { deployment: _ } => false
       HostRunnerDeploymentRefused { refusal: r } => match r.cause {
-        HostCpuAllocationUnchargeable { cause: _ } => true
+        ZeroRunnerWidth => true
         _ => false
       }
     })
