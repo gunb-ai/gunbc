@@ -4676,7 +4676,12 @@ fn reference_derived_use_line_plan(items: List<Node>, item_type_surface_rows: Li
       Present { value: tm } =>
         unique_strings(items: items |> flat_map(item => signature_leaves_bound_to_another_declaration(item: item, env: tm.type_env)))
           |> filter(leaf => emit_map_has(m: emitted_source_token_set, key: leaf))
-          |> map(leaf => ReferenceDerivedCandidateRow { module_name: this_module_name, name: leaf, disposition: CandidateLeafAmbiguous })
+          |> filter(leaf => match map_get(env_identity_map, leaf) { Present { value: p } => p != "" Absent => false })
+          |> map(leaf => ReferenceDerivedCandidateRow {
+            module_name: this_module_name,
+            name: leaf,
+            disposition: reference_derived_candidate_disposition(emit_info: emit_info, name: leaf, this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum, in_type_position: emit_map_has(m: type_position_set, key: leaf), resolved_leaf_providers: env_identity_map)
+          })
       Absent => []
     }
     let this_module_filename = rust_module_emit_filename(module_name: this_module_name)
