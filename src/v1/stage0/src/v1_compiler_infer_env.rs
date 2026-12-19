@@ -1379,10 +1379,14 @@ pub fn lookup_binding_after_global_bare(env: Rc<TypeEnv>, name: String) -> Optio
     if global_bare_blocked_by_listed_import_requirement(env.clone(), name.clone()) {
         std::option::Option::None
     } else {
-        match global_bare_lookup(env.clone(), name.clone()) {
-            Some(binding) => Some(binding.clone()),
-            std::option::Option::None => {
-                lookup_qualified_module_projection(env.clone(), name.clone())
+        if global_bare_is_ambiguous(env.clone(), name.clone()) {
+            std::option::Option::None
+        } else {
+            match global_bare_lookup(env.clone(), name.clone()) {
+                Some(binding) => Some(binding.clone()),
+                std::option::Option::None => {
+                    lookup_qualified_module_projection(env.clone(), name.clone())
+                }
             }
         }
     }

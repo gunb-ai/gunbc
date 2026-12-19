@@ -11,11 +11,18 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use v1_compiler::cli_run::workspace_root;
+use v1_compiler::gunbc_namespace_cut_reference_derived_candidate::{
+    ReferenceDerivedCandidateDisposition, ReferenceDerivedCandidateRow,
+};
 use v1_compiler::v1_compiler_artifact::RenderTarget;
 use v1_compiler::v1_compiler_compile::{compile_sources, PipelineResult, SourceFile};
+use v1_compiler::v1_compiler_emit_rust::{
+    reference_derived_name_occurrence, reference_derived_occurrence_index,
+    reference_derived_row_diagnostics,
+};
 use v1_compiler::v1_std_core::{
     build_newline_index, byte_to_line_col, diagnostic_to_message, diagnostic_to_span,
-    CompilerDiagnostic, ErrorNode,
+    CompilerDiagnostic, ErrorNode, SourceSpan,
 };
 
 type WitnessCase = (&'static str, fn());
@@ -79,9 +86,45 @@ fn compile_multi(files: &[(&str, &str)]) -> Rc<PipelineResult> {
 
 fn diag_line_col(diag: &ErrorNode, source: &str, file: &str) -> (i64, i64) {
     let span = diagnostic_to_span(diag.diagnostic.clone());
+    diag_line_col_of(source, file, span.start)
+}
+
+fn diag_line_col_of(source: &str, file: &str, byte: i64) -> (i64, i64) {
     let idx = build_newline_index(file.to_string(), source.to_string());
-    let lc = byte_to_line_col(idx, span.start);
+    let lc = byte_to_line_col(idx, byte);
     (lc.line, lc.col)
+}
+
+fn standalone_token_sites(source: &str, file: &str, token: &str) -> Vec<(i64, i64)> {
+    let mut sites = Vec::new();
+    let bytes: Vec<char> = source.chars().collect();
+    let mut at = 0usize;
+    while let Some(found) = source[at..].find(token) {
+        let start = at + found;
+        let before_ok =
+            start == 0 || !matches!(bytes[start - 1], c if c.is_alphanumeric() || c == '_');
+        let after = start + token.chars().count();
+        let after_ok =
+            after >= bytes.len() || !matches!(bytes[after], c if c.is_alphanumeric() || c == '_');
+        if before_ok && after_ok {
+            sites.push(diag_line_col_of(source, file, start as i64));
+        }
+        at = start + token.chars().count();
+    }
+    sites
+}
+
+fn fixture_span(source: &str, file: &str, needle: &str, from: usize) -> Rc<SourceSpan> {
+    let byte = source[from..].find(needle).unwrap_or_else(|| {
+        panic!("fixture source must contain {needle:?} at or after offset {from}")
+    });
+    let start = source[..from + byte].chars().count() as i64;
+    let end = start + needle.chars().count() as i64;
+    Rc::new(SourceSpan {
+        file: file.to_string(),
+        start,
+        end,
+    })
 }
 
 fn type_mismatch_count(result: &PipelineResult) -> usize {
@@ -406,12 +449,501 @@ fn constructor_owner_ruling_walls() {
     );
 }
 
+fn ambiguous_reference_refusal_is_sited_at_the_occurrence() {
+    let peer_a =
+        "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
+    let peer_b =
+        "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n";
+
+    let signature_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field }\n\ndata entry_leaf: Int = entry_probe(Leaf { field: 1 })\n";
+    let data_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { 0 }\n";
+
+    let generic_parameter_entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(xs: List<Leaf>) -> Int { 0 }\n\ndata entry_count: Int = entry_probe([])\n";
+
+    for (label, entry) in [
+        (
+            "bare_read_in_a_signature_alongside_a_record_literal_call_argument",
+            signature_entry,
+        ),
+        ("bare_read_in_a_signature_with_an_inert_body", data_entry),
+        ("generic_parameter_annotation", generic_parameter_entry),
+    ] {
+        let sites = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
+        assert!(
+            !sites.is_empty(),
+            "{label}: the fixture must contain the bare spelling it refuses"
+        );
+        let result = compile_multi(&[
+            ("ambloc/a.dag", peer_a),
+            ("ambloc/b.dag", peer_b),
+            ("ambloc/entry.dag", entry),
+        ]);
+        let refusals: Vec<&ErrorNode> = result
+            .diagnostics
+            .iter()
+            .map(|d| &**d)
+            .filter(|d| {
+                matches!(
+                    &*d.diagnostic,
+                    CompilerDiagnostic::AmbiguousReference { .. }
+                )
+            })
+            .collect();
+        assert!(
+            !refusals.is_empty(),
+            "{label}: the ambiguous bare spelling must still refuse; a silence here is the consuming-position
+            defect, which this arm does not pin (see the pinned arm below), got: {:?}",
+            diagnostic_messages(&result)
+        );
+        let refusal = refusals[0];
+        let message = diagnostic_to_message(refusal.diagnostic.clone());
+        assert!(
+            message.contains("Leaf")
+                && message.contains("ambloc.a")
+                && message.contains("ambloc.b"),
+            "{label}: the refusal must name the spelling and both declarers: {message}"
+        );
+        let (line, col) = diag_line_col(refusal, entry, "ambloc/entry.dag");
+        assert_ne!(
+            (line, col),
+            (1, 1),
+            "{label}: an ambiguity refusal sited at the module head is the defect this case exists to retire: {message}"
+        );
+        let refusal_span = diagnostic_to_span(refusal.diagnostic.clone());
+        let sited = &entry[refusal_span.start as usize..refusal_span.end as usize];
+        assert_eq!(
+            sited, "Leaf",
+            "{label}: the sited span must be exactly the bare spelling, not a wider node and not the module head; sited span was (file {:?}, start {}, end {}) -> {:?}: {}",
+            refusal_span.file, refusal_span.start, refusal_span.end, sited, message
+        );
+        assert!(
+            sites.contains(&(line, col)),
+            "{label}: the refusal must be sited at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {sites:?}: {message}"
+        );
+    }
+}
+
+fn ambiguous_name_at_a_consuming_position_loses_the_refusal_pinned_by_the_binding_row() {
+    let peer_a =
+        "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
+    let peer_b =
+        "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n";
+
+    for (label, entry) in [
+        (
+            "parameter_consumed_by_direct_calls_in_the_body",
+            "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field + a_probe(x) + b_probe(x) }\n\ndata entry_leaf: Int = entry_probe(Leaf { field: 1 })\n",
+        ),
+        (
+            "data_annotation_consumed_by_both_peers",
+            "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\ndata entry_leaf: Leaf = Leaf { field: 7 }\n\ndata entry_used: Int = a_probe(entry_leaf) + b_probe(entry_leaf)\n",
+        ),
+    ] {
+        let sites = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
+        assert!(
+            !sites.is_empty(),
+            "{label}: the fixture must author the bare spelling it declines to refuse"
+        );
+        let result = compile_multi(&[
+            ("ambloc/a.dag", peer_a),
+            ("ambloc/b.dag", peer_b),
+            ("ambloc/entry.dag", entry),
+        ]);
+        let refusals: Vec<&ErrorNode> = result
+            .diagnostics
+            .iter()
+            .map(|d| &**d)
+            .filter(|d| {
+                matches!(
+                    &*d.diagnostic,
+                    CompilerDiagnostic::AmbiguousReference { .. }
+                )
+            })
+            .collect();
+        assert!(
+            refusals.is_empty(),
+            "{label}: today the ambiguity refusal is LOST at a consuming position, so a refusal here means the binding row has been fixed -- update this arm together with gunbc.recurring_failure_mode::a_bare_type_name_binds_the_wrong_declaration rather than deleting it; got: {:?}",
+            diagnostic_messages(&result)
+        );
+        let inhabitant: Vec<&ErrorNode> = result
+            .diagnostics
+            .iter()
+            .map(|d| &**d)
+            .filter(|d| {
+                diagnostic_to_message(d.diagnostic.clone())
+                    .contains("does not inhabit its declared type")
+            })
+            .collect();
+        assert!(
+            !inhabitant.is_empty(),
+            "{label}: the silence is replaced by a terminal inhabitance refusal; neither appeared, which means the shape stopped being diagnosed at all: {:?}",
+            diagnostic_messages(&result)
+        );
+        let rendered = diagnostic_to_message(inhabitant[0].diagnostic.clone());
+        assert!(
+            rendered.contains("declared 'Product(Leaf)', produced 'Product(Leaf)'"),
+            "{label}: the replacement refusal is the self-equal comparison named in the row, which stays open after the binding fix; got: {rendered}"
+        );
+        let (line, col) = diag_line_col(inhabitant[0], entry, "ambloc/entry.dag");
+        assert_ne!(
+            (line, col),
+            (1, 1),
+            "{label}: the replacement refusal must at least be sited at its own authored position, not the module head: {rendered}"
+        );
+    }
+}
+
+fn ambiguous_bare_name_beside_a_same_name_local_binder_is_refused_at_its_own_token() {
+    let peer_a =
+        "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
+    let peer_b =
+        "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n";
+    let entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field }\n\nfn entry_shadow() -> Int {\n  let Leaf: Int = 41\n  Leaf\n}\n\ndata entry_count: Int = entry_probe(Leaf { field: 1 }) + entry_shadow()\n";
+    position_siting_assertions(
+        "signature_read_beside_same_name_local_binder",
+        peer_a,
+        peer_b,
+        entry,
+    );
+}
+
+fn position_siting_assertions(label: &str, peer_a: &str, peer_b: &str, entry: &str) {
+    let sites = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
+    assert!(
+        !sites.is_empty(),
+        "{label}: the fixture must contain the bare spelling it refuses"
+    );
+    let result = compile_multi(&[
+        ("ambloc/a.dag", peer_a),
+        ("ambloc/b.dag", peer_b),
+        ("ambloc/entry.dag", entry),
+    ]);
+    let refusals: Vec<&ErrorNode> = result
+        .diagnostics
+        .iter()
+        .map(|d| &**d)
+        .filter(|d| {
+            matches!(
+                &*d.diagnostic,
+                CompilerDiagnostic::AmbiguousReference { .. }
+            )
+        })
+        .collect();
+    assert!(
+        !refusals.is_empty(),
+        "{label}: this position must still refuse the ambiguous bare spelling; a silence here is the consuming-position defect pinned by gunbc.recurring_failure_mode::a_bare_type_name_binds_the_wrong_declaration, not a pass: {:?}",
+        diagnostic_messages(&result)
+    );
+    for refusal in refusals {
+        let (line, col) = diag_line_col(refusal, entry, "ambloc/entry.dag");
+        assert_ne!(
+            (line, col),
+            (1, 1),
+            "{label}: an ambiguity refusal sited at the module head is the defect this case exists to retire"
+        );
+        let refusal_span = diagnostic_to_span(refusal.diagnostic.clone());
+        let sited = &entry[refusal_span.start as usize..refusal_span.end as usize];
+        assert_eq!(
+            sited, "Leaf",
+            "{label}: the sited span must be exactly the bare spelling, not a wider node and not the module head; sited span was (file {:?}, start {}, end {}) -> {:?} sited at ({line}, {col})",
+            refusal_span.file, refusal_span.start, refusal_span.end, sited
+        );
+        assert!(
+            sites.contains(&(line, col)),
+            "{label}: the refusal must be sited at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {sites:?}"
+        );
+    }
+}
+
+fn ambiguous_reference_refusals_are_sited_per_token() {
+    let peer_a =
+        "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
+    let peer_b =
+        "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n";
+    let entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn first_probe(x: Leaf) -> Int { x.field }\n\nfn second_probe(y: Leaf) -> Int { y.field }\n\ndata entry_count: Int = 0\n";
+    let sites = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
+    assert!(
+        sites.len() >= 2,
+        "the fixture must author the ambiguous spelling at two distinct occurrences, got {sites:?}"
+    );
+    let result = compile_multi(&[
+        ("ambloc/a.dag", peer_a),
+        ("ambloc/b.dag", peer_b),
+        ("ambloc/entry.dag", entry),
+    ]);
+    let refusals: Vec<&ErrorNode> = result
+        .diagnostics
+        .iter()
+        .map(|d| &**d)
+        .filter(|d| {
+            matches!(
+                &*d.diagnostic,
+                CompilerDiagnostic::AmbiguousReference { .. }
+            )
+        })
+        .collect();
+    assert!(
+        !refusals.is_empty(),
+        "an ambiguous bare spelling must still refuse, got: {:?}",
+        diagnostic_messages(&result)
+    );
+    for refusal in refusals.iter() {
+        let message = diagnostic_to_message(refusal.diagnostic.clone());
+        let (line, col) = diag_line_col(refusal, entry, "ambloc/entry.dag");
+        assert_ne!(
+            (line, col),
+            (1, 1),
+            "a refusal sited at the module head is the defect this case retires: {message}"
+        );
+        let span = diagnostic_to_span(refusal.diagnostic.clone());
+        assert_eq!(
+            &entry[span.start as usize..span.end as usize],
+            "Leaf",
+            "every refusal must be sited on the bare spelling's own bytes, got ({:?}, {}, {}) -> {:?}: {message}",
+            span.file,
+            span.start,
+            span.end,
+            &entry[span.start as usize..span.end as usize]
+        );
+        assert!(
+            sites.contains(&(line, col)),
+            "every refusal must sit at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {sites:?}: {message}"
+        );
+    }
+}
+
+fn ambiguous_global_name_shadowed_by_local_binder_compiles_clean() {
+    let peer_a =
+        "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
+    let peer_b =
+        "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n";
+    let imports = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n";
+    for (label, entry) in [
+        (
+            "parameter_named_like_the_ambiguous_global",
+            format!("{imports}\nfn entry_probe(Leaf: Int) -> Int {{ Leaf + 1 }}\n\ndata entry_count: Int = entry_probe(1)\n"),
+        ),
+        (
+            "let_named_like_the_ambiguous_global",
+            format!("{imports}\nfn entry_probe() -> Int {{\n  let Leaf = 3\n  Leaf + 1\n}}\n\ndata entry_count: Int = entry_probe()\n"),
+        ),
+    ] {
+        let result = compile_multi(&[
+            ("ambloc/a.dag", peer_a),
+            ("ambloc/b.dag", peer_b),
+            ("ambloc/entry.dag", entry.as_str()),
+        ]);
+        let refusals: Vec<String> = result
+            .diagnostics
+            .iter()
+            .filter(|d| matches!(&*(&**d).diagnostic, CompilerDiagnostic::AmbiguousReference { .. }))
+            .map(|d| diagnostic_to_message((&**d).diagnostic.clone()))
+            .collect();
+        assert!(
+            refusals.is_empty(),
+            "{label}: a local binder must win over two global declarers, got: {refusals:?}"
+        );
+        let hard: Vec<String> = diagnostic_messages(&result)
+            .into_iter()
+            .filter(|m| !m.starts_with("complexity: "))
+            .collect();
+        assert!(
+            hard.is_empty(),
+            "{label}: a local binder named like an ambiguous global must compile clean, got: {hard:?}"
+        );
+    }
+}
+
+fn unsited_ambiguous_leaf_is_refused_as_a_walk_defect() {
+    let module_span = Rc::new(SourceSpan {
+        file: "fixture/consumer.dag".to_string(),
+        start: 0,
+        end: 12,
+    });
+    let occurrence = Rc::new(SourceSpan {
+        file: "fixture/consumer.dag".to_string(),
+        start: 137,
+        end: 145,
+    });
+    let row = |at: Option<Rc<SourceSpan>>| {
+        Rc::new(ReferenceDerivedCandidateRow {
+            module_name: "test.fixture.consumer".to_string(),
+            name: "BitWidth".to_string(),
+            disposition: Rc::new(ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous),
+            occurrence: at,
+        })
+    };
+    let empty_registry = Rc::new(HashMap::new());
+
+    let sited = reference_derived_row_diagnostics(
+        Rc::new(im::vector![row(Some(occurrence.clone()))]),
+        empty_registry.clone(),
+        module_span.clone(),
+    );
+    let sited: Vec<_> = sited.iter().cloned().collect();
+    assert_eq!(
+        sited.len(),
+        1,
+        "a sited ambiguous leaf must produce exactly one diagnostic"
+    );
+    match &*sited[0].diagnostic {
+        CompilerDiagnostic::AmbiguousReference { name, span, .. } => {
+            assert_eq!(name, "BitWidth", "the sited refusal must name the spelling");
+            assert_eq!(
+                (span.file.as_str(), span.start, span.end),
+                (occurrence.file.as_str(), occurrence.start, occurrence.end),
+                "the sited refusal must be sited at the row's occurrence, not at the module head"
+            );
+        }
+        other => panic!("expected AmbiguousReference for a sited ambiguous leaf, got: {other:?}"),
+    }
+
+    let unsited = reference_derived_row_diagnostics(
+        Rc::new(im::vector![row(None)]),
+        empty_registry,
+        module_span.clone(),
+    );
+    let unsited: Vec<_> = unsited.iter().cloned().collect();
+    assert_eq!(
+        unsited.len(),
+        1,
+        "an unsited ambiguous leaf must still be refused, not silently dropped"
+    );
+    let message = diagnostic_to_message(unsited[0].diagnostic.clone());
+    assert!(
+        matches!(
+            &*unsited[0].diagnostic,
+            CompilerDiagnostic::InternalError { .. }
+        ),
+        "an unsited ambiguous leaf must be refused as an internal compiler error, got: {message}"
+    );
+    assert!(
+        message.contains("carries no authored occurrence"),
+        "the refusal must name the invariant it enforces, got: {message}"
+    );
+    assert!(
+        !message.contains("ambiguous reference"),
+        "an unsited row must not be reported to the author as an ambiguity they wrote, got: {message}"
+    );
+}
+
+fn siting_prefers_the_narrowest_span_independent_of_producer_order() {
+    let file = "fixture/consumer.dag";
+    let source = "module fixture.consumer\n\nfn use_bits(width: UInt8, m: MachineWidth) -> Int { width.bits + m.bits }\n";
+    let indices = Rc::new(im::HashMap::unit(
+        file.to_string(),
+        build_newline_index(file.to_string(), source.to_string()),
+    ));
+
+    let token = fixture_span(source, file, "UInt8", 0);
+    let keyword = fixture_span(source, file, "fn", 0);
+    let whole_declaration = fixture_span(source, file, "fn use_bits", 0);
+    let bystander_token = fixture_span(source, file, "MachineWidth", 0);
+    assert!(
+        (keyword.end - keyword.start) < (token.end - token.start),
+        "the fixture must keep the trap: a shorter span spelling a different word"
+    );
+
+    let coarse_first = im::vector![
+        reference_derived_name_occurrence("UInt8".to_string(), whole_declaration.clone()),
+        reference_derived_name_occurrence("UInt8".to_string(), token.clone()),
+    ];
+    let trap_first = im::vector![
+        reference_derived_name_occurrence("UInt8".to_string(), keyword.clone()),
+        reference_derived_name_occurrence("UInt8".to_string(), token.clone()),
+    ];
+    let fine_first = im::vector![
+        reference_derived_name_occurrence("UInt8".to_string(), token.clone()),
+        reference_derived_name_occurrence("UInt8".to_string(), keyword.clone()),
+    ];
+
+    for (label, entries) in [
+        ("coarse_producer_first", coarse_first),
+        ("keyword_span_first", trap_first),
+        ("fine_producer_first", fine_first),
+    ] {
+        let index = reference_derived_occurrence_index(Rc::new(entries), indices.clone());
+        let site = index
+            .get(&"UInt8".to_string())
+            .unwrap_or_else(|| panic!("{label}: the index must site the name it was given"));
+        assert_eq!(
+            (site.file.as_str(), site.start, site.end),
+            (token.file.as_str(), token.start, token.end),
+            "{label}: the site must be the narrowest span that spells the name, whichever producer offered it first; got ({}, {}, {})",
+            site.file, site.start, site.end
+        );
+    }
+
+    let with_bystander = im::vector![
+        reference_derived_name_occurrence("UInt8".to_string(), whole_declaration.clone()),
+        reference_derived_name_occurrence("MachineWidth".to_string(), bystander_token.clone()),
+        reference_derived_name_occurrence("UInt8".to_string(), token.clone()),
+    ];
+    let index = reference_derived_occurrence_index(Rc::new(with_bystander), indices.clone());
+    let mut keys: Vec<&String> = index.keys().collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        vec!["MachineWidth", "UInt8"],
+        "the siting rule must not add or drop a candidate name"
+    );
+    let kept = index
+        .get(&"MachineWidth".to_string())
+        .expect("the un-contested name keeps a site");
+    assert_eq!(
+        (kept.start, kept.end),
+        (bystander_token.start, bystander_token.end),
+        "a name with one spelling witness keeps that witness's span untouched"
+    );
+
+    let unspellable = im::vector![
+        reference_derived_name_occurrence("UInt8".to_string(), whole_declaration.clone()),
+        reference_derived_name_occurrence("UInt8".to_string(), keyword.clone()),
+    ];
+    let index = reference_derived_occurrence_index(Rc::new(unspellable), indices);
+    assert!(
+        !index.contains_key(&"UInt8".to_string()),
+        "a name whose only witnesses do not spell it is left unsited, not sited at a plausible span; got {:?}",
+        index.get(&"UInt8".to_string()).map(|s| (s.file.clone(), s.start, s.end))
+    );
+}
+
 fn suite_cases(suite: &str) -> Result<Vec<WitnessCase>, String> {
     match suite {
-        SUITE_IMPORT_RESOLUTION => Ok(vec![(
-            "import_resolution_variants_and_span",
-            import_resolution_variants_and_span,
-        )]),
+        SUITE_IMPORT_RESOLUTION => Ok(vec![
+            (
+                "import_resolution_variants_and_span",
+                import_resolution_variants_and_span,
+            ),
+            (
+                "ambiguous_reference_refusal_is_sited_at_the_occurrence",
+                ambiguous_reference_refusal_is_sited_at_the_occurrence,
+            ),
+            (
+                "ambiguous_name_at_a_consuming_position_loses_the_refusal_pinned_by_the_binding_row",
+                ambiguous_name_at_a_consuming_position_loses_the_refusal_pinned_by_the_binding_row,
+            ),
+            (
+                "ambiguous_reference_refusals_are_sited_per_token",
+                ambiguous_reference_refusals_are_sited_per_token,
+            ),
+            (
+                "ambiguous_bare_name_beside_a_same_name_local_binder_is_refused_at_its_own_token",
+                ambiguous_bare_name_beside_a_same_name_local_binder_is_refused_at_its_own_token,
+            ),
+            (
+                "ambiguous_global_name_shadowed_by_local_binder_compiles_clean",
+                ambiguous_global_name_shadowed_by_local_binder_compiles_clean,
+            ),
+            (
+                "unsited_ambiguous_leaf_is_refused_as_a_walk_defect",
+                unsited_ambiguous_leaf_is_refused_as_a_walk_defect,
+            ),
+            (
+                "siting_prefers_the_narrowest_span_independent_of_producer_order",
+                siting_prefers_the_narrowest_span_independent_of_producer_order,
+            ),
+        ]),
         SUITE_REEXPORT_SURFACE => Ok(vec![(
             "reexport_surface_missing_variant",
             reexport_surface_missing_variant,
