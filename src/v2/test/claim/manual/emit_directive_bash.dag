@@ -58,9 +58,9 @@ data emit_directive_other_expected: String = "'echo' 'cache corruption' >&2"
 data emit_directive_error_to_stdout_wrong_expected: String = "'echo' 'build verification failed'"
 
 fn emit_directive_bash_emit(d: EmitDirective) -> Outcome<Medium<String>> {
-  emit(
-    program: checked_program_from_root(root: emit_directive_bash_emitted_command),
-    target: emit_directive_bash_target_model(d: d)
+  bind_outcome(
+    o: checked_program_from_root(root: emit_directive_bash_emitted_command),
+    f: fn(admitted_program) { emit(program: admitted_program, target: emit_directive_bash_target_model(d: d)) }
   )
 }
 
@@ -96,9 +96,9 @@ test fn emit_directive_bash_message_flows_holds() -> Bool {
 }
 
 fn emit_directive_bash_emit_to_stdout_wrong(d: EmitDirective) -> Outcome<Medium<String>> {
-  emit(
-    program: checked_program_from_root(root: emit_directive_bash_emitted_command),
-    target: emit_directive_bash_to_stdout_wrong_target_model(d: d)
+  bind_outcome(
+    o: checked_program_from_root(root: emit_directive_bash_emitted_command),
+    f: fn(admitted_program) { emit(program: admitted_program, target: emit_directive_bash_to_stdout_wrong_target_model(d: d)) }
   )
 }
 

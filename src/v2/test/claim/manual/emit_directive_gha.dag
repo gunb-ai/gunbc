@@ -57,16 +57,16 @@ data emit_directive_gha_warning_expected: String = "'echo' '::warning::build ver
 data emit_directive_gha_other_expected: String = "'echo' '::error::cache corruption' >&2"
 
 fn emit_directive_gha_emit(d: EmitDirective) -> Outcome<Medium<String>> {
-  emit(
-    program: checked_program_from_root(root: emit_directive_bash_emitted_command),
-    target: emit_directive_gha_target_model(d: d)
+  bind_outcome(
+    o: checked_program_from_root(root: emit_directive_bash_emitted_command),
+    f: fn(admitted_program) { emit(program: admitted_program, target: emit_directive_gha_target_model(d: d)) }
   )
 }
 
 fn emit_directive_bash_emit(d: EmitDirective) -> Outcome<Medium<String>> {
-  emit(
-    program: checked_program_from_root(root: emit_directive_bash_emitted_command),
-    target: emit_directive_bash_target_model(d: d)
+  bind_outcome(
+    o: checked_program_from_root(root: emit_directive_bash_emitted_command),
+    f: fn(admitted_program) { emit(program: admitted_program, target: emit_directive_bash_target_model(d: d)) }
   )
 }
 

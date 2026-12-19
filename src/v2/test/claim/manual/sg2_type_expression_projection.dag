@@ -218,9 +218,13 @@ fn sg2_rust_add_projection_absent() -> Bool {
 }
 
 test fn sg2_rust_add_translate_fallback_accepts() -> Bool {
-  match translate(program: rust_add_program(), target: rust_add_target_model) {
+  match rust_add_program() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: admitted_program, diagnostics: _ } =>
+  match translate(program: admitted_program, target: rust_add_target_model) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
+    }
   }
 }
 

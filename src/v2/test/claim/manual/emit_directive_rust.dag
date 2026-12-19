@@ -65,16 +65,16 @@ data emit_directive_rust_other_expected: String = "eprintln!(\"cache corruption\
 data emit_directive_rust_quoted_expected: String = "eprintln!(\"say \\\"hi\\\"\")"
 
 fn emit_directive_rust_emit(d: EmitDirective) -> Outcome<Medium<String>> {
-  emit(
-    program: checked_program_from_root(root: rust_emit_directive_emitted_call),
-    target: rust_emit_directive_target_model(d: d)
+  bind_outcome(
+    o: checked_program_from_root(root: rust_emit_directive_emitted_call),
+    f: fn(admitted_program) { emit(program: admitted_program, target: rust_emit_directive_target_model(d: d)) }
   )
 }
 
 fn emit_directive_bash_emit(d: EmitDirective) -> Outcome<Medium<String>> {
-  emit(
-    program: checked_program_from_root(root: emit_directive_bash_emitted_command),
-    target: emit_directive_bash_target_model(d: d)
+  bind_outcome(
+    o: checked_program_from_root(root: emit_directive_bash_emitted_command),
+    f: fn(admitted_program) { emit(program: admitted_program, target: emit_directive_bash_target_model(d: d)) }
   )
 }
 

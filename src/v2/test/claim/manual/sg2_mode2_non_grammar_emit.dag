@@ -144,9 +144,13 @@ fn sg2_mode2_serialized_text(emitted: Node) -> String {
 }
 
 fn sg2_mode2_translate_emitted() -> Node {
-  match translate(program: sg2_mode2_program(), target: sg2_mode2_target()) {
+  match sg2_mode2_program() {
+    Rejected { diagnostics: _ } => sg2_mode2_fail_node()
+    Accepted { value: admitted_program, diagnostics: _ } =>
+  match translate(program: admitted_program, target: sg2_mode2_target()) {
     Accepted { value: emitted, diagnostics: _ } => emitted
     Rejected { diagnostics: _ } => sg2_mode2_fail_node()
+    }
   }
 }
 
@@ -156,9 +160,13 @@ test fn sg2_mode2_translate_matches_golden() -> Bool {
 }
 
 test fn sg2_mode2_emit_accepts() -> Bool {
-  match emit(program: sg2_mode2_program(), target: sg2_mode2_target()) {
+  match sg2_mode2_program() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: admitted_program, diagnostics: _ } =>
+  match emit(program: admitted_program, target: sg2_mode2_target()) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
+    }
   }
 }
 
@@ -170,9 +178,13 @@ fn sg2_mode2_emit_text() -> String {
 }
 
 fn sg2_mode2_perturbed_emit_text() -> String {
-  match emit(program: sg2_mode2_perturbed_program(), target: sg2_mode2_target()) {
+  match sg2_mode2_perturbed_program() {
+    Rejected { diagnostics: _ } => sg2_mode2_fail_text
+    Accepted { value: admitted_program, diagnostics: _ } =>
+  match emit(program: admitted_program, target: sg2_mode2_target()) {
     Accepted { value: source, diagnostics: _ } => source.carried
     Rejected { diagnostics: _ } => sg2_mode2_fail_text
+    }
   }
 }
 

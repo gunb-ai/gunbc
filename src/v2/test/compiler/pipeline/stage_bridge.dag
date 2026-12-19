@@ -128,7 +128,7 @@ fn pipeline_resolved_source(source: String, file: Symbol) -> Outcome<ResolvedTre
   )
 }
 
-fn pipeline_inferred_arrow_from_resolved(resolved: Node) -> Outcome<InferredTree> {
+fn pipeline_inferred_arrow_from_resolved(resolved: Node) -> Outcome<CheckedProgram> {
   match pipeline_find_arrow_in_module(root: resolved) {
     Present { value: arrow } => infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: arrow))
     Absent => infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: resolved))
@@ -151,7 +151,7 @@ fn pipeline_outcome_is_accepted(o: Outcome<Node>) -> Bool {
   }
 }
 
-fn pipeline_inferred_outcome_is_accepted(o: Outcome<InferredTree>) -> Bool {
+fn pipeline_inferred_outcome_is_accepted(o: Outcome<CheckedProgram>) -> Bool {
   match o {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
