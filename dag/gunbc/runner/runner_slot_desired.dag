@@ -5,12 +5,12 @@ import std.nat { Nat, Succ, Zero, nat_mul }
 import std.measure { ByteSize, byte_size, byte_size_count, measure_add }
 import std.optional { Present, Absent }
 import std.list { first_where }
-import std.decl_ref { DeclarationRef }
+import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
 import product.host_identity { HostIdentity }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits, restricted_compile_request_footprint }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7 }
-import gunbc.design_ruling { srv14_serving_memory_charge_retirement_operator_approved_2026_11_24, remote_build_capacity_ruling_ci_cost_option_a_default_approved_2026_11_27, remote_build_capacity_ruling_srv4_seat_card_default_approved_2026_11_27, remote_build_ken_restricted_pool_two_seats_operator_approved_2026_12_11 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv14, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15, operator_host_c7692b }
+import gunbc.design_ruling { srv14_serving_memory_charge_retirement_operator_approved_2026_11_24, remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16, remote_build_ken_restricted_pool_two_seats_operator_approved_2026_12_11, remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16, remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16, remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16, remote_build_john_tok_restricted_pool_seven_seats_operator_ruled_2026_12_17 }
 import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_for_host, DashboardInstanceForHost, DashboardInstanceHostUnknown, compute_build_memory_ceiling_default }
 import gunbc.live_deploy.serving_child_observations { serving_child_residency, serving_child_engine_bound, user_work_request_footprint_of, user_work_serving_census_headroom }
 
@@ -69,10 +69,19 @@ type RuledBuildPoolSize
   | RuledSeatsNamed { seats: Nat }
   | RuledRestrictedSeatsNamed { seats: Nat }
 
+type BuildPoolOvercommitDeclaration
+  = PoolWithinTenantCaps
+  | PoolOvercommitDeclared { drop: DeclarationRef }
+
+type BuildPoolOvercommitStanding
+  = NoBuildPoolOvercommitDeclared
+  | BuildPoolOvercommitDeclared { drop: DeclarationRef, pool: ByteSize }
+
 type RuledBuildPoolReservation {
   host: HostIdentity
   ruling: DeclarationRef
   size: RuledBuildPoolSize
+  overcommit: BuildPoolOvercommitDeclaration
 }
 
 data ruled_build_pool_reservations: List<RuledBuildPoolReservation> = [
@@ -80,21 +89,49 @@ data ruled_build_pool_reservations: List<RuledBuildPoolReservation> = [
     host: operator_host_srv14,
     ruling: srv14_serving_memory_charge_retirement_operator_approved_2026_11_24.reference,
     size: RuledPoolNamed { bytes: byte_size(206158430208) },
+    overcommit: PoolWithinTenantCaps,
   },
   RuledBuildPoolReservation {
     host: operator_host_srv3,
-    ruling: remote_build_capacity_ruling_ci_cost_option_a_default_approved_2026_11_27.reference,
-    size: RuledSeatsNamed { seats: Succ { prev: Succ { prev: Zero } } },
+    ruling: remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16.reference,
+    size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Zero } } } } } },
+    overcommit: PoolWithinTenantCaps,
   },
   RuledBuildPoolReservation {
     host: operator_host_srv4,
-    ruling: remote_build_capacity_ruling_srv4_seat_card_default_approved_2026_11_27.reference,
-    size: RuledSeatsNamed { seats: Succ { prev: Zero } },
+    ruling: remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16.reference,
+    size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Succ { prev: Zero } } } },
+    overcommit: PoolWithinTenantCaps,
   },
   RuledBuildPoolReservation {
     host: operator_host_e2d4b7,
     ruling: remote_build_ken_restricted_pool_two_seats_operator_approved_2026_12_11.reference,
     size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Zero } } },
+    overcommit: PoolWithinTenantCaps,
+  },
+  RuledBuildPoolReservation {
+    host: operator_host_33d28b,
+    ruling: remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16.reference,
+    size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Zero } } } } } } } },
+    overcommit: PoolWithinTenantCaps,
+  },
+  RuledBuildPoolReservation {
+    host: operator_host_srv15,
+    ruling: remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16.reference,
+    size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Zero } } } } } } } } },
+    overcommit: PoolWithinTenantCaps,
+  },
+  RuledBuildPoolReservation {
+    host: operator_host_srv1,
+    ruling: remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16.reference,
+    size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Zero } } } } } } } },
+    overcommit: PoolOvercommitDeclared { drop: decl_ref(module_path: "gunbc.rung_drop.srv1_restricted_pool_overcommits_its_tenants_caps", decl_name: "srv1_restricted_pool_overcommits_its_tenants_caps") },
+  },
+  RuledBuildPoolReservation {
+    host: operator_host_c7692b,
+    ruling: remote_build_john_tok_restricted_pool_seven_seats_operator_ruled_2026_12_17.reference,
+    size: RuledRestrictedSeatsNamed { seats: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Succ { prev: Zero } } } } } } } },
+    overcommit: PoolWithinTenantCaps,
   },
 ]
 
@@ -126,6 +163,23 @@ fn host_ruled_build_pool_reservation(host: HostIdentity) -> ByteSize? {
       RuledRestrictedSeatsNamed { seats } => Present { value: ruled_restricted_seats_pool(host: r.host, seats: seats) }
     }
     Absent => Absent
+  }
+}
+
+fn host_build_pool_overcommit(host: HostIdentity) -> BuildPoolOvercommitStanding {
+  match first_where(ruled_build_pool_reservations, r => (r.host as String) == (host as String)) {
+    Absent => NoBuildPoolOvercommitDeclared
+    Present { value: r } => match r.overcommit {
+      PoolWithinTenantCaps => NoBuildPoolOvercommitDeclared
+      PoolOvercommitDeclared { drop: d } => BuildPoolOvercommitDeclared { drop: d, pool: host_build_pool_reservation(host: host) }
+    }
+  }
+}
+
+fn host_build_pool_overcommit_cites(host: HostIdentity, drop: DeclarationRef) -> Bool {
+  match host_build_pool_overcommit(host: host) {
+    NoBuildPoolOvercommitDeclared => false
+    BuildPoolOvercommitDeclared { drop: declared, pool: _ } => declaration_ref_eq(a: declared, b: drop)
   }
 }
 

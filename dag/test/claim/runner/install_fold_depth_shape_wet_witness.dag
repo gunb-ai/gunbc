@@ -1,17 +1,28 @@
 module test.claim.runner.install_fold_depth_shape_wet_witness
 
-import std.types { Bool, String, List, NonEmptyStr, Int, CommitSha }
-import std.algebra { Cons }
+import std.types { Bool, String, List, NonEmptyStr, Int, CommitSha, FilePath }
+import std.algebra { Cons, string_contains }
 import std.integer { int_to_decimal_string }
 import std.algebra { trim, list_init }
-import extdeps.filesystem.filesystem_io { Filesystem }
+import std.optional { Absent, Present }
+import extdeps.filesystem.filesystem_io {
+  Filesystem,
+  filesystem_exact_read,
+  FilesystemExactPathRead,
+  FilesystemExactPathAbsent,
+  FilesystemExactPathUnreadable,
+  FilesystemExactPathKindUnrecognized,
+}
 import extdeps.tools.gnu_coreutils { mkdir_parents_command, rm_recursive_force_command, pwd_command }
 import extdeps.tools.findutils { find_regular_file_size_mtime_command }
 import extdeps.exec.command { ArgvCommand }
 import gunbc.host_command_binding { LocalCommandHost, HostCommandOutcome, HostCommandDone, host_command }
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, approval_broker_release_locus_executables }
+import gunbc.live_deploy.release_locus { ReceiptParseAdmitted, ReceiptParseRefused, RevisionBoundAtEmission, approval_broker_release_locus_executables, release_locus_parse_receipt }
+import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name }
+import std.content_hash { content_hash_validate_lower_hex_length }
 import gunbc.host.host_effect_realize {
   tree_install_in_realm,
+  tree_install_step_name,
   TreeInstallStaged,
   TreeInstallConverged,
   TreeInstallRefused,
@@ -22,6 +33,29 @@ import gunbc.host.host_effect_realize {
 
 data install_pair_small: Int = 5250
 data install_pair_large: Int = 10500
+
+data receipt_fold_count: Int = 2
+
+data receipt_fold_revision: String = "deadbeefcafebabe000000000000000000000000"
+
+fn receipt_fold_verdict(staging_root: String, source_root: String, executables: List<String>, revision: String) -> ApprovalBrokerTreeInstallVerdict {
+  let locus = join([staging_root, "/release"], "")
+  let realm = TreeInstallStaged { staging_root: staging_root as NonEmptyStr, archive_owner: "root" as NonEmptyStr }
+  tree_install_in_realm(
+    realm: realm,
+    spine: [staging_root],
+    locus: locus,
+    source_root: source_root,
+    revision: RevisionBoundAtEmission { revision: revision as CommitSha },
+    executables: executables,
+    permitted_extras: [],
+    transport: one_transport_route(transport: LocalShell),
+  )
+}
+
+fn receipt_fold_read_path(staging_root: String) -> String {
+  join([staging_root, "/release/", release_locus_tree_receipt_name], "")
+}
 
 data production_min_entries: Int = 10296
 
@@ -143,6 +177,78 @@ fn install_planted_tree(count: Int) -> Int {
 
 test fn install_fold_converges_at_small_size() -> Bool {
   install_planted_tree(count: install_pair_small) == install_pair_small
+}
+
+test fn install_fold_writes_a_receipt_the_one_parser_reads() -> Bool {
+  let made_parent = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-install-fold-receipt.XXXXXX")
+  if !made_parent.success || (made_parent.path as String) == "" {
+    false
+  } else {
+    let parent = made_parent.path as String
+    let staging_root = join([parent, "/staging"], "")
+    let source_root = join([parent, "/source"], "")
+    let planted = make_dir(path: staging_root)
+      && plant_release_tree(source_root: source_root, count: receipt_fold_count)
+    let verdict = receipt_fold_verdict(staging_root: staging_root, source_root: source_root, executables: approval_broker_release_locus_executables, revision: receipt_fold_revision)
+    let folded = match verdict {
+      TreeInstallConverged { installed_digest: d, files_installed: n } =>
+        if n == receipt_fold_count { Present { value: d } } else { Absent }
+      TreeInstallRefused { step: s0, reason: _r } => Absent
+    }
+    let read = Filesystem.Read(path: receipt_fold_read_path(staging_root: staging_root))
+    let parses = match folded {
+      Absent => false
+      Present { value: folded_digest } => match release_locus_parse_receipt(body: read.content) {
+        ReceiptParseAdmitted { revision: r, installed_digest: d, metadata_digest: md } =>
+          (r as String) == receipt_fold_revision
+            && (d as String) == folded_digest
+            && content_hash_validate_lower_hex_length(text: d as String, expected_hex_digits: 64)
+            && match md {
+              Present { value: m } => content_hash_validate_lower_hex_length(text: m as String, expected_hex_digits: 64)
+              Absent => false
+            }
+        ReceiptParseRefused { cause: _reason } => false
+      }
+    }
+    let removed = shell.Remove.RecursiveForce(path: parent as FilePath)
+    planted && read.success && parses && removed.success
+  }
+}
+
+test fn install_fold_refusal_writes_no_receipt() -> Bool {
+  let made_parent = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-install-fold-refusal.XXXXXX")
+  if !made_parent.success || (made_parent.path as String) == "" {
+    false
+  } else {
+    let parent = made_parent.path as String
+    let staging_root = join([parent, "/staging"], "")
+    let source_root = join([parent, "/source"], "")
+    let planted = make_dir(path: staging_root)
+      && plant_release_tree(source_root: source_root, count: receipt_fold_count)
+    let verdict = receipt_fold_verdict(staging_root: staging_root, source_root: source_root, executables: approval_broker_release_locus_executables, revision: "not-a-revision")
+    let mint_refused = match verdict {
+      TreeInstallConverged { installed_digest: _i, files_installed: _n } => false
+      TreeInstallRefused { step: s0, reason: r } =>
+        tree_install_step_name(step: s0) == "receipt"
+          && string_contains(s: r, pattern: "the tree receipt mint refused the pair it was handed")
+          && string_contains(s: r, pattern: "not a 40- or 64-digit lower-case hex object id")
+    }
+    let read = Filesystem.Read(path: receipt_fold_read_path(staging_root: staging_root))
+    let absent = match filesystem_exact_read(
+      path: receipt_fold_read_path(staging_root: staging_root),
+      content: read.content,
+      success: read.success,
+      error: read.error,
+      error_kind: read.error_kind,
+    ) {
+      FilesystemExactPathRead { path: _p, content: _c } => false
+      FilesystemExactPathAbsent { path: _p } => true
+      FilesystemExactPathUnreadable { path: _p, kind: _k, error: _e } => false
+      FilesystemExactPathKindUnrecognized { path: _p, observed: _o, error: _e } => false
+    }
+    let removed = shell.Remove.RecursiveForce(path: parent as FilePath)
+    planted && mint_refused && absent && removed.success
+  }
 }
 
 test fn install_fold_converges_at_large_size() -> Bool {

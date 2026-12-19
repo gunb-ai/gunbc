@@ -1,17 +1,22 @@
 module gunbc.planning.piece.compiler_requests_carry_a_persistent_address
 
-import gunbc.planning.piece { Piece, pid, changes, creates, owed_tests }
+import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, changes, creates, owed_tests, NewModule, new_module }
+
+data compiler_request_six_axis_address_witness_module: NewModule = new_module(path: "test.claim.compiler_request_six_axis_address_witness")
 
 data compiler_requests_carry_a_persistent_address: Piece = Piece {
   id: pid(s: "compiler-requests-carry-a-persistent-address"),
+  identity: minted(s: "rn_SQ4UMUV9OHCF6D92GGYLBW617N"),
+  owner: SelfHostOwner,
   name: "Address native compiler requests by SHA-256 digests of all six generation axes",
   produces: [
     changes(module_path: "v2.compiler.self_host.generation", decl_name: "PreMaterializationIdentity"),
     changes(module_path: "v2.compiler.self_host.generation", decl_name: "GenerationIdentity"),
     changes(module_path: "std.materialization_provider", decl_name: "request_declared_inputs"),
     changes(module_path: "test.claim.materialization_store_witness", decl_name: "a_compiler_request_has_no_persistent_address_while_its_generation_axes_are_fingerprints"),
-    creates(module_path: "test.claim.compiler_request_six_axis_address_witness"),
+    creates(module_path: compiler_request_six_axis_address_witness_module),
   ],
+  delivers: [],
   needs: [],
-  checks: [owed_tests(module_path: "test.claim.compiler_request_six_axis_address_witness")],
+  checks: [owed_tests(module_path: compiler_request_six_axis_address_witness_module)],
 }

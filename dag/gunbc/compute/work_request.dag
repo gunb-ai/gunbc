@@ -265,6 +265,7 @@ fn work_toolchain_observed_restricted(
   admit_callers: [
     decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_toolchain_decide"),
     decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_restricted_toolchain"),
+    decl_ref(module_path: "test.claim.compute.restricted_compile_build_receipt_wet_witness", decl_name: "rc_toolchain_observed"),
   ]
   = WorkToolchainIdentity {
     rustc_verbose: rustc_verbose,
@@ -416,6 +417,21 @@ fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
     IsolationRequirementDuplicated { guarantee: _ } => "isolation-requirement-duplicated"
     DedicatedKernelRefused { readback: _, detail: _ } => "dedicated-kernel-refused"
     ProviderClosedOnRestrictedHost { host: _ } => "provider-closed-on-restricted-host"
+  }
+}
+
+type WorkRefusalWordRead
+  = WorkRefusalMemoryGrantExceededRead
+  | WorkRefusalClaimModuleNotRunRead
+  | WorkRefusalWordUnmapped { word: String }
+
+fn work_refusal_word_read(word: String) -> WorkRefusalWordRead {
+  if (work_refusal_memory_grant_exceeded_word as String) == word {
+    WorkRefusalMemoryGrantExceededRead
+  } else if (work_refusal_claim_module_not_run_word as String) == word {
+    WorkRefusalClaimModuleNotRunRead
+  } else {
+    WorkRefusalWordUnmapped { word: word }
   }
 }
 

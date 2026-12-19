@@ -3,7 +3,6 @@ module gunbc.fleet.site_router_tailnet
 import std.types { Bool, List, NonEmptyStr, Secret, String }
 import std.optional { Optional, Present, Absent }
 import std.resources { Network }
-import product.placement_supply { PhysicalAssetIdentity }
 import extdeps.transports.rest { RestAnswered, RestRefused, RestRefusal }
 import extdeps.mikrotik.routeros
 import extdeps.mikrotik.routeros {
@@ -11,7 +10,8 @@ import extdeps.mikrotik.routeros {
   RouterOsContainerConfigWire, RouterOsContainerEnvWire, RouterOsContainerMountWire, RouterOsContainerWire,
   routeros_docker_hub_registry_url,
 }
-import extdeps.network.mikrotik_rb5009 { rb5009_factory_lan_prefix, rb5009_factory_lan_interface_list }
+import extdeps.network.mikrotik_rb5009 { rb5009_factory_lan_interface_list }
+import gunbc.fleet.site_router_site { SiteRouterSite, site_router_lan_prefix }
 import extdeps.tailscale.container {
   tailscale_container_image_repository, tailscale_container_auth_key_env, tailscale_container_hostname_env,
   tailscale_container_routes_env, tailscale_container_userspace_env, tailscale_container_state_dir_env,
@@ -51,11 +51,11 @@ data site_router_container_veth_address: NonEmptyStr = "172.30.88.2/30"
 data site_router_container_gateway: NonEmptyStr = "172.30.88.1"
 data site_router_tailscale_state_dst: NonEmptyStr = "/var/lib/tailscale"
 
-fn site_router_advertised_routes(router: PhysicalAssetIdentity) -> List<NonEmptyStr> {
-  [rb5009_factory_lan_prefix]
+fn site_router_advertised_routes(site: SiteRouterSite) -> List<NonEmptyStr> {
+  [site_router_lan_prefix(site: site)]
 }
 
-fn site_router_tailnet_intent(router: PhysicalAssetIdentity) -> SiteRouterTailnetIntent {
+fn site_router_tailnet_intent(site: SiteRouterSite) -> SiteRouterTailnetIntent {
   SiteRouterTailnetIntent {
     bridge: "containers",
     bridge_address: site_router_container_bridge_address,
@@ -67,8 +67,8 @@ fn site_router_tailnet_intent(router: PhysicalAssetIdentity) -> SiteRouterTailne
     tmpdir: "/containers/tmp",
     envlist: "tailscale",
     env: [
-      SiteRouterEnv { key: tailscale_container_hostname_env, value: router as NonEmptyStr },
-      SiteRouterEnv { key: tailscale_container_routes_env, value: join(map(site_router_advertised_routes(router: router), r => r as String), ",") as NonEmptyStr },
+      SiteRouterEnv { key: tailscale_container_hostname_env, value: site.router as NonEmptyStr },
+      SiteRouterEnv { key: tailscale_container_routes_env, value: join(map(site_router_advertised_routes(site: site), r => r as String), ",") as NonEmptyStr },
       SiteRouterEnv { key: tailscale_container_userspace_env, value: "true" },
       SiteRouterEnv { key: tailscale_container_state_dir_env, value: site_router_tailscale_state_dst },
       SiteRouterEnv { key: tailscale_container_auth_once_env, value: "true" },
@@ -80,7 +80,7 @@ fn site_router_tailnet_intent(router: PhysicalAssetIdentity) -> SiteRouterTailne
     container: "tailscale",
     remote_image: join([tailscale_container_image_repository as String, ":", site_router_tailscale_release as String], "") as NonEmptyStr,
     root_dir: "/containers/tailscale",
-    hostname: router as NonEmptyStr,
+    hostname: site.router as NonEmptyStr,
   }
 }
 
@@ -153,6 +153,7 @@ fn read_site_router_containers(base: String, username: String, password: Secret,
 }
 
 type ObservedEnv {
+  id: String
   list: String
   key: String
   value: Optional<String>
@@ -196,8 +197,8 @@ fn optional_text(x: Optional<String>) -> String {
 }
 
 fn observed_env(w: RouterOsContainerEnvWire) -> ObservedEnv {
-  if w.key == (tailscale_container_auth_key_env as String) { ObservedEnv { list: w.list, key: w.key, value: Absent } }
-  else { ObservedEnv { list: w.list, key: w.key, value: w.value } }
+  if w.key == (tailscale_container_auth_key_env as String) { ObservedEnv { id: w.id, list: w.list, key: w.key, value: Absent } }
+  else { ObservedEnv { id: w.id, list: w.list, key: w.key, value: w.value } }
 }
 
 fn container_run_state(w: RouterOsContainerWire) -> ContainerRunState {
@@ -224,7 +225,7 @@ fn observed_container(w: RouterOsContainerWire) -> ObservedContainer {
 fn observe_site_router_tailnet(w: SiteRouterTailnetWire) -> SiteRouterTailnetObserved {
   SiteRouterTailnetObserved {
     bridges: map(w.bridges, b => b.name),
-    addresses: map(w.addresses, a => RouterOsAddressWire { address: a.address, interface: a.interface }),
+    addresses: map(w.addresses, a => RouterOsAddressWire { id: a.id, address: a.address, interface: a.interface }),
     list_members: map(w.list_members, m => RouterOsInterfaceListMemberWire { list: m.list, interface: m.interface }),
     veths: map(w.veths, v => RouterOsVethWire { name: v.name, address: v.address, gateway: v.gateway }),
     bridge_ports: map(w.bridge_ports, p => RouterOsBridgePortWire { bridge: p.bridge, interface: p.interface }),
@@ -245,7 +246,7 @@ type SiteRouterTailnetDeviation
   | ContainerVethNotOnBridge
   | ContainerConfigDiffers { registry_url: String, tmpdir: String }
   | TailscaleEnvMissing { key: NonEmptyStr, value: NonEmptyStr }
-  | TailscaleEnvDiffers { key: NonEmptyStr, reported: String }
+  | TailscaleEnvDiffers { id: String, key: NonEmptyStr, value: NonEmptyStr, reported: String, restart: Optional<String> }
   | TailscaleAuthKeyEnvMissing
   | TailscaleStateMountMissing
   | TailscaleStateMountDiffers { src: String, dst: String }
@@ -259,7 +260,13 @@ fn env_deviation(goal: SiteRouterTailnetIntent, observed: SiteRouterTailnetObser
     Absent => [TailscaleEnvMissing { key: want.key, value: want.value }]
     Present { value: e } =>
       if optional_text(x: e.value) == (want.value as String) { [] }
-      else { [TailscaleEnvDiffers { key: want.key, reported: optional_text(x: e.value) }] }
+      else { [TailscaleEnvDiffers {
+        id: e.id, key: want.key, value: want.value, reported: optional_text(x: e.value),
+        restart: match first(filter(observed.containers, c => c.name == (goal.container as String))) {
+          Absent => Absent
+          Present { value: c } => Present { value: c.id }
+        },
+      }] }
   }
 }
 
@@ -322,6 +329,7 @@ type SiteRouterTailnetChange
   | AddContainerVethToBridge { bridge: NonEmptyStr, interface: NonEmptyStr }
   | SetContainerConfig { registry_url: NonEmptyStr, tmpdir: NonEmptyStr }
   | AddTailscaleEnv { list: NonEmptyStr, key: NonEmptyStr, value: NonEmptyStr }
+  | ReplaceTailscaleEnv { id: String, key: NonEmptyStr, value: NonEmptyStr, restart: Optional<String> }
   | AddTailscaleAuthKeyEnv { list: NonEmptyStr, key: NonEmptyStr }
   | AddTailscaleStateMount { list: NonEmptyStr, src: NonEmptyStr, dst: NonEmptyStr }
   | AddTailscaleContainer { name: NonEmptyStr, remote_image: NonEmptyStr, interface: NonEmptyStr, envlists: NonEmptyStr, mountlists: NonEmptyStr, root_dir: NonEmptyStr, hostname: NonEmptyStr }
@@ -337,7 +345,7 @@ fn site_router_tailnet_remedy(goal: SiteRouterTailnetIntent, d: SiteRouterTailne
     ContainerVethNotOnBridge => Present { value: AddContainerVethToBridge { bridge: goal.bridge, interface: goal.veth } }
     ContainerConfigDiffers { registry_url: _, tmpdir: _ } => Present { value: SetContainerConfig { registry_url: goal.registry_url, tmpdir: goal.tmpdir } }
     TailscaleEnvMissing { key: k, value: v } => Present { value: AddTailscaleEnv { list: goal.envlist, key: k, value: v } }
-    TailscaleEnvDiffers { key: _, reported: _ } => Absent
+    TailscaleEnvDiffers { id: i, key: k, value: v, reported: _, restart: r } => Present { value: ReplaceTailscaleEnv { id: i, key: k, value: v, restart: r } }
     TailscaleAuthKeyEnvMissing => Present { value: AddTailscaleAuthKeyEnv { list: goal.envlist, key: goal.auth_key_env } }
     TailscaleStateMountMissing => Present { value: AddTailscaleStateMount { list: goal.mountlist, src: goal.state_src, dst: goal.state_dst } }
     TailscaleStateMountDiffers { src: _, dst: _ } => Absent
@@ -399,6 +407,19 @@ fn apply_site_router_tailnet_change(base: String, username: String, password: Se
       match routeros.Rest.AddContainerEnv(base: base, username: username, password: password, list: l as String, key: k as String, value: (v as String) as Secret) {
         RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
         RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
+      }
+    ReplaceTailscaleEnv { id: i, key: _, value: v, restart: r } =>
+      match routeros.Rest.SetContainerEnvValue(base: base, username: username, password: password, id: i, value: (v as String) as Secret) {
+        RestRefused { refusal: x } => SiteRouterTailnetChangeRefused { refusal: x }
+        RestAnswered { answer: _ } =>
+          match r {
+            Absent => SiteRouterTailnetChangeApplied
+            Present { value: c } =>
+              match routeros.Rest.StopContainer(base: base, username: username, password: password, id: c) {
+                RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
+                RestRefused { refusal: x } => SiteRouterTailnetChangeRefused { refusal: x }
+              }
+          }
       }
     AddTailscaleAuthKeyEnv { list: l, key: k } =>
       match auth_key {

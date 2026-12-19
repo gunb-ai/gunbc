@@ -78,6 +78,7 @@ import gunbc.runner.runner_capacity_plan {
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
 import gunbc.runner.runner_slot_allocation {
+  host_committed_identities_at,
   committed_slot_identities,
   CommittedSlotPopulation, CommittedPopulationDerived, CommittedPopulationWidthUnresolved,
   gunbc_runner_committed_width,
@@ -198,19 +199,19 @@ test fn a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot() -> Bool
         })
     || ((r.host as String) == "srv3"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
-      && (r.ruling.decl_name as String) == "remote_build_capacity_ruling_ci_cost_option_a_default_approved_2026_11_27"
+      && (r.ruling.decl_name as String) == "remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16"
       && match r.size {
           RuledPoolNamed { bytes: _ } => false
-          RuledSeatsNamed { seats } => seats == 2
-          RuledRestrictedSeatsNamed { seats: _ } => false
+          RuledSeatsNamed { seats: _ } => false
+          RuledRestrictedSeatsNamed { seats } => seats == 5
         })
     || ((r.host as String) == "srv4"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
-      && (r.ruling.decl_name as String) == "remote_build_capacity_ruling_srv4_seat_card_default_approved_2026_11_27"
+      && (r.ruling.decl_name as String) == "remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16"
       && match r.size {
           RuledPoolNamed { bytes: _ } => false
-          RuledSeatsNamed { seats } => seats == 1
-          RuledRestrictedSeatsNamed { seats: _ } => false
+          RuledSeatsNamed { seats: _ } => false
+          RuledRestrictedSeatsNamed { seats } => seats == 3
         })
     || ((r.host as String) == "host-e2d4b7"
       && (r.ruling.module_path as String) == "gunbc.design_ruling"
@@ -220,12 +221,48 @@ test fn a_ruled_zero_host_pool_comes_from_the_ruling_not_a_carved_slot() -> Bool
           RuledSeatsNamed { seats: _ } => false
           RuledRestrictedSeatsNamed { seats } => seats == 2
         })
+    || ((r.host as String) == "host-33d28b"
+      && (r.ruling.module_path as String) == "gunbc.design_ruling"
+      && (r.ruling.decl_name as String) == "remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16"
+      && match r.size {
+          RuledPoolNamed { bytes: _ } => false
+          RuledSeatsNamed { seats: _ } => false
+          RuledRestrictedSeatsNamed { seats } => seats == 7
+        })
+    || ((r.host as String) == "srv15"
+      && (r.ruling.module_path as String) == "gunbc.design_ruling"
+      && (r.ruling.decl_name as String) == "remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16"
+      && match r.size {
+          RuledPoolNamed { bytes: _ } => false
+          RuledSeatsNamed { seats: _ } => false
+          RuledRestrictedSeatsNamed { seats } => seats == 8
+        })
+    || ((r.host as String) == "srv1"
+      && (r.ruling.module_path as String) == "gunbc.design_ruling"
+      && (r.ruling.decl_name as String) == "remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16"
+      && match r.size {
+          RuledPoolNamed { bytes: _ } => false
+          RuledSeatsNamed { seats: _ } => false
+          RuledRestrictedSeatsNamed { seats } => seats == 7
+        })
+    || ((r.host as String) == "host-c7692b"
+      && (r.ruling.module_path as String) == "gunbc.design_ruling"
+      && (r.ruling.decl_name as String) == "remote_build_john_tok_restricted_pool_seven_seats_operator_ruled_2026_12_17"
+      && match r.size {
+          RuledPoolNamed { bytes: _ } => false
+          RuledSeatsNamed { seats: _ } => false
+          RuledRestrictedSeatsNamed { seats } => seats == 7
+        })
     )
-    && ruled_build_pool_reservations.length() == 4
+    && ruled_build_pool_reservations.length() == 8
+    && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv1").length() == 1
+    && filter(ruled_build_pool_reservations, r => (r.host as String) == "host-c7692b").length() == 1
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv14").length() == 1
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "host-e2d4b7").length() == 1
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv3").length() == 1
     && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv4").length() == 1
+    && filter(ruled_build_pool_reservations, r => (r.host as String) == "host-33d28b").length() == 1
+    && filter(ruled_build_pool_reservations, r => (r.host as String) == "srv15").length() == 1
     && byte_size_count(
       b: build_pool_reservation_of_ruling(
         ruled: Present { value: byte_size(206158430208) },
@@ -253,22 +290,24 @@ test fn a_ruled_pool_never_demands_a_carved_slot_from_a_zero_ci_host() -> Bool {
     }
 }
 
-test fn every_ruled_build_pool_host_is_ruled_out_of_ci_and_carries_no_ledger() -> Bool {
+test fn every_ruled_build_pool_host_is_ruled_out_of_ci_and_only_srv1_carries_its_own_ledger() -> Bool {
   ruled_build_pool_reservations.length() > 0
     && all(ruled_build_pool_reservations, r =>
       (host_ci_width_is_ruled_zero(host: r.host)
         || byte_size_count(b: host_build_pool_reservation(host: r.host)) > 0)
-        && !host_carries_own_ledger(host: r.host))
+        && (!host_carries_own_ledger(host: r.host) || (r.host as String) == (operator_host_srv1 as String)))
+    && host_carries_own_ledger(host: operator_host_srv1)
+    && byte_size_count(b: host_build_pool_reservation(host: operator_host_srv1)) > 0
 }
 
-test fn ken_holds_his_two_seat_restricted_pool_while_measuring() -> Bool {
+test fn ken_holds_his_two_seat_restricted_pool_on_the_cutover_row() -> Bool {
   match restricted_compile_approved_limits {
     Absent => false
     Present { value: limits } => {
       let footprint = restricted_compile_request_footprint(limits: limits, serving_residency: serving_child_residency(host: operator_host_e2d4b7))
       let expected = 2 * byte_size_count(b: footprint) + byte_size_count(b: user_work_serving_census_headroom)
-      !remote_build_host_is_serving(host: operator_host_e2d4b7)
-        && !remote_build_host_is_restricted_compile(host: operator_host_e2d4b7)
+      remote_build_host_is_serving(host: operator_host_e2d4b7)
+        && remote_build_host_is_restricted_compile(host: operator_host_e2d4b7)
         && remote_build_host_is_restricted_compile_intended(host: operator_host_e2d4b7)
         && remote_build_host_is_serving_candidate(host: operator_host_e2d4b7)
         && match host_ruled_build_pool_reservation(host: operator_host_e2d4b7) {
@@ -295,11 +334,7 @@ test fn a_one_seat_ruled_pool_fits_one_footprint_and_not_two() -> Bool {
     unit_memory_max: compute_build_memory_ceiling_default,
     child_residency: serving_child_engine_bound.bytes,
   )
-  match host_ruled_build_pool_seat_count(host: operator_host_srv4) {
-    Present { value: n } => n == 1
-    Absent => false
-  }
-    && byte_size_count(b: pool) == byte_size_count(b: fp) + byte_size_count(b: user_work_serving_census_headroom)
+  byte_size_count(b: pool) == byte_size_count(b: fp) + byte_size_count(b: user_work_serving_census_headroom)
     && user_work_slice_fits(slots: 1, footprint: fp, slice_max: pool)
     && !user_work_slice_fits(slots: 2, footprint: fp, slice_max: pool)
     && all(ruled_build_pool_reservations, r =>
@@ -396,7 +431,11 @@ test fn a_ruled_pool_of_many_footprint_sizes_admits_many_builds_not_two() -> Boo
     && ruled_pool_seat_count_from_footprint(host: operator_host_srv14, reservation: byte_size(0)) == 1
     && byte_size_count(b: ruled_pool_seat_of(reservation: byte_size(0), seats: 1)) == 0
     && match host_ruled_build_pool_seat_count(host: operator_host_srv3) {
-        Present { value: n } => n == 2
+        Present { value: n } => n == 5
+        Absent => false
+      }
+    && match host_ruled_build_pool_seat_count(host: operator_host_srv4) {
+        Present { value: n } => n == 3
         Absent => false
       }
     && match host_ruled_build_pool_seat_count(host: operator_host_e2d4b7) {
@@ -425,8 +464,8 @@ test fn the_ledger_carrying_host_holds_no_carved_slot() -> Bool {
     && remote_build_pool_slot_reservation(host: operator_host_srv1) == 0
 }
 
-test fn the_retired_host_still_gets_no_unmeasured_width() -> Bool {
-  !any(remote_build_serving_hosts(), h => h == operator_host_e2d4b7)
+test fn a_build_roster_host_still_gets_no_unmeasured_runner_width() -> Bool {
+  any(remote_build_serving_hosts(), h => h == operator_host_e2d4b7)
     && any(fleet_enrollments, e => e.host == operator_host_e2d4b7)
     && match admit_runner_capacity_width(
       committed: committed_width_of(host: operator_host_e2d4b7),
@@ -474,7 +513,7 @@ test fn at_the_committed_width_additions_follow_purpose_not_count() -> Bool {
     members: committed_members_of(host: operator_host_srv1),
     requested_width: committed_width_of(host: operator_host_srv1),
     observed: []
-  )) == [1, 2, 3, 4]
+  )) == [1, 2]
     && !added_indices_contains(
       added_indices(actions: addition_actions(
         members: committed_members_of(host: operator_host_srv1),
@@ -525,6 +564,14 @@ fn observed_prefix_from_roster(host: HostIdentity, roster: OrganizationRunnerRos
   }
 }
 
+fn srv1_members_at_six() -> List<RunnerSlotIdentity> {
+  host_committed_identities_at(host: operator_host_srv1, committed: 6)
+}
+
+fn prefix_of(members: List<RunnerSlotIdentity>, n: Int) -> List<RunnerSlotIdentity> {
+  fold(members, init: [], f: (acc, id) => if id.slot_index > n { acc } else { concat(acc, [id]) })
+}
+
 fn observed_prefix(host: HostIdentity, n: Int) -> List<RunnerSlotIdentity> {
   fold(
     committed_members_of(host: host),
@@ -538,9 +585,9 @@ test fn the_additions_run_is_general_across_transitions() -> Bool {
     && nat_range_inclusive(lo: 6, hi: 7) == [6, 7]
     && nat_range_inclusive(lo: 1, hi: 3) == [1, 2, 3]
     && nat_range_inclusive(lo: 6, hi: 5) == []
-    && addition_actions(members: committed_members_of(host: operator_host_srv1), requested_width: 6, observed: observed_prefix(host: operator_host_srv1, n: 0)).length() == 4
-    && addition_actions(members: committed_members_of(host: operator_host_srv1), requested_width: 3, observed: observed_prefix(host: operator_host_srv1, n: 0)).length() == 3
-    && addition_actions(members: committed_members_of(host: operator_host_srv1), requested_width: 6, observed: observed_prefix(host: operator_host_srv1, n: 6)).length() == 0
+    && addition_actions(members: srv1_members_at_six(), requested_width: 6, observed: prefix_of(members: srv1_members_at_six(), n: 0)).length() == 4
+    && addition_actions(members: srv1_members_at_six(), requested_width: 3, observed: prefix_of(members: srv1_members_at_six(), n: 0)).length() == 3
+    && addition_actions(members: srv1_members_at_six(), requested_width: 6, observed: prefix_of(members: srv1_members_at_six(), n: 6)).length() == 0
 }
 
 test fn the_desired_github_set_excludes_the_fabric_member() -> Bool {

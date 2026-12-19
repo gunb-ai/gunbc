@@ -67,7 +67,6 @@ pub enum EvalBuiltinArm {
     FreeCallToolchainHomeInterferenceProbe,
     FreeCallEmitHostRunTransport,
     FreeCallEmitHostRunTransportCached,
-    FreeCallEmitHostNativeCacheEvict,
     FreeCallContiguousLoopElementwiseKernel,
     FreeCallContiguousLoopElementwiseFloatKernel,
     FreeCallDependencyResolutionFactsAccounted,
@@ -75,9 +74,6 @@ pub enum EvalBuiltinArm {
     FreeCallShellTransportOperationRows,
     FreeCallParsedImportStatements,
     FreeCallNamespaceStructuralObservationAdmissions,
-    FreeCallCompileDagDiagnosticCensus,
-    FreeCallCompileDagMultiModuleFixture,
-    FreeCallClaimScopeDagMultiModuleFixture,
 }
 
 #[rustfmt::skip]
@@ -149,7 +145,6 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "toolchain_home_interference_probe" => Some(EvalBuiltinArm::FreeCallToolchainHomeInterferenceProbe),
         "emit_host_run_transport" => Some(EvalBuiltinArm::FreeCallEmitHostRunTransport),
         "emit_host_run_transport_cached" => Some(EvalBuiltinArm::FreeCallEmitHostRunTransportCached),
-        "emit_host_native_cache_evict" => Some(EvalBuiltinArm::FreeCallEmitHostNativeCacheEvict),
         "contiguous_loop_elementwise_kernel" => Some(EvalBuiltinArm::FreeCallContiguousLoopElementwiseKernel),
         "contiguous_loop_elementwise_float_kernel" => Some(EvalBuiltinArm::FreeCallContiguousLoopElementwiseFloatKernel),
         "dependency_resolution_facts_accounted" => Some(EvalBuiltinArm::FreeCallDependencyResolutionFactsAccounted),
@@ -157,9 +152,6 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "shell_transport_operation_rows" => Some(EvalBuiltinArm::FreeCallShellTransportOperationRows),
         "parsed_import_statements" => Some(EvalBuiltinArm::FreeCallParsedImportStatements),
         "namespace_structural_observation_admissions" => Some(EvalBuiltinArm::FreeCallNamespaceStructuralObservationAdmissions),
-        "compile_dag_diagnostic_census" => Some(EvalBuiltinArm::FreeCallCompileDagDiagnosticCensus),
-        "compile_dag_multi_module_fixture" => Some(EvalBuiltinArm::FreeCallCompileDagMultiModuleFixture),
-        "claim_scope_dag_multi_module_fixture" => Some(EvalBuiltinArm::FreeCallClaimScopeDagMultiModuleFixture),
         _ => None,
     }
 }
@@ -229,7 +221,6 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.toolchain_home_interference_probe") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallToolchainHomeInterferenceProbe };
     ("free_call.emit_host_run_transport") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallEmitHostRunTransport };
     ("free_call.emit_host_run_transport_cached") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallEmitHostRunTransportCached };
-    ("free_call.emit_host_native_cache_evict") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallEmitHostNativeCacheEvict };
     ("free_call.contiguous_loop_elementwise_kernel") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallContiguousLoopElementwiseKernel };
     ("free_call.contiguous_loop_elementwise_float_kernel") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallContiguousLoopElementwiseFloatKernel };
     ("free_call.dependency_resolution_facts_accounted") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDependencyResolutionFactsAccounted };
@@ -237,9 +228,6 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.shell_transport_operation_rows") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellTransportOperationRows };
     ("free_call.parsed_import_statements") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParsedImportStatements };
     ("free_call.namespace_structural_observation_admissions") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallNamespaceStructuralObservationAdmissions };
-    ("free_call.compile_dag_diagnostic_census") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCompileDagDiagnosticCensus };
-    ("free_call.compile_dag_multi_module_fixture") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCompileDagMultiModuleFixture };
-    ("free_call.claim_scope_dag_multi_module_fixture") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallClaimScopeDagMultiModuleFixture };
 }
 #[rustfmt::skip]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

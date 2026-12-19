@@ -59,7 +59,8 @@ import v1.compiler.normalize { normalize_graph, NormalizeResult }
 
 import v1.compiler.infer_items { ResolvedGraph, TypedModule }
 
-import v1.compiler.infer { reconcile_scoped, DeclarationScope, EveryDeclaration, ReachableFrom }
+import v1.compiler.infer_emit_info { EmitDeclarations }
+import v1.compiler.infer { build_emit_declarations, reconcile_scoped, DeclarationScope, EveryDeclaration, ReachableFrom }
 
 import v1.compiler.infer_types { algebra_field_kind_name }
 
@@ -67,7 +68,7 @@ import v1.compiler.emit_core_support { EmitResult, escape_json_string }
 import gunbc.rust_emitted_crate { EmittedRustCrate }
 import gunbc.rust_emitted_edge { EmittedEdge }
 import gunbc.stage0.stage0_crate_partition_generated { generated_partition_crate_rows, GeneratedPartitionCrateRow }
-import v1.compiler.emit { unmodeled_file_transport_diagnostics, unmodeled_shell_transport_diagnostics, unmodeled_rest_transport_diagnostics, cast_realization_diagnostics }
+import v1.compiler.emit { unmodeled_transport_diagnostics, cast_realization_diagnostics }
 
 import v1.compiler.emit_rust { emit_rust_selected, ambiguous_leaf_value_ref_diagnostics }
 
@@ -113,6 +114,7 @@ type PipelineResult {
 }
 
 type FrontendResult {
+  source_indices: Map<String, NewlineIndex>
   graph: ModuleGraph?
   diagnostics: List<ErrorNode>
   newline_indices: List<NewlineIndex>
@@ -390,17 +392,16 @@ fn compile_bundle_error(message: String) -> ErrorNode {
   make_error_node(diagnostic: InternalError { message: message, span: no_span() }, module_name: "")
 }
 
-fn emit_artifact(typed: ResolvedGraph, artifact: Artifact, partition_rows: List<GeneratedPartitionCrateRow>) -> EmitResult {
+fn emit_artifact(emittable: EmittableGraph, artifact: Artifact, partition_rows: List<GeneratedPartitionCrateRow>) -> EmitResult {
+  let typed = emittable.graph
   let emission_refusals = concat(
-    unmodeled_file_transport_diagnostics(typed: typed, target: artifact.target),
-    unmodeled_shell_transport_diagnostics(typed: typed, target: artifact.target),
-    unmodeled_rest_transport_diagnostics(typed: typed, target: artifact.target),
+    unmodeled_transport_diagnostics(typed: typed, target: artifact.target),
     cast_realization_diagnostics(typed: typed, target: artifact.target))
   if emission_refusals |> count > 0 {
     return EmitResult { files: [], diagnostics: emission_refusals, emitted_edges: [], rust_crates: [] }
   }
   match artifact.target {
-    Rust => emit_rust_selected(typed: typed, selection: artifact.module_selection, partition_rows: partition_rows, output_form: artifact.output_form)
+    Rust => emit_rust_selected(typed: typed, declarations: emittable.declarations, selection: artifact.module_selection, partition_rows: partition_rows, output_form: artifact.output_form)
     Python => emit_python(typed: typed)
     Go => emit_go(typed: typed)
     Dag => emit_dag_artifact(typed: typed)
@@ -1112,6 +1113,7 @@ fn validate_boundaries(plan: ArtifactPlan) -> List<ErrorNode> {
 }
 
 type EmittableGraph sole_constructor {
+  declarations: EmitDeclarations?
   graph: ResolvedGraph
 }
 
@@ -1121,14 +1123,14 @@ fn emittable_graph(resolved: ResolvedPipelineResult) -> EmittableGraph? {
     none
   } else {
     match resolved.graph {
-      Present { value: typed } => Present { value: EmittableGraph { graph: typed } }
+      Present { value: typed } => Present { value: EmittableGraph { graph: typed, declarations: resolved.declarations } }
       Absent => none
     }
   }
 }
 
 fn emittable_graph_from_graph(typed: ResolvedGraph) -> EmittableGraph {
-  EmittableGraph { graph: typed }
+  EmittableGraph { graph: typed, declarations: none }
 }
 
 fn emit_from_artifact_plan(emittable: EmittableGraph, artifact_plan: ArtifactPlan) -> EmitResult {
@@ -1136,7 +1138,6 @@ fn emit_from_artifact_plan(emittable: EmittableGraph, artifact_plan: ArtifactPla
 }
 
 fn emit_from_artifact_plan_with_partition_rows(emittable: EmittableGraph, artifact_plan: ArtifactPlan, partition_rows: List<GeneratedPartitionCrateRow>) -> EmitResult {
-  let typed = emittable.graph
   if artifact_plan.artifacts |> count == 0 {
     return EmitResult {
       files: [],
@@ -1149,7 +1150,7 @@ fn emit_from_artifact_plan_with_partition_rows(emittable: EmittableGraph, artifa
   if boundary_diags |> count > 0 {
     return EmitResult { files: [], diagnostics: boundary_diags, emitted_edges: [], rust_crates: [] }
   }
-  let results = artifact_plan.artifacts |> map(artifact => emit_artifact(typed: typed, artifact: artifact, partition_rows: partition_rows))
+  let results = artifact_plan.artifacts |> map(artifact => emit_artifact(emittable: emittable, artifact: artifact, partition_rows: partition_rows))
   let all_files = results |> flat_map(r => r.files)
   let all_diags = results |> flat_map(r => r.diagnostics)
   EmitResult { files: all_files, diagnostics: all_diags, emitted_edges: results |> flat_map(r => r.emitted_edges), rust_crates: results |> flat_map(r => r.rust_crates) }
@@ -1199,48 +1200,60 @@ fn front_end_sources(sources: List<SourceFile>) -> FrontendResult {
   ))
 }
 
-fn parse_frontend_files(sources: List<SourceFile>, table: InternTable, allocator: OccurrenceIdAllocator) -> FrontendAccum {
-  let prepared = sources |> map(s =>
-    let artifact = tokenize_artifact(source: s.content, file: s.path, env: dag_parse_environment)
-    let si = newline_index_from_chars(file: s.path, char_codes: artifact.source_chars)
-    FrontendPrepared {
-      input: module_tokens(artifact: artifact),
-      newline_index: si,
-    }
-  )
-  let intern_table = prepared |> fold(init: table, f: (t, p) => pre_intern_tokens(tokens: p.input.tokens, table: t))
-  prepared |> fold(init: FrontendAccum {
+fn prepare_frontend_file(source: SourceFile, environment: ParseEnvironment) -> FrontendPrepared {
+  let artifact = tokenize_artifact(source: source.content, file: source.path, env: environment)
+  FrontendPrepared {
+    input: module_tokens(artifact: artifact),
+    newline_index: newline_index_from_chars(file: source.path, char_codes: artifact.source_chars),
+  }
+}
+
+fn initial_frontend_accum(table: InternTable, allocator: OccurrenceIdAllocator) -> FrontendAccum {
+  FrontendAccum {
     parse_results: [],
     module_inputs: [],
     newline_indices: [],
-    intern_table: intern_table,
+    intern_table: table,
     occurrence_allocator: allocator,
-  }, f: (acc, p) =>
-    let parsed = parse_with_table_in_occurrence_scope(
-      input: p.input,
-      source_indices: map_insert(
-        empty_map(),
-        p.newline_index.file,
-        p.newline_index
-      ),
-      intern_table: acc.intern_table,
-      occurrence_allocator: acc.occurrence_allocator,
-      env: dag_parse_environment
-    )
-    FrontendAccum {
-      parse_results: list_push(acc.parse_results, parsed.result),
-      module_inputs: match parsed.result.module {
-        Present { value: parsed_module } =>
-          list_push(acc.module_inputs, module_occurrence_input(
-            module: parsed_module,
-            occurrence_transport: parsed.occurrence_transport
-          ))
-        Absent => acc.module_inputs
-      },
-      newline_indices: list_push(acc.newline_indices, p.newline_index),
-      intern_table: parsed.intern_table,
-      occurrence_allocator: parsed.occurrence_allocator,
-    }
+  }
+}
+
+fn parse_prepared_file(acc: FrontendAccum, file: FrontendPrepared, table: InternTable, environment: ParseEnvironment) -> FrontendAccum {
+  let parsed = parse_with_table_in_occurrence_scope(
+    input: file.input,
+    source_indices: map_insert(empty_map(), file.newline_index.file, file.newline_index),
+    intern_table: table,
+    occurrence_allocator: acc.occurrence_allocator,
+    env: environment
+  )
+  FrontendAccum {
+    parse_results: list_push(acc.parse_results, parsed.result),
+    module_inputs: match parsed.result.module {
+      Present { value: parsed_module } =>
+        list_push(acc.module_inputs, module_occurrence_input(
+          module: parsed_module,
+          occurrence_transport: parsed.occurrence_transport
+        ))
+      Absent => acc.module_inputs
+    },
+    newline_indices: list_push(acc.newline_indices, file.newline_index),
+    intern_table: parsed.intern_table,
+    occurrence_allocator: parsed.occurrence_allocator,
+  }
+}
+
+fn parse_frontend_files(sources: List<SourceFile>, table: InternTable, allocator: OccurrenceIdAllocator) -> FrontendAccum {
+  let prepared = sources |> map(s => prepare_frontend_file(source: s, environment: dag_parse_environment))
+  let intern_table = prepared |> fold(init: table, f: (t, p) => pre_intern_tokens(tokens: p.input.tokens, table: t))
+  let initial = initial_frontend_accum(table: intern_table, allocator: allocator)
+  prepared |> fold(init: initial, f: (acc, p) =>
+    parse_prepared_file(acc: acc, file: p, table: acc.intern_table, environment: dag_parse_environment)
+  )
+}
+
+fn module_inputs_transport(inputs: List<ModuleOccurrenceInput>) -> OccurrenceTransport {
+  merge_occurrence_transports(
+    transports: inputs |> map(input => module_occurrence_input_transport(input: input))
   )
 }
 
@@ -1250,17 +1263,14 @@ fn front_end_from_parsed(parsed: FrontendAccum) -> FrontendResult {
   let parse_diagnostics = collect_diagnostics(parse_results: parse_results)
   let module_inputs = parsed.module_inputs
   let source_indices = fold(newline_indices, init: empty_map(), f: (acc, si) => map_insert(acc, si.file, si))
-  let occurrence_transport = merge_occurrence_transports(
-    transports: module_inputs |> map(input =>
-      module_occurrence_input_transport(input: input)
-    )
-  )
+  let occurrence_transport = module_inputs_transport(inputs: module_inputs)
   let resolution = resolve_frontend_occurrence_transport(
     module_inputs: module_inputs,
     source_indices: source_indices,
     occurrence_transport: occurrence_transport
   )
   FrontendResult {
+    source_indices: source_indices,
     graph: resolution.graph,
     diagnostics: concat(parse_diagnostics, resolution.diagnostics),
     newline_indices: newline_indices,
@@ -1327,58 +1337,17 @@ fn parse_revision_declarations_with_environment(
   sources: List<SourceFile>,
   environment: ParseEnvironment
 ) -> ParsedRevisionDeclarations {
-  let parsed = sources |> fold(init: FrontendAccum {
-    parse_results: [],
-    module_inputs: [],
-    newline_indices: [],
-    intern_table: empty_intern_table(),
-    occurrence_allocator: occurrence_id_allocator_initial(),
-  }, f: (acc, s) =>
-    let artifact = tokenize_artifact(source: s.content, file: s.path, env: environment)
-    let p = FrontendPrepared {
-      input: module_tokens(artifact: artifact),
-      newline_index: newline_index_from_chars(file: s.path, char_codes: artifact.source_chars),
-    }
-    let parsed = parse_with_table_in_occurrence_scope(
-      input: p.input,
-      source_indices: map_insert(
-        empty_map(),
-        p.newline_index.file,
-        p.newline_index
-      ),
-      intern_table: pre_intern_tokens(tokens: p.input.tokens, table: acc.intern_table),
-      occurrence_allocator: acc.occurrence_allocator,
-      env: environment
-    )
-    let parsed_result = parsed.result
-    FrontendAccum {
-      parse_results: list_push(acc.parse_results, parsed_result),
-      module_inputs: match parsed_result.module {
-        Present { value: parsed_module } =>
-          list_push(acc.module_inputs, module_occurrence_input(
-            module: parsed_module,
-            occurrence_transport: parsed.occurrence_transport
-          ))
-        Absent => acc.module_inputs
-      },
-      newline_indices: list_push(acc.newline_indices, p.newline_index),
-      intern_table: parsed.intern_table,
-      occurrence_allocator: parsed.occurrence_allocator,
-    }
+  let initial = initial_frontend_accum(table: empty_intern_table(), allocator: occurrence_id_allocator_initial())
+  let parsed = sources |> fold(init: initial, f: (acc, s) =>
+    let file = prepare_frontend_file(source: s, environment: environment)
+    let table = pre_intern_tokens(tokens: file.input.tokens, table: acc.intern_table)
+    parse_prepared_file(acc: acc, file: file, table: table, environment: environment)
   )
-  let parse_results = parsed.parse_results
-  let module_inputs = parsed.module_inputs
   ParsedRevisionDeclarations {
-    modules: module_inputs |> map(input =>
-      module_occurrence_input_node(input: input)
-    ),
+    modules: parsed.module_inputs |> map(input => module_occurrence_input_node(input: input)),
     newline_indices: parsed.newline_indices,
-    diagnostics: collect_diagnostics(parse_results: parse_results),
-    occurrence_transport: merge_occurrence_transports(
-      transports: module_inputs |> map(input =>
-        module_occurrence_input_transport(input: input)
-      )
-    ),
+    diagnostics: collect_diagnostics(parse_results: parsed.parse_results),
+    occurrence_transport: module_inputs_transport(inputs: parsed.module_inputs),
   }
 }
 
@@ -1452,6 +1421,7 @@ fn stage0_self_compile_refusal_message(subject: String, result: PipelineResult) 
 }
 
 type ResolvedPipelineResult {
+  declarations: EmitDeclarations?
   graph: ResolvedGraph?
   diagnostics: List<ErrorNode>
   provider_demands: List<GeneratedProviderDemand>
@@ -1480,6 +1450,7 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
   match frontend.graph {
     Absent =>
       ResolvedPipelineResult {
+        declarations: none,
         graph: none,
         diagnostics: frontend.diagnostics,
         provider_demands: [],
@@ -1489,7 +1460,7 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
         newline_indices: newline_indices
       }
     Present { value: graph } => {
-      let source_indices = fold(newline_indices, init: empty_map(), f: (acc, index) => map_insert(acc, index.file, index))
+      let source_indices = frontend.source_indices
       let norm = normalize_graph(graph: graph, source_indices: source_indices)
       let _ = trace_mark("compile.normalize.done")
       let norm_diags = norm.diagnostics
@@ -1515,9 +1486,11 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
         } else {
           []
         }
-      let ambiguous_leaf_diags = ambiguous_leaf_value_ref_diagnostics(typed: typed, source_indices: source_indices)
+      let declarations = build_emit_declarations(modules: typed.modules, registry: typed.item_registry)
+      let ambiguous_leaf_diags = ambiguous_leaf_value_ref_diagnostics(typed: typed, refs: declarations.value_refs, source_indices: source_indices)
       let _ = trace_mark("compile.analyses.done")
       ResolvedPipelineResult {
+        declarations: declarations,
         graph: typed,
         diagnostics: concat(frontend.diagnostics, norm_diags, all_diags, test_reference_diags, ambiguous_leaf_diags),
         provider_demands: pass.provider_demands,
