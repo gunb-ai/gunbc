@@ -949,6 +949,22 @@ fn manual_physical_effect(subject: NonEmptyStr, step: HumanIntervention) -> Priv
   manual_no_api_effect(subject: subject, step: step, cause: "the act happens at the machine's console; no API reaches it" as NonEmptyStr, billing: NoBillingConsequence)
 }
 
+data provision_arrival_environment_wet_site: PrivilegedEffectSite = PrivilegedEffectSite {
+    site: site(module_path: "gunbc.auth.github_environment_provision", decl_name: "provision_arrival_environment_wet"),
+    effect: PrivilegedEffect {
+      subject: "create or update one arrival GitHub deployment environment with its modeled protection (required reviewers from the ruled decision, custom branch policies holding exactly main) and read the protection back" as NonEmptyStr,
+      frequency: DeviceOnce,
+      reversibility: ReversibleByReapply,
+      surface: ApiSurface,
+      workload_identity: WorkloadIdentityUnbindable { cause: "the Actions token's Administration axis is none and no modeled GitHub App holds repository Administration: write; the operator ruled (2026-12-19) that no app gets it" as NonEmptyStr },
+      minted_reach: MintsNoCredential,
+      billing: NoBillingConsequence,
+      witness_discharge: NoWitnessDischarge,
+    },
+    realized: RealizedOperatorSession { arm: OperatorTokenFile },
+    divergence_reason: Present { value: github_repository_administration_held_by_no_principal },
+  }
+
 data privileged_effect_registry: List<PrivilegedEffectSite> = [
   srv1_root_mutation_approval_row,
   PrivilegedEffectSite {site:site(module_path:"gunbc.fleet.printer_workflow_run",decl_name:"run"),effect:printer_start_effect(),realized:RealizedFederatedGrant,divergence_reason:Present {value:printer_approval_enforced_in_reviewed_code}},
@@ -1483,21 +1499,7 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     realized: RealizedOperatorSession { arm: OperatorTokenFile },
     divergence_reason: Present { value: interim_gcp_iam_adapter_unlanded },
   },
-  PrivilegedEffectSite {
-    site: site(module_path: "gunbc.auth.github_environment_provision", decl_name: "provision_arrival_environment_wet"),
-    effect: PrivilegedEffect {
-      subject: "create or update one arrival GitHub deployment environment with its modeled protection (required reviewers from the ruled decision, custom branch policies holding exactly main) and read the protection back" as NonEmptyStr,
-      frequency: DeviceOnce,
-      reversibility: ReversibleByReapply,
-      surface: ApiSurface,
-      workload_identity: WorkloadIdentityUnbindable { cause: "the Actions token's Administration axis is none and no modeled GitHub App holds repository Administration: write; the operator ruled (2026-12-19) that no app gets it" as NonEmptyStr },
-      minted_reach: MintsNoCredential,
-      billing: NoBillingConsequence,
-      witness_discharge: NoWitnessDischarge,
-    },
-    realized: RealizedOperatorSession { arm: OperatorTokenFile },
-    divergence_reason: Present { value: github_repository_administration_held_by_no_principal },
-  },
+  provision_arrival_environment_wet_site,
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.fleet.printer_delivery_wet_run", decl_name: "run"),
     effect: PrivilegedEffect {
