@@ -4,7 +4,7 @@ import std.algebra { string_contains }
 import std.types { Bool, List, String, Int, NonEmptyStr }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.roadmap.roadmap_model { RoadmapNode, WorkItemDispatch, Dispatchable, NotDispatchable }
+import gunbc.roadmap.roadmap_model { RoadmapNode, WorkItemDispatch, Dispatchable, NotDispatchable, minted_identities_contain, roadmap_node_minted_identity }
 import gunbc.roadmap.roadmap_status {
   RoadmapItem, TicketLine, AuthoredLine, PlainLine, DerivableLine,
   line_ticket, item_is_done, TicketFields,
@@ -12,7 +12,7 @@ import gunbc.roadmap.roadmap_status {
 import gunbc.roadmap.roadmap_authority {
   declared_roadmap_nodes, active_roadmap_nodes_projection,
   ActiveRoadmapNodesProjected, ActiveRoadmapNodesProjectionRefused,
-  roadmap_retired_node_ids_load, RetiredNodeIdsLoaded, RetiredNodeIdsRefused,
+  roadmap_retired_identities_load, RetiredIdentitiesLoaded, RetiredIdentitiesRefused,
   ManualAcceptance,
 }
 
@@ -65,7 +65,7 @@ fn probe() -> ProcessExit {
   let declared = declared_roadmap_nodes()
   let declared_bad = filter(declared, n => !admissible(n: n))
   let active = active_roadmap_nodes_projection()
-  let retired = roadmap_retired_node_ids_load()
+  let retired = roadmap_retired_identities_load()
   let body = join([
     "ROADMAP DENOMINATOR PROBE\n",
     "  declared          ", to_string(count(declared)), "\n",
@@ -75,9 +75,9 @@ fn probe() -> ProcessExit {
         "  active            ", to_string(count(ns)), "\n",
         "  active inadmissible   ", to_string(count(filter(ns, n => !admissible(n: n)))), "\n",
         "  active retired        ", match retired {
-          RetiredNodeIdsLoaded { ids: ids } =>
-            to_string(count(filter(ns, n => any(ids, r => (r as String) == (n.node as String)))))
-          RetiredNodeIdsRefused { detail: detail } => join([
+          RetiredIdentitiesLoaded { identities: retired_identities } =>
+            to_string(count(filter(ns, n => minted_identities_contain(identities: retired_identities, identity: roadmap_node_minted_identity(rn: n)))))
+          RetiredIdentitiesRefused { detail: detail } => join([
             "REFUSED — ", detail,
             " (not measured: a 0 in this line would be a number this probe never read)"], "")
         }, "\n",

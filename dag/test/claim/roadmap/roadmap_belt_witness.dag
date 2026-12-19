@@ -1,5 +1,6 @@
 module test.claim.roadmap.roadmap_belt_witness
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.dispatch_worker_unit_confinement { CodexDispatchProvider }
 import gunbc.roadmap.roadmap_model {
   RoadmapNodeId,
@@ -32,7 +33,7 @@ fn roadmap_belt_nid(s: String) -> RoadmapNodeId { s }
 
 fn ready_node(id: String) -> RoadmapNode {
   RoadmapNode {
-    identity: "rnfx_P2E65A1P1148Z5Y175QT" as RoadmapNodeIdentity,
+    identity: "rnfx_P2E65A1P1148Z5Y175QT" as MintedIdentity,
     node: roadmap_belt_nid(s: id),
     line: DerivableLine { prs: [1], title: id, description: "" },
     carriers: [],
@@ -52,7 +53,7 @@ fn cap(n: Int) -> BeltCapacity { BeltCapacity { max_concurrent: n } }
 fn live_session(node_id: String, verdict: ObservationVerdict) -> DispatchLiveSession {
   DispatchLiveSession {
     session_name: "gunbc-dispatch-{node_id}",
-    node_id: node_id,
+    node_id: node_id as MintedIdentity,
     windows: 1,
     lease_verdict: verdict,
     worker: worker_observation_without_provider_probe(

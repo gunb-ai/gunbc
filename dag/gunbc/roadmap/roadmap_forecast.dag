@@ -36,7 +36,7 @@ import gunbc.roadmap.roadmap_model {
   Dispatchable,
   node_sizing_derivation,
   node_sizing_subject_id,
-  node_accepted,
+  node_accepted, roadmap_node_minted_identity,
 }
 import std.keyed_row { KeyedRow, keyed_row_find }
 import std.keyed_roster {
@@ -151,7 +151,7 @@ fn observation_for_link(
     Absent => return CycleTimeHistoryRefused { refusal: HistoryNodeMissing { node: link.node } }
     Present { value } => value
   }
-  let matching_receipts = receipts |> filter(r => r.node == link.node)
+  let matching_receipts = receipts |> filter(r => r.identity == roadmap_node_minted_identity(rn: node))
   if count(matching_receipts) == 0 {
     return CycleTimeHistoryRefused { refusal: HistoryAcceptanceMissing { node: link.node } }
   }
