@@ -7,7 +7,7 @@ import extdeps.git.object_store { git_object_id_from_untagged_hex }
 import gunbc.compute.test_selection { ClaimModuleMatch, TestSelectionMade, TestSelectionRefused, SelectionAllDeclined, WitnessDeclined, DeclinedCostDebt }
 import gunbc.compute.work_provider_local { ProvideFresh, HostRecordWritten }
 import gunbc.compute.remote_build {
-  RemoteBuildWork, RemoteClaimModule, RemoteRunClaims, RemoteCompileEntry, RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildOperation, RemoteBuildAnswered,
+  RemoteBuildWork, RemoteClaimModule, RemoteRunClaims, RemoteRunDeclared, RemoteCompileEntry, RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildOperation, RemoteBuildAnswered,
   remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation, remote_build_claim_module_operation,
 }
 import gunbc.compute.remote_build_wire { remote_build_restricted_words_refusal, RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, remote_build_claims_operand_limit,
@@ -241,7 +241,7 @@ fn w_ran(results: List<RemoteBuildRequestResult>) -> RemoteBuildRun {
 }
 
 fn w_op_modules(op: RemoteBuildOperation) -> List<RemoteClaimModule> {
-  match op { RemoteRunClaims { modules } => modules  RemoteCompileEntry { entry: _ } => [] }
+  match op { RemoteRunClaims { modules } => modules  RemoteCompileEntry { entry: _ } => []  RemoteRunDeclared { row: _ } => [] }
 }
 
 fn w_rounds(selections: List<ClaimModuleMatch>, kill: String?, failed: List<String>, unobserved: List<String>) -> RemoteTestRounds {
