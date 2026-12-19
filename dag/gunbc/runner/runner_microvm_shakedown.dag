@@ -17,7 +17,7 @@ import extdeps.accounting.budget { Appropriation }
 import extdeps.accounting.encumbrance { EncumbranceLedger }
 import product.fabric.supply { SupplierOffer, QuotedPerSecond, ObservedSupply }
 import product.fabric.provider_route { ProviderRoute }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
 import gunbc.floor.floor_demand { floor_execution_requirements }
 import gunbc.fabric.fabric_floor_dispatch { floor_demand }
 import gunbc.fabric.fabric_control_plane { fabric_cell_allocation_key }
@@ -80,15 +80,15 @@ fn microvm_shakedown_job() -> MicroVmCellJob {
 }
 
 fn microvm_job_demand_id(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> FabricIdentity<NonEmptyStr, DemandKey> {
-  FabricIdentity { principal: microvm_shakedown_principal, key: join([job.name as String, "-demand-", runner_slot_instance_name(slot: slot)], "") as DemandKey }
+  FabricIdentity { principal: microvm_shakedown_principal, key: join([job.name as String, "-demand-", runner_slot_storage_key(slot: slot)], "") as DemandKey }
 }
 
 fn microvm_job_offer_id(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> FabricIdentity<NonEmptyStr, OfferKey> {
-  FabricIdentity { principal: microvm_shakedown_principal, key: join([job.name as String, "-offer-", runner_slot_instance_name(slot: slot)], "") as OfferKey }
+  FabricIdentity { principal: microvm_shakedown_principal, key: join([job.name as String, "-offer-", runner_slot_storage_key(slot: slot)], "") as OfferKey }
 }
 
 fn microvm_job_attempt_id(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> FabricIdentity<NonEmptyStr, ExecutionAttemptKey> {
-  FabricIdentity { principal: microvm_shakedown_principal, key: join([job.name as String, "-attempt-", runner_slot_instance_name(slot: slot)], "") as ExecutionAttemptKey }
+  FabricIdentity { principal: microvm_shakedown_principal, key: join([job.name as String, "-attempt-", runner_slot_storage_key(slot: slot)], "") as ExecutionAttemptKey }
 }
 
 fn microvm_job_demand(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> Demand<NonEmptyStr> {

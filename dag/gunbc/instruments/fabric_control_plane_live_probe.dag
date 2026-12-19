@@ -1,5 +1,6 @@
 module gunbc.instruments.fabric_control_plane_live_probe
 
+import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
 import gunbc.runner.runner_host_grants { runner_host_sudoers_install_path }
 import product.fabric.provider_route {
   CompliancePostureRevision, ProviderRouteFacts, ProviderDataPathClosure,
@@ -235,7 +236,7 @@ fn cp_probe_demand_id(key: DemandKey) -> FabricIdentity<NonEmptyStr, DemandKey> 
 }
 
 fn cp_probe_served_host() -> HostIdentity {
-  "srv3"
+  operator_host_srv3
 }
 
 type CpProbeNoFabricExecutionSlot {
@@ -1570,7 +1571,7 @@ fn fci1_cell_receipt_observation() -> Fci1CellReceiptObservation {
 }
 
 fn fci1_cell_receipt_observation_on(slot: RunnerSlotIdentity) -> Fci1CellReceiptObservation {
-  let reading = fabric_cell_probe_reading_wet(host: "srv3")
+  let reading = fabric_cell_probe_reading_wet(host: cp_probe_served_host())
   let decision = admit_fabric_cell_probe(probe: fabric_cell_probe_reading_probe(reading: reading))
   match fabric_cell_observation_outcome(decision: decision) {
     FabricCellObservationDenied { host: _, blocked: _ } => Fci1CellReceiptRefused { detail: fci1_cell_observation_wire(decision: decision) }
@@ -1634,7 +1635,7 @@ fn fci1_live_cell_observation(path: String) -> ProcessExit {
 }
 
 fn fci1_assert_cell_admitted() -> ProcessExit {
-  let decision = admit_fabric_cell_probe(probe: fabric_cell_probe_wet(host: "srv3"))
+  let decision = admit_fabric_cell_probe(probe: fabric_cell_probe_wet(host: cp_probe_served_host()))
   match fabric_cell_observation_outcome(decision: decision) {
     FabricCellObservationAdmitted { population: population } =>
       if fabric_cell_observed_population_host(population: population) == "srv3" { ExitSuccess } else {
@@ -1654,7 +1655,7 @@ fn fci1_cell_pre_reservation_standing() -> FabricCellPreReservationStanding {
 
 fn fci1_cell_pre_reservation_standing_on(slot: RunnerSlotIdentity) -> FabricCellPreReservationStanding {
   let cell = fabric_cell_id_for_slot(slot: slot)
-  match fabric_cell_observation_outcome(decision: admit_fabric_cell_probe(probe: fabric_cell_probe_wet(host: "srv3"))) {
+  match fabric_cell_observation_outcome(decision: admit_fabric_cell_probe(probe: fabric_cell_probe_wet(host: cp_probe_served_host()))) {
     FabricCellObservationAdmitted { population: population } => {
       let members = fabric_cell_observed_population_members(population: population)
       match fabric_cell_shape(members: members) {

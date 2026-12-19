@@ -4,7 +4,7 @@ import gunbc.runner.runner_microvm_cell_readiness { GitHubRunnerWorkload }
 
 import std.types { String, NonEmptyStr, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
 import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
 import product.fabric.sanitation { CellId, CellReadiness, CellReady, CellQuarantined, cell_is_ready, cell_readiness_line }
 import gunbc.runner.runner_microvm { gunbc_runner_guest_image }
@@ -66,11 +66,11 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data witness_slot: RunnerSlotIdentity = RunnerSlotIdentity { host: operator_host_srv2, slot_index: 4 }
 
-data cell: CellId = runner_slot_instance_name(slot: witness_slot) as CellId
+data cell: CellId = runner_slot_storage_key(slot: witness_slot) as CellId
 
 data other_slot: RunnerSlotIdentity = RunnerSlotIdentity { host: operator_host_srv2, slot_index: 5 }
 
-data other_cell: CellId = runner_slot_instance_name(slot: other_slot) as CellId
+data other_cell: CellId = runner_slot_storage_key(slot: other_slot) as CellId
 
 fn identity(generation: Int, invocation: String) -> AttemptIdentity? {
   identity_on(slot: witness_slot, generation: generation, invocation: invocation)
@@ -201,7 +201,7 @@ fn in_flight(id: AttemptIdentity) -> InFlightAttempt {
 }
 
 fn bound_of(id: AttemptIdentity) -> CellBoundAttempt? {
-  match bind_attempt_to_cell(cell: runner_slot_instance_name(slot: id.attempt.slot) as CellId, generation: id.allocation_generation, attempt: in_flight(id: id)) {
+  match bind_attempt_to_cell(cell: runner_slot_storage_key(slot: id.attempt.slot) as CellId, generation: id.allocation_generation, attempt: in_flight(id: id)) {
     AttemptBoundToCell { bound: b } => Present { value: b }
     _ => none
   }

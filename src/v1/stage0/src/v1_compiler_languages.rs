@@ -43,8 +43,8 @@ pub use crate::extdeps_languages_python_emit::{
 };
 pub use crate::extdeps_languages_python_syntax::{python_item_forms, python_operators};
 pub use crate::extdeps_languages_rust_emit::{
-    rust_async_prefix, rust_callable_value_wrap_template, rust_enum_derives,
-    rust_enum_derives_copy, rust_error_expr_template, rust_error_type_template,
+    rust_async_prefix, rust_callable_type_template, rust_callable_value_wrap_template,
+    rust_enum_derives, rust_enum_derives_copy, rust_error_expr_template, rust_error_type_template,
     rust_import_from_keyword, rust_import_keyword, rust_keywords, rust_lambda_template,
     rust_list_literal_empty, rust_list_literal_template, rust_null_coalesce_template,
     rust_param_separator, rust_param_type_sep, rust_reserved, rust_reserved_escape_suffix,
@@ -678,7 +678,7 @@ pub fn rust_spec() -> Rc<LanguageSpec> {
                 }),
             ]),
         }),
-        callable_type_template: Some("Rc<dyn Fn({params}) -> {return}>".to_string()),
+        callable_type_template: Some(rust_callable_type_template()),
         callable_value_wrap_template: Some(rust_callable_value_wrap_template()),
         naming_case: NamingCase::SnakeCase,
         async_call_prefix: "".to_string(),
