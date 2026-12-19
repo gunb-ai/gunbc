@@ -1,18 +1,13 @@
 module v2.compiler.self_host.stage0_executable_assembly
 
 import gunbc.crate_partition {
-  Stage0EmitCoreCrate,
-  Stage0FoundationCrate,
-  Stage0LayeredCoreCrate,
-  Stage0PartitionCrateRow
+  Stage0PartitionCrateRow,
+  stage0_partition_crate_row_to_owner_input
 }
 import gunbc.stage0.stage0_emitted_edge_admission {
-  PartitionEmitCore,
-  PartitionModuleBearingFoundation,
-  PartitionModuleBearingLayeredCore,
+  Stage0PartitionModuleOwnerAmbiguous,
   Stage0PartitionModuleOwnerMissing,
   Stage0PartitionModuleOwnerOwned,
-  Stage0PartitionOwnerRow,
   stage0_partition_module_owner_package_name
 }
 
@@ -59,28 +54,17 @@ data stage0_next_pass_bin_name: String = "gunbc"
 
 data stage0_host_shell_partition_dependencies: List<String> = ["v1-stage0-v1-infer"]
 
-fn stage0_v2_partition_row_to_owner_input(row: Stage0PartitionCrateRow) -> Stage0PartitionOwnerRow {
-  Stage0PartitionOwnerRow {
-    package_name: row.package_name,
-    kind: match row.kind {
-      Stage0FoundationCrate => PartitionModuleBearingFoundation
-      Stage0LayeredCoreCrate => PartitionModuleBearingLayeredCore
-      Stage0EmitCoreCrate => PartitionEmitCore
-    },
-    modules: row.modules
-  }
-}
-
 fn stage0_module_is_partition_owned(
   module_basename: String,
   partition_rows: List<Stage0PartitionCrateRow>
 ) -> Bool {
   match stage0_partition_module_owner_package_name(
     module_basename: module_basename,
-    rows: partition_rows |> map(row => stage0_v2_partition_row_to_owner_input(row: row))
+    rows: partition_rows |> map(row => stage0_partition_crate_row_to_owner_input(row: row))
   ) {
     Stage0PartitionModuleOwnerMissing { module_basename: _ } => false
-    _ => true
+    Stage0PartitionModuleOwnerOwned { package_name: _ } => true
+    Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => true
   }
 }
 
@@ -198,7 +182,7 @@ fn stage0_resolve_executable_module_owner(
 ) -> Stage0AssemblyOwnerResolution {
   let partition_owner = stage0_partition_module_owner_package_name(
     module_basename: module_basename,
-    rows: partition_rows |> map(row => stage0_v2_partition_row_to_owner_input(row: row))
+    rows: partition_rows |> map(row => stage0_partition_crate_row_to_owner_input(row: row))
   )
   let partition_packages = match partition_owner {
     Stage0PartitionModuleOwnerOwned { package_name: package_name } => [package_name]

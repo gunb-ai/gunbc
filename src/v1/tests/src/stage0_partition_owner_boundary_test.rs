@@ -106,6 +106,23 @@ fn two_owner_rows() -> Rc<Vec<Rc<GeneratedPartitionCrateRow>>> {
 }
 
 /// Two foundation rows that both render `probe_module` directly.
+/// Two layered-core rows claiming one module — exercises the LayeredCoreCrate
+/// lib-render admission independently of the foundation rows.
+fn two_layered_core_claim_rows() -> Rc<Vec<Rc<GeneratedPartitionCrateRow>>> {
+    Rc::new(vec![
+        row(
+            "alpha",
+            GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
+            &["probe_module", "alpha_module"],
+        ),
+        row(
+            "beta",
+            GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
+            &["probe_module"],
+        ),
+    ])
+}
+
 fn two_foundation_claim_rows() -> Rc<Vec<Rc<GeneratedPartitionCrateRow>>> {
     Rc::new(vec![
         row(
@@ -305,5 +322,36 @@ fn crate_boundary_refuses_a_directly_rendered_ambiguously_claimed_module() {
             }
         },
         other => panic!("ambiguous boundary emit must be Refused, got {other:?}"),
+    }
+}
+
+/// The same ambiguity carried only by layered-core rows (no foundation rows):
+/// removing the LayeredCoreCrate admission alone must go red — this test is
+/// that check.
+#[test]
+fn crate_boundary_refuses_a_directly_rendered_ambiguously_claimed_layered_core_module() {
+    let outcome = partition_crate_boundary_emit_outcome_over(
+        two_layered_core_claim_rows(),
+        Rc::new(Vec::new()),
+    );
+    match &*outcome {
+        Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitRefused { cause } => match &**cause {
+            Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitModuleOwnerAmbiguous {
+                module_basename,
+                packages,
+            } => {
+                assert_eq!(module_basename, "probe_module");
+                assert_eq!(packages.len(), 2, "both claimants are named");
+                assert!(
+                    packages.iter().any(|p| p.as_str() == "alpha")
+                        && packages.iter().any(|p| p.as_str() == "beta"),
+                    "the refusal names both packages: {packages:?}"
+                );
+            }
+            other => {
+                panic!("expected boundary ModuleOwnerAmbiguous, got {other:?}")
+            }
+        },
+        other => panic!("ambiguous layered-core boundary emit must be Refused, got {other:?}"),
     }
 }

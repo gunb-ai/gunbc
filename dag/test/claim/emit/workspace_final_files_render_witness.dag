@@ -19,7 +19,16 @@ import v1.compiler.emitted_workspace {
   emitted_workspace_crate_root_path,
   emitted_workspace_realization_of
 }
-import v1.compiler.emit_rust { emitted_population_manifest_path }
+import v1.compiler.emit_rust {
+  emit_workspace_final_lane,
+  emitted_population_manifest_path
+}
+import v2.std.fn_index { CalleeScan, FnArrowDecl, callee_texts_in_decl }
+import v2.compiler.fn_index_source { FnIndexDecls, FnIndexDeclsRead, FnIndexDeclRefused, fn_arrow_decls_of_source, fn_index_source_of_home_read }
+import v2.compiler.module_file_read { home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import std.algebra { contains }
+import v2.std.text { string_eq }
 import gunbc.rust_emitted_crate { EmittedCrateDependencyDemand, EmittedRustCrate }
 import gunbc.rust_emitted_edge {
   EmittedEdge,
@@ -175,4 +184,65 @@ test fn the_plan_projection_points_at_this_witness() -> Bool {
         && (function as String) == "all"
     _ => false
   })
+}
+
+data emit_rust_subject_home: String = "v1.compiler.emit_rust"
+data emit_rust_no_decls: List<FnArrowDecl> = []
+
+fn emit_rust_source_decls() -> List<FnArrowDecl> {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      match fn_arrow_decls_of_source(
+        source: fn_index_source_of_home_read(
+          read: home_module_read(home: emit_rust_subject_home, prepared: prepared, lex: dag_prepared_lex())
+        )
+      ) {
+        FnIndexDeclsRead { decls: decls } => decls
+        FnIndexDeclRefused { refusal: _ } => emit_rust_no_decls
+      }
+    Rejected { diagnostics: _ } => emit_rust_no_decls
+  }
+}
+
+fn emit_rust_callee_texts(fn_name: String) -> List<String> {
+  let decls = emit_rust_source_decls() |> filter(d => d.name == fn_name)
+  match decls |> first {
+    Present { value: decl } =>
+      match callee_texts_in_decl(decl: decl) {
+        CalleeScan { texts: texts, refusals: refusals } =>
+          if count(refusals) > 0 { [] } else { texts }
+      }
+    Absent => []
+  }
+}
+
+test fn the_selected_route_delegates_standalone_lib_rs_rendering() -> Bool {
+  let texts = emit_rust_callee_texts(fn_name: "emit_rust_selected")
+  count(texts) > 0
+    && contains(xs: texts, item: "emit_standalone_rust_lane", eq: string_eq)
+    && contains(xs: texts, item: "emit_workspace_final_lane", eq: string_eq)
+    && !contains(xs: texts, item: "render_lib_rs_from_paths", eq: string_eq)
+}
+
+test fn the_workspace_lane_never_calls_the_lib_rs_renderer() -> Bool {
+  let texts = emit_rust_callee_texts(fn_name: "emit_workspace_final_lane")
+  count(texts) > 0 && !contains(xs: texts, item: "render_lib_rs_from_paths", eq: string_eq)
+}
+
+test fn the_standalone_lane_calls_the_lib_rs_renderer() -> Bool {
+  let texts = emit_rust_callee_texts(fn_name: "emit_standalone_rust_lane")
+  count(texts) > 0 && contains(xs: texts, item: "render_lib_rs_from_paths", eq: string_eq)
+}
+
+test fn the_workspace_lane_produces_only_the_main_file() -> Bool {
+  let files = emit_workspace_final_lane(main_file: TextFile { path: "src/main.rs", content: "fn main() {}" })
+  count(files) == 1
+    && match files |> first {
+      Present { value: f } =>
+        f.path == "src/main.rs"
+          && f.content == "fn main() {}"
+          && !(f.path == emitted_workspace_crate_root_path())
+          && !(f.path == emitted_population_manifest_path())
+      Absent => false
+    }
 }

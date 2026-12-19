@@ -32,13 +32,14 @@ import gunbc.crate_partition {
   Stage0FoundationCrate,
   Stage0LayeredCoreCrate,
   Stage0PartitionCrateKind,
-  Stage0PartitionCrateRow
+  Stage0PartitionCrateRow,
+  stage0_partition_crate_row_to_owner_input
 }
 import v2.workflow.rust_crate_partition {
   stage0_module_bearing_crate_rows,
-  stage0_module_owner_resolved_in_rows,
-  stage0_v2_partition_row_to_owner_input
+  stage0_module_owner_resolved_in_rows
 }
+import v2.compiler.self_host.stage0_executable_assembly { stage0_module_is_partition_owned }
 data fixture_host_package: String = "fixture-host"
 
 fn row(package: String, kind: GeneratedPartitionCrateKind, modules: List<String>) -> GeneratedPartitionCrateRow {
@@ -212,10 +213,56 @@ test fn the_decider_agrees_with_the_relation_on_live_rows() -> Bool {
       stage0_module_owner_resolved_in_rows(rows: stage0_module_bearing_crate_rows(), module_basename: m)
         == match stage0_partition_module_owner_package_name(
              module_basename: m,
-             rows: stage0_module_bearing_crate_rows() |> map(r => stage0_v2_partition_row_to_owner_input(row: r))
+             rows: stage0_module_bearing_crate_rows() |> map(r => stage0_partition_crate_row_to_owner_input(row: r))
            ) {
              Stage0PartitionModuleOwnerOwned { package_name: _ } => true
              Stage0PartitionModuleOwnerMissing { module_basename: _ } => false
              Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => false
            }))
+}
+
+fn v2_fixture_row(package: String, modules: List<String>) -> Stage0PartitionCrateRow {
+  Stage0PartitionCrateRow {
+    unit_id: "unit-fixture-assembly" as CompilationUnitId,
+    package_name: package,
+    crate_dir: concat("src/fixture/", package),
+    kind: Stage0LayeredCoreCrate,
+    modules: modules,
+    reexport_packages: [],
+    carries_non_empty_wrappers: false
+  }
+}
+
+fn v2_ambiguous_fixture_rows() -> List<Stage0PartitionCrateRow> {
+  [
+    v2_fixture_row(package: "gamma", modules: ["shared_fixture_module"]),
+    v2_fixture_row(package: "delta", modules: ["shared_fixture_module"])
+  ]
+}
+
+fn relation_says_owned(module_basename: String, rows: List<Stage0PartitionCrateRow>) -> Bool {
+  match stage0_partition_module_owner_package_name(module_basename: module_basename, rows: rows |> map(row => stage0_partition_crate_row_to_owner_input(row: row))) {
+    Stage0PartitionModuleOwnerOwned { package_name: _ } => true
+    Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => true
+    Stage0PartitionModuleOwnerMissing { module_basename: _ } => false
+  }
+}
+
+fn every_module_agrees_with_the_assembly_predicate(rows: List<Stage0PartitionCrateRow>) -> Bool {
+  all(xs: rows, predicate: fn(r) {
+    all(xs: r.modules, predicate: fn(m) {
+      stage0_module_is_partition_owned(module_basename: m, partition_rows: rows) == relation_says_owned(module_basename: m, rows: rows)
+    })
+  })
+}
+
+test fn the_assembly_ownership_predicate_agrees_with_the_relation() -> Bool {
+  let live = stage0_module_bearing_crate_rows()
+  every_module_agrees_with_the_assembly_predicate(rows: live)
+    && every_module_agrees_with_the_assembly_predicate(rows: v2_ambiguous_fixture_rows())
+    && !stage0_module_is_partition_owned(module_basename: "no_such_stage0_partition_module_xyz", partition_rows: live)
+    && match stage0_partition_module_owner_package_name(module_basename: "shared_fixture_module", rows: v2_ambiguous_fixture_rows() |> map(row => stage0_partition_crate_row_to_owner_input(row: row))) {
+      Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: ps } => count(ps) == 2
+      _ => false
+    }
 }
