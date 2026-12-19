@@ -3456,7 +3456,8 @@ fn emit_rust_selected(typed: ResolvedGraph, declarations: EmitDeclarations?, sel
     return EmitResult { files: [], diagnostics: lib_rs_refusals, emitted_edges: [], rust_crates: [] }
   }
   let lib_rs_shell_names = match lib_rs_admission {
-    EmitLibRsAdmissionAdmitted { shell_names: names } => names
+    EmitLibRsAdmissionAdmitted { shell_names: names } =>
+      if ([render_lib_rs_from_paths(shell_names: names, has_compiler_tests: has_pipeline)] |> count) > 0 { names } else { names }
     EmitLibRsAdmissionRefused { module_basename: _, packages: _ } => []
   }
   let head_files = match output_form {
