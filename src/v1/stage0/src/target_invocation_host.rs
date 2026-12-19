@@ -7724,11 +7724,24 @@ mod registry_rows_identity_tests {
             .to_string();
         let (entry, function) = match producer {
             TargetProducer::NativeClaimProgram { entry }
-            | TargetProducer::NativeServeProgram { entry } => (Some(entry.to_string()), None),
+            | TargetProducer::NativeServeProgram { entry }
+            | TargetProducer::InterpretedServeProgram { entry } => (Some(entry.to_string()), None),
+            TargetProducer::InterpretedServeParityWitness { entry, .. } => {
+                (Some(entry.to_string()), None)
+            }
             TargetProducer::CliWireProgram { entry, function } => {
                 (Some(entry.to_string()), Some(function.to_string()))
             }
-            _ => (None, None),
+            TargetProducer::SelfHost
+            | TargetProducer::V2NativeCli
+            | TargetProducer::V2NativeFrontier
+            | TargetProducer::EmittedCrateWorkspace
+            | TargetProducer::HeadsReadingDifferential
+            | TargetProducer::TypedGraphExclusiveBytes
+            | TargetProducer::TypedGraphExclusiveBytesFloorSubject
+            | TargetProducer::SelfHostBehavioralEquivalence
+            | TargetProducer::SelfHostFrontier
+            | TargetProducer::CardinalityRealization => (None, None),
         };
         (format!("{kind}Producer"), entry, function)
     }
