@@ -1,5 +1,6 @@
 module gunbc.serving.serving_replica_profile
 
+import gunbc.serving.strata_names { srv3_strata_names, srv4_strata_names }
 import std.types { Bool, List, NonEmptyStr, String }
 import std.nat { Nat, nat_ceil_div }
 import std.optional { Optional, Present, Absent }
@@ -532,7 +533,7 @@ data srv1_vllm_replica_1_profile: ServingReplicaProfile = srv1_replica_profile(
 )
 
 data srv3_strata_profile: ServingReplicaProfile = ServingReplicaProfile {
-  id: "srv3-strata",
+  id: srv3_strata_names.deployment,
   host: operator_host_srv3,
   engine_kind: StrataEngine,
   gpu_kv_pool: strata_gpu_kv_pool(),
@@ -552,7 +553,7 @@ data srv3_strata_profile: ServingReplicaProfile = ServingReplicaProfile {
     cold_prefill_standing: borrowed(o: "srv3 engine.log cold turns (0 reused, >20k read) median 838 tok/s over 3,496, 2026-11-08"),
   },
   warm_ladder: [engine_warm_swap(e: srv3_strata_engine_memory, cost: srv3_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "srv3 engine.log 'slot takes N tokens (copied in M ms)': 148-296 ms for 64-131k tokens, 2026-11-08"))],
-  grant: serving_replica_grant_for(layout: srv3_layout, deployment: "srv3-strata", group: "strata-pool" as NonEmptyStr),
+  grant: serving_replica_grant_for(layout: srv3_layout, deployment: srv3_strata_names.deployment as String, group: "strata-pool" as NonEmptyStr),
   engine_memory: Present { value: srv3_strata_engine_memory },
   expert_artifact: Present { value: srv3_routed_expert_artifact },
   monthly_cost: Absent,
@@ -560,7 +561,7 @@ data srv3_strata_profile: ServingReplicaProfile = ServingReplicaProfile {
 }
 
 data srv3_strata_profile_binding_kv_pool: ServingReplicaProfile = ServingReplicaProfile {
-  id: "srv3-strata",
+  id: srv3_strata_names.deployment,
   host: operator_host_srv3,
   engine_kind: StrataEngine,
   gpu_kv_pool: GpuKvPoolRead {
@@ -584,7 +585,7 @@ data srv3_strata_profile_binding_kv_pool: ServingReplicaProfile = ServingReplica
     cold_prefill_standing: borrowed(o: "srv3 engine.log cold turns (0 reused, >20k read) median 838 tok/s over 3,496, 2026-11-08"),
   },
   warm_ladder: [engine_warm_swap(e: srv3_strata_engine_memory, cost: srv3_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "srv3 engine.log slot restore times 148-296 ms, 2026-11-08"))],
-  grant: serving_replica_grant_for(layout: srv3_layout, deployment: "srv3-strata", group: "strata-pool" as NonEmptyStr),
+  grant: serving_replica_grant_for(layout: srv3_layout, deployment: srv3_strata_names.deployment as String, group: "strata-pool" as NonEmptyStr),
   engine_memory: Present { value: srv3_strata_engine_memory },
   expert_artifact: Present { value: srv3_routed_expert_artifact },
   monthly_cost: Absent,
@@ -592,7 +593,7 @@ data srv3_strata_profile_binding_kv_pool: ServingReplicaProfile = ServingReplica
 }
 
 data srv4_strata_profile: ServingReplicaProfile = ServingReplicaProfile {
-  id: "srv4-strata",
+  id: srv4_strata_names.deployment,
   host: operator_host_srv4,
   engine_kind: StrataEngine,
   gpu_kv_pool: strata_gpu_kv_pool(),
@@ -615,7 +616,7 @@ data srv4_strata_profile: ServingReplicaProfile = ServingReplicaProfile {
     engine_warm_swap(e: srv4_serving_engine_memory, cost: srv4_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "borrowed from srv3's restore times; read srv4's own")),
     slot_file_warm_swap(admissible: strata_warm_admission(v: srv4_strata_rung_admissible()), budget: srv4_strata_parked_budget, cost: srv4_strata_snapshot_cost, restore: millisecond(count: 1500), standing: TranscribedUncited { read_obligation: "no save/restore timing exists for srv4 slot files: the operator declined the measurement, so 1500 ms is derived from the declared snapshot cost against the 2.50 GB/s drive plus deserialization. Read a save and a restore of a ~100k-context conversation on srv4 against the immutable model and quote the milliseconds; until then this rung's contribution is an estimate" as NonEmptyStr }, durability: SurvivesProcessRestart),
   ],
-  grant: serving_replica_grant_for(layout: srv4_layout, deployment: "srv4-strata", group: "gunbc-srv4-daily-engine" as NonEmptyStr),
+  grant: serving_replica_grant_for(layout: srv4_layout, deployment: srv4_strata_names.deployment as String, group: srv4_strata_names.daily_engine),
   engine_memory: Present { value: srv4_serving_engine_memory },
   expert_artifact: Present { value: srv4_routed_expert_artifact },
   monthly_cost: Absent,
@@ -638,7 +639,7 @@ data srv_strata_profile_unread: ServingReplicaProfile = ServingReplicaProfile {
   context_window: serving_fleet_context_cap,
   figures: FiguresUnmeasured { obligation: "this host has joined the fleet; no engine log has been read, so its throughput is unmeasured -- read its engine log against the immutable model and quote the tok/s" as NonEmptyStr },
   warm_ladder: [engine_warm_swap(e: srv4_serving_engine_memory, cost: srv4_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "borrowed from srv3's restore times; read srv4's own"))],
-  grant: serving_replica_grant_for(layout: srv4_layout, deployment: "srv-strata-unread", group: "gunbc-srv4-daily-engine" as NonEmptyStr),
+  grant: serving_replica_grant_for(layout: srv4_layout, deployment: "srv-strata-unread", group: srv4_strata_names.daily_engine),
   engine_memory: Present { value: srv4_serving_engine_memory },
   expert_artifact: Present { value: srv4_routed_expert_artifact },
   monthly_cost: Absent,

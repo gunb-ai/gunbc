@@ -1,5 +1,7 @@
 module test.claim.fleet.machine_lifecycle_witness
 
+import gunbc.serving.strata_names { strata_names, srv4_strata_names }
+import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
 import std.types { Bool, List, NonEmptyStr, String }
 import std.optional { Absent, Present }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
@@ -72,6 +74,7 @@ import gunbc.fleet.machine_lifecycle {
   Active,
   AllocatedName,
   BmcHealthReaderSecret,
+  BmcRetirementCandidates,
   ChangeParticipation,
   MachineAlreadyRetired,
   MachineNotRegistered,
@@ -480,6 +483,14 @@ test fn retiring_a_machine_lists_its_artifacts_for_retirement() -> Bool {
               _ => false
             })
             && any(artifacts, a => match a {
+              BmcRetirementCandidates { machine: host, admin_secret_id: sid, known_hosts_path: known, identity_path: identity } =>
+                host_identity_eq(a: host, b: m)
+                  && (sid as String) == "bmc-mtcollins1-admin"
+                  && (known as String) == "/etc/gunbc/bmc-known-hosts/mtcollins1"
+                  && (identity as String) == "/etc/gunbc/bmc-identities/mtcollins1-machine-id"
+              _ => false
+            })
+            && any(artifacts, a => match a {
               BmcHealthReaderSecret { machine: _, secret_id: s } => (s as String) == "bmc-mtcollins1-health-reader"
               _ => false
             })
@@ -523,9 +534,9 @@ test fn the_retirement_list_carries_the_undeclared_kinds() -> Bool {
 
 fn owned_step_of_kind(kind: UndeclaredArtifactKind) -> FleetMachineAuthorityStep {
   let name = kind.name as String
-  if name == "bmc-admin-secret-id" {
+  if name == "verified-bmc-admin-secret-binding" {
     StepP4
-  } else if name == "etc-gunbc-machine-path" {
+  } else if name == "verified-etc-gunbc-machine-paths" {
     StepP4
   } else if name == "oauth-redirect-uri" {
     StepP10x
@@ -1047,5 +1058,19 @@ fn plan_block_carries(b: MarkdownBlock, pattern: String) -> Bool {
     TableBlock { header, rows } =>
       any(rows, row => any(row.cells, cell => any(cell.inlines, i => plan_inline_carries(i: i, pattern: pattern))))
     ThematicBreak => false
+  }
+}
+
+
+test fn first_rename_projects_the_strata_route_and_credentials_together() -> Bool {
+  match admit_machine_transition(t: Rename { machine: operator_host_srv4 }) {
+    TransitionAdmitted { transition: _, effect: NameAdvanced { before: prior, after: next }, route: _ } =>
+      strata_names(machine: prior.allocation) == srv4_strata_names
+        && (srv4_strata_names.deployment as String) == "srv4-strata"
+        && strata_names(machine: next.allocation).hostname == "fox"
+        && (strata_names(machine: next.allocation).deployment as String) == "fox-strata"
+        && (strata_names(machine: next.allocation).daily_engine as String) == "gunbc-fox-daily-engine"
+        && strata_names(machine: next.allocation).credential_base == "gunbc-fox-strata"
+    _ => false
   }
 }
