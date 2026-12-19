@@ -1,0 +1,13 @@
+module probe_pkg.usertypeT_probe
+import std.types { List, Int }
+import std.algebra { fold_list, list_snoc_item, Cons }
+type T { w: Int }
+fn probe(xs: List<Int>) -> Int {
+  let acc = fold_list(xs: xs, empty: [], cons: fn(a, x) {
+    list_snoc_item(xs: a, item: T { w: x })
+  })
+  match acc {
+    Cons { head: e, tail: _ } => e.w
+    _ => 0
+  }
+}

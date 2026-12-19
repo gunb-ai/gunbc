@@ -1,0 +1,63 @@
+module test.claim.empty_list_element_soundness_negative
+
+import std.types { String }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
+  CompileFixtureRow,
+  row_count,
+  rows_all,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_classes,
+  selector_all_blocking,
+  severity_blocking,
+  cmp_eq,
+}
+
+fn refuses_exactly_one_blocking_empty_list_element_read(source: String) -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      fixture: single_module_fixture(source: inline_fixture_module(content: source)),
+      selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
+      cmp: cmp_eq(),
+      k: 1,
+      measure: measure_occurrences()
+    ),
+    row_count(
+      fixture: single_module_fixture(source: inline_fixture_module(content: source)),
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
+      k: 1,
+      measure: measure_occurrences()
+    ),
+  ])
+}
+
+data empty_no_grow_source: String = "module test.claim.empty_no_grow_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list }\nimport std.optional { Absent, Present }\ntype Row { v: Int }\nfn probe(xs: List<Row>) -> Int {\n  let acc = fold_list(xs: xs, empty: [], cons: fn(a, r) { a })\n  match acc |> first {\n    Present { value: e } => e.v\n    Absent => 0\n  }\n}\n"
+
+test fn an_empty_list_accumulator_never_grown_fails_closed_on_element_read() -> CompileFixtureRow {
+  refuses_exactly_one_blocking_empty_list_element_read(source: empty_no_grow_source)
+}
+
+data two_seed_probe_source: String = "module test.claim.empty_two_seed_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list }\nimport std.optional { Absent, Present }\ntype Row { v: Int }\nfn probe(xs: List<Row>) -> Int {\n  let g = fold_list(xs: xs, empty: [], cons: fn(a, r) { concat(a, [r]) })\n  let u = fold_list(xs: xs, empty: [], cons: fn(a, r) { a })\n  match g |> first {\n    Present { value: e } => e.v\n    Absent => 0\n  } + match u |> first {\n    Present { value: e } => e.v\n    Absent => 0\n  }\n}\n"
+
+test fn the_two_seed_identity_step_accumulator_fails_closed_on_element_read() -> CompileFixtureRow {
+  refuses_exactly_one_blocking_empty_list_element_read(source: two_seed_probe_source)
+}
+
+data head_mismatch_record_source: String = "module test.claim.empty_head_mismatch_record_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list }\nimport std.optional { Absent, Present }\ntype Row { v: Int }\nfn probe(xs: List<Row>) -> Int {\n  let acc = fold_list(xs: xs, empty: [], cons: fn(a, r) { { v: 0 } })\n  match acc |> first {\n    Present { value: e } => e.v\n    Absent => 0\n  }\n}\n"
+
+test fn the_record_head_step_accumulator_does_not_adopt_the_step_head() -> CompileFixtureRow {
+  refuses_exactly_one_blocking_empty_list_element_read(source: head_mismatch_record_source)
+}
+
+data head_mismatch_int_source: String = "module test.claim.empty_head_mismatch_int_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list }\nimport std.optional { Absent, Present }\ntype Row { v: Int }\nfn probe(xs: List<Row>) -> Int {\n  let acc = fold_list(xs: xs, empty: [], cons: fn(a, r) { 0 })\n  match acc |> first {\n    Present { value: e } => e.v\n    Absent => 0\n  }\n}\n"
+
+test fn the_int_head_step_accumulator_does_not_adopt_the_step_head() -> CompileFixtureRow {
+  refuses_exactly_one_blocking_empty_list_element_read(source: head_mismatch_int_source)
+}
+
+data record_field_no_grow_source: String = "module test.claim.record_field_no_grow_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list }\nimport std.optional { Absent, Present }\ntype Row { v: Int }\nfn probe(xs: List<Row>) -> Int {\n  let acc = fold_list(xs: xs, empty: { total: 0, buf: [] }, cons: fn(a, r) { { total: a.total, buf: a.buf } })\n  match acc.buf |> first {\n    Present { value: e } => e.v\n    Absent => 0\n  }\n}\n"
+
+test fn a_record_empty_list_field_never_grown_fails_closed_on_element_read() -> CompileFixtureRow {
+  refuses_exactly_one_blocking_empty_list_element_read(source: record_field_no_grow_source)
+}

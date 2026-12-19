@@ -1,0 +1,20 @@
+module test.claim.roster_wires_establish_the_fold_element
+
+import std.process { ProcessExit, exit_failure }
+import gunbc.cli_wire { CliWirePrintable, CliWireResponse, CliWireUnprintable }
+import v2.workflow.roster_import_sweep { roster_import_sweep_controls_wire, roster_qualify_controls_wire }
+
+fn wire_exit(response: CliWireResponse) -> ProcessExit {
+  match response {
+    CliWirePrintable { bytes: _, exit: e } => e
+    CliWireUnprintable { cause: _ } => exit_failure(reason: "wire-unprintable")
+  }
+}
+
+test fn roster_import_sweep_controls_wire_succeeds() -> ProcessExit {
+  wire_exit(roster_import_sweep_controls_wire())
+}
+
+test fn roster_qualify_controls_wire_succeeds() -> ProcessExit {
+  wire_exit(roster_qualify_controls_wire())
+}

@@ -1,0 +1,16 @@
+module probe_pkg.two_occurrence_probe
+import std.types { List, Int }
+import std.algebra { fold_list, list_snoc_item, Cons }
+type Row { v: Int }
+type Rec { s: String }
+fn probe(xs: List<Int>, ys: List<Int>) -> Int {
+  let a = fold_list(xs: xs, empty: [], cons: fn(acc, x) {
+    list_snoc_item(xs: acc, item: Row { v: x })
+  })
+  let b = fold_list(xs: ys, empty: [], cons: fn(acc, x) {
+    list_snoc_item(xs: acc, item: Rec { s: "z" })
+  })
+  let gv = match a { Cons { head: e, tail: _ } => e.v _ => 0 }
+  let hs = match b { Cons { head: f, tail: _ } => 1 _ => 0 }
+  gv + hs
+}
