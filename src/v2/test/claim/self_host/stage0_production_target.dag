@@ -35,8 +35,8 @@ fn stage0_boundary_emitted_source_for(target: TargetModel) -> Stage0BoundaryEmis
     Accepted { value: resolved, diagnostics: _ } =>
       match infer_and_discharge(tree: resolved) {
         Rejected { diagnostics: _ } => Stage0EmissionRefused
-        Accepted { value: inferred, diagnostics: _ } =>
-          match generate_rust_module_emission_candidate(inferred: inferred, target: target, declarations: resolved.resolved_declarations) {
+        Accepted { value: program, diagnostics: _ } =>
+          match generate_rust_module_emission_candidate(program: program, target: target, declarations: resolved.resolved_declarations) {
             Rejected { diagnostics: _ } => Stage0EmissionRefused
             Accepted { value: candidate, diagnostics: _ } =>
               Stage0EmissionProduced { source: candidate.source.carried }

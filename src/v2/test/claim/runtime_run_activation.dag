@@ -70,6 +70,7 @@ import v2.std.diagnostic {
   Outcome,
   Rejected,
   diagnostics_eq,
+  diagnostics_fatal,
   diagnostics_fatal_reason,
   diagnostics_singleton,
   non_empty_diagnostics_eq,
@@ -324,7 +325,7 @@ fn rr_agrees_with_eval(root: Node, context: EvalContext) -> Bool {
 fn rr_eval_root(root: Node, context: EvalContext) -> Outcome<RuntimeValue> {
   match rr_program(root: root) {
     Accepted { value: program, diagnostics: _ } => rr_eval(program: program, root: root, context: context)
-    Rejected { diagnostics: d } => outcome_rejected(d: d)
+    Rejected { diagnostics: d } => outcome_rejected(d: diagnostics_fatal(d: d))
   }
 }
 
