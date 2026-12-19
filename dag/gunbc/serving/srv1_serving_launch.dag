@@ -16,6 +16,7 @@ import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 import extdeps.uri { UriScheme, Https }
 import extdeps.network.ipv4 { Ipv4Address, ipv4_address }
 import extdeps.huggingface.hub { HubCheckpointManifest }
+import gunbc.hub_pin_advance { HubPinAdvance, HubPinRelocated }
 import extdeps.vllm.lil_serve { LilServeLaunch, LilServeEngineFlags, LilServeApiKeyFromFile, LilServeLauncherFlag, lil_serve_launch_argv, lil_serve_profile_qwen38_flash_next, lil_serve_profile_name, lil_serve_hardware_rtx_pro_6000_pcie, lil_serve_environment_entry, lil_serve_launcher_flag_name, lil_serve_launcher_flag_emergency_evict_for_prefetch, lil_serve_environment_key_checkpoint_protected_share }
 import extdeps.vllm.local_inference_lab_build { VllmServingImage, local_inference_lab_vllm_image }
 import extdeps.local_inference_lab.qwen3_8_flash_next { qwen3_8_flash_next_manifest }
@@ -326,6 +327,14 @@ fn srv1_serving_image() -> Srv1ServingImageDerivation {
 fn srv1_serving_pinned_checkpoint() -> HubCheckpointManifest {
   qwen3_8_flash_next_manifest
 }
+
+data srv1_serving_pinned_checkpoint_relocations: List<HubPinAdvance> = [
+  HubPinRelocated {
+    pinned_revision: "dc5b8ab2fa14bc4fecd6886273b7ebc6095662e2" as NonEmptyStr,
+    observed_revision: "f7b4ecb36df6dc9f90dbf7faf164fcb663ecb7dc" as NonEmptyStr,
+    pinned_revision_resolves: false,
+  },
+]
 
 data srv1_serving_launch_recipe: DeclarationRef = decl_ref(module_path: "product.fabric.serving_recipe", decl_name: "serving_recipe_flash_next_lab_vllm")
 

@@ -70,14 +70,14 @@ fn admit_runner_activation(
     RunnerHostUnenrolled { host_label: l, reason: r } =>
       RunnerActivationRefused { host_label: l, reason: r }
     RunnerHostEnrolled { deploy: d } =>
-      match (cache_ready.instance.identity.host as String) == (d.host_label as String) {
+      match (cache_ready.instance.identity.host as String) == (d.host as String) {
         false =>
           RunnerActivationRefused {
-            host_label: d.host_label,
+            host_label: d.host as NonEmptyStr,
             reason: concat(
               concat("runner_activation: the build-cache readiness receipt names host '", cache_ready.instance.identity.host as String),
               concat(
-                concat("' but activation was requested for '", d.host_label as String),
+                concat("' but activation was requested for '", d.host as String),
                 "'. A receipt proven on another machine says nothing about this one; refusing rather than accepting a same-shaped token from the wrong subject.",
               ),
             ) as NonEmptyStr,
@@ -86,22 +86,22 @@ fn admit_runner_activation(
           match ready_receipt_names_intended_unit(r: cache_ready) {
             false =>
               RunnerActivationRefused {
-                host_label: d.host_label,
+                host_label: d.host as NonEmptyStr,
                 reason: "runner_activation: the endpoint is owned by a managed unit, but not the unit this instance intends. ServerManagedUnitOwned means SOME unit holds it, which is satisfied by the wrong one — an out-of-band supervisor, a legacy ctrl unit, a hand-started service — and each of those charges cache-miss compilers to a parent the fleet does not manage. Refusing rather than accepting unit ownership as a synonym for correct ownership." as NonEmptyStr,
               }
             true =>
-              match pool_receipt_is_for_host(p: pool_ready, host: d.host_label as HostIdentity)
+              match pool_receipt_is_for_host(p: pool_ready, host: d.host)
                 && pool_receipt_names_intended_pool(p: pool_ready, r: cache_ready) {
                 false =>
                   RunnerActivationRefused {
-                    host_label: d.host_label,
+                    host_label: d.host as NonEmptyStr,
                     reason: "runner_activation: the compile-pool receipt is not bound to this activation. Either it was observed on a different host, or it names a slice other than the instance's intended_compile_pool. An unbound receipt makes the pool check answer a question about somewhere else, which is indistinguishable from not checking (review 46581)." as NonEmptyStr,
                   }
                 true =>
               match compile_pool_is_ready(p: pool_ready) {
                 false =>
                   RunnerActivationRefused {
-                    host_label: d.host_label,
+                    host_label: d.host as NonEmptyStr,
                     reason: concat(
                       concat("runner_activation: compile pool '", pool_ready.slice_unit as String),
                       "' is not both declared and observed. A managed server outside a declared compile pool charges every cache-miss compiler to an unbounded parent, which is the same defect as runner ownership wearing a different unit name. Fail-closed.",

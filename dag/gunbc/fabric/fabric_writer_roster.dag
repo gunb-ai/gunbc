@@ -1,4 +1,5 @@
 module gunbc.fabric.fabric_writer_roster
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4 }
 
 import gunbc.fabric.fabric_storage_binding { fabric_storage_binding_for }
 import std.types { String, NonEmptyStr, List, Bool }
@@ -20,8 +21,8 @@ type FabricWriterIdentityObservation {
   receipt: FabricWriterIdentityReceipt
 }
 
-fn recorded_binding(host: String) -> FabricStorageBinding {
-  fabric_storage_binding_for(placement: fabric_storage_placement(), executor: host as HostIdentity)
+fn recorded_binding(host: HostIdentity) -> FabricStorageBinding {
+  fabric_storage_binding_for(placement: fabric_storage_placement(), executor: host)
 }
 
 fn door_unresolved() -> NonEmptyStr {
@@ -37,13 +38,13 @@ fn fabric_writer_identity_observations() -> FabricWriterRosterReading {
     FabricStoreUnready { area: a, detail: d } => WriterRosterUnread { area: a, detail: d }
     FabricStoreReady { store: ops } => WriterRosterRead { rows: [
     FabricWriterIdentityObservation { run: "36347411725" as NonEmptyStr, receipt: FabricWriterIdentityReceipt {
-      host: "srv1" as HostIdentity, binding: FabricStorageLocalFiles { operations: ops },
+      host: operator_host_srv1, binding: FabricStorageLocalFiles { operations: ops },
       read: FabricIdentityUnproxied, observed_at: "2026-09-27T20:29Z" as NonEmptyStr } },
     FabricWriterIdentityObservation { run: "36347414620" as NonEmptyStr, receipt: FabricWriterIdentityReceipt {
-      host: "srv3" as HostIdentity, binding: recorded_binding(host: "srv3"),
+      host: operator_host_srv3, binding: recorded_binding(host: operator_host_srv3),
       read: FabricIdentityReadRefused { fault: FabricStoreUnreachable { detail: door_unresolved() } }, observed_at: "2026-09-27T20:29Z" as NonEmptyStr } },
     FabricWriterIdentityObservation { run: "36347416176" as NonEmptyStr, receipt: FabricWriterIdentityReceipt {
-      host: "srv4" as HostIdentity, binding: recorded_binding(host: "srv4"),
+      host: operator_host_srv4, binding: recorded_binding(host: operator_host_srv4),
       read: FabricIdentityReadRefused { fault: FabricStoreUnreachable { detail: door_unresolved() } }, observed_at: "2026-09-27T20:30Z" as NonEmptyStr } },
     ] }
   }

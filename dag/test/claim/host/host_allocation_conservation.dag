@@ -16,6 +16,8 @@ import gunbc.fleet.fleet_host_budget {
   HostAllocationConserves,
   HostAllocationOversubscribed,
   HostAllocationUnchargeable,
+  HostAllocationAdmittedUnderDeclaredOvercommit,
+  host_allocation_admits,
   oomd_actuation_floor,
 }
 import gunbc.ci.ci_runner_placement {
@@ -32,8 +34,10 @@ import gunbc.host.host_memory_observation {
   gunbc_ci_host_usable_ram_for,
   gunbc_ci_host_fixed_overhead_for,
 }
-import gunbc.runner.runner_slot_allocation { gunbc_runner_slot_demand_sum_memory_max, gunbc_admitted_runner_slot_allocations, gunbc_runner_slice_cap_for_width, host_runner_pool_charge, host_runner_pool_charge_over, host_memory_admitted_width, gunbc_runner_committed_width, RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved, runner_slot_shape_standing, RunnerSlotShapeAdmitted, RunnerSlotShapeRefusedZeroMemoryMax, gunbc_runner_cores_per_slot, host_cpu_admitted_width, CpuWidthDerived, CpuWidthOfferAbsent, CpuWidthCensusAbsent, CpuWidthOverCommitted, host_disk_admitted_width, DiskWidthUnconstrained, DiskAdmitsWidth, memory_admitted_total_width, MicrovmSlotRealizationRow, MicrovmSlotRealized, srv1_microvm_shakedown_slot, srv1_revision_job_slot, RunnerSlotIdentity }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, RunnerSlotDesired, RunnerSlotLabels, SlotCpuQuotaUnbounded, host_build_pool_reservation }
+import gunbc.runner.runner_slot_allocation { gunbc_runner_slot_demand_sum_memory_max, gunbc_admitted_runner_slot_allocations, gunbc_runner_slice_cap_for_width, host_runner_pool_charge, host_runner_pool_charge_over, host_memory_admitted_width, gunbc_runner_committed_width, RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved, runner_slot_shape_standing, RunnerSlotShapeAdmitted, RunnerSlotShapeRefusedZeroMemoryMax, gunbc_runner_cores_per_slot, host_cpu_admitted_width, CpuWidthDerived, CpuWidthOfferAbsent, CpuWidthCensusAbsent, CpuWidthOverCommitted, host_disk_admitted_width, DiskWidthUnconstrained, DiskAdmitsWidth, memory_admitted_total_width, MicrovmSlotRealizationRow, MicrovmSlotRealized, srv1_microvm_shakedown_slot, srv1_revision_job_slot, RunnerSlotIdentity, host_ruled_ci_width }
+import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, RunnerSlotDesired, RunnerSlotLabels, SlotCpuQuotaUnbounded, host_build_pool_reservation, host_build_pool_overcommit, NoBuildPoolOvercommitDeclared, BuildPoolOvercommitDeclared }
+import std.decl_ref { DeclarationRef, decl_ref }
+import gunbc.rung_drop.srv1_restricted_pool_overcommits_its_tenants_caps { srv1_restricted_pool_overcommits_its_tenants_caps }
 import gunbc.fabric.fabric_control_plane_charge {
   host_fabric_control_plane_claim,
   ControlPlaneNotPlaced,
@@ -57,11 +61,12 @@ fn witness_allocation_conserves(
   match host_allocation_verdict(
     host: host, overhead: overhead, headroom: headroom, runner_pool: runner_pool,
     session_pool: session_pool, compile_pool: compile_pool, control_plane: control_plane,
-    served_deployment: served_deployment, serving: serving, build_pool: byte_size(0)
+    served_deployment: served_deployment, serving: serving, build_pool: byte_size(0), build_pool_overcommit: NoBuildPoolOvercommitDeclared
   ) {
     HostAllocationConserves => true
     HostAllocationOversubscribed => false
     HostAllocationUnchargeable { cause: _ } => false
+    HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
   }
 }
 
@@ -69,8 +74,12 @@ fn committed_equals_memory_admission(host: HostIdentity) -> Bool {
   match gunbc_runner_committed_width(host: host) {
     RunnerWidthUnresolved { cause: _ } => false
     RunnerWidthDerived { slots: n } =>
-      conserves_at_width(host: host, slots: n)
-        && !conserves_at_width(host: host, slots: n + 1)
+      match host_ruled_ci_width(host: host) {
+        Present { value: ruled } => n == ruled && admits_at_width(host: host, slots: n)
+        Absent =>
+          conserves_at_width(host: host, slots: n)
+            && !conserves_at_width(host: host, slots: n + 1)
+      }
   }
 }
 
@@ -140,7 +149,8 @@ fn live_verdict_with_session_charge(
     control_plane: control_plane,
     served_deployment: host_served_deployment_claim(host: host),
     serving: host_memory_reserved(host: host),
-    build_pool: host_build_pool_reservation(host: host)
+    build_pool: host_build_pool_reservation(host: host),
+    build_pool_overcommit: host_build_pool_overcommit(host: host)
   )
 }
 
@@ -161,7 +171,8 @@ fn live_verdict_with_runner_pool_over(
     control_plane: control_plane,
     served_deployment: host_served_deployment_claim(host: host),
     serving: host_memory_reserved(host: host),
-    build_pool: host_build_pool_reservation(host: host)
+    build_pool: host_build_pool_reservation(host: host),
+    build_pool_overcommit: host_build_pool_overcommit(host: host)
   )
 }
 
@@ -195,7 +206,15 @@ fn live_conservation_holds(s: LiveHostConservationAtWidth) -> Bool {
         HostAllocationConserves => true
         HostAllocationOversubscribed => false
         HostAllocationUnchargeable { cause: _ } => false
+        HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
       }
+    LiveConservationUnestablished { host: _, slots: _, cause: _ } => false
+  }
+}
+
+fn live_admission_holds(s: LiveHostConservationAtWidth) -> Bool {
+  match s {
+    LiveConservationEvaluated { host: h, slots: _, verdict: v } => host_allocation_admits(host: h, verdict: v)
     LiveConservationUnestablished { host: _, slots: _, cause: _ } => false
   }
 }
@@ -225,10 +244,20 @@ fn conserves_at_width(host: HostIdentity, slots: Int) -> Bool {
   )
 }
 
+fn admits_at_width(host: HostIdentity, slots: Int) -> Bool {
+  live_admission_holds(
+    s: live_conservation_at_width(
+      host: host,
+      slots: slots,
+      control_plane: host_fabric_control_plane_claim(host: host)
+    )
+  )
+}
+
 test fn committed_width_fits_on_every_host_with_an_established_charge() -> Bool {
   all(
     gunbc_admitted_runner_slot_allocations(),
-    a => conserves_at_width(host: a.host, slots: a.slots_per_host)
+    a => admits_at_width(host: a.host, slots: a.slots_per_host)
   )
     && (gunbc_admitted_runner_slot_allocations() |> count) > 0
 }
@@ -260,7 +289,7 @@ test fn one_more_slot_than_memory_admits_refuses_on_every_host() -> Bool {
     a => match memory_admitted_total_width(host: a.host) {
       RunnerWidthUnresolved { cause: _ } => false
       RunnerWidthDerived { slots: n } =>
-        conserves_at_width(host: a.host, slots: n) && !conserves_at_width(host: a.host, slots: n + 1)
+        admits_at_width(host: a.host, slots: n) && !conserves_at_width(host: a.host, slots: n + 1)
     }
   )
 }
@@ -283,8 +312,8 @@ test fn srv1_authored_charge_inflation_refuses_at_the_admitted_total() -> Bool {
   match memory_admitted_total_width(host: operator_host_srv1) {
     RunnerWidthUnresolved { cause: _ } => false
     RunnerWidthDerived { slots: total } =>
-      conserves_at_width(host: operator_host_srv1, slots: total)
-        && !live_conservation_holds(
+      admits_at_width(host: operator_host_srv1, slots: total)
+        && !live_admission_holds(
              s: live_conservation_at_width_over(
                host: operator_host_srv1,
                slots: total,
@@ -570,8 +599,8 @@ fn derived_width_establishes(host: HostIdentity) -> Bool {
   }
 }
 
-fn conserves_at_width_charging(host: HostIdentity, slots: Int, control_plane: ByteSize) -> Bool {
-  live_conservation_holds(
+fn admits_at_width_charging(host: HostIdentity, slots: Int, control_plane: ByteSize) -> Bool {
+  live_admission_holds(
     s: live_conservation_at_width(
       host: host,
       slots: slots,
@@ -599,7 +628,7 @@ fn admitted_width_search_within(host: HostIdentity, control_plane: ByteSize, ran
     range,
     init: 0,
     f: (acc, w) =>
-      if conserves_at_width_charging(host: host, slots: w, control_plane: control_plane) { w } else { acc }
+      if admits_at_width_charging(host: host, slots: w, control_plane: control_plane) { w } else { acc }
   )
   if best == bound {
     WidthSearchSaturated { host: host, bound: bound }
@@ -627,10 +656,10 @@ test fn saturation_refuses_rather_than_reporting_the_ceiling() -> Bool {
     WidthSearchUnestablished { host: _, cause: _ } => false
   }
   let roomy = match admitted_width_search_within(
-    host: operator_host_srv1, control_plane: byte_size(0), range: width_search_range(), bound: width_search_bound
+    host: operator_host_srv4, control_plane: byte_size(0), range: width_search_range(), bound: width_search_bound
   ) {
     WidthSearchFound { slots: n } =>
-      match memory_admitted_total_width(host: operator_host_srv1) {
+      match memory_admitted_total_width(host: operator_host_srv4) {
         RunnerWidthDerived { slots: t } => n == t
         RunnerWidthUnresolved { cause: _ } => false
       }
@@ -706,6 +735,7 @@ test fn an_unmeasured_control_plane_refuses_on_every_host_including_the_roomy_on
           HostAllocationConserves => false
           HostAllocationOversubscribed => false
           HostAllocationUnchargeable { cause: _ } => true
+          HostAllocationAdmittedUnderDeclaredOvercommit { drop: _ } => false
         }
       LiveConservationUnestablished { host: _, slots: _, cause: _ } => true
     }
@@ -790,4 +820,56 @@ fn witness_srv1_shaped_conserves(runner_pool: ByteSize) -> Bool {
 test fn the_shakedown_charge_separates_conserves_from_oversubscribed() -> Bool {
   witness_srv1_shaped_conserves(runner_pool: gunbc_runner_slice_cap_for_width(slots: witness_srv1_shaped_fixture_width))
     && !witness_srv1_shaped_conserves(runner_pool: witness_srv1_shakedown_charged_pool(slots: witness_srv1_shaped_fixture_width))
+}
+
+fn live_verdict_at(host: HostIdentity, slots: Int) -> HostAllocationVerdict? {
+  match live_conservation_at_width(host: host, slots: slots, control_plane: host_fabric_control_plane_claim(host: host)) {
+    LiveConservationEvaluated { host: _, slots: _, verdict: v } => Present { value: v }
+    LiveConservationUnestablished { host: _, slots: _, cause: _ } => Absent
+  }
+}
+
+test fn srv1s_ruled_width_is_admitted_under_the_overcommit_its_pool_row_declares() -> Bool {
+  match host_ruled_ci_width(host: operator_host_srv1) {
+    Absent => false
+    Present { value: w } =>
+      match live_verdict_at(host: operator_host_srv1, slots: w) {
+        Absent => false
+        Present { value: v } =>
+          match v {
+            HostAllocationAdmittedUnderDeclaredOvercommit { drop: d } => host_allocation_admits(host: operator_host_srv1, verdict: v)
+              && (d.module_path as String) == "gunbc.rung_drop.srv1_restricted_pool_overcommits_its_tenants_caps"
+              && (d.decl_name as String) == (srv1_restricted_pool_overcommits_its_tenants_caps.identity as String)
+            HostAllocationConserves => false
+            HostAllocationOversubscribed => false
+            HostAllocationUnchargeable { cause: _ } => false
+          }
+      }
+  }
+}
+
+test fn the_declared_overcommit_admits_only_the_host_whose_pool_row_cites_it() -> Bool {
+  match host_build_pool_overcommit(host: operator_host_srv1) {
+    NoBuildPoolOvercommitDeclared => false
+    BuildPoolOvercommitDeclared { drop: d, pool: _ } =>
+      host_allocation_admits(host: operator_host_srv1, verdict: HostAllocationAdmittedUnderDeclaredOvercommit { drop: d })
+        && !host_allocation_admits(host: operator_host_srv3, verdict: HostAllocationAdmittedUnderDeclaredOvercommit { drop: d })
+        && !host_allocation_admits(
+             host: operator_host_srv1,
+             verdict: HostAllocationAdmittedUnderDeclaredOvercommit {
+               drop: decl_ref(module_path: "gunbc.rung_drop.rust_unit_tests_off_pull_requests", decl_name: "rust_unit_tests_off_pull_requests"),
+             },
+           )
+        && !host_allocation_admits(host: operator_host_srv3, verdict: HostAllocationOversubscribed)
+        && host_allocation_admits(host: operator_host_srv3, verdict: HostAllocationConserves)
+  }
+}
+
+test fn a_host_without_a_declared_overcommit_still_refuses_one_slot_past_its_memory_total() -> Bool {
+  match memory_admitted_total_width(host: operator_host_srv3) {
+    RunnerWidthUnresolved { cause: _ } => false
+    RunnerWidthDerived { slots: t3 } =>
+      admits_at_width(host: operator_host_srv3, slots: t3)
+        && !admits_at_width(host: operator_host_srv3, slots: t3 + 1)
+  }
 }

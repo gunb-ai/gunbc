@@ -1,10 +1,11 @@
 module gunbc.runner.runner_unit
 
 import std.types { String, NonEmptyStr, Bool, List }
+import std.optional { Present, Absent }
 import std.nat { Nat }
 import std.disposition { ConstructionMechanism, SingleAuthority }
 import product.host_identity { HostIdentity }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name, runner_slot_instance_name_prefix }
 import extdeps.systemd.unit_file {
   SystemdKillMode,
   SystemdExitType,
@@ -37,7 +38,7 @@ fn runner_registration_name(slot: RunnerSlotIdentity) -> NonEmptyStr {
 }
 
 fn runner_slot_unit_name(slot: RunnerSlotIdentity) -> NonEmptyStr {
-  join([runner_unit_prefix, runner_slot_instance_name(slot: slot), runner_unit_suffix], "") as NonEmptyStr
+  runner_unit_name_of_registration(registration_name: runner_registration_name(slot: slot))
 }
 
 fn runner_unit_name_of_registration(registration_name: NonEmptyStr) -> NonEmptyStr {
@@ -47,7 +48,23 @@ fn runner_unit_name_of_registration(registration_name: NonEmptyStr) -> NonEmptyS
 data runner_all_slots_unit_glob: NonEmptyStr = join([runner_unit_prefix, "*", runner_unit_suffix], "") as NonEmptyStr
 
 fn runner_host_slots_unit_glob(host: HostIdentity) -> NonEmptyStr {
-  join([runner_unit_prefix, host as String, "-*", runner_unit_suffix], "") as NonEmptyStr
+  runner_unit_name_of_registration(registration_name: concat(runner_slot_instance_name_prefix(host: host), "*") as NonEmptyStr)
+}
+
+fn runner_slot_name_in_host_grammar(host: HostIdentity, instance_name: NonEmptyStr) -> Bool {
+  let name = instance_name as String
+  let prefix = runner_slot_instance_name_prefix(host: host)
+  let start = string_length(s: prefix)
+  let end = string_length(s: name)
+  if end <= start || !starts_with(s: name, prefix: prefix) {
+    false
+  } else {
+    match parse_int(s: substring(s: name, start: start, end: end)) {
+      Absent => false
+      Present { value: i } =>
+        i > 0 && runner_slot_instance_name(slot: RunnerSlotIdentity { host: host, slot_index: i }) == name
+    }
+  }
 }
 
 type RunnerUnitNameReading

@@ -1,4 +1,5 @@
 module test.claim.compute.remote_build_client_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3 }
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
@@ -59,6 +60,10 @@ import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work
 import extdeps.toolchain.types { X86_64 }
 import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum }
 import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel }
+import gunbc.compute.work_request {
+  WorkRefusedByInfrastructure, WorkInfrastructureRefusal, BuildEnvironmentMoved, BuildEnvironmentUnreread, StoreUnavailable, ClaimModuleNotRun, CompileEntry,
+  work_outcome_wire_unresolved,
+}
 import gunbc.compute.test_run {
   snapshot_commit_tree_args, compute_snapshot_author_name, compute_snapshot_author_email,
 }
@@ -67,6 +72,8 @@ import gunbc.compute.remote_build_client {
   remote_build_reattach_loop, RemoteBuildReattachWaited,
   remote_build_result_answer, remote_build_result_served, remote_build_standing_word, remote_build_run_json, remote_test_request_readings,
   RemoteBuildDriven, remote_build_request_result_of_driven, remote_build_no_capacity_wait,
+  remote_build_environment_retry, EnvironmentRetryNotTaken, EnvironmentMovedSentAgain, RemoteBuildEnvironmentRetry,
+  remote_build_request_result_settled, RemoteBuildDeliveryRecord, remote_build_run_clean,
   remote_build_capacity_wait, RemoteBuildCapacityWait, CapacityWaitThenRewalk, CapacityWaitEnds,
   CapacityWaitNotOffered, CapacityWaitBoundSpent, CapacityWaitHintUnreadable, CapacityWaitUnclocked,
   RemoteBuildCapacityWaits, CapacityWaitNoHostEligible, ExcludedHintUnreadable, ExcludedNotCapacityLimited,
@@ -81,6 +88,7 @@ import gunbc.compute.remote_build_client {
   remote_compile_cli,
   remote_build_operator_cli_dispatch, remote_build_operator_cli_not_sent_document, remote_build_cli_text_option, remote_build_client_identity_file_of,
   remote_build_probe_leg_kind, remote_build_work_leg_kind, remote_build_work_leg_overrun_detail,
+  remote_build_send_leg_overrun_detail,
   remote_build_client_source_ref,
   remote_build_client_target, remote_build_step_served, remote_build_run_served, remote_build_attempt_json,
   RemoteBuildRun, RemoteBuildRan, RemoteBuildNotSent, RemoteBuildRequestResult,
@@ -168,9 +176,9 @@ fn w_open_capacity_result(host: HostIdentity, standing: RemoteBuildDelivery) -> 
 }
 
 test fn a_run_is_served_only_when_every_request_was_served() -> Bool {
-  let served = w_result(step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, standing: Absent)
-  let failed = w_result(step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostWorkFailed { receipt: "{}" } }, standing: Absent)
-  let full = w_result(step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, standing: Absent)
+  let served = w_result(step: RemoteBuildAnswered { host: operator_host_srv1, answer: HostServed { receipt: "{}" } }, standing: Absent)
+  let failed = w_result(step: RemoteBuildAnswered { host: operator_host_srv1, answer: HostWorkFailed { receipt: "{}" } }, standing: Absent)
+  let full = w_result(step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv1, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, standing: Absent)
   remote_build_run_served(r: w_run(results: [served, served]))
     && !remote_build_run_served(r: w_run(results: [served, failed]))
     && !remote_build_run_served(r: w_run(results: [full]))
@@ -179,7 +187,7 @@ test fn a_run_is_served_only_when_every_request_was_served() -> Bool {
 }
 
 test fn a_no_window_receipt_renders_exactly_as_before_the_standing() -> Bool {
-  let full = w_result(step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, standing: Absent)
+  let full = w_result(step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv1, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, standing: Absent)
   let receipt = serialize_json(v: remote_build_run_json(r: w_run(results: [full])))
   receipt.contains("\"answer\": \"no-host-available\"")
     && receipt.contains("\"attempts\"")
@@ -188,9 +196,9 @@ test fn a_no_window_receipt_renders_exactly_as_before_the_standing() -> Bool {
 }
 
 test fn the_capacity_receipt_records_the_retry_allowance() -> Bool {
-  let with_delay = serialize_json(v: remote_build_attempt_json(a: RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: retry_hint_from_delta(delay: second(count: 30)) } }))
-  let no_delay = serialize_json(v: remote_build_attempt_json(a: RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }))
-  let not_capacity = serialize_json(v: remote_build_attempt_json(a: RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostWorkFailed { receipt: "{}" } }))
+  let with_delay = serialize_json(v: remote_build_attempt_json(a: RemoteBuildAttempt { host: operator_host_srv1, answer: HostCapacityFull { detail: "full", retry: retry_hint_from_delta(delay: second(count: 30)) } }))
+  let no_delay = serialize_json(v: remote_build_attempt_json(a: RemoteBuildAttempt { host: operator_host_srv1, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }))
+  let not_capacity = serialize_json(v: remote_build_attempt_json(a: RemoteBuildAttempt { host: operator_host_srv1, answer: HostWorkFailed { receipt: "{}" } }))
   with_delay.contains("\"retry\": \"30s\"") && no_delay.contains("\"retry\": \"none\"") && !not_capacity.contains("\"retry\"")
 }
 
@@ -368,7 +376,7 @@ test fn the_snapshot_commit_argv_carries_its_identity_not_the_box_s() -> Bool {
 }
 
 fn w_route_leg(kind: FleetLegKind) -> FleetRemoteLeg? {
-  match remote_build_client_target(host: "srv1" as HostIdentity) {
+  match remote_build_client_target(host: operator_host_srv1) {
     SshTargetResolved { target } =>
       match portable_remote_words(raws: ["true"]) {
         Present { value: w } => Present { value: FleetBareWordLeg { target: target, words: w, kind: kind } }
@@ -459,6 +467,22 @@ test fn red_an_overran_work_leg_refuses_typed_and_stops_the_walk() -> Bool {
       pattern: join([nat_to_decimal_string(value: second_count(s: ceiling)), "s wall-clock deadline"], ""),
     )
     && string_contains(s: remote_build_answer_text(a: answer), pattern: "walk stops")
+}
+
+test fn red_the_shared_overrun_detail_carried_no_host_and_no_snapshot() -> Bool {
+  let detail = remote_build_work_leg_overrun_detail(deadline: second(count: 900))
+  !string_contains(s: detail, pattern: "srv1")
+    && !string_contains(s: detail, pattern: w_commit_hex)
+    && string_contains(s: detail, pattern: "walk stops")
+}
+
+test fn the_send_leg_overrun_refusal_names_the_host_and_the_snapshot() -> Bool {
+  let detail = remote_build_send_leg_overrun_detail(
+    deadline: second(count: 900), host: operator_host_srv1, snapshot: w_commit())
+  string_contains(s: detail, pattern: "srv1")
+    && string_contains(s: detail, pattern: w_commit_hex)
+    && string_contains(s: detail, pattern: "s wall-clock deadline")
+    && string_contains(s: detail, pattern: "walk stops")
 }
 
 fn w_request_leg_wall(d: RemoteBuildWaitDeadline?, now: EpochSecs?) -> Nat {
@@ -649,7 +673,7 @@ test fn a_window_that_spent_with_the_effect_open_never_moves_the_walk_to_another
 
 test fn the_receipt_counts_resends_and_capacity_full_answers() -> Bool {
   let settled = serialize_json(v: remote_build_reattach_json(r: ReattachSettledBy { resends: 3, capacity_full: 1 }))
-  let spent = serialize_json(v: remote_build_reattach_json(r: ReattachWindowSpent { resends: 2, capacity_full: 0, bound_by: WaitBoundBySeatTerm, attach: RemoteBuildAttachKey { tree: w_commit(), host: "srv4" as HostIdentity } }))
+  let spent = serialize_json(v: remote_build_reattach_json(r: ReattachWindowSpent { resends: 2, capacity_full: 0, bound_by: WaitBoundBySeatTerm, attach: RemoteBuildAttachKey { tree: w_commit(), host: operator_host_srv4 } }))
   let none_opened = serialize_json(v: remote_build_reattach_json(r: ReattachNotOpened))
   settled.contains("\"resends\": \"3\"") && settled.contains("\"capacity_full\": \"1\"") && settled.contains("\"window\": \"settled\"")
     && spent.contains("\"window\": \"spent\"") && spent.contains("\"resends\": \"2\"")
@@ -662,7 +686,7 @@ test fn a_bounded_caller_ends_at_its_bound_with_a_receipt() -> Bool {
   let bounded = remote_build_wait_deadline_within(own: own, caller: Present { value: started + 1740 })
   let unbounded = remote_build_wait_deadline_within(own: own, caller: none)
   let longer = remote_build_wait_deadline_within(own: own, caller: Present { value: own + 1 })
-  let receipt = serialize_json(v: remote_build_reattach_json(r: ReattachWindowSpent { resends: 0, capacity_full: 0, bound_by: bounded.bound_by, attach: RemoteBuildAttachKey { tree: w_commit(), host: "srv3" as HostIdentity } }))
+  let receipt = serialize_json(v: remote_build_reattach_json(r: ReattachWindowSpent { resends: 0, capacity_full: 0, bound_by: bounded.bound_by, attach: RemoteBuildAttachKey { tree: w_commit(), host: operator_host_srv3 } }))
   bounded.at == started + 1740 && match bounded.bound_by { WaitBoundByCaller => true  _ => false }
     && unbounded.at == own && match unbounded.bound_by { WaitBoundBySeatTerm => true  _ => false }
     && longer.at == own && match longer.bound_by { WaitBoundBySeatTerm => true  _ => false }
@@ -1017,4 +1041,106 @@ test fn a_pinned_or_empty_roster_is_unchanged_by_the_start() -> Bool {
   let pinned = remote_build_pinned_candidates(pin: Present { value: PinRostered { host: operator_host_srv4 } })
   count(remote_build_candidates_starting_at(candidates: none_yet, offset: 7)) == 0
     && remote_build_candidates_starting_at(candidates: pinned, offset: 7) |> map(c => c.host as String) == pinned |> map(c => c.host as String)
+}
+
+fn w_refused_line(cause: WorkInfrastructureRefusal) -> String {
+  work_outcome_wire_unresolved(o: WorkRefusedByInfrastructure { identity: "w-identity", cause: cause }, op: CompileEntry { entry: "dag/x.dag" })
+}
+
+fn w_claims_line(outcomes: List<String>) -> String {
+  join([
+    "{\"operation\": \"claims\", \"modules\": [",
+    join(map(outcomes, o => join(["{\"entry\": \"dag/m.dag\", \"outcome\": ", o, ", \"claims\": []}"], "")), ", "),
+    "]}",
+  ], "")
+}
+
+fn w_driven(host: HostIdentity, answer: RemoteBuildHostAnswer) -> RemoteBuildDriven {
+  RemoteBuildDriven { step: RemoteBuildAnswered { host: host, answer: answer }, passed: [], deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() }
+}
+
+fn w_moved() -> WorkInfrastructureRefusal {
+  BuildEnvironmentMoved { before: "33", after: "44" }
+}
+
+fn w_second() -> RemoteBuildDriven {
+  w_driven(host: "srv4" as HostIdentity, answer: HostServed { receipt: "{\"ending\": \"succeeded\"}" })
+}
+
+fn w_retry_of(first: RemoteBuildHostAnswer, again: RemoteBuildDriven) -> RemoteBuildEnvironmentRetry {
+  let settled = remote_build_environment_retry(first: w_driven(host: "srv3" as HostIdentity, answer: first), again: _ => again)
+  settled.retry
+}
+
+fn w_answer_after(first: RemoteBuildHostAnswer, again: RemoteBuildDriven) -> String {
+  let settled = remote_build_environment_retry(first: w_driven(host: "srv3" as HostIdentity, answer: first), again: _ => again)
+  match settled.driven.step {
+    RemoteBuildAnswered { host: _, answer } => remote_build_answer_text(a: answer)
+    _ => "the retry ended on no answer"
+  }
+}
+
+fn w_no_host_retry() -> RemoteBuildEnvironmentRetry {
+  let settled = remote_build_environment_retry(first: RemoteBuildDriven { step: RemoteBuildNoHostAvailable { attempts: [] }, passed: [], deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() }, again: _ => w_second())
+  settled.retry
+}
+
+test fn a_moved_environment_is_sent_once_more_and_counted_in_the_receipt() -> Bool {
+  let compile_moved = HostWorkFailed { receipt: concat(w_refused_line(cause: w_moved()), "\n--- the build's output ---\nok") }
+  let claims_moved = HostWorkFailed { receipt: w_claims_line(outcomes: [w_refused_line(cause: StoreUnavailable { detail: "x" }), w_refused_line(cause: w_moved())]) }
+  let moved_again = w_driven(host: "srv4" as HostIdentity, answer: compile_moved)
+  let first_host = "srv3" as HostIdentity
+  let receipt = serialize_json(v: remote_build_run_json(r: w_run(results: [remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: w_second(), environment: EnvironmentMovedSentAgain { first_host: first_host })])))
+  (match w_retry_of(first: compile_moved, again: w_second()) { EnvironmentMovedSentAgain { first_host: h } => h == first_host  _ => false })
+    && (match w_retry_of(first: claims_moved, again: w_second()) { EnvironmentMovedSentAgain { first_host: h } => h == first_host  _ => false })
+    && w_answer_after(first: compile_moved, again: w_second()) == "{\"ending\": \"succeeded\"}"
+    && (match w_retry_of(first: compile_moved, again: moved_again) { EnvironmentMovedSentAgain { first_host: h } => h == first_host  _ => false })
+    && w_answer_after(first: compile_moved, again: moved_again) == remote_build_answer_text(a: compile_moved)
+    && string_contains(s: receipt, pattern: "\"environment_retry\"")
+    && string_contains(s: receipt, pattern: "\"retries\": 1")
+    && string_contains(s: receipt, pattern: "build-environment-moved")
+    && string_contains(s: receipt, pattern: "\"first_host\": \"srv3\"")
+}
+
+test fn no_refusal_but_a_moved_environment_is_sent_again() -> Bool {
+  let refusals = [
+    HostWorkFailed { receipt: w_refused_line(cause: StoreUnavailable { detail: "the build succeeded, but its result was not stored" }) },
+    HostWorkFailed { receipt: w_refused_line(cause: BuildEnvironmentUnreread { reason: "dpkg-query exited 2" }) },
+    HostWorkFailed { receipt: w_claims_line(outcomes: [w_refused_line(cause: ClaimModuleNotRun { killed_entry: "dag/k.dag" })]) },
+    HostWorkFailed { receipt: "not a document" },
+    HostCannotServe { detail: w_refused_line(cause: w_moved()) },
+    HostRefusedRequest { detail: "the claims are not admitted" },
+    HostServed { receipt: "{}" },
+  ]
+  let receipt = serialize_json(v: remote_build_run_json(r: w_run(results: [w_result(step: RemoteBuildAnswered { host: "srv3" as HostIdentity, answer: HostServed { receipt: "{}" } }, standing: Absent)])))
+  all(refusals, a => match w_retry_of(first: a, again: w_second()) { EnvironmentRetryNotTaken => true  _ => false })
+    && all(refusals, a => w_answer_after(first: a, again: w_second()) == remote_build_answer_text(a: a))
+    && (match w_no_host_retry() { EnvironmentRetryNotTaken => true  _ => false })
+    && string_contains(s: receipt, pattern: "\"retries\": 0")
+}
+
+data w_first_cleanup_refusal: String = "rm: cannot remove '/var/lib/gunbc-compile/staging/first': Device or resource busy"
+
+fn w_driven_delivering(host: HostIdentity, answer: RemoteBuildHostAnswer, payload_bytes: Int, staging_cleanup: String?) -> RemoteBuildDriven {
+  RemoteBuildDriven { step: RemoteBuildAnswered { host: host, answer: answer }, passed: [], deliveries: [RemoteBuildDeliveryRecord { host: host, commit: w_commit(), payload_bytes: payload_bytes, staging_cleanup: staging_cleanup }], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() }
+}
+
+fn w_retried_run(first_cleanup: String?) -> RemoteBuildRun {
+  let moved = HostWorkFailed { receipt: w_refused_line(cause: w_moved()) }
+  let first = w_driven_delivering(host: "srv3" as HostIdentity, answer: moved, payload_bytes: 31337, staging_cleanup: first_cleanup)
+  let second = w_driven_delivering(host: "srv4" as HostIdentity, answer: HostServed { receipt: "{\"ending\": \"succeeded\"}" }, payload_bytes: 4242, staging_cleanup: none)
+  w_run(results: [remote_build_request_result_settled(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, first: first, again: _ => second)])
+}
+
+test fn a_retried_request_keeps_the_first_payloads_unreleased_staging_on_its_receipt_and_exit() -> Bool {
+  let unreleased = w_retried_run(first_cleanup: Present { value: w_first_cleanup_refusal })
+  let released = w_retried_run(first_cleanup: none)
+  let receipt = serialize_json(v: remote_build_run_json(r: unreleased))
+  remote_build_run_served(r: unreleased)
+    && !remote_build_run_clean(run: unreleased)
+    && string_contains(s: receipt, pattern: "\"payload_bytes\": \"31337\"")
+    && string_contains(s: receipt, pattern: "\"payload_bytes\": \"4242\"")
+    && string_contains(s: receipt, pattern: "Device or resource busy")
+    && string_contains(s: receipt, pattern: "\"retries\": 1")
+    && remote_build_run_clean(run: released)
 }
