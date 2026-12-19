@@ -1,0 +1,66 @@
+module test.claim.emitted_build_dependency_lock_witness
+
+import std.types { Bool, String, List }
+import std.algebra { string_contains, for_all }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.repo.repo_self_emitted_build { repo_self_emitted_cargo_build_flags }
+
+data committed_lock_path: String = "Cargo.lock"
+
+data async_authority_path: String = "src/v1/stage0/src/emitted_async_service.Cargo.lock"
+
+data base_demand_the_committed_lock_covers: List<String> = ["libc", "serde_json", "stacker"]
+
+data async_only_demand_the_committed_lock_lacks: List<String> = ["tokio", "reqwest", "async-trait"]
+
+fn committed_lock_text() -> String {
+  let read = Filesystem.Read(path: committed_lock_path)
+  if read.success {
+    read.content
+  } else {
+    ""
+  }
+}
+
+fn async_authority_text() -> String {
+  let read = Filesystem.Read(path: async_authority_path)
+  if read.success {
+    read.content
+  } else {
+    ""
+  }
+}
+
+fn committed_lock_declares(name: String) -> Bool {
+  string_contains(s: committed_lock_text(), pattern: join(["name = \"", name, "\""], ""))
+}
+
+fn async_authority_declares(name: String) -> Bool {
+  string_contains(s: async_authority_text(), pattern: join(["name = \"", name, "\""], ""))
+}
+
+test fn the_emitted_build_resolves_strictly_from_a_lock() -> Bool {
+  string_contains(s: repo_self_emitted_cargo_build_flags, pattern: "--locked")
+    && string_contains(s: repo_self_emitted_cargo_build_flags, pattern: "--offline")
+}
+
+test fn the_emitted_lock_authority_is_the_committed_repository_lock() -> Bool {
+  let text = committed_lock_text()
+  string_contains(s: text, pattern: "[[package]]")
+    && for_all(xs: base_demand_the_committed_lock_covers, predicate: fn(name) { committed_lock_declares(name: name) })
+}
+
+test fn an_async_only_demand_is_absent_from_the_committed_lock_and_so_refuses() -> Bool {
+  for_all(xs: async_only_demand_the_committed_lock_lacks, predicate: fn(name) { !committed_lock_declares(name: name) })
+}
+
+test fn the_async_service_authority_is_a_second_committed_lock() -> Bool {
+  string_contains(s: async_authority_text(), pattern: "[[package]]")
+}
+
+test fn the_committed_async_authority_covers_the_async_service_demand() -> Bool {
+  for_all(
+    xs: async_only_demand_the_committed_lock_lacks,
+    predicate: fn(name) { async_authority_declares(name: name) }
+  )
+}
