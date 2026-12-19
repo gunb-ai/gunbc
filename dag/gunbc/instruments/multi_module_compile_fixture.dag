@@ -1,7 +1,15 @@
 module gunbc.instruments.multi_module_compile_fixture
 
 import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.algebra { list_flat_map }
+import std.algebra { list_flat_map, string_contains }
+import std.optional { Present, Absent }
+import gunbc.compile_diagnostic_census {
+  CompileDiagnosticCensusRow,
+  census_blocking_rows,
+  census_blocking_histograms_equal,
+  census_histograms_equal,
+  censuses_differ_by_exactly_the_target_key,
+}
 
 
 
@@ -764,4 +772,151 @@ fn row_callable_route_resolves(source: String, baseline: String, callable: Strin
       relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0),
     ),
   ])
+}
+
+fn severity_admits(severity: Severity, blocking: Bool) -> Bool {
+  match severity {
+    SeverityBlocking => blocking
+    SeverityAdvisory => !blocking
+    SeverityEither => true
+  }
+}
+
+fn class_filter_admits(class_filter: ClassFilter, diagnostic_class: String) -> Bool {
+  match class_filter {
+    ClassAny => true
+    ClassIs { diagnostic_class: wanted } => (wanted as String) == diagnostic_class
+  }
+}
+
+fn subject_filter_admits(subject_filter: SubjectFilter, subject_name: String) -> Bool {
+  match subject_filter {
+    SubjectAny => true
+    SubjectContains { subject_substring: needle } => string_contains(s: subject_name, pattern: needle as String)
+    SubjectIs { subject_name: wanted } => wanted == subject_name
+    SubjectIsNot { subject_name: wanted } => wanted != subject_name
+  }
+}
+
+fn census_selector_selects(selector: CensusSelector, row: CompileDiagnosticCensusRow) -> Bool {
+  let diagnostic_class = row.diagnostic_class as String
+  match selector {
+    AllBlocking => row.blocking
+    AllRows => true
+    Classes { classes: classes, severity: severity } => severity_admits(severity: severity, blocking: row.blocking)
+      && (length(xs: classes) == 0 || any(xs: classes, c => c == diagnostic_class))
+    Located { diagnostic_class: want_class, subject_name: want_subject, severity: severity } =>
+      severity_admits(severity: severity, blocking: row.blocking)
+        && (want_class as String) == diagnostic_class
+        && want_subject == row.subject_name
+    NotLocated { diagnostic_class: want_class, subject_name: want_subject, severity: severity } =>
+      severity_admits(severity: severity, blocking: row.blocking)
+        && !((want_class as String) == diagnostic_class && want_subject == row.subject_name)
+    Filtered { class_filter: class_filter, subject_filter: subject_filter, severity: severity } =>
+      severity_admits(severity: severity, blocking: row.blocking)
+        && class_filter_admits(class_filter: class_filter, diagnostic_class: diagnostic_class)
+        && subject_filter_admits(subject_filter: subject_filter, subject_name: row.subject_name)
+  }
+}
+
+fn census_selector_occurrences(selector: CensusSelector, rows: List<CompileDiagnosticCensusRow>) -> Int {
+  fold(rows |> filter(r => census_selector_selects(selector: selector, row: r)), init: 0, f: (acc, r) => acc + r.count)
+}
+
+fn census_selector_row_count(selector: CensusSelector, rows: List<CompileDiagnosticCensusRow>) -> Int {
+  length(xs: rows |> filter(r => census_selector_selects(selector: selector, row: r)))
+}
+
+fn census_measure_count(selector: CensusSelector, rows: List<CompileDiagnosticCensusRow>, measure: CensusMeasure) -> Int {
+  match measure {
+    MeasureOccurrences => census_selector_occurrences(selector: selector, rows: rows)
+    MeasureRows => census_selector_row_count(selector: selector, rows: rows)
+  }
+}
+
+fn census_cmp_holds(cmp: CensusCmp, observed: Int, k: Int) -> Bool {
+  match cmp {
+    CountEq => observed == k
+    CountAtLeast => observed >= k
+  }
+}
+
+fn census_delta_cmp_holds(cmp: CensusDeltaCmp, delta: Int, k: Int) -> Bool {
+  match cmp {
+    DeltaEq => delta == k
+    DeltaAtLeast => delta >= k
+    DeltaAtMost => delta <= k
+  }
+}
+
+fn census_primary_blocking_class_holds(expected_class: NonEmptyStr, rows: List<CompileDiagnosticCensusRow>) -> Bool {
+  match census_blocking_rows(rows: rows) |> first {
+    Present { value: row } => (row.diagnostic_class as String) == (expected_class as String)
+    Absent => false
+  }
+}
+
+fn census_row_multiplicity(row: CompileDiagnosticCensusRow, rows: List<CompileDiagnosticCensusRow>) -> Int {
+  length(xs: rows |> filter(r =>
+    (r.diagnostic_class as String) == (row.diagnostic_class as String)
+      && r.subject_name == row.subject_name
+      && r.blocking == row.blocking
+      && r.count == row.count
+  ))
+}
+
+fn census_exact_blocking_matches(expected: List<ExpectedCensusRow>, rows: List<CompileDiagnosticCensusRow>) -> Bool {
+  let observed = census_blocking_rows(rows: rows)
+  let expected_rows = expected |> map(r => CompileDiagnosticCensusRow {
+    diagnostic_class: r.diagnostic_class,
+    subject_name: r.subject_name,
+    blocking: true,
+    count: r.count,
+    rendered_pair: Absent {}
+  })
+  all(xs: expected_rows, e => census_row_multiplicity(row: e, rows: expected_rows) == census_row_multiplicity(row: e, rows: observed))
+    && all(xs: observed, o => census_row_multiplicity(row: o, rows: expected_rows) == census_row_multiplicity(row: o, rows: observed))
+}
+
+fn census_predicate_holds(predicate: CensusPredicate, rows: List<CompileDiagnosticCensusRow>) -> Bool {
+  match predicate {
+    ExactBlocking { rows: expected } => census_exact_blocking_matches(expected: expected, rows: rows)
+    Count { selector: selector, cmp: cmp, k: k, measure: measure } => census_cmp_holds(
+      cmp: cmp,
+      observed: census_measure_count(selector: selector, rows: rows, measure: measure),
+      k: k
+    )
+    SelectorCountsEq { selector_a: selector_a, cmp: cmp, selector_b: selector_b } => census_cmp_holds(
+      cmp: cmp,
+      observed: census_selector_occurrences(selector: selector_a, rows: rows),
+      k: census_selector_occurrences(selector: selector_b, rows: rows)
+    )
+    PrimaryBlockingClass { expected_class: expected_class } => census_primary_blocking_class_holds(
+      expected_class: expected_class,
+      rows: rows
+    )
+  }
+}
+
+fn census_pair_relation_holds(
+  relation: CensusPairRelation,
+  source_a: List<CompileDiagnosticCensusRow>,
+  source_b: List<CompileDiagnosticCensusRow>
+) -> Bool {
+  match relation {
+    HistogramsEqual => census_histograms_equal(a: source_a, b: source_b)
+    BlockingHistogramsEqual => census_blocking_histograms_equal(a: source_a, b: source_b)
+    DifferByExactlyKey { key: key } => censuses_differ_by_exactly_the_target_key(
+      red: source_a,
+      green: source_b,
+      target_class: key.diagnostic_class as String,
+      target_subject: key.subject_name
+    )
+    CountDelta { selector: selector, cmp: cmp, k: k, measure: measure } => census_delta_cmp_holds(
+      cmp: cmp,
+      delta: census_measure_count(selector: selector, rows: source_a, measure: measure)
+        - census_measure_count(selector: selector, rows: source_b, measure: measure),
+      k: k
+    )
+  }
 }

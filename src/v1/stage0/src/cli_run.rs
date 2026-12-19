@@ -8659,6 +8659,15 @@ pub enum FixtureCheckRefusal {
         owner_module: String,
         declaration_name: String,
     },
+    /// THE CENSUS JUDGMENT COULD NOT BE ANSWERED. The census WAS taken (a `NotRunnable` census is
+    /// `CensusNotRunnable`, named apart); what failed is the `.dag` entry that owns the semantics --
+    /// `gunbc.instruments.multi_module_compile_fixture.census_predicate_holds` /
+    /// `census_pair_relation_holds` / `census_cmp_holds` -- which either refused to evaluate or
+    /// answered something other than a `Bool`. It is the runner's refusal and not a verdict because a
+    /// judgment that never ran has no opinion: reading its absence as `false` would turn a broken
+    /// authority into a discriminating red, and reading it as `true` would be the fail-closed
+    /// absorbing fallback this route exists to refuse.
+    CensusJudgmentUnavailable { cause: String },
 }
 
 impl FixtureCheckRefusal {
@@ -8684,6 +8693,7 @@ impl FixtureCheckRefusal {
             FixtureCheckRefusal::ProjectionDeclarationAbsent { .. } => {
                 "projection_declaration_absent"
             }
+            FixtureCheckRefusal::CensusJudgmentUnavailable { .. } => "census_judgment_unavailable",
         }
     }
 }
@@ -8764,6 +8774,12 @@ impl std::fmt::Display for FixtureCheckRefusal {
                 f,
                 "the resolved registry has no declaration `{owner_module}::{declaration_name}`; a \
                  projection check over an absent subject is the harness's error, not a did-not-hold"
+            ),
+            FixtureCheckRefusal::CensusJudgmentUnavailable { cause } => write!(
+                f,
+                "the census was observed but its judgment could not be taken: the `.dag` entry that \
+                 owns the census semantics did not answer with a Bool, so the row has no verdict and \
+                 none may be manufactured from the absence: {cause}"
             ),
         }
     }

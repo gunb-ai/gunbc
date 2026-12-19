@@ -1,0 +1,667 @@
+module test.claim.census_predicates_decide_in_dag_witness
+
+import std.types { Bool, Int, List, NonEmptyStr, String }
+import std.optional { Absent }
+import gunbc.compile_diagnostic_census { CompileDiagnosticCensusRow }
+import gunbc.instruments.multi_module_compile_fixture {
+  CensusPredicate,
+  CensusSelector,
+  ExpectedCensusRow,
+  class_any,
+  class_is,
+  census_cmp_holds,
+  census_delta_cmp_holds,
+  census_exact_blocking_matches,
+  census_measure_count,
+  census_pair_relation_holds,
+  census_predicate_holds,
+  census_primary_blocking_class_holds,
+  census_relation_blocking_histograms_equal,
+  census_relation_count_delta,
+  census_relation_differ_by_exactly_key,
+  census_relation_histograms_equal,
+  census_relation_total_blocking_delta,
+  census_selector_occurrences,
+  census_selector_row_count,
+  census_selector_selects,
+  class_filter_admits,
+  cmp_at_least,
+  cmp_eq,
+  count_predicate,
+  delta_cmp_at_least,
+  delta_cmp_at_most,
+  delta_cmp_eq,
+  exact_blocking,
+  expected_census_row,
+  measure_occurrences,
+  measure_rows,
+  primary_blocking_class_predicate,
+  selector_all_blocking,
+  selector_all_rows,
+  selector_classes,
+  selector_counts_eq_predicate,
+  selector_filtered,
+  selector_located,
+  selector_not_located,
+  severity_admits,
+  severity_advisory,
+  severity_blocking,
+  severity_either,
+  subject_any,
+  subject_contains,
+  subject_filter_admits,
+  subject_is,
+  subject_is_not,
+}
+
+fn observed_row(
+  diagnostic_class: String,
+  subject_name: String,
+  blocking: Bool,
+  count: Int
+) -> CompileDiagnosticCensusRow {
+  CompileDiagnosticCensusRow {
+    diagnostic_class: diagnostic_class as NonEmptyStr,
+    subject_name: subject_name,
+    blocking: blocking,
+    count: count,
+    rendered_pair: Absent {}
+  }
+}
+
+fn census_rows() -> List<CompileDiagnosticCensusRow> {
+  [
+    observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 2),
+    observed_row(diagnostic_class: "MissingExport", subject_name: "beta", blocking: true, count: 1),
+    observed_row(diagnostic_class: "TypeMismatch", subject_name: "alpha_call", blocking: false, count: 3)
+  ]
+}
+
+fn total_occurrences() -> Int {
+  census_measure_count(
+    selector: selector_all_rows(),
+    rows: census_rows(),
+    measure: measure_occurrences()
+  )
+}
+
+test fn the_severity_axis_admits_only_its_own_rows() -> Bool {
+  severity_admits(severity: severity_blocking(), blocking: true)
+    && !severity_admits(severity: severity_blocking(), blocking: false)
+    && !severity_admits(severity: severity_advisory(), blocking: true)
+    && severity_admits(severity: severity_advisory(), blocking: false)
+    && severity_admits(severity: severity_either(), blocking: true)
+    && severity_admits(severity: severity_either(), blocking: false)
+    && census_measure_count(
+         selector: selector_all_blocking(),
+         rows: census_rows(),
+         measure: measure_occurrences()
+       ) == 3
+    && census_measure_count(
+         selector: selector_all_blocking(),
+         rows: census_rows(),
+         measure: measure_rows()
+       ) == 2
+    && census_measure_count(
+         selector: selector_all_rows(),
+         rows: census_rows(),
+         measure: measure_occurrences()
+       ) == total_occurrences()
+    && census_measure_count(
+         selector: selector_classes(classes: [], severity: severity_advisory()),
+         rows: census_rows(),
+         measure: measure_occurrences()
+       ) == 3
+    && census_measure_count(
+         selector: selector_classes(classes: [], severity: severity_blocking()),
+         rows: census_rows(),
+         measure: measure_rows()
+       ) == 2
+}
+
+test fn an_empty_class_list_selects_every_class_and_a_dropped_class_changes_the_sum() -> Bool {
+  census_selector_occurrences(
+    selector: selector_classes(classes: [], severity: severity_blocking()),
+    rows: census_rows()
+  ) == census_selector_occurrences(
+    selector: selector_all_blocking(),
+    rows: census_rows()
+  )
+    && census_selector_occurrences(
+         selector: selector_classes(classes: ["MissingExport"], severity: severity_either()),
+         rows: census_rows()
+       ) == 3
+    && census_selector_row_count(
+         selector: selector_classes(classes: ["TypeMismatch"], severity: severity_either()),
+         rows: census_rows()
+       ) == 1
+    && census_selector_occurrences(
+         selector: selector_classes(classes: ["TypeMismatch"], severity: severity_blocking()),
+         rows: census_rows()
+       ) == 0
+    && census_selector_occurrences(
+         selector: selector_classes(classes: ["NoSuchClass"], severity: severity_either()),
+         rows: census_rows()
+       ) == 0
+    && class_filter_admits(class_filter: class_any(), diagnostic_class: "Anything")
+    && !class_filter_admits(class_filter: class_is(diagnostic_class: "Other"), diagnostic_class: "Anything")
+}
+
+test fn the_located_axis_requires_class_and_subject_together() -> Bool {
+  census_selector_occurrences(
+    selector: selector_located(
+      diagnostic_class: "MissingExport",
+      subject_name: "beta",
+      severity: severity_either()
+    ),
+    rows: census_rows()
+  ) == 1
+    && census_selector_occurrences(
+         selector: selector_located(
+           diagnostic_class: "MissingExport",
+           subject_name: "gamma",
+           severity: severity_either()
+         ),
+         rows: census_rows()
+       ) == 0
+    && census_selector_occurrences(
+         selector: selector_located(
+           diagnostic_class: "MissingExport",
+           subject_name: "alpha",
+           severity: severity_blocking()
+         ),
+         rows: census_rows()
+       ) == 2
+    && census_selector_occurrences(
+         selector: selector_not_located(
+           diagnostic_class: "MissingExport",
+           subject_name: "alpha",
+           severity: severity_either()
+         ),
+         rows: census_rows()
+       ) == total_occurrences() - 2
+    && census_selector_occurrences(
+         selector: selector_not_located(
+           diagnostic_class: "MissingExport",
+           subject_name: "alpha",
+           severity: severity_blocking()
+         ),
+         rows: census_rows()
+       ) == 1
+}
+
+test fn the_filtered_axes_apply_independently() -> Bool {
+  census_measure_count(
+    selector: selector_filtered(
+      class_filter: class_is(diagnostic_class: "MissingExport"),
+      subject_filter: subject_contains(subject_substring: "alpha"),
+      severity: severity_either()
+    ),
+    rows: census_rows(),
+    measure: measure_occurrences()
+  ) == 2
+    && census_measure_count(
+         selector: selector_filtered(
+           class_filter: class_any(),
+           subject_filter: subject_is_not(subject_name: "alpha"),
+           severity: severity_either()
+         ),
+         rows: census_rows(),
+         measure: measure_occurrences()
+       ) == 4
+    && census_measure_count(
+         selector: selector_filtered(
+           class_filter: class_is(diagnostic_class: "TypeMismatch"),
+           subject_filter: subject_is(subject_name: "alpha_call"),
+           severity: severity_advisory()
+         ),
+         rows: census_rows(),
+         measure: measure_occurrences()
+       ) == 3
+    && census_measure_count(
+         selector: selector_filtered(
+           class_filter: class_is(diagnostic_class: "TypeMismatch"),
+           subject_filter: subject_is(subject_name: "alpha_call"),
+           severity: severity_blocking()
+         ),
+         rows: census_rows(),
+         measure: measure_occurrences()
+       ) == 0
+    && census_measure_count(
+         selector: selector_filtered(
+           class_filter: class_any(),
+           subject_filter: subject_any(),
+           severity: severity_either()
+         ),
+         rows: census_rows(),
+         measure: measure_occurrences()
+       ) == total_occurrences()
+    && subject_filter_admits(
+         subject_filter: subject_contains(subject_substring: "ph"),
+         subject_name: "alpha"
+       )
+    && !subject_filter_admits(
+         subject_filter: subject_contains(subject_substring: "zz"),
+         subject_name: "alpha"
+       )
+}
+
+test fn the_comparator_is_not_weakened_to_equality() -> Bool {
+  census_cmp_holds(cmp: cmp_eq(), observed: 3, k: 3)
+    && !census_cmp_holds(cmp: cmp_eq(), observed: 5, k: 3)
+    && census_cmp_holds(cmp: cmp_at_least(), observed: 5, k: 3)
+    && census_cmp_holds(cmp: cmp_at_least(), observed: 3, k: 3)
+    && !census_cmp_holds(cmp: cmp_at_least(), observed: 2, k: 3)
+    && census_delta_cmp_holds(cmp: delta_cmp_eq(), delta: 0, k: 0)
+    && !census_delta_cmp_holds(cmp: delta_cmp_eq(), delta: 1, k: 0)
+    && census_delta_cmp_holds(cmp: delta_cmp_at_least(), delta: 2, k: 1)
+    && !census_delta_cmp_holds(cmp: delta_cmp_at_least(), delta: 0, k: 1)
+    && census_delta_cmp_holds(cmp: delta_cmp_at_most(), delta: 0, k: 1)
+    && !census_delta_cmp_holds(cmp: delta_cmp_at_most(), delta: 2, k: 1)
+}
+
+test fn the_two_measures_diverge_exactly_where_grouping_does() -> Bool {
+  census_measure_count(
+    selector: selector_all_blocking(),
+    rows: [
+      observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 1),
+      observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 1)
+    ],
+    measure: measure_occurrences()
+  ) == 2
+    && census_measure_count(
+         selector: selector_all_blocking(),
+         rows: [
+           observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 1),
+           observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 1)
+         ],
+         measure: measure_rows()
+       ) == 2
+    && census_measure_count(
+         selector: selector_all_blocking(),
+         rows: [
+           observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 2)
+         ],
+         measure: measure_occurrences()
+       ) == 2
+    && census_measure_count(
+         selector: selector_all_blocking(),
+         rows: [
+           observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 2)
+         ],
+         measure: measure_rows()
+       ) == 1
+}
+
+test fn exact_blocking_is_multiset_equality_over_the_whole_triple() -> Bool {
+  census_exact_blocking_matches(
+    expected: [
+      expected_census_row(diagnostic_class: "MissingExport", subject_name: "alpha", count: 2),
+      expected_census_row(diagnostic_class: "MissingExport", subject_name: "beta", count: 1)
+    ],
+    rows: census_rows()
+  )
+    && !census_exact_blocking_matches(
+         expected: [
+           expected_census_row(diagnostic_class: "MissingExport", subject_name: "alpha", count: 2)
+         ],
+         rows: census_rows()
+       )
+    && !census_exact_blocking_matches(
+         expected: [
+           expected_census_row(diagnostic_class: "MissingExport", subject_name: "alpha", count: 2),
+           expected_census_row(diagnostic_class: "MissingExport", subject_name: "beta", count: 1),
+           expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "gamma", count: 1)
+         ],
+         rows: census_rows()
+       )
+    && !census_exact_blocking_matches(
+         expected: [
+           expected_census_row(diagnostic_class: "MissingExport", subject_name: "alpha", count: 1),
+           expected_census_row(diagnostic_class: "MissingExport", subject_name: "beta", count: 1)
+         ],
+         rows: census_rows()
+       )
+    && !census_exact_blocking_matches(
+         expected: [
+           expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "alpha_call", count: 3)
+         ],
+         rows: census_rows()
+       )
+    && !census_exact_blocking_matches(expected: [], rows: census_rows())
+    && census_exact_blocking_matches(expected: [], rows: [
+      observed_row(diagnostic_class: "TypeMismatch", subject_name: "alpha_call", blocking: false, count: 3)
+    ])
+    && census_exact_blocking_matches(
+         expected: [
+           expected_census_row(diagnostic_class: "MissingExport", subject_name: "alpha", count: 2),
+           expected_census_row(diagnostic_class: "MissingExport", subject_name: "alpha", count: 2)
+         ],
+         rows: [
+           observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 2),
+           observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 2)
+         ]
+       )
+    && !census_exact_blocking_matches(
+         expected: [
+           expected_census_row(diagnostic_class: "MissingExport", subject_name: "alpha", count: 2),
+           expected_census_row(diagnostic_class: "MissingExport", subject_name: "alpha", count: 2)
+         ],
+         rows: [
+           observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 4)
+         ]
+       )
+}
+
+test fn the_primary_blocking_class_is_the_first_blocking_row_in_order() -> Bool {
+  census_primary_blocking_class_holds(expected_class: "MissingExport", rows: census_rows())
+    && !census_primary_blocking_class_holds(expected_class: "TypeMismatch", rows: census_rows())
+    && census_primary_blocking_class_holds(
+         expected_class: "MissingExport",
+         rows: [
+           observed_row(diagnostic_class: "TypeMismatch", subject_name: "alpha_call", blocking: false, count: 3),
+           observed_row(diagnostic_class: "MissingExport", subject_name: "beta", blocking: true, count: 1)
+         ]
+       )
+    && !census_primary_blocking_class_holds(
+         expected_class: "TypeMismatch",
+         rows: [
+           observed_row(diagnostic_class: "TypeMismatch", subject_name: "alpha_call", blocking: false, count: 3),
+           observed_row(diagnostic_class: "MissingExport", subject_name: "beta", blocking: true, count: 1)
+         ]
+       )
+    && !census_primary_blocking_class_holds(
+         expected_class: "TypeMismatch",
+         rows: [
+           observed_row(diagnostic_class: "TypeMismatch", subject_name: "alpha_call", blocking: false, count: 3)
+         ]
+       )
+}
+
+test fn selector_counts_eq_compares_two_selectors_on_one_census() -> Bool {
+  census_predicate_holds(
+    predicate: selector_counts_eq_predicate(
+      selector_a: selector_located(
+        diagnostic_class: "MissingExport",
+        subject_name: "alpha",
+        severity: severity_either()
+      ),
+      cmp: cmp_eq(),
+      selector_b: selector_filtered(
+        class_filter: class_is(diagnostic_class: "MissingExport"),
+        subject_filter: subject_is(subject_name: "alpha"),
+        severity: severity_blocking()
+      )
+    ),
+    rows: census_rows()
+  )
+    && census_predicate_holds(
+         predicate: selector_counts_eq_predicate(
+           selector_a: selector_located(
+             diagnostic_class: "MissingExport",
+             subject_name: "alpha",
+             severity: severity_blocking()
+           ),
+           cmp: cmp_eq(),
+           selector_b: selector_located(
+             diagnostic_class: "MissingExport",
+             subject_name: "alpha",
+             severity: severity_either()
+           )
+         ),
+         rows: census_rows()
+       )
+    && !census_predicate_holds(
+         predicate: selector_counts_eq_predicate(
+           selector_a: selector_located(
+             diagnostic_class: "MissingExport",
+             subject_name: "alpha",
+             severity: severity_blocking()
+           ),
+           cmp: cmp_eq(),
+           selector_b: selector_located(
+             diagnostic_class: "MissingExport",
+             subject_name: "beta",
+             severity: severity_either()
+           )
+         ),
+         rows: census_rows()
+       )
+    && census_predicate_holds(
+         predicate: selector_counts_eq_predicate(
+           selector_a: selector_all_rows(),
+           cmp: cmp_at_least(),
+           selector_b: selector_all_blocking()
+         ),
+         rows: census_rows()
+       )
+    && !census_predicate_holds(
+         predicate: selector_counts_eq_predicate(
+           selector_a: selector_all_blocking(),
+           cmp: cmp_at_least(),
+           selector_b: selector_all_rows()
+         ),
+         rows: census_rows()
+       )
+}
+
+test fn the_count_predicate_selects_and_compares_in_one_judgment() -> Bool {
+  census_predicate_holds(
+    predicate: count_predicate(
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
+      k: 3,
+      measure: measure_occurrences()
+    ),
+    rows: census_rows()
+  )
+    && !census_predicate_holds(
+         predicate: count_predicate(
+           selector: selector_all_blocking(),
+           cmp: cmp_eq(),
+           k: 2,
+           measure: measure_occurrences()
+         ),
+         rows: census_rows()
+       )
+    && census_predicate_holds(
+         predicate: count_predicate(
+           selector: selector_all_blocking(),
+           cmp: cmp_at_least(),
+           k: 3,
+           measure: measure_rows()
+         ),
+         rows: census_rows()
+       )
+    && !census_predicate_holds(
+         predicate: count_predicate(
+           selector: selector_all_blocking(),
+           cmp: cmp_at_least(),
+           k: 4,
+           measure: measure_rows()
+         ),
+         rows: census_rows()
+       )
+    && census_predicate_holds(
+         predicate: exact_blocking(rows: [
+           expected_census_row(diagnostic_class: "MissingExport", subject_name: "alpha", count: 2),
+           expected_census_row(diagnostic_class: "MissingExport", subject_name: "beta", count: 1)
+         ]),
+         rows: census_rows()
+       )
+    && !census_predicate_holds(
+         predicate: exact_blocking(rows: [
+           expected_census_row(diagnostic_class: "MissingExport", subject_name: "alpha", count: 2)
+         ]),
+         rows: census_rows()
+       )
+    && census_predicate_holds(
+         predicate: primary_blocking_class_predicate(expected_class: "MissingExport"),
+         rows: census_rows()
+       )
+    && !census_predicate_holds(
+         predicate: primary_blocking_class_predicate(expected_class: "TypeMismatch"),
+         rows: census_rows()
+       )
+}
+
+test fn the_pair_relations_reuse_the_census_histogram_authority() -> Bool {
+  let reordered = [
+    observed_row(diagnostic_class: "MissingExport", subject_name: "beta", blocking: true, count: 1),
+    observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 2),
+    observed_row(diagnostic_class: "TypeMismatch", subject_name: "alpha_call", blocking: false, count: 3)
+  ]
+  let extra_advisory = [
+    observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 2),
+    observed_row(diagnostic_class: "MissingExport", subject_name: "beta", blocking: true, count: 1),
+    observed_row(diagnostic_class: "TypeMismatch", subject_name: "alpha_call", blocking: false, count: 3),
+    observed_row(diagnostic_class: "UnusedImport", subject_name: "zeta", blocking: false, count: 1)
+  ]
+  let one_blocking_gone = [
+    observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 2),
+    observed_row(diagnostic_class: "TypeMismatch", subject_name: "alpha_call", blocking: false, count: 3)
+  ]
+  let offsetting = [
+    observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 2),
+    observed_row(diagnostic_class: "UnusedImport", subject_name: "zeta", blocking: true, count: 1),
+    observed_row(diagnostic_class: "TypeMismatch", subject_name: "alpha_call", blocking: false, count: 3)
+  ]
+  let target_carries_one_more = [
+    observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 3),
+    observed_row(diagnostic_class: "MissingExport", subject_name: "beta", blocking: true, count: 1),
+    observed_row(diagnostic_class: "TypeMismatch", subject_name: "alpha_call", blocking: false, count: 3)
+  ]
+  let target_carries_two_more = [
+    observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 4),
+    observed_row(diagnostic_class: "MissingExport", subject_name: "beta", blocking: true, count: 1),
+    observed_row(diagnostic_class: "TypeMismatch", subject_name: "alpha_call", blocking: false, count: 3)
+  ]
+  census_pair_relation_holds(
+    relation: census_relation_histograms_equal(),
+    source_a: census_rows(),
+    source_b: reordered
+  )
+    && !census_pair_relation_holds(
+         relation: census_relation_histograms_equal(),
+         source_a: census_rows(),
+         source_b: one_blocking_gone
+       )
+    && !census_pair_relation_holds(
+         relation: census_relation_histograms_equal(),
+         source_a: census_rows(),
+         source_b: offsetting
+       )
+    && census_pair_relation_holds(
+         relation: census_relation_blocking_histograms_equal(),
+         source_a: census_rows(),
+         source_b: extra_advisory
+       )
+    && !census_pair_relation_holds(
+         relation: census_relation_blocking_histograms_equal(),
+         source_a: census_rows(),
+         source_b: one_blocking_gone
+       )
+    && census_pair_relation_holds(
+         relation: census_relation_differ_by_exactly_key(
+           diagnostic_class: "MissingExport",
+           subject_name: "alpha"
+         ),
+         source_a: target_carries_one_more,
+         source_b: census_rows()
+       )
+    && !census_pair_relation_holds(
+         relation: census_relation_differ_by_exactly_key(
+           diagnostic_class: "MissingExport",
+           subject_name: "alpha"
+         ),
+         source_a: census_rows(),
+         source_b: census_rows()
+       )
+    && !census_pair_relation_holds(
+         relation: census_relation_differ_by_exactly_key(
+           diagnostic_class: "MissingExport",
+           subject_name: "alpha"
+         ),
+         source_a: target_carries_two_more,
+         source_b: census_rows()
+       )
+    && !census_pair_relation_holds(
+         relation: census_relation_differ_by_exactly_key(
+           diagnostic_class: "MissingExport",
+           subject_name: "beta"
+         ),
+         source_a: target_carries_one_more,
+         source_b: census_rows()
+       )
+}
+
+test fn the_count_delta_relation_measures_one_population_on_both_sides() -> Bool {
+  let one_blocking_gone = [
+    observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 2),
+    observed_row(diagnostic_class: "TypeMismatch", subject_name: "alpha_call", blocking: false, count: 3)
+  ]
+  census_pair_relation_holds(
+    relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1),
+    source_a: census_rows(),
+    source_b: one_blocking_gone
+  )
+    && !census_pair_relation_holds(
+         relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 2),
+         source_a: census_rows(),
+         source_b: one_blocking_gone
+       )
+    && census_pair_relation_holds(
+         relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1),
+         source_a: census_rows(),
+         source_b: one_blocking_gone
+       )
+    && !census_pair_relation_holds(
+         relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 0),
+         source_a: census_rows(),
+         source_b: one_blocking_gone
+       )
+    && census_pair_relation_holds(
+         relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0),
+         source_a: one_blocking_gone,
+         source_b: census_rows()
+       )
+    && census_pair_relation_holds(
+         relation: census_relation_count_delta(
+           selector: selector_filtered(
+             class_filter: class_any(),
+             subject_filter: subject_contains(subject_substring: "alpha"),
+             severity: severity_either()
+           ),
+           cmp: delta_cmp_eq(),
+           k: 2,
+           measure: measure_occurrences()
+         ),
+         source_a: census_rows(),
+         source_b: one_blocking_gone
+       )
+    && !census_pair_relation_holds(
+         relation: census_relation_count_delta(
+           selector: selector_all_blocking(),
+           cmp: delta_cmp_eq(),
+           k: 2,
+           measure: measure_rows()
+         ),
+         source_a: census_rows(),
+         source_b: one_blocking_gone
+       )
+}
+
+test fn a_selector_asks_one_row_at_a_time() -> Bool {
+  census_selector_selects(
+    selector: selector_all_blocking(),
+    row: observed_row(diagnostic_class: "MissingExport", subject_name: "alpha", blocking: true, count: 1)
+  )
+    && !census_selector_selects(
+         selector: selector_all_blocking(),
+         row: observed_row(diagnostic_class: "TypeMismatch", subject_name: "alpha", blocking: false, count: 1)
+       )
+    && census_selector_selects(
+         selector: selector_all_rows(),
+         row: observed_row(diagnostic_class: "TypeMismatch", subject_name: "alpha", blocking: false, count: 1)
+       )
+}
