@@ -746,7 +746,6 @@ pub(super) mod tests {
         let (graph, si, _) = super::super::entry_resolve::resolved_graph_from_sources_with_index(
             &index,
             sources.clone(),
-            entry,
             super::super::ResolvedGraphMemoShare::Ephemeral,
         )
         .expect("entry resolves");

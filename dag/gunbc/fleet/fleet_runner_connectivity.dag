@@ -16,7 +16,7 @@ import extdeps.github.ci_runner {
 }
 import extdeps.github.effect { GitHubOrganizationRef }
 import gunbc.auth.github_apps { gunbai_ci_declared }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_index_suffix, runner_slot_instance_name_prefix, slot_name_could_belong_to_host }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_identity_equal, runner_slot_instance_name_prefix, slot_name_could_belong_to_host }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
 import gunbc.fleet.fleet_enrollment { runner_executor_hosts }
 import gunbc.runner.runner_slot_allocation {
@@ -365,7 +365,7 @@ fn unit_active_width_for_host(host: HostIdentity) -> Int {
 }
 
 fn host_registration_name_for_slot(host: HostIdentity, slot_index: Nat) -> NonEmptyStr {
-  join([host as String, "-", runner_slot_index_suffix(index: slot_index)], "") as NonEmptyStr
+  runner_slot_instance_name(slot: RunnerSlotIdentity { host: host, slot_index: slot_index }) as NonEmptyStr
 }
 
 fn slot_indices_for_managed_width(width: Int) -> List<Nat> {
@@ -885,9 +885,9 @@ fn slot_registration_count(slot: RunnerSlotIdentity, registrations: List<GitHubS
   fold(registrations, init: 0, f: (acc, reg) =>
     match decode_registration_slot(reg: reg) {
       RegistrationNamesCommittedSlot { slot: s } =>
-        if want_live && runner_slot_instance_name(slot: s) == runner_slot_instance_name(slot: slot) { acc + 1 } else { acc }
+        if want_live && runner_slot_identity_equal(a: s, b: slot) { acc + 1 } else { acc }
       RegistrationNamesDeadIncarnation { slot: s } =>
-        if !want_live && runner_slot_instance_name(slot: s) == runner_slot_instance_name(slot: slot) { acc + 1 } else { acc }
+        if !want_live && runner_slot_identity_equal(a: s, b: slot) { acc + 1 } else { acc }
       RegistrationNamesNoCommittedSlot { registration_name: _ } => acc
       RegistrationHostWidthUnresolved { registration_name: _, host: _, cause: _ } => acc
     })

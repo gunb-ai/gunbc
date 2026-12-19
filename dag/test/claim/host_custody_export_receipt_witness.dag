@@ -1,8 +1,8 @@
 module test.claim.host_custody_export_receipt_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
 
 import std.types { String, NonEmptyStr }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
 import extdeps.cloud.gcp.secret_manager { SmResolvedVersionIdentity }
 import gunbc.host_custody_export_receipt {
   host_custody_export_receipt_path,
@@ -50,7 +50,7 @@ test fn the_export_receipt_path_is_the_placed_path_plus_the_one_suffix() -> Bool
 
 test fn decode_of_the_wire_is_the_receipt() -> Bool {
   match host_custody_export_receipt_from_row(
-    row: cursor_row, host: "srv2" as HostIdentity, sm_version: supplied_version, placed_material: placed_material,
+    row: cursor_row, host: operator_host_srv2, sm_version: supplied_version, placed_material: placed_material,
   ) {
     Absent => false
     Present { value: rec } =>
@@ -116,7 +116,7 @@ test fn an_identical_settled_placement_plans_a_publication() -> Bool {
   match plan_host_custody_export(
     placement_settled: true,
     row: cursor_row,
-    host: "srv2" as HostIdentity,
+    host: operator_host_srv2,
     sm_version: supplied_version,
     placed_material: placed_material,
   ) {
@@ -142,7 +142,7 @@ test fn a_run_that_is_not_settled_publishes_nothing() -> Bool {
   match plan_host_custody_export(
     placement_settled: false,
     row: cursor_row,
-    host: "srv2" as HostIdentity,
+    host: operator_host_srv2,
     sm_version: supplied_version,
     placed_material: placed_material,
   ) {
@@ -160,7 +160,7 @@ test fn a_receipt_is_published_only_when_custody_metadata_is_as_declared() -> Bo
   let planned = plan_host_custody_export(
     placement_settled: true,
     row: cursor_row,
-    host: "srv2" as HostIdentity,
+    host: operator_host_srv2,
     sm_version: supplied_version,
     placed_material: placed_material,
   )
@@ -203,7 +203,7 @@ test fn a_failed_or_interrupted_publication_reports_no_successful_export() -> Bo
   let planned = plan_host_custody_export(
     placement_settled: true,
     row: claude_row,
-    host: "srv1" as HostIdentity,
+    host: operator_host_srv1,
     sm_version: supplied_version,
     placed_material: placed_material,
   )
@@ -240,12 +240,12 @@ test fn the_cursor_row_is_root_owned_with_operator_group_read() -> Bool {
 
 test fn the_receipt_directory_owner_is_root_not_the_reader() -> Bool {
   match host_custody_export_receipt_from_row(
-    row: cursor_row, host: "srv2" as HostIdentity, sm_version: supplied_version, placed_material: placed_material,
+    row: cursor_row, host: operator_host_srv2, sm_version: supplied_version, placed_material: placed_material,
   ) {
     Absent => false
     Present { value: cursor_receipt } =>
       match host_custody_export_receipt_from_row(
-        row: claude_row, host: "srv1" as HostIdentity, sm_version: supplied_version, placed_material: placed_material,
+        row: claude_row, host: operator_host_srv1, sm_version: supplied_version, placed_material: placed_material,
       ) {
         Absent => false
         Present { value: claude_receipt } =>
@@ -285,7 +285,7 @@ test fn a_codex_row_does_not_plan_an_export() -> Bool {
   match plan_host_custody_export(
     placement_settled: true,
     row: host_credential_custody_row(c: CodexWorkerTurnAuth),
-    host: "srv2" as HostIdentity,
+    host: operator_host_srv2,
     sm_version: supplied_version,
     placed_material: placed_material,
   ) {
@@ -300,7 +300,7 @@ test fn a_codex_row_does_not_plan_an_export() -> Bool {
 
 test fn decode_refuses_whitespace_and_a_duplicated_header() -> Bool {
   match host_custody_export_receipt_from_row(
-    row: cursor_row, host: "srv2" as HostIdentity, sm_version: supplied_version, placed_material: placed_material,
+    row: cursor_row, host: operator_host_srv2, sm_version: supplied_version, placed_material: placed_material,
   ) {
     Absent => false
     Present { value: rec } =>

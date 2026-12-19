@@ -1,4 +1,5 @@
 module gunbc.host.mtcollins_memory_change
+import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
 
 import extdeps.ampere.mt_collins_board { mt_collins_board_authority }
 import std.types { Bool, String, NonEmptyStr, List }
@@ -18,7 +19,6 @@ import extdeps.memory.micron {
 }
 import extdeps.memory.sk_hynix { hma82gr7afr4n_vk_catalog }
 import extdeps.firmware.tianocore_edk2.sdram_spd_ddr4 { SPD4_PRIMARY_SDRAM_PACKAGE_TYPE_STRUCT }
-import product.host_identity { HostIdentity }
 import gunbc.host.mtcollins_memory_placement { mtcollins_memory_position }
 import gunbc.host.memory_configuration {
   CatalogMemoryModule,
@@ -66,7 +66,7 @@ fn mtcollins_memory_module(position: MemoryPosition, ads: Bool) -> PositionedMem
 
 fn mtcollins_witnessed_configuration(roles: List<MtCollinsChannelPopulationRole>) -> MemoryConfiguration {
   MemoryConfiguration {
-    platform: MemoryPlatform { host: "mtcollins1" as HostIdentity, board: mt_collins_board_authority,
+    platform: MemoryPlatform { host: operator_host_mtcollins1, board: mt_collins_board_authority,
       board_part: decl_field_ref(module_path: "gunbc.machine_intake.mtcollins1_access_observation", decl_name: "mtcollins1_identity", field_name: "board"),
       processor: decl_ref(module_path: "extdeps.cpu.ampere", decl_name: "altra_q8030_catalog"),
       firmware: "210525", settings: [MemoryFirmwareSetting { name: "ecc_en", value: "00000002" }],
