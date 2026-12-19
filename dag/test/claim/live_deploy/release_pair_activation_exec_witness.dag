@@ -3426,3 +3426,24 @@ test fn witness_sudo_grant_list_per_command_localshell_refuses_typed() -> Bool {
     Converged { evidence: _, applied: _ } => false
   }
 }
+
+test fn witness_lease_adoption_stub_roots_are_not_admit_all_wrong_shaped_stage_is_refused() -> Bool {
+  if !w_lease_adopt_setup(claim: "rootshape") {
+    false
+  } else if !w_lease_adopt_sudo_stub(claim: "rootshape", pol: concat(w_lease_adopt_sudoers_policy(), concat("~", w_lease_adopt_rooted_rules(w_lease_tmp() as NonEmptyStr)))) {
+    false
+  } else {
+    let ok_stage = concat(concat(w_lease_adopt_dir(claim: "rootshape"), deployment_execution_lease_lock_suffix as String), concat(deployment_execution_lease_stage_infix as String, "7781"))
+    let bad_stage = concat(concat(w_lease_tmp() as String, "/.gunbc-wrong-lock-prefix"), concat(deployment_execution_lease_lock_suffix as String, concat(deployment_execution_lease_stage_infix as String, "7781")))
+    let admitted = w_lease_adopt_stub_exit(claim: "rootshape", args: ["-n", "mkdir", "--", ok_stage], wanted: 0)
+    let refused = w_lease_adopt_stub_exit(claim: "rootshape", args: ["-n", "mkdir", "--", bad_stage], wanted: 8)
+    let recorded = w_exec_text(w_argv(
+      program: w_uncataloged(name: "cat"),
+      arguments: [w_lease_adopt_stub_log(claim: "rootshape")],
+    ))
+    admitted &&
+      refused &&
+      string_contains(s: recorded, pattern: concat("-n mkdir -- ", ok_stage)) &&
+      string_contains(s: recorded, pattern: concat("REFUSED-MKDIR-SHAPE mkdir -- ", bad_stage))
+  }
+}
