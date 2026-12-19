@@ -5,6 +5,9 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import product.host_identity { HostIdentity }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
 import gunbc.runner.runner_unit { runner_slot_unit_name, runner_host_slots_unit_glob, runner_unit_name_round_trips }
+import gunbc.runner.runner_slot_population_census {
+  unit_is_owned_by_host, slot_population_census_against_desired, ObservedRunnerUnit, CensusRefused,
+}
 import gunbc.runner.runner_incarnation { runner_slot_incarnation }
 import gunbc.fleet.fleet_runner_connectivity { host_registration_name_for_slot }
 import gunbc.runner.runner_jit_dead_sweep { jit_retired_prefix_of, jit_retired_slot_instances }
@@ -33,4 +36,24 @@ test fn retired_spelling_stays_independent_of_the_current_host() -> Bool {
   let prefix = jit_retired_prefix_of(old_name: "prior-west-")
   prefix == jit_retired_prefix_of(old_name: "prior-west")
     && jit_retired_slot_instances(retired_prefix: prefix, slots: slots) == ["prior-west-09", "prior-west-10", "prior-west-101"]
+}
+
+test fn ownership_requires_the_entire_canonical_slot_even_for_hyphenated_names() -> Bool {
+  unit_is_owned_by_host(host: fixture_machine, unit: "actions-runner@fixture-west-01.service")
+    && unit_is_owned_by_host(host: fixture_machine, unit: "actions-runner@fixture-west-101.service")
+    && !unit_is_owned_by_host(host: fixture_machine, unit: "actions-runner@fixture-west-1.service")
+    && !unit_is_owned_by_host(host: fixture_machine, unit: "actions-runner@fixture-west-00.service")
+    && !unit_is_owned_by_host(host: fixture_machine, unit: "actions-runner@fixture-west-01.service.bak")
+    && !unit_is_owned_by_host(host: fixture_machine, unit: "")
+}
+
+test fn a_longer_sibling_hostname_cannot_be_retired_as_a_surplus_slot() -> Bool {
+  match slot_population_census_against_desired(
+    host: fixture_machine,
+    desired: [],
+    observed: [ObservedRunnerUnit { unit: "actions-runner@fixture-west-lab-01.service", active: false }],
+  ) {
+    CensusRefused { cause: _ } => true
+    _ => false
+  }
 }

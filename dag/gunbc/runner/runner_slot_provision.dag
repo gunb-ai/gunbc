@@ -450,22 +450,6 @@ fn runner_slot_provenance_wire(p: RunnerSlotProvenance) -> String {
   }
 }
 
-fn runner_slot_name_in_host_grammar(host: HostIdentity, instance_name: NonEmptyStr) -> Bool {
-  let name = instance_name as String
-  let parts = name.split("-")
-  let index_text = fold(parts, init: "", f: (acc, p) => p)
-  if length(parts) != 2 || !starts_with(s: name, prefix: concat(host as String, "-")) {
-    false
-  } else {
-    match parse_int(s: index_text) {
-      Absent => false
-      Present { value: i } =>
-        i > 0
-          && (runner_slot_instance_name(slot: RunnerSlotIdentity { host: host, slot_index: i }) as String) == name
-    }
-  }
-}
-
 type RunnerSlotObservation
   = RunnerSlotsObserved { members: List<RunnerSlotMember> }
   | RunnerSlotsUnobserved { reason: NonEmptyStr }
