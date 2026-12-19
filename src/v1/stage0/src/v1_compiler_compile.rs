@@ -46,10 +46,7 @@ pub use crate::v1_compiler_complexity::{
 };
 pub use crate::v1_compiler_dag_collect::{collect_dag_nodes, dag_node_key, is_module_shell_node};
 pub use crate::v1_compiler_dag_collect_support::{connective_name, json_quote, DagCollectAcc};
-pub use crate::v1_compiler_emit::{
-    cast_realization_diagnostics, unmodeled_file_transport_diagnostics,
-    unmodeled_rest_transport_diagnostics, unmodeled_shell_transport_diagnostics,
-};
+pub use crate::v1_compiler_emit::{cast_realization_diagnostics, unmodeled_transport_diagnostics};
 pub use crate::v1_compiler_emit_core_support::{escape_json_string, EmitResult};
 pub use crate::v1_compiler_emit_go::emit_go;
 pub use crate::v1_compiler_emit_python::emit_python;
@@ -152,6 +149,7 @@ pub struct PipelineResult {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FrontendResult {
+    pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     pub graph: Option<Rc<ModuleGraph>>,
     pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
     pub newline_indices: Rc<Vec<Rc<NewlineIndex>>>,
@@ -1007,21 +1005,9 @@ pub fn emit_artifact(
     {
         let typed = emittable.graph();
         let emission_refusals = v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    crate::v1_compiler_emit::unmodeled_file_transport_diagnostics(
-                        typed.clone(),
-                        artifact.target.clone(),
-                    ),
-                    crate::v1_compiler_emit::unmodeled_shell_transport_diagnostics(
-                        typed.clone(),
-                        artifact.target.clone(),
-                    ),
-                ),
-                crate::v1_compiler_emit::unmodeled_rest_transport_diagnostics(
-                    typed.clone(),
-                    artifact.target.clone(),
-                ),
+            crate::v1_compiler_emit::unmodeled_transport_diagnostics(
+                typed.clone(),
+                artifact.target.clone(),
             ),
             crate::v1_compiler_emit::cast_realization_diagnostics(
                 typed.clone(),
@@ -3367,10 +3353,11 @@ pub fn front_end_from_parsed(parsed: Rc<FrontendAccum>) -> Rc<FrontendResult> {
         let occurrence_transport = module_inputs_transport(module_inputs.clone());
         let resolution = resolve_frontend_occurrence_transport(
             module_inputs.clone(),
-            source_indices,
+            source_indices.clone(),
             occurrence_transport.clone(),
         );
         Rc::new(FrontendResult {
+            source_indices: source_indices.clone(),
             graph: resolution.graph.clone(),
             diagnostics: v1_rt::concat(parse_diagnostics.clone(), resolution.diagnostics.clone()),
             newline_indices: newline_indices.clone(),
@@ -3667,12 +3654,7 @@ pub fn compile_frontend_with_options(
                 newline_indices: newline_indices.clone(),
             }),
             Some(graph) => {
-                let source_indices = newline_indices.iter().cloned().fold(
-                    v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
-                    |acc: Rc<HashMap<String, Rc<NewlineIndex>>>, index: Rc<NewlineIndex>| {
-                        v1_rt::rc_map_insert(acc, index.file.clone(), index.clone())
-                    },
-                );
+                let source_indices = frontend.source_indices.clone();
                 let norm = crate::v1_compiler_normalize::normalize_graph(
                     graph.clone(),
                     source_indices.clone(),
