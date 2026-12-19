@@ -1,5 +1,6 @@
 module test.claim.fleet.fleet_converge_serving_subject_split_witness
 
+import gunbc.hostname_allocation { fleet_machine_registry, allocated_canonical_hostname }
 import std.types { Bool, String, List }
 import std.algebra { string_contains }
 import std.optional { Optional, Present, Absent }
@@ -358,4 +359,17 @@ fn appears_before(names: List<String>, before: String, after: String) -> Bool {
     Present { value: n } => n == before
     Absent => false
   }
+}
+
+test fn self_drain_refuses_runner_names_under_both_allocated_and_legacy_spellings() -> Bool {
+  count(fleet_machine_registry) > 0 && all(fleet_machine_registry, machine =>
+    all([machine.fleet_slot as String, allocated_canonical_hostname(allocation: machine) as String], name =>
+      all([concat("actions-runner@", name, "-01"), concat(name, "-01-1764067000-4213")], runner =>
+        match fleet_converge_split_precheck(
+          executor_runner_name: Present { value: runner },
+          subject_host: Present { value: machine.fleet_slot as String },
+        ) {
+          SplitRefused { reason: _ } => true
+          _ => false
+        })))
 }
