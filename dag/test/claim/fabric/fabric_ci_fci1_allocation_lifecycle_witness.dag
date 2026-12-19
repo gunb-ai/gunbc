@@ -1,4 +1,5 @@
 module test.claim.fabric.fabric_ci_fci1_allocation_lifecycle_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
 
 import std.optional { Absent, Present }
 
@@ -52,7 +53,6 @@ import gunbc.instruments.fabric_control_plane_live_probe {
 }
 import gunbc.runner.runner_slot_allocation { fabric_execution_slot_identities }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_identity_equal }
-import product.host_identity { HostIdentity }
 
 test fn witness_fci1_absent_slot_is_available_but_held_slot_is_not() -> Bool {
   match fci1_allocation_slot_admission(prestate: AllocationSlotAbsent { path: "/fixture/store" }) {
@@ -157,7 +157,7 @@ fn fci1_projection_names_its_own_absence(subject: CpProbeSubject) -> Bool {
 test fn witness_fci1_subject_follows_the_roster_and_not_the_old_literal() -> Bool {
   let srv4_nine = RunnerSlotIdentity { host: "srv4", slot_index: 9 }
   let srv1_thirteen = RunnerSlotIdentity { host: "srv1", slot_index: 13 }
-  match cp_probe_subject_from(roster: [srv4_nine], served_host: "srv4" as HostIdentity) {
+  match cp_probe_subject_from(roster: [srv4_nine], served_host: operator_host_srv4) {
     CpProbeSubjectSelected { slot } => runner_slot_identity_equal(a: slot, b: srv4_nine)
     _ => false
   }

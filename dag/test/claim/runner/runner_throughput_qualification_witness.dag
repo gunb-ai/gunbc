@@ -1,5 +1,6 @@
 module test.claim.runner.runner_throughput_qualification_witness
 
+import gunbc.hostname_allocation { allocated_canonical_hostname, fleet_machine_mtcollins1 }
 import std.types { Int, List, NonEmptyStr, String }
 import std.optional { Absent, Present }
 import extdeps.github.workflow_runs {
@@ -176,7 +177,7 @@ fn selected_offer_stating(key: String, architecture: Architecture?) -> SupplierO
 }
 
 fn slot_unit() -> NonEmptyStr {
-  ephemeral_slot_unit(host: "mtcollins1", attempt: attempt)
+  ephemeral_slot_unit(name: allocated_canonical_hostname(allocation: fleet_machine_mtcollins1), attempt: attempt)
 }
 
 fn control_plane_sanction() -> ExecutorSanction {
@@ -883,7 +884,7 @@ fn ephemeral_slot_words_carry_fleet_shape(reading: SystemdRunCommandReading) -> 
 }
 
 test fn the_ephemeral_slot_labels_carry_class_host_and_attempt() -> Bool {
-  let labels = ephemeral_slot_labels(host: "mtcollins1", attempt: attempt)
+  let labels = ephemeral_slot_labels(name: allocated_canonical_hostname(allocation: fleet_machine_mtcollins1), attempt: attempt)
   let class_labels = gunbc_runner_slot_desired().labels.github_labels
   class_labels.length() >= 1
     && (class_labels |> all(c => labels |> any(l => l == c)))

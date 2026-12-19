@@ -24,7 +24,7 @@ import gunbc.workspace_slot_mutation {
   WorkspaceCommissioningMutationReleased, WorkspaceCommissioningMutationRecoveryRefused,
 }
 
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
 import gunbc.runner.runner_microvm_slot_unit { microvm_slot_unit_instance_name, microvm_slot_unit_timeout_stop }
 import gunbc.runner.runner_microvm_slot_controller { outcome_text, SlotControllerCommissioned }
 import gunbc.runner.runner_microvm_slot_unit { ControllerReceipts }
@@ -85,7 +85,7 @@ fn workspace_commissioning_terminal_succeeded(instance: String,
 }
 
 fn workspace_commissioning_initial_ready(slot: RunnerSlotIdentity, reading: CellReadinessStoreRead) -> Bool {
-  let cell = runner_slot_instance_name(slot: slot) as String
+  let cell = runner_slot_storage_key(slot: slot) as String
   match reading {
     StoreRead { ownership: StoreRootOwned, records } => {
       let own = filter(records, r => (record_cell(record: r) as String) == cell)
@@ -105,9 +105,9 @@ fn workspace_commissioning_initial_ready(slot: RunnerSlotIdentity, reading: Cell
 fn workspace_commissioning_apply_observe(provenance: WorkspaceCommissioningProvenance,
   release_dir: NonEmptyStr, login: NonEmptyStr, network: SlotNetworkSanitationSubject,
   invocation: NonEmptyStr) -> WorkspaceCommissioningApplyReadbackResult {
-  let subject = workspace_commissioning_controller_start_subject(instance: runner_slot_instance_name(slot: provenance.slot) as String)
+  let subject = workspace_commissioning_controller_start_subject(instance: runner_slot_storage_key(slot: provenance.slot) as String)
   let terminal = microvm_unit_start_observed(subject: subject, invocation: invocation)
-  if !workspace_commissioning_terminal_succeeded(instance: runner_slot_instance_name(slot: provenance.slot) as String, invocation: invocation, result: terminal) {
+  if !workspace_commissioning_terminal_succeeded(instance: runner_slot_storage_key(slot: provenance.slot) as String, invocation: invocation, result: terminal) {
     WorkspaceCommissioningApplyReadbackRefused { reason: "the exact controller invocation has no successful commissioning terminal" }
   } else { match workspace_commissioning_runtime_refusal(provenance: provenance, release_dir: release_dir, login: login) {
     Present { value: reason } => WorkspaceCommissioningApplyReadbackRefused { reason: reason }
@@ -163,7 +163,7 @@ fn workspace_commissioning_credential_absent(path: String) -> Bool {
 fn workspace_commissioning_credential_remove(provenance: WorkspaceCommissioningProvenance) -> Bool
   admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_apply_readback", decl_name: "workspace_commissioning_apply_finish")]
 {
-  let path = workspace_launch_credential_source_path(instance: runner_slot_instance_name(slot: provenance.slot) as String)
+  let path = workspace_launch_credential_source_path(instance: runner_slot_storage_key(slot: provenance.slot) as String)
   if !workspace_commissioning_submitter_remove(provenance: provenance) { false } else {
     let read = Filesystem.Read(path: path)
     match filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
@@ -191,7 +191,7 @@ fn workspace_commissioning_executor_settlement(readback: WorkspaceCommissioningA
   ]
 {
   if phase != ExecutorReadbackAccepted && phase != ExecutorReleaseObserved { false } else {
-    match workspace_executor_journal_observe(slot_key: runner_slot_instance_name(slot: readback.provenance.slot)) {
+    match workspace_executor_journal_observe(slot_key: runner_slot_storage_key(slot: readback.provenance.slot)) {
       WorkspaceExecutorJournalObserved { snapshot } => match snapshot.record {
         Present { value: record } => if record.subject.plan_hash != readback.provenance.plan_hash
           || record.subject.mutation_generation != acquired || record.invocation != (readback.invocation as String) { false }
@@ -215,7 +215,7 @@ fn workspace_commissioning_apply_finish(readback: WorkspaceCommissioningApplyRea
   network: SlotNetworkSanitationSubject) -> WorkspaceCommissioningApplyFinish {
   let provenance = readback.provenance
   match lease {
-    WorkspaceSlotMutationLeaseHeld { held } => if held.key != workspace_slot_mutation_key(slot_key: runner_slot_instance_name(slot: provenance.slot))
+    WorkspaceSlotMutationLeaseHeld { held } => if held.key != workspace_slot_mutation_key(slot_key: runner_slot_storage_key(slot: provenance.slot))
       || held.owner != workspace_commissioning_mutation_owner(plan_hash: provenance.plan_hash)
       || !workspace_slot_mutation_still_owned(held: held) {
       WorkspaceCommissioningApplyFinishRefused { reason: "commissioning no longer owns its exact mutation exclusion" }
@@ -249,7 +249,7 @@ fn workspace_commissioning_apply_recover_completed(provenance: WorkspaceCommissi
     login: login, network: network, invocation: invocation) {
     WorkspaceCommissioningApplyReadbackRefused { reason } => WorkspaceCommissioningApplyFinishRefused { reason: reason }
     WorkspaceCommissioningApplyObserved { readback } => {
-      let slot_key = runner_slot_instance_name(slot: provenance.slot)
+      let slot_key = runner_slot_storage_key(slot: provenance.slot)
       match workspace_commissioning_mutation_recover(slot_key: slot_key, plan_hash: provenance.plan_hash, acquired: acquired) {
         WorkspaceCommissioningMutationRetained { lease } => workspace_commissioning_apply_finish(
           readback: readback, lease: lease, release_dir: release_dir, login: login, network: network)
@@ -277,7 +277,7 @@ fn workspace_commissioning_apply_recover_completed(provenance: WorkspaceCommissi
 fn workspace_commissioning_submitter_remove(provenance: WorkspaceCommissioningProvenance) -> Bool
   admit_callers: [decl_ref(module_path: "gunbc.workspace_commissioning_apply_readback", decl_name: "workspace_commissioning_credential_remove")]
 {
-  let slot = runner_slot_instance_name(slot: provenance.slot)
+  let slot = runner_slot_storage_key(slot: provenance.slot)
   match workspace_executor_journal_observe(slot_key: slot) {
     WorkspaceExecutorJournalObserved { snapshot } => match snapshot.record {
       Present { value: record } => if record.subject.plan_hash != provenance.plan_hash { false } else {

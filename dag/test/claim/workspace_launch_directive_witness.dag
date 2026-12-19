@@ -1,4 +1,6 @@
 module test.claim.workspace_launch_directive_witness
+import test.fixture.runner_slot_storage { fixture_srv1_storage }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 import std.types { Bool, NonEmptyStr, Int, String }
 import std.measure { money_amount_micro }
@@ -10,7 +12,6 @@ import extdeps.languages.json.emit { json_object, json_kv, json_string, json_int
 import product.fabric.budget { MoneyAccount }
 import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, DemandKey, OfferKey }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
-import product.host_identity { HostIdentity }
 import gunbc.workspace_allocation { WorkspaceReservation, workspace_work, workspace_memory_grant, workspace_reservation_json }
 import gunbc.fabric.fabric_memory_grant_policy { MemoryGrantIssued }
 import gunbc.workspace_reservation_record { workspace_reservation_plan_from_json, workspace_reservation_plan_json }
@@ -30,7 +31,7 @@ fn launch_fixture_allocation_in_slot(index: Int) -> WorkspaceAllocation? {
   match workspace_memory_grant(request: request, work: work, attempt: FabricIdentity { principal: work.principal, key: "fixture-attempt" as ExecutionAttemptKey }) {
     MemoryGrantIssued { grant: committed } => {
       let reserved = WorkspaceReservation {
-        request: request, slot: RunnerSlotIdentity { host: "srv1" as HostIdentity, slot_index: index }, generation: 1,
+        request: request, slot: RunnerSlotIdentity { host: operator_host_srv1, slot_index: index }, generation: 1,
         grant: committed, work: work,
         demand: FabricIdentity { principal: work.principal, key: "fixture-demand" as DemandKey },
         offer: FabricIdentity { principal: "fixture-provider", key: "fixture-offer" as OfferKey },
@@ -80,19 +81,19 @@ fn launch_fixture_matches(revision: Int, host: NonEmptyStr, instance: NonEmptySt
 }
 
 test fn workspace_launch_directive_binds_the_exact_head_host_slot_and_installed_artifact() -> Bool {
-  launch_fixture_matches(revision: 4, host: "srv1", instance: "srv1-07", release_dir: "/opt/gunbc/controller/fixture-revision", root: "/fixture/holds", foreign_owner: false)
+  launch_fixture_matches(revision: 4, host: "srv1", instance: fixture_srv1_storage(index: 7), release_dir: "/opt/gunbc/controller/fixture-revision", root: "/fixture/holds", foreign_owner: false)
 }
 
 test fn workspace_launch_directive_refuses_stale_head_and_foreign_owner() -> Bool {
-  !launch_fixture_matches(revision: 5, host: "srv1", instance: "srv1-07", release_dir: "/opt/gunbc/controller/fixture-revision", root: "/fixture/holds", foreign_owner: false)
-    && !launch_fixture_matches(revision: 4, host: "srv1", instance: "srv1-07", release_dir: "/opt/gunbc/controller/fixture-revision", root: "/fixture/holds", foreign_owner: true)
+  !launch_fixture_matches(revision: 5, host: "srv1", instance: fixture_srv1_storage(index: 7), release_dir: "/opt/gunbc/controller/fixture-revision", root: "/fixture/holds", foreign_owner: false)
+    && !launch_fixture_matches(revision: 4, host: "srv1", instance: fixture_srv1_storage(index: 7), release_dir: "/opt/gunbc/controller/fixture-revision", root: "/fixture/holds", foreign_owner: true)
 }
 
 test fn workspace_launch_directive_refuses_foreign_host_slot_root_or_artifact() -> Bool {
-  !launch_fixture_matches(revision: 4, host: "srv2", instance: "srv1-07", release_dir: "/opt/gunbc/controller/fixture-revision", root: "/fixture/holds", foreign_owner: false)
-    && !launch_fixture_matches(revision: 4, host: "srv1", instance: "srv1-08", release_dir: "/opt/gunbc/controller/fixture-revision", root: "/fixture/holds", foreign_owner: false)
-    && !launch_fixture_matches(revision: 4, host: "srv1", instance: "srv1-07", release_dir: "/opt/gunbc/controller/other-revision", root: "/fixture/holds", foreign_owner: false)
-    && !launch_fixture_matches(revision: 4, host: "srv1", instance: "srv1-07", release_dir: "/opt/gunbc/controller/fixture-revision", root: "/foreign/holds", foreign_owner: false)
+  !launch_fixture_matches(revision: 4, host: "srv2", instance: fixture_srv1_storage(index: 7), release_dir: "/opt/gunbc/controller/fixture-revision", root: "/fixture/holds", foreign_owner: false)
+    && !launch_fixture_matches(revision: 4, host: "srv1", instance: fixture_srv1_storage(index: 8), release_dir: "/opt/gunbc/controller/fixture-revision", root: "/fixture/holds", foreign_owner: false)
+    && !launch_fixture_matches(revision: 4, host: "srv1", instance: fixture_srv1_storage(index: 7), release_dir: "/opt/gunbc/controller/other-revision", root: "/fixture/holds", foreign_owner: false)
+    && !launch_fixture_matches(revision: 4, host: "srv1", instance: fixture_srv1_storage(index: 7), release_dir: "/opt/gunbc/controller/fixture-revision", root: "/foreign/holds", foreign_owner: false)
 }
 
 
