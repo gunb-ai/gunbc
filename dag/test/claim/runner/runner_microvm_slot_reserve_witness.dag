@@ -1,6 +1,9 @@
 module test.claim.runner.runner_microvm_slot_reserve_witness
 
+import test.fixture.runner_slot_storage { fixture_srv1_storage }
 import gunbc.runner.runner_host_deploy { runner_host_spec_of }
+import product.host_identity { HostIdentity }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
 import std.types { String, NonEmptyStr, Bool, List }
 import std.process { ProcessExit }
 import gunbc.fabric.fabric_allocation_store { FabricAllocationStore }
@@ -82,7 +85,7 @@ fn shakedown_grant_owner(generation: CasGeneration) -> DurableHoldOwnerRef {
     work: microvm_shakedown_demand(slot: slot()).work,
     attempt: microvm_shakedown_attempt_id(slot: slot()),
     offer: microvm_shakedown_offer(slot: slot()).id,
-    lease: cell_grant_lease(slot_key: "srv1-13", generation: generation),
+    lease: cell_grant_lease(slot_key: fixture_srv1_storage(index: 13), generation: generation),
   ) as String) as DurableHoldOwnerRef
 }
 
@@ -93,7 +96,7 @@ fn shakedown_holder_judgement(held: DurableHoldOwnerRef, generation: CasGenerati
     work: microvm_shakedown_demand(slot: slot()).work,
     demand: microvm_shakedown_demand(slot: slot()).id,
     offer: microvm_shakedown_offer(slot: slot()).id,
-    slot_key: "srv1-13",
+    slot_key: fixture_srv1_storage(index: 13),
     generation: generation,
   ) {
     HolderMatches { holder: HeldByGrant { attempt: _, grant: _ } } => "grant"
@@ -160,8 +163,8 @@ fn candidate_executed_by(executor: NonEmptyStr) -> List<CandidateOffer<NonEmptyS
 }
 
 test fn the_roster_binding_refuses_an_offer_that_is_not_the_cell() -> Bool {
-  let own = candidate_executed_by(executor: "srv1-13")
-  let neighbour = candidate_executed_by(executor: "srv1-12")
+  let own = candidate_executed_by(executor: fixture_srv1_storage(index: 13))
+  let neighbour = candidate_executed_by(executor: fixture_srv1_storage(index: 12))
   let bound = match bind_shakedown_roster(slot: slot(), admitted: own) {
     ShakedownRosterBound { roster: r } => r.length() == 1
     ShakedownOfferIsNotTheCell { slot_key: _, executor: _ } => false
@@ -177,8 +180,8 @@ test fn the_broker_receipt_names_the_demand_and_the_holder() -> Bool {
   let subject = shakedown_broker_subject_text(slot: slot())
   subject.contains(pattern: join(["demand=", microvm_shakedown_demand(slot: slot()).id.principal as String, "/", microvm_shakedown_demand(slot: slot()).id.key as String], ""))
     && subject.contains(pattern: join(["attempt=", microvm_shakedown_attempt_id(slot: slot()).key as String], ""))
-    && cell_reservation_text(r: CellReserved { offer: microvm_shakedown_offer(slot: slot()).id, slot_key: "srv1-13", generation: 1, account: microvm_shakedown_account() }).starts_with("reservation=committed ")
-    && cell_reservation_text(r: ReservationLost { slot_key: "srv1-13" }).starts_with("reservation=lost ")
+    && cell_reservation_text(r: CellReserved { offer: microvm_shakedown_offer(slot: slot()).id, slot_key: fixture_srv1_storage(index: 13), generation: 1, account: microvm_shakedown_account() }).starts_with("reservation=committed ")
+    && cell_reservation_text(r: ReservationLost { slot_key: fixture_srv1_storage(index: 13) }).starts_with("reservation=lost ")
 }
 
 data u: NonEmptyStr = "gunbc-microvm-slot-reserve.service" as NonEmptyStr
@@ -220,9 +223,9 @@ test fn the_broker_unit_is_fixed_root_and_not_installable() -> Bool {
   shaped && !text.contains(pattern: "%i") && !(microvm_slot_reserve_unit_name as String).contains(pattern: "@")
 }
 
-fn deploy_on(host: NonEmptyStr) -> RunnerHostDeploy {
+fn deploy_on(host: HostIdentity) -> RunnerHostDeploy {
   RunnerHostDeploy {
-    host_label: host,
+    host: host,
     ssh_target: "x@invalid.example",
     runner_user: "r",
     unit_user: "r",
@@ -233,8 +236,8 @@ fn deploy_on(host: NonEmptyStr) -> RunnerHostDeploy {
 }
 
 test fn the_broker_start_grant_is_exact_and_on_the_shakedown_host_only() -> Bool {
-  let on_srv1 = microvm_slot_reserve_start_operations(spec: runner_host_spec_of(deploy: deploy_on(host: srv1_microvm_shakedown_slot().host as NonEmptyStr)))
-  let on_srv3 = microvm_slot_reserve_start_operations(spec: runner_host_spec_of(deploy: deploy_on(host: "srv3")))
+  let on_srv1 = microvm_slot_reserve_start_operations(spec: runner_host_spec_of(deploy: deploy_on(host: srv1_microvm_shakedown_slot().host)))
+  let on_srv3 = microvm_slot_reserve_start_operations(spec: runner_host_spec_of(deploy: deploy_on(host: operator_host_srv3)))
   on_srv1.length() == 1
     && on_srv3.length() == 0
     && (executor_privileged_operation_sudoers_command(op: SystemdStartUnit { unit: microvm_slot_reserve_unit_name }) as String)

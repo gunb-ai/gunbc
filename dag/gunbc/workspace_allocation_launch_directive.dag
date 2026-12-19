@@ -1,6 +1,6 @@
 module gunbc.workspace_allocation_launch_directive
 
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
+import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
 import std.types { String, NonEmptyStr, Int, Bool }
 import std.algebra { trim }
 import std.durable_compare_and_set { ExpectSlotGeneration }
@@ -92,6 +92,6 @@ fn workspace_launch_directive_matches(
       Absent => false
       Present { value: selected } => selected.root == fabric_root
         && (selected.reservation.slot.host as String) == (host as String)
-        && runner_slot_instance_name(slot: selected.reservation.slot) == slot_instance
+        && runner_slot_storage_key(slot: selected.reservation.slot) == slot_instance
     })
 }

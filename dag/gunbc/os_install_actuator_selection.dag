@@ -11,6 +11,7 @@ import gunbc.fleet.fleet_intent_network {
 }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
 import product.network_topology {
+  EndpointHost, EndpointAsset, EndpointSubjectUnregistered,
   HostLan,
   BmcManagement,
   network_reachability,
@@ -52,6 +53,14 @@ data os_install_actuator_requirement_kinds: List<OsInstallActuatorRequirementKin
 ]
 
 data srv3_os_install_actuator_candidate_hosts: List<ComputeHost> = [srv1_host, srv2_host]
+
+fn is_install_actuator_subject(host: HostIdentity) -> Bool {
+  match srv3_bmc_endpoint.subject {
+    EndpointHost { host: target } => target == host
+    EndpointAsset { asset: _ } => false
+    EndpointSubjectUnregistered => false
+  }
+}
 
 data srv3_install_target_bmc_address: NonEmptyStr = asrock_srv3_live_bmc_host
 

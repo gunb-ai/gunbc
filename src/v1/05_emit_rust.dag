@@ -88,7 +88,9 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
 
 import std.compiler_entry { NativeEffectDenominator, native_compiler_route_denominator, native_ingress_route_denominator, native_claim_route_denominator }
 import v1.compiler.artifact { RenderTarget, Rust, RustModuleRenderSelection, RenderEveryModule, RenderSelectedMirrors, RustEmitOutputForm, StandaloneAssembly, WorkspaceFinalFiles }
+import extdeps.languages.rust.types { box_template, rust_optional_template }
 import extdeps.languages.rust.emit {
+  rust_callable_param_type,
   rust_trait_derive_attr_from_traits,
   rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration,
   rust_host_seam_bridge_by_declaration,
@@ -366,7 +368,13 @@ fn render_rust_arrow_type(n: Node, shared_types: v1.compiler.infer_emit_info.Sha
   render_rust_arrow_type_in_scope(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: emit_info.fn_type_env)
 }
 
+type RustCallablePosition = RustStoredCallable | RustCallableParameter { needs_static: Bool }
+
 fn render_rust_arrow_type_in_scope(n: Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+  render_rust_callable_type(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env, position: RustStoredCallable)
+}
+
+fn render_rust_callable_type(n: Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv, position: RustCallablePosition) -> String {
   let repr = target_callable(target: Rust)
   let param_strs = n.params |> map(p => render_rust_fn_sig_type(n: param_node_type_expr(n: p), generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env))
   let param_str = param_strs |> join(separator: repr.param_separator)
@@ -375,14 +383,17 @@ fn render_rust_arrow_type_in_scope(n: Node, generic_param_names: List<String>, s
     Present { value: Resolved { node: rt } } => render_rust_fn_sig_type(n: rt, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
     _ => spec.void_type
   }
-  match spec.callable_type_template {
-    Present { value: t } => replace(replace(t, "\{params\}", param_str), "\{return\}", ret_str)
-    Absent =>
-      if ret_str == "" {
-        replace(replace(repr.template, concat(repr.return_separator, "\{return\}"), ""), "\{params\}", param_str)
-      } else {
-        replace(replace(repr.template, "\{params\}", param_str), "\{return\}", ret_str)
-      }
+  match position {
+    RustCallableParameter { needs_static: needs_static } => rust_callable_param_type(params: param_str, result: ret_str, needs_static: needs_static)
+    RustStoredCallable => match spec.callable_type_template {
+      Present { value: t } => replace(replace(t, "\{params\}", param_str), "\{return\}", ret_str)
+      Absent =>
+        if ret_str == "" {
+          replace(replace(repr.template, concat(repr.return_separator, "\{return\}"), ""), "\{params\}", param_str)
+        } else {
+          replace(replace(repr.template, "\{params\}", param_str), "\{return\}", ret_str)
+        }
+    }
   }
 }
 
@@ -604,7 +615,7 @@ fn is_host_diagnostics_carrier_type(n: Node, source_indices: Map<String, Newline
 }
 
 fn render_rust_diagnostics_carrier_applied(shared_types: v1.compiler.infer_emit_info.SharedTypes) -> String {
-  concat("Option<", render_rust_shared_type_if_needed(type_name: "NonEmptyDiagnostics", rendered: "NonEmptyDiagnostics", shared_types: shared_types), ">")
+  apply_type_template1(template: rust_optional_template, arg0: render_rust_shared_type_if_needed(type_name: "NonEmptyDiagnostics", rendered: "NonEmptyDiagnostics", shared_types: shared_types))
 }
 
 fn render_rust_optional_carrier_inner(n: Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
@@ -616,7 +627,7 @@ fn render_rust_optional_carrier_inner(n: Node, generic_param_names: List<String>
 }
 
 fn render_rust_optional_carrier_applied(n: Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
-  concat("Option<", render_rust_optional_carrier_inner(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env), ">")
+  apply_type_template1(template: rust_optional_template, arg0: render_rust_optional_carrier_inner(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env))
 }
 fn render_rust_text_carrier(shared_types: v1.compiler.infer_emit_info.SharedTypes) -> String {
   render_rust_shared_type_if_needed(type_name: "String", rendered: "String", shared_types: shared_types)
@@ -1475,7 +1486,7 @@ fn rust_fn_sig_preserves_authored_alias_leaf(n: Node, env: TypeEnv, name: String
 fn rust_carrier_optional_wrap(n: Node, rendered: String) -> String {
   let is_optional = n.return_cardinality == CardOptional
   if is_optional {
-    concat("Option<", rendered, ">")
+    apply_type_template1(template: rust_optional_template, arg0: rendered)
   } else {
     rendered
   }
@@ -1894,21 +1905,6 @@ fn rust_items() -> ItemKeywords {
   language_spec(target: Rust).items
 }
 
-fn rust_ord_derives_text() -> String {
-  "#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]"
-}
-
-fn rust_ord_derives_copy_text() -> String {
-  "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]"
-}
-
-fn rust_nominal_ord_derives_for_shape(name: String, children: List<Node>, source_indices: Map<String, NewlineIndex>) -> String {
-  if rust_symbol_wrapped_ord_carrier_shape_eligible(children: children, source_indices: source_indices) {
-    rust_ord_derives_text()
-  } else {
-    ""
-  }
-}
 
 fn rust_nominal_ord_type_decl_ord_eligible(decl: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   rust_nominal_identity_carrier_shape_eligible(n: decl, source_indices: source_indices)
@@ -2886,7 +2882,7 @@ fn rust_render_type_leaf_name(n: Node, name: String, env: TypeEnv) -> String {
 fn rust_phantom_zst_marker_def(vname: String, indexed: Bool) -> String {
   let index_params = if indexed { "<const N: u128>" } else { "" }
   concat(
-    "#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]\n",
+    rust_trait_derive_attr_from_traits(phantom_opaque_carrier_derive_traits()), "\n",
     rust_visibility_prefix(), rust_items().struct_keyword, " ", vname, index_params, ";"
   )
 }
@@ -7132,7 +7128,7 @@ fn render_rust_field_type_with_applied_binding(field: Node, generic_param_names:
 fn rust_field_carrier_final_type(rt_field: Node, ty: String, recursive_types: Set<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
   let native_scalar = realization_host_numeric_spelling(decision: v1.compiler.infer_emit_info.type_reference_realization_in_env(n: rt_field, dag_name: v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: source_indices, n: rt_field), env: env, source_indices: source_indices))
   if needs_box_wrapping(n: rt_field, recursive_types: recursive_types, shared_types: shared_types, source_indices: source_indices) {
-    concat("Box<", ty, ">")
+    apply_type_template1(template: box_template, arg0: ty)
   } else if native_scalar != none {
     ty
   } else if rust_carrier_is_at_shared_layer(n: rt_field, source_indices: source_indices, shared_types: shared_types, env: env, family: "field_carrier") && !rust_type_is_rc_wrapped(type_name: ty) {
@@ -7498,7 +7494,7 @@ fn emit_variant_from_child(child: Node, enum_name: String, generic_param_names: 
             render_rust_type(n: type_node, shared_types: shared_types, source_indices: env.source_indices, emit_info: emit_info)
           }
           let final_ty = if needs_box_wrapping(n: type_node, recursive_types: recursive_types, shared_types: shared_types, source_indices: env.source_indices) {
-            concat("Box<", ty, ">")
+            apply_type_template1(template: box_template, arg0: ty)
           } else { ty }
           concat(rename_attr, "    ", child_text, "(", final_ty, "),")
         Absent => concat(rename_attr, "    ", child_text, ",")
@@ -9953,14 +9949,7 @@ fn render_rust_param_sig_type(param: Node, generic_param_names: List<String>, sh
 
 fn emit_rust_param_type(n: Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv, fn_param_needs_static: Bool) -> String {
   if rust_type_node_is_arrow(n: n) {
-    let param_types = n.params |> map(p => render_rust_fn_sig_type(n: param_node_type_expr(n: p), generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env))
-    let param_str = param_types |> join(separator: ", ")
-    let ret_str = match n.inferred {
-      Present { value: Resolved { node: rt } } => render_rust_fn_sig_type(n: rt, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
-      _ => "()"
-    }
-    let static_bound = if fn_param_needs_static { " + 'static" } else { "" }
-    concat("impl Fn(", param_str, ") -> ", ret_str, " + Clone", static_bound)
+    render_rust_callable_type(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env, position: RustCallableParameter { needs_static: fn_param_needs_static })
   } else {
     render_rust_fn_sig_type(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
   }
@@ -21605,7 +21594,7 @@ fn cli_option_rust_type(opt: CliOptionRow) -> String {
   }
   match opt.arity {
     CliRequired => base
-    CliAtMostOne => concat("Option<", base, ">")
+    CliAtMostOne => apply_type_template1(template: rust_optional_template, arg0: base)
     CliRepeated => concat("Vec<", base, ">")
   }
 }
