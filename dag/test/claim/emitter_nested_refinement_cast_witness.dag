@@ -1,13 +1,19 @@
 module test.claim.emitter_nested_refinement_cast_witness
 
-import gunbc.compile_diagnostic_census { CensusObserved, CensusNotRunnable, census_blocking_rows_of_class }
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   RunnerFixtureManifest,
+  class_is,
+  cmp_at_least,
   inline_fixture_module,
+  measure_occurrences,
+  row_count,
   row_with_emitted_text,
-  single_module_fixture
+  selector_filtered,
+  severity_blocking,
+  single_module_fixture,
+  subject_contains
 }
 
 fn w_single_refinement_emits_no_unsupported_cast() -> RunnerFixtureManifest {
@@ -28,12 +34,18 @@ fn w_brand_refinement_casts_emit_no_unsupported_cast() -> RunnerFixtureManifest 
 
 data unrelated_carriers_cast_source: String = "module emitnested_unrelated\n\nimport std.types \{ Int, String }\n\nfn coerce(raw: String) -> Int \{\n  raw as Int\n}\n"
 
-fn w_unrelated_carriers_refuse_the_cast_at_compile_time() -> Bool {
-  match compile_dag_diagnostic_census(unrelated_carriers_cast_source) {
-    CensusObserved { rows: rows } =>
-      census_blocking_rows_of_class(rows: rows, wanted: "CastRealizationRefused") |> any(r => contains(r.subject_name, "no declared conversion route from String to i64"))
-    CensusNotRunnable { cause: _ } => false
-  }
+fn w_unrelated_carriers_refuse_the_cast_at_compile_time() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: unrelated_carriers_cast_source)),
+    selector: selector_filtered(
+      class_filter: class_is(diagnostic_class: "CastRealizationRefused"),
+      subject_filter: subject_contains(subject_substring: "no declared conversion route from String to i64"),
+      severity: severity_blocking(),
+    ),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
 }
 
 fn w_generic_call_cast_emits_the_operand() -> RunnerFixtureManifest {
@@ -64,9 +76,8 @@ test data intermediate_refinement_casts_emit_no_unsupported_cast: CompileFixture
 test data brand_refinement_casts_emit_no_unsupported_cast: CompileFixtureRow =
   row_with_emitted_text(w_brand_refinement_casts_emit_no_unsupported_cast(), "src/emitnested_brand.rs", ["fn brand_widen"], ["unsupported cast"])
 
-test fn unrelated_carriers_refuse_the_cast_at_compile_time() -> Bool {
+test data unrelated_carriers_refuse_the_cast_at_compile_time: CompileFixtureRow =
   w_unrelated_carriers_refuse_the_cast_at_compile_time()
-}
 
 test data alias_of_refinement_cast_emits_the_operand: CompileFixtureRow =
   row_with_emitted_text(w_alias_of_refinement_cast_emits_the_operand(), "src/emitnested_alias_of_refinement.rs", ["fn remote_text", "fn local_text"], ["unsupported cast", "compile_error!", "panic!"])

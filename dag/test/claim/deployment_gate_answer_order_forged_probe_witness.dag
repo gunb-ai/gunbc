@@ -1,78 +1,64 @@
 module test.claim.deployment_gate_answer_order_forged_probe_witness
 
 import std.types { String, Bool, Int }
-import extdeps.filesystem.filesystem_io
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CensusObserved, CensusNotRunnable, census_count_at_key,
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, CensusCmp, cmp_at_least, cmp_eq, inline_fixture_module, measure_occurrences,
+  row_count, rows_all, selector_located, severity_blocking, single_module_fixture,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-data probe_dir: String = "dag/test/probe/"
-
-fn probe_census() -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(filesystem_read(path: probe_dir + "deployment_gate_answer_order_forged_probe.dag").content)
-}
-
-fn control_census() -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(control_source)
-}
-
-fn refusals(c: CompileDiagnosticCensus, class: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => 0 - 1
-    CensusObserved { rows: rows } =>
-      census_count_at_key(rows: rows, diagnostic_class: class, subject_name: subject, blocking: true)
-  }
+fn refusals_row(source: String, diagnostic_class: String, subject_name: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: severity_blocking()),
+    cmp: cmp,
+    k: k,
+    measure: measure_occurrences(),
+  )
 }
 
 data control_source: String = "module probe_deployment_gate_answer_order_control\nimport std.types { String }\nimport gunbc.auth.deployment_gate_authorization { BrokerAdmission, ReviewClearance, ReviewRequest, admit_broker_answer, clear_review, review_request_of }\nimport gunbc.fleet.deployment_gate_answer { observe_gate_installation_for_route, observe_rule_ownership_for_route, observe_environment_protection_for_route }\nfn label() -> String { \"control names the sealed records and the confined mints, builds none and calls none\" }\n"
 
-test fn a_source_that_only_names_the_order_tokens_forges_none() -> Bool {
-  refusals(c: control_census(), class: "SoleConstructorViolation", subject: "BrokerAdmission") == 0
-    && refusals(c: control_census(), class: "SoleConstructorViolation", subject: "ReviewClearance") == 0
-    && refusals(c: control_census(), class: "SoleConstructorViolation", subject: "ReviewRequest") == 0
-    && refusals(c: control_census(), class: "ConstructorCallAdmissionRefused", subject: "admit_broker_answer") == 0
-    && refusals(c: control_census(), class: "ConstructorCallAdmissionRefused", subject: "clear_review") == 0
-    && refusals(c: control_census(), class: "ConstructorCallAdmissionRefused", subject: "review_request_of") == 0
-    && refusals(c: control_census(), class: "ConstructorCallAdmissionRefused", subject: "observe_gate_installation_for_route") == 0
-    && refusals(c: control_census(), class: "ConstructorCallAdmissionRefused", subject: "observe_rule_ownership_for_route") == 0
-    && refusals(c: control_census(), class: "ConstructorCallAdmissionRefused", subject: "observe_environment_protection_for_route") == 0
-}
+data probe_deployment_gate_answer_order_forged_probe_source: String = "module test.probe.deployment_gate_answer_order_forged_probe\n\nimport std.types { NonEmptyStr }\nimport std.optional { Absent }\nimport extdeps.ietf.http_semantics { POST }\nimport extdeps.github.workflow_runs { GitHubWorkflowRunId }\nimport extdeps.github.actions_runs { WorkflowRunRecord }\nimport extdeps.github.deployment_protection_rule {\n  PendingDeploymentWait,\n  DeploymentProtectionRuleReview,\n  Approved,\n}\nimport gunbc.auth.approval_capability { ApprovalCapability }\nimport gunbc.auth.deployment_gate_authorization {\n  DeploymentGateBoundary,\n  GateRequestClaim,\n  EnvironmentRuleOwnership,\n  GateInstallationClaim,\n  InstallationObservation,\n  ObservedGateInstallation,\n  EnvironmentProtectionRead,\n  ObservedRuleOwnership,\n  EnvironmentProtectionObservation,\n  BrokerAdmission,\n  BrokerAdmissionOutcome,\n  ReviewClearance,\n  ReviewClearanceOutcome,\n  ReviewRequest,\n  ReviewRequestOutcome,\n  admit_broker_answer,\n  clear_review,\n  review_request_of,\n}\nimport gunbc.fleet.deployment_gate_answer {\n  InstallationReadResponse,\n  RuleReadResponse,\n  ProtectionReadResponse,\n  observe_gate_installation_for_route,\n  observe_rule_ownership_for_route,\n  observe_environment_protection_for_route,\n}\n\nfn forge_an_admission(run_id: GitHubWorkflowRunId, observation: ObservedRuleOwnership) -> BrokerAdmission {\n  BrokerAdmission { run_id: run_id, ownership: observation, decision: Approved }\n}\n\nfn forge_a_clearance(\n  boundary: DeploymentGateBoundary,\n  admission: BrokerAdmission,\n  protection: EnvironmentProtectionObservation\n) -> ReviewClearance {\n  ReviewClearance { boundary: boundary, admission: admission, protection: protection }\n}\n\nfn forge_a_request(clearance: ReviewClearance, path: NonEmptyStr) -> ReviewRequest {\n  ReviewRequest {\n    method: POST,\n    path: path,\n    body: DeploymentProtectionRuleReview { environment_name: \"srv1-production\", state: Approved, comment: Absent },\n    clearance: clearance,\n  }\n}\n\nfn call_the_admission(\n  wait: PendingDeploymentWait,\n  run: WorkflowRunRecord,\n  claim: GateRequestClaim,\n  capability: ApprovalCapability,\n  ownership: EnvironmentRuleOwnership\n) -> BrokerAdmissionOutcome {\n  admit_broker_answer(wait: wait, run: run, claim: claim, capability: capability, ownership: ownership)\n}\n\nfn call_the_clearance(\n  boundary: DeploymentGateBoundary,\n  admission: BrokerAdmission,\n  protection: EnvironmentProtectionObservation\n) -> ReviewClearanceOutcome {\n  clear_review(boundary: boundary, admission: admission, protection: protection)\n}\n\nfn call_the_request(clearance: ReviewClearance) -> ReviewRequestOutcome {\n  review_request_of(clearance: clearance)\n}\n\nfn call_the_installation_wrapper(\n  boundary: DeploymentGateBoundary,\n  response: InstallationReadResponse,\n  claim: GateInstallationClaim\n) -> InstallationObservation {\n  observe_gate_installation_for_route(boundary: boundary, response: response, claim: claim)\n}\n\nfn call_the_ownership_wrapper(\n  boundary: DeploymentGateBoundary,\n  response: RuleReadResponse,\n  observed: ObservedGateInstallation\n) -> EnvironmentRuleOwnership {\n  observe_rule_ownership_for_route(boundary: boundary, response: response, observed: observed)\n}\n\nfn call_the_protection_wrapper(\n  boundary: DeploymentGateBoundary,\n  response: ProtectionReadResponse\n) -> EnvironmentProtectionRead {\n  observe_environment_protection_for_route(boundary: boundary, response: response)\n}\n"
 
-test fn a_foreign_admission_literal_is_refused_at_the_record() -> Bool {
-  refusals(c: probe_census(), class: "SoleConstructorViolation", subject: "BrokerAdmission") >= 1
-}
+test data a_source_that_only_names_the_order_tokens_forges_none: CompileFixtureRow =
+  rows_all(rows: [
+    refusals_row(source: control_source, diagnostic_class: "SoleConstructorViolation", subject_name: "BrokerAdmission", cmp: cmp_eq(), k: 0),
+    refusals_row(source: control_source, diagnostic_class: "SoleConstructorViolation", subject_name: "ReviewClearance", cmp: cmp_eq(), k: 0),
+    refusals_row(source: control_source, diagnostic_class: "SoleConstructorViolation", subject_name: "ReviewRequest", cmp: cmp_eq(), k: 0),
+    refusals_row(source: control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_broker_answer", cmp: cmp_eq(), k: 0),
+    refusals_row(source: control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "clear_review", cmp: cmp_eq(), k: 0),
+    refusals_row(source: control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "review_request_of", cmp: cmp_eq(), k: 0),
+    refusals_row(source: control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "observe_gate_installation_for_route", cmp: cmp_eq(), k: 0),
+    refusals_row(source: control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "observe_rule_ownership_for_route", cmp: cmp_eq(), k: 0),
+    refusals_row(source: control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "observe_environment_protection_for_route", cmp: cmp_eq(), k: 0),
+  ])
 
-test fn a_foreign_clearance_literal_is_refused_at_the_record() -> Bool {
-  refusals(c: probe_census(), class: "SoleConstructorViolation", subject: "ReviewClearance") >= 1
-}
+test data a_foreign_admission_literal_is_refused_at_the_record: CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_answer_order_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "BrokerAdmission", cmp: cmp_at_least(), k: 1)
 
-test fn a_foreign_review_request_literal_is_refused_at_the_record() -> Bool {
-  refusals(c: probe_census(), class: "SoleConstructorViolation", subject: "ReviewRequest") >= 1
-}
+test data a_foreign_clearance_literal_is_refused_at_the_record: CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_answer_order_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "ReviewClearance", cmp: cmp_at_least(), k: 1)
 
-test fn a_foreign_call_to_the_broker_admission_mint_is_refused_at_the_callee() -> Bool {
-  refusals(c: probe_census(), class: "ConstructorCallAdmissionRefused", subject: "admit_broker_answer") >= 1
-}
+test data a_foreign_review_request_literal_is_refused_at_the_record: CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_answer_order_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "ReviewRequest", cmp: cmp_at_least(), k: 1)
 
-test fn a_foreign_call_to_the_clearance_mint_is_refused_at_the_callee() -> Bool {
-  refusals(c: probe_census(), class: "ConstructorCallAdmissionRefused", subject: "clear_review") >= 1
-}
+test data a_foreign_call_to_the_broker_admission_mint_is_refused_at_the_callee: CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_answer_order_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_broker_answer", cmp: cmp_at_least(), k: 1)
 
-test fn a_foreign_call_to_the_review_request_mint_is_refused_at_the_callee() -> Bool {
-  refusals(c: probe_census(), class: "ConstructorCallAdmissionRefused", subject: "review_request_of") >= 1
-}
+test data a_foreign_call_to_the_clearance_mint_is_refused_at_the_callee: CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_answer_order_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "clear_review", cmp: cmp_at_least(), k: 1)
 
-test fn a_foreign_call_to_the_installation_wrapper_is_refused_at_the_callee() -> Bool {
-  refusals(c: probe_census(), class: "ConstructorCallAdmissionRefused", subject: "observe_gate_installation_for_route") >= 1
-}
+test data a_foreign_call_to_the_review_request_mint_is_refused_at_the_callee: CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_answer_order_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "review_request_of", cmp: cmp_at_least(), k: 1)
 
-test fn a_foreign_call_to_the_ownership_wrapper_is_refused_at_the_callee() -> Bool {
-  refusals(c: probe_census(), class: "ConstructorCallAdmissionRefused", subject: "observe_rule_ownership_for_route") >= 1
-}
+test data a_foreign_call_to_the_installation_wrapper_is_refused_at_the_callee: CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_answer_order_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "observe_gate_installation_for_route", cmp: cmp_at_least(), k: 1)
 
-test fn a_foreign_call_to_the_protection_wrapper_is_refused_at_the_callee() -> Bool {
-  refusals(c: probe_census(), class: "ConstructorCallAdmissionRefused", subject: "observe_environment_protection_for_route") >= 1
-}
+test data a_foreign_call_to_the_ownership_wrapper_is_refused_at_the_callee: CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_answer_order_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "observe_rule_ownership_for_route", cmp: cmp_at_least(), k: 1)
+
+test data a_foreign_call_to_the_protection_wrapper_is_refused_at_the_callee: CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_answer_order_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "observe_environment_protection_for_route", cmp: cmp_at_least(), k: 1)

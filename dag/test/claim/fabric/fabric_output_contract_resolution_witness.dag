@@ -2,10 +2,10 @@ module test.claim.fabric.fabric_output_contract_resolution_witness
 
 import std.types { NonEmptyStr, Bool, String, Int, List }
 import std.measure { hardware_thread_count }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CensusObserved, CensusNotRunnable,
-  census_rows_of_class, census_total_count,
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, class_is, cmp_at_least, inline_fixture_module, measure_occurrences,
+  row_count, selector_filtered, severity_either, single_module_fixture, subject_any,
 }
 import product.fabric.work { MaterializedProgram,
   WorkContract, WorkStep, ReceiptSatisfiable, ExecutionRequirements,
@@ -22,7 +22,7 @@ import product.fabric.identity { WorkKey }
 import product.fabric.envelope { unstated_envelope }
 import product.fabric.isolation { shared_kernel_sandbox_profile }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn fixture_requirements() -> ExecutionRequirements {
   ExecutionRequirements {
@@ -236,22 +236,20 @@ test fn foreign_work_key_is_unreadable_not_resolved() -> Bool {
   }
 }
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn violation_count(source: String, wanted: String) -> Int {
-  match census_of(source: source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: rows, wanted: wanted))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
 data forged_resolved_roster_source: String = "module probe_forged_resolved_output_obligations\nimport product.fabric.work { ResolvedOutputObligations, OutputContractRef, OutputObligationsRevision, ObligationsJudgedAtJobStart }\nimport product.fabric.identity { WorkKey }\nfn forged() -> ResolvedOutputObligations {\n  ResolvedOutputObligations {\n    contract: \"forged\" as OutputContractRef,\n    revision: \"x\" as OutputObligationsRevision,\n    judgment: ObligationsJudgedAtJobStart,\n    work_key: \"k\" as WorkKey,\n    required: [],\n  }\n}\n"
 
-test fn forged_resolved_roster_is_sole_constructor_refused() -> Bool {
-  violation_count(source: forged_resolved_roster_source, wanted: "SoleConstructorViolation") >= 1
-}
+test data forged_resolved_roster_is_sole_constructor_refused: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: forged_resolved_roster_source)),
+    selector: selector_filtered(
+      class_filter: class_is(diagnostic_class: "SoleConstructorViolation"),
+      subject_filter: subject_any(),
+      severity: severity_either(),
+    ),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
 
 test fn resolve_is_the_sanctioned_mint() -> Bool {
   let contract = contract_with(obligations_ids: [])
