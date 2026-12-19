@@ -3217,6 +3217,52 @@ mod tests {
     /// that canonicalizes the supplied spelling the two become two authorities, each of which admits
     /// the same file, and the unchanged provider is acquired twice.
     #[test]
+    /// CONTROL FOR THE P1 ROOT IDENTITY, ANCHORING: the corpus spoken ONLY as a relative spelling,
+    /// from a directory beneath the workspace, with no absolute spelling beside it to cover for it. A
+    /// relative root means the corpus at the workspace, so the identity must be anchored there before
+    /// anything asks whether a file lies under it; from here the spelling resolves nowhere, and an
+    /// identity that skips the anchor names a directory beside wherever the process happens to be
+    /// standing, admits nothing, and the corpus is never read at all.
+    /// `18187-root-identity-without-workspace-anchoring-r2` is its red.
+    #[test]
+    fn a_governed_corpus_spelled_relative_alone_from_a_nested_directory_is_one_authority() {
+        let ws = crate::cli_run::process_workspace_root();
+        let _nested = enter_nested_cwd();
+        // The two preconditions this control depends on, asserted rather than assumed: standing in the
+        // workspace would make the relative spelling resolve on its own, and an absolute spelling
+        // beside it would cover for an identity that cannot reach the corpus.
+        let spoken_from = std::env::current_dir().expect("the working directory of the nested leg");
+        assert!(
+            spoken_from.starts_with(&ws) && spoken_from != ws,
+            "this control speaks from a directory beneath the workspace, found {}",
+            spoken_from.display()
+        );
+        assert!(
+            std::fs::canonicalize("dag").is_err(),
+            "the relative spelling must not resolve from where this control speaks, or an identity \
+             that never anchors at the workspace would still reach the corpus by an accident of the \
+             working directory"
+        );
+        one_provider_acquired_once_through(&["dag".to_string()], "rel_only");
+    }
+
+    /// CONTROL FOR THE P1 ROOT IDENTITY, CANONICALIZATION: the corpus reached through a symlink and
+    /// through NOTHING else -- no plain `dag` root beside it to admit the file when the link's own
+    /// spelling is taken at face value. An identity that canonicalizes resolves the link to the corpus
+    /// it stands for, so the link is that corpus's authority and the provider arrives once; an identity
+    /// that keeps the link's spelling matches no file under it, admits nothing, and the corpus is never
+    /// read. The two-order controls cannot see this, because the plain root beside the link does the
+    /// admitting. `18187-root-identity-without-canonicalization-r1` is its red.
+    #[test]
+    fn a_governed_corpus_reached_through_a_symlink_alone_is_one_authority() {
+        let alias = GovernedRootAlias::create("alone");
+        one_provider_acquired_once_through(
+            &[alias.link.to_string_lossy().into_owned()],
+            "alias_only",
+        );
+    }
+
+    #[test]
     fn a_governed_corpus_spelled_relative_and_absolute_from_a_nested_directory_is_one_authority() {
         let ws = crate::cli_run::process_workspace_root();
         let _nested = enter_nested_cwd();
