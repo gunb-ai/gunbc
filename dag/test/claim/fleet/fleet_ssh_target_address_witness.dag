@@ -218,15 +218,24 @@ test fn every_recorded_host_is_enrolled_at_its_recorded_endpoint() -> Bool {
 }
 
 test fn the_key_and_password_argv_differ_for_every_enrolled_host() -> Bool {
-  all(fleet_reach_probe_targets, h =>
-    match fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: h as String), principal: fleet_automation_principal_login) {
-      SshTargetResolved { target: t } => {
-        let key = w_key_argv(target: t)
-        let password = w_password_argv(target: t)
-        key != "" && password != "" && key != password
+  match fleet_ssh_execution_context_hermetic_witness_fixture() {
+    Absent => false
+    Present { value: ctx } =>
+      match portable_remote_words(raws: ["hostname"]) {
+        Absent => false
+        Present { value: words } =>
+          all(fleet_reach_probe_targets, host =>
+            match fleet_locus_ssh_target(host: host) {
+              SshTargetResolved { target: target } => {
+                let leg = FleetBareWordLeg { target: target, words: words, kind: ProbeLeg }
+                let key = shape_fleet_ssh_exec(context: ctx, leg: leg)
+                let password = shape_fleet_ssh_password_exec_trusting(trust: ctx.trust, leg: leg)
+                count(key) > 0 && count(password) > 0 && key != password
+              }
+              SshTargetRefused { endpoint: _, refusal: _ } => false
+            })
       }
-      SshTargetRefused { endpoint: _, refusal: _ } => false
-    })
+  }
 }
 
 fn w_leg_ceiling_seconds(leg: FleetRemoteLeg) -> Int {
