@@ -936,6 +936,29 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-render-source-far-bulk-only-differs".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "render-source-far-bulk-only-differs",
+                case: "parity",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-render-source-far-bulk-scalar-differs"
+                    .to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+                fixture: "red-render-source-far-bulk-scalar-differs",
+                case: "parity",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "native-serve-startup-refusal".to_string(),
             },
             TargetProducer::NativeServeProgram {

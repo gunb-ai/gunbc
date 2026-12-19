@@ -54,9 +54,9 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
     0
   } else if fixture == "red-instance-other-member" {
     1
-  } else if fixture == "render-source-only-differs" || fixture == "render-source-refused-clock" {
+  } else if fixture == "render-source-only-differs" || fixture == "render-source-refused-clock" || fixture == "render-source-far-bulk-only-differs" {
     0
-  } else if fixture == "red-render-source-sibling-differs" {
+  } else if fixture == "red-render-source-sibling-differs" || fixture == "red-render-source-far-bulk-scalar-differs" {
     1
   } else if fixture == "red-render-source-unrecorded-footer" || fixture == "red-render-source-unadmitted-token" {
     2
@@ -84,7 +84,7 @@ fn canned_arm_note(entry: String, fixture: String) -> String {
     "served_provenance_age_word"
   } else if fixture == "clock-only-differs" {
     "clock_unix_millis_read"
-  } else if fixture == "render-source-only-differs" || fixture == "render-source-refused-clock" {
+  } else if fixture == "render-source-only-differs" || fixture == "render-source-refused-clock" || fixture == "render-source-far-bulk-only-differs" {
     "The member was located as the text the subject emits between its own two words"
   } else if fixture == "red-body-utf8-octet-offset" {
     "first difference at octet 37"
@@ -236,6 +236,12 @@ fn canned_daily_page_line(fixture: String, arm: String) -> String {
     canned_response(status: 200, body: canned_daily_page_unrecorded_body())
   } else if fixture == "red-render-source-unadmitted-token" && arm == "2" {
     canned_response(status: 200, body: canned_daily_page_body(instant: "yesterday", head: "3d6a7692ccf8207ae05"))
+  } else if fixture == "render-source-far-bulk-only-differs" && arm == "1" {
+    canned_response(status: 200, body: canned_far_bulk_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05", mark: "1"))
+  } else if fixture == "render-source-far-bulk-only-differs" && arm == "2" {
+    canned_response(status: 200, body: canned_far_bulk_page_body(instant: "2026-12-19T00:04:27Z", head: "3d6a7692ccf8207ae05", mark: "1"))
+  } else if fixture == "red-render-source-far-bulk-scalar-differs" && arm == "2" {
+    canned_response(status: 200, body: canned_far_bulk_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05", mark: "2"))
   } else {
     canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05"))
   }
@@ -265,6 +271,38 @@ fn canned_daily_page_unrecorded_body() -> String {
       daily_page_head(),
       roadmap_render_source_text(source: RenderSourceUnrecorded { reason: "the caller supplied no render source" }),
       daily_page_tail(),
+    ],
+    "",
+  )
+}
+
+fn canned_far_bulk_page_body(instant: String, head: String, mark: String) -> String {
+  join(
+    [
+      daily_page_head(),
+      far_bulk_section(mark: mark),
+      roadmap_render_source_text(
+        source: RenderSourceRecorded {
+          observed_at: instant,
+          source_head: head,
+          release_identity: "gunbc-rollout-r12",
+          acceptance_log: "accepted-at-r12",
+        },
+      ),
+      daily_page_tail(),
+    ],
+    "",
+  )
+}
+
+fn far_bulk_section(mark: String) -> String {
+  join(
+    [
+      "<section class=\"far-bulk\">",
+      fill_beyond_the_frame_loop_bound(seed: "far-bulk-row-"),
+      "<!-- tail ",
+      mark,
+      " --></section>",
     ],
     "",
   )
