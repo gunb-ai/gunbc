@@ -12493,16 +12493,29 @@ fn push_key_retention_frame(
                 })
                 .and_then(|pp| pp.children.first().cloned())
         };
-        let source_a = plan.iter().find_map(|step| {
-            let declared = declared_te(&step.formal.parameter_identity)?;
-            extract_binder_substitution(&declared, &step.formal.declared_type, binder)
-        });
-        let source_b = plan.iter().find_map(|step| {
-            let idx = (*step.matched_argument_index.as_ref()?) as usize;
-            let declared = declared_te(&step.formal.parameter_identity)?;
-            let resolved = arg_nodes.get(idx).and_then(&resolve)?;
-            extract_binder_substitution(&declared, &resolved, binder)
-        });
+        // Every formal of the call is consulted, not just the first that
+        // pairs the binder: the call's substitution can name the caller-side
+        // binder through any formal (the dt fixture of 12-19: the acc formal
+        // pairs K with an unrelated generic's binder, the entry formal pairs
+        // it with the caller's own K, which a frame answers). Candidates that
+        // name a binder no frame owns stay non-speaking; agreement is over
+        // the set, so candidate order decides nothing.
+        let source_a: Vec<Rc<Node>> = plan
+            .iter()
+            .filter_map(|step| {
+                let declared = declared_te(&step.formal.parameter_identity)?;
+                extract_binder_substitution(&declared, &step.formal.declared_type, binder)
+            })
+            .collect();
+        let source_b: Vec<Rc<Node>> = plan
+            .iter()
+            .filter_map(|step| {
+                let idx = (*step.matched_argument_index.as_ref()?) as usize;
+                let declared = declared_te(&step.formal.parameter_identity)?;
+                let resolved = arg_nodes.get(idx).and_then(&resolve)?;
+                extract_binder_substitution(&declared, &resolved, binder)
+            })
+            .collect();
         // The checker records, per formal of THIS call, the type its
         // generic was instantiated with (ResolvedFormal::substitution_basis,
         // produced by declaration_substitution_basis in
@@ -12511,13 +12524,16 @@ fn push_key_retention_frame(
         // declaration ref the frames key by exactly. This is the call's
         // instantiation — the same authority the emitter's call-argument
         // wiring reads (call_semantics/plan), not a name-keyed guess.
-        let source_c = plan.iter().find_map(|step| {
-            extract_binder_substitution(
-                &step.formal.declared_type,
-                &step.formal.substitution_basis,
-                binder,
-            )
-        });
+        let source_c: Vec<Rc<Node>> = plan
+            .iter()
+            .filter_map(|step| {
+                extract_binder_substitution(
+                    &step.formal.declared_type,
+                    &step.formal.substitution_basis,
+                    binder,
+                )
+            })
+            .collect();
         let own_key = declared_te(binder)
             .as_ref()
             .and_then(|te| te.declaration.clone())
