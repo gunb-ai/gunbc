@@ -279,3 +279,32 @@ test fn the_scm_verb_is_listed_in_the_shipped_dispatch_gap() -> Bool {
     if found { true } else { entry == "scm" }
   })
 }
+
+test fn incremental_add_checkout_row_appears_in_carrier() -> Bool {
+  let live = gunbc_cli_subcommands()
+  let probe_variant = "IncrementalProbeVerbZqx9"
+  let probe = CliSubcommandRow {
+    verb: "incremental-probe-verb-zqx9",
+    variant: probe_variant,
+    doc: [],
+    operands: [],
+    options: [],
+    realization: CliRetainedHostKernel,
+    emission: CarriedByGeneratedDispatch
+  }
+  let with_probe = concat(live, [probe])
+  string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: with_probe), pattern: concat("Commands::", probe_variant))
+    && !string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: live), pattern: concat("Commands::", probe_variant))
+}
+
+test fn incremental_delete_checkout_row_drops_from_carrier() -> Bool {
+  let live = gunbc_cli_subcommands()
+  let build_variant = match live |> filter(sub => sub.verb == "build") |> first {
+    Present { value: r } => r.variant
+    Absent => ""
+  }
+  let without_build = live |> filter(sub => !(sub.verb == "build"))
+  build_variant != ""
+    && string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: live), pattern: concat("Commands::", build_variant))
+    && !string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: without_build), pattern: concat("Commands::", build_variant))
+}
