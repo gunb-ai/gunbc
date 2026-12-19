@@ -1860,11 +1860,12 @@ mod tests {
         );
         assert!(!run.0.is_empty(), "the settle must hand back its closure");
     }
+    /// REDS: `18368-root-identity-containment-supplied-spelling-r1` (containment compares the
+    /// candidate against the root as it was spelled, instead of under its one identity).
     /// CONTROL FOR THE ONE ROOT IDENTITY, ORDER ONE: the governed corpus reached FIRST through the
     /// symlink standing for it, then through its own path. Where containment compares the candidate's
     /// lexical spelling against the root as spelled, the alias admits nothing behind it and the module is
     /// accounted only under the corpus' own spelling -- a location answer the layout never gave, arriving
-    /// only when the alias is consulted first. REDS: named in the PR body.
     #[test]
     fn a_governed_corpus_reached_through_a_symlink_first_is_one_authority() {
         let ws = crate::cli_run::process_workspace_root();
@@ -1890,11 +1891,12 @@ mod tests {
         one_provider_admitted_under_one_authority(&roots, "alias_second");
     }
 
+    /// REDS: `18368-root-identity-without-workspace-anchoring-r1` (the relation anchors at the
+    /// process working directory, so the two spellings of one corpus become two locations).
     /// CONTROL FOR THE ONE ROOT IDENTITY, SPELLINGS: one corpus spoken twice, once relative and once
     /// absolute, from a directory beneath the workspace. A relative spelling means the corpus at the
     /// workspace, not a directory beside wherever the process happens to be standing; an identity
     /// anchored at the process working directory makes one root two locations and the two spellings
-    /// disagree about where the module lives. REDS: named in the PR body.
     #[test]
     fn a_governed_corpus_spelled_relative_and_absolute_from_a_nested_directory_is_one_authority() {
         let ws = crate::cli_run::process_workspace_root();
@@ -1920,10 +1922,11 @@ mod tests {
         one_provider_admitted_under_one_authority(&roots, "nested_rel");
     }
 
+    /// REDS: `18368-root-identity-without-workspace-anchoring-r1` (as above; with only the
+    /// relative spelling there is nothing else left to answer where the module lives).
     /// CONTROL FOR THE ONE ROOT IDENTITY, ONE SPELLING: the relative spelling ALONE, spoken from
     /// beneath the workspace. With the absolute spelling present the paired control can be answered by
     /// that spelling; here the relative one is the only root there is, so the anchor is the only thing
-    /// that can answer where the module lives. REDS: named in the PR body.
     #[test]
     fn a_governed_corpus_spelled_relative_alone_from_a_nested_directory_is_one_authority() {
         let ws = crate::cli_run::process_workspace_root();
@@ -1946,10 +1949,13 @@ mod tests {
         one_provider_admitted_under_one_authority(&roots, "nested_rel_alone");
     }
 
+    /// REDS: `18368-root-identity-without-canonicalization-r1` (the relation anchors but never
+    /// resolves, so the link standing for the corpus is not the corpus), and
+    /// `18368-root-identity-containment-supplied-spelling-r1` (containment compares the
+    /// candidate against the root as it was spelled).
     /// CONTROL FOR THE ONE ROOT IDENTITY, CANONICALIZATION: the symlink standing for the corpus as the
     /// ONLY root. Nothing else can answer where the module lives, so a gate that compares only the
     /// candidate's lexical spelling against the root as spelled refuses the very corpus the link speaks
-    /// for, and the module is suppressed by a location answer nobody gave. REDS: named in the PR body.
     #[test]
     fn a_governed_corpus_reached_through_a_symlink_alone_is_one_authority() {
         let ws = crate::cli_run::process_workspace_root();
@@ -1962,6 +1968,10 @@ mod tests {
         let roots = vec![alias.link.to_string_lossy().into_owned()];
         one_provider_admitted_under_one_authority(&roots, "alias_alone");
     }
+    /// REDS: `18368-program-scope-keys-spelling-r1` (the scope hashes the root as spelled, so a
+    /// retargeted alias keeps the scope and a stored program whose provider is no longer
+    /// admitted is handed back; the same key decides the store-inside-a-root refusal, so a
+    /// store planted inside a root through the link would pass it).
     /// CONTROL FOR THE STORE'S ONE ROOT IDENTITY: the running-program scope is keyed by the DIRECTORY a root names, not by the
     /// spelling argv handed over. An alias retargeted from one corpus to another is a different
     /// admission -- a program stored under the first must not be handed back under the second, whose
