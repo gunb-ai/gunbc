@@ -219,9 +219,11 @@ fn dag_add_domain_program() -> Outcome<CheckedProgram> {
 }
 
 test fn dag_add_domain_translate_accepts_holds() -> Bool {
-  match translate(
-    program: dag_add_domain_program(),
-    target: dag_add_target_model
+  match bind_outcome(
+    o: dag_add_domain_program(),
+    f: fn(admitted_program) {
+      translate(program: admitted_program, target: dag_add_target_model)
+    }
   ) {
     Accepted { value: _, diagnostics: d } => d == None
     Rejected { diagnostics: _ } => false
@@ -229,7 +231,10 @@ test fn dag_add_domain_translate_accepts_holds() -> Bool {
 }
 
 test fn dag_add_translate_accepts_holds() -> Bool {
-  match translate(program: dag_add_program(), target: dag_add_target_model) {
+  match bind_outcome(
+    o: dag_add_program(),
+    f: fn(admitted_program) { translate(program: admitted_program, target: dag_add_target_model) }
+  ) {
     Accepted { value: _, diagnostics: d } => d == None
     Rejected { diagnostics: _ } => false
   }

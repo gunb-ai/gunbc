@@ -13,7 +13,7 @@ import v2.extdeps.languages.dag {
 import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
 import v2.std.cardinality { termination_proof_witness_for_node }
 import std.types { Map }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
 import v2.std.integer {
   Int,
   integer_signed_i32_le_bytes_to_int
@@ -291,10 +291,15 @@ fn arrow_body_form_eval_binary_call_node(callee: Node, left: Node, right: Node) 
 }
 
 fn arrow_body_form_eval_call_outcome_for_call(call: Node) -> Outcome<RuntimeValue> {
-  eval(
-    program: arrow_body_form_eval_admitted_program(root: call),
-    interpretation: v2_evaluator_interpretation(),
-    inputs: inputs_root_only(root: call)
+  bind_outcome(
+    o: arrow_body_form_eval_admitted_program(root: call),
+    f: fn(admitted_program) {
+      eval(
+        program: admitted_program,
+        interpretation: v2_evaluator_interpretation(),
+        inputs: inputs_root_only(root: call)
+      )
+    }
   )
 }
 

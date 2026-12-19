@@ -25,6 +25,7 @@ import v2.std.diagnostic {
   Some,
   Diagnostic,
   Accepted,
+  bind_outcome,
   NodeLocus,
   NonEmptyDiagnostics,
   Outcome,
@@ -885,13 +886,18 @@ fn bla_bind(annotated: Bool) -> Node {
 }
 
 fn bla_emit_rust(body: Node) -> Outcome<String> {
-  match emit(
-    program: checked_program_from_root(root: dag_arrow_with_body_node(domain: dag_arrow_domain_conj_node(), return_type_binding: ^dag_binding_type_int, body: body)),
-    target: rust_binop_target_model_staging()
-  ) {
-    Accepted { value: m, diagnostics: d } => Accepted { value: m.carried, diagnostics: d }
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-  }
+  bind_outcome(
+    o: checked_program_from_root(root: dag_arrow_with_body_node(domain: dag_arrow_domain_conj_node(), return_type_binding: ^dag_binding_type_int, body: body)),
+    f: fn(admitted_program) {
+      match emit(
+        program: admitted_program,
+        target: rust_binop_target_model_staging()
+      ) {
+        Accepted { value: m, diagnostics: d } => Accepted { value: m.carried, diagnostics: d }
+        Rejected { diagnostics: d } => Rejected { diagnostics: d }
+      }
+    }
+  )
 }
 
 fn bla_refused_for_annotation(o: Outcome<String>) -> Bool {
