@@ -191,52 +191,96 @@ fn test_selection_batch_route(selection: TestOperandSelection) -> TestBatchRoute
   }
 }
 
+/// THE DECISION'S INPUTS, RAW. Every field is what the caller spelled, not a pre-chewed
+/// conclusion: `store_spelled` is whether `--fixture-store` appeared at all (even with an empty
+/// value), `store_nonblank` whether its value survives trimming, and the host derives both -- the
+/// differential passes the same raw bits to both realizations, so a derivation that drifts goes red.
 type TestModeFlags {
   hermetic: Bool
   wet: Bool
   record: Bool
   dry_run: Bool
+  eval_step_standing: Bool
+  store_spelled: Bool
+  store_nonblank: Bool
+  source_roots_nonempty: Bool
   fixture_store: String
 }
 
+/// THE OPTION SURFACE OF ONE `gunbc test`, ADMITTED ONCE. This union is the decision: the host
+/// (`src/v1/stage0/src/target_invocation_host.rs` `admit_test_execution_mode_typed`) realizes THIS
+/// judgment arm for arm, and a cargo differential runs both realizations over every combination of
+/// the input bits and refuses when a variant name or payload differs
+/// (`src/v1/stage0/tests/test_execution_mode_differential.rs`). The Rust renders its diagnostics
+/// from these causes only -- the decision lives here, the prose is the boundary. SCAFFOLD: the Rust
+/// remains a second hand-written realization until the seed host's admission path is emitted from
+/// this module; then it is generated, and the differential becomes the generator's own control.
 type TestExecutionModeRefusal
-  = ModeFlagsConflict { first: String, second: String }
-  | RecordWithoutFixtureStore
-  | FixtureStoreWithoutRecordOrHermetic
-  | ModeOptionOnNonClaimBatch
+  = OptionOnOtherRoute { option: String }
+  | TwoModeFlags { first: String, second: String }
   | DryRunRequestsWetEffects
   | DryRunRequestsRecordedEffects
+  | RecordWithoutFixtureStore
+  | FixtureStoreWithoutMode
 
 type TestExecutionModeAdmission
-  = TestExecutionModeGranted { mode: ExecutionMode, fixture_store: String }
+  = TestExecutionModeGranted { mode: ExecutionMode }
+  | TestExecutionModeGrantedUnspelled
   | TestExecutionModeDenied { cause: TestExecutionModeRefusal }
 
+/// The whole input space is the eight bits and the store string above; nothing else decides.
+/// ORDER IS PART OF THE DECISION and mirrors the host exactly, so the two realizations agree on
+/// WHICH refusal a doubly-bad request gets, not only that they refuse:
+///   non-claim batch: the first spelled option in host order -- mode flag in `--hermetic`, `--wet`,
+///     `--record` order, then `--fixture-store`, `--source-root`, `--eval-step-standing`, `--dry-run`;
+///   claim batch: the two-mode-flag conflict first (flags read in `--hermetic`, `--wet`, `--record`
+///     order, the first two spelled are named), then `--dry-run` against each effects mode, then the
+///     fixture-store arms, then the grant. An unspelled mode is a GRANT of Unspelled (the caller's
+///     default is Hermetic); there is deliberately no refusal arm for spelling nothing.
 fn admit_test_execution_mode(
   batch: TestBatchRoute,
   flags: TestModeFlags
 ) -> TestExecutionModeAdmission {
-  if batch != ClaimBatch {
-    TestExecutionModeDenied { cause: ModeOptionOnNonClaimBatch }
-  } else if flags.wet && flags.record {
-    TestExecutionModeDenied { cause: ModeFlagsConflict { first: "--wet", second: "--record" } }
-  } else if flags.wet && flags.hermetic {
-    TestExecutionModeDenied { cause: ModeFlagsConflict { first: "--hermetic", second: "--wet" } }
-  } else if flags.hermetic && flags.record {
-    TestExecutionModeDenied { cause: ModeFlagsConflict { first: "--hermetic", second: "--record" } }
-  } else if flags.dry_run && flags.wet {
-    TestExecutionModeDenied { cause: DryRunRequestsWetEffects }
-  } else if flags.dry_run && flags.record {
-    TestExecutionModeDenied { cause: DryRunRequestsRecordedEffects }
-  } else if flags.record && length(flags.fixture_store) == 0 {
-    TestExecutionModeDenied { cause: RecordWithoutFixtureStore }
-  } else if length(flags.fixture_store) > 0 && !flags.record && !flags.hermetic {
-    TestExecutionModeDenied { cause: FixtureStoreWithoutRecordOrHermetic }
-  } else if flags.record {
-    TestExecutionModeGranted { mode: Record, fixture_store: flags.fixture_store }
+  if batch == ClaimBatch {
+    if flags.hermetic && flags.wet {
+      TestExecutionModeDenied { cause: TwoModeFlags { first: "--hermetic", second: "--wet" } }
+    } else if flags.hermetic && flags.record {
+      TestExecutionModeDenied { cause: TwoModeFlags { first: "--hermetic", second: "--record" } }
+    } else if flags.wet && flags.record {
+      TestExecutionModeDenied { cause: TwoModeFlags { first: "--wet", second: "--record" } }
+    } else if flags.dry_run && flags.wet {
+      TestExecutionModeDenied { cause: DryRunRequestsWetEffects }
+    } else if flags.dry_run && flags.record {
+      TestExecutionModeDenied { cause: DryRunRequestsRecordedEffects }
+    } else if flags.record && !flags.store_nonblank {
+      TestExecutionModeDenied { cause: RecordWithoutFixtureStore }
+    } else if flags.store_nonblank && !flags.record && !flags.hermetic {
+      TestExecutionModeDenied { cause: FixtureStoreWithoutMode }
+    } else if flags.record {
+      TestExecutionModeGranted { mode: Record }
+    } else if flags.wet {
+      TestExecutionModeGranted { mode: Wet }
+    } else if flags.hermetic {
+      TestExecutionModeGranted { mode: Hermetic }
+    } else {
+      TestExecutionModeGrantedUnspelled
+    }
+  } else if flags.hermetic {
+    TestExecutionModeDenied { cause: OptionOnOtherRoute { option: "--hermetic" } }
   } else if flags.wet {
-    TestExecutionModeGranted { mode: Wet, fixture_store: "" }
+    TestExecutionModeDenied { cause: OptionOnOtherRoute { option: "--wet" } }
+  } else if flags.record {
+    TestExecutionModeDenied { cause: OptionOnOtherRoute { option: "--record" } }
+  } else if flags.store_spelled {
+    TestExecutionModeDenied { cause: OptionOnOtherRoute { option: "--fixture-store" } }
+  } else if flags.source_roots_nonempty {
+    TestExecutionModeDenied { cause: OptionOnOtherRoute { option: "--source-root" } }
+  } else if flags.eval_step_standing {
+    TestExecutionModeDenied { cause: OptionOnOtherRoute { option: "--eval-step-standing" } }
+  } else if flags.dry_run {
+    TestExecutionModeDenied { cause: OptionOnOtherRoute { option: "--dry-run" } }
   } else {
-    TestExecutionModeGranted { mode: Hermetic, fixture_store: flags.fixture_store }
+    TestExecutionModeGrantedUnspelled
   }
 }
 

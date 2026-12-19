@@ -4934,67 +4934,162 @@ impl TestInvocationOptions {
         .map(|(_, name)| name)
     }
 
-    /// THE OPTION SURFACE, ADMITTED ONCE FOR THE WHOLE BATCH: `gunbc.target_invocation`
-    /// `admit_test_execution_mode`, mirrored. Five refusals, each naming what the caller typed:
-    /// two mode flags (Record is a mode of its own, so `--record --wet` is a conflict rather than a
-    /// combination -- naming BOTH is what lets a reader correct it); `--record` with nowhere to write;
-    /// a fixture store with no mode to belong to; and `--dry-run` spelled with `--wet` or with
-    /// `--record`, the two modes whose whole point is that effects really happen. `--dry-run` is no
-    /// mode of its own: with nothing else spelled it agrees with the claim route's Hermetic default and
-    /// is honoured by handing the flag to `execution_mode_for`. With nothing spelled this returns
-    /// `Ok(None)` and the caller's `execution_mode_for` supplies Hermetic, which is what every existing
-    /// `gunbc test <label>` depends on -- there is deliberately no refusal arm for an unspelled mode.
+    /// THE OPTION SURFACE, ADMITTED ONCE FOR THE WHOLE BATCH. THE DECISION is
+    /// `gunbc.target_invocation` `admit_test_execution_mode`; this function is its arm-for-arm host
+    /// mirror, and `tests/test_execution_mode_differential.rs` runs BOTH realizations over every
+    /// combination of the input bits and refuses on any variant-name or payload divergence -- the
+    /// two cannot drift without a cargo test going red. The result is TYPED (`TestExecutionModeAdmissionHost`
+    /// mirrors the .dag union variant for variant); prose appears only in
+    /// `test_execution_mode_refusal_text`, at the boundary where a refusal is reported.
+    ///
+    /// Five claim-batch refusals, each naming what the caller typed: two mode flags (Record is a mode
+    /// of its own, so `--record --wet` is a conflict rather than a combination -- naming BOTH is what
+    /// lets a reader correct it); `--record` with nowhere to write; a fixture store with no mode to
+    /// belong to; and `--dry-run` spelled with `--wet` or with `--record`, the two modes whose whole
+    /// point is that effects really happen. On a non-claim batch the FIRST spelled claim-route option
+    /// is refused, in host order. `--dry-run` is no mode of its own: with nothing else spelled it
+    /// agrees with the claim route's Hermetic default and is honoured by handing the flag to
+    /// `execution_mode_for`. With nothing spelled this returns `GrantedUnspelled` and the caller's
+    /// `execution_mode_for` supplies Hermetic, which is what every existing `gunbc test <label>`
+    /// depends on -- there is deliberately no refusal arm for an unspelled mode.
+    pub fn admit_test_execution_mode_typed(
+        &self,
+        is_claim: bool,
+    ) -> TestExecutionModeAdmissionHost {
+        let store = self.fixture_store.as_deref().unwrap_or("");
+        let store_spelled = self.fixture_store.is_some();
+        let store_nonblank = !store.trim().is_empty();
+        use crate::v1_interpreter::ExecutionMode;
+        if !is_claim {
+            // THE FIRST SPELLED OPTION, IN HOST ORDER: mode flag in `--hermetic`, `--wet`,
+            // `--record` order (the same order `spelled_mode_flag` reads), then `--fixture-store`,
+            // `--source-root`, `--eval-step-standing`, `--dry-run`.
+            if self.hermetic {
+                return TestExecutionModeAdmissionHost::Denied {
+                    cause: TestExecutionModeRefusalHost::OptionOnOtherRoute {
+                        option: "--hermetic",
+                    },
+                };
+            }
+            if self.wet {
+                return TestExecutionModeAdmissionHost::Denied {
+                    cause: TestExecutionModeRefusalHost::OptionOnOtherRoute { option: "--wet" },
+                };
+            }
+            if self.record {
+                return TestExecutionModeAdmissionHost::Denied {
+                    cause: TestExecutionModeRefusalHost::OptionOnOtherRoute { option: "--record" },
+                };
+            }
+            if store_spelled {
+                return TestExecutionModeAdmissionHost::Denied {
+                    cause: TestExecutionModeRefusalHost::OptionOnOtherRoute {
+                        option: "--fixture-store",
+                    },
+                };
+            }
+            if !self.source_roots.is_empty() {
+                return TestExecutionModeAdmissionHost::Denied {
+                    cause: TestExecutionModeRefusalHost::OptionOnOtherRoute {
+                        option: "--source-root",
+                    },
+                };
+            }
+            if self.eval_step_standing {
+                return TestExecutionModeAdmissionHost::Denied {
+                    cause: TestExecutionModeRefusalHost::OptionOnOtherRoute {
+                        option: "--eval-step-standing",
+                    },
+                };
+            }
+            if self.dry_run {
+                return TestExecutionModeAdmissionHost::Denied {
+                    cause: TestExecutionModeRefusalHost::OptionOnOtherRoute {
+                        option: "--dry-run",
+                    },
+                };
+            }
+            return TestExecutionModeAdmissionHost::GrantedUnspelled;
+        }
+        // THE CLAIM BATCH. THE ORDER IS THE DECISION, shared with the .dag: the two-mode conflict
+        // first (flags read in `--hermetic`, `--wet`, `--record` order; the first two spelled are
+        // named), then `--dry-run` against each effects mode, then the fixture-store arms, then the
+        // grant.
+        if self.hermetic && self.wet {
+            return TestExecutionModeAdmissionHost::Denied {
+                cause: TestExecutionModeRefusalHost::TwoModeFlags {
+                    first: "--hermetic",
+                    second: "--wet",
+                },
+            };
+        }
+        if self.hermetic && self.record {
+            return TestExecutionModeAdmissionHost::Denied {
+                cause: TestExecutionModeRefusalHost::TwoModeFlags {
+                    first: "--hermetic",
+                    second: "--record",
+                },
+            };
+        }
+        if self.wet && self.record {
+            return TestExecutionModeAdmissionHost::Denied {
+                cause: TestExecutionModeRefusalHost::TwoModeFlags {
+                    first: "--wet",
+                    second: "--record",
+                },
+            };
+        }
+        if self.dry_run && self.wet {
+            return TestExecutionModeAdmissionHost::Denied {
+                cause: TestExecutionModeRefusalHost::DryRunRequestsWetEffects,
+            };
+        }
+        if self.dry_run && self.record {
+            return TestExecutionModeAdmissionHost::Denied {
+                cause: TestExecutionModeRefusalHost::DryRunRequestsRecordedEffects,
+            };
+        }
+        if self.record && !store_nonblank {
+            return TestExecutionModeAdmissionHost::Denied {
+                cause: TestExecutionModeRefusalHost::RecordWithoutFixtureStore,
+            };
+        }
+        if store_nonblank && !self.record && !self.hermetic {
+            return TestExecutionModeAdmissionHost::Denied {
+                cause: TestExecutionModeRefusalHost::FixtureStoreWithoutMode,
+            };
+        }
+        if self.record {
+            return TestExecutionModeAdmissionHost::Granted {
+                mode: ExecutionMode::Record,
+            };
+        }
+        if self.wet {
+            return TestExecutionModeAdmissionHost::Granted {
+                mode: ExecutionMode::Wet,
+            };
+        }
+        if self.hermetic {
+            return TestExecutionModeAdmissionHost::Granted {
+                mode: ExecutionMode::Hermetic,
+            };
+        }
+        TestExecutionModeAdmissionHost::GrantedUnspelled
+    }
+
+    /// The boundary's renderer: prose lives ONLY here, generated from the typed cause. The decision
+    /// itself is `admit_test_execution_mode_typed` (mirroring the .dag authority); this function
+    /// refuses to decide anything.
     fn admitted_execution_mode(
         &self,
     ) -> Result<Option<crate::v1_interpreter::ExecutionMode>, String> {
-        let spelled: Vec<&'static str> = [
-            (self.hermetic, "--hermetic"),
-            (self.wet, "--wet"),
-            (self.record, "--record"),
-        ]
-        .into_iter()
-        .filter(|(set, _)| *set)
-        .map(|(_, name)| name)
-        .collect();
-        if spelled.len() > 1 {
-            return Err(format!(
-                "two mode flags are not one batch's mode: {} and {}. Record is a mode of its own (effects run and fixtures are written), so --record --wet is not a combination",
-                spelled[0], spelled[1]
-            ));
+        match self.admit_test_execution_mode_typed(true) {
+            TestExecutionModeAdmissionHost::Granted { mode } => Ok(Some(mode)),
+            TestExecutionModeAdmissionHost::GrantedUnspelled => Ok(None),
+            TestExecutionModeAdmissionHost::Denied { cause } => {
+                Err(test_execution_mode_refusal_text(&cause))
+            }
         }
-        if self.dry_run && self.wet {
-            return Err(
-                "--dry-run mocks all service calls and --wet asks for this batch's real effects: a mocked wet claim observes nothing. Drop --dry-run to run the effects, or drop --wet to verify against the declared mocks"
-                    .to_string(),
-            );
-        }
-        if self.dry_run && self.record {
-            return Err(
-                "--dry-run mocks all service calls and --record writes fixtures from effects that must really run: a mocked batch has nothing to record. Drop --dry-run to record, or drop --record to replay from the declared mocks"
-                    .to_string(),
-            );
-        }
-        let store = self.fixture_store.as_deref().unwrap_or("");
-        if self.record && store.trim().is_empty() {
-            return Err(
-                "--record writes fixtures and was given nowhere to write them: pass --fixture-store <dir>. The fixture store is the mode's own argument, never a source root".to_string(),
-            );
-        }
-        if !store.trim().is_empty() && !self.record && !self.hermetic {
-            return Err(
-                "--fixture-store names the mode it belongs to and no mode was spelled: use --record (effects run, fixtures written) or --hermetic (replay from the store, no effects)"
-                    .to_string(),
-            );
-        }
-        Ok(if self.wet {
-            Some(crate::v1_interpreter::ExecutionMode::Wet)
-        } else if self.record {
-            Some(crate::v1_interpreter::ExecutionMode::Record)
-        } else if self.hermetic {
-            Some(crate::v1_interpreter::ExecutionMode::Hermetic)
-        } else {
-            None
-        })
     }
 
     fn fixture_store_path(&self) -> Option<std::path::PathBuf> {
@@ -5098,6 +5193,45 @@ fn single_operand_route_refusal(route: &str, count: usize) -> InvocationOutcome 
 }
 
 pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
+    // THE DECIDABLE REFUSALS, BEFORE ANY HOST EFFECT (gunb-ai/gunbc#18210 review P1). Everything
+    // this block refuses, the body below refuses again with the same message (the checks stay --
+    // defence in depth); what the pre-check guarantees is that an option-decidable incompatibility
+    // (a claim-route option on a batch whose route cannot receive it, a mixed batch, an empty
+    // batch, `--dry-run` spelled with an effects mode, a fixture store without a mode) never pays
+    // for -- or is masked by -- the host effects the prelude may perform: the user-work re-exec and
+    // the memory-cgroup bind can call systemctl, re-exec through systemd-run and write cgroup
+    // state, and a request that was always going to refuse must not cause those effects first.
+    // Classification is pure reads of the generated native boundary and the claim universe; when it
+    // cannot answer, the body reports that refusal exactly as it always has.
+    if let Ok(native_universe) = native_route_default_pattern() {
+        let claim_universe = claim_route_universe();
+        if let Ok(classes) =
+            classify_test_operands(&options.operands, &native_universe, &claim_universe)
+        {
+            if classes.selected_is_empty() {
+                return InvocationOutcome {
+                    termination: Termination::Refused,
+                    message:
+                        "gunbc test: an invocation names at least one target; nothing was supplied"
+                            .to_string(),
+                };
+            }
+            if let Some(refused) = claim_route_option_refusal(&classes, options) {
+                return refused;
+            }
+            if let Some(refused) = mixed_batch_refusal_if_mixed(&classes) {
+                return refused;
+            }
+            if !classes.claim.is_empty() {
+                if let Err(reason) = options.admitted_execution_mode() {
+                    return InvocationOutcome {
+                        termination: Termination::Refused,
+                        message: format!("gunbc test: {reason}"),
+                    };
+                }
+            }
+        }
+    }
     cli_run::user_work_scope::reexec_into_user_work_slice_if_owed();
     // THE SECOND ACT, BEFORE ANY PRODUCER: bind this process to a kernel memory limit when the
     // invocation asked for one (`GUNBC_BIND_MEMORY_CGROUP_BYTES`, gunbc.host.memory_cgroup_binding --
@@ -5779,6 +5913,56 @@ fn instrument_registry_binds(label: &Label) -> bool {
 /// THE OPTION REFUSAL, KEPT OUT OF THE DISPATCH SO IT CAN BE ASKED WITHOUT RUNNING ANYTHING: an option
 /// belonging to the claim route, spelled on a batch that is not one, is refused with the reason that names
 /// the route it landed on.
+/// THE TYPED ADMISSION OUTCOME, a variant-for-variant mirror of `gunbc.target_invocation`
+/// `TestExecutionModeAdmission` / `TestExecutionModeRefusal`. The variant NAMES are the differential
+/// witness's comparison key (`tests/test_execution_mode_differential.rs` compares the .dag
+/// interpreter's `Value::Variant` name and payload against these, per combination, with no expected
+/// values written down); the .dag is the authority and this realization must agree everywhere.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TestExecutionModeRefusalHost {
+    OptionOnOtherRoute {
+        option: &'static str,
+    },
+    TwoModeFlags {
+        first: &'static str,
+        second: &'static str,
+    },
+    DryRunRequestsWetEffects,
+    DryRunRequestsRecordedEffects,
+    RecordWithoutFixtureStore,
+    FixtureStoreWithoutMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TestExecutionModeAdmissionHost {
+    Granted {
+        mode: crate::v1_interpreter::ExecutionMode,
+    },
+    GrantedUnspelled,
+    Denied {
+        cause: TestExecutionModeRefusalHost,
+    },
+}
+
+/// THE BOUNDARY'S PROSE, rendered from a typed cause and deciding nothing. Each sentence names the
+/// caller's own spelling and the remedy; `OptionOnOtherRoute` is rendered by
+/// `claim_route_option_refusal` with the route's own reason, so its text here is the route-free
+/// fallback the differential witness reads.
+pub fn test_execution_mode_refusal_text(cause: &TestExecutionModeRefusalHost) -> String {
+    match cause {
+        TestExecutionModeRefusalHost::OptionOnOtherRoute { option } => format!(
+            "{option} is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"
+        ),
+        TestExecutionModeRefusalHost::TwoModeFlags { first, second } => format!(
+            "two mode flags are not one batch's mode: {first} and {second}. Record is a mode of its own (effects run and fixtures are written), so --record --wet is not a combination"
+        ),
+        TestExecutionModeRefusalHost::DryRunRequestsWetEffects => "--dry-run mocks all service calls and --wet asks for this batch's real effects: a mocked wet claim observes nothing. Drop --dry-run to run the effects, or drop --wet to verify against the declared mocks".to_string(),
+        TestExecutionModeRefusalHost::DryRunRequestsRecordedEffects => "--dry-run mocks all service calls and --record writes fixtures from effects that must really run: a mocked batch has nothing to record. Drop --dry-run to record, or drop --record to replay from the declared mocks".to_string(),
+        TestExecutionModeRefusalHost::RecordWithoutFixtureStore => "--record writes fixtures and was given nowhere to write them: pass --fixture-store <dir>. The fixture store is the mode's own argument, never a source root".to_string(),
+        TestExecutionModeRefusalHost::FixtureStoreWithoutMode => "--fixture-store names the mode it belongs to and no mode was spelled: use --record (effects run, fixtures written) or --hermetic (replay from the store, no effects)".to_string(),
+    }
+}
+
 fn claim_route_option_refusal(
     classes: &TestOperandClasses,
     options: &TestInvocationOptions,
@@ -8830,6 +9014,307 @@ mod interpreted_serve_lifecycle_tests {
         assert!(
             !std::path::Path::new(&proc).exists(),
             "the door this run started outlived the run that let go of it: pid {pid} is still there"
+        );
+    }
+}
+
+#[cfg(test)]
+mod admission_differential {
+    //! BOTH REALIZATIONS, EVERY COMBINATION, NO EXPECTED VALUES WRITTEN DOWN
+    //! (gunb-ai/gunbc#18210 review P1-2, manager ruling (a)/(b)). The .dag
+    //! `gunbc.target_invocation.admit_test_execution_mode` is the AUTHORITY; the host's
+    //! `admit_test_execution_mode_typed` is a second hand-written realization that must return the
+    //! SAME typed outcome -- variant to variant, by name -- for every combination of the input
+    //! space (the nine bits below; the store string is carried from its two bits). A divergence
+    //! here is a cargo-test red, which makes drift MECHANICALLY PREVENTABLE; it is not a structural
+    //! guarantee, because the host arm is still hand-written. SCAFFOLD (one sentence, no rung row
+    //! -- nothing is being lowered): the host arm becomes generated, and this differential becomes
+    //! the generator's own control, once the seed host's admission path is emitted from the .dag.
+
+    use super::*;
+    use crate::v1_interpreter::{self, ExecutionMode, Symbol, Value};
+    use std::rc::Rc;
+
+    fn repo_root() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .expect("the repo root sits three levels above src/v1/stage0")
+            .to_path_buf()
+    }
+
+    /// The .dag judgment, executed by the seed interpreter over the real resolved graph -- the
+    /// same interpreter `gunbc test` evaluates claims with. One resolve for the whole run.
+    struct DagJudge {
+        ctx: v1_interpreter::InterpContext,
+    }
+
+    impl DagJudge {
+        fn open() -> Self {
+            let root = repo_root();
+            let source_roots = vec![
+                root.join("dag").to_string_lossy().to_string(),
+                root.join("src/v2").to_string_lossy().to_string(),
+            ];
+            let entry_file = root
+                .join("dag/gunbc/target_invocation.dag")
+                .to_string_lossy()
+                .to_string();
+            let (graph, indices) =
+                crate::cli_run::resolve_required_lane_graph(&source_roots, &entry_file)
+                    .expect("the authority module resolves in the corpus it lives in");
+            Self {
+                ctx: crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic),
+            }
+        }
+
+        fn admission(&self, is_claim: bool, bits: &Bits) -> TestExecutionModeAdmissionHost {
+            let ctx = &self.ctx;
+            let bool_value = |b: bool| Value::Bool(b);
+            let flags = Value::Record {
+                type_name: ctx.sym("TestModeFlags"),
+                fields: Rc::new(vec![
+                    (ctx.sym("hermetic"), bool_value(bits.hermetic)),
+                    (ctx.sym("wet"), bool_value(bits.wet)),
+                    (ctx.sym("record"), bool_value(bits.record)),
+                    (ctx.sym("dry_run"), bool_value(bits.dry_run)),
+                    (
+                        ctx.sym("eval_step_standing"),
+                        bool_value(bits.eval_step_standing),
+                    ),
+                    (ctx.sym("store_spelled"), bool_value(bits.store_spelled)),
+                    (ctx.sym("store_nonblank"), bool_value(bits.store_nonblank)),
+                    (
+                        ctx.sym("source_roots_nonempty"),
+                        bool_value(bits.source_roots_nonempty),
+                    ),
+                    (
+                        ctx.sym("fixture_store"),
+                        Value::Str(if bits.store_nonblank { "store" } else { "" }.into()),
+                    ),
+                ]),
+            };
+            let batch = Value::Variant {
+                type_name: ctx.sym("TestBatchRoute"),
+                variant_name: ctx.sym(if is_claim {
+                    "ClaimBatch"
+                } else {
+                    "NativeBatch"
+                }),
+                fields: Rc::new(vec![]),
+            };
+            let out = v1_interpreter::run_in_context_with_args(
+                ctx,
+                "gunbc.target_invocation.admit_test_execution_mode",
+                &[
+                    (Some("batch".to_string()), batch),
+                    (Some("flags".to_string()), flags),
+                ],
+            )
+            .expect("the admission judgment executes on total inputs");
+            self.decode(&out)
+        }
+
+        /// Decode the .dag's answer INTO the host's typed enum, comparing variant names through the
+        /// interpreter's own Symbol equality (`sym_eq`, never an ad-hoc string compare on symbols).
+        /// A variant name the host mirror does not have is refusal-by-panic: that is exactly the
+        /// divergence this witness exists to catch.
+        fn decode(&self, v: &Value) -> TestExecutionModeAdmissionHost {
+            let ctx = &self.ctx;
+            let (variant_name, fields) = match v {
+                Value::Variant {
+                    type_name,
+                    variant_name,
+                    fields,
+                } => {
+                    assert!(
+                        ctx.sym_eq(*type_name, "TestExecutionModeAdmission"),
+                        "the .dag answered the wrong type"
+                    );
+                    (variant_name, fields)
+                }
+                other => panic!("the .dag answered a non-variant admission: {other:?}"),
+            };
+            let field_in = |fields: &[(Symbol, Value)], name: &str| -> Option<&Value> {
+                let key = ctx.sym(name);
+                fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v)
+            };
+            let str_in = |fields: &[(Symbol, Value)], name: &str| -> String {
+                match field_in(fields, name) {
+                    Some(Value::Str(s)) => s.to_string(),
+                    other => panic!("field {name} is not a Str: {other:?}"),
+                }
+            };
+            if ctx.sym_eq(*variant_name, "TestExecutionModeGranted") {
+                let mode = match field_in(fields, "mode") {
+                    Some(Value::Variant {
+                        type_name,
+                        variant_name,
+                        ..
+                    }) if ctx.sym_eq(*type_name, "ExecutionMode") => {
+                        if ctx.sym_eq(*variant_name, "Wet") {
+                            ExecutionMode::Wet
+                        } else if ctx.sym_eq(*variant_name, "Record") {
+                            ExecutionMode::Record
+                        } else if ctx.sym_eq(*variant_name, "Hermetic") {
+                            ExecutionMode::Hermetic
+                        } else {
+                            panic!("an ExecutionMode variant the host mirror cannot name")
+                        }
+                    }
+                    other => panic!("granted without an ExecutionMode mode: {other:?}"),
+                };
+                return TestExecutionModeAdmissionHost::Granted { mode };
+            }
+            if ctx.sym_eq(*variant_name, "TestExecutionModeGrantedUnspelled") {
+                return TestExecutionModeAdmissionHost::GrantedUnspelled;
+            }
+            if ctx.sym_eq(*variant_name, "TestExecutionModeDenied") {
+                let (cause_sym, cause_fields) = match field_in(fields, "cause") {
+                    Some(Value::Variant {
+                        variant_name,
+                        fields,
+                        ..
+                    }) => (*variant_name, fields),
+                    other => panic!("denied without a cause variant: {other:?}"),
+                };
+                let cause = match ctx.resolve(cause_sym).as_str() {
+                    "OptionOnOtherRoute" => {
+                        let option = str_in(cause_fields, "option");
+                        let named = match option.as_str() {
+                            "--hermetic" => "--hermetic",
+                            "--wet" => "--wet",
+                            "--record" => "--record",
+                            "--fixture-store" => "--fixture-store",
+                            "--source-root" => "--source-root",
+                            "--eval-step-standing" => "--eval-step-standing",
+                            "--dry-run" => "--dry-run",
+                            other => panic!(
+                                "an OptionOnOtherRoute option the host mirror cannot name: {other}"
+                            ),
+                        };
+                        TestExecutionModeRefusalHost::OptionOnOtherRoute { option: named }
+                    }
+                    "TwoModeFlags" => {
+                        let flag = |s: &str| match s {
+                            "--hermetic" => "--hermetic",
+                            "--wet" => "--wet",
+                            "--record" => "--record",
+                            other => panic!("a mode flag the host mirror cannot name: {other}"),
+                        };
+                        TestExecutionModeRefusalHost::TwoModeFlags {
+                            first: flag(&str_in(cause_fields, "first")),
+                            second: flag(&str_in(cause_fields, "second")),
+                        }
+                    }
+                    "DryRunRequestsWetEffects" => {
+                        TestExecutionModeRefusalHost::DryRunRequestsWetEffects
+                    }
+                    "DryRunRequestsRecordedEffects" => {
+                        TestExecutionModeRefusalHost::DryRunRequestsRecordedEffects
+                    }
+                    "RecordWithoutFixtureStore" => {
+                        TestExecutionModeRefusalHost::RecordWithoutFixtureStore
+                    }
+                    "FixtureStoreWithoutMode" => {
+                        TestExecutionModeRefusalHost::FixtureStoreWithoutMode
+                    }
+                    other => panic!("a refusal cause the host mirror cannot name: {other}"),
+                };
+                return TestExecutionModeAdmissionHost::Denied { cause };
+            }
+            panic!(
+                "the .dag answered an admission variant the host mirror cannot name: {:?}",
+                variant_name
+            );
+        }
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    struct Bits {
+        hermetic: bool,
+        wet: bool,
+        record: bool,
+        dry_run: bool,
+        eval_step_standing: bool,
+        store_spelled: bool,
+        store_nonblank: bool,
+        source_roots_nonempty: bool,
+    }
+
+    /// The differential: 2 x 2^8 combinations (the store pair `nonblank without spelled` is not a
+    /// spellable request and is skipped), each judged by BOTH realizations and compared as the same
+    /// typed Rust value. No expected outcome is written down anywhere in this file; the .dag is the
+    /// authority and the host must agree with it everywhere.
+    #[test]
+    fn the_host_admission_agrees_with_the_dag_authority_on_every_combination() {
+        let judge = DagJudge::open();
+        let mut checked = 0_usize;
+        for is_claim in [true, false] {
+            for hermetic in [false, true] {
+                for wet in [false, true] {
+                    for record in [false, true] {
+                        for dry_run in [false, true] {
+                            for eval_step_standing in [false, true] {
+                                for store_spelled in [false, true] {
+                                    for store_nonblank in [false, true] {
+                                        for source_roots_nonempty in [false, true] {
+                                            if store_nonblank && !store_spelled {
+                                                continue; // not spellable: a blank value was never spelled
+                                            }
+                                            let bits = Bits {
+                                                hermetic,
+                                                wet,
+                                                record,
+                                                dry_run,
+                                                eval_step_standing,
+                                                store_spelled,
+                                                store_nonblank,
+                                                source_roots_nonempty,
+                                            };
+                                            let fixture_store = if !store_spelled {
+                                                None
+                                            } else if store_nonblank {
+                                                Some("store".to_string())
+                                            } else {
+                                                Some("   ".to_string())
+                                            };
+                                            let options = TestInvocationOptions {
+                                                eval_step_standing,
+                                                operands: vec![
+                                                    "//test/claim/self_control/x:all".to_string()
+                                                ],
+                                                hermetic,
+                                                wet,
+                                                record,
+                                                fixture_store,
+                                                source_roots: if source_roots_nonempty {
+                                                    vec!["dag".to_string()]
+                                                } else {
+                                                    Vec::new()
+                                                },
+                                                dry_run,
+                                            };
+                                            let host =
+                                                options.admit_test_execution_mode_typed(is_claim);
+                                            let authority = judge.admission(is_claim, &bits);
+                                            assert_eq!(
+                                                authority, host,
+                                                "the two realizations diverged for is_claim={is_claim} {bits:?}"
+                                            );
+                                            checked += 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            checked, 384,
+            "the enumeration must cover the whole spellable space (2 x 2^8, minus the 2^6 combinations where a blank value is spelled on an unspellable empty store)"
         );
     }
 }
