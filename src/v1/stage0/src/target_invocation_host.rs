@@ -1916,25 +1916,22 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         argv.push("--source-root".to_string());
         argv.push(root.clone());
     }
-    argv.extend(
-        [
-            "--entry".to_string(),
-            entry.to_string(),
-            "--function".to_string(),
-            admit.clone(),
-            "--arg".to_string(),
-            format!("handler={handler}"),
-            "--arg".to_string(),
-            "listener=tcp:127.0.0.1:0".to_string(),
-            "--arg".to_string(),
-            format!("release_revision={release_revision}"),
-            "--arg".to_string(),
-            format!("cpu_limit_ms={cpu_limit_ms}"),
-            "--arg".to_string(),
-            format!("wall_limit_ms={wall_limit_ms}"),
-        ]
-        .into_iter(),
-    );
+    argv.extend([
+        "--entry".to_string(),
+        entry.to_string(),
+        "--function".to_string(),
+        admit.clone(),
+        "--arg".to_string(),
+        format!("handler={handler}"),
+        "--arg".to_string(),
+        "listener=tcp:127.0.0.1:0".to_string(),
+        "--arg".to_string(),
+        format!("release_revision={release_revision}"),
+        "--arg".to_string(),
+        format!("cpu_limit_ms={cpu_limit_ms}"),
+        "--arg".to_string(),
+        format!("wall_limit_ms={wall_limit_ms}"),
+    ]);
 
     // THE SUBJECTS, BOUND ONCE. The plain cases are asked of both arms as the mounted table orders them;
     // then the FIRST arm's own answer to a subject's source document is handed to the reader, which decides
@@ -7726,11 +7723,7 @@ mod registry_rows_identity_tests {
 
     fn registry_reading(producer: &TargetProducer) -> RowReading {
         let debug = format!("{producer:?}");
-        let kind = debug
-            .split(|c: char| c == ' ' || c == '{')
-            .next()
-            .unwrap()
-            .to_string();
+        let kind = debug.split([' ', '{']).next().unwrap().to_string();
         let (entry, function, fixture) = match producer {
             TargetProducer::NativeClaimProgram { entry }
             | TargetProducer::NativeServeProgram { entry }
