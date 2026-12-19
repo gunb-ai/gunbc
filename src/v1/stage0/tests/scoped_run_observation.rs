@@ -310,3 +310,69 @@ fn prepare_verifies_the_programs_the_installed_binary_will_run_without_calling_t
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_selected_release_reuses_its_prepared_program_and_refuses_damaged_bytes() {
+    use std::fs;
+    use std::os::unix::fs::{symlink, DirBuilderExt};
+
+    // A delivered pair lives outside the checkout and has neither .git nor Cargo.toml.
+    let base = std::env::temp_dir().join(format!(
+        "gunbc-selected-release-{}-{}",
+        std::process::id(),
+        FIXTURE_ID.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::DirBuilder::new().mode(0o700).create(&base).unwrap();
+    let release = base.join("release");
+    let current = base.join("current");
+    let source = release.join("source");
+    let store = release.join("resolved-programs");
+    fs::create_dir_all(source.join("dag/test")).unwrap();
+    fs::create_dir_all(source.join("src/v2")).unwrap();
+    fs::create_dir(&store).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_gunbc"), release.join("gunbc")).unwrap();
+    let entry = "dag/test/health.dag";
+    fs::write(
+        source.join(entry),
+        "module test.health\ntype ProcessExit = ExitSuccess | ExitFailure { code: Int, reason: String }\n\
+         fn health() -> ProcessExit { ExitSuccess }\n",
+    )
+    .unwrap();
+    let invoke = |dir: &Path, operation: &[&str], arguments: &[&str]| {
+        Command::new(dir.join("gunbc"))
+            .current_dir(dir.join("source"))
+            .env_remove("GUNBC_WORKSPACE_ROOT")
+            .args(operation)
+            .args(["--source-root", "dag", "--source-root", "src/v2"])
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let prepare = || {
+        invoke(
+            &release,
+            &["stage0", "prepare-programs"],
+            &[entry, "health"],
+        )
+    };
+    let prepared = prepare();
+    assert!(prepared.status.success(), "{prepared:?}");
+    symlink(&release, &current).unwrap();
+    let run = invoke(
+        &current,
+        &["run"],
+        &["--entry", entry, "--function", "health"],
+    );
+    assert!(run.status.success(), "{run:?}");
+    assert!(String::from_utf8_lossy(&run.stderr).contains("resolve 0 modules, typing 0 functions"));
+
+    let mut programs = fs::read_dir(store.join("v2/programs")).unwrap();
+    let record = programs.next().unwrap().unwrap().path();
+    assert!(programs.next().is_none());
+    fs::write(&record, b"damaged").unwrap();
+    let refused = prepare();
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("refusing the stored entry"));
+    assert_eq!(fs::read(record).unwrap(), b"damaged");
+    fs::remove_dir_all(base).unwrap();
+}
