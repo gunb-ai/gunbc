@@ -468,7 +468,7 @@ test fn the_count_predicate_selects_and_compares_in_one_judgment() -> Bool {
          predicate: count_predicate(
            selector: selector_all_blocking(),
            cmp: cmp_at_least(),
-           k: 3,
+           k: 2,
            measure: measure_rows()
          ),
          rows: census_rows()
@@ -477,7 +477,7 @@ test fn the_count_predicate_selects_and_compares_in_one_judgment() -> Bool {
          predicate: count_predicate(
            selector: selector_all_blocking(),
            cmp: cmp_at_least(),
-           k: 4,
+           k: 3,
            measure: measure_rows()
          ),
          rows: census_rows()
@@ -629,11 +629,25 @@ test fn the_count_delta_relation_measures_one_population_on_both_sides() -> Bool
          relation: census_relation_count_delta(
            selector: selector_filtered(
              class_filter: class_any(),
-             subject_filter: subject_contains(subject_substring: "alpha"),
+             subject_filter: subject_contains(subject_substring: "beta"),
              severity: severity_either()
            ),
            cmp: delta_cmp_eq(),
-           k: 2,
+           k: 1,
+           measure: measure_occurrences()
+         ),
+         source_a: census_rows(),
+         source_b: one_blocking_gone
+       )
+    && !census_pair_relation_holds(
+         relation: census_relation_count_delta(
+           selector: selector_filtered(
+             class_filter: class_any(),
+             subject_filter: subject_contains(subject_substring: "beta"),
+             severity: severity_either()
+           ),
+           cmp: delta_cmp_eq(),
+           k: 0,
            measure: measure_occurrences()
          ),
          source_a: census_rows(),
