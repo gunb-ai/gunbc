@@ -1,4 +1,5 @@
 module test.claim.codex_provider_runtime_receipt_witness
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
 import std.types { FilePath, NonEmptyStr }
 import product.host_identity { HostIdentity }
@@ -9,14 +10,14 @@ import gunbc.codex_provider_runtime_receipt {
   codex_provider_runtime_receipt_wire_path,
   CodexProcessFingerprintUnobserved,
 }
-import gunbc.host.host_layout { srv1_provider_runtime_placement }
+import gunbc.host.host_layout { shared_provider_runtime_placement }
 import gunbc.package_delivery {
   codex_runtime_version_identity_marker,
   codex_bundled_executable_for_srv1,
 }
 
 test fn witness_runtime_receipt_derives_three_roots_and_honest_fingerprint() -> Bool {
-  let host = "srv1" as HostIdentity
+  let host = operator_host_srv1
   match codex_bundled_executable_for_srv1() {
     Absent => false
     Present { value: executable } =>
@@ -37,7 +38,7 @@ test fn witness_runtime_receipt_derives_three_roots_and_honest_fingerprint() -> 
             }
             && codex_provider_runtime_receipt_process_fingerprint_observed(receipt: receipt) == none
             && codex_provider_runtime_receipt_wire_path(
-              placement: srv1_provider_runtime_placement(),
+              placement: shared_provider_runtime_placement(),
               host: host,
             ) == (
               "/opt/gunbc/provider-runtime/evidence/codex-provider-runtime/srv1.json" as FilePath

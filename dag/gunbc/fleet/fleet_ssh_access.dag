@@ -1,5 +1,6 @@
 module gunbc.fleet.fleet_ssh_access
 
+import gunbc.hostname_allocation { allocated_canonical_hostname, fleet_machine_mtcollins1, ssh_host_key_secret_id_of_name }
 import std.types { List, NonEmptyStr }
 import extdeps.ssh.keys { SshPublicKey, Ed25519 }
 import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending, secret_ref_access_url }
@@ -38,7 +39,7 @@ data fleet_automation_ssh_privkey_secret: SecretRef = SecretRef {
 
 data mtcollins1_ssh_host_key_secret: SecretRef = SecretRef {
   project: fleet_secrets_gcp_project,
-  secret: "mtcollins1-ssh-host-key" as NonEmptyStr,
+  secret: ssh_host_key_secret_id_of_name(name: allocated_canonical_hostname(allocation: fleet_machine_mtcollins1)),
   version: "pending",
   hash_state: HashPending,
 }
