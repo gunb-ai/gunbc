@@ -41,7 +41,7 @@ import gunbc.compute.restricted_request_attempt {
   restricted_request_ledger_read, restricted_request_open_charge_count, restricted_request_open_attempt_of,
   restricted_request_attempt_release, restricted_request_record_head, restricted_compile_records_root, restricted_request_transfer_listing_args,
   restricted_request_transfer_standing_of, RestrictedRequestTransferStanding,
-  restricted_request_attempt_settlement, SettledByChild, SettleRelease, SettleKeepToTerm, SettleChildReachedItsBound,
+  restricted_request_attempt_settlement, RestrictedRequestAttemptSettlement, SettledByChild, SettleRelease, SettleKeepToTerm, SettleChildReachedItsBound,
   restricted_request_attempt_door_unit, restricted_request_door_result_args, restricted_request_door_standing_of, RestrictedRequestDoorStanding,
   DoorEndedWithinItsBound, DoorReachedItsBound, DoorEndedOtherwise, DoorStandingUnread,
 }
@@ -509,21 +509,40 @@ fn remote_build_front_door_door_note(answer: CliWireResponse, door: RestrictedRe
 
 fn remote_build_front_door_settle_attempt_after(host: String, attempt: RestrictedRequestAttemptHeld, door: RestrictedRequestDoorStanding, answer: CliWireResponse) -> CliWireResponse {
   let instance = remote_build_serving_instance(host: host as HostIdentity)
-  match restricted_request_attempt_settlement(
-    attempt: attempt,
-    head: restricted_request_record_head(records_root: restricted_compile_records_root(instance: instance) as NonEmptyStr, attempt: attempt),
-    standing: _ => remote_build_front_door_transfer_standing(attempt: attempt),
-    door: _ => door,
-  ) {
+  remote_build_front_door_answer_of_settlement(
+    answer: answer,
+    settlement: restricted_request_attempt_settlement(
+      attempt: attempt,
+      head: restricted_request_record_head(records_root: restricted_compile_records_root(instance: instance) as NonEmptyStr, attempt: attempt),
+      standing: _ => remote_build_front_door_transfer_standing(attempt: attempt),
+      door: _ => door,
+    ),
+    reset: scope => remote_build_front_door_scope_reset(scope: scope),
+    release: _ => restricted_request_attempt_release(instance: instance, attempt: attempt, reason: "the request ended without a build holding its seat" as NonEmptyStr),
+  )
+}
+
+fn remote_build_front_door_answer_of_settlement(answer: CliWireResponse, settlement: RestrictedRequestAttemptSettlement, reset: fn(NonEmptyStr) -> RemoteBuildScopeReset, release: fn(Bool) -> ComputeRelease) -> CliWireResponse {
+  match settlement {
     SettleChildReachedItsBound { scope } =>
       remote_build_front_door_note(
-        answer: remote_build_front_door_scope_reset(answer: answer, scope: scope),
+        answer: remote_build_front_door_reset_note(answer: answer, scope: scope, reset: reset(scope)),
         note: join(["remote-build: the serving child reached its runtime bound, the remainder of its seat's term, and systemd stopped its scope ", scope as String, "; the request's seat returns at its term"], ""),
       )
     SettledByChild { generation: _ } => answer
     SettleKeepToTerm { reason } => remote_build_front_door_note(answer: answer, note: concat("remote-build: the request's seat is kept until its term: ", reason))
-    SettleRelease =>
-      remote_build_front_door_released(answer: answer, released: restricted_request_attempt_release(instance: instance, attempt: attempt, reason: "the request ended without a build holding its seat" as NonEmptyStr))
+    SettleRelease => remote_build_front_door_released(answer: answer, released: release(true))
+  }
+}
+
+type RemoteBuildScopeReset
+  = ScopeResetDone
+  | ScopeResetRefused { detail: String }
+
+fn remote_build_front_door_reset_note(answer: CliWireResponse, scope: NonEmptyStr, reset: RemoteBuildScopeReset) -> CliWireResponse {
+  match reset {
+    ScopeResetDone => answer
+    ScopeResetRefused { detail } => remote_build_front_door_note(answer: answer, note: join(["remote-build: the stopped scope ", scope as String, " could not be reset and stays listed as failed: ", detail], ""))
   }
 }
 
@@ -541,11 +560,9 @@ fn remote_build_front_door_door_standing(attempt: RestrictedRequestAttemptHeld) 
   restricted_request_door_standing_of(attempt: attempt, exit_code: shown.exit_code, stdout: shown.stdout, stderr: shown.stderr)
 }
 
-fn remote_build_front_door_scope_reset(answer: CliWireResponse, scope: NonEmptyStr) -> CliWireResponse {
+fn remote_build_front_door_scope_reset(scope: NonEmptyStr) -> RemoteBuildScopeReset {
   let reset = gunbc.WitnessBin.Run(workdir: "/" as FilePath, bin_path: systemctl_binary_path() as FilePath, args: systemctl_reset_failed_user_argv(unit: scope), expect: OutcomeIsData)
-  if reset.exit_code == 0 { answer } else {
-    remote_build_front_door_note(answer: answer, note: join(["remote-build: the stopped scope ", scope as String, " could not be reset and stays listed as failed: ", trim(s: reset.stderr)], ""))
-  }
+  if reset.exit_code == 0 { ScopeResetDone } else { ScopeResetRefused { detail: trim(s: reset.stderr) } }
 }
 
 fn remote_build_front_door_transfer_standing(attempt: RestrictedRequestAttemptHeld) -> RestrictedRequestTransferStanding {

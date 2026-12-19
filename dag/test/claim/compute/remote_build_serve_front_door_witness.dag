@@ -8,7 +8,7 @@ import extdeps.filesystem.filesystem_io { Filesystem, StdinStaged, StdinLimitExc
 import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point }
 import extdeps.systemd { systemd_slice_cgroup_path, SliceCgroupPath, SliceNameNotASlice }
 import gunbc.live_deploy.serving_child_observations { serving_child_slice_unit_name }
-import gunbc.cli_wire { CliWirePrintable }
+import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_compute_ledger_group_name,
   fleet_posix_restricted_compile_user, fleet_posix_restricted_compile_supplementary_groups,
   fleet_posix_restricted_compile_home, fleet_posix_compute_ledger_group_gid, fleet_posix_operator_user,
@@ -35,6 +35,7 @@ import gunbc.compute.remote_build_serve_front_door {
   DoorAttemptInFlight, DoorHostBelowFloor, DoorAttemptNotOpened, RemoteBuildDoorAttempt, DoorAttemptTaken, DoorAttemptNotTaken,
   remote_build_serving_child_answer, remote_build_front_door_child_scope, RemoteBuildDoorLaunch, DoorLaunchReady, DoorLaunchRefused,
   remote_build_front_door_attempt_term, DoorTermDerived, DoorTermNotDerived,
+  remote_build_front_door_answer_of_settlement, ScopeResetDone, ScopeResetRefused,
   remote_build_front_door_settle_stage, remote_build_front_door_payload_admission, DoorPayloadAdmitted, DoorPayloadRefused,
 }
 import gunbc.compute.remote_build_wire {
@@ -44,10 +45,13 @@ import gunbc.compute.remote_build_wire {
 import std.retry_law { RetryHintDelay }
 import gunbc.compute.remote_build_serve { remote_build_candidate_for_host }
 import gunbc.compute.restricted_compile_serve { restricted_compile_serve_cli }
-import gunbc.compute.restricted_request_attempt { restricted_compile_reservation_request, RestrictedRequestAttemptHeld, restricted_request_attempt_door_unit }
+import gunbc.compute.restricted_request_attempt {
+  restricted_compile_reservation_request, RestrictedRequestAttemptHeld, restricted_request_attempt_door_unit, restricted_request_attempt_door_scope,
+  SettleChildReachedItsBound, SettleKeepToTerm, SettleRelease, SettledByChild,
+}
 import gunbc.compute.remote_build_serve_front_door { remote_build_serve_front_door_admission }
 import gunbc.compute.host_capacity {
-  TermUntil,
+  TermUntil, ComputeReleaseRefused, ComputeNothingToRelease,
   host_capacity_subject, ComputeSubjectResolved, ComputeSubjectHostUnresolved, ComputeBuildPool,
   host_capacity_home_for_host, HostCapacityHomeFound, HostCapacityHomeUnknown,
   host_capacity_build_seat, host_capacity_pool_appropriation_carrier, restricted_compile_slots_for_host,
@@ -484,10 +488,7 @@ fn detail_names_a_principal(d: String) -> Bool {
 }
 
 fn w_answer_bytes(ending: RemoteBuildServeEnding) -> String {
-  match remote_build_serve_answer(ending: ending, text: "witness") {
-    CliWirePrintable { bytes: bytes, exit: _ } => bytes
-    CliWireUnprintable { cause: _ } => ""
-  }
+  w_wire_bytes(r: remote_build_serve_answer(ending: ending, text: "witness"))
 }
 
 fn w_import_lines(path: String) -> List<String> {
@@ -653,6 +654,58 @@ test fn the_serving_childs_scope_ends_at_its_seats_term() -> Bool {
   scoped && later && spent
 }
 
+fn w_child_stopped() -> CliWireResponse {
+  remote_build_serving_child_answer(code: 143, stdout: "", stderr: "", diagnostic: _ => "remote-build door diagnostic: supplied by the witness")
+}
+
+fn w_wire_bytes(r: CliWireResponse) -> String {
+  match r {
+    CliWirePrintable { bytes, exit: _ } => bytes
+    CliWireUnprintable { cause: _ } => ""
+  }
+}
+
+fn w_keeps_the_childs_exit(r: CliWireResponse) -> Bool {
+  match w_child_stopped() {
+    CliWirePrintable { bytes: _, exit: original } => match r { CliWirePrintable { bytes: _, exit } => exit == original  _ => false }
+    _ => false
+  }
+}
+
+data w_release_asked: String = "the witness's release was asked"
+
+test fn a_child_stopped_at_its_seats_term_is_answered_with_a_typed_ending_naming_its_scope() -> Bool {
+  let scope = restricted_request_attempt_door_scope(attempt: w_door_attempt())
+  let stopped = remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleChildReachedItsBound { scope: scope }, reset: _ => ScopeResetDone, release: _ => ComputeReleaseRefused { detail: w_release_asked })
+  let unreset = w_wire_bytes(r: remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleChildReachedItsBound { scope: scope }, reset: _ => ScopeResetRefused { detail: "Failed to connect to bus" }, release: _ => ComputeReleaseRefused { detail: w_release_asked }))
+  let text = w_wire_bytes(r: stopped)
+  (match remote_build_ending_of_answer(stdout: text) { Present { value: ServeHostCannotServe } => true  _ => false })
+    && w_keeps_the_childs_exit(r: stopped)
+    && contains(haystack: text, needle: scope as String)
+    && contains(haystack: text, needle: "reached its runtime bound")
+    && contains(haystack: text, needle: "returns at its term")
+    && !contains(haystack: text, needle: w_release_asked)
+    && !contains(haystack: text, needle: "could not be reset")
+    && contains(haystack: unreset, needle: "reached its runtime bound")
+    && contains(haystack: unreset, needle: "could not be reset")
+    && contains(haystack: unreset, needle: "Failed to connect to bus")
+}
+
+test fn a_seat_the_door_does_not_release_at_once_is_named_on_its_answer() -> Bool {
+  let kept = w_wire_bytes(r: remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleKeepToTerm { reason: "the transfer unit still runs" }, reset: _ => ScopeResetDone, release: _ => ComputeReleaseRefused { detail: w_release_asked }))
+  let refused = remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleRelease, reset: _ => ScopeResetDone, release: _ => ComputeReleaseRefused { detail: "the ledger is read-only" })
+  let nothing = remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleRelease, reset: _ => ScopeResetDone, release: _ => ComputeNothingToRelease { detail: "already released" })
+  let by_child = remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettledByChild { generation: 6 }, reset: _ => ScopeResetDone, release: _ => ComputeReleaseRefused { detail: w_release_asked })
+  contains(haystack: kept, needle: "kept until its term")
+    && contains(haystack: kept, needle: "the transfer unit still runs")
+    && !contains(haystack: kept, needle: w_release_asked)
+    && contains(haystack: w_wire_bytes(r: refused), needle: "release was refused")
+    && contains(haystack: w_wire_bytes(r: refused), needle: "the ledger is read-only")
+    && w_keeps_the_childs_exit(r: refused)
+    && nothing == w_child_stopped()
+    && by_child == w_child_stopped()
+}
+
 fn w_in_flight_when_keyed(key: NonEmptyStr?) -> RemoteBuildDoorAdmission {
   match key {
     Present { value: k } => DoorNotAdmitted { refusal: DoorAttemptInFlight { reference: concat(k as String, "#restricted-compile#2") as NonEmptyStr } }
@@ -748,6 +801,8 @@ fn run_remote_build_serve_front_door_witness() -> ProcessExit {
     check_or_name(name: "a_work_request_takes_its_seat_at_accept_and_hands_the_attempt_to_the_child", held: a_work_request_takes_its_seat_at_accept_and_hands_the_attempt_to_the_child()),
     check_or_name(name: "the_serving_child_runs_under_its_own_memory_bound", held: the_serving_child_runs_under_its_own_memory_bound()),
     check_or_name(name: "the_serving_childs_scope_ends_at_its_seats_term", held: the_serving_childs_scope_ends_at_its_seats_term()),
+    check_or_name(name: "a_child_stopped_at_its_seats_term_is_answered_with_a_typed_ending_naming_its_scope", held: a_child_stopped_at_its_seats_term_is_answered_with_a_typed_ending_naming_its_scope()),
+    check_or_name(name: "a_seat_the_door_does_not_release_at_once_is_named_on_its_answer", held: a_seat_the_door_does_not_release_at_once_is_named_on_its_answer()),
     check_or_name(name: "a_keyed_probe_reads_back_an_open_attempt_as_in_flight_and_the_client_does_not_send", held: a_keyed_probe_reads_back_an_open_attempt_as_in_flight_and_the_client_does_not_send()),
     check_or_name(name: "a_child_that_ends_without_an_answer_is_a_typed_refusal_not_an_unknown_outcome", held: a_child_that_ends_without_an_answer_is_a_typed_refusal_not_an_unknown_outcome()),
     check_or_name(name: "the_child_refuses_to_build_without_a_seat_holding_attempt", held: the_child_refuses_to_build_without_a_seat_holding_attempt()),
@@ -825,10 +880,7 @@ fn w_request_turn_on(host: String) -> RemoteBuildFrontDoorTurn {
 }
 
 fn w_serve_cli_text(host: String) -> String {
-  match restricted_compile_serve_cli(host: host, leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant, command_seconds: "") {
-    CliWirePrintable { bytes, exit: _ } => bytes
-    _ => ""
-  }
+  w_wire_bytes(r: restricted_compile_serve_cli(host: host, leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant, command_seconds: ""))
 }
 
 test fn a_measured_host_on_the_cutover_row_is_served_and_a_host_neither_rostered_nor_measuring_is_not() -> Bool {
