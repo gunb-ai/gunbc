@@ -32,19 +32,25 @@ use std::rc::Rc;
 use im::HashMap;
 use v1_compiler::std_decl_ref::{decl_ref, DeclarationRef};
 use v1_compiler::v1_compiler_infer_env::{
-    declaration_named_in_module, empty_symbol_index, empty_type_env, SymbolIndex, TypeEnv,
+    declaration_named_in_module, empty_symbol_index, empty_type_env, NamedImportSelection,
+    SymbolIndex, TypeEnv,
 };
 use v1_compiler::v1_std_core::divergent_type;
 
 /// `imports` rows are (importer, name, source); `declared` are qualified `module.Name` entries.
 fn env_of(imports: &[(&str, &str, &str)], declared: &[&str]) -> Rc<TypeEnv> {
-    let mut named: HashMap<String, Rc<HashMap<String, String>>> = HashMap::new();
+    let mut named: HashMap<String, Rc<HashMap<String, Rc<NamedImportSelection>>>> = HashMap::new();
     for (importer, name, source) in imports {
         let mut row = named
             .get(*importer)
             .map(|m| (**m).clone())
             .unwrap_or_default();
-        row.insert(name.to_string(), source.to_string());
+        row.insert(
+            name.to_string(),
+            Rc::new(NamedImportSelection::NamedImportSelects {
+                module_path: source.to_string(),
+            }),
+        );
         named.insert(importer.to_string(), Rc::new(row));
     }
     let entries = declared
