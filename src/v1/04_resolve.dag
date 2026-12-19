@@ -58,7 +58,7 @@ import v1.compiler.infer_env {
   UnitVariantContribution
 }
 
-fn type_param_kind_diagnostics(carrier: Node, decl: Node, type_name: String, env: TypeEnv, module_name: String) -> List<ErrorNode> {
+fn type_param_kind_diagnostics(carrier: Node, decl: Node, type_name: String, env: TypeEnv, module_name: String, binders: List<Node>) -> List<ErrorNode> {
   decl.params |> enumerate |> flat_map(pair =>
     match find_property(props: pair.second.properties, prop_name: type_param_kind_property_name(), source_indices: env.source_indices) {
       Absent => []
@@ -68,7 +68,7 @@ fn type_param_kind_diagnostics(carrier: Node, decl: Node, type_name: String, env
           Present { value: arg } =>
             let kind_name = authored_name(env: env, node: kind_node)
             let param_name = authored_name_at(source_indices: env.source_indices, node: pair.second)
-            match type_arg_kind_inhabitance(arg: arg, kind_node: kind_node, env: env, module_name: module_name) {
+            match type_arg_kind_inhabitance(arg: arg, kind_node: kind_node, env: env, module_name: module_name, binders: binders) {
               KindInhabited => []
               KindNotInhabited =>
                 [make_error_node(
@@ -100,12 +100,31 @@ fn type_arg_display_spelling(n: Node, env: TypeEnv) -> String {
   }
 }
 
+// One rule, the native one: a type argument that forwards one of the enclosing declaration's own
+// parameters is admitted exactly where the forwarder's binder declares the same kind as the position
+// it is forwarded into. A binder with no declared kind refuses, and so does a binder that declares a
+// different kind. The test is the same in every position a binder can be forwarded (fn signature,
+// type-declaration field, alias right-hand side): it asks only whether the argument names one of the
+// enclosing declaration's binders and, if so, what kind that binder declares. When the argument names a
+// parameter of an enclosing declaration whose binders are not in view, this keeps the seed's existing
+// test that the name is bound as a generic parameter.
+fn forwarded_type_parameter_inhabits_kind(name: String, kind_name: String, env: TypeEnv, binders: List<Node>) -> Bool {
+  match binders |> filter(b => node_authored_or_own_name(n: b, env: env) == name) |> first {
+    Present { value: binder } =>
+      match find_property(props: binder.properties, prop_name: type_param_kind_property_name(), source_indices: env.source_indices) {
+        Absent => false
+        Present { value: binder_kind_node } => authored_name(env: env, node: binder_kind_node) == kind_name
+      }
+    Absent => type_arg_name_is_bound_generic_parameter(name: name, env: env)
+  }
+}
+
 type KindInhabitance
   = KindInhabited
   | KindNotInhabited
   | KindDeclarationUnresolved
 
-fn type_arg_kind_inhabitance(arg: Node, kind_node: Node, env: TypeEnv, module_name: String) -> KindInhabitance {
+fn type_arg_kind_inhabitance(arg: Node, kind_node: Node, env: TypeEnv, module_name: String, binders: List<Node>) -> KindInhabitance {
   let arg_is_type_var = match arg.inferred {
     Present { value: inf } => is_type_variable(inferred: inf)
     Absent => false
@@ -116,11 +135,12 @@ fn type_arg_kind_inhabitance(arg: Node, kind_node: Node, env: TypeEnv, module_na
     match lookup_type_by_name(env: env, name: authored_name(env: env, node: kind_node)) {
       Absent => KindDeclarationUnresolved
       Present { value: kind_decl } =>
+        let kind_name = authored_name(env: env, node: kind_node)
         let arg_name = authored_name(env: env, node: arg)
         if kind_decl.children |> any(c => node_authored_or_own_name(n: c, env: env) == arg_name) { KindInhabited }
         else if kind_names_admissible_inhabitant(kind_decl: kind_decl, arg_name: arg_name, env: env) { KindInhabited }
         else if kind_inhabitant_matches_resolved(kind_node: kind_node, arg: arg, env: env, module_name: module_name) { KindInhabited }
-        else if type_arg_name_is_bound_generic_parameter(name: arg_name, env: env) { KindInhabited }
+        else if forwarded_type_parameter_inhabits_kind(name: arg_name, kind_name: kind_name, env: env, binders: binders) { KindInhabited }
         else { KindNotInhabited }
     }
   }
@@ -131,8 +151,8 @@ fn kind_names_admissible_inhabitant(kind_decl: Node, arg_name: String, env: Type
 }
 
 fn kind_inhabitant_matches_resolved(kind_node: Node, arg: Node, env: TypeEnv, module_name: String) -> Bool {
-  let resolved_kind = resolve_node_bounded(n: kind_node, env: env, module_name: module_name, depth: 0, masked: false).resolved
-  let resolved_arg = resolve_node_bounded(n: arg, env: env, module_name: module_name, depth: 0, masked: false).resolved
+  let resolved_kind = resolve_node_bounded(n: kind_node, env: env, module_name: module_name, depth: 0, masked: false, binders: []).resolved
+  let resolved_arg = resolve_node_bounded(n: arg, env: env, module_name: module_name, depth: 0, masked: false, binders: []).resolved
   let kind_name = node_authored_or_own_name(n: resolved_kind, env: env)
   let arg_name = node_authored_or_own_name(n: resolved_arg, env: env)
   kind_name != "" && kind_name == arg_name
@@ -270,13 +290,13 @@ fn node_is_type_parameter_reference(n: Node) -> Bool {
 }
 
 fn ground_ungrounded_alias_leaf(resolved: Node, brand: String, env: TypeEnv, module_name: String) -> Node {
-  let ground = resolve_node_bounded(n: resolved, env: env, module_name: module_name, depth: 0, masked: false).resolved
+  let ground = resolve_node_bounded(n: resolved, env: env, module_name: module_name, depth: 0, masked: false, binders: []).resolved
   if ground.connective != NoConnective { ground }
   else {
     match lookup_binding_by_name(env: env, name: brand) {
       Present { value: b } => match b.alias_rhs {
         Present { value: rhs } =>
-          let expanded = resolve_node_bounded(n: rhs, env: env, module_name: module_name, depth: 0, masked: false).resolved
+          let expanded = resolve_node_bounded(n: rhs, env: env, module_name: module_name, depth: 0, masked: false, binders: []).resolved
           if expanded.connective != NoConnective { expanded } else { ground }
         _ => ground
       }
@@ -297,8 +317,8 @@ fn expand_nominal_alias_rhs_by_name(n: Node, env: TypeEnv, module_name: String) 
       let structural = if resolved.connective == NoConnective && resolved.children |> count == 0 && resolved.inferred != none {
         match resolved.inferred {
           Present { value: Resolved { node: target } } =>
-            resolve_node_bounded(n: target, env: env, module_name: module_name, depth: 0, masked: false).resolved
-          _ => resolve_node_bounded(n: resolved, env: env, module_name: module_name, depth: 0, masked: false).resolved
+            resolve_node_bounded(n: target, env: env, module_name: module_name, depth: 0, masked: false, binders: []).resolved
+          _ => resolve_node_bounded(n: resolved, env: env, module_name: module_name, depth: 0, masked: false, binders: []).resolved
         }
       } else {
         ground_ungrounded_alias_leaf(resolved: resolved, brand: brand, env: env, module_name: module_name)
@@ -390,7 +410,13 @@ fn generic_declaration_application(n: Node, decl: Node, type_name: String, resol
 }
 
 fn resolve_node(n: Node, env: TypeEnv, module_name: String) -> NodeResolveResult {
-  resolve_node_bounded(n: n, env: env, module_name: module_name, depth: 0, masked: true)
+  resolve_node_bounded(n: n, env: env, module_name: module_name, depth: 0, masked: true, binders: [])
+}
+
+// The same resolution for a type expression written inside a declaration's own body: the declaration's
+// parameters come along, so a type argument that forwards one of them is judged by that binder's kind.
+fn resolve_node_in_declaration(n: Node, env: TypeEnv, module_name: String, binders: List<Node>) -> NodeResolveResult {
+  resolve_node_bounded(n: n, env: env, module_name: module_name, depth: 0, masked: true, binders: binders)
 }
 
 data parameterized_use_site_prefers_parameterized_decl: String = "A use site WITH type arguments (children > 0) whose primary name lookup lands on a PARAMLESS decl is definitionally mis-resolved - type args imply a generic declaration. The concrete seam: the kernel prelude binding for a name (e.g. the kernel Optional) shadows an explicitly imported user generic of the same name in the ancestry rung, so v2's Optional<T> consumers resolved the paramless kernel decl, is_user_generic_use_site went false, the sig return was never expanded, and pattern bindings went error-typed with zero diagnostics (the interpreted-parse cascade; pre-existing on main). Retry the DIRECT import parents (str_bindings) for a parameterized decl before accepting the paramless one - the params filter naturally excludes the kernel parent, and the ancestry rung itself carries the kernel-shadowed entry so it cannot serve as the retry source."
@@ -461,7 +487,7 @@ fn classify_alias(target: Node) -> AliasKind {
 fn resolve_alias_target(target: Node, env: TypeEnv, module_name: String, depth: Int) -> Node {
   match classify_alias(target: target) {
     AliasParameterized =>
-      resolve_node_bounded(n: target, env: env, module_name: module_name, depth: depth + 1, masked: false).resolved
+      resolve_node_bounded(n: target, env: env, module_name: module_name, depth: depth + 1, masked: false, binders: []).resolved
     AliasLeaf =>
       match lookup_type_by_name(env: env, name: authored_name_at(source_indices: env.source_indices, node: target)) {
         Present { value: env_target } => env_target
@@ -475,12 +501,12 @@ fn is_parametric_type_alias_decl(item: Node) -> Bool {
   (item.params |> count) > 0 && item.connective == NoConnective && item.body == none && item.transport == none && item.inferred != none
 }
 
-fn resolve_nominal_alias_rhs(n: Node, env: TypeEnv, module_name: String) -> NodeResolveResult {
+fn resolve_nominal_alias_rhs(n: Node, env: TypeEnv, module_name: String, binders: List<Node>) -> NodeResolveResult {
   if n.connective == NoConnective && n.children |> count > 0 {
-    let arg_results = n.children |> map(child => resolve_nominal_alias_rhs(n: child, env: env, module_name: module_name))
+    let arg_results = n.children |> map(child => resolve_nominal_alias_rhs(n: child, env: env, module_name: module_name, binders: binders))
     let resolved_args = map(arg_results, ar => ar.resolved)
     let arg_diags = flat_map(arg_results, ar => ar.diagnostics)
-    let validation = resolve_node(n: n, env: env, module_name: module_name)
+    let validation = resolve_node_in_declaration(n: n, env: env, module_name: module_name, binders: binders)
     NodeResolveResult {
       resolved: Node {
         occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span, children: resolved_args,
@@ -509,7 +535,7 @@ fn unresolved_type_application(n: Node, env: TypeEnv) -> Bool {
     && lookup_type_by_name(env: env, name: name) == none
 }
 
-fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, masked: Bool) -> NodeResolveResult {
+fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, masked: Bool, binders: List<Node>) -> NodeResolveResult {
   if depth > 100 {
     return NodeResolveResult {
       resolved: n,
@@ -521,7 +547,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
   if n_is_callable_type {
     let param_results = n.params |> map(p =>
       let authored_param_type = param_node_type_expr(n: p)
-      let pr = resolve_node_bounded(n: authored_param_type, env: env, module_name: module_name, depth: depth + 1, masked: masked)
+      let pr = resolve_node_bounded(n: authored_param_type, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
       ParamResolveResult {
         param: make_resolved_param_node(
           occurrence_identity: p.occurrence_identity,
@@ -539,7 +565,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
     let param_diags = flat_map(param_results, pr => pr.diagnostics)
     let return_resolution = match n.inferred {
       Present { value: Resolved { node: rt } } =>
-        let rr = resolve_node_bounded(n: rt, env: env, module_name: module_name, depth: depth + 1, masked: masked)
+        let rr = resolve_node_bounded(n: rt, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
         NodeResolveResult { resolved: rendered_use_site_type(authored: rt, resolved: rr.resolved), diagnostics: rr.diagnostics }
       _ => NodeResolveResult { resolved: unit_type, diagnostics: [] }
     }
@@ -561,7 +587,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
       if n.type_annotation != none {
         match n.children |> first {
           Present { value: base } =>
-            let base_result = resolve_node_bounded(n: base, env: env, module_name: module_name, depth: depth + 1, masked: masked)
+            let base_result = resolve_node_bounded(n: base, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
             let base_resolved = base_result.resolved
             let base_diags = base_result.diagnostics
             NodeResolveResult {
@@ -576,7 +602,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
             NodeResolveResult { resolved: child, diagnostics: [] }
           } else {
             let child_rt = resolved_type(n: child)
-            let rt_result = resolve_node_bounded(n: child_rt, env: env, module_name: module_name, depth: depth + 1, masked: masked)
+            let rt_result = resolve_node_bounded(n: child_rt, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
             let rt_resolved = rt_result.resolved
             let rt_diags = rt_result.diagnostics
             NodeResolveResult {
@@ -596,7 +622,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
       let is_optional = n.return_cardinality == CardOptional
       if is_optional {
         let inner = with_required_cardinality(n: n)
-        let inner_result = resolve_node_bounded(n: inner, env: env, module_name: module_name, depth: depth + 1, masked: masked)
+        let inner_result = resolve_node_bounded(n: inner, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
         let inner_resolved = inner_result.resolved
         let inner_diags = inner_result.diagnostics
         NodeResolveResult {
@@ -614,7 +640,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
               let rt_result = if is_self_ref {
                 NodeResolveResult { resolved: field_rt, diagnostics: [] }
               } else {
-                resolve_node_bounded(n: field_rt, env: env, module_name: module_name, depth: depth + 1, masked: masked)
+                resolve_node_bounded(n: field_rt, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
               }
               let rt_resolved = rt_result.resolved
               let rt_diags = rt_result.diagnostics
@@ -647,8 +673,8 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
     let arity_diags = if expected_arity != actual_arity {
       [make_error_node(diagnostic: ArityMismatch { name: type_name, expected: expected_arity, got: actual_arity, span: n.span }, module_name: module_name)]
     } else { [] }
-    let kind_diags = type_param_kind_diagnostics(carrier: n, decl: decl, type_name: type_name, env: env, module_name: module_name)
-    let arg_results = n.children |> map(child => resolve_node_bounded(n: child, env: env, module_name: module_name, depth: depth + 1, masked: masked))
+    let kind_diags = type_param_kind_diagnostics(carrier: n, decl: decl, type_name: type_name, env: env, module_name: module_name, binders: binders)
+    let arg_results = n.children |> map(child => resolve_node_bounded(n: child, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders))
     let resolved_args = n.children |> enumerate |> map(pair =>
       match arg_results |> skip(pair.first) |> first {
         Present { value: ar } => rendered_use_site_type(authored: pair.second, resolved: ar.resolved)
@@ -670,7 +696,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
         Present { value: Resolved { node: target } } => substitute_type_slots(n: target, slot_bindings: slot_bindings, decl_name: type_name, source_indices: env.source_indices)
         _ => n
       }
-      let target_result = resolve_node_bounded(n: alias_target, env: env, module_name: module_name, depth: depth + 1, masked: false)
+      let target_result = resolve_node_bounded(n: alias_target, env: env, module_name: module_name, depth: depth + 1, masked: false, binders: binders)
       let is_recursive = is_recursive_type_by_name(env: env, name: type_name)
       let expanded_node = Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: type_name, span: n.span, ident_span: n.ident_span, children: target_result.resolved.children, connective: target_result.resolved.connective, params: [], inferred: target_result.resolved.inferred, return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport, properties: target_result.resolved.properties, type_annotation: n.type_annotation, is_self_recursive: is_recursive, has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data }
       let resolved_node = Node { ident: Absent, occurrence_identity: n.occurrence_identity, name: type_name, span: n.span, ident_span: n.ident_span, children: resolved_args, connective: NoConnective, params: [], inferred: Present { value: Resolved { node: expanded_node } }, return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport, properties: target_result.resolved.properties, type_annotation: n.type_annotation, is_self_recursive: is_recursive, has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data }
@@ -695,10 +721,10 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
       let val_child_node = match skip(n.children, 1) |> first { Present { value: v } => v  Absent => unit_type }
       let key_type = child_type_node(ch: key_child_node)
       let val_type = child_type_node(ch: val_child_node)
-      let key_result = resolve_node_bounded(n: key_type, env: env, module_name: module_name, depth: depth + 1, masked: masked)
+      let key_result = resolve_node_bounded(n: key_type, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
       let key_resolved = key_result.resolved
       let key_diags = key_result.diagnostics
-      let val_result = resolve_node_bounded(n: val_type, env: env, module_name: module_name, depth: depth + 1, masked: masked)
+      let val_result = resolve_node_bounded(n: val_type, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
       let val_resolved = val_result.resolved
       let val_diags = val_result.diagnostics
       let key_param_name = if key_child_node.inferred != none { authored_name(env: env, node: key_child_node) } else { match container_param_name(kind_name: type_name, index: 0) { Present { value: pn } => pn  Absent => authored_name(env: env, node: key_child_node) } }
@@ -714,7 +740,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
     match n.children |> first {
       Present { value: child_node } =>
         let el_type = child_type_node(ch: child_node)
-        let el_result = resolve_node_bounded(n: el_type, env: env, module_name: module_name, depth: depth + 1, masked: masked)
+        let el_result = resolve_node_bounded(n: el_type, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
         let el_resolved = el_result.resolved
         let el_diags = el_result.diagnostics
         let el_param_name = if child_node.inferred != none { authored_name(env: env, node: child_node) } else { match container_param_name(kind_name: type_name, index: 0) { Present { value: pn } => pn  Absent => authored_name(env: env, node: child_node) } }
@@ -738,7 +764,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
               Present { value: Resolved { node: target } } =>
                 let target_is_coproduct_use = target.connective == NoConnective && target.children |> count > 0 && is_user_generic_use_site(n: target, env: env) && resolve_generic_use_decl(env: env, n: target).connective == Disj
                 if target_is_coproduct_use {
-                  resolve_node_bounded(n: target, env: env, module_name: module_name, depth: depth + 1, masked: false).resolved
+                  resolve_node_bounded(n: target, env: env, module_name: module_name, depth: depth + 1, masked: false, binders: []).resolved
                 } else {
                   preserve_nominal_brand_on_resolve(
                     identity: resolved,
@@ -811,11 +837,11 @@ fn missing_generic_args_diagnostics(n: Node, env: TypeEnv, module_name: String) 
   }
 }
 
-fn resolve_optional_node(n: InferredNode?, env: TypeEnv, module_name: String) -> NodeResolveResult {
+fn resolve_optional_node(n: InferredNode?, env: TypeEnv, module_name: String, binders: List<Node>) -> NodeResolveResult {
   if n == none { NodeResolveResult { resolved: unit_type, diagnostics: [] } }
   else {
     match n.value {
-      Resolved { node: inner } => resolve_node(n: inner, env: env, module_name: module_name)
+      Resolved { node: inner } => resolve_node_in_declaration(n: inner, env: env, module_name: module_name, binders: binders)
       CompilerError { message: msg, span: sp } =>
         NodeResolveResult {
           resolved: make_expr_error_node(occurrence_identity: OccurrenceSynthetic, kind: SemanticExprError, message: msg, span: sp),
@@ -869,9 +895,9 @@ fn rendered_use_site_type(authored: Node, resolved: Node) -> Node {
   }
 }
 
-fn resolve_param(param: Node, env: TypeEnv, module_name: String) -> ParamResolveResult {
+fn resolve_param(param: Node, env: TypeEnv, module_name: String, binders: List<Node>) -> ParamResolveResult {
   let authored_type = param_node_type_expr(n: param)
-  let type_result = resolve_node(n: authored_type, env: env, module_name: module_name)
+  let type_result = resolve_node_in_declaration(n: authored_type, env: env, module_name: module_name, binders: binders)
   let type_resolved = type_result.resolved
   let rendered_type = rendered_use_site_type(authored: authored_type, resolved: type_resolved)
   let type_diags = concat(type_result.diagnostics, missing_generic_args_diagnostics(n: authored_type, env: env, module_name: module_name))
@@ -1320,17 +1346,17 @@ fn resolve_item_types(item: Node, env: TypeEnv, module_name: String) -> ItemReso
     Absent => []
   }
   let env = env_with_type_variable_bindings(env: env, tp_names: tp_names)
-  let param_results = map(item.params, p => resolve_param(param: p, env: env, module_name: module_name))
+  let param_results = map(item.params, p => resolve_param(param: p, env: env, module_name: module_name, binders: item.params))
   let resolved_params = map(param_results, pr => pr.param)
   let param_diags = flat_map(param_results, pr => pr.diagnostics)
 
   let ret_result = if is_parametric_type_alias_decl(item: item) {
     match item.inferred {
-      Present { value: Resolved { node: authored_rhs } } => resolve_nominal_alias_rhs(n: authored_rhs, env: env, module_name: module_name)
-      _ => resolve_optional_node(n: item.inferred, env: env, module_name: module_name)
+      Present { value: Resolved { node: authored_rhs } } => resolve_nominal_alias_rhs(n: authored_rhs, env: env, module_name: module_name, binders: item.params)
+      _ => resolve_optional_node(n: item.inferred, env: env, module_name: module_name, binders: item.params)
     }
   } else {
-    resolve_optional_node(n: item.inferred, env: env, module_name: module_name)
+    resolve_optional_node(n: item.inferred, env: env, module_name: module_name, binders: item.params)
   }
   let ret_resolved = ret_result.resolved
   let ret_diags = ret_result.diagnostics
@@ -1351,7 +1377,7 @@ fn resolve_item_types(item: Node, env: TypeEnv, module_name: String) -> ItemReso
   let anno_resolved = if item.type_annotation == none {
     NodeResolveResult { resolved: unit_type, diagnostics: [] }
   } else {
-    resolve_node(n: item.type_annotation.value, env: env, module_name: module_name)
+    resolve_node_in_declaration(n: item.type_annotation.value, env: env, module_name: module_name, binders: item.params)
   }
   let resolved_anno = if item.type_annotation == none { none } else { Present { value: anno_resolved.resolved } }
   let anno_diags = anno_resolved.diagnostics
@@ -1371,7 +1397,7 @@ fn resolve_item_types(item: Node, env: TypeEnv, module_name: String) -> ItemReso
   let child_results = if item.connective == Conj && item.transport == none {
     item.children |> map(child =>
       let authored_type = field_node_type_expr(n: child)
-      let tr = resolve_node(n: authored_type, env: env, module_name: module_name)
+      let tr = resolve_node_in_declaration(n: authored_type, env: env, module_name: module_name, binders: item.params)
       let type_diags = concat(tr.diagnostics, missing_generic_args_diagnostics(n: authored_type, env: env, module_name: module_name))
       ItemResolveResult {
         item: Node { ident: Absent, occurrence_identity: child.occurrence_identity, name: child.name, span: child.span, ident_span: child.ident_span, children: field_children_with_stamped_type(field: child, source_indices: env.source_indices), connective: child.connective, params: child.params, inferred: field_inferred_with_declaration(field: child, binders: tp_names, env: env), return_cardinality: child.return_cardinality, uses: child.uses, body: child.body, transport: child.transport, properties: concat(child.properties, tr.resolved.properties), type_annotation: child.type_annotation, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: child.module_item_kind, declaration_marker: child.declaration_marker, declaration: child.declaration, expr_data: NoExprData },
@@ -1382,7 +1408,7 @@ fn resolve_item_types(item: Node, env: TypeEnv, module_name: String) -> ItemReso
     item.children |> map(variant =>
       let field_results = variant.children |> map(field =>
         let authored_type = field_node_type_expr(n: field)
-        let tr = resolve_node(n: authored_type, env: env, module_name: module_name)
+        let tr = resolve_node_in_declaration(n: authored_type, env: env, module_name: module_name, binders: item.params)
         let type_diags = concat(tr.diagnostics, missing_generic_args_diagnostics(n: authored_type, env: env, module_name: module_name))
         ItemResolveResult {
           item: Node { ident: Absent, occurrence_identity: field.occurrence_identity, name: field.name, span: field.span, ident_span: field.ident_span, children: field_children_with_stamped_type(field: field, source_indices: env.source_indices), connective: field.connective, params: field.params, inferred: field_inferred_with_declaration(field: field, binders: tp_names, env: env), return_cardinality: field.return_cardinality, uses: field.uses, body: field.body, transport: field.transport, properties: concat(field.properties, tr.resolved.properties), type_annotation: field.type_annotation, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: field.module_item_kind, declaration_marker: field.declaration_marker, declaration: field.declaration, expr_data: NoExprData },
