@@ -12,10 +12,10 @@ import product.host_identity { HostIdentity }
 import extdeps.bmc.endpoint { BmcControllerEndpoint }
 import extdeps.network.mac { render_mac_address }
 import extdeps.toolchain.types { Architecture }
-import gunbc.fleet.fleet_host_identity { operator_host_srv15, operator_host_srv4 }
+import gunbc.fleet.fleet_host_identity { operator_host_14795b, operator_host_srv4 }
 import gunbc.auth.managed_accessor_credential { with_managed_accessor_credential, managed_accessor_credential_refusal, ManagedAccessorCredentialCompleted, ManagedAccessorCredentialRefused }
 import gunbc.actions_run_binding { fleet_converge_arrival_subject_env_name }
-import gunbc.fleet.fleet_intent { srv15_baseboard }
+import gunbc.fleet.fleet_intent { host_14795b_baseboard }
 import gunbc.fleet.machine_target_disk_observations { target_disk_reading_for }
 import gunbc.fleet.site_pxe_edge_converge { site_pxe_edge_binding_mac, site_pxe_edge_chain_pins, SitePxeEdgeChainPinned, SitePxeEdgeChainUnpinned }
 import gunbc.host.network_install {
@@ -45,19 +45,19 @@ import gunbc.machine_intake.srv15_host_nic_observation { srv15_host_nic_mac }
 import gunbc.provisioning.install_target_disk { DiskReported }
 import gunbc.provisioning.network_install_receipt { ClientClassUnread, InstalledRootUnread, InstallerRecordUnread }
 
-data ci_host: HostIdentity = operator_host_srv15
+data ci_host: HostIdentity = operator_host_14795b
 data ci_decided_at: EpochMs = 1793300001000
 data ci_dispatch_id: NonEmptyStr = "network-install-2c-0001"
-data ci_password_path: String = "/run/credentials/gunbc-network-install/srv15.bmc-password"
+data ci_password_path: String = join(["/run/credentials/gunbc-network-install/", ci_host as String, ".bmc-password"], "")
 
-test fn w_srv15_s_committed_controller_row_resolves_endpoint_board_and_route() -> Bool {
+test fn w_host_14795b_s_committed_controller_row_resolves_endpoint_board_and_route() -> Bool {
   match bmc_write_controller_row(host: ci_host) {
     Absent => false
     Present { value: row } =>
-      (row.endpoint.host as String) == srv15_bmc_address
+      (row.endpoint.host as String) == host_14795b_bmc_address
         && match row.board {
           Absent => false
-          Present { value: board } => board_authority_ref_eq(a: board, b: srv15_baseboard.catalog.model)
+          Present { value: board } => board_authority_ref_eq(a: board, b: host_14795b_baseboard.catalog.model)
         }
         && match network_install_ci_route(row: row) {
           Present { value: ByPerWriteApproval } => true
@@ -67,7 +67,7 @@ test fn w_srv15_s_committed_controller_row_resolves_endpoint_board_and_route() -
   }
 }
 
-data srv15_bmc_address: String = "192.168.0.48"
+data host_14795b_bmc_address: String = "192.168.0.48"
 
 test fn w_the_expected_serial_is_read_from_the_dated_row_and_not_typed_by_the_entry() -> Bool {
   match network_install_ci_reported_serial(host: ci_host) {
@@ -123,7 +123,7 @@ fn pin_pinned_for(architecture: Architecture, pin: SitePxeEdgeChainPin) -> Bool 
   }
 }
 
-test fn w_srv15_is_not_dispatched_today_and_the_refusal_names_everything_missing() -> Bool {
+test fn w_host_14795b_is_not_dispatched_today_and_the_refusal_names_everything_missing() -> Bool {
   match network_install_ci_resolve(
     host: ci_host, executor: operator_host_srv4, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: Present { value: ci_password_path }, edge_view: Present { value: CiEdgeReady },
@@ -181,7 +181,7 @@ test fn w_the_entry_refuses_to_write_the_fact_that_authorizes_its_own_erase() ->
 
 test fn w_the_installed_os_reading_is_reported_as_the_reading_the_entry_does_not_have() -> Bool {
   match network_install_ci_os_observation(host: ci_host) {
-    InstalledOsUnreadable { detail: detail } => string_contains(s: detail as String, pattern: "srv15")
+    InstalledOsUnreadable { detail: detail } => string_contains(s: detail as String, pattern: ci_host as String)
     InstalledOsObserved { host: _, evidence: _ } => false
     InstalledOsNotObserved => false
   }
@@ -256,8 +256,8 @@ test fn w_a_write_row_under_hold_offers_no_route() -> Bool {
 fn held_controller_row() -> BmcWriteControllerRow {
   BmcWriteControllerRow {
     host: ci_host
-    endpoint: BmcControllerEndpoint { host: srv15_bmc_address as NonEmptyStr }
-    board: Present { value: srv15_baseboard.catalog.model }
+    endpoint: BmcControllerEndpoint { host: host_14795b_bmc_address as NonEmptyStr }
+    board: Present { value: host_14795b_baseboard.catalog.model }
     admission: WritesHeld {
       reason: "the qualification run has not sealed an assessment" as NonEmptyStr
       until: UntilRunnerQualified { host: ci_host }
@@ -280,8 +280,8 @@ test fn w_the_two_admitted_discharges_name_their_own_routes() -> Bool {
 fn controller_row_with(admission: BmcWriteAdmission) -> BmcWriteControllerRow {
   BmcWriteControllerRow {
     host: ci_host
-    endpoint: BmcControllerEndpoint { host: srv15_bmc_address as NonEmptyStr }
-    board: Present { value: srv15_baseboard.catalog.model }
+    endpoint: BmcControllerEndpoint { host: host_14795b_bmc_address as NonEmptyStr }
+    board: Present { value: host_14795b_baseboard.catalog.model }
     admission: admission
   }
 }
@@ -409,7 +409,7 @@ test fn w_an_absent_unit_refusal_names_the_arrival_subject_input_and_denies_the_
 
 test fn w_a_conflated_dispatch_is_refused_naming_the_identity_and_both_roles() -> Bool {
   let text = network_install_ci_conflation_refusal(host: ci_host, install_unit: ci_host)
-  string_contains(s: text, pattern: "srv15")
+  string_contains(s: text, pattern: ci_host as String)
     && string_contains(s: text, pattern: "executor")
     && string_contains(s: text, pattern: "unit")
     && text
@@ -439,10 +439,10 @@ test fn w_every_credential_stage_refusal_names_the_unit_and_refuses_outright() -
   let pin = network_install_ci_credential_pin_refusal(unit: ci_host)
   let fetch = network_install_ci_credential_fetch_refusal(unit: ci_host)
   let bracket = network_install_ci_credential_bracket_refusal(unit: ci_host)
-  string_contains(s: pair, pattern: "srv15")
-    && string_contains(s: pin, pattern: "srv15")
-    && string_contains(s: fetch, pattern: "srv15")
-    && string_contains(s: bracket, pattern: "srv15")
+  string_contains(s: pair, pattern: ci_host as String)
+    && string_contains(s: pin, pattern: ci_host as String)
+    && string_contains(s: fetch, pattern: ci_host as String)
+    && string_contains(s: bracket, pattern: ci_host as String)
     && string_contains(s: pair, pattern: "no install is dispatched")
     && string_contains(s: pin, pattern: "never invented")
     && string_contains(s: fetch, pattern: "not written")

@@ -1,6 +1,6 @@
 module gunbc.fleet.fleet_intent
 
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_srv15, operator_host_c7692b }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_14795b, operator_host_c7692b }
 import extdeps.storage.western_digital { wd_black_sn850x_2tb_catalog }
 import extdeps.storage.samsung { samsung_970_evo_plus_2tb_catalog, samsung_970_evo_500gb_catalog }
 import extdeps.storage.types {
@@ -319,7 +319,7 @@ data srv4_baseboard: ServerBaseboard = ServerBaseboard {
   catalog: asrock_altrad8ud_1l2t_catalog,
   bmc: BmcEndpoint { host: "192.168.0.24", protocol: Redfish },
 }
-data srv15_baseboard: ServerBaseboard = ServerBaseboard {
+data host_14795b_baseboard: ServerBaseboard = ServerBaseboard {
   catalog: asrock_altrad8ud_1l2t_catalog,
   bmc: BmcEndpoint { host: "192.168.0.48", protocol: Redfish },
 }
@@ -483,27 +483,27 @@ data john_tok_host: ComputeHost = ComputeHost {
   network_interfaces: [],
 }
 
-data srv15_host: ComputeHost = ComputeHost {
-  identity: operator_host_srv15,
-  baseboard: Present { value: srv15_baseboard },
-  processors: [CpuProcessor { cpu: srv15_cpu }],
-  memory: memory_devices_from_population(pop: srv15_memory_population),
-  storage: [srv15_nvme0],
+data host_14795b_host: ComputeHost = ComputeHost {
+  identity: operator_host_14795b,
+  baseboard: Present { value: host_14795b_baseboard },
+  processors: [CpuProcessor { cpu: host_14795b_cpu }],
+  memory: memory_devices_from_population(pop: host_14795b_memory_population),
+  storage: [host_14795b_nvme0],
   network_interfaces: [],
 }
 
-data srv15_cpu: CpuFacts = CpuFacts {
+data host_14795b_cpu: CpuFacts = CpuFacts {
   catalog: altra_q8030_catalog,
   deployment: CpuDeploymentFacts { sustained_per_thread_hz: hertz(3000000000) },
 }
 
-data srv15_memory_population: HostMemoryPopulation = HostMemoryPopulation {
+data host_14795b_memory_population: HostMemoryPopulation = HostMemoryPopulation {
   rows: [
     MemoryPopulationRow { module: m393a8g40d40_crb0q_catalog, stick_count: 4 },
   ],
 }
 
-data srv15_nvme0: StorageDevice = BareDevice {
+data host_14795b_nvme0: StorageDevice = BareDevice {
   capacity: byte_size(1000204886016),
   medium: Nvme,
   serial: Absent,
@@ -512,7 +512,7 @@ data srv15_nvme0: StorageDevice = BareDevice {
   persistence: Persistent,
 }
 
-data fleet_intent_supplied_hosts: List<ComputeHost> = concat(fleet_intent_known_hosts, [supermicro_h11ssl_unit3_host, sam_host, srv15_host, john_tok_host])
+data fleet_intent_supplied_hosts: List<ComputeHost> = concat(fleet_intent_known_hosts, [supermicro_h11ssl_unit3_host, sam_host, host_14795b_host, john_tok_host])
 
 fn fleet_container_engine_deployment() -> ContainerEngineDeployment? {
   match container_engine_deployment(engine: docker_engine, privilege_mode: RootlessDaemon) {

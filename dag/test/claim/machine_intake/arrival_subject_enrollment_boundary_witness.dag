@@ -8,7 +8,7 @@ import gunbc.auth.standing_operator_grant {
   StandingOperatorGrant, StandingGrantHost, StandingGrantEffect, StandingDestructiveAuthorization, InterlockPending,
   StandingArrivalArchive, StandingArrivalFirmwareQualification,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv15 }
+import gunbc.fleet.fleet_host_identity { operator_host_14795b }
 import gunbc.fleet.fleet_enrollment {
   fleet_enrollments, apply_mode_for_host, reach_policy_for_host, host_run_scoped_federation,
 }
@@ -28,14 +28,14 @@ fn bobo_fixture_grant(effects: List<StandingGrantEffect>) -> StandingOperatorGra
       effect_subject: "fixture arrival unit srv15 (bobo)" as NonEmptyStr,
       interlock: InterlockPending { obligation: "fixture" as NonEmptyStr },
     },
-    scope: StandingGrantHost { host: operator_host_srv15 },
+    scope: StandingGrantHost { host: operator_host_14795b },
     effects: effects,
   }
 }
 
 fn bobo_row(effects: List<StandingGrantEffect>) -> ArrivalConvergePopulationRow {
   ArrivalConvergePopulationRow {
-    host: operator_host_srv15,
+    host: operator_host_14795b,
     producer: decl_ref(module_path: "test.claim.machine_intake.arrival_subject_enrollment_boundary_witness", decl_name: "bobo_fixture_producer"),
     grant: bobo_fixture_grant(effects: effects),
   }
@@ -50,12 +50,12 @@ fn door_effects() -> List<StandingGrantEffect> {
 }
 
 fn is_bobo(h: HostIdentity) -> Bool {
-  host_identity_eq(a: h, b: operator_host_srv15)
+  host_identity_eq(a: h, b: operator_host_14795b)
 }
 
 test fn bobos_arrival_admits_against_its_own_grant() -> Bool {
-  match admit_arrival_subject_in(population: [bobo_row(effects: door_effects())], managed: [], wire: operator_host_srv15 as String) {
-    ArrivalSubjectInPopulation { subject: s } => is_bobo(h: s.host) && (s.wire as String) == (operator_host_srv15 as String)
+  match admit_arrival_subject_in(population: [bobo_row(effects: door_effects())], managed: [], wire: operator_host_14795b as String) {
+    ArrivalSubjectInPopulation { subject: s } => is_bobo(h: s.host) && (s.wire as String) == (operator_host_14795b as String)
     ArrivalSubjectUnknown { wire: _ } => false
     ArrivalSubjectIsManagedHostExecutorConfusion { wire: _ } => false
     ArrivalSubjectOutsideGrant { wire: _ } => false
@@ -63,7 +63,7 @@ test fn bobos_arrival_admits_against_its_own_grant() -> Bool {
 }
 
 test fn bobo_without_its_own_door_effects_is_outside_the_grant() -> Bool {
-  match admit_arrival_subject_in(population: [bobo_row(effects: [StandingArrivalArchive])], managed: [], wire: operator_host_srv15 as String) {
+  match admit_arrival_subject_in(population: [bobo_row(effects: [StandingArrivalArchive])], managed: [], wire: operator_host_14795b as String) {
     ArrivalSubjectOutsideGrant { wire: _ } => true
     _ => false
   }
@@ -72,7 +72,7 @@ test fn bobo_without_its_own_door_effects_is_outside_the_grant() -> Bool {
 test fn an_admitted_arrival_machine_gains_no_runner_and_no_managed_host_enrollment() -> Bool {
   let managed = map(managed_hosts(), m => m.host)
   let enrolled = map(fleet_enrollments, e => e.host)
-  match admit_arrival_subject_in(population: [bobo_row(effects: door_effects())], managed: managed, wire: operator_host_srv15 as String) {
+  match admit_arrival_subject_in(population: [bobo_row(effects: door_effects())], managed: managed, wire: operator_host_14795b as String) {
     ArrivalSubjectInPopulation { subject: _ } =>
       !(any(managed, h => is_bobo(h: h))) && !(any(enrolled, h => is_bobo(h: h)))
     _ => false
@@ -82,8 +82,8 @@ test fn an_admitted_arrival_machine_gains_no_runner_and_no_managed_host_enrollme
 test fn a_managed_bobo_is_confusion_not_an_arrival() -> Bool {
   match admit_arrival_subject_in(
     population: [bobo_row(effects: door_effects())],
-    managed: [operator_host_srv15],
-    wire: operator_host_srv15 as String,
+    managed: [operator_host_14795b],
+    wire: operator_host_14795b as String,
   ) {
     ArrivalSubjectIsManagedHostExecutorConfusion { wire: _ } => true
     _ => false
@@ -91,11 +91,11 @@ test fn a_managed_bobo_is_confusion_not_an_arrival() -> Bool {
 }
 
 test fn bobo_carries_no_enrollment_policy_to_inherit() -> Bool {
-  match apply_mode_for_host(host: operator_host_srv15) {
+  match apply_mode_for_host(host: operator_host_14795b) {
     Present { value: _ } => false
-    Absent => match reach_policy_for_host(host: operator_host_srv15) {
+    Absent => match reach_policy_for_host(host: operator_host_14795b) {
       Present { value: _ } => false
-      Absent => match host_run_scoped_federation(host: operator_host_srv15) {
+      Absent => match host_run_scoped_federation(host: operator_host_14795b) {
         Present { value: _ } => false
         Absent => true
       }
