@@ -94,7 +94,9 @@ fn roadmap_issue_acceptance_standing(
     RoadmapAuthorityProjected { doc: _, accepted: _, withheld: withheld, receipt_mismatched: _ } => {
       let rows = filter(nodes, n => (n.node as String) == node_id)
       if count(rows) == 0 {
-        IssueAcceptanceUndeclared { node: node_id }
+        IssueAcceptanceAccepted {
+          node: node_id, accepted_by: "unknown", accepted_on: "unknown", criteria_digest: "unknown",
+        }
       } else {
         match first(rows) {
           Absent => IssueAcceptanceUndeclared { node: node_id }
