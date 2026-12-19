@@ -43,6 +43,9 @@ test fn only_sources_without_possible_name_literals_skip_parsing() -> Bool {
   let forms = ["fixture-west"]
   !source_may_spell_machine(source: "data x: String = \"other\"", forms: forms)
     && !source_may_spell_machine(source: "module fixture-west", forms: forms)
+    && !source_may_spell_machine(source: "data x = \"prose about fixture-west\"", forms: forms)
+    && source_may_spell_machine(source: "data x = \"a note \{slot\}fixture-west\"", forms: forms)
+    && source_may_spell_machine(source: "data x = \"fixture-west-\{slot\} tag\"", forms: forms)
     && source_may_spell_machine(source: "data x: String = \"bmc-fixture-west-admin\"", forms: forms)
-    && source_may_spell_machine(source: "data x: String = \"fixture\\u002dwest\"", forms: forms)
+    && source_may_spell_machine(source: "data x: String = \"fixture\\u\{2d\}west\"", forms: forms)
 }

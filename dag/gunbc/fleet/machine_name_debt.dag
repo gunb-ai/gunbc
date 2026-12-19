@@ -11,9 +11,13 @@ data reserved_machine_forms: List<String> = flat_map(fleet_machine_registry, m =
 fn source_may_spell_machine(source: String, forms: List<String>) -> Bool {
   if !string_contains(s: source, pattern: "\"") {
     false
+  } else if string_contains(s: source, pattern: "\\u") {
+    true
   } else {
-    string_contains(s: source, pattern: "\\")
-      || any(forms, form => string_contains(s: source, pattern: form))
+    let pieces = source.replace(from: "\{", to: "\"").replace(from: "\}", to: "\"")
+    any(split(s: pieces, delimiter: "\""), piece =>
+      piece != "" && !string_contains(s: piece, pattern: " ") && !string_contains(s: piece, pattern: "\n")
+        && any(forms, form => string_contains(s: piece, pattern: form)))
   }
 }
 
