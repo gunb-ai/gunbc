@@ -1,0 +1,183 @@
+module test.claim.emitted_build_dependency_lock_witness_wet
+
+import std.types { Bool, NonEmptyStr, String, List }
+import std.algebra { fold_list, for_all, string_contains }
+import std.host_text { string_split_on }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.shell
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data subject_fixture: String = "src/v2/test/fixture/native_test_realization_literal_probe.dag"
+
+data red_removed_package: String = "psm"
+
+data demanded_carried_packages: List<String> = ["libc", "serde_json", "stacker"]
+
+data scratch_green: String = "/tmp/gunbc-emitted-build-dependency-lock-witness/green"
+
+data scratch_red: String = "/tmp/gunbc-emitted-build-dependency-lock-witness/red"
+
+data cargo_manifest_path: String = "Cargo.toml"
+
+data committed_lock_path: String = "Cargo.lock"
+
+fn sh_success(command: String) -> Bool {
+  shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: command as NonEmptyStr).success
+}
+
+fn sh_stdout(command: String) -> String {
+  shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: command as NonEmptyStr).stdout
+}
+
+fn first_nonempty(parts: List<String>) -> String {
+  fold_list(
+    xs: parts,
+    empty: "",
+    cons: fn(acc, part) {
+      if acc == "" {
+        part
+      } else {
+        acc
+      }
+    }
+  )
+}
+
+fn checkout_root() -> String {
+  first_nonempty(parts: string_split_on(s: sh_stdout("pwd"), delimiter: "\n"))
+}
+
+fn gunbc_binary() -> String {
+  join([checkout_root(), "/target/release/gunbc"], "")
+}
+
+fn committed_lock_text() -> String {
+  let read = Filesystem.Read(path: committed_lock_path)
+  if read.success {
+    read.content
+  } else {
+    ""
+  }
+}
+
+fn cargo_manifest_text() -> String {
+  let read = Filesystem.Read(path: cargo_manifest_path)
+  if read.success {
+    read.content
+  } else {
+    ""
+  }
+}
+
+fn package_declaration(name: String) -> String {
+  join(["name = \"", name, "\""], "")
+}
+
+fn declares_package(lock: String, name: String) -> Bool {
+  string_contains(s: lock, pattern: package_declaration(name: name))
+}
+
+fn remove_committed_package_block(lock: String, name: String) -> String {
+  let parts = string_split_on(s: lock, delimiter: "[[package]]")
+  let header = first_nonempty(parts: parts)
+  fold_list(
+    xs: parts,
+    empty: header,
+    cons: fn(acc, part) {
+      if part == "" {
+        acc
+      } else if part == header {
+        acc
+      } else if string_contains(s: part, pattern: package_declaration(name: name)) {
+        acc
+      } else {
+        join([acc, "[[package]]", part], "")
+      }
+    }
+  )
+}
+
+fn prepare_scratch(scratch: String, lock: String) -> Bool {
+  let root = checkout_root()
+  sh_success(join(["rm -rf ", scratch], ""))
+    && sh_success(join(["mkdir -p ", scratch], ""))
+    && sh_success(join(["git init -q ", scratch], ""))
+    && sh_success(
+      join(
+        [
+          "git -C ",
+          scratch,
+          " -c user.email=claim@gunbc.local -c user.name=gunbc-claim -c commit.gpgsign=false commit -q --allow-empty -m gunbc-claim-scratch"
+        ],
+        ""
+      )
+    )
+    && Filesystem.Write(path: join([scratch, "/Cargo.toml"], ""), content: cargo_manifest_text()).success
+    && Filesystem.Write(path: join([scratch, "/Cargo.lock"], ""), content: lock).success
+    && sh_success(join(["ln -sfn ", root, "/dag ", scratch, "/dag"], ""))
+    && sh_success(join(["ln -sfn ", root, "/src ", scratch, "/src"], ""))
+}
+
+fn compile_command(scratch: String) -> String {
+  join(
+    [
+      "cd ",
+      scratch,
+      " && ",
+      gunbc_binary(),
+      " compile --source-root dag --source-root src/v1 --source-root src/v2 --entry ",
+      subject_fixture,
+      " --target rust --output-dir out"
+    ],
+    ""
+  )
+}
+
+fn build_command(scratch: String) -> String {
+  join(["cd ", scratch, "/out && cargo build --release --offline --color never"], "")
+}
+
+fn tracked_tree_is_clean() -> Bool {
+  first_nonempty(parts: string_split_on(s: sh_stdout("git status --porcelain"), delimiter: "\n")) == ""
+}
+
+fn emitted_lock_carries(scratch: String, packages: List<String>) -> Bool {
+  let read = Filesystem.Read(path: join([scratch, "/out/Cargo.lock"], ""))
+  read.success
+    && string_contains(s: read.content, pattern: "[[package]]")
+    && for_all(xs: packages, predicate: fn(name) { declares_package(lock: read.content, name: name) })
+}
+
+fn compile_refuses_uncovered(scratch: String) -> Bool {
+  let door = shell.Sh.ReparseWith(
+    shell: "sh" as NonEmptyStr,
+    command: compile_command(scratch: scratch) as NonEmptyStr
+  )
+  let observed = join([door.stdout, "\n", door.stderr], "")
+  !door.success
+    && string_contains(s: observed, pattern: "EmittedDependencyUnlocked")
+    && string_contains(s: observed, pattern: "the emitted crate demands")
+    && string_contains(s: observed, pattern: "neither the committed repository")
+    && string_contains(s: observed, pattern: red_removed_package)
+    && !string_contains(s: observed, pattern: "Compiling")
+}
+
+test fn the_emitted_crate_builds_from_the_projected_committed_lock() -> Bool {
+  prepare_scratch(scratch: scratch_green, lock: committed_lock_text())
+    && sh_success(compile_command(scratch: scratch_green))
+    && emitted_lock_carries(scratch: scratch_green, packages: demanded_carried_packages)
+    && sh_success(build_command(scratch: scratch_green))
+    && tracked_tree_is_clean()
+}
+
+test fn an_uncovered_demand_is_refused_before_cargo_resolves() -> Bool {
+  let committed = committed_lock_text()
+  let red_lock = remove_committed_package_block(lock: committed, name: red_removed_package)
+  declares_package(lock: committed, name: red_removed_package)
+    && !declares_package(lock: red_lock, name: red_removed_package)
+    && prepare_scratch(scratch: scratch_red, lock: red_lock)
+    && compile_refuses_uncovered(scratch: scratch_red)
+    && tracked_tree_is_clean()
+}
