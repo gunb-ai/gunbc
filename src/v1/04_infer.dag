@@ -16451,20 +16451,16 @@ fn annotation_full_path_direct_read_diagnostics(module_nodes: List<Node>, source
       }
     )
   )
-  let known_module_paths = fold(module_nodes, init: empty_map(), f: (a, module_node) =>
-    let module_path = authored_name_at(source_indices: source_indices, node: module_node)
-    if module_path == "" { a } else { map_insert(a, module_path, true) }
-  )
   module_nodes |> flat_map(module_node =>
     let module_path = authored_name_at(source_indices: source_indices, node: module_node)
     module_items(n: module_node) |> flat_map(item =>
       concat(
-        annotation_node_reference_errors(census: census, known_module_paths: known_module_paths, module_name: module_path, item: item),
+        annotation_node_reference_errors(census: census, module_name: module_path, item: item),
         concat(
-          item.params |> flat_map(p => annotation_param_reference_errors(census: census, known_module_paths: known_module_paths, module_name: module_path, param: p)),
+          item.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_path, param: p)),
           item.children |> flat_map(c => concat(
-            annotation_node_reference_errors(census: census, known_module_paths: known_module_paths, module_name: module_path, item: c),
-            c.params |> flat_map(p => annotation_param_reference_errors(census: census, known_module_paths: known_module_paths, module_name: module_path, param: p))
+            annotation_node_reference_errors(census: census, module_name: module_path, item: c),
+            c.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_path, param: p))
           ))
         )
       )
@@ -16472,54 +16468,50 @@ fn annotation_full_path_direct_read_diagnostics(module_nodes: List<Node>, source
   )
 }
 
-fn annotation_node_reference_errors(census: Map<String, Node>, known_module_paths: Map<String, Bool>, module_name: String, item: Node) -> List<ErrorNode> {
+fn annotation_node_reference_errors(census: Map<String, Node>, module_name: String, item: Node) -> List<ErrorNode> {
   match item.type_annotation {
     Absent => []
-    Present { value: te } => annotation_type_expr_reference_errors(census: census, known_module_paths: known_module_paths, module_name: module_name, expr: te)
+    Present { value: te } => annotation_type_expr_reference_errors(census: census, module_name: module_name, expr: te)
   }
 }
 
-fn annotation_type_expr_reference_errors(census: Map<String, Node>, known_module_paths: Map<String, Bool>, module_name: String, expr: Node) -> List<ErrorNode> {
-  let here = annotation_reference_errors(census: census, known_module_paths: known_module_paths, module_name: module_name, name: expr.name, span: expr.span)
-  let in_params = expr.params |> flat_map(p => annotation_param_reference_errors(census: census, known_module_paths: known_module_paths, module_name: module_name, param: p))
-  let in_children = expr.children |> flat_map(c => annotation_param_reference_errors(census: census, known_module_paths: known_module_paths, module_name: module_name, param: c))
+fn annotation_type_expr_reference_errors(census: Map<String, Node>, module_name: String, expr: Node) -> List<ErrorNode> {
+  let here = annotation_reference_errors(census: census, module_name: module_name, name: expr.name, span: expr.span)
+  let in_params = expr.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_name, param: p))
+  let in_children = expr.children |> flat_map(c => annotation_param_reference_errors(census: census, module_name: module_name, param: c))
   concat(here, concat(in_params, in_children))
 }
 
-fn annotation_param_reference_errors(census: Map<String, Node>, known_module_paths: Map<String, Bool>, module_name: String, param: Node) -> List<ErrorNode> {
+fn annotation_param_reference_errors(census: Map<String, Node>, module_name: String, param: Node) -> List<ErrorNode> {
   let nested = match param.type_annotation {
     Absent => []
-    Present { value: ann } => annotation_reference_errors(census: census, known_module_paths: known_module_paths, module_name: module_name, name: ann.name, span: ann.span)
+    Present { value: ann } => annotation_reference_errors(census: census, module_name: module_name, name: ann.name, span: ann.span)
   }
   concat([], nested)
 }
 
-fn annotation_reference_errors(census: Map<String, Node>, known_module_paths: Map<String, Bool>, module_name: String, name: String, span: SourceSpan) -> List<ErrorNode> {
+fn annotation_reference_errors(census: Map<String, Node>, module_name: String, name: String, span: SourceSpan) -> List<ErrorNode> {
   if name == "" || !contains(name, ".") {
     []
   } else {
-    let prefix = qualified_all_but_last(name: name)
-    match map_get(known_module_paths, prefix) {
-      Absent => []
-      Present { value: _ } => match v1.compiler.infer_env.read_full_path_type(census: census, qualified_name: name) {
-        v1.compiler.infer_env.FptFound { decl: _ } => []
-        v1.compiler.infer_env.FptMissing { qualified_name: qualified_name } => [make_error_node(
-          diagnostic: FullPathAnnotationDirectRead {
-            qualified_name: qualified_name,
-            detail: "no declaration is listed under this full path in the declaration census; a same-last-segment name declared elsewhere does not answer it",
-            span: span
-          },
-          module_name: module_name
-        )]
-        v1.compiler.infer_env.FptWrongKind { qualified_name: qualified_name, found_kind: found_kind } => [make_error_node(
-          diagnostic: FullPathAnnotationDirectRead {
-            qualified_name: qualified_name,
-            detail: concat("it names a ", concat(found_kind, ", not a type")),
-            span: span
-          },
-          module_name: module_name
-        )]
-      }
+    match v1.compiler.infer_env.read_full_path_type(census: census, qualified_name: name) {
+      v1.compiler.infer_env.FptFound { decl: _ } => []
+      v1.compiler.infer_env.FptMissing { qualified_name: qualified_name } => [make_error_node(
+        diagnostic: FullPathAnnotationDirectRead {
+          qualified_name: qualified_name,
+          detail: "no declaration is listed under this full path in the declaration census; a same-last-segment name declared elsewhere does not answer it",
+          span: span
+        },
+        module_name: module_name
+      )]
+      v1.compiler.infer_env.FptWrongKind { qualified_name: qualified_name, found_kind: found_kind } => [make_error_node(
+        diagnostic: FullPathAnnotationDirectRead {
+          qualified_name: qualified_name,
+          detail: concat("it names a ", concat(found_kind, ", not a type")),
+          span: span
+        },
+        module_name: module_name
+      )]
     }
   }
 }
