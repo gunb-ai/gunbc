@@ -1,92 +1,26 @@
-//! Host memory budget authority and scheduler-hold observation mirrors.
+//! Host memory budget authority: the one host-budget read, the stall verdict, the memory-cgroup
+//! bind, and the whole-corpus compile admission — the numbers a run is admitted against and the
+//! refusals that follow when it is not.
 //!
-//! The AIMD admission controller that lived here is deleted. The fixed-width scheduler that
-//! replaced it (`derived_realization_schedule`) is deleted too, with the discovery-corpus path
-//! that was its only consumer.
+//! The AIMD admission controller that lived here is gone (#18330), with the fixed-width
+//! scheduler that succeeded it (`derived_realization_schedule`) and the discovery-corpus path
+//! that was that scheduler's only consumer. Its `HoldReason` coproduct, `describe()` and the
+//! `PSI_HOLD_AVG10` line go here, next: after those removals nothing in the seed produced or
+//! read a hold reason, and the lockstep witness that grepped this file for those variant
+//! names against `std.observation` `SchedulerHold` is deleted with the side it compared. The
+//! MODEL stays — `SchedulerHold` is read by `gunbc.observation_ci_render` `ci_hold_cause_text`
+//! — and so does this module's real work. What left is the Rust nothing called.
 
-// CLIPPY ROSTER -- 3 finding(s) this module trips today, listed one lint per line with
+// CLIPPY ROSTER -- 1 finding(s) this module trips today, listed one lint per line with
 // its count. Until this commit the generated crate root allowed `clippy::all` plus six
 // rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
 // warnings` decided nothing here; the root now excuses only the generated modules it
 // speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
 // that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
 // site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::single_element_loop,  // 1
-    dead_code,  // 2
-)]
+#![allow(clippy::single_element_loop)]
 
 use std::path::{Path, PathBuf};
-
-/// Admission holds when PSI memory `some avg10` exceeds this percentage — the kernel is
-/// already stalling tasks on reclaim, i.e. the buffer is absorbing overshoot right now.
-const PSI_HOLD_AVG10: f64 = 10.0;
-/// Why an admission was not granted this poll.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum HoldReason {
-    /// The AIMD window is full — normal arithmetic, not a memory event (uncounted).
-    WindowFull { active: usize, target: usize },
-    /// `memory.current` is past the high-water fraction of the budget.
-    CurrentHighWater { current: u64, high_water: u64 },
-    /// PSI memory `some avg10` is past the hold threshold.
-    PsiPressure { avg10: f64 },
-    /// Swap usage grew since the last sample — overshoot is landing in the buffer.
-    SwapGrowth { delta: u64 },
-    /// A previously admitted worker has not yet paid its front-loaded admission cost
-    /// (its whole-tree index build): admitting more before that demand lands would let
-    /// the window outrun the memory signal (the slow-start overshoot that killed CI run
-    /// 29180195694 — 16 index builds admitted on skip-speed completions before any of
-    /// them allocated). Pacing arithmetic, not a memory event.
-    AwaitFirstCost { undigested: usize },
-    /// Admitting one more worker of the RUN-MEASURED share would cross the high-water
-    /// line. Worker demand matures minutes after admission (run 29183064852: the creep
-    /// back-off fired within one poll of high-water and the box still died 2 minutes
-    /// later — 10GiB of margin consumed in 33s by already-admitted growth), so reactive
-    /// arms alone always act too late; this gate is the predictive complement, priced by
-    /// the first worker's own measured cost, never an authored constant.
-    InsufficientHeadroom {
-        current: u64,
-        share: u64,
-        high_water: u64,
-    },
-    /// `memory.current` is past the admission ceiling (half the budget): the maturation
-    /// reserve is spoken for. Existing workers run on; new demand waits until in-flight
-    /// demand finishes maturing (or drains).
-    AdmissionCeiling { current: u64, ceiling: u64 },
-}
-
-impl HoldReason {
-    fn describe(&self) -> String {
-        match self {
-            HoldReason::WindowFull { active, target } => {
-                format!("window full (active={active} target={target})")
-            }
-            HoldReason::CurrentHighWater {
-                current,
-                high_water,
-            } => format!("memory.current {current} > high-water {high_water}"),
-            HoldReason::PsiPressure { avg10 } => {
-                format!("psi some avg10={avg10} > {PSI_HOLD_AVG10}")
-            }
-            HoldReason::SwapGrowth { delta } => {
-                format!("swap grew {delta} bytes since last sample")
-            }
-            HoldReason::AwaitFirstCost { undigested } => {
-                format!("pacing: {undigested} admitted worker(s) yet to pay first cost")
-            }
-            HoldReason::InsufficientHeadroom {
-                current,
-                share,
-                high_water,
-            } => format!(
-                "headroom: current {current} + measured worker share {share} > high-water {high_water}"
-            ),
-            HoldReason::AdmissionCeiling { current, ceiling } => format!(
-                "admission ceiling: current {current} > {ceiling} (half the budget is the maturation reserve)"
-            ),
-        }
-    }
-}
 
 /// SEED MIRROR of `gunbc.runner.runner_slot_desired` `gunbc_runner_slot_desired` — the declared
 /// per-slot throttle line (field `memory_high`). A mirror, not an independent value: it may only
