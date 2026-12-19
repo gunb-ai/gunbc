@@ -676,8 +676,8 @@ data w_release_asked: String = "the witness's release was asked"
 
 test fn a_child_stopped_at_its_seats_term_is_answered_with_a_typed_ending_naming_its_scope() -> Bool {
   let scope = restricted_request_attempt_door_scope(attempt: w_door_attempt())
-  let stopped = remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleChildReachedItsBound { scope: scope }, reset: _ => ScopeResetDone, release: _ => ComputeReleaseRefused { detail: w_release_asked })
-  let unreset = w_wire_bytes(r: remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleChildReachedItsBound { scope: scope }, reset: _ => ScopeResetRefused { detail: "Failed to connect to bus" }, release: _ => ComputeReleaseRefused { detail: w_release_asked }))
+  let stopped = remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleChildReachedItsBound { scope: scope }, reset: _ => ScopeResetDone, free_seat: _ => ComputeReleaseRefused { detail: w_release_asked })
+  let unreset = w_wire_bytes(r: remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleChildReachedItsBound { scope: scope }, reset: _ => ScopeResetRefused { detail: "Failed to connect to bus" }, free_seat: _ => ComputeReleaseRefused { detail: w_release_asked }))
   let text = w_wire_bytes(r: stopped)
   (match remote_build_ending_of_answer(stdout: text) { Present { value: ServeHostCannotServe } => true  _ => false })
     && w_keeps_the_childs_exit(r: stopped)
@@ -692,10 +692,10 @@ test fn a_child_stopped_at_its_seats_term_is_answered_with_a_typed_ending_naming
 }
 
 test fn a_seat_the_door_does_not_release_at_once_is_named_on_its_answer() -> Bool {
-  let kept = w_wire_bytes(r: remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleKeepToTerm { reason: "the transfer unit still runs" }, reset: _ => ScopeResetDone, release: _ => ComputeReleaseRefused { detail: w_release_asked }))
-  let refused = remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleRelease, reset: _ => ScopeResetDone, release: _ => ComputeReleaseRefused { detail: "the ledger is read-only" })
-  let nothing = remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleRelease, reset: _ => ScopeResetDone, release: _ => ComputeNothingToRelease { detail: "already released" })
-  let by_child = remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettledByChild { generation: 6 }, reset: _ => ScopeResetDone, release: _ => ComputeReleaseRefused { detail: w_release_asked })
+  let kept = w_wire_bytes(r: remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleKeepToTerm { reason: "the transfer unit still runs" }, reset: _ => ScopeResetDone, free_seat: _ => ComputeReleaseRefused { detail: w_release_asked }))
+  let refused = remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleRelease, reset: _ => ScopeResetDone, free_seat: _ => ComputeReleaseRefused { detail: "the ledger is read-only" })
+  let nothing = remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleRelease, reset: _ => ScopeResetDone, free_seat: _ => ComputeNothingToRelease { detail: "already released" })
+  let by_child = remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettledByChild { generation: 6 }, reset: _ => ScopeResetDone, free_seat: _ => ComputeReleaseRefused { detail: w_release_asked })
   contains(haystack: kept, needle: "kept until its term")
     && contains(haystack: kept, needle: "the transfer unit still runs")
     && !contains(haystack: kept, needle: w_release_asked)

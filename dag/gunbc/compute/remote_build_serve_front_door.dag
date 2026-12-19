@@ -518,11 +518,11 @@ fn remote_build_front_door_settle_attempt_after(host: String, attempt: Restricte
       door: _ => door,
     ),
     reset: scope => remote_build_front_door_scope_reset(scope: scope),
-    release: _ => restricted_request_attempt_release(instance: instance, attempt: attempt, reason: "the request ended without a build holding its seat" as NonEmptyStr),
+    free_seat: _ => restricted_request_attempt_release(instance: instance, attempt: attempt, reason: "the request ended without a build holding its seat" as NonEmptyStr),
   )
 }
 
-fn remote_build_front_door_answer_of_settlement(answer: CliWireResponse, settlement: RestrictedRequestAttemptSettlement, reset: fn(NonEmptyStr) -> RemoteBuildScopeReset, release: fn(Bool) -> ComputeRelease) -> CliWireResponse {
+fn remote_build_front_door_answer_of_settlement(answer: CliWireResponse, settlement: RestrictedRequestAttemptSettlement, reset: fn(NonEmptyStr) -> RemoteBuildScopeReset, free_seat: fn(Bool) -> ComputeRelease) -> CliWireResponse {
   match settlement {
     SettleChildReachedItsBound { scope } =>
       remote_build_front_door_note(
@@ -531,7 +531,7 @@ fn remote_build_front_door_answer_of_settlement(answer: CliWireResponse, settlem
       )
     SettledByChild { generation: _ } => answer
     SettleKeepToTerm { reason } => remote_build_front_door_note(answer: answer, note: concat("remote-build: the request's seat is kept until its term: ", reason))
-    SettleRelease => remote_build_front_door_released(answer: answer, released: release(true))
+    SettleRelease => remote_build_front_door_released(answer: answer, released: free_seat(true))
   }
 }
 
